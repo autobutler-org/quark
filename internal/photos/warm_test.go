@@ -43,7 +43,7 @@ func gridTierFresh(t *testing.T, fsys vfs.VFS, queries db.Querier, relPath strin
 	}
 	prepared, err := Prepare(PrepareParams{
 		Queries: queries, RelPath: relPath, FilePath: "/" + relPath,
-		Size: ParseSize(""), SrcModTime: info.ModTime,
+		Size: ParseSize(""), SrcModTime: info.ModTime, SrcSize: info.Size,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -144,9 +144,14 @@ func TestWarmerRegeneratesAStaleThumbnail(t *testing.T) {
 // uploaded is what the GET handler serves first, so the device decodes
 // nothing; the lg tier comes from the client's.
 func TestWarmerSkipsAPhotoWithAClientThumbnail(t *testing.T) {
-	registry, fsys, queries := warmLibrary(t, map[string][]byte{"a.jpg": []byte("not decodable here")})
+	registry, fsys, queries := warmLibrary(t, map[string][]byte{"a.jpg": []byte(undecodable)})
+	info, err := fsys.Stat(context.Background(), "a.jpg")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := store(t, StoreClientThumbnailParams{
-		RelPath: "a.jpg", Reader: bytes.NewReader(clientJPEG(t, 400, 300)), SkipHash: true,
+		RelPath: "a.jpg", SourceModTime: info.ModTime, SourceSize: info.Size,
+		Reader: bytes.NewReader(clientJPEG(t, 400, 300)), SkipHash: true,
 	}); err != nil {
 		t.Fatal(err)
 	}

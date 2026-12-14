@@ -704,8 +704,9 @@ type FindArchiveResult struct {
 	ArchivePath string
 	// EntryPath is the entry inside the archive.
 	EntryPath string
-	// ModTime is the archive's modification time.
+	// ModTime and Size are the archive's.
 	ModTime time.Time
+	Size    int64
 }
 
 // FindArchive reports whether a files path names an entry inside an archive:
@@ -733,6 +734,7 @@ func FindArchive(params FindArchiveParams) (FindArchiveResult, error) {
 			ArchivePath: archivePath,
 			EntryPath:   strings.Join(segments[i+1:], "/"),
 			ModTime:     info.ModTime,
+			Size:        info.Size,
 		}, nil
 	}
 	return FindArchiveResult{}, nil

@@ -70,7 +70,7 @@ func (e sidecarEnv) hasThumbnail(t *testing.T, rel string) bool {
 	}
 	result, err := photos.FromClientThumbnail(photos.FromClientThumbnailParams{
 		Queries: e.database.Queries, Serial: e.target.serial, RelPath: rel, FilePath: "/" + rel,
-		SourceModTime: info.ModTime(), Size: photos.SizeSm,
+		SourceModTime: info.ModTime(), SourceSize: info.Size(), Size: photos.SizeSm,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -87,7 +87,7 @@ func (e sidecarEnv) hasPreview(t *testing.T, rel string) bool {
 		t.Fatalf("%s did not land: %v", rel, err)
 	}
 	result, err := photos.FromClientPreview(photos.FromClientPreviewParams{
-		Serial: e.target.serial, RelPath: rel, SourceModTime: info.ModTime(),
+		Serial: e.target.serial, RelPath: rel, SourceModTime: info.ModTime(), SourceSize: info.Size(),
 	})
 	if err != nil {
 		t.Fatal(err)

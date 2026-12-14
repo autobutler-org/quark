@@ -10,27 +10,28 @@ import (
 )
 
 func TestCacheKey(t *testing.T) {
+	mtime := time.Unix(1700000000, 5)
 	// Same inputs should produce the same key
-	key1 := CacheKey("serial1", "/photos/test.jpg", 0, SizeLg)
-	key2 := CacheKey("serial1", "/photos/test.jpg", 0, SizeLg)
+	key1 := CacheKey("serial1", "/photos/test.jpg", 0, SizeLg, mtime, 100)
+	key2 := CacheKey("serial1", "/photos/test.jpg", 0, SizeLg, mtime, 100)
 	if key1 != key2 {
 		t.Errorf("CacheKey not deterministic: %s != %s", key1, key2)
 	}
 
 	// Different serial should produce a different key
-	key3 := CacheKey("serial2", "/photos/test.jpg", 0, SizeLg)
+	key3 := CacheKey("serial2", "/photos/test.jpg", 0, SizeLg, mtime, 100)
 	if key1 == key3 {
 		t.Errorf("CacheKey collision on different serials: %s == %s", key1, key3)
 	}
 
 	// Different path should produce a different key
-	key4 := CacheKey("serial1", "/photos/other.jpg", 0, SizeLg)
+	key4 := CacheKey("serial1", "/photos/other.jpg", 0, SizeLg, mtime, 100)
 	if key1 == key4 {
 		t.Errorf("CacheKey collision on different paths: %s == %s", key1, key4)
 	}
 
 	// Empty serial should work (default case)
-	key5 := CacheKey("", "/photos/test.jpg", 0, SizeLg)
+	key5 := CacheKey("", "/photos/test.jpg", 0, SizeLg, mtime, 100)
 	if key5 == "" {
 		t.Error("CacheKey returned empty string for empty serial")
 	}
@@ -39,14 +40,14 @@ func TestCacheKey(t *testing.T) {
 	}
 
 	// Different rotation should produce a different key
-	key6 := CacheKey("serial1", "/photos/test.jpg", 1, SizeLg)
+	key6 := CacheKey("serial1", "/photos/test.jpg", 1, SizeLg, mtime, 100)
 	if key1 == key6 {
 		t.Errorf("CacheKey collision on different rotation: %s == %s", key1, key6)
 	}
 
 	// Different size should produce a different key
-	keySm := CacheKey("serial1", "/photos/test.jpg", 0, SizeSm)
-	keyMd := CacheKey("serial1", "/photos/test.jpg", 0, SizeMd)
+	keySm := CacheKey("serial1", "/photos/test.jpg", 0, SizeSm, mtime, 100)
+	keyMd := CacheKey("serial1", "/photos/test.jpg", 0, SizeMd, mtime, 100)
 	if key1 == keySm {
 		t.Errorf("CacheKey collision: lg == sm")
 	}
@@ -55,6 +56,19 @@ func TestCacheKey(t *testing.T) {
 	}
 	if keySm == keyMd {
 		t.Errorf("CacheKey collision: sm == md")
+	}
+
+	// Another version of the file, by time or by size, has a key of its own
+	// (#3413), an older one included.
+	for _, other := range []string{
+		CacheKey("serial1", "/photos/test.jpg", 0, SizeLg, mtime.Add(-time.Hour), 100),
+		CacheKey("serial1", "/photos/test.jpg", 0, SizeLg, mtime.Add(time.Nanosecond), 100),
+		CacheKey("serial1", "/photos/test.jpg", 0, SizeLg, mtime, 101),
+		CacheKey("serial1", "/photos/test.jpg", 0, SizeLg, time.Time{}, 0),
+	} {
+		if other == key1 {
+			t.Errorf("CacheKey collision across versions of a file: %s", other)
+		}
 	}
 }
 
