@@ -85,8 +85,13 @@ void main() {
     expect(make().hashCode, make().hashCode);
   });
 
-  test('only the eraser draws nothing, and only pen and highlighter trace', () {
+  test('signature and eraser draw no mark of their own, only the eraser '
+      'takes no color, and only pen and highlighter trace', () {
     expect(PhotoMarkupTool.values.where((t) => !t.draws), [
+      PhotoMarkupTool.signature,
+      PhotoMarkupTool.eraser,
+    ]);
+    expect(PhotoMarkupTool.values.where((t) => !t.colors), [
       PhotoMarkupTool.eraser,
     ]);
     expect(PhotoMarkupTool.values.where((t) => t.traces), [

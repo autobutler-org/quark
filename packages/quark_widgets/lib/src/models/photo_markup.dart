@@ -4,7 +4,7 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 
 /// What a drag on the markup editor's photo does (#4196): draw a mark of one
-/// kind, or erase the marks it touches.
+/// kind, place the saved signature (#4642), or erase the marks it touches.
 enum PhotoMarkupTool {
   /// An opaque freehand line.
   pen('Pen'),
@@ -21,6 +21,10 @@ enum PhotoMarkupTool {
   /// The outline of the ellipse filling the rectangle the drag spans.
   ellipse('Ellipse'),
 
+  /// Places the saved `PhotoMarkupSignature`: a tap puts it there, a drag
+  /// sizes it. It adds pen marks rather than a mark of its own.
+  signature('Signature'),
+
   /// Removes each whole mark the drag or tap touches. It draws nothing.
   eraser('Eraser');
 
@@ -29,8 +33,13 @@ enum PhotoMarkupTool {
   /// The tool's name in the editor.
   final String label;
 
-  /// Whether the tool draws a mark, which every tool but [eraser] does.
-  bool get draws => this != eraser;
+  /// Whether the tool draws a mark of its own kind, in the width the editor
+  /// picks, which every tool but [signature] and [eraser] does.
+  bool get draws => this != signature && this != eraser;
+
+  /// Whether the tool's marks take the editor's color, which every tool but
+  /// [eraser] does.
+  bool get colors => this != eraser;
 
   /// Whether a mark of this tool follows the drag's whole path, rather than
   /// spanning from where it started to where it ended.
@@ -52,7 +61,10 @@ class PhotoMarkupMark {
     required this.points,
     required this.color,
     this.width = defaultWidth,
-  }) : assert(tool != PhotoMarkupTool.eraser, 'the eraser draws no mark');
+  }) : assert(
+         tool != PhotoMarkupTool.signature && tool != PhotoMarkupTool.eraser,
+         'only a drawing tool makes a mark',
+       );
 
   /// How many marks one edit holds, as the Quark accepts.
   static const maxMarks = 128;
@@ -166,6 +178,7 @@ class PhotoMarkupMark {
         ];
       case PhotoMarkupTool.pen:
       case PhotoMarkupTool.highlighter:
+      case PhotoMarkupTool.signature:
       case PhotoMarkupTool.eraser:
         return [pts];
     }

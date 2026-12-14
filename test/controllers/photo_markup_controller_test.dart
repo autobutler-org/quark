@@ -18,27 +18,37 @@ ui.Image _image() {
 /// #4196: the markup editor's marks, history and save.
 void main() {
   late List<(List<Map<String, Object?>>, bool)> saves;
+  late List<PhotoMarkupSignature> signaturesSaved;
   var loads = 0;
 
-  PhotoMarkupController make({String relPath = 'Trip/beach.jpg'}) =>
-      PhotoMarkupController(
-        relPath: relPath,
-        loadPreview: (path, {serial}) async {
-          loads++;
-          return Uint8List(1);
-        },
-        decode: (_) async => _image(),
-        saveMarkup: (path, marks, {serial, asCopy = false}) async {
-          saves.add((marks, asCopy));
-          return asCopy ? 'Trip/beach (edited).jpg' : path;
-        },
-      );
+  PhotoMarkupController make({
+    String relPath = 'Trip/beach.jpg',
+    PhotoMarkupSignature? saved,
+    Object? signatureError,
+  }) => PhotoMarkupController(
+    relPath: relPath,
+    loadPreview: (path, {serial}) async {
+      loads++;
+      return Uint8List(1);
+    },
+    decode: (_) async => _image(),
+    saveMarkup: (path, marks, {serial, asCopy = false}) async {
+      saves.add((marks, asCopy));
+      return asCopy ? 'Trip/beach (edited).jpg' : path;
+    },
+    loadSignature: () async => saved,
+    saveSignatureTo: (signature) async {
+      if (signatureError != null) throw signatureError;
+      signaturesSaved.add(signature);
+    },
+  );
 
   const line = [ui.Offset(0.1, 0.1), ui.Offset(0.4, 0.4)];
   const box = [ui.Offset(0.5, 0.5), ui.Offset(0.9, 0.9)];
 
   setUp(() {
     saves = [];
+    signaturesSaved = [];
     loads = 0;
   });
 
@@ -137,5 +147,86 @@ void main() {
   test('saves over a JPEG or a PNG only', () {
     expect(make(relPath: 'a/b.PNG').canSaveOver, isTrue);
     expect(make(relPath: 'a/b.webp').canSaveOver, isFalse);
+  });
+
+  // #4642: the saved signature.
+  const signature = PhotoMarkupSignature(
+    strokes: [
+      [ui.Offset(0, 0.5), ui.Offset(1, 0.5)],
+      [ui.Offset(0.5, 0)],
+    ],
+    aspect: 2,
+  );
+
+  test('loads the saved signature beside the preview', () async {
+    final c = make(saved: signature);
+    await c.load();
+    await pumpEventQueue();
+    expect(c.signature, signature);
+    c.dispose();
+  });
+
+  test(
+    'placing the signature adds its strokes as pen marks in one step',
+    () async {
+      final c = make(saved: signature);
+      await c.load();
+      await pumpEventQueue();
+      c
+        ..setColor(PhotoMarkupMark.palette[2])
+        ..setTool(PhotoMarkupTool.signature)
+        ..placeSignature(const ui.Rect.fromLTWH(0.25, 0.25, 0.5, 0.5));
+      expect(c.marks, hasLength(2));
+      expect(c.marks.every((m) => m.tool == PhotoMarkupTool.pen), isTrue);
+      expect(c.marks.first.points, const [
+        ui.Offset(0.25, 0.5),
+        ui.Offset(0.75, 0.5),
+      ]);
+      expect(c.marks.first.color, PhotoMarkupMark.palette[2]);
+      // One undo takes the whole signature back off.
+      c.undo();
+      expect(c.marks, isEmpty);
+      // Placed marks are saved as ordinary pen marks.
+      c.redo();
+      await c.save(asCopy: true);
+      expect(saves.single.$1.map((m) => m['tool']), ['pen', 'pen']);
+      c.dispose();
+    },
+  );
+
+  test('with no saved signature, placing adds nothing', () async {
+    final c = make();
+    await c.load();
+    await pumpEventQueue();
+    expect(c.signature, isNull);
+    c.placeSignature(const ui.Rect.fromLTWH(0.25, 0.25, 0.5, 0.5));
+    expect(c.marks, isEmpty);
+    c.dispose();
+  });
+
+  test('saving a signature keeps it and picks the tool to place it', () async {
+    final c = make();
+    await c.load();
+    expect(await c.saveSignature(signature), isTrue);
+    expect(signaturesSaved, [signature]);
+    expect(c.signature, signature);
+    expect(c.tool, PhotoMarkupTool.signature);
+    expect(c.isSavingSignature, isFalse);
+    c.dispose();
+  });
+
+  test('a failed signature save keeps the old one and the error', () async {
+    final c = make(saved: signature, signatureError: ApiException(500, 'boom'));
+    await c.load();
+    await pumpEventQueue();
+    expect(
+      await c.saveSignature(const PhotoMarkupSignature(strokes: [])),
+      isFalse,
+    );
+    expect(c.signature, signature);
+    expect(c.signatureError, isA<ApiException>());
+    c.clearSignatureError();
+    expect(c.signatureError, isNull);
+    c.dispose();
   });
 }

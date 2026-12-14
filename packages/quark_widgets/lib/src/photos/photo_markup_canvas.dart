@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/quark_loader.dart';
 import '../models/photo_markup.dart';
+import '../models/photo_markup_signature.dart';
 import '../theme/quark_tokens.dart';
 import 'photo_markup_canvas/photo_markup_painter.dart';
 
@@ -18,8 +19,13 @@ import 'photo_markup_canvas/photo_markup_painter.dart';
 /// [onMarkDrawn] hears its points in fractions of the photo, unless a shape
 /// was too small to mean anything. The mark is drawn in [color] at [width]
 /// while the drag goes on. With [PhotoMarkupTool.eraser], a tap or a drag
-/// tells [onMarkErased] the index of each topmost mark it touches. Mouse,
-/// touch and stylus all draw.
+/// tells [onMarkErased] the index of each topmost mark it touches. With
+/// [PhotoMarkupTool.signature] (#4642), a tap places [signature] centered
+/// there at [PhotoMarkupSignature.tapWidth] of the photo, and a drag sizes
+/// it from where it starts, keeping its shape and showing it as it goes;
+/// [onSignaturePlaced] hears the box it fills, in fractions of the photo.
+/// With no [signature] the tool does nothing. Mouse, touch and stylus all
+/// draw.
 ///
 /// The marks are the caller's: [marks] are drawn as given, in order.
 ///
@@ -37,6 +43,8 @@ import 'photo_markup_canvas/photo_markup_painter.dart';
 ///   width: controller.width,
 ///   onMarkDrawn: controller.addMark,
 ///   onMarkErased: controller.erase,
+///   signature: controller.signature,
+///   onSignaturePlaced: controller.placeSignature,
 /// );
 /// ```
 class PhotoMarkupCanvas extends StatefulWidget {
@@ -49,6 +57,8 @@ class PhotoMarkupCanvas extends StatefulWidget {
     required this.onMarkDrawn,
     required this.onMarkErased,
     this.width = PhotoMarkupMark.defaultWidth,
+    this.signature,
+    this.onSignaturePlaced,
     this.error,
     super.key,
   });
@@ -92,6 +102,14 @@ class PhotoMarkupCanvas extends StatefulWidget {
   /// Called with the index in [marks] of a mark the eraser touched.
   final ValueChanged<int> onMarkErased;
 
+  /// The saved signature [PhotoMarkupTool.signature] places, or null when
+  /// there is none yet.
+  final PhotoMarkupSignature? signature;
+
+  /// Called with the box, in fractions of the photo, a placed [signature]
+  /// fills. Null places nothing.
+  final ValueChanged<Rect>? onSignaturePlaced;
+
   @override
   State<PhotoMarkupCanvas> createState() => _PhotoMarkupCanvasState();
 }
@@ -119,7 +137,17 @@ class _PhotoMarkupCanvasState extends State<PhotoMarkupCanvas> {
     }
   }
 
+  /// Whether the signature tool has a signature to place.
+  bool get _placing =>
+      widget.tool == PhotoMarkupTool.signature &&
+      widget.signature != null &&
+      widget.onSignaturePlaced != null;
+
   void _start(Offset local, Rect rect) {
+    if (widget.tool == PhotoMarkupTool.signature) {
+      if (_placing) setState(() => _drawing = [_fraction(local, rect)]);
+      return;
+    }
     if (!widget.tool.draws) {
       _erase(local, rect);
       return;
@@ -128,6 +156,12 @@ class _PhotoMarkupCanvasState extends State<PhotoMarkupCanvas> {
   }
 
   void _move(Offset local, Rect rect) {
+    if (widget.tool == PhotoMarkupTool.signature) {
+      if (_drawing.isNotEmpty) {
+        setState(() => _drawing = [_drawing.first, _fraction(local, rect)]);
+      }
+      return;
+    }
     if (!widget.tool.draws) {
       _erase(local, rect);
       return;
@@ -152,6 +186,10 @@ class _PhotoMarkupCanvasState extends State<PhotoMarkupCanvas> {
     final points = _drawing;
     setState(() => _drawing = const []);
     if (points.isEmpty) return;
+    if (widget.tool == PhotoMarkupTool.signature) {
+      if (_placing) widget.onSignaturePlaced!(_signatureBox(points, rect)!);
+      return;
+    }
     if (widget.tool.traces) {
       // A long line is thinned to what the Quark takes.
       final step = (points.length / PhotoMarkupMark.maxPoints).ceil();
@@ -173,9 +211,31 @@ class _PhotoMarkupCanvasState extends State<PhotoMarkupCanvas> {
     if (!tooSmall) widget.onMarkDrawn([a, b]);
   }
 
+  /// The box a signature placed by [points], a tap's one or a drag's two,
+  /// fills in a photo drawn in [rect], or null with nothing to place. A drag
+  /// too short to mean a size places it as a tap does.
+  Rect? _signatureBox(List<Offset> points, Rect rect) {
+    final signature = widget.signature;
+    if (signature == null || points.isEmpty) return null;
+    final a = points.first, b = points.last;
+    final span = Offset(
+      (b.dx - a.dx) * rect.width,
+      (b.dy - a.dy) * rect.height,
+    );
+    return span.distance < PhotoMarkupCanvas.minDrawn
+        ? signature.boxAt(a, rect.size)
+        : signature.boxSpanning(a, b, rect.size);
+  }
+
   void _tap(Offset local, Rect rect) {
     if (!rect.contains(local)) return;
-    if (!widget.tool.draws) {
+    if (widget.tool == PhotoMarkupTool.signature) {
+      if (_placing) {
+        widget.onSignaturePlaced!(
+          _signatureBox([_fraction(local, rect)], rect)!,
+        );
+      }
+    } else if (!widget.tool.draws) {
       _erase(local, rect);
     } else if (widget.tool.traces) {
       widget.onMarkDrawn([_fraction(local, rect)]);
@@ -208,6 +268,7 @@ class _PhotoMarkupCanvasState extends State<PhotoMarkupCanvas> {
     }
     final imageSize = Size(image.width.toDouble(), image.height.toDouble());
     final drawing = _drawing;
+    final signature = widget.signature;
     return LayoutBuilder(
       key: const ValueKey('photo_markup_canvas'),
       builder: (context, constraints) {
@@ -221,6 +282,7 @@ class _PhotoMarkupCanvasState extends State<PhotoMarkupCanvas> {
           fitted,
           const Offset(pad, pad) & room,
         );
+        final signatureBox = _placing ? _signatureBox(drawing, rect) : null;
         return Semantics(
           label: 'Photo to draw on',
           child: GestureDetector(
@@ -238,7 +300,11 @@ class _PhotoMarkupCanvasState extends State<PhotoMarkupCanvas> {
               painter: PhotoMarkupPainter(
                 image: image,
                 rect: rect,
-                marks: widget.marks,
+                marks: [
+                  ...widget.marks,
+                  if (signature != null && signatureBox != null)
+                    ...signature.place(signatureBox, rect.size, widget.color),
+                ],
                 drawing: drawing.isEmpty || !widget.tool.draws
                     ? null
                     : PhotoMarkupMark(

@@ -13,6 +13,8 @@ void main() {
     ValueChanged<double>? onWidth,
     VoidCallback? onUndo,
     VoidCallback? onRedo,
+    bool hasSignature = false,
+    VoidCallback? onDrawSignature,
   }) => SingleChildScrollView(
     child: PhotoMarkupControls(
       tool: tool,
@@ -23,6 +25,8 @@ void main() {
       onWidthChanged: onWidth ?? (_) {},
       onUndo: onUndo,
       onRedo: onRedo,
+      hasSignature: hasSignature,
+      onDrawSignature: onDrawSignature,
     ),
   );
 
@@ -80,5 +84,52 @@ void main() {
       find.byKey(const ValueKey('photo_markup_redo')),
     );
     expect(redo.onPressed, isNull);
+  });
+
+  const draw = ValueKey('photo_markup_signature_draw');
+
+  testBothViewports('the signature takes a color but no width, and offers '
+      'to draw one', (tester, size) async {
+    var opened = 0;
+    await pumpAt(
+      tester,
+      build(tool: PhotoMarkupTool.signature, onDrawSignature: () => opened++),
+      size: size,
+    );
+    expect(find.byKey(const ValueKey('photo_markup_color_0')), findsOne);
+    expect(find.byKey(const ValueKey('photo_markup_width')), findsNothing);
+    expect(
+      find.text('Draw your signature once, then place it on any photo.'),
+      findsOne,
+    );
+    expect(find.text('Draw signature'), findsOne);
+    await tester.tap(find.byKey(draw));
+    expect(opened, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a saved signature can be changed and says how to place it', (
+    tester,
+  ) async {
+    await pumpAt(
+      tester,
+      build(
+        tool: PhotoMarkupTool.signature,
+        hasSignature: true,
+        onDrawSignature: () {},
+      ),
+    );
+    expect(find.text('Change signature'), findsOne);
+    expect(
+      find.text('Tap the photo to place your signature, or drag to size it.'),
+      findsOne,
+    );
+  });
+
+  testWidgets('the signature button shows only with the signature tool', (
+    tester,
+  ) async {
+    await pumpAt(tester, build(onDrawSignature: () {}));
+    expect(find.byKey(draw), findsNothing);
   });
 }

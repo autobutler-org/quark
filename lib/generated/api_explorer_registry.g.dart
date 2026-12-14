@@ -9672,6 +9672,102 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/photos/markup/signature',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Read the caller\'s saved signature',
+    description: 'The signature the caller drew once for the markup editor\'s Signature tool (#4642): pen strokes in a box, its points in fractions of the box, with the box\'s width over its height and the line\'s width as a fraction of its long side. It is kept in a hidden file in the caller\'s home, so every client of the account sees the same one and no other account sees it. signature is null when the caller has not saved one. A placed signature is ordinary pen marks for POST /photos/edit/markup.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_MarkupSignatureResponse.json"],"format":"uri","readOnly":true,"type":"string"},"signature":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_Signature.json"],"format":"uri","readOnly":true,"type":"string"},"aspect":{"format":"double","maximum":10,"minimum":0.1,"type":"number"},"strokes":{"items":{"additionalProperties":false,"properties":{"points":{"items":{"additionalProperties":false,"properties":{"x":{"format":"double","type":"number"},"y":{"format":"double","type":"number"}},"required":["x","y"],"type":"object"},"type":["array","null"]}},"required":["points"],"type":"object"},"type":["array","null"]},"width":{"format":"double","maximum":0.1,"minimum":0,"type":"number"}},"required":["aspect","width","strokes"],"type":"object"}},"required":["signature"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['PhotoSignatureService.loadSignature'],
+  ),
+  ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/photos/markup/signature',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Save the caller\'s signature',
+    description: 'Replaces the caller\'s saved signature (#4642) with 1 to 32 strokes and at most 4096 points, each from 0 to 1 in the box, a box from 0.1 to 10 times as wide as it is high, and a line width above 0 and at most 0.1 of the box\'s long side. Photos the old one was placed on keep it.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The signature',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_Signature.json"],"format":"uri","readOnly":true,"type":"string"},"aspect":{"format":"double","maximum":10,"minimum":0.1,"type":"number"},"strokes":{"items":{"additionalProperties":false,"properties":{"points":{"items":{"additionalProperties":false,"properties":{"x":{"format":"double","type":"number"},"y":{"format":"double","type":"number"}},"required":["x","y"],"type":"object"},"type":["array","null"]}},"required":["points"],"type":"object"},"type":["array","null"]},"width":{"format":"double","maximum":0.1,"minimum":0,"type":"number"}},"required":["aspect","width","strokes"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_Signature.json"],"format":"uri","readOnly":true,"type":"string"},"aspect":{"format":"double","maximum":10,"minimum":0.1,"type":"number"},"strokes":{"items":{"additionalProperties":false,"properties":{"points":{"items":{"additionalProperties":false,"properties":{"x":{"format":"double","type":"number"},"y":{"format":"double","type":"number"}},"required":["x","y"],"type":"object"},"type":["array","null"]}},"required":["points"],"type":"object"},"type":["array","null"]},"width":{"format":"double","maximum":0.1,"minimum":0,"type":"number"}},"required":["aspect","width","strokes"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'Request Entity Too Large',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['PhotoSignatureService.saveSignature'],
+  ),
+  ApiEndpoint(
+    method: 'DELETE',
+    path: '/api/v0/photos/markup/signature',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Forget the caller\'s saved signature',
+    description: 'Removes the caller\'s saved signature (#4642), so the Signature tool asks for a new one. Photos it was placed on keep it: a placed signature is pen marks rendered into the file. Deleting when there is none is not an error.',
+    responses: [
+      ApiResponse(
+        status: '204',
+        description: 'No Content',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/photos/metadata',
     inSwagger: true,
     tags: ['photos'],

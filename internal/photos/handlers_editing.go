@@ -376,7 +376,7 @@ func (r *router) savePhotoRetouch(c *gin.Context) *serverutil.Response {
 }
 
 func (r *router) listPhotoPresets(c *gin.Context) *serverutil.Response {
-	files, username, refused := r.presetOwner(c)
+	files, username, refused := r.accountOwner(c)
 	if refused != nil {
 		return refused
 	}
@@ -394,7 +394,7 @@ func (r *router) createPhotoPreset(c *gin.Context) *serverutil.Response {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(err)
 	}
-	files, username, refused := r.presetOwner(c)
+	files, username, refused := r.accountOwner(c)
 	if refused != nil {
 		return refused
 	}
@@ -413,7 +413,7 @@ func (r *router) renamePhotoPreset(c *gin.Context) *serverutil.Response {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(err)
 	}
-	files, username, refused := r.presetOwner(c)
+	files, username, refused := r.accountOwner(c)
 	if refused != nil {
 		return refused
 	}
@@ -428,13 +428,55 @@ func (r *router) renamePhotoPreset(c *gin.Context) *serverutil.Response {
 }
 
 func (r *router) deletePhotoPreset(c *gin.Context) *serverutil.Response {
-	files, username, refused := r.presetOwner(c)
+	files, username, refused := r.accountOwner(c)
 	if refused != nil {
 		return refused
 	}
 	if err := r.deps.PhotoPresets.Delete(DeleteParams{
 		Ctx: c.Request.Context(), Files: files, Username: username, ID: c.Param("id"),
 	}); err != nil {
+		return serverutil.ErrorResponse(err)
+	}
+	return serverutil.Ok().WithStatusCode(204)
+}
+
+func (r *router) getMarkupSignature(c *gin.Context) *serverutil.Response {
+	files, username, refused := r.accountOwner(c)
+	if refused != nil {
+		return refused
+	}
+	sig, err := ReadSignature(c.Request.Context(), files, username)
+	if err != nil {
+		return serverutil.ErrorResponse(err)
+	}
+	return serverutil.Ok().WithData(markupSignatureResponse{Signature: sig})
+}
+
+func (r *router) saveMarkupSignature(c *gin.Context) *serverutil.Response {
+	files, username, refused := r.accountOwner(c)
+	if refused != nil {
+		return refused
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxSignatureFileBytes)
+	var sig Signature
+	if err := c.ShouldBindJSON(&sig); err != nil {
+		if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
+			return serverutil.NewResponse().WithStatusCode(http.StatusRequestEntityTooLarge).WithError(errBodyTooLarge)
+		}
+		return serverutil.BadRequest(err)
+	}
+	if err := SaveSignature(c.Request.Context(), files, username, sig); err != nil {
+		return serverutil.ErrorResponse(err)
+	}
+	return serverutil.Ok().WithData(sig)
+}
+
+func (r *router) deleteMarkupSignature(c *gin.Context) *serverutil.Response {
+	files, username, refused := r.accountOwner(c)
+	if refused != nil {
+		return refused
+	}
+	if err := DeleteSignature(c.Request.Context(), files, username); err != nil {
 		return serverutil.ErrorResponse(err)
 	}
 	return serverutil.Ok().WithStatusCode(204)

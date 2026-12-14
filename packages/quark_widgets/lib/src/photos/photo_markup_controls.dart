@@ -5,21 +5,26 @@ import '../models/photo_markup.dart';
 import '../theme/quark_tokens.dart';
 
 /// The controls of the markup editor (#4196): pen, highlighter, arrow,
-/// rectangle, ellipse or eraser, the color and width of the next mark, undo
-/// and redo, and a hint for the tool picked.
+/// rectangle, ellipse, signature or eraser, the color and width of the next
+/// mark, undo and redo, and a hint for the tool picked.
 ///
 /// The colors are [PhotoMarkupMark.palette]. The width slider runs from
 /// [PhotoMarkupMark.minWidth] to [PhotoMarkupMark.maxWidth] of the photo's
-/// long side; the eraser has neither. Every mark drawn and every mark erased
-/// is a step that [onUndo] and [onRedo] walk.
+/// long side; the eraser has neither, and the signature only a color, its
+/// line growing with the size it is placed at. Every mark drawn and every
+/// mark erased is a step that [onUndo] and [onRedo] walk.
+///
+/// With the signature picked (#4642), a button calls [onDrawSignature] to
+/// open the pad: "Draw signature" while [hasSignature] is false, "Change
+/// signature" after. A null [onDrawSignature] leaves it out.
 ///
 /// The settings and the history are the caller's: values in, callbacks out.
 /// A null [onUndo] or [onRedo] disables its button.
 ///
 /// Key prefixes: `photo_markup_tool_<name>` on each tool, named as
 /// [PhotoMarkupTool] (`photo_markup_tool_pen`), `photo_markup_color_<index>`
-/// on each swatch, `photo_markup_width`, `photo_markup_hint`, `photo_markup_undo`
-/// and `photo_markup_redo`.
+/// on each swatch, `photo_markup_width`, `photo_markup_hint`,
+/// `photo_markup_signature_draw`, `photo_markup_undo` and `photo_markup_redo`.
 ///
 /// ```dart
 /// PhotoMarkupControls(
@@ -31,6 +36,8 @@ import '../theme/quark_tokens.dart';
 ///   onWidthChanged: controller.setWidth,
 ///   onUndo: controller.canUndo ? controller.undo : null,
 ///   onRedo: controller.canRedo ? controller.redo : null,
+///   hasSignature: controller.signature != null,
+///   onDrawSignature: drawSignature,
 /// );
 /// ```
 class PhotoMarkupControls extends StatelessWidget {
@@ -44,6 +51,8 @@ class PhotoMarkupControls extends StatelessWidget {
     required this.onWidthChanged,
     this.onUndo,
     this.onRedo,
+    this.hasSignature = false,
+    this.onDrawSignature,
     super.key,
   });
 
@@ -70,6 +79,13 @@ class PhotoMarkupControls extends StatelessWidget {
 
   /// Puts back the step last undone. Null disables Redo.
   final VoidCallback? onRedo;
+
+  /// Whether the account has a saved signature to place.
+  final bool hasSignature;
+
+  /// Opens the pad to draw the signature, or draw it again. Null leaves the
+  /// button out.
+  final VoidCallback? onDrawSignature;
 
   @override
   Widget build(BuildContext context) {
@@ -101,7 +117,7 @@ class PhotoMarkupControls extends StatelessWidget {
                 ],
               ),
               gap,
-              if (tool.draws) ...[
+              if (tool.colors)
                 Wrap(
                   spacing: tokens.spacingSm,
                   runSpacing: tokens.spacingSm,
@@ -139,6 +155,7 @@ class PhotoMarkupControls extends StatelessWidget {
                       ),
                   ],
                 ),
+              if (tool.draws)
                 Row(
                   children: [
                     Text('Width', style: body),
@@ -156,7 +173,18 @@ class PhotoMarkupControls extends StatelessWidget {
                     ),
                   ],
                 ),
-              ],
+              if (tool == PhotoMarkupTool.signature && onDrawSignature != null)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    key: const ValueKey('photo_markup_signature_draw'),
+                    onPressed: onDrawSignature,
+                    icon: const Icon(QuarkIcons.edit_outlined),
+                    label: Text(
+                      hasSignature ? 'Change signature' : 'Draw signature',
+                    ),
+                  ),
+                ),
               Text(
                 switch (tool) {
                   PhotoMarkupTool.pen || PhotoMarkupTool.highlighter =>
@@ -165,6 +193,12 @@ class PhotoMarkupControls extends StatelessWidget {
                     'Drag from where the arrow starts to what it points at.',
                   PhotoMarkupTool.rectangle ||
                   PhotoMarkupTool.ellipse => 'Drag across what to outline.',
+                  PhotoMarkupTool.signature =>
+                    hasSignature
+                        ? 'Tap the photo to place your signature, '
+                              'or drag to size it.'
+                        : 'Draw your signature once, then place it on '
+                              'any photo.',
                   PhotoMarkupTool.eraser =>
                     'Tap or drag over a mark to erase it.',
                 },

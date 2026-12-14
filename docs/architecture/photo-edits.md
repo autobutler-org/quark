@@ -392,8 +392,29 @@ stroking, so the two agree in shape rather than to the byte.
 - **Undo and redo** live in the editor (`PhotoMarkupController`): each mark drawn and each mark erased is a step, and
   only the marks as they stand are sent on save. As with every tool here, the saved photo is rendered, so a later
   session starts from it and **Revert to original** brings back the kept original.
-- **Not yet.** Text boxes, a saved signature, pen pressure, and keeping the marks as instructions so a saved markup
-  can be reopened and changed are follow-ups of #4196. No AI: no shape or handwriting recognition.
+- **Not yet.** Text boxes, pen pressure, and keeping the marks as instructions so a saved markup can be reopened and
+  changed are follow-ups of #4196. No AI: no shape or handwriting recognition.
+
+### A saved signature (#4642)
+
+The **Signature** tool places one signature per account. The person draws it once on `quark_widgets`'
+`PhotoSignaturePad`, and it is kept as pen strokes in a box: each point in fractions of the box, the box's width over
+its height (`aspect`, 0.1 to 10), and the line's width as a fraction of the box's long side. After that a tap on the
+photo places it centered there at 35% of the photo's width, and a drag sizes it from where the drag starts, keeping
+its shape. A box that would leave the photo is moved and shrunk onto it. **Change signature** redraws it.
+
+Placing it is the client's: `PhotoMarkupSignature.place` turns each stroke into an ordinary `pen` mark, scaled into
+the box in the color picked, with its width scaled from the box to the photo. `PhotoMarkupController` adds those marks
+as one step, so one undo takes the whole signature off. `POST /photos/edit/markup` gets nothing new, so a placed
+signature saves, copies and reverts as any markup does, and the Quark never draws a signature as such.
+
+The signature is account data kept as presets are, in one JSON file in the account's home on the internal drive,
+`users/<username>/.quark-photo-signature.json`, rather than in a table. `internal/photos/signature.go` reads and
+writes it; `storageutil.IsInternalName` hides it from every listing. `GET`, `PUT` and `DELETE
+/photos/markup/signature` act only on the signed-in caller's own file, so no account can read or change another's,
+and a request without an account is 403. A signature holds 1 to 32 strokes and at most 4,096 points, and a `PUT` body
+over 1 MiB is 413. Deleting it leaves the photos it was placed on as they are: a placed signature is pixels in the
+file.
 
 ## Presets, history and applying to many photos (#4205)
 
@@ -513,6 +534,7 @@ reverted. `.quark-versions` is not backed up: it is history that retention prune
 | `POST` | `/photos/edit/geometry/preview` | read on the photo                                        |
 | `POST` | `/photos/edit/retouch` | as `/photos/edit`, by its `mode`                                  |
 | `POST` | `/photos/edit/markup` | as `/photos/edit`, by its `mode`                                   |
+| `GET` `PUT` `DELETE` | `/photos/markup/signature` | a signed-in account; only its own signature              |
 | `POST` | `/photos/edit/revert` | write on the photo                                                 |
 | `GET`  | `/photos/metadata`    | read on the photo; `originalPath` is set once an edit was saved over it |
 | `GET`  | `/files/download`     | read on the folder; this is how **Download original** fetches `originalPath` |

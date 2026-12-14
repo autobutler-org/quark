@@ -2785,6 +2785,28 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'PhotoSignaturePad',
+    group: 'Photos',
+    build: (context, log) => Column(
+      children: [
+        // Draw a signature and save it.
+        PhotoSignaturePad(
+          onSave: (s) =>
+              log('PhotoSignaturePad.onSave ${s.strokes.length} strokes'),
+          onCancel: () => log('PhotoSignaturePad.onCancel'),
+        ),
+        const SizedBox(height: 16),
+        // Saving, after a refusal.
+        PhotoSignaturePad(
+          isSaving: true,
+          error: "Couldn't save your signature.",
+          onSave: (_) => log('PhotoSignaturePad.onSave'),
+          onCancel: () => log('PhotoSignaturePad.onCancel'),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'PhotoRetouchCanvas',
     group: 'Photos',
     // The canvas and the controls together: draw on the sign to hide its

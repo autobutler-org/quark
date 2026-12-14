@@ -1,11 +1,13 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The markup editor's canvas and controls together, over a drawn landscape,
-/// so drawing with each tool shows the mark the way the Quark saves it and
-/// the eraser takes a whole mark back off.
+/// so drawing with each tool shows the mark the way the Quark saves it, the
+/// signature tool places a sample signature, and the eraser takes a whole
+/// mark back off.
 class PhotoMarkupDemo extends StatefulWidget {
   /// Creates the demo. [log] hears every change.
   const PhotoMarkupDemo({required this.log, super.key});
@@ -31,6 +33,20 @@ class _PhotoMarkupDemoState extends State<PhotoMarkupDemo> {
   var _tool = PhotoMarkupTool.pen;
   var _color = PhotoMarkupMark.palette.first;
   var _width = PhotoMarkupMark.defaultWidth;
+
+  /// A looping scribble standing in for a saved signature.
+  static final _signature = PhotoMarkupSignature(
+    strokes: [
+      [
+        for (var i = 0; i <= 40; i++)
+          Offset(
+            0.05 + 0.9 * i / 40,
+            0.5 + 0.3 * math.sin(i / 40 * 6 * math.pi) * (1 - i / 60),
+          ),
+      ],
+      const [Offset(0.1, 0.85), Offset(0.9, 0.85)],
+    ],
+  );
 
   static ui.Image _draw() {
     final recorder = ui.PictureRecorder();
@@ -89,6 +105,18 @@ class _PhotoMarkupDemoState extends State<PhotoMarkupDemo> {
                   ),
                 ]);
               },
+              signature: _signature,
+              onSignaturePlaced: (box) {
+                widget.log('PhotoMarkupCanvas.onSignaturePlaced $box');
+                _setMarks([
+                  ..._marks,
+                  ..._signature.place(
+                    box,
+                    Size(_w.toDouble(), _h.toDouble()),
+                    _color,
+                  ),
+                ]);
+              },
               onMarkErased: (i) {
                 widget.log('PhotoMarkupCanvas.onMarkErased $i');
                 _setMarks([..._marks]..removeAt(i));
@@ -108,6 +136,9 @@ class _PhotoMarkupDemoState extends State<PhotoMarkupDemo> {
               setState(() => _color = c);
             },
             onWidthChanged: (w) => setState(() => _width = w),
+            hasSignature: true,
+            onDrawSignature: () =>
+                widget.log('PhotoMarkupControls.onDrawSignature'),
             onUndo: _marks.isEmpty
                 ? null
                 : () {

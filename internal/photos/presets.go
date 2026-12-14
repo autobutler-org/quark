@@ -62,12 +62,8 @@ func readPresets(ctx context.Context, files vfs.VFS, username string) ([]Preset,
 func (s *PresetStore) update(ctx context.Context, files vfs.VFS, username string, change func([]Preset) ([]Preset, error)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	home, err := files.Stat(ctx, authutil.HomeRelPath(username))
-	if errors.Is(err, vfs.ErrNotFound) || (err == nil && !home.IsDir) {
-		return ErrNoHome
-	}
-	if err != nil {
-		return fmt.Errorf("stat home: %w", err)
+	if err := checkHome(ctx, files, username); err != nil {
+		return err
 	}
 	presets, err := readPresets(ctx, files, username)
 	if err != nil {
@@ -85,6 +81,19 @@ func (s *PresetStore) update(ctx context.Context, files vfs.VFS, username string
 		ContentType: "application/json", ExpectedSize: int64(len(body)),
 	}); err != nil {
 		return fmt.Errorf("write presets: %w", err)
+	}
+	return nil
+}
+
+// checkHome is ErrNoHome when the account's home folder is missing, so there
+// is nowhere to keep a file of its own.
+func checkHome(ctx context.Context, files vfs.VFS, username string) error {
+	home, err := files.Stat(ctx, authutil.HomeRelPath(username))
+	if errors.Is(err, vfs.ErrNotFound) || (err == nil && !home.IsDir) {
+		return ErrNoHome
+	}
+	if err != nil {
+		return fmt.Errorf("stat home: %w", err)
 	}
 	return nil
 }
@@ -276,7 +285,7 @@ var (
 	// ErrTooMany is a new preset past MaxPresets.
 	ErrTooMany error = serverutil.NewHttpError(http.StatusUnprocessableEntity, "too many presets")
 	// ErrNoHome is an account whose home folder is missing, so there is
-	// nowhere to keep its presets.
+	// nowhere to keep its presets or its signature.
 	ErrNoHome = errors.New("the account has no home folder")
 	// ErrReadOnly is a photo the account may see but no longer change, or
 	// whose folder it may not write a copy into.
