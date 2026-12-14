@@ -1,6 +1,6 @@
 # Storage Devices Journeys
 
-Covers the System page's Storage tab (`/system/storage`) — listing, mounting, renaming, assigning roles to, backing up onto, listing and deleting the backups on, and restoring files from storage devices connected to the quark.
+Covers the System page's Storage tab (`/system/storage`) — listing, mounting, renaming, assigning roles to, backing up onto, listing and deleting the backups on, restoring files from, and importing camera photos from storage devices connected to the quark.
 
 ---
 
@@ -582,3 +582,47 @@ admin.
 - On a PostgreSQL-backed install the Quark refuses: albums and favorites are in the operator's database backups.
 - **Restore albums and favorites** is offered only on a drive with the **Backup drive** role, and only to an admin
   (JN-SD-010). It is disabled while any backup runs.
+
+---
+
+### JN-SD-021: Import photos from a camera card
+
+**Preconditions:** The caller is an admin. A camera's SD card, in a card reader, or a camera in mass-storage mode is
+plugged into the Quark and mounted. It has a `DCIM` folder at the top. Some of its photos may already be on the
+Quark.
+
+**Steps:**
+
+1. Plug the card in. The notification bell shows **Camera card connected**: "It holds 214 photos and 6 videos.
+   Open Storage to import them."
+2. Tap the notification, or navigate to `/system/storage`, and tap **Import photos** on the card.
+3. The dialog, **Import from** the card's name, says what the card holds and offers the folder the last import
+   used, **Camera imports** on built-in storage the first time. Choose another drive from the menu, or tap
+   **Change folder** to pick a folder.
+4. Optionally tick **Eject the card when done**, then tap **Import**.
+
+**Expected result:**
+
+- A message says the import started and where its summary goes. The import runs as a job: the jobs badge shows
+  its progress, and it can be canceled there.
+- Each photo and video is copied into `<folder>/<YYYY>/<YYYY-MM-DD>/`, by the day its EXIF says it was taken, or
+  by its file date when it has none, as a video does.
+- A photo already on the Quark, by content rather than name, is skipped, so a renamed copy is skipped too. Running
+  the import again copies nothing.
+- A RAW+JPEG pair and a Live Photo's video stay together in one day folder. When a name is taken there, the whole
+  pair gets the same number: `IMG_0001_(1).JPG` and `IMG_0001_(1).CR2`.
+- When it finishes, `Import summary.txt` in the folder says how many were imported, how many were already on the
+  Quark, and names every file that could not be imported and why.
+- The new photos show in Photos and in **Recently added**.
+- With **Eject the card when done**, the card is ejected once the import completes and can be unplugged.
+- The notification goes away once the card is imported, and comes back when new photos are taken on it.
+
+**Notes:**
+
+- The card is never written to: it is read through a read-only view of the whole drive.
+- A USB stick without a `DCIM` folder offers no import and brings no notification.
+- A file lands under its name only once it is whole, so a failed or canceled import leaves no half file.
+- Only one import runs from a card at a time; a second is refused.
+- Cameras that connect over PTP/MTP, not as a drive, are not supported.
+- Admin-only, like every drive action. The notification can be turned off in Settings under **Camera card
+  connected**.

@@ -40,6 +40,7 @@ class StorageDevicesBody extends StatelessWidget {
     this.onRestoreLibrary,
     this.onRestoreFiles,
     this.onEject,
+    this.onImportPhotos,
     this.ejecting = const {},
     this.header,
     this.protection,
@@ -88,6 +89,10 @@ class StorageDevicesBody extends StatelessWidget {
   /// is set; null there means [restoreFilesFrom].
   final ValueChanged<StorageDevice>? onRestoreFiles;
   final ValueChanged<StorageDevice>? onEject;
+
+  /// Imports a camera card's photos (#4186). Drawn only on a drive the Quark
+  /// reports as a camera card; null draws no button.
+  final ValueChanged<StorageDevice>? onImportPhotos;
 
   /// Serials whose eject is in progress.
   final Set<String> ejecting;
@@ -171,6 +176,7 @@ class StorageDevicesBody extends StatelessWidget {
           runs: backupRuns?.runsFor(device.serial) ?? const [],
         );
     final onEject = this.onEject;
+    final onImportPhotos = this.onImportPhotos;
     final onDeleteRun = isBackupRunning ? null : this.onDeleteRun;
     final onSchedule = this.onSchedule;
     for (final device in devices) {
@@ -207,6 +213,9 @@ class StorageDevicesBody extends StatelessWidget {
               ? () => onRestoreFiles(device)
               : null,
           onEject: onEject != null && isUsb ? () => onEject(device) : null,
+          onImportPhotos: onImportPhotos != null && device.cameraCard
+              ? () => onImportPhotos(device)
+              : null,
           isEjecting: ejecting.contains(device.serial),
           isBackupRunning: isBackupRunning,
           dataDrive: isBackupDrive

@@ -33,6 +33,7 @@ class DeviceCard extends StatelessWidget {
     this.onRestoreLibrary,
     this.onRestoreFiles,
     this.onEject,
+    this.onImportPhotos,
     this.isEjecting = false,
     this.isBackupRunning = false,
     this.dataDrive,
@@ -73,6 +74,11 @@ class DeviceCard extends StatelessWidget {
   /// Unmounts a plugged-in drive so it can be unplugged. Shown only for an
   /// enabled external drive, and disabled while a backup runs.
   final VoidCallback? onEject;
+
+  /// Opens the import of this camera card's photos (#4186). Null hides the
+  /// button, keyed `device_card_import_photos_<serial>`; disabled while a
+  /// backup is running.
+  final VoidCallback? onImportPhotos;
 
   /// Whether this drive's eject is in flight.
   final bool isEjecting;
@@ -335,6 +341,15 @@ class DeviceCard extends StatelessWidget {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
+                  if (onImportPhotos != null)
+                    FilledButton.icon(
+                      key: ValueKey(
+                        'device_card_import_photos_${device.serial}',
+                      ),
+                      onPressed: isBackupRunning ? null : onImportPhotos,
+                      icon: const Icon(QuarkIcons.photo_library, size: 16),
+                      label: const Text('Import photos'),
+                    ),
                   if (onSetRole != null)
                     OutlinedButton.icon(
                       onPressed: onSetRole,

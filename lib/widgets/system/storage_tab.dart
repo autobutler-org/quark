@@ -4,11 +4,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/backup_runs_controller.dart';
 import 'package:quark/controllers/backup_schedule_controller.dart';
+import 'package:quark/controllers/file_browser_controller.dart';
 import 'package:quark/controllers/data_protection_controller.dart';
 import 'package:quark/controllers/drive_health_controller.dart';
 import 'package:quark/controllers/restore_chat_controller.dart';
 import 'package:quark/controllers/restore_library_controller.dart';
 import 'package:quark/controllers/restore_vault_controller.dart';
+import 'package:quark/models/camera_card_offer.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/data_protection_service.dart';
@@ -18,9 +20,12 @@ import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/backup_run_label.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
+import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/quark_widget.dart';
 import 'package:quark/widgets/layout/admin_map_card.dart';
+import 'package:quark/widgets/photos/export/export_folder_dialog.dart';
 import 'package:quark/widgets/storage_devices/backup_schedule_dialog.dart';
+import 'package:quark/widgets/storage_devices/camera_import_dialog.dart';
 import 'package:quark/widgets/storage_devices/credentials_dialog.dart';
 import 'package:quark/widgets/storage_devices/delete_backup_run_dialog.dart';
 import 'package:quark/widgets/storage_devices/eject_drive_dialog.dart';
@@ -224,6 +229,70 @@ class _StorageTabState extends State<StorageTab>
       showMessage(context, Errors.message(e, 'eject the drive'));
     } finally {
       if (mounted) setState(() => _ejecting.remove(device.serial));
+    }
+  }
+
+  /// Asks where the camera card [device]'s photos go, then starts the
+  /// import (#4186). The jobs badge follows it from there.
+  Future<void> _importPhotos(StorageDevice device) async {
+    final CameraCardOffer offer;
+    try {
+      offer = await StorageService.getCameraCard(device.serial);
+    } catch (e) {
+      if (mounted) showMessage(context, Errors.message(e, 'read the card'));
+      return;
+    }
+    if (!mounted) return;
+    if (offer.activeJobId != 0) {
+      showMessage(context, 'Photos are already being imported from this card.');
+      return;
+    }
+    final drives = <CameraImportDrive>[
+      for (final d in _devices ?? const <StorageDevice>[])
+        if (d.isEnabled &&
+            !d.cameraCard &&
+            d.role != 'snapshot-backup' &&
+            (d.isInternal || d.serial.isNotEmpty))
+          (serial: d.serial, name: d.isInternal ? 'Built-in storage' : d.name),
+    ];
+    final settings = AppSettings.instance;
+    final choice = await QuarkWidget.showDialog<CameraImportChoice>(
+      context,
+      builder: (ctx) => CameraImportDialog(
+        cardName: device.name,
+        offer: offer,
+        drives: drives,
+        pickFolder: (serial, driveName) => ExportFolderDialog.show(
+          ctx,
+          driveName: driveName,
+          rootPath: serial.isEmpty
+              ? landingPath(
+                  isAdmin: settings.isAdmin.value,
+                  username: settings.username,
+                )
+              : '',
+          listFiles: (path) =>
+              const FileBrowserController().fetchDeviceFiles(path, serial),
+          selectLabel: 'Choose this folder',
+        ),
+      ),
+    );
+    if (choice == null || !mounted) return;
+    try {
+      await StorageService.startCameraImport(
+        deviceSerial: device.serial,
+        destinationSerial: choice.serial,
+        destinationPath: choice.path,
+        eject: choice.eject,
+      );
+      if (!mounted) return;
+      showMessage(
+        context,
+        'Importing from ${device.name}. A summary is saved in '
+        '${choice.path.isEmpty ? 'the top folder' : choice.path} when it is done.',
+      );
+    } catch (e) {
+      if (mounted) showMessage(context, Errors.message(e, 'start the import'));
     }
   }
 
@@ -703,6 +772,7 @@ class _StorageTabState extends State<StorageTab>
           onRestoreChat: isAdmin ? _restoreChat : null,
           onRestoreLibrary: isAdmin ? _restoreLibrary : null,
           onEject: isAdmin ? _ejectDevice : null,
+          onImportPhotos: isAdmin ? _importPhotos : null,
           ejecting: _ejecting,
           backupRuns: isAdmin ? _runs : null,
           onDeleteRun: isAdmin ? _deleteRun : null,

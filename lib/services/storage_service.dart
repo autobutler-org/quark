@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:quark/models/camera_card_offer.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_secret.dart';
 import 'package:quark/services/authenticated_service.dart';
@@ -124,6 +125,7 @@ class StorageDevice {
     this.health,
     this.activeBackupJobId,
     this.needsRestart = false,
+    this.cameraCard = false,
   });
 
   factory StorageDevice.fromJson(Map<String, dynamic> json) {
@@ -153,6 +155,7 @@ class StorageDevice {
       health: _driveHealth(json),
       activeBackupJobId: json['activeBackupJobId'] as String?,
       needsRestart: json['needsRestart'] as bool? ?? false,
+      cameraCard: json['cameraCard'] as bool? ?? false,
     );
   }
 
@@ -187,6 +190,10 @@ class StorageDevice {
   /// it has no device node, as for a drive plugged into a container after the
   /// container started (#4018). Such a drive offers no Mount.
   final bool needsRestart;
+
+  /// Whether this is a camera card: a mounted USB drive with a DCIM folder,
+  /// whose photos the storage page offers to import (#4186).
+  final bool cameraCard;
 
   /// Whether this device is detected but not yet mounted.
   bool get isUnmounted => !isInternal && mountPoint.isEmpty;
@@ -300,6 +307,53 @@ class StorageService with AuthenticatedService {
     final response = await instance.authenticatedDelete(uri);
     throwUnlessOk(response, 'Unmount failed');
     invalidateDeviceCache();
+  }
+
+  /// What the camera card [deviceSerial] offers to import: what its DCIM
+  /// folder holds, whether it was imported already, and where the last
+  /// import went (#4186). Admin-only on the Quark.
+  ///
+  /// api: GET /api/v0/storage/devices/camera-card
+  static Future<CameraCardOffer> getCameraCard(String deviceSerial) async {
+    final uri = apiBaseUri.replace(
+      path: '/api/v0/storage/devices/camera-card',
+      queryParameters: {'deviceSerial': deviceSerial},
+    );
+    final response = await instance.authenticatedGet(uri);
+    throwUnlessOk(response, 'read the camera card', clientErrorsOnly: true);
+    return CameraCardOffer.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  /// Starts importing the camera card [deviceSerial] into
+  /// [destinationPath] on [destinationSerial] ("" is built-in storage) and
+  /// returns the camera-import job's id. With [eject] the Quark ejects the
+  /// card once the import completes.
+  ///
+  /// api: POST /api/v0/storage/devices/camera-card/import
+  static Future<int> startCameraImport({
+    required String deviceSerial,
+    required String destinationSerial,
+    required String destinationPath,
+    required bool eject,
+  }) async {
+    final uri = apiBaseUri.resolve(
+      '/api/v0/storage/devices/camera-card/import',
+    );
+    final response = await instance.authenticatedPost(
+      uri,
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'deviceSerial': deviceSerial,
+        'destinationSerial': destinationSerial,
+        'destinationPath': destinationPath,
+        'eject': eject,
+      }),
+    );
+    throwUnlessOk(response, 'start the import', clientErrorsOnly: true);
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    return (data['jobId'] as num).toInt();
   }
 
   /// api: PUT /api/v0/storage/devices/role

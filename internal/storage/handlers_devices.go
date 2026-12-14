@@ -3,6 +3,7 @@ package storage
 import (
 	"errors"
 	"github.com/autobutler-org/quark/internal/apiutil"
+	"github.com/autobutler-org/quark/internal/camera"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deviceutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -19,6 +20,11 @@ func (r *router) listDeviceStatuses(c *gin.Context) *serverutil.Response {
 	})
 	if err != nil {
 		return serverutil.InternalServerError(err)
+	}
+	for _, status := range result.Statuses {
+		if status.UsbInfo != nil && status.IsEnabled {
+			status.CameraCard = camera.IsCameraCard(c.Request.Context(), r.deps.VFSRegistry, status.UsbInfo.GetSerial())
+		}
 	}
 
 	return serverutil.Ok().WithData(gin.H{

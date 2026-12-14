@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:quark/models/app_notification.dart';
+import 'package:quark/models/job.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/notifications_service.dart';
@@ -130,12 +131,21 @@ class NotificationsController extends ChangeNotifier {
   void _onEvent(FileEvent event) {
     // A completed backup clears the backup reminders. An account change can
     // make this user an admin or stop them being one, and only admins get
-    // them. A resync means the socket dropped events.
-    if (const {
-      'backup_completed',
-      'account_changed',
-      'resync',
-    }.contains(event.kind)) {
+    // them. A drive plugged in or removed brings or clears a camera card's
+    // notification, and so does a camera import finishing. A resync means
+    // the socket dropped events.
+    final data = event.data;
+    final cameraImportDone =
+        event.kind == 'job_completed' &&
+        data is Map &&
+        data['kind'] == JobKinds.cameraImport;
+    if (cameraImportDone ||
+        const {
+          'backup_completed',
+          'account_changed',
+          'devices_changed',
+          'resync',
+        }.contains(event.kind)) {
       _refetch();
     }
   }

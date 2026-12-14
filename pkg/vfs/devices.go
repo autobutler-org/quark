@@ -42,13 +42,19 @@ func syncDeviceNamespaces(params SyncDeviceNamespacesParams) (SyncDeviceNamespac
 		}
 	}
 
+	// Each attached device has a files namespace and a device-root one
+	// (#4186); registered is the IDs the registry already holds.
+	registered := make(map[string]bool)
 	for _, ns := range params.Registry.List("") {
 		serial, ok := deviceNamespaceSerial(ns.ID)
+		if !ok {
+			serial, ok = deviceRootNamespaceSerial(ns.ID)
+		}
 		if !ok {
 			continue
 		}
 		if _, still := attached[serial]; still {
-			delete(attached, serial)
+			registered[ns.ID] = true
 			continue
 		}
 		params.Registry.Unregister(ns.ID)
@@ -58,22 +64,32 @@ func syncDeviceNamespaces(params SyncDeviceNamespacesParams) (SyncDeviceNamespac
 	// Register in device order so the result reads the way the devices do.
 	for _, d := range devices {
 		serial := rootSerial(d)
-		if _, missing := attached[serial]; !missing {
+		if _, ok := attached[serial]; !ok {
 			continue
 		}
 		delete(attached, serial)
-		id := FilesNamespace(serial)
-		err := params.Registry.Register(Namespace{
-			ID:          id,
-			MountPath:   d.MountPoint,
-			Description: "Storage device " + d.Name,
-		}, NewDeviceStorageServiceVFS(params.Storage, serial))
-		// A concurrent sync got there first; the namespace is what we wanted.
-		if err != nil && !errors.Is(err, ErrNamespaceConflict) {
-			return result, err
-		}
-		if err == nil {
-			result.Registered = append(result.Registered, id)
+		for _, ns := range []struct {
+			id   string
+			impl VFS
+		}{
+			{FilesNamespace(serial), NewDeviceStorageServiceVFS(params.Storage, serial)},
+			{DeviceRootNamespace(serial), NewDeviceRootVFS(params.Storage, serial)},
+		} {
+			if registered[ns.id] {
+				continue
+			}
+			err := params.Registry.Register(Namespace{
+				ID:          ns.id,
+				MountPath:   d.MountPoint,
+				Description: "Storage device " + d.Name,
+			}, ns.impl)
+			// A concurrent sync got there first; the namespace is what we wanted.
+			if err != nil && !errors.Is(err, ErrNamespaceConflict) {
+				return result, err
+			}
+			if err == nil {
+				result.Registered = append(result.Registered, ns.id)
+			}
 		}
 	}
 	return result, nil
