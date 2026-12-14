@@ -22,6 +22,13 @@ class PlayerControls extends StatelessWidget {
   final ValueChanged<double>? onTrimStartChanged;
   final ValueChanged<double>? onTrimEndChanged;
 
+  /// Opens the subtitle choices. Null leaves the subtitle button out, for a
+  /// video with no file on the Quark to find subtitles beside.
+  final VoidCallback? onSubtitles;
+
+  /// Whether a subtitle track is on, which fills the subtitle button.
+  final bool subtitlesOn;
+
   const PlayerControls({
     super.key,
     required this.controller,
@@ -33,6 +40,8 @@ class PlayerControls extends StatelessWidget {
     this.trimEnd = 1.0,
     this.onTrimStartChanged,
     this.onTrimEndChanged,
+    this.onSubtitles,
+    this.subtitlesOn = false,
   });
 
   Future<void> _seekBy(Duration delta) async {
@@ -181,6 +190,21 @@ class PlayerControls extends StatelessWidget {
                       },
                       textStyle: const TextStyle(color: Colors.white),
                     ),
+                    if (onSubtitles case final onSubtitles?)
+                      IconButton(
+                        key: const ValueKey('video_subtitles_button'),
+                        tooltip: 'Subtitles',
+                        onPressed: () {
+                          onInteraction();
+                          onSubtitles();
+                        },
+                        icon: Icon(
+                          subtitlesOn
+                              ? QuarkIcons.subtitles
+                              : QuarkIcons.subtitles_off,
+                          color: Colors.white,
+                        ),
+                      ),
                     IconButton(
                       tooltip: isFullscreen
                           ? 'Exit full screen'

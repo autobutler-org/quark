@@ -6,6 +6,7 @@ import 'package:quark/utils/file_kind.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark/widgets/layout/file_viewer_chrome.dart';
 import 'package:quark/controllers/jobs_controller.dart';
+import 'package:quark/controllers/subtitle_controller.dart';
 import 'package:quark/controllers/trim_controller.dart';
 import 'package:quark/controllers/video_playback_controller.dart';
 import 'package:quark/services/playback_position_service.dart';
@@ -55,6 +56,10 @@ class VideoViewerPage extends StatefulWidget {
   /// Where the trim's job is followed; null is [JobsController.instance].
   final JobsController? jobs;
 
+  /// Builds the subtitles of the video the URL names: the files beside it
+  /// and the account's choices.
+  final CreateSubtitles createSubtitles;
+
   const VideoViewerPage({
     super.key,
     required this.url,
@@ -68,6 +73,7 @@ class VideoViewerPage extends StatefulWidget {
     this.transcodeVideo = FilesService.transcodeVideo,
     this.trimVideo = FilesService.trimVideo,
     this.jobs,
+    this.createSubtitles = subtitlesFromQuark,
   });
 
   @override
@@ -79,6 +85,8 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
   LocalMediaProxy? _proxy;
   // Resume position and watched state; null when the URL names no file.
   VideoPlaybackController? _playback;
+  // The subtitle files beside the video; null when the URL names no file.
+  SubtitleController? _subtitles;
   bool _loading = true;
   String? _errorMessage;
   bool _isUnsupportedFormat = false;
@@ -219,6 +227,7 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
         save: widget.savePlayback,
         setWatched: widget.setPlaybackWatched,
       );
+      _subtitles = widget.createSubtitles(relPath, params['serial'])..load();
     }
     _initializePlayer();
   }
@@ -344,6 +353,7 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
     // player goes. The request outlives the page, its reply is dropped.
     _playback?.flush();
     _playback?.dispose();
+    _subtitles?.dispose();
     _controller?.dispose();
     _controller = null;
     _proxy?.close();
@@ -365,7 +375,8 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
 
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => FullscreenVideoPage(controller: controller),
+        builder: (_) =>
+            FullscreenVideoPage(controller: controller, subtitles: _subtitles),
       ),
     );
 
@@ -642,6 +653,7 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
                 trimEnd: _trimEnd,
                 onTrimStartChanged: (v) => setState(() => _trimStart = v),
                 onTrimEndChanged: (v) => setState(() => _trimEnd = v),
+                subtitles: _subtitles,
               )
             : const SizedBox.shrink(),
       ),

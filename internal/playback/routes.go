@@ -10,6 +10,8 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
+	"net/http"
+	"path"
 )
 
 // Deps holds the dependencies required by the playback router.
@@ -34,6 +36,28 @@ var routeOps = map[string]serverutil.OperationSpec{
 		},
 		Response: State{},
 		Errors:   []int{400, 404, 500},
+	},
+	"GET /playback/subtitles": {
+		Summary:     "List the subtitle files beside a video",
+		Description: "Returns the subtitle files (.srt, .vtt, .ass, .ssa) in the video's folder whose names start with the video's name without its extension, alone or followed by a dot (Movie.srt, Movie.en.srt and Movie.forced.en.vtt for Movie.mkv), in name order. language is the language the name carries as an ISO 639-1 code where there is one (en, eng and english are all en; pt-br keeps its region), left out when it carries none. forced and hearingImpaired come from forced, sdh, cc and, after a language, hi in the name; label is the rest of the name's tags. Files the caller cannot read are left out. Subtitles inside the video file are not listed. Needs read access on the video.",
+		Tags:        []string{"playback"},
+		Params: []serverutil.ParamSpec{
+			{Name: "relPath", In: "query", Required: true, Description: "Files-relative path of the video"},
+			{Name: "deviceSerial", In: "query", Description: "Device serial number; empty for the internal drive"},
+		},
+		Response: []Subtitle{},
+		Errors:   []int{400, 404, 500},
+	},
+	"GET /playback/subtitles/file": {
+		Summary:     "Stream a subtitle file",
+		Description: "Streams one subtitle file as it is stored, with range support: text/vtt for .vtt and text/plain for .srt, .ass and .ssa, with no charset, since the file says nothing of its encoding. A path that is not a subtitle file is refused with 400. Needs read access on the file.",
+		Tags:        []string{"playback"},
+		Params: []serverutil.ParamSpec{
+			{Name: "relPath", In: "query", Required: true, Description: "Files-relative path of the subtitle file, as GET /playback/subtitles lists it"},
+			{Name: "deviceSerial", In: "query", Description: "Device serial number; empty for the internal drive"},
+		},
+		ResponseType: "text/plain",
+		Errors:       []int{400, 404, 500},
 	},
 	"GET /playback/in-progress": {
 		Summary:     "List the videos the caller has started and not finished",
@@ -75,6 +99,8 @@ func (r *router) Routes() []*serverutil.Route {
 	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/playback", r.getPlayback),
 		serverutil.ApiRoute("GET", "/playback/in-progress", r.listInProgress),
+		serverutil.ApiRoute("GET", "/playback/subtitles", r.listSubtitles),
+		serverutil.ApiRoute("GET", "/playback/subtitles/file", r.serveSubtitle),
 		serverutil.ApiRoute("PUT", "/playback", r.savePlayback),
 		serverutil.ApiRoute("PUT", "/playback/watched", r.setWatched),
 	}, routeOps)
@@ -83,6 +109,9 @@ func (r *router) Routes() []*serverutil.Route {
 // target is the video a request names, once the caller is known to be able to
 // read it and it is known to exist.
 type target struct {
+	access       accessutil.Access
+	fsys         vfs.VFS
+	info         vfs.FileInfo
 	queries      db.Querier
 	userID       int64
 	deviceSerial string
@@ -106,6 +135,12 @@ type setWatchedRequest struct {
 // that it is a file on that device, so nobody stores state against a path
 // that holds nothing. A non-nil response is the refusal to send.
 func (r *router) resolveTarget(c *gin.Context, deviceSerial, relPath string) (target, *serverutil.Response) {
+	return r.resolveFile(c, deviceSerial, relPath, apiutil.ErrVideoNotFound)
+}
+
+// resolveFile is resolveTarget answering notFound for a file that is absent
+// or that the caller may not read.
+func (r *router) resolveFile(c *gin.Context, deviceSerial, relPath string, notFound error) (target, *serverutil.Response) {
 	if relPath == "" {
 		return target{}, serverutil.BadRequest(errors.New("relPath is required"))
 	}
@@ -113,13 +148,13 @@ func (r *router) resolveTarget(c *gin.Context, deviceSerial, relPath string) (ta
 	if resp != nil {
 		return target{}, resp
 	}
-	if resp := apiutil.CheckAccess(access, deviceSerial, relPath, accessutil.Read, apiutil.ErrVideoNotFound); resp != nil {
+	if resp := apiutil.CheckAccess(access, deviceSerial, relPath, accessutil.Read, notFound); resp != nil {
 		return target{}, resp
 	}
 	fsys, err := files.FilesVFS(r.deps.VFSRegistry, deviceSerial)
 	var noDevice *files.NotFoundError
 	if errors.As(err, &noDevice) {
-		return target{}, serverutil.NotFound(apiutil.ErrVideoNotFound)
+		return target{}, serverutil.NotFound(notFound)
 	}
 	if err != nil {
 		return target{}, serverutil.InternalServerError(err)
@@ -128,12 +163,15 @@ func (r *router) resolveTarget(c *gin.Context, deviceSerial, relPath string) (ta
 	// A path that climbs out of the files directory is refused by the
 	// namespace, and names nothing the caller could play either.
 	if errors.Is(err, vfs.ErrNotFound) || errors.Is(err, vfs.ErrPermissionDenied) || (err == nil && info.IsDir) {
-		return target{}, serverutil.NotFound(apiutil.ErrVideoNotFound)
+		return target{}, serverutil.NotFound(notFound)
 	}
 	if err != nil {
 		return target{}, serverutil.InternalServerError(err)
 	}
 	return target{
+		access:       access,
+		fsys:         fsys,
+		info:         info,
 		queries:      r.deps.Database.Queries,
 		userID:       access.Principal().UserID,
 		deviceSerial: deviceSerial,
@@ -250,4 +288,61 @@ func (r *router) listInProgress(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 	return serverutil.Ok().WithData(entries)
+}
+
+func (r *router) listSubtitles(c *gin.Context) *serverutil.Response {
+	t, refusal := r.resolveTarget(c, c.Query("deviceSerial"), c.Query("relPath"))
+	if refusal != nil {
+		return refusal
+	}
+	video := accessutil.Canonical(t.relPath)
+	dir := path.Dir(video)
+	if dir == "." {
+		dir = ""
+	}
+	entries, err := t.fsys.List(c.Request.Context(), dir, &vfs.ListFilter{SkipFolderSizes: true})
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	readable := []Subtitle{}
+	for _, subtitle := range Sidecars(dir, path.Base(video), entries) {
+		if t.access.Check(t.deviceSerial, subtitle.RelPath, accessutil.Read).Readable {
+			readable = append(readable, subtitle)
+		}
+	}
+	return serverutil.Ok().WithData(readable)
+}
+
+// errSubtitleNotFound is answered when a subtitle file is absent or
+// unreadable by the caller.
+var errSubtitleNotFound = errors.New("subtitle file not found")
+
+func (r *router) serveSubtitle(c *gin.Context) *serverutil.Response {
+	relPath := c.Query("relPath")
+	format, ok := SubtitleFormat(relPath)
+	if relPath != "" && !ok {
+		return serverutil.BadRequest(errors.New("relPath is not a subtitle file"))
+	}
+	t, refusal := r.resolveFile(c, c.Query("deviceSerial"), relPath, errSubtitleNotFound)
+	if refusal != nil {
+		return refusal
+	}
+	file, err := t.fsys.Open(c.Request.Context(), t.relPath)
+	if errors.Is(err, vfs.ErrNotFound) {
+		return serverutil.NotFound(errSubtitleNotFound)
+	}
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	defer file.Close()
+	contentType := "text/plain"
+	if format == "vtt" {
+		contentType = "text/vtt"
+	}
+	// Set before ServeContent, which would otherwise sniff one and add a
+	// charset the file never declared.
+	c.Header("Content-Type", contentType)
+	c.Header("X-Content-Type-Options", "nosniff")
+	http.ServeContent(c.Writer, c.Request, t.info.Name, t.info.ModTime, file)
+	return nil
 }

@@ -6964,6 +6964,85 @@ final List<GalleryEntry> registry = [
   ),
 
   GalleryEntry(
+    name: 'SubtitleOverlay',
+    group: 'Video',
+    build: (context, log) => Column(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 16,
+      children: [
+        for (final appearance in const [
+          SubtitleAppearance(),
+          SubtitleAppearance(
+            size: SubtitleSize.large,
+            color: SubtitleColor.yellow,
+            edge: SubtitleEdge.box,
+          ),
+        ])
+          SizedBox(
+            height: 180,
+            child: ColoredBox(
+              color: const Color(0xFF334455),
+              child: SubtitleOverlay(
+                cues: const [
+                  SubtitleCue(
+                    start: Duration.zero,
+                    end: Duration(seconds: 5),
+                    text:
+                        'Where did you leave the keys?\nOn the hook, as always.',
+                  ),
+                ],
+                position: const Duration(seconds: 1),
+                appearance: appearance,
+              ),
+            ),
+          ),
+      ],
+    ),
+  ),
+
+  GalleryEntry(
+    name: 'SubtitleSettingsPanel',
+    group: 'Video',
+    build: (context, log) {
+      String? selected = 'en';
+      var appearance = const SubtitleAppearance();
+      return StatefulBuilder(
+        builder: (context, setState) => SizedBox(
+          height: 560,
+          child: SubtitleSettingsPanel(
+            tracks: const [
+              SubtitleTrackOption(id: 'en', label: 'English'),
+              SubtitleTrackOption(
+                id: 'en-forced',
+                label: 'English',
+                detail: 'Forced · Heist.forced.en.srt',
+              ),
+              SubtitleTrackOption(
+                id: 'pt-br',
+                label: 'Portuguese (BR)',
+                detail: 'Heist.pt-BR.ass',
+              ),
+            ],
+            selectedId: selected,
+            appearance: appearance,
+            onTrackSelected: (id) {
+              log('SubtitleSettingsPanel.onTrackSelected($id)');
+              setState(() => selected = id);
+            },
+            onAppearanceChanged: (value) {
+              log(
+                'SubtitleSettingsPanel.onAppearanceChanged('
+                '${value.size.name}, ${value.color.name}, ${value.edge.name})',
+              );
+              setState(() => appearance = value);
+            },
+          ),
+        ),
+      );
+    },
+  ),
+
+  GalleryEntry(
     name: 'VaultPasswordForm',
     group: 'Vault',
     build: (context, log) => SizedBox(

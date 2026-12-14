@@ -485,6 +485,9 @@ lib/widgets/
                                 shows its snack bar; the viewer and Files share it
     transcode_dialog_host.dart  hosts TranscodeDialog around an injected
                                 formats loader
+    subtitle_sheet.dart         hosts SubtitleSettingsPanel in a bottom sheet
+                                over a SubtitleController, and shows a snack
+                                bar when a pick fails (#4710)
   content_result_tile.dart      one docs/sheets/slides content search hit; pushes the
                                 editor its extension names
   doc_sheet_body.dart           the Docs or Sheets list and content search
