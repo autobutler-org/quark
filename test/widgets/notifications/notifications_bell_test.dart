@@ -73,7 +73,7 @@ void main() {
       served = [
         AppNotification(
           type: NotificationType.backupStale,
-          link: '/system/storage',
+          link: '/admin/storage',
           lastBackupAt: staleAt,
         ),
       ];
@@ -108,7 +108,7 @@ void main() {
         find.byKey(const ValueKey('notification_tile_backup_stale')),
       );
       await tester.pumpAndSettle();
-      expect(routes, ['/system/storage']);
+      expect(routes, ['/admin/storage']);
       expect(
         find.byKey(const ValueKey('notification_tile_backup_stale')),
         findsNothing,

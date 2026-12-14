@@ -209,7 +209,7 @@ account on this Quark.
 
 - A **Request sent** state explains that an admin of this Quark needs to approve the request.
 - **Back to sign in** returns to `/login`.
-- The request appears on an admin's System › People tab.
+- The request appears on an admin's Quark admin › People tab.
 
 **Notes:**
 

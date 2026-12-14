@@ -31,8 +31,8 @@ const (
 const BackupStaleAfter = 30 * 24 * time.Hour
 
 // BackupLink is the app route a backup or camera card notification opens: the
-// System page's Storage tab, where a snapshot backup or an import is started.
-const BackupLink = "/system/storage"
+// Quark admin page's Storage tab, where a snapshot backup or an import is started.
+const BackupLink = "/admin/storage"
 
 // Types returns every notification type.
 func Types() []Type {

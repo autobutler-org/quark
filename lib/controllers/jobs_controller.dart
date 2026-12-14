@@ -29,7 +29,7 @@ class JobAnnouncement {
 
 /// The jobs on the Quark, for the whole app session.
 ///
-/// One instance, [instance], feeds the System page's Jobs tab and the finish announcements,
+/// One instance, [instance], feeds the Quark admin page's Jobs tab and the finish announcements,
 /// so both read the same list and a single events subscription. The list is
 /// fetched again on every terminal `job_*` event rather than trusted to the
 /// event stream, which drops events when a subscriber lags.
@@ -234,7 +234,7 @@ class JobsController extends ChangeNotifier {
         return JobAnnouncement(
           Errors.jobFailed(action: action, name: job.name),
           actionLabel: 'View',
-          route: AppRoutes.systemTab(SystemTab.jobs),
+          route: AppRoutes.adminTab(AdminTab.jobs),
         );
       default:
         return null;

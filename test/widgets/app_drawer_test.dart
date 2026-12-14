@@ -83,7 +83,7 @@ void main() {
       QuarkDrawerSection.sheets,
       QuarkDrawerSection.books,
       QuarkDrawerSection.chat,
-      QuarkDrawerSection.system,
+      QuarkDrawerSection.admin,
       QuarkDrawerSection.vault,
       QuarkDrawerSection.settings,
     ]) {
@@ -159,9 +159,9 @@ void main() {
       top(tester, 'drawer_group_manage'),
       greaterThan(top(tester, 'drawer_vault')),
     );
-    // #4152: people are a tab of System now, with no row of their own.
+    // #4152: people are a tab of Quark admin now, with no row of their own.
     expect(find.byKey(const ValueKey('drawer_users')), findsNothing);
-    for (final key in ['drawer_system', 'drawer_settings']) {
+    for (final key in ['drawer_admin', 'drawer_settings']) {
       expect(
         top(tester, key),
         greaterThan(top(tester, 'drawer_group_manage')),
@@ -170,15 +170,15 @@ void main() {
     }
   });
 
-  testWidgets('a non-admin keeps the Manage group without System', (
+  testWidgets('a non-admin keeps the Manage group without Quark admin', (
     tester,
   ) async {
     await pumpDrawer(tester);
 
     expect(find.text('Manage'), findsOneWidget);
     expect(find.byKey(const ValueKey('drawer_users')), findsNothing);
-    // #4151: System (Health and Storage) is admin-only.
-    expect(find.byKey(const ValueKey('drawer_system')), findsNothing);
+    // #4151: Quark admin (Health and Storage) is admin-only.
+    expect(find.byKey(const ValueKey('drawer_admin')), findsNothing);
     expect(
       top(tester, 'drawer_group_manage'),
       greaterThan(top(tester, 'drawer_books')),
@@ -193,16 +193,16 @@ void main() {
     tester,
   ) async {
     await pumpDrawer(tester);
-    expect(find.byKey(const ValueKey('drawer_system')), findsNothing);
+    expect(find.byKey(const ValueKey('drawer_admin')), findsNothing);
 
     settings.isAdmin.value = true;
     await tester.pump();
-    expect(find.byKey(const ValueKey('drawer_system')), findsOneWidget);
+    expect(find.byKey(const ValueKey('drawer_admin')), findsOneWidget);
 
-    // A demoted admin loses System without signing out.
+    // A demoted admin loses Quark admin without signing out.
     settings.isAdmin.value = false;
     await tester.pump();
-    expect(find.byKey(const ValueKey('drawer_system')), findsNothing);
+    expect(find.byKey(const ValueKey('drawer_admin')), findsNothing);
   });
 
   testWidgets('a row goes to its page', (tester) async {

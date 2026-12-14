@@ -368,7 +368,7 @@ class AppSettings {
   /// current like [userId]; false without a session.
   final ValueNotifier<bool> shortRecoveryPhrase = ValueNotifier(false);
 
-  /// The current [activeHost]'s beta feature flags (#2542). System's
+  /// The current [activeHost]'s beta feature flags (#2542). Quark admin's
   /// Maintenance tab lists them. Kept current by `FeatureFlagsService.refresh` whenever
   /// [isAdmin] is, and when an admin flips one.
   final ValueNotifier<List<FeatureFlag>> featureFlags = ValueNotifier(const []);

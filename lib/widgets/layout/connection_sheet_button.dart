@@ -19,7 +19,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// how to [onNavigate]. While remote access is paused on this phone the
 /// pill reads Paused (#2876).
 ///
-/// The sheet's settings link opens the Quark's remote access, on System ›
+/// The sheet's settings link opens the Quark's remote access, on Quark admin ›
 /// Network, for an admin, and this device's own, on Settings › General, for
 /// anyone else (#4152).
 ///
@@ -100,7 +100,7 @@ class ConnectionSheetButton extends StatelessWidget {
         Navigator.of(sheetContext).pop();
         onNavigate(
           AppSettings.instance.isAdmin.value
-              ? AppRoutes.systemTab(SystemTab.network)
+              ? AppRoutes.adminTab(AdminTab.network)
               : AppRoutes.settingsTab(SettingsTab.general),
         );
       },

@@ -1,13 +1,11 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:quark/widgets/layout/admin_map_card.dart';
 import 'package:quark/widgets/settings/hostname_section.dart';
 import 'package:quark/widgets/settings/ssh_access_section.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The content of System's Network tab (#4152), which was Settings' Network
-/// tab (#2350): the Quark's remote access, the connected devices, and, for
-/// an admin, the [AdminMapCard] (#2484), the device name (#2344) and SSH
-/// access. This device's own remote access moved to Settings › General.
+/// The content of Quark admin's Network tab (#4152), which was Settings'
+/// Network tab (#2350): the Quark's remote access, the connected devices,
+/// and, for an admin, the device name (#2344) and SSH access. This device's own remote access moved to Settings › General.
 ///
 /// The tab loads the data and builds [remoteAccess] and [connectedDevices];
 /// this lays them out and says what is missing while no Quark is set.
@@ -45,12 +43,6 @@ class SettingsNetworkTab extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       children: [
         if (header != null) ...[header!, const SizedBox(height: 24)],
-        // Clients, people, disks and folder access each live on their own
-        // page; this says which (#2484).
-        if (isAdmin) ...[
-          const AdminMapCard(here: AdminMapStop.clients),
-          const SizedBox(height: 24),
-        ],
         if (hasHost) ...[
           QuarkSection(title: 'Remote access', child: remoteAccess),
           const SizedBox(height: 24),

@@ -19,7 +19,7 @@ typedef CreateUserFn =
       required String password,
     });
 
-/// State behind System › People (#1662, #4152): the accounts and pending requests on
+/// State behind Quark admin › People (#1662, #4152): the accounts and pending requests on
 /// the Quark, whether it takes requests, creating an account, and the admin
 /// actions on one account at a time.
 ///

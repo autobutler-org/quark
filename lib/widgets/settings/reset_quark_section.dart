@@ -7,7 +7,7 @@ import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The admin's **Reset this Quark** entry, in a danger-tinted box at the end
-/// of System › Maintenance (#4151, #4152).
+/// of Quark admin › Maintenance (#4151, #4152).
 ///
 /// It sat on Account and data beside Delete account, which told an admin the
 /// wrong blast radius: deleting removes one account, resetting wipes the

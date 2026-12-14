@@ -52,7 +52,7 @@ Future<void> convertVideo(
         label: 'View',
         onPressed: () {
           if (!context.mounted) return;
-          context.go(AppRoutes.systemTab(SystemTab.jobs));
+          context.go(AppRoutes.adminTab(AdminTab.jobs));
         },
       ),
     );

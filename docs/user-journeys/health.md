@@ -1,6 +1,6 @@
 # Health Journeys
 
-Covers the System page's Health tab (`/system/health`) — system metrics and status for the quark device.
+Covers the Quark admin page's Health tab (`/admin/health`) — system metrics and status for the quark device.
 
 ---
 
@@ -10,7 +10,7 @@ Covers the System page's Health tab (`/system/health`) — system metrics and st
 
 **Steps:**
 
-1. Navigate to `/system/health`.
+1. Navigate to `/admin/health`.
 
 **Expected result:**
 
@@ -19,17 +19,22 @@ Covers the System page's Health tab (`/system/health`) — system metrics and st
 
 **Notes:**
 
-- **System** in the drawer opens `/system`, which lands on this tab. The old `/health` address redirects here.
-- The System page has six tabs, in this order: **Health**, **People**, **Storage**, **Network**, **Maintenance** and
+- **Quark admin** in the drawer opens `/admin`, which lands on this tab. The old `/health` address redirects here.
+- The page was called System until #4213. Old `/system` links still work: `/system` opens this tab, and
+  `/system/<tab>` opens the same tab under `/admin` in one step, keeping the rest of the address.
+- Under the bar, one line reads "Everything here changes the Quark for the whole household. Your own settings are
+  under Settings." It shows on every tab. The drawer row has its own icon, a shield with a gear, not the chip that
+  System used.
+- The Quark admin page has six tabs, in this order: **Health**, **People**, **Storage**, **Network**, **Maintenance** and
   **Jobs** (#4152). On a phone the tab row scrolls sideways and keeps the open tab in view.
-- Admins only (#4151). Other accounts get no **System** row in the drawer, and a link here lands them in Files
+- Admins only (#4151). Other accounts get no **Quark admin** row in the drawer, and a link here lands them in Files
   with the note "Only an admin can open that page." shown.
 
 ---
 
 ### JN-HE-002: Auto-refresh health metrics
 
-**Preconditions:** User is on `/system/health`.
+**Preconditions:** User is on `/admin/health`.
 
 **Steps:**
 
@@ -48,7 +53,7 @@ Covers the System page's Health tab (`/system/health`) — system metrics and st
 
 ### JN-HE-003: Manually refresh health metrics
 
-**Preconditions:** User is on `/system/health`.
+**Preconditions:** User is on `/admin/health`.
 
 **Steps:**
 
@@ -67,7 +72,7 @@ Covers the System page's Health tab (`/system/health`) — system metrics and st
 
 **Steps:**
 
-1. Navigate to `/system/health`.
+1. Navigate to `/admin/health`.
 
 **Expected result:**
 
@@ -82,7 +87,7 @@ Covers the System page's Health tab (`/system/health`) — system metrics and st
 
 **Steps:**
 
-1. Navigate to `/system/health`.
+1. Navigate to `/admin/health`.
 
 **Expected result:**
 

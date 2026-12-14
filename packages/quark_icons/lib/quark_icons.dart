@@ -674,6 +674,10 @@ class QuarkIcons {
   static const IconData lock_open = Icons.lock_open;
   static const IconData lock_outline = Icons.lock_outline;
   static const IconData shield_outlined = Icons.shield_outlined;
+
+  /// Quark admin, the page that looks after the whole Quark (#4213). Outlined.
+  static const IconData admin_panel_settings_outlined =
+      Icons.admin_panel_settings_outlined;
   static const IconData logout = Icons.logout;
   static const IconData person_outline = Icons.person_outline;
   static const IconData group_outlined = Icons.group_outlined;

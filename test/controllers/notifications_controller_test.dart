@@ -9,7 +9,7 @@ import 'package:quark/utils/error_text.dart';
 
 const _due = AppNotification(
   type: NotificationType.backupDue,
-  link: '/system/storage',
+  link: '/admin/storage',
 );
 
 /// #2493: the account's notifications and its per-type switches.

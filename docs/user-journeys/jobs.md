@@ -1,6 +1,6 @@
 # Jobs Journeys
 
-Covers the System page's Jobs tab (`/system/jobs`): long-running work on the Quark, such as video conversions, with
+Covers the Quark admin page's Jobs tab (`/admin/jobs`): long-running work on the Quark, such as video conversions, with
 Cancel and Retry.
 
 ---
@@ -11,18 +11,18 @@ Cancel and Retry.
 
 **Steps:**
 
-1. Tap the jobs badge in the app bar. An admin can also open the drawer, tap **System**, then the **Jobs** tab.
+1. Tap the jobs badge in the app bar. An admin can also open the drawer, tap **Quark admin**, then the **Jobs** tab.
 
 **Expected result:**
 
-- App navigates to `/system/jobs`.
+- App navigates to `/admin/jobs`.
 - Jobs are listed newest first, each with its status and progress.
 - With no jobs, an empty state is shown rather than a blank page.
 
 **Notes:**
 
 - The old `/jobs` address redirects here, with the query kept.
-- Open to every account. System's other tabs are admin-only (#4151, #4152), so a member gets here from the badge,
+- Open to every account. Quark admin's other tabs are admin-only (#4151, #4152), so a member gets here from the badge,
   and sees **Jobs** as the page's only tab.
 - Video conversions, snapshot backups (JN-SD-008) and file restores from a snapshot are listed. A backup also
   shows its progress on the Storage tab.
@@ -35,7 +35,7 @@ Cancel and Retry.
 
 ### JN-JOB-002: Cancel a running job
 
-**Preconditions:** User is on `/system/jobs` with a job queued or running.
+**Preconditions:** User is on `/admin/jobs` with a job queued or running.
 
 **Steps:**
 
@@ -50,7 +50,7 @@ Cancel and Retry.
 
 ### JN-JOB-003: Retry a failed job
 
-**Preconditions:** User is on `/system/jobs` with a failed job.
+**Preconditions:** User is on `/admin/jobs` with a failed job.
 
 **Steps:**
 
@@ -80,7 +80,7 @@ Cancel and Retry.
 
 **Expected result:**
 
-- App navigates to `/system/jobs`.
+- App navigates to `/admin/jobs`.
 
 **Notes:**
 

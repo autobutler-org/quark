@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:quark/pages/system_page.dart';
+import 'package:quark/pages/admin_page.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
@@ -16,8 +16,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 import '../support/tap_target_guidelines.dart' show setViewport;
 import '../support/text_scale.dart';
 
-/// The System page (#2351): the whole Quark as tabs of one page, each at its
-/// own URL. #4152 brought in People, Network and Maintenance from the Users
+/// The Quark admin page (#2351, System until #4213): the whole Quark as tabs
+/// of one page, each at its own URL. #4152 brought in People, Network and Maintenance from the Users
 /// page and Settings; a member is shown only Jobs.
 void main() {
   final settings = AppSettings.instance;
@@ -60,7 +60,7 @@ void main() {
     await clearHosts();
   });
 
-  Future<GoRouter> pumpSystem(
+  Future<GoRouter> pumpAdmin(
     WidgetTester tester,
     String location,
     Size size,
@@ -70,10 +70,10 @@ void main() {
     final r = GoRouter(
       initialLocation: location,
       routes: tabbedRoutes(
-        path: AppRoutes.system,
-        tabs: SystemTab.values,
+        path: AppRoutes.admin,
+        tabs: AdminTab.values,
         builder: (tab, onTabSelected) =>
-            SystemPage(tab: tab, onTabSelected: onTabSelected),
+            AdminPage(tab: tab, onTabSelected: onTabSelected),
       ),
     );
     addTearDown(r.dispose);
@@ -95,14 +95,22 @@ void main() {
     ('narrow', const Size(360, 640)),
     ('wide', const Size(1280, 800)),
   ]) {
-    testWidgets('$name: /system opens on Health under one System bar', (
+    testWidgets('$name: /admin opens on Health under one Quark admin bar', (
       tester,
     ) async {
-      final r = await pumpSystem(tester, AppRoutes.system, size);
+      final r = await pumpAdmin(tester, AppRoutes.admin, size);
 
-      expect(at(r), '/system/health');
-      expect(find.text('System'), findsOneWidget);
-      for (final tab in SystemTab.values) {
+      expect(at(r), '/admin/health');
+      expect(find.text('Quark admin'), findsOneWidget);
+      // One line says whose settings these are (#4213).
+      expect(
+        find.text(
+          'Everything here changes the Quark for the whole household. '
+          'Your own settings are under Settings.',
+        ),
+        findsOneWidget,
+      );
+      for (final tab in AdminTab.values) {
         expect(find.byKey(ValueKey('tab_${tab.slug}')), findsOneWidget);
       }
       expect(find.byType(HealthTab), findsOneWidget);
@@ -115,9 +123,9 @@ void main() {
     testWidgets('$name: Health stops polling once another tab is shown', (
       tester,
     ) async {
-      final r = await pumpSystem(
+      final r = await pumpAdmin(
         tester,
-        AppRoutes.systemTab(SystemTab.health),
+        AppRoutes.adminTab(AdminTab.health),
         size,
       );
       expect(healthCalls(), 1);
@@ -128,7 +136,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('tab_jobs')));
       await tester.pumpAndSettle();
 
-      expect(at(r), '/system/jobs');
+      expect(at(r), '/admin/jobs');
       expect(find.byType(HealthTab), findsNothing);
       expect(requests, contains('/api/v0/jobs'));
 
@@ -142,9 +150,9 @@ void main() {
   }
 
   testWidgets('the bar refreshes the tab on screen', (tester) async {
-    await pumpSystem(
+    await pumpAdmin(
       tester,
-      AppRoutes.systemTab(SystemTab.jobs),
+      AppRoutes.adminTab(AdminTab.jobs),
       const Size(1280, 800),
     );
     final jobsCalls = requests.where((p) => p == '/api/v0/jobs').length;
@@ -166,9 +174,9 @@ void main() {
   });
 
   testWidgets('a tab URL opens that tab on a cold load', (tester) async {
-    await pumpSystem(
+    await pumpAdmin(
       tester,
-      AppRoutes.systemTab(SystemTab.storage),
+      AppRoutes.adminTab(AdminTab.storage),
       const Size(1280, 800),
     );
 
@@ -181,9 +189,9 @@ void main() {
   // #4152: what moved in from the Users page and Settings renders in its new
   // tab, and the six tabs scroll on a phone with the open one in view.
   for (final (tab, sections) in [
-    (SystemTab.people, ['Requests', 'People', 'Groups']),
-    (SystemTab.network, ['Remote access', 'Connected devices']),
-    (SystemTab.maintenance, ['Updates', 'Keep it running']),
+    (AdminTab.people, ['Requests', 'People', 'Groups']),
+    (AdminTab.network, ['Remote access', 'Connected devices']),
+    (AdminTab.maintenance, ['Updates', 'Keep it running']),
   ]) {
     for (final (name, size) in [
       ('narrow', const Size(360, 640)),
@@ -193,13 +201,13 @@ void main() {
         tester,
       ) async {
         // Tall, so the start of the tab's list is built whatever it holds.
-        final r = await pumpSystem(
+        final r = await pumpAdmin(
           tester,
-          AppRoutes.systemTab(tab),
+          AppRoutes.adminTab(tab),
           Size(size.width, 2000),
         );
 
-        expect(at(r), AppRoutes.systemTab(tab));
+        expect(at(r), AppRoutes.adminTab(tab));
         for (final section in sections) {
           expect(find.text(section), findsWidgets, reason: section);
         }
@@ -216,14 +224,14 @@ void main() {
 
   testWidgets('a member is shown only the Jobs tab', (tester) async {
     settings.isAdmin.value = false;
-    await pumpSystem(
+    await pumpAdmin(
       tester,
-      AppRoutes.systemTab(SystemTab.jobs),
+      AppRoutes.adminTab(AdminTab.jobs),
       const Size(390, 844),
     );
 
     expect(find.byKey(const ValueKey('tab_jobs')), findsOneWidget);
-    for (final tab in SystemTab.values.where((t) => t != SystemTab.jobs)) {
+    for (final tab in AdminTab.values.where((t) => t != AdminTab.jobs)) {
       expect(find.byKey(ValueKey('tab_${tab.slug}')), findsNothing);
     }
     expect(requests, contains('/api/v0/jobs'));
@@ -277,7 +285,28 @@ void main() {
     ],
   };
 
-  for (final tab in SystemTab.values) {
+  // #4213: the "Where things live" card (AdminMapCard) explained the old
+  // split between Settings, System and Users. The page now says what it is
+  // in one line, so no tab that carried the card shows it any more.
+  for (final tab in [AdminTab.people, AdminTab.storage, AdminTab.network]) {
+    testWidgets('${tab.slug} no longer shows Where things live', (
+      tester,
+    ) async {
+      responses.addAll(loaded);
+      await pumpAdmin(tester, AppRoutes.adminTab(tab), const Size(1280, 2000));
+
+      expect(find.text('Where things live'), findsNothing);
+      expect(find.byKey(const ValueKey('admin_map')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('admin_household_note')),
+        findsOneWidget,
+      );
+
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  for (final tab in AdminTab.values) {
     for (final (state, served) in [
       ('loaded', loaded),
       ('failed', const <String, Object>{}),
@@ -287,7 +316,7 @@ void main() {
         size,
       ) async {
         responses.addAll(served);
-        await pumpSystem(tester, AppRoutes.systemTab(tab), size);
+        await pumpAdmin(tester, AppRoutes.adminTab(tab), size);
 
         expect(tester.takeException(), isNull);
         await expectTapTargetGuidelines(tester);

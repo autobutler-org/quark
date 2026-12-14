@@ -48,7 +48,7 @@ void main() {
         'notifications': [
           {
             'type': 'backup_stale',
-            'link': '/system/storage',
+            'link': '/admin/storage',
             'lastBackupAt': '2026-09-01T10:00:00Z',
           },
         ],
@@ -58,7 +58,7 @@ void main() {
       expect(requests.single.url.path, '/api/v0/notifications');
       expect(requests.single.headers['Authorization'], 'Bearer token');
       expect(notifications.single.type, NotificationType.backupStale);
-      expect(notifications.single.link, '/system/storage');
+      expect(notifications.single.link, '/admin/storage');
       expect(notifications.single.lastBackupAt, DateTime.utc(2026, 9, 1, 10));
     });
 
@@ -71,7 +71,7 @@ void main() {
       answer(200, {
         'notifications': [
           {'type': 'calendar_reminder', 'link': '/calendar'},
-          {'type': 'backup_due', 'link': '/system/storage'},
+          {'type': 'backup_due', 'link': '/admin/storage'},
         ],
       });
       final notifications = await NotificationsService.list();

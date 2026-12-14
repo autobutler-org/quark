@@ -33,7 +33,7 @@ void main() {
         listNotifications: () async => const [
           AppNotification(
             type: NotificationType.backupDue,
-            link: '/system/storage',
+            link: '/admin/storage',
           ),
         ],
         readDisabled: () async => {},
@@ -81,7 +81,7 @@ void main() {
         find.byKey(const ValueKey('notification_tile_backup_due')),
       );
       await tester.pumpAndSettle();
-      expect(routes, ['/system/storage']);
+      expect(routes, ['/admin/storage']);
     });
   }
 
@@ -138,6 +138,6 @@ void main() {
       await tester.tap(find.byKey(ValueKey(key)));
       await tester.pumpAndSettle();
     }
-    expect(routes, ['/system/jobs', '/settings/general']);
+    expect(routes, ['/admin/jobs', '/settings/general']);
   });
 }

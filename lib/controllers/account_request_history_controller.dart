@@ -6,7 +6,7 @@ import 'package:quark/utils/safe_set_state_mixin.dart';
 typedef ListAccountRequestHistoryFn =
     Future<List<AccountRequestDecision>> Function();
 
-/// State behind the Recent decisions section of System › People (#2730): the
+/// State behind the Recent decisions section of Quark admin › People (#2730): the
 /// account requests admins approved or denied, newest first.
 ///
 /// The service call arrives as a function parameter defaulting to

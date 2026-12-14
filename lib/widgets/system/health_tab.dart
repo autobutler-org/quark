@@ -6,7 +6,7 @@ import 'package:quark/services/health_service.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/widgets/health/health_body.dart';
 
-/// The System page's Health tab: the Quark's live device metrics, refreshed
+/// The Quark admin page's Health tab: the Quark's live device metrics, refreshed
 /// every 15 seconds while the tab is on screen.
 class HealthTab extends StatefulWidget {
   const HealthTab({this.onRefreshingChanged, super.key});

@@ -11,14 +11,13 @@ import 'package:quark/services/events_service.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
-import 'package:quark/widgets/layout/admin_map_card.dart';
 import 'package:quark/widgets/users/recent_decisions/recent_decisions_list.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The System page's People tab (#4152), which was the Users page (#1662).
+/// Quark admin's People tab (#4152), which was the Users page (#1662).
 ///
-/// One list, in four sections: the [AdminMapCard] (#2484), then **Requests**,
+/// One list, in four sections: **Requests**,
 /// the account requests waiting for approval and whether the Quark takes
 /// requests at all; **People**, every account on the Quark with what an
 /// admin can do to each and adding one; **Groups** (#1910), creating,
@@ -287,10 +286,6 @@ class _PeopleTabState extends State<PeopleTab>
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            // How accounts relate to clients, disks and folder access, and
-            // where each is managed (#2484).
-            const AdminMapCard(here: AdminMapStop.people),
-            const SizedBox(height: 24),
             QuarkSection(
               title: 'Requests',
               child: PendingRequestList(

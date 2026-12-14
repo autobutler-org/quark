@@ -107,9 +107,6 @@ lib/widgets/
     job_finish_announcer.dart   shows a snack bar for every job JobsController
                                 announces finished, and navigates its action
   layout/
-    admin_map_card.dart         AdminMapCard, an admin's legend of where
-                                people, folder access, clients, disks and
-                                passwords are managed; navigates to each
     account_sheet/
       account_dot.dart          accountDotShown, when the phone's account
                                 button wears its dot
@@ -130,7 +127,7 @@ lib/widgets/
                                 status read from RemoteAccessService
     connection_sheet_button.dart
                                 ConnectionIndicator that opens ConnectionSheet
-                                and navigates to Settings › Network
+                                and navigates to Quark admin › Network
     dismiss_keyboard_on_tap_outside.dart
                                 DismissKeyboardOnTapOutside, closes a phone's
                                 keyboard on a tap outside the focused field;
@@ -427,7 +424,7 @@ lib/widgets/
                                 to the editor's split and takes the app's
                                 image builder
   system/
-    health_tab.dart             the System page's tabs: each loads and
+    health_tab.dart             the Quark admin page's tabs: each loads and
     people_tab.dart             refreshes itself through its service or
     storage_tab.dart            controller, and reports whether it is
     network_tab.dart            refreshing to the page's app bar. People,
@@ -442,7 +439,7 @@ lib/widgets/
     user_avatar.dart            UserAvatar, a QuarkAvatar showing an account's
                                 picture from UsersService.avatarUrl
     recent_decisions/
-      recent_decisions_list.dart  System › People's approved and denied account
+      recent_decisions_list.dart  Quark admin › People's approved and denied account
       recent_decision_row.dart    requests, one row each; reads the app's
                                   AccountRequestDecision and formatRelative
   recovery_phrase/
@@ -545,7 +542,7 @@ Settings is split into tabs (#2350), one widget each under `settings/`:
 `settings_general_tab.dart` (which also carries the left-handed switch, #1812,
 and This device, #4152), `settings_account_tab.dart` and
 `settings_about_tab.dart`. `settings_network_tab.dart` and
-`settings_updates_tab.dart` are now the content of System's Network and
+`settings_updates_tab.dart` are now the content of Quark admin's Network and
 Maintenance tabs (#4152), which load their data in `system/`, with the Network
 tab's `remote_access_card.dart` (which
 maps the Quark's status onto the package `RemoteAccessPanel`),

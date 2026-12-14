@@ -72,7 +72,7 @@ class AppDrawer extends StatefulWidget {
     QuarkDrawerSection.slides => AppRoutes.slides,
     QuarkDrawerSection.books => AppRoutes.books,
     QuarkDrawerSection.chat => AppRoutes.chat,
-    QuarkDrawerSection.system => AppRoutes.system,
+    QuarkDrawerSection.admin => AppRoutes.admin,
     QuarkDrawerSection.vault => AppRoutes.vault,
     QuarkDrawerSection.settings => AppRoutes.settings,
   };
@@ -127,10 +127,10 @@ class _AppDrawerState extends State<AppDrawer> {
           apps: AppDrawer.apps,
           hasUnreadChat: _unread.hasUnread,
           manage: [
-            // Every System tab but Jobs is admin-only (#4151), People
+            // Every Quark admin tab but Jobs is admin-only (#4151), People
             // included now that it took in the Users page (#4152); a member
             // reaches Jobs from the jobs badge instead.
-            if (admin) QuarkDrawerSection.system,
+            if (admin) QuarkDrawerSection.admin,
             QuarkDrawerSection.settings,
           ],
           onSelect: (section) => section == activeSection
