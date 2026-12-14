@@ -20,6 +20,7 @@ export 'src/albums/collection_rules_form.dart';
 export 'src/albums/sub_album_strip.dart';
 export 'src/api_explorer/api_endpoint_details.dart';
 export 'src/api_explorer/api_endpoint_list.dart';
+export 'src/calendar/calendar_agenda_list.dart';
 export 'src/calendar/calendar_dates.dart';
 export 'src/calendar/calendar_empty_notice.dart';
 export 'src/calendar/calendar_event_chip.dart';

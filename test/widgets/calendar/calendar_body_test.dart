@@ -34,6 +34,9 @@ void main() {
     onEventReschedule,
   }) async {
     final start = from ?? today;
+    final days = view == CalendarView.day
+        ? [start]
+        : [for (var i = 0; i < 7; i++) CalendarDates.addDays(start, i)];
     setViewport(tester, size);
     var retries = 0;
     await tester.pumpWidget(
@@ -43,13 +46,24 @@ void main() {
           body: CalendarBody(
             view: view,
             anchor: start,
-            days: view == CalendarView.day
-                ? [start]
-                : [for (var i = 0; i < 7; i++) CalendarDates.addDays(start, i)],
+            days: days,
             today: today,
             now: DateTime.now(),
             occurrences: occurrences,
             upcoming: const [],
+            agenda: [
+              for (final day in days)
+                CalendarDayEvents(
+                  day: day,
+                  events: [
+                    for (final item in occurrences)
+                      if (item.dates.any(
+                        (d) => CalendarDates.isSameDay(d, day),
+                      ))
+                        item,
+                  ],
+                ),
+            ],
             isInitialLoad: isInitialLoad,
             isLoading: isLoading,
             firstWeekday: firstWeekday,
@@ -57,6 +71,7 @@ void main() {
             onPrevious: () => log?.add('previous'),
             onNext: () => log?.add('next'),
             onRetry: () => retries++,
+            onRefresh: () async => log?.add('refresh'),
             onDayTap: (_) {},
             onCreateOn: (_) => log?.add('create'),
             onCreateAt: (_) => log?.add('create'),
@@ -79,6 +94,7 @@ void main() {
       CalendarView.day,
       CalendarView.week,
       CalendarView.month,
+      CalendarView.list,
     ]) {
       testWidgets('$name ${view.slug}: a later failed load offers Try again', (
         tester,

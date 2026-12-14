@@ -223,11 +223,11 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
   /// Why the last load failed, or null. The page words it with `Errors`.
   Object? get error => _error;
 
-  /// The dates the view spans: one for Day, a week, the month grid's whole
-  /// weeks, or the days of Upcoming.
+  /// The dates the view spans: one for Day, a week for Week and List, the
+  /// month grid's whole weeks, or the days of Upcoming.
   List<DateTime> get days => switch (_view) {
     CalendarView.day => [_anchor],
-    CalendarView.week => CalendarDates.weekOf(
+    CalendarView.week || CalendarView.list => CalendarDates.weekOf(
       _anchor,
       firstWeekday: firstWeekday,
     ),
@@ -252,30 +252,34 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
 
   /// The next [upcomingDays] days from now, each with its occurrences.
   /// Timed events already over today are left out.
-  List<CalendarDayEvents> get upcoming {
-    final items = _upcomingItems();
-    return [
-      for (var i = 0; i < upcomingDays; i++)
-        CalendarDayEvents(
-          day: CalendarDates.addDays(today, i),
-          events:
-              [
-                for (final item in items)
-                  if (item.dates.any(
-                    (d) => CalendarDates.isSameDay(
-                      d,
-                      CalendarDates.addDays(today, i),
-                    ),
-                  ))
-                    item,
-              ]..sort(
-                (a, b) => a.allDay == b.allDay
-                    ? a.start.compareTo(b.start)
-                    : (a.allDay ? -1 : 1),
-              ),
-        ),
-    ];
-  }
+  List<CalendarDayEvents> get upcoming => _byDay([
+    for (var i = 0; i < upcomingDays; i++) CalendarDates.addDays(today, i),
+  ], _upcomingItems());
+
+  /// The view's dates, each with its occurrences: what List shows (#4231).
+  List<CalendarDayEvents> get agenda => _byDay(days, occurrences);
+
+  /// [items] grouped under each of [dates], all-day ones first and then by
+  /// start. An item spanning several dates is under each of them.
+  static List<CalendarDayEvents> _byDay(
+    List<DateTime> dates,
+    List<CalendarEventItem> items,
+  ) => [
+    for (final day in dates)
+      CalendarDayEvents(
+        day: day,
+        events:
+            [
+              for (final item in items)
+                if (item.dates.any((d) => CalendarDates.isSameDay(d, day)))
+                  item,
+            ]..sort(
+              (a, b) => a.allDay == b.allDay
+                  ? a.start.compareTo(b.start)
+                  : (a.allDay ? -1 : 1),
+            ),
+      ),
+  ];
 
   /// The soonest reminder that is due and not dismissed, or null.
   CalendarEventItem? get dueReminder {
@@ -311,7 +315,8 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
 
   DateTime _step(int direction) => switch (_view) {
     CalendarView.day => CalendarDates.addDays(_anchor, direction),
-    CalendarView.week => CalendarDates.addDays(_anchor, 7 * direction),
+    CalendarView.week ||
+    CalendarView.list => CalendarDates.addDays(_anchor, 7 * direction),
     // The 1st, so stepping from the 31st never skips a short month.
     CalendarView.month => DateTime(_anchor.year, _anchor.month + direction),
     CalendarView.upcoming => _anchor,

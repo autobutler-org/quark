@@ -1,0 +1,200 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../models/calendar_day_events.dart';
+import '../models/calendar_event_item.dart';
+import '../theme/quark_tokens.dart';
+import '../theme/reduce_motion.dart';
+import 'calendar_agenda_list/agenda_day_header.dart';
+import 'calendar_agenda_list/agenda_event_row.dart';
+import 'calendar_agenda_list/agenda_week_strip.dart';
+import 'calendar_dates.dart';
+
+/// A week as a list by day under a strip of its dates: the calendar's List
+/// view, and what a phone opens on (#4231).
+///
+/// The strip shows each date's weekday initial and number, a dot under a date
+/// with events, and today filled; a tap on a date scrolls the list to it.
+/// Below it every date of [days] gets a heading ("Today · Tue Nov 17") over
+/// its events, each with its times, a bar in its color, its title on one line
+/// and its location. A date with nothing on it says "No events", except while
+/// [isLoading], when an empty date only means its events have not arrived.
+///
+/// The list opens scrolled to today when [days] holds it, and again whenever
+/// [days] moves to another span; any other span opens at its first date. It
+/// always scrolls, so a `RefreshIndicator` around it can pull to refresh.
+/// Its foot leaves room for a floating + button.
+///
+/// Stepping to the next or previous week is the caller's: the strip and the
+/// list are what a sideways swipe or the bar's arrows move.
+///
+/// Key prefixes: `calendar_strip_<dateKey>` on each date in the strip,
+/// `calendar_agenda_day_<dateKey>` on each heading,
+/// `calendar_agenda_empty_<dateKey>` on a date's "No events", and
+/// `calendar_agenda_<item.key>` on each event row.
+///
+/// ```dart
+/// CalendarAgendaList(
+///   days: controller.agenda,
+///   today: controller.today,
+///   isLoading: controller.isLoading,
+///   onEventTap: (item) => edit(item.eventId),
+/// );
+/// ```
+class CalendarAgendaList extends StatefulWidget {
+  /// Creates the list of [days].
+  const CalendarAgendaList({
+    required this.days,
+    required this.today,
+    this.isLoading = false,
+    this.onEventTap,
+    super.key,
+  });
+
+  /// The dates to list, in order, each with its events in the order to show
+  /// them. Usually one week.
+  final List<CalendarDayEvents> days;
+
+  /// Today's date, filled in the strip and named in its heading.
+  final DateTime today;
+
+  /// Whether events are being fetched, which holds back "No events".
+  final bool isLoading;
+
+  /// Called with the event whose row was tapped. Null leaves rows inert.
+  final ValueChanged<CalendarEventItem>? onEventTap;
+
+  /// Space left under the last date, clear of a floating + button.
+  static const double bottomPadding = 88;
+
+  @override
+  State<CalendarAgendaList> createState() => _CalendarAgendaListState();
+}
+
+class _CalendarAgendaListState extends State<CalendarAgendaList> {
+  final ScrollController _scroll = ScrollController();
+
+  // Each date's heading, by its key, so a tap in the strip can find it.
+  final Map<String, GlobalKey> _headings = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _openSpan();
+  }
+
+  @override
+  void didUpdateWidget(CalendarAgendaList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final before = oldWidget.days;
+    final after = widget.days;
+    final moved =
+        before.isEmpty ||
+        after.isEmpty ||
+        !CalendarDates.isSameDay(before.first.day, after.first.day);
+    if (moved) _openSpan();
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  /// After the next layout, shows today when the span holds it, and its
+  /// first date otherwise.
+  void _openSpan() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final hasToday = widget.days.any(
+        (d) => CalendarDates.isSameDay(d.day, widget.today),
+      );
+      if (hasToday) {
+        _reveal(widget.today, animate: false);
+      } else if (_scroll.hasClients) {
+        _scroll.jumpTo(0);
+      }
+    });
+  }
+
+  /// Scrolls [day]'s heading to the top, or as near as the list allows.
+  void _reveal(DateTime day, {required bool animate}) {
+    final target = _headings[CalendarDates.key(day)]?.currentContext;
+    if (target == null) return;
+    Scrollable.ensureVisible(
+      target,
+      duration: animate && !reduceMotionOf(context)
+          ? const Duration(milliseconds: 250)
+          : Duration.zero,
+      curve: Curves.easeOut,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = QuarkTokens.of(context);
+    final onEventTap = widget.onEventTap;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AgendaWeekStrip(
+          days: widget.days,
+          today: widget.today,
+          onDayTap: (day) => _reveal(day, animate: true),
+        ),
+        Expanded(
+          child: SingleChildScrollView(
+            controller: _scroll,
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.only(
+              bottom: CalendarAgendaList.bottomPadding,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final group in widget.days) ...[
+                  KeyedSubtree(
+                    key: _headings.putIfAbsent(
+                      CalendarDates.key(group.day),
+                      GlobalKey.new,
+                    ),
+                    child: AgendaDayHeader(
+                      key: ValueKey(
+                        'calendar_agenda_day_${CalendarDates.key(group.day)}',
+                      ),
+                      day: group.day,
+                      today: widget.today,
+                    ),
+                  ),
+                  for (final item in group.events)
+                    AgendaEventRow(
+                      key: ValueKey('calendar_agenda_${item.key}'),
+                      item: item,
+                      onTap: onEventTap == null ? null : () => onEventTap(item),
+                    ),
+                  if (group.events.isEmpty && !widget.isLoading)
+                    Padding(
+                      key: ValueKey(
+                        'calendar_agenda_empty_'
+                        '${CalendarDates.key(group.day)}',
+                      ),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: tokens.spacingMd,
+                        vertical: tokens.spacingXs,
+                      ),
+                      child: Text(
+                        'No events',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: tokens.mutedForeground,
+                        ),
+                      ),
+                    ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}

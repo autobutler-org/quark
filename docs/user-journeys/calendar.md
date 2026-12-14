@@ -1,9 +1,9 @@
 # Calendar Journeys
 
 Covers the Calendar page (`/calendar`): one household calendar, Personal, that every signed-in account sees and edits
-(#1144). Views have their own URLs (`/calendar/day`, `/calendar/week`, `/calendar/month`, `/calendar/upcoming`) and
-the date on show is the `date` query (`?date=2026-09-29`). A bare `/calendar` opens the view chosen in Settings,
-Week until one is chosen (JN-CA-011). Reminders show inside the app only; phone alerts are #1145.
+(#1144). Views have their own URLs (`/calendar/list`, `/calendar/day`, `/calendar/week`, `/calendar/month`,
+`/calendar/upcoming`) and the date on show is the `date` query (`?date=2026-09-29`). A bare `/calendar` opens the
+view chosen in Settings; until one is chosen, List on a phone and Week on anything wider (JN-CA-011, JN-CA-016). Reminders show inside the app only; phone alerts are #1145.
 
 ---
 
@@ -23,7 +23,8 @@ Week until one is chosen (JN-CA-011). Reminders show inside the app only; phone 
 - This week shows, today's date filled in the accent color, the timeline opened at 8 AM.
 - On today, a line in the accent color marks the current time, with the time in the hour column.
 
-**Notes:** Week is the default view (#2519). JN-CA-011 chooses another.
+**Notes:** Week is the default view on a tablet or computer (#2519); a phone opens on List (JN-CA-016). JN-CA-011
+chooses another.
 
 ---
 
@@ -46,7 +47,7 @@ Week until one is chosen (JN-CA-011). Reminders show inside the app only; phone 
 - **Today** returns to today in the view on show.
 - The address bar follows every step, so reloading or sharing the link shows the same view and date.
 
-**Notes:** On a phone a horizontal swipe on Day, Week or Month steps the same way as the arrows.
+**Notes:** On a phone a horizontal swipe on List, Day, Week or Month steps the same way as the arrows.
 
 ---
 
@@ -229,12 +230,14 @@ repeats forever.
 
 **Expected result:**
 
-- The dropdown lists **Day**, **Week**, **Month** and **Upcoming**, and starts on **Week**.
+- The dropdown lists **Automatic (List on a phone)**, **List**, **Day**, **Week**, **Month** and **Upcoming**, and
+  starts on **Automatic**.
 - The app navigates to `/calendar/month`, and opens there every time after, across restarts.
 - A link that names a view still wins: `/calendar/day` opens Day.
 - Switching views on the Calendar page does not change the choice.
 
 **Notes:** The choice is kept on this device, not on the Quark: another phone or browser has its own (#2521).
+Choosing **Automatic** again goes back to List on a phone and Week elsewhere (#4231).
 
 ---
 
@@ -301,7 +304,7 @@ dragged.
 
 **Steps:**
 
-1. Tap **Sync** in the top bar.
+1. Tap **Sync** in the top bar (on a phone, **More**, then **Sync**).
 2. Copy the link under **Subscribe**.
 3. Paste it into Apple Calendar (File › New Calendar Subscription) or Thunderbird on a device that can reach
    the Quark, or into Google Calendar (Other calendars › From URL) when remote access is on.
@@ -328,7 +331,7 @@ Both directions are read-only; changes made in the other app do not come back (#
 
 **Steps:**
 
-1. Tap **Sync** in the top bar.
+1. Tap **Sync** in the top bar (on a phone, **More**, then **Sync**).
 2. Tap **Import .ics file** and pick the file.
 
 **Expected result:**
@@ -341,3 +344,30 @@ Both directions are read-only; changes made in the other app do not come back (#
 
 **Notes:** Events already on the calendar and events whose repeat the calendar cannot represent are skipped
 (#1151).
+
+---
+
+### JN-CA-016: Read the week on a phone
+
+**Preconditions:** Signed in on a phone (narrower than 600 dp), with no view chosen in Settings.
+
+**Steps:**
+
+1. Open the drawer and tap **Calendar**.
+2. Tap a later date in the strip of dates.
+3. Swipe sideways, or tap the next arrow.
+4. Pull the list down.
+
+**Expected result:**
+
+- The app navigates to `/calendar/list`: the month in the bar, a strip of this week's dates (weekday initial and
+  number, a dot under a date with events, today filled), and below it every date under a heading such as
+  "Today · Tue Nov 17", its events with their times, a bar in their color, the title on one line and the location.
+- The list opens at today. Tapping a date in the strip scrolls the list to it.
+- A swipe or the arrows step a week; the address bar follows.
+- Pulling down reloads the calendar.
+- New event is the round **+** button at the bottom. **Sync** is under **More** in the top bar. The view chip's menu
+  offers **Today**, **List**, **Week** and **Month**, then **Everyone**, **My events** and, for an admin, each person.
+
+**Notes:** On a tablet or computer, List is in the view switch too, and New event, Sync and the Everyone / My
+events row stay where they were (#4231).

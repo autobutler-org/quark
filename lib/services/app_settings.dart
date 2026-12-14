@@ -265,11 +265,11 @@ class AppSettings {
   /// when [photoMapTiles] is [PhotoMapTileSource.custom].
   final ValueNotifier<String> photoMapCustomTileUrl = ValueNotifier('');
 
-  /// The view a bare `/calendar` opens on, on this device (#2521). Week until
-  /// the user picks another in Settings; a link naming a view still wins.
-  final ValueNotifier<CalendarView> defaultCalendarView = ValueNotifier(
-    CalendarView.week,
-  );
+  /// The view a bare `/calendar` opens on, on this device (#2521), or null
+  /// until the user picks one in Settings: then `CalendarView.opening` picks
+  /// List on a phone and Week otherwise (#4231). A link naming a view still
+  /// wins.
+  final ValueNotifier<CalendarView?> defaultCalendarView = ValueNotifier(null);
 
   final ValueNotifier<bool> demoMode = ValueNotifier(false);
 
@@ -555,10 +555,9 @@ class AppSettings {
         ? previewBytes!
         : PhotoDiskCacheConfig.defaultPreviewBudgetBytes;
     final calendarViewRaw = _prefs!.getString(_defaultCalendarViewKey);
-    defaultCalendarView.value = CalendarView.values.firstWhere(
-      (view) => view.slug == calendarViewRaw,
-      orElse: () => CalendarView.week,
-    );
+    defaultCalendarView.value = CalendarView.values
+        .where((view) => view.slug == calendarViewRaw)
+        .firstOrNull;
     demoMode.value = _prefs!.getBool(_demoModeKey) ?? false;
 
     final sortFieldRaw = _prefs!.getString(_photoSortFieldKey);
@@ -1554,9 +1553,14 @@ class AppSettings {
   }
 
   /// Sets the view a bare `/calendar` opens on and persists it (#2521).
-  Future<void> setDefaultCalendarView(CalendarView view) async {
+  /// Null goes back to the screen's own choice.
+  Future<void> setDefaultCalendarView(CalendarView? view) async {
     defaultCalendarView.value = view;
-    await _prefs?.setString(_defaultCalendarViewKey, view.slug);
+    if (view == null) {
+      await _prefs?.remove(_defaultCalendarViewKey);
+    } else {
+      await _prefs?.setString(_defaultCalendarViewKey, view.slug);
+    }
   }
 
   Future<void> setDemoMode(bool enabled) async {

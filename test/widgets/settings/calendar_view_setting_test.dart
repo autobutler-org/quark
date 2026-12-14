@@ -11,7 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../support/secure_storage.dart';
 import '../../support/tap_target_guidelines.dart' show setViewport;
 
-/// #2521: the General tab's "Calendar opens on" dropdown and the setting it
+/// #2521, #4231: the General tab's "Calendar opens on" dropdown and the setting it
 /// saves.
 void main() {
   const dropdown = ValueKey('settings_calendar_view');
@@ -32,8 +32,8 @@ void main() {
   Future<void> pumpTab(
     WidgetTester tester, {
     required Size size,
-    CalendarView view = CalendarView.week,
-    ValueChanged<CalendarView>? onChanged,
+    CalendarView? view = CalendarView.week,
+    ValueChanged<CalendarView?>? onChanged,
   }) async {
     setViewport(tester, size);
     await tester.pumpWidget(
@@ -88,24 +88,55 @@ void main() {
       await tester.ensureVisible(find.byKey(dropdown));
       await tester.tap(find.byKey(dropdown));
       await tester.pumpAndSettle();
-      // The open menu lists the views in the calendar switch's order.
-      final menu = find.byType(DropdownMenuItem<CalendarView>);
+      // The open menu lists Automatic, then the views in the calendar
+      // switch's order.
+      final menu = find.byType(DropdownMenuItem<String>);
       expect(
         [
           for (final item in tester.widgetList<DropdownMenuItem>(menu))
             item.value,
         ],
         containsAllInOrder([
-          CalendarView.day,
-          CalendarView.week,
-          CalendarView.month,
-          CalendarView.upcoming,
+          'automatic',
+          CalendarView.list.slug,
+          CalendarView.day.slug,
+          CalendarView.week.slug,
+          CalendarView.month.slug,
+          CalendarView.upcoming.slug,
         ]),
       );
       await tester.tap(find.text('Upcoming').last);
       await tester.pumpAndSettle();
 
       expect(reported, CalendarView.upcoming);
+      expect(tester.takeException(), isNull);
+    });
+
+    // #4231: nothing chosen is Automatic, and picking it reports null.
+    testWidgets('$name: Automatic shows for no choice and reports null', (
+      tester,
+    ) async {
+      CalendarView? reported = CalendarView.month;
+      await pumpTab(
+        tester,
+        size: size,
+        view: null,
+        onChanged: (v) => reported = v,
+      );
+      expect(shown('Automatic (List on a phone)'), findsOneWidget);
+
+      await pumpTab(
+        tester,
+        size: size,
+        view: CalendarView.month,
+        onChanged: (v) => reported = v,
+      );
+      await tester.ensureVisible(find.byKey(dropdown));
+      await tester.tap(find.byKey(dropdown));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Automatic (List on a phone)').last);
+      await tester.pumpAndSettle();
+      expect(reported, isNull);
       expect(tester.takeException(), isNull);
     });
   }
@@ -117,18 +148,23 @@ void main() {
     expect(find.text('Calendar opens on'), findsNothing);
   });
 
-  test('the setting is Week by default and survives a reload', () async {
+  test('the setting is unchosen by default and survives a reload', () async {
     final settings = AppSettings.instance;
-    expect(settings.defaultCalendarView.value, CalendarView.week);
+    expect(settings.defaultCalendarView.value, isNull);
 
     await settings.setDefaultCalendarView(CalendarView.month);
+    settings.defaultCalendarView.value = null;
+    await settings.load();
+    expect(settings.defaultCalendarView.value, CalendarView.month);
+
+    // Automatic forgets the choice.
+    await settings.setDefaultCalendarView(null);
     settings.defaultCalendarView.value = CalendarView.week;
     await settings.load();
-
-    expect(settings.defaultCalendarView.value, CalendarView.month);
+    expect(settings.defaultCalendarView.value, isNull);
   });
 
-  test('a stored view the app does not know falls back to Week', () async {
+  test('a stored view the app does not know is no choice', () async {
     SharedPreferences.setMockInitialValues({
       'hosts': hosts,
       'defaultCalendarView': 'year',
@@ -136,6 +172,6 @@ void main() {
     AppSettings.instance.defaultCalendarView.value = CalendarView.month;
     await AppSettings.instance.load();
 
-    expect(AppSettings.instance.defaultCalendarView.value, CalendarView.week);
+    expect(AppSettings.instance.defaultCalendarView.value, isNull);
   });
 }

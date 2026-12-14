@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,9 +14,10 @@ import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/widgets/calendar/calendar_sync_dialog.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-import '../support/tap_target_guidelines.dart' show setViewport;
+import '../support/tap_target_guidelines.dart' show narrowViewport, setViewport;
 
 /// The Calendar page (#1148, #2519): its views at their own URLs, Week by
 /// default or the view chosen in Settings (#2521), the date kept across
@@ -159,7 +161,7 @@ void main() {
   tearDown(() async {
     resetSharedHttpClient();
     sharedHttpClientFactory = buildLocalTrustHttpClient;
-    settings.defaultCalendarView.value = CalendarView.week;
+    settings.defaultCalendarView.value = null;
     await clearHosts();
   });
 
@@ -178,7 +180,10 @@ void main() {
         path: AppRoutes.calendar,
         tabs: CalendarView.values,
         keepQuery: true,
-        initialTab: () => settings.defaultCalendarView.value,
+        initialTab: (context) => CalendarView.opening(
+          settings.defaultCalendarView.value,
+          phone: QuarkAppBar.isCompact(context),
+        ),
         builder: (view, onViewSelected) =>
             CalendarPage(view: view, onViewSelected: onViewSelected),
       ),
@@ -205,13 +210,21 @@ void main() {
     ('narrow', const Size(360, 640)),
     ('wide', const Size(1280, 800)),
   ]) {
+    // #4231: a phone opens on List, anything wider on Week.
     testWidgets('$name: /calendar opens on this week', (tester) async {
       final r = await pumpCalendar(tester, AppRoutes.calendar, size);
+      final phone = name == 'narrow';
 
-      expect(at(r), '/calendar/week');
+      expect(at(r), phone ? '/calendar/list' : '/calendar/week');
       expect(find.text('Calendar'), findsOneWidget);
       expect(
-        find.byKey(ValueKey('calendar_day_header_$todayKey')),
+        find.byKey(
+          ValueKey(
+            phone
+                ? 'calendar_agenda_day_$todayKey'
+                : 'calendar_day_header_$todayKey',
+          ),
+        ),
         findsOneWidget,
       );
       expect(find.text('Plumber visit'), findsOneWidget);
@@ -663,7 +676,16 @@ void main() {
       );
       expect(find.text('Soccer practice'), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('calendar_filter_mine')));
+      // A phone keeps the filter in the view menu (#4231).
+      Future<void> filter(String key) async {
+        if (name == 'narrow') {
+          await tester.tap(find.byKey(const ValueKey('app_bar_bottom_menu')));
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(find.byKey(ValueKey(key)));
+      }
+
+      await filter('calendar_filter_mine');
       await tester.pumpAndSettle();
       expect(at(r), '/calendar/day?date=$todayKey&mine=true');
       expect(find.text('Plumber visit'), findsOneWidget);
@@ -674,7 +696,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(at(r), contains('mine=true'));
 
-      await tester.tap(find.byKey(const ValueKey('calendar_filter_everyone')));
+      await filter('calendar_filter_everyone');
       await tester.pumpAndSettle();
       expect(at(r), isNot(contains('mine')));
       expect(tester.takeException(), isNull);
@@ -744,6 +766,90 @@ void main() {
       const Size(1280, 800),
     );
     expect(at(r), '/calendar/week?date=2026-09-29');
+  });
+
+  // #4231: a phone opens on a list by day under a week strip.
+  group('on a phone', () {
+    testWidgets('the default view is List, titles on one line', (tester) async {
+      final r = await pumpCalendar(tester, AppRoutes.calendar, narrowViewport);
+      expect(at(r), '/calendar/list');
+      expect(find.byKey(ValueKey('calendar_strip_$todayKey')), findsOneWidget);
+
+      for (final title in ['Plumber visit', 'Soccer practice']) {
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.text(title),
+        );
+        expect(paragraph.maxLines, 1, reason: title);
+        expect(paragraph.didExceedMaxLines, isFalse, reason: title);
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('New event is the + button, Sync is under More', (
+      tester,
+    ) async {
+      await pumpCalendar(tester, AppRoutes.calendar, narrowViewport);
+      expect(find.byType(QuarkCreateFab), findsOneWidget);
+      expect(find.byType(CalendarPersonFilter), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('calendar_new_event')));
+      await tester.pumpAndSettle();
+      expect(find.byType(CalendarEventEditor), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('event_cancel')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('calendar_sync')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('calendar_more')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('calendar_sync')));
+      await tester.pumpAndSettle();
+      expect(find.byType(CalendarSyncDialog), findsOneWidget);
+    });
+
+    testWidgets('the view menu offers List, Week and Month', (tester) async {
+      final r = await pumpCalendar(
+        tester,
+        AppRoutes.calendarView(CalendarView.month, date: DateTime(2026, 9, 29)),
+        narrowViewport,
+      );
+      await tester.tap(find.byKey(const ValueKey('app_bar_bottom_menu')));
+      await tester.pumpAndSettle();
+      for (final view in CalendarView.values) {
+        expect(
+          find.byKey(ValueKey('calendar_menu_${view.slug}')),
+          [
+                CalendarView.list,
+                CalendarView.week,
+                CalendarView.month,
+              ].contains(view)
+              ? findsOneWidget
+              : findsNothing,
+          reason: view.slug,
+        );
+      }
+      await tester.tap(find.byKey(const ValueKey('calendar_menu_list')));
+      await tester.pumpAndSettle();
+      expect(at(r), '/calendar/list?date=2026-09-29');
+      expect(
+        find.byKey(const ValueKey('calendar_agenda_day_2026-09-29')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('List steps a week at a time', (tester) async {
+      final r = await pumpCalendar(
+        tester,
+        AppRoutes.calendarView(CalendarView.list, date: DateTime(2026, 9, 29)),
+        narrowViewport,
+      );
+      await tester.tap(find.byKey(const ValueKey('calendar_next')));
+      await tester.pumpAndSettle();
+      expect(at(r), '/calendar/list?date=2026-10-06');
+      expect(
+        find.byKey(const ValueKey('calendar_strip_2026-10-06')),
+        findsOneWidget,
+      );
+    });
   });
 
   group('week start follows the device locale (#2539)', () {

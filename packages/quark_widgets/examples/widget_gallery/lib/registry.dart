@@ -6734,6 +6734,45 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'CalendarAgendaList',
+    group: 'Calendar',
+    build: (context, log) => Wrap(
+      spacing: 24,
+      runSpacing: 24,
+      children: [
+        for (final (width, loading) in const [
+          (390.0, false),
+          (390.0, true),
+          (900.0, false),
+        ])
+          FramedViewport(
+            width: width,
+            height: 620,
+            child: CalendarAgendaList(
+              days: [
+                for (final day in CalendarDates.weekOf(galleryToday))
+                  CalendarDayEvents(
+                    day: day,
+                    events: loading
+                        ? const []
+                        : galleryEvents
+                              .where(
+                                (e) => e.dates.any(
+                                  (d) => CalendarDates.isSameDay(d, day),
+                                ),
+                              )
+                              .toList(),
+                  ),
+              ],
+              today: galleryToday,
+              isLoading: loading,
+              onEventTap: (item) => log('onEventTap ${item.key}'),
+            ),
+          ),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'ApiEndpointList',
     group: 'API explorer',
     build: (context, log) => SizedBox(

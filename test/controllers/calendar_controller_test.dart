@@ -149,6 +149,25 @@ void main() {
     expect(c.nextAnchor, DateTime(2026, 2));
   });
 
+  // #4231: List is a week, stepped a week at a time, grouped by date.
+  test('List spans the week and groups its events by date', () async {
+    final c = _Server([vet, soccer]).controller();
+    await c.show(CalendarView.list, DateTime(2026, 9, 29));
+    expect(c.days.first, DateTime(2026, 9, 27));
+    expect(c.days.last, DateTime(2026, 10, 3));
+    expect(c.nextAnchor, DateTime(2026, 10, 6));
+
+    final agenda = c.agenda;
+    expect([for (final d in agenda) d.day], c.days);
+    String titles(DateTime day) => [
+      for (final item in agenda.firstWhere((d) => d.day == day).events)
+        item.title,
+    ].join(',');
+    expect(titles(DateTime(2026, 9, 29)), 'Event 14');
+    expect(titles(DateTime(2026, 10, 1)), 'Event 7');
+    expect(titles(DateTime(2026, 9, 30)), '');
+  });
+
   test(
     'saving an event in another month keeps that month on screen (#320)',
     () async {

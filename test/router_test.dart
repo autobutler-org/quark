@@ -661,7 +661,7 @@ void main() {
     Future<GoRouter> pumpTabbed(
       WidgetTester tester,
       String location, {
-      UsersTab Function()? initialTab,
+      UsersTab Function(BuildContext context)? initialTab,
     }) async {
       final r = GoRouter(
         initialLocation: location,
@@ -742,7 +742,7 @@ void main() {
       final r = await pumpTabbed(
         tester,
         '/users?serial=abc',
-        initialTab: () => initial,
+        initialTab: (_) => initial,
       );
       expect(at(r), '/users/groups?serial=abc');
       expect(find.text('tab groups'), findsOneWidget);
@@ -762,7 +762,7 @@ void main() {
       final r = await pumpTabbed(
         tester,
         '/users/accounts',
-        initialTab: () => UsersTab.groups,
+        initialTab: (_) => UsersTab.groups,
       );
 
       expect(at(r), '/users/accounts');
@@ -773,7 +773,8 @@ void main() {
       tester,
     ) async {
       final chosen = AppSettings.instance.defaultCalendarView;
-      addTearDown(() => chosen.value = CalendarView.week);
+      chosen.value = CalendarView.week;
+      addTearDown(() => chosen.value = null);
       final r = GoRouter(
         initialLocation: AppRoutes.calendar,
         routes: [
@@ -799,6 +800,37 @@ void main() {
       expect(at(r), '/calendar/month?date=2026-09-29');
       expect(find.text('calendar month'), findsOneWidget);
     });
+
+    // #4231: with no view chosen, a phone opens on List and a wider screen
+    // on Week.
+    for (final (name, size, view) in [
+      ('narrow', const Size(360, 640), 'list'),
+      ('wide', const Size(1280, 800), 'week'),
+    ]) {
+      testWidgets('$name: with nothing chosen /calendar opens on $view', (
+        tester,
+      ) async {
+        setViewport(tester, size);
+        AppSettings.instance.defaultCalendarView.value = null;
+        final r = GoRouter(
+          initialLocation: AppRoutes.calendar,
+          routes: [
+            ...router.configuration.routes.whereType<GoRoute>().where(
+              (route) => route.path == AppRoutes.calendar,
+            ),
+            GoRoute(
+              path: '${AppRoutes.calendar}/:view',
+              builder: (_, state) =>
+                  Text('calendar ${state.pathParameters['view']}'),
+            ),
+          ],
+        );
+        addTearDown(r.dispose);
+        await tester.pumpWidget(MaterialApp.router(routerConfig: r));
+        await tester.pumpAndSettle();
+        expect(at(r), '/calendar/$view');
+      });
+    }
   });
 
   // #2351: Health, Devices and Jobs became tabs of the System page.
