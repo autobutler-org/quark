@@ -428,12 +428,15 @@ func Walk(ctx context.Context, fsys VFS, path string, visit WalkFunc) error {
 // (including HEIC/HEIF/TIFF/BMP, which Go's stdlib mime package doesn't
 // recognize — see #1567) are resolved via storageutil's own extension table
 // rather than mime.TypeByExtension, which returns "" for them and silently
-// disables server-side JPEG conversion for image previews.
+// disables server-side JPEG conversion for image previews. Videos are too,
+// since a host's mime.types can name a video extension something else (#3413).
 func MimeTypeForName(name string) string {
 	ext := filepath.Ext(name)
 	switch storageutil.DetermineFileTypeFromPath(name) {
 	case storageutil.FileTypeImage, storageutil.FileTypeSvg:
 		return storageutil.ImageMIMETypeFromExtension(ext)
+	case storageutil.FileTypeVideo:
+		return storageutil.VideoMIMETypeFromExtension(ext)
 	}
 	return mime.TypeByExtension(ext)
 }

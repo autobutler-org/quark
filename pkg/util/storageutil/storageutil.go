@@ -2,6 +2,8 @@
 // device status and roles, the trash, reading and extracting archives, and the file operations the services call.
 package storageutil
 
+// cspell:ignore trolltech
+
 import (
 	"errors"
 	"fmt"
@@ -159,6 +161,33 @@ func AudioMIMETypeFromExtension(extension string) string {
 	}
 }
 
+// videoMIMETypes is every video extension, each with its MIME type. A host's
+// mime.types is not asked: Debian's names .ts a Qt translation file
+// (text/vnd.trolltech.linguist), which hid an MPEG-TS video from everything
+// that looks for video/ (#3413).
+var videoMIMETypes = map[string]string{
+	".mp4":  "video/mp4",
+	".m4v":  "video/x-m4v",
+	".webm": "video/webm",
+	".ogv":  "video/ogg",
+	".avi":  "video/x-msvideo",
+	".mov":  "video/quicktime",
+	".mkv":  "video/x-matroska",
+	".wmv":  "video/x-ms-wmv",
+	".flv":  "video/x-flv",
+	".3gp":  "video/3gpp",
+	".3g2":  "video/3gpp2",
+	".mpeg": "video/mpeg",
+	".mpg":  "video/mpeg",
+	".ts":   "video/mp2t",
+}
+
+// VideoMIMETypeFromExtension returns the video/ MIME type of a video
+// extension, dot included and in any case, or "" for anything else.
+func VideoMIMETypeFromExtension(extension string) string {
+	return videoMIMETypes[strings.TrimSpace(strings.ToLower(extension))]
+}
+
 func DetermineFileTypeFromPath(filePath string) FileType {
 	// Empty string or "/" represents a folder
 	if filePath == "" || filePath == "/" {
@@ -168,6 +197,9 @@ func DetermineFileTypeFromPath(filePath string) FileType {
 	ext := strings.ToLower(filepath.Ext(filePath))
 	if IsRawImageExtension(ext) || rasterImageMIMETypes[ext] != "" {
 		return FileTypeImage
+	}
+	if videoMIMETypes[ext] != "" {
+		return FileTypeVideo
 	}
 	switch ext {
 	case ".pdf":
@@ -181,8 +213,6 @@ func DetermineFileTypeFromPath(filePath string) FileType {
 		return FileTypeSvg
 	case ".mp3", ".wav", ".flac", ".aac", ".ogg", ".m4a", ".wma", ".opus":
 		return FileTypeAudio
-	case ".mp4", ".m4v", ".webm", ".ogv", ".avi", ".mov", ".mkv", ".wmv", ".flv", ".3gp", ".3g2", ".mpeg", ".mpg", ".ts":
-		return FileTypeVideo
 	case ".epub":
 		return FileTypeEpub
 	case ".qdoc":
