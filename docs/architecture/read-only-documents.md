@@ -1,6 +1,6 @@
 # Read-only documents: DOCX, ODT, RTF, Markdown, PPTX/ODP, ODS/XLS
 
-<!-- cspell:ignore gcode -->
+<!-- cspell:ignore gcode mtxutil -->
 
 **Status: proposal; the document reader and viewer have landed, the other viewers have not.** Built:
 Markdown (#3175), the office zip reader, the DOCX and DOCM reader, ODT, RTF, package-part
@@ -439,7 +439,9 @@ should cost one failed request.
 - **Embedded fonts are ignored.** Font parsers are a classic exploit target, and fonts would only matter for
   fidelity. Importing a presentation is different: `pptxutil` reads only an embedded font's table directory
   and its `OS/2` embedding permissions, copies the fonts whose license allows editing with them, and the
-  editor hands those to the platform's font engine (#3657). A preview still carries none.
+  editor hands those to the platform's font engine (#3657). A font compressed with MicroType Express, as
+  PowerPoint and Google Slides embed them, is decompressed first by `mtxutil`, which holds the compressed data
+  and the font it builds to `MaxFontBytes` and refuses malformed input (#4665). A preview still carries none.
 - **The part endpoint is not a general zip browser.** `/previews/part` serves only:
   - entries under the format's media folders (`word/media/`, `ppt/media/`, ODF `Pictures/`);
   - after `path.Clean`, with no `..`, and present in the zip's directory;

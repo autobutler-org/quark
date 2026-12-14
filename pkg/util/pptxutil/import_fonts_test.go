@@ -1,15 +1,17 @@
 package pptxutil_test
 
-// cspell:words fntdata sfnt sfont glyf subsetting Lato Montserrat Familjen Grotesk
+// cspell:words fntdata sfnt sfont glyf subsetting Lato Montserrat Familjen Grotesk mtxutil
 
 import (
 	"bytes"
 	"encoding/binary"
 	"fmt"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/autobutler-org/quark/pkg/util/mtxutil"
 	"github.com/autobutler-org/quark/pkg/util/pptxutil"
 )
 
@@ -151,20 +153,71 @@ func TestImportUnwrapsAnEmbeddedOpenTypeFont(t *testing.T) {
 	}
 }
 
-// PowerPoint and Google Slides compress every font they embed with MicroType
-// Express (flags 0x4), which this cannot read yet.
-func TestImportNamesACompressedEmbeddedFont(t *testing.T) {
+// compressedFontPart is a font part from a deck Google Slides exported: Roboto
+// in an Embedded OpenType header, compressed with MicroType Express (flags
+// 0x4), as PowerPoint and Google Slides embed every font.
+func compressedFontPart(t *testing.T) []byte {
+	t.Helper()
+	part, err := os.ReadFile("../mtxutil/testdata/Roboto-Regular.fntdata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return part
+}
+
+func TestImportDecompressesAnEmbeddedFont(t *testing.T) {
+	part := compressedFontPart(t)
+	header := binary.LittleEndian.Uint32(part[0:4]) - binary.LittleEndian.Uint32(part[4:8])
+	want, err := mtxutil.Decode(part[header:], pptxutil.MaxFontBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mtx := bytes.Clone(part[header:])
+	for _, tc := range []struct {
+		name string
+		part []byte
+	}{
+		{"compressed", part},
+		{"compressed and XOR-encrypted", eotFont(mtx, 0, 0x10000004)},
+	} {
+		b := deck(``)
+		withFonts(b, [2]string{"Roboto", string(tc.part)})
+		store := &mediaStore{}
+		doc, result := importPptx(t, b.zip(t), store)
+		if len(result.Warnings) != 0 || result.Fonts != 1 {
+			t.Errorf("%s: fonts = %d, warnings = %v", tc.name, result.Fonts, result.Warnings)
+		}
+		wantFonts := []any{map[string]any{"family": "Roboto", "source": "pics/Roboto-Regular.ttf"}}
+		if got := doc["fonts"]; !reflect.DeepEqual(got, wantFonts) {
+			t.Errorf("%s: fonts = %s, want %s", tc.name, asJSON(got), asJSON(wantFonts))
+		}
+		if got := store.files["pics/Roboto-Regular.ttf"]; !bytes.Equal(got, want) {
+			t.Errorf("%s: stored font is not the decompressed one: %d bytes, want %d", tc.name, len(got), len(want))
+		}
+	}
+}
+
+// A compressed font still answers to its license, and one that does not
+// decompress is named like any other font that could not be read.
+func TestImportLeavesOutACompressedFontItCannotUse(t *testing.T) {
+	part := compressedFontPart(t)
+	restricted := bytes.Clone(part)
+	binary.LittleEndian.PutUint16(restricted[32:], 0x0002)
+	header := binary.LittleEndian.Uint32(part[0:4]) - binary.LittleEndian.Uint32(part[4:8])
+	truncated := bytes.Clone(part[:len(part)/2])
+	binary.LittleEndian.PutUint32(truncated[0:], uint32(len(truncated)))
+	binary.LittleEndian.PutUint32(truncated[4:], uint32(len(truncated))-header)
 	b := deck(``)
 	withFonts(b,
 		[2]string{"Familjen Grotesk", string(eotFont(sfntFont(0), 0, 0x4))},
 		[2]string{"Lato", string(sfntFont(0))},
-		[2]string{"Roboto Light", string(eotFont(sfntFont(0), 0x0002, 0x4))},
+		[2]string{"Roboto Light", string(restricted)},
+		[2]string{"Montserrat", string(truncated)},
 		[2]string{"Broken", "not a font at all"},
 	)
 	doc, result := importPptx(t, b.zip(t), &mediaStore{})
 	want := []pptxutil.ImportWarning{
-		{Message: "Embedded fonts (Broken) were not carried over, so text may look different."},
-		{Message: "Embedded fonts (Familjen Grotesk) are compressed in a format Quark cannot read yet, so text may look different."},
+		{Message: "Embedded fonts (Familjen Grotesk, Montserrat and Broken) were not carried over, so text may look different."},
 		{Message: "Embedded fonts (Roboto Light) were not carried over because their licenses do not allow it, so text may look different."},
 	}
 	if !reflect.DeepEqual(result.Warnings, want) {
