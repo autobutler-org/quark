@@ -1,4 +1,5 @@
 import 'package:quark/models/photo_date.dart';
+import 'package:quark_widgets/quark_widgets.dart' show PhotoAdjustments;
 
 class PhotoExif {
   final DateTime? dateTaken;
@@ -249,6 +250,12 @@ class PhotoMetadata {
   /// over, or reverted since.
   final String? originalPath;
 
+  /// The light and color adjustments the adjust save that kept this photo's
+  /// original rendered with (#4656), which **Copy edits** in the viewer
+  /// copies. Null for a photo no adjust save went over, or written or
+  /// reverted since.
+  final PhotoAdjustments? editAdjustments;
+
   /// The video embedded in the photo's own file (a motion photo). Null when
   /// the file holds none.
   final MotionVideo? motionVideo;
@@ -308,6 +315,7 @@ class PhotoMetadata {
     required this.albums,
     this.livePhotoVideoPath,
     this.originalPath,
+    this.editAdjustments,
     this.motionVideo,
     this.hdr = false,
     this.projection,
@@ -338,6 +346,7 @@ class PhotoMetadata {
     albums: albums,
     livePhotoVideoPath: livePhotoVideoPath,
     originalPath: originalPath,
+    editAdjustments: editAdjustments,
     motionVideo: motionVideo,
     hdr: hdr,
     projection: projection,
@@ -384,6 +393,11 @@ class PhotoMetadata {
         .toList(),
     livePhotoVideoPath: json['livePhotoVideoPath'] as String?,
     originalPath: json['originalPath'] as String?,
+    editAdjustments: json['editAdjustments'] is Map<String, dynamic>
+        ? PhotoAdjustments.fromJson(
+            json['editAdjustments'] as Map<String, dynamic>,
+          )
+        : null,
     motionVideo: json['motionVideo'] != null
         ? MotionVideo.fromJson(json['motionVideo'] as Map<String, dynamic>)
         : null,

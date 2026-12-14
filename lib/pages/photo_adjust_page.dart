@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/photo_adjust_controller.dart';
+import 'package:quark/controllers/photo_edit_clipboard.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/photo_edit_dialogs.dart';
@@ -91,11 +92,7 @@ class _PhotoAdjustPageState extends State<PhotoAdjustPage> {
 
   void _copyEdits() {
     _controller.copyEdits();
-    showMessage(
-      context,
-      'Copied the edits. Paste them in another photo, or select photos and '
-      'choose Paste edits.',
-    );
+    showMessage(context, PhotoEditClipboard.copiedMessage);
   }
 
   Future<void> _savePreset() async {
