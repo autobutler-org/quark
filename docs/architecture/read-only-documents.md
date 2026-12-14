@@ -1,5 +1,7 @@
 # Read-only documents: DOCX, ODT, RTF, Markdown, PPTX/ODP, ODS/XLS
 
+<!-- cspell:ignore gcode -->
+
 **Status: proposal; the document reader and viewer have landed, the other viewers have not.** Built:
 Markdown (#3175), the office zip reader, the DOCX and DOCM reader, ODT, RTF, package-part
 images in the slides package, the document and part previews API, the document view widget, and the document
@@ -45,8 +47,9 @@ The constraints come from the issue and `AGENTS.md`:
 | `fileutil` archive limits and `GET /files/download-archive-file` | zip-bomb limits for browsing archives. They are gated on `SupportedArchiveExts`, which leaves out office files on purpose |
 | `SlideCanvas.readOnly`, `SlidePresentPage` | read-only slide drawing, and a full presenter |
 | `lib/utils/file_kind.dart` | the client's one extension table. `fileKindForName` drives every viewer choice |
-| `lib/utils/*_viewer_files.dart`, `viewFileRedirect` | the routing pattern the code, Markdown and 3D viewers use (#2991, #3175, #3238) |
+| `lib/utils/*_viewer_files.dart`, `viewFileRedirect` | the routing pattern the code, Markdown, 3D and G-code viewers use (#2991, #3175, #3238, #3229) |
 | `QuarkModelViewer` (#3238) | the most recent viewer: package widget, controller, thin page, caps checked before download, falls back to the generic viewer |
+| `QuarkGcodeViewer` (#3229) | the streaming viewer: a G-code file read in 1 MB ranged chunks into `QuarkGcodeParser`, which keeps the moves and drops the text, capped at 256 MB read and 2 million moves |
 | `GenericFileViewerPage` | where DOCX, PPTX, EPUB and a deep-linked XLSX land today: details, download and Open with |
 | `flutter_quill`, `.qdoc` | the document editor. A `.qdoc` is `{"ops": [...]}`, a Quill Delta with no image or table embeds today |
 | `iosemutil` | IO semaphore classes, `Decode` among them |

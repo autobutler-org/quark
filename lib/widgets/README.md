@@ -1,5 +1,7 @@
 # Quark app widgets
 
+<!-- cspell:ignore gcode -->
+
 Everything reusable and presentational now lives in
 [`packages/quark_widgets`](../../packages/quark_widgets/README.md), imported
 through the single barrel `package:quark_widgets/quark_widgets.dart`. That
@@ -91,6 +93,11 @@ lib/widgets/
                                 refreshes through AutoRefreshMixin, confirms a
                                 restore, and pushes the read-only viewers for
                                 a preview; reads Errors and AppSettings
+  gcode_viewer/
+    gcode_viewer_body.dart      QuarkGcodeViewer fed from a
+                                GcodeViewerController; reads AppSettings
+                                for the disconnected state and writes its
+                                sentences with Errors
   hosts/
     emulator_loopback_hint.dart the line under an Add Quark address field
                                 suggesting 10.0.2.2 for localhost; reads

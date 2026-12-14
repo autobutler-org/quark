@@ -83,6 +83,11 @@ String renderDocsSource(Map<String, String> docs) {
     ..writeln('// The formatter is off so that the generator, and the test')
     ..writeln('// that checks this file is current, agree byte for byte.')
     ..writeln('// dart format off')
+    ..writeln('//')
+    ..writeln('// Spelling is checked where the docs are written, in')
+    ..writeln('// lib/src, under the cspell:ignore lines there; this copy')
+    ..writeln('// would need every one of them again.')
+    ..writeln('// cspell:disable')
     ..writeln()
     ..writeln(
       '/// Documentation for each exported widget, keyed by class name.',
