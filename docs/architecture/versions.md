@@ -173,7 +173,8 @@ caller cannot see answers `404`, one they can see but not change answers `403`. 
 ## In the app
 
 Files opens the history from a file's menu (`lib/widgets/file_versions/file_versions_sheet.dart`, journeys
-JN-FB-046 and JN-FB-052). Previews and comparisons hold bytes, never a path, so nothing they show can write to
+JN-FB-046 and JN-FB-052). A folder's menu opens its retention instead
+(`lib/widgets/file_versions/folder_versions_sheet.dart`, JN-FB-055). Previews and comparisons hold bytes, never a path, so nothing they show can write to
 the file. A comparison downloads the version and the live file, up to 5 MB each, and diffs text on the device
 (`lib/utils/line_diff.dart`): a longest common subsequence after the shared first and last lines, bounded so a
 large rewrite shows as removed then added rather than costing the device memory. A Quark doc, sheet or slides

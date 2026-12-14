@@ -347,6 +347,7 @@ class _FileVersionsSheetState extends State<FileVersionsSheet>
         final loadError = _controller.error;
         return FileVersionsPanel(
           versions: _controller.items,
+          usageLabel: _controller.usageLabel,
           isLoading: isInitialLoad,
           error:
               _error ??

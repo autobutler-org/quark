@@ -14030,6 +14030,146 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['FileVersionsService.createNamed'],
   ),
   ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/versions/retention',
+    inSwagger: true,
+    tags: ['versions'],
+    summary: 'Get a folder\'s version retention',
+    description: 'How many automatic versions of each file in a folder are kept, and for how long, and how many versions its files hold and the space they use. The policy covers the files directly in the folder. Needs read access on the folder.',
+    parameters: [
+      ApiParameter(
+        name: 'path',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'Files-relative path of the folder; empty for the root',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/versions_RetentionJSON.json"],"format":"uri","readOnly":true,"type":"string"},"custom":{"type":"boolean"},"default":{"additionalProperties":false,"properties":{"maxAgeDays":{"format":"int64","type":"integer"},"maxVersions":{"format":"int64","type":"integer"}},"required":["maxVersions","maxAgeDays"],"type":"object"},"policy":{"additionalProperties":false,"properties":{"maxAgeDays":{"format":"int64","type":"integer"},"maxVersions":{"format":"int64","type":"integer"}},"required":["maxVersions","maxAgeDays"],"type":"object"},"usage":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/versions_Usage.json"],"format":"uri","readOnly":true,"type":"string"},"bytes":{"format":"int64","type":"integer"},"deletedFiles":{"format":"int64","type":"integer"},"files":{"format":"int64","type":"integer"},"versions":{"format":"int64","type":"integer"}},"required":["files","versions","bytes","deletedFiles"],"type":"object"}},"required":["policy","custom","default","usage"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['FileVersionsService.retention'],
+  ),
+  ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/versions/retention',
+    inSwagger: true,
+    tags: ['versions'],
+    summary: 'Set a folder\'s version retention',
+    description: 'Set how many automatic versions of each file in a folder are kept, and for how long, then queue a job that removes what the folder no longer keeps. The request removes nothing itself. Needs write access on the folder.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'Folder and retention',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/versions_SetRetentionRequest.json"],"format":"uri","readOnly":true,"type":"string"},"maxAgeDays":{"format":"int64","type":"integer"},"maxVersions":{"format":"int64","type":"integer"},"path":{"type":"string"}},"required":["path","maxVersions","maxAgeDays"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/versions_SetRetentionJSON.json"],"format":"uri","readOnly":true,"type":"string"},"jobId":{"format":"int64","type":"integer"},"policy":{"additionalProperties":false,"properties":{"maxAgeDays":{"format":"int64","type":"integer"},"maxVersions":{"format":"int64","type":"integer"}},"required":["maxVersions","maxAgeDays"],"type":"object"}},"required":["policy","jobId"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['FileVersionsService.setRetention'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/versions/retention/preview',
+    inSwagger: true,
+    tags: ['versions'],
+    summary: 'Preview a folder\'s version retention',
+    description: 'What setting a retention on a folder would remove, and removes nothing: the automatic versions past its count or age, and the history of files that are gone and not in the trash. Named versions and each file\'s newest version are never removed. Needs read access on the folder.',
+    parameters: [
+      ApiParameter(
+        name: 'path',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'Files-relative path of the folder; empty for the root',
+      ),
+      ApiParameter(
+        name: 'maxVersions',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'integer',
+        description: 'Automatic versions kept per file, 1 to 200',
+      ),
+      ApiParameter(
+        name: 'maxAgeDays',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'integer',
+        description: 'Days an automatic version is kept, 1 to 1825',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/versions_Usage.json"],"format":"uri","readOnly":true,"type":"string"},"bytes":{"format":"int64","type":"integer"},"deletedFiles":{"format":"int64","type":"integer"},"files":{"format":"int64","type":"integer"},"versions":{"format":"int64","type":"integer"}},"required":["files","versions","bytes","deletedFiles"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['FileVersionsService.previewRetention'],
+  ),
+  ApiEndpoint(
     method: 'DELETE',
     path: '/api/v0/versions/{id}',
     inSwagger: true,

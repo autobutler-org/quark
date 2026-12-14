@@ -35,6 +35,9 @@ abstract final class JobKinds {
   /// Copying a camera card's photos and videos onto the Quark (#4186).
   static const String cameraImport = 'camera-import';
 
+  /// Removing the versions a folder's new retention no longer keeps (#4713).
+  static const String versionRetention = 'version-retention';
+
   /// Every kind above, for a listing that shows them all.
   static const List<String> all = [
     videoTranscode,
@@ -47,6 +50,7 @@ abstract final class JobKinds {
     mapPackInstall,
     takeoutImport,
     cameraImport,
+    versionRetention,
   ];
 }
 

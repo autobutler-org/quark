@@ -133,6 +133,30 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testBothViewports('says how much space the versions take', (
+    tester,
+    size,
+  ) async {
+    await pumpInSheet(
+      tester,
+      FileVersionsPanel(versions: versions, usageLabel: '4.4 KB'),
+      size: size,
+    );
+    expect(find.text('These versions use 4.4 KB.'), findsOneWidget);
+
+    await pumpInSheet(
+      tester,
+      const FileVersionsPanel(versions: [], usageLabel: '0 B'),
+      size: size,
+    );
+    expect(
+      find.byKey(const ValueKey('file_versions_usage')),
+      findsNothing,
+      reason: 'a file with no versions has no space to report',
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('keeps the rows on screen through a refresh', (tester) async {
     await pumpPanel(tester, isLoading: true, error: 'Offline.');
 
