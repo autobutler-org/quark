@@ -380,3 +380,47 @@ func TestRestoreSnapshotVault_RefusesAnUnboundFile(t *testing.T) {
 		t.Errorf("a refused restore left %d vault keys (%v)", keys, err)
 	}
 }
+
+func TestRestoreSnapshotVault_RefusesItemsWithoutBackupKey(t *testing.T) {
+	driveDir := t.TempDir()
+	source := vaultQuark(t, map[string]bool{"bob": true})
+	exec(t, source, `DELETE FROM vault_keys WHERE user_id = (SELECT id FROM users WHERE username = 'bob')`)
+	exportRun(t, source, driveDir)
+
+	t.Run("conflict when account already has a live vault key", func(t *testing.T) {
+		live := vaultQuark(t, map[string]bool{"bob": true})
+		exec(t, live, `DELETE FROM vault_items`)
+		bindRun(t, live, driveDir)
+
+		engine := newRestoreEngine(t, live, driveDir)
+		w := restoreVault(engine, backupSerial)
+		if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "bob") {
+			t.Errorf("restore = %d %s, want 409 naming bob", w.Code, w.Body.String())
+		}
+		var items int
+		if err := live.Db.QueryRow(`SELECT COUNT(*) FROM vault_items`).Scan(&items); err != nil || items != 0 {
+			t.Errorf("live vault_items = %d, want 0 (%v)", items, err)
+		}
+		if heard := engine.heard(); len(heard) != 0 {
+			t.Errorf("refused restore published vault_changed to %v", heard)
+		}
+	})
+
+	t.Run("bad request when account has no live vault key", func(t *testing.T) {
+		live := vaultQuark(t, map[string]bool{"bob": false})
+		bindRun(t, live, driveDir)
+
+		engine := newRestoreEngine(t, live, driveDir)
+		w := restoreVault(engine, backupSerial)
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "bob") {
+			t.Errorf("restore = %d %s, want 400 naming bob", w.Code, w.Body.String())
+		}
+		var items int
+		if err := live.Db.QueryRow(`SELECT COUNT(*) FROM vault_items`).Scan(&items); err != nil || items != 0 {
+			t.Errorf("live vault_items = %d, want 0 (%v)", items, err)
+		}
+		if heard := engine.heard(); len(heard) != 0 {
+			t.Errorf("refused restore published vault_changed to %v", heard)
+		}
+	})
+}

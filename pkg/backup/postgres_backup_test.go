@@ -407,3 +407,66 @@ func TestImportPostgresDump_AcrossSchemas(t *testing.T) {
 		t.Errorf("psql stdin did not rewrite schema:\n%s", psqlStdin)
 	}
 }
+
+func TestRewritePostgresSQL_StagingDropsSetval(t *testing.T) {
+	input := strings.Join([]string{
+		"-- Data for Name: vault_items; Schema: quark_test_src",
+		`COPY "quark_test_src".vault_items (id, payload) FROM stdin;`,
+		"1\tSELECT pg_catalog.setval('keep_inside_copy_payload');",
+		`\.`,
+		"SELECT pg_catalog.setval('quark_test_src.vault_items_id_seq', 42, true);",
+		"",
+	}, "\n")
+	var out bytes.Buffer
+	if err := rewritePostgresSQL(&out, strings.NewReader(input), "quark_test_src", "quark_vault_restore_1", true); err != nil {
+		t.Fatalf("rewritePostgresSQL: %v", err)
+	}
+	want := strings.Join([]string{
+		"-- Data for Name: vault_items; Schema: quark_test_src",
+		`COPY "quark_vault_restore_1".vault_items (id, payload) FROM stdin;`,
+		"1\tSELECT pg_catalog.setval('keep_inside_copy_payload');",
+		`\.`,
+		"",
+	}, "\n")
+	if out.String() != want {
+		t.Errorf("rewritePostgresSQL(staging) mismatch:\ngot:\n%s\nwant:\n%s", out.String(), want)
+	}
+}
+
+func TestImportVault_MissingDumpAndMissingTools(t *testing.T) {
+	dir := t.TempDir()
+	withMockPGRunner(t, pgCommandRunner{
+		lookPath: func(name string) (string, error) { return "/usr/bin/" + name, nil },
+	})
+
+	_, err := ImportVault(context.Background(), nil, dir)
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("ImportVault(missing dump) = %v, want fs.ErrNotExist", err)
+	}
+	if strings.Contains(err.Error(), dir) {
+		t.Errorf("error leaked directory path %q: %v", dir, err)
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, backupPostgresFilename), []byte("PGDMP"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	withMockPGRunner(t, pgCommandRunner{
+		lookPath: func(string) (string, error) { return "", exec.ErrNotFound },
+	})
+	if _, err := ImportVault(context.Background(), nil, dir); !errors.Is(err, ErrPostgresToolsNotFound) {
+		t.Fatalf("ImportVault(missing pg_restore) = %v, want ErrPostgresToolsNotFound", err)
+	}
+
+	withMockPGRunner(t, pgCommandRunner{
+		lookPath: func(name string) (string, error) {
+			if name == "psql" {
+				return "", exec.ErrNotFound
+			}
+			return "/usr/bin/" + name, nil
+		},
+	})
+	if _, err := ImportVault(context.Background(), nil, dir); !errors.Is(err, ErrPostgresToolsNotFound) {
+		t.Fatalf("ImportVault(missing psql) = %v, want ErrPostgresToolsNotFound", err)
+	}
+}

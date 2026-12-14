@@ -1,8 +1,12 @@
 package backup
 
 import (
+	"bytes"
 	"context"
+	"database/sql"
 	"errors"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db/dbtest"
@@ -131,5 +135,180 @@ func TestRestoreChatVaultLibrary_RefusesAnotherQuarkBinding(t *testing.T) {
 	}
 	if _, err := RestoreLibrary(RestoreLibraryParams{RestoreVaultParams: params}); !errors.Is(err, ErrBackupNotFromThisQuark) {
 		t.Errorf("RestoreLibrary from another Quark = %v, want ErrBackupNotFromThisQuark", err)
+	}
+}
+
+func exportDatabaseForTest(t *testing.T, sqlDB *sql.DB) string {
+	t.Helper()
+	dir := t.TempDir()
+	if _, err := ExportDatabaseDump(context.Background(), sqlDB, dir); err != nil {
+		t.Fatalf("ExportDatabaseDump: %v", err)
+	}
+	return dir
+}
+
+func countTableRows(t *testing.T, sqlDB *sql.DB, table string) int {
+	t.Helper()
+	var n int
+	if err := sqlDB.QueryRow(`SELECT COUNT(*) FROM ` + table).Scan(&n); err != nil {
+		t.Fatalf("count %s: %v", table, err)
+	}
+	return n
+}
+
+func TestImportVault_RefusesItemsWithoutKeyWhenAccountHasLiveKey(t *testing.T) {
+	ctx := context.Background()
+	src := dbtest.NewDB(t)
+	addTestUsers(t, src.Db, "alice", "bob")
+	seedTestVault(t, src.Db,
+		testVaultOwner{"alice", randomBytes(t, 32), []string{"alice-secret"}},
+		testVaultOwner{"bob", randomBytes(t, 32), []string{"bob-item"}},
+	)
+	if _, err := src.Db.Exec(`DELETE FROM vault_keys WHERE user_id = (SELECT id FROM users WHERE username = 'bob')`); err != nil {
+		t.Fatal(err)
+	}
+	dumpDir := exportDatabaseForTest(t, src.Db)
+
+	live := dbtest.NewDB(t)
+	addTestUsers(t, live.Db, "alice", "bob")
+	bobLiveWrapped := []byte("bob-live-wrapped-key-32-bytes!!!")
+	seedTestVault(t, live.Db, testVaultOwner{"bob", bobLiveWrapped, nil})
+
+	_, err := ImportVault(ctx, live.Db, dumpDir)
+	if !errors.Is(err, ErrVaultKeyExists) || !strings.Contains(err.Error(), "bob") {
+		t.Fatalf("ImportVault = %v, want ErrVaultKeyExists naming bob", err)
+	}
+	if got := countTableRows(t, live.Db, "vault_items"); got != 0 {
+		t.Errorf("live vault_items = %d, want 0", got)
+	}
+	if got := countTableRows(t, live.Db, "vault_keys"); got != 1 {
+		t.Errorf("live vault_keys = %d, want 1 (alice not written)", got)
+	}
+	var wrapped []byte
+	if err := live.Db.QueryRow(`SELECT wrapped_by_password FROM vault_keys WHERE user_id = (SELECT id FROM users WHERE username = 'bob')`).Scan(&wrapped); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(wrapped, bobLiveWrapped) {
+		t.Errorf("bob live key mutated to %x, want %x", wrapped, bobLiveWrapped)
+	}
+}
+
+func TestImportVault_RefusesKeyWhenAccountAlreadyHasLiveKey(t *testing.T) {
+	ctx := context.Background()
+	src := dbtest.NewDB(t)
+	addTestUsers(t, src.Db, "bob")
+	seedTestVault(t, src.Db, testVaultOwner{"bob", randomBytes(t, 32), []string{"bob-item"}})
+	dumpDir := exportDatabaseForTest(t, src.Db)
+
+	live := dbtest.NewDB(t)
+	addTestUsers(t, live.Db, "bob")
+	seedTestVault(t, live.Db, testVaultOwner{"bob", []byte("existing"), nil})
+
+	_, err := ImportVault(ctx, live.Db, dumpDir)
+	if !errors.Is(err, ErrVaultKeyExists) || !strings.Contains(err.Error(), "bob") {
+		t.Fatalf("ImportVault = %v, want ErrVaultKeyExists naming bob", err)
+	}
+	if got := countTableRows(t, live.Db, "vault_items"); got != 0 {
+		t.Errorf("live vault_items = %d, want 0", got)
+	}
+}
+
+func TestImportVault_RefusesItemsWithoutKeyInBackup(t *testing.T) {
+	ctx := context.Background()
+	src := dbtest.NewDB(t)
+	addTestUsers(t, src.Db, "bob")
+	seedTestVault(t, src.Db, testVaultOwner{"bob", randomBytes(t, 32), []string{"orphan"}})
+	if _, err := src.Db.Exec(`DELETE FROM vault_keys WHERE user_id = (SELECT id FROM users WHERE username = 'bob')`); err != nil {
+		t.Fatal(err)
+	}
+	dumpDir := exportDatabaseForTest(t, src.Db)
+
+	live := dbtest.NewDB(t)
+	addTestUsers(t, live.Db, "bob")
+
+	_, err := ImportVault(ctx, live.Db, dumpDir)
+	if !errors.Is(err, ErrVaultBackupInvalid) || !strings.Contains(err.Error(), "bob") {
+		t.Fatalf("ImportVault = %v, want ErrVaultBackupInvalid naming bob", err)
+	}
+	if got := countTableRows(t, live.Db, "vault_items"); got != 0 {
+		t.Errorf("live vault_items = %d, want 0", got)
+	}
+}
+
+func TestImportVault_RefusesMissingAccount(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("key and items for missing account", func(t *testing.T) {
+		src := dbtest.NewDB(t)
+		addTestUsers(t, src.Db, "alice", "ghost")
+		seedTestVault(t, src.Db,
+			testVaultOwner{"alice", randomBytes(t, 32), []string{"a"}},
+			testVaultOwner{"ghost", randomBytes(t, 32), []string{"g"}},
+		)
+		dumpDir := exportDatabaseForTest(t, src.Db)
+
+		live := dbtest.NewDB(t)
+		addTestUsers(t, live.Db, "alice")
+
+		_, err := ImportVault(ctx, live.Db, dumpDir)
+		if !errors.Is(err, ErrVaultAccountMissing) || !strings.Contains(err.Error(), "ghost") {
+			t.Fatalf("ImportVault = %v, want ErrVaultAccountMissing naming ghost", err)
+		}
+		if got := countTableRows(t, live.Db, "vault_keys"); got != 0 {
+			t.Errorf("live vault_keys = %d, want 0", got)
+		}
+		if got := countTableRows(t, live.Db, "vault_items"); got != 0 {
+			t.Errorf("live vault_items = %d, want 0", got)
+		}
+	})
+
+	t.Run("items only for missing account", func(t *testing.T) {
+		src := dbtest.NewDB(t)
+		addTestUsers(t, src.Db, "ghost")
+		seedTestVault(t, src.Db, testVaultOwner{"ghost", randomBytes(t, 32), []string{"g"}})
+		if _, err := src.Db.Exec(`DELETE FROM vault_keys WHERE user_id = (SELECT id FROM users WHERE username = 'ghost')`); err != nil {
+			t.Fatal(err)
+		}
+		dumpDir := exportDatabaseForTest(t, src.Db)
+
+		live := dbtest.NewDB(t)
+		addTestUsers(t, live.Db, "alice")
+
+		_, err := ImportVault(ctx, live.Db, dumpDir)
+		if !errors.Is(err, ErrVaultBackupInvalid) || !strings.Contains(err.Error(), "ghost") {
+			t.Fatalf("ImportVault = %v, want ErrVaultBackupInvalid naming ghost", err)
+		}
+		if got := countTableRows(t, live.Db, "vault_items"); got != 0 {
+			t.Errorf("live vault_items = %d, want 0", got)
+		}
+	})
+}
+
+func TestImportVault_PreservesUnrelatedLiveKeyAndReportsOnlyRestoredAccounts(t *testing.T) {
+	ctx := context.Background()
+	src := dbtest.NewDB(t)
+	addTestUsers(t, src.Db, "alice")
+	seedTestVault(t, src.Db, testVaultOwner{"alice", randomBytes(t, 32), []string{"alice-secret"}})
+	dumpDir := exportDatabaseForTest(t, src.Db)
+
+	live := dbtest.NewDB(t)
+	// Seed carol before alice so user IDs also differ from backup.
+	addTestUsers(t, live.Db, "carol", "alice")
+	carolKey := []byte("carol-unrelated-live-key")
+	seedTestVault(t, live.Db, testVaultOwner{"carol", carolKey, nil})
+
+	res, err := ImportVault(ctx, live.Db, dumpDir)
+	if err != nil {
+		t.Fatalf("ImportVault: %v", err)
+	}
+	if res.Accounts != 1 || res.Items != 1 || !slices.Equal(res.RestoredAccounts, []string{"alice"}) {
+		t.Errorf("res = %+v, want 1 account, 1 item, RestoredAccounts=[alice]", res)
+	}
+	var gotCarolKey []byte
+	if err := live.Db.QueryRow(`SELECT wrapped_by_password FROM vault_keys WHERE user_id = (SELECT id FROM users WHERE username = 'carol')`).Scan(&gotCarolKey); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(gotCarolKey, carolKey) {
+		t.Errorf("carol live key = %x, want %x", gotCarolKey, carolKey)
 	}
 }
