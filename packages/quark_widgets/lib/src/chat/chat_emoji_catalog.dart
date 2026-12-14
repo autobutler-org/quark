@@ -1,4 +1,4 @@
-// cspell:disable-file
+// cspell:disable
 /// One emoji the reaction picker can offer.
 ///
 /// [name] is the Unicode name, already lowercase, and [group] is the catalog

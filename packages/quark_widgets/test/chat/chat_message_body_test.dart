@@ -219,4 +219,38 @@ void main() {
     expect(find.byKey(const ValueKey('chat_code_copy_0')), findsNothing);
     expect(find.text('code'), findsOneWidget);
   });
+
+  group('big emoji (#4409)', () {
+    double fontSizeOf(WidgetTester tester) =>
+        tester.widget<RichText>(find.byType(RichText)).text.style!.fontSize!;
+
+    for (final text in [
+      '🎉',
+      '🎉 👍',
+      '  🎉\n👍 ❤️  ',
+      '👍🏽',
+      '👩‍👩‍👧',
+      '👩‍👩‍👧 👩‍👩‍👧 👩‍👩‍👧',
+    ]) {
+      testBothViewports('renders ${text.trim()} large', (tester, size) async {
+        await pumpAt(tester, _body('hi'), size: size);
+        final normalSize = fontSizeOf(tester);
+
+        await pumpAt(tester, _body(text), size: size);
+        expect(fontSizeOf(tester), normalSize * ChatEmojis.bigEmojiScale);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    for (final text in ['🎉👍❤️🔥', '👍🏽👍🏽👍🏽👍🏽', 'hi 🎉', '123']) {
+      testBothViewports('renders $text at normal size', (tester, size) async {
+        await pumpAt(tester, _body('hi'), size: size);
+        final normalSize = fontSizeOf(tester);
+
+        await pumpAt(tester, _body(text), size: size);
+        expect(fontSizeOf(tester), normalSize);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  });
 }

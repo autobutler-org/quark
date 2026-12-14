@@ -1,12 +1,13 @@
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../theme/quark_tokens.dart';
+import '../../theme/quark_tokens.dart';
 import '../chat_emoji_catalog.dart';
 
 /// The scrollable emoji of a [ChatEmojiPicker], grouped by catalog section.
 ///
 /// An empty [emoji] says "No matches" instead of an empty grid. Each emoji is
-/// a 48dp button.
+/// at least a 48dp button.
 ///
 /// Key prefixes: `message_react_<messageId>_<emoji>` on each emoji.
 class ChatEmojiGrid extends StatelessWidget {
@@ -65,8 +66,8 @@ class ChatEmojiGrid extends StatelessWidget {
         )
         ..add(
           SliverGrid(
-            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 48,
+            gridDelegate: const _MinTileWidthGridDelegate(
+              minTileWidth: 48,
               mainAxisExtent: 48,
             ),
             delegate: SliverChildBuilderDelegate((context, index) {
@@ -78,7 +79,6 @@ class ChatEmojiGrid extends StatelessWidget {
                 style: IconButton.styleFrom(
                   padding: EdgeInsets.zero,
                   minimumSize: const Size(48, 48),
-                  fixedSize: const Size(48, 48),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
                 onPressed: () => onPick(item.emoji),
@@ -92,4 +92,37 @@ class ChatEmojiGrid extends StatelessWidget {
 
     return CustomScrollView(slivers: slivers);
   }
+}
+
+/// Fits as many columns of at least [minTileWidth] pixels as the viewport holds
+/// so every emoji tap target meets the 48dp accessibility minimum.
+class _MinTileWidthGridDelegate extends SliverGridDelegate {
+  const _MinTileWidthGridDelegate({
+    required this.minTileWidth,
+    required this.mainAxisExtent,
+  });
+
+  final double minTileWidth;
+  final double mainAxisExtent;
+
+  @override
+  SliverGridLayout getLayout(SliverConstraints constraints) {
+    final crossAxisCount = (constraints.crossAxisExtent / minTileWidth)
+        .floor()
+        .clamp(1, 1000);
+    final tileWidth = constraints.crossAxisExtent / crossAxisCount;
+    return SliverGridRegularTileLayout(
+      crossAxisCount: crossAxisCount,
+      mainAxisStride: mainAxisExtent,
+      crossAxisStride: tileWidth,
+      childMainAxisExtent: mainAxisExtent,
+      childCrossAxisExtent: tileWidth,
+      reverseCrossAxis: axisDirectionIsReversed(constraints.crossAxisDirection),
+    );
+  }
+
+  @override
+  bool shouldRelayout(_MinTileWidthGridDelegate oldDelegate) =>
+      oldDelegate.minTileWidth != minTileWidth ||
+      oldDelegate.mainAxisExtent != mainAxisExtent;
 }

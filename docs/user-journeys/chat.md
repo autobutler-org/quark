@@ -1,3 +1,4 @@
+<!-- cspell:ignore gstatic shortcode shortcodes tada thumbsup -->
 # Chat Journeys
 
 Covers chat (#2414): opening a channel, sending and receiving
@@ -6,7 +7,7 @@ for a channel key, and creating, sharing, renaming, leaving and deleting
 channels (#2422), reacting to messages (#2426), a message's menu (#2631),
 searching a channel on the device (#2429), mentioning a member (#2623) or everyone (#4293), polls (#3894),
 attaching a file and saving it (#2425), resizing or hiding the channel and member panes (#4294), anonymous
-channels (#2949), side conversations branched from one message (#3561), slow mode (#4434), hiding a channel's earlier messages from new members (#4426), seeing who is online (#4636), link previews (#4637), formatting a message with Markdown (#4408), and deleting messages automatically after a chosen number of days (#4361).
+channels (#2949), side conversations branched from one message (#3561), slow mode (#4434), hiding a channel's earlier messages from new members (#4426), seeing who is online (#4636), link previews (#4637), formatting a message with Markdown (#4408), deleting messages automatically after a chosen number of days (#4361), and putting emoji in messages (#4409).
 
 ---
 
@@ -1487,3 +1488,67 @@ months, some with photos.
 - The Quark keeps nothing of a deleted message but the fact that something was there, so it can't be brought
   back.
 - A backup taken before the message expired still holds it, and restoring that backup brings it back.
+
+---
+
+### JN-CHAT-054: Put an emoji in a message from the picker
+
+**Preconditions:** `carol` and `dave` are **Members** of `family`. `carol` is on a desktop or the web app.
+
+**Steps:**
+
+1. As `carol`, type `Dinner ` into the composer, then tap the **Emoji** button beside the attach button.
+2. Search for `party` (or `tada`) and pick `🎉`.
+3. Pick a second emoji (`👍`), press Escape to close the picker, and send the message.
+4. Send a message containing only `🎉 👍 ❤️`.
+5. Send a message containing `🎉 👍 ❤️ 🔥`.
+6. As `carol` on a phone, tap **Emoji**, pick an emoji, and observe the picker and keyboard.
+
+**Expected result:**
+
+- In step 1 the emoji button sits beside the attach button on every platform and is hidden whenever the composer is
+  disabled.
+- In steps 2–3 each picked emoji goes in at the cursor; on desktop the picker stays open so several can be picked in a
+  row, and Escape (or a click outside) closes it and puts focus back in the field.
+- In step 4 everyone sees `🎉 👍 ❤️` drawn large (~3x normal text size); the same holds for 1–3 skin-tone or
+  multi-codepoint family emoji (`👍🏽`, `👩‍👩‍👧`).
+- In step 5 four or more emoji draw at normal size, just like mixed text and emoji (`Dinner 🎉 👍`).
+- In step 6 picking an emoji on a phone inserts it at the cursor, closes the picker right away, and returns focus to
+  the field.
+
+**Notes:**
+
+- Reactions (JN-CHAT-016) continue to open the same picker with the **Add reaction** title.
+- On the web build the Quark bundles and serves its own color emoji font so emoji render offline without calling
+  `fonts.gstatic.com` or any other external host.
+
+---
+
+### JN-CHAT-055: Type an emoji with a :shortcode
+
+**Preconditions:** `carol` is a **Member** of `family`.
+
+**Steps:**
+
+1. Type `Great work :ta` in the composer.
+2. Press the down/up arrow keys to move through the suggestions, then press Tab or Enter (or tap a row).
+3. Type `:thumbs` and press Escape.
+4. Type `See you :tada:`.
+5. Type `` `:tada:` `` and a fenced code block containing `:tada:`, then send.
+
+**Expected result:**
+
+- In step 1 a single `:t` suggests nothing; after two characters (`:ta`), a suggestion card opens above the composer
+  offering `:tada:` (`🎉`) and matching Unicode names and aliases.
+- In step 2 arrows move the highlight, and Tab, Enter, or tapping a row replaces `:ta` with `🎉` and closes the list
+  (Enter confirms the suggestion instead of sending the message).
+- In step 3 Escape closes the suggestion list for that `:`; pressing Enter sends rather than picking.
+- In step 4 completing the closing colon of `:tada:` converts it on the spot to `🎉` (same for common aliases such
+  as `:+1:`, `:thumbsup:`, `:heart:`, `:joy:`, and `:smile:`).
+- In step 5 shortcodes inside inline code spans or fenced code blocks stay literal text and do not trigger suggestions
+  or auto-conversion.
+
+**Notes:**
+
+- Sent messages hold plain Unicode emoji inside the encrypted payload, so nothing changes on the Quark or in the
+  protocol.

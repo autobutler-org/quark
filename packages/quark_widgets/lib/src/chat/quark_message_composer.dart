@@ -11,8 +11,11 @@ import '../layout/quark_bar_menu_button.dart';
 import '../models/chat_link_preview_item.dart';
 import '../models/chat_permission.dart';
 import '../theme/quark_tokens.dart';
+import 'chat_emoji.dart';
+import 'chat_emoji_picker.dart';
 import 'chat_links.dart';
 import 'chat_mentions.dart';
+import 'quark_emoji_suggestions.dart';
 import 'quark_link_preview_card.dart';
 import 'quark_mention_suggestions.dart';
 
@@ -58,6 +61,16 @@ import 'quark_mention_suggestions.dart';
 /// `@everyone` is drawn as a mention too (#4293); readers decide for
 /// themselves whether to honor it, so leaving it out is a convenience.
 ///
+/// Beside the attach button sits an emoji button on every platform (#4409),
+/// opening `ChatEmojiPicker` to insert an emoji at the cursor and return
+/// focus to the field; on desktop platforms the picker stays open so several
+/// emoji can be added in a row until Escape, Close, or a click outside
+/// dismisses it. Typing `:` followed by two or more shortcode characters at
+/// the start of a word opens a `QuarkEmojiSuggestions` above the field with
+/// arrow-key, Tab, Enter, tap, and Escape handling, and completing a known
+/// `:name:` converts it into the emoji on the spot. Shortcodes inside inline
+/// code spans or fenced code blocks are left untouched.
+///
 /// With [alsoToChannel] and [onAlsoToChannelChanged] both set, a checkbox
 /// under the field reads "Also send to channel" (#4350). It is the caller's
 /// value: ticking it calls [onAlsoToChannelChanged] and changes nothing here,
@@ -95,11 +108,13 @@ import 'quark_mention_suggestions.dart';
 /// [permissions] is null), `message_composer_attach_file` and
 /// `message_composer_attach_media` on its menu's entries when
 /// [onAttachMedia] is set,
+/// `message_composer_emoji` on the emoji button,
 /// `message_composer_send` on the send button,
 /// `message_composer_also_channel` on the "Also send to channel" checkbox,
 /// `message_composer_slow_mode` on the slow mode countdown,
 /// `message_composer_disabled` on the disabled sentence, and those of
-/// `QuarkMentionSuggestions` and of `QuarkLinkPreviewCard`, whose id is
+/// `QuarkMentionSuggestions`, `QuarkEmojiSuggestions`, `ChatEmojiPicker`
+/// (with `messageId: 'composer'`), and `QuarkLinkPreviewCard`, whose id is
 /// `composer`.
 ///
 /// ```dart
@@ -290,6 +305,9 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
   /// until the caret leaves that mention.
   int? _dismissedAt;
 
+  /// Where the `:` sits whose emoji suggestions Escape closed.
+  int? _dismissedEmojiAt;
+
   String _lastText = '';
 
   /// The first web address [QuarkMessageComposer.onLinkChanged] last heard
@@ -365,15 +383,57 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
         widget.permissions?.contains(ChatPermission.mentionEveryone) ?? false,
   );
 
+  ChatEmojiShortcodeMatch? _completedShortcode(
+    String previous,
+    TextEditingValue value,
+  ) {
+    if (value.composing.isValid) return null;
+    final selection = value.selection;
+    if (!selection.isValid || !selection.isCollapsed) return null;
+    final caret = selection.baseOffset;
+    final current = value.text;
+    // Backspacing into a literal `:name:` left in the text must not suddenly
+    // expand it.
+    if (current.length < previous.length &&
+        previous.startsWith(current.substring(0, caret)) &&
+        previous.endsWith(current.substring(caret))) {
+      return null;
+    }
+    return ChatEmojis.completeShortcodeBefore(current, caret);
+  }
+
   void _onTextChanged() {
-    if (_text.text != _lastText) {
-      _lastText = _text.text;
+    final value = _text.value;
+    final current = value.text;
+    if (current != _lastText) {
+      final previous = _lastText;
+      var next = current;
+      final completed = _completedShortcode(previous, value);
+      if (completed != null) {
+        next = current.replaceRange(
+          completed.start,
+          completed.end,
+          completed.emoji,
+        );
+      }
+      _lastText = next;
+      if (completed != null) {
+        _text.value = TextEditingValue(
+          text: next,
+          selection: TextSelection.collapsed(
+            offset: completed.start + completed.emoji.length,
+          ),
+        );
+      }
       _highlight = 0;
-      widget.onChanged?.call(_text.text);
+      widget.onChanged?.call(next);
       _reportLink();
     }
     if (ChatMentions.queryAt(_text.text, _text.selection.baseOffset) == null) {
       _dismissedAt = null;
+    }
+    if (ChatEmojis.queryAt(_text.text, _text.selection.baseOffset) == null) {
+      _dismissedEmojiAt = null;
     }
     if (_showBlankHint && _text.text.trim().isNotEmpty) {
       setState(() => _showBlankHint = false);
@@ -393,6 +453,17 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
     return names.isEmpty ? null : (start: query.start, names: names);
   }
 
+  /// The `:shortcode` being typed at the caret and its emoji suggestions, or
+  /// null when nothing should be offered.
+  ({int start, List<ChatEmojiSuggestion> items})? _emojiSuggestions() {
+    final selection = _text.selection;
+    if (!selection.isValid || !selection.isCollapsed) return null;
+    final query = ChatEmojis.queryAt(_text.text, selection.baseOffset);
+    if (query == null || query.start == _dismissedEmojiAt) return null;
+    final items = ChatEmojis.matching(query.query);
+    return items.isEmpty ? null : (start: query.start, items: items);
+  }
+
   /// Replaces the mention being typed, from the `@` at [start] to the caret,
   /// with `@name` and a space.
   void _mention(int start, String name) {
@@ -403,6 +474,49 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
       selection: TextSelection.collapsed(offset: head.length),
     );
     _focus.requestFocus();
+  }
+
+  /// Inserts [emoji] over the active selection or from [replaceFrom] to the
+  /// end of the selection, keeping the caret immediately after it.
+  void _insertEmoji(String emoji, {int? replaceFrom}) {
+    final text = _text.text;
+    final selection = _text.selection;
+    final start =
+        replaceFrom ?? (selection.isValid ? selection.start : text.length);
+    final end = selection.isValid ? selection.end : text.length;
+    _text.value = TextEditingValue(
+      text: text.replaceRange(start, end, emoji),
+      selection: TextSelection.collapsed(offset: start + emoji.length),
+    );
+  }
+
+  void _pickEmojiSuggestion(int start, ChatEmojiSuggestion suggestion) {
+    _insertEmoji(suggestion.emoji, replaceFrom: start);
+    _focus.requestFocus();
+  }
+
+  Future<void> _openEmojiPicker() async {
+    final stayOpen = switch (Theme.of(context).platform) {
+      TargetPlatform.macOS ||
+      TargetPlatform.windows ||
+      TargetPlatform.linux => true,
+      TargetPlatform.android ||
+      TargetPlatform.iOS ||
+      TargetPlatform.fuchsia => false,
+    };
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => ChatEmojiPicker(
+        messageId: 'composer',
+        title: 'Emoji',
+        onPick: (emoji) {
+          _insertEmoji(emoji);
+          if (!stayOpen) Navigator.of(dialogContext).pop();
+        },
+        onClose: () => Navigator.of(dialogContext).pop(),
+      ),
+    );
+    if (mounted) _focus.requestFocus();
   }
 
   /// How many code units the trimmed text is over [maxLength], negative
@@ -579,18 +693,42 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
               ? QuarkMessageComposer.tooLongText
               : slowMode;
 
-          final suggestions = _suggestions();
-          final highlighted = suggestions == null
-              ? null
-              : suggestions.names[_highlight % suggestions.names.length];
+          final mentionSuggestions = _suggestions();
+          final emojiSuggestions = mentionSuggestions == null
+              ? _emojiSuggestions()
+              : null;
+          final suggestionCount =
+              mentionSuggestions?.names.length ??
+              emojiSuggestions?.items.length ??
+              0;
+          final hasSuggestions = suggestionCount > 0;
+          final highlightedIndex = hasSuggestions
+              ? _highlight % suggestionCount
+              : 0;
+          final highlightedMention =
+              mentionSuggestions?.names[highlightedIndex];
+          final highlightedEmoji = emojiSuggestions?.items[highlightedIndex];
+
           void pick() {
             // As in _sendFromEnter: this Enter belongs to the input method.
             if (_text.value.composing.isValid) return;
-            _mention(suggestions!.start, highlighted!);
+            if (mentionSuggestions != null) {
+              _mention(mentionSuggestions.start, highlightedMention!);
+            } else if (emojiSuggestions != null) {
+              _pickEmojiSuggestion(emojiSuggestions.start, highlightedEmoji!);
+            }
           }
 
+          void dismissSuggestions() => setState(() {
+            if (mentionSuggestions != null) {
+              _dismissedAt = mentionSuggestions.start;
+            } else if (emojiSuggestions != null) {
+              _dismissedEmojiAt = emojiSuggestions.start;
+            }
+          });
+
           final linkPreview = widget.linkPreview;
-          final onEnter = suggestions == null ? _sendFromEnter : pick;
+          final onEnter = hasSuggestions ? pick : _sendFromEnter;
           // Hardware Enter sends on every platform. Shift+Enter inserts a
           // newline. The on-screen keyboard's action is Send, and it takes
           // the same path.
@@ -617,13 +755,26 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (suggestions != null)
+                if (mentionSuggestions != null)
                   Padding(
                     padding: EdgeInsets.only(bottom: tokens.spacingSm),
                     child: QuarkMentionSuggestions(
-                      names: suggestions.names,
-                      highlighted: highlighted,
-                      onSelect: (name) => _mention(suggestions.start, name),
+                      names: mentionSuggestions.names,
+                      highlighted: highlightedMention,
+                      onSelect: (name) =>
+                          _mention(mentionSuggestions.start, name),
+                    ),
+                  ),
+                if (emojiSuggestions != null)
+                  Padding(
+                    padding: EdgeInsets.only(bottom: tokens.spacingSm),
+                    child: QuarkEmojiSuggestions(
+                      suggestions: emojiSuggestions.items,
+                      highlighted: highlightedEmoji?.shortcode,
+                      onSelect: (suggestion) => _pickEmojiSuggestion(
+                        emojiSuggestions.start,
+                        suggestion,
+                      ),
                     ),
                   ),
                 if (linkPreview != null)
@@ -638,7 +789,7 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    if (canAttach) ...[
+                    if (canAttach)
                       if (onAttachMedia == null)
                         QuarkBarIconButton(
                           key: const ValueKey('message_composer_attach'),
@@ -676,12 +827,17 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
                             ),
                           ],
                         ),
-                      SizedBox(width: tokens.spacingSm),
-                    ],
+                    QuarkBarIconButton(
+                      key: const ValueKey('message_composer_emoji'),
+                      icon: QuarkIcons.add_reaction_outlined,
+                      tooltip: 'Emoji',
+                      onPressed: _openEmojiPicker,
+                    ),
+                    SizedBox(width: tokens.spacingSm),
                     Expanded(
                       child: CallbackShortcuts(
                         bindings: {
-                          if (suggestions != null) ...{
+                          if (hasSuggestions) ...{
                             const SingleActivator(
                               LogicalKeyboardKey.arrowDown,
                             ): () =>
@@ -691,11 +847,8 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
                             ): () =>
                                 setState(() => _highlight--),
                             const SingleActivator(LogicalKeyboardKey.tab): pick,
-                            const SingleActivator(
-                              LogicalKeyboardKey.escape,
-                            ): () => setState(
-                              () => _dismissedAt = suggestions.start,
-                            ),
+                            const SingleActivator(LogicalKeyboardKey.escape):
+                                dismissSuggestions,
                           },
                           SingleActivator(
                             LogicalKeyboardKey.keyB,
