@@ -267,10 +267,7 @@ func TestPhotoAccess_MergeDuplicate(t *testing.T) {
 	h := newPhotoHarness(t)
 	ctx := context.Background()
 	q := h.database.Queries
-	carol, err := q.CreateUser(ctx, db.CreateUserParams{Username: "carol", PasswordHash: "h", RecoveryPhraseHash: "r"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	carol := testkit.CreateUser(t, h.database, "carol")
 	for _, id := range []int64{h.userID, carol.ID} {
 		if err := q.AddFavorite(ctx, db.AddFavoriteParams{UserID: id, RelPath: "shared/sub/b.jpg"}); err != nil {
 			t.Fatal(err)

@@ -143,7 +143,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 	}
 
 	mountAppRouters(
-		[]string{authutil.AppFiles},
+		[]string{authutil.AppFiles, authutil.AppDocs, authutil.AppSheets, authutil.AppSlides, authutil.AppBooks},
 		files.NewRouter(files.Deps{
 			Database:       deps.Database,
 			DownloadTokens: deps.DownloadTokens,
@@ -157,12 +157,32 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			VFSRegistry:    deps.VFSRegistry,
 			ZipSlots:       deps.ZipSlots,
 		}),
+	)
+
+	mountAppRouters(
+		[]string{authutil.AppFiles, authutil.AppSlides},
 		files.NewSlidesRouter(files.SlidesDeps{
 			Database:    deps.Database,
 			EventBus:    deps.EventBus,
 			Storage:     deps.StorageService,
 			VFSRegistry: deps.VFSRegistry,
 		}),
+	)
+
+	mountAppRouters(
+		[]string{authutil.AppFiles, authutil.AppDocs, authutil.AppSheets, authutil.AppSlides},
+		versions.NewRouter(versions.Deps{
+			Database:     deps.Database,
+			EventBus:     deps.EventBus,
+			FileVersions: deps.FileVersions,
+			JobQueue:     deps.JobQueue,
+			Storage:      deps.StorageService,
+			VFSRegistry:  deps.VFSRegistry,
+		}),
+	)
+
+	mountAppRouters(
+		[]string{authutil.AppFiles},
 		files.NewPreviewsRouter(files.PreviewsDeps{
 			Database:     deps.Database,
 			FileVersions: deps.FileVersions,
@@ -174,14 +194,6 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			Database:     deps.Database,
 			EventBus:     deps.EventBus,
 			PhotoUnlocks: deps.PhotoUnlocks,
-			Storage:      deps.StorageService,
-			VFSRegistry:  deps.VFSRegistry,
-		}),
-		versions.NewRouter(versions.Deps{
-			Database:     deps.Database,
-			EventBus:     deps.EventBus,
-			FileVersions: deps.FileVersions,
-			JobQueue:     deps.JobQueue,
 			Storage:      deps.StorageService,
 			VFSRegistry:  deps.VFSRegistry,
 		}),

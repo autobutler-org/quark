@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db/dbtest"
+	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
@@ -394,6 +395,49 @@ func TestParseLimit(t *testing.T) {
 	for _, tc := range cases {
 		if got := ParseLimit(tc.raw); got != tc.want {
 			t.Errorf("ParseLimit(%q) = %d, want %d", tc.raw, got, tc.want)
+		}
+	}
+}
+
+func TestSearchReadable_AllowedFilterAndAdminPagination(t *testing.T) {
+	sqlDB := newTestDB(t)
+	ctx := context.Background()
+
+	for i := range 6 {
+		if err := UpsertContent(ctx, sqlDB, "", fmt.Sprintf("note-%02d.txt", i), "quarterly alpha alpha alpha report"); err != nil {
+			t.Fatalf("upsert txt %d: %v", i, err)
+		}
+	}
+	for i := range 2 {
+		if err := UpsertContent(ctx, sqlDB, "", fmt.Sprintf("doc-%02d.qdoc", i), "quarterly report"); err != nil {
+			t.Fatalf("upsert qdoc %d: %v", i, err)
+		}
+	}
+
+	loaded, err := accessutil.Load(accessutil.LoadParams{Principal: accessutil.System})
+	if err != nil {
+		t.Fatalf("load admin access: %v", err)
+	}
+
+	res, err := SearchReadable(SearchReadableParams{
+		Ctx:    ctx,
+		DB:     sqlDB,
+		Query:  "quarterly",
+		Limit:  2,
+		Access: loaded.Access,
+		Allowed: func(hit SearchResult) bool {
+			return strings.HasSuffix(hit.RelPath, ".qdoc")
+		},
+	})
+	if err != nil {
+		t.Fatalf("SearchReadable: %v", err)
+	}
+	if len(res.Results) != 2 {
+		t.Fatalf("got %d results, want 2: %+v", len(res.Results), res.Results)
+	}
+	for _, hit := range res.Results {
+		if !strings.HasSuffix(hit.RelPath, ".qdoc") {
+			t.Errorf("unexpected non-qdoc hit %q", hit.RelPath)
 		}
 	}
 }

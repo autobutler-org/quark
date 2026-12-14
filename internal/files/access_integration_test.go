@@ -59,12 +59,7 @@ func newAccessHarness(t *testing.T, admin bool, extra ...storageutil.Device) acc
 		t.Fatal(err)
 	}
 	database := dbtest.NewDB(t)
-	user, err := database.Queries.CreateUser(context.Background(), db.CreateUserParams{
-		Username: "bob", PasswordHash: "h", RecoveryPhraseHash: "r",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	user := testkit.CreateUser(t, database, "bob")
 	principal := &accessutil.Principal{UserID: user.ID, IsAdmin: admin}
 	bus := eventbus.New()
 	engine := testkit.NewTestEngine(
@@ -506,12 +501,7 @@ func TestAccess_UploadSessionBelongsToItsOpener(t *testing.T) {
 	ctx := context.Background()
 	h.grant(t, "shared", accessutil.Write)
 	bob := *h.principal
-	eve, err := h.database.Queries.CreateUser(ctx, db.CreateUserParams{
-		Username: "eve", PasswordHash: "h", RecoveryPhraseHash: "r",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	eve := testkit.CreateUser(t, h.database, "eve")
 	if err := h.database.Queries.SetUserPathAccess(ctx, db.SetUserPathAccessParams{
 		RelPath: "shared", UserID: sql.NullInt64{Int64: eve.ID, Valid: true}, Level: accessutil.Write.String(),
 	}); err != nil {
@@ -634,12 +624,7 @@ func TestAccess_ReplacingAFileKeepsItsOwner(t *testing.T) {
 	writeFixture(t, h.filesDir, "shared/theirs.txt")
 	h.grant(t, "shared", accessutil.Write)
 
-	alice, err := h.database.Queries.CreateUser(context.Background(), db.CreateUserParams{
-		Username: "alice", PasswordHash: "h", RecoveryPhraseHash: "r",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	alice := testkit.CreateUser(t, h.database, "alice")
 	if err := h.database.Queries.SetUserPathAccess(context.Background(), db.SetUserPathAccessParams{
 		RelPath: accessutil.Canonical("shared/theirs.txt"),
 		UserID:  sql.NullInt64{Int64: alice.ID, Valid: true},

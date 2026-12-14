@@ -4,6 +4,7 @@ import (
 	"errors"
 	"github.com/autobutler-org/quark/internal/apiutil"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/deviceutil"
 	"github.com/autobutler-org/quark/pkg/util/searchutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -12,10 +13,32 @@ import (
 	"github.com/gin-gonic/gin"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 )
 
 func (r *router) listFiles(c *gin.Context) *serverutil.Response {
+	rootDir := c.Query("rootDir")
+	serials := c.QueryArray("serial")
+	callerApps, unrestricted, resp := apiutil.CallerApps(c, r.deps.Database)
+	if resp != nil {
+		return resp
+	}
+	if !unrestricted {
+		if rootDir == "" || !slices.Contains(callerApps, authutil.AppSlides) {
+			return serverutil.Forbidden(authutil.ErrAppNotGranted)
+		}
+		checkSerials := serials
+		if len(checkSerials) == 0 {
+			checkSerials = []string{""}
+		}
+		for _, serial := range checkSerials {
+			if !isSlideMediaPath(c.Request.Context(), r.deps.VFSRegistry, serial, rootDir) {
+				return serverutil.Forbidden(authutil.ErrAppNotGranted)
+			}
+		}
+	}
+
 	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {
 		return resp
@@ -25,8 +48,8 @@ func (r *router) listFiles(c *gin.Context) *serverutil.Response {
 		Ctx:      c.Request.Context(),
 		Registry: r.deps.VFSRegistry,
 		Access:   access,
-		RootDir:  c.Query("rootDir"),
-		Serials:  c.QueryArray("serial"),
+		RootDir:  rootDir,
+		Serials:  serials,
 		Index:    r.deps.FileIndex,
 	})
 	if err != nil {
@@ -39,6 +62,9 @@ func (r *router) listFilesByType(c *gin.Context) *serverutil.Response {
 	fileTypeParam := c.Query("fileType")
 	if fileTypeParam == "" {
 		return serverutil.BadRequest(nil)
+	}
+	if resp := apiutil.RequireApp(c, r.deps.Database, apiutil.FileTypeReadApps(storageutil.FileType(fileTypeParam))...); resp != nil {
+		return resp
 	}
 	access, view, resp := apiutil.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
 	if resp != nil {
@@ -69,6 +95,9 @@ func (r *router) listFilesByType(c *gin.Context) *serverutil.Response {
 }
 
 func (r *router) listRecentFiles(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireApp(c, r.deps.Database, authutil.AppFiles); resp != nil {
+		return resp
+	}
 	access, view, resp := apiutil.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
 	if resp != nil {
 		return resp
@@ -97,21 +126,26 @@ type StatFileJSON struct {
 
 func (r *router) statFile(c *gin.Context) *serverutil.Response {
 	filePath := c.Query("filePath")
+	serial := c.Query("serial")
+	callerApps, unrestricted, resp := r.requireReadFileApp(c, serial, filePath)
+	if resp != nil {
+		return resp
+	}
 
 	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {
 		return resp
 	}
-	if !access.Check(c.Query("serial"), filePath, accessutil.Read).Readable {
+	if !access.Check(serial, filePath, accessutil.Read).Readable {
 		return serverutil.NotFound(apiutil.ErrFileNotFound)
 	}
-	if _, resp := r.gateServable(c, c.Query("serial"), filePath); resp != nil {
+	if _, resp := r.gateServable(c, serial, filePath); resp != nil {
 		return resp
 	}
 
 	// The namespace of the device the request names: the serial used to be
 	// dropped here, so a device path was stat-ed on the internal drive (#2642).
-	fsys, err := FilesVFS(r.deps.VFSRegistry, c.Query("serial"))
+	fsys, err := FilesVFS(r.deps.VFSRegistry, serial)
 	if err != nil {
 		return serverutil.ErrorResponse(err)
 	}
@@ -121,6 +155,11 @@ func (r *router) statFile(c *gin.Context) *serverutil.Response {
 	}
 	if err != nil {
 		return serverutil.InternalServerError(err)
+	}
+	// A folder named like an owned document (e.g. "secret.qdoc/") is still a
+	// folder: only deck media directories are readable without AppFiles (#4121).
+	if !unrestricted && fi.IsDir && !canAccessSlideMediaDir(c.Request.Context(), r.deps.VFSRegistry, callerApps, serial, filePath) {
+		return serverutil.Forbidden(authutil.ErrAppNotGranted)
 	}
 	// A folder is a folder whatever it is named: "things.qdoc/" is not a
 	// document, which is what deep-link resolution asks this to tell apart.
@@ -136,6 +175,9 @@ func (r *router) statFile(c *gin.Context) *serverutil.Response {
 }
 
 func (r *router) searchFiles(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireApp(c, r.deps.Database, authutil.AppFiles); resp != nil {
+		return resp
+	}
 	access, view, resp := apiutil.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
 	if resp != nil {
 		return resp
@@ -184,16 +226,28 @@ func (r *router) searchContent(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(apiutil.ErrDatabaseUnavailable)
 	}
 
+	callerApps, unrestricted, resp := apiutil.CallerApps(c, r.deps.Database)
+	if resp != nil {
+		return resp
+	}
+
 	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {
 		return resp
 	}
+	var allowed func(searchutil.SearchResult) bool
+	if !unrestricted {
+		allowed = func(hit searchutil.SearchResult) bool {
+			return hasAnyApp(callerApps, apiutil.FileReadApps(hit.RelPath))
+		}
+	}
 	found, err := searchutil.SearchReadable(searchutil.SearchReadableParams{
-		Ctx:    c.Request.Context(),
-		DB:     r.deps.Database.Db,
-		Query:  q,
-		Limit:  limit,
-		Access: access,
+		Ctx:     c.Request.Context(),
+		DB:      r.deps.Database.Db,
+		Query:   q,
+		Limit:   limit,
+		Access:  access,
+		Allowed: allowed,
 	})
 	if err != nil {
 		return serverutil.InternalServerError(err)
@@ -221,6 +275,14 @@ func (r *router) newFolder(c *gin.Context) *serverutil.Response {
 	}
 	if folderName == "" {
 		return serverutil.BadRequest(errors.New("folderName is required"))
+	}
+
+	callerApps, unrestricted, resp := apiutil.CallerApps(c, r.deps.Database)
+	if resp != nil {
+		return resp
+	}
+	if !unrestricted && !canAccessSlideMediaDir(c.Request.Context(), r.deps.VFSRegistry, callerApps, serial, path.Join(folderDir, folderName)) {
+		return serverutil.Forbidden(authutil.ErrAppNotGranted)
 	}
 
 	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
@@ -252,6 +314,13 @@ func (r *router) moveFile(c *gin.Context) *serverutil.Response {
 	var req moveFileRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(err)
+	}
+	if resp := r.requireWriteFileApps(
+		c,
+		serialPath{serial: req.OldDeviceSerial, path: req.OldFilePath},
+		serialPath{serial: req.NewDeviceSerial, path: req.NewFilePath},
+	); resp != nil {
+		return resp
 	}
 	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {
@@ -303,6 +372,14 @@ func (r *router) deleteFiles(c *gin.Context) *serverutil.Response {
 		return serverutil.ErrorResponse(err)
 	}
 
+	targets := make([]serialPath, len(filePaths))
+	for i, p := range filePaths {
+		targets[i] = serialPath{serial: params.Serial, path: path.Join(params.RootDir, p)}
+	}
+	if resp := r.requireWriteFileApps(c, targets...); resp != nil {
+		return resp
+	}
+
 	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {
 		return resp
@@ -332,6 +409,9 @@ func (r *router) setModifiedTime(c *gin.Context) *serverutil.Response {
 	var req setModifiedTimeRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(err)
+	}
+	if resp := r.requireWriteFileApps(c, serialPath{serial: req.Serial, path: req.FilePath}); resp != nil {
+		return resp
 	}
 	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {

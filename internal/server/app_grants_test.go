@@ -31,6 +31,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
+	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
 
@@ -40,9 +41,12 @@ type appGrantAccount struct {
 }
 
 type appGrantHarness struct {
-	database *db.DatabaseSqlc
-	engine   *gin.Engine
-	filesDir string
+	database  *db.DatabaseSqlc
+	engine    *gin.Engine
+	filesDir  string
+	filesVFS  vfs.VFS
+	fileIndex *indexutil.FileIndex
+	registry  vfs.Registry
 }
 
 func newAppGrantHarness(t *testing.T) *appGrantHarness {
@@ -105,9 +109,12 @@ func newAppGrantHarness(t *testing.T) *appGrantHarness {
 	writeFixtureFile(t, filepath.Join(sharedDir, "note.docx"), minimalDocxBytes(t))
 
 	return &appGrantHarness{
-		database: database,
-		engine:   engine,
-		filesDir: store.FilesPath,
+		database:  database,
+		engine:    engine,
+		filesDir:  store.FilesPath,
+		filesVFS:  store.Files,
+		fileIndex: deps.FileIndex,
+		registry:  store.Registry,
 	}
 }
 
@@ -387,7 +394,8 @@ func TestAppGrants_AdminEditorAndNonAppRoutes(t *testing.T) {
 		t.Fatalf("admin users route = %d, want 200; body = %s", w.Code, w.Body.String())
 	}
 
-	// Docs, Sheets, and Slides do not authorize files/previews yet (#4115, #4121).
+	// Docs, Sheets, and Slides do not authorize arbitrary folder listings,
+	// non-owned file types (.docx, .txt), or previews (#4115, #4121).
 	editorsOnly := h.account(t, "editors", false, []string{authutil.AppDocs, authutil.AppSheets, authutil.AppSlides})
 	for _, req := range []struct {
 		method string

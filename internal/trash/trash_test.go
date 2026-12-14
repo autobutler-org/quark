@@ -134,12 +134,7 @@ func (h harness) trashNameOf(t *testing.T, originalPath string) string {
 func TestAccessRowsFollowTheTrash(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
-	user, err := h.database.Queries.CreateUser(ctx, db.CreateUserParams{
-		Username: "bob", PasswordHash: "h", RecoveryPhraseHash: "r",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	user := testkit.CreateUser(t, h.database, "bob")
 	for _, rel := range []string{"docs/notes.txt", "album", "album/one.jpg"} {
 		if err := h.database.Queries.SetUserPathAccess(ctx, db.SetUserPathAccessParams{
 			RelPath: rel, UserID: sql.NullInt64{Int64: user.ID, Valid: true}, Level: "owner",
@@ -216,12 +211,7 @@ func (h harness) as(principal accessutil.Principal) {
 func (h harness) user(t *testing.T, name string, grants map[string]accessutil.Level) accessutil.Principal {
 	t.Helper()
 	ctx := context.Background()
-	created, err := h.database.Queries.CreateUser(ctx, db.CreateUserParams{
-		Username: name, PasswordHash: "h", RecoveryPhraseHash: "r",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	created := testkit.CreateUser(t, h.database, name)
 	for rel, level := range grants {
 		if err := h.database.Queries.SetUserPathAccess(ctx, db.SetUserPathAccessParams{
 			RelPath: rel, UserID: sql.NullInt64{Int64: created.ID, Valid: true}, Level: level.String(),

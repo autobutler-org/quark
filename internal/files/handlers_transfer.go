@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"github.com/autobutler-org/quark/internal/apiutil"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/downloadutil"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 	"image"
@@ -17,6 +19,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -28,6 +31,10 @@ func (r *router) downloadFile(c *gin.Context) *serverutil.Response {
 	}
 	serial := c.Query("serial")
 	wantsJPEG := c.Query("format") == "jpeg"
+	callerApps, unrestricted, resp := r.requireReadFileApp(c, serial, filePath)
+	if resp != nil {
+		return resp
+	}
 
 	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {
@@ -76,6 +83,9 @@ func (r *router) downloadFile(c *gin.Context) *serverutil.Response {
 
 	switch opened.Kind {
 	case DownloadFolder:
+		if !unrestricted && !canAccessSlideMediaDir(ctx, r.deps.VFSRegistry, callerApps, serial, filePath) {
+			return serverutil.Forbidden(authutil.ErrAppNotGranted)
+		}
 		release, ok := r.acquireZipSlot(c, filePath)
 		if !ok {
 			return nil
@@ -188,6 +198,9 @@ func (r *router) downloadArchiveFile(c *gin.Context) *serverutil.Response {
 	if archivePath == "" || entryPath == "" {
 		return serverutil.BadRequest(errors.New("filePath and entryPath query parameters are required"))
 	}
+	if resp := apiutil.RequireApp(c, r.deps.Database, authutil.AppFiles); resp != nil {
+		return resp
+	}
 
 	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {
@@ -252,6 +265,9 @@ func (r *router) downloadArchiveFile(c *gin.Context) *serverutil.Response {
 }
 
 func (r *router) downloadSelection(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireApp(c, r.deps.Database, authutil.AppFiles); resp != nil {
+		return resp
+	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxSelectionBody)
 	var paths []Path
 	if err := json.Unmarshal([]byte(c.PostForm("paths")), &paths); err != nil {
@@ -306,6 +322,9 @@ func (r *router) createDownloadToken(c *gin.Context) *serverutil.Response {
 	if !ok || username == "" {
 		return serverutil.Unauthorized(errors.New("authentication required"))
 	}
+	if _, _, resp := r.requireReadFileApp(c, serial, filePath); resp != nil {
+		return resp
+	}
 	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {
 		return resp
@@ -340,6 +359,9 @@ func (r *router) createSelectionDownloadToken(c *gin.Context) *serverutil.Respon
 	username, ok := ctxutil.Get[string](c, "username")
 	if !ok || username == "" {
 		return serverutil.Unauthorized(errors.New("authentication required"))
+	}
+	if resp := apiutil.RequireApp(c, r.deps.Database, authutil.AppFiles); resp != nil {
+		return resp
 	}
 	var request selectionRequest
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxSelectionBody)
@@ -378,6 +400,9 @@ func (r *router) listArchive(c *gin.Context) *serverutil.Response {
 	if filePath == "" {
 		return serverutil.BadRequest(nil)
 	}
+	if resp := apiutil.RequireApp(c, r.deps.Database, authutil.AppFiles); resp != nil {
+		return resp
+	}
 
 	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {
@@ -406,6 +431,9 @@ func (r *router) extractFile(c *gin.Context) *serverutil.Response {
 
 	if filePath == "" {
 		return serverutil.BadRequest(errors.New("filePath query parameter is required"))
+	}
+	if resp := apiutil.RequireApp(c, r.deps.Database, authutil.AppFiles); resp != nil {
+		return resp
 	}
 
 	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
@@ -445,6 +473,22 @@ func (r *router) uploadFilesNested(c *gin.Context, rootDir string) *serverutil.R
 	if overwrite && keepBoth {
 		return serverutil.BadRequest(errBothConflictChoices)
 	}
+	callerApps, unrestricted, resp := apiutil.CallerApps(c, r.deps.Database)
+	if resp != nil {
+		return resp
+	}
+	var checkWrite func(relPath string) error
+	if !unrestricted {
+		if !hasAnyApp(callerApps, []string{authutil.AppDocs, authutil.AppSheets, authutil.AppSlides}) {
+			return serverutil.Forbidden(authutil.ErrAppNotGranted)
+		}
+		checkWrite = func(relPath string) error {
+			if !canWriteFilePath(c.Request.Context(), r.deps.VFSRegistry, callerApps, serial, relPath) {
+				return &appGrantError{resp: serverutil.Forbidden(authutil.ErrAppNotGranted)}
+			}
+			return nil
+		}
+	}
 	// Checked before a byte of the body is read.
 	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {
@@ -474,6 +518,7 @@ func (r *router) uploadFilesNested(c *gin.Context, rootDir string) *serverutil.R
 		Sidecar:    Sidecars{Database: r.deps.Database, FS: fsys, Serial: serial}.Attach,
 		// An editor's save snapshots what it replaces (#1173).
 		BeforeOverwrite: r.beforeSave(c, serial),
+		CheckWrite:      checkWrite,
 	})
 	// Files that landed before a failure are the caller's too, and the
 	// clients have to hear about them however the request ended.
@@ -481,6 +526,13 @@ func (r *router) uploadFilesNested(c *gin.Context, rootDir string) *serverutil.R
 	r.publishUpload(serial, rootDir, written.Written)
 	if err == nil {
 		return serverutil.Ok().WithData(uploadedPaths(written.Written))
+	}
+	var appErr *appGrantError
+	if errors.As(err, &appErr) {
+		if len(written.Written) == 0 {
+			return appErr.resp
+		}
+		return uploadFailed(appErr.resp, written.Written)
 	}
 	var failed *serverutil.Response
 	switch {
@@ -506,6 +558,10 @@ func (r *router) createUploadSession(c *gin.Context) *serverutil.Response {
 	var request createUploadSessionRequest
 	if err := c.ShouldBindJSON(&request); err != nil {
 		return serverutil.BadRequest(err)
+	}
+	fileName := storageutil.SafeFileName(filepath.Base(strings.TrimSpace(request.FileName)))
+	if resp := r.requireWriteFileApps(c, serialPath{serial: request.Serial, path: path.Join(request.RootDir, fileName)}); resp != nil {
+		return resp
 	}
 	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {
@@ -544,6 +600,9 @@ func (r *router) createUploadSession(c *gin.Context) *serverutil.Response {
 }
 
 func (r *router) getUploadSession(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireApp(c, r.deps.Database, authutil.AppFiles, authutil.AppDocs, authutil.AppSheets, authutil.AppSlides); resp != nil {
+		return resp
+	}
 	store := r.deps.UploadSessions
 	if store == nil {
 		return serverutil.InternalServerError(errors.New("upload sessions are not configured"))
@@ -567,6 +626,9 @@ func (r *router) getUploadSession(c *gin.Context) *serverutil.Response {
 }
 
 func (r *router) listUploadSessions(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireApp(c, r.deps.Database, authutil.AppFiles, authutil.AppDocs, authutil.AppSheets, authutil.AppSlides); resp != nil {
+		return resp
+	}
 	store := r.deps.UploadSessions
 	if store == nil {
 		return serverutil.InternalServerError(errors.New("upload sessions are not configured"))
@@ -603,6 +665,9 @@ func drainChunkBody(body io.Reader) {
 
 func (r *router) uploadSessionChunk(c *gin.Context) *serverutil.Response {
 	defer drainChunkBody(c.Request.Body)
+	if resp := apiutil.RequireApp(c, r.deps.Database, authutil.AppFiles, authutil.AppDocs, authutil.AppSheets, authutil.AppSlides); resp != nil {
+		return resp
+	}
 
 	store := r.deps.UploadSessions
 	if store == nil {
@@ -654,6 +719,9 @@ func (r *router) uploadSessionChunk(c *gin.Context) *serverutil.Response {
 }
 
 func (r *router) deleteUploadSession(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireApp(c, r.deps.Database, authutil.AppFiles, authutil.AppDocs, authutil.AppSheets, authutil.AppSlides); resp != nil {
+		return resp
+	}
 	store := r.deps.UploadSessions
 	if store == nil {
 		return serverutil.InternalServerError(errors.New("upload sessions are not configured"))

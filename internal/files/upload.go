@@ -266,6 +266,9 @@ type WriteMultipartParams struct {
 	// BeforeOverwrite, when set, is called with a file's path just before a
 	// part replaces it, while the old content is still there to snapshot.
 	BeforeOverwrite BeforeOverwriteFunc
+	// CheckWrite, when set, validates each destination relPath before creating
+	// directories or writing file bytes (#4121).
+	CheckWrite func(relPath string) error
 }
 
 // WriteMultipartResult lists the files a multipart body wrote, in the order
@@ -616,6 +619,15 @@ func WriteMultipartVFS(params WriteMultipartParams) (WriteMultipartResult, error
 			part.Close()
 			continue
 		}
+		// The client-supplied name never carries structure; rootDir does (#1603).
+		sourceName := filepath.Base(fileName)
+		name := storageutil.SafeFileName(sourceName)
+		if params.CheckWrite != nil {
+			if err := params.CheckWrite(path.Join(params.RootDir, name)); err != nil {
+				part.Close()
+				return result, err
+			}
+		}
 		if !dirReady && params.RootDir != "" {
 			if err := params.FS.MkdirAll(params.Ctx, params.RootDir); err != nil {
 				part.Close()
@@ -623,10 +635,6 @@ func WriteMultipartVFS(params WriteMultipartParams) (WriteMultipartResult, error
 			}
 			dirReady = true
 		}
-
-		// The client-supplied name never carries structure; rootDir does (#1603).
-		sourceName := filepath.Base(fileName)
-		name := storageutil.SafeFileName(sourceName)
 		minNumber := 0
 		if params.KeepBoth && group.has(name) {
 			if groupNumber < 0 {
