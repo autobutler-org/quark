@@ -91,8 +91,12 @@ lib/widgets/
     file_versions_sheet.dart    opens FileVersionsPanel around a
                                 FileVersionsController for one file (#2992);
                                 refreshes through AutoRefreshMixin, confirms a
-                                restore, and pushes the read-only viewers for
-                                a preview; reads Errors and AppSettings
+                                restore or a delete, prompts for a version
+                                name, and pushes the read-only viewers for a
+                                preview or FileVersionComparePage for a
+                                comparison; reads Errors and AppSettings
+    version_compare_image.dart  one side of an image comparison: Image.memory
+                                or SvgPicture over a checkerboard; reads Errors
   gcode_viewer/
     gcode_viewer_body.dart      QuarkGcodeViewer fed from a
                                 GcodeViewerController; reads AppSettings

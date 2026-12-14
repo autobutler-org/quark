@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:quark/models/file_version.dart';
 import 'package:quark/models/path_grant.dart';
 import 'package:quark/services/file_versions_service.dart';
+import 'package:quark/services/files_service.dart';
 import 'package:quark/services/sharing_service.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
@@ -13,9 +14,15 @@ typedef FileVersionContentFn =
 typedef RestoreFileVersionFn =
     Future<FileVersion> Function(String path, String id);
 typedef LoadPrincipalsFn = Future<SharePrincipals> Function();
+typedef CreateNamedVersionFn =
+    Future<FileVersion> Function(String path, String label);
+typedef DeleteFileVersionFn = Future<void> Function(String path, String id);
+typedef CurrentContentFn = Future<Uint8List> Function(String path);
 
 /// State behind the version history sheet for the file at [path]: its saved
-/// versions, the load error, and which version is being restored or fetched.
+/// versions, the load error, and which version is being restored, deleted or
+/// fetched. It also names the current content as a version, and fetches a
+/// version beside the live file for a comparison.
 ///
 /// Authors are named from the sharing principals, the one account list a
 /// member may read; it is fetched once and a failure only costs the names.
@@ -29,7 +36,21 @@ class FileVersionsController extends ChangeNotifier with SafeNotifier {
     this.loadContent = FileVersionsService.content,
     this.restoreVersion = FileVersionsService.restore,
     this.loadPrincipals = SharingService.principals,
+    this.createNamedVersion = FileVersionsService.createNamed,
+    this.deleteVersion = FileVersionsService.delete,
+    this.loadCurrent = _downloadCurrent,
   });
+
+  /// The live file's bytes: versions exist on the internal drive only, so
+  /// there is no serial.
+  static Future<Uint8List> _downloadCurrent(String path) =>
+      FilesService.downloadOriginalBytes(path);
+
+  /// The longest name the Quark accepts for a named version.
+  static const int maxLabelLength = 100;
+
+  /// The id [saveNamed] uses while it runs, since the version has none yet.
+  static const String savingId = '';
 
   /// The file's files-relative path on the internal drive.
   final String path;
@@ -41,6 +62,9 @@ class FileVersionsController extends ChangeNotifier with SafeNotifier {
   final FileVersionContentFn loadContent;
   final RestoreFileVersionFn restoreVersion;
   final LoadPrincipalsFn loadPrincipals;
+  final CreateNamedVersionFn createNamedVersion;
+  final DeleteFileVersionFn deleteVersion;
+  final CurrentContentFn loadCurrent;
 
   List<FileVersion> _versions = const [];
   Map<int, String>? _usernames;
@@ -102,15 +126,42 @@ class FileVersionsController extends ChangeNotifier with SafeNotifier {
 
   /// Puts the file back to version [id] and reloads the list, which now
   /// leads with the "Before restore" backup. Returns what went wrong, or null.
-  Future<Object?> restore(String id) async {
+  Future<Object?> restore(String id) =>
+      _mutate(id, () => restoreVersion(path, id));
+
+  /// Runs [change] with [id] busy, then reloads the list. Does nothing while
+  /// another change is in flight.
+  Future<Object?> _mutate(String id, Future<Object?> Function() change) async {
     if (_busyId != null) return null;
     _setBusy(id);
     try {
-      await restoreVersion(path, id);
+      await change();
       if (!isDisposed) await load();
       return null;
     } catch (e) {
       return e;
+    } finally {
+      _setBusy(null);
+    }
+  }
+
+  /// Saves what the file holds now as a named version called [label] and
+  /// reloads the list. Returns what went wrong, or null.
+  Future<Object?> saveNamed(String label) =>
+      _mutate(savingId, () => createNamedVersion(path, label));
+
+  /// Deletes the named version [id] and reloads the list. Returns what went
+  /// wrong, or null.
+  Future<Object?> delete(String id) =>
+      _mutate(id, () => deleteVersion(path, id));
+
+  /// The bytes of version [id] and of the live file, in that order, for a
+  /// comparison. Throws what either fetch threw.
+  Future<(Uint8List, Uint8List)> compareContent(String id) async {
+    _setBusy(id);
+    try {
+      final version = await loadContent(path, id);
+      return (version, await loadCurrent(path));
     } finally {
       _setBusy(null);
     }

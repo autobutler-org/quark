@@ -6,6 +6,7 @@ import 'package:quark/controllers/file_versions_controller.dart';
 import 'package:quark/models/file_node.dart';
 import 'package:quark/models/file_version.dart';
 import 'package:quark/models/path_grant.dart';
+import 'package:quark/pages/file_version_compare_page.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/file_browser/archive_text_preview.dart';
 import 'package:quark/widgets/file_browser/file_browser_view/file_menu.dart';
@@ -35,9 +36,14 @@ void main() {
     ListFileVersionsFn? listVersions,
     RestoreFileVersionFn? restoreVersion,
     FileVersionContentFn? loadContent,
+    CurrentContentFn? loadCurrent,
+    CreateNamedVersionFn? createNamedVersion,
+    DeleteFileVersionFn? deleteVersion,
+    List<FileVersion>? initial,
+    int size = 12,
   }) async {
     final restored = <String>[];
-    var listing = [old];
+    var listing = initial ?? [old];
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -45,6 +51,7 @@ void main() {
             child: FileVersionsSheet(
               relPath: 'Docs/$name',
               name: name,
+              size: size,
               controller: FileVersionsController(
                 path: 'Docs/$name',
                 selfUserId: 1,
@@ -60,6 +67,32 @@ void main() {
                     loadContent ??
                     (_, _) async => Uint8List.fromList('# old text'.codeUnits),
                 loadPrincipals: () async => const SharePrincipals(),
+                loadCurrent:
+                    loadCurrent ??
+                    (_) async => Uint8List.fromList('# new text'.codeUnits),
+                createNamedVersion:
+                    createNamedVersion ??
+                    (_, label) async {
+                      restored.add('named $label');
+                      final saved = FileVersion(
+                        id: 'v3',
+                        createdAt: DateTime(2026, 10, 12),
+                        size: 12,
+                        isNamed: true,
+                        label: label,
+                      );
+                      listing = [saved, ...listing];
+                      return saved;
+                    },
+                deleteVersion:
+                    deleteVersion ??
+                    (_, id) async {
+                      restored.add('deleted $id');
+                      listing = [
+                        for (final v in listing)
+                          if (v.id != id) v,
+                      ];
+                    },
               ),
             ),
           ),
@@ -232,6 +265,201 @@ void main() {
       findsOneWidget,
     );
     expect(find.byType(ArchiveTextPreview), findsNothing);
+  });
+
+  final named = FileVersion(
+    id: 'v4',
+    createdAt: DateTime(2026, 10, 10, 9, 30),
+    size: 900,
+    isNamed: true,
+    label: 'Final draft',
+  );
+
+  testWidgets('names the current content and lists the new version', (
+    tester,
+  ) async {
+    final calls = await pumpSheet(tester);
+
+    await tester.tap(find.byKey(const ValueKey('file_versions_save_named')));
+    await tester.pumpAndSettle();
+    expect(find.text('Name this version'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const ValueKey('name_dialog_field')),
+      '  Final draft  ',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('name_dialog_submit')));
+    await tester.pumpAndSettle();
+
+    expect(calls, ['named Final draft']);
+    expect(
+      find.text(FileVersionsSheet.savedNamed('Final draft')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('file_version_tile_v3')), findsOneWidget);
+  });
+
+  testWidgets('a full history reads as its own sentence', (tester) async {
+    await pumpSheet(
+      tester,
+      createNamedVersion: (_, _) async => throw const ApiException(413),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('file_versions_save_named')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('name_dialog_field')),
+      'Draft',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('name_dialog_submit')));
+    await tester.pumpAndSettle();
+
+    expect(find.text(Errors.versionHistoryFull), findsOneWidget);
+  });
+
+  testWidgets('delete asks first, and canceling deletes nothing', (
+    tester,
+  ) async {
+    final calls = await pumpSheet(tester, initial: [named, old]);
+
+    expect(find.byKey(const ValueKey('file_version_delete_v1')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('file_version_delete_v4')));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete "Final draft"?'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('file_version_delete_cancel')));
+    await tester.pumpAndSettle();
+
+    expect(calls, isEmpty);
+    expect(find.byKey(const ValueKey('file_version_tile_v4')), findsOneWidget);
+  });
+
+  testWidgets('a confirmed delete reloads the list and says so', (
+    tester,
+  ) async {
+    final calls = await pumpSheet(tester, initial: [named, old]);
+
+    await tester.tap(find.byKey(const ValueKey('file_version_delete_v4')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('file_version_delete_confirm')));
+    await tester.pumpAndSettle();
+
+    expect(calls, ['deleted v4']);
+    expect(find.text(FileVersionsSheet.deleted), findsOneWidget);
+    expect(find.byKey(const ValueKey('file_version_tile_v4')), findsNothing);
+  });
+
+  testWidgets('a refused delete reads as a sentence', (tester) async {
+    await pumpSheet(
+      tester,
+      initial: [named],
+      deleteVersion: (_, _) async => throw const ApiException(403),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('file_version_delete_v4')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('file_version_delete_confirm')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(Errors.message(const ApiException(403), 'delete that version')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('compares a text version with the file now as a line diff', (
+    tester,
+  ) async {
+    await pumpSheet(tester);
+
+    await tester.tap(find.byKey(const ValueKey('file_version_compare_v1')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(FileVersionComparePage), findsOneWidget);
+    expect(find.byType(TextDiffView), findsOneWidget);
+    expect(find.text('− # old text'), findsOneWidget);
+    expect(find.text('+ # new text'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing, reason: 'nothing to edit');
+  });
+
+  testWidgets('compares two images side by side', (tester) async {
+    await pumpSheet(tester, name: 'logo.png');
+
+    await tester.tap(find.byKey(const ValueKey('file_version_compare_v1')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SideBySideCompare), findsOneWidget);
+    expect(find.text(FileVersionComparePage.nowLabel), findsOneWidget);
+  });
+
+  for (final (label, name, size, versionSize, sentence) in [
+    (
+      'a kind with no comparison',
+      'movie.mp4',
+      12,
+      900,
+      FileVersionsSheet.compareUnavailable,
+    ),
+    (
+      'a file too large to hold',
+      'notes.md',
+      FileVersionsSheet.maxCompareBytes + 1,
+      900,
+      FileVersionsSheet.compareTooLarge,
+    ),
+    (
+      'a version too large to hold',
+      'notes.md',
+      12,
+      FileVersionsSheet.maxCompareBytes + 1,
+      FileVersionsSheet.compareTooLarge,
+    ),
+  ]) {
+    testWidgets('says so for $label, fetching nothing', (tester) async {
+      var fetched = 0;
+      await pumpSheet(
+        tester,
+        name: name,
+        size: size,
+        initial: [
+          FileVersion(id: 'v1', createdAt: DateTime(2026), size: versionSize),
+        ],
+        loadContent: (_, _) async {
+          fetched++;
+          return Uint8List(0);
+        },
+        loadCurrent: (_) async {
+          fetched++;
+          return Uint8List(0);
+        },
+      );
+
+      await tester.tap(find.byKey(const ValueKey('file_version_compare_v1')));
+      await tester.pumpAndSettle();
+
+      expect(find.text(sentence), findsOneWidget);
+      expect(fetched, 0);
+    });
+  }
+
+  testWidgets('a comparison that fails to load reads as a sentence', (
+    tester,
+  ) async {
+    await pumpSheet(
+      tester,
+      loadCurrent: (_) async => throw const ApiException(404),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('file_version_compare_v1')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        Errors.message(const ApiException(404), 'compare that version'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byType(FileVersionComparePage), findsNothing);
   });
 
   group('the file menu entry', () {

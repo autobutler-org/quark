@@ -42,6 +42,9 @@ void main() {
     String? busyId,
     ValueChanged<String>? onPreview,
     ValueChanged<String>? onRestore,
+    ValueChanged<String>? onCompare,
+    ValueChanged<String>? onDelete,
+    VoidCallback? onSaveNamed,
     VoidCallback? onRefresh,
   }) => pumpInSheet(
     tester,
@@ -53,6 +56,9 @@ void main() {
       busyId: busyId,
       onPreview: onPreview,
       onRestore: onRestore,
+      onCompare: onCompare,
+      onDelete: onDelete,
+      onSaveNamed: onSaveNamed,
       onRefresh: onRefresh,
     ),
     size: size,
@@ -291,7 +297,10 @@ void main() {
           ),
       ],
       onPreview: (_) {},
+      onCompare: (_) {},
       onRestore: (_) {},
+      onDelete: (_) {},
+      onSaveNamed: () {},
       onRefresh: () {},
     );
 
@@ -299,8 +308,106 @@ void main() {
   });
 
   testLargeText('lays out without clipping', (tester, size) async {
-    await pumpPanel(tester, size: size, onPreview: (_) {}, onRestore: (_) {});
+    await pumpPanel(
+      tester,
+      size: size,
+      onPreview: (_) {},
+      onCompare: (_) {},
+      onRestore: (_) {},
+      onDelete: (_) {},
+      onSaveNamed: () {},
+    );
 
+    expect(tester.takeException(), isNull);
+  });
+
+  testBothViewports('offers Compare on every row and Delete on named ones', (
+    tester,
+    size,
+  ) async {
+    await pumpPanel(
+      tester,
+      size: size,
+      onCompare: (_) {},
+      onDelete: (_) {},
+      onSaveNamed: () {},
+    );
+
+    for (final version in versions) {
+      expect(
+        find.byKey(ValueKey('file_version_compare_${version.id}')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(ValueKey('file_version_delete_${version.id}')),
+        version.isNamed ? findsOneWidget : findsNothing,
+        reason: 'automatic versions are removed by retention only',
+      );
+    }
+    expect(find.text('Name current version'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('reports compare, delete and save-named taps', (tester) async {
+    final events = <String>[];
+    await pumpPanel(
+      tester,
+      onCompare: (id) => events.add('compare $id'),
+      onDelete: (id) => events.add('delete $id'),
+      onSaveNamed: () => events.add('save'),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('file_version_compare_v1')));
+    await tester.tap(find.byKey(const ValueKey('file_version_delete_v2')));
+    await tester.tap(find.byKey(const ValueKey('file_versions_save_named')));
+    await tester.pump();
+
+    expect(events, ['compare v1', 'delete v2', 'save']);
+  });
+
+  testWidgets('leaves the chip out without onSaveNamed', (tester) async {
+    await pumpPanel(tester);
+
+    expect(
+      find.byKey(const ValueKey('file_versions_save_named')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('dims compare, delete and the chip while busy', (tester) async {
+    final events = <String>[];
+    await pumpPanel(
+      tester,
+      busyId: 'v3',
+      onCompare: events.add,
+      onDelete: events.add,
+      onSaveNamed: () => events.add('save'),
+    );
+
+    expect(button(tester, 'file_version_compare_v1').onPressed, isNull);
+    expect(button(tester, 'file_version_delete_v2').onPressed, isNull);
+    await tester.tap(
+      find.byKey(const ValueKey('file_versions_save_named')),
+      warnIfMissed: false,
+    );
+    await tester.pump();
+    expect(events, isEmpty);
+  });
+
+  testBothViewports('names compare and delete after their version', (
+    tester,
+    size,
+  ) async {
+    await pumpPanel(tester, size: size, onCompare: (_) {}, onDelete: (_) {});
+
+    expect(
+      button(tester, 'file_version_compare_v2').tooltip,
+      startsWith('Compare Final draft, '),
+    );
+    expect(
+      button(tester, 'file_version_delete_v2').tooltip,
+      startsWith('Delete Final draft, '),
+    );
     expect(tester.takeException(), isNull);
   });
 }

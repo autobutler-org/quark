@@ -1044,6 +1044,19 @@ abstract final class Errors {
     _ => message(error, action),
   };
 
+  /// A named version that would take the file's history over the Quark's
+  /// space for it, even with every automatic version gone (413, #2992).
+  static const String versionHistoryFull =
+      "This file's version history is full. Delete a named version to make "
+      'room.';
+
+  /// Saving a named version failed: [versionHistoryFull] for a 413, else
+  /// [message].
+  static String namedVersion(Object? error) => switch (error) {
+    ApiException(statusCode: 413) => versionHistoryFull,
+    _ => message(error, 'save the named version'),
+  };
+
   /// Sending a chat message before any member has shared the channel's key
   /// with this account (#2418).
   static const String chatWaitingForKey =

@@ -1049,7 +1049,8 @@ Quark holds an earlier version of it.
   for this kind of file." A version over 25 MB says it is too large to preview. Either can still be restored.
 - A refusal shows as a sentence in the sheet, where a snack bar would be hidden: restoring into a folder the
   account can only read, for one.
-- Comparing two versions, retention settings and the space versions use are not built yet (#2992).
+- Comparing a version with the file, and naming or deleting a version, are JN-FB-052. Retention settings and
+  the space versions use are not built yet.
 
 ---
 
@@ -1179,3 +1180,40 @@ sequence diagram.
 - Diagrams draw without an internet connection: Mermaid ships inside the app. The diagram cannot fetch anything,
   run a click action, or reach the rest of the app.
 - The desktop apps show the block as code, without a note.
+
+---
+
+### JN-FB-052: Name a version, compare a version with the file, and delete a named version
+
+**Preconditions:** `notes.md` sits in a folder on the internal drive and has been saved at least twice, so the
+Quark holds an earlier version of it. The account can change the file.
+
+**Steps:**
+
+1. Open the file's version history (JN-FB-046) and tap **Name current version**.
+2. Type `Final draft` and tap **Save**.
+3. Tap **Compare** on an earlier version.
+4. Go back to the sheet and tap **Delete** on the "Final draft" version, then confirm.
+
+**Expected result:**
+
+- **Name current version** asks for a name of up to 100 characters. After **Save** the sheet says
+  `Saved this version as "Final draft".` and the list reloads with "Final draft" at the top, marked with a label
+  icon. Naming a file whose content matches the newest version names that version rather than adding a copy.
+- **Compare** opens "Compare · notes.md": the version's lines that are gone are marked `−` on red, the lines
+  the file has now are marked `+` on green, and a few unchanged lines sit around each change. Longer unchanged
+  runs fold into one "N unchanged lines" row. The header names both sides and counts the lines removed and
+  added. A version that matches the file says there are no differences.
+- For a picture or an SVG, **Compare** shows the version and the file side by side on a wide screen, stacked on a
+  phone, each with pinch and scroll zoom.
+- **Delete** is offered only on named versions, since the Quark removes automatic ones on its own. It asks
+  first and says the file itself does not change. After it, the sheet says "Deleted the named version." and the
+  row is gone. **Cancel** changes nothing.
+
+**Notes:**
+
+- Compare downloads the version and the file, so a kind with no comparison here, such as a video or a PDF, says
+  "Comparing isn't available for this kind of file.", and either side over 5 MB says it is too large to compare.
+- A named version the file's history has no room for, even after the automatic ones, says the history is full
+  and to delete a named version.
+- Nothing on the comparison page can save over the file.

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -89,10 +91,42 @@ void main() {
     expect(backup.label, 'Before restore');
   });
 
+  test('saves a named version with its label in the body', () async {
+    answer(200, {'version': named, 'created': true});
+
+    final version = await FileVersionsService.createNamed(
+      'Docs/notes.md',
+      'Final draft',
+    );
+
+    expect(requests.single.method, 'POST');
+    expect(requests.single.url.path, '/api/v0/versions');
+    expect(requests.single.url.queryParameters, isEmpty);
+    expect(jsonDecode(requests.single.body), {
+      'path': 'Docs/notes.md',
+      'kind': 'named',
+      'label': 'Final draft',
+    });
+    expect(version.id, 'v2');
+    expect(version.isNamed, isTrue);
+  });
+
+  test('deletes a named version by id and path', () async {
+    answer(200, {'message': 'ok'});
+
+    await FileVersionsService.delete('Docs/notes.md', 'v2');
+
+    expect(requests.single.method, 'DELETE');
+    expect(requests.single.url.path, '/api/v0/versions/v2');
+    expect(requests.single.url.queryParameters, {'path': 'Docs/notes.md'});
+  });
+
   for (final (name, call) in <(String, Future<Object?> Function())>[
     ('list', () => FileVersionsService.list('a.txt')),
     ('content', () => FileVersionsService.content('a.txt', 'v1')),
     ('restore', () => FileVersionsService.restore('a.txt', 'v1')),
+    ('createNamed', () => FileVersionsService.createNamed('a.txt', 'x')),
+    ('delete', () => FileVersionsService.delete('a.txt', 'v1')),
   ]) {
     test('$name throws the status of a refusal, not its text', () async {
       answer(403, {'error': 'open /srv/files/a.txt: read-only file system'});

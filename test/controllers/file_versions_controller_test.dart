@@ -30,6 +30,9 @@ void main() {
     RestoreFileVersionFn? restoreVersion,
     FileVersionContentFn? loadContent,
     LoadPrincipalsFn? loadPrincipals,
+    CreateNamedVersionFn? createNamedVersion,
+    DeleteFileVersionFn? deleteVersion,
+    CurrentContentFn? loadCurrent,
     int? selfUserId = 1,
   }) {
     final controller = FileVersionsController(
@@ -39,6 +42,9 @@ void main() {
       restoreVersion: restoreVersion ?? (_, _) async => bySystem,
       loadContent: loadContent ?? (_, _) async => Uint8List.fromList([1, 2]),
       loadPrincipals: loadPrincipals ?? () async => principals,
+      createNamedVersion: createNamedVersion ?? (_, _) async => byAlice,
+      deleteVersion: deleteVersion ?? (_, _) async {},
+      loadCurrent: loadCurrent ?? (_) async => Uint8List.fromList([3]),
     );
     addTearDown(controller.dispose);
     return controller;
@@ -202,6 +208,66 @@ void main() {
       loadContent: (_, _) async => throw const ApiException(404),
     );
     await expectLater(failing.content('v1'), throwsA(isA<ApiException>()));
+    expect(failing.busyId, isNull);
+  });
+
+  test('saveNamed sends the label, holds busy, and reloads', () async {
+    final saving = Completer<FileVersion>();
+    final saved = <String>[];
+    var listings = 0;
+    final controller = build(
+      listVersions: (_) async {
+        listings++;
+        return [byAlice, bySystem];
+      },
+      createNamedVersion: (path, label) {
+        saved.add('$path:$label');
+        return saving.future;
+      },
+    );
+    await controller.load();
+
+    final result = controller.saveNamed('Final draft');
+    expect(controller.busyId, FileVersionsController.savingId);
+    expect(await controller.restore('v1'), isNull, reason: 'one at a time');
+    saving.complete(byAlice);
+
+    expect(await result, isNull);
+    expect(saved, ['Docs/notes.md:Final draft']);
+    expect(listings, 2);
+    expect(controller.busyId, isNull);
+  });
+
+  test('delete removes by id and returns a refusal', () async {
+    final deleted = <String>[];
+    final controller = build(
+      deleteVersion: (path, id) async => deleted.add('$path@$id'),
+    );
+    expect(await controller.delete('v2'), isNull);
+    expect(deleted, ['Docs/notes.md@v2']);
+
+    final refusing = build(
+      deleteVersion: (_, _) async => throw const ApiException(400),
+    );
+    expect(await refusing.delete('v1'), isA<ApiException>());
+    expect(refusing.busyId, isNull);
+  });
+
+  test('compareContent returns the version, then the file now', () async {
+    final controller = build();
+    final (before, after) = await controller.compareContent('v1');
+
+    expect(before, [1, 2]);
+    expect(after, [3]);
+    expect(controller.busyId, isNull);
+
+    final failing = build(
+      loadCurrent: (_) async => throw const ApiException(404),
+    );
+    await expectLater(
+      failing.compareContent('v1'),
+      throwsA(isA<ApiException>()),
+    );
     expect(failing.busyId, isNull);
   });
 

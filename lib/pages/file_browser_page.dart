@@ -2529,6 +2529,7 @@ class _FileBrowserPageState extends State<FileBrowserPage>
                                 context,
                                 relPath: node.apiPath,
                                 name: node.name,
+                                size: node.size,
                               ),
                               currentPath: _currentPath,
                               errorBuilder: (context, error) =>
