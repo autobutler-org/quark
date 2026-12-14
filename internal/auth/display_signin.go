@@ -29,6 +29,14 @@ import (
 // approving it signs in the screen that showed it, not the one that took the
 // photo, and a code approves once and lasts displaySignInTTL.
 //
+// The same codes unlock a screen that is already signed in (#4722). A frame
+// asks a phone before it leaves its album or signs out, so a child or a guest
+// tapping the picture cannot take it off its slideshow. An unlock code is
+// started with unlock set and can only be approved as one, so the phone's
+// prompt says truthfully which it is. Only the account whose session the
+// screen claims with, or an admin, may approve it, and collecting it makes no
+// session.
+//
 // Pending sign-ins live in memory, as download tokens do. A restart forgets
 // them and the screen asks for a new code; on an install with several instances
 // the screen and the phone have to reach the same one.
@@ -65,6 +73,9 @@ type pendingDisplaySignIn struct {
 	expires  time.Time
 	// approvedBy is the account that approved, 0 until one does.
 	approvedBy int64
+	// unlock marks a code that unlocks a signed-in screen rather than signing
+	// one in (#4722).
+	unlock bool
 }
 
 // displaySignIns holds the screens waiting for a phone, keyed by the hash of
@@ -103,8 +114,9 @@ func (s *displaySignIns) removeLocked(poll string, pending *pendingDisplaySignIn
 	delete(s.byCode, pending.codeHash)
 }
 
-// start registers a screen and returns its code and poll token.
-func (s *displaySignIns) start() (code, pollToken string, err error) {
+// start registers a screen and returns its code and poll token. unlock asks
+// for a code that unlocks the screen instead of signing it in.
+func (s *displaySignIns) start(unlock bool) (code, pollToken string, err error) {
 	codeBytes := make([]byte, displayCodeBytes)
 	pollBytes := make([]byte, displayPollTokenBytes)
 	if _, err := rand.Read(codeBytes); err != nil {
@@ -123,14 +135,15 @@ func (s *displaySignIns) start() (code, pollToken string, err error) {
 	if len(s.byPoll) >= maxPendingDisplaySignIns {
 		return "", "", errDisplaySignInsFull
 	}
-	pending := &pendingDisplaySignIn{codeHash: secretHash(code), expires: now.Add(displaySignInTTL)}
+	pending := &pendingDisplaySignIn{codeHash: secretHash(code), expires: now.Add(displaySignInTTL), unlock: unlock}
 	s.byPoll[secretHash(pollToken)] = pending
 	s.byCode[pending.codeHash] = secretHash(pollToken)
 	return code, pollToken, nil
 }
 
-// approve gives the screen showing code to userID. A code approves once.
-func (s *displaySignIns) approve(code string, userID int64) error {
+// approve gives the screen showing code to userID. A code approves once, and
+// only as what it was started as: unlock must match.
+func (s *displaySignIns) approve(code string, userID int64, unlock bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pruneLocked(s.now())
@@ -139,29 +152,30 @@ func (s *displaySignIns) approve(code string, userID int64) error {
 		return errDisplayCodeInvalid
 	}
 	pending := s.byPoll[poll]
-	if pending.approvedBy != 0 {
+	if pending.approvedBy != 0 || pending.unlock != unlock {
 		return errDisplayCodeInvalid
 	}
 	pending.approvedBy = userID
 	return nil
 }
 
-// claim returns the account that approved the screen holding pollToken and
-// forgets the sign-in, or 0 while no phone has approved it yet.
-func (s *displaySignIns) claim(pollToken string) (int64, error) {
+// claim returns the account that approved the screen holding pollToken, and
+// whether the code was an unlock, and forgets it; the account is 0 while no
+// phone has approved it yet.
+func (s *displaySignIns) claim(pollToken string) (int64, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pruneLocked(s.now())
 	poll := secretHash(pollToken)
 	pending, ok := s.byPoll[poll]
 	if !ok {
-		return 0, errDisplayCodeInvalid
+		return 0, false, errDisplayCodeInvalid
 	}
 	if pending.approvedBy == 0 {
-		return 0, nil
+		return 0, pending.unlock, nil
 	}
 	s.removeLocked(poll, pending)
-	return pending.approvedBy, nil
+	return pending.approvedBy, pending.unlock, nil
 }
 
 // displaySignInStarted is what POST /auth/display-sign-in answers.
@@ -176,9 +190,21 @@ type displaySignInStarted struct {
 	ExpiresIn int `json:"expiresIn"`
 }
 
+// displayStartBody is what POST /auth/display-sign-in reads. The body is
+// optional; without one the code signs a screen in.
+type displayStartBody struct {
+	// Unlock asks for a code that unlocks a screen already signed in, before
+	// it leaves its album or signs out (#4722).
+	Unlock bool `json:"unlock,omitempty"`
+}
+
 // displayApproveBody is what POST /auth/display-sign-in/approve reads.
 type displayApproveBody struct {
 	Code string `json:"code" binding:"required"`
+	// Unlock says the phone is approving an unlock code (#4722). It must
+	// match what the screen asked for, so a phone told it is unlocking a
+	// screen can never sign one in instead.
+	Unlock bool `json:"unlock,omitempty"`
 }
 
 // displayClaimBody is what POST /auth/display-sign-in/claim reads.
@@ -208,10 +234,23 @@ type displayClaimResponse struct {
 	// keep, those of other people (#3438). False when an admin has not let
 	// screens be shared: the claim has ended them all.
 	Shared bool `json:"shared,omitempty"`
+	// Unlocked is true when an unlock code was approved by the account the
+	// screen claimed with, or by an admin (#4722). No token comes with it.
+	Unlocked bool `json:"unlocked,omitempty"`
 }
 
-func (r *router) startDisplaySignIn(_ *gin.Context) *serverutil.Response {
-	code, pollToken, err := r.displaySignIns.start()
+// errDisplayUnlockRefused is answered when a phone of another account, not an
+// admin, approved a screen's unlock code.
+var errDisplayUnlockRefused = errors.New("only the account on this screen, or an admin, can unlock it")
+
+func (r *router) startDisplaySignIn(c *gin.Context) *serverutil.Response {
+	var req displayStartBody
+	if c.Request.ContentLength != 0 {
+		if err := c.ShouldBindJSON(&req); err != nil {
+			return serverutil.BadRequest(err)
+		}
+	}
+	code, pollToken, err := r.displaySignIns.start(req.Unlock)
 	if errors.Is(err, errDisplaySignInsFull) {
 		return serverutil.NewResponse().WithStatusCode(http.StatusTooManyRequests).WithError(err)
 	}
@@ -234,7 +273,7 @@ func (r *router) approveDisplaySignIn(c *gin.Context) *serverutil.Response {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(err)
 	}
-	if err := r.displaySignIns.approve(req.Code, userID); err != nil {
+	if err := r.displaySignIns.approve(req.Code, userID, req.Unlock); err != nil {
 		return serverutil.NotFound(err)
 	}
 	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
@@ -248,12 +287,15 @@ func (r *router) claimDisplaySignIn(c *gin.Context) *serverutil.Response {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(err)
 	}
-	userID, err := r.displaySignIns.claim(req.PollToken)
+	userID, unlock, err := r.displaySignIns.claim(req.PollToken)
 	if err != nil {
 		return serverutil.NotFound(err)
 	}
 	if userID == 0 {
 		return serverutil.Accepted().WithData(displayClaimResponse{Waiting: true})
+	}
+	if unlock {
+		return r.claimUnlock(c, userID)
 	}
 	ctx := c.Request.Context()
 	queries := r.deps.Database.Queries
@@ -295,4 +337,38 @@ func (r *router) endScreenSignIns(c *gin.Context, keep []string, userID int64, s
 			slog.Warn("display sign-in: could not end a screen's earlier sign-in", "error", err)
 		}
 	}
+}
+
+// claimUnlock answers a screen whose unlock code userID approved (#4722). The
+// screen claims with its own session, as a Bearer token or the cookie of a
+// typed sign-in, and the unlock holds when userID owns that session or is an
+// admin. A screen with no valid session can only be unlocked by an admin.
+func (r *router) claimUnlock(c *gin.Context, userID int64) *serverutil.Response {
+	ctx := c.Request.Context()
+	queries := r.deps.Database.Queries
+	token := strings.TrimPrefix(c.GetHeader("Authorization"), "Bearer ")
+	if token == c.GetHeader("Authorization") {
+		token, _ = c.Cookie(sessionCookieName)
+	}
+	if token != "" {
+		_, owner, err := authutil.ValidateSession(ctx, queries, token)
+		if errors.Is(err, authutil.ErrUnavailable) {
+			return serverutil.InternalServerError(err)
+		}
+		if err == nil && owner == userID {
+			return serverutil.Ok().WithData(displayClaimResponse{Unlocked: true})
+		}
+	}
+	user, err := queries.GetUserByID(ctx, userID)
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	admin, err := authutil.IsAdmin(ctx, queries, user.Username)
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	if !admin {
+		return serverutil.Forbidden(errDisplayUnlockRefused)
+	}
+	return serverutil.Ok().WithData(displayClaimResponse{Unlocked: true})
 }
