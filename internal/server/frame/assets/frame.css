@@ -38,7 +38,7 @@ label { display: block; margin: var(--space-md) 0 var(--space-xs); color: var(--
 input { box-sizing: border-box; width: 100%; min-height: 56px; padding: var(--space-sm) var(--space-md); border: 1px solid var(--outline); border-radius: var(--radius-md); background: var(--input); color: var(--foreground); font: inherit; }
 
 button { min-height: 56px; padding: var(--space-sm) var(--space-lg); border: 1px solid transparent; border-radius: var(--radius-md); background: var(--primary); color: var(--primary-foreground); font: inherit; font-weight: 500; }
-button.quiet, #menu button, #albums button { background: var(--card); border-color: var(--border); color: var(--foreground); font-weight: 400; }
+button.quiet, #menu button, .choices button { background: var(--card); border-color: var(--border); color: var(--foreground); font-weight: 400; }
 #menu button.primary { background: var(--primary); border-color: transparent; color: var(--primary-foreground); font-weight: 500; }
 button[disabled] { opacity: 0.5; }
 form button { width: 100%; margin-top: var(--space-lg); }
@@ -53,10 +53,10 @@ input:focus { border-color: var(--primary); box-shadow: 0 0 0 var(--focus-ring) 
 button:focus { box-shadow: 0 0 0 var(--focus-ring) var(--primary); }
 button:active { opacity: 0.85; }
 
-#albums { margin: 0; padding: 0; list-style: none; text-align: left; }
-#albums li { margin: 0 0 var(--space-md); }
-#albums button { display: block; width: 100%; padding: var(--space-md) var(--space-lg); border-radius: var(--radius-lg); text-align: left; }
-#albums .count { margin-top: var(--space-xs); color: var(--muted-foreground); font-size: 18px; }
+.choices { margin: 0; padding: 0; list-style: none; text-align: left; }
+.choices li { margin: 0 0 var(--space-md); }
+.choices button { display: block; width: 100%; padding: var(--space-md) var(--space-lg); border-radius: var(--radius-lg); text-align: left; }
+.choices .count { margin-top: var(--space-xs); color: var(--muted-foreground); font-size: 18px; }
 
 #status { margin: 0 auto; padding: 0 var(--space-lg) var(--space-lg); max-width: 440px; text-align: center; color: var(--secondary-foreground); font-size: 20px; }
 #status.error { color: var(--error); }

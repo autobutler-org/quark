@@ -32,6 +32,39 @@ class SettingsService with AuthenticatedService {
     );
   }
 
+  /// Whether several people may use one photo frame, each signing it in
+  /// from their own phone (#3438). Off until an admin turns it on. Read from
+  /// `GET /settings/public`, which needs no session.
+  ///
+  /// api: GET /api/v0/settings/public
+  static Future<bool> getSharedScreens() async {
+    final response = await instance.httpClient.get(
+      apiBaseUri.resolve('/api/v0/settings/public'),
+    );
+    return _readSettings(
+          response,
+          'Failed to fetch public settings',
+        )['sharedScreens'] ==
+        true;
+  }
+
+  /// Lets several people use one photo frame, or not, and returns what the
+  /// Quark saved. Admin-only.
+  ///
+  /// api: PUT /api/v0/settings/shared-screens
+  static Future<bool> setSharedScreens(bool enabled) async {
+    final response = await instance.authenticatedPut(
+      apiBaseUri.resolve('/api/v0/settings/shared-screens'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'enabled': enabled}),
+    );
+    return _readSettings(
+          response,
+          'Failed to save the shared frame setting',
+        )['enabled'] ==
+        true;
+  }
+
   /// Sets the Quark's default theme color to the storage string [themeColor]; empty
   /// clears it. Admin-only.
   ///

@@ -59,4 +59,29 @@ void main() {
     await c.approve();
     expect(called, isFalse);
   });
+
+  // #3438: whether the screen may be shared, for the prompt's wording.
+  test(
+    'reads whether screens are shared, and stays unshared on failure',
+    () async {
+      final shared = DisplaySignInController(
+        code: 'abc234',
+        approve: (_) async {},
+        readShared: () async => true,
+      );
+      addTearDown(shared.dispose);
+      expect(shared.shared, isFalse);
+      await shared.load();
+      expect(shared.shared, isTrue);
+
+      final failing = DisplaySignInController(
+        code: 'abc234',
+        approve: (_) async {},
+        readShared: () async => throw const ApiException(500),
+      );
+      addTearDown(failing.dispose);
+      await failing.load();
+      expect(failing.shared, isFalse);
+    },
+  );
 }

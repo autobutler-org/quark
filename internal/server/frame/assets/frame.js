@@ -9,6 +9,8 @@
  * view-only session of the phone's account that can show photos and nothing else. A username and password,
  * with the same key derivation as the app, is the other way in.
  *
+ * If an admin allows it, several people share the screen (#3438): each signs in by phone, and it asks who's looking.
+ *
  * Address options: /frame?album=<id>&interval=<seconds>&order=shuffle|newest|oldest
  */
 (function (root) {
@@ -46,7 +48,8 @@
     sodium: null,
     phone: null,
     pollToken: null,
-    typing: false
+    typing: false,
+    shared: false
   };
 
   // ---- Key derivation. Must stay byte-identical to lib/services/chat_crypto.dart and the server. ----
@@ -76,16 +79,16 @@
   // The addresses to try for a photo, best first. A photo is asked for as its preview (#3440): the whole photo,
   // long edge at most 2048, a few hundred KB where the original runs to megabytes a small chip is slow to decode.
   // The file itself comes second, for a photo the Quark cannot make a preview of.
-  function photoUrls(item) {
-    if (HEIC.test(item.relPath)) {
-      return [thumbnailUrl(item, 'preview'), thumbnailUrl(item, 'lg')];
-    }
+  // token: an <img> can only send a sign-in in its address.
+  function photoUrls(item, token) {
     var serial = item.deviceSerial ? '&serial=' + encodeURIComponent(item.deviceSerial) : '';
     var file = API + '/files/download?filePath=' + encodeURIComponent(item.relPath) + serial;
     if (CONVERTED.test(item.relPath)) {
       file += '&format=jpeg';
     }
-    return MOVING.test(item.relPath) ? [file] : [thumbnailUrl(item, 'preview'), file];
+    var urls = HEIC.test(item.relPath) ? [thumbnailUrl(item, 'preview'), thumbnailUrl(item, 'lg')] :
+      MOVING.test(item.relPath) ? [file] : [thumbnailUrl(item, 'preview'), file];
+    return token ? urls.map(function (url) { return url + '&token=' + encodeURIComponent(token); }) : urls;
   }
 
   function shuffled(list) {
@@ -139,7 +142,7 @@
   }
 
   function showOnly(id) {
-    var ids = ['signin', 'chooser', 'show'];
+    var ids = ['signin', 'picker', 'chooser', 'show'];
     for (var i = 0; i < ids.length; i += 1) {
       el(ids[i]).hidden = ids[i] !== id;
     }
@@ -160,8 +163,13 @@
     state.waiting = false;
   }
 
-  function api(method, path, body) {
-    var init = { method: method, credentials: 'same-origin', headers: {} };
+  // As person (default: the one showing), without cookies; a typed sign-in uses its cookie.
+  function api(method, path, body, person) {
+    person = person || current();
+    var init = { method: method, credentials: person ? 'omit' : 'same-origin', headers: {} };
+    if (person) {
+      init.headers.Authorization = 'Bearer ' + person.token;
+    }
     if (body !== undefined) {
       init.headers['Content-Type'] = 'application/json';
       init.body = JSON.stringify(body);
@@ -181,6 +189,58 @@
 
   function reason(result) {
     return result && result.data && result.data.error ? result.data.error : '';
+  }
+
+  // ---- People (#3438) ----
+
+  // Everyone signed in from a phone, {id, name, token}; one unless an admin lets screens be shared.
+  function people() {
+    return read().people || [];
+  }
+
+  function current() {
+    var who = read().who;
+    return people().filter(function (p) { return p.id === who; })[0] || null;
+  }
+
+  function others(list, id) {
+    return list.filter(function (p) { return p.id !== id; });
+  }
+
+  // person replaces their earlier sign-in, and everyone else's unless the screen is shared.
+  function joined(list, person, shared) {
+    return (shared ? others(list, person.id) : []).concat([person]);
+  }
+
+  // Each person keeps their own album.
+  function albumKey() {
+    return 'album' + (read().who || '');
+  }
+
+  function saveAlbum(album) {
+    var patch = {};
+    patch[albumKey()] = album;
+    write(patch);
+  }
+
+  // Forgets the person showing and goes on with whoever is left.
+  function signedOut(message) {
+    write({ people: others(people(), read().who), who: null });
+    return people().length ? begin() : showSignin(message);
+  }
+
+  function showPeople() {
+    stop();
+    var list = el('people');
+    list.innerHTML = '';
+    people().forEach(function (p) {
+      list.appendChild(choice(p.name, '', function () {
+        write({ who: p.id });
+        begin();
+      }));
+    });
+    showOnly('picker');
+    say('');
   }
 
   // ---- Sign-in ----
@@ -211,7 +271,11 @@
     el('password').value = '';
     el('username').value = el('username').value || read().username || '';
     say(message || '', !!message);
-    if (state.typing || !root.QuarkQr) {
+    // Joining is by phone, so no typed sign-in's cookie mixes in.
+    var adding = people().length > 0;
+    el('use-password').hidden = adding;
+    el('signin-back').hidden = !adding;
+    if ((state.typing && !adding) || !root.QuarkQr) {
       showPasswordForm();
     } else {
       showPhone();
@@ -270,12 +334,16 @@
     if (!pollToken) {
       return;
     }
-    api('POST', '/auth/display-sign-in/claim', { pollToken: pollToken }).then(function (result) {
+    var keep = people().map(function (p) { return p.token; });
+    api('POST', '/auth/display-sign-in/claim', { pollToken: pollToken, keep: keep }).then(function (result) {
       if (state.pollToken !== pollToken) {
         return;
       }
       if (result.status === 200) {
         stopPhone();
+        var d = result.data;
+        var person = { id: d.userId, name: d.name, token: d.token };
+        write({ people: joined(people(), person, d.shared), who: person.id });
         begin();
       } else if (result.status === 404) {
         startPhone();
@@ -332,14 +400,14 @@
       });
   }
 
+  // Signs out the person showing. Anyone else on a shared screen stays.
   function signOut() {
     stop();
-    return api('POST', '/auth/logout').then(function () {
-      write({ album: null });
-      showSignin('');
-    }, function () {
-      showSignin('');
-    });
+    function done() {
+      saveAlbum(null);
+      signedOut('');
+    }
+    return api('POST', '/auth/logout').then(done, done);
   }
 
   // ---- Albums ----
@@ -356,43 +424,74 @@
     }
   }
 
+  // An album, or a person.
+  function choice(label, detail, onclick) {
+    var item = document.createElement('li');
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.appendChild(document.createTextNode(label));
+    if (detail) {
+      var count = document.createElement('div');
+      count.className = 'count';
+      count.textContent = detail;
+      button.appendChild(count);
+    }
+    button.onclick = onclick;
+    item.appendChild(button);
+    return item;
+  }
+
   function showChooser(albums) {
     stop();
     var list = el('albums');
     list.innerHTML = '';
     albums.forEach(function (album) {
-      var item = document.createElement('li');
-      var button = document.createElement('button');
-      button.type = 'button';
-      button.appendChild(document.createTextNode(album.name));
-      var count = document.createElement('div');
-      count.className = 'count';
-      count.textContent = album.itemCount === 1 ? '1 photo' : album.itemCount + ' photos';
-      button.appendChild(count);
-      button.onclick = function () {
+      list.appendChild(choice(album.name, album.itemCount === 1 ? '1 photo' : album.itemCount + ' photos', function () {
         fullscreen();
-        write({ album: { id: album.id, name: album.name } });
+        saveAlbum({ id: album.id, name: album.name });
         play(album);
-      };
-      item.appendChild(button);
-      list.appendChild(item);
+      }));
     });
+    el('chooser-people').hidden = !(state.shared && current());
     showOnly('chooser');
     say(albums.length ? '' : 'There are no albums yet. Make one in Quark, then come back.');
   }
 
+  // Sharing turned off keeps the person showing (or the last to join) and signs out the rest.
+  function settle(settings) {
+    var list = people();
+    var me = current() || (list.length === 1 ? list[0] : null);
+    var known = settings.status === 200;
+    state.shared = known && !!(settings.data || {}).sharedScreens;
+    if (known && !state.shared && list.length > 1) {
+      me = me || list[list.length - 1];
+      others(list, me.id).forEach(function (p) {
+        api('POST', '/auth/logout', undefined, p);
+      });
+      list = [me];
+    }
+    write({ people: list, who: me ? me.id : null });
+    return me || !list.length;
+  }
+
   function begin() {
     say('Loading...');
-    return api('GET', '/albums').then(function (albums) {
+    var asked = people().length ? api('GET', '/settings/public') : Promise.resolve({});
+    return asked.then(function (settings) {
+      return settle(settings) ? api('GET', '/albums') : showPeople();
+    }).then(function (albums) {
+      if (!albums) {
+        return null;
+      }
       if (albums.status === 401) {
-        return showSignin('');
+        return signedOut('');
       }
       if (albums.status !== 200 || !albums.data) {
         say("Can't reach Quark. Trying again soon.", true);
         state.timer = root.setTimeout(begin, RETRY_MS);
         return null;
       }
-      var wanted = option('album') ? { id: parseInt(option('album'), 10) } : read().album;
+      var wanted = option('album') ? { id: parseInt(option('album'), 10) } : read()[albumKey()];
       var match = null;
       albums.data.forEach(function (album) {
         if (wanted && album.id === wanted.id) {
@@ -421,7 +520,7 @@
     var query = order === 'oldest' ? '?sort=taken&order=asc' : '?sort=taken&order=desc';
     return api('GET', '/albums/' + album.id + '/items' + query).then(function (result) {
       if (result.status === 401) {
-        showSignin('Please sign in again.');
+        signedOut('Please sign in again.');
         return false;
       }
       if (result.status !== 200 || !result.data) {
@@ -489,7 +588,7 @@
     var item = state.items[state.index % state.items.length];
     state.index += 1;
     var layer = back();
-    var urls = photoUrls(item);
+    var urls = photoUrls(item, (current() || {}).token);
     var pending = { ready: false, tried: 0 };
     state.pending = pending;
     layer.onload = function () {
@@ -560,6 +659,7 @@
 
   function menu(open) {
     el('menu').hidden = !open;
+    el('menu-people').hidden = !(state.shared && current());
     root.clearTimeout(state.menu);
     if (open) {
       state.menu = root.setTimeout(function () { menu(false); }, MENU_MS);
@@ -573,6 +673,9 @@
       return false;
     };
     el('chooser-signout').onclick = signOut;
+    el('chooser-people').onclick = showPeople;
+    el('add-person').onclick = function () { showSignin(''); };
+    el('signin-back').onclick = begin;
     el('use-password').onclick = showPasswordForm;
     el('use-phone').onclick = function () {
       say('');
@@ -588,9 +691,10 @@
     onMenu('menu-close', function () { menu(false); });
     onMenu('menu-fullscreen', function () { fullscreen(); menu(false); });
     onMenu('menu-signout', function () { menu(false); signOut(); });
+    onMenu('menu-people', function () { menu(false); showPeople(); });
     onMenu('menu-albums', function () {
       menu(false);
-      write({ album: null });
+      saveAlbum(null);
       begin();
     });
   }
@@ -600,7 +704,7 @@
     begin();
   }
 
-  var exported = { deriveAuthKey: deriveAuthKey, playable: playable, photoUrls: photoUrls, shuffled: shuffled };
+  var exported = { deriveAuthKey: deriveAuthKey, playable: playable, photoUrls: photoUrls, shuffled: shuffled, joined: joined };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = exported;
   } else {

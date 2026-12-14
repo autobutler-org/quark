@@ -316,6 +316,17 @@ class _PeopleTabState extends State<PeopleTab>
                       : 'turn account requests off',
                 ),
               ),
+            if (c.sharedScreensEnabled case final shared?)
+              SharedScreensTile(
+                enabled: shared,
+                isBusy: c.isSavingSharedScreens,
+                onChanged: (enabled) => _report(
+                  c.setSharedScreensEnabled(enabled),
+                  enabled
+                      ? 'let several people use one photo frame'
+                      : 'keep each photo frame to one person',
+                ),
+              ),
             const SizedBox(height: 24),
             QuarkSection(
               title: 'People',

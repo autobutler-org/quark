@@ -3,7 +3,6 @@ package auth_test
 import (
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/apiutil"
@@ -115,8 +114,10 @@ func TestDisplaySignIn_PhoneApprovesAndScreenCollects(t *testing.T) {
 	if !authutil.IsDisplaySession(token) || token == setup.SessionToken {
 		t.Fatalf("claim token %q, want a new display session", token)
 	}
-	if cookie := w.Header().Get("Set-Cookie"); !strings.Contains(cookie, "session="+token) {
-		t.Errorf("claim Set-Cookie = %q, want the display session", cookie)
+	// No cookie (#3438): a shared screen names the person it shows on each
+	// request, and a cookie would be sent beside it.
+	if cookie := w.Header().Get("Set-Cookie"); cookie != "" {
+		t.Errorf("claim Set-Cookie = %q, want none", cookie)
 	}
 	if w := claim(engine, pollToken); w.Code != http.StatusNotFound {
 		t.Fatalf("claim again = %d, want 404", w.Code)

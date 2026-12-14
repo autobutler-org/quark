@@ -40,6 +40,16 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response:        accessRequestsSetting{},
 		Errors:          []int{400, 401, 403, 500},
 	},
+	"PUT /settings/shared-screens": {
+		Summary:         "Let several people share one screen",
+		Description:     "Sets whether several people may sign in one screen, such as a photo frame, each from their own phone (#3438). Off until an admin turns it on: a screen then holds one person, and a phone that signs it in signs out whoever was on it before. On, the screen keeps everyone who signed it in, offers a picker of their names, and anyone in front of it can show any of their albums. Turning it off takes effect the next time a screen loads or someone signs one in, when it keeps only the person showing. GET /settings/public reports it as sharedScreens, and a change publishes public_settings_changed. Admin-only.",
+		Tags:            []string{"settings"},
+		Request:         sharedScreensSetting{},
+		RequestRequired: true,
+		RequestDesc:     "Whether several people may share one screen",
+		Response:        sharedScreensSetting{},
+		Errors:          []int{400, 401, 403, 500},
+	},
 	"GET /settings/features": {
 		Summary:     "List the beta feature flags",
 		Description: "Returns an empty list of beta feature flags for client compatibility. Open to any signed-in user.",
@@ -95,7 +105,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /settings/public": {
 		Summary:     "Get the Quark's public settings",
-		Description: "Returns the Quark's settings that are safe to show before sign-in. Needs no session, so the sign-in page can read them. themeColor is the theme color an admin chose for the Quark, a preset name or a lowercase #rrggbb color, or the empty string when no admin has chosen.",
+		Description: "Returns the Quark's settings that are safe to show before sign-in. Needs no session, so the sign-in page can read them. themeColor is the theme color an admin chose for the Quark, a preset name or a lowercase #rrggbb color, or the empty string when no admin has chosen. sharedScreens is whether several people may sign in one screen, such as a photo frame, at once (#3438); a screen and the phone that signs it in read it before sign-in.",
 		Tags:        []string{"settings"},
 		Response:    PublicSettingsResponse{},
 		Errors:      []int{500},
@@ -200,6 +210,9 @@ type PairDeviceResponse struct {
 type PublicSettingsResponse struct {
 	// ThemeColor is the Quark's theme color, or empty when no admin has chosen.
 	ThemeColor string `json:"themeColor"`
+	// SharedScreens is whether several people may sign in one screen at once
+	// (#3438).
+	SharedScreens bool `json:"sharedScreens"`
 }
 
 // ListFeaturesResponse is the empty list GET /settings/features answers with
@@ -236,6 +249,7 @@ func (r *adminRouter) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("DELETE", "/settings/remote-access", r.disableRemoteAccess),
 		serverutil.ApiRoute("GET", "/settings/remote-access/paths", r.getRemoteAccessPaths),
 		serverutil.ApiRoute("PUT", "/settings/access-requests", r.updateAccessRequests),
+		serverutil.ApiRoute("PUT", "/settings/shared-screens", r.updateSharedScreens),
 		serverutil.ApiRoute("PUT", "/settings/features/:key", r.updateFeature),
 		serverutil.ApiRoute("PUT", "/settings/theme-color", r.updateThemeColor),
 		serverutil.ApiRoute("PUT", "/settings/photo-map", r.updatePhotoMapDefaults),
@@ -245,6 +259,13 @@ func (r *adminRouter) Routes() []*serverutil.Route {
 // accessRequestsSetting is whether the sign-in page takes account requests.
 // A pointer, so a body that leaves it out is refused rather than read as off.
 type accessRequestsSetting struct {
+	Enabled *bool `json:"enabled" binding:"required"`
+}
+
+// sharedScreensSetting is whether several people may sign in one screen at
+// once (#3438). A pointer, so a body that leaves it out is refused rather than
+// read as off.
+type sharedScreensSetting struct {
 	Enabled *bool `json:"enabled" binding:"required"`
 }
 

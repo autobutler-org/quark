@@ -25,8 +25,10 @@ enum DisplaySignInStatus {
 /// a button to sign it in, and then that it worked.
 ///
 /// The screen gets a view-only sign-in of the phone's account, so the copy
-/// says plainly that it shows photos and nothing else. Every state is an
-/// input: the page decides when to approve and composes the [error] sentence.
+/// says plainly that it shows photos and nothing else. When several people
+/// may use one screen ([shared], #3438), it also says that anyone in front of
+/// the screen can show this person's albums. Every state is an input: the
+/// page decides when to approve and composes the [error] sentence.
 ///
 /// Key prefixes: `display_sign_in_approve`, `display_sign_in_cancel` and
 /// `display_sign_in_done` on the buttons.
@@ -34,6 +36,7 @@ enum DisplaySignInStatus {
 /// ```dart
 /// DisplaySignInPrompt(
 ///   status: controller.status,
+///   shared: controller.shared,
 ///   error: controller.error == null
 ///       ? null
 ///       : Errors.message(controller.error, 'sign in the screen'),
@@ -50,11 +53,17 @@ class DisplaySignInPrompt extends StatelessWidget {
     required this.onCancel,
     required this.onDone,
     this.error,
+    this.shared = false,
     super.key,
   });
 
   /// Which step to show.
   final DisplaySignInStatus status;
+
+  /// Whether several people may use one screen, each signing it in from
+  /// their own phone. The prompt then says that others may be on it too and
+  /// that anyone in front of it can show this person's albums.
+  final bool shared;
 
   /// The sentence to show when [status] is [DisplaySignInStatus.failed],
   /// written by the app.
@@ -82,7 +91,9 @@ class DisplaySignInPrompt extends StatelessWidget {
         headline: 'Sign in the screen?',
         subtext:
             'The screen will be able to show your photo albums, and nothing '
-            'else. It can’t open your other files or change anything.',
+            'else. It can’t open your other files or change anything.'
+            '${shared ? ' Other people can sign this screen in too, and '
+                      'anyone in front of it can show your albums.' : ''}',
         action: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -108,7 +119,7 @@ class DisplaySignInPrompt extends StatelessWidget {
         headline: 'The screen is signed in',
         subtext:
             'You can put your phone away. To sign the screen out, tap the '
-            'picture on it and choose Sign out.',
+            'picture on it while it shows your photos and choose Sign out.',
         action: FilledButton(
           key: const ValueKey('display_sign_in_done'),
           onPressed: onDone,

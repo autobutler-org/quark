@@ -8,9 +8,11 @@ Widget _prompt(
   DisplaySignInStatus status, {
   String? error,
   List<String>? log,
+  bool shared = false,
 }) => DisplaySignInPrompt(
   status: status,
   error: error,
+  shared: shared,
   onApprove: () => log?.add('approve'),
   onCancel: () => log?.add('cancel'),
   onDone: () => log?.add('done'),
@@ -74,5 +76,23 @@ void main() {
       );
       expect(tester.takeException(), isNull, reason: '$status');
     }
+  });
+
+  // #3438: on a screen several people use, the phone says who can see what.
+  testWidgets('says others may use a shared screen, and only then', (
+    tester,
+  ) async {
+    await pumpAt(tester, _prompt(DisplaySignInStatus.ready));
+    expect(find.textContaining('anyone in front of it'), findsNothing);
+
+    await pumpAt(tester, _prompt(DisplaySignInStatus.ready, shared: true));
+    expect(find.textContaining('show your photo albums'), findsOneWidget);
+    expect(
+      find.textContaining(
+        'Other people can sign this screen in too, and anyone in front of it '
+        'can show your albums.',
+      ),
+      findsOneWidget,
+    );
   });
 }

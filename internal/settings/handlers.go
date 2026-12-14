@@ -94,7 +94,7 @@ func (r *router) getPublicSettings(_ *gin.Context) *serverutil.Response {
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	return serverutil.Ok().WithData(PublicSettingsResponse{ThemeColor: s.ThemeColor})
+	return serverutil.Ok().WithData(PublicSettingsResponse{ThemeColor: s.ThemeColor, SharedScreens: s.SharedScreens})
 }
 
 func (r *router) getRemoteAccess(c *gin.Context) *serverutil.Response {
@@ -151,6 +151,20 @@ func (r *adminRouter) updateAccessRequests(c *gin.Context) *serverutil.Response 
 	}
 	if err := r.deps.Settings.SetAccessRequestsEnabled(*body.Enabled); err != nil {
 		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(body)
+}
+
+func (r *adminRouter) updateSharedScreens(c *gin.Context) *serverutil.Response {
+	var body sharedScreensSetting
+	if err := c.ShouldBindJSON(&body); err != nil {
+		return serverutil.BadRequest(fmt.Errorf("invalid request body: %w", err))
+	}
+	if err := r.deps.Settings.SetSharedScreens(*body.Enabled); err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	if r.deps.EventBus != nil {
+		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventPublicSettingsChanged})
 	}
 	return serverutil.Ok().WithData(body)
 }
@@ -218,5 +232,5 @@ func (r *adminRouter) updateThemeColor(c *gin.Context) *serverutil.Response {
 	if r.deps.EventBus != nil {
 		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventPublicSettingsChanged})
 	}
-	return serverutil.Ok().WithData(PublicSettingsResponse{ThemeColor: *body.ThemeColor})
+	return serverutil.Ok().WithData(PublicSettingsResponse{ThemeColor: *body.ThemeColor, SharedScreens: r.deps.Settings.GetSharedScreens()})
 }

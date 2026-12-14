@@ -29,6 +29,7 @@ void main() {
     Object? listError,
     Object? setAccessError,
     Object? createError,
+    Object? sharedScreensError,
     Future<List<UserAccount>> Function()? listUsers,
     Future<void> Function(String)? promoteUser,
   }) {
@@ -60,6 +61,14 @@ void main() {
       setAccessRequests: (enabled) async {
         calls.add('access $enabled');
         if (setAccessError != null) throw setAccessError;
+        return enabled;
+      },
+      readSharedScreens: () async {
+        if (sharedScreensError != null) throw sharedScreensError;
+        return false;
+      },
+      setSharedScreens: (enabled) async {
+        calls.add('shared screens $enabled');
         return enabled;
       },
       createUser: ({required username, required password}) async {
@@ -326,4 +335,28 @@ void main() {
 
     await expectLater(loading, completes);
   });
+
+  // #3438: the shared frame setting starts off, saves, and a failure to read
+  // it hides its switch without hiding the accounts.
+  test('loads and saves the shared frame setting', () async {
+    final c = controller();
+    await c.load();
+    expect(c.sharedScreensEnabled, isFalse);
+
+    expect(await c.setSharedScreensEnabled(true), isNull);
+    expect(calls, contains('shared screens true'));
+    expect(c.sharedScreensEnabled, isTrue);
+    expect(c.isSavingSharedScreens, isFalse);
+  });
+
+  test(
+    'a shared frame setting it cannot read hides only that switch',
+    () async {
+      final c = controller(sharedScreensError: const ApiException(500, 'x'));
+      await c.load();
+      expect(c.sharedScreensEnabled, isNull);
+      expect(c.error, isNull);
+      expect(c.accounts, isNotEmpty);
+    },
+  );
 }

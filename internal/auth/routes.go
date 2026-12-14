@@ -91,7 +91,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /auth/display-sign-in/claim": {
 		Summary:         "Collect a screen's session",
-		Description:     "Called by the screen with the pollToken from POST /auth/display-sign-in (#3435). Answers 202 with waiting=true until a phone approves the code, then 200 with the display session's token, also set as the session cookie; the sign-in is used up. A pollToken that is unknown, expired or already used is a 404, and the screen starts again. Needs no session and shares the sign-in rate limit, so a screen asks every few seconds.",
+		Description:     "Called by the screen with the pollToken from POST /auth/display-sign-in (#3435). Answers 202 with waiting=true until a phone approves the code, then 200 with the display session's token, which the screen sends as a Bearer token (or the token query parameter on a photo's address) and which is not set as a cookie, and the userId and name of the account it belongs to; the sign-in is used up. keep lists the display sessions the screen already holds, at most 16 (#3438). Unless an admin has let screens be shared (PUT /settings/shared-screens), every display session in keep is ended, so the screen holds one person and whoever was on it before is signed out. When screens may be shared, only the one belonging to the same account is ended, and shared is true so the screen keeps the rest. A token in keep that is not a display session is never ended. A pollToken that is unknown, expired or already used is a 404, and the screen starts again. Needs no session and shares the sign-in rate limit, so a screen asks every few seconds.",
 		Tags:            []string{"auth"},
 		Request:         displayClaimBody{},
 		RequestRequired: true,
