@@ -87,6 +87,10 @@ type Settings struct {
 	// PhotoMapDefaults is what an admin decided about the photo map for the
 	// whole Quark (#4277). Nil means both enabled and OpenStreetMap allowed.
 	PhotoMapDefaults *PhotoMapDefaults `json:"photoMapDefaults,omitempty"`
+	// SharedScreens is whether several people may sign in one screen, such as
+	// a photo frame, at once (#3438). Off until an admin turns it on: a screen
+	// then holds one person, and signing in someone else signs the first out.
+	SharedScreens bool `json:"sharedScreens,omitempty"`
 }
 
 // PhotoMapDefaults is what an admin decided about the photo map for the whole
@@ -211,6 +215,22 @@ func (s *Store) GetAccessRequestsEnabled() bool {
 // SetAccessRequestsEnabled turns account requests on or off and persists it.
 func (s *Store) SetAccessRequestsEnabled(enabled bool) error {
 	return s.set("accessRequestsEnabled", enabled)
+}
+
+// GetSharedScreens returns whether several people may sign in one screen at
+// once (#3438). Settings that cannot be read answer off, so a broken database
+// leaves each screen with one person.
+func (s *Store) GetSharedScreens() bool {
+	loaded, err := s.Load()
+	if err != nil {
+		return false
+	}
+	return loaded.SharedScreens
+}
+
+// SetSharedScreens turns shared screens on or off and persists it.
+func (s *Store) SetSharedScreens(enabled bool) error {
+	return s.set("sharedScreens", enabled)
 }
 
 // GetThemeColor returns the Quark's theme color, or the empty string when an admin has

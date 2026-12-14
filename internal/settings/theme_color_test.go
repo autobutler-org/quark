@@ -25,6 +25,22 @@ func themeColorOf(t *testing.T, body []byte) string {
 	return themeColor
 }
 
+// publicThemeColorOf is themeColorOf for GET /settings/public, which also
+// carries sharedScreens (#3438) and nothing else.
+func publicThemeColorOf(t *testing.T, body []byte) string {
+	t.Helper()
+	var got map[string]any
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatalf("decode %s: %v", body, err)
+	}
+	if _, ok := got["sharedScreens"].(bool); !ok {
+		t.Fatalf(`body = %s; want a boolean sharedScreens`, body)
+	}
+	delete(got, "sharedScreens")
+	rest, _ := json.Marshal(got)
+	return themeColorOf(t, rest)
+}
+
 // userSettings returns what the user_settings table holds, as "<user
 // id>:<theme color>" for each row in id order, joined by spaces.
 func (h featuresHarness) userSettings(t *testing.T) string {
@@ -80,7 +96,7 @@ func TestGetPublicSettings_ExactKeys(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET = %d: %s", w.Code, w.Body.String())
 	}
-	if got := themeColorOf(t, w.Body.Bytes()); got != "" {
+	if got := publicThemeColorOf(t, w.Body.Bytes()); got != "" {
 		t.Errorf("theme color before an admin chose = %q, want empty", got)
 	}
 	for _, secret := range []string{"household", "device-id", "Token"} {
@@ -93,7 +109,7 @@ func TestGetPublicSettings_ExactKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	w = h.do("", http.MethodGet, "/api/v0/settings/public", "")
-	if got := themeColorOf(t, w.Body.Bytes()); got != "teal" {
+	if got := publicThemeColorOf(t, w.Body.Bytes()); got != "teal" {
 		t.Errorf("theme color = %q, want teal", got)
 	}
 }
@@ -109,13 +125,13 @@ func TestUpdateThemeColor_AdminPersistsAndPublishes(t *testing.T) {
 		if w.Code != http.StatusOK {
 			t.Fatalf("PUT %q = %d: %s", themeColor, w.Code, w.Body.String())
 		}
-		if got := themeColorOf(t, w.Body.Bytes()); got != themeColor {
+		if got := publicThemeColorOf(t, w.Body.Bytes()); got != themeColor {
 			t.Errorf("PUT %q answered %q", themeColor, got)
 		}
 		if n := h.publishedPublicSettings(); n != 1 {
 			t.Errorf("PUT %q published %d public_settings_changed events; want 1", themeColor, n)
 		}
-		if got := themeColorOf(t, h.do("", http.MethodGet, "/api/v0/settings/public", "").Body.Bytes()); got != themeColor {
+		if got := publicThemeColorOf(t, h.do("", http.MethodGet, "/api/v0/settings/public", "").Body.Bytes()); got != themeColor {
 			t.Errorf("public theme color after PUT %q and a reload = %q", themeColor, got)
 		}
 	}

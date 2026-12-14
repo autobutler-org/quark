@@ -17,6 +17,7 @@
           <p class="lead">Point your phone&rsquo;s camera at this square and open the link it shows. Your phone needs to be signed in to Quark.</p>
           <div id="qr" role="img" aria-label="A code to scan with your phone"></div>
           <button id="use-password" type="button" class="quiet">Use a username and password instead</button>
+          <button id="signin-back" type="button" class="quiet" hidden>Back</button>
         </div>
         <form id="signin-form" hidden>
           <label for="username">Username</label>
@@ -28,11 +29,18 @@
         </form>
       </section>
 
+      <section id="picker" class="panel" hidden>
+        <h1>Who&rsquo;s looking?</h1>
+        <ul id="people" class="choices"></ul>
+        <button id="add-person" type="button" class="quiet">Add someone</button>
+      </section>
+
       <section id="chooser" class="panel" hidden>
         <svg class="mark" viewBox="0 0 24 24" aria-label="Quark" role="img"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>
         <h1>Choose an album</h1>
         <p class="lead">It plays on this screen as a slideshow.</p>
-        <ul id="albums"></ul>
+        <ul id="albums" class="choices"></ul>
+        <button id="chooser-people" type="button" class="quiet" hidden>Someone else</button>
         <button id="chooser-signout" type="button" class="quiet">Sign out</button>
       </section>
 
@@ -41,6 +49,7 @@
         <img id="layer-b" alt="" />
         <div id="menu" hidden>
           <button id="menu-albums" type="button">Albums</button>
+          <button id="menu-people" type="button" hidden>Someone else</button>
           <button id="menu-fullscreen" type="button">Full screen</button>
           <button id="menu-signout" type="button">Sign out</button>
           <button id="menu-close" type="button" class="primary">Close</button>

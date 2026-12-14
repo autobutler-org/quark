@@ -6,6 +6,7 @@ import (
 	"encoding/base32"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -183,6 +184,12 @@ type displayApproveBody struct {
 // displayClaimBody is what POST /auth/display-sign-in/claim reads.
 type displayClaimBody struct {
 	PollToken string `json:"pollToken" binding:"required"`
+	// Keep lists the display sessions the screen already holds, other
+	// people's sign-ins on a shared screen (#3438). Unless an admin lets
+	// screens be shared, the claim ends every one of them, so a screen holds
+	// one person. Shared, it ends only the one of the person signing in again.
+	// At most 16, which bounds the work an unauthenticated claim can ask for.
+	Keep []string `json:"keep,omitempty" binding:"max=16"`
 }
 
 // displayClaimResponse is the answer to a claim: waiting until a phone
@@ -190,8 +197,17 @@ type displayClaimBody struct {
 type displayClaimResponse struct {
 	// Waiting is true until a phone approves the code.
 	Waiting bool `json:"waiting,omitempty"`
-	// Token is the display session, also set as the session cookie.
+	// Token is the display session. The screen sends it as a Bearer token, or
+	// as the token query parameter on a photo's address.
 	Token string `json:"token,omitempty"`
+	// UserID and Name say whose session Token is, for a shared screen's
+	// picker (#3438).
+	UserID int64  `json:"userId,omitempty"`
+	Name   string `json:"name,omitempty"`
+	// Shared is whether the screen may keep the other sign-ins it named in
+	// keep, those of other people (#3438). False when an admin has not let
+	// screens be shared: the claim has ended them all.
+	Shared bool `json:"shared,omitempty"`
 }
 
 func (r *router) startDisplaySignIn(_ *gin.Context) *serverutil.Response {
@@ -239,10 +255,44 @@ func (r *router) claimDisplaySignIn(c *gin.Context) *serverutil.Response {
 	if userID == 0 {
 		return serverutil.Accepted().WithData(displayClaimResponse{Waiting: true})
 	}
-	token, err := authutil.NewDisplaySession(c.Request.Context(), r.deps.Database.Queries, userID)
+	ctx := c.Request.Context()
+	queries := r.deps.Database.Queries
+	user, err := queries.GetUserByID(ctx, userID)
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	setSessionCookie(c, token)
-	return serverutil.Ok().WithData(displayClaimResponse{Token: token})
+	shared := r.deps.Settings.GetSharedScreens()
+	r.endScreenSignIns(c, req.Keep, userID, shared)
+	token, err := authutil.NewDisplaySession(ctx, queries, userID)
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	// No cookie (#3438): a shared screen holds several people's sessions and
+	// names the one it shows on every request, and a cookie would be sent
+	// beside it, with the photos then read as whoever signed in last.
+	return serverutil.Ok().WithData(displayClaimResponse{Token: token, UserID: userID, Name: user.Username, Shared: shared})
+}
+
+// endScreenSignIns ends the display sessions a screen named in keep that it
+// may not hold beside userID's new one (#3438). On a screen nobody has let be
+// shared, that is all of them, so the person who was on it is signed out. On a
+// shared screen it is only userID's own earlier one, so each person is on it
+// once. Only display sessions are ended: a full session named here is left
+// alone, so a claim cannot be used to sign anyone out of the app.
+func (r *router) endScreenSignIns(c *gin.Context, keep []string, userID int64, shared bool) {
+	ctx := c.Request.Context()
+	queries := r.deps.Database.Queries
+	for _, token := range keep {
+		if !authutil.IsDisplaySession(token) {
+			continue
+		}
+		if shared {
+			if _, owner, err := authutil.ValidateSession(ctx, queries, token); err != nil || owner != userID {
+				continue
+			}
+		}
+		if err := authutil.Logout(ctx, queries, token); err != nil {
+			slog.Warn("display sign-in: could not end a screen's earlier sign-in", "error", err)
+		}
+	}
 }
