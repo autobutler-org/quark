@@ -6,7 +6,7 @@ for a channel key, and creating, sharing, renaming, leaving and deleting
 channels (#2422), reacting to messages (#2426), a message's menu (#2631),
 searching a channel on the device (#2429), mentioning a member (#2623) or everyone (#4293), polls (#3894),
 attaching a file and saving it (#2425), resizing or hiding the channel and member panes (#4294), anonymous
-channels (#2949), side conversations branched from one message (#3561), slow mode (#4434), hiding a channel's earlier messages from new members (#4426), seeing who is online (#4636), link previews (#4637), and formatting a message with Markdown (#4408).
+channels (#2949), side conversations branched from one message (#3561), slow mode (#4434), hiding a channel's earlier messages from new members (#4426), seeing who is online (#4636), link previews (#4637), formatting a message with Markdown (#4408), and deleting messages automatically after a chosen number of days (#4361).
 
 ---
 
@@ -1418,3 +1418,69 @@ this weekend".
   the text typed and each reader's app formats it; nothing changes on the Quark, in the API or in the database.
 - An image in Markdown is never loaded, since loading it would tell the image's server who read the message and
   when. Pictures go through attachments (JN-CHAT-026), which are encrypted.
+
+### JN-CHAT-052: Have a channel delete old messages on its own
+
+**Preconditions:** `bob` owns `family`; `carol` is a **Member** there. `family` has messages from the last few
+months, some with photos.
+
+**Steps:**
+
+1. As `bob`, open `family`'s settings and choose **Auto-delete messages**.
+2. Choose **After 30 days** and tap **Save**.
+3. Read the warning, then tap **Cancel**.
+4. Do steps 1 and 2 again, and this time tap **Yes, delete older messages**.
+5. As `carol`, open `family`'s settings.
+6. As `bob`, choose **Auto-delete messages** again, pick **After 90 days** and save.
+7. As `bob`, pick **Custom**, type `14` and save; then pick **Off** and save.
+
+**Expected result:**
+
+- The dialog in step 1 starts on **Off**, which every channel starts on, and offers **After 7 days**,
+  **After 30 days**, **After 90 days** and **Custom**.
+- In step 2 a warning opens before anything changes. It says, in plain words, that messages older than 30 days,
+  including the ones already here, will be deleted for everyone in the channel, that photos and files sent with
+  them go too, that this can't be undone, and that it can't reach copies kept elsewhere: a backup drive keeps what
+  it already saved, and anything someone saved or copied out of the chat stays where they put it.
+- In step 3 nothing changes: the channel still keeps messages forever.
+- After step 4 the header under `family` reads "Messages here are deleted after 30 days" for everyone, and the
+  timeline reads "bob set messages to delete after 30 days". Within about an hour the messages older than 30 days,
+  and their photos, disappear from every open app without a reload (JN-CHAT-053).
+- In step 5 `carol` sees the line under the header, but her menu has no **Auto-delete messages**: only someone with
+  **Manage channel**, or an admin, can change it.
+- In step 6 no warning opens: keeping messages longer deletes nothing more. The same goes for **Off**.
+- In step 7 the shorter period opens the warning again before it is saved, and **Off** saves straight away. The
+  timeline announces each change, and with **Off** the line under the header goes away.
+
+**Edge cases:**
+
+- **Custom** takes a whole number of days from 1 to 3650; anything else keeps **Save** off.
+- In a direct message either person can set it from the conversation's settings, the same way.
+
+**Notes:**
+
+- Age counts from when a message was sent, so editing it does not make it last longer. Polls, open or closed, go
+  the same way as any message.
+- The Quark does the deleting, every hour, whether or not anyone has the app open.
+
+### JN-CHAT-053: See old messages go
+
+**Preconditions:** `family` deletes messages after 7 days (JN-CHAT-052). `carol` has it open on her phone, and
+`dave`'s laptop has been switched off for two weeks.
+
+**Steps:**
+
+1. Wait until a message `carol` can see is more than 7 days old, and up to an hour more.
+2. Switch `dave`'s laptop on and open `family`.
+
+**Expected result:**
+
+- In step 1 the message disappears from `carol`'s screen on its own, the same way as a deleted message
+  (JN-CHAT-010), and its reactions, its poll and its photos go with it.
+- In step 2 `dave` never sees the old messages again: the Quark tells his app they were deleted.
+
+**Notes:**
+
+- The Quark keeps nothing of a deleted message but the fact that something was there, so it can't be brought
+  back.
+- A backup taken before the message expired still holds it, and restoring that backup brings it back.

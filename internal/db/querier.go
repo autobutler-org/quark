@@ -548,6 +548,9 @@ type Querier interface {
 	// ListChatChannelPseudonyms is every pseudonym an anonymous channel has handed
 	// out (#2949), for chatutil to show its members by.
 	ListChatChannelPseudonyms(ctx context.Context, channelID int64) ([]ChatChannelPseudonym, error)
+	// ListChatChannelRetentions is every channel or direct message with
+	// auto-delete on, for the sweep (#4361).
+	ListChatChannelRetentions(ctx context.Context) ([]ListChatChannelRetentionsRow, error)
 	// ListChatChannelsForUser lists the channels an account has a row on,
 	// directly, through a group, or through everyone: one result row per
 	// membership row, adjacent per channel, since SQLite has no bitwise-OR
@@ -587,6 +590,10 @@ type Querier interface {
 	ListChildAlbums(ctx context.Context, parentID sql.NullInt64) ([]PhotoAlbum, error)
 	ListConnectedDevices(ctx context.Context) ([]ConnectedDevice, error)
 	ListExactDuplicates(ctx context.Context) ([]ListExactDuplicatesRow, error)
+	// ListExpiredChatMessageIDs is up to max_rows live messages in a channel sent
+	// before cutoff, oldest first, for the auto-delete sweep (#4361). A tombstone
+	// is never listed, so it is never deleted twice.
+	ListExpiredChatMessageIDs(ctx context.Context, arg ListExpiredChatMessageIDsParams) ([]int64, error)
 	ListFavorites(ctx context.Context, userID int64) ([]PhotoFavorite, error)
 	// ListFavoritesAt lists every account's favorite on one path, for a duplicate
 	// merge to carry each onto the copy that is kept (#4185).
@@ -946,6 +953,9 @@ type Querier interface {
 	// for one anonymous channel, unless it already published some, which is 0
 	// rows.
 	SetChatChannelPseudonymKeys(ctx context.Context, arg SetChatChannelPseudonymKeysParams) (int64, error)
+	// SetChatChannelRetention sets how many days a channel keeps its messages
+	// before the sweep deletes them, NULL for forever (#4361).
+	SetChatChannelRetention(ctx context.Context, arg SetChatChannelRetentionParams) (ChatChannel, error)
 	// SetChatChannelUserMember gives an account a set on a channel, replacing the
 	// set any earlier row for it carried.
 	SetChatChannelUserMember(ctx context.Context, arg SetChatChannelUserMemberParams) error

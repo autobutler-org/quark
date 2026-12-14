@@ -129,6 +129,15 @@ SET ciphertext = NULL, deleted_at = COALESCE(deleted_at, strftime('%Y-%m-%d %H:%
 WHERE id = sqlc.arg(id)
 RETURNING *;
 
+-- ListExpiredChatMessageIDs is up to max_rows live messages in a channel sent
+-- before cutoff, oldest first, for the auto-delete sweep (#4361). A tombstone
+-- is never listed, so it is never deleted twice.
+-- name: ListExpiredChatMessageIDs :many
+SELECT id FROM chat_messages
+WHERE channel_id = sqlc.arg(channel_id) AND deleted_at IS NULL AND created_at < sqlc.arg(cutoff)
+ORDER BY created_at, id
+LIMIT sqlc.arg(max_rows);
+
 -- EditChatMessage replaces a live message's ciphertext with its author's new
 -- one and stamps edited_at (#2426). nonce follows the new ciphertext, so the
 -- unique index keeps refusing a replay of what the message says now. A

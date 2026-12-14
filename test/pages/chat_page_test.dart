@@ -1141,6 +1141,35 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    // #4361: turning auto-delete on warns first; canceling changes nothing.
+    testWidgets('an owner turns on auto-delete after a warning ($label)', (
+      tester,
+    ) async {
+      final (_, fake) = await pumpChat(tester, size, location: '/chat/2');
+
+      await tapKey(tester, 'chat_channel_settings');
+      await tapKey(tester, 'chat_channel_retention');
+      await tapKey(tester, 'retention_option_30');
+      await tester.ensureVisible(find.byKey(const ValueKey('retention_save')));
+      await tapKey(tester, 'retention_save');
+      expect(find.byType(QuarkRetentionWarningDialog), findsOneWidget);
+      await tapKey(tester, 'retention_warning_cancel');
+      expect(fake.calls, isEmpty, reason: 'canceling changes nothing');
+      expect(find.byType(QuarkRetentionDialog), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(const ValueKey('retention_save')));
+      await tapKey(tester, 'retention_save');
+      await tapKey(tester, 'retention_warning_confirm');
+
+      expect(fake.calls, ['retention 2 30', 'sign event 44']);
+      expect(find.byType(QuarkRetentionDialog), findsNothing);
+      expect(
+        find.text('Messages here are deleted after 30 days'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('an owner hides the history from new members ($label)', (
       tester,
     ) async {

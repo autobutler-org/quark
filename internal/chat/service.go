@@ -308,6 +308,9 @@ type Channel struct {
 	// NextPostAt is when slow mode next lets the caller post there. Absent
 	// when they may post now, are exempt, or slow mode is off.
 	NextPostAt *time.Time `json:"nextPostAt,omitempty"`
+	// RetentionDays is how many days a message stays before the Quark deletes
+	// it for everyone, or 0 when messages are kept forever (#4361).
+	RetentionDays int64 `json:"retentionDays"`
 }
 
 // Member is one row on a channel: an account or a group.
@@ -444,6 +447,7 @@ func ListChannels(params ListChannelsParams) (ListChannelsResult, error) {
 			Anonymous:       row.Anonymous != 0,
 			HideHistory:     row.HideHistory != 0,
 			SlowModeSeconds: row.SlowModeSeconds,
+			RetentionDays:   row.RetentionDays.Int64,
 		})
 	}
 	for i := range channels {
@@ -481,6 +485,7 @@ func ListChannels(params ListChannelsParams) (ListChannelsResult, error) {
 			Anonymous:       row.Anonymous != 0,
 			HideHistory:     row.HideHistory != 0,
 			SlowModeSeconds: row.SlowModeSeconds,
+			RetentionDays:   row.RetentionDays.Int64,
 		})
 	}
 	return ListChannelsResult{Channels: channels}, viewChannels(params.Ctx, params.Database.Queries, params.Principal, channels)
@@ -1183,6 +1188,9 @@ const (
 	EventMemberSet     = "member_set"
 	EventMemberRemoved = "member_removed"
 	EventKeyCreated    = "key_created"
+	// EventRetentionSet records a change to how long a channel keeps its
+	// messages; its payload is {"days"}, 0 for forever (#4361).
+	EventRetentionSet = "retention_set"
 )
 
 var (
@@ -1278,14 +1286,15 @@ type PendingGrant struct {
 type ChannelEvent struct {
 	ID        int64 `json:"id"`
 	ChannelID int64 `json:"channelId"`
-	// Kind is member_set, member_removed or key_created.
+	// Kind is member_set, member_removed, key_created or retention_set.
 	Kind string `json:"kind"`
 	// ActorID is who made the change; absent once that account is deleted.
 	// In an anonymous channel it is the actor's pseudonym, which is also what
 	// the signature covers.
 	ActorID int64 `json:"actorId,omitempty"`
 	// Payload is the JSON the signature covers, byte for byte: for a member
-	// change {"userId"|"groupId", "name", "permissions"}, for a key {"version"}.
+	// change {"userId"|"groupId", "name", "permissions"}, for a key {"version"},
+	// for auto-delete {"days"}.
 	// In an anonymous channel an account's userId and name are its pseudonym
 	// and its alias at the time.
 	Payload string `json:"payload"`
@@ -2621,43 +2630,51 @@ func DeleteMessage(params DeleteMessageParams) (Message,
 
 			ErrNotMessageAuthor
 	}
+	return tombstoneMessage(params.Ctx, params.Database, params.EventBus, params.DataDir, params.MessageID)
+}
+
+// tombstoneMessage is the delete itself, once the caller is allowed it:
+// DeleteMessage and the auto-delete sweep (#4361) share it, so a message that
+// expires goes exactly as one deleted by hand. It wipes the ciphertext, drops
+// the attachment rows bound to the message in the same transaction (a
+// tombstone does not fire ON DELETE CASCADE; the reactions and a poll go by
+// trigger), removes their files once that commits when dataDir is set, and
+// sends chat_message_deleted to the readers.
+func tombstoneMessage(ctx context.Context, database *db.DatabaseSqlc, bus *eventbus.Bus, dataDir string, messageID int64) (Message, error) {
+	var row db.ChatMessage
 	var attachmentIDs []string
-	err = db.InTx(params.Ctx, params.Database.Db, func(tx db.Querier) error {
+	err := db.InTx(ctx, database.Db, func(tx db.Querier) error {
 		var err error
-		row, err = tx.TombstoneChatMessage(params.Ctx, params.MessageID)
+		row, err = tx.TombstoneChatMessage(ctx, messageID)
 		if err != nil {
 			return err
 		}
-		bound := sql.NullInt64{Int64: params.MessageID, Valid: true}
-		if params.DataDir != "" {
-			attachmentIDs, err = tx.ListChatAttachmentIDsByMessage(params.Ctx, bound)
+		bound := sql.NullInt64{Int64: messageID, Valid: true}
+		if dataDir != "" {
+			attachmentIDs, err = tx.ListChatAttachmentIDsByMessage(ctx, bound)
 			if err != nil {
 				return err
 			}
 		}
-		return tx.DeleteChatAttachmentsByMessage(params.Ctx, bound)
+		return tx.DeleteChatAttachmentsByMessage(ctx, bound)
 	})
 	if err != nil {
-		return Message{},
-
-			err
+		return Message{}, err
 	}
-	if params.DataDir != "" {
+	if dataDir != "" {
 		// The tombstone is already stored. A file that will not delete is
 		// logged and the readers still hear the message went away.
 		if err := RemoveChannelAttachmentFiles(RemoveChannelAttachmentFilesParams{
-			DataDir: params.DataDir, ChannelID: row.ChannelID, IDs: attachmentIDs,
+			DataDir: dataDir, ChannelID: row.ChannelID, IDs: attachmentIDs,
 		}); err != nil {
-			log.Printf("chat: remove attachments for message %d: %v", params.MessageID, err)
+			log.Printf("chat: remove attachments for message %d: %v", messageID, err)
 		}
 	}
-	message, err := viewMessage(params.Ctx, queries, messageFromRow(row))
+	message, err := viewMessage(ctx, database.Queries, messageFromRow(row))
 	if err != nil {
-		return Message{},
-
-			err
+		return Message{}, err
 	}
-	if err := publishMessage(params.Ctx, queries, params.EventBus, eventbus.EventChatMessageDeleted, message); err != nil {
+	if err := publishMessage(ctx, database.Queries, bus, eventbus.EventChatMessageDeleted, message); err != nil {
 		log.Printf("chat: message %d deleted but not announced: %v", row.ID, err)
 	}
 	return message, nil
@@ -3799,6 +3816,7 @@ func channelFromRow(row db.ChatChannel, perms Perms, private bool) Channel {
 		Anonymous:       row.Anonymous != 0,
 		HideHistory:     row.HideHistory != 0,
 		SlowModeSeconds: row.SlowModeSeconds,
+		RetentionDays:   row.RetentionDays.Int64,
 	}
 }
 

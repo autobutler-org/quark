@@ -80,6 +80,19 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response:        Channel{},
 		Errors:          []int{400, 401, 403, 404, 409, 500},
 	},
+	"PUT /chat/channels/{id}/retention": {
+		Summary:     "Set how long a chat channel keeps its messages",
+		Description: "Sets a channel's or direct message's auto-delete period (#4361): days is 1 to 3650, or 0 to keep messages forever, which every channel starts on. Within about an hour of a message being older than that, counted from when it was sent, the Quark deletes it for everyone exactly as DELETE /chat/messages/{id} does: its ciphertext is wiped, its attachments, reactions and poll go, and chat_message_deleted is published. Needs manage_channel, or an admin; in a direct message either member may, and nobody else. A change records a retention_set event with payload {\"days\"}, returned for the caller's client to sign; setting the period it already has records nothing and returns no event. Publishes chat_channel_changed on a change.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+		},
+		Request:         setRetentionBody{},
+		RequestRequired: true,
+		RequestDesc:     "The new period in days, 0 for forever",
+		Response:        SetRetentionResult{},
+		Errors:          []int{400, 401, 403, 404, 500},
+	},
 	"GET /chat/channels/{id}/attachments/{attachmentId}": {
 		Summary:     "Download a chat attachment's ciphertext",
 		Description: "Serves the ciphertext, honoring HTTP range requests. An attachment no message is bound to is readable by its uploader only; anyone else gets 404, so the answer does not reveal that the id exists. A bound attachment needs read_messages, and anyone without it gets 404, delegated managers and admins included. The response is not cached.",
@@ -125,7 +138,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /chat/channels/{id}/events": {
 		Summary:     "List a chat channel's system events",
-		Description: "Pages the channel's membership and key events oldest first: member_set, member_removed and key_created. Each has the JSON payload its signature covers; signature and signerSignKey are absent until the actor's client signs it, and an unsigned event is shown as unverified. Needs read_messages; anyone else, delegated managers included, gets 404.",
+		Description: "Pages the channel's membership, key and auto-delete events oldest first: member_set, member_removed, key_created and retention_set. Each has the JSON payload its signature covers; signature and signerSignKey are absent until the actor's client signs it, and an unsigned event is shown as unverified. Needs read_messages; anyone else, delegated managers included, gets 404.",
 		Tags:        []string{"chat"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
@@ -505,6 +518,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("POST", "/chat/dms", r.openDirectMessage),
 		serverutil.ApiRoute("PATCH", "/chat/channels/:id", r.updateChannel),
 		serverutil.ApiRoute("DELETE", "/chat/channels/:id", r.deleteChannel),
+		serverutil.ApiRoute("PUT", "/chat/channels/:id/retention", r.setRetention),
 		serverutil.ApiRoute("GET", "/chat/channels/:id/members", r.listMembers),
 		serverutil.ApiRoute("PUT", "/chat/channels/:id/members", r.setMember),
 		serverutil.ApiRoute("PUT", "/chat/channels/:id/members/alias", r.setMemberAlias),
@@ -569,6 +583,12 @@ type updateChannelBody struct {
 	// messages sent from when they joined (#4426); false gives them the
 	// whole history again.
 	HideHistory *bool `json:"hideHistory,omitempty"`
+}
+
+// setRetentionBody sets how many days a channel keeps its messages (#4361).
+type setRetentionBody struct {
+	// Days is 1 to 3650, or 0 to keep messages forever.
+	Days int64 `json:"days" minimum:"0" maximum:"3650"`
 }
 
 // setMemberBody gives one account or group a set of permissions on a

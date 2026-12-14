@@ -17,6 +17,7 @@ SELECT
     chat_channels.anonymous,
     chat_channels.slow_mode_seconds,
     chat_channels.hide_history,
+    chat_channels.retention_days,
     chat_channel_members.permissions,
     CAST(CASE WHEN NOT EXISTS (
         SELECT
@@ -73,6 +74,7 @@ SELECT
     chat_channels.anonymous,
     chat_channels.slow_mode_seconds,
     chat_channels.hide_history,
+    chat_channels.retention_days,
     CAST(CASE WHEN NOT EXISTS (
         SELECT
             1
@@ -169,6 +171,16 @@ UPDATE chat_channels SET name = sqlc.arg(name), topic = sqlc.arg(topic), slow_mo
 -- on (1) or off (0) (#4426).
 -- name: SetChatChannelHideHistory :one
 UPDATE chat_channels SET hide_history = sqlc.arg(hide_history) WHERE id = sqlc.arg(id) RETURNING *;
+
+-- SetChatChannelRetention sets how many days a channel keeps its messages
+-- before the sweep deletes them, NULL for forever (#4361).
+-- name: SetChatChannelRetention :one
+UPDATE chat_channels SET retention_days = sqlc.narg(retention_days) WHERE id = sqlc.arg(id) RETURNING *;
+
+-- ListChatChannelRetentions is every channel or direct message with
+-- auto-delete on, for the sweep (#4361).
+-- name: ListChatChannelRetentions :many
+SELECT id, CAST(retention_days AS BIGINT) AS retention_days FROM chat_channels WHERE retention_days IS NOT NULL ORDER BY id;
 
 -- DeleteChatChannel drops a channel and, by ON DELETE CASCADE, its members.
 -- The default channel is never deleted.

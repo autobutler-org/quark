@@ -28,6 +28,7 @@ class ChatChannel {
     this.slowModeSeconds = 0,
     this.slowModeExempt = false,
     this.nextPostAt,
+    this.retentionDays = 0,
   });
 
   /// [kind] of a named channel.
@@ -122,6 +123,11 @@ class ChatChannel {
   /// out when it listed the channel; null when they could post then.
   final DateTime? nextPostAt;
 
+  /// How many days a message stays here before the Quark deletes it for
+  /// everyone, or 0 when messages are kept forever, the default (#4361).
+  /// The Quark does the deleting.
+  final int retentionDays;
+
   /// Whether slow mode holds the caller to [slowModeSeconds] between posts.
   bool get slowModeApplies => slowModeSeconds > 0 && !slowModeExempt;
 
@@ -171,6 +177,7 @@ class ChatChannel {
     slowModeSeconds: (json['slowModeSeconds'] as num?)?.toInt() ?? 0,
     slowModeExempt: json['slowModeExempt'] as bool? ?? false,
     nextPostAt: DateTime.tryParse(json['nextPostAt'] as String? ?? ''),
+    retentionDays: (json['retentionDays'] as num?)?.toInt() ?? 0,
     members: [
       for (final m in json['members'] as List? ?? const [])
         ChatMemberUser.fromJson(m as Map<String, dynamic>),

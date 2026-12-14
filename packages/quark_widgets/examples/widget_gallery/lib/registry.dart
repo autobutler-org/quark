@@ -5024,6 +5024,40 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'QuarkRetentionDialog',
+    group: 'Chat',
+    // The choice lives here, as it lives in the app's page.
+    build: (context, log) {
+      var days = 0;
+      var custom = false;
+      return StatefulBuilder(
+        builder: (context, setState) => QuarkRetentionDialog(
+          currentDays: 0,
+          selectedDays: days,
+          isCustom: custom,
+          onChanged: (value, {required isCustom}) {
+            log('QuarkRetentionDialog.onChanged($value, custom: $isCustom)');
+            setState(() {
+              days = value;
+              custom = isCustom;
+            });
+          },
+          onSave: () => log('QuarkRetentionDialog.onSave($days)'),
+          onCancel: () => log('QuarkRetentionDialog.onCancel'),
+        ),
+      );
+    },
+  ),
+  GalleryEntry(
+    name: 'QuarkRetentionWarningDialog',
+    group: 'Chat',
+    build: (context, log) => QuarkRetentionWarningDialog(
+      days: 30,
+      onConfirm: () => log('QuarkRetentionWarningDialog.onConfirm'),
+      onCancel: () => log('QuarkRetentionWarningDialog.onCancel'),
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkStartConversationDialog',
     group: 'Chat',
     build: (context, log) => QuarkStartConversationDialog(

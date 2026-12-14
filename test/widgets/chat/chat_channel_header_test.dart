@@ -56,6 +56,35 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    // #4361: every member sees that messages here are deleted, and only
+    // whoever may change it gets the menu item.
+    testWidgets('says when messages are auto-deleted at $size', (tester) async {
+      var opened = 0;
+      await pumpHeader(
+        tester,
+        size,
+        ChatChannelHeader(
+          name: 'family',
+          memberCount: 3,
+          retentionDays: 30,
+          onRetention: () => opened++,
+        ),
+      );
+
+      expect(
+        find.text('Messages here are deleted after 30 days'),
+        findsOneWidget,
+      );
+      await openMenu(tester);
+      await tester.tap(key('chat_channel_retention'));
+      await tester.pumpAndSettle();
+      expect(opened, 1);
+      expect(tester.takeException(), isNull);
+
+      await pumpHeader(tester, size, const ChatChannelHeader(name: 'family'));
+      expect(key('chat_channel_retention_notice'), findsNothing);
+    });
+
     testWidgets('a direct message and an empty count say nothing at $size', (
       tester,
     ) async {

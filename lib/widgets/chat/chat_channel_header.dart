@@ -19,7 +19,10 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// tooltip says its members see each other only by alias (#2949).
 ///
 /// Under the name, [memberCount] says how many people are in the channel
-/// (#4232), before the topic.
+/// (#4232), before the topic. When the channel deletes its messages after
+/// [retentionDays] (#4361), a line under that says so to every member, and
+/// [onRetention], for whoever may change it, puts **Auto-delete messages** in
+/// the menu.
 ///
 /// With [onSearch] set, a search button sits before the settings (#2429),
 /// and with [onBranches] a button that lists the side conversations before
@@ -30,7 +33,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// `chat_channel_search` on the search button; `chat_channel_settings`
 /// on the settings button; `chat_channel_private` on the lock;
 /// `chat_channel_anonymous` on the anonymous mark;
-/// `chat_channel_edit`, `chat_channel_members`, `chat_channel_add_people`,
+/// `chat_channel_retention_notice` on the auto-delete line;
+/// `chat_channel_edit`, `chat_channel_retention`, `chat_channel_members`, `chat_channel_add_people`,
 /// `chat_channel_menu_divider`, `chat_channel_leave` and
 /// `chat_channel_delete` on the menu's items.
 class ChatChannelHeader extends StatelessWidget {
@@ -42,9 +46,11 @@ class ChatChannelHeader extends StatelessWidget {
     this.isDirect = false,
     this.isAnonymous = false,
     this.memberCount,
+    this.retentionDays = 0,
     this.onBranches,
     this.onSearch,
     this.onEdit,
+    this.onRetention,
     this.onMembers,
     this.onAddPeople,
     this.onDelete,
@@ -75,6 +81,10 @@ class ChatChannelHeader extends StatelessWidget {
   /// How many people are in the channel; null or 0 shows nothing.
   final int? memberCount;
 
+  /// How many days a message stays before it is deleted for everyone; 0,
+  /// keeping messages forever, shows nothing.
+  final int retentionDays;
+
   /// What the channel is for; empty shows nothing.
   final String topic;
 
@@ -90,6 +100,9 @@ class ChatChannelHeader extends StatelessWidget {
 
   /// Opens the name and topic editor; null leaves it out of the menu.
   final VoidCallback? onEdit;
+
+  /// Opens the auto-delete picker; null leaves it out of the menu.
+  final VoidCallback? onRetention;
 
   /// Opens the members sheet; null leaves it out.
   final VoidCallback? onMembers;
@@ -117,6 +130,15 @@ class ChatChannelHeader extends StatelessWidget {
           child: quarkMenuLabel(
             leading: const Icon(QuarkIcons.edit_outlined),
             label: const Text('Edit name and topic'),
+          ),
+        ),
+      if (onRetention case final onRetention?)
+        MenuItemButton(
+          key: const ValueKey('chat_channel_retention'),
+          onPressed: onRetention,
+          child: quarkMenuLabel(
+            leading: const Icon(QuarkIcons.schedule_rounded),
+            label: const Text('Auto-delete messages'),
           ),
         ),
       if (onMembers case final onMembers?)
@@ -232,6 +254,26 @@ class ChatChannelHeader extends StatelessWidget {
                           style: subtitle,
                         ),
                       ),
+                  ],
+                ),
+              if (retentionDays > 0)
+                Row(
+                  key: const ValueKey('chat_channel_retention_notice'),
+                  children: [
+                    Icon(
+                      QuarkIcons.schedule_rounded,
+                      size: 12,
+                      color: tokens.mutedForeground,
+                    ),
+                    SizedBox(width: tokens.spacingXs),
+                    Flexible(
+                      child: Text(
+                        QuarkRetentionDialog.notice(retentionDays),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: subtitle,
+                      ),
+                    ),
                   ],
                 ),
             ],

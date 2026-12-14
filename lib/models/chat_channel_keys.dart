@@ -202,20 +202,25 @@ class ChatChannelEvent {
   /// The kind for a new key version.
   static const keyCreated = 'key_created';
 
+  /// The kind for a change to how many days messages are kept (#4361),
+  /// whose payload is `{"days"}`, 0 for forever.
+  static const retentionSet = 'retention_set';
+
   /// Increasing within the Quark.
   final int id;
 
   /// The channel it happened in.
   final int channelId;
 
-  /// [memberSet], [memberRemoved] or [keyCreated].
+  /// [memberSet], [memberRemoved], [keyCreated] or [retentionSet].
   final String kind;
 
   /// Who did it, 0 once that account is deleted.
   final int actorId;
 
   /// The JSON the signature covers, byte for byte: `{"userId"|"groupId",
-  /// "name", "permissions"}` for a member change, `{"version"}` for a key.
+  /// "name", "permissions"}` for a member change, `{"version"}` for a key,
+  /// `{"days"}` for auto-delete.
   final String payload;
 
   /// When the Quark recorded it.
@@ -253,6 +258,17 @@ class ChatChannelEvent {
         (permissions == null
             ? recorded == null
             : setEquals(chatPermissionsFromJson(recorded), permissions));
+  }
+
+  /// Whether this records setting auto-delete to [days], 0 for off: what a
+  /// client checks before signing the event the change returned.
+  bool describesRetention(int days) {
+    if (kind != retentionSet) return false;
+    try {
+      return (data['days'] as num?)?.toInt() == days;
+    } on Object {
+      return false;
+    }
   }
 
   /// Reads one event.

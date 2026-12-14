@@ -229,8 +229,9 @@ not hand anyone the previous version: the admin's client grants only the new key
 
 ### Channel events
 
-Membership changes and new key versions are stored in `chat_channel_events`. Each row has a kind (`member_set`,
-`member_removed`, `key_created`), the actor, and a JSON payload the Quark builds. The actor's client then signs:
+Membership changes, new key versions and auto-delete changes are stored in `chat_channel_events`. Each row has a
+kind (`member_set`, `member_removed`, `key_created`, `retention_set`), the actor, and a JSON payload the Quark
+builds. The actor's client then signs:
 
 ```text
 "quark-chat-event-v1" 0x00 || be64(channelId) || be64(eventId) || be64(actorId) || kind 0x00 || payload
@@ -460,6 +461,36 @@ are exempt.
   have to wait, so the app counts the wait down instead of letting a send fail.
 - **What the Quark learns:** nothing new. The setting is plaintext beside the name and topic, and the wait is
   worked out from the `created_at` of the poster's previous message, which the Quark already stores.
+
+### Auto-delete (#4361)
+
+A channel can delete its messages once they are a set number of days old: `PUT
+/api/v0/chat/channels/:id/retention` with `{days}`, 1 to 3650, or 0 to keep them forever, which every channel
+starts on. It needs `manage_channel` or an admin, like the name and topic; in a direct message either member may,
+and nobody else. Every member reads the period as `retentionDays` on the channel list. A change records a
+`retention_set` channel event with payload `{"days"}`, which the actor's client signs like any other.
+
+The Quark enforces it, not the clients: an hourly job finds every live message older than its channel's period,
+counted from `created_at`, and deletes it through the same path as `DELETE /api/v0/chat/messages/:id`. The
+ciphertext is wiped and the row stays as a tombstone, the attachment rows and ciphertext files go, the reactions
+and the poll go with the tombstone, and `chat_message_deleted` tells every open client. A client that was offline
+reads the tombstones on its next fetch. An edit doesn't reset the age.
+
+What it does guarantee:
+
+- After the period and up to about an hour more, the Quark no longer holds the message's ciphertext or its
+  attachments, on either engine, whether or not any client is online.
+
+What it doesn't:
+
+- It can't reach copies outside this Quark. A backup or snapshot taken before a message expired still holds it,
+  and restoring one brings it back. A file someone saved out of the chat, a screenshot, or a copy on another
+  device stays where it is.
+- A client that has already opened a message may hold its plaintext in memory until it hears the delete.
+- Deleting is not secure erasure: the Quark removes the files and wipes the column, and what the disk or the
+  database leaves behind until it is overwritten is the same as for a delete by hand.
+- **What the Quark learns:** nothing new. The period is plaintext beside the name and topic, and the sweep reads
+  only `created_at`, which the Quark already stores.
 
 ### Search (#2429)
 

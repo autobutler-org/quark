@@ -724,6 +724,75 @@ class _ChatPageState extends State<ChatPage>
     );
   }
 
+  /// Picks how long the open conversation keeps its messages (#4361). A
+  /// choice that deletes more than before, turning it on or shortening it,
+  /// is warned about first; the picker closes once the change is saved.
+  Future<void> _setRetention() async {
+    final channel = _controller.selectedChannel;
+    if (channel == null) return;
+    _controller.clearSaveError();
+    final current = channel.retentionDays;
+    // Not disposed, for the same reason as in _createChannel.
+    final days = ValueNotifier(current);
+    final custom = ValueNotifier(
+      current > 0 && !QuarkRetentionDialog.presets.contains(current),
+    );
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => ListenableBuilder(
+        listenable: Listenable.merge([_controller, days, custom]),
+        builder: (dialogContext, _) => QuarkRetentionDialog(
+          currentDays: current,
+          selectedDays: days.value,
+          isCustom: custom.value,
+          isSubmitting: _controller.isSaving,
+          error: _saveError('change auto-delete'),
+          onChanged: (value, {required isCustom}) {
+            days.value = value;
+            custom.value = isCustom;
+          },
+          onSave: () async {
+            final chosen = days.value;
+            final saved = QuarkRetentionDialog.needsWarning(current, chosen)
+                ? await _confirmRetention(chosen)
+                : await _controller.setRetention(chosen);
+            if (saved && dialogContext.mounted) {
+              Navigator.of(dialogContext).pop();
+            }
+          },
+          onCancel: () => Navigator.of(dialogContext).pop(),
+        ),
+      ),
+    );
+  }
+
+  /// Warns that deleting messages after [days] is permanent and can't reach
+  /// copies kept elsewhere, and sets it only once confirmed. Whether it was
+  /// set; canceling changes nothing.
+  Future<bool> _confirmRetention(int days) async {
+    _controller.clearSaveError();
+    var saved = false;
+    await showDialog<void>(
+      context: context,
+      builder: (warningContext) => ListenableBuilder(
+        listenable: _controller,
+        builder: (warningContext, _) => QuarkRetentionWarningDialog(
+          days: days,
+          isSubmitting: _controller.isSaving,
+          error: _saveError('change auto-delete'),
+          onConfirm: () async {
+            saved = await _controller.setRetention(days);
+            if (saved && warningContext.mounted) {
+              Navigator.of(warningContext).pop();
+            }
+          },
+          onCancel: () => Navigator.of(warningContext).pop(),
+        ),
+      ),
+    );
+    return saved;
+  }
+
   /// Lists the open channel's side conversations in a sheet (#4351), read
   /// afresh each time it opens. Choosing one closes the sheet and opens it.
   Future<void> _openBranchList() async {
@@ -944,7 +1013,9 @@ class _ChatPageState extends State<ChatPage>
                           memberCount: channel.isDirect ? null : c.memberCount,
                           onBranches: _openBranchList,
                           onSearch: c.canSearch ? c.toggleSearch : null,
+                          retentionDays: channel.retentionDays,
                           onEdit: c.canManageSelected ? _editChannel : null,
+                          onRetention: c.canSetRetention ? _setRetention : null,
                           onMembers: c.canManageMembers ? _openMembers : null,
                           onAddPeople: channel.isDirect ? _addPeople : null,
                           onDelete: c.canManageSelected && !channel.isDefault
