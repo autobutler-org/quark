@@ -49,6 +49,7 @@ class ContinueWatchingCard extends StatelessWidget {
       child: Semantics(
         button: true,
         label: '${item.title}, $remaining',
+        onTap: onTap,
         excludeSemantics: true,
         child: Material(
           color: colorScheme.surfaceContainerHighest,
