@@ -1536,6 +1536,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
       attempt <= PhoneBackupConfig.maxSessionAttempts;
       attempt++
     ) {
+      await _ensureCanSend(run);
       var record = await _guard(
         () => _resume(run, fileKey: fileKey, total: total),
       );
@@ -1625,6 +1626,17 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     return record.copyWith(offset: status.offset);
   }
 
+  /// Refuses to send when the run is stopping or Wi-Fi only is on and the
+  /// phone has left Wi-Fi (#4734). Sessions stay in the store so the next run
+  /// on Wi-Fi resumes them.
+  Future<void> _ensureCanSend(_Run run) async {
+    if (_shouldStop(run)) throw const _Unreachable('the run is stopping');
+    if (_settings.wifiOnly && !await _isOnWifi()) {
+      run.leftWifi = true;
+      throw const _Unreachable('left Wi-Fi', fatal: true);
+    }
+  }
+
   /// Sends [source] from [record]'s offset to the end. Answers the last
   /// chunk's reply once the Quark has the file in place, null when the
   /// session is gone and another has to be opened.
@@ -1640,21 +1652,19 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     var offset = record.offset;
     var stalledResyncs = 0;
     while (true) {
-      if (_shouldStop(run)) throw const _Unreachable('the run is stopping');
-      // Asked before every chunk: a phone carried out of the house in the
-      // middle of a video must not finish it on mobile data. The session
-      // stays in the store, so the next run on Wi-Fi resumes it.
-      if (_settings.wifiOnly && !await _isOnWifi()) {
-        run.leftWifi = true;
-        throw const _Unreachable('left Wi-Fi', fatal: true);
-      }
       // Every byte staged but no commit: the Quark commits again when the
       // last chunk is replayed.
       final start = offset < total
           ? offset
           : math.max(0, total - _chunkSizeBytes);
       final end = math.min(start + _chunkSizeBytes, total);
-      final outcome = await _sendChunk(record.sessionId, source, start, end);
+      final outcome = await _sendChunk(
+        run,
+        record.sessionId,
+        source,
+        start,
+        end,
+      );
       switch (outcome) {
         case ChunkAccepted(offset: final committed, :final complete):
           if (complete) return outcome;
@@ -1701,14 +1711,18 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// Sends one chunk, again on a failed connection, and gives up on the
-  /// Quark after [UploadConfig.maxChunkAttempts].
+  /// Quark after [UploadConfig.maxChunkAttempts]. Re-checks Wi-Fi and run
+  /// state before every attempt and after a failure so nothing retries over
+  /// mobile data once Wi-Fi drops (#4734).
   Future<ChunkUploadOutcome> _sendChunk(
+    _Run run,
     String sessionId,
     UploadChunkSource source,
     int start,
     int end,
   ) async {
     for (var attempt = 1; ; attempt++) {
+      await _ensureCanSend(run);
       try {
         return await _client.putChunk(
           sessionId: sessionId,
@@ -1720,6 +1734,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
       } on UnauthorizedException {
         throw const _Unreachable('signed out', fatal: true);
       } catch (e) {
+        await _ensureCanSend(run);
         if (attempt >= UploadConfig.maxChunkAttempts) {
           throw _Unreachable('chunk $start-$end: $e');
         }
