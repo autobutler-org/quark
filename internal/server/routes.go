@@ -52,6 +52,9 @@ func setupRoutes(engine *gin.Engine, systemCollector *system.Collector, deps *De
 
 func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *Deps, policies *serverutil.RoutePolicies) huma.API {
 	api := newHumaAPI(engine)
+	// What each account is playing (#4720): reported to the music router, and
+	// read by the thumbnail router so a frame can show that one track's cover.
+	nowPlaying := music.NewNowPlayingStore()
 	storageDeps := storage.Deps{
 		Database:    deps.Database,
 		EventBus:    deps.EventBus,
@@ -138,9 +141,10 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			Storage:  deps.StorageService,
 		}),
 		music.NewRouter(music.Deps{
-			Database: deps.Database,
-			JobQueue: deps.JobQueue,
-			Storage:  deps.StorageService,
+			Database:   deps.Database,
+			JobQueue:   deps.JobQueue,
+			NowPlaying: nowPlaying,
+			Storage:    deps.StorageService,
 		}),
 		notifications.NewRouter(notifications.Deps{
 			Database:    deps.Database,
@@ -206,6 +210,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		thumbnails.NewRouter(thumbnails.Deps{
 			Database:     deps.Database,
 			IOSemaphore:  deps.IOSemaphore,
+			NowPlaying:   nowPlaying,
 			PhotoUnlocks: deps.PhotoUnlocks,
 			Storage:      deps.StorageService,
 			VFSRegistry:  deps.VFSRegistry,
