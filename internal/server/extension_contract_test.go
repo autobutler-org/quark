@@ -46,6 +46,11 @@ func TestExtensionContract(t *testing.T) {
 		if _, err := database.Queries.CreateUser(ctx, db.CreateUserParams{Username: account.name, AuthKeyHash: hash}); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := authutil.SetUserApps(ctx, authutil.SetUserAppsParams{
+			Database: database, Username: account.name, Apps: authutil.AllApps(),
+		}); err != nil {
+			t.Fatal(err)
+		}
 		if account.status == authutil.StatusActive {
 			continue
 		}
@@ -236,6 +241,28 @@ func TestExtensionContract(t *testing.T) {
 	}
 	if w.Header().Get("Access-Control-Allow-Credentials") == "true" {
 		t.Error("CORS must not allow credentials; the extension sends a bearer token, never cookies")
+	}
+
+	// An account whose Vault grant was removed is refused with 403 (#4115).
+	if _, err := authutil.SetUserApps(ctx, authutil.SetUserAppsParams{
+		Database: database, Username: "member", Apps: []string{authutil.AppFiles},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		method string
+		path   string
+		body   any
+	}{
+		{http.MethodGet, "/api/v0/vault/key", nil},
+		{http.MethodGet, "/api/v0/vault/items", nil},
+		{http.MethodPost, "/api/v0/vault/items", item(1)},
+	} {
+		code, body = doObject(tc.method, tc.path, memberToken, tc.body)
+		expectStatus(t, "member without vault "+tc.method+" "+tc.path, code, http.StatusForbidden)
+		if msg := expectString(t, "no vault app error", body, "error"); msg != authutil.ErrAppNotGranted.Error() {
+			t.Errorf("no vault app error = %q, want %q", msg, authutil.ErrAppNotGranted.Error())
+		}
 	}
 
 	code, _ = doObject(http.MethodPost, "/api/v0/auth/logout", token, nil)

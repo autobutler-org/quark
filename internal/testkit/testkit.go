@@ -276,7 +276,19 @@ func NewSettingsStore(t testing.TB) *settingsutil.Store {
 	return settingsutil.NewStore(dbtest.NewDB(t).Queries)
 }
 
-// CreateUser inserts a user with placeholder password hashes.
+func grantDefaultApps(t testing.TB, database *db.DatabaseSqlc, username string) {
+	t.Helper()
+	if _, err := authutil.SetUserApps(context.Background(), authutil.SetUserAppsParams{
+		Database: database,
+		Username: username,
+		Apps:     authutil.AllApps(),
+	}); err != nil {
+		t.Fatalf("testkit: grant default apps to %q: %v", username, err)
+	}
+}
+
+// CreateUser inserts a user with placeholder password hashes and all default
+// app grants.
 func CreateUser(t testing.TB, database *db.DatabaseSqlc, username string) db.User {
 	t.Helper()
 	user, err := database.Queries.CreateUser(context.Background(), db.CreateUserParams{
@@ -287,11 +299,12 @@ func CreateUser(t testing.TB, database *db.DatabaseSqlc, username string) db.Use
 	if err != nil {
 		t.Fatalf("testkit: create user %q: %v", username, err)
 	}
+	grantDefaultApps(t, database, username)
 	return user
 }
 
 // CreateUserWithAuthKey inserts a user whose auth key hash is derived from
-// password via dbtest.AuthKey.
+// password via dbtest.AuthKey and all default app grants.
 func CreateUserWithAuthKey(t testing.TB, database *db.DatabaseSqlc, username, password string) db.User {
 	t.Helper()
 	hash, err := authutil.HashKey(dbtest.AuthKey(password))
@@ -306,6 +319,7 @@ func CreateUserWithAuthKey(t testing.TB, database *db.DatabaseSqlc, username, pa
 	if err != nil {
 		t.Fatalf("testkit: create user %q: %v", username, err)
 	}
+	grantDefaultApps(t, database, username)
 	return user
 }
 

@@ -42,6 +42,11 @@ func TestAdminGate_ApplianceRoutes(t *testing.T) {
 	if _, err := database.Queries.CreateUser(ctx, db.CreateUserParams{Username: "member", AuthKeyHash: hash}); err != nil {
 		t.Fatalf("create member: %v", err)
 	}
+	if _, err := authutil.SetUserApps(ctx, authutil.SetUserAppsParams{
+		Database: database, Username: "member", Apps: authutil.AllApps(),
+	}); err != nil {
+		t.Fatalf("grant member apps: %v", err)
+	}
 	member, err := authutil.Login(ctx, database.Queries, authutil.LoginParams{Username: "member", AuthKey: dbtest.AuthKey("member-password")})
 	if err != nil {
 		t.Fatalf("login member: %v", err)

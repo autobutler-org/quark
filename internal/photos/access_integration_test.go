@@ -19,6 +19,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/files"
 	"github.com/autobutler-org/quark/internal/photos"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/internal/thumbnails"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
@@ -67,12 +68,7 @@ func newPhotoHarness(t *testing.T, opts ...func(*photos.Deps)) photoHarness {
 		t.Fatal(err)
 	}
 	database := dbtest.NewDB(t)
-	user, err := database.Queries.CreateUser(context.Background(), db.CreateUserParams{
-		Username: "bob", PasswordHash: "h", RecoveryPhraseHash: "r",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	user := testkit.CreateUser(t, database, "bob")
 	bus := eventbus.New()
 	// Exporting several photos queues a job (#4209). The queue is not run:
 	// the job's own tests cover what it does.

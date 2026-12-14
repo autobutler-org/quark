@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 )
 
@@ -144,12 +145,7 @@ func TestPhotoRetouch_SaveRedactsThenRevertRestores(t *testing.T) {
 			}
 
 			// Sharing gives another account the same file (JN-PH-016).
-			friend, err := h.database.Queries.CreateUser(context.Background(), db.CreateUserParams{
-				Username: "friend", PasswordHash: "h", RecoveryPhraseHash: "r",
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			friend := testkit.CreateUser(t, h.database, "friend")
 			if err := h.database.Queries.SetUserPathAccess(context.Background(), db.SetUserPathAccessParams{
 				RelPath: rel, UserID: sql.NullInt64{Int64: friend.ID, Valid: true}, Level: accessutil.Read.String(),
 			}); err != nil {

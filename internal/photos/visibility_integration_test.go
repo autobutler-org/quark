@@ -78,6 +78,11 @@ func newVisibilityHarness(t *testing.T) (*visibilityHarness, visibilityCaller, v
 		if err != nil {
 			t.Fatal(err)
 		}
+		if _, err := authutil.SetUserApps(context.Background(), authutil.SetUserAppsParams{
+			Database: database, Username: name, Apps: authutil.AllApps(),
+		}); err != nil {
+			t.Fatal(err)
+		}
 		return visibilityCaller{
 			username:  name,
 			principal: accessutil.Principal{UserID: user.ID, IsAdmin: admin},
