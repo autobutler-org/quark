@@ -301,6 +301,7 @@ type Querier interface {
 	// Deletes one user. sessions.user_id is ON DELETE CASCADE (001_auth) and
 	// connections set _foreign_keys=on, so the user's sessions go with the row.
 	DeleteUser(ctx context.Context, id int64) error
+	DeleteUserAppGrants(ctx context.Context, userID int64) error
 	// DeleteUserChatKeyGrants drops every grant sealed to an account, for when its
 	// X25519 key changes and they can no longer be opened.
 	DeleteUserChatKeyGrants(ctx context.Context, userID sql.NullInt64) error
@@ -458,6 +459,7 @@ type Querier interface {
 	// InsertChatKeyGrant stores a grant unless the account already has one for
 	// that version: the first grant wins.
 	InsertChatKeyGrant(ctx context.Context, arg InsertChatKeyGrantParams) error
+	InsertUserAppGrant(ctx context.Context, arg InsertUserAppGrantParams) error
 	IsFavorite(ctx context.Context, arg IsFavoriteParams) (bool, error)
 	IsUserAdmin(ctx context.Context, username string) (int64, error)
 	ListAccountRequestHistory(ctx context.Context, limit int64) ([]ListAccountRequestHistoryRow, error)
@@ -488,6 +490,7 @@ type Querier interface {
 	// ListChatChannelsForUser. Direct messages are left out: they are for their
 	// members alone, admins included (#2423).
 	ListAllChatChannels(ctx context.Context) ([]ListAllChatChannelsRow, error)
+	ListAllUserAppGrants(ctx context.Context) ([]UserAppGrant, error)
 	// ListAnonymousChatPollIDs is every anonymous poll, for removing a deleted
 	// account's answers by their voter tags.
 	ListAnonymousChatPollIDs(ctx context.Context) ([]int64, error)
@@ -768,6 +771,7 @@ type Querier interface {
 	// still name their account: stored before migration 052, and converted once
 	// at start (#3942).
 	ListUntaggedAnonymousChatPollAnswers(ctx context.Context) ([]ListUntaggedAnonymousChatPollAnswersRow, error)
+	ListUserAppGrants(ctx context.Context, userID int64) ([]string, error)
 	// ListUserJobs lists one account's jobs of the given kinds, newest first, so a
 	// non-admin's listing never loads another account's jobs (#2756).
 	ListUserJobs(ctx context.Context, arg ListUserJobsParams) ([]Job, error)

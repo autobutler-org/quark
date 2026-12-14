@@ -37,12 +37,14 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"PUT /admin/approve/{username}": {
 		Summary:     "Approve an account request",
-		Description: "Turns a pending account request into an active account that can sign in, with a home under users/ on the internal device that it owns. An existing folder of that name under users/ becomes the home. The account starts with a one-time copy of the calling admin's own settings (GET /settings/me), if the admin has any; later changes by either do not reach the other. The approval is added to the account request history. Admin-only.",
+		Description: "Turns a pending account request into an active account that can sign in, with a home under users/ on the internal device that it owns. An existing folder of that name under users/ becomes the home. The account starts with the optional apps grant set (every grantable app when omitted) and a one-time copy of the calling admin's own settings (GET /settings/me), if the admin has any; later changes by either do not reach the other. The approval is added to the account request history. Admin-only.",
 		Tags:        []string{"admin"},
 		Params: []serverutil.ParamSpec{
 			{Name: "username", In: "path", Required: true, Description: "Username of the pending request"},
 		},
-		Errors: []int{401, 403, 404, 500},
+		Request:     approveUserBody{},
+		RequestDesc: "Optional list of grantable app ids (defaults to every app when omitted)",
+		Errors:      []int{400, 401, 403, 404, 500},
 	},
 	"PUT /admin/demote/{username}": {
 		Summary:     "Demote admin to regular user",
@@ -167,14 +169,14 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /admin/users": {
 		Summary:     "List all users",
-		Description: "Returns all registered users. Admin-only. shortRecoveryPhrase is true for an account whose recovery key's phrase had fewer than 16 words or an unknown count (a key stored before #3183), the accounts still to rotate; an account with no recovery key reads false.",
+		Description: "Returns all registered users, including each account's granted apps. Admin-only. shortRecoveryPhrase is true for an account whose recovery key's phrase had fewer than 16 words or an unknown count (a key stored before #3183), the accounts still to rotate; an account with no recovery key reads false.",
 		Tags:        []string{"admin"},
 		Response:    []userSummary{},
 		Errors:      []int{401, 403, 500},
 	},
 	"POST /admin/users": {
 		Summary:         "Add an account",
-		Description:     "Creates an active account with authKey: the standard base64 of the 32-byte key the admin's client derived from the password and the salt GET /auth/salt returned for the new username. A body carrying password, the raw password an app from before auth keys sends, is refused with 426 before anything is checked (#2430). The admin never sees a recovery phrase: the account's client gives it one on its first sign-in. The account's home is made under users/ on the internal device, named after the account, and the account owns it. An existing folder of that name under users/ becomes the home, and a top-level folder of that name does not collide. The account starts with a one-time copy of the calling admin's own settings (GET /settings/me), if the admin has any; later changes by either do not reach the other. Admin-only.",
+		Description:     "Creates an active account with authKey: the standard base64 of the 32-byte key the admin's client derived from the password and the salt GET /auth/salt returned for the new username. Optionally accepts apps naming which grantable apps the account can open (defaults to every app when omitted). A body carrying password, the raw password an app from before auth keys sends, is refused with 426 before anything is checked (#2430). The admin never sees a recovery phrase: the account's client gives it one on its first sign-in. The account's home is made under users/ on the internal device, named after the account, and the account owns it. An existing folder of that name under users/ becomes the home, and a top-level folder of that name does not collide. The account starts with a one-time copy of the calling admin's own settings (GET /settings/me), if the admin has any; later changes by either do not reach the other. Admin-only.",
 		Tags:            []string{"admin"},
 		Request:         createUserBody{},
 		RequestRequired: true,
@@ -182,6 +184,19 @@ var routeOps = map[string]serverutil.OperationSpec{
 		ResponseStatus:  201,
 		Response:        userSummary{},
 		Errors:          []int{400, 401, 403, 409, 426, 500},
+	},
+	"PUT /admin/users/{username}/apps": {
+		Summary:     "Set an account's granted apps",
+		Description: "Replaces the set of grantable apps the named account can open (files, photos, calendar, docs, sheets, slides, books, chat, vault) without changing its admin role. Publishes account_changed. Admin-only.",
+		Tags:        []string{"admin"},
+		Params: []serverutil.ParamSpec{
+			{Name: "username", In: "path", Required: true, Description: "Username to update"},
+		},
+		Request:         setUserAppsBody{},
+		RequestRequired: true,
+		RequestDesc:     "The replacement list of grantable app ids (empty array revokes all grantable apps)",
+		Response:        setUserAppsResponse{},
+		Errors:          []int{400, 401, 403, 404, 500},
 	},
 	"DELETE /admin/users/{username}": {
 		Summary:     "Delete an account",
@@ -203,6 +218,7 @@ func (r *router) Routes() []*serverutil.Route {
 	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/admin/users", r.listUsers),
 		serverutil.ApiRoute("POST", "/admin/users", r.createUser),
+		serverutil.ApiRoute("PUT", "/admin/users/:username/apps", r.setUserApps),
 		serverutil.ApiRoute("PUT", "/admin/promote/:username", r.promoteUser),
 		serverutil.ApiRoute("PUT", "/admin/demote/:username", r.demoteUser),
 		serverutil.ApiRoute("PUT", "/admin/approve/:username", r.approveUser),
@@ -242,6 +258,24 @@ type createUserBody struct {
 	// AuthKey is the standard base64 of the 32-byte key derived from the
 	// password (#2430).
 	AuthKey string `json:"authKey,omitempty"`
+	// Apps names which grantable apps the account can open (#4116). Omitted
+	// grants every grantable app.
+	Apps *[]string `json:"apps,omitempty"`
+}
+
+// approveUserBody carries the optional grant list when approving an account
+// request (#4116).
+type approveUserBody struct {
+	Apps *[]string `json:"apps,omitempty"`
+}
+
+// setUserAppsBody replaces an account's granted apps (#4116).
+type setUserAppsBody struct {
+	Apps *[]string `json:"apps"`
+}
+
+type setUserAppsResponse struct {
+	Apps []string `json:"apps"`
 }
 
 type userSummary struct {
@@ -256,6 +290,8 @@ type userSummary struct {
 	// #3183: the same rule GET /auth/status prompts the owner with. The key's
 	// hash itself is never returned.
 	ShortRecoveryPhrase bool `json:"shortRecoveryPhrase"`
+	// Apps lists the grantable apps the account can open (#4116).
+	Apps []string `json:"apps"`
 }
 
 // restartStatusResponse is whether restarting Quark from Settings will bring

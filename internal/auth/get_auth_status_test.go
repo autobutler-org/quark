@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/auth"
@@ -77,6 +78,10 @@ func TestGetAuthStatus_ReportsCaller(t *testing.T) {
 		return func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+token) }
 	}
 
+	allApps := make([]any, 0, len(authutil.AllApps()))
+	for _, app := range authutil.AllApps() {
+		allApps = append(allApps, app)
+	}
 	cases := []struct {
 		name    string
 		prepare func(*http.Request)
@@ -84,11 +89,11 @@ func TestGetAuthStatus_ReportsCaller(t *testing.T) {
 	}{
 		{"anonymous", func(*http.Request) {}, map[string]any{"setup": true, "accessRequestsEnabled": true}},
 		{"invalid token", bearer("not-a-session"), map[string]any{"setup": true, "accessRequestsEnabled": true}},
-		{"admin", bearer(founder.SessionToken), map[string]any{"setup": true, "accessRequestsEnabled": true, "username": "admin", "userId": founderID, "isAdmin": true, "shortRecoveryPhrase": false}},
-		{"non-admin", bearer(bob.SessionToken), map[string]any{"setup": true, "accessRequestsEnabled": true, "username": "bob", "userId": bobID, "isAdmin": false, "shortRecoveryPhrase": true, "avatarUpdatedAt": bobAvatar}},
+		{"admin", bearer(founder.SessionToken), map[string]any{"setup": true, "accessRequestsEnabled": true, "username": "admin", "userId": founderID, "isAdmin": true, "shortRecoveryPhrase": false, "apps": allApps}},
+		{"non-admin", bearer(bob.SessionToken), map[string]any{"setup": true, "accessRequestsEnabled": true, "username": "bob", "userId": bobID, "isAdmin": false, "shortRecoveryPhrase": true, "avatarUpdatedAt": bobAvatar, "apps": []any{}}},
 		{"session cookie", func(r *http.Request) {
 			r.AddCookie(&http.Cookie{Name: "session", Value: bob.SessionToken})
-		}, map[string]any{"setup": true, "accessRequestsEnabled": true, "username": "bob", "userId": bobID, "isAdmin": false, "shortRecoveryPhrase": true, "avatarUpdatedAt": bobAvatar}},
+		}, map[string]any{"setup": true, "accessRequestsEnabled": true, "username": "bob", "userId": bobID, "isAdmin": false, "shortRecoveryPhrase": true, "avatarUpdatedAt": bobAvatar, "apps": []any{}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -97,10 +102,22 @@ func TestGetAuthStatus_ReportsCaller(t *testing.T) {
 				t.Fatalf("body = %v, want %v", got, tc.want)
 			}
 			for k, v := range tc.want {
-				if got[k] != v {
+				if !reflect.DeepEqual(got[k], v) {
 					t.Errorf("body[%q] = %v, want %v (body %v)", k, got[k], v, got)
 				}
 			}
 		})
+	}
+
+	if _, err := authutil.SetUserApps(ctx, authutil.SetUserAppsParams{
+		Database: database,
+		Username: "bob",
+		Apps:     []string{"vault", "chat"},
+	}); err != nil {
+		t.Fatalf("SetUserApps: %v", err)
+	}
+	gotBob := status(t, bearer(bob.SessionToken))
+	if want := []any{"chat", "vault"}; !reflect.DeepEqual(gotBob["apps"], want) {
+		t.Errorf("updated bob apps = %v, want %v", gotBob["apps"], want)
 	}
 }

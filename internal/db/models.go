@@ -510,6 +510,11 @@ type User struct {
 	RecoveryPhraseWords int64
 }
 
+type UserAppGrant struct {
+	UserID int64
+	AppID  string
+}
+
 type UserChatKey struct {
 	UserID            int64
 	BoxPublicKey      []byte
