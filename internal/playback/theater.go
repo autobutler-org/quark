@@ -261,8 +261,7 @@ func walkLibrary(ctx context.Context, fsys vfs.VFS, root string) ([]libraryFile,
 		if info.IsDir {
 			return nil
 		}
-		_, poster := posterRank(name)
-		if !poster && (storageutil.DetermineFileTypeFromPath(name) != storageutil.FileTypeVideo || isSampleVideo(stemOf(name))) {
+		if !isLibraryFile(name) {
 			return nil
 		}
 		relPath := strings.TrimPrefix(path.Clean("/"+info.Path), "/")
@@ -275,6 +274,15 @@ func walkLibrary(ctx context.Context, fsys vfs.VFS, root string) ([]libraryFile,
 		return files, nil
 	}
 	return files, err
+}
+
+// isLibraryFile reports whether a file named name is one a library keeps: a
+// poster, or a video that is not a release sample.
+func isLibraryFile(name string) bool {
+	if _, poster := posterRank(name); poster {
+		return true
+	}
+	return storageutil.DetermineFileTypeFromPath(name) == storageutil.FileTypeVideo && !isSampleVideo(stemOf(name))
 }
 
 // postersByFolder picks the preferred poster in each folder, by the folder's

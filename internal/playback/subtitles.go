@@ -53,7 +53,8 @@ func SubtitleFormat(name string) (string, bool) {
 // subtitle format and its name, without the extension, is the video's name
 // without its extension, alone or followed by a dot and more: "Movie.srt"
 // and "Movie.en.srt" for "Movie.mkv", never "Movie 2.srt". The match ignores
-// case. dir is the folder's files-relative path.
+// case. "Movie.chapters.vtt" is the video's chapters (see ChapterSidecar)
+// and is left out. dir is the folder's files-relative path.
 func Sidecars(dir, videoName string, entries []vfs.FileInfo) []Subtitle {
 	base := strings.TrimSuffix(videoName, path.Ext(videoName))
 	subtitles := []Subtitle{}
@@ -67,7 +68,8 @@ func Sidecars(dir, videoName string, entries []vfs.FileInfo) []Subtitle {
 			continue
 		}
 		rest := stem[len(base):]
-		if rest != "" && rest[0] != '.' {
+		// Movie.chapters.vtt is the video's chapters, not a track.
+		if (rest != "" && rest[0] != '.') || (format == "vtt" && isChapterVTT(strings.TrimPrefix(rest, "."))) {
 			continue
 		}
 		subtitle := Subtitle{

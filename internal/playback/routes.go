@@ -59,6 +59,28 @@ var routeOps = map[string]serverutil.OperationSpec{
 		ResponseType: "text/plain",
 		Errors:       []int{400, 404, 500},
 	},
+	"GET /playback/chapters": {
+		Summary:     "List a video's chapters from the chapter file beside it",
+		Description: "Returns the chapters of the chapter file beside the video, in start order: Movie.chapters.xml (Matroska chapter XML, the default edition's visible chapters), Movie.chapters.txt (OGM chapter text) or Movie.chapters.vtt (WebVTT chapters) for Movie.mkv, ignoring case, the first of those that is there. A file over 1 MiB, with more than 1000 chapters, or that cannot be read as its format gives no chapters; so does a video with no chapter file, or one the caller cannot read. Chapters inside the video file are not read. Needs read access on the video.",
+		Tags:        []string{"playback"},
+		Params: []serverutil.ParamSpec{
+			{Name: "relPath", In: "query", Required: true, Description: "Files-relative path of the video"},
+			{Name: "deviceSerial", In: "query", Description: "Device serial number; empty for the internal drive"},
+		},
+		Response: []Chapter{},
+		Errors:   []int{400, 404, 500},
+	},
+	"GET /playback/next": {
+		Summary:     "Get the episode after a video in its show",
+		Description: "When a folder above the video, at the top of its drive or up to two folders down, is a TV library (see GET /playback/theater), returns the next episode of the video's show in the theater's order: by season and episode number from the names, on into the next season but never into Specials. next is null when the video is not in a TV library, is its show's last episode, or the caller cannot read what follows. Needs read access on the video.",
+		Tags:        []string{"playback"},
+		Params: []serverutil.ParamSpec{
+			{Name: "relPath", In: "query", Required: true, Description: "Files-relative path of the video"},
+			{Name: "deviceSerial", In: "query", Description: "Device serial number; empty for the internal drive"},
+		},
+		Response: UpNext{},
+		Errors:   []int{400, 404, 500},
+	},
 	"GET /playback/in-progress": {
 		Summary:     "List the videos the caller has started and not finished",
 		Description: "Returns the caller's own started, unwatched videos for a Continue watching row, the most recently played first. Videos that are gone, on a device that is not attached, or that the caller can no longer read are left out.",
@@ -105,7 +127,9 @@ type router struct {
 func (r *router) Routes() []*serverutil.Route {
 	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/playback", r.getPlayback),
+		serverutil.ApiRoute("GET", "/playback/chapters", r.listChapters),
 		serverutil.ApiRoute("GET", "/playback/in-progress", r.listInProgress),
+		serverutil.ApiRoute("GET", "/playback/next", r.getNext),
 		serverutil.ApiRoute("GET", "/playback/subtitles", r.listSubtitles),
 		serverutil.ApiRoute("GET", "/playback/theater", r.getTheater),
 		serverutil.ApiRoute("GET", "/playback/subtitles/file", r.serveSubtitle),
@@ -372,4 +396,57 @@ func (r *router) getTheater(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 	return serverutil.Ok().WithData(theater)
+}
+
+func (r *router) listChapters(c *gin.Context) *serverutil.Response {
+	t, refusal := r.resolveTarget(c, c.Query("deviceSerial"), c.Query("relPath"))
+	if refusal != nil {
+		return refusal
+	}
+	ctx := c.Request.Context()
+	video := accessutil.Canonical(t.relPath)
+	dir := path.Dir(video)
+	if dir == "." {
+		dir = ""
+	}
+	entries, err := t.fsys.List(ctx, dir, &vfs.ListFilter{SkipFolderSizes: true})
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	none := serverutil.Ok().WithData([]Chapter{})
+	name, format, ok := ChapterSidecar(path.Base(video), entries)
+	relPath := path.Join(dir, name)
+	if !ok || !t.access.Check(t.deviceSerial, relPath, accessutil.Read).Readable {
+		return none
+	}
+	file, err := t.fsys.Open(ctx, relPath)
+	if errors.Is(err, vfs.ErrNotFound) {
+		return none
+	}
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	defer file.Close()
+	chapters, err := ReadChapters(file, format)
+	if errors.Is(err, ErrInvalidChapters) {
+		return none
+	}
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(chapters)
+}
+
+func (r *router) getNext(c *gin.Context) *serverutil.Response {
+	t, refusal := r.resolveTarget(c, c.Query("deviceSerial"), c.Query("relPath"))
+	if refusal != nil {
+		return refusal
+	}
+	next, err := FindNextEpisode(c.Request.Context(), t.fsys, t.deviceSerial, t.relPath, func(relPath string) bool {
+		return t.access.Check(t.deviceSerial, relPath, accessutil.Read).Readable
+	})
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(UpNext{Next: next})
 }
