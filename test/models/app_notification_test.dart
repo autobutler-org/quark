@@ -37,6 +37,18 @@ void main() {
     expect(notification?.videos, 6);
   });
 
+  test('reads a backup_check_failed entry with the drive and when', () {
+    final notification = AppNotification.tryFromJson({
+      'type': 'backup_check_failed',
+      'link': '/system/storage',
+      'deviceSerial': 'USB-1',
+      'checkedAt': '2026-12-08T03:00:00Z',
+    });
+    expect(notification?.type, NotificationType.backupCheckFailed);
+    expect(notification?.deviceSerial, 'USB-1');
+    expect(notification?.checkedAt, DateTime.utc(2026, 12, 8, 3));
+  });
+
   test('skips a type this app does not know', () {
     expect(
       AppNotification.tryFromJson({'type': 'calendar_reminder', 'link': '/x'}),

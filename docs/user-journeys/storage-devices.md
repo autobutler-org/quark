@@ -279,17 +279,18 @@ including one that is not mounted.
   a chip with its own state: **Not backed up**, **Backed up Nov 2 · Backup A** with one counting copy, or
   **Protected · Nov 2** with counting copies on two different disks. Tapping a chip that has copies opens one line
   per backup drive, such as "Backup A · Nov 2", followed by the Quark's reason when that copy does not count: it is
-  more than 30 days old, it is on the same disk as the drive, it is on the same disk as another copy, or the drive
-  holding it should be replaced soon.
+  more than 30 days old, it failed its last check (JN-SD-022), it is on the same disk as the drive, it is on the same
+  disk as another copy, or the drive holding it should be replaced soon.
 - A backup drive carries no protection badge or chip. Its card says what it holds, "Holds copies of Built-in
-  storage, Photos. Newest Nov 2.", or "No copies yet." A drive that is missing a data drive, or whose copies are
-  more than 30 days old, adds "Back up onto this drive to bring it up to date." A **Replace soon** backup drive adds
+  storage, Photos. Newest Nov 2.", or "No copies yet." Once the Quark has checked it, it adds "Checked Dec 8.", or
+  "Its backup failed a check on Dec 8." (JN-SD-022). A drive that is missing a data drive, or whose copies are
+  more than 30 days old or failed their check, adds "Back up onto this drive to bring it up to date." A **Replace soon** backup drive adds
   "Replace this drive soon. Its copies no longer count."
 - The protection card names the whole Quark's level, which is its weakest data drive's: **Unprotected** when any
   data drive has no counting copy, **Basic** when every one has at least one, and **Protected** when every one has
   two on different disks. The meter is filled through that level.
 - The card shows the Quark's sentence, written from the weakest data drive: "Built-in storage is only on this
-  Quark." or "Photos has no recent backup." followed by what to do, "Every drive has a copy on one backup drive.",
+  Quark.", "Photos has no recent backup." or "The backup of Photos failed its last check." followed by what to do, "Every drive has a copy on one backup drive.",
   or "Every drive is on two backup drives. Keep one somewhere else."
 - For an admin the card has **Back up now** while a connected backup drive can take a backup. It starts a backup
   onto every connected backup drive that is not already receiving one and is not Replace soon (JN-SD-008), and the
@@ -315,7 +316,8 @@ including one that is not mounted.
   drive's root do not count, so a Quark last backed up before the dated folders reads **Not backed up** until its
   next backup.
 - Keeping a drive somewhere else is a sentence on the card, not a place the page stores.
-- The page refresh reloads the card and the chips. They also reload when a backup finishes or fails.
+- The page refresh reloads the card and the chips. They also reload when a backup finishes or fails, and when the
+  Quark finishes checking a backup drive.
 
 ---
 
@@ -626,3 +628,66 @@ Quark.
 - Cameras that connect over PTP/MTP, not as a drive, are not supported.
 - Admin-only, like every drive action. The notification can be turned off in Settings under **Camera card
   connected**.
+
+---
+
+### JN-SD-022: The Quark checks its backups on its own
+
+**Preconditions:** A drive with the **Backup drive** role is plugged in and holds at least one backup (JN-SD-008),
+for example from a schedule (JN-SD-019).
+
+**Steps:**
+
+1. Let a backup onto the drive finish, then wait up to 15 minutes.
+2. As an admin, navigate to `/system/storage` and read the backup drive's card.
+3. Leave the drive plugged in for a week with no new backup.
+
+**Expected result:**
+
+- After step 1, the Quark has checked the newest backup on the drive, the same check **Verify** runs, without anyone
+  tapping anything.
+- After step 2, the card says "Checked Dec 8." after what the drive holds.
+- After step 3, the Quark checks the drive again: at most once a week while nothing new is backed up onto it.
+- When a check finds the backup damaged, the card says "Its backup failed a check on Dec 8. Back up onto this drive
+  to bring it up to date.", the copies on it stop counting (each one's line reads "This copy failed its last
+  check."), the protection level drops with them (JN-SD-012), and admins are told (JN-NT-006).
+- The next backup onto the drive is checked in turn, and once a check passes the copies count again and the reminder
+  goes.
+
+**Notes:**
+
+- A drive that is unplugged is not checked and keeps its last result, passed or failed.
+- A drive is not checked while a backup onto it or a restore from it is waiting or running. A backup that starts
+  during a check waits for it to finish.
+- Tapping **Verify** still checks on demand. It does not change the recorded result.
+- The check reads what restic needs to confirm the backup is whole; it does not copy any file into memory.
+
+---
+
+### JN-SD-023: Anyone can see whether their files are safe
+
+**Preconditions:** User is signed in, as any account.
+
+**Steps:**
+
+1. Open any main page, such as Photos, and open the drawer.
+2. Read the line under the Quark's name.
+3. As an admin, tap it.
+
+**Expected result:**
+
+- After step 2, the line has a shield in the protection level's color and says one of:
+  - "Two copies. Last checked Tuesday." when the files have counting copies that the Quark checked: "today",
+    "yesterday", the weekday within the last week, and the date before that.
+  - "One copy. Not checked yet." when a copy counts but the Quark has not checked it yet.
+  - "Only on this Quark." when no copy counts.
+- The copies counted are those of the least protected drive, the same drive the protection card's sentence is
+  written from (JN-SD-012).
+- After step 3, an admin lands on `/system/storage`. For anyone else the line is text and does nothing when tapped.
+
+**Notes:**
+
+- The line reloads when the drawer opens and when a backup finishes or the Quark finishes a check.
+- Until the Quark answers, or if it cannot, the drawer shows no line.
+- A screen reader reads it as "Backups: Two copies. Last checked Tuesday."
+- Key: `data_protection_summary_line`.

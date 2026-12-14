@@ -228,6 +228,11 @@ void main() {
               ),
             ],
             newestCopy: copiedAt,
+            // The Quark's own check found the backup damaged (#4447).
+            lastCheck: DataProtectionCheck(
+              checkedAt: DateTime(2026, 11, 3, 12),
+              passed: false,
+            ),
           ),
         ],
       ),
@@ -237,6 +242,7 @@ void main() {
     expect(
       find.text(
         'Holds copies of Built-in storage. Newest Nov 2. '
+        'Its backup failed a check on Nov 3. '
         'Back up onto this drive to bring it up to date.',
       ),
       findsOneWidget,

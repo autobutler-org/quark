@@ -115,6 +115,18 @@ enum DataProtectionBackupState {
   final String wire;
 }
 
+/// The Quark's last check of a backup drive, from `backupDrives[].lastCheck`.
+class DataProtectionCheck {
+  /// Creates a check from the response fields.
+  const DataProtectionCheck({required this.checkedAt, required this.passed});
+
+  /// When the check ran.
+  final DateTime checkedAt;
+
+  /// Whether the newest backup on the drive read back whole.
+  final bool passed;
+}
+
 /// A snapshot-backup drive, from `backupDrives`: its state and the data
 /// drives it holds, newest first.
 class DataProtectionBackupDrive {
@@ -125,6 +137,7 @@ class DataProtectionBackupDrive {
     required this.state,
     this.holds = const [],
     this.newestCopy,
+    this.lastCheck,
   });
 
   /// The drive's serial. Empty for built-in storage.
@@ -141,6 +154,9 @@ class DataProtectionBackupDrive {
 
   /// The newest of [holds]. Null when it holds nothing.
   final DateTime? newestCopy;
+
+  /// The Quark's last check of the drive. Null when it was never checked.
+  final DataProtectionCheck? lastCheck;
 }
 
 /// The protection status from `GET /api/v0/storage/protection`.
@@ -156,6 +172,8 @@ class DataProtectionStatus {
     required this.level,
     required this.sentence,
     required this.action,
+    this.copies = 0,
+    this.lastCheckedAt,
     this.dataDrives = const [],
     this.backupDrives = const [],
   });
@@ -172,6 +190,8 @@ class DataProtectionStatus {
       level: _level(level),
       sentence: sentence,
       action: _action(nextStep),
+      copies: (json['copies'] as num?)?.toInt() ?? 0,
+      lastCheckedAt: _time(json['lastCheckedAt']),
       dataDrives: [
         for (final item in _maps(json['dataDrives']))
           DataProtectionDataDrive(
@@ -205,6 +225,7 @@ class DataProtectionStatus {
                 ),
             ],
             newestCopy: _time(item['newestCopy']),
+            lastCheck: _check(item['lastCheck']),
           ),
       ],
     );
@@ -218,6 +239,13 @@ class DataProtectionStatus {
 
   /// The one recommended action.
   final DataProtectionAction action;
+
+  /// How many copies of the weakest data drive count.
+  final int copies;
+
+  /// When the backup drives holding those copies were all last checked and
+  /// passed. Null when there are none, or one was never checked.
+  final DateTime? lastCheckedAt;
 
   /// Every connected drive that is not a backup drive, built-in storage
   /// first.
@@ -267,6 +295,14 @@ DataProtectionAction _action(String raw) {
     default:
       throw const FormatException('Invalid protection status');
   }
+}
+
+DataProtectionCheck? _check(Object? raw) {
+  if (raw is! Map<String, dynamic>) return null;
+  return DataProtectionCheck(
+    checkedAt: _at(raw['checkedAt']),
+    passed: raw['passed'] as bool? ?? false,
+  );
 }
 
 String? _reason(Object? raw) {

@@ -1,8 +1,8 @@
 # Notifications Journeys
 
 Covers the notifications a Quark has for an account: the bell in every main page's top bar, the list it opens, and
-the Settings switch that turns a type off. The types today are the two backup reminders, `backup_due` and
-`backup_stale`.
+the Settings switch that turns a type off. The types today are the backup reminders, `backup_due`, `backup_stale`
+and `backup_check_failed`, and `camera_card`.
 
 The bell shows whenever someone is signed in. It wears a count while the account has notifications and no count
 while it has none. Push delivery waits on #1150; this is in-app only (#2493, under the epic #1145).
@@ -102,7 +102,8 @@ snapshot-backup role is connected.
 
 **Expected result:**
 
-- After step 1, there is one switch for each type, **No backup yet** and **Backup out of date**, both on.
+- After step 1, there is one switch for each type, **No backup yet**, **Backup out of date**, **Camera card
+  connected** and **Backup failed its check**, all on.
 - After step 2, the bell's count goes away.
 - After step 3, the sheet says **You're all caught up**.
 - After step 4, the switch is still off and the bell still has no count.
@@ -111,13 +112,14 @@ snapshot-backup role is connected.
 **Notes:**
 
 - The setting belongs to the account. Another admin still gets the reminder.
-- `backup_due` and `backup_stale` are turned off separately.
+- Each type is turned off separately.
 - The switches are saved as `disabledNotifications` in `PUT /api/v0/settings/me`, next to `themeColor`. That
   request replaces the settings whole, so the app reads the settings and sends them all back with the one change.
   This is what step 4 checks: a color save that sent only `themeColor` would turn every type back on.
 - An unknown type, or the same type listed twice, is refused with 400 and nothing is saved. If a save is refused,
   the switch flips back and the reason shows under the switches.
-- Keys: `notification_toggle_backup_due`, `notification_toggle_backup_stale`.
+- Keys: `notification_toggle_<type>`, such as `notification_toggle_backup_due` and
+  `notification_toggle_backup_check_failed`.
 
 ---
 
@@ -139,5 +141,35 @@ snapshot-backup role is connected.
 
 - Only an admin can start a backup (JN-SD-010), so only admins are reminded, and `GET /api/v0/notifications`
   answers a non-admin with an empty list.
-- Both types today are backup reminders, so a non-admin has nothing to switch. The section will show for
-  everyone once there is a type every account receives.
+- Every type today goes to admins only, so a non-admin has nothing to switch. The section will show for everyone
+  once there is a type every account receives. A non-admin reads whether the files are safe from the drawer instead
+  (JN-SD-023).
+
+---
+
+### JN-NT-006: An admin is told a backup failed its check
+
+**Preconditions:** User is signed in as an admin. The Quark's own check of a backup drive found its newest backup
+damaged (JN-SD-022).
+
+**Steps:**
+
+1. Tap the bell in the top bar.
+2. Tap **A backup failed its check**.
+3. Back up onto the drive again, and wait for the Quark to check the new backup.
+
+**Expected result:**
+
+- After step 1, the sheet has a row **A backup failed its check**: "On Dec 8, 2026, the Quark found a backup it
+  could not read. It no longer counts as a copy. Open Storage to back up again."
+- After step 2, the System page opens on its Storage tab, where the drive's card says its backup failed a check.
+- After step 3, once the new backup passes its check, the row is gone.
+
+**Notes:**
+
+- One entry per backup drive whose last check failed: `type` `backup_check_failed`, `deviceSerial` the drive's
+  serial, `checkedAt` when the check ran, and `link` `/system/storage`.
+- A drive that is unplugged keeps its last result, so the row stays until the drive is back and passes a check.
+- The app asks again when a check finishes (`backup_checked`), as well as on the events JN-NT-002 lists.
+- It can be turned off in Settings under **Backup failed its check** (JN-NT-004).
+- Key: `notification_tile_backup_check_failed`.

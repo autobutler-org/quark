@@ -12,7 +12,11 @@ enum NotificationType {
 
   /// A camera card with photos not yet imported is plugged into the Quark
   /// (#4186).
-  cameraCard('camera_card');
+  cameraCard('camera_card'),
+
+  /// The Quark's own check of a backup drive found its newest backup damaged
+  /// (#4447).
+  backupCheckFailed('backup_check_failed');
 
   const NotificationType(this.wire);
 
@@ -42,6 +46,7 @@ class AppNotification {
     this.deviceSerial = '',
     this.photos = 0,
     this.videos = 0,
+    this.checkedAt,
   });
 
   /// What kind of notification this is.
@@ -54,8 +59,9 @@ class AppNotification {
   /// [NotificationType.backupStale] carries it.
   final DateTime? lastBackupAt;
 
-  /// The camera card's serial. Only [NotificationType.cameraCard] carries
-  /// it, with the [photos] and [videos] the card holds.
+  /// The camera card's serial for [NotificationType.cameraCard], which also
+  /// carries the [photos] and [videos] the card holds, and the backup
+  /// drive's for [NotificationType.backupCheckFailed].
   final String deviceSerial;
 
   /// How many photos the camera card holds.
@@ -63,6 +69,10 @@ class AppNotification {
 
   /// How many videos the camera card holds.
   final int videos;
+
+  /// When the failed check ran. Only [NotificationType.backupCheckFailed]
+  /// carries it.
+  final DateTime? checkedAt;
 
   /// The notification in [json], or null when its type is one this app does
   /// not know or it has no link, so a newer Quark's entry is skipped rather
@@ -72,6 +82,7 @@ class AppNotification {
     final type = NotificationType.tryParse(json['type']);
     final link = json['link'];
     final lastBackupAt = json['lastBackupAt'];
+    final checkedAt = json['checkedAt'];
     if (type == null || link is! String || link.isEmpty) return null;
     return AppNotification(
       type: type,
@@ -82,6 +93,7 @@ class AppNotification {
       deviceSerial: json['deviceSerial'] as String? ?? '',
       photos: (json['photos'] as num?)?.toInt() ?? 0,
       videos: (json['videos'] as num?)?.toInt() ?? 0,
+      checkedAt: checkedAt is String ? DateTime.tryParse(checkedAt) : null,
     );
   }
 }

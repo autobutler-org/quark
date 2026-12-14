@@ -141,6 +141,11 @@ void main() {
       events.add(const FileEvent(kind: 'backup_deleted', path: ''));
       await Future<void>.delayed(Duration.zero);
       expect(calls, 4);
+
+      // The Quark finished checking a backup drive (#4447).
+      events.add(const FileEvent(kind: 'backup_checked', path: ''));
+      await Future<void>.delayed(Duration.zero);
+      expect(calls, 5);
     },
   );
 
@@ -162,6 +167,8 @@ void main() {
       'level': 'basic',
       'sentence': 'Every drive has a copy on one backup drive.',
       'nextStep': 'start-backup',
+      'copies': 1,
+      'lastCheckedAt': '2026-11-03T03:00:00Z',
       'dataDrives': [
         {
           'serial': '',
@@ -198,6 +205,7 @@ void main() {
             },
           ],
           'newestCopy': '2026-11-02T15:04:05Z',
+          'lastCheck': {'checkedAt': '2026-11-03T03:00:00Z', 'passed': true},
         },
         {
           'serial': 'usb-3',
@@ -220,7 +228,12 @@ void main() {
     expect(backup.state, DataProtectionBackupState.current);
     expect(backup.holds.single.name, 'Built-in storage');
     expect(backup.newestCopy, DateTime.utc(2026, 11, 2, 15, 4, 5));
+    expect(backup.lastCheck?.checkedAt, DateTime.utc(2026, 11, 3, 3));
+    expect(backup.lastCheck?.passed, isTrue);
+    expect(status.copies, 1);
+    expect(status.lastCheckedAt, DateTime.utc(2026, 11, 3, 3));
     expect(status.backupDrive('usb-3')!.newestCopy, isNull);
+    expect(status.backupDrive('usb-3')!.lastCheck, isNull);
     expect(status.backupDrive('nope'), isNull);
 
     for (final bad in [

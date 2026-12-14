@@ -9,7 +9,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 /// The Storage tab's protection status: the level the Quark reported, each
 /// drive's copies, **Back up now**, and a reload when a backup completes,
-/// fails, or is deleted.
+/// fails, is checked, or is deleted.
 ///
 /// Service calls arrive as function parameters defaulting to
 /// [DataProtectionService.fetch] and [StorageService.startSnapshotBackup], so
@@ -17,8 +17,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// response's level; this controller does not count copies.
 class DataProtectionController extends ChangeNotifier with SafeNotifier {
   /// Creates a controller. [events] defaults to the app's event stream.
-  /// `backup_completed`, `backup_failed`, `backup_deleted`, and `resync`
-  /// load again.
+  /// `backup_completed`, `backup_failed`, `backup_checked`,
+  /// `backup_deleted`, and `resync` load again.
   DataProtectionController({
     Future<DataProtectionStatus> Function() fetch = DataProtectionService.fetch,
     Future<String> Function({
@@ -123,6 +123,7 @@ class DataProtectionController extends ChangeNotifier with SafeNotifier {
   void _onEvent(FileEvent event) {
     if (event.kind != 'backup_completed' &&
         event.kind != 'backup_failed' &&
+        event.kind != 'backup_checked' &&
         event.kind != 'backup_deleted' &&
         event.kind != 'resync') {
       return;
