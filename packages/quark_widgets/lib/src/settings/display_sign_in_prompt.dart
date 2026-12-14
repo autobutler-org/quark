@@ -1,0 +1,130 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:quark_icons/quark_icons.dart';
+
+import '../core/empty_state_widget.dart';
+import '../core/quark_loader.dart';
+import '../theme/quark_tokens.dart';
+
+/// Where signing in a screen from a phone stands. See [DisplaySignInPrompt].
+enum DisplaySignInStatus {
+  /// Asking whether to sign the screen in.
+  ready,
+
+  /// The approval is on its way to the Quark.
+  approving,
+
+  /// The screen is signed in.
+  done,
+
+  /// The approval failed; the prompt shows the error it was given.
+  failed,
+}
+
+/// The phone's side of signing in a screen, such as a photo frame, by
+/// scanning the QR code it shows (#3435): what the screen will be able to do,
+/// a button to sign it in, and then that it worked.
+///
+/// The screen gets a view-only sign-in of the phone's account, so the copy
+/// says plainly that it shows photos and nothing else. Every state is an
+/// input: the page decides when to approve and composes the [error] sentence.
+///
+/// Key prefixes: `display_sign_in_approve`, `display_sign_in_cancel` and
+/// `display_sign_in_done` on the buttons.
+///
+/// ```dart
+/// DisplaySignInPrompt(
+///   status: controller.status,
+///   error: controller.error == null
+///       ? null
+///       : Errors.message(controller.error, 'sign in the screen'),
+///   onApprove: controller.approve,
+///   onCancel: () => context.go(AppRoutes.files),
+///   onDone: () => context.go(AppRoutes.files),
+/// );
+/// ```
+class DisplaySignInPrompt extends StatelessWidget {
+  /// Creates the prompt in [status].
+  const DisplaySignInPrompt({
+    required this.status,
+    required this.onApprove,
+    required this.onCancel,
+    required this.onDone,
+    this.error,
+    super.key,
+  });
+
+  /// Which step to show.
+  final DisplaySignInStatus status;
+
+  /// The sentence to show when [status] is [DisplaySignInStatus.failed],
+  /// written by the app.
+  final String? error;
+
+  /// Signs the screen in. Called from the main button while [status] is
+  /// [DisplaySignInStatus.ready].
+  final VoidCallback onApprove;
+
+  /// Leaves without signing the screen in, from **Not now** or, after a
+  /// failure, **Close**.
+  final VoidCallback onCancel;
+
+  /// Leaves after the screen is signed in.
+  final VoidCallback onDone;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = QuarkTokens.of(context);
+    final approving = status == DisplaySignInStatus.approving;
+    return switch (status) {
+      DisplaySignInStatus.ready ||
+      DisplaySignInStatus.approving => EmptyStateWidget(
+        icon: QuarkIcons.photo_library,
+        headline: 'Sign in the screen?',
+        subtext:
+            'The screen will be able to show your photo albums, and nothing '
+            'else. It can’t open your other files or change anything.',
+        action: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            FilledButton(
+              key: const ValueKey('display_sign_in_approve'),
+              onPressed: approving ? null : onApprove,
+              child: approving
+                  ? const QuarkLoader(size: 20)
+                  : const Text('Sign in the screen'),
+            ),
+            SizedBox(height: tokens.spacingSm),
+            TextButton(
+              key: const ValueKey('display_sign_in_cancel'),
+              onPressed: approving ? null : onCancel,
+              child: const Text('Not now'),
+            ),
+          ],
+        ),
+      ),
+      DisplaySignInStatus.done => EmptyStateWidget(
+        icon: QuarkIcons.check_circle_outline,
+        headline: 'The screen is signed in',
+        subtext:
+            'You can put your phone away. To sign the screen out, tap the '
+            'picture on it and choose Sign out.',
+        action: FilledButton(
+          key: const ValueKey('display_sign_in_done'),
+          onPressed: onDone,
+          child: const Text('Done'),
+        ),
+      ),
+      DisplaySignInStatus.failed => EmptyStateWidget(
+        icon: QuarkIcons.error_outline,
+        headline: 'The screen isn’t signed in',
+        subtext: error,
+        action: FilledButton(
+          key: const ValueKey('display_sign_in_cancel'),
+          onPressed: onCancel,
+          child: const Text('Close'),
+        ),
+      ),
+    };
+  }
+}

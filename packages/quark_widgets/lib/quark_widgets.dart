@@ -317,6 +317,7 @@ export 'src/photos/trip_home_dialog.dart';
 export 'src/photos/trip_list.dart';
 export 'src/photos/video_badge.dart';
 export 'src/settings/discovered_quark_list.dart';
+export 'src/settings/display_sign_in_prompt.dart';
 export 'src/settings/download_privacy_setting.dart';
 export 'src/settings/look_back_setting.dart';
 export 'src/settings/feature_flag_tile.dart';

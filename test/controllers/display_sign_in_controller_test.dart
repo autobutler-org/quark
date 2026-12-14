@@ -1,0 +1,62 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/controllers/display_sign_in_controller.dart';
+import 'package:quark/utils/error_text.dart';
+import 'package:quark_widgets/quark_widgets.dart';
+
+void main() {
+  test('approves the code it was opened with, once', () async {
+    final approved = <String>[];
+    final c = DisplaySignInController(
+      code: ' abc234 ',
+      approve: (code) async => approved.add(code),
+    );
+    addTearDown(c.dispose);
+    expect(c.status, DisplaySignInStatus.ready);
+
+    final first = c.approve();
+    expect(c.status, DisplaySignInStatus.approving);
+    await c.approve(); // ignored while the first is in flight
+    await first;
+
+    expect(c.status, DisplaySignInStatus.done);
+    expect(c.error, isNull);
+    expect(approved, ['abc234']);
+
+    await c.approve(); // ignored once done
+    expect(approved, ['abc234']);
+  });
+
+  test('keeps the failure for the page to phrase', () async {
+    final c = DisplaySignInController(
+      code: 'abc234',
+      approve: (_) async =>
+          throw const MessageException(Errors.displayCodeExpired),
+    );
+    addTearDown(c.dispose);
+
+    await c.approve();
+
+    expect(c.status, DisplaySignInStatus.failed);
+    expect(
+      Errors.message(c.error, 'sign in the screen'),
+      Errors.displayCodeExpired,
+    );
+  });
+
+  test('an address with no code says to scan the screen', () async {
+    var called = false;
+    final c = DisplaySignInController(
+      code: null,
+      approve: (_) async => called = true,
+    );
+    addTearDown(c.dispose);
+
+    expect(c.status, DisplaySignInStatus.failed);
+    expect(
+      Errors.message(c.error, 'sign in the screen'),
+      Errors.displayCodeMissing,
+    );
+    await c.approve();
+    expect(called, isFalse);
+  });
+}

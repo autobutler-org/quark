@@ -38,6 +38,7 @@ func TestServesThePageAndItsAssets(t *testing.T) {
 		{"/frame", "text/html", "<title>Quark Frame</title>"},
 		{"/frame/", "text/html", "<title>Quark Frame</title>"},
 		{"/frame/frame.js", "javascript", "deriveAuthKey"},
+		{"/frame/qr.js", "javascript", "QuarkQr"},
 		{"/frame/frame.css", "text/css", "object-fit: contain"},
 		{"/frame/manifest.webmanifest", "application/manifest+json", `"start_url": "/frame"`},
 	}
@@ -101,7 +102,7 @@ func TestPageWeightStaysSmall(t *testing.T) {
 	const budget = 40 * 1024
 	e := engine()
 	total := 0
-	for _, target := range []string{"/frame", "/frame/frame.js", "/frame/frame.css", "/frame/manifest.webmanifest"} {
+	for _, target := range []string{"/frame", "/frame/frame.js", "/frame/qr.js", "/frame/frame.css", "/frame/manifest.webmanifest"} {
 		total += get(e, target).Body.Len()
 	}
 	if total > budget {
@@ -111,10 +112,17 @@ func TestPageWeightStaysSmall(t *testing.T) {
 
 var modernSyntax = regexp.MustCompile("=>|`|\\basync\\b|\\bawait\\b|\\blet\\b|\\bconst\\b|\\bclass\\b")
 
-// frame.js promises ES5 plus Promise and fetch, so a browser a few years old can still run it. This catches the
-// syntax that breaks that promise; it does not prove the page works in any one browser.
+// frame.js and qr.js promise ES5 plus Promise and fetch, so a browser a few years old can still run them. This
+// catches the syntax that breaks that promise; it does not prove the page works in any one browser.
 func TestScriptSticksToPlainES5(t *testing.T) {
-	src, err := os.ReadFile("assets/frame.js")
+	for _, name := range []string{"frame.js", "qr.js"} {
+		checkES5(t, name)
+	}
+}
+
+func checkES5(t *testing.T, name string) {
+	t.Helper()
+	src, err := os.ReadFile("assets/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +138,7 @@ func TestScriptSticksToPlainES5(t *testing.T) {
 		// Words inside a quoted message are copy, not syntax.
 		code = regexp.MustCompile(`'[^']*'|"[^"]*"`).ReplaceAllString(code, "''")
 		if m := modernSyntax.FindString(code); m != "" {
-			t.Errorf("frame.js:%d uses %q, which is newer than ES5: %s", i+1, m, trimmed)
+			t.Errorf("%s:%d uses %q, which is newer than ES5: %s", name, i+1, m, trimmed)
 		}
 	}
 }

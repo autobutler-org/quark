@@ -22,6 +22,9 @@ import (
 
 func (r *router) downloadFile(c *gin.Context) *serverutil.Response {
 	filePath := c.Query("filePath")
+	if resp := apiutil.RefuseForDisplay(c, filePath); resp != nil {
+		return resp
+	}
 	serial := c.Query("serial")
 	wantsJPEG := c.Query("format") == "jpeg"
 

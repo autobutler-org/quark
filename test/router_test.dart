@@ -1143,6 +1143,10 @@ void main() {
                 Text('slides ${state.pathParameters['path']}'),
           ),
           GoRoute(
+            path: AppRoutes.displaySignIn,
+            builder: (_, _) => const Text('display sign-in'),
+          ),
+          GoRoute(
             path: AppRoutes.files,
             // A Scaffold like the real page: refusing an admin-only page
             // explains itself in a snack bar over Files (#2477).
@@ -1360,6 +1364,22 @@ void main() {
       await settings.setSessionToken('token');
       await tester.pumpAndSettle();
       expect(at(r), '/chat/12?x=1');
+    });
+
+    // #3435: a phone that scans a screen's code while signed out signs in
+    // first, then lands on the approval with the code still on it.
+    testWidgets('a signed-out screen code comes back after signing in', (
+      tester,
+    ) async {
+      await signIn();
+      await settings.setSessionToken(null);
+      const link = '${AppRoutes.displaySignIn}?displayCode=abc234';
+      final r = await pumpGated(tester, link);
+      expect(at(r), '/login?from=${Uri.encodeComponent(link)}');
+
+      await settings.setSessionToken('token');
+      await tester.pumpAndSettle();
+      expect(at(r), link);
     });
 
     testWidgets('a signed-out Files visit keeps the login URL bare', (
