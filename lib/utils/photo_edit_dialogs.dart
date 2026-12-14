@@ -88,3 +88,26 @@ Future<({PhotoPreset preset, bool asCopies})?> pickPresetToApply(
     ),
   );
 }
+
+/// Asks before the copied edits are pasted onto [photoCount] selected photos,
+/// and whether to save over them or as copies (#4197): true for copies,
+/// false for over the photos, null when canceled.
+Future<bool?> confirmPasteEdits(
+  BuildContext context, {
+  required int photoCount,
+}) {
+  var asCopies = false;
+  return QuarkWidget.showDialog<bool>(
+    context,
+    useRootNavigator: true,
+    builder: (dialogContext) => StatefulBuilder(
+      builder: (context, setState) => PhotoPasteEditsDialog(
+        photoCount: photoCount,
+        asCopies: asCopies,
+        onAsCopiesChanged: (value) => setState(() => asCopies = value),
+        onCancel: () => Navigator.of(dialogContext).pop(),
+        onPaste: () => Navigator.of(dialogContext).pop(asCopies),
+      ),
+    ),
+  );
+}

@@ -597,6 +597,9 @@ class QuarkIcons {
 
   /// Adjust. Rounded.
   static const IconData tune = Icons.tune_rounded;
+
+  /// Auto-fix a photo's levels. Outlined.
+  static const IconData auto_fix = Icons.auto_fix_high_outlined;
   static const IconData print_outlined = Icons.print_outlined;
   static const IconData palette_outlined = Icons.palette_outlined;
 
