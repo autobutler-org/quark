@@ -11223,6 +11223,27 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['SubtitleService.fetchCues'],
   ),
   ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/playback/theater',
+    inSwagger: true,
+    tags: ['playback'],
+    summary: 'List the films and shows in the caller\'s theater libraries',
+    description: 'Finds the folders named Movies or Films (films) and TV, TV Shows, TV Series, Shows or Television (shows), ignoring case and separators, at the top of each attached drive or up to two folders down (a home\'s users/<name>/Movies), and groups what they hold by file and folder names alone, with no lookups. A Movies folder gives one film per title and year ("Heist (2019).mp4", "Heist.2019.1080p.mkv"). A TV folder gives its show folders, each with seasons from the file name (S01E03, 1x03) or a Season N folder, and episodes in number order. Extras folders and sample files are left out. posterRelPath is a poster.jpg or folder.jpg (or .jpeg, .png) in the film\'s, show\'s or season\'s folder. Each video carries the caller\'s playback state. Folders and files the caller cannot read are left out.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/playback_Theater.json"],"format":"uri","readOnly":true,"type":"string"},"libraries":{"items":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"kind":{"type":"string"},"relPath":{"type":"string"}},"required":["kind","deviceSerial","relPath"],"type":"object"},"type":["array","null"]},"movies":{"items":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"name":{"type":"string"},"posterRelPath":{"type":"string"},"relPath":{"type":"string"},"state":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/playback_State.json"],"format":"uri","readOnly":true,"type":"string"},"durationMs":{"format":"int64","type":"integer"},"positionMs":{"format":"int64","type":"integer"},"updatedAt":{"type":"string"},"watched":{"type":"boolean"}},"required":["positionMs","durationMs","watched"],"type":"object"},"title":{"type":"string"},"year":{"format":"int64","type":"integer"}},"required":["title","deviceSerial","relPath","name","state"],"type":"object"},"type":["array","null"]},"shows":{"items":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"posterRelPath":{"type":"string"},"relPath":{"type":"string"},"seasons":{"items":{"additionalProperties":false,"properties":{"episodes":{"items":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"name":{"type":"string"},"number":{"format":"int64","type":"integer"},"relPath":{"type":"string"},"state":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/playback_State.json"],"format":"uri","readOnly":true,"type":"string"},"durationMs":{"format":"int64","type":"integer"},"positionMs":{"format":"int64","type":"integer"},"updatedAt":{"type":"string"},"watched":{"type":"boolean"}},"required":["positionMs","durationMs","watched"],"type":"object"},"title":{"type":"string"}},"required":["number","deviceSerial","relPath","name","state"],"type":"object"},"type":["array","null"]},"number":{"format":"int64","type":"integer"},"posterRelPath":{"type":"string"}},"required":["number","episodes"],"type":"object"},"type":["array","null"]},"title":{"type":"string"}},"required":["title","deviceSerial","relPath","seasons"],"type":"object"},"type":["array","null"]}},"required":["libraries","movies","shows"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['PlaybackPositionService.theater'],
+  ),
+  ApiEndpoint(
     method: 'PUT',
     path: '/api/v0/playback/watched',
     inSwagger: true,

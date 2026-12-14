@@ -56,3 +56,20 @@ ORDER BY
     device_serial,
     rel_path
 LIMIT sqlc.arg('limit');
+
+-- ListPlaybackStates returns every video an account has state for, so the
+-- theater library (#4709) can mark each tile watched or in progress with one
+-- query rather than one per tile.
+-- name: ListPlaybackStates :many
+SELECT
+    user_id,
+    device_serial,
+    rel_path,
+    position_ms,
+    duration_ms,
+    watched,
+    updated_at
+FROM
+    playback_state
+WHERE
+    user_id = sqlc.arg(user_id);
