@@ -35,6 +35,72 @@ type State struct {
 	UpdatedAt string `json:"updatedAt,omitempty"`
 }
 
+// InProgress is a video an account has started and not finished: one entry
+// of the "Continue watching" row.
+type InProgress struct {
+	// DeviceSerial is the device the video is on, empty for the internal
+	// drive.
+	DeviceSerial string `json:"deviceSerial"`
+	// RelPath is the video's files-relative path.
+	RelPath string `json:"relPath"`
+	// Name is the last element of RelPath.
+	Name string `json:"name"`
+	// PositionMs is where to resume, in milliseconds.
+	PositionMs int64 `json:"positionMs"`
+	// DurationMs is the video's length as the player last reported it, 0 when
+	// it never said.
+	DurationMs int64 `json:"durationMs"`
+	// UpdatedAt is when the position was stored, RFC 3339 in UTC.
+	UpdatedAt string `json:"updatedAt"`
+}
+
+// MaxInProgress is the most entries ListInProgress returns, and
+// inProgressScan how many stored rows it reads to find them: rows whose file
+// is gone or unreadable are skipped, and the scan stops there rather than
+// walking an account's whole history.
+const (
+	MaxInProgress  = 50
+	inProgressScan = 200
+)
+
+// ListInProgress returns up to limit of an account's started, unwatched
+// videos, the most recently played first. keep decides whether a stored
+// video still belongs in the list (it exists and the account may read it);
+// an error from keep ends the listing. A limit outside 1..MaxInProgress is
+// MaxInProgress.
+func ListInProgress(ctx context.Context, queries db.Querier, userID int64, limit int,
+	keep func(deviceSerial, relPath string) (bool, error)) ([]InProgress, error) {
+	if limit <= 0 || limit > MaxInProgress {
+		limit = MaxInProgress
+	}
+	rows, err := queries.ListInProgressPlayback(ctx, db.ListInProgressPlaybackParams{UserID: userID, Limit: inProgressScan})
+	if err != nil {
+		return nil, err
+	}
+	entries := []InProgress{}
+	for _, row := range rows {
+		if len(entries) == limit {
+			break
+		}
+		ok, err := keep(row.DeviceSerial, row.RelPath)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			continue
+		}
+		entries = append(entries, InProgress{
+			DeviceSerial: row.DeviceSerial,
+			RelPath:      row.RelPath,
+			Name:         path.Base(row.RelPath),
+			PositionMs:   row.PositionMs,
+			DurationMs:   row.DurationMs,
+			UpdatedAt:    row.UpdatedAt.UTC().Format(time.RFC3339),
+		})
+	}
+	return entries, nil
+}
+
 // GetParams names the account and the video whose state to read.
 type GetParams struct {
 	Queries      db.Querier

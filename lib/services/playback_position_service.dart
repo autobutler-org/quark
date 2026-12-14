@@ -1,14 +1,16 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:quark/models/in_progress_video.dart';
 import 'package:quark/models/playback_position.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 
-/// The video resume API: `/api/v0/playback`. Every call addresses one file by
-/// its files-relative path and its device's serial, where a null or empty
-/// serial is the internal drive. The state is kept per signed-in user.
+/// The video resume API: `/api/v0/playback`. Every call but [listInProgress]
+/// addresses one file by its files-relative path and its device's serial,
+/// where a null or empty serial is the internal drive. The state is kept per
+/// signed-in user.
 ///
 /// A refusal throws [ApiException]; the status code is what [Errors] reads.
 class PlaybackPositionService with AuthenticatedService {
@@ -75,6 +77,30 @@ class PlaybackPositionService with AuthenticatedService {
       }),
     );
     return _parse(response, 'set the watched state');
+  }
+
+  /// The signed-in user's started, unwatched videos, most recently played
+  /// first, at most [limit] of them. The Quark leaves out videos that are
+  /// gone or that the user can no longer read.
+  ///
+  /// api: GET /api/v0/playback/in-progress
+  static Future<List<InProgressVideo>> listInProgress({int limit = 20}) async {
+    final response = await instance.authenticatedGet(
+      apiBaseUri.replace(
+        path: '$_path/in-progress',
+        queryParameters: {'limit': '$limit'},
+      ),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(
+        response.statusCode,
+        'Failed to list in-progress videos',
+      );
+    }
+    return (jsonDecode(response.body) as List<dynamic>)
+        .whereType<Map<String, dynamic>>()
+        .map(InProgressVideo.fromJson)
+        .toList(growable: false);
   }
 
   static PlaybackPosition _parse(http.Response response, String context) {

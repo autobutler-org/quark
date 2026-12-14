@@ -422,7 +422,7 @@ type Querier interface {
 	// GetPinnedPhotoTakenAt returns a photo's pinned capture date (#4446), for
 	// the detail view to show in place of the EXIF's. No row means none.
 	GetPinnedPhotoTakenAt(ctx context.Context, arg GetPinnedPhotoTakenAtParams) (sql.NullTime, error)
-	// Queries behind pkg/util/playbackutil: per-user video resume position and watched flag.
+	// Queries behind internal/playback: per-user video resume position and watched flag.
 	GetPlaybackState(ctx context.Context, arg GetPlaybackStateParams) (PlaybackState, error)
 	// GetPreviousChatMessageTime is when an author last posted to a channel
 	// before message id, a reply or a deleted message included, for slow mode
@@ -614,6 +614,9 @@ type Querier interface {
 	// grants (#2016). Like ListAccountsMissingHome it keys on the row rather than
 	// the directory, and it spells the path the way grouputil does.
 	ListGroupsMissingFolder(ctx context.Context) ([]ListGroupsMissingFolderRow, error)
+	// ListInProgressPlayback returns an account's started, unwatched videos, the
+	// most recently played first, for the "Continue watching" row (#2985).
+	ListInProgressPlayback(ctx context.Context, arg ListInProgressPlaybackParams) ([]PlaybackState, error)
 	ListIndexedChildFolders(ctx context.Context, arg ListIndexedChildFoldersParams) ([]string, error)
 	// ListIndexedFilesPage returns the next page of files on a device whose
 	// search_name holds query, in (dir, name) order after (after_dir,

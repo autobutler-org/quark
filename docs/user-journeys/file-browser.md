@@ -1084,7 +1084,8 @@ Quark holds an earlier version of it.
 - The Quark stores the state against the file's path, with `GET` and `PUT /api/v0/playback` and
   `PUT /api/v0/playback/watched`. Moving or renaming the video starts it over.
 - A watched video stays watched while it is played again, until **Mark as unwatched**.
-- A "Continue watching" row, a theater library, subtitles and chapters are not built yet (#2985).
+- The **Continue watching** row on the Files landing lists videos left part way (JN-FB-053). A theater library,
+  subtitles and chapters are not built yet (#2985).
 
 ---
 
@@ -1217,3 +1218,32 @@ Quark holds an earlier version of it. The account can change the file.
 - A named version the file's history has no room for, even after the automatic ones, says the history is full
   and to delete a named version.
 - Nothing on the comparison page can save over the file.
+
+---
+
+### JN-FB-053: Pick up a video from Continue watching
+
+**Preconditions:** Two videos several minutes long exist in Files. The account has not played either.
+
+**Steps:**
+
+1. Open the Files landing. There is no **Continue watching** row.
+2. Open the first video (JN-FB-016), let it play for a minute, and go back to Files.
+3. Open the second video, play it for a minute, and go back.
+4. Tap the first video's card in **Continue watching**.
+5. Play or seek to the last few seconds of it, pause, and go back.
+
+**Expected result:**
+
+- After step 3 the landing shows a **Continue watching** row with both videos, the one played last first. Each
+  card shows the file name, its folder, a bar for how far in it is, and roughly how much is left.
+- The card opens the video at the position it was left at.
+- After step 5 the first video counts as watched (JN-FB-047) and leaves the row.
+- The row shows at every width, phones included, and is gone again once nothing is part way through.
+
+**Notes:**
+
+- The row is per account: another account sees only the videos it started itself.
+- A video that was deleted, moved or renamed, sits on a drive that is not plugged in, or is in a folder the
+  account can no longer read is left out. The Quark lists the row with `GET /api/v0/playback/in-progress`.
+- A video whose length the player never reported shows where it stopped (`Stopped at 3:04`) and no bar.

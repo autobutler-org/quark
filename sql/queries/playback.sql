@@ -1,4 +1,4 @@
--- Queries behind pkg/util/playbackutil: per-user video resume position and watched flag.
+-- Queries behind internal/playback: per-user video resume position and watched flag.
 
 -- name: GetPlaybackState :one
 SELECT
@@ -33,3 +33,26 @@ WHERE
     user_id = sqlc.arg(user_id)
     AND device_serial = sqlc.arg(device_serial)
     AND rel_path = sqlc.arg(rel_path);
+
+-- ListInProgressPlayback returns an account's started, unwatched videos, the
+-- most recently played first, for the "Continue watching" row (#2985).
+-- name: ListInProgressPlayback :many
+SELECT
+    user_id,
+    device_serial,
+    rel_path,
+    position_ms,
+    duration_ms,
+    watched,
+    updated_at
+FROM
+    playback_state
+WHERE
+    user_id = sqlc.arg(user_id)
+    AND NOT watched
+    AND position_ms > 0
+ORDER BY
+    updated_at DESC,
+    device_serial,
+    rel_path
+LIMIT sqlc.arg('limit');
