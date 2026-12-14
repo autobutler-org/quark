@@ -1346,7 +1346,7 @@ frames, which it does when their thumbnails first render or when its library che
 - When the trash holds anything, a line says how much (**2.1 GB in the trash**) and **Open trash** goes to the trash,
   where it can be emptied. Space in the trash is not counted with the photos and videos.
 - **Review** beside **Duplicates** opens the duplicates review (JN-PH-022).
-- **Review** beside **Clean up** opens the cleanup review of bursts, screenshots and very large videos (JN-PH-077).
+- **Review** beside **Clean up** opens the cleanup review of bursts, screenshots and very large videos (JN-PH-079).
 - **Biggest items** lists the largest photos and videos first, each with its size, date and folder, and a video
   marked as one. **Show more** loads the next page, so the view stays quick on a large library.
 - Tapping an item opens it in the viewer; closing the viewer comes back to the storage view.
@@ -2665,11 +2665,7 @@ that can view the photo but not change it.
 
 ---
 
-### JN-PH-077: Clean up bursts, screenshots and very large videos
-
----
-
-### JN-PH-077: Clean up bursts, screenshots and very large videos
+### JN-PH-079: Clean up bursts, screenshots and very large videos
 
 **Preconditions:** Demo mode is off, and the library holds a burst (several photos taken a moment apart that look
 alike), some screenshots, or videos of 256 MB or more. Photos has looked through the library (JN-PH-022's index).

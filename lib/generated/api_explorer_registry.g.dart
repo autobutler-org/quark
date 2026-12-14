@@ -4957,6 +4957,32 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['ChatMessagesService.fetchReplies'],
   ),
   ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/chat/presence',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'List the online accounts the caller shares a chat with',
+    description: 'Returns the ids of the accounts online now that share at least one channel or direct message with the caller, both holding read_messages there, for the first paint and to catch up after a reconnect: the socket has no replay. An account is online while it has a live /api/v0/events socket, and for a grace period of about 30 seconds after its last one closes. An anonymous channel shares nobody, and an admin who reads none of an account\'s channels does not see it. chat_presence_changed with {userId, online} reaches the same accounts when someone comes or goes. Nothing about presence is stored or logged.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_PresenceResult.json"],"format":"uri","readOnly":true,"type":"string"},"userIds":{"items":{"format":"int64","type":"integer"},"type":["array","null"]}},"required":["userIds"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['ChatChannelsService.listPresence'],
+  ),
+  ApiEndpoint(
     method: 'DELETE',
     path: '/api/v0/chat/reactions/{id}',
     inSwagger: true,
@@ -5062,7 +5088,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['events'],
     summary: 'Stream real-time file/device events',
-    description: 'Upgrades the connection to WebSocket and pushes JSON events for file system mutations (upload, delete, move, new_folder). Each connection hears only events about paths its user can read; admins hear every event. A connection closes once its account is turned off, deleted, promoted or demoted.',
+    description: 'Upgrades the connection to WebSocket and pushes JSON events for file system mutations (upload, delete, move, new_folder). Each connection hears only events about paths its user can read; admins hear every event. A live connection makes its account online in chat (GET /chat/presence). A connection closes once its account is turned off, deleted, promoted or demoted.',
     responses: [
       ApiResponse(
         status: '101',
@@ -6779,7 +6805,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['health'],
     summary: 'Get system health status',
-    description: 'Returns current hardware health: CPU, memory, disk usage and temperature. Sets healthy=false with alert messages when any metric exceeds its critical threshold, or when the database (SQLite or PostgreSQL) does not answer a ping within 2 seconds.',
+    description: 'Returns current hardware health: CPU, memory, disk usage and temperature. Sets healthy=false with alert messages when any metric exceeds its critical threshold, or when the PostgreSQL database does not answer a ping within 2 seconds.',
     responses: [
       ApiResponse(
         status: '200',
@@ -7347,7 +7373,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['photos'],
     summary: 'List photos',
-    description: 'Finds all photos across all managed devices with pagination support. With includeVideos=true videos are listed beside them; a video carries isVideo and, where its headers parse, durationMs; a Live Photo\'s companion video is not listed on its own but sets its photo\'s hasLiveVideo. Videos sort by their date added under sort=taken. Each item carries rotationQuarters when the photo has been rotated, so a client can name the thumbnail version, mtime and rotationQuarters joined by a dot, in the thumbnail URL. Under sort=taken each photo carries its EXIF capture date as takenAt, read on the spot for a photo never read before, and pendingDates counts those left for a later listing. q keeps the photos whose file name, caption (the typed one, or the one the file carries) or one of the caller\'s own tags contains that text, ignoring case, and total counts those matches. The caller\'s own archived and private photos are left out of the library and its search; collection=archived lists their archive instead, and collection=private their private collection, which answers 403 until POST /photos/private/unlock opens it. Another account\'s marks change nothing in this listing. With stacks=true a RAW+JPEG pair or a burst carries stackId and stackKind (raw or burst), and its members arrive together, the pick first; total still counts every photo. The caller\'s photo folders setting (photoFolders in /settings/me) leaves out the folders it excludes, or everything outside the folders it includes, and folderFilter is true while it does. addedWithinDays keeps the photos added in that many days, by the date sort=added orders by, for the Recently added view, and total counts those. tag keeps the photos that carry every listed tag of the caller\'s own, and favorite=true keeps the caller\'s favorites; both apply after the access check and with every other filter, before sorting and paging, so total counts the matches. Another account\'s tags never filter. kind keeps one kind of media, by the file name, type and the headers the library index has read (#4178); an unknown kind is a 400.',
+    description: 'Finds all photos across all managed devices with pagination support. With includeVideos=true videos are listed beside them; a video carries isVideo and, where its headers parse, durationMs; a Live Photo\'s companion video is not listed on its own but sets its photo\'s hasLiveVideo. Videos sort by their date added under sort=taken. Each item carries rotationQuarters when the photo has been rotated, and keyFrameVersion when a Live Photo shows a key photo the caller sees (PUT /photos/key-frame), so a client can name the thumbnail version, mtime and rotationQuarters joined by a dot, followed by a dot, k and keyFrameVersion when there is one, in the thumbnail URL. Under sort=taken each photo carries its EXIF capture date as takenAt, read on the spot for a photo never read before, and pendingDates counts those left for a later listing. q keeps the photos whose file name, caption (the typed one, or the one the file carries) or one of the caller\'s own tags contains that text, ignoring case, and total counts those matches. The caller\'s own archived and private photos are left out of the library and its search; collection=archived lists their archive instead, and collection=private their private collection, which answers 403 until POST /photos/private/unlock opens it. Another account\'s marks change nothing in this listing. With stacks=true a RAW+JPEG pair or a burst carries stackId and stackKind (raw or burst), and its members arrive together, the pick first; total still counts every photo. The caller\'s photo folders setting (photoFolders in /settings/me) leaves out the folders it excludes, or everything outside the folders it includes, and folderFilter is true while it does. addedWithinDays keeps the photos added in that many days, by the date sort=added orders by, for the Recently added view, and total counts those. tag keeps the photos that carry every listed tag of the caller\'s own, and favorite=true keeps the caller\'s favorites; both apply after the access check and with every other filter, before sorting and paging, so total counts the matches. Another account\'s tags never filter. kind keeps one kind of media, by the file name, type and the headers the library index has read (#4178); an unknown kind is a 400.',
     parameters: [
       ApiParameter(
         name: 'offset',
@@ -7432,7 +7458,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_PaginatedPhotosResponse.json"],"format":"uri","readOnly":true,"type":"string"},"folderFilter":{"type":"boolean"},"limit":{"format":"int64","type":"integer"},"offset":{"format":"int64","type":"integer"},"pendingDates":{"format":"int64","type":"integer"},"photos":{"items":{"additionalProperties":false,"properties":{"durationMs":{"format":"int64","type":"integer"},"fileName":{"type":"string"},"hasLiveVideo":{"type":"boolean"},"isVideo":{"type":"boolean"},"mtime":{"format":"int64","type":"integer"},"projection":{"enum":["panorama","sphere"],"type":"string"},"relPath":{"type":"string"},"rotationQuarters":{"format":"int64","type":"integer"},"serial":{"type":"string"},"size":{"format":"int64","type":"integer"},"stackId":{"type":"string"},"stackKind":{"type":"string"},"takenAt":{"format":"int64","type":"integer"}},"required":["relPath","fileName","size","mtime","serial"],"type":"object"},"type":["array","null"]},"total":{"format":"int64","type":"integer"}},"required":["photos","total","offset","limit"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_PaginatedPhotosResponse.json"],"format":"uri","readOnly":true,"type":"string"},"folderFilter":{"type":"boolean"},"limit":{"format":"int64","type":"integer"},"offset":{"format":"int64","type":"integer"},"pendingDates":{"format":"int64","type":"integer"},"photos":{"items":{"additionalProperties":false,"properties":{"durationMs":{"format":"int64","type":"integer"},"fileName":{"type":"string"},"hasLiveVideo":{"type":"boolean"},"isVideo":{"type":"boolean"},"keyFrameVersion":{"type":"string"},"mtime":{"format":"int64","type":"integer"},"projection":{"enum":["panorama","sphere"],"type":"string"},"relPath":{"type":"string"},"rotationQuarters":{"format":"int64","type":"integer"},"serial":{"type":"string"},"size":{"format":"int64","type":"integer"},"stackId":{"type":"string"},"stackKind":{"type":"string"},"takenAt":{"format":"int64","type":"integer"}},"required":["relPath","fileName","size","mtime","serial"],"type":"object"},"type":["array","null"]},"total":{"format":"int64","type":"integer"}},"required":["photos","total","offset","limit"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -8919,6 +8945,121 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['PhotoIndexService.resume'],
   ),
   ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/photos/key-frame',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Choose a Live Photo\'s key photo',
+    description: 'Makes a frame of a Live Photo\'s motion the photo shown in its place (#4159): in its thumbnails, its preview, GET /photos/metadata\'s keyFrame and the photo listing\'s keyFrameVersion. The Quark decodes no video, so the client renders the frame at offsetMs and sends it as a JPEG, at most 4096 pixels on a side and 4 MiB, in a part named "frame". The photo and its clip are never changed, and a download is still the original. Needs read access: the choice of an account that can write the photo is the one everyone sees, and one that can only read it chooses for itself. A move or rename carries the choice, and a delete drops it.',
+    parameters: [
+      ApiParameter(
+        name: 'serial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Device serial',
+      ),
+      ApiParameter(
+        name: 'relPath',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'Relative path to the photo',
+      ),
+      ApiParameter(
+        name: 'offsetMs',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'integer',
+        description: 'The frame\'s time in the clip, in milliseconds',
+      ),
+      ApiParameter(
+        name: 'frame',
+        location: ApiParameterLocation.formData,
+        required: true,
+        type: 'file',
+        description: 'The frame as a JPEG',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_KeyFrameResponse.json"],"format":"uri","readOnly":true,"type":"string"},"mine":{"type":"boolean"},"needsImage":{"type":"boolean"},"offsetMs":{"format":"int64","type":"integer"},"shared":{"type":"boolean"},"version":{"type":"string"}},"required":["offsetMs","shared","mine","version"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '503',
+        description: 'Service Unavailable',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['FilesService.savePhotoKeyFrame'],
+  ),
+  ApiEndpoint(
+    method: 'DELETE',
+    path: '/api/v0/photos/key-frame',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Put a Live Photo back to the camera\'s still',
+    description: 'Drops the key photo the caller chose (#4159). An account that can write the photo drops the shared choice too, so everyone sees the camera\'s still. One that can only read it keeps the still for itself even while a shared frame stands.',
+    parameters: [
+      ApiParameter(
+        name: 'serial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Device serial',
+      ),
+      ApiParameter(
+        name: 'relPath',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'Relative path to the photo',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '503',
+        description: 'Service Unavailable',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['FilesService.resetPhotoKeyFrame'],
+  ),
+  ApiEndpoint(
     method: 'GET',
     path: '/api/v0/photos/kinds',
     inSwagger: true,
@@ -9379,7 +9520,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_PhotoMetadataJSON.json"],"format":"uri","readOnly":true,"type":"string"},"albums":{"items":{"additionalProperties":false,"properties":{"id":{"format":"int64","type":"integer"},"name":{"type":"string"}},"required":["id","name"],"type":"object"},"type":["array","null"]},"archived":{"type":"boolean"},"canEditCaption":{"type":"boolean"},"canEditDate":{"type":"boolean"},"canEditLocation":{"type":"boolean"},"caption":{"type":"string"},"date":{"additionalProperties":false,"properties":{"edited":{"type":"boolean"},"offsetMinutes":{"format":"int64","type":"integer"},"originalOffsetMinutes":{"format":"int64","type":"integer"},"originalTakenAt":{"type":"string"},"takenAt":{"type":"string"}},"required":["takenAt","edited"],"type":"object"},"embeddedCaption":{"type":"string"},"exif":{"additionalProperties":false,"properties":{"aperture":{"format":"double","type":"number"},"dateTaken":{"type":"string"},"focalLength":{"format":"double","type":"number"},"iso":{"format":"int64","type":"integer"},"latitude":{"format":"double","type":"number"},"lens":{"type":"string"},"longitude":{"format":"double","type":"number"},"make":{"type":"string"},"model":{"type":"string"},"place":{"type":"string"},"shutterSpeed":{"type":"string"}},"type":"object"},"fileName":{"type":"string"},"fileSize":{"format":"int64","type":"integer"},"hdr":{"type":"boolean"},"height":{"format":"int64","type":"integer"},"isFavorite":{"type":"boolean"},"livePhotoVideoPath":{"type":"string"},"locationOverridden":{"type":"boolean"},"motionVideo":{"additionalProperties":false,"properties":{"durationMs":{"format":"int64","type":"integer"},"reason":{"enum":["missing","damaged","unsupported_format"],"type":"string"},"size":{"format":"int64","type":"integer"},"videoCodec":{"type":"string"}},"required":["size"],"type":"object"},"mtime":{"format":"int64","type":"integer"},"originalPath":{"type":"string"},"private":{"type":"boolean"},"projection":{"additionalProperties":false,"properties":{"coverBottom":{"format":"double","type":"number"},"coverTop":{"format":"double","type":"number"},"kind":{"enum":["panorama","sphere"],"type":"string"}},"required":["kind","coverTop","coverBottom"],"type":"object"},"rotationQuarters":{"format":"int64","type":"integer"},"width":{"format":"int64","type":"integer"}},"required":["fileName","fileSize","mtime","width","height","rotationQuarters","isFavorite","canEditLocation","canEditDate","albums","archived","private","canEditCaption"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_PhotoMetadataJSON.json"],"format":"uri","readOnly":true,"type":"string"},"albums":{"items":{"additionalProperties":false,"properties":{"id":{"format":"int64","type":"integer"},"name":{"type":"string"}},"required":["id","name"],"type":"object"},"type":["array","null"]},"archived":{"type":"boolean"},"canEditCaption":{"type":"boolean"},"canEditDate":{"type":"boolean"},"canEditLocation":{"type":"boolean"},"caption":{"type":"string"},"date":{"additionalProperties":false,"properties":{"edited":{"type":"boolean"},"offsetMinutes":{"format":"int64","type":"integer"},"originalOffsetMinutes":{"format":"int64","type":"integer"},"originalTakenAt":{"type":"string"},"takenAt":{"type":"string"}},"required":["takenAt","edited"],"type":"object"},"embeddedCaption":{"type":"string"},"exif":{"additionalProperties":false,"properties":{"aperture":{"format":"double","type":"number"},"dateTaken":{"type":"string"},"focalLength":{"format":"double","type":"number"},"iso":{"format":"int64","type":"integer"},"latitude":{"format":"double","type":"number"},"lens":{"type":"string"},"longitude":{"format":"double","type":"number"},"make":{"type":"string"},"model":{"type":"string"},"place":{"type":"string"},"shutterSpeed":{"type":"string"}},"type":"object"},"fileName":{"type":"string"},"fileSize":{"format":"int64","type":"integer"},"hdr":{"type":"boolean"},"height":{"format":"int64","type":"integer"},"isFavorite":{"type":"boolean"},"keyFrame":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_KeyFrameResponse.json"],"format":"uri","readOnly":true,"type":"string"},"mine":{"type":"boolean"},"needsImage":{"type":"boolean"},"offsetMs":{"format":"int64","type":"integer"},"shared":{"type":"boolean"},"version":{"type":"string"}},"required":["offsetMs","shared","mine","version"],"type":"object"},"livePhotoVideoPath":{"type":"string"},"locationOverridden":{"type":"boolean"},"motionVideo":{"additionalProperties":false,"properties":{"durationMs":{"format":"int64","type":"integer"},"reason":{"enum":["missing","damaged","unsupported_format"],"type":"string"},"size":{"format":"int64","type":"integer"},"videoCodec":{"type":"string"}},"required":["size"],"type":"object"},"mtime":{"format":"int64","type":"integer"},"originalPath":{"type":"string"},"private":{"type":"boolean"},"projection":{"additionalProperties":false,"properties":{"coverBottom":{"format":"double","type":"number"},"coverTop":{"format":"double","type":"number"},"kind":{"enum":["panorama","sphere"],"type":"string"}},"required":["kind","coverTop","coverBottom"],"type":"object"},"rotationQuarters":{"format":"int64","type":"integer"},"width":{"format":"int64","type":"integer"}},"required":["fileName","fileSize","mtime","width","height","rotationQuarters","isFavorite","canEditLocation","canEditDate","albums","archived","private","canEditCaption"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -10913,7 +11054,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['settings'],
     summary: 'Enable remote access via Tailscale',
-    description: 'Starts a Tailscale tsnet node and proxies traffic to the local server. Every enable presents a fresh pre-auth key from the provisioning service, which authKey overrides. The node keeps its machine key across disable, so it rejoins the tailnet as the same node with the same IP. The node joins the tailnet asynchronously; poll GET for connected. Admin only.',
+    description: 'Configures and starts tailscaled over its LocalAPI so peers reach the Quark on the tailnet. Every enable presents a fresh pre-auth key from the provisioning service, which authKey overrides. The node keeps its machine key across disable, so it rejoins the tailnet as the same node with the same IP. The node joins the tailnet asynchronously; poll GET for connected. Admin only.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -10953,7 +11094,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['settings'],
     summary: 'Disable remote access',
-    description: 'Logs the Tailscale tsnet node out and stops it. Its state, with the machine key, is kept, so re-enabling rejoins as the same node with the same IP. Admin only.',
+    description: 'Logs the Tailscale node out and brings it down via tailscaled. Its machine key is kept, so re-enabling rejoins as the same node with the same IP. Admin only.',
     responses: [
       ApiResponse(
         status: '200',
@@ -11373,7 +11514,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['storage'],
     summary: 'Start a snapshot backup to a device',
-    description: 'Queues a job that copies the data drives onto the target snapshot-backup device. sourceSerials names the data drives to copy; empty or absent is every data drive, every managed device but the target and the other snapshot-backup drives. Built-in storage is the serial "", as it is for targetDeviceSerial. Each named serial must be an attached data drive; the target, another snapshot-backup drive, or a drive that is not attached is a 400. The job name and the run name only the drives copied. Answers 409 while the target already has a pending or running backup, whichever instance started it, and 409 when the target\'s health.verdict is replace-soon unless acknowledgeHealth is true. Watch does not block. It asks for no password. On SQLite the snapshot also copies the chat and every account\'s vault, as the ciphertext they are, into chat_backup.db and vault_items_backup.db. On PostgreSQL the snapshot is the device directories and backup_manifest.json only: the chat and the vault are in the operator\'s database backup. Each backup is a new run in its own folder under backups/, named for the minute it started in the Quark\'s local time, as "2026-11-07 21.57", with " (2)" and so on when two start in the same minute. A run holds one folder per source drive ("Built-in storage", or the drive\'s name and the first 8 characters of its serial, as "Photos (USB 90C82C65)"), the chat and vault files, and the manifest, which records each drive folder\'s source serial. A run is written under a hidden folder ending in .partial and renamed when it completes; a failed or canceled run\'s partial folder is removed. A file unchanged since the newest complete run holding its drive is hard-linked from it where the drive\'s filesystem allows, and copied otherwise. No source\'s own backups/ folder is copied. The backup never deletes a file. jobId is what the status route takes. Before copying, the backup compares the drive\'s free space with the bytes the run will copy, every file it cannot hard-link. While that is short it deletes the oldest complete run, one at a time, and publishes backup_deleted for each; it never deletes the newest complete run, nor the newest run holding any drive (a drive\'s newest copy), nor a run a restore is reading. If the drive is still short, the backup fails before copying with a message naming the drive, such as "not enough space on Backup for this backup: delete old backups or use a bigger drive". A drive whose free space cannot be read is not pruned.',
+    description: 'Queues a job that backs up the data drives and a canonical full PostgreSQL database dump (pg_dump) into an encrypted restic repository under backups/restic on the target snapshot-backup device. sourceSerials names the data drives to copy; empty or absent is every data drive, every managed device but the target and the other snapshot-backup drives. Built-in storage is the serial "", as it is for targetDeviceSerial. Each named serial must be an attached data drive; the target, another snapshot-backup drive, or a drive that is not attached is a 400. Answers 409 while the target already has a pending or running backup, whichever instance started it, and 409 when the target\'s health.verdict is replace-soon unless acknowledgeHealth is true. Watch does not block. It asks for no password. No source\'s own backups/ folder is archived. jobId is what the status route takes.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -11678,7 +11819,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['storage'],
     summary: 'List the backups on a backup drive',
-    description: 'Lists the complete runs on a drive with the snapshot-backup role, newest first: each run\'s folder under backups/, when it completed, its size, and the drive folders it holds. A run still being written is not listed. A drive with no backups lists none. sizeBytes is the bytes the run\'s files hold, from its manifest. A file unchanged between runs is one hard-linked file counted in each, so deleting one run frees less space than its size.',
+    description: 'Lists the completed restic snapshot runs on a drive with the snapshot-backup role, newest first: each run\'s label, completion time, logical size, and captured drives. A drive with no backups lists none.',
     parameters: [
       ApiParameter(
         name: 'deviceSerial',
@@ -11722,7 +11863,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['storage'],
     summary: 'Delete a backup from a backup drive',
-    description: 'Permanently deletes one complete run, a folder under backups/ on a drive with the snapshot-backup role, as GET /storage/devices/snapshot-backup/runs names it. It does not go to the trash. Every run is complete on its own, so no other run loses a file, and because unchanged files are hard-linked between runs, the space freed can be less than the run\'s size. Only a listed run is deleted: any other name, a run still being written or a path out of backups/ included, is 404. While a backup onto the drive is pending or running, or a restore reads the run, it is 409. The drive\'s protection status reads without the run afterwards, and backup_deleted is published with the drive\'s serial and the run.',
+    description: 'Permanently removes one snapshot run from the drive\'s restic repository with restic forget --prune, as GET /storage/devices/snapshot-backup/runs names it. Only a listed run is deleted: any other name is 404. While a backup onto the drive is pending or running, or a restore reads the run, it is 409. The drive\'s protection status reads without the run afterwards, and backup_deleted is published with the drive\'s serial and the run.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -11883,7 +12024,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['storage'],
     summary: 'Verify integrity of a snapshot backup',
-    description: 'Checks one run on the backup device, a folder under backups/, against the manifest it holds: by size, or by SHA-256 when full is true. run names the run; empty is the newest complete one. A run still being written is never verified. The answer names the run it checked.',
+    description: 'Runs restic check on the backup drive\'s repository (with --read-data when full is true) for one run; empty is the newest complete run. The answer names the run it checked.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -12046,7 +12187,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['thumbnails'],
     summary: 'Get thumbnail for an image',
-    description: 'Returns a thumbnail for the specified photo, video, 3D model (STL, OBJ, PLY) or music track. A 3D model\'s thumbnail is only ever one a client uploaded; without one the 404 carries "clientRender": true. A track\'s thumbnail is its cover art, embedded or from its folder as the music library recorded it, and a track with none is a 404. A photo or video\'s is resized from the thumbnail a client uploaded for it when there is a fresh one, generated from the file otherwise. When the device cannot render a video or HEIC itself, the 404 body carries "clientRender": true, telling a client that may write the file to render a thumbnail (JPEG, long edge 400) and PUT it to this path. For a video, its "reason" says why the device could not: "unsupported" for a codec it has no decoder for, "unreadable" for a file that does not parse as a video.',
+    description: 'Returns a thumbnail for the specified photo, video, 3D model (STL, OBJ, PLY) or music track. A 3D model\'s thumbnail is only ever one a client uploaded; without one the 404 carries "clientRender": true. A track\'s thumbnail is its cover art, embedded or from its folder as the music library recorded it, and a track with none is a 404. A Live Photo given a key photo the caller sees (PUT /photos/key-frame) shows that frame in every size, the preview included. Otherwise a photo or video\'s is resized from the thumbnail a client uploaded for it when there is a fresh one, generated from the file otherwise. When the device cannot render a video or HEIC itself, the 404 body carries "clientRender": true, telling a client that may write the file to render a thumbnail (JPEG, long edge 400) and PUT it to this path. For a video, its "reason" says why the device could not: "unsupported" for a codec it has no decoder for, "unreadable" for a file that does not parse as a video.',
     parameters: [
       ApiParameter(
         name: 'filePath',
@@ -12071,7 +12212,7 @@ const List<ApiEndpoint> apiEndpoints = [
         name: 'v',
         location: ApiParameterLocation.query,
         type: 'string',
-        description: 'The photo\'s version from the photo listing: its mtime and rotationQuarters joined by a dot, as in 1700000000.1. When it is current the response is cacheable as immutable; otherwise it must be revalidated by ETag',
+        description: 'The photo\'s version from the photo listing: its mtime and rotationQuarters joined by a dot, as in 1700000000.1, followed by .k and keyFrameVersion for a Live Photo showing a key photo, as in 1700000000.1.k9f2c. When it is current the response is cacheable as immutable; otherwise it must be revalidated by ETag',
       ),
     ],
     responses: [
