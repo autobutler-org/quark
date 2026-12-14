@@ -1101,6 +1101,18 @@ class _ChatPageState extends State<ChatPage>
                                 maxLength: ChatConfig.maxMessageLength,
                                 mentionNames: c.mentionNames,
                                 onSend: editing != null ? _submitEdit : c.send,
+                                // The sender's device makes the preview
+                                // (#4637); an edit keeps or drops the one the
+                                // message has, and makes none.
+                                onLinkChanged:
+                                    channel == null || editing != null
+                                    ? null
+                                    : c.composerLinkChanged,
+                                linkPreview: editing != null
+                                    ? null
+                                    : c.composerLinkPreview,
+                                onRemoveLinkPreview:
+                                    c.removeComposerLinkPreview,
                                 // An edit is not a post (#4434).
                                 slowModeUntil: editing != null
                                     ? null

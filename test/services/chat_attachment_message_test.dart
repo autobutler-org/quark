@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/models/chat_link_preview.dart';
 import 'package:quark/models/chat_poll.dart';
 import 'package:quark/services/chat_attachment_message.dart';
 import 'package:quark/services/chat_crypto.dart';
@@ -284,5 +285,71 @@ void main() {
     expect(plain.containsKey('clientMessageId'), isFalse);
     expect(plain.containsKey('poll'), isFalse);
     expect(jsonEncode(plain), isNot(contains('attachmentIds')));
+  });
+
+  // #4637: a link preview rides in the same JSON, and gives way to the text.
+  group('link preview', () {
+    const url = 'https://example.com/a';
+    final picture = Uint8List.fromList(List.filled(6000, 7));
+    final preview = ChatLinkPreview(url: url, title: 'Example', image: picture);
+
+    test('round-trips, picture and all', () {
+      final decoded = decodeAttachmentMessage(
+        encodeAttachmentMessage('see $url', const [], preview: preview),
+      )!;
+      expect(decoded.text, 'see $url');
+      expect(decoded.attachments, isEmpty);
+      expect(decoded.preview?.url, url);
+      expect(decoded.preview?.title, 'Example');
+      expect(decoded.preview?.image, picture);
+    });
+
+    test('loses its picture first when the message would pass the cap', () {
+      // Fits with the preview's text, not with its picture's 8000 base64.
+      final text = 'see $url ${'a' * 10000}';
+      final plain = encodeAttachmentMessage(text, const [], preview: preview);
+      expect(plain.length, lessThanOrEqualTo(chatAttachmentPlaintextMaxBytes));
+      final decoded = decodeAttachmentMessage(plain)!;
+      expect(decoded.text, text);
+      expect(decoded.preview?.title, 'Example');
+      expect(decoded.preview?.image, isNull);
+    });
+
+    test('then gives way entirely, and the text still goes', () {
+      final text = 'see $url ${'a' * (chatAttachmentPlaintextMaxBytes - 80)}';
+      final plain = encodeAttachmentMessage(
+        text,
+        const [],
+        preview: ChatLinkPreview(url: url, title: 'x' * 200),
+      );
+      expect(plain.length, lessThanOrEqualTo(chatAttachmentPlaintextMaxBytes));
+      final decoded = decodeAttachmentMessage(plain)!;
+      expect(decoded.text, text);
+      expect(decoded.preview, isNull);
+    });
+
+    test('a preview that does not read costs the card, not the message', () {
+      for (final bad in <Object?>[
+        'not an object',
+        {'url': 'javascript:alert(1)', 'title': 'x'},
+        {'url': 42},
+        {'title': 'no address'},
+      ]) {
+        final decoded = decodeAttachmentMessage(
+          Uint8List.fromList(
+            utf8.encode(
+              jsonEncode({
+                'v': 1,
+                'text': 'hello',
+                'attachments': <Object>[],
+                'preview': bad,
+              }),
+            ),
+          ),
+        )!;
+        expect(decoded.text, 'hello', reason: '$bad');
+        expect(decoded.preview, isNull, reason: '$bad');
+      }
+    });
   });
 }
