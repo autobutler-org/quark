@@ -149,6 +149,85 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    // #4425: switching to an unread channel whose timeline loads asynchronously
+    // marks it read and keeps its badge cleared after leaving the channel.
+    testWidgets('clears an unread channel after opening it and switching away '
+        '($label)', (tester) async {
+      debugDefaultTargetPlatformOverride = size == wide
+          ? TargetPlatform.macOS
+          : null;
+      try {
+        final chat = FakeChat(
+          channels: [
+            const ChatChannel(
+              id: 1,
+              name: 'general',
+              isDefault: true,
+              permissions: memberSet,
+            ),
+            ChatChannel(
+              id: 2,
+              name: 'random',
+              permissions: ownerSet,
+              unreadCount: 3,
+              lastReadMessageId: 20,
+            ),
+          ],
+        );
+        final randomEntry = ChatTimelineMessage(
+          message: ChatMessage(
+            id: 25,
+            channelId: 2,
+            authorId: 8,
+            keyVersion: 1,
+            ciphertext: null,
+            createdAt: DateTime.utc(2026, 9, 25, 10, 25),
+          ),
+          state: ChatMessageState.ready,
+          text: 'unread message 25',
+        );
+        await pumpChat(tester, size, chat: chat);
+
+        if (find.byKey(const ValueKey('channel_tile_2')).evaluate().isEmpty) {
+          await tester.tap(find.byKey(const ValueKey('chat_layout_back')));
+          await tester.pumpAndSettle();
+        }
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('channel_unread_2')),
+            matching: find.text('3'),
+          ),
+          findsOneWidget,
+        );
+
+        await openChannel(tester, chat, '2');
+        chat.opened[2]!.isLoading = true;
+        chat.opened[2]!.setEntries(const []);
+        await tester.pump();
+        expect(find.byType(QuarkLoader), findsOneWidget);
+
+        chat.opened[2]!.isLoading = false;
+        chat.opened[2]!.setEntries([randomEntry]);
+        await tester.pumpAndSettle();
+
+        expect(chat.marked, ['2 25']);
+
+        // Switch back to channel 1 (or the channel list on a narrow window)
+        // so channel 2's tile is visible again without own-badge masking.
+        if (size == wide) {
+          await openChannel(tester, chat, '1');
+        } else {
+          await tester.tap(find.byKey(const ValueKey('chat_layout_back')));
+          await tester.pumpAndSettle();
+        }
+        expect(find.byKey(const ValueKey('channel_tile_2')), findsOneWidget);
+        expect(find.byKey(const ValueKey('channel_unread_2')), findsNothing);
+        expect(tester.takeException(), isNull);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+
     // #2788: the body pins the composer to the bottom edge, so the page has
     // to keep it off the home indicator and the rounded display corners.
     testWidgets('the composer clears the bottom screen edge ($label)', (

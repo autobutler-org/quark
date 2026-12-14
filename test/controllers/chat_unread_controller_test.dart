@@ -305,6 +305,172 @@ void main() {
     unread.dispose();
   });
 
+  test(
+    'a stale channel list after markRead keeps the cleared count (#4425)',
+    () async {
+      final unread = build();
+      await unread.refresh();
+
+      await unread.markRead(1, 12);
+      expect(unread.countOf(1), 0);
+
+      // An older GET /channels response arrives with a marker behind 12.
+      unread.setChannels(const [
+        ChatChannel(
+          id: 1,
+          name: 'general',
+          unreadCount: 3,
+          lastReadMessageId: 10,
+        ),
+        ChatChannel(id: 2, name: 'random'),
+      ]);
+      expect(unread.countOf(1), 0);
+
+      // Re-marking the same newest message does not resend the PUT, yet a newer
+      // list with unread messages past marker 12 updates the count normally.
+      await unread.markRead(1, 12);
+      expect(marked, ['1 12']);
+
+      unread.setChannels(const [
+        ChatChannel(
+          id: 1,
+          name: 'general',
+          unreadCount: 1,
+          lastReadMessageId: 12,
+        ),
+        ChatChannel(id: 2, name: 'random'),
+      ]);
+      expect(unread.countOf(1), 1);
+      unread.dispose();
+    },
+  );
+
+  test('an out-of-order chat_read_marker_changed does not restore an older '
+      'count (#4425)', () async {
+    final unread = build();
+    await unread.refresh();
+
+    await unread.markRead(1, 12);
+    expect(unread.countOf(1), 0);
+
+    events.add(
+      const FileEvent(
+        kind: 'chat_read_marker_changed',
+        path: '',
+        data: {'channelId': 1, 'lastReadMessageId': 10, 'unreadCount': 2},
+      ),
+    );
+    await pumpEventQueue();
+
+    expect(unread.countOf(1), 0);
+    unread.dispose();
+  });
+
+  test(
+    'chat_message_created skips already-read messages and counts only '
+    'channel messages while focused or with unread branches (#4425)',
+    () async {
+      channels = const [
+        ChatChannel(
+          id: 1,
+          name: 'general',
+          unreadCount: 3,
+          lastReadMessageId: 5,
+        ),
+        ChatChannel(id: 2, name: 'random', branchUnreadCount: 2),
+      ];
+      final unread = build();
+      await unread.refresh();
+
+      await unread.markRead(1, 12);
+      expect(unread.countOf(1), 0);
+
+      // A delayed socket event for a message at or behind the marker is ignored.
+      events
+        ..add(
+          const FileEvent(
+            kind: 'chat_message_created',
+            path: '',
+            data: {
+              'channelId': 1,
+              'messageId': 12,
+              'message': {'id': 12, 'channelId': 1, 'authorId': 8},
+            },
+          ),
+        )
+        ..add(
+          const FileEvent(
+            kind: 'chat_message_created',
+            path: '',
+            data: {
+              'channelId': 1,
+              'messageId': 11,
+              'message': {'id': 11, 'channelId': 1, 'authorId': 8},
+            },
+          ),
+        );
+      await pumpEventQueue();
+      expect(unread.countOf(1), 0);
+
+      // While viewing channel 1, incoming channel messages still accumulate in
+      // the underlying count without losing prior unread messages.
+      unread.setViewing(1, focused: true);
+      unread.setChannels(const [
+        ChatChannel(
+          id: 1,
+          name: 'general',
+          unreadCount: 3,
+          lastReadMessageId: 12,
+        ),
+        ChatChannel(id: 2, name: 'random', branchUnreadCount: 2),
+      ]);
+      events
+        ..add(
+          const FileEvent(
+            kind: 'chat_message_created',
+            path: '',
+            data: {
+              'channelId': 1,
+              'messageId': 13,
+              'message': {'id': 13, 'channelId': 1, 'authorId': 8},
+            },
+          ),
+        )
+        ..add(
+          const FileEvent(
+            kind: 'chat_message_created',
+            path: '',
+            data: {
+              'channelId': 1,
+              'messageId': 14,
+              'message': {'id': 14, 'channelId': 1, 'authorId': 8},
+            },
+          ),
+        );
+      await pumpEventQueue();
+      expect(unread.countOf(1), 0);
+      unread.setViewing(1, focused: false);
+      expect(unread.countOf(1), 5);
+
+      // A new message in channel 2 adds 1 to the channel count (0 -> 1), not to
+      // countOf(2) which already includes branchUnreadCount (2).
+      events.add(
+        const FileEvent(
+          kind: 'chat_message_created',
+          path: '',
+          data: {
+            'channelId': 2,
+            'messageId': 20,
+            'message': {'id': 20, 'channelId': 2, 'authorId': 8},
+          },
+        ),
+      );
+      await pumpEventQueue();
+      expect(unread.countOf(2), 3);
+      unread.dispose();
+    },
+  );
+
   group('side conversations (#4349)', () {
     setUp(() {
       channels = const [
