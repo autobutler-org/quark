@@ -2074,12 +2074,26 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['auth'],
     summary: 'Start signing in a screen from a phone',
-    description: 'Called by a screen with no account on it, such as a photo frame (#3435). Returns a code, which the screen shows as a QR code of the app\'s /display-sign-in?displayCode=<code> page, and a pollToken, which never leaves the screen. A signed-in phone approves the code with POST /auth/display-sign-in/approve, and the screen collects its session with POST /auth/display-sign-in/claim. The code approves once and both expire after expiresIn seconds. Needs no session and shares the sign-in rate limit; 429 when too many screens are already waiting. Pending sign-ins are held in memory, so a restart forgets them.',
+    description: 'Called by a screen with no account on it, such as a photo frame (#3435). Returns a code, which the screen shows as a QR code of the app\'s /display-sign-in?displayCode=<code> page, and a pollToken, which never leaves the screen. A signed-in phone approves the code with POST /auth/display-sign-in/approve, and the screen collects its session with POST /auth/display-sign-in/claim. The code approves once and both expire after expiresIn seconds. Needs no session and shares the sign-in rate limit; 429 when too many screens are already waiting. Pending sign-ins are held in memory, so a restart forgets them. A screen already signed in sends unlock=true for a code that unlocks it instead (#4722): a photo frame asks for one before it leaves its album or signs out, and collecting it makes no session.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        type: 'object',
+        description: 'Optional. unlock asks for a code that unlocks a signed-in screen',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/auth_DisplayStartBody.json"],"format":"uri","readOnly":true,"type":"string"},"unlock":{"type":"boolean"}},"type":"object"}',
     responses: [
       ApiResponse(
         status: '201',
         description: 'Created',
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/auth_DisplaySignInStarted.json"],"format":"uri","readOnly":true,"type":"string"},"code":{"type":"string"},"expiresIn":{"format":"int64","type":"integer"},"pollToken":{"type":"string"}},"required":["code","pollToken","expiresIn"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
       ApiResponse(
         status: '429',
@@ -2099,7 +2113,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['auth'],
     summary: 'Approve a screen\'s sign-in',
-    description: 'The signed-in caller approves the screen showing code, which then collects a view-only display session of the caller\'s account (#3435). A display session can list the account\'s albums and their items, fetch thumbnails and download photos (not other files and not the trash), and sign out; every other route answers it 403. It is an ordinary session of the account otherwise: it is listed by GET /auth/sessions and revoked like any other, and disabling the account, changing its password or deleting it ends it. A code that is unknown, expired or already approved is a 404. A display session cannot approve. Shares the sign-in rate limit. The code travels in the body so it stays out of access logs.',
+    description: 'The signed-in caller approves the screen showing code, which then collects a view-only display session of the caller\'s account (#3435). A display session can list the account\'s albums and their items, fetch thumbnails and download photos (not other files and not the trash), and sign out; every other route answers it 403. It is an ordinary session of the account otherwise: it is listed by GET /auth/sessions and revoked like any other, and disabling the account, changing its password or deleting it ends it. A code that is unknown, expired or already approved is a 404. A display session cannot approve. Shares the sign-in rate limit. The code travels in the body so it stays out of access logs. unlock=true approves a code the screen asked for as an unlock (#4722); unlock has to match what the screen asked for, or the code is a 404, so the phone\'s prompt can say truthfully whether it signs a screen in or unlocks one.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -2109,7 +2123,7 @@ const List<ApiEndpoint> apiEndpoints = [
         description: 'The code from the screen\'s QR code',
       ),
     ],
-    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/auth_DisplayApproveBody.json"],"format":"uri","readOnly":true,"type":"string"},"code":{"type":"string"}},"required":["code"],"type":"object"}',
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/auth_DisplayApproveBody.json"],"format":"uri","readOnly":true,"type":"string"},"code":{"type":"string"},"unlock":{"type":"boolean"}},"required":["code"],"type":"object"}',
     responses: [
       ApiResponse(
         status: '204',
@@ -2149,7 +2163,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['auth'],
     summary: 'Collect a screen\'s session',
-    description: 'Called by the screen with the pollToken from POST /auth/display-sign-in (#3435). Answers 202 with waiting=true until a phone approves the code, then 200 with the display session\'s token, which the screen sends as a Bearer token (or the token query parameter on a photo\'s address) and which is not set as a cookie, and the userId and name of the account it belongs to; the sign-in is used up. keep lists the display sessions the screen already holds, at most 16 (#3438). Unless an admin has let screens be shared (PUT /settings/shared-screens), every display session in keep is ended, so the screen holds one person and whoever was on it before is signed out. When screens may be shared, only the one belonging to the same account is ended, and shared is true so the screen keeps the rest. A token in keep that is not a display session is never ended. A pollToken that is unknown, expired or already used is a 404, and the screen starts again. Needs no session and shares the sign-in rate limit, so a screen asks every few seconds.',
+    description: 'Called by the screen with the pollToken from POST /auth/display-sign-in (#3435). Answers 202 with waiting=true until a phone approves the code, then 200 with the display session\'s token, which the screen sends as a Bearer token (or the token query parameter on a photo\'s address) and which is not set as a cookie, and the userId and name of the account it belongs to; the sign-in is used up. keep lists the display sessions the screen already holds, at most 16 (#3438). Unless an admin has let screens be shared (PUT /settings/shared-screens), every display session in keep is ended, so the screen holds one person and whoever was on it before is signed out. When screens may be shared, only the one belonging to the same account is ended, and shared is true so the screen keeps the rest. A token in keep that is not a display session is never ended. A pollToken that is unknown, expired or already used is a 404, and the screen starts again. Needs no session and shares the sign-in rate limit, so a screen asks every few seconds. For an unlock code (#4722) the screen claims with its own session, as a Bearer token or its cookie: once approved it answers 200 with unlocked=true and no token when the approving account owns that session or is an admin, and 403 otherwise, so a phone of another account cannot unlock someone else\'s frame. keep is ignored and nothing is signed out.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -2164,11 +2178,16 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/auth_DisplayClaimResponse.json"],"format":"uri","readOnly":true,"type":"string"},"name":{"type":"string"},"shared":{"type":"boolean"},"token":{"type":"string"},"userId":{"format":"int64","type":"integer"},"waiting":{"type":"boolean"}},"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/auth_DisplayClaimResponse.json"],"format":"uri","readOnly":true,"type":"string"},"name":{"type":"string"},"shared":{"type":"boolean"},"token":{"type":"string"},"unlocked":{"type":"boolean"},"userId":{"format":"int64","type":"integer"},"waiting":{"type":"boolean"}},"type":"object"}',
       ),
       ApiResponse(
         status: '400',
         description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
       ApiResponse(

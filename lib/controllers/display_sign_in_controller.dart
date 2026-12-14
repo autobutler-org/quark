@@ -6,7 +6,9 @@ import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// State behind the page a screen's QR code opens on the phone (#3435): ask,
-/// approve the screen's code, then say it worked or why it didn't.
+/// approve the screen's code, then say it worked or why it didn't. The code
+/// signs the screen in, or with `unlock` lets a screen already signed in
+/// change album or sign out (#4722).
 ///
 /// It also reads whether several people may use one screen (#3438), so the
 /// prompt can say that anyone in front of a shared screen can show this
@@ -21,10 +23,12 @@ class DisplaySignInController extends ChangeNotifier with SafeNotifier {
   /// code starts out failed with [Errors.displayCodeMissing].
   DisplaySignInController({
     required String? code,
-    Future<void> Function(String code) approve =
+    bool unlock = false,
+    Future<void> Function(String code, {bool unlock}) approve =
         SessionsService.approveDisplaySignIn,
     Future<bool> Function() readShared = SettingsService.getSharedScreens,
   }) : _code = code?.trim() ?? '',
+       _unlock = unlock,
        _approve = approve,
        _readShared = readShared {
     if (_code.isEmpty) {
@@ -34,7 +38,8 @@ class DisplaySignInController extends ChangeNotifier with SafeNotifier {
   }
 
   final String _code;
-  final Future<void> Function(String code) _approve;
+  final bool _unlock;
+  final Future<void> Function(String code, {bool unlock}) _approve;
   final Future<bool> Function() _readShared;
 
   DisplaySignInStatus _status = DisplaySignInStatus.ready;
@@ -64,14 +69,15 @@ class DisplaySignInController extends ChangeNotifier with SafeNotifier {
     }
   }
 
-  /// Signs the screen in. Ignored unless the prompt is asking.
+  /// Signs the screen in, or unlocks it. Ignored unless the prompt is
+  /// asking.
   Future<void> approve() async {
     if (_status != DisplaySignInStatus.ready) return;
     _status = DisplaySignInStatus.approving;
     _error = null;
     notifyListeners();
     try {
-      await _approve(_code);
+      await _approve(_code, unlock: _unlock);
       if (isDisposed) return;
       _status = DisplaySignInStatus.done;
     } catch (error) {

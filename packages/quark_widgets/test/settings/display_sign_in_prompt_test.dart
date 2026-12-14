@@ -9,10 +9,12 @@ Widget _prompt(
   String? error,
   List<String>? log,
   bool shared = false,
+  bool unlock = false,
 }) => DisplaySignInPrompt(
   status: status,
   error: error,
   shared: shared,
+  unlock: unlock,
   onApprove: () => log?.add('approve'),
   onCancel: () => log?.add('cancel'),
   onDone: () => log?.add('done'),
@@ -74,14 +76,40 @@ void main() {
   });
 
   testBothViewports('fits a phone and a wide window', (tester, size) async {
-    for (final status in DisplaySignInStatus.values) {
-      await pumpAt(
-        tester,
-        _prompt(status, error: 'Something went wrong.'),
-        size: size,
-      );
-      expect(tester.takeException(), isNull, reason: '$status');
+    for (final unlock in [false, true]) {
+      for (final status in DisplaySignInStatus.values) {
+        await pumpAt(
+          tester,
+          _prompt(status, error: 'Something went wrong.', unlock: unlock),
+          size: size,
+        );
+        expect(tester.takeException(), isNull, reason: '$status $unlock');
+      }
     }
+  });
+
+  // #4722: a frame asks a phone before it changes album or signs out.
+  testWidgets('asks to unlock a screen in plain words, and calls back', (
+    tester,
+  ) async {
+    final log = <String>[];
+    await pumpAt(
+      tester,
+      _prompt(DisplaySignInStatus.ready, unlock: true, log: log),
+    );
+
+    expect(find.text('Unlock the screen?'), findsOneWidget);
+    expect(find.textContaining('choose another album or sign'), findsOneWidget);
+    expect(find.textContaining('show your photo albums'), findsNothing);
+    expect(find.text('Unlock the screen'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('display_sign_in_approve')));
+    expect(log, ['approve']);
+
+    await pumpAt(tester, _prompt(DisplaySignInStatus.done, unlock: true));
+    expect(find.text('The screen is unlocked'), findsOneWidget);
+
+    await pumpAt(tester, _prompt(DisplaySignInStatus.failed, unlock: true));
+    expect(find.text('The screen isn’t unlocked'), findsOneWidget);
   });
 
   // #3438: on a screen several people use, the phone says who can see what.

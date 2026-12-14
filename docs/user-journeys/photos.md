@@ -718,7 +718,8 @@ photo frame or a tablet, on the same network as the Quark.
    tap **Sign in the screen** (#3435). Or tap **Use a username and password instead** on the screen and sign in
    there, which takes about ten seconds on a small screen.
 3. Tap one or more albums, such as **Favorites**, so each shows a tick, then tap **Play**.
-4. Tap the picture to open the menu, then **Albums** to change the choice.
+4. Tap the picture to open the menu, then **Albums** to change the choice. The screen shows a square: scan it with
+   the phone that signed the screen in, or an admin's, and tap **Unlock the screen** on the phone (#4722).
 
 **Expected result:**
 
@@ -744,8 +745,18 @@ photo frame or a tablet, on the same network as the Quark.
   a HEIC no app has made either for yet is skipped. Videos and other files in the album are skipped.
 - If the Quark cannot be reached, the screen keeps the picture it has, says so at the bottom, and tries again every
   thirty seconds. If the sign-in has ended, the screen goes back to the sign-in form.
-- The menu has **Albums**, **Calendar** (JN-PH-083), **Show clock**, **Full screen**, **Sign out** and **Close**, and
-  closes itself after ten seconds. On a shared frame it also has **Someone else** (JN-PH-082).
+- The menu has **Albums**, **Calendar** (JN-PH-083), **Now playing**, **Show clock**, **Full screen**, **How to
+  leave**, **Sign out** and **Close**, and closes itself after ten seconds. On a shared frame it also has **Someone
+  else** (JN-PH-082).
+- **Albums**, **Calendar**, **Now playing** and **Sign out** ask for a phone first (#4722), so a child or a guest
+  tapping the picture cannot take the screen off its album. The screen shows a square, and only a phone signed in to
+  the account on the screen, or an admin's, can unlock it; the phone says it is unlocking the screen, not signing one
+  in. Another account's phone changes nothing, and the screen says so and shows a new square. Nobody scanning for
+  five minutes takes the screen back to its photos. Once unlocked, the screen stays unlocked until it shows an album, the calendar
+  or what is playing again. Signing in on the screen counts as unlocking it.
+- While the page is in full screen, the menu's button reads **Leave full screen** and always works without a phone.
+  **How to leave** says how to leave full screen, that a phone is needed to change the album or sign out, and that a
+  kiosk app that opens Quark by itself has its own way out. **Back to the photos** returns to the slideshow.
 - **Show clock** puts the time and date in large type in the corner over the photos, and **Hide clock** takes them
   away again. The screen remembers the choice.
 - From 10 at night to 7 in the morning the photos go dark and only a dim clock shows in the middle of the screen; no
@@ -758,7 +769,7 @@ photo frame or a tablet, on the same network as the Quark.
   left out, `&interval=<seconds>` changes the pace, and `&order=newest` or
   `&order=oldest` plays in date order instead of shuffling. `&night=23-6` changes the dark hours and `&night=off`
   keeps the photos showing all night.
-- The page is plain HTML, CSS and JavaScript with no framework, about 51 KB, so it runs on a screen too weak for the
+- The page is plain HTML, CSS and JavaScript with no framework, about 58 KB, so it runs on a screen too weak for the
   app's web client. It uses the signed-in account, so what it can show is what that account can read.
 - The phone opens the link in its browser, so the browser has to be signed in to Quark too; if it is not, it asks
   for the username and password first and then comes back to the approval.
@@ -3005,9 +3016,10 @@ some made by you and one made by someone else in the household.
 
 **Steps:**
 
-1. On the screen, tap the picture, then **Calendar**. (On the album list, **Show my calendar instead** does the same.)
+1. On the screen, tap the picture, then **Calendar**, and unlock the screen with your phone (#4722). (On the album
+   list, **Show my calendar instead** does the same without a phone.)
 2. Wait until 10 at night.
-3. Tap the screen, then the picture again, then **Albums**.
+3. Tap the screen, then the picture again, then **Albums**, and unlock the screen with your phone.
 
 **Expected result:**
 

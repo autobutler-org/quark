@@ -103,9 +103,10 @@ func TestAssetsRevalidateWithAnETag(t *testing.T) {
 // until the clock and night mode (#3021) took the page to about 44 KB, and playing several albums (#4721) to about
 // 47 KB. It was 48 KB until the calendar mode's hooks (#4719) took the page to about 51 KB, and 52 KB until Now
 // playing's (#4720) took it to about 55 KB; the calendar itself, agenda.js, and the Now playing view, now-playing.js,
-// are left out, because the page loads each only when someone picks it. The Flutter client is some 15 MB.
+// are left out, because the page loads each only when someone picks it. Asking a phone before leaving the album or
+// signing out, with its help screen (#4722), took it to about 58 KB. The Flutter client is some 15 MB.
 func TestPageWeightStaysSmall(t *testing.T) {
-	const budget = 56 * 1024
+	const budget = 60 * 1024
 	e := engine()
 	total := 0
 	for _, target := range []string{"/frame", "/frame/frame.js", "/frame/qr.js", "/frame/frame.css", "/frame/manifest.webmanifest"} {

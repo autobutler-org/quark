@@ -8,7 +8,7 @@ void main() {
     final approved = <String>[];
     final c = DisplaySignInController(
       code: ' abc234 ',
-      approve: (code) async => approved.add(code),
+      approve: (code, {unlock = false}) async => approved.add(code),
     );
     addTearDown(c.dispose);
     expect(c.status, DisplaySignInStatus.ready);
@@ -26,10 +26,26 @@ void main() {
     expect(approved, ['abc234']);
   });
 
+  // #4722: a screen already signed in asks to be unlocked, not signed in.
+  test('approves an unlock code as an unlock', () async {
+    final unlocks = <bool>[];
+    final c = DisplaySignInController(
+      code: 'abc234',
+      unlock: true,
+      approve: (_, {unlock = false}) async => unlocks.add(unlock),
+    );
+    addTearDown(c.dispose);
+
+    await c.approve();
+
+    expect(c.status, DisplaySignInStatus.done);
+    expect(unlocks, [true]);
+  });
+
   test('keeps the failure for the page to phrase', () async {
     final c = DisplaySignInController(
       code: 'abc234',
-      approve: (_) async =>
+      approve: (_, {unlock = false}) async =>
           throw const MessageException(Errors.displayCodeExpired),
     );
     addTearDown(c.dispose);
@@ -47,7 +63,7 @@ void main() {
     var called = false;
     final c = DisplaySignInController(
       code: null,
-      approve: (_) async => called = true,
+      approve: (_, {unlock = false}) async => called = true,
     );
     addTearDown(c.dispose);
 
@@ -66,7 +82,7 @@ void main() {
     () async {
       final shared = DisplaySignInController(
         code: 'abc234',
-        approve: (_) async {},
+        approve: (_, {unlock = false}) async {},
         readShared: () async => true,
       );
       addTearDown(shared.dispose);
@@ -76,7 +92,7 @@ void main() {
 
       final failing = DisplaySignInController(
         code: 'abc234',
-        approve: (_) async {},
+        approve: (_, {unlock = false}) async {},
         readShared: () async => throw const ApiException(500),
       );
       addTearDown(failing.dispose);

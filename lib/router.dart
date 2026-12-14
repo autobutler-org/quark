@@ -295,6 +295,10 @@ class AppRoutes {
   /// The query parameter on [displaySignIn] carrying the screen's code. The
   /// Quark keeps it out of its access log.
   static const displayCodeParam = 'displayCode';
+
+  /// The query parameter on [displaySignIn], `1` when the screen asks to be
+  /// unlocked rather than signed in (#4722).
+  static const displayUnlockParam = 'unlock';
   static const terms = '/terms';
   static const plaintextEditor = '/edit';
 
@@ -1087,6 +1091,7 @@ final router = GoRouter(
       path: AppRoutes.displaySignIn,
       builder: (context, state) => DisplaySignInPage(
         code: state.uri.queryParameters[AppRoutes.displayCodeParam],
+        unlock: state.uri.queryParameters[AppRoutes.displayUnlockParam] == '1',
       ),
     ),
     GoRoute(path: AppRoutes.terms, builder: (context, _) => const TermsPage()),
