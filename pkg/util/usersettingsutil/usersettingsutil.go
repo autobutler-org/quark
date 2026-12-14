@@ -136,6 +136,9 @@ type Settings struct {
 	// TripOverrides is what this account changed about the trips Photos
 	// found, keyed by trip id. Nil changes nothing.
 	TripOverrides map[string]TripOverride `json:"tripOverrides,omitempty"`
+	// Subtitles is the subtitle track and look this account's video player
+	// uses (#4710). Nil means this account never chose: subtitles off.
+	Subtitles *Subtitles `json:"subtitles,omitempty"`
 }
 
 // MaxLookBackDismissed caps LookBackDismissed, so the settings stay well
@@ -205,7 +208,8 @@ var PhotoDownloadFormats = []string{"original", "compatible"}
 // interval outside 0 through MaxRefreshIntervalSeconds, photo folders
 // photoutil.FolderFilter.Validate refuses, a trip home off the globe or with a
 // radius outside 0 through MaxTripRadiusKm, or trip overrides
-// validateTripOverrides refuses.
+// validateTripOverrides refuses, or subtitle choices Subtitles.validate
+// refuses.
 func (s Settings) Validate() error {
 	if err := s.PhotoFolders.Validate(); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
@@ -226,6 +230,9 @@ func (s Settings) Validate() error {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	if err := validateTripOverrides(s.TripOverrides); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	if err := s.Subtitles.validate(); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	if s.PhotoDownloadFormat != nil && !slices.Contains(PhotoDownloadFormats, *s.PhotoDownloadFormat) {
