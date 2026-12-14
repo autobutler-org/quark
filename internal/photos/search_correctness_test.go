@@ -22,6 +22,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/files"
 	"github.com/autobutler-org/quark/internal/photos"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
@@ -104,12 +105,7 @@ func newSearchHarness(t *testing.T) searchHarness {
 	h.index = index
 
 	h.database = dbtest.NewDB(t)
-	user, err := h.database.Queries.CreateUser(context.Background(), db.CreateUserParams{
-		Username: "bob", PasswordHash: "h", RecoveryPhraseHash: "r",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	user := testkit.CreateUser(t, h.database, "bob")
 	h.userID = user.ID
 	system := accessutil.System
 	h.principal = &system

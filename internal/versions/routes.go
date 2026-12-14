@@ -6,6 +6,7 @@ import (
 	"github.com/autobutler-org/quark/internal/apiutil"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -222,6 +223,9 @@ var errNoFilesNamespace = errors.New("version history is unavailable")
 // the caller's access to the file at p at level. A non-nil response is the
 // answer to send instead.
 func (r *router) prepare(c *gin.Context, p string, level accessutil.Level) (vfs.VFS, *serverutil.Response) {
+	if resp := apiutil.RequireApp(c, r.deps.Database, apiutil.FileWriteApps(p)...); resp != nil {
+		return nil, resp
+	}
 	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {
 		return nil, resp
@@ -352,6 +356,9 @@ func (r *router) restoreVersion(c *gin.Context) *serverutil.Response {
 }
 
 func (r *router) getRetention(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireApp(c, r.deps.Database, authutil.AppFiles); resp != nil {
+		return resp
+	}
 	p := c.Query("path")
 	fsys, refused := r.prepare(c, p, accessutil.Read)
 	if refused != nil {
@@ -367,6 +374,9 @@ func (r *router) getRetention(c *gin.Context) *serverutil.Response {
 }
 
 func (r *router) previewRetention(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireApp(c, r.deps.Database, authutil.AppFiles); resp != nil {
+		return resp
+	}
 	p := c.Query("path")
 	policy, err := policyFromQuery(c)
 	if err != nil {
@@ -393,6 +403,9 @@ func (r *router) previewRetention(c *gin.Context) *serverutil.Response {
 }
 
 func (r *router) setRetention(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireApp(c, r.deps.Database, authutil.AppFiles); resp != nil {
+		return resp
+	}
 	var req setRetentionRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(err)

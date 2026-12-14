@@ -4,7 +4,9 @@ import (
 	"errors"
 	"github.com/autobutler-org/quark/internal/apiutil"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 	"log/slog"
@@ -15,6 +17,9 @@ func (r *router) convertDocument(c *gin.Context) *serverutil.Response {
 	filePath := c.Query("filePath")
 	if filePath == "" {
 		return serverutil.BadRequest(errors.New("filePath query parameter is required"))
+	}
+	if resp := apiutil.RequireApp(c, r.deps.Database, authutil.AppFiles); resp != nil {
+		return resp
 	}
 	serial := c.Query("serial")
 
@@ -62,6 +67,9 @@ func (r *router) convertXlsx(c *gin.Context) *serverutil.Response {
 	filePath := c.Query("filePath")
 	if filePath == "" {
 		return serverutil.BadRequest(errors.New("filePath query parameter is required"))
+	}
+	if resp := apiutil.RequireApp(c, r.deps.Database, authutil.AppFiles); resp != nil {
+		return resp
 	}
 	serial := c.Query("serial")
 
@@ -113,6 +121,9 @@ func (r *router) exportXlsx(c *gin.Context) *serverutil.Response {
 	if filePath == "" {
 		return serverutil.BadRequest(errors.New("filePath query parameter is required"))
 	}
+	if resp := requireExportApp(c, r.deps.Database, filePath, storageutil.FileTypeQsheet, authutil.AppSheets); resp != nil {
+		return resp
+	}
 	serial := c.Query("serial")
 
 	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
@@ -142,6 +153,9 @@ func (r *slidesRouter) exportPptx(c *gin.Context) *serverutil.Response {
 	if filePath == "" {
 		return serverutil.BadRequest(errors.New("filePath query parameter is required"))
 	}
+	if resp := requireExportApp(c, r.deps.Database, filePath, storageutil.FileTypeQslide, authutil.AppSlides); resp != nil {
+		return resp
+	}
 	serial := c.Query("serial")
 
 	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
@@ -170,6 +184,9 @@ func (r *slidesRouter) importPptx(c *gin.Context) *serverutil.Response {
 	filePath := c.Query("filePath")
 	if filePath == "" {
 		return serverutil.BadRequest(errors.New("filePath query parameter is required"))
+	}
+	if resp := apiutil.RequireApp(c, r.deps.Database, authutil.AppFiles); resp != nil {
+		return resp
 	}
 	rootDir, ok := c.GetQuery("rootDir")
 	if !ok {

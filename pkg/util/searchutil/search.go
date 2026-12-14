@@ -28,6 +28,10 @@ type SearchReadableParams struct {
 	// Access drops the matches the caller cannot read. A snippet is file
 	// content, so an unreadable match must not come back at all.
 	Access accessutil.Access
+	// Allowed, when non-nil, drops matches the caller's app grants do not
+	// cover (#4121). Applied inside pagination even for admin principals, so
+	// an admin without AppFiles still receives up to Limit permitted hits.
+	Allowed func(SearchResult) bool
 }
 
 // SearchReadableResult is up to Limit readable matches, best ranked first.
@@ -37,10 +41,11 @@ type SearchReadableResult struct {
 
 // SearchReadable runs a content search and keeps only the matches the caller
 // can read, still returning up to Limit of them when that many exist (#1907).
-// An admin's search is the single query Search runs.
+// An admin's unfiltered search is the single query Search runs.
 func SearchReadable(params SearchReadableParams) (SearchReadableResult, error) {
 	limit := clampLimit(params.Limit)
-	if params.Access.Principal().IsAdmin {
+	isAdmin := params.Access.Principal().IsAdmin
+	if isAdmin && params.Allowed == nil {
 		results, err := searchPage(params.Ctx, params.DB, params.Query, limit, 0)
 		return SearchReadableResult{Results: results}, err
 	}
@@ -51,7 +56,10 @@ func SearchReadable(params SearchReadableParams) (SearchReadableResult, error) {
 			return searchPage(params.Ctx, params.DB, params.Query, limit, offset)
 		},
 		Readable: func(r SearchResult) bool {
-			return params.Access.Check(r.Serial, r.RelPath, accessutil.Read).Readable
+			if !isAdmin && !params.Access.Check(r.Serial, r.RelPath, accessutil.Read).Readable {
+				return false
+			}
+			return params.Allowed == nil || params.Allowed(r)
 		},
 	})
 	return SearchReadableResult(page), err
