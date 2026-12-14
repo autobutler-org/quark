@@ -4,6 +4,18 @@ import 'package:data_table/data_table.dart';
 import 'package:flutter_quill/flutter_quill.dart' show Document;
 import 'package:quark/utils/file_kind.dart';
 import 'package:quark_slides/quark_slides.dart';
+import 'package:quark_widgets/quark_widgets.dart'
+    show
+        QuarkDocument,
+        QuarkDocumentBlock,
+        QuarkDocumentHeading,
+        QuarkDocumentImage,
+        QuarkDocumentListItem,
+        QuarkDocumentOmitted,
+        QuarkDocumentPageBreak,
+        QuarkDocumentParagraph,
+        QuarkDocumentRun,
+        QuarkDocumentTable;
 
 /// The words of a Quark document as lines a text diff can compare (#4715),
 /// or null when [kind] is not one of the Quark's own formats.
@@ -55,8 +67,14 @@ String _qsheetText(String source) {
   return lines.join('\n');
 }
 
-String _qslideText(String source) {
-  final presentation = QslideCodec.decode(source);
+String _qslideText(String source) =>
+    presentationText(QslideCodec.decode(source));
+
+/// The words of [presentation] as lines a text diff can compare: a
+/// `Slide <n>` line per slide, then the text of each text box and table on
+/// it (inside groups too) and a `Notes:` line for its speaker notes. A
+/// `.qslide` and a PowerPoint file the Quark converted read alike (#4738).
+String presentationText(Presentation presentation) {
   final lines = <String>[];
   for (var i = 0; i < presentation.slides.length; i++) {
     final slide = presentation.slides[i];
@@ -76,6 +94,53 @@ String _qslideText(String source) {
     if (slide.notes.trim().isNotEmpty) lines.add('Notes: ${slide.notes}');
   }
   return lines.join('\n');
+}
+
+/// The words of a word-processing document the Quark read (#4738) as lines
+/// a text diff can compare: a line per heading, paragraph and list item (the
+/// item's marker first), a line per table row with its cells joined by
+/// ` | `, and a picture as `[Image: <alt>]`. Page breaks add nothing.
+String documentText(QuarkDocument document) {
+  final lines = <String>[];
+  for (final block in document.blocks) {
+    _blockLines(block, lines);
+  }
+  return lines.join('\n');
+}
+
+void _blockLines(QuarkDocumentBlock block, List<String> lines) {
+  String text(List<QuarkDocumentRun> runs) => runs.map((r) => r.text).join();
+  switch (block) {
+    case QuarkDocumentParagraph(:final runs) ||
+        QuarkDocumentHeading(:final runs):
+      lines.add(text(runs));
+    case QuarkDocumentListItem(:final marker, :final runs):
+      lines.add('$marker ${text(runs)}');
+    case QuarkDocumentTable(:final rows):
+      for (final row in rows) {
+        lines.add(
+          [
+            for (final cell in row.cells)
+              [
+                for (final inner in cell.blocks) _cellText(inner),
+              ].where((t) => t.isNotEmpty).join(' '),
+          ].join(' | '),
+        );
+      }
+    case QuarkDocumentImage(:final alt):
+      lines.add(alt.isEmpty ? '[Image]' : '[Image: $alt]');
+    case QuarkDocumentOmitted(:final what):
+      lines.add('[$what not shown]');
+    case QuarkDocumentPageBreak():
+      break;
+  }
+}
+
+/// A table cell's block as one line.
+String _cellText(QuarkDocumentBlock block) {
+  final lines = <String>[];
+  _blockLines(block, lines);
+  return lines.join(' ');
 }
 
 /// [values] without the run of [empty] at its end.

@@ -10,6 +10,8 @@ import 'package:quark/pages/pdf_viewer_page.dart';
 import 'package:quark/pages/svg_viewer_page.dart';
 import 'package:quark/pages/video_viewer_page.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/previews_service.dart';
+import 'package:quark/services/slides_service.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
@@ -18,6 +20,7 @@ import 'package:quark/utils/line_diff.dart';
 import 'package:quark/utils/quark_document_text.dart';
 import 'package:quark/widgets/file_browser/archive_text_preview.dart';
 import 'package:quark/widgets/file_versions/version_compare_image.dart';
+import 'package:quark/widgets/file_versions/version_document_view.dart';
 import 'package:quark/widgets/file_versions/version_qdoc_view.dart';
 import 'package:quark/widgets/file_versions/version_qsheet_view.dart';
 import 'package:quark/widgets/file_versions/version_qslide_view.dart';
@@ -60,15 +63,18 @@ Future<void> showFileVersionsSheet(
 /// decodes itself, SVG, PDF, text, code and CSV as plain text, and the
 /// Quark's own documents, spreadsheets and slides drawn as their editors
 /// draw them (#4715). A video streams from [FileVersionsController.contentUrl]
-/// into a read-only [VideoViewerPage], so it has no size limit (#4737). Any
-/// other kind, and any other version over [maxPreviewBytes], says a preview
-/// is not available.
+/// into a read-only [VideoViewerPage], so it has no size limit (#4737). An
+/// office document ([isReadByQuark]) is read by the Quark from the version
+/// and drawn read-only, pictures and all (#4738). Any other kind, and any
+/// other version over [maxPreviewBytes] the app would have to hold, says a
+/// preview is not available.
 ///
 /// Compare opens a [FileVersionComparePage] on the version and the file as
-/// it is now: a line diff for text, code and CSV, and for the text of a Quark
-/// document ([quarkDocumentText]); the two side by side for images, SVG and
-/// PDF. It downloads both, so either over [maxCompareBytes] says the
-/// comparison is not available.
+/// it is now: a line diff for text, code and CSV, for the text of a Quark
+/// document ([quarkDocumentText]) and of an office document the Quark read;
+/// the two side by side for images, SVG and PDF. It downloads both, so either
+/// over [maxCompareBytes] says the comparison is not available, unless the
+/// Quark reads them.
 ///
 /// Files and the slide editor open this same sheet (#4714), so a version, its
 /// name, the restore confirmation and the "Before restore" backup are one
@@ -112,6 +118,14 @@ class FileVersionsSheet extends StatefulWidget {
 
   /// What the sheet says for a version over [maxPreviewBytes].
   static const String previewTooLarge = 'This version is too large to preview.';
+
+  /// Whether the Quark reads a version of [name] for the sheet (#4738): a
+  /// word-processing document (`.docx`, `.docm`, `.odt`, `.rtf`) as the
+  /// document viewer's blocks, or a PowerPoint file as slides. Excel
+  /// workbooks are not previewed yet (#4745).
+  static bool isReadByQuark(String name) =>
+      fileKindForName(name) == FileKind.docx ||
+      SlidesService.isPowerPoint(name);
 
   /// What the sheet says once a restore has landed.
   static const String restored =
@@ -248,10 +262,14 @@ class _FileVersionsSheetState extends State<FileVersionsSheet>
       FileKind.qslide => true,
       _ => false,
     };
+    // An office document is read by the Quark, which streams it, so only
+    // its text reaches the app and its size does not bound the comparison.
+    final isOffice = FileVersionsSheet.isReadByQuark(name);
     final fits =
-        version.size <= FileVersionsSheet.maxCompareBytes &&
-        widget.size <= FileVersionsSheet.maxCompareBytes;
-    if (!(isSideBySide || isText) || !fits) {
+        isOffice ||
+        (version.size <= FileVersionsSheet.maxCompareBytes &&
+            widget.size <= FileVersionsSheet.maxCompareBytes);
+    if (!(isSideBySide || isText || isOffice) || !fits) {
       _say(
         error: isSideBySide || isText
             ? FileVersionsSheet.compareTooLarge
@@ -261,31 +279,38 @@ class _FileVersionsSheetState extends State<FileVersionsSheet>
     }
     _say();
     try {
-      final (before, after) = await _controller.compareContent(id);
-      if (!mounted) return;
-      final time = formatVersionTime(context, version.createdAt);
-      final versionLabel = version.label.isEmpty
-          ? time
-          : '${version.label} · $time';
       String text(Uint8List bytes) =>
           quarkDocumentText(kind, bytes) ??
           utf8.decode(bytes, allowMalformed: true);
       Widget side(Uint8List bytes) => kind == FileKind.pdf
           ? PdfBytesView(bytes: bytes, name: name)
           : VersionCompareImage(bytes: bytes, isSvg: kind == FileKind.svg);
+      // The version and the file now: as bytes, unless the Quark reads them.
+      final bytes = isOffice ? null : await _controller.compareContent(id);
+      // Their text, for every kind compared by a diff.
+      final texts = isOffice
+          ? await _controller.compareText(id, kind)
+          : isText
+          ? (text(bytes!.$1), text(bytes.$2))
+          : null;
+      if (!mounted) return;
+      final time = formatVersionTime(context, version.createdAt);
+      final versionLabel = version.label.isEmpty
+          ? time
+          : '${version.label} · $time';
       // Built before the push, so a document that does not parse is said in
       // the sheet rather than thrown from a route's build.
-      final page = isText
+      final page = texts != null
           ? FileVersionComparePage.text(
               name: name,
               versionLabel: versionLabel,
-              lines: lineDiff(text(before), text(after)),
+              lines: lineDiff(texts.$1, texts.$2),
             )
           : FileVersionComparePage.sideBySide(
               name: name,
               versionLabel: versionLabel,
-              before: side(before),
-              after: side(after),
+              before: side(bytes!.$1),
+              after: side(bytes.$2),
             );
       await Navigator.of(
         context,
@@ -313,21 +338,27 @@ class _FileVersionsSheetState extends State<FileVersionsSheet>
       );
       return;
     }
-    final hasViewer = switch (kind) {
-      FileKind.image => clientDecodedImageExtensions.contains(
-        fileExtension(name),
-      ),
-      FileKind.svg ||
-      FileKind.text ||
-      FileKind.code ||
-      FileKind.csv ||
-      FileKind.pdf ||
-      FileKind.qdoc ||
-      FileKind.qsheet ||
-      FileKind.qslide => true,
-      _ => false,
-    };
-    if (!hasViewer || version.size > FileVersionsSheet.maxPreviewBytes) {
+    // An office document is read by the Quark, which streams it, so its
+    // size does not bound the preview.
+    final isOffice = FileVersionsSheet.isReadByQuark(name);
+    final hasViewer =
+        isOffice ||
+        switch (kind) {
+          FileKind.image => clientDecodedImageExtensions.contains(
+            fileExtension(name),
+          ),
+          FileKind.svg ||
+          FileKind.text ||
+          FileKind.code ||
+          FileKind.csv ||
+          FileKind.pdf ||
+          FileKind.qdoc ||
+          FileKind.qsheet ||
+          FileKind.qslide => true,
+          _ => false,
+        };
+    if (!hasViewer ||
+        (!isOffice && version.size > FileVersionsSheet.maxPreviewBytes)) {
       _say(
         error: hasViewer
             ? FileVersionsSheet.previewTooLarge
@@ -336,36 +367,54 @@ class _FileVersionsSheetState extends State<FileVersionsSheet>
       return;
     }
     _say();
+    // The version's bytes, for every kind the Quark does not read. Only the
+    // arm that runs fetches.
+    Future<Uint8List> bytes() => _controller.content(id);
     try {
-      final bytes = await _controller.content(id);
-      if (!mounted) return;
       // Built before the push, so a deck that does not parse is said in the
       // sheet rather than thrown from a route's build.
       final page = switch (kind) {
-        FileKind.image => ImageViewerPage(bytes: bytes, name: name),
-        FileKind.svg => SvgViewerPage(bytes: bytes, name: name),
-        FileKind.pdf => PdfViewerPage.bytes(bytes: bytes, name: name),
+        FileKind.docx => FileVersionPreviewPage(
+          name: name,
+          body: VersionDocumentView(
+            document: await _controller.document(id),
+            filePath: widget.relPath,
+            version: id,
+          ),
+        ),
+        FileKind.slideshow => FileVersionPreviewPage(
+          name: name,
+          body: VersionQslideView(
+            presentation: await _controller.slides(id),
+            partUrl: (part) =>
+                previewPartUrl(part, filePath: widget.relPath, version: id),
+          ),
+        ),
+        FileKind.image => ImageViewerPage(bytes: await bytes(), name: name),
+        FileKind.svg => SvgViewerPage(bytes: await bytes(), name: name),
+        FileKind.pdf => PdfViewerPage.bytes(bytes: await bytes(), name: name),
         FileKind.qdoc => FileVersionPreviewPage(
           name: name,
-          body: VersionQdocView(bytes: bytes),
+          body: VersionQdocView(bytes: await bytes()),
         ),
         FileKind.qsheet => FileVersionPreviewPage(
           name: name,
-          body: VersionQsheetView(bytes: bytes),
+          body: VersionQsheetView(bytes: await bytes()),
         ),
         FileKind.qslide => FileVersionPreviewPage(
           name: name,
           body: VersionQslideView(
             presentation: QslideCodec.decode(
-              utf8.decode(bytes, allowMalformed: true),
+              utf8.decode(await bytes(), allowMalformed: true),
             ),
           ),
         ),
         _ => ArchiveTextPreview(
           name: name,
-          text: utf8.decode(bytes, allowMalformed: true),
+          text: utf8.decode(await bytes(), allowMalformed: true),
         ),
       };
+      if (!mounted) return;
       await Navigator.of(
         context,
       ).push(MaterialPageRoute<void>(builder: (_) => page));

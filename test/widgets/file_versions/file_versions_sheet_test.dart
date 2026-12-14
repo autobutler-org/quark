@@ -17,6 +17,8 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/file_browser/archive_text_preview.dart';
 import 'package:quark/widgets/file_browser/file_browser_view/file_menu.dart';
 import 'package:quark/widgets/file_versions/file_versions_sheet.dart';
+import 'package:quark/widgets/document_viewer/document_viewer_image.dart';
+import 'package:quark/widgets/file_versions/version_document_view.dart';
 import 'package:quark/widgets/file_versions/version_qdoc_view.dart';
 import 'package:quark/widgets/file_versions/version_qsheet_view.dart';
 import 'package:quark/widgets/file_versions/version_qslide_view.dart';
@@ -51,6 +53,8 @@ void main() {
     RestoreFileVersionFn? restoreVersion,
     FileVersionContentFn? loadContent,
     CurrentContentFn? loadCurrent,
+    LoadDocumentPreviewFn? loadDocumentPreview,
+    LoadSlidesPreviewFn? loadSlidesPreview,
     CreateNamedVersionFn? createNamedVersion,
     DeleteFileVersionFn? deleteVersion,
     FileVersionUrlFn? versionUrl,
@@ -92,6 +96,14 @@ void main() {
                 loadCurrent:
                     loadCurrent ??
                     (_) async => Uint8List.fromList('# new text'.codeUnits),
+                loadDocumentPreview:
+                    loadDocumentPreview ??
+                    (_, {serial, version}) async =>
+                        throw StateError('no document preview expected'),
+                loadSlidesPreview:
+                    loadSlidesPreview ??
+                    (_, {serial, version}) async =>
+                        throw StateError('no slides preview expected'),
                 createNamedVersion:
                     createNamedVersion ??
                     (_, label) async {
@@ -480,6 +492,134 @@ void main() {
     );
   });
 
+  // #4738: an office document is read by the Quark, from the version.
+  QuarkDocument docx(String text) => QuarkDocument.parse(
+    '{"type":"meta","version":1,"format":"docx"}\n'
+    '${jsonEncode({
+      'type': 'paragraph',
+      'runs': [
+        {'text': text},
+      ],
+    })}\n'
+    '{"type":"image","part":"word/media/a.png","alt":"Chart"}\n'
+    '{"type":"end","truncated":false,"words":2,"characters":8,"paragraphs":1}\n',
+  );
+
+  testWidgets('previews a .docx version as the Quark read it, pictures and '
+      'all from that version', (tester) async {
+    final asked = <String?>[];
+    var fetched = 0;
+    await pumpSheet(
+      tester,
+      name: 'plan.docx',
+      // Streamed by the Quark, so a version too big to hold still previews.
+      listVersions: (_) async => [
+        FileVersion(
+          id: 'v1',
+          createdAt: DateTime(2026),
+          size: FileVersionsSheet.maxPreviewBytes + 1,
+        ),
+      ],
+      loadContent: (_, _) async {
+        fetched++;
+        return Uint8List(0);
+      },
+      loadDocumentPreview: (path, {serial, version}) async {
+        asked.add('$path@$version');
+        return docx('Old plan');
+      },
+    );
+
+    await tester.tap(find.byKey(const ValueKey('file_version_preview_v1')));
+    await tester.pumpAndSettle();
+
+    expect(asked, ['Docs/plan.docx@v1']);
+    expect(fetched, 0);
+    expect(find.byType(FileVersionPreviewPage), findsOneWidget);
+    expect(find.byType(VersionDocumentView), findsOneWidget);
+    expect(find.text('Old plan'), findsOneWidget);
+    final image = tester.widget<DocumentViewerImage>(
+      find.byType(DocumentViewerImage),
+    );
+    expect(image.filePath, 'Docs/plan.docx');
+    expect(image.version, 'v1');
+  });
+
+  testWidgets('previews a .pptx version as its slides, pictures from that '
+      'version', (tester) async {
+    final asked = <String?>[];
+    await pumpSheet(
+      tester,
+      name: 'talk.pptx',
+      loadSlidesPreview: (path, {serial, version}) async {
+        asked.add('$path@$version');
+        return Presentation(
+          title: 'Talk',
+          slides: [
+            Slide(id: 's1'),
+            Slide(id: 's2'),
+          ],
+        );
+      },
+    );
+
+    await tester.tap(find.byKey(const ValueKey('file_version_preview_v1')));
+    await tester.pumpAndSettle();
+
+    expect(asked, ['Docs/talk.pptx@v1']);
+    expect(find.byKey(const ValueKey('version_slide_1')), findsOneWidget);
+    final view = tester.widget<VersionQslideView>(
+      find.byType(VersionQslideView),
+    );
+    final url = view.partUrl!('ppt/media/image1.png');
+    expect(url.path, '/api/v0/previews/part');
+    expect(url.queryParameters['filePath'], 'Docs/talk.pptx');
+    expect(url.queryParameters['version'], 'v1');
+  });
+
+  testWidgets('an office preview the Quark refuses reads as a sentence', (
+    tester,
+  ) async {
+    await pumpSheet(
+      tester,
+      name: 'plan.docx',
+      loadDocumentPreview: (_, {serial, version}) async =>
+          throw const ApiException(400),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('file_version_preview_v1')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(VersionDocumentView), findsNothing);
+    expect(
+      find.text(Errors.message(const ApiException(400), 'load that version')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('an Excel workbook has no preview yet, fetching nothing', (
+    tester,
+  ) async {
+    var fetched = 0;
+    await pumpSheet(
+      tester,
+      name: 'budget.xlsx',
+      loadContent: (_, _) async {
+        fetched++;
+        return Uint8List(0);
+      },
+    );
+
+    await tester.tap(find.byKey(const ValueKey('file_version_preview_v1')));
+    await tester.pumpAndSettle();
+    expect(find.text(FileVersionsSheet.previewUnavailable), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('file_version_compare_v1')));
+    await tester.pumpAndSettle();
+
+    expect(find.text(FileVersionsSheet.compareUnavailable), findsOneWidget);
+    expect(fetched, 0);
+  });
+
   testWidgets('previews a PDF from its bytes, with nothing to download', (
     tester,
   ) async {
@@ -634,6 +774,32 @@ void main() {
     expect(find.byType(TextDiffView), findsOneWidget);
     expect(find.text('− Old plan'), findsOneWidget);
     expect(find.text('+ New plan'), findsOneWidget);
+  });
+
+  testWidgets('compares the text of a .docx version with the file now', (
+    tester,
+  ) async {
+    final asked = <String?>[];
+    await pumpSheet(
+      tester,
+      name: 'plan.docx',
+      loadDocumentPreview: (_, {serial, version}) async {
+        asked.add(version);
+        return docx(version == null ? 'New plan' : 'Old plan');
+      },
+    );
+
+    await tester.tap(find.byKey(const ValueKey('file_version_compare_v1')));
+    await tester.pumpAndSettle();
+
+    expect(asked, ['v1', null]);
+    final page = tester.widget<FileVersionComparePage>(
+      find.byType(FileVersionComparePage),
+    );
+    expect(
+      page.lines!.map((l) => l.text),
+      containsAll(['Old plan', 'New plan']),
+    );
   });
 
   testWidgets('compares two PDFs side by side', (tester) async {

@@ -8,6 +8,7 @@ import 'package:quark/services/files_service.dart';
 import 'package:quark/services/previews_service.dart';
 import 'package:quark/utils/document_viewer_config.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark_slides/quark_slides.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -142,6 +143,63 @@ void main() {
       expect(url.queryParameters['part'], 'word/media/image 1.png');
       expect(url.queryParameters['filePath'], 'papers/my cv.docx');
       expect(url.queryParameters['serial'], 'usb1');
+      expect(url.queryParameters.containsKey('version'), isFalse);
+    });
+
+    test('reads the part out of a version when given one (#4738)', () {
+      final url = previewPartUrl(
+        'word/media/image1.png',
+        filePath: 'papers/cv.docx',
+        version: 'v1',
+      );
+
+      expect(url.queryParameters['version'], 'v1');
+      expect(url.queryParameters.containsKey('serial'), isFalse);
+    });
+  });
+
+  // #4738: the version history reads office documents through the previews.
+  group('versions', () {
+    test('a document version is asked for by its id', () async {
+      respondWith((_) => text(stream, 200));
+
+      await PreviewsService.document('papers/cv.docx', version: 'v1');
+
+      expect(requests.single.url.queryParameters['version'], 'v1');
+    });
+
+    test('a presentation is read as slides, from a version', () async {
+      respondWith(
+        (_) => text(
+          QslideCodec.encode(
+            Presentation(
+              title: 'Talk',
+              slides: [
+                Slide(id: 's1'),
+                Slide(id: 's2'),
+              ],
+            ),
+          ),
+          200,
+        ),
+      );
+
+      final deck = await PreviewsService.slides('talk.pptx', version: 'v1');
+
+      final url = requests.single.url;
+      expect(url.path, '/api/v0/previews/slides');
+      expect(url.queryParameters['filePath'], 'talk.pptx');
+      expect(url.queryParameters['version'], 'v1');
+      expect(deck.slides, hasLength(2));
+    });
+
+    test('a refused presentation carries its status', () async {
+      respondWith((_) => text('{"error":"not found"}', 404));
+
+      await expectLater(
+        PreviewsService.slides('talk.pptx', version: 'v9'),
+        throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 404)),
+      );
     });
   });
 
