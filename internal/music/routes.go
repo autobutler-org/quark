@@ -6,6 +6,7 @@ import (
 	"github.com/autobutler-org/quark/internal/apiutil"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
@@ -23,6 +24,9 @@ type Deps struct {
 	// NowPlaying holds what each account is playing, for its photo frame
 	// (#4720). The thumbnail router reads the same store.
 	NowPlaying *NowPlayingStore
+	// EventBus carries a photo frame's play/pause and next to the account's
+	// player (#4730).
+	EventBus *eventbus.Bus
 }
 
 // AdminDeps holds the dependencies used by the admin music router.
@@ -33,6 +37,9 @@ type AdminDeps struct {
 func NewRouter(deps Deps) serverutil.Router {
 	if deps.NowPlaying == nil {
 		deps.NowPlaying = NewNowPlayingStore()
+	}
+	if deps.EventBus == nil {
+		deps.EventBus = eventbus.New()
 	}
 	return &router{deps: deps}
 }
@@ -83,6 +90,17 @@ type nowPlayingRequest struct {
 	DurationMs int64 `json:"durationMs"`
 	// Paused is true when the player is paused.
 	Paused bool `json:"paused"`
+}
+
+// nowPlayingCommandRequest is a command for the caller's player and the track
+// it is for.
+type nowPlayingCommandRequest struct {
+	// Action is toggle (play or pause) or next.
+	Action string `json:"action" enum:"toggle,next"`
+	// Serial is the device holding the track, empty for the internal drive.
+	Serial string `json:"serial"`
+	// RelPath is the track the caller sees playing.
+	RelPath string `json:"relPath"`
 }
 
 // SearchResponse is the readable matches, best ranked first.
@@ -177,6 +195,16 @@ var routeOps = map[string]serverutil.OperationSpec{
 		ResponseStatus: 204,
 		Errors:         []int{401},
 	},
+	"POST /music/now-playing/command": {
+		Summary:         "Play, pause or skip what the caller is playing",
+		Description:     "Asks the caller's own player to play or pause (toggle), or to move on to its next track (next), and answers 202 once the command is on its way. The body names the track the caller sees playing, from GET /music/now-playing; a track that is not playing now, because the player stopped or moved on, is a 409. The command goes to the caller's own sessions over /api/v0/events as music_command, never to another account's, an admin's included, and only the player playing that track acts on it. Its next report says what it did. A photo frame's display session may call it, as the account it is signed in as (#4730). Rate limited per address.",
+		Tags:            []string{"music"},
+		Request:         nowPlayingCommandRequest{},
+		RequestRequired: true,
+		RequestDesc:     "What to do and the track it is for",
+		ResponseStatus:  202,
+		Errors:          []int{400, 401, 409, 429},
+	},
 	"POST /music/rescan": {
 		Summary:        "Rescan the music library",
 		Description:    "Queues a full scan of every device, which reads each changed audio file and drops the tracks whose files are gone. Its progress shows as a music_rescan job. Admin only.",
@@ -238,6 +266,8 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/music/now-playing", r.getNowPlaying, serverutil.WithDisplayAccess()),
 		serverutil.ApiRoute("PUT", "/music/now-playing", r.putNowPlaying),
 		serverutil.ApiRoute("DELETE", "/music/now-playing", r.deleteNowPlaying),
+		serverutil.ApiRoute("POST", "/music/now-playing/command", r.commandNowPlaying,
+			serverutil.WithDisplayAccess(), serverutil.WithAuthRateLimit()),
 	}, routeOps)
 }
 
@@ -585,6 +615,32 @@ func (r *router) listHistory(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 	return serverutil.Ok().WithData(HistoryResponse(result))
+}
+
+func (r *router) commandNowPlaying(c *gin.Context) *serverutil.Response {
+	var req nowPlayingCommandRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return serverutil.BadRequest(errors.New("invalid request body"))
+	}
+	userID, resp := apiutil.CallerID(c)
+	if resp != nil {
+		return resp
+	}
+	err := SendNowPlayingCommand(SendNowPlayingCommandParams{
+		Store:   r.deps.NowPlaying,
+		Bus:     r.deps.EventBus,
+		UserID:  userID,
+		Action:  req.Action,
+		Serial:  req.Serial,
+		RelPath: req.RelPath,
+	})
+	switch {
+	case errors.Is(err, ErrInvalidMusicCommand):
+		return serverutil.BadRequest(err)
+	case errors.Is(err, ErrNotPlaying):
+		return serverutil.Conflict(err)
+	}
+	return serverutil.Accepted()
 }
 
 // errTrackNotFound is the answer for a file the caller cannot read, so the

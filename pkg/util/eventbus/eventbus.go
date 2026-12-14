@@ -170,6 +170,13 @@ const (
 	// landing, and only says "fetch again": the fetch is access-filtered.
 	EventMusicLibraryChanged EventKind = "music_library_changed"
 
+	// EventMusicCommand asks the account's player to play or pause, or to
+	// move on to its next track (#4730). A photo frame showing what the
+	// account plays sends it. Data is a MusicCommand; Path is empty. It
+	// reaches only that account's sessions, and only the player playing the
+	// track it names acts on it.
+	EventMusicCommand EventKind = "music_command"
+
 	// EventPhotoIndexChanged fires when the photo library index pass starts,
 	// finishes, is paused or resumed, or makes progress (#3556); progress is
 	// throttled to at most one every two seconds. Path and Data are empty: it
@@ -371,6 +378,20 @@ type VaultChanged struct {
 // event it reaches only the sessions of the account whose tags changed.
 type PhotoTagsChanged struct {
 	// UserID is the account whose tags changed. It is never sent.
+	UserID int64 `json:"-"`
+}
+
+// MusicCommand is the data of a music_command event. Like a feed event it
+// reaches only the sessions of the account it is for.
+type MusicCommand struct {
+	// Action is "toggle" (play or pause) or "next".
+	Action string `json:"action"`
+	// Serial is the device holding the track, '' for the internal drive.
+	Serial string `json:"serial"`
+	// RelPath is the track the command is for, so a player that has moved on
+	// to another track ignores it.
+	RelPath string `json:"relPath"`
+	// UserID is the account whose player it is for. It is never sent.
 	UserID int64 `json:"-"`
 }
 

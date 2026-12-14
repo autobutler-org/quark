@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/pkg/util/eventbus"
 )
 
 // A player reports at least this often while it plays (#4720), so a playing
@@ -160,4 +161,54 @@ func DescribeNowPlaying(params DescribeNowPlayingParams) (NowPlaying, error) {
 		track.DurationMs = known.DurationMs
 	}
 	return track, nil
+}
+
+// Commands a photo frame may send the player it shows (#4730).
+const (
+	// CommandToggle plays a paused track and pauses a playing one.
+	CommandToggle = "toggle"
+	// CommandNext moves on to the next track in the player's queue.
+	CommandNext = "next"
+)
+
+// ErrInvalidMusicCommand is a command that is neither toggle nor next.
+var ErrInvalidMusicCommand = errors.New("action must be toggle or next")
+
+// ErrNotPlaying is a command for a track the account is not playing now: the
+// player stopped, or moved on to another track since the frame last asked.
+var ErrNotPlaying = errors.New("that track is not playing now")
+
+// SendNowPlayingCommandParams is a command for the player of one account.
+type SendNowPlayingCommandParams struct {
+	Store *NowPlayingStore
+	Bus   *eventbus.Bus
+	// UserID is the caller: a command only ever reaches the caller's own
+	// player.
+	UserID int64
+	// Action is CommandToggle or CommandNext.
+	Action string
+	// Serial and RelPath name the track the caller sees playing.
+	Serial  string
+	RelPath string
+}
+
+// SendNowPlayingCommand publishes a command for the caller's own player,
+// when it is playing the track the command names. The caller can only name a
+// track it may already see, the one GET /music/now-playing shows it, so a
+// photo frame controls what it shows and nothing else. The player is on the
+// account's phone, which hears the command over /api/v0/events; the Quark only
+// passes it on, and the player's next report says what it did.
+func SendNowPlayingCommand(params SendNowPlayingCommandParams) error {
+	if params.Action != CommandToggle && params.Action != CommandNext {
+		return ErrInvalidMusicCommand
+	}
+	relPath := strings.TrimPrefix(params.RelPath, "/")
+	if !params.Store.Playing(params.UserID, params.Serial, relPath) {
+		return ErrNotPlaying
+	}
+	params.Bus.Publish(eventbus.Event{
+		Kind: eventbus.EventMusicCommand,
+		Data: eventbus.MusicCommand{Action: params.Action, Serial: params.Serial, RelPath: relPath, UserID: params.UserID},
+	})
+	return nil
 }

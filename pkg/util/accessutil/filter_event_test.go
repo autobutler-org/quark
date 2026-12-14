@@ -470,6 +470,46 @@ func TestFilterEventPhotoTagsChanged(t *testing.T) {
 	}
 }
 
+// TestFilterEventMusicCommand passes music_command only to the account whose
+// player it is for, never to another account or an admin (#4730), and never
+// sends the account's id.
+func TestFilterEventMusicCommand(t *testing.T) {
+	f := newFixture(t)
+	stranger := f.load(t, accessutil.Principal{UserID: createUser(t, f.database, "carol")})
+	admin := f.load(t, accessutil.Principal{UserID: createUser(t, f.database, "root"), IsAdmin: true})
+	owner := f.load(t, accessutil.Principal{UserID: f.userID})
+	command := eventbus.Event{
+		Kind: eventbus.EventMusicCommand,
+		Data: eventbus.MusicCommand{Action: "next", RelPath: "music/a.flac", UserID: f.userID},
+	}
+	for _, tc := range []struct {
+		name   string
+		access accessutil.Access
+		event  eventbus.Event
+		want   bool
+	}{
+		{name: "owner", access: owner, event: command, want: true},
+		{name: "another account", access: stranger, event: command},
+		{name: "admin", access: admin, event: command},
+		{name: "system", access: f.load(t, accessutil.System), event: command},
+		{name: "no data", access: owner, event: eventbus.Event{Kind: eventbus.EventMusicCommand}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := accessutil.FilterEvent(accessutil.FilterEventParams{Access: tc.access, Event: tc.event}); got.Deliver != tc.want {
+				t.Errorf("Deliver = %v, want %v", got.Deliver, tc.want)
+			}
+		})
+	}
+
+	body, err := json.Marshal(command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"kind":"music_command","data":{"action":"next","serial":"","relPath":"music/a.flac"}}`; string(body) != want {
+		t.Errorf("event JSON = %s, want %s", body, want)
+	}
+}
+
 // TestFilterEventUploadSessionChanged passes upload_session_changed only to
 // the session's owner, never to another account or an admin (#3971): a
 // session is invisible to everyone else on every other route too.

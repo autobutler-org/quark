@@ -110,6 +110,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		}),
 		music.NewRouter(music.Deps{
 			Database:   deps.Database,
+			EventBus:   deps.EventBus,
 			JobQueue:   deps.JobQueue,
 			NowPlaying: nowPlaying,
 			Storage:    deps.StorageService,
