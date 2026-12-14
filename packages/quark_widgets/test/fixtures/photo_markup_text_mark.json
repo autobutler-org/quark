@@ -1,0 +1,7 @@
+{
+  "tool": "text",
+  "points": [{ "x": 0.25, "y": 0.5 }],
+  "color": { "r": 229, "g": 57, "b": 53 },
+  "text": "Front door\nBack gate",
+  "size": 0.04
+}

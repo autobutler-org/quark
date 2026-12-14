@@ -42,13 +42,15 @@ typedef SaveMarkupSignatureFn =
 
 /// State behind the markup editor (#4196): the photo's preview, the marks
 /// drawn on it with their undo history, the tool, color and width of the
-/// next one, the account's saved signature (#4642), and the save.
+/// next one, the size of the next text box (#4641), the account's saved
+/// signature (#4642), and the save.
 ///
 /// Placing the signature adds one pen mark per stroke as a single step, so
 /// one undo takes the whole signature back off.
 ///
-/// Every mark drawn and every mark erased is a step in the history, so undo
-/// and redo walk them one at a time. Marks are in fractions of the photo, so
+/// Every mark drawn, every mark erased, and every text box placed, changed
+/// or moved is a step in the history, so undo and redo walk them one at a
+/// time. Marks are in fractions of the photo, so
 /// the Quark draws them in the same place on the full photo when it renders
 /// the save. The preview is the screen-sized upright one the viewer shows
 /// first; the canvas draws the marks over it, so nothing is rendered here.
@@ -93,6 +95,7 @@ class PhotoMarkupController extends ChangeNotifier with SafeNotifier {
   PhotoMarkupTool _tool = PhotoMarkupTool.pen;
   ui.Color _color = PhotoMarkupMark.palette.first;
   double _width = PhotoMarkupMark.defaultWidth;
+  double _textSize = PhotoMarkupMark.defaultTextSize;
   bool _isSaving = false;
   PhotoMarkupSignature? _signature;
   bool _isSavingSignature = false;
@@ -115,6 +118,10 @@ class PhotoMarkupController extends ChangeNotifier with SafeNotifier {
 
   /// The next mark's width, as a fraction of the photo's long side.
   double get width => _width;
+
+  /// The next text box's size, its em as a fraction of the photo's long
+  /// side.
+  double get textSize => _textSize;
 
   /// Whether a save is running.
   bool get isSaving => _isSaving;
@@ -246,7 +253,11 @@ class PhotoMarkupController extends ChangeNotifier with SafeNotifier {
   /// when a stylus reported them. Past [PhotoMarkupMark.maxMarks] it adds
   /// nothing.
   void addMark(List<ui.Offset> points, [List<double>? pressures]) {
-    if (!_tool.draws || marks.length >= PhotoMarkupMark.maxMarks) return;
+    if (!_tool.draws ||
+        _tool == PhotoMarkupTool.text ||
+        marks.length >= PhotoMarkupMark.maxMarks) {
+      return;
+    }
     _push([
       ...marks,
       PhotoMarkupMark(
@@ -258,6 +269,59 @@ class PhotoMarkupController extends ChangeNotifier with SafeNotifier {
       ),
     ]);
   }
+
+  /// Adds a text box saying [text], cleaned to what a box holds, in the
+  /// current color and text size, with its top-left at [at] in fractions of
+  /// the photo. Text that says nothing, or a box past
+  /// [PhotoMarkupMark.maxMarks] or past [PhotoMarkupMark.maxTextRunesPerEdit]
+  /// characters in all, adds nothing.
+  void addText(ui.Offset at, String text) {
+    final clean = PhotoMarkupMark.cleanText(text);
+    if (!PhotoMarkupMark.saysSomething(clean) ||
+        marks.length >= PhotoMarkupMark.maxMarks ||
+        _textRunes(marks) + clean.runes.length >
+            PhotoMarkupMark.maxTextRunesPerEdit) {
+      return;
+    }
+    _push([
+      ...marks,
+      PhotoMarkupMark(
+        tool: PhotoMarkupTool.text,
+        points: [at],
+        color: _color,
+        text: clean,
+        size: _textSize,
+      ),
+    ]);
+  }
+
+  /// Changes what the text box at [index] says, as a step. Text that says
+  /// nothing removes the box; text past the edit's
+  /// [PhotoMarkupMark.maxTextRunesPerEdit] changes nothing.
+  void editText(int index, String text) {
+    if (index < 0 || index >= marks.length || !marks[index].isText) return;
+    final clean = PhotoMarkupMark.cleanText(text);
+    if (!PhotoMarkupMark.saysSomething(clean)) {
+      erase(index);
+      return;
+    }
+    final others = _textRunes(marks) - marks[index].text.runes.length;
+    if (clean == marks[index].text ||
+        others + clean.runes.length > PhotoMarkupMark.maxTextRunesPerEdit) {
+      return;
+    }
+    _push([...marks]..[index] = marks[index].copyWith(text: clean));
+  }
+
+  /// Moves the text box at [index] so its top-left is at [topLeft], in
+  /// fractions of the photo, as a step.
+  void moveText(int index, ui.Offset topLeft) {
+    if (index < 0 || index >= marks.length || !marks[index].isText) return;
+    _push([...marks]..[index] = marks[index].copyWith(points: [topLeft]));
+  }
+
+  static int _textRunes(List<PhotoMarkupMark> marks) =>
+      marks.fold(0, (n, m) => n + m.text.runes.length);
 
   /// Erases the mark at [index], as a step of its own.
   void erase(int index) {
@@ -288,6 +352,12 @@ class PhotoMarkupController extends ChangeNotifier with SafeNotifier {
   /// Sets the next mark's color.
   void setColor(ui.Color color) {
     _color = color;
+    notifyListeners();
+  }
+
+  /// Sets the next text box's size.
+  void setTextSize(double size) {
+    _textSize = size;
     notifyListeners();
   }
 

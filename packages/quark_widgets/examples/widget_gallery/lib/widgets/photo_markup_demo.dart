@@ -6,7 +6,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 /// The markup editor's canvas and controls together, over a drawn landscape,
 /// so drawing with each tool shows the mark the way the Quark saves it, the
-/// signature tool places a sample signature, and the eraser takes a whole
+/// text tool places, changes and moves a box through [PhotoMarkupTextDialog],
+/// the signature tool places a sample signature, and the eraser takes a whole
 /// mark back off. One line starts drawn with pen pressure, which a mouse
 /// cannot make.
 class PhotoMarkupDemo extends StatefulWidget {
@@ -44,11 +45,19 @@ class _PhotoMarkupDemoState extends State<PhotoMarkupDemo> {
       color: Color(0xFF1E88E5),
       width: 0.03,
     ),
+    const PhotoMarkupMark(
+      tool: PhotoMarkupTool.text,
+      points: [Offset(0.05, 0.08)],
+      color: Color(0xFFFFFFFF),
+      text: 'Our tree\nplanted 2019',
+      size: 0.06,
+    ),
   ];
   var _undone = <PhotoMarkupMark>[];
   var _tool = PhotoMarkupTool.pen;
   var _color = PhotoMarkupMark.palette.first;
   var _width = PhotoMarkupMark.defaultWidth;
+  var _textSize = PhotoMarkupMark.defaultTextSize;
 
   /// A looping scribble standing in for a saved signature.
   static final _signature = PhotoMarkupSignature(
@@ -96,6 +105,16 @@ class _PhotoMarkupDemoState extends State<PhotoMarkupDemo> {
     });
   }
 
+  /// Asks what a box says, starting from [initial]: null when canceled.
+  Future<String?> _askText(String initial) => showDialog<String>(
+    context: context,
+    builder: (ctx) => PhotoMarkupTextDialog(
+      initialText: initial,
+      onSubmit: (text) => Navigator.of(ctx).pop(text),
+      onCancel: () => Navigator.of(ctx).pop(),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     return SizedBox(
@@ -141,6 +160,34 @@ class _PhotoMarkupDemoState extends State<PhotoMarkupDemo> {
                 widget.log('PhotoMarkupCanvas.onMarkErased $i');
                 _setMarks([..._marks]..removeAt(i));
               },
+              onTextPlaced: (at) async {
+                widget.log('PhotoMarkupCanvas.onTextPlaced $at');
+                final text = await _askText('');
+                if (!mounted || text == null || text.isEmpty) return;
+                _setMarks([
+                  ..._marks,
+                  PhotoMarkupMark(
+                    tool: PhotoMarkupTool.text,
+                    points: [at],
+                    color: _color,
+                    text: text,
+                    size: _textSize,
+                  ),
+                ]);
+              },
+              onTextTapped: (i) async {
+                widget.log('PhotoMarkupCanvas.onTextTapped $i');
+                final text = await _askText(_marks[i].text);
+                if (!mounted || text == null) return;
+                _setMarks(
+                  text.isEmpty ? ([..._marks]..removeAt(i)) : [..._marks]
+                    ..[i] = _marks[i].copyWith(text: text),
+                );
+              },
+              onTextMoved: (i, at) {
+                widget.log('PhotoMarkupCanvas.onTextMoved $i $at');
+                _setMarks([..._marks]..[i] = _marks[i].copyWith(points: [at]));
+              },
             ),
           ),
           PhotoMarkupControls(
@@ -156,6 +203,8 @@ class _PhotoMarkupDemoState extends State<PhotoMarkupDemo> {
               setState(() => _color = c);
             },
             onWidthChanged: (w) => setState(() => _width = w),
+            textSize: _textSize,
+            onTextSizeChanged: (v) => setState(() => _textSize = v),
             hasSignature: true,
             onDrawSignature: () =>
                 widget.log('PhotoMarkupControls.onDrawSignature'),

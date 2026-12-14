@@ -34,6 +34,13 @@ import 'photo_markup_canvas/photo_markup_painter.dart';
 /// too. A mouse, a finger, or a stylus without pressure draws at [width] and
 /// sends none.
 ///
+/// With [PhotoMarkupTool.text] (#4641), each text box is outlined. A tap on
+/// one tells [onTextTapped] its index, so the caller can change what it
+/// says, and a tap elsewhere tells [onTextPlaced] where, in fractions of the
+/// photo, a new box's top-left goes. A drag that starts on a box moves it,
+/// and [onTextMoved] hears its index and its new top-left when the drag
+/// ends.
+///
 /// The marks are the caller's: [marks] are drawn as given, in order.
 ///
 /// [image] is null while the photo loads, which shows a [QuarkLoader], and
@@ -53,6 +60,9 @@ import 'photo_markup_canvas/photo_markup_painter.dart';
 ///   onMarkErased: controller.erase,
 ///   signature: controller.signature,
 ///   onSignaturePlaced: controller.placeSignature,
+///   onTextPlaced: placeText,
+///   onTextTapped: editText,
+///   onTextMoved: controller.moveText,
 /// );
 /// ```
 class PhotoMarkupCanvas extends StatefulWidget {
@@ -67,6 +77,9 @@ class PhotoMarkupCanvas extends StatefulWidget {
     this.width = PhotoMarkupMark.defaultWidth,
     this.signature,
     this.onSignaturePlaced,
+    this.onTextPlaced,
+    this.onTextTapped,
+    this.onTextMoved,
     this.error,
     super.key,
   });
@@ -120,6 +133,19 @@ class PhotoMarkupCanvas extends StatefulWidget {
   /// fills. Null places nothing.
   final ValueChanged<Rect>? onSignaturePlaced;
 
+  /// Called, with the text tool, with where a tap off every text box was,
+  /// in fractions of the photo: the top-left of a new box. Null places none.
+  final ValueChanged<Offset>? onTextPlaced;
+
+  /// Called, with the text tool, with the index in [marks] of the text box
+  /// tapped. Null does nothing.
+  final ValueChanged<int>? onTextTapped;
+
+  /// Called, with the text tool, when a drag that moved a text box ends:
+  /// its index in [marks] and its new top-left, in fractions of the photo.
+  /// Null moves none.
+  final void Function(int index, Offset topLeft)? onTextMoved;
+
   @override
   State<PhotoMarkupCanvas> createState() => _PhotoMarkupCanvasState();
 }
@@ -143,6 +169,34 @@ class _PhotoMarkupCanvasState extends State<PhotoMarkupCanvas> {
     final range = event.pressureMax - event.pressureMin;
     if (!stylus || range <= 0) return null;
     return ((event.pressure - event.pressureMin) / range).clamp(0.0, 1.0);
+  }
+
+  /// The text box a drag is moving, how far from its top-left the drag
+  /// took hold of it, and where its top-left is now, all in fractions.
+  int? _moving;
+  Offset _grab = Offset.zero;
+  Offset? _movedTo;
+
+  bool get _isText => widget.tool == PhotoMarkupTool.text;
+
+  Offset _unclamped(Offset local, Rect rect) => Offset(
+    (local.dx - rect.left) / rect.width,
+    (local.dy - rect.top) / rect.height,
+  );
+
+  /// The index of the topmost text box under [local], or null.
+  int? _textAt(Offset local, Rect rect) {
+    final at = local - rect.topLeft;
+    for (var i = widget.marks.length - 1; i >= 0; i--) {
+      final mark = widget.marks[i];
+      if (mark.isText && mark.touches(at, rect.size)) return i;
+    }
+    return null;
+  }
+
+  void _stopMoving() {
+    _moving = null;
+    _movedTo = null;
   }
 
   Offset _fraction(Offset local, Rect rect) => Offset(
@@ -176,6 +230,16 @@ class _PhotoMarkupCanvasState extends State<PhotoMarkupCanvas> {
       if (_placing) setState(() => _drawing = [_fraction(local, rect)]);
       return;
     }
+    if (_isText) {
+      final i = _textAt(local, rect);
+      if (i == null || widget.onTextMoved == null) return;
+      setState(() {
+        _moving = i;
+        _grab = _unclamped(local, rect) - widget.marks[i].points.first;
+        _movedTo = null;
+      });
+      return;
+    }
     if (!widget.tool.draws) {
       _erase(local, rect);
       return;
@@ -192,6 +256,14 @@ class _PhotoMarkupCanvasState extends State<PhotoMarkupCanvas> {
       if (_drawing.isNotEmpty) {
         setState(() => _drawing = [_drawing.first, _fraction(local, rect)]);
       }
+      return;
+    }
+    if (_isText) {
+      if (_moving == null) return;
+      final p = _unclamped(local, rect) - _grab;
+      setState(
+        () => _movedTo = Offset(p.dx.clamp(0.0, 1.0), p.dy.clamp(0.0, 1.0)),
+      );
       return;
     }
     if (!widget.tool.draws) {
@@ -223,9 +295,18 @@ class _PhotoMarkupCanvasState extends State<PhotoMarkupCanvas> {
   void _clear() => setState(() {
     _drawing = const [];
     _pressures = null;
+    _stopMoving();
   });
 
   void _end(Rect rect) {
+    final moving = _moving, movedTo = _movedTo;
+    if (moving != null) {
+      setState(_stopMoving);
+      if (movedTo != null && movedTo != widget.marks[moving].points.first) {
+        widget.onTextMoved?.call(moving, movedTo);
+      }
+      return;
+    }
     final points = _drawing;
     final pressures = _pressures;
     _clear();
@@ -282,6 +363,13 @@ class _PhotoMarkupCanvasState extends State<PhotoMarkupCanvas> {
           _signatureBox([_fraction(local, rect)], rect)!,
         );
       }
+    } else if (_isText) {
+      final i = _textAt(local, rect);
+      if (i != null) {
+        widget.onTextTapped?.call(i);
+      } else {
+        widget.onTextPlaced?.call(_fraction(local, rect));
+      }
     } else if (!widget.tool.draws) {
       _erase(local, rect);
     } else if (widget.tool.traces) {
@@ -319,6 +407,13 @@ class _PhotoMarkupCanvasState extends State<PhotoMarkupCanvas> {
     final imageSize = Size(image.width.toDouble(), image.height.toDouble());
     final drawing = _drawing;
     final signature = widget.signature;
+    final moving = _moving, movedTo = _movedTo;
+    final marks = moving == null || movedTo == null
+        ? widget.marks
+        : [
+            for (final (i, m) in widget.marks.indexed)
+              i == moving ? m.copyWith(points: [movedTo]) : m,
+          ];
     return LayoutBuilder(
       key: const ValueKey('photo_markup_canvas'),
       builder: (context, constraints) {
@@ -356,10 +451,13 @@ class _PhotoMarkupCanvasState extends State<PhotoMarkupCanvas> {
                   image: image,
                   rect: rect,
                   marks: [
-                    ...widget.marks,
+                    ...marks,
                     if (signature != null && signatureBox != null)
                       ...signature.place(signatureBox, rect.size, widget.color),
                   ],
+                  textBoxColor: _isText
+                      ? tokens.primary.withValues(alpha: 0.6)
+                      : null,
                   drawing: drawing.isEmpty || !widget.tool.draws
                       ? null
                       : PhotoMarkupMark(

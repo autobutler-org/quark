@@ -2,8 +2,9 @@ package photos
 
 // Markup (#4196) draws on a photo: pen and highlighter strokes, arrows,
 // rectangles and ellipses, each in a color and a width, the way a person
-// circles a detail or points at something before sharing a photo. It is
-// plain vector drawing, with no shape or handwriting recognition of any kind.
+// circles a detail or points at something before sharing a photo, and text
+// boxes (#4641) that label it. It is plain vector drawing, with no shape or
+// handwriting recognition of any kind.
 //
 // The edit is a list of marks drawn in order, which the Flutter editor keeps
 // as its undo history. The Quark renders the save from the photo through the
@@ -22,6 +23,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"unicode/utf8"
 
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -51,6 +53,9 @@ const (
 	MarkupRectangle MarkupTool = "rectangle"
 	// MarkupEllipse is the outline of the ellipse filling that rectangle.
 	MarkupEllipse MarkupTool = "ellipse"
+	// MarkupText is the mark's Text, filled in its color, with the top-left
+	// of its box at the mark's one point. markup_text.go lays it out.
+	MarkupText MarkupTool = "text"
 )
 
 // MarkupHighlighterOpacity is how much of a highlighter's color covers the photo.
@@ -83,19 +88,26 @@ type MarkupColor struct {
 
 // MarkupMark is one thing a person drew.
 type MarkupMark struct {
-	Tool MarkupTool `json:"tool" enum:"pen,highlighter,arrow,rectangle,ellipse"`
+	Tool MarkupTool `json:"tool" enum:"pen,highlighter,arrow,rectangle,ellipse,text"`
 	// Points are the path a pen or a highlighter followed, at least one, or
 	// two for an arrow (tail, then head), a rectangle or an ellipse (two
-	// opposite corners).
+	// opposite corners), or one for text (the top-left of its box).
 	Points []MarkupPoint `json:"points"`
 	Color  MarkupColor   `json:"color"`
 	// Width is the line's width as a fraction of the photo's long side,
-	// above 0 and at most MaxMarkupWidth.
-	Width float64 `json:"width" minimum:"0" maximum:"0.1"`
+	// above 0 and at most MaxMarkupWidth. Text has no line and no width.
+	Width float64 `json:"width,omitempty" minimum:"0" maximum:"0.1"`
 	// Pressures are, for a pen or a highlighter drawn with a stylus that
 	// reports it, how hard it pressed at each point, from 0 to 1: one per
 	// point, each scaling Width there. Absent draws every point at Width.
 	Pressures []float64 `json:"pressures,omitempty"`
+	// Text is what a text mark says, one line per newline, with no wrapping:
+	// at most MaxMarkupTextRunes characters on MaxMarkupTextLines lines, each
+	// one Go Regular can draw. Only text has it.
+	Text string `json:"text,omitempty" maxLength:"2000"`
+	// Size is a text mark's font size, its em, as a fraction of the photo's
+	// long side: above 0 and at most MaxMarkupTextSize. Only text has it.
+	Size float64 `json:"size,omitempty" minimum:"0" maximum:"0.25"`
 }
 
 // Markup is one markup edit: its marks, drawn in order, so a later one
@@ -112,10 +124,15 @@ func (m Markup) Validate() error {
 	if len(m.Marks) > MaxMarkupMarks {
 		return fmt.Errorf("%w: at most %d marks", ErrInvalidMarkup, MaxMarkupMarks)
 	}
+	runes := 0
 	for i, mark := range m.Marks {
 		if err := mark.validate(); err != nil {
 			return fmt.Errorf("%w: mark %d: %w", ErrInvalidMarkup, i+1, err)
 		}
+		runes += utf8.RuneCountInString(mark.Text)
+	}
+	if runes > MaxMarkupTextRunesPerEdit {
+		return fmt.Errorf("%w: at most %d characters of text", ErrInvalidMarkup, MaxMarkupTextRunesPerEdit)
 	}
 	return nil
 }
@@ -349,10 +366,17 @@ func (mark MarkupMark) validate() error {
 		if len(mark.Points) != 2 {
 			return fmt.Errorf("a %s takes two points", mark.Tool)
 		}
+	case MarkupText:
+		if len(mark.Points) != 1 {
+			return errors.New("text takes one point")
+		}
+		if err := validateMarkupText(mark.Text, mark.Size); err != nil {
+			return err
+		}
 	default:
-		return fmt.Errorf("tool must be %s, %s, %s, %s or %s", MarkupPen, MarkupHighlighter, MarkupArrow, MarkupRectangle, MarkupEllipse)
+		return fmt.Errorf("tool must be %s, %s, %s, %s, %s or %s", MarkupPen, MarkupHighlighter, MarkupArrow, MarkupRectangle, MarkupEllipse, MarkupText)
 	}
-	if math.IsNaN(mark.Width) || mark.Width <= 0 || mark.Width > MaxMarkupWidth {
+	if mark.Tool != MarkupText && (math.IsNaN(mark.Width) || mark.Width <= 0 || mark.Width > MaxMarkupWidth) {
 		return fmt.Errorf("width must be above 0 and at most %v", MaxMarkupWidth)
 	}
 	if mark.Pressures != nil {
@@ -399,6 +423,11 @@ func newMarkupShape(mark MarkupMark, w, h int) markupShape {
 	pts := make([]markupVec, len(mark.Points))
 	for i, p := range mark.Points {
 		pts[i] = markupVec{p.X * float64(w), p.Y * float64(h)}
+	}
+	if mark.Tool == MarkupText {
+		s := markupShape{color: markupMarkColor(mark)}
+		s.addText(mark.Text, pts[0], mark.Size*float64(max(w, h)))
+		return s
 	}
 	width := mark.Width * float64(max(w, h))
 	r := math.Max(width/2, markupMinRadius)
@@ -501,7 +530,7 @@ func (s *markupShape) addStroke(path []markupVec, r float64, radii []float64, cl
 			sin, cos := math.Sincos(2 * math.Pi * float64(k) / float64(n))
 			disc[k] = markupVec{p.x + rp*cos, p.y + rp*sin}
 		}
-		s.addPolygon(disc)
+		s.addPolygon(disc, true)
 		j := i + 1
 		if j == len(path) {
 			if !closed || len(path) < 3 {
@@ -518,7 +547,7 @@ func (s *markupShape) addStroke(path []markupVec, r float64, radii []float64, cl
 		}
 		if rp == rq {
 			nx, ny := -dy/length*rp, dx/length*rp
-			s.addPolygon([]markupVec{{p.x + nx, p.y + ny}, {q.x + nx, q.y + ny}, {q.x - nx, q.y - ny}, {p.x - nx, p.y - ny}})
+			s.addPolygon([]markupVec{{p.x + nx, p.y + ny}, {q.x + nx, q.y + ny}, {q.x - nx, q.y - ny}, {p.x - nx, p.y - ny}}, true)
 			continue
 		}
 		// The outer tangents touch each disc where its normal n has
@@ -531,15 +560,17 @@ func (s *markupShape) addStroke(path []markupVec, r float64, radii []float64, cl
 		s.addPolygon([]markupVec{
 			{p.x + ax*rp, p.y + ay*rp}, {q.x + ax*rq, q.y + ay*rq},
 			{q.x + bx*rq, q.y + by*rq}, {p.x + bx*rp, p.y + by*rp},
-		})
+		}, true)
 	}
 }
 
-// addPolygon adds a closed outline to the markupShape, wound so its signed area is
-// positive. One with no area adds nothing. Its points snap to 1/markupSubpixel of
-// a pixel, so moving them by a band's whole-pixel origin is exact in the
-// rasterizer's float32 and a band draws them as the whole photo would.
-func (s *markupShape) addPolygon(pts []markupVec) {
+// addPolygon adds a closed outline to the markupShape, wound so its signed
+// area is positive when orient is true. A glyph's contours keep the font's
+// winding instead, so a hole, wound the other way, stays empty. One with no
+// area adds nothing. Its points snap to 1/markupSubpixel of a pixel, so
+// moving them by a band's whole-pixel origin is exact in the rasterizer's
+// float32 and a band draws them as the whole photo would.
+func (s *markupShape) addPolygon(pts []markupVec, orient bool) {
 	area := 0.0
 	minX, minY, maxX, maxY := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
 	for i := range pts {
@@ -554,7 +585,7 @@ func (s *markupShape) addPolygon(pts []markupVec) {
 	if area == 0 {
 		return
 	}
-	if area < 0 {
+	if orient && area < 0 {
 		for i, j := 0, len(pts)-1; i < j; i, j = i+1, j-1 {
 			pts[i], pts[j] = pts[j], pts[i]
 		}

@@ -5,14 +5,17 @@ import '../models/photo_markup.dart';
 import '../theme/quark_tokens.dart';
 
 /// The controls of the markup editor (#4196): pen, highlighter, arrow,
-/// rectangle, ellipse, signature or eraser, the color and width of the next
-/// mark, undo and redo, and a hint for the tool picked.
+/// rectangle, ellipse, text (#4641), signature or eraser, the color and
+/// width of the next mark or the size of the next text box, undo and redo,
+/// and a hint for the tool picked.
 ///
 /// The colors are [PhotoMarkupMark.palette]. The width slider runs from
 /// [PhotoMarkupMark.minWidth] to [PhotoMarkupMark.maxWidth] of the photo's
-/// long side; the eraser has neither, and the signature only a color, its
-/// line growing with the size it is placed at. Every mark drawn and every
-/// mark erased is a step that [onUndo] and [onRedo] walk.
+/// long side, and with the text tool a text size slider takes its place,
+/// from [PhotoMarkupMark.minTextSize] to [PhotoMarkupMark.maxTextSize]; the
+/// eraser has none of them, and the signature only a color, its line
+/// growing with the size it is placed at. Every mark drawn and every mark
+/// erased is a step that [onUndo] and [onRedo] walk.
 ///
 /// With the signature picked (#4642), a button calls [onDrawSignature] to
 /// open the pad: "Draw signature" while [hasSignature] is false, "Change
@@ -23,8 +26,9 @@ import '../theme/quark_tokens.dart';
 ///
 /// Key prefixes: `photo_markup_tool_<name>` on each tool, named as
 /// [PhotoMarkupTool] (`photo_markup_tool_pen`), `photo_markup_color_<index>`
-/// on each swatch, `photo_markup_width`, `photo_markup_hint`,
-/// `photo_markup_signature_draw`, `photo_markup_undo` and `photo_markup_redo`.
+/// on each swatch, `photo_markup_width`, `photo_markup_text_size`,
+/// `photo_markup_hint`, `photo_markup_signature_draw`, `photo_markup_undo`
+/// and `photo_markup_redo`.
 ///
 /// ```dart
 /// PhotoMarkupControls(
@@ -34,6 +38,8 @@ import '../theme/quark_tokens.dart';
 ///   onToolChanged: controller.setTool,
 ///   onColorChanged: controller.setColor,
 ///   onWidthChanged: controller.setWidth,
+///   textSize: controller.textSize,
+///   onTextSizeChanged: controller.setTextSize,
 ///   onUndo: controller.canUndo ? controller.undo : null,
 ///   onRedo: controller.canRedo ? controller.redo : null,
 ///   hasSignature: controller.signature != null,
@@ -49,6 +55,8 @@ class PhotoMarkupControls extends StatelessWidget {
     required this.onToolChanged,
     required this.onColorChanged,
     required this.onWidthChanged,
+    this.textSize = PhotoMarkupMark.defaultTextSize,
+    this.onTextSizeChanged,
     this.onUndo,
     this.onRedo,
     this.hasSignature = false,
@@ -74,6 +82,13 @@ class PhotoMarkupControls extends StatelessWidget {
   /// Called with the width as the slider moves.
   final ValueChanged<double> onWidthChanged;
 
+  /// The next text box's size, its em as a fraction of the photo's long
+  /// side.
+  final double textSize;
+
+  /// Called with the text size as its slider moves. Null disables it.
+  final ValueChanged<double>? onTextSizeChanged;
+
   /// Takes back the last step. Null disables Undo.
   final VoidCallback? onUndo;
 
@@ -92,6 +107,10 @@ class PhotoMarkupControls extends StatelessWidget {
     final tokens = QuarkTokens.of(context);
     final body = Theme.of(context).textTheme.bodyMedium;
     final gap = SizedBox(height: tokens.spacingMd);
+    final isText = tool == PhotoMarkupTool.text;
+    final (min, max) = isText
+        ? (PhotoMarkupMark.minTextSize, PhotoMarkupMark.maxTextSize)
+        : (PhotoMarkupMark.minWidth, PhotoMarkupMark.maxWidth);
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
@@ -158,17 +177,18 @@ class PhotoMarkupControls extends StatelessWidget {
               if (tool.draws)
                 Row(
                   children: [
-                    Text('Width', style: body),
+                    Text(isText ? 'Text size' : 'Width', style: body),
                     Expanded(
                       child: Slider(
-                        key: const ValueKey('photo_markup_width'),
-                        value: width.clamp(
-                          PhotoMarkupMark.minWidth,
-                          PhotoMarkupMark.maxWidth,
+                        key: ValueKey(
+                          isText
+                              ? 'photo_markup_text_size'
+                              : 'photo_markup_width',
                         ),
-                        min: PhotoMarkupMark.minWidth,
-                        max: PhotoMarkupMark.maxWidth,
-                        onChanged: onWidthChanged,
+                        value: (isText ? textSize : width).clamp(min, max),
+                        min: min,
+                        max: max,
+                        onChanged: isText ? onTextSizeChanged : onWidthChanged,
                       ),
                     ),
                   ],
@@ -193,6 +213,9 @@ class PhotoMarkupControls extends StatelessWidget {
                     'Drag from where the arrow starts to what it points at.',
                   PhotoMarkupTool.rectangle ||
                   PhotoMarkupTool.ellipse => 'Drag across what to outline.',
+                  PhotoMarkupTool.text =>
+                    'Tap the photo to add text. Tap a box to change it, or '
+                        'drag it to move it.',
                   PhotoMarkupTool.signature =>
                     hasSignature
                         ? 'Tap the photo to place your signature, '

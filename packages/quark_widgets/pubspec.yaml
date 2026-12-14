@@ -47,3 +47,10 @@ flutter:
           weight: 600
         - asset: fonts/Newsreader-Bold.ttf
           weight: 700
+    # cspell:ignore gofont goregular
+    # The markup editor's text (#4641). The same bytes as Go's
+    # golang.org/x/image/font/gofont/goregular, which the Quark draws the
+    # save with; internal/photos checks they match.
+    - family: GoRegular
+      fonts:
+        - asset: fonts/GoRegular.ttf

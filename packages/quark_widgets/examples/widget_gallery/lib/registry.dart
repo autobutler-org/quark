@@ -3003,7 +3003,30 @@ final List<GalleryEntry> registry = [
           onColorChanged: (c) => log('PhotoMarkupControls.onColorChanged $c'),
           onWidthChanged: (w) => log('PhotoMarkupControls.onWidthChanged $w'),
         ),
+        const SizedBox(height: 16),
+        // The text tool: a text size slider in place of the width.
+        PhotoMarkupControls(
+          tool: PhotoMarkupTool.text,
+          color: PhotoMarkupMark.palette.last,
+          width: PhotoMarkupMark.defaultWidth,
+          textSize: 0.06,
+          onToolChanged: (t) => log('PhotoMarkupControls.onToolChanged $t'),
+          onColorChanged: (c) => log('PhotoMarkupControls.onColorChanged $c'),
+          onWidthChanged: (w) => log('PhotoMarkupControls.onWidthChanged $w'),
+          onTextSizeChanged: (v) =>
+              log('PhotoMarkupControls.onTextSizeChanged $v'),
+        ),
       ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'PhotoMarkupTextDialog',
+    group: 'Photos',
+    // A box that exists: clear the field and Done becomes Remove.
+    build: (context, log) => PhotoMarkupTextDialog(
+      initialText: 'Front door',
+      onSubmit: (text) => log('PhotoMarkupTextDialog.onSubmit "$text"'),
+      onCancel: () => log('PhotoMarkupTextDialog.onCancel'),
     ),
   ),
   GalleryEntry(

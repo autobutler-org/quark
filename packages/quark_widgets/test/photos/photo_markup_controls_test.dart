@@ -11,6 +11,7 @@ void main() {
     ValueChanged<PhotoMarkupTool>? onTool,
     ValueChanged<Color>? onColor,
     ValueChanged<double>? onWidth,
+    ValueChanged<double>? onTextSize,
     VoidCallback? onUndo,
     VoidCallback? onRedo,
     bool hasSignature = false,
@@ -23,6 +24,7 @@ void main() {
       onToolChanged: onTool ?? (_) {},
       onColorChanged: onColor ?? (_) {},
       onWidthChanged: onWidth ?? (_) {},
+      onTextSizeChanged: onTextSize ?? (_) {},
       onUndo: onUndo,
       onRedo: onRedo,
       hasSignature: hasSignature,
@@ -73,6 +75,37 @@ void main() {
     expect(find.byKey(const ValueKey('photo_markup_color_0')), findsNothing);
     expect(find.byKey(const ValueKey('photo_markup_width')), findsNothing);
     expect(find.text('Tap or drag over a mark to erase it.'), findsOne);
+  });
+
+  testBothViewports('the text tool sizes text in place of the width', (
+    tester,
+    size,
+  ) async {
+    final sizes = <double>[];
+    await pumpAt(
+      tester,
+      build(tool: PhotoMarkupTool.text, onTextSize: sizes.add),
+      size: size,
+    );
+    expect(find.byKey(const ValueKey('photo_markup_width')), findsNothing);
+    expect(find.byKey(const ValueKey('photo_markup_color_0')), findsOne);
+    expect(
+      find.text(
+        'Tap the photo to add text. Tap a box to change it, or drag it to '
+        'move it.',
+      ),
+      findsOne,
+    );
+    await tester.tap(find.byKey(const ValueKey('photo_markup_text_size')));
+    expect(sizes, isNotEmpty);
+    expect(
+      sizes.last,
+      inInclusiveRange(
+        PhotoMarkupMark.minTextSize,
+        PhotoMarkupMark.maxTextSize,
+      ),
+    );
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('undo and redo are disabled without a callback', (tester) async {

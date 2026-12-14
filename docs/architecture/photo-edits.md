@@ -1,6 +1,6 @@
 # Photo edits: Save, Save as copy and Revert
 
-<!-- cspell:ignore PCHIP interpolant Fritsch Butland Pchip hexcone smoothstep colorsys rasterizes bilateral MurmurHash unsharp finalizer -->
+<!-- cspell:ignore PCHIP interpolant Fritsch Butland Pchip hexcone smoothstep colorsys rasterizes bilateral MurmurHash unsharp finalizer rasterizer rasterizing gofont -->
 
 Every photo editing tool finishes the same way (#4163): the person chooses **Save**, which applies the edit to the
 photo, or **Save as copy**, which writes it as a new photo. A saved edit is a real, rendered image file. The Quark
@@ -375,7 +375,7 @@ applied in order. `pkg/util/photoretouchutil` renders it and
 - **Redaction and the original.** Save keeps the unedited photo in `.quark-originals`, which anyone who can read the
   folder can download. The editor says so under the tools: share the photo as it shows, never **Download original**.
 
-## Markup: pen, highlighter, arrows and shapes (#4196)
+## Markup: pen, highlighter, arrows, shapes and text (#4196, #4641)
 
 `POST /photos/edit/markup` draws on a photo, the way a person circles a detail or points at something before sharing
 it. The viewer opens it from **More › Markup**. The edit is a list of marks drawn in order, each a `tool`, its points
@@ -391,17 +391,27 @@ stroking, so the two agree in shape rather than to the byte.
   one per point from 0 to 1, and is that fraction of its `width` at each point. `PhotoMarkupCanvas` reads
   `PointerEvent.pressure` against `pressureMin` and `pressureMax`; a mouse, a finger, or a stylus without a range
   sends none, and a line without them renders byte for byte as it did before.
+- **Text** (#4641) is a box whose one point is its top-left corner, with `text` and a `size`, its em as a fraction
+  of the photo's long side (up to 25%), and no `width`. It is set in Go Regular, the font in
+  `golang.org/x/image/font/gofont`: `quark_widgets` bundles the same TTF as its `GoRegular` family, and
+  `TestMarkupTextFontMatchesTheEditors` fails if the two files differ. The box does not wrap: each newline starts a
+  line, 1.2 ems below the last, and the first baseline sits 0.95 ems below the top. Glyphs advance by the font's
+  advances with no kerning (Go Regular has no kerning to apply), so the preview and the save set each glyph in the
+  same place. A text mark holds at most 500 characters on 20 lines, an edit 2,000 characters in all, and the Quark
+  refuses a character Go Regular cannot draw, such as an emoji, rather than save something the preview did not
+  show. `internal/photos/markup_text.go` lays it out.
 - **Rendering.** Each mark becomes a set of closed outlines, a disc at each point and a rectangle along each segment,
   all wound the same way so overlaps cover a pixel once, and `golang.org/x/image/vector` fills them. Between two
-  points pressed differently, the segment is the trapezoid on the two discs' outer tangents. Points snap to 1/256 of
-  a pixel, and each fill starts on a 64-row tile, because `vector`'s fixed-point math carries rounding from one
-  row to the next. Together these make a band rasterize a mark exactly as the whole photo would, with no seam between
+  points pressed differently, the segment is the trapezoid on the two discs' outer tangents. A glyph's contours keep
+  the font's winding instead, so the counter of an "o" stays empty, and its curves are flattened to within a tenth of
+  a pixel. Points snap to 1/256 of a pixel, and each fill starts on a 64-row tile, because `vector`'s fixed-point
+  math carries rounding from one row to the next. Together these make a band rasterize a mark exactly as the whole photo would, with no seam between
   bands. A band only touches the marks whose bounds reach it.
 - **The eraser** in the editor removes a whole mark it touches, as a step of the history. Nothing erases pixels of
   the photo.
 - **Undo and redo** live in the editor (`PhotoMarkupController`): each mark drawn and each mark erased is a step, and
   only the marks as they stand are sent on save. A saved markup can be reopened and changed (below).
-- **Not yet.** Text boxes are a follow-up of #4196. No AI: no shape or handwriting recognition.
+- **Not yet.** No AI: no shape or handwriting recognition.
 
 ### A saved signature (#4642)
 
