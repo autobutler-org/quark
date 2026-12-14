@@ -73,12 +73,13 @@ class ConnectionController extends ChangeNotifier {
         saveSupportInfo =
         _appSaveSupportInfo,
     Listenable? activeHostChanges,
-    Future<String?> Function(String upstream) embeddedProxy =
+    Future<String?> Function(String upstream, {String host}) embeddedProxy =
         EmbeddedTunnel.proxyUrl,
     bool? hasOnDeviceNode,
-    Future<void> Function(String upstream) warmEmbeddedTunnel =
+    Future<void> Function(String upstream, {String host}) warmEmbeddedTunnel =
         EmbeddedTunnel.warm,
-    Future<void> Function() forgetEmbeddedTunnel = EmbeddedTunnel.forget,
+    Future<void> Function({String host}) forgetEmbeddedTunnel =
+        EmbeddedTunnel.forget,
     void Function(void Function(Future<void> reconnected) onResume)
         watchEmbeddedTunnel =
         EmbeddedTunnel.watchLifecycle,
@@ -99,6 +100,7 @@ class ConnectionController extends ChangeNotifier {
           required String controlUrl,
           required String authKey,
           required String upstream,
+          String host,
         })
         enroll =
         EmbeddedTunnel.enroll,
@@ -146,7 +148,7 @@ class ConnectionController extends ChangeNotifier {
   _saveSupportInfo;
 
   /// Replaces a tailnet URL with the on-device proxy in front of it.
-  final Future<String?> Function(String upstream) _embeddedProxy;
+  final Future<String?> Function(String upstream, {String host}) _embeddedProxy;
 
   /// Whether this platform runs an on-device node. False on desktop, web,
   /// and in tests unless one opts into the phone. A proxy from
@@ -154,10 +156,11 @@ class ConnectionController extends ChangeNotifier {
   final bool _hasOnDeviceNode;
 
   /// Starts the on-device node, or stops it when the upstream is empty.
-  final Future<void> Function(String upstream) _warmEmbeddedTunnel;
+  final Future<void> Function(String upstream, {String host})
+  _warmEmbeddedTunnel;
 
   /// Stops the on-device node and deletes its state.
-  final Future<void> Function() _forgetEmbeddedTunnel;
+  final Future<void> Function({String host}) _forgetEmbeddedTunnel;
 
   /// Registers the check on a return to the foreground. Called once from
   /// [start].
@@ -175,6 +178,7 @@ class ConnectionController extends ChangeNotifier {
     required String controlUrl,
     required String authKey,
     required String upstream,
+    String host,
   })
   _enroll;
 
@@ -333,11 +337,23 @@ class ConnectionController extends ChangeNotifier {
   }
 
   void _onHostChanged() {
+    _timer?.cancel();
+    final generation = ++_generation;
     _backoff = ConnectionConfig.offlineBackoffInitial;
     _pauseTimer?.cancel();
     _pause = null;
     _awaySincePause = false;
-    unawaited(_restore().then((_) => check()));
+    unawaited(() async {
+      // Stop any running node from the previous Quark before restoring or
+      // probing the newly selected one (#3784).
+      try {
+        await _warmEmbeddedTunnel('');
+      } catch (_) {}
+      if (generation != _generation) return;
+      await _restore();
+      if (generation != _generation) return;
+      await check();
+    }());
   }
 
   /// Reads the active Quark's pause and whether this phone paired with it.
@@ -396,7 +412,7 @@ class ConnectionController extends ChangeNotifier {
 
     final stored = host.remoteAddress;
     if (stored != null) {
-      final proxy = await _embeddedProxy(stored);
+      final proxy = await _embeddedProxy(stored, host: host.hostAddress);
       if (!isCurrent()) return;
       // No on-device node means this device cannot reach the Quark's private
       // tailnet address. Probe only a proxy the node hands back, which is
@@ -523,7 +539,7 @@ class ConnectionController extends ChangeNotifier {
   ) async {
     if (!isCurrent()) return;
     if (_pause != null || remote == null || remote.isEmpty) {
-      await _warmEmbeddedTunnel('');
+      await _warmEmbeddedTunnel('', host: host.hostAddress);
       if (_pause != null || !isCurrent()) return;
       if (!status.enabled) {
         _setPhone(PhoneRemoteAccess.notSetUp, Errors.quarkRemoteAccessOff);
@@ -536,7 +552,7 @@ class ConnectionController extends ChangeNotifier {
       return;
     }
     if (kIsWeb) {
-      await _warmEmbeddedTunnel(remote);
+      await _warmEmbeddedTunnel(remote, host: host.hostAddress);
       return;
     }
     var stored = await _readPairing(host.hostAddress);
@@ -555,12 +571,12 @@ class ConnectionController extends ChangeNotifier {
         '${stored.quarkAddress}; dropping the pairing',
       );
       await _clearPairing(host.hostAddress);
-      await _warmEmbeddedTunnel('');
+      await _warmEmbeddedTunnel('', host: host.hostAddress);
       if (!isCurrent()) return;
       stored = null;
     }
     if (stored != null) {
-      await _warmEmbeddedTunnel(remote);
+      await _warmEmbeddedTunnel(remote, host: host.hostAddress);
       if (!isCurrent()) return;
       final node = await _nodeStatus();
       if (!isCurrent()) return;
@@ -578,7 +594,7 @@ class ConnectionController extends ChangeNotifier {
                   '(${node?.error}); dropping the pairing',
       );
       await _clearPairing(host.hostAddress);
-      await _warmEmbeddedTunnel('');
+      await _warmEmbeddedTunnel('', host: host.hostAddress);
       if (!isCurrent()) return;
       _setPhone(
         PhoneRemoteAccess.notWorking,
@@ -595,7 +611,7 @@ class ConnectionController extends ChangeNotifier {
       return;
     }
     if (await _pair(host.hostAddress, generation, isCurrent)) {
-      await _warmEmbeddedTunnel(remote);
+      await _warmEmbeddedTunnel(remote, host: host.hostAddress);
     }
   }
 
@@ -640,12 +656,13 @@ class ConnectionController extends ChangeNotifier {
         controlUrl: paired.controlUrl,
         authKey: paired.authKey,
         upstream: paired.quarkAddress,
+        host: host,
       );
     } catch (error) {
       if (!isCurrent()) return false;
       // Nothing was stored, so the next check at home pairs again.
       _log('the node did not start: $error');
-      await _warmEmbeddedTunnel('');
+      await _warmEmbeddedTunnel('', host: host);
       _setPhone(
         PhoneRemoteAccess.notWorking,
         Errors.phoneRemoteAccessDidNotStart,
@@ -679,8 +696,8 @@ class ConnectionController extends ChangeNotifier {
     _generation++;
     _setPhone(PhoneRemoteAccess.notSetUp);
     if (_mode == ConnectionMode.remote) _set(ConnectionMode.offline);
-    await _forgetEmbeddedTunnel();
     final host = _activeHost()?.hostAddress;
+    await _forgetEmbeddedTunnel(host: host ?? '');
     if (host != null) await _clearPairing(host);
     if (_started) _schedule(_generation, ConnectionConfig.recheckInterval);
   }
@@ -697,7 +714,7 @@ class ConnectionController extends ChangeNotifier {
     _armPauseTimer();
     if (_mode == ConnectionMode.remote) _set(ConnectionMode.offline);
     notifyListeners();
-    await _warmEmbeddedTunnel('');
+    await _warmEmbeddedTunnel('', host: host ?? '');
     _schedule(_generation, ConnectionConfig.recheckInterval);
   }
 
@@ -707,7 +724,7 @@ class ConnectionController extends ChangeNotifier {
     await _forgetPause(host);
     final remote = _activeHost()?.remoteAddress;
     if (remote != null && remote.isNotEmpty) {
-      await _warmEmbeddedTunnel(remote);
+      await _warmEmbeddedTunnel(remote, host: host ?? '');
     }
     await check();
   }

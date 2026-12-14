@@ -1,0 +1,380 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tailnet_flutter/services/tunnel_session.dart';
+
+typedef _StartCall = ({
+  String stateDir,
+  String controlUrl,
+  String authKey,
+  String hostname,
+  String upstream,
+  bool allowAlreadyRunning,
+});
+
+void main() {
+  const hostA = 'https://home.local';
+  const hostB = 'https://cabin.local';
+  const hostC = 'https://office.local';
+  const controlA = 'https://headscale-a.example';
+  const controlB = 'https://headscale-b.example';
+  const upstreamA = 'http://100.64.0.10:8080';
+  const upstreamB = 'http://100.64.0.20:8080';
+  const upstreamC = 'http://100.64.0.30:8080';
+
+  late Directory root;
+  late List<_StartCall> starts;
+  late int stops;
+  late bool nativeRunning;
+  late int nextPort;
+  late (int, String, String) Function(_StartCall call)? onStart;
+  late bool probeHealthy;
+  late int hostSequence;
+
+  setUp(() async {
+    root = await Directory.systemTemp.createTemp('tunnel_session_test_');
+    addTearDown(() async {
+      if (await root.exists()) await root.delete(recursive: true);
+    });
+    starts = [];
+    stops = 0;
+    nativeRunning = false;
+    nextPort = 41000;
+    onStart = null;
+    probeHealthy = true;
+    hostSequence = 0;
+  });
+
+  TunnelSessionManager buildManager({
+    Future<bool> Function(String proxyUrl)? Function()? healthProbe,
+  }) {
+    return TunnelSessionManager(
+      rootDir: () async => root,
+      generateHostname: () => 'phone-${++hostSequence}',
+      healthProbe:
+          healthProbe ??
+          () =>
+              (_) async => probeHealthy,
+      statusNative: () async => {
+        'state': nativeRunning ? 'Running' : 'Stopped',
+        'tailnetIPs': const <String>[],
+        'port': nativeRunning ? nextPort - 1 : 0,
+        'error': '',
+      },
+      startNative:
+          ({
+            required String stateDir,
+            required String controlUrl,
+            required String authKey,
+            required String hostname,
+            required String upstream,
+            required bool allowAlreadyRunning,
+          }) async {
+            final call = (
+              stateDir: stateDir,
+              controlUrl: controlUrl,
+              authKey: authKey,
+              hostname: hostname,
+              upstream: upstream,
+              allowAlreadyRunning: allowAlreadyRunning,
+            );
+            starts.add(call);
+            final override = onStart?.call(call);
+            if (override != null) {
+              if (override.$1 > 0) {
+                await Directory(stateDir).create(recursive: true);
+                await File('$stateDir/node.state').writeAsString(hostname);
+                nativeRunning = true;
+              }
+              return override;
+            }
+            await Directory(stateDir).create(recursive: true);
+            await File('$stateDir/node.state').writeAsString(hostname);
+            nativeRunning = true;
+            return (nextPort++, '', 'token-$nextPort');
+          },
+      stopNative: () async {
+        stops++;
+        nativeRunning = false;
+      },
+    );
+  }
+
+  test(
+    'isolates stateDir and tunnel.json per Quark and stops prior node',
+    () async {
+      final manager = buildManager();
+
+      await manager.enroll(
+        controlUrl: controlA,
+        authKey: 'key-a',
+        upstream: upstreamA,
+        host: hostA,
+      );
+      await manager.enroll(
+        controlUrl: controlB,
+        authKey: 'key-b',
+        upstream: upstreamB,
+        host: hostB,
+      );
+
+      expect(starts, hasLength(2));
+      expect(
+        starts[0].stateDir,
+        TunnelSessionManager.statePath(
+          TunnelSessionManager.hostDir(root, hostA),
+        ),
+      );
+      expect(
+        starts[1].stateDir,
+        TunnelSessionManager.statePath(
+          TunnelSessionManager.hostDir(root, hostB),
+        ),
+      );
+      expect(starts[0].stateDir, isNot(starts[1].stateDir));
+      expect(starts[0].allowAlreadyRunning, isFalse);
+      expect(starts[1].allowAlreadyRunning, isFalse);
+      expect(stops, 1, reason: 'enrolling Quark B stops Quark A first');
+
+      final cfgA =
+          jsonDecode(
+                await File(
+                  '${TunnelSessionManager.hostDir(root, hostA).path}/tunnel.json',
+                ).readAsString(),
+              )
+              as Map<String, dynamic>;
+      final cfgB =
+          jsonDecode(
+                await File(
+                  '${TunnelSessionManager.hostDir(root, hostB).path}/tunnel.json',
+                ).readAsString(),
+              )
+              as Map<String, dynamic>;
+      expect(cfgA['controlUrl'], controlA);
+      expect(cfgA['upstream'], upstreamA);
+      expect(cfgA['hostname'], 'phone-1');
+      expect(cfgB['controlUrl'], controlB);
+      expect(cfgB['upstream'], upstreamB);
+      expect(cfgB['hostname'], 'phone-2');
+    },
+  );
+
+  test(
+    'failed enroll refuses already-running bridge without clobbering tunnel.json',
+    () async {
+      final manager = buildManager();
+      await manager.enroll(
+        controlUrl: controlA,
+        authKey: 'key-a',
+        upstream: upstreamA,
+        host: hostA,
+      );
+
+      onStart = (_) => (-1, 'node already running', '');
+      await expectLater(
+        manager.enroll(
+          controlUrl: controlB,
+          authKey: 'key-b',
+          upstream: upstreamB,
+          host: hostA,
+        ),
+        throwsStateError,
+      );
+
+      final cfgA =
+          jsonDecode(
+                await File(
+                  '${TunnelSessionManager.hostDir(root, hostA).path}/tunnel.json',
+                ).readAsString(),
+              )
+              as Map<String, dynamic>;
+      expect(cfgA['controlUrl'], controlA);
+      expect(cfgA['upstream'], upstreamA);
+    },
+  );
+
+  test(
+    'switching between paired Quarks stops old node and starts target node',
+    () async {
+      final manager = buildManager();
+      await manager.enroll(
+        controlUrl: controlA,
+        authKey: 'key-a',
+        upstream: upstreamA,
+        host: hostA,
+      );
+      await manager.enroll(
+        controlUrl: controlB,
+        authKey: 'key-b',
+        upstream: upstreamB,
+        host: hostB,
+      );
+      starts.clear();
+      stops = 0;
+
+      final proxy = await manager.proxyUrl(upstreamA, host: hostA);
+      expect(proxy, startsWith('http://127.0.0.1:'));
+      expect(stops, 1);
+      expect(starts.single.controlUrl, controlA);
+      expect(starts.single.upstream, upstreamA);
+      expect(starts.single.authKey, isEmpty);
+      expect(
+        starts.single.stateDir,
+        TunnelSessionManager.statePath(
+          TunnelSessionManager.hostDir(root, hostA),
+        ),
+      );
+
+      // Calling warm for Quark B stops Quark A and rejoins B in its own dir.
+      await manager.warm(upstreamB, host: hostB);
+      expect(stops, 2);
+      expect(starts, hasLength(2));
+      expect(starts.last.controlUrl, controlB);
+      expect(starts.last.upstream, upstreamB);
+      expect(
+        starts.last.stateDir,
+        TunnelSessionManager.statePath(
+          TunnelSessionManager.hostDir(root, hostB),
+        ),
+      );
+    },
+  );
+
+  test(
+    'switching to an unpaired Quark stops running node and returns null',
+    () async {
+      final manager = buildManager();
+      await manager.enroll(
+        controlUrl: controlA,
+        authKey: 'key-a',
+        upstream: upstreamA,
+        host: hostA,
+      );
+      expect(manager.running, isTrue);
+      stops = 0;
+
+      expect(await manager.proxyUrl(upstreamC, host: hostC), isNull);
+      expect(stops, 1);
+      expect(manager.running, isFalse);
+      expect(nativeRunning, isFalse);
+    },
+  );
+
+  test('warm with empty upstream stops whichever node is active', () async {
+    final manager = buildManager();
+    await manager.enroll(
+      controlUrl: controlA,
+      authKey: 'key-a',
+      upstream: upstreamA,
+      host: hostA,
+    );
+    stops = 0;
+
+    await manager.warm('');
+    expect(stops, 1);
+    expect(manager.running, isFalse);
+    expect(manager.activeHost, isNull);
+  });
+
+  test(
+    'forget(host) deletes only that Quark and leaves other Quarks intact',
+    () async {
+      final manager = buildManager();
+      await manager.enroll(
+        controlUrl: controlA,
+        authKey: 'key-a',
+        upstream: upstreamA,
+        host: hostA,
+      );
+      await manager.enroll(
+        controlUrl: controlB,
+        authKey: 'key-b',
+        upstream: upstreamB,
+        host: hostB,
+      );
+      stops = 0;
+
+      // Currently active is B, so forgetting A keeps B running and untouched.
+      await manager.forget(host: hostA);
+      expect(stops, 0);
+      expect(manager.running, isTrue);
+      expect(await TunnelSessionManager.hostDir(root, hostA).exists(), isFalse);
+      expect(await TunnelSessionManager.hostDir(root, hostB).exists(), isTrue);
+
+      // Forgetting B while B is running stops B and removes its directory.
+      await manager.forget(host: hostB);
+      expect(stops, 1);
+      expect(manager.running, isFalse);
+      expect(await TunnelSessionManager.hostDir(root, hostB).exists(), isFalse);
+    },
+  );
+
+  test('migrates legacy root state once to the matching upstream only', () async {
+    final legacyState = Directory('${root.path}/state');
+    await legacyState.create(recursive: true);
+    await File('${legacyState.path}/tailscaled.state').writeAsString('legacy');
+    await File('${root.path}/tunnel.json').writeAsString(
+      jsonEncode({
+        'controlUrl': controlA,
+        'hostname': 'phone-legacy',
+        'upstream': '$upstreamA/',
+      }),
+    );
+
+    final manager = buildManager();
+    // Checking Quark B first must NOT claim Quark A's legacy state.
+    expect(await manager.proxyUrl(upstreamB, host: hostB), isNull);
+    expect(starts, isEmpty);
+    expect(await legacyState.exists(), isTrue);
+
+    // Checking Quark A claims the legacy directory and removes it from root.
+    final proxy = await manager.proxyUrl(upstreamA, host: hostA);
+    expect(proxy, isNotNull);
+    expect(starts, hasLength(1));
+    expect(starts.single.hostname, 'phone-legacy');
+    expect(starts.single.controlUrl, controlA);
+    expect(await legacyState.exists(), isFalse);
+    expect(await File('${root.path}/tunnel.json').exists(), isFalse);
+    expect(
+      await File(
+        '${TunnelSessionManager.statePath(TunnelSessionManager.hostDir(root, hostA))}/tailscaled.state',
+      ).readAsString(),
+      'legacy',
+    );
+  });
+
+  test(
+    'resume restarts an unhealthy node in the active Quark stateDir',
+    () async {
+      final manager = buildManager();
+      await manager.enroll(
+        controlUrl: controlA,
+        authKey: 'key-a',
+        upstream: upstreamA,
+        host: hostA,
+      );
+      await manager.enroll(
+        controlUrl: controlB,
+        authKey: 'key-b',
+        upstream: upstreamB,
+        host: hostB,
+      );
+      starts.clear();
+      stops = 0;
+
+      probeHealthy = false;
+      await manager.resume();
+      expect(stops, 1);
+      expect(starts, hasLength(1));
+      expect(starts.single.controlUrl, controlB);
+      expect(starts.single.upstream, upstreamB);
+      expect(
+        starts.single.stateDir,
+        TunnelSessionManager.statePath(
+          TunnelSessionManager.hostDir(root, hostB),
+        ),
+      );
+    },
+  );
+}

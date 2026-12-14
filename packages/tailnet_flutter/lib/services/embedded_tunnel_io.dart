@@ -21,7 +21,6 @@ import 'dart:developer' as developer;
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
-import 'dart:math';
 
 import 'package:ffi/ffi.dart';
 import 'package:flutter/widgets.dart';
@@ -30,6 +29,7 @@ import 'package:tailnet_flutter/services/embedded_tunnel.dart'
     show tunnelHealthProbe;
 import 'package:tailnet_flutter/services/tunnel_path_log.dart';
 import 'package:tailnet_flutter/services/tunnel_resume.dart';
+import 'package:tailnet_flutter/services/tunnel_session.dart';
 import 'package:tailnet_flutter/services/tunnel_token_client.dart';
 
 @Native<
@@ -88,32 +88,30 @@ external Pointer<Utf8> _ping(int count);
 )
 external void _free(Pointer<Utf8> p);
 
-/// The saved enrollment. The auth key is not here: it is single-use, and the
-/// node state on disk is what a later start rejoins with.
-class _TunnelConfig {
-  _TunnelConfig({
-    required this.controlUrl,
-    required this.hostname,
-    required this.upstream,
-  });
-
-  String controlUrl;
-  String hostname;
-  String upstream;
-
-  Map<String, String> toJson() => {
-    'controlUrl': controlUrl,
-    'hostname': hostname,
-    'upstream': upstream,
-  };
-}
-
-Future<void> _tail = Future<void>.value();
-var _running = false;
-var _port = 0;
-_TunnelConfig? _config;
 var _watching = false;
 final _lifecycle = TunnelLifecycleObserver()..log = _log;
+final _session = TunnelSessionManager(
+  rootDir: _rootDir,
+  startNative: _startNative,
+  stopNative: _stopNative,
+  statusNative: _statusNative,
+  healthProbe: () => tunnelHealthProbe,
+  onStarted: (port, token, _) {
+    tunnelProxyCredentials = (port: port, token: token);
+    _startPathLog();
+  },
+  onStopped: () {
+    _stopPathLog();
+    tunnelProxyCredentials = null;
+  },
+  log: _log,
+  onWarmError: (error, stack) => developer.log(
+    'embedded tunnel did not start',
+    name: 'quark.tunnel',
+    error: error,
+    stackTrace: stack,
+  ),
+);
 
 /// How often a debug build logs the Quark's path and recent requests (#3883).
 const _pathLogInterval = Duration(seconds: 30);
@@ -131,13 +129,6 @@ void _log(String message) {
   }());
 }
 
-/// Runs [action] after whatever start, stop, or warm is already in flight.
-Future<T> _serialized<T>(Future<T> Function() action) {
-  final run = _tail.then((_) => action());
-  _tail = run.then((_) {}, onError: (Object _, StackTrace _) {});
-  return run;
-}
-
 bool get _mobile => Platform.isAndroid || Platform.isIOS;
 
 /// Whether this platform joins the tailnet. False on desktop and in tests.
@@ -152,7 +143,7 @@ Future<Map<String, dynamic>> tunnelStatusJson() async {
       'error': '',
     };
   }
-  return _serialized(_statusNative);
+  return _session.runSerialized(_statusNative);
 }
 
 Future<Map<String, dynamic>> tunnelPeerStatusJson() async {
@@ -217,174 +208,63 @@ void _stopPathLog() {
   _pathLogTimer = null;
 }
 
-Future<String?> tunnelProxyUrl(String upstream) {
+Future<String?> tunnelProxyUrl(String upstream, {String host = ''}) {
   if (!_mobile) return Future<String?>.value();
-  return _serialized(() async {
-    final root = await _rootDir();
-    if (!await _hasState(root)) return null;
-    final cfg = await _load(root);
-    if (upstream.isNotEmpty) {
-      cfg.upstream = upstream;
-      await _save(root, cfg);
-    }
-    if (!_running) {
-      final (port, _) = await _startNative(
-        stateDir: _statePath(root),
-        controlUrl: cfg.controlUrl,
-        authKey: '',
-        hostname: cfg.hostname,
-        upstream: cfg.upstream,
-      );
-      if (port < 0) return null;
-    }
-    return 'http://127.0.0.1:$_port';
-  });
+  return _session.proxyUrl(upstream, host: host);
 }
 
-Future<void> tunnelWarm(String upstream) {
+Future<void> tunnelWarm(String upstream, {String host = ''}) {
   if (!_mobile) return Future<void>.value();
-  return _serialized(() async {
-    try {
-      if (upstream.isEmpty) {
-        await _stopNative();
-        return;
-      }
-      final root = await _rootDir();
-      // The first key comes from tunnelEnroll. Until that has left state
-      // on disk there is nothing here to rejoin.
-      if (!await _hasState(root)) return;
-      final cfg = await _load(root);
-      cfg.upstream = upstream;
-      await _save(root, cfg);
-      if (!_running) {
-        await _startNative(
-          stateDir: _statePath(root),
-          controlUrl: cfg.controlUrl,
-          authKey: '',
-          hostname: cfg.hostname,
-          upstream: cfg.upstream,
-        );
-      }
-    } catch (error, stack) {
-      developer.log(
-        'embedded tunnel did not start',
-        name: 'quark.tunnel',
-        error: error,
-        stackTrace: stack,
-      );
-    }
-  });
+  return _session.warm(upstream, host: host);
 }
 
 Future<void> tunnelEnroll({
   required String controlUrl,
   required String authKey,
   required String upstream,
+  String host = '',
 }) {
   if (!_mobile) return Future<void>.value();
-  return _serialized(() async {
-    final root = await _rootDir();
-    final cfg = await _load(root);
-    cfg
-      ..controlUrl = controlUrl
-      ..upstream = upstream;
-    await _save(root, cfg);
-    // A node still running on a key the Quark rejected would turn this start
-    // away, so a new key always starts from a stopped node.
-    if (_running) await _stopNative();
-    final (port, error) = await _startNative(
-      stateDir: _statePath(root),
-      controlUrl: controlUrl,
-      authKey: authKey,
-      hostname: cfg.hostname,
-      upstream: upstream,
-    );
-    if (port < 0) throw StateError('embedded tunnel did not start: $error');
-  });
+  return _session.enroll(
+    controlUrl: controlUrl,
+    authKey: authKey,
+    upstream: upstream,
+    host: host,
+  );
 }
 
-Future<void> tunnelForget() {
+Future<void> tunnelForget({String host = ''}) {
   if (!_mobile) return Future<void>.value();
-  return _serialized(() async {
-    await _stopNative();
-    _config = null;
-    final root = await _rootDir();
-    await root.delete(recursive: true);
-  });
+  return _session.forget(host: host);
 }
 
 void tunnelWatch(void Function(Future<void> reconnected) onResume) {
   if (!_mobile) return;
-  _lifecycle.onReturn = () => onResume(_resume());
+  _lifecycle.onReturn = () => onResume(_session.resume());
   if (_watching) return;
   _watching = true;
   WidgetsBinding.instance.addObserver(_lifecycle);
 }
 
-/// Keeps the running node if it still answers, and restarts it otherwise.
-Future<void> _resume() => _serialized(() async {
-  final cfg = _config;
-  if (!_running || cfg == null) return;
-  await resumeTunnelNode(
-    port: _port,
-    status: _statusNative,
-    probe: tunnelHealthProbe,
-    log: _log,
-    restart: () async {
-      final root = await _rootDir();
-      await _stopNative();
-      await _startNative(
-        stateDir: _statePath(root),
-        controlUrl: cfg.controlUrl,
-        authKey: '',
-        hostname: cfg.hostname,
-        upstream: cfg.upstream,
-      );
-    },
-  );
-});
-
-Future<(int, String)> _startNative({
+Future<(int, String, String)> _startNative({
   required String stateDir,
   required String controlUrl,
   required String authKey,
   required String hostname,
   required String upstream,
-}) async {
-  _log('start');
-  final (port, error, token) = await Isolate.run(
-    () => _startBlocking(
-      stateDir: stateDir,
-      controlUrl: controlUrl,
-      authKey: authKey,
-      hostname: hostname,
-      upstream: upstream,
-    ),
-  );
-  if (port > 0) {
-    _port = port;
-    _running = true;
-    tunnelProxyCredentials = (port: port, token: token);
-    _config = _TunnelConfig(
-      controlUrl: controlUrl,
-      hostname: hostname,
-      upstream: upstream,
-    );
-    _startPathLog();
-  }
-  _log(port > 0 ? 'started on $port' : 'start failed: $error');
-  return (port, error);
-}
+  required bool allowAlreadyRunning,
+}) => Isolate.run(
+  () => _startBlocking(
+    stateDir: stateDir,
+    controlUrl: controlUrl,
+    authKey: authKey,
+    hostname: hostname,
+    upstream: upstream,
+    allowAlreadyRunning: allowAlreadyRunning,
+  ),
+);
 
-Future<void> _stopNative() async {
-  _log('stop');
-  _stopPathLog();
-  await Isolate.run(_stopBlocking);
-  _running = false;
-  _port = 0;
-  tunnelProxyCredentials = null;
-  _log('stopped');
-}
+Future<void> _stopNative() => Isolate.run(_stopBlocking);
 
 Future<Map<String, dynamic>> _statusNative() => Isolate.run(_statusBlocking);
 
@@ -396,6 +276,7 @@ Future<Map<String, dynamic>> _statusNative() => Isolate.run(_statusBlocking);
   required String authKey,
   required String hostname,
   required String upstream,
+  required bool allowAlreadyRunning,
 }) {
   final port = using((arena) {
     Pointer<Utf8> native(String value) => value.toNativeUtf8(allocator: arena);
@@ -408,14 +289,20 @@ Future<Map<String, dynamic>> _statusNative() => Isolate.run(_statusBlocking);
     );
   });
   if (port > 0) return (port, '', _readToken());
-  // A second start leaves the node running and returns -1. The status port
-  // is the one already listening; the error text is not always filled in.
   final status = _readStatus();
-  final existing = status['port'];
-  if (status['state'] == 'Running' && existing is int && existing > 0) {
-    return (existing, '', _readToken());
+  if (allowAlreadyRunning) {
+    // A second start leaves the node running and returns -1. The status port
+    // is the one already listening; the error text is not always filled in.
+    final existing = status['port'];
+    if (status['state'] == 'Running' && existing is int && existing > 0) {
+      return (existing, '', _readToken());
+    }
   }
-  return (port, status['error'] as String? ?? '', '');
+  final error = status['error'] as String? ?? '';
+  if (error.isEmpty && status['state'] == 'Running') {
+    return (port, 'node already running', '');
+  }
+  return (port, error, '');
 }
 
 String _readToken() {
@@ -449,47 +336,4 @@ Future<Directory> _rootDir() async {
   final dir = Directory('${support.path}/tsnet');
   await dir.create(recursive: true);
   return dir;
-}
-
-String _statePath(Directory root) => '${root.path}/state';
-
-Future<bool> _hasState(Directory root) async {
-  final state = Directory(_statePath(root));
-  if (!await state.exists()) return false;
-  await for (final _ in state.list()) {
-    return true;
-  }
-  return false;
-}
-
-Future<_TunnelConfig> _load(Directory root) async {
-  final file = File('${root.path}/tunnel.json');
-  if (!await file.exists()) {
-    return _TunnelConfig(controlUrl: '', hostname: _hostname(), upstream: '');
-  }
-  final json = jsonDecode(await file.readAsString());
-  if (json is! Map) {
-    return _TunnelConfig(controlUrl: '', hostname: _hostname(), upstream: '');
-  }
-  final hostname = json['hostname'] as String? ?? '';
-  return _TunnelConfig(
-    controlUrl: json['controlUrl'] as String? ?? '',
-    hostname: hostname.isEmpty ? _hostname() : hostname,
-    upstream: json['upstream'] as String? ?? '',
-  );
-}
-
-Future<void> _save(Directory root, _TunnelConfig cfg) async {
-  final file = File('${root.path}/tunnel.json');
-  await file.writeAsString(jsonEncode(cfg.toJson()));
-  _config = cfg;
-}
-
-String _hostname() {
-  final rand = Random.secure();
-  final hex = List.generate(
-    4,
-    (_) => rand.nextInt(256).toRadixString(16).padLeft(2, '0'),
-  ).join();
-  return 'phone-$hex';
 }

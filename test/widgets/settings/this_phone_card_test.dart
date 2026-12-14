@@ -31,8 +31,8 @@ void main() {
       activeHost: () =>
           HostEntry(name: 'Home', hostAddress: _lan, remoteAddress: _remote),
       saveRemoteAddress: (_, _) async {},
-      embeddedProxy: (_) async => null,
-      warmEmbeddedTunnel: (_) async {},
+      embeddedProxy: (_, {String host = ''}) async => null,
+      warmEmbeddedTunnel: (_, {String host = ''}) async {},
       watchEmbeddedTunnel: (_) {},
       pairDevice: () async {
         final failure = pairFailure;
@@ -54,6 +54,7 @@ void main() {
             required String controlUrl,
             required String authKey,
             required String upstream,
+            String host = '',
           }) async {},
       nodeStatus: () async => const TunnelStatus(state: 'Running'),
     );

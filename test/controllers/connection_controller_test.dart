@@ -50,9 +50,18 @@ void main() {
     Future<bool> Function(String address)? probe,
     bool autoDispose = true,
     Listenable? hostChanges,
-    Future<String?> Function(String upstream)? embeddedProxy,
+    Future<String?> Function(String upstream, {String host})? embeddedProxy,
     bool? hasOnDeviceNode,
-    Future<void> Function(String upstream)? warmEmbeddedTunnel,
+    Future<void> Function(String upstream, {String host})? warmEmbeddedTunnel,
+    Future<void> Function({String host})? forgetEmbeddedTunnel,
+    Future<void> Function({
+      required String controlUrl,
+      required String authKey,
+      required String upstream,
+      String host,
+    })?
+    enroll,
+    Future<PairedDevice> Function()? pairDevice,
     void Function(void Function(Future<void> reconnected) onResume)?
     watchEmbeddedTunnel,
   }) {
@@ -96,19 +105,23 @@ void main() {
       // The real tunnel is the phone. These tests inject the answer.
       // The test VM reports no on-device node, so the phone's fallback to
       // the private address opts in. A desktop test passes false (#3779).
-      embeddedProxy: embeddedProxy ?? (_) async => null,
+      embeddedProxy: embeddedProxy ?? (_, {String host = ''}) async => null,
       hasOnDeviceNode: hasOnDeviceNode ?? true,
       warmEmbeddedTunnel:
-          warmEmbeddedTunnel ?? (upstream) async => warmed.add(upstream),
-      forgetEmbeddedTunnel: () async => forgotten++,
+          warmEmbeddedTunnel ??
+          (upstream, {String host = ''}) async => warmed.add(upstream),
+      forgetEmbeddedTunnel:
+          forgetEmbeddedTunnel ?? ({String host = ''}) async => forgotten++,
       watchEmbeddedTunnel: watchEmbeddedTunnel ?? (_) {},
-      pairDevice: () async {
-        pairCalls++;
-        await pairGate?.future;
-        final failure = pairFailure;
-        if (failure != null) throw failure;
-        return paired;
-      },
+      pairDevice:
+          pairDevice ??
+          () async {
+            pairCalls++;
+            await pairGate?.future;
+            final failure = pairFailure;
+            if (failure != null) throw failure;
+            return paired;
+          },
       readPairing: (h) async => pairings[h],
       savePairing: (h, pairing) async => pairings[h] = pairing,
       clearPairing: (h) async => pairings.remove(h),
@@ -116,10 +129,12 @@ void main() {
       savePause: (h, pause) async => pauses[h] = pause,
       clearPause: (h) async => pauses.remove(h),
       enroll:
+          enroll ??
           ({
             required String controlUrl,
             required String authKey,
             required String upstream,
+            String host = '',
           }) async {
             final failure = enrollFailure;
             if (failure != null) throw failure;
@@ -201,7 +216,10 @@ void main() {
   test('probes a proxy a desktop node says it can reach', () async {
     const proxy = 'http://127.0.0.1:9';
     answering = {proxy};
-    final c = build(hasOnDeviceNode: false, embeddedProxy: (_) async => proxy);
+    final c = build(
+      hasOnDeviceNode: false,
+      embeddedProxy: (_, {String host = ''}) async => proxy,
+    );
     await c.check();
     expect(c.mode, ConnectionMode.remote);
     expect(c.baseUrl, proxy);
@@ -213,7 +231,7 @@ void main() {
     answering = {proxy};
     String? asked;
     final c = build(
-      embeddedProxy: (upstream) async {
+      embeddedProxy: (upstream, {String host = ''}) async {
         asked = upstream;
         return proxy;
       },
@@ -322,7 +340,8 @@ void main() {
       );
       final warmed = <String>[];
       final c = build(
-        warmEmbeddedTunnel: (upstream) async => warmed.add(upstream),
+        warmEmbeddedTunnel: (upstream, {String host = ''}) async =>
+            warmed.add(upstream),
       );
       await c.check();
       expect(saved, [(_lan, _remote)]);
@@ -334,7 +353,8 @@ void main() {
       status = const RemoteAccessStatus(enabled: false);
       final warmed = <String>[];
       final c = build(
-        warmEmbeddedTunnel: (upstream) async => warmed.add(upstream),
+        warmEmbeddedTunnel: (upstream, {String host = ''}) async =>
+            warmed.add(upstream),
       );
       await c.check();
       expect(saved, [(_lan, null)]);
@@ -351,7 +371,8 @@ void main() {
       );
       final warmed = <String>[];
       final c = build(
-        warmEmbeddedTunnel: (upstream) async => warmed.add(upstream),
+        warmEmbeddedTunnel: (upstream, {String host = ''}) async =>
+            warmed.add(upstream),
       );
       await c.check();
       expect(saved, isEmpty);
@@ -1094,5 +1115,131 @@ void main() {
       expect(c.mode, ConnectionMode.offline);
       expect(c.baseUrl, isNull);
     });
+  });
+
+  group('multiple Quarks (#3784)', () {
+    test(
+      'switching active Quark stops the running node before checking',
+      () async {
+        const cabin = 'https://cabin.local';
+        final events = <String>[];
+        answering = {_lan};
+        final hostChanges = ValueNotifier<String?>(_lan);
+        addTearDown(hostChanges.dispose);
+        final c = build(
+          hostChanges: hostChanges,
+          probe: (address) async {
+            events.add('probe:$address');
+            return answering.contains(address);
+          },
+          warmEmbeddedTunnel: (upstream, {String host = ''}) async {
+            events.add('warm:$host:$upstream');
+          },
+        );
+        c.start();
+        await pumpEventQueue();
+        expect(c.mode, ConnectionMode.local);
+
+        events.clear();
+        answering = {};
+        host = HostEntry(name: 'Cabin', hostAddress: cabin);
+        hostChanges.value = cabin;
+        await pumpEventQueue();
+
+        expect(events.first, 'warm::');
+        expect(events, contains('probe:$cabin'));
+        expect(c.mode, ConnectionMode.offline);
+      },
+    );
+
+    test(
+      'passes active Quark host to enroll, warm, proxy, and forget',
+      () async {
+        const cabin = 'https://cabin.local';
+        const cabinRemote = 'http://100.64.0.99:80';
+        const proxyHome = 'http://127.0.0.1:41001';
+        const proxyCabin = 'http://127.0.0.1:41002';
+
+        final enrollHosts = <(String host, String upstream)>[];
+        final warmCalls = <(String host, String upstream)>[];
+        final proxyCalls = <(String host, String upstream)>[];
+        final forgetHosts = <String>[];
+        var nextPair = paired;
+
+        final hostChanges = ValueNotifier<String?>(_lan);
+        addTearDown(hostChanges.dispose);
+        final c = build(
+          hostChanges: hostChanges,
+          pairDevice: () async => nextPair,
+          enroll:
+              ({
+                required String controlUrl,
+                required String authKey,
+                required String upstream,
+                String host = '',
+              }) async {
+                enrollHosts.add((host, upstream));
+              },
+          warmEmbeddedTunnel: (upstream, {String host = ''}) async {
+            warmCalls.add((host, upstream));
+          },
+          embeddedProxy: (upstream, {String host = ''}) async {
+            proxyCalls.add((host, upstream));
+            return host == cabin ? proxyCabin : proxyHome;
+          },
+          forgetEmbeddedTunnel: ({String host = ''}) async {
+            forgetHosts.add(host);
+          },
+        );
+
+        // Pair Home.
+        connectedAtHome();
+        host = HostEntry(name: 'Home', hostAddress: _lan);
+        c.start();
+        await pumpEventQueue();
+        expect(enrollHosts, [(_lan, _remote)]);
+        expect(warmCalls.last, (_lan, _remote));
+
+        // Pair Cabin.
+        nextPair = const PairedDevice(
+          authKey: 'cabin-key',
+          controlUrl: 'https://control-cabin.example',
+          quarkAddress: cabinRemote,
+        );
+        status = const RemoteAccessStatus(
+          enabled: true,
+          connected: true,
+          remoteUrl: cabinRemote,
+        );
+        answering = {cabin};
+        host = HostEntry(name: 'Cabin', hostAddress: cabin);
+        hostChanges.value = cabin;
+        await pumpEventQueue();
+        expect(enrollHosts, [(_lan, _remote), (cabin, cabinRemote)]);
+        expect(warmCalls.last, (cabin, cabinRemote));
+
+        // Leave home and reach Cabin through Cabin's proxy, then switch to Home.
+        answering = {proxyCabin, proxyHome};
+        await c.check();
+        expect(proxyCalls.last, (cabin, cabinRemote));
+        expect(c.baseUrl, proxyCabin);
+
+        host = HostEntry(
+          name: 'Home',
+          hostAddress: _lan,
+          remoteAddress: _remote,
+        );
+        hostChanges.value = _lan;
+        await pumpEventQueue();
+        expect(proxyCalls.last, (_lan, _remote));
+        expect(c.baseUrl, proxyHome);
+
+        // Forgetting Home only passes Home and preserves Cabin's pairing.
+        await c.forgetDevice();
+        expect(forgetHosts, [_lan]);
+        expect(pairings.containsKey(_lan), isFalse);
+        expect(pairings.containsKey(cabin), isTrue);
+      },
+    );
   });
 }

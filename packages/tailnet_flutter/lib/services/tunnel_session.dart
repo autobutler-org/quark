@@ -1,0 +1,476 @@
+/// Per-Quark persistence and lifecycle state for the embedded tailnet node
+/// (#3784).
+///
+/// Pairing credentials ([DevicePairingStore]) are already keyed by Quark
+/// hostAddress. Without matching isolation here, every Quark on the phone shared
+/// one tsnet state directory and one `tunnel.json`, so switching Quarks or
+/// enrolling a second one either overwrote the first Quark's node identity or
+/// kept dialing the first Quark's tailnet IP.
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:tailnet_flutter/services/tunnel_resume.dart';
+
+/// Saved enrollment for one Quark's tailnet node.
+///
+/// The auth key is not stored here: it is single-use, and the node state on
+/// disk is what a later start rejoins with.
+class TunnelConfig {
+  TunnelConfig({
+    required this.controlUrl,
+    required this.hostname,
+    required this.upstream,
+  });
+
+  String controlUrl;
+  String hostname;
+  String upstream;
+
+  Map<String, String> toJson() => {
+    'controlUrl': controlUrl,
+    'hostname': hostname,
+    'upstream': upstream,
+  };
+}
+
+/// Callback returning the proxy port, error text, and per-run proxy token.
+typedef StartNativeTunnel =
+    Future<(int, String, String)> Function({
+      required String stateDir,
+      required String controlUrl,
+      required String authKey,
+      required String hostname,
+      required String upstream,
+      required bool allowAlreadyRunning,
+    });
+
+/// Coordinates serialized access to per-Quark node directories and the single
+/// process-wide Go tsnet bridge.
+class TunnelSessionManager {
+  TunnelSessionManager({
+    required Future<Directory> Function() rootDir,
+    required StartNativeTunnel startNative,
+    required Future<void> Function() stopNative,
+    required Future<Map<String, dynamic>> Function() statusNative,
+    Future<bool> Function(String proxyUrl)? Function()? healthProbe,
+    void Function(int port, String token, TunnelConfig config)? onStarted,
+    void Function()? onStopped,
+    void Function(String message)? log,
+    void Function(Object error, StackTrace stack)? onWarmError,
+    String Function()? generateHostname,
+  }) : _rootDir = rootDir,
+       _startNative = startNative,
+       _stopNative = stopNative,
+       _statusNative = statusNative,
+       _healthProbe = healthProbe ?? (() => null),
+       _onStarted = onStarted,
+       _onStopped = onStopped,
+       _log = log,
+       _onWarmError = onWarmError,
+       _generateHostname = generateHostname ?? defaultHostname;
+
+  final Future<Directory> Function() _rootDir;
+  final StartNativeTunnel _startNative;
+  final Future<void> Function() _stopNative;
+  final Future<Map<String, dynamic>> Function() _statusNative;
+  final Future<bool> Function(String proxyUrl)? Function() _healthProbe;
+  final void Function(int port, String token, TunnelConfig config)? _onStarted;
+  final void Function()? _onStopped;
+  final void Function(String message)? _log;
+  final void Function(Object error, StackTrace stack)? _onWarmError;
+  final String Function() _generateHostname;
+
+  Future<void> _tail = Future<void>.value();
+  var _running = false;
+  var _port = 0;
+  String? _activeHost;
+  TunnelConfig? _config;
+
+  bool get running => _running;
+  int get port => _port;
+  String? get activeHost => _activeHost;
+  TunnelConfig? get config => _config;
+
+  /// Generates a random tailnet device hostname when enrolling a new node.
+  static String defaultHostname() {
+    final rand = Random.secure();
+    final hex = List.generate(
+      4,
+      (_) => rand.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join();
+    return 'phone-$hex';
+  }
+
+  /// Directory where state and `tunnel.json` live for [host].
+  ///
+  /// Non-empty hosts live under `hosts/<base64url(host)>` so they cannot
+  /// collide with legacy root-level `state/` + `tunnel.json` or with the
+  /// fallback `default/` bucket used when callers omit [host].
+  static Directory hostDir(Directory root, String host) {
+    if (host.isEmpty) {
+      return Directory('${root.path}/default');
+    }
+    final key = base64Url.encode(utf8.encode(host));
+    return Directory('${root.path}/hosts/$key');
+  }
+
+  /// Path to the tsnet state directory inside [dir].
+  static String statePath(Directory dir) => '${dir.path}/state';
+
+  Future<T> _serialized<T>(Future<T> Function() action) {
+    final next = _tail.then((_) => action());
+    // Keep the queue alive even if a call throws, while surfacing the error on
+    // the returned future.
+    _tail = next.then<void>((_) {}, onError: (_) {});
+    return next;
+  }
+
+  /// Serializes [action] after pending lifecycle calls.
+  Future<T> runSerialized<T>(Future<T> Function() action) =>
+      _serialized(action);
+
+  /// Returns the loopback proxy URL for [host], starting its stored node if
+  /// needed, or null when [host] has no saved node state on disk.
+  Future<String?> proxyUrl(String upstream, {String host = ''}) {
+    return _serialized(() async {
+      if (_running && _activeHost != host) {
+        await _stop();
+      }
+      final root = await _rootDir();
+      final dir = hostDir(root, host);
+      await _migrateLegacyIfNeeded(root, dir, upstream: upstream, host: host);
+      if (!await _hasState(dir)) return null;
+      await dir.create(recursive: true);
+      final cfg = await _load(dir);
+      final configFile = _configFile(dir);
+      if ((upstream.isNotEmpty && cfg.upstream != upstream) ||
+          !await configFile.exists()) {
+        if (_running && cfg.upstream != upstream) {
+          await _stop();
+        }
+        if (upstream.isNotEmpty) {
+          cfg.upstream = upstream;
+        }
+        await _save(dir, cfg);
+      }
+      if (!_running) {
+        final (port, _) = await _start(
+          host: host,
+          stateDir: statePath(dir),
+          config: cfg,
+          authKey: '',
+          allowAlreadyRunning: true,
+        );
+        if (port <= 0) return null;
+      }
+      return 'http://127.0.0.1:$_port';
+    });
+  }
+
+  /// Pre-warms the stored node for [host], or stops whichever node is running
+  /// when [upstream] is empty.
+  Future<void> warm(String upstream, {String host = ''}) {
+    return _serialized(() async {
+      try {
+        if (upstream.isEmpty) {
+          await _stop();
+          return;
+        }
+        if (_running && _activeHost != host) {
+          await _stop();
+        }
+        final root = await _rootDir();
+        final dir = hostDir(root, host);
+        await _migrateLegacyIfNeeded(root, dir, upstream: upstream, host: host);
+        // The first key comes from enroll. Until that has left state on disk
+        // there is nothing here to rejoin.
+        if (!await _hasState(dir)) return;
+        await dir.create(recursive: true);
+        final cfg = await _load(dir);
+        final configFile = _configFile(dir);
+        if (cfg.upstream != upstream || !await configFile.exists()) {
+          if (_running && cfg.upstream != upstream) {
+            await _stop();
+          }
+          cfg.upstream = upstream;
+          await _save(dir, cfg);
+        }
+        if (!_running) {
+          await _start(
+            host: host,
+            stateDir: statePath(dir),
+            config: cfg,
+            authKey: '',
+            allowAlreadyRunning: true,
+          );
+        }
+      } catch (error, stack) {
+        _onWarmError?.call(error, stack);
+      }
+    });
+  }
+
+  /// Enrolls [host] with a fresh single-use [authKey] and starts its proxy.
+  ///
+  /// Any running node is stopped first. If starting still fails (including
+  /// when the bridge reports a node is already running), this throws without
+  /// overwriting an existing `tunnel.json` in [host]'s directory.
+  Future<void> enroll({
+    required String controlUrl,
+    required String authKey,
+    required String upstream,
+    String host = '',
+  }) {
+    return _serialized(() async {
+      final root = await _rootDir();
+      final dir = hostDir(root, host);
+      await dir.create(recursive: true);
+      final existing = await _load(dir);
+      final next = TunnelConfig(
+        controlUrl: controlUrl,
+        hostname: existing.hostname,
+        upstream: upstream,
+      );
+      if (_running) await _stop();
+      final (port, error) = await _start(
+        host: host,
+        stateDir: statePath(dir),
+        config: next,
+        authKey: authKey,
+        allowAlreadyRunning: false,
+      );
+      if (port <= 0) {
+        throw StateError('embedded tunnel did not start: $error');
+      }
+      await _save(dir, next);
+      await _discardMatchingLegacy(root, upstream: upstream, host: host);
+    });
+  }
+
+  /// Stops and deletes the node state for [host], or wipes all state under
+  /// `rootDir` when [host] is empty.
+  Future<void> forget({String host = ''}) {
+    return _serialized(() async {
+      if (host.isEmpty) {
+        await _stop();
+        final root = await _rootDir();
+        if (await root.exists()) {
+          await root.delete(recursive: true);
+        }
+        return;
+      }
+      if (_running && (_activeHost == host || _activeHost == null)) {
+        await _stop();
+      }
+      final root = await _rootDir();
+      final dir = hostDir(root, host);
+      if (await dir.exists()) {
+        await dir.delete(recursive: true);
+      }
+    });
+  }
+
+  /// Keeps the running node if its proxy still answers, or restarts it inside
+  /// the active Quark's state directory.
+  Future<void> resume() => _serialized(() async {
+    final cfg = _config;
+    final host = _activeHost;
+    if (!_running || cfg == null || host == null) return;
+    await resumeTunnelNode(
+      port: _port,
+      status: _statusNative,
+      probe: _healthProbe(),
+      log: _log,
+      restart: () async {
+        final root = await _rootDir();
+        final dir = hostDir(root, host);
+        await _stop();
+        await _start(
+          host: host,
+          stateDir: statePath(dir),
+          config: cfg,
+          authKey: '',
+          allowAlreadyRunning: true,
+        );
+      },
+    );
+  });
+
+  Future<(int, String)> _start({
+    required String host,
+    required String stateDir,
+    required TunnelConfig config,
+    required String authKey,
+    required bool allowAlreadyRunning,
+  }) async {
+    _log?.call('start');
+    await Directory(stateDir).create(recursive: true);
+    final (port, error, token) = await _startNative(
+      stateDir: stateDir,
+      controlUrl: config.controlUrl,
+      authKey: authKey,
+      hostname: config.hostname,
+      upstream: config.upstream,
+      allowAlreadyRunning: allowAlreadyRunning,
+    );
+    if (port > 0) {
+      _port = port;
+      _running = true;
+      _activeHost = host;
+      _config = config;
+      _onStarted?.call(port, token, config);
+    }
+    _log?.call(port > 0 ? 'started on $port' : 'start failed: $error');
+    return (port, error);
+  }
+
+  Future<void> _stop() async {
+    _log?.call('stop');
+    _onStopped?.call();
+    await _stopNative();
+    _running = false;
+    _port = 0;
+    _activeHost = null;
+    _config = null;
+    _log?.call('stopped');
+  }
+
+  Future<bool> _hasState(Directory dir) async {
+    final state = Directory(statePath(dir));
+    if (!await state.exists()) return false;
+    await for (final _ in state.list()) {
+      return true;
+    }
+    return false;
+  }
+
+  File _configFile(Directory dir) => File('${dir.path}/tunnel.json');
+
+  Future<TunnelConfig?> _tryLoadExisting(Directory dir) async {
+    final file = _configFile(dir);
+    if (!await file.exists()) return null;
+    try {
+      final json = jsonDecode(await file.readAsString());
+      if (json is! Map) return null;
+      final hostname = json['hostname'] as String? ?? '';
+      return TunnelConfig(
+        controlUrl: json['controlUrl'] as String? ?? '',
+        hostname: hostname.isEmpty ? _generateHostname() : hostname,
+        upstream: json['upstream'] as String? ?? '',
+      );
+    } on FormatException {
+      return null;
+    }
+  }
+
+  Future<TunnelConfig> _load(Directory dir) async {
+    final existing = await _tryLoadExisting(dir);
+    if (existing != null) return existing;
+    return TunnelConfig(
+      controlUrl: '',
+      hostname: _generateHostname(),
+      upstream: '',
+    );
+  }
+
+  Future<void> _save(Directory dir, TunnelConfig cfg) async {
+    await dir.create(recursive: true);
+    await _configFile(dir).writeAsString(jsonEncode(cfg.toJson()));
+    if (_running) {
+      _config = cfg;
+    }
+  }
+
+  Future<void> _migrateLegacyIfNeeded(
+    Directory root,
+    Directory targetDir, {
+    required String upstream,
+    required String host,
+  }) async {
+    if (host.isEmpty || upstream.isEmpty) return;
+    if (await _hasState(targetDir)) return;
+    if (!await _hasState(root)) return;
+    final legacyCfg = await _tryLoadExisting(root);
+    if (legacyCfg == null) return;
+    if (!_sameUpstream(legacyCfg.upstream, upstream)) return;
+
+    await targetDir.create(recursive: true);
+    final legacyState = Directory(statePath(root));
+    final targetState = Directory(statePath(targetDir));
+    if (await targetState.exists()) {
+      await targetState.delete(recursive: true);
+    }
+    await _moveDirectory(legacyState, targetState);
+
+    final legacyConfig = _configFile(root);
+    if (await legacyConfig.exists()) {
+      await _moveFile(legacyConfig, _configFile(targetDir));
+    }
+    _log?.call('migrated legacy state');
+  }
+
+  Future<void> _discardMatchingLegacy(
+    Directory root, {
+    required String upstream,
+    required String host,
+  }) async {
+    if (host.isEmpty || upstream.isEmpty) return;
+    final legacyCfg = await _tryLoadExisting(root);
+    if (legacyCfg == null || !_sameUpstream(legacyCfg.upstream, upstream)) {
+      return;
+    }
+    final legacyState = Directory(statePath(root));
+    if (await legacyState.exists()) {
+      await legacyState.delete(recursive: true);
+    }
+    final legacyConfig = _configFile(root);
+    if (await legacyConfig.exists()) {
+      await legacyConfig.delete();
+    }
+  }
+
+  static bool _sameUpstream(String a, String b) {
+    String normalize(String value) =>
+        value.trim().replaceFirst(RegExp(r'/+$'), '');
+    final na = normalize(a);
+    final nb = normalize(b);
+    return na.isNotEmpty && na == nb;
+  }
+
+  static Future<void> _moveDirectory(Directory from, Directory to) async {
+    try {
+      await from.rename(to.path);
+    } on FileSystemException {
+      await _copyDirectory(from, to);
+      await from.delete(recursive: true);
+    }
+  }
+
+  static Future<void> _copyDirectory(Directory from, Directory to) async {
+    await to.create(recursive: true);
+    await for (final entity in from.list(recursive: false)) {
+      final name = entity.uri.pathSegments
+          .where((segment) => segment.isNotEmpty)
+          .last;
+      final destPath = '${to.path}/$name';
+      if (entity is File) {
+        await entity.copy(destPath);
+      } else if (entity is Directory) {
+        await _copyDirectory(entity, Directory(destPath));
+      }
+    }
+  }
+
+  static Future<void> _moveFile(File from, File to) async {
+    try {
+      await from.rename(to.path);
+    } on FileSystemException {
+      await from.copy(to.path);
+      await from.delete();
+    }
+  }
+}

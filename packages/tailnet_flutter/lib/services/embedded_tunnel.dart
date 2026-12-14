@@ -126,21 +126,23 @@ abstract final class EmbeddedTunnel {
       impl.tunnelPingJson(count);
 
   /// The proxy URL in front of [upstream], or null when this platform has no
-  /// node or the phone has not paired yet.
+  /// node or the phone has not paired with [host] yet.
   ///
   /// [ConnectionController] probes this instead of the Quark's tailnet address.
-  static Future<String?> proxyUrl(String upstream) =>
-      impl.tunnelProxyUrl(upstream);
+  static Future<String?> proxyUrl(String upstream, {String host = ''}) =>
+      impl.tunnelProxyUrl(upstream, host: host);
 
-  /// Starts the proxy for a node that already has state on disk.
+  /// Starts the proxy for a node that already has state on disk for [host].
   ///
   /// Called while the phone can still reach the Quark at home. An empty
-  /// [upstream] stops a running node: remote access is off, or this phone
-  /// has paused it. The first enrollment is [enroll]. This does not ask the
-  /// Quark for a key.
-  static Future<void> warm(String upstream) => impl.tunnelWarm(upstream);
+  /// [upstream] stops the running node: remote access is off, this phone
+  /// has paused it, or the active Quark changed. The first enrollment is
+  /// [enroll]. This does not ask the Quark for a key.
+  static Future<void> warm(String upstream, {String host = ''}) =>
+      impl.tunnelWarm(upstream, host: host);
 
-  /// Joins the tailnet with a freshly issued key and starts the proxy.
+  /// Joins the tailnet for [host] with a freshly issued key and starts the
+  /// proxy.
   ///
   /// [authKey] is single-use. Later starts go through [warm] with an empty
   /// key and the state this call leaves on disk. A node already running is
@@ -150,18 +152,22 @@ abstract final class EmbeddedTunnel {
     required String controlUrl,
     required String authKey,
     required String upstream,
+    String host = '',
   }) => impl.tunnelEnroll(
     controlUrl: controlUrl,
     authKey: authKey,
     upstream: upstream,
+    host: host,
   );
 
-  /// Stops the node and deletes its state, so nothing on this phone can
-  /// rejoin the tailnet until a fresh key is enrolled (#3785).
+  /// Stops the node and deletes its state for [host] (or all state when [host]
+  /// is empty), so nothing on this phone can rejoin that tailnet until a fresh
+  /// key is enrolled (#3785).
   ///
   /// Signing out calls this, so the next person to sign in on the phone does
   /// not inherit the last one's node.
-  static Future<void> forget() => impl.tunnelForget();
+  static Future<void> forget({String host = ''}) =>
+      impl.tunnelForget(host: host);
 
   /// Checks the node when the app comes back from the background (#3882).
   ///
