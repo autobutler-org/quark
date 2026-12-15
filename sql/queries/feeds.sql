@@ -43,6 +43,33 @@ INSERT INTO feeds (
 RETURNING
     *;
 
+-- CreateFeedScheduled stores an imported subscription with an explicit initial
+-- next_fetch_at schedule while leaving last_fetched_at NULL so its first poll
+-- is treated as FirstSync (#3718). A duplicate (user_id, url) is a unique
+-- violation.
+-- name: CreateFeedScheduled :one
+INSERT INTO feeds (
+    user_id,
+    url,
+    title,
+    name,
+    site_link,
+    icon,
+    folder,
+    next_fetch_at
+) VALUES (
+    sqlc.arg(user_id),
+    sqlc.arg(url),
+    sqlc.arg(title),
+    sqlc.arg(name),
+    sqlc.arg(site_link),
+    sqlc.arg(icon),
+    sqlc.arg(folder),
+    CAST(sqlc.narg(next_fetch_at) AS TIMESTAMPTZ)
+)
+RETURNING
+    *;
+
 -- UpdateFeed renames one of an account's subscriptions or moves it to another
 -- folder. Another account's id updates nothing and returns no row. The feed
 -- URL is not changed here.

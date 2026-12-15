@@ -31,6 +31,9 @@ class FeedLibraryPane extends StatelessWidget {
     required this.onToggleImagePolicy,
     required this.onUnsubscribeFeed,
     required this.onSubscribe,
+    required this.onImportOpml,
+    required this.onExportOpml,
+    this.isExportingOpml = false,
     super.key,
   });
 
@@ -87,6 +90,15 @@ class FeedLibraryPane extends StatelessWidget {
 
   /// Opens the Add Subscription dialog.
   final VoidCallback onSubscribe;
+
+  /// Opens the OPML import dialog.
+  final VoidCallback onImportOpml;
+
+  /// Triggers exporting subscriptions as OPML 2.0.
+  final VoidCallback onExportOpml;
+
+  /// Whether an OPML export is currently in progress.
+  final bool isExportingOpml;
 
   @override
   Widget build(BuildContext context) {
@@ -206,6 +218,25 @@ class FeedLibraryPane extends StatelessWidget {
                       ),
                     ),
                   ),
+                  QuarkMenuButton(
+                    key: const ValueKey('feeds_opml_menu'),
+                    tooltip: 'Import or export OPML',
+                    entries: [
+                      QuarkMenuEntry(
+                        key: const ValueKey('feeds_import_opml'),
+                        label: 'Import OPML…',
+                        icon: QuarkIcons.import_file,
+                        onSelected: onImportOpml,
+                      ),
+                      QuarkMenuEntry(
+                        key: const ValueKey('feeds_export_opml'),
+                        label: 'Export OPML',
+                        icon: QuarkIcons.download_outlined,
+                        busy: isExportingOpml,
+                        onSelected: isExportingOpml ? null : onExportOpml,
+                      ),
+                    ],
+                  ),
                 ],
               ),
             ),
@@ -227,11 +258,35 @@ class FeedLibraryPane extends StatelessWidget {
                         color: tokens.secondaryForeground,
                       ),
                     ),
-                    FilledButton.icon(
-                      key: const ValueKey('feed_empty_subscribe'),
-                      onPressed: onSubscribe,
-                      icon: const Icon(QuarkIcons.add, size: 18),
-                      label: const Text('Subscribe'),
+                    Wrap(
+                      spacing: tokens.spacingSm,
+                      runSpacing: tokens.spacingSm,
+                      children: [
+                        FilledButton.icon(
+                          key: const ValueKey('feed_empty_subscribe'),
+                          onPressed: onSubscribe,
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(
+                              kMinInteractiveDimension,
+                              kMinInteractiveDimension,
+                            ),
+                          ),
+                          icon: const Icon(QuarkIcons.add, size: 18),
+                          label: const Text('Subscribe'),
+                        ),
+                        OutlinedButton.icon(
+                          key: const ValueKey('feed_empty_import_opml'),
+                          onPressed: onImportOpml,
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(
+                              kMinInteractiveDimension,
+                              kMinInteractiveDimension,
+                            ),
+                          ),
+                          icon: const Icon(QuarkIcons.import_file, size: 18),
+                          label: const Text('Import OPML'),
+                        ),
+                      ],
                     ),
                   ],
                 ),

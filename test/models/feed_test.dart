@@ -244,4 +244,91 @@ void main() {
       expect(evt.unreadCounts, {4: 0, 7: 3});
     });
   });
+
+  group('OPML preview and import models (#3718)', () {
+    test(
+      'parses statuses, defaults unknown status to failed, and round-trips item JSON',
+      () {
+        expect(OpmlImportItemStatus.fromApi('add'), OpmlImportItemStatus.add);
+        expect(
+          OpmlImportItemStatus.fromApi('added'),
+          OpmlImportItemStatus.added,
+        );
+        expect(
+          OpmlImportItemStatus.fromApi('duplicate'),
+          OpmlImportItemStatus.duplicate,
+        );
+        expect(
+          OpmlImportItemStatus.fromApi('failed'),
+          OpmlImportItemStatus.failed,
+        );
+        expect(
+          OpmlImportItemStatus.fromApi('unknown'),
+          OpmlImportItemStatus.failed,
+        );
+
+        final item = OpmlImportItem.fromJson({
+          'title': 'Go Blog',
+          'url': 'https://go.dev/blog/feed.atom',
+          'folder': 'Engineering/Go',
+          'siteLink': 'https://go.dev/blog',
+          'status': 'added',
+          'feedId': 19,
+        });
+        expect(item.displayTitle, 'Go Blog');
+        expect(item.feedId, 19);
+        expect(OpmlImportItem.fromJson(item.toJson()), item);
+
+        const fallbackTitle = OpmlImportItem(
+          url: 'https://feeds.example/rss.xml',
+          status: OpmlImportItemStatus.add,
+        );
+        expect(fallbackTitle.displayTitle, 'https://feeds.example/rss.xml');
+
+        final preview = OpmlPreviewResult.fromJson({
+          'total': 3,
+          'toAdd': 1,
+          'duplicates': 1,
+          'failed': 1,
+          'items': [
+            {
+              'title': 'New Feed',
+              'url': 'https://feeds.example/new.xml',
+              'folder': 'News',
+              'status': 'add',
+            },
+            {
+              'title': 'Dup Feed',
+              'url': 'https://feeds.example/dup.xml',
+              'folder': '',
+              'status': 'duplicate',
+              'reason': 'already subscribed',
+            },
+            {
+              'title': 'Private Feed',
+              'url': 'http://127.0.0.1/feed.xml',
+              'folder': '',
+              'status': 'failed',
+              'reason': 'that address is not allowed',
+            },
+          ],
+        });
+        expect(preview.total, 3);
+        expect(preview.toAdd, 1);
+        expect(preview.duplicates, 1);
+        expect(preview.failed, 1);
+        expect(preview.items[2].status, OpmlImportItemStatus.failed);
+
+        final imported = OpmlImportResult.fromJson({
+          'total': 2,
+          'added': 1,
+          'duplicates': 1,
+          'failed': 0,
+          'items': [item.toJson()],
+        });
+        expect(imported.added, 1);
+        expect(imported.items.single.feedId, 19);
+      },
+    );
+  });
 }

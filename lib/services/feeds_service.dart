@@ -259,6 +259,46 @@ class FeedsService with AuthenticatedService {
     return (decoded['markedCount'] as num?)?.toInt() ?? 0;
   }
 
+  /// Exports all subscriptions owned by the signed-in account as an OPML 2.0
+  /// XML document (#3718).
+  ///
+  /// api: GET /api/v0/feeds/opml
+  static Future<Uint8List> exportOpml() async {
+    final response = await instance.authenticatedGet(_uri('/opml'));
+    _check(response, 'export subscriptions');
+    return response.bodyBytes;
+  }
+
+  /// Previews an OPML subscription import without mutating the database (#3718).
+  ///
+  /// api: POST /api/v0/feeds/opml/preview
+  static Future<OpmlPreviewResult> previewOpmlImport(Uint8List bytes) async {
+    final response = await instance.authenticatedPost(
+      _uri('/opml/preview'),
+      headers: const {'Content-Type': 'text/x-opml'},
+      body: bytes,
+    );
+    _check(response, 'preview OPML import');
+    return OpmlPreviewResult.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  /// Imports feed subscriptions from an OPML 1.0/2.0 document (#3718).
+  ///
+  /// api: POST /api/v0/feeds/opml/import
+  static Future<OpmlImportResult> importOpml(Uint8List bytes) async {
+    final response = await instance.authenticatedPost(
+      _uri('/opml/import'),
+      headers: const {'Content-Type': 'text/x-opml'},
+      body: bytes,
+    );
+    _check(response, 'import OPML subscriptions');
+    return OpmlImportResult.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
+
   /// api: none
   static Uri _uri([String suffix = '']) =>
       apiBaseUri.resolve('/api/v0/feeds$suffix');

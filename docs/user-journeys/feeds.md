@@ -57,3 +57,15 @@ Quark's authenticated SSRF-safe proxy (`GET /api/v0/feeds/entries/{id}/images/{k
 - **Preconditions:** An article has a valid `http`/`https` source URL, or the user wants to rename, move folders, or unsubscribe.
 - **Trigger:** Tap **Open original** in the article header/footer, or open a feed's menu for **Sync now**, **Rename / Move folder**, or **Unsubscribe**.
 - **Outcome:** **Open original** launches the canonical URL externally via `url_launcher`; edit updates label/folder metadata; unsubscribe asks for confirmation via `ConfirmDeleteDialog` before deleting the subscription.
+
+## JN-FD-009 — Import subscriptions from an OPML file
+
+- **Preconditions:** User is on `/feeds` and has an OPML 1.0 or 2.0 `.opml` / `.xml` subscription export (for example from Feedly, Inoreader, NewsBlur, or Reeder).
+- **Trigger:** Choose **Import OPML…** from the **SUBSCRIPTIONS** menu (`feeds_opml_menu`) or the empty-library **Import OPML** button, pick the OPML file, inspect the folder-grouped preview, and confirm **Import**.
+- **Outcome:** Quark parses nested `<outline>` folders (`Parent/Child`), validates every `xmlUrl` and optional `htmlUrl` against SSRF rules, flags duplicates against existing subscriptions and earlier file entries, shows counts and per-item reasons before saving anything, and inserts valid subscriptions with staggered `next_fetch_at` schedules and `last_fetched_at = NULL` (`FirstSync: true` on initial poll). Partial failures are reported cleanly without aborting valid subscriptions.
+
+## JN-FD-010 — Export subscriptions as OPML 2.0
+
+- **Preconditions:** User is signed in on `/feeds`.
+- **Trigger:** Open the **SUBSCRIPTIONS** menu (`feeds_opml_menu`) and choose **Export OPML**.
+- **Outcome:** Quark streams an OPML 2.0 XML file (`quark-feeds.opml`) scoped solely to the caller's subscriptions, grouping feeds assigned to a folder inside folder `<outline>` elements and leaving unfiled feeds at top level, served with `Cache-Control: private, no-store` and saved via the platform save/download dialog.

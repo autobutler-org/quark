@@ -287,4 +287,90 @@ void main() {
       );
     },
   );
+
+  test(
+    'exports OPML bytes, previews OPML import, imports OPML, and maps errors',
+    () async {
+      const sampleXml = '<opml version="2.0"><body/></opml>';
+      resetSharedHttpClient();
+      sharedHttpClientFactory = () => MockClient((request) async {
+        requests.add(request);
+        return http.Response.bytes(
+          utf8.encode(sampleXml),
+          200,
+          headers: const {'content-type': 'text/x-opml; charset=utf-8'},
+        );
+      });
+
+      final exported = await FeedsService.exportOpml();
+      expect(requests.last.method, 'GET');
+      expect(requests.last.url.path, '/api/v0/feeds/opml');
+      expect(utf8.decode(exported), sampleXml);
+
+      mockRespond(200, {
+        'total': 2,
+        'toAdd': 1,
+        'duplicates': 1,
+        'failed': 0,
+        'items': [
+          {
+            'title': 'Alpha',
+            'url': 'https://feeds.example/alpha.xml',
+            'folder': 'Tech',
+            'status': 'add',
+          },
+          {
+            'title': 'Existing',
+            'url': 'https://feeds.example/existing.xml',
+            'folder': '',
+            'status': 'duplicate',
+            'reason': 'already subscribed',
+          },
+        ],
+      });
+      final preview = await FeedsService.previewOpmlImport(
+        utf8.encode(sampleXml),
+      );
+      expect(requests.last.method, 'POST');
+      expect(requests.last.url.path, '/api/v0/feeds/opml/preview');
+      expect(requests.last.headers['Content-Type'], startsWith('text/x-opml'));
+      expect(preview.toAdd, 1);
+      expect(preview.duplicates, 1);
+
+      mockRespond(200, {
+        'total': 2,
+        'added': 1,
+        'duplicates': 0,
+        'failed': 1,
+        'items': [
+          {
+            'title': 'Alpha',
+            'url': 'https://feeds.example/alpha.xml',
+            'folder': 'Tech',
+            'status': 'added',
+            'feedId': 42,
+          },
+          {
+            'title': 'Bad',
+            'url': 'http://127.0.0.1/feed.xml',
+            'folder': '',
+            'status': 'failed',
+            'reason': 'that address is not allowed',
+          },
+        ],
+      });
+      final imported = await FeedsService.importOpml(utf8.encode(sampleXml));
+      expect(requests.last.method, 'POST');
+      expect(requests.last.url.path, '/api/v0/feeds/opml/import');
+      expect(imported.added, 1);
+      expect(imported.failed, 1);
+      expect(imported.items.first.feedId, 42);
+
+      mockRespond(400, {'error': 'the file is not a valid OPML document'});
+      await expectLater(
+        FeedsService.previewOpmlImport(utf8.encode('bad')),
+        throwsA(isA<MessageException>()),
+      );
+    },
+  );
 }

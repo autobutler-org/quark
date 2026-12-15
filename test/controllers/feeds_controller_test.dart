@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -26,9 +27,14 @@ void main() {
   late int syncAllCalls;
   late List<int> syncFeedCalls;
   late List<({int? feedId, String? folder, DateTime? before})> markAllCalls;
+  late int refreshCount;
+  Uint8List? exportedOpmlBytes;
+  OpmlPreviewResult? previewResult;
+  OpmlImportResult? importResult;
 
   FeedStateController buildState() => FeedStateController(
     listFeeds: () async {
+      refreshCount++;
       if (refreshError != null) throw refreshError!;
       return serverFeeds;
     },
@@ -149,6 +155,25 @@ void main() {
       return FeedSyncSummary(feedId: id);
     },
     fetchEntryImage: (entryId, key) async => Uint8List.fromList([1, 2, 3]),
+    exportOpml: () async =>
+        exportedOpmlBytes ?? Uint8List.fromList(utf8.encode('<opml/>')),
+    previewOpmlImport: (bytes) async =>
+        previewResult ?? const OpmlPreviewResult(),
+    importOpml: (bytes) async {
+      final res = importResult ?? const OpmlImportResult();
+      if (res.added > 0) {
+        serverFeeds = [
+          ...serverFeeds,
+          const FeedSubscription(
+            id: 200,
+            url: 'https://imported.example/rss.xml',
+            title: 'Imported Feed',
+            folder: 'Imported',
+          ),
+        ];
+      }
+      return res;
+    },
     events: events.stream,
   );
 
@@ -164,6 +189,10 @@ void main() {
     syncAllCalls = 0;
     syncFeedCalls = [];
     markAllCalls = [];
+    refreshCount = 0;
+    exportedOpmlBytes = null;
+    previewResult = null;
+    importResult = null;
 
     serverFeeds = [
       const FeedSubscription(
@@ -336,6 +365,66 @@ void main() {
       await controller.unsubscribeFeed(99);
       expect(controller.feedById(99), isNull);
       expect(controller.selection, const FeedSelection.allUnread());
+
+      controller.dispose();
+      state.dispose();
+    },
+  );
+
+  test(
+    'exports OPML, previews OPML without refreshing, and refreshes only when import adds feeds',
+    () async {
+      final state = buildState();
+      final cache = FeedOfflineCache(scope: () => currentScope);
+      final controller = buildController(state, cache);
+      await controller.refresh();
+      final initialRefreshes = refreshCount;
+
+      exportedOpmlBytes = Uint8List.fromList(
+        utf8.encode('<opml version="2.0"><body/></opml>'),
+      );
+      final bytes = await controller.exportSubscriptionsOpml();
+      expect(utf8.decode(bytes), '<opml version="2.0"><body/></opml>');
+      expect(controller.isExportingOpml, isFalse);
+
+      previewResult = const OpmlPreviewResult(
+        total: 1,
+        toAdd: 1,
+        items: [
+          OpmlImportItem(
+            title: 'Imported Feed',
+            url: 'https://imported.example/rss.xml',
+            folder: 'Imported',
+            status: OpmlImportItemStatus.add,
+          ),
+        ],
+      );
+      final prev = await controller.previewOpml(bytes);
+      expect(prev.toAdd, 1);
+      expect(refreshCount, initialRefreshes);
+
+      importResult = const OpmlImportResult(total: 1, duplicates: 1);
+      final zeroAdded = await controller.importOpmlSubscriptions(bytes);
+      expect(zeroAdded.added, 0);
+      expect(refreshCount, initialRefreshes);
+
+      importResult = const OpmlImportResult(
+        total: 1,
+        added: 1,
+        items: [
+          OpmlImportItem(
+            title: 'Imported Feed',
+            url: 'https://imported.example/rss.xml',
+            folder: 'Imported',
+            status: OpmlImportItemStatus.added,
+            feedId: 200,
+          ),
+        ],
+      );
+      final addedRes = await controller.importOpmlSubscriptions(bytes);
+      expect(addedRes.added, 1);
+      expect(refreshCount, initialRefreshes + 1);
+      expect(controller.feedById(200)?.folder, 'Imported');
 
       controller.dispose();
       state.dispose();

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -14,6 +15,7 @@ import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/feed_offline_cache.dart';
 import 'package:quark/services/feeds_service.dart';
+import 'package:quark/widgets/feeds/feed_opml_import_dialog.dart';
 import 'package:quark/widgets/feeds/feed_proxied_image.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -42,6 +44,11 @@ void main() {
   late List<({int? feedId, String? folder})> markAllCalls;
   late List<({int entryId, bool? read, bool? starred})> stateCalls;
   late List<Uri> openedLinks;
+  late List<({Uint8List bytes, String fileName})> savedFiles;
+  Uint8List? opmlExportBytes;
+  PickedOpmlFile? pickedOpmlFile;
+  OpmlPreviewResult? opmlPreviewResult;
+  OpmlImportResult? opmlImportResult;
 
   FeedStateController buildState() => FeedStateController(
     listFeeds: () async {
@@ -215,6 +222,27 @@ void main() {
         fetchedImages.add((entryId, key));
         return samplePng;
       },
+      exportOpml: () async =>
+          opmlExportBytes ?? Uint8List.fromList(utf8.encode('<opml/>')),
+      previewOpmlImport: (bytes) async =>
+          opmlPreviewResult ?? const OpmlPreviewResult(),
+      importOpml: (bytes) async {
+        final res = opmlImportResult ?? const OpmlImportResult();
+        if (res.added > 0) {
+          serverFeeds = [
+            ...serverFeeds,
+            for (final item in res.items)
+              if (item.status == OpmlImportItemStatus.added)
+                FeedSubscription(
+                  id: item.feedId ?? 900,
+                  url: item.url,
+                  title: item.title,
+                  folder: item.folder,
+                ),
+          ];
+        }
+        return res;
+      },
       events: events.stream,
     );
   }
@@ -233,6 +261,11 @@ void main() {
           builder: (context, state) => FeedsPage(
             controller: controller,
             onOpenLink: (uri) async => openedLinks.add(uri),
+            onPickOpmlFile: () async => pickedOpmlFile,
+            onSaveBytesToFile: (bytes, fileName) async {
+              savedFiles.add((bytes: bytes, fileName: fileName));
+              return '/tmp/$fileName';
+            },
           ),
         ),
         GoRoute(
@@ -271,6 +304,11 @@ void main() {
     markAllCalls = [];
     stateCalls = [];
     openedLinks = [];
+    savedFiles = [];
+    opmlExportBytes = null;
+    pickedOpmlFile = null;
+    opmlPreviewResult = null;
+    opmlImportResult = null;
 
     serverFeeds = [
       const FeedSubscription(
@@ -609,6 +647,133 @@ void main() {
         find.byKey(const ValueKey('feed_smart_all_unread')),
         findsOneWidget,
       );
+    },
+  );
+
+  testWidgets(
+    'exports subscriptions as quark-feeds.opml and imports OPML via preview and library refresh',
+    (tester) async {
+      opmlExportBytes = Uint8List.fromList(
+        utf8.encode(
+          '<opml version="2.0"><head><title>Quark</title></head><body/></opml>',
+        ),
+      );
+      pickedOpmlFile = (
+        name: 'reader-export.opml',
+        bytes: Uint8List.fromList(
+          utf8.encode('<opml version="2.0"><body/></opml>'),
+        ),
+      );
+      opmlPreviewResult = const OpmlPreviewResult(
+        total: 3,
+        toAdd: 1,
+        duplicates: 1,
+        failed: 1,
+        items: [
+          OpmlImportItem(
+            title: 'Rust Blog',
+            url: 'https://blog.rust-lang.org/feed.xml',
+            folder: 'Systems',
+            status: OpmlImportItemStatus.add,
+          ),
+          OpmlImportItem(
+            title: 'Daily News',
+            url: 'https://news.example/rss.xml',
+            folder: 'News',
+            status: OpmlImportItemStatus.duplicate,
+            reason: 'already subscribed',
+          ),
+          OpmlImportItem(
+            title: 'Private Feed',
+            url: 'http://10.0.0.1/feed.xml',
+            folder: '',
+            status: OpmlImportItemStatus.failed,
+            reason: 'that address is not allowed',
+          ),
+        ],
+      );
+      opmlImportResult = const OpmlImportResult(
+        total: 3,
+        added: 1,
+        duplicates: 1,
+        failed: 1,
+        items: [
+          OpmlImportItem(
+            title: 'Rust Blog',
+            url: 'https://blog.rust-lang.org/feed.xml',
+            folder: 'Systems',
+            status: OpmlImportItemStatus.added,
+            feedId: 77,
+          ),
+          OpmlImportItem(
+            title: 'Daily News',
+            url: 'https://news.example/rss.xml',
+            folder: 'News',
+            status: OpmlImportItemStatus.duplicate,
+            reason: 'already subscribed',
+          ),
+          OpmlImportItem(
+            title: 'Private Feed',
+            url: 'http://10.0.0.1/feed.xml',
+            folder: '',
+            status: OpmlImportItemStatus.failed,
+            reason: 'that address is not allowed',
+          ),
+        ],
+      );
+
+      final controller = buildController();
+      addTearDown(controller.dispose);
+      await pumpFeedsPage(tester, controller: controller);
+
+      // Export OPML from Subscriptions menu.
+      await tester.tap(find.byKey(const ValueKey('feeds_opml_menu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('feeds_export_opml')));
+      await tester.pumpAndSettle();
+
+      expect(savedFiles, hasLength(1));
+      expect(savedFiles.single.fileName, 'quark-feeds.opml');
+      expect(utf8.decode(savedFiles.single.bytes), contains('<opml'));
+      expect(find.text('Exported quark-feeds.opml'), findsOneWidget);
+
+      // Import OPML from Subscriptions menu -> pick -> preview -> commit -> done.
+      await tester.tap(find.byKey(const ValueKey('feeds_opml_menu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('feeds_import_opml')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('feed_opml_pick_file')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('feed_opml_preview_summary')),
+        findsOneWidget,
+      );
+      expect(find.text('Will add: 1'), findsOneWidget);
+      expect(find.text('Duplicates (skipped): 1'), findsOneWidget);
+      expect(find.text('Invalid / failed: 1'), findsOneWidget);
+      expect(find.text('Rust Blog'), findsOneWidget);
+      expect(find.text('that address is not allowed'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('feed_opml_confirm')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('feed_opml_result_summary')),
+        findsOneWidget,
+      );
+      expect(find.text('Added: 1'), findsOneWidget);
+      expect(find.text('Duplicates skipped: 1'), findsOneWidget);
+      expect(find.text('Failed: 1'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('feed_opml_done')));
+      await tester.pumpAndSettle();
+
+      // Newly imported subscription appears in the refreshed library sidebar.
+      expect(controller.feedById(77)?.folder, 'Systems');
+      expect(find.byKey(const ValueKey('feed_folder_Systems')), findsOneWidget);
+      expect(find.byKey(const ValueKey('feed_row_77')), findsOneWidget);
     },
   );
 }

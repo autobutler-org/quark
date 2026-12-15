@@ -592,6 +592,198 @@ class FeedStateChangedEvent {
   }
 }
 
+/// Outcome status of one outline inside an OPML preview or import (#3718).
+enum OpmlImportItemStatus {
+  /// Valid new feed ready to subscribe during preview.
+  add('add'),
+
+  /// Subscription successfully created during import.
+  added('added'),
+
+  /// Skipped because the feed already exists or appeared earlier in the file.
+  duplicate('duplicate'),
+
+  /// Rejected by URL/SSRF validation or storage.
+  failed('failed');
+
+  const OpmlImportItemStatus(this.apiValue);
+
+  /// Wire value returned by Quark's OPML endpoints.
+  final String apiValue;
+
+  /// Parses an API status string, defaulting unknown values to [failed].
+  static OpmlImportItemStatus fromApi(String? raw) => switch (raw) {
+    'add' => OpmlImportItemStatus.add,
+    'added' => OpmlImportItemStatus.added,
+    'duplicate' => OpmlImportItemStatus.duplicate,
+    'failed' => OpmlImportItemStatus.failed,
+    _ => OpmlImportItemStatus.failed,
+  };
+}
+
+/// One parsed OPML `<outline>` feed entry in an import preview or result (#3718).
+@immutable
+class OpmlImportItem {
+  /// Builds an OPML import item.
+  const OpmlImportItem({
+    this.title = '',
+    required this.url,
+    this.folder = '',
+    this.siteLink = '',
+    required this.status,
+    this.reason = '',
+    this.feedId,
+  });
+
+  /// Outline title (`title` or `text` attribute).
+  final String title;
+
+  /// Canonical or raw feed URL from `xmlUrl`.
+  final String url;
+
+  /// Flattened OPML folder path, or empty when unfiled.
+  final String folder;
+
+  /// Validated optional `htmlUrl`, or empty.
+  final String siteLink;
+
+  /// Preview or import status.
+  final OpmlImportItemStatus status;
+
+  /// Human-readable reason for skipped or failed outlines.
+  final String reason;
+
+  /// Created subscription ID when [status] is [OpmlImportItemStatus.added].
+  final int? feedId;
+
+  /// Display title falling back to [url] when the outline omitted a title.
+  String get displayTitle => title.trim().isNotEmpty
+      ? title.trim()
+      : (url.isNotEmpty ? url : 'Untitled feed');
+
+  /// Parses an OPML import item from JSON.
+  factory OpmlImportItem.fromJson(Map<String, dynamic> json) {
+    final rawFeedId = (json['feedId'] as num?)?.toInt();
+    return OpmlImportItem(
+      title: json['title'] as String? ?? '',
+      url: json['url'] as String? ?? '',
+      folder: json['folder'] as String? ?? '',
+      siteLink: json['siteLink'] as String? ?? '',
+      status: OpmlImportItemStatus.fromApi(json['status'] as String?),
+      reason: json['reason'] as String? ?? '',
+      feedId: rawFeedId != null && rawFeedId > 0 ? rawFeedId : null,
+    );
+  }
+
+  /// Serializes this OPML import item to JSON.
+  Map<String, dynamic> toJson() => {
+    'title': title,
+    'url': url,
+    'folder': folder,
+    if (siteLink.isNotEmpty) 'siteLink': siteLink,
+    'status': status.apiValue,
+    if (reason.isNotEmpty) 'reason': reason,
+    'feedId': ?feedId,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is OpmlImportItem &&
+      other.title == title &&
+      other.url == url &&
+      other.folder == folder &&
+      other.siteLink == siteLink &&
+      other.status == status &&
+      other.reason == reason &&
+      other.feedId == feedId;
+
+  @override
+  int get hashCode =>
+      Object.hash(title, url, folder, siteLink, status, reason, feedId);
+}
+
+/// Non-mutating preview returned by `POST /api/v0/feeds/opml/preview` (#3718).
+@immutable
+class OpmlPreviewResult {
+  /// Builds an OPML preview summary.
+  const OpmlPreviewResult({
+    this.total = 0,
+    this.toAdd = 0,
+    this.duplicates = 0,
+    this.failed = 0,
+    this.items = const [],
+  });
+
+  /// Total feed outlines parsed.
+  final int total;
+
+  /// Valid new subscriptions that will be added.
+  final int toAdd;
+
+  /// Duplicate entries (already subscribed or repeated in-file) that will skip.
+  final int duplicates;
+
+  /// Invalid or rejected outlines that will be reported as failed.
+  final int failed;
+
+  /// Per-outline preview outcomes in document order.
+  final List<OpmlImportItem> items;
+
+  /// Parses an OPML preview result from JSON.
+  factory OpmlPreviewResult.fromJson(Map<String, dynamic> json) =>
+      OpmlPreviewResult(
+        total: (json['total'] as num?)?.toInt() ?? 0,
+        toAdd: (json['toAdd'] as num?)?.toInt() ?? 0,
+        duplicates: (json['duplicates'] as num?)?.toInt() ?? 0,
+        failed: (json['failed'] as num?)?.toInt() ?? 0,
+        items: (json['items'] as List? ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .map(OpmlImportItem.fromJson)
+            .toList(growable: false),
+      );
+}
+
+/// Result returned by `POST /api/v0/feeds/opml/import` (#3718).
+@immutable
+class OpmlImportResult {
+  /// Builds an OPML import result summary.
+  const OpmlImportResult({
+    this.total = 0,
+    this.added = 0,
+    this.duplicates = 0,
+    this.failed = 0,
+    this.items = const [],
+  });
+
+  /// Total feed outlines processed.
+  final int total;
+
+  /// Subscriptions created during import.
+  final int added;
+
+  /// Duplicate outlines skipped.
+  final int duplicates;
+
+  /// Invalid or failed outlines.
+  final int failed;
+
+  /// Per-outline import outcomes in document order.
+  final List<OpmlImportItem> items;
+
+  /// Parses an OPML import result from JSON.
+  factory OpmlImportResult.fromJson(Map<String, dynamic> json) =>
+      OpmlImportResult(
+        total: (json['total'] as num?)?.toInt() ?? 0,
+        added: (json['added'] as num?)?.toInt() ?? 0,
+        duplicates: (json['duplicates'] as num?)?.toInt() ?? 0,
+        failed: (json['failed'] as num?)?.toInt() ?? 0,
+        items: (json['items'] as List? ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .map(OpmlImportItem.fromJson)
+            .toList(growable: false),
+      );
+}
+
 DateTime? _parseNullableDateTime(Object? raw) {
   if (raw is! String || raw.isEmpty) return null;
   return DateTime.tryParse(raw)?.toUtc();

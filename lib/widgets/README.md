@@ -85,6 +85,8 @@ lib/widgets/
     feed_library_pane.dart      smart views, alphabetical folders, unfiled feeds
     feed_library_row.dart       feed row with unread/failing badges & menu
     feed_offline_banner.dart    subtle banner for cached offline reading
+    feed_opml_import_dialog.dart pick -> preview -> partial-failure-safe OPML import dialog
+    feed_opml_item_row.dart     one OPML outline entry row with status & reason
     feed_proxied_image.dart     authenticated `Image.memory` proxy or per-feed
                                 block placeholder
     feed_subscribe_dialog.dart  subscribe by URL + 409 candidate chooser

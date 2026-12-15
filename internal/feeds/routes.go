@@ -1,10 +1,13 @@
 package feeds
 
 import (
+	"bytes"
 	"errors"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/autobutler-org/quark/internal/apiutil"
@@ -20,6 +23,7 @@ type Deps struct {
 	EventBus     *eventbus.Bus
 	SyncEngine   *SyncEngine
 	imageFetcher imageFetcher
+	lookup       IPLookup
 }
 
 // NewRouter returns the router for /api/v0/feeds.
@@ -165,6 +169,36 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response:    MarkAllReadResult{},
 		Errors:      []int{400, 401, 404, 413, 500},
 	},
+	"GET /feeds/opml": {
+		Summary:      "Export the caller's feed subscriptions as OPML 2.0",
+		Description:  "Exports all of the caller's subscriptions as a valid OPML 2.0 XML document, grouping subscriptions with a folder inside folder <outline> containers and keeping unfiled feeds at the top level. Never includes another account's feeds, and sets Cache-Control: private, no-store because feed URLs may carry private tokens.",
+		Tags:         []string{"feeds"},
+		ResponseDesc: "OPML 2.0 XML document",
+		ResponseType: "text/x-opml",
+		Errors:       []int{401, 500},
+	},
+	"POST /feeds/opml/preview": {
+		Summary:         "Preview an OPML feed subscription import",
+		Description:     "Parses an OPML 1.0/2.0 document (raw XML body, multipart file upload, or JSON {opml}), preserves folder hierarchy, validates every feed URL against SSRF rules, resolves duplicates against existing subscriptions and earlier entries in the file, and returns a per-item preview without modifying the database. Partial failures never abort valid entries.",
+		Tags:            []string{"feeds"},
+		Request:         "",
+		RequestRequired: true,
+		RequestDesc:     "OPML 1.0/2.0 XML document (raw XML body, multipart file upload, or JSON {opml})",
+		RequestType:     "text/x-opml",
+		Response:        OPMLPreviewResult{},
+		Errors:          []int{400, 401, 413, 500},
+	},
+	"POST /feeds/opml/import": {
+		Summary:         "Import feed subscriptions from OPML",
+		Description:     "Parses an OPML 1.0/2.0 document (raw XML body, multipart file upload, or JSON {opml}), validates every feed URL against SSRF rules, skips duplicates, inserts valid new subscriptions with staggered next_fetch_at schedules and NULL last_fetched_at (so the first poll records FirstSync), and publishes a single feed_changed event when at least one feed is added. Partial failures never abort valid entries.",
+		Tags:            []string{"feeds"},
+		Request:         "",
+		RequestRequired: true,
+		RequestDesc:     "OPML 1.0/2.0 XML document (raw XML body, multipart file upload, or JSON {opml})",
+		RequestType:     "text/x-opml",
+		Response:        OPMLImportResult{},
+		Errors:          []int{400, 401, 413, 500},
+	},
 }
 
 type router struct {
@@ -175,6 +209,9 @@ func (r *router) Routes() []*serverutil.Route {
 	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("POST", "/feeds", r.addFeed),
 		serverutil.ApiRoute("GET", "/feeds", r.listFeeds),
+		serverutil.ApiRoute("GET", "/feeds/opml", r.exportOPML),
+		serverutil.ApiRoute("POST", "/feeds/opml/preview", r.previewOPML),
+		serverutil.ApiRoute("POST", "/feeds/opml/import", r.importOPML),
 		serverutil.ApiRoute("POST", "/feeds/sync", r.syncUserFeeds),
 		serverutil.ApiRoute("GET", "/feeds/entries", r.listEntries),
 		serverutil.ApiRoute("GET", "/feeds/entries/:id", r.getEntry),
@@ -712,6 +749,165 @@ func (r *router) markAllRead(c *gin.Context) *serverutil.Response {
 		})
 	}
 	return serverutil.Ok().WithData(outcome.Result)
+}
+
+func (r *router) exportOPML(c *gin.Context) *serverutil.Response {
+	if failed := apiutil.RequireDatabase(r.deps.Database); failed != nil {
+		return failed
+	}
+	principal, failed := apiutil.Principal(c)
+	if failed != nil {
+		return failed
+	}
+	c.Header("Content-Type", "text/x-opml; charset=utf-8")
+	c.Header("Content-Disposition", `attachment; filename="quark-feeds.opml"`)
+	c.Header("Cache-Control", "private, no-store")
+	c.Header("X-Content-Type-Options", "nosniff")
+	err := ExportOPML(ExportOPMLParams{
+		Ctx:     c.Request.Context(),
+		Queries: r.deps.Database.Queries,
+		UserID:  principal.UserID,
+		Writer:  c.Writer,
+	})
+	if err != nil && !c.Writer.Written() {
+		c.Writer.Header().Del("Content-Type")
+		c.Writer.Header().Del("Content-Disposition")
+		c.Writer.Header().Del("Cache-Control")
+		c.Writer.Header().Del("X-Content-Type-Options")
+		return feedError(err)
+	}
+	return nil
+}
+
+func (r *router) previewOPML(c *gin.Context) *serverutil.Response {
+	if failed := apiutil.RequireDatabase(r.deps.Database); failed != nil {
+		return failed
+	}
+	principal, failed := apiutil.Principal(c)
+	if failed != nil {
+		return failed
+	}
+	reader, contentType, failed := readOPMLUpload(c)
+	if failed != nil {
+		return failed
+	}
+	result, err := PreviewOPML(OPMLImportParams{
+		Ctx:         c.Request.Context(),
+		Queries:     r.deps.Database.Queries,
+		UserID:      principal.UserID,
+		Reader:      reader,
+		ContentType: contentType,
+		Lookup:      r.deps.lookup,
+	})
+	if err != nil {
+		return feedError(err)
+	}
+	return serverutil.Ok().WithData(result)
+}
+
+func (r *router) importOPML(c *gin.Context) *serverutil.Response {
+	if failed := apiutil.RequireDatabase(r.deps.Database); failed != nil {
+		return failed
+	}
+	principal, failed := apiutil.Principal(c)
+	if failed != nil {
+		return failed
+	}
+	reader, contentType, failed := readOPMLUpload(c)
+	if failed != nil {
+		return failed
+	}
+	result, err := ImportOPML(OPMLImportParams{
+		Ctx:         c.Request.Context(),
+		Queries:     r.deps.Database.Queries,
+		UserID:      principal.UserID,
+		Reader:      reader,
+		ContentType: contentType,
+		Lookup:      r.deps.lookup,
+	})
+	if err != nil {
+		return feedError(err)
+	}
+	if result.Added > 0 {
+		r.publish(principal.UserID, 0)
+	}
+	return serverutil.Ok().WithData(result)
+}
+
+type opmlJSONRequest struct {
+	OPML string `json:"opml"`
+}
+
+func readOPMLUpload(c *gin.Context) (io.Reader, string, *serverutil.Response) {
+	if c.Request.Body == nil {
+		return nil, "", feedError(ErrInvalidOPML)
+	}
+	switch mediaType(c.GetHeader("Content-Type")) {
+	case "multipart/form-data":
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxOPMLBodyBytes)
+		if err := c.Request.ParseMultipartForm(maxOPMLBytes); err != nil {
+			if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
+				return nil, "", feedError(ErrOPMLTooLarge)
+			}
+			return nil, "", feedError(ErrInvalidOPML)
+		}
+		if c.Request.MultipartForm != nil {
+			defer func() { _ = c.Request.MultipartForm.RemoveAll() }()
+		}
+		fh := firstMultipartFile(c.Request.MultipartForm)
+		if fh == nil {
+			return nil, "", feedError(ErrInvalidOPML)
+		}
+		f, err := fh.Open()
+		if err != nil {
+			return nil, "", feedError(ErrInvalidOPML)
+		}
+		defer f.Close()
+		data, err := io.ReadAll(io.LimitReader(f, maxOPMLBytes+1))
+		if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge || int64(len(data)) > maxOPMLBytes {
+			return nil, "", feedError(ErrOPMLTooLarge)
+		}
+		if err != nil {
+			return nil, "", feedError(ErrInvalidOPML)
+		}
+		return bytes.NewReader(data), fh.Header.Get("Content-Type"), nil
+	case "application/json":
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxOPMLBodyBytes)
+		var req opmlJSONRequest
+		if err := c.ShouldBindJSON(&req); err != nil {
+			if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
+				return nil, "", feedError(ErrOPMLTooLarge)
+			}
+			return nil, "", feedError(ErrInvalidOPML)
+		}
+		if int64(len(req.OPML)) > maxOPMLBytes {
+			return nil, "", feedError(ErrOPMLTooLarge)
+		}
+		if strings.TrimSpace(req.OPML) == "" {
+			return nil, "", feedError(ErrInvalidOPML)
+		}
+		return strings.NewReader(req.OPML), "", nil
+	default:
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxOPMLBytes)
+		return c.Request.Body, c.GetHeader("Content-Type"), nil
+	}
+}
+
+func firstMultipartFile(form *multipart.Form) *multipart.FileHeader {
+	if form == nil {
+		return nil
+	}
+	for _, key := range []string{"file", "opml"} {
+		if files := form.File[key]; len(files) > 0 && files[0] != nil {
+			return files[0]
+		}
+	}
+	for _, files := range form.File {
+		if len(files) > 0 && files[0] != nil {
+			return files[0]
+		}
+	}
+	return nil
 }
 
 func parseOptionalBoolQuery(c *gin.Context, key string) (bool, *serverutil.Response) {

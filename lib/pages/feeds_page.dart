@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +8,7 @@ import 'package:quark/models/feed.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/feed_offline_cache.dart';
+import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/connection_error.dart';
 import 'package:quark/utils/error_text.dart';
@@ -14,6 +16,7 @@ import 'package:quark/widgets/feeds/feed_article_pane.dart';
 import 'package:quark/widgets/feeds/feed_edit_dialog.dart';
 import 'package:quark/widgets/feeds/feed_entry_list_pane.dart';
 import 'package:quark/widgets/feeds/feed_library_pane.dart';
+import 'package:quark/widgets/feeds/feed_opml_import_dialog.dart';
 import 'package:quark/widgets/feeds/feed_subscribe_dialog.dart';
 import 'package:quark/widgets/feeds/feeds_layout.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
@@ -24,15 +27,28 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// offline article cache, failing-feed visibility, and proxied remote content
 /// (#3716).
 class FeedsPage extends StatefulWidget {
-  /// Creates the Feeds page. Tests may inject a custom [controller] and
-  /// [onOpenLink] callback.
-  const FeedsPage({this.controller, this.onOpenLink, super.key});
+  /// Creates the Feeds page. Tests may inject custom [controller],
+  /// [onOpenLink], [onPickOpmlFile], and [onSaveBytesToFile] callbacks.
+  const FeedsPage({
+    this.controller,
+    this.onOpenLink,
+    this.onPickOpmlFile,
+    this.onSaveBytesToFile,
+    super.key,
+  });
 
   /// Optional controller override for widget tests.
   final FeedsController? controller;
 
   /// Optional external link launcher override for tests.
   final Future<void> Function(Uri uri)? onOpenLink;
+
+  /// Optional OPML file picker override for widget tests.
+  final Future<PickedOpmlFile?> Function()? onPickOpmlFile;
+
+  /// Optional file-save override for widget tests.
+  final Future<String?> Function(Uint8List bytes, String fileName)?
+  onSaveBytesToFile;
 
   @override
   State<FeedsPage> createState() => _FeedsPageState();
@@ -129,6 +145,30 @@ class _FeedsPageState extends State<FeedsPage>
                 discover: discover,
               ),
     );
+  }
+
+  Future<void> _openImportOpmlDialog() async {
+    await showFeedOpmlImportDialog(
+      context,
+      onPreview: _controller.previewOpml,
+      onImport: _controller.importOpmlSubscriptions,
+      onPickFile: widget.onPickOpmlFile ?? pickOpmlFile,
+    );
+  }
+
+  Future<void> _handleExportOpml() async {
+    try {
+      final bytes = await _controller.exportSubscriptionsOpml();
+      final saver = widget.onSaveBytesToFile ?? FilesService.saveBytesToFile;
+      final saved = await saver(bytes, 'quark-feeds.opml');
+      if (saved != null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Exported quark-feeds.opml')),
+        );
+      }
+    } catch (e) {
+      _showErrorSnackBar(e, 'export subscriptions');
+    }
   }
 
   Future<void> _openEditFeedDialog(FeedSubscription feed) async {
@@ -267,6 +307,9 @@ class _FeedsPageState extends State<FeedsPage>
                     onToggleImagePolicy: _handleSetImagePolicy,
                     onUnsubscribeFeed: _confirmUnsubscribe,
                     onSubscribe: _openSubscribeDialog,
+                    onImportOpml: _openImportOpmlDialog,
+                    onExportOpml: _handleExportOpml,
+                    isExportingOpml: _controller.isExportingOpml,
                   ),
                   entries: FeedEntryListPane(
                     title: _controller.selectionTitle,
