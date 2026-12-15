@@ -27,6 +27,7 @@ import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark/widgets/notifications/notification_preferences_card.dart';
 import 'package:quark/widgets/settings/change_password/change_password_dialog.dart';
 import 'package:quark/widgets/settings/landing_app_setting.dart';
+import 'package:quark/widgets/settings/pinned_apps_setting.dart';
 import 'package:quark/widgets/settings/new_recovery_phrase/new_recovery_phrase_dialog.dart';
 import 'package:quark/widgets/settings/kept_albums_setting.dart';
 import 'package:quark/widgets/settings/look_back_setting_section.dart';
@@ -173,6 +174,9 @@ class _SettingsPageState extends State<SettingsPage> {
 
   bool _landingAppBusy = false;
   String? _landingAppError;
+
+  bool _pinnedAppsBusy = false;
+  String? _pinnedAppsError;
 
   /// Whether the last section load failed to reach the Quark at all (#1637).
   ///
@@ -456,6 +460,39 @@ class _SettingsPageState extends State<SettingsPage> {
                         },
                       )
                     : null,
+                pinnedApps: hasHost && settings.sessionToken != null
+                    ? ListenableBuilder(
+                        listenable: Listenable.merge([
+                          AppSettings.instance.apps,
+                          AppSettings.instance.landingApp,
+                          AppSettings.instance.pinnedApps,
+                        ]),
+                        builder: (context, _) {
+                          final available = GrantableApp.fromIds(
+                            AppSettings.instance.effectiveApps,
+                          );
+                          final landingId =
+                              AppSettings.instance.landingApp.value;
+                          final pinned = [
+                            for (final id
+                                in AppSettings.instance.pinnedApps.value)
+                              if (GrantableApp.byId(id) case final app?
+                                  when available.contains(app))
+                                app,
+                          ];
+                          return PinnedAppsSetting(
+                            availableApps: available,
+                            pinnedApps: pinned,
+                            landingApp: landingId == null
+                                ? null
+                                : GrantableApp.byId(landingId),
+                            isBusy: _pinnedAppsBusy,
+                            error: _pinnedAppsError,
+                            onChanged: _setPinnedApps,
+                          );
+                        },
+                      )
+                    : null,
                 signedIn: AppSettings.instance.sessionToken != null,
                 isAdmin: isAdmin,
                 onSignOut: _signOut,
@@ -584,6 +621,29 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() {
       _landingAppBusy = false;
       _landingAppError = error;
+    });
+  }
+
+  Future<void> _setPinnedApps(List<GrantableApp> apps) async {
+    final settings = AppSettings.instance;
+    final previous = List<String>.from(settings.pinnedApps.value);
+    final nextIds = [for (final app in apps) app.id];
+    setState(() {
+      _pinnedAppsBusy = true;
+      _pinnedAppsError = null;
+    });
+    await settings.setPinnedApps(nextIds);
+    String? error;
+    try {
+      await UsersService.setMyPinnedApps(nextIds);
+    } catch (e) {
+      await settings.setPinnedApps(previous);
+      error = Errors.message(e, 'save your pinned apps');
+    }
+    if (!mounted) return;
+    setState(() {
+      _pinnedAppsBusy = false;
+      _pinnedAppsError = error;
     });
   }
 

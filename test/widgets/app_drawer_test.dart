@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:quark/models/feature_flag.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -24,36 +25,57 @@ void main() {
   double top(WidgetTester tester, String key) =>
       tester.getTopLeft(find.byKey(ValueKey(key))).dy;
 
-  setUp(() {
+  setUp(() async {
     settings.isAdmin.value = false;
     settings.clearApps();
+    settings.clearLandingApp();
+    settings.clearPinnedApps();
+    await settings.setDrawerMoreAppsExpanded(false);
   });
-  tearDown(() {
+  tearDown(() async {
     settings.isAdmin.value = false;
     settings.featureFlags.value = const [];
     settings.clearApps();
+    settings.clearLandingApp();
+    settings.clearPinnedApps();
+    await settings.setDrawerMoreAppsExpanded(false);
   });
 
-  Widget page(String name, QuarkDrawerSection section) => Scaffold(
+  Widget page(
+    String name,
+    QuarkDrawerSection section, {
+    Future<List<String>> Function(List<String> appIds)? savePinnedApps,
+  }) => Scaffold(
     key: name == 'files' ? scaffoldKey : null,
-    drawer: AppDrawer(activeSection: section),
+    drawer: AppDrawer(activeSection: section, savePinnedApps: savePinnedApps),
     body: Text('$name page'),
   );
 
-  Future<void> pumpDrawer(WidgetTester tester) async {
-    // Tall enough that the drawer's lazy list builds every row.
-    setViewport(tester, const Size(1280, 1200));
+  Future<void> pumpDrawer(
+    WidgetTester tester, {
+    Size viewport = const Size(1280, 1200),
+    Future<List<String>> Function(List<String> appIds)? savePinnedApps,
+  }) async {
+    setViewport(tester, viewport);
 
     final router = GoRouter(
       initialLocation: AppRoutes.files,
       routes: [
         GoRoute(
           path: AppRoutes.files,
-          builder: (_, _) => page('files', QuarkDrawerSection.files),
+          builder: (_, _) => page(
+            'files',
+            QuarkDrawerSection.files,
+            savePinnedApps: savePinnedApps,
+          ),
         ),
         GoRoute(
           path: AppRoutes.photos,
-          builder: (_, _) => page('photos', QuarkDrawerSection.photos),
+          builder: (_, _) => page(
+            'photos',
+            QuarkDrawerSection.photos,
+            savePinnedApps: savePinnedApps,
+          ),
         ),
         GoRoute(
           path: AppRoutes.login,
@@ -61,7 +83,11 @@ void main() {
         ),
         GoRoute(
           path: AppRoutes.vault,
-          builder: (_, _) => page('vault', QuarkDrawerSection.vault),
+          builder: (_, _) => page(
+            'vault',
+            QuarkDrawerSection.vault,
+            savePinnedApps: savePinnedApps,
+          ),
         ),
       ],
     );
@@ -350,6 +376,261 @@ void main() {
       await tester.pump();
       expect(find.byKey(const ValueKey('drawer_chat')), findsNothing);
       expect(find.byKey(const ValueKey('drawer_docs')), findsOneWidget);
+    });
+  });
+
+  group('pinned apps (#4662)', () {
+    test('splitApps preserves no-pin behavior and empty moreApps', () {
+      final split = AppDrawer.splitApps(
+        grantedApps: AppId.all.toSet(),
+        landingApp: null,
+        pinnedApps: const [],
+      );
+
+      expect(split.apps, AppDrawer.apps);
+      expect(split.moreApps, isEmpty);
+    });
+
+    test('splitApps leads with automatic landing app then pin order', () {
+      final split = AppDrawer.splitApps(
+        grantedApps: AppId.all.toSet(),
+        landingApp: null,
+        pinnedApps: const ['chat', 'calendar', 'photos'],
+      );
+
+      expect(split.apps, const [
+        QuarkDrawerSection.files,
+        QuarkDrawerSection.chat,
+        QuarkDrawerSection.calendar,
+        QuarkDrawerSection.photos,
+      ]);
+      expect(split.moreApps, const [
+        QuarkDrawerSection.music,
+        QuarkDrawerSection.videos,
+        QuarkDrawerSection.docs,
+        QuarkDrawerSection.sheets,
+        QuarkDrawerSection.slides,
+        QuarkDrawerSection.books,
+        QuarkDrawerSection.vault,
+      ]);
+    });
+
+    test(
+      'splitApps does not duplicate explicit landingApp when also pinned',
+      () {
+        final split = AppDrawer.splitApps(
+          grantedApps: AppId.all.toSet(),
+          landingApp: AppId.photos,
+          pinnedApps: const ['photos', 'chat', 'calendar'],
+        );
+
+        expect(split.apps, const [
+          QuarkDrawerSection.photos,
+          QuarkDrawerSection.chat,
+          QuarkDrawerSection.calendar,
+        ]);
+        expect(split.moreApps, isNot(contains(QuarkDrawerSection.photos)));
+      },
+    );
+
+    test(
+      'splitApps keeps sole pin when it matches landingApp and moves rest',
+      () {
+        final split = AppDrawer.splitApps(
+          grantedApps: AppId.all.toSet(),
+          landingApp: AppId.files,
+          pinnedApps: const ['files'],
+        );
+
+        expect(split.apps, const [QuarkDrawerSection.files]);
+        expect(split.moreApps, AppDrawer.apps.sublist(1));
+      },
+    );
+
+    test(
+      'splitApps filters revoked pins and restores default list when all are revoked',
+      () {
+        final partial = AppDrawer.splitApps(
+          grantedApps: const {AppId.photos, AppId.chat, AppId.vault},
+          landingApp: AppId.photos,
+          pinnedApps: const ['files', 'vault', 'calendar'],
+        );
+        expect(partial.apps, const [
+          QuarkDrawerSection.photos,
+          QuarkDrawerSection.vault,
+        ]);
+        expect(partial.moreApps, const [
+          QuarkDrawerSection.videos,
+          QuarkDrawerSection.chat,
+        ]);
+
+        final allRevoked = AppDrawer.splitApps(
+          grantedApps: const {AppId.photos, AppId.chat},
+          landingApp: AppId.photos,
+          pinnedApps: const ['files', 'vault'],
+        );
+        expect(allRevoked.apps, const [
+          QuarkDrawerSection.photos,
+          QuarkDrawerSection.videos,
+          QuarkDrawerSection.chat,
+        ]);
+        expect(allRevoked.moreApps, isEmpty);
+      },
+    );
+
+    testWidgets(
+      '360x640 member with 3 pins splits drawer and persists More apps expansion across restart',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        await settings.load();
+        await settings.setSessionToken('token');
+        await settings.setUsername('ada');
+        settings.isAdmin.value = false;
+        settings.setApps(AppId.all);
+        await settings.setLandingApp(null);
+        await settings.setPinnedApps(const [
+          AppId.photos,
+          AppId.calendar,
+          AppId.chat,
+        ]);
+
+        await pumpDrawer(tester, viewport: const Size(360, 640));
+
+        expect(find.byKey(const ValueKey('drawer_files')), findsOneWidget);
+        expect(find.byKey(const ValueKey('drawer_photos')), findsOneWidget);
+        expect(find.byKey(const ValueKey('drawer_calendar')), findsOneWidget);
+        expect(find.byKey(const ValueKey('drawer_chat')), findsOneWidget);
+        expect(find.byKey(const ValueKey('drawer_more_apps')), findsOneWidget);
+        expect(find.byKey(const ValueKey('drawer_music')), findsNothing);
+        expect(find.byKey(const ValueKey('drawer_admin')), findsNothing);
+        expect(find.byKey(const ValueKey('drawer_settings')), findsOneWidget);
+
+        final filesTop = top(tester, 'drawer_files');
+        final photosTop = top(tester, 'drawer_photos');
+        final calendarTop = top(tester, 'drawer_calendar');
+        final chatTop = top(tester, 'drawer_chat');
+        final moreTop = top(tester, 'drawer_more_apps');
+        expect(filesTop, lessThan(photosTop));
+        expect(photosTop, lessThan(calendarTop));
+        expect(calendarTop, lessThan(chatTop));
+        expect(chatTop, lessThan(moreTop));
+
+        await tester.tap(find.byKey(const ValueKey('drawer_more_apps')));
+        await tester.pumpAndSettle();
+
+        expect(settings.drawerMoreAppsExpanded.value, isTrue);
+        expect(find.byKey(const ValueKey('drawer_music')), findsOneWidget);
+
+        // Simulate app restart via AppSettings.load().
+        await settings.load();
+        expect(settings.drawerMoreAppsExpanded.value, isTrue);
+
+        await pumpDrawer(tester, viewport: const Size(360, 640));
+        expect(find.byKey(const ValueKey('drawer_music')), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      '360x640 admin with no pins sees every app in order and Quark admin',
+      (tester) async {
+        settings.isAdmin.value = true;
+        settings.setApps(AppId.all);
+
+        await pumpDrawer(tester, viewport: const Size(360, 640));
+
+        expect(find.byKey(const ValueKey('drawer_more_apps')), findsNothing);
+        final list = find
+            .descendant(
+              of: find.byType(AppDrawer),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        for (final section in AppDrawer.apps) {
+          final key = find.byKey(ValueKey('drawer_${section.name}'));
+          await tester.scrollUntilVisible(key, 50, scrollable: list);
+          expect(key, findsOneWidget, reason: '${section.name} missing');
+        }
+        await tester.scrollUntilVisible(
+          find.byKey(const ValueKey('drawer_settings')),
+          50,
+          scrollable: list,
+        );
+        expect(find.byKey(const ValueKey('drawer_admin')), findsOneWidget);
+        expect(find.byKey(const ValueKey('drawer_settings')), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'pinning and unpinning via menu and long-press saves and moves rows',
+      (tester) async {
+        final savedCalls = <List<String>>[];
+        settings.setApps([AppId.files, AppId.photos, AppId.chat]);
+
+        await pumpDrawer(
+          tester,
+          savePinnedApps: (ids) async {
+            savedCalls.add(List<String>.from(ids));
+            return ids;
+          },
+        );
+
+        // Pin Photos via row menu button.
+        await tester.tap(find.byKey(const ValueKey('drawer_menu_photos')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('drawer_pin_photos')));
+        await tester.pumpAndSettle();
+
+        expect(savedCalls.last, [AppId.photos]);
+        expect(settings.pinnedApps.value, [AppId.photos]);
+        expect(find.byKey(const ValueKey('drawer_more_apps')), findsOneWidget);
+
+        // Expand More apps so Chat is visible, then pin Chat via long-press.
+        await tester.tap(find.byKey(const ValueKey('drawer_more_apps')));
+        await tester.pumpAndSettle();
+        await tester.longPress(find.byKey(const ValueKey('drawer_chat')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('drawer_pin_chat')));
+        await tester.pumpAndSettle();
+
+        expect(savedCalls.last, [AppId.photos, AppId.chat]);
+        expect(settings.pinnedApps.value, [AppId.photos, AppId.chat]);
+
+        // Unpin Photos via menu button.
+        await tester.tap(find.byKey(const ValueKey('drawer_menu_photos')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('drawer_unpin_photos')));
+        await tester.pumpAndSettle();
+
+        expect(savedCalls.last, [AppId.chat]);
+        expect(settings.pinnedApps.value, [AppId.chat]);
+      },
+    );
+
+    testWidgets('rolls back optimistic pin and shows SnackBar on save error', (
+      tester,
+    ) async {
+      settings.setApps([AppId.files, AppId.photos, AppId.chat]);
+      await settings.setPinnedApps(const [AppId.chat]);
+
+      await pumpDrawer(
+        tester,
+        savePinnedApps: (_) async => throw Exception('offline'),
+      );
+
+      await tester.tap(find.byKey(const ValueKey('drawer_more_apps')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('drawer_menu_photos')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('drawer_pin_photos')));
+      await tester.pumpAndSettle();
+
+      expect(settings.pinnedApps.value, [AppId.chat]);
+      expect(
+        find.text(
+          Errors.message(Exception('offline'), 'save your pinned apps'),
+        ),
+        findsOneWidget,
+      );
     });
   });
 }

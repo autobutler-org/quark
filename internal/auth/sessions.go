@@ -63,6 +63,7 @@ func (r *router) getAuthStatus(c *gin.Context) *serverutil.Response {
 		body["shortRecoveryPhrase"] = status.ShortRecoveryPhrase
 		body["apps"] = status.Apps
 		body["landingApp"] = status.LandingApp
+		body["pinnedApps"] = status.PinnedApps
 		// Left out rather than failing the status call, which gates sign-in:
 		// the app then shows initials.
 		avatar, err := avatarutil.Stat(avatarutil.StatParams{DataDir: storageutil.GetDataDir(), UserID: status.UserID})

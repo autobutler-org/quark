@@ -1151,56 +1151,111 @@ final List<GalleryEntry> registry = [
     name: 'QuarkDrawer',
     group: 'Layout',
     // Three apps put first, the rest under "More apps", and an admin's Manage
-    // rows. The open state lives here, as it lives in the app.
+    // rows. The open and pinned states live here, as they live in the app.
     build: (context, log) {
       var showMore = false;
+      var pinned = <QuarkDrawerSection>[
+        QuarkDrawerSection.files,
+        QuarkDrawerSection.calendar,
+      ];
+      const allSections = [
+        QuarkDrawerSection.files,
+        QuarkDrawerSection.photos,
+        QuarkDrawerSection.music,
+        QuarkDrawerSection.videos,
+        QuarkDrawerSection.calendar,
+        QuarkDrawerSection.docs,
+        QuarkDrawerSection.sheets,
+        QuarkDrawerSection.slides,
+        QuarkDrawerSection.books,
+        QuarkDrawerSection.chat,
+        QuarkDrawerSection.vault,
+      ];
+      const pinnable = {
+        QuarkDrawerSection.files,
+        QuarkDrawerSection.photos,
+        QuarkDrawerSection.calendar,
+        QuarkDrawerSection.docs,
+        QuarkDrawerSection.sheets,
+        QuarkDrawerSection.slides,
+        QuarkDrawerSection.books,
+        QuarkDrawerSection.chat,
+        QuarkDrawerSection.vault,
+      };
       return StatefulBuilder(
-        builder: (context, setState) => SizedBox(
-          height: 520,
-          width: 304,
-          child: QuarkDrawer(
-            activeSection: QuarkDrawerSection.photos,
-            hosts: const [
-              HostItem(name: 'Home', address: 'quark.local'),
-              HostItem(name: 'Cabin', address: 'cabin.local:8443'),
-            ],
-            activeHostIndex: 0,
-            onSelectHost: (index) => log('QuarkDrawer.onSelectHost($index)'),
-            apps: const [
-              QuarkDrawerSection.photos,
-              QuarkDrawerSection.files,
-              QuarkDrawerSection.calendar,
-            ],
-            moreApps: const [
-              QuarkDrawerSection.music,
-              QuarkDrawerSection.videos,
-              QuarkDrawerSection.docs,
-              QuarkDrawerSection.sheets,
-              QuarkDrawerSection.slides,
-              QuarkDrawerSection.books,
-              QuarkDrawerSection.chat,
-              QuarkDrawerSection.vault,
-            ],
-            moreAppsExpanded: showMore,
-            onMoreAppsChanged: (open) {
-              log('QuarkDrawer.onMoreAppsChanged($open)');
-              setState(() => showMore = open);
-            },
-            manage: const [
-              QuarkDrawerSection.admin,
-              QuarkDrawerSection.settings,
-            ],
-            onSelect: (section) => log('QuarkDrawer.onSelect(${section.name})'),
-            hasUnreadChat: true,
-            status: DataProtectionSummaryLine(
-              level: DataProtectionLevel.protected,
-              copies: 2,
-              lastCheckedAt: DateTime(2026, 12, 8, 3),
-              now: DateTime(2026, 12, 10, 9),
-              onTap: () => log('QuarkDrawer.status.onTap'),
+        builder: (context, setState) {
+          final apps = pinned.isEmpty
+              ? allSections
+              : [
+                  QuarkDrawerSection.photos,
+                  for (final section in pinned)
+                    if (section != QuarkDrawerSection.photos) section,
+                ];
+          final moreApps = pinned.isEmpty
+              ? const <QuarkDrawerSection>[]
+              : [
+                  for (final section in allSections)
+                    if (!apps.contains(section)) section,
+                ];
+          return SizedBox(
+            height: 520,
+            width: 304,
+            child: QuarkDrawer(
+              activeSection: QuarkDrawerSection.photos,
+              hosts: const [
+                HostItem(name: 'Home', address: 'quark.local'),
+                HostItem(name: 'Cabin', address: 'cabin.local:8443'),
+              ],
+              activeHostIndex: 0,
+              onSelectHost: (index) => log('QuarkDrawer.onSelectHost($index)'),
+              apps: apps,
+              moreApps: moreApps,
+              moreAppsExpanded: showMore,
+              onMoreAppsChanged: (open) {
+                log('QuarkDrawer.onMoreAppsChanged($open)');
+                setState(() => showMore = open);
+              },
+              manage: const [
+                QuarkDrawerSection.admin,
+                QuarkDrawerSection.settings,
+              ],
+              pinnedApps: pinned.toSet(),
+              pinnableApps: pinned.isEmpty
+                  ? pinnable
+                  : {
+                      for (final section in pinnable)
+                        if (section != QuarkDrawerSection.photos ||
+                            pinned.contains(section))
+                          section,
+                    },
+              onPinChanged: (section, pin) {
+                log('QuarkDrawer.onPinChanged(${section.name}, $pin)');
+                setState(() {
+                  if (pin) {
+                    if (!pinned.contains(section)) {
+                      pinned = [...pinned, section];
+                    }
+                  } else {
+                    pinned = [
+                      for (final s in pinned)
+                        if (s != section) s,
+                    ];
+                  }
+                });
+              },
+              onSelect: (section) =>
+                  log('QuarkDrawer.onSelect(${section.name})'),
+              hasUnreadChat: true,
+              status: DataProtectionSummaryLine(
+                level: DataProtectionLevel.protected,
+                copies: 2,
+                lastCheckedAt: DateTime(2026, 12, 8, 3),
+                now: DateTime(2026, 12, 10, 9),
+                onTap: () => log('QuarkDrawer.status.onTap'),
+              ),
             ),
-          ),
-        ),
+          );
+        },
       );
     },
   ),
@@ -6281,6 +6336,28 @@ final List<GalleryEntry> registry = [
       onCancel: () => log('RemoteAccessTurnOffDialog.onCancel'),
       onConfirm: () => log('RemoteAccessTurnOffDialog.onConfirm'),
     ),
+  ),
+  GalleryEntry(
+    name: 'PinnedAppsPicker',
+    group: 'Settings',
+    build: (context, log) {
+      var pinned = <GrantableApp>[GrantableApp.photos, GrantableApp.chat];
+      return StatefulBuilder(
+        builder: (context, setState) => PinnedAppsPicker(
+          availableApps: const {
+            GrantableApp.files,
+            GrantableApp.photos,
+            GrantableApp.calendar,
+            GrantableApp.chat,
+          },
+          pinnedApps: pinned,
+          onChanged: (next) {
+            setState(() => pinned = next);
+            log('PinnedAppsPicker.onChanged(${[for (final a in next) a.id]})');
+          },
+        ),
+      );
+    },
   ),
   GalleryEntry(
     name: 'SupportInfoDialog',

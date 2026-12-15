@@ -3,8 +3,9 @@ import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The Account tab of Settings (#2350): the [profile] card (#2419),
-/// [landingApp] choice (#4120), a prompt to make a new recovery phrase while
-/// the account's is short (#3183), a Change password row (#3022), sign out,
+/// [landingApp] choice (#4120), [pinnedApps] choice (#4662), a prompt to make
+/// a new recovery phrase while the account's is short (#3183), a Change password
+/// row (#3022), sign out,
 /// the [sessions] card (#1663), who manages accounts (#2474), with an Account
 /// and data row at the bottom that leads to Delete account and, for an admin,
 /// Reset this Quark (#2346).
@@ -38,6 +39,7 @@ class SettingsAccountTab extends StatelessWidget {
     this.header,
     this.profile,
     this.landingApp,
+    this.pinnedApps,
     this.sessions,
     super.key,
   });
@@ -80,6 +82,10 @@ class SettingsAccountTab extends StatelessWidget {
   /// shows nothing.
   final Widget? landingApp;
 
+  /// The "Pinned apps" card, shown below [landingApp] while signed in; null
+  /// shows nothing.
+  final Widget? pinnedApps;
+
   /// The Sessions card, shown under Sign out; null shows nothing.
   final Widget? sessions;
 
@@ -96,6 +102,7 @@ class SettingsAccountTab extends StatelessWidget {
         else ...[
           if (profile != null) ...[profile!, sectionGap],
           if (landingApp != null) ...[landingApp!, sectionGap],
+          if (pinnedApps != null) ...[pinnedApps!, sectionGap],
           if (shortRecoveryPhrase) ...[
             Card(
               margin: EdgeInsets.zero,

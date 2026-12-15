@@ -45,6 +45,7 @@ func (r *router) listUsers(c *gin.Context) *serverutil.Response {
 			ShortRecoveryPhrase: authutil.IsShortRecoveryPhrase(u.HasRecoveryKey, u.RecoveryPhraseWords),
 			Apps:                apps,
 			LandingApp:          authutil.LandingAppFromNull(u.LandingApp),
+			PinnedApps:          authutil.ParsePinnedApps(u.PinnedApps),
 		})
 	}
 
@@ -68,6 +69,10 @@ func (r *router) createUser(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 
+	var pinnedApps []string
+	if req.PinnedApps != nil {
+		pinnedApps = *req.PinnedApps
+	}
 	result, err := authutil.CreateUser(c.Request.Context(), authutil.CreateUserParams{
 		Database:   r.deps.Database,
 		Username:   req.Username,
@@ -76,6 +81,7 @@ func (r *router) createUser(c *gin.Context) *serverutil.Response {
 		Files:      files,
 		Apps:       req.Apps,
 		LandingApp: req.LandingApp,
+		PinnedApps: pinnedApps,
 	})
 	if err != nil {
 		return serverutil.ErrorResponse(err)
@@ -93,6 +99,7 @@ func (r *router) createUser(c *gin.Context) *serverutil.Response {
 		CreatedAt:  result.CreatedAt.Format(time.RFC3339),
 		Apps:       result.Apps,
 		LandingApp: result.LandingApp,
+		PinnedApps: result.PinnedApps,
 	})
 }
 
@@ -144,12 +151,17 @@ func (r *router) approveUser(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 
+	var pinnedApps []string
+	if req.PinnedApps != nil {
+		pinnedApps = *req.PinnedApps
+	}
 	result, err := authutil.ApproveRequest(c.Request.Context(), authutil.ApproveRequestParams{
 		Database:   r.deps.Database,
 		Username:   c.Param("username"),
 		Files:      files,
 		Apps:       req.Apps,
 		LandingApp: req.LandingApp,
+		PinnedApps: pinnedApps,
 	})
 	if err != nil {
 		return serverutil.ErrorResponse(err)
@@ -184,6 +196,8 @@ func (r *router) setUserApps(c *gin.Context) *serverutil.Response {
 		Apps:          *req.Apps,
 		SetLandingApp: req.LandingApp.Set,
 		LandingApp:    req.LandingApp.Value,
+		SetPinnedApps: req.PinnedApps.Set,
+		PinnedApps:    req.PinnedApps.Value,
 	})
 	if err != nil {
 		return serverutil.ErrorResponse(err)
@@ -191,7 +205,11 @@ func (r *router) setUserApps(c *gin.Context) *serverutil.Response {
 	if r.deps.EventBus != nil {
 		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventAccountChanged})
 	}
-	return serverutil.Ok().WithData(setUserAppsResponse{Apps: result.Apps, LandingApp: result.LandingApp})
+	return serverutil.Ok().WithData(setUserAppsResponse{
+		Apps:       result.Apps,
+		LandingApp: result.LandingApp,
+		PinnedApps: result.PinnedApps,
+	})
 }
 
 func (r *router) denyUser(c *gin.Context) *serverutil.Response {

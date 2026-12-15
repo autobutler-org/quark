@@ -62,6 +62,12 @@ class AuthStatus {
   /// Whether the Quark's `/auth/status` payload included the `landingApp` field.
   final bool landingAppProvided;
 
+  /// Ordered grantable app ids pinned to the top of the drawer (#4662).
+  final List<String> pinnedApps;
+
+  /// Whether the Quark's `/auth/status` payload included the `pinnedApps` field.
+  final bool pinnedAppsProvided;
+
   static final Set<String> _allAppsSet = Set<String>.unmodifiable(AppId.all);
 
   /// Effective granted apps, treating null as every grantable app.
@@ -78,6 +84,8 @@ class AuthStatus {
     this.apps,
     this.landingApp,
     this.landingAppProvided = false,
+    this.pinnedApps = const [],
+    this.pinnedAppsProvided = false,
   });
 }
 
@@ -538,6 +546,11 @@ class AuthService {
         rawLandingApp is String && rawLandingApp.isNotEmpty
         ? rawLandingApp
         : null;
+    final pinnedAppsProvided = body.containsKey('pinnedApps');
+    final rawPinnedApps = body['pinnedApps'];
+    final List<String> pinnedApps = rawPinnedApps is List
+        ? List<String>.unmodifiable(rawPinnedApps.whereType<String>())
+        : const [];
     return AuthStatus(
       setupComplete: body['setup'] as bool? ?? false,
       username: body['username'] as String?,
@@ -549,6 +562,8 @@ class AuthService {
       apps: apps,
       landingApp: landingApp,
       landingAppProvided: landingAppProvided,
+      pinnedApps: pinnedApps,
+      pinnedAppsProvided: pinnedAppsProvided,
     );
   }
 
@@ -616,6 +631,7 @@ class AuthService {
       settings.isAdmin.value = false;
       settings.clearApps();
       settings.clearLandingApp();
+      settings.clearPinnedApps();
       settings.userId.value = null;
       settings.avatarUpdatedAt.value = null;
       settings.shortRecoveryPhrase.value = false;
@@ -642,6 +658,9 @@ class AuthService {
       }
       if (status.landingAppProvided) {
         await settings.setLandingApp(status.landingApp);
+      }
+      if (status.pinnedAppsProvided) {
+        await settings.setPinnedApps(status.pinnedApps);
       }
       settings.setApps(status.effectiveApps);
       _accountRefreshError = null;

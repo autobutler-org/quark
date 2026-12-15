@@ -89,11 +89,11 @@ func TestGetAuthStatus_ReportsCaller(t *testing.T) {
 	}{
 		{"anonymous", func(*http.Request) {}, map[string]any{"setup": true, "accessRequestsEnabled": true}},
 		{"invalid token", bearer("not-a-session"), map[string]any{"setup": true, "accessRequestsEnabled": true}},
-		{"admin", bearer(founder.SessionToken), map[string]any{"setup": true, "accessRequestsEnabled": true, "username": "admin", "userId": founderID, "isAdmin": true, "shortRecoveryPhrase": false, "apps": allApps, "landingApp": nil}},
-		{"non-admin", bearer(bob.SessionToken), map[string]any{"setup": true, "accessRequestsEnabled": true, "username": "bob", "userId": bobID, "isAdmin": false, "shortRecoveryPhrase": true, "avatarUpdatedAt": bobAvatar, "apps": []any{}, "landingApp": nil}},
+		{"admin", bearer(founder.SessionToken), map[string]any{"setup": true, "accessRequestsEnabled": true, "username": "admin", "userId": founderID, "isAdmin": true, "shortRecoveryPhrase": false, "apps": allApps, "landingApp": nil, "pinnedApps": []any{}}},
+		{"non-admin", bearer(bob.SessionToken), map[string]any{"setup": true, "accessRequestsEnabled": true, "username": "bob", "userId": bobID, "isAdmin": false, "shortRecoveryPhrase": true, "avatarUpdatedAt": bobAvatar, "apps": []any{}, "landingApp": nil, "pinnedApps": []any{}}},
 		{"session cookie", func(r *http.Request) {
 			r.AddCookie(&http.Cookie{Name: "session", Value: bob.SessionToken})
-		}, map[string]any{"setup": true, "accessRequestsEnabled": true, "username": "bob", "userId": bobID, "isAdmin": false, "shortRecoveryPhrase": true, "avatarUpdatedAt": bobAvatar, "apps": []any{}, "landingApp": nil}},
+		}, map[string]any{"setup": true, "accessRequestsEnabled": true, "username": "bob", "userId": bobID, "isAdmin": false, "shortRecoveryPhrase": true, "avatarUpdatedAt": bobAvatar, "apps": []any{}, "landingApp": nil, "pinnedApps": []any{}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -161,5 +161,64 @@ func TestGetAuthStatus_ReportsCaller(t *testing.T) {
 	gotBob = status(t, bearer(bob.SessionToken))
 	if _, ok := gotBob["landingApp"]; !ok || gotBob["landingApp"] != nil {
 		t.Errorf("cleared bob landingApp = %v (present=%v), want nil", gotBob["landingApp"], ok)
+	}
+
+	// Pinned apps appear in pin order on /auth/status, filter out revoked grants
+	// while keeping the stored order on re-grant, and survive sign-out/sign-in.
+	if _, err := authutil.SetUserApps(ctx, authutil.SetUserAppsParams{
+		Database: database,
+		Username: "bob",
+		Apps:     []string{"files", "chat", "vault"},
+	}); err != nil {
+		t.Fatalf("grant bob apps: %v", err)
+	}
+	if _, err := authutil.SetUserAppPrefs(ctx, authutil.SetUserAppPrefsParams{
+		Database:      database,
+		UserID:        bobRow.ID,
+		SetPinnedApps: true,
+		PinnedApps:    []string{authutil.AppVault, authutil.AppChat},
+	}); err != nil {
+		t.Fatalf("SetUserAppPrefs: %v", err)
+	}
+	gotBob = status(t, bearer(bob.SessionToken))
+	if want := []any{"vault", "chat"}; !reflect.DeepEqual(gotBob["pinnedApps"], want) {
+		t.Errorf("bob pinnedApps = %v, want %v", gotBob["pinnedApps"], want)
+	}
+
+	// Revoke chat: /auth/status hides chat, keeps vault.
+	if _, err := authutil.SetUserApps(ctx, authutil.SetUserAppsParams{
+		Database: database,
+		Username: "bob",
+		Apps:     []string{"files", "vault"},
+	}); err != nil {
+		t.Fatalf("revoke chat: %v", err)
+	}
+	gotBob = status(t, bearer(bob.SessionToken))
+	if want := []any{"vault"}; !reflect.DeepEqual(gotBob["pinnedApps"], want) {
+		t.Errorf("bob pinnedApps with chat revoked = %v, want %v", gotBob["pinnedApps"], want)
+	}
+
+	// Re-grant chat, log out, and sign in on a fresh session (second device):
+	// both pins survive in original order.
+	if _, err := authutil.SetUserApps(ctx, authutil.SetUserAppsParams{
+		Database: database,
+		Username: "bob",
+		Apps:     []string{"files", "chat", "vault"},
+	}); err != nil {
+		t.Fatalf("re-grant chat: %v", err)
+	}
+	if err := authutil.Logout(ctx, database.Queries, bob.SessionToken); err != nil {
+		t.Fatalf("logout bob: %v", err)
+	}
+	bobSecondDevice, err := authutil.Login(ctx, database.Queries, authutil.LoginParams{
+		Username: "bob",
+		AuthKey:  dbtest.AuthKey("original-password"),
+	})
+	if err != nil {
+		t.Fatalf("login bob second device: %v", err)
+	}
+	gotBob = status(t, bearer(bobSecondDevice.SessionToken))
+	if want := []any{"vault", "chat"}; !reflect.DeepEqual(gotBob["pinnedApps"], want) {
+		t.Errorf("second device pinnedApps = %v, want %v", gotBob["pinnedApps"], want)
 	}
 }

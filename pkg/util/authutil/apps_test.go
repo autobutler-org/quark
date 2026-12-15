@@ -192,3 +192,111 @@ func TestValidateLandingApp(t *testing.T) {
 		})
 	}
 }
+
+func TestValidatePinnedApps(t *testing.T) {
+	cases := []struct {
+		name    string
+		in      []string
+		granted []string
+		want    []string
+		wantErr error
+	}{
+		{name: "nil slice", in: nil, granted: []string{}, want: []string{}},
+		{name: "empty slice", in: []string{}, granted: []string{}, want: []string{}},
+		{
+			name:    "preserves order and deduplicates first occurrence",
+			in:      []string{authutil.AppVault, authutil.AppChat, authutil.AppFiles, authutil.AppChat},
+			granted: authutil.AllApps(),
+			want:    []string{authutil.AppVault, authutil.AppChat, authutil.AppFiles},
+		},
+		{
+			name:    "unknown app returns ErrInvalidApp",
+			in:      []string{authutil.AppFiles, "music"},
+			granted: authutil.AllApps(),
+			wantErr: authutil.ErrInvalidApp,
+		},
+		{
+			name:    "non-grantable settings returns ErrInvalidApp",
+			in:      []string{"settings"},
+			granted: authutil.AllApps(),
+			wantErr: authutil.ErrInvalidApp,
+		},
+		{
+			name:    "case mismatch returns ErrInvalidApp",
+			in:      []string{"Files"},
+			granted: authutil.AllApps(),
+			wantErr: authutil.ErrInvalidApp,
+		},
+		{
+			name:    "empty string id returns ErrInvalidApp",
+			in:      []string{""},
+			granted: authutil.AllApps(),
+			wantErr: authutil.ErrInvalidApp,
+		},
+		{
+			name:    "ungranted app returns ErrPinnedAppNotGranted",
+			in:      []string{authutil.AppFiles, authutil.AppPhotos},
+			granted: []string{authutil.AppFiles},
+			wantErr: authutil.ErrPinnedAppNotGranted,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := authutil.ValidatePinnedApps(tc.in, tc.granted)
+			if tc.wantErr != nil {
+				if !errors.Is(err, tc.wantErr) {
+					t.Fatalf("ValidatePinnedApps(%v, %v) err = %v, want %v", tc.in, tc.granted, err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ValidatePinnedApps unexpected err: %v", err)
+			}
+			if got == nil {
+				t.Fatal("ValidatePinnedApps returned nil slice, want non-nil")
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("ValidatePinnedApps(%v) = %v, want %v", tc.in, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestParseAndMarshalPinnedApps_AndFilter(t *testing.T) {
+	raw, err := authutil.MarshalPinnedApps(nil)
+	if err != nil {
+		t.Fatalf("MarshalPinnedApps(nil): %v", err)
+	}
+	if raw != "[]" {
+		t.Errorf("MarshalPinnedApps(nil) = %q, want []", raw)
+	}
+
+	raw, err = authutil.MarshalPinnedApps([]string{authutil.AppVault, authutil.AppChat})
+	if err != nil {
+		t.Fatalf("MarshalPinnedApps: %v", err)
+	}
+	if raw != `["vault","chat"]` {
+		t.Errorf("MarshalPinnedApps = %q, want [vault,chat]", raw)
+	}
+
+	if got := authutil.ParsePinnedApps(""); got == nil || len(got) != 0 {
+		t.Errorf("ParsePinnedApps empty = %#v, want non-nil empty", got)
+	}
+	if got := authutil.ParsePinnedApps("not-json"); got == nil || len(got) != 0 {
+		t.Errorf("ParsePinnedApps invalid = %#v, want non-nil empty", got)
+	}
+	if got := authutil.ParsePinnedApps(`["vault","music","chat","vault"]`); !slices.Equal(got, []string{authutil.AppVault, authutil.AppChat}) {
+		t.Errorf("ParsePinnedApps = %v, want [vault chat]", got)
+	}
+
+	filtered := authutil.FilterPinnedApps(
+		[]string{authutil.AppVault, authutil.AppPhotos, authutil.AppChat, authutil.AppVault},
+		[]string{authutil.AppChat, authutil.AppVault},
+	)
+	if !slices.Equal(filtered, []string{authutil.AppVault, authutil.AppChat}) {
+		t.Errorf("FilterPinnedApps = %v, want [vault chat]", filtered)
+	}
+	if empty := authutil.FilterPinnedApps([]string{authutil.AppPhotos}, []string{}); empty == nil || len(empty) != 0 {
+		t.Errorf("FilterPinnedApps empty = %#v, want non-nil empty", empty)
+	}
+}

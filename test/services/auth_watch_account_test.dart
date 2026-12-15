@@ -33,6 +33,7 @@ void main() {
     AppSettings.instance.isAdmin.value = false;
     AppSettings.instance.clearApps();
     AppSettings.instance.clearLandingApp();
+    AppSettings.instance.clearPinnedApps();
   });
 
   testWidgets('loads the account once per start, again per reconnect', (
@@ -145,8 +146,9 @@ void main() {
     );
     await settings.setSessionToken('a-token');
 
-    var granted = ['chat', 'photos'];
+    var granted = ['chat', 'photos', 'calendar'];
     String? landing = 'chat';
+    var pinned = ['photos', 'calendar'];
     final client = MockClient((request) async {
       if (request.url.path == '/api/v0/auth/status') {
         return http.Response(
@@ -155,6 +157,7 @@ void main() {
             'username': 'ada',
             'apps': granted,
             'landingApp': landing,
+            'pinnedApps': pinned,
           }),
           200,
         );
@@ -174,17 +177,20 @@ void main() {
     AuthService.watchAccount();
     await tester.pump();
     await tester.pump();
-    expect(settings.apps.value, {'chat', 'photos'});
+    expect(settings.apps.value, {'chat', 'photos', 'calendar'});
     expect(settings.landingApp.value, 'chat');
+    expect(settings.pinnedApps.value, ['photos', 'calendar']);
 
     granted = ['photos'];
     landing = 'photos';
+    pinned = ['photos'];
     channels.last.send('{"kind":"account_changed","path":""}');
     await tester.pump();
     await tester.pump();
 
     expect(settings.apps.value, {'photos'});
     expect(settings.landingApp.value, 'photos');
+    expect(settings.pinnedApps.value, ['photos']);
     expect(settings.sessionToken, 'a-token');
     EventsService.instance.stop();
   });

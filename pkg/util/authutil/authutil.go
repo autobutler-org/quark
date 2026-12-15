@@ -206,6 +206,9 @@ type CreateUserParams struct {
 	// LandingApp optionally sets the account's preferred landing app id
 	// (#4120). Must be empty/nil or present in the granted apps.
 	LandingApp *string
+	// PinnedApps optionally sets the account's ordered pinned drawer app ids
+	// (#4662). Every id must be present in the granted apps.
+	PinnedApps []string
 }
 
 // CreateUserResult is the account that was added.
@@ -216,6 +219,7 @@ type CreateUserResult struct {
 	FolderPath string
 	Apps       []string
 	LandingApp *string
+	PinnedApps []string
 }
 
 // RequestAccountParams asks for an account from the sign-in page (#1908).
@@ -256,6 +260,9 @@ type ApproveRequestParams struct {
 	// LandingApp optionally sets the account's preferred landing app id
 	// (#4120). Must be empty/nil or present in the granted apps.
 	LandingApp *string
+	// PinnedApps optionally sets the account's ordered pinned drawer app ids
+	// (#4662). Every id must be present in the granted apps.
+	PinnedApps []string
 }
 
 // ApproveRequestResult is the approved account and its home.
@@ -265,6 +272,7 @@ type ApproveRequestResult struct {
 	FolderPath string
 	Apps       []string
 	LandingApp *string
+	PinnedApps []string
 }
 
 // DenyRequestParams names the pending request an admin denies.
@@ -566,6 +574,9 @@ type GetAuthStatusResult struct {
 	Apps []string
 	// LandingApp is the account's preferred landing app id, or nil when unset (#4120).
 	LandingApp *string
+	// PinnedApps lists the account's ordered pinned drawer app ids, filtered to
+	// apps currently granted to the account (#4662).
+	PinnedApps []string
 }
 
 // RecoverParams contains parameters for password recovery. Exactly one of
@@ -739,6 +750,7 @@ func GetAuthStatus(ctx context.Context, queries db.Querier, params GetAuthStatus
 	result.ShortRecoveryPhrase = IsShortRecoveryPhrase(user.RecoveryKeyHash != "", user.RecoveryPhraseWords)
 	result.Apps = apps
 	result.LandingApp = LandingAppFromNull(user.LandingApp)
+	result.PinnedApps = FilterPinnedApps(ParsePinnedApps(user.PinnedApps), apps)
 	return result, nil
 }
 
@@ -883,10 +895,14 @@ func ApproveRequest(ctx context.Context, params ApproveRequestParams) (ApproveRe
 	if err != nil {
 		return ApproveRequestResult{}, err
 	}
+	pinnedApps, err := ValidatePinnedApps(params.PinnedApps, apps)
+	if err != nil {
+		return ApproveRequestResult{}, err
+	}
 	if params.Database == nil {
 		return ApproveRequestResult{}, errors.New("database not initialized")
 	}
-	result := ApproveRequestResult{Apps: apps, LandingApp: landingApp}
+	result := ApproveRequestResult{Apps: apps, LandingApp: landingApp, PinnedApps: pinnedApps}
 	madeDir := ""
 	err = db.InTx(ctx, params.Database.Db, func(q db.Querier) error {
 		approved, err := q.SetUserStatus(ctx, db.SetUserStatusParams{
@@ -907,13 +923,8 @@ func ApproveRequest(ctx context.Context, params ApproveRequestParams) (ApproveRe
 		if err := replaceUserAppsTx(ctx, q, user.ID, apps); err != nil {
 			return err
 		}
-		if landingApp != nil {
-			if err := q.SetUserLandingApp(ctx, db.SetUserLandingAppParams{
-				ID:         user.ID,
-				LandingApp: nullStringFromPtr(landingApp),
-			}); err != nil {
-				return fmt.Errorf("set landing app: %w", err)
-			}
+		if err := writeUserAppPrefsTx(ctx, q, user.ID, landingApp != nil, landingApp, len(pinnedApps) > 0, pinnedApps); err != nil {
+			return err
 		}
 		relPath, dir, err := createHome(ctx, q, params.Files, params.Username, user.ID)
 		madeDir = dir
@@ -1045,6 +1056,10 @@ func CreateUser(ctx context.Context, params CreateUserParams) (CreateUserResult,
 	if err != nil {
 		return CreateUserResult{}, err
 	}
+	pinnedApps, err := ValidatePinnedApps(params.PinnedApps, apps)
+	if err != nil {
+		return CreateUserResult{}, err
+	}
 	if params.Database == nil {
 		return CreateUserResult{}, errors.New("database not initialized")
 	}
@@ -1053,7 +1068,7 @@ func CreateUser(ctx context.Context, params CreateUserParams) (CreateUserResult,
 		return CreateUserResult{}, err
 	}
 
-	result := CreateUserResult{Apps: apps, LandingApp: landingApp}
+	result := CreateUserResult{Apps: apps, LandingApp: landingApp, PinnedApps: pinnedApps}
 	madeDir := ""
 	err = db.InTx(ctx, params.Database.Db, func(q db.Querier) error {
 		// An empty recovery key hash is "none yet": nothing matches it, so
@@ -1074,13 +1089,8 @@ func CreateUser(ctx context.Context, params CreateUserParams) (CreateUserResult,
 		if err := replaceUserAppsTx(ctx, q, user.ID, apps); err != nil {
 			return err
 		}
-		if landingApp != nil {
-			if err := q.SetUserLandingApp(ctx, db.SetUserLandingAppParams{
-				ID:         user.ID,
-				LandingApp: nullStringFromPtr(landingApp),
-			}); err != nil {
-				return fmt.Errorf("set landing app: %w", err)
-			}
+		if err := writeUserAppPrefsTx(ctx, q, user.ID, landingApp != nil, landingApp, len(pinnedApps) > 0, pinnedApps); err != nil {
+			return err
 		}
 		relPath, dir, err := createHome(ctx, q, params.Files, params.Username, user.ID)
 		madeDir = dir

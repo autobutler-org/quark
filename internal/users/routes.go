@@ -38,12 +38,14 @@ type SetAvatarResponse struct {
 }
 
 type setLandingAppBody struct {
-	LandingApp *string `json:"landingApp"`
+	LandingApp apiutil.OptionalNullableString `json:"landingApp,omitempty"`
+	PinnedApps apiutil.OptionalStringSlice    `json:"pinnedApps,omitempty"`
 }
 
 // SetLandingAppResponse is the body of a successful PUT /users/me/landing-app.
 type SetLandingAppResponse struct {
-	LandingApp *string `json:"landingApp"`
+	LandingApp *string  `json:"landingApp"`
+	PinnedApps []string `json:"pinnedApps"`
 }
 
 var routeOps = map[string]serverutil.OperationSpec{
@@ -66,12 +68,12 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Errors:   []int{400, 401, 413, 500},
 	},
 	"PUT /users/me/landing-app": {
-		Summary:         "Set your opening app",
-		Description:     "Sets the caller's preferred opening app id, or clears it to null when null or empty string is sent so automatic order applies. A non-empty id must be a grantable app id currently granted to the caller. Publishes account_changed.",
+		Summary:         "Set your opening and pinned drawer apps",
+		Description:     "Updates the caller's preferred opening app id and/or ordered pinned drawer app ids. Omitting either field preserves its stored value; null or empty string clears landingApp to automatic, and null or [] clears pinnedApps. Every non-empty app id must be a grantable app id currently granted to the caller. Publishes account_changed.",
 		Tags:            []string{"users"},
 		Request:         setLandingAppBody{},
 		RequestRequired: true,
-		RequestDesc:     "The grantable app id to open on, or null / empty string for automatic",
+		RequestDesc:     "Optional landingApp (grantable app id or null/empty for automatic) and/or pinnedApps (ordered grantable app ids or null/[])",
 		Response:        SetLandingAppResponse{},
 		Errors:          []int{400, 401, 500},
 	},
@@ -218,10 +220,16 @@ func (r *router) setLandingApp(c *gin.Context) *serverutil.Response {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(err)
 	}
-	result, err := authutil.SetUserLandingApp(c.Request.Context(), authutil.SetUserLandingAppParams{
-		Database:   r.deps.Database,
-		UserID:     userID,
-		LandingApp: req.LandingApp,
+	if !req.LandingApp.Set && !req.PinnedApps.Set {
+		return serverutil.BadRequest(errors.New("landingApp or pinnedApps is required"))
+	}
+	result, err := authutil.SetUserAppPrefs(c.Request.Context(), authutil.SetUserAppPrefsParams{
+		Database:      r.deps.Database,
+		UserID:        userID,
+		SetLandingApp: req.LandingApp.Set,
+		LandingApp:    req.LandingApp.Value,
+		SetPinnedApps: req.PinnedApps.Set,
+		PinnedApps:    req.PinnedApps.Value,
 	})
 	if errors.Is(err, authutil.ErrUserNotFound) {
 		return serverutil.Unauthorized(apiutil.ErrNotAuthenticated)
@@ -230,5 +238,8 @@ func (r *router) setLandingApp(c *gin.Context) *serverutil.Response {
 		return serverutil.ErrorResponse(err)
 	}
 	r.publishAccountChanged()
-	return serverutil.Ok().WithData(SetLandingAppResponse{LandingApp: result.LandingApp})
+	return serverutil.Ok().WithData(SetLandingAppResponse{
+		LandingApp: result.LandingApp,
+		PinnedApps: result.PinnedApps,
+	})
 }

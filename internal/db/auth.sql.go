@@ -25,7 +25,7 @@ func (q *Queries) CountUsers(ctx context.Context) (int64, error) {
 const createPendingUser = `-- name: CreatePendingUser :one
 INSERT INTO users (username, password_hash, recovery_phrase_hash, auth_key_hash, auth_salt, recovery_key_hash, recovery_phrase_words, status)
 VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending')
-RETURNING id, username, password_hash, recovery_phrase_hash, created_at, is_admin, status, auth_salt, auth_key_hash, recovery_key_hash, recovery_phrase_words, landing_app
+RETURNING id, username, password_hash, recovery_phrase_hash, created_at, is_admin, status, auth_salt, auth_key_hash, recovery_key_hash, recovery_phrase_words, landing_app, pinned_apps
 `
 
 type CreatePendingUserParams struct {
@@ -64,6 +64,7 @@ func (q *Queries) CreatePendingUser(ctx context.Context, arg CreatePendingUserPa
 		&i.RecoveryKeyHash,
 		&i.RecoveryPhraseWords,
 		&i.LandingApp,
+		&i.PinnedApps,
 	)
 	return i, err
 }
@@ -102,7 +103,7 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (S
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (username, password_hash, recovery_phrase_hash, auth_key_hash, auth_salt, recovery_key_hash, recovery_phrase_words)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, username, password_hash, recovery_phrase_hash, created_at, is_admin, status, auth_salt, auth_key_hash, recovery_key_hash, recovery_phrase_words, landing_app
+RETURNING id, username, password_hash, recovery_phrase_hash, created_at, is_admin, status, auth_salt, auth_key_hash, recovery_key_hash, recovery_phrase_words, landing_app, pinned_apps
 `
 
 type CreateUserParams struct {
@@ -139,6 +140,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.RecoveryKeyHash,
 		&i.RecoveryPhraseWords,
 		&i.LandingApp,
+		&i.PinnedApps,
 	)
 	return i, err
 }
@@ -245,7 +247,7 @@ func (q *Queries) GetSession(ctx context.Context, token string) (GetSessionRow, 
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, username, password_hash, recovery_phrase_hash, created_at, is_admin, status, auth_salt, auth_key_hash, recovery_key_hash, recovery_phrase_words, landing_app FROM users WHERE id = $1 LIMIT 1
+SELECT id, username, password_hash, recovery_phrase_hash, created_at, is_admin, status, auth_salt, auth_key_hash, recovery_key_hash, recovery_phrase_words, landing_app, pinned_apps FROM users WHERE id = $1 LIMIT 1
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, id int64) (User, error) {
@@ -264,12 +266,13 @@ func (q *Queries) GetUserByID(ctx context.Context, id int64) (User, error) {
 		&i.RecoveryKeyHash,
 		&i.RecoveryPhraseWords,
 		&i.LandingApp,
+		&i.PinnedApps,
 	)
 	return i, err
 }
 
 const getUserByUsername = `-- name: GetUserByUsername :one
-SELECT id, username, password_hash, recovery_phrase_hash, created_at, is_admin, status, auth_salt, auth_key_hash, recovery_key_hash, recovery_phrase_words, landing_app FROM users WHERE username = $1 LIMIT 1
+SELECT id, username, password_hash, recovery_phrase_hash, created_at, is_admin, status, auth_salt, auth_key_hash, recovery_key_hash, recovery_phrase_words, landing_app, pinned_apps FROM users WHERE username = $1 LIMIT 1
 `
 
 func (q *Queries) GetUserByUsername(ctx context.Context, username string) (User, error) {
@@ -288,6 +291,7 @@ func (q *Queries) GetUserByUsername(ctx context.Context, username string) (User,
 		&i.RecoveryKeyHash,
 		&i.RecoveryPhraseWords,
 		&i.LandingApp,
+		&i.PinnedApps,
 	)
 	return i, err
 }
@@ -458,6 +462,24 @@ type SetUserLandingAppParams struct {
 // to NULL for automatic landing order (#4120).
 func (q *Queries) SetUserLandingApp(ctx context.Context, arg SetUserLandingAppParams) error {
 	_, err := q.db.ExecContext(ctx, setUserLandingApp, arg.LandingApp, arg.ID)
+	return err
+}
+
+const setUserPinnedApps = `-- name: SetUserPinnedApps :exec
+UPDATE users
+SET pinned_apps = $1
+WHERE id = $2
+`
+
+type SetUserPinnedAppsParams struct {
+	PinnedApps string
+	ID         int64
+}
+
+// SetUserPinnedApps stores an account's ordered pinned drawer app ids as a
+// JSON array (#4662).
+func (q *Queries) SetUserPinnedApps(ctx context.Context, arg SetUserPinnedAppsParams) error {
+	_, err := q.db.ExecContext(ctx, setUserPinnedApps, arg.PinnedApps, arg.ID)
 	return err
 }
 

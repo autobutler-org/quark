@@ -29,6 +29,7 @@ void main() {
     bool signedIn = true,
     bool shortRecoveryPhrase = false,
     Widget? landingApp,
+    Widget? pinnedApps,
     Size size = wideViewport,
   }) async {
     setViewport(tester, size);
@@ -40,6 +41,7 @@ void main() {
             signedIn: signedIn,
             isAdmin: isAdmin,
             landingApp: landingApp,
+            pinnedApps: pinnedApps,
             onSignOut: () => calls.add('sign out'),
             onChangePassword: () => calls.add('change password'),
             shortRecoveryPhrase: shortRecoveryPhrase,
@@ -128,23 +130,29 @@ void main() {
       isAdmin: false,
       signedIn: false,
       landingApp: const Text('Quark opens on'),
+      pinnedApps: const Text('Pinned apps slot'),
     );
 
     expect(tester.takeException(), isNull);
     expect(changePasswordRow, findsNothing);
     expect(find.text('Quark opens on'), findsNothing);
+    expect(find.text('Pinned apps slot'), findsNothing);
     expect(find.text('Not signed in'), findsOneWidget);
   });
 
-  testWidgets('renders landingApp card when signed in', (tester) async {
+  testWidgets('renders landingApp and pinnedApps cards when signed in', (
+    tester,
+  ) async {
     await pumpTab(
       tester,
       isAdmin: false,
       landingApp: const Text('Quark opens on slot'),
+      pinnedApps: const Text('Pinned apps slot'),
     );
 
     expect(tester.takeException(), isNull);
     expect(find.text('Quark opens on slot'), findsOneWidget);
+    expect(find.text('Pinned apps slot'), findsOneWidget);
   });
 
   for (final size in [narrowViewport, wideViewport]) {

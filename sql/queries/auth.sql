@@ -123,3 +123,10 @@ SELECT id, username FROM users WHERE status = 'active' ORDER BY username;
 UPDATE users
 SET landing_app = sqlc.narg(landing_app)
 WHERE id = sqlc.arg(id);
+
+-- SetUserPinnedApps stores an account's ordered pinned drawer app ids as a
+-- JSON array (#4662).
+-- name: SetUserPinnedApps :exec
+UPDATE users
+SET pinned_apps = sqlc.arg(pinned_apps)
+WHERE id = sqlc.arg(id);

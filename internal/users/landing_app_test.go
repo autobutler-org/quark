@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db/dbtest"
@@ -135,5 +136,134 @@ func TestSetLandingApp_DB_SetClearAndValidate(t *testing.T) {
 	}
 	if row.LandingApp.Valid {
 		t.Errorf("LandingApp after null clear = %+v, want NULL", row.LandingApp)
+	}
+}
+
+func TestSetPinnedApps_ValidationAndPersistence(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	ctx := context.Background()
+	database := dbtest.NewDB(t)
+	user := testkit.CreateUserWithAuthKey(t, database, "alice", "alice-password")
+	if _, err := authutil.SetUserApps(ctx, authutil.SetUserAppsParams{
+		Database: database,
+		Username: "alice",
+		Apps:     []string{authutil.AppFiles, authutil.AppPhotos, authutil.AppChat},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	bus, events := testkit.NewEventBus(t)
+	engine := testkit.NewTestEngine(
+		testkit.WithUser(user.ID, "alice"),
+		testkit.WithRouter(users.NewRouter(users.Deps{Database: database, EventBus: bus})),
+	)
+	h := harness{engine: engine, events: events}
+
+	// Empty object -> 400.
+	if w := putLandingApp(t, h.do, map[string]any{}); w.Code != http.StatusBadRequest {
+		t.Fatalf("empty body = %d, want 400: %s", w.Code, w.Body.String())
+	}
+
+	// Set ordered pins with duplicates -> 200, deduplicates preserving order, leaves landingApp untouched.
+	w := putLandingApp(t, h.do, map[string]any{
+		"pinnedApps": []string{"chat", "files", "chat"},
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("set pinnedApps = %d: %s", w.Code, w.Body.String())
+	}
+	var resp users.SetLandingAppResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.LandingApp != nil {
+		t.Errorf("response landingApp = %v, want nil", resp.LandingApp)
+	}
+	if !slices.Equal(resp.PinnedApps, []string{"chat", "files"}) {
+		t.Errorf("response pinnedApps = %v, want [chat files]", resp.PinnedApps)
+	}
+	h.expectAccountChanged(t)
+
+	// Setting landingApp alone preserves existing pinnedApps.
+	w = putLandingApp(t, h.do, map[string]any{"landingApp": "photos"})
+	if w.Code != http.StatusOK {
+		t.Fatalf("set landingApp only = %d: %s", w.Code, w.Body.String())
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.LandingApp == nil || *resp.LandingApp != "photos" {
+		t.Errorf("landingApp = %v, want photos", resp.LandingApp)
+	}
+	if !slices.Equal(resp.PinnedApps, []string{"chat", "files"}) {
+		t.Errorf("pinnedApps after landingApp-only PUT = %v, want [chat files]", resp.PinnedApps)
+	}
+	h.expectAccountChanged(t)
+
+	// Unknown or ungranted pin -> 400, leaves DB untouched, emits no event.
+	for _, bad := range []any{
+		[]string{"music"},
+		[]string{"settings"},
+		[]string{"files", "vault"},
+		"files",
+	} {
+		w = putLandingApp(t, h.do, map[string]any{"pinnedApps": bad})
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("bad pinnedApps %v = %d, want 400: %s", bad, w.Code, w.Body.String())
+		}
+		select {
+		case e := <-h.events:
+			t.Errorf("refused PUT %v published %q", bad, e.Kind)
+		default:
+		}
+	}
+	row, err := database.Queries.GetUserByID(ctx, user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row.PinnedApps != `["chat","files"]` {
+		t.Errorf("DB PinnedApps after refused PUTs = %q, want [chat,files]", row.PinnedApps)
+	}
+
+	// Combined update of landingApp + pinnedApps.
+	w = putLandingApp(t, h.do, map[string]any{
+		"landingApp": "files",
+		"pinnedApps": []string{"photos", "chat"},
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("combined update = %d: %s", w.Code, w.Body.String())
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.LandingApp == nil || *resp.LandingApp != "files" || !slices.Equal(resp.PinnedApps, []string{"photos", "chat"}) {
+		t.Errorf("combined response = %+v, want files + [photos chat]", resp)
+	}
+	h.expectAccountChanged(t)
+
+	// Clear with empty array, then re-set and clear with null.
+	w = putLandingApp(t, h.do, map[string]any{"pinnedApps": []string{}})
+	if w.Code != http.StatusOK {
+		t.Fatalf("clear with [] = %d: %s", w.Code, w.Body.String())
+	}
+	h.expectAccountChanged(t)
+
+	if w := putLandingApp(t, h.do, map[string]any{"pinnedApps": []string{"photos"}}); w.Code != http.StatusOK {
+		t.Fatalf("re-set pinnedApps = %d: %s", w.Code, w.Body.String())
+	}
+	h.expectAccountChanged(t)
+	if w := putLandingApp(t, h.do, map[string]any{"pinnedApps": nil}); w.Code != http.StatusOK {
+		t.Fatalf("clear with null = %d: %s", w.Code, w.Body.String())
+	}
+	h.expectAccountChanged(t)
+
+	row, err = database.Queries.GetUserByID(ctx, user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row.PinnedApps != "[]" {
+		t.Errorf("DB PinnedApps after null clear = %q, want []", row.PinnedApps)
+	}
+	if !row.LandingApp.Valid || row.LandingApp.String != "files" {
+		t.Errorf("DB LandingApp after pinnedApps clear = %+v, want files preserved", row.LandingApp)
 	}
 }

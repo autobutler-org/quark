@@ -6,6 +6,8 @@ import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/controllers/data_protection_controller.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/users_service.dart';
+import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/host_display.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -18,11 +20,13 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// row goes to its page with `context.go`; the row for the page the drawer
 /// was opened from closes the drawer instead.
 ///
-/// The apps lead, in [apps] order (filtered to the account's granted apps
-/// from [AppSettings.apps], #4114), and the pages for looking after the Quark
-/// follow under "Manage" (#2046). Trash has no row: Files and Photos lead to
-/// it, and `/trash` still opens it (#4153). Until an account can pin apps
-/// (#4120), every granted account sees those apps first and no "More apps" row.
+/// The apps lead, in [apps] order when the account has no pins, or split into
+/// the opening app plus pinned apps in pin order followed by a collapsible
+/// "More apps" row whose expansion state lives locally on the device in
+/// [AppSettings.drawerMoreAppsExpanded] (#4662). Every app is filtered to the
+/// account's granted apps from [AppSettings.apps] (#4114), and the pages for
+/// looking after the Quark follow under "Manage" (#2046). Trash has no row:
+/// Files and Photos lead to it, and `/trash` still opens it (#4153).
 ///
 /// Admin-only pages are offered to admins only, following
 /// [AppSettings.isAdmin]. App rows follow [AppSettings.apps]. Both decide what
@@ -47,6 +51,7 @@ class AppDrawer extends StatefulWidget {
     required this.activeSection,
     this.unread,
     this.protection,
+    this.savePinnedApps,
     super.key,
   });
 
@@ -59,6 +64,10 @@ class AppDrawer extends StatefulWidget {
   /// The protection status to show instead of a fresh one; tests pass one.
   /// The drawer disposes only one it made.
   final DataProtectionController? protection;
+
+  /// Saves updated pinned app ids instead of [UsersService.setMyPinnedApps];
+  /// tests pass one.
+  final Future<List<String>> Function(List<String> appIds)? savePinnedApps;
 
   /// The apps every account is offered, in the order the drawer lists them.
   static const apps = [
@@ -95,6 +104,122 @@ class AppDrawer extends StatefulWidget {
     QuarkDrawerSection.vault => grantedApps.contains(AppId.vault),
     QuarkDrawerSection.admin || QuarkDrawerSection.settings => true,
   };
+
+  /// The grantable app id governing pinning for [section], or null when
+  /// [section] cannot be pinned on its own.
+  static String? appIdForSection(QuarkDrawerSection section) =>
+      switch (section) {
+        QuarkDrawerSection.files => AppId.files,
+        QuarkDrawerSection.photos => AppId.photos,
+        QuarkDrawerSection.calendar => AppId.calendar,
+        QuarkDrawerSection.docs => AppId.docs,
+        QuarkDrawerSection.sheets => AppId.sheets,
+        QuarkDrawerSection.slides => AppId.slides,
+        QuarkDrawerSection.books => AppId.books,
+        QuarkDrawerSection.chat => AppId.chat,
+        QuarkDrawerSection.vault => AppId.vault,
+        QuarkDrawerSection.music ||
+        QuarkDrawerSection.videos ||
+        QuarkDrawerSection.trash ||
+        QuarkDrawerSection.admin ||
+        QuarkDrawerSection.settings => null,
+      };
+
+  /// The primary drawer section for grantable [appId], or null when unknown.
+  static QuarkDrawerSection? sectionForAppId(String appId) => switch (appId) {
+    AppId.files => QuarkDrawerSection.files,
+    AppId.photos => QuarkDrawerSection.photos,
+    AppId.calendar => QuarkDrawerSection.calendar,
+    AppId.docs => QuarkDrawerSection.docs,
+    AppId.sheets => QuarkDrawerSection.sheets,
+    AppId.slides => QuarkDrawerSection.slides,
+    AppId.books => QuarkDrawerSection.books,
+    AppId.chat => QuarkDrawerSection.chat,
+    AppId.vault => QuarkDrawerSection.vault,
+    _ => null,
+  };
+
+  /// The effective opening app id among [grantedApps], preferring [landingApp]
+  /// when granted and otherwise falling back to canonical [AppId.all] order.
+  static String? effectiveLandingAppId(
+    Set<String> grantedApps, {
+    String? landingApp,
+  }) {
+    if (landingApp != null &&
+        landingApp.isNotEmpty &&
+        grantedApps.contains(landingApp) &&
+        sectionForAppId(landingApp) != null) {
+      return landingApp;
+    }
+    for (final id in AppId.all) {
+      if (grantedApps.contains(id)) return id;
+    }
+    return null;
+  }
+
+  /// Filters [pinnedApps] to known grantable app ids in [grantedApps],
+  /// deduplicating while preserving pin order.
+  static List<String> grantedPinnedAppIds(
+    Iterable<String> pinnedApps,
+    Set<String> grantedApps,
+  ) {
+    final seen = <String>{};
+    return List<String>.unmodifiable([
+      for (final id in pinnedApps)
+        if (sectionForAppId(id) != null &&
+            grantedApps.contains(id) &&
+            seen.add(id))
+          id,
+    ]);
+  }
+
+  /// Splits allowed drawer sections into leading [apps] and trailing [moreApps]
+  /// (#4662).
+  ///
+  /// When [pinnedApps] has no granted entries, every allowed section stays in
+  /// [AppDrawer.apps] order in [apps] and [moreApps] is empty. Otherwise,
+  /// [apps] leads with the effective opening app (when granted) followed by the
+  /// granted pinned apps in pin order (without duplicating the opening app), and
+  /// [moreApps] holds every remaining allowed section in [AppDrawer.apps]
+  /// order.
+  static ({List<QuarkDrawerSection> apps, List<QuarkDrawerSection> moreApps})
+  splitApps({
+    required Set<String> grantedApps,
+    String? landingApp,
+    Iterable<String> pinnedApps = const [],
+  }) {
+    final allowed = [
+      for (final section in apps)
+        if (isSectionAllowed(section, grantedApps)) section,
+    ];
+    final grantedPins = grantedPinnedAppIds(pinnedApps, grantedApps);
+    if (grantedPins.isEmpty) {
+      return (apps: allowed, moreApps: const []);
+    }
+
+    final effectiveLandingId = effectiveLandingAppId(
+      grantedApps,
+      landingApp: landingApp,
+    );
+    final landingSection = effectiveLandingId == null
+        ? null
+        : sectionForAppId(effectiveLandingId);
+
+    final top = <QuarkDrawerSection>[
+      if (landingSection != null && allowed.contains(landingSection))
+        landingSection,
+      for (final id in grantedPins)
+        if (sectionForAppId(id) case final section?
+            when allowed.contains(section) && section != landingSection)
+          section,
+    ];
+    final topSet = top.toSet();
+    final rest = [
+      for (final section in allowed)
+        if (!topSet.contains(section)) section,
+    ];
+    return (apps: top, moreApps: rest);
+  }
 
   /// The route [section] opens.
   static String routeFor(QuarkDrawerSection section) => switch (section) {
@@ -140,6 +265,33 @@ class _AppDrawerState extends State<AppDrawer> {
     super.dispose();
   }
 
+  Future<void> _togglePin(QuarkDrawerSection section, bool pin) async {
+    final appId = AppDrawer.appIdForSection(section);
+    if (appId == null) return;
+    final settings = AppSettings.instance;
+    final grantedApps = settings.effectiveApps;
+    final previous = List<String>.from(settings.pinnedApps.value);
+    final currentGranted = AppDrawer.grantedPinnedAppIds(previous, grantedApps);
+    final next = pin
+        ? [...currentGranted, if (!currentGranted.contains(appId)) appId]
+        : [
+            for (final id in currentGranted)
+              if (id != appId) id,
+          ];
+    await settings.setPinnedApps(next);
+    try {
+      final save = widget.savePinnedApps ?? UsersService.setMyPinnedApps;
+      await save(next);
+    } catch (e) {
+      debugPrint('[app_drawer.dart] Error saving pinned apps: $e');
+      await settings.setPinnedApps(previous);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(Errors.message(e, 'save your pinned apps'))),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final activeSection = widget.activeSection;
@@ -158,6 +310,9 @@ class _AppDrawerState extends State<AppDrawer> {
       listenable: Listenable.merge([
         settings.isAdmin,
         settings.apps,
+        settings.landingApp,
+        settings.pinnedApps,
+        settings.drawerMoreAppsExpanded,
         settings.activeHostNotifier,
         _unread,
         _protection,
@@ -165,6 +320,34 @@ class _AppDrawerState extends State<AppDrawer> {
       builder: (context, _) {
         final admin = settings.isAdmin.value;
         final grantedApps = settings.effectiveApps;
+        final landingApp = settings.landingApp.value;
+        final split = AppDrawer.splitApps(
+          grantedApps: grantedApps,
+          landingApp: landingApp,
+          pinnedApps: settings.pinnedApps.value,
+        );
+        final grantedPins = AppDrawer.grantedPinnedAppIds(
+          settings.pinnedApps.value,
+          grantedApps,
+        );
+        final pinnedSections = <QuarkDrawerSection>{
+          for (final id in grantedPins) ?AppDrawer.sectionForAppId(id),
+        };
+        final effectiveLandingId = AppDrawer.effectiveLandingAppId(
+          grantedApps,
+          landingApp: landingApp,
+        );
+        final landingSection = effectiveLandingId == null
+            ? null
+            : AppDrawer.sectionForAppId(effectiveLandingId);
+        final pinnableSections = <QuarkDrawerSection>{
+          for (final section in [...split.apps, ...split.moreApps])
+            if (AppDrawer.appIdForSection(section) != null &&
+                (pinnedSections.isEmpty ||
+                    section != landingSection ||
+                    pinnedSections.contains(section)))
+              section,
+        };
         final status = _protection.status;
         final level = _protection.level;
         return QuarkDrawer(
@@ -178,10 +361,13 @@ class _AppDrawerState extends State<AppDrawer> {
           ],
           activeHostIndex: settings.activeIndex,
           onSelectHost: selectHost,
-          apps: [
-            for (final section in AppDrawer.apps)
-              if (AppDrawer.isSectionAllowed(section, grantedApps)) section,
-          ],
+          apps: split.apps,
+          moreApps: split.moreApps,
+          moreAppsExpanded: settings.drawerMoreAppsExpanded.value,
+          onMoreAppsChanged: settings.setDrawerMoreAppsExpanded,
+          pinnedApps: pinnedSections,
+          pinnableApps: pinnableSections,
+          onPinChanged: _togglePin,
           hasUnreadChat: _unread.hasUnread,
           status: status == null || level == null
               ? null
