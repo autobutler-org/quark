@@ -1,11 +1,13 @@
-// Package users serves per-user profile avatar HTTP endpoints.
+// Package users serves per-user profile HTTP endpoints.
 package users
 
 import (
 	"errors"
 	"fmt"
 	"github.com/autobutler-org/quark/internal/apiutil"
+	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/photos"
+	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/avatarutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -19,6 +21,7 @@ import (
 
 // Deps holds the dependencies required by the users router.
 type Deps struct {
+	Database *db.DatabaseSqlc
 	EventBus *eventbus.Bus
 }
 
@@ -32,6 +35,15 @@ type SetAvatarResponse struct {
 	// AvatarUpdatedAt is the new picture's version in Unix milliseconds,
 	// the value clients append to the avatar URL as ?v=.
 	AvatarUpdatedAt int64 `json:"avatarUpdatedAt"`
+}
+
+type setLandingAppBody struct {
+	LandingApp *string `json:"landingApp"`
+}
+
+// SetLandingAppResponse is the body of a successful PUT /users/me/landing-app.
+type SetLandingAppResponse struct {
+	LandingApp *string `json:"landingApp"`
 }
 
 var routeOps = map[string]serverutil.OperationSpec{
@@ -52,6 +64,16 @@ var routeOps = map[string]serverutil.OperationSpec{
 		},
 		Response: SetAvatarResponse{},
 		Errors:   []int{400, 401, 413, 500},
+	},
+	"PUT /users/me/landing-app": {
+		Summary:         "Set your opening app",
+		Description:     "Sets the caller's preferred opening app id, or clears it to null when null or empty string is sent so automatic order applies. A non-empty id must be a grantable app id currently granted to the caller. Publishes account_changed.",
+		Tags:            []string{"users"},
+		Request:         setLandingAppBody{},
+		RequestRequired: true,
+		RequestDesc:     "The grantable app id to open on, or null / empty string for automatic",
+		Response:        SetLandingAppResponse{},
+		Errors:          []int{400, 401, 500},
 	},
 	"GET /users/{id}/avatar": {
 		Summary:     "Get a user's profile picture",
@@ -74,6 +96,7 @@ func (r *router) Routes() []*serverutil.Route {
 	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("PUT", "/users/me/avatar", r.setAvatar, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("DELETE", "/users/me/avatar", r.deleteAvatar, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("PUT", "/users/me/landing-app", r.setLandingApp),
 		serverutil.ApiRoute("GET", "/users/:id/avatar", r.getAvatar, serverutil.WithQueryToken()),
 	}, routeOps)
 }
@@ -181,4 +204,31 @@ func (r *router) deleteAvatar(c *gin.Context) *serverutil.Response {
 		r.publishAccountChanged()
 	}
 	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
+}
+
+func (r *router) setLandingApp(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	userID, resp := apiutil.CallerID(c)
+	if resp != nil {
+		return resp
+	}
+	var req setLandingAppBody
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return serverutil.BadRequest(err)
+	}
+	result, err := authutil.SetUserLandingApp(c.Request.Context(), authutil.SetUserLandingAppParams{
+		Database:   r.deps.Database,
+		UserID:     userID,
+		LandingApp: req.LandingApp,
+	})
+	if errors.Is(err, authutil.ErrUserNotFound) {
+		return serverutil.Unauthorized(apiutil.ErrNotAuthenticated)
+	}
+	if err != nil {
+		return serverutil.ErrorResponse(err)
+	}
+	r.publishAccountChanged()
+	return serverutil.Ok().WithData(SetLandingAppResponse{LandingApp: result.LandingApp})
 }

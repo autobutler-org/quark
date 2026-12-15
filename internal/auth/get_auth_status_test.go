@@ -89,11 +89,11 @@ func TestGetAuthStatus_ReportsCaller(t *testing.T) {
 	}{
 		{"anonymous", func(*http.Request) {}, map[string]any{"setup": true, "accessRequestsEnabled": true}},
 		{"invalid token", bearer("not-a-session"), map[string]any{"setup": true, "accessRequestsEnabled": true}},
-		{"admin", bearer(founder.SessionToken), map[string]any{"setup": true, "accessRequestsEnabled": true, "username": "admin", "userId": founderID, "isAdmin": true, "shortRecoveryPhrase": false, "apps": allApps}},
-		{"non-admin", bearer(bob.SessionToken), map[string]any{"setup": true, "accessRequestsEnabled": true, "username": "bob", "userId": bobID, "isAdmin": false, "shortRecoveryPhrase": true, "avatarUpdatedAt": bobAvatar, "apps": []any{}}},
+		{"admin", bearer(founder.SessionToken), map[string]any{"setup": true, "accessRequestsEnabled": true, "username": "admin", "userId": founderID, "isAdmin": true, "shortRecoveryPhrase": false, "apps": allApps, "landingApp": nil}},
+		{"non-admin", bearer(bob.SessionToken), map[string]any{"setup": true, "accessRequestsEnabled": true, "username": "bob", "userId": bobID, "isAdmin": false, "shortRecoveryPhrase": true, "avatarUpdatedAt": bobAvatar, "apps": []any{}, "landingApp": nil}},
 		{"session cookie", func(r *http.Request) {
 			r.AddCookie(&http.Cookie{Name: "session", Value: bob.SessionToken})
-		}, map[string]any{"setup": true, "accessRequestsEnabled": true, "username": "bob", "userId": bobID, "isAdmin": false, "shortRecoveryPhrase": true, "avatarUpdatedAt": bobAvatar, "apps": []any{}}},
+		}, map[string]any{"setup": true, "accessRequestsEnabled": true, "username": "bob", "userId": bobID, "isAdmin": false, "shortRecoveryPhrase": true, "avatarUpdatedAt": bobAvatar, "apps": []any{}, "landingApp": nil}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -119,5 +119,47 @@ func TestGetAuthStatus_ReportsCaller(t *testing.T) {
 	gotBob := status(t, bearer(bob.SessionToken))
 	if want := []any{"chat", "vault"}; !reflect.DeepEqual(gotBob["apps"], want) {
 		t.Errorf("updated bob apps = %v, want %v", gotBob["apps"], want)
+	}
+	if _, ok := gotBob["landingApp"]; !ok || gotBob["landingApp"] != nil {
+		t.Errorf("initial bob landingApp = %v (present=%v), want explicit nil", gotBob["landingApp"], ok)
+	}
+
+	chat := authutil.AppChat
+	if _, err := authutil.SetUserLandingApp(ctx, authutil.SetUserLandingAppParams{
+		Database:   database,
+		UserID:     bobRow.ID,
+		LandingApp: &chat,
+	}); err != nil {
+		t.Fatalf("SetUserLandingApp: %v", err)
+	}
+	gotBob = status(t, bearer(bob.SessionToken))
+	if gotBob["landingApp"] != authutil.AppChat {
+		t.Errorf("set bob landingApp = %v, want %q", gotBob["landingApp"], authutil.AppChat)
+	}
+
+	// Revoking chat leaves the stored landingApp intact on /auth/status (#4120).
+	if _, err := authutil.SetUserApps(ctx, authutil.SetUserAppsParams{
+		Database: database,
+		Username: "bob",
+		Apps:     []string{"vault"},
+	}); err != nil {
+		t.Fatalf("revoke chat: %v", err)
+	}
+	gotBob = status(t, bearer(bob.SessionToken))
+	if gotBob["landingApp"] != authutil.AppChat {
+		t.Errorf("revoked bob landingApp = %v, want %q preserved", gotBob["landingApp"], authutil.AppChat)
+	}
+
+	// Clearing landingApp restores explicit null.
+	if _, err := authutil.SetUserLandingApp(ctx, authutil.SetUserLandingAppParams{
+		Database:   database,
+		UserID:     bobRow.ID,
+		LandingApp: nil,
+	}); err != nil {
+		t.Fatalf("clear landingApp: %v", err)
+	}
+	gotBob = status(t, bearer(bob.SessionToken))
+	if _, ok := gotBob["landingApp"]; !ok || gotBob["landingApp"] != nil {
+		t.Errorf("cleared bob landingApp = %v (present=%v), want nil", gotBob["landingApp"], ok)
 	}
 }

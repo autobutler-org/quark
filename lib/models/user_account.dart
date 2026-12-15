@@ -10,6 +10,7 @@ class UserAccount {
     this.createdAt,
     this.shortRecoveryPhrase = false,
     this.apps = GrantableApp.allIds,
+    this.landingApp,
   });
 
   /// [status] of an account someone requested and no admin has approved.
@@ -40,11 +41,15 @@ class UserAccount {
   /// grantable apps when an older Quark omits `apps`.
   final List<String> apps;
 
+  /// Chosen opening app id (#4120), or null for automatic.
+  final String? landingApp;
+
   factory UserAccount.fromJson(Map<String, dynamic> json) {
     final rawApps = json['apps'];
     final apps = rawApps is List
         ? List<String>.unmodifiable(rawApps.whereType<String>())
         : GrantableApp.allIds;
+    final rawLandingApp = json['landingApp'];
     return UserAccount(
       id: (json['id'] as num?)?.toInt() ?? 0,
       username: json['username'] as String? ?? '',
@@ -53,6 +58,9 @@ class UserAccount {
       createdAt: DateTime.tryParse(json['createdAt'] as String? ?? ''),
       shortRecoveryPhrase: json['shortRecoveryPhrase'] as bool? ?? false,
       apps: apps,
+      landingApp: rawLandingApp is String && rawLandingApp.isNotEmpty
+          ? rawLandingApp
+          : null,
     );
   }
 }

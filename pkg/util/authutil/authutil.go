@@ -203,6 +203,9 @@ type CreateUserParams struct {
 	// Apps sets which grantable apps the account can open (#4116). Nil grants
 	// every grantable app.
 	Apps *[]string
+	// LandingApp optionally sets the account's preferred landing app id
+	// (#4120). Must be empty/nil or present in the granted apps.
+	LandingApp *string
 }
 
 // CreateUserResult is the account that was added.
@@ -212,6 +215,7 @@ type CreateUserResult struct {
 	// FolderPath is the home's path relative to the files root — users/<username>.
 	FolderPath string
 	Apps       []string
+	LandingApp *string
 }
 
 // RequestAccountParams asks for an account from the sign-in page (#1908).
@@ -249,6 +253,9 @@ type ApproveRequestParams struct {
 	// Apps sets which grantable apps the approved account can open (#4116).
 	// Nil grants every grantable app.
 	Apps *[]string
+	// LandingApp optionally sets the account's preferred landing app id
+	// (#4120). Must be empty/nil or present in the granted apps.
+	LandingApp *string
 }
 
 // ApproveRequestResult is the approved account and its home.
@@ -257,6 +264,7 @@ type ApproveRequestResult struct {
 	// FolderPath is the home's path relative to the files root — users/<username>.
 	FolderPath string
 	Apps       []string
+	LandingApp *string
 }
 
 // DenyRequestParams names the pending request an admin denies.
@@ -556,6 +564,8 @@ type GetAuthStatusResult struct {
 	ShortRecoveryPhrase bool
 	// Apps lists the grantable apps the signed-in account can open (#4116).
 	Apps []string
+	// LandingApp is the account's preferred landing app id, or nil when unset (#4120).
+	LandingApp *string
 }
 
 // RecoverParams contains parameters for password recovery. Exactly one of
@@ -728,6 +738,7 @@ func GetAuthStatus(ctx context.Context, queries db.Querier, params GetAuthStatus
 	result.IsAdmin = user.IsAdmin == 1
 	result.ShortRecoveryPhrase = IsShortRecoveryPhrase(user.RecoveryKeyHash != "", user.RecoveryPhraseWords)
 	result.Apps = apps
+	result.LandingApp = LandingAppFromNull(user.LandingApp)
 	return result, nil
 }
 
@@ -868,10 +879,14 @@ func ApproveRequest(ctx context.Context, params ApproveRequestParams) (ApproveRe
 	if err != nil {
 		return ApproveRequestResult{}, err
 	}
+	landingApp, err := ValidateLandingApp(params.LandingApp, apps)
+	if err != nil {
+		return ApproveRequestResult{}, err
+	}
 	if params.Database == nil {
 		return ApproveRequestResult{}, errors.New("database not initialized")
 	}
-	result := ApproveRequestResult{Apps: apps}
+	result := ApproveRequestResult{Apps: apps, LandingApp: landingApp}
 	madeDir := ""
 	err = db.InTx(ctx, params.Database.Db, func(q db.Querier) error {
 		approved, err := q.SetUserStatus(ctx, db.SetUserStatusParams{
@@ -891,6 +906,14 @@ func ApproveRequest(ctx context.Context, params ApproveRequestParams) (ApproveRe
 		}
 		if err := replaceUserAppsTx(ctx, q, user.ID, apps); err != nil {
 			return err
+		}
+		if landingApp != nil {
+			if err := q.SetUserLandingApp(ctx, db.SetUserLandingAppParams{
+				ID:         user.ID,
+				LandingApp: nullStringFromPtr(landingApp),
+			}); err != nil {
+				return fmt.Errorf("set landing app: %w", err)
+			}
 		}
 		relPath, dir, err := createHome(ctx, q, params.Files, params.Username, user.ID)
 		madeDir = dir
@@ -1018,6 +1041,10 @@ func CreateUser(ctx context.Context, params CreateUserParams) (CreateUserResult,
 	if err != nil {
 		return CreateUserResult{}, err
 	}
+	landingApp, err := ValidateLandingApp(params.LandingApp, apps)
+	if err != nil {
+		return CreateUserResult{}, err
+	}
 	if params.Database == nil {
 		return CreateUserResult{}, errors.New("database not initialized")
 	}
@@ -1026,7 +1053,7 @@ func CreateUser(ctx context.Context, params CreateUserParams) (CreateUserResult,
 		return CreateUserResult{}, err
 	}
 
-	result := CreateUserResult{Apps: apps}
+	result := CreateUserResult{Apps: apps, LandingApp: landingApp}
 	madeDir := ""
 	err = db.InTx(ctx, params.Database.Db, func(q db.Querier) error {
 		// An empty recovery key hash is "none yet": nothing matches it, so
@@ -1046,6 +1073,14 @@ func CreateUser(ctx context.Context, params CreateUserParams) (CreateUserResult,
 
 		if err := replaceUserAppsTx(ctx, q, user.ID, apps); err != nil {
 			return err
+		}
+		if landingApp != nil {
+			if err := q.SetUserLandingApp(ctx, db.SetUserLandingAppParams{
+				ID:         user.ID,
+				LandingApp: nullStringFromPtr(landingApp),
+			}); err != nil {
+				return fmt.Errorf("set landing app: %w", err)
+			}
 		}
 		relPath, dir, err := createHome(ctx, q, params.Files, params.Username, user.ID)
 		madeDir = dir

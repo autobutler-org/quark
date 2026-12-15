@@ -11,7 +11,7 @@ void main() {
     tester,
     size,
   ) async {
-    final submitted = <Set<GrantableApp>>[];
+    final submitted = <AccountAppsSelection>[];
     await pumpAt(
       tester,
       AccountAppsDialog(
@@ -56,13 +56,17 @@ void main() {
     await tester.pump();
 
     expect(submitted, const [
-      {GrantableApp.files, GrantableApp.photos},
+      AccountAppsSelection(
+        apps: {GrantableApp.files, GrantableApp.photos},
+        landingApp: null,
+        landingAppChanged: false,
+      ),
     ]);
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('allows submitting an empty set', (tester) async {
-    final submitted = <Set<GrantableApp>>[];
+    final submitted = <AccountAppsSelection>[];
     await pumpAt(
       tester,
       AccountAppsDialog(
@@ -82,7 +86,112 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('account_apps_submit')));
     await tester.pump();
 
-    expect(submitted, const [<GrantableApp>{}]);
+    expect(submitted, const [
+      AccountAppsSelection(
+        apps: {},
+        landingApp: null,
+        landingAppChanged: false,
+      ),
+    ]);
+  });
+
+  testWidgets('chooses and clears landingApp and handles toggle-off cleanly', (
+    tester,
+  ) async {
+    final submitted = <AccountAppsSelection>[];
+    await pumpAt(
+      tester,
+      AccountAppsDialog(
+        title: 'Apps for bob',
+        submitLabel: 'Save',
+        initialApps: const {GrantableApp.files, GrantableApp.chat},
+        initialLandingApp: GrantableApp.chat,
+        onSubmit: submitted.add,
+        onCancel: () {},
+      ),
+    );
+
+    final picker = find.byKey(const ValueKey('account_apps_landing_app'));
+    expect(find.text('Chat'), findsWidgets);
+
+    // Toggling off initialLandingApp resets dropdown to Automatic, while
+    // keeping landingAppChanged false so the server preserves the preference.
+    final chatTile = find.byKey(const ValueKey('account_apps_chat'));
+    await tester.ensureVisible(chatTile);
+    await tester.tap(chatTile);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Automatic'), findsOneWidget);
+    expect(
+      find.text('Saved choice (Chat) stays if re-enabled.'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('account_apps_submit')));
+    await tester.pump();
+    expect(
+      submitted.last,
+      const AccountAppsSelection(
+        apps: {GrantableApp.files},
+        landingApp: null,
+        landingAppChanged: false,
+      ),
+    );
+
+    // Re-enabling Chat restores the untouched initialLandingApp in the picker.
+    await tester.ensureVisible(chatTile);
+    await tester.tap(chatTile);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<QuarkDropdownField<String>>(picker).initialValue,
+      GrantableApp.chat.id,
+    );
+
+    // Explicitly picking Automatic sets landingAppChanged to true.
+    await tester.ensureVisible(picker);
+    await tester.tap(picker);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Automatic').last);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('account_apps_submit')));
+    await tester.pump();
+    expect(
+      submitted.last,
+      const AccountAppsSelection(
+        apps: {GrantableApp.files, GrantableApp.chat},
+        landingApp: null,
+        landingAppChanged: true,
+      ),
+    );
+
+    // Picking Files then toggling Files off resets the dropdown to Automatic.
+    await tester.ensureVisible(picker);
+    await tester.tap(picker);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Files').last);
+    await tester.pumpAndSettle();
+
+    final filesTile = find.byKey(const ValueKey('account_apps_files'));
+    await tester.ensureVisible(filesTile);
+    await tester.tap(filesTile);
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<QuarkDropdownField<String>>(picker).initialValue,
+      LandingAppPicker.automatic,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('account_apps_submit')));
+    await tester.pump();
+    expect(
+      submitted.last,
+      const AccountAppsSelection(
+        apps: {GrantableApp.chat},
+        landingApp: null,
+        landingAppChanged: true,
+      ),
+    );
   });
 
   testWidgets('cancels through its key', (tester) async {

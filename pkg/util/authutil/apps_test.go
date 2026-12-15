@@ -149,3 +149,46 @@ func TestHasAnyApp(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateLandingApp(t *testing.T) {
+	strPtr := func(s string) *string { return &s }
+	cases := []struct {
+		name    string
+		in      *string
+		granted []string
+		want    *string
+		wantErr error
+	}{
+		{name: "nil clears", in: nil, granted: []string{}, want: nil},
+		{name: "empty string clears", in: strPtr(""), granted: []string{}, want: nil},
+		{name: "granted app succeeds", in: strPtr(authutil.AppChat), granted: []string{authutil.AppFiles, authutil.AppChat}, want: strPtr(authutil.AppChat)},
+		{name: "known but not granted returns ErrLandingAppNotGranted", in: strPtr(authutil.AppPhotos), granted: []string{authutil.AppFiles, authutil.AppChat}, wantErr: authutil.ErrLandingAppNotGranted},
+		{name: "known with empty grants returns ErrLandingAppNotGranted", in: strPtr(authutil.AppFiles), granted: []string{}, wantErr: authutil.ErrLandingAppNotGranted},
+		{name: "unknown app returns ErrInvalidApp", in: strPtr("music"), granted: authutil.AllApps(), wantErr: authutil.ErrInvalidApp},
+		{name: "case mismatch returns ErrInvalidApp", in: strPtr("Files"), granted: authutil.AllApps(), wantErr: authutil.ErrInvalidApp},
+		{name: "non-grantable settings returns ErrInvalidApp", in: strPtr("settings"), granted: authutil.AllApps(), wantErr: authutil.ErrInvalidApp},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := authutil.ValidateLandingApp(tc.in, tc.granted)
+			if tc.wantErr != nil {
+				if !errors.Is(err, tc.wantErr) {
+					t.Fatalf("ValidateLandingApp(%v, %v) err = %v, want %v", tc.in, tc.granted, err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ValidateLandingApp unexpected err: %v", err)
+			}
+			if tc.want == nil {
+				if got != nil {
+					t.Fatalf("ValidateLandingApp = %q, want nil", *got)
+				}
+				return
+			}
+			if got == nil || *got != *tc.want {
+				t.Fatalf("ValidateLandingApp = %v, want %q", got, *tc.want)
+			}
+		})
+	}
+}

@@ -26,6 +26,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark/widgets/notifications/notification_preferences_card.dart';
 import 'package:quark/widgets/settings/change_password/change_password_dialog.dart';
+import 'package:quark/widgets/settings/landing_app_setting.dart';
 import 'package:quark/widgets/settings/new_recovery_phrase/new_recovery_phrase_dialog.dart';
 import 'package:quark/widgets/settings/kept_albums_setting.dart';
 import 'package:quark/widgets/settings/look_back_setting_section.dart';
@@ -169,6 +170,9 @@ class _SettingsPageState extends State<SettingsPage> {
 
   bool _avatarBusy = false;
   String? _avatarError;
+
+  bool _landingAppBusy = false;
+  String? _landingAppError;
 
   /// Whether the last section load failed to reach the Quark at all (#1637).
   ///
@@ -429,6 +433,29 @@ class _SettingsPageState extends State<SettingsPage> {
                     onRemove: _removeAvatar,
                   ),
                 ),
+                landingApp: hasHost && settings.sessionToken != null
+                    ? ListenableBuilder(
+                        listenable: Listenable.merge([
+                          AppSettings.instance.apps,
+                          AppSettings.instance.landingApp,
+                        ]),
+                        builder: (context, _) {
+                          final selectedId =
+                              AppSettings.instance.landingApp.value;
+                          return LandingAppSetting(
+                            availableApps: GrantableApp.fromIds(
+                              AppSettings.instance.effectiveApps,
+                            ),
+                            selected: selectedId == null
+                                ? null
+                                : GrantableApp.byId(selectedId),
+                            isBusy: _landingAppBusy,
+                            error: _landingAppError,
+                            onChanged: _setLandingApp,
+                          );
+                        },
+                      )
+                    : null,
                 signedIn: AppSettings.instance.sessionToken != null,
                 isAdmin: isAdmin,
                 onSignOut: _signOut,
@@ -540,6 +567,24 @@ class _SettingsPageState extends State<SettingsPage> {
         SnackBar(content: Text(Errors.message(e, action))),
       );
     }
+  }
+
+  Future<void> _setLandingApp(GrantableApp? app) async {
+    setState(() {
+      _landingAppBusy = true;
+      _landingAppError = null;
+    });
+    String? error;
+    try {
+      await UsersService.setMyLandingApp(app?.id);
+    } catch (e) {
+      error = Errors.message(e, 'save the app Quark opens on');
+    }
+    if (!mounted) return;
+    setState(() {
+      _landingAppBusy = false;
+      _landingAppError = error;
+    });
   }
 
   /// Picks an image and uploads it as the user's profile picture, streaming

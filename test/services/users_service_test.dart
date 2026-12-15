@@ -478,4 +478,139 @@ void main() {
       expect(requests.single.url.path, '/api/v0/users/me/avatar');
     });
   });
+
+  group('landingApp (#4120)', () {
+    tearDown(() => AppSettings.instance.clearLandingApp());
+
+    test('parses landingApp from list, create, approve, and setApps', () async {
+      answer(200, [
+        {
+          'id': 1,
+          'username': 'ada',
+          'isAdmin': true,
+          'status': 'active',
+          'landingApp': 'chat',
+        },
+        {
+          'id': 2,
+          'username': 'bob',
+          'isAdmin': false,
+          'status': 'active',
+          'landingApp': null,
+        },
+      ]);
+      final users = await UsersService.list();
+      expect(users.first.landingApp, 'chat');
+      expect(users.last.landingApp, isNull);
+
+      requests.clear();
+      answer(201, {
+        'id': 3,
+        'username': 'cy',
+        'isAdmin': false,
+        'status': 'active',
+        'apps': ['files', 'chat'],
+        'landingApp': 'chat',
+      });
+      final created = await UsersService.create(
+        username: 'cy',
+        password: 'hunter2hunter2',
+        apps: const ['files', 'chat'],
+        landingApp: 'chat',
+      );
+      expect(created.landingApp, 'chat');
+      expect(jsonDecode(requests.single.body), {
+        'username': 'cy',
+        'authKey': await testAuthKey('hunter2hunter2'),
+        'apps': ['files', 'chat'],
+        'landingApp': 'chat',
+      });
+
+      requests.clear();
+      answer(200, {});
+      await UsersService.approve(
+        'cy',
+        apps: const ['files', 'photos'],
+        landingApp: 'photos',
+      );
+      expect(jsonDecode(requests.single.body), {
+        'apps': ['files', 'photos'],
+        'landingApp': 'photos',
+      });
+
+      // Omitting updateLandingApp omits landingApp; updateLandingApp: true sends it.
+      requests.clear();
+      answer(200, {
+        'apps': ['files', 'chat'],
+      });
+      await UsersService.setApps('cy', const ['files', 'chat']);
+      expect(
+        (jsonDecode(requests.single.body) as Map).containsKey('landingApp'),
+        isFalse,
+      );
+
+      requests.clear();
+      answer(200, {
+        'apps': ['files', 'chat'],
+        'landingApp': null,
+      });
+      await UsersService.setApps(
+        'cy',
+        const ['files', 'chat'],
+        updateLandingApp: true,
+        landingApp: null,
+      );
+      expect(jsonDecode(requests.single.body), {
+        'apps': ['files', 'chat'],
+        'landingApp': null,
+      });
+
+      requests.clear();
+      answer(200, {
+        'apps': ['files', 'chat'],
+        'landingApp': 'chat',
+      });
+      await UsersService.setApps(
+        'cy',
+        const ['files', 'chat'],
+        updateLandingApp: true,
+        landingApp: 'chat',
+      );
+      expect(jsonDecode(requests.single.body), {
+        'apps': ['files', 'chat'],
+        'landingApp': 'chat',
+      });
+    });
+
+    test(
+      'setMyLandingApp sends PUT, updates AppSettings, and surfaces 400',
+      () async {
+        answer(200, {'landingApp': 'chat'});
+        expect(await UsersService.setMyLandingApp('chat'), 'chat');
+        expect(requests.single.method, 'PUT');
+        expect(requests.single.url.path, '/api/v0/users/me/landing-app');
+        expect(jsonDecode(requests.single.body), {'landingApp': 'chat'});
+        expect(AppSettings.instance.landingApp.value, 'chat');
+
+        requests.clear();
+        answer(200, {'landingApp': null});
+        expect(await UsersService.setMyLandingApp(null), isNull);
+        expect(jsonDecode(requests.single.body), {'landingApp': null});
+        expect(AppSettings.instance.landingApp.value, isNull);
+
+        requests.clear();
+        answer(400, {'error': 'app is not enabled on your account'});
+        await expectLater(
+          UsersService.setMyLandingApp('vault'),
+          throwsA(
+            isA<MessageException>().having(
+              (e) => e.message,
+              'message',
+              'app is not enabled on your account',
+            ),
+          ),
+        );
+      },
+    );
+  });
 }

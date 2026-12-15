@@ -32,7 +32,13 @@ void main() {
     Object? sharedScreensError,
     Future<List<UserAccount>> Function()? listUsers,
     Future<void> Function(String)? promoteUser,
-    Future<List<String>> Function(String, List<String>)? setUserApps,
+    Future<List<String>> Function(
+      String,
+      List<String>, {
+      bool updateLandingApp,
+      String? landingApp,
+    })?
+    setUserApps,
   }) {
     Future<void> action(String name, String username) async {
       calls.add('$name $username');
@@ -50,14 +56,21 @@ void main() {
           },
       promoteUser: promoteUser ?? (u) => action('promote', u),
       demoteUser: (u) => action('demote', u),
-      approveRequest: (u, {apps}) async {
-        calls.add(apps == null ? 'approve $u' : 'approve $u $apps');
+      approveRequest: (u, {apps, landingApp}) async {
+        calls.add(
+          'approve $u'
+          '${apps == null ? '' : ' $apps'}'
+          '${landingApp == null ? '' : ' landing=$landingApp'}',
+        );
         if (actionError != null) throw actionError;
       },
       setUserApps:
           setUserApps ??
-          (u, apps) async {
-            calls.add('setApps $u $apps');
+          (u, apps, {updateLandingApp = false, landingApp}) async {
+            calls.add(
+              'setApps $u $apps'
+              '${updateLandingApp ? ' updateLanding=$landingApp' : ''}',
+            );
             if (actionError != null) throw actionError;
             return apps;
           },
@@ -82,15 +95,21 @@ void main() {
         calls.add('shared screens $enabled');
         return enabled;
       },
-      createUser: ({required username, required password, apps}) async {
-        calls.add(apps == null ? 'create $username' : 'create $username $apps');
-        if (createError != null) throw createError;
-        return UserAccount(
-          id: 9,
-          username: username,
-          apps: apps ?? GrantableApp.allIds,
-        );
-      },
+      createUser:
+          ({required username, required password, apps, landingApp}) async {
+            calls.add(
+              'create $username'
+              '${apps == null ? '' : ' $apps'}'
+              '${landingApp == null ? '' : ' landing=$landingApp'}',
+            );
+            if (createError != null) throw createError;
+            return UserAccount(
+              id: 9,
+              username: username,
+              apps: apps ?? GrantableApp.allIds,
+              landingApp: landingApp,
+            );
+          },
       openDirectMessage: (userIds, {fromChannelId}) async {
         calls.add('open dm ${userIds.join(',')}');
         if (actionError != null) throw actionError;
@@ -335,7 +354,7 @@ void main() {
     final c = UsersController(
       listUsers: () async => users,
       readAccessRequests: () async => true,
-      createUser: ({required username, required password, apps}) {
+      createUser: ({required username, required password, apps, landingApp}) {
         creates++;
         return gate.future;
       },
@@ -452,7 +471,10 @@ void main() {
     'marks account busy during setApps and keeps failure without reloading',
     () async {
       final gate = Completer<List<String>>();
-      final c = controller(setUserApps: (_, _) => gate.future);
+      final c = controller(
+        setUserApps: (_, _, {updateLandingApp = false, landingApp}) =>
+            gate.future,
+      );
 
       final pending = c.setApps('bob', const {GrantableApp.chat});
       expect(c.busyUsernames, {'bob'});
@@ -463,6 +485,69 @@ void main() {
       expect(err, isA<MessageException>());
       expect(c.busyUsernames, isEmpty);
       expect(calls, isEmpty);
+    },
+  );
+
+  test(
+    'maps landingApp through itemFor and landingAppFor and forwards updates (#4120)',
+    () async {
+      users = [
+        const UserAccount(
+          id: 1,
+          username: 'ada',
+          isAdmin: true,
+          apps: ['files', 'chat'],
+          landingApp: 'chat',
+        ),
+        const UserAccount(id: 2, username: 'bob', apps: ['files']),
+      ];
+      final c = controller();
+      await c.load();
+      calls.clear();
+
+      expect(c.accounts.first.landingApp, GrantableApp.chat);
+      expect(c.accounts.last.landingApp, isNull);
+      expect(c.landingAppFor('ada'), GrantableApp.chat);
+      expect(c.landingAppFor('bob'), isNull);
+      expect(c.landingAppFor('nobody'), isNull);
+
+      expect(
+        await c.create(
+          const CreateUserInput(
+            username: 'dee',
+            password: 'hunter2hunter2',
+            apps: {GrantableApp.files, GrantableApp.photos},
+            landingApp: GrantableApp.photos,
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        await c.approve(
+          'cy',
+          apps: const {GrantableApp.files, GrantableApp.chat},
+          landingApp: GrantableApp.chat,
+        ),
+        isNull,
+      );
+      expect(
+        await c.setApps(
+          'ada',
+          const {GrantableApp.files},
+          updateLandingApp: true,
+          landingApp: null,
+        ),
+        isNull,
+      );
+
+      expect(calls, [
+        'create dee [files, photos] landing=photos',
+        'list',
+        'approve cy [files, chat] landing=chat',
+        'list',
+        'setApps ada [files] updateLanding=null',
+        'list',
+      ]);
     },
   );
 }

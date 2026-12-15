@@ -1,6 +1,8 @@
 package admin
 
 import (
+	"bytes"
+	"encoding/json"
 	"github.com/autobutler-org/quark/internal/apiutil"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
@@ -9,6 +11,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/util/usersettingsutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/gin-gonic/gin"
 	"log/slog"
 	"strconv"
@@ -37,13 +40,13 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"PUT /admin/approve/{username}": {
 		Summary:     "Approve an account request",
-		Description: "Turns a pending account request into an active account that can sign in, with a home under users/ on the internal device that it owns. An existing folder of that name under users/ becomes the home. The account starts with the optional apps grant set (every grantable app when omitted) and a one-time copy of the calling admin's own settings (GET /settings/me), if the admin has any; later changes by either do not reach the other. The approval is added to the account request history. Admin-only.",
+		Description: "Turns a pending account request into an active account that can sign in, with a home under users/ on the internal device that it owns. An existing folder of that name under users/ becomes the home. The account starts with the optional apps grant set (every grantable app when omitted), optional landingApp (empty when omitted; non-empty must be in apps), and a one-time copy of the calling admin's own settings (GET /settings/me), if the admin has any; later changes by either do not reach the other. The approval is added to the account request history. Admin-only.",
 		Tags:        []string{"admin"},
 		Params: []serverutil.ParamSpec{
 			{Name: "username", In: "path", Required: true, Description: "Username of the pending request"},
 		},
 		Request:     approveUserBody{},
-		RequestDesc: "Optional list of grantable app ids (defaults to every app when omitted)",
+		RequestDesc: "Optional list of grantable app ids (defaults to every app when omitted) and optional landingApp",
 		Errors:      []int{400, 401, 403, 404, 500},
 	},
 	"PUT /admin/demote/{username}": {
@@ -169,14 +172,14 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /admin/users": {
 		Summary:     "List all users",
-		Description: "Returns all registered users, including each account's granted apps. Admin-only. shortRecoveryPhrase is true for an account whose recovery key's phrase had fewer than 16 words or an unknown count (a key stored before #3183), the accounts still to rotate; an account with no recovery key reads false.",
+		Description: "Returns all registered users, including each account's granted apps and preferred landingApp (or null). Admin-only. shortRecoveryPhrase is true for an account whose recovery key's phrase had fewer than 16 words or an unknown count (a key stored before #3183), the accounts still to rotate; an account with no recovery key reads false.",
 		Tags:        []string{"admin"},
 		Response:    []userSummary{},
 		Errors:      []int{401, 403, 500},
 	},
 	"POST /admin/users": {
 		Summary:         "Add an account",
-		Description:     "Creates an active account with authKey: the standard base64 of the 32-byte key the admin's client derived from the password and the salt GET /auth/salt returned for the new username. Optionally accepts apps naming which grantable apps the account can open (defaults to every app when omitted). A body carrying password, the raw password an app from before auth keys sends, is refused with 426 before anything is checked (#2430). The admin never sees a recovery phrase: the account's client gives it one on its first sign-in. The account's home is made under users/ on the internal device, named after the account, and the account owns it. An existing folder of that name under users/ becomes the home, and a top-level folder of that name does not collide. The account starts with a one-time copy of the calling admin's own settings (GET /settings/me), if the admin has any; later changes by either do not reach the other. Admin-only.",
+		Description:     "Creates an active account with authKey: the standard base64 of the 32-byte key the admin's client derived from the password and the salt GET /auth/salt returned for the new username. Optionally accepts apps naming which grantable apps the account can open (defaults to every app when omitted) and landingApp (must be empty or present in apps). A body carrying password, the raw password an app from before auth keys sends, is refused with 426 before anything is checked (#2430). The admin never sees a recovery phrase: the account's client gives it one on its first sign-in. The account's home is made under users/ on the internal device, named after the account, and the account owns it. An existing folder of that name under users/ becomes the home, and a top-level folder of that name does not collide. The account starts with a one-time copy of the calling admin's own settings (GET /settings/me), if the admin has any; later changes by either do not reach the other. Admin-only.",
 		Tags:            []string{"admin"},
 		Request:         createUserBody{},
 		RequestRequired: true,
@@ -187,14 +190,14 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"PUT /admin/users/{username}/apps": {
 		Summary:     "Set an account's granted apps",
-		Description: "Replaces the set of grantable apps the named account can open (files, photos, calendar, docs, sheets, slides, books, chat, vault) without changing its admin role. Publishes account_changed. Admin-only.",
+		Description: "Replaces the set of grantable apps the named account can open (files, photos, calendar, docs, sheets, slides, books, chat, vault) without changing its admin role. Optionally updates landingApp when explicitly present (leaving it untouched when omitted). Publishes account_changed. Admin-only.",
 		Tags:        []string{"admin"},
 		Params: []serverutil.ParamSpec{
 			{Name: "username", In: "path", Required: true, Description: "Username to update"},
 		},
 		Request:         setUserAppsBody{},
 		RequestRequired: true,
-		RequestDesc:     "The replacement list of grantable app ids (empty array revokes all grantable apps)",
+		RequestDesc:     "The replacement list of grantable app ids (empty array revokes all grantable apps) and optional landingApp",
 		Response:        setUserAppsResponse{},
 		Errors:          []int{400, 401, 403, 404, 500},
 	},
@@ -261,21 +264,59 @@ type createUserBody struct {
 	// Apps names which grantable apps the account can open (#4116). Omitted
 	// grants every grantable app.
 	Apps *[]string `json:"apps,omitempty"`
+	// LandingApp sets the account's preferred landing app id (#4120).
+	LandingApp *string `json:"landingApp,omitempty"`
 }
 
-// approveUserBody carries the optional grant list when approving an account
-// request (#4116).
+// approveUserBody carries the optional grant list and landing app when
+// approving an account request (#4116, #4120).
 type approveUserBody struct {
-	Apps *[]string `json:"apps,omitempty"`
+	Apps       *[]string `json:"apps,omitempty"`
+	LandingApp *string   `json:"landingApp,omitempty"`
 }
 
-// setUserAppsBody replaces an account's granted apps (#4116).
+// optionalLandingApp distinguishes an omitted JSON field from an explicit null
+// or string value so PUT /admin/users/{username}/apps preserves a revoked
+// landing app unless the caller explicitly clears or changes it (#4120).
+type optionalLandingApp struct {
+	Set   bool
+	Value *string
+}
+
+// UnmarshalJSON records that landingApp was present in JSON and decodes null or
+// a string into Value.
+func (o *optionalLandingApp) UnmarshalJSON(data []byte) error {
+	o.Set = true
+	if string(bytes.TrimSpace(data)) == "null" {
+		o.Value = nil
+		return nil
+	}
+	var s string
+	if err := json.Unmarshal(data, &s); err != nil {
+		return err
+	}
+	o.Value = &s
+	return nil
+}
+
+// Schema describes optionalLandingApp for OpenAPI 3.1 as a nullable string.
+func (o optionalLandingApp) Schema(_ huma.Registry) *huma.Schema {
+	return &huma.Schema{
+		Type:     huma.TypeString,
+		Nullable: true,
+	}
+}
+
+// setUserAppsBody replaces an account's granted apps (#4116) and optionally
+// updates its preferred landing app (#4120).
 type setUserAppsBody struct {
-	Apps *[]string `json:"apps"`
+	Apps       *[]string          `json:"apps"`
+	LandingApp optionalLandingApp `json:"landingApp,omitempty"`
 }
 
 type setUserAppsResponse struct {
-	Apps []string `json:"apps"`
+	Apps       []string `json:"apps"`
+	LandingApp *string  `json:"landingApp"`
 }
 
 type userSummary struct {
@@ -292,6 +333,8 @@ type userSummary struct {
 	ShortRecoveryPhrase bool `json:"shortRecoveryPhrase"`
 	// Apps lists the grantable apps the account can open (#4116).
 	Apps []string `json:"apps"`
+	// LandingApp is the account's preferred landing app id, or null when unset (#4120).
+	LandingApp *string `json:"landingApp"`
 }
 
 // restartStatusResponse is whether restarting Quark from Settings will bring

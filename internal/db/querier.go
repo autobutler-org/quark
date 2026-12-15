@@ -1037,6 +1037,9 @@ type Querier interface {
 	// recovery sets, and the salt it was derived with (#2430). It clears the
 	// password hash, so a password the Quark once saw stops signing in.
 	SetUserCredentials(ctx context.Context, arg SetUserCredentialsParams) error
+	// SetUserLandingApp stores an account's preferred landing app id, or clears it
+	// to NULL for automatic landing order (#4120).
+	SetUserLandingApp(ctx context.Context, arg SetUserLandingAppParams) error
 	// SetUserPathAccess grants a user a level on a path, replacing the level any
 	// earlier grant to that user on that path carried.
 	SetUserPathAccess(ctx context.Context, arg SetUserPathAccessParams) error

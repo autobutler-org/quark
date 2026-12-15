@@ -6,9 +6,11 @@ import '../models/create_user_input.dart';
 import '../models/grantable_app.dart';
 import '../theme/quark_tokens.dart';
 import 'account_apps_picker.dart';
+import 'landing_app_picker.dart';
 
 /// The form an admin fills in to add an account: a username, an initial
-/// password typed twice, and the nine grantable apps (all on by default).
+/// password typed twice, the nine grantable apps (all on by default), and
+/// which granted app the account opens on by default (#4120).
 ///
 /// It does not close itself. [onSubmit] receives the input once every field
 /// validates, and [onCancel] fires on the cancel button; the caller that
@@ -27,7 +29,8 @@ import 'account_apps_picker.dart';
 ///
 /// Key prefixes: `create_user_username`, `create_user_password`,
 /// `create_user_confirm`, `create_user_app_explanation`,
-/// `create_user_app_<id>`, `create_user_cancel`, and `create_user_submit`.
+/// `create_user_app_<id>`, `create_user_landing_app`, `create_user_cancel`,
+/// and `create_user_submit`.
 ///
 /// ```dart
 /// showDialog<void>(
@@ -76,6 +79,7 @@ class _CreateUserDialogState extends State<CreateUserDialog> {
   final _passwordController = TextEditingController();
   final _confirmController = TextEditingController();
   Set<GrantableApp> _apps = GrantableApp.all;
+  GrantableApp? _landingApp;
 
   @override
   void dispose() {
@@ -112,6 +116,7 @@ class _CreateUserDialogState extends State<CreateUserDialog> {
         username: _usernameController.text,
         password: _passwordController.text,
         apps: Set.unmodifiable(_apps),
+        landingApp: _landingApp,
       ),
     );
   }
@@ -195,7 +200,29 @@ class _CreateUserDialogState extends State<CreateUserDialog> {
                   keyPrefix: 'create_user_app',
                   onChanged: widget.isSubmitting
                       ? null
-                      : (apps) => setState(() => _apps = apps),
+                      : (apps) => setState(() {
+                          _apps = apps;
+                          if (_landingApp != null &&
+                              !apps.contains(_landingApp)) {
+                            _landingApp = null;
+                          }
+                        }),
+                ),
+                SizedBox(height: tokens.spacingMd),
+                LandingAppPicker(
+                  availableApps: _apps,
+                  selected: _landingApp,
+                  labelText: 'Opens on',
+                  fieldKey: const ValueKey('create_user_landing_app'),
+                  helperText: _apps.isEmpty
+                      ? 'Opens Settings when no apps are enabled.'
+                      : _landingApp == null
+                      ? 'Automatic opens '
+                            '${LandingAppPicker.automaticAppFor(_apps)!.label}.'
+                      : null,
+                  onChanged: widget.isSubmitting
+                      ? null
+                      : (app) => setState(() => _landingApp = app),
                 ),
                 if (error != null) ...[
                   SizedBox(height: tokens.spacingSm),

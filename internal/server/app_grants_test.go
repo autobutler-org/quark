@@ -435,6 +435,14 @@ func TestAppGrants_AdminEditorAndNonAppRoutes(t *testing.T) {
 	if w := h.doJSON(http.MethodGet, "/api/v0/users/1/avatar", empty.token, nil); w.Code != http.StatusNotFound {
 		t.Errorf("empty-grant avatar GET = %d, want 404", w.Code)
 	}
+	// PUT /users/me/landing-app is not app-gated (#4120): clearing succeeds
+	// with 200 even with zero apps, and picking a disallowed app returns 400.
+	if w := h.doJSON(http.MethodPut, "/api/v0/users/me/landing-app", empty.token, map[string]any{"landingApp": nil}); w.Code != http.StatusOK {
+		t.Errorf("empty-grant landing-app clear = %d, want 200; body = %s", w.Code, w.Body.String())
+	}
+	if w := h.doJSON(http.MethodPut, "/api/v0/users/me/landing-app", empty.token, map[string]any{"landingApp": authutil.AppFiles}); w.Code != http.StatusBadRequest {
+		t.Errorf("empty-grant landing-app files = %d, want 400; body = %s", w.Code, w.Body.String())
+	}
 }
 
 func TestAppGrants_MultiAppObjects(t *testing.T) {

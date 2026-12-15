@@ -46,8 +46,12 @@ class _DisplaySignInPageState extends State<DisplaySignInPage> {
     super.dispose();
   }
 
-  void _leave() =>
-      context.go(landingRouteFor(AppSettings.instance.effectiveApps));
+  void _leave() => context.go(
+    landingRouteFor(
+      AppSettings.instance.effectiveApps,
+      landingApp: AppSettings.instance.landingApp.value,
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {

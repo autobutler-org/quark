@@ -469,6 +469,56 @@ void main() {
   });
 
   testWidgets(
+    'shows Opens on when landingApp is granted and omits when revoked',
+    (tester) async {
+      await pumpAt(
+        tester,
+        const UserList(
+          users: [
+            UserAccountItem(
+              username: 'ada',
+              isAdmin: true,
+              landingApp: GrantableApp.chat,
+            ),
+            UserAccountItem(
+              username: 'bob',
+              apps: {GrantableApp.photos, GrantableApp.chat},
+              landingApp: GrantableApp.chat,
+            ),
+            UserAccountItem(
+              username: 'cy',
+              apps: {GrantableApp.files},
+              landingApp: GrantableApp.chat,
+            ),
+          ],
+        ),
+      );
+
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('user_row_ada')),
+          matching: find.text('Opens on Chat'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('user_row_bob')),
+          matching: find.text('Apps: Photos, Chat · Opens on Chat'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('user_row_cy')),
+          matching: find.textContaining('Opens on'),
+        ),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets(
     'offers Edit apps on other accounts and on selfUsername (#4118)',
     (tester) async {
       final edited = <String>[];

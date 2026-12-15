@@ -287,15 +287,14 @@ class AppRoutes {
   static const loginFromParam = 'from';
 
   /// [login] remembering [from], the location a signed-out visitor asked
-  /// for. Files is where signing in lands anyway, so it isn't remembered.
+  /// for (#2500, #4120).
   static String loginFrom(String? from) => _from(login, from);
 
   /// [terms] remembering [from], so accepting them carries on to it, through
   /// sign-in if need be (#3257).
   static String termsFrom(String? from) => _from(terms, from);
 
-  static String _from(String path, String? from) =>
-      from == null || from == files
+  static String _from(String path, String? from) => from == null || from.isEmpty
       ? path
       : Uri(path: path, queryParameters: {loginFromParam: from}).toString();
   static const recover = '/recover';
@@ -1375,10 +1374,18 @@ const _routeAppRules = <(Set<String>, Set<String>)>[
   ({AppRoutes.vault}, {AppId.vault}),
 ];
 
-/// Returns the automatic landing route for [apps] in canonical drawer order,
-/// falling back to [AppRoutes.settings] when none of them is granted (#4114).
-String landingRouteFor(Iterable<String> apps) {
+/// Returns the landing route for [apps]: [landingApp] when non-empty and in
+/// [apps], otherwise the first granted app in canonical drawer order, falling
+/// back to [AppRoutes.settings] when none is granted (#4114, #4120).
+String landingRouteFor(Iterable<String> apps, {String? landingApp}) {
   final granted = apps is Set<String> ? apps : apps.toSet();
+  if (landingApp != null &&
+      landingApp.isNotEmpty &&
+      granted.contains(landingApp)) {
+    for (final (app, route) in _landingOrder) {
+      if (app == landingApp) return route;
+    }
+  }
   for (final (app, route) in _landingOrder) {
     if (granted.contains(app)) return route;
   }
@@ -1409,14 +1416,31 @@ Set<String>? requiredAppsForRoute(String location) {
   return null;
 }
 
-/// True when [destinationAfterSignIn] picked [AppRoutes.files] optimistically
-/// because [AppSettings.apps] had not loaded yet, so the follow-up redirect
-/// once grants arrive stays silent (#4114).
-bool _awaitingInitialLanding = false;
+/// The landing route [destinationAfterSignIn] picked optimistically because
+/// [AppSettings.apps] had not loaded yet, so the follow-up redirect once grants
+/// and the account's chosen opening app arrive stays silent (#4114, #4120).
+String? _awaitingInitialLandingRoute;
 
 /// Resets internal redirect state between tests.
 @visibleForTesting
-void resetRouterLandingState() => _awaitingInitialLanding = false;
+void resetRouterLandingState() => _awaitingInitialLandingRoute = null;
+
+bool _matchesInitialLanding(String waitingRoute, String location) {
+  final path = Uri.tryParse(location)?.path ?? location;
+  if (path == waitingRoute) return true;
+  if (waitingRoute == AppRoutes.chat) {
+    return path == AppRoutes.chatChannel(ChatController.defaultChannelSlug);
+  }
+  if (waitingRoute == AppRoutes.calendar) {
+    return CalendarView.values.any(
+      (view) => path == '${AppRoutes.calendar}/${view.slug}',
+    );
+  }
+  if (waitingRoute == AppRoutes.settings) {
+    return SettingsTab.values.any((tab) => path == AppRoutes.settingsTab(tab));
+  }
+  return false;
+}
 
 void _showRedirectSnackBar(BuildContext context, String message) {
   final messenger = context.mounted ? ScaffoldMessenger.maybeOf(context) : null;
@@ -1529,34 +1553,57 @@ Future<String?> authRedirect(BuildContext context, GoRouterState state) async {
     // Said, not just done: someone following an admin's link otherwise
     // lands on their landing page with no idea why (#2477, #4114). Shown after
     // the frame builds: on a cold deep link there is no Scaffold until then.
+    _awaitingInitialLandingRoute = null;
     if (context.mounted) _showRedirectSnackBar(context, Errors.adminOnly);
-    return landingRouteFor(status?.apps ?? AppSettings.instance.effectiveApps);
+    return landingRouteFor(
+      status?.apps ?? AppSettings.instance.effectiveApps,
+      landingApp: status != null && status.landingAppProvided
+          ? status.landingApp
+          : AppSettings.instance.landingApp.value,
+    );
+  }
+
+  // Initial silent bounce once grants and the chosen opening app arrive (#4114,
+  // #4120). Runs even if the optimistic route (like /files) is also granted.
+  final waitingRoute = _awaitingInitialLandingRoute;
+  if (AppSettings.instance.sessionToken != null && waitingRoute != null) {
+    if (!_matchesInitialLanding(waitingRoute, location)) {
+      _awaitingInitialLandingRoute = null;
+    } else if (AppSettings.instance.apps.value != null) {
+      _awaitingInitialLandingRoute = null;
+      final settings = AppSettings.instance;
+      final target = landingRouteFor(
+        settings.effectiveApps,
+        landingApp: settings.landingApp.value,
+      );
+      if (!_matchesInitialLanding(target, location)) {
+        if (target != AppRoutes.files &&
+            settings.filesWelcome.value == FilesWelcome.signedIn) {
+          unawaited(settings.dismissFilesWelcome());
+        }
+        return target;
+      }
+    }
   }
 
   // App-grant gate (#4114): once the session's grants have loaded, refuse
   // apps the account cannot open and move to their landing page.
   final requiredApps = requiredAppsForRoute(location);
   if (AppSettings.instance.sessionToken != null && requiredApps != null) {
-    if (AppSettings.instance.apps.value != null) {
-      final silentInitialBounce =
-          _awaitingInitialLanding && location == AppRoutes.files;
-      _awaitingInitialLanding = false;
-      if (!AppSettings.instance.hasAnyApp(requiredApps)) {
-        if (!silentInitialBounce) {
-          _showRedirectSnackBar(context, Errors.appNotGranted);
-        }
-        return landingRouteFor(AppSettings.instance.effectiveApps);
-      }
+    if (AppSettings.instance.apps.value != null &&
+        !AppSettings.instance.hasAnyApp(requiredApps)) {
+      _showRedirectSnackBar(context, Errors.appNotGranted);
+      return landingRouteFor(
+        AppSettings.instance.effectiveApps,
+        landingApp: AppSettings.instance.landingApp.value,
+      );
     }
-  } else if (AppSettings.instance.sessionToken != null &&
-      location != AppRoutes.login) {
-    _awaitingInitialLanding = false;
   }
 
   // Already authenticated.
   if (AppSettings.instance.sessionToken != null) return null;
 
-  _awaitingInitialLanding = false;
+  _awaitingInitialLandingRoute = null;
   final destination = await destinationForSignedOutUser();
   // /login is public, so "stay put" is a real answer here — returning the
   // location we are already at would be a redirect loop.
@@ -1572,19 +1619,29 @@ Future<String?> authRedirect(BuildContext context, GoRouterState state) async {
 /// route otherwise (#4114). Another site, a `//host` link or the login page
 /// itself all mean the landing route, so a crafted link can't send a fresh
 /// sign-in anywhere else.
-String destinationAfterSignIn(String? from, {Iterable<String>? apps}) {
+String destinationAfterSignIn(
+  String? from, {
+  Iterable<String>? apps,
+  String? landingApp,
+}) {
   final location = _inAppLocation(from);
   if (location == null ||
       _isUnderAny({AppRoutes.login}, Uri.parse(location).path)) {
     final settings = AppSettings.instance;
-    if (apps == null && settings.apps.value == null) {
-      _awaitingInitialLanding = true;
-    } else {
-      _awaitingInitialLanding = false;
+    final target = landingRouteFor(
+      apps ?? settings.effectiveApps,
+      landingApp: landingApp ?? settings.landingApp.value,
+    );
+    _awaitingInitialLandingRoute = (apps == null && settings.apps.value == null)
+        ? target
+        : null;
+    if (target != AppRoutes.files &&
+        settings.filesWelcome.value == FilesWelcome.signedIn) {
+      unawaited(settings.dismissFilesWelcome());
     }
-    return landingRouteFor(apps ?? settings.effectiveApps);
+    return target;
   }
-  _awaitingInitialLanding = false;
+  _awaitingInitialLandingRoute = null;
   return location;
 }
 

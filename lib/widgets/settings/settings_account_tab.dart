@@ -2,11 +2,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The Account tab of Settings (#2350): the [profile] card (#2419), a
-/// prompt to make a new recovery phrase while the account's is short (#3183), a
-/// Change password row (#3022), sign out, the [sessions] card (#1663), who manages accounts (#2474), with an
-/// Account and data row at the bottom that leads to Delete account and, for an admin, Reset
-/// this Quark (#2346).
+/// The Account tab of Settings (#2350): the [profile] card (#2419),
+/// [landingApp] choice (#4120), a prompt to make a new recovery phrase while
+/// the account's is short (#3183), a Change password row (#3022), sign out,
+/// the [sessions] card (#1663), who manages accounts (#2474), with an Account
+/// and data row at the bottom that leads to Delete account and, for an admin,
+/// Reset this Quark (#2346).
 ///
 /// Account deletion has to be initiated in the app and has to be findable,
 /// per App Store Review Guideline 5.1.1(v) (#1762): a tab labeled Account is
@@ -36,6 +37,7 @@ class SettingsAccountTab extends StatelessWidget {
     this.shortRecoveryPhrase = false,
     this.header,
     this.profile,
+    this.landingApp,
     this.sessions,
     super.key,
   });
@@ -74,6 +76,10 @@ class SettingsAccountTab extends StatelessWidget {
   /// The Profile card, shown first while signed in; null shows nothing.
   final Widget? profile;
 
+  /// The "Quark opens on" card, shown below [profile] while signed in; null
+  /// shows nothing.
+  final Widget? landingApp;
+
   /// The Sessions card, shown under Sign out; null shows nothing.
   final Widget? sessions;
 
@@ -87,6 +93,7 @@ class SettingsAccountTab extends StatelessWidget {
           const Text('Not signed in')
         else ...[
           if (profile != null) ...[profile!, const SizedBox(height: 16)],
+          if (landingApp != null) ...[landingApp!, const SizedBox(height: 16)],
           if (shortRecoveryPhrase) ...[
             Card(
               child: Padding(

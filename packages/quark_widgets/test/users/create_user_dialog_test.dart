@@ -270,6 +270,58 @@ void main() {
     ]);
   });
 
+  testWidgets('picks a landingApp and resets to Automatic when toggled off', (
+    tester,
+  ) async {
+    final submitted = <CreateUserInput>[];
+    await pumpAt(
+      tester,
+      CreateUserDialog(onSubmit: submitted.add, onCancel: () {}),
+    );
+
+    await fill(tester, username: 'dee');
+    final picker = find.byKey(const ValueKey('create_user_landing_app'));
+    await tester.ensureVisible(picker);
+    await tester.tap(picker);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Chat').last);
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<QuarkDropdownField<String>>(picker).initialValue,
+      GrantableApp.chat.id,
+    );
+
+    // Turning Chat off resets the opening-app picker back to Automatic.
+    final chatTile = find.byKey(const ValueKey('create_user_app_chat'));
+    await tester.ensureVisible(chatTile);
+    await tester.tap(chatTile);
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<QuarkDropdownField<String>>(picker).initialValue,
+      LandingAppPicker.automatic,
+    );
+
+    // Pick Photos and submit.
+    await tester.ensureVisible(picker);
+    await tester.tap(picker);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Photos').last);
+    await tester.pumpAndSettle();
+
+    await submit(tester);
+
+    expect(submitted, [
+      CreateUserInput(
+        username: 'dee',
+        password: 'correct horse',
+        apps: GrantableApp.all.difference({GrantableApp.chat}),
+        landingApp: GrantableApp.photos,
+      ),
+    ]);
+  });
+
   for (final (label, brightness, tokens) in [
     ('dark', Brightness.dark, QuarkTokens.dark),
     ('light', Brightness.light, QuarkTokens.light),

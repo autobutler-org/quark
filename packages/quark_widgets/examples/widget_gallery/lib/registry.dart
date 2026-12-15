@@ -6694,6 +6694,7 @@ final List<GalleryEntry> registry = [
           username: 'bob',
           shortRecoveryPhrase: true,
           apps: {GrantableApp.photos, GrantableApp.chat},
+          landingApp: GrantableApp.chat,
         ),
         UserAccountItem(
           username: 'cy',
@@ -6728,14 +6729,40 @@ final List<GalleryEntry> registry = [
     },
   ),
   GalleryEntry(
+    name: 'LandingAppPicker',
+    group: 'Users',
+    build: (context, log) {
+      GrantableApp? selected = GrantableApp.chat;
+      return StatefulBuilder(
+        builder: (context, setState) => LandingAppPicker(
+          availableApps: const {
+            GrantableApp.files,
+            GrantableApp.photos,
+            GrantableApp.chat,
+          },
+          selected: selected,
+          onChanged: (next) {
+            setState(() => selected = next);
+            log('LandingAppPicker.onChanged(${next?.id ?? 'automatic'})');
+          },
+        ),
+      );
+    },
+  ),
+  GalleryEntry(
     name: 'AccountAppsDialog',
     group: 'Users',
     build: (context, log) => AccountAppsDialog(
       title: 'Apps for bob',
       submitLabel: 'Save',
       initialApps: const {GrantableApp.photos, GrantableApp.chat},
-      onSubmit: (apps) =>
-          log('AccountAppsDialog.onSubmit(${GrantableApp.toIds(apps)})'),
+      initialLandingApp: GrantableApp.chat,
+      onSubmit: (selection) => log(
+        'AccountAppsDialog.onSubmit('
+        '${GrantableApp.toIds(selection.apps)}, '
+        '${selection.landingApp?.id ?? 'automatic'}, '
+        'changed=${selection.landingAppChanged})',
+      ),
       onCancel: () => log('AccountAppsDialog.onCancel'),
     ),
   ),

@@ -264,3 +264,222 @@ func TestSetUserApps_AndListUsers(t *testing.T) {
 		t.Errorf("PUT empty member apps = %#v, want non-nil empty slice", resp.Apps)
 	}
 }
+
+func TestLandingApp_CreateApproveAndSetApps(t *testing.T) {
+	h := newAdminHarness(t)
+	ctx := context.Background()
+	key := dbtest.AuthKey("initial-password")
+
+	// Create with valid landingApp inside apps returns it and persists it.
+	w := h.postJSON("/api/v0/admin/users", map[string]any{
+		"username":   "gallery",
+		"authKey":    key,
+		"apps":       []string{"files", "photos"},
+		"landingApp": "photos",
+	})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create gallery = %d: %s", w.Code, w.Body.String())
+	}
+	var created struct {
+		LandingApp *string `json:"landingApp"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	if created.LandingApp == nil || *created.LandingApp != "photos" {
+		t.Errorf("created.LandingApp = %v, want photos", created.LandingApp)
+	}
+
+	// Create with empty/null landingApp stores NULL and serializes null.
+	w = h.postJSON("/api/v0/admin/users", map[string]any{
+		"username":   "auto",
+		"authKey":    key,
+		"landingApp": "",
+	})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create auto = %d: %s", w.Code, w.Body.String())
+	}
+	var rawCreated map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &rawCreated); err != nil {
+		t.Fatal(err)
+	}
+	if val, present := rawCreated["landingApp"]; !present || val != nil {
+		t.Errorf("auto raw landingApp = %v (present=%v), want explicit null", val, present)
+	}
+
+	// Create with landingApp outside granted apps returns 400 and creates nothing.
+	h.drainEvents()
+	w = h.postJSON("/api/v0/admin/users", map[string]any{
+		"username":   "bad-landing",
+		"authKey":    key,
+		"apps":       []string{"files"},
+		"landingApp": "chat",
+	})
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("create disallowed landingApp = %d: %s", w.Code, w.Body.String())
+	}
+	if _, err := h.database.Queries.GetUserByUsername(ctx, "bad-landing"); err == nil {
+		t.Error("refused create inserted user row")
+	}
+	if _, err := h.files.Stat(ctx, "users/bad-landing"); err == nil {
+		t.Error("refused create left home directory")
+	}
+	if n := h.drainEvents(); n != 0 {
+		t.Errorf("refused create emitted %d events", n)
+	}
+
+	// Approve pending requests with valid, empty, and disallowed landingApp.
+	for _, name := range []string{"req-ok", "req-empty", "req-bad"} {
+		h.addUser(t, name, authutil.StatusPending, false)
+	}
+	if w := h.putJSON("/api/v0/admin/approve/req-ok", map[string]any{
+		"apps":       []string{"chat", "vault"},
+		"landingApp": "vault",
+	}); w.Code != http.StatusOK {
+		t.Fatalf("approve req-ok = %d: %s", w.Code, w.Body.String())
+	}
+	reqOkRow, err := h.database.Queries.GetUserByUsername(ctx, "req-ok")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reqOkRow.LandingApp.Valid || reqOkRow.LandingApp.String != "vault" {
+		t.Errorf("req-ok LandingApp = %+v, want vault", reqOkRow.LandingApp)
+	}
+
+	if w := h.putJSON("/api/v0/admin/approve/req-empty", map[string]any{
+		"apps":       []string{"chat"},
+		"landingApp": nil,
+	}); w.Code != http.StatusOK {
+		t.Fatalf("approve req-empty = %d: %s", w.Code, w.Body.String())
+	}
+	reqEmptyRow, err := h.database.Queries.GetUserByUsername(ctx, "req-empty")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reqEmptyRow.LandingApp.Valid {
+		t.Errorf("req-empty LandingApp = %+v, want NULL", reqEmptyRow.LandingApp)
+	}
+
+	h.drainEvents()
+	if w := h.putJSON("/api/v0/admin/approve/req-bad", map[string]any{
+		"apps":       []string{"chat"},
+		"landingApp": "photos",
+	}); w.Code != http.StatusBadRequest {
+		t.Fatalf("approve req-bad = %d: %s", w.Code, w.Body.String())
+	}
+	if u, err := h.database.Queries.GetUserByUsername(ctx, "req-bad"); err != nil || u.Status != authutil.StatusPending {
+		t.Errorf("req-bad = %+v (%v), want still pending", u, err)
+	}
+	if _, err := h.files.Stat(ctx, "users/req-bad"); err == nil {
+		t.Error("refused approve created home folder")
+	}
+	if n := h.drainEvents(); n != 0 {
+		t.Errorf("refused approve emitted %d events", n)
+	}
+
+	// PUT /admin/users/:username/apps tri-state behavior:
+	// 1. Omitting landingApp leaves stored landingApp intact even when revoked.
+	w = h.putJSON("/api/v0/admin/users/gallery/apps", map[string]any{
+		"apps": []string{"files"},
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("revoke photos while omitting landingApp = %d: %s", w.Code, w.Body.String())
+	}
+	var setResp struct {
+		Apps       []string `json:"apps"`
+		LandingApp *string  `json:"landingApp"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &setResp); err != nil {
+		t.Fatal(err)
+	}
+	if setResp.LandingApp == nil || *setResp.LandingApp != "photos" {
+		t.Errorf("omitted landingApp after revoke = %v, want photos preserved", setResp.LandingApp)
+	}
+	// Re-granting photos preserves landingApp = photos automatically.
+	w = h.putJSON("/api/v0/admin/users/gallery/apps", map[string]any{
+		"apps": []string{"files", "photos"},
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("re-grant photos = %d: %s", w.Code, w.Body.String())
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &setResp); err != nil {
+		t.Fatal(err)
+	}
+	if setResp.LandingApp == nil || *setResp.LandingApp != "photos" {
+		t.Errorf("re-grant landingApp = %v, want photos", setResp.LandingApp)
+	}
+
+	// 2. Explicit landingApp inside new apps updates atomically.
+	w = h.putJSON("/api/v0/admin/users/gallery/apps", map[string]any{
+		"apps":       []string{"files", "chat"},
+		"landingApp": "chat",
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("explicit landingApp update = %d: %s", w.Code, w.Body.String())
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &setResp); err != nil {
+		t.Fatal(err)
+	}
+	if setResp.LandingApp == nil || *setResp.LandingApp != "chat" {
+		t.Errorf("explicit landingApp = %v, want chat", setResp.LandingApp)
+	}
+
+	// 3. Explicit landingApp outside new apps returns 400 and changes neither apps nor landingApp.
+	h.drainEvents()
+	w = h.putJSON("/api/v0/admin/users/gallery/apps", map[string]any{
+		"apps":       []string{"files"},
+		"landingApp": "chat",
+	})
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("explicit disallowed landingApp = %d: %s", w.Code, w.Body.String())
+	}
+	if n := h.drainEvents(); n != 0 {
+		t.Errorf("refused setApps emitted %d events", n)
+	}
+	galleryRow, err := h.database.Queries.GetUserByUsername(ctx, "gallery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !galleryRow.LandingApp.Valid || galleryRow.LandingApp.String != "chat" {
+		t.Errorf("gallery LandingApp after 400 = %+v, want chat unchanged", galleryRow.LandingApp)
+	}
+	if apps, err := authutil.ListUserApps(ctx, h.database.Queries, galleryRow.ID); err != nil || !slices.Equal(apps, []string{"files", "chat"}) {
+		t.Errorf("gallery apps after 400 = %v (%v), want [files chat]", apps, err)
+	}
+
+	// 4. Explicit null clears landingApp.
+	w = h.putJSON("/api/v0/admin/users/gallery/apps", map[string]any{
+		"apps":       []string{"files"},
+		"landingApp": nil,
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("explicit null landingApp = %d: %s", w.Code, w.Body.String())
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &setResp); err != nil {
+		t.Fatal(err)
+	}
+	if setResp.LandingApp != nil {
+		t.Errorf("explicit null landingApp = %v, want nil", *setResp.LandingApp)
+	}
+
+	// GET /admin/users reports landingApp on every account (string or explicit null).
+	listW := h.do(http.MethodGet, "/api/v0/admin/users")
+	if listW.Code != http.StatusOK {
+		t.Fatalf("list users = %d: %s", listW.Code, listW.Body.String())
+	}
+	var listed []map[string]any
+	if err := json.Unmarshal(listW.Body.Bytes(), &listed); err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]map[string]any{}
+	for _, u := range listed {
+		name, _ := u["username"].(string)
+		byName[name] = u
+	}
+	if val, ok := byName["gallery"]["landingApp"]; !ok || val != nil {
+		t.Errorf("listed gallery landingApp = %v (present=%v), want explicit null", val, ok)
+	}
+	if byName["req-ok"]["landingApp"] != "vault" {
+		t.Errorf("listed req-ok landingApp = %v, want vault", byName["req-ok"]["landingApp"])
+	}
+}

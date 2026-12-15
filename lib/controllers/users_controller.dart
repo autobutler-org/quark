@@ -10,9 +10,18 @@ import 'package:quark_widgets/quark_widgets.dart';
 typedef ListUsersFn = Future<List<UserAccount>> Function();
 typedef AccountActionFn = Future<void> Function(String username);
 typedef ApproveRequestFn =
-    Future<void> Function(String username, {List<String>? apps});
+    Future<void> Function(
+      String username, {
+      List<String>? apps,
+      String? landingApp,
+    });
 typedef SetUserAppsFn =
-    Future<List<String>> Function(String username, List<String> apps);
+    Future<List<String>> Function(
+      String username,
+      List<String> apps, {
+      bool updateLandingApp,
+      String? landingApp,
+    });
 typedef DeleteUserFn = Future<int> Function(String username);
 typedef ReadAccessRequestsFn = Future<bool> Function();
 typedef SetAccessRequestsFn = Future<bool> Function(bool enabled);
@@ -23,6 +32,7 @@ typedef CreateUserFn =
       required String username,
       required String password,
       List<String>? apps,
+      String? landingApp,
     });
 
 /// State behind Quark admin › People (#1662, #4152): the accounts and pending requests on
@@ -171,12 +181,27 @@ class UsersController extends ChangeNotifier with SafeNotifier {
     },
     shortRecoveryPhrase: user.shortRecoveryPhrase,
     apps: GrantableApp.fromIds(user.apps),
+    landingApp: user.landingApp == null
+        ? null
+        : GrantableApp.byId(user.landingApp!),
   );
 
   /// The granted apps currently known for [username], or null if not loaded.
   Set<GrantableApp>? appsFor(String username) {
     for (final user in _users) {
       if (user.username == username) return GrantableApp.fromIds(user.apps);
+    }
+    return null;
+  }
+
+  /// The landing app currently known for [username], or null if unset/automatic
+  /// or not loaded (#4120).
+  GrantableApp? landingAppFor(String username) {
+    for (final user in _users) {
+      if (user.username == username) {
+        final raw = user.landingApp;
+        return raw == null ? null : GrantableApp.byId(raw);
+      }
     }
     return null;
   }
@@ -217,22 +242,37 @@ class UsersController extends ChangeNotifier with SafeNotifier {
   Future<Object?> demote(String username) =>
       _act(username, () => _demoteUser(username));
 
-  /// Approves the request from [username] with optional [apps]. Null on
-  /// success, otherwise the failure.
-  Future<Object?> approve(String username, {Set<GrantableApp>? apps}) => _act(
+  /// Approves the request from [username] with optional [apps] and
+  /// [landingApp]. Null on success, otherwise the failure.
+  Future<Object?> approve(
+    String username, {
+    Set<GrantableApp>? apps,
+    GrantableApp? landingApp,
+  }) => _act(
     username,
     () => _approveRequest(
       username,
       apps: apps == null ? null : GrantableApp.toIds(apps),
+      landingApp: landingApp?.id,
     ),
   );
 
-  /// Replaces [username]'s granted [apps] (#4118). Null on success, otherwise
-  /// the failure.
-  Future<Object?> setApps(String username, Set<GrantableApp> apps) =>
-      _act(username, () async {
-        await _setUserApps(username, GrantableApp.toIds(apps));
-      });
+  /// Replaces [username]'s granted [apps] (#4118), and when [updateLandingApp]
+  /// is true updates or clears its landing app (#4120). Null on success,
+  /// otherwise the failure.
+  Future<Object?> setApps(
+    String username,
+    Set<GrantableApp> apps, {
+    bool updateLandingApp = false,
+    GrantableApp? landingApp,
+  }) => _act(username, () async {
+    await _setUserApps(
+      username,
+      GrantableApp.toIds(apps),
+      updateLandingApp: updateLandingApp,
+      landingApp: landingApp?.id,
+    );
+  });
 
   /// Denies the request from [username]. Null on success, otherwise the
   /// failure.
@@ -274,6 +314,7 @@ class UsersController extends ChangeNotifier with SafeNotifier {
         username: input.username,
         password: input.password,
         apps: GrantableApp.toIds(input.apps),
+        landingApp: input.landingApp?.id,
       );
       await load();
       return true;

@@ -11,8 +11,9 @@ import 'package:quark/utils/error_text.dart';
 /// The account routes an admin uses, under `/api/v0/admin`, and the
 /// access-requests setting. The Quark answers anyone else with 403.
 ///
-/// Also profile pictures under `/api/v0/users`, which every signed-in user
-/// may call: [avatarUrl], [setAvatar] and [removeAvatar].
+/// Also profile pictures and account preferences under `/api/v0/users`, which
+/// every signed-in user may call: [avatarUrl], [setAvatar], [removeAvatar],
+/// and [setMyLandingApp].
 ///
 /// A refusal the Quark explains in its own words, such as "no account has
 /// that username", goes through [throwApiError], which passes that text on.
@@ -61,13 +62,21 @@ class UsersService with AuthenticatedService {
   /// Approves the pending request from [username], who can then sign in.
   ///
   /// When [apps] is given, grants only those app ids; omitted grants every app.
+  /// Optional [landingApp] sets which granted app they open on (#4120).
   ///
   /// api: PUT /api/v0/admin/approve/{username}
-  static Future<void> approve(String username, {List<String>? apps}) async {
+  static Future<void> approve(
+    String username, {
+    List<String>? apps,
+    String? landingApp,
+  }) async {
+    final hasBody = apps != null || landingApp != null;
     final response = await instance.authenticatedPut(
       _accountUri('/api/v0/admin/approve', username),
-      headers: apps == null ? null : const {'Content-Type': 'application/json'},
-      body: apps == null ? null : jsonEncode({'apps': apps}),
+      headers: hasBody ? const {'Content-Type': 'application/json'} : null,
+      body: hasBody
+          ? jsonEncode({'apps': ?apps, 'landingApp': ?landingApp})
+          : null,
     );
     _check(response, 'approve $username');
   }
@@ -144,7 +153,8 @@ class UsersService with AuthenticatedService {
   /// Creates an active account named [username] with the initial [password]
   /// (#1873), sent as the auth key derived from it ([AuthSecret]), and a home at `users/<username>` that only it and the admins
   /// can open. When [apps] is given, grants only those app ids; omitted grants
-  /// every app. Returns the new account.
+  /// every app. Optional [landingApp] sets which granted app it opens on
+  /// (#4120). Returns the new account.
   ///
   /// The account has no recovery phrase until its first sign-in, when the
   /// app there gives it one (#2430). A taken username or an existing home is a
@@ -155,6 +165,7 @@ class UsersService with AuthenticatedService {
     required String username,
     required String password,
     List<String>? apps,
+    String? landingApp,
   }) async {
     final secret = await AuthSecret.resolve(
       username: username,
@@ -168,6 +179,7 @@ class UsersService with AuthenticatedService {
         'username': username,
         'authKey': secret.authKey,
         'apps': ?apps,
+        'landingApp': ?landingApp,
       }),
     );
     _check(response, 'create $username');
@@ -177,19 +189,27 @@ class UsersService with AuthenticatedService {
   }
 
   /// Replaces [username]'s granted apps without altering its admin role (#4118).
-  /// Returns the canonical list of granted app ids saved by the Quark.
+  /// When [updateLandingApp] is true, sets `landingApp` (or clears it when
+  /// [landingApp] is null) atomically; otherwise leaves the account's existing
+  /// landing app choice untouched (#4120). Returns the canonical list of
+  /// granted app ids saved by the Quark.
   ///
   /// api: PUT /api/v0/admin/users/{username}/apps
   static Future<List<String>> setApps(
     String username,
-    List<String> apps,
-  ) async {
+    List<String> apps, {
+    bool updateLandingApp = false,
+    String? landingApp,
+  }) async {
     final response = await instance.authenticatedPut(
       apiBaseUri.resolve(
         '/api/v0/admin/users/${Uri.encodeComponent(username)}/apps',
       ),
       headers: const {'Content-Type': 'application/json'},
-      body: jsonEncode({'apps': apps}),
+      body: jsonEncode({
+        'apps': apps,
+        if (updateLandingApp) 'landingApp': landingApp,
+      }),
     );
     _check(response, 'update apps for $username');
     final body = jsonDecode(response.body);
@@ -199,6 +219,27 @@ class UsersService with AuthenticatedService {
       );
     }
     return List<String>.unmodifiable(apps);
+  }
+
+  /// Saves which granted app the signed-in account opens on (#4120), or clears
+  /// it back to automatic when [appId] is null.
+  ///
+  /// Not app-gated, so any signed-in account can set or clear its own choice.
+  /// Returns the normalized app id stored by the Quark, or null for automatic.
+  ///
+  /// api: PUT /api/v0/users/me/landing-app
+  static Future<String?> setMyLandingApp(String? appId) async {
+    final response = await instance.authenticatedPut(
+      apiBaseUri.resolve('/api/v0/users/me/landing-app'),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({'landingApp': appId}),
+    );
+    _check(response, 'save the app Quark opens on');
+    final body = jsonDecode(response.body);
+    final raw = body is Map ? body['landingApp'] : null;
+    final saved = raw is String && raw.isNotEmpty ? raw : null;
+    await AppSettings.instance.setLandingApp(saved);
+    return saved;
   }
 
   /// The Quark's limit on a profile picture upload, 10 MiB.

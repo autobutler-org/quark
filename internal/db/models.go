@@ -516,6 +516,7 @@ type User struct {
 	AuthKeyHash         string
 	RecoveryKeyHash     string
 	RecoveryPhraseWords int64
+	LandingApp          sql.NullString
 }
 
 type UserAppGrant struct {

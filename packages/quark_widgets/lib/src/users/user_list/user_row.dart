@@ -102,6 +102,18 @@ class UserRow extends StatelessWidget {
         ? 'No apps'
         : 'Apps: ${GrantableApp.orderedLabels(user.apps).join(', ')}';
 
+    final GrantableApp? effectiveLanding =
+        user.status != UserAccountStatus.pending &&
+            user.landingApp != null &&
+            user.apps.contains(user.landingApp)
+        ? user.landingApp
+        : null;
+
+    final detailParts = [
+      ?appsDetail,
+      if (effectiveLanding != null) 'Opens on ${effectiveLanding.label}',
+    ];
+
     final entries = [
       for (final (id, label, action) in actions)
         QuarkMenuEntry(
@@ -119,7 +131,7 @@ class UserRow extends StatelessWidget {
       ),
       title: name,
       subtitle: details.isEmpty ? null : details.join(' · '),
-      detail: appsDetail,
+      detail: detailParts.isEmpty ? null : detailParts.join(' · '),
       busy: isBusy,
       menuTooltip: 'Actions for $name',
       entries: entries,

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -31,6 +32,7 @@ void main() {
     resetSharedHttpClient();
     AppSettings.instance.isAdmin.value = false;
     AppSettings.instance.clearApps();
+    AppSettings.instance.clearLandingApp();
   });
 
   testWidgets('loads the account once per start, again per reconnect', (
@@ -144,10 +146,16 @@ void main() {
     await settings.setSessionToken('a-token');
 
     var granted = ['chat', 'photos'];
+    String? landing = 'chat';
     final client = MockClient((request) async {
       if (request.url.path == '/api/v0/auth/status') {
         return http.Response(
-          '{"setup":true,"username":"ada","apps":${granted.map((a) => '"$a"').toList()}}',
+          jsonEncode({
+            'setup': true,
+            'username': 'ada',
+            'apps': granted,
+            'landingApp': landing,
+          }),
           200,
         );
       }
@@ -167,13 +175,16 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(settings.apps.value, {'chat', 'photos'});
+    expect(settings.landingApp.value, 'chat');
 
     granted = ['photos'];
+    landing = 'photos';
     channels.last.send('{"kind":"account_changed","path":""}');
     await tester.pump();
     await tester.pump();
 
     expect(settings.apps.value, {'photos'});
+    expect(settings.landingApp.value, 'photos');
     expect(settings.sessionToken, 'a-token');
     EventsService.instance.stop();
   });

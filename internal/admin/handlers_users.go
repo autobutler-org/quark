@@ -44,6 +44,7 @@ func (r *router) listUsers(c *gin.Context) *serverutil.Response {
 			CreatedAt:           u.CreatedAt.Format(time.RFC3339),
 			ShortRecoveryPhrase: authutil.IsShortRecoveryPhrase(u.HasRecoveryKey, u.RecoveryPhraseWords),
 			Apps:                apps,
+			LandingApp:          authutil.LandingAppFromNull(u.LandingApp),
 		})
 	}
 
@@ -74,6 +75,7 @@ func (r *router) createUser(c *gin.Context) *serverutil.Response {
 		SaltSecret: r.deps.Settings.AuthSaltSecret,
 		Files:      files,
 		Apps:       req.Apps,
+		LandingApp: req.LandingApp,
 	})
 	if err != nil {
 		return serverutil.ErrorResponse(err)
@@ -85,11 +87,12 @@ func (r *router) createUser(c *gin.Context) *serverutil.Response {
 		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventNewFolder, Path: result.FolderPath})
 	}
 	return serverutil.NewResponse().WithStatusCode(http.StatusCreated).WithData(userSummary{
-		ID:        result.UserID,
-		Username:  req.Username,
-		Status:    authutil.StatusActive,
-		CreatedAt: result.CreatedAt.Format(time.RFC3339),
-		Apps:      result.Apps,
+		ID:         result.UserID,
+		Username:   req.Username,
+		Status:     authutil.StatusActive,
+		CreatedAt:  result.CreatedAt.Format(time.RFC3339),
+		Apps:       result.Apps,
+		LandingApp: result.LandingApp,
 	})
 }
 
@@ -142,10 +145,11 @@ func (r *router) approveUser(c *gin.Context) *serverutil.Response {
 	}
 
 	result, err := authutil.ApproveRequest(c.Request.Context(), authutil.ApproveRequestParams{
-		Database: r.deps.Database,
-		Username: c.Param("username"),
-		Files:    files,
-		Apps:     req.Apps,
+		Database:   r.deps.Database,
+		Username:   c.Param("username"),
+		Files:      files,
+		Apps:       req.Apps,
+		LandingApp: req.LandingApp,
 	})
 	if err != nil {
 		return serverutil.ErrorResponse(err)
@@ -175,9 +179,11 @@ func (r *router) setUserApps(c *gin.Context) *serverutil.Response {
 		return serverutil.BadRequest(errors.New("apps is required"))
 	}
 	result, err := authutil.SetUserApps(c.Request.Context(), authutil.SetUserAppsParams{
-		Database: r.deps.Database,
-		Username: target,
-		Apps:     *req.Apps,
+		Database:      r.deps.Database,
+		Username:      target,
+		Apps:          *req.Apps,
+		SetLandingApp: req.LandingApp.Set,
+		LandingApp:    req.LandingApp.Value,
 	})
 	if err != nil {
 		return serverutil.ErrorResponse(err)
@@ -185,7 +191,7 @@ func (r *router) setUserApps(c *gin.Context) *serverutil.Response {
 	if r.deps.EventBus != nil {
 		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventAccountChanged})
 	}
-	return serverutil.Ok().WithData(setUserAppsResponse{Apps: result.Apps})
+	return serverutil.Ok().WithData(setUserAppsResponse{Apps: result.Apps, LandingApp: result.LandingApp})
 }
 
 func (r *router) denyUser(c *gin.Context) *serverutil.Response {

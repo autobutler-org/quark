@@ -123,8 +123,9 @@ class _PeopleTabState extends State<PeopleTab>
     required String title,
     required String submitLabel,
     required Set<GrantableApp> initialApps,
+    GrantableApp? initialLandingApp,
     required String failureAction,
-    required Future<Object?> Function(Set<GrantableApp> apps) onConfirm,
+    required Future<Object?> Function(AccountAppsSelection selection) onConfirm,
   }) async {
     final submitting = ValueNotifier<bool>(false);
     final errorText = ValueNotifier<String?>(null);
@@ -139,14 +140,15 @@ class _PeopleTabState extends State<PeopleTab>
             title: title,
             submitLabel: submitLabel,
             initialApps: initialApps,
+            initialLandingApp: initialLandingApp,
             isSubmitting: submitting.value,
             error: errorText.value,
             onCancel: () => Navigator.of(dialogContext).pop(),
-            onSubmit: (apps) async {
+            onSubmit: (selection) async {
               if (submitting.value) return;
               submitting.value = true;
               errorText.value = null;
-              final error = await onConfirm(apps);
+              final error = await onConfirm(selection);
               if (disposed || !dialogContext.mounted) return;
               submitting.value = false;
               if (error == null) {
@@ -173,7 +175,13 @@ class _PeopleTabState extends State<PeopleTab>
       submitLabel: 'Approve',
       initialApps: GrantableApp.all,
       failureAction: "approve $username's request",
-      onConfirm: (apps) => _decide(_controller.approve(username, apps: apps)),
+      onConfirm: (selection) => _decide(
+        _controller.approve(
+          username,
+          apps: selection.apps,
+          landingApp: selection.landingApp,
+        ),
+      ),
     );
     if (approved && mounted) {
       showMessage(context, 'Approved $username. They can sign in now.');
@@ -187,8 +195,14 @@ class _PeopleTabState extends State<PeopleTab>
       title: 'Apps for $username',
       submitLabel: 'Save',
       initialApps: initialApps,
+      initialLandingApp: _controller.landingAppFor(username),
       failureAction: 'update apps for $username',
-      onConfirm: (apps) => _controller.setApps(username, apps),
+      onConfirm: (selection) => _controller.setApps(
+        username,
+        selection.apps,
+        updateLandingApp: selection.landingAppChanged,
+        landingApp: selection.landingApp,
+      ),
     );
   }
 

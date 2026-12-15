@@ -34,6 +34,7 @@ void main() {
   setUp(() async {
     await clearHosts();
     settings.clearApps();
+    settings.clearLandingApp();
     resetRouterLandingState();
     authStatusProbe = AuthService.checkStatus;
   });
@@ -41,6 +42,7 @@ void main() {
   tearDown(() async {
     await clearHosts();
     settings.clearApps();
+    settings.clearLandingApp();
     resetRouterLandingState();
     authStatusProbe = AuthService.checkStatus;
   });
@@ -724,6 +726,7 @@ void main() {
 
     tearDown(() async {
       settings.clearApps();
+      settings.clearLandingApp();
       settings.isAdmin.value = false;
       await settings.setSessionToken(null);
     });
@@ -901,6 +904,103 @@ void main() {
 
         await pumpGatedRouter(tester, initialLocation: '/view/notes.qdoc');
 
+        expect(find.text('chat'), findsOneWidget);
+        expect(find.text(Errors.appNotGranted), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'chosen landingApp opens that app on sign-in without snackbar (#4120)',
+      (tester) async {
+        await settings.setLandingApp(AppId.chat);
+        settings.setApps([AppId.files, AppId.chat]);
+
+        await pumpGatedRouter(tester, initialLocation: AppRoutes.login);
+
+        expect(find.text('chat'), findsOneWidget);
+        expect(find.text(Errors.appNotGranted), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'revoked landingApp falls back to automatic priority cleanly (#4120)',
+      (tester) async {
+        await settings.setLandingApp(AppId.chat);
+        settings.setApps([AppId.files, AppId.photos]);
+
+        await pumpGatedRouter(tester, initialLocation: AppRoutes.login);
+
+        expect(find.text('files'), findsOneWidget);
+        expect(find.text(Errors.appNotGranted), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'deep link to /files wins over chosen landingApp after sign-in (#4120)',
+      (tester) async {
+        await settings.setLandingApp(AppId.chat);
+        settings.setApps([AppId.files, AppId.chat]);
+
+        await pumpGatedRouter(
+          tester,
+          initialLocation: AppRoutes.loginFrom(AppRoutes.files),
+        );
+
+        expect(find.text('files'), findsOneWidget);
+        expect(find.text(Errors.appNotGranted), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'cold launch starting on files bounces silently to chosen landingApp even when files is granted (#4120)',
+      (tester) async {
+        await pumpGatedRouter(tester, initialLocation: AppRoutes.login);
+        expect(find.text('files'), findsOneWidget);
+
+        await settings.setLandingApp(AppId.chat);
+        settings.setApps([AppId.files, AppId.chat]);
+        await tester.pumpAndSettle();
+
+        expect(find.text('chat'), findsOneWidget);
+        expect(find.text(Errors.appNotGranted), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'changing landingApp does not navigate user away from current page (#4120)',
+      (tester) async {
+        settings.setApps([AppId.files, AppId.chat]);
+        await pumpGatedRouter(tester, initialLocation: AppRoutes.settings);
+        expect(find.text('settings'), findsOneWidget);
+
+        await settings.setLandingApp(AppId.chat);
+        await tester.pumpAndSettle();
+
+        expect(find.text('settings'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'admin-only and disallowed-app refusals send user to their granted landingApp (#4120)',
+      (tester) async {
+        await settings.setLandingApp(AppId.chat);
+        settings.setApps([AppId.files, AppId.chat]);
+        authStatusProbe = () async => const AuthStatus(
+          setupComplete: true,
+          username: 'bob',
+          apps: {AppId.files, AppId.chat},
+          landingApp: AppId.chat,
+          landingAppProvided: true,
+        );
+
+        await pumpGatedRouter(
+          tester,
+          initialLocation: AppRoutes.adminTab(AdminTab.people),
+        );
+        expect(find.text('chat'), findsOneWidget);
+        expect(find.text(Errors.adminOnly), findsOneWidget);
+
+        await pumpGatedRouter(tester, initialLocation: '/docs/notes.qdoc');
         expect(find.text('chat'), findsOneWidget);
         expect(find.text(Errors.appNotGranted), findsOneWidget);
       },

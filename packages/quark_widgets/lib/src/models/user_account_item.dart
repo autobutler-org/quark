@@ -15,7 +15,8 @@ enum UserAccountStatus {
 }
 
 /// One account as the user widgets need it: a name, whether it is an admin,
-/// its status, whether its recovery phrase is short, and its granted apps.
+/// its status, whether its recovery phrase is short, its granted apps, and
+/// its chosen landing app.
 ///
 /// The package's own view of an account, so no widget imports the app's
 /// model. Controllers map their account type into this at the edge, and
@@ -29,6 +30,7 @@ class UserAccountItem {
     this.status = UserAccountStatus.active,
     this.shortRecoveryPhrase = false,
     this.apps = GrantableApp.all,
+    this.landingApp,
   });
 
   /// The account's username, unique on the Quark, and what callbacks carry.
@@ -47,6 +49,9 @@ class UserAccountItem {
   /// Grantable apps this account can open (#4118).
   final Set<GrantableApp> apps;
 
+  /// App this account opens on by default (#4120), or null for automatic.
+  final GrantableApp? landingApp;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -55,7 +60,8 @@ class UserAccountItem {
           other.isAdmin == isAdmin &&
           other.status == status &&
           other.shortRecoveryPhrase == shortRecoveryPhrase &&
-          setEquals(other.apps, apps);
+          setEquals(other.apps, apps) &&
+          other.landingApp == landingApp;
 
   @override
   int get hashCode => Object.hash(
@@ -64,5 +70,6 @@ class UserAccountItem {
     status,
     shortRecoveryPhrase,
     Object.hashAllUnordered(apps),
+    landingApp,
   );
 }
