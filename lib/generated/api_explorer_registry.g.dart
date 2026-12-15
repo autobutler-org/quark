@@ -8121,6 +8121,52 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/music/gain',
+    inSwagger: true,
+    tags: ['music'],
+    summary: 'Get a track\'s ReplayGain values',
+    description: 'Returns the loudness leveling an audio file\'s own tags carry, for a player to even out volume between tracks: the ReplayGain track and album gains and peaks in Vorbis comments, ID3 user text frames or MP4 freeform atoms, and the Opus R128 track and album gains converted to the ReplayGain reference loudness. Gains are in decibels and peaks in full scale. The Quark never decodes audio to measure loudness, so gain is null when the file carries no such tags or they cannot be read, and each field is null when that one tag is missing. Needs read access on the file.',
+    parameters: [
+      ApiParameter(
+        name: 'relPath',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'The audio file\'s path within the device\'s files namespace',
+      ),
+      ApiParameter(
+        name: 'serial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'The device holding the file; the internal drive when absent',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_GainResponse.json"],"format":"uri","readOnly":true,"type":"string"},"gain":{"additionalProperties":false,"properties":{"albumGainDb":{"format":"double","type":["number","null"]},"albumPeak":{"format":"double","type":["number","null"]},"trackGainDb":{"format":"double","type":["number","null"]},"trackPeak":{"format":"double","type":["number","null"]}},"required":["trackGainDb","trackPeak","albumGainDb","albumPeak"],"type":"object"}},"required":["gain"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['MusicService.gain'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/music/genres',
     inSwagger: true,
     tags: ['music'],

@@ -23,7 +23,7 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/photo_disk_cache_config.dart';
 import 'package:quark/utils/session_cookie.dart';
 import 'package:quark_widgets/quark_widgets.dart'
-    show AlbumSort, PhotoMapTileSource, QuarkThemeColor;
+    show AlbumSort, PhotoMapTileSource, QuarkThemeColor, ReplayGainMode;
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Stable ids for every grantable drawer app in canonical priority order
@@ -264,6 +264,12 @@ class AppSettings {
   /// the brand button and the drawer on the right, floating buttons on the
   /// left.
   final ValueNotifier<bool> leftHanded = ValueNotifier(false);
+
+  /// How music on this device evens out loudness between songs (#4765), set
+  /// with [setReplayGainMode]. Off until chosen.
+  final ValueNotifier<ReplayGainMode> replayGainMode = ValueNotifier(
+    ReplayGainMode.off,
+  );
 
   /// How many bytes of photo previews this device keeps on disk (#4221),
   /// picked in Settings from `PhotoDiskCacheConfig.previewBudgetChoices`.
@@ -617,6 +623,7 @@ class AppSettings {
   static const _removeDownloadCameraKey = 'removeDownloadCamera';
   static const _highContrastKey = 'highContrast';
   static const _leftHandedKey = 'leftHanded';
+  static const _replayGainModeKey = 'replayGainMode';
   static const _photoPreviewCacheBytesKey = 'photoPreviewCacheBytes';
   // The photo map's, landing app's, and pinned apps' fields of a [_personalSettings] slot, never device-wide.
   static const _photoMapEnabledKey = 'photoMapEnabled';
@@ -712,6 +719,9 @@ class AppSettings {
     _prefs = await SharedPreferences.getInstance();
     highContrast.value = _prefs!.getBool(_highContrastKey) ?? false;
     leftHanded.value = _prefs!.getBool(_leftHandedKey) ?? false;
+    replayGainMode.value =
+        ReplayGainMode.parse(_prefs!.getString(_replayGainModeKey)) ??
+        ReplayGainMode.off;
     final previewBytes = _prefs!.getInt(_photoPreviewCacheBytesKey);
     photoPreviewCacheBytes.value =
         PhotoDiskCacheConfig.previewBudgetChoices.contains(previewBytes)
@@ -1821,6 +1831,11 @@ class AppSettings {
   Future<void> setLeftHanded(bool enabled) async {
     leftHanded.value = enabled;
     await _prefs?.setBool(_leftHandedKey, enabled);
+  }
+
+  Future<void> setReplayGainMode(ReplayGainMode mode) async {
+    replayGainMode.value = mode;
+    await _prefs?.setString(_replayGainModeKey, mode.name);
   }
 
   /// Keeps up to [bytes] of photo previews on this device, trimming what is

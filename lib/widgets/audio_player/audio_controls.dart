@@ -1,3 +1,5 @@
+// cspell:ignore unmuting
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -7,11 +9,24 @@ import 'package:quark_widgets/quark_widgets.dart';
 import 'package:video_player/video_player.dart';
 
 /// Transport controls for the audio player: scrubber, seek, play/pause, mute
-/// and playback speed.
+/// and playback speed. Mute is the caller's, [muted] in and [onToggleMute]
+/// out, so that unmuting goes back to the leveled volume (#4765) rather than
+/// to full.
 class AudioControls extends StatefulWidget {
   final VideoPlayerController controller;
 
-  const AudioControls({super.key, required this.controller});
+  /// Whether the player is muted.
+  final bool muted;
+
+  /// Called when the mute button is pressed.
+  final VoidCallback onToggleMute;
+
+  const AudioControls({
+    super.key,
+    required this.controller,
+    required this.muted,
+    required this.onToggleMute,
+  });
 
   @override
   State<AudioControls> createState() => _AudioControlsState();
@@ -54,7 +69,7 @@ class _AudioControlsState extends State<AudioControls> {
     final isPlaying = value.isPlaying;
     final position = value.position;
     final duration = value.duration;
-    final isMuted = value.volume == 0;
+    final isMuted = widget.muted;
     final progress = duration.inMilliseconds > 0
         ? position.inMilliseconds / duration.inMilliseconds
         : 0.0;
@@ -144,9 +159,7 @@ class _AudioControlsState extends State<AudioControls> {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 IconButton(
-                  onPressed: () {
-                    widget.controller.setVolume(isMuted ? 1 : 0);
-                  },
+                  onPressed: widget.onToggleMute,
                   icon: Icon(
                     isMuted ? QuarkIcons.volume_off : QuarkIcons.volume_up,
                   ),

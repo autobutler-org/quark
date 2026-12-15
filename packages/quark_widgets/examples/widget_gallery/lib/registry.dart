@@ -6115,6 +6115,21 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'ReplayGainSetting',
+    group: 'Settings',
+    build: (context, log) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ReplayGainSetting(
+          mode: ReplayGainMode.auto,
+          onChanged: (mode) => log('ReplayGainSetting.onChanged(${mode.name})'),
+        ),
+        // Disabled, as when nothing can be saved.
+        const ReplayGainSetting(mode: ReplayGainMode.off),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'PhotoMapSetting',
     group: 'Settings',
     build: (context, log) => Column(

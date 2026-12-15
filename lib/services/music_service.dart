@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:quark/models/music_album.dart';
 import 'package:quark/models/music_artist.dart';
+import 'package:quark/models/music_gain.dart';
 import 'package:quark/models/music_genre.dart';
 import 'package:quark/models/music_history_entry.dart';
 import 'package:quark/models/music_lyrics.dart';
@@ -165,6 +166,22 @@ class MusicService with AuthenticatedService {
     }, 'read lyrics');
     final lyrics = json['lyrics'];
     return lyrics is Map<String, dynamic> ? MusicLyrics.fromJson(lyrics) : null;
+  }
+
+  /// The ReplayGain values in the tags of the audio file at [relPath] on the
+  /// drive [serial] (null for the internal one), or null when it has none.
+  ///
+  /// api: GET /api/v0/music/gain
+  static Future<MusicGain?> gain({
+    required String relPath,
+    String? serial,
+  }) async {
+    final json = await _get('/api/v0/music/gain', {
+      'relPath': relPath,
+      'serial': ?serial,
+    }, 'read gain');
+    final gain = json['gain'];
+    return gain is Map<String, dynamic> ? MusicGain.fromJson(gain) : null;
   }
 
   /// Queues a scan of every drive's music, for an admin. Its progress shows

@@ -241,6 +241,21 @@ class PlayQueueController extends ChangeNotifier {
         (_repeat == MusicRepeatMode.all && _order.isNotEmpty);
   }
 
+  /// Whether [current] is playing as part of its album (#4765): a context
+  /// track played in order, with the track before or after it from the same
+  /// album. Volume leveling's automatic mode uses the album's gain then. A
+  /// track queued by hand, a shuffle, or an album's lone track is not.
+  bool get playingAlbum {
+    _checkOwner();
+    final album = _current?.albumKey ?? '';
+    if (album.isEmpty || _fromQueue || _shuffle) return false;
+    bool sameAlbum(int position) =>
+        position >= 0 &&
+        position < _order.length &&
+        _context[_order[position]].albumKey == album;
+    return sameAlbum(_position - 1) || sameAlbum(_position + 1);
+  }
+
   /// Whether [current] is the file at [relPath] on drive [serial] (empty for
   /// the internal one).
   bool isCurrent(String relPath, String serial) {

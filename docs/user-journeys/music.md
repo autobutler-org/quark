@@ -343,3 +343,35 @@ belongs to, never sent to the Quark. The bar is `MusicMiniPlayer`, keyed `music_
 **Notes:** #4768. In the browser this is the Media Session API, and nothing leaves the device. Lock-screen and
 notification controls on Android and iOS, and MPRIS on Linux desktops, are not built yet: they wait on the
 playback engine choice (#2997). Without a foreground service, Android may still stop the app while it is in the background.
+
+---
+
+### JN-MU-016: Even out the volume between songs
+
+**Preconditions:** JN-MU-010's first step passes. The library has songs tagged with ReplayGain values (a tagger
+such as foobar2000 wrote them), from at least two albums, one much louder than the
+other.
+
+**Steps:**
+
+1. In **Settings**, on **General**, under **Music volume leveling**, pick **Each song**.
+2. Play a quiet song, then a loud one from another album.
+3. Pick **Automatic**, then play an album from its first song, then shuffle it.
+4. In the player, tap the mute button twice.
+5. Pick **Off**.
+
+**Expected result:**
+
+- With **Each song**, the loud song plays about as loud as the quiet one. The change applies to the song playing at
+  once, without restarting it.
+- With **Automatic**, an album played in order keeps its own quiet and loud songs; shuffled, each song is leveled on
+  its own.
+- Turning mute off goes back to the leveled volume, not to full, and mute holds from song to song.
+- A song without ReplayGain values plays as it is. A song that would need turning up plays at full volume: the
+  section says leveling only turns loud songs down.
+- **Off** plays every song at the volume it was made.
+
+**Notes:** #4765. The choice is this device's, kept in its app storage; it starts **Off**. The Quark reads the
+values from each song's own tags (`GET /api/v0/music/gain`) and never measures loudness itself. The options are
+keyed `settings_replay_gain_<off|track|album|auto>`. Gapless playback is not part of this: it waits on the
+playback engine decision (#2997).

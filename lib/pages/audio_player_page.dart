@@ -198,7 +198,11 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
                       downloading: _downloading,
                     )
                   : player != null
-                  ? AudioControls(controller: player)
+                  ? AudioControls(
+                      controller: player,
+                      muted: _player.muted,
+                      onToggleMute: _player.toggleMute,
+                    )
                   : const SizedBox.shrink(),
               if (track != null)
                 MusicQueueControls(
