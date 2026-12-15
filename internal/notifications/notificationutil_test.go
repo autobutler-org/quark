@@ -2,7 +2,10 @@ package notifications_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,6 +14,8 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/notifications"
 	"github.com/autobutler-org/quark/pkg/backup"
+	"github.com/autobutler-org/quark/pkg/util/authutil"
+	"github.com/autobutler-org/quark/pkg/util/usersettingsutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
@@ -231,5 +236,169 @@ func TestList_CameraCards(t *testing.T) {
 	}
 	if got := listWith(notifications.ListParams{}); len(got) != 0 {
 		t.Errorf("a member got %+v, want none", got)
+	}
+}
+
+func TestList_FeedNotifications_BatchingMuteAndQuietHours(t *testing.T) {
+	ctx := context.Background()
+	database := dbtest.NewDB(t)
+	queries := database.Queries
+	hash, err := authutil.HashKey(dbtest.AuthKey("pw"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	member, err := queries.CreateUser(ctx, db.CreateUserParams{
+		Username: "member", AuthKeyHash: hash, RecoveryPhraseHash: "r",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin, err := queries.CreateUser(ctx, db.CreateUserParams{
+		Username: "admin", AuthKeyHash: hash, RecoveryPhraseHash: "r",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f1, err := queries.CreateFeed(ctx, db.CreateFeedParams{
+		UserID: member.ID, Url: "https://203.0.113.5/secret?tok=1", Title: "Tech Blog",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f2, err := queries.CreateFeed(ctx, db.CreateFeedParams{
+		UserID: member.ID, Url: "https://203.0.113.6/secret?tok=2", Title: "News Daily",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Date(2026, 7, 1, 23, 0, 0, 0, time.UTC)
+	if _, err := queries.CreateFeedNotificationBatch(ctx, db.CreateFeedNotificationBatchParams{
+		UserID:     member.ID,
+		Mode:       "all",
+		EntryCount: 3,
+		FeedCount:  1,
+		FeedID:     sql.NullInt64{Int64: f1.ID, Valid: true},
+		FeedName:   "Tech Blog",
+		CreatedAt:  now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Single-feed non-admin notification links to /feeds?feedId=<id> and excludes admin backup alerts.
+	got, err := notifications.List(ctx, notifications.ListParams{
+		Queries: queries,
+		UserID:  member.ID,
+		IsAdmin: false,
+		Now:     now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Notifications) != 1 {
+		t.Fatalf("single-feed member notifications = %+v, want 1", got.Notifications)
+	}
+	n := got.Notifications[0]
+	wantLink := fmt.Sprintf("/feeds?feedId=%d", f1.ID)
+	if n.Type != notifications.TypeFeedNewEntries || n.Link != wantLink || n.EntryCount != 3 ||
+		n.FeedCount != 1 || n.FeedID != f1.ID || n.FeedName != "Tech Blog" || n.Digest {
+		t.Fatalf("single-feed notification = %+v, want link %s", n, wantLink)
+	}
+
+	// Admin has no feed batches, gets backup_due without seeing member's feed notifications.
+	adminGot, err := notifications.List(ctx, notifications.ListParams{
+		Queries: queries,
+		UserID:  admin.ID,
+		IsAdmin: true,
+		Now:     now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(adminGot.Notifications) != 1 || adminGot.Notifications[0].Type != notifications.TypeBackupDue {
+		t.Fatalf("admin notifications = %+v, want only backup_due", adminGot.Notifications)
+	}
+
+	// A second 'all' batch for another feed + a 'digest' batch summarizes into 1 'all' (multi-feed /feeds) + 1 'digest'.
+	if _, err := queries.CreateFeedNotificationBatch(ctx, db.CreateFeedNotificationBatchParams{
+		UserID:     member.ID,
+		Mode:       "all",
+		EntryCount: 4,
+		FeedCount:  1,
+		FeedID:     sql.NullInt64{Int64: f2.ID, Valid: true},
+		FeedName:   "News Daily",
+		CreatedAt:  now.Add(time.Minute),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := queries.CreateFeedNotificationBatch(ctx, db.CreateFeedNotificationBatchParams{
+		UserID:     member.ID,
+		Mode:       "digest",
+		EntryCount: 5,
+		FeedCount:  2,
+		CreatedAt:  now.Add(2 * time.Minute),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err = notifications.List(ctx, notifications.ListParams{
+		Queries: queries,
+		UserID:  member.ID,
+		IsAdmin: false,
+		Now:     now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Notifications) != 2 {
+		t.Fatalf("combined notifications = %+v, want 2 (1 all, 1 digest)", got.Notifications)
+	}
+	allN, digestN := got.Notifications[0], got.Notifications[1]
+	if allN.Digest || allN.EntryCount != 7 || allN.FeedCount != 2 || allN.Link != "/feeds" || allN.FeedID != 0 || allN.FeedName != "" {
+		t.Fatalf("multi-feed all notification = %+v", allN)
+	}
+	if !digestN.Digest || digestN.EntryCount != 5 || digestN.FeedCount != 2 || digestN.Link != "/feeds" {
+		t.Fatalf("digest notification = %+v", digestN)
+	}
+
+	// Serialized JSON never leaks URLs or secrets.
+	encoded, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "203.0.113") || strings.Contains(string(encoded), "tok=") {
+		t.Fatalf("notification JSON leaked feed URL: %s", encoded)
+	}
+
+	// Global mute suppresses feed_new_entries.
+	muted, err := notifications.List(ctx, notifications.ListParams{
+		Queries:  queries,
+		UserID:   member.ID,
+		Disabled: []notifications.Type{notifications.TypeFeedNewEntries},
+		Now:      now,
+	})
+	if err != nil || len(muted.Notifications) != 0 {
+		t.Fatalf("muted notifications = %+v, %v; want empty", muted.Notifications, err)
+	}
+
+	// Overnight quiet hours (22:00 - 07:00 UTC) suppresses at 23:00 UTC and delivers at 10:00 UTC.
+	qh := &usersettingsutil.QuietHours{Enabled: true, StartMinute: 22 * 60, EndMinute: 7 * 60}
+	quiet, err := notifications.List(ctx, notifications.ListParams{
+		Queries:    queries,
+		UserID:     member.ID,
+		QuietHours: qh,
+		Now:        now,
+	})
+	if err != nil || len(quiet.Notifications) != 0 {
+		t.Fatalf("quiet hours notifications = %+v, %v; want empty", quiet.Notifications, err)
+	}
+	awake, err := notifications.List(ctx, notifications.ListParams{
+		Queries:    queries,
+		UserID:     member.ID,
+		QuietHours: qh,
+		Now:        time.Date(2026, 7, 2, 10, 0, 0, 0, time.UTC),
+	})
+	if err != nil || len(awake.Notifications) != 2 {
+		t.Fatalf("after quiet hours = %+v, %v; want 2", awake.Notifications, err)
 	}
 }

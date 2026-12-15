@@ -71,17 +71,26 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Errors:   []int{401, 404, 500},
 	},
 	"PATCH /feeds/{id}": {
-		Summary:     "Rename a feed or file it in a folder",
-		Description: "Changes the caller's label, the folder they file the subscription under, or both. A missing field is left as it is. An empty name clears the label, so the publisher's title shows, and an empty folder takes the feed out of its folder. Another account's id, or one that names nothing, is a 404, for an admin too, and changes nothing. The feed URL is not changed. Publishes feed_changed to the caller's sessions.",
+		Summary:     "Rename a feed, file it in a folder, or set notification mode",
+		Description: "Changes the caller's label, the folder they file the subscription under, its notifyMode (off, all, or digest), or any combination. A missing field is left as it is. An empty name clears the label, so the publisher's title shows, and an empty folder takes the feed out of its folder. Another account's id, or one that names nothing, is a 404, for an admin too, and changes nothing. The feed URL is not changed. Publishes feed_changed to the caller's sessions.",
 		Tags:        []string{"feeds"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Subscription id"},
 		},
 		Request:         updateRequest{},
 		RequestRequired: true,
-		RequestDesc:     "The label, the folder, or both",
+		RequestDesc:     "The label, folder, and/or notifyMode",
 		Response:        Feed{},
 		Errors:          []int{400, 401, 404, 413, 500},
+	},
+	"POST /feeds/notifications/dismiss": {
+		Summary:     "Dismiss active feed entry notifications",
+		Description: "Dismisses active batched feed entry notifications for the caller. Pass an optional feedId to dismiss only single-feed notifications for that subscription, or omit it to dismiss all active feed notifications. Publishes feed_state_changed to the caller's sessions when any batch is dismissed.",
+		Tags:        []string{"feeds"},
+		Request:     dismissNotificationsRequest{},
+		RequestDesc: "Optional feedId filter",
+		Response:    DismissNotificationsResult{},
+		Errors:      []int{400, 401, 413, 500},
 	},
 	"POST /feeds/sync": {
 		Summary:     "Sync the caller's feed subscriptions",
@@ -219,6 +228,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("PATCH", "/feeds/entries/:id/state", r.updateEntryState),
 		serverutil.ApiRoute("POST", "/feeds/entries/state/reconcile", r.reconcileEntryStates),
 		serverutil.ApiRoute("POST", "/feeds/mark-read", r.markAllRead),
+		serverutil.ApiRoute("POST", "/feeds/notifications/dismiss", r.dismissNotifications),
 		serverutil.ApiRoute("GET", "/feeds/:id", r.getFeed),
 		serverutil.ApiRoute("PATCH", "/feeds/:id", r.updateFeed),
 		serverutil.ApiRoute("DELETE", "/feeds/:id", r.deleteFeed),
@@ -238,8 +248,14 @@ type addRequest struct {
 // updateRequest is the body of PATCH /feeds/{id}. A missing field is left as
 // it is. An empty string clears the name or moves the feed out of its folder.
 type updateRequest struct {
-	Name   *string `json:"name"`
-	Folder *string `json:"folder"`
+	Name       *string `json:"name"`
+	Folder     *string `json:"folder"`
+	NotifyMode *string `json:"notifyMode"`
+}
+
+// dismissNotificationsRequest is the optional body of POST /feeds/notifications/dismiss.
+type dismissNotificationsRequest struct {
+	FeedID *int64 `json:"feedId,omitempty"`
 }
 
 // updateEntryStateRequest is the body of PATCH /feeds/entries/{id}/state.
@@ -453,12 +469,13 @@ func (r *router) updateFeed(c *gin.Context) *serverutil.Response {
 		return failed
 	}
 	result, err := Update(UpdateParams{
-		Ctx:     c.Request.Context(),
-		Queries: r.deps.Database.Queries,
-		UserID:  principal.UserID,
-		ID:      id,
-		Name:    body.Name,
-		Folder:  body.Folder,
+		Ctx:        c.Request.Context(),
+		Queries:    r.deps.Database.Queries,
+		UserID:     principal.UserID,
+		ID:         id,
+		Name:       body.Name,
+		Folder:     body.Folder,
+		NotifyMode: body.NotifyMode,
 	})
 	if err != nil {
 		return feedError(err)
@@ -728,7 +745,7 @@ func (r *router) markAllRead(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return feedError(err)
 	}
-	if outcome.Result.MarkedCount > 0 {
+	if outcome.Result.MarkedCount > 0 || outcome.DismissedNotifications > 0 {
 		var feedIDVal int64
 		if body.FeedID != nil {
 			feedIDVal = *body.FeedID
@@ -740,7 +757,7 @@ func (r *router) markAllRead(c *gin.Context) *serverutil.Response {
 		}
 		PublishStateChanged(r.deps.EventBus, eventbus.FeedStateChanged{
 			UserID:       principal.UserID,
-			MarkAllRead:  true,
+			MarkAllRead:  outcome.Result.MarkedCount > 0,
 			FeedID:       feedIDVal,
 			Folder:       outcome.Folder,
 			Before:       beforeUTC,
@@ -749,6 +766,40 @@ func (r *router) markAllRead(c *gin.Context) *serverutil.Response {
 		})
 	}
 	return serverutil.Ok().WithData(outcome.Result)
+}
+
+func (r *router) dismissNotifications(c *gin.Context) *serverutil.Response {
+	if failed := apiutil.RequireDatabase(r.deps.Database); failed != nil {
+		return failed
+	}
+	principal, failed := apiutil.Principal(c)
+	if failed != nil {
+		return failed
+	}
+	var body dismissNotificationsRequest
+	if failed := bindBodyWithLimit(c, &body, maxBodyBytes, true); failed != nil {
+		return failed
+	}
+	result, err := DismissNotifications(DismissNotificationsParams{
+		Ctx:     c.Request.Context(),
+		Queries: r.deps.Database.Queries,
+		UserID:  principal.UserID,
+		FeedID:  body.FeedID,
+	})
+	if err != nil {
+		return feedError(err)
+	}
+	if result.DismissedCount > 0 {
+		var feedIDVal int64
+		if body.FeedID != nil {
+			feedIDVal = *body.FeedID
+		}
+		PublishStateChanged(r.deps.EventBus, eventbus.FeedStateChanged{
+			UserID: principal.UserID,
+			FeedID: feedIDVal,
+		})
+	}
+	return serverutil.Ok().WithData(result)
 }
 
 func (r *router) exportOPML(c *gin.Context) *serverutil.Response {

@@ -16,12 +16,18 @@ enum NotificationType {
 
   /// The Quark's own check of a backup drive found its newest backup damaged
   /// (#4447).
-  backupCheckFailed('backup_check_failed');
+  backupCheckFailed('backup_check_failed'),
+
+  /// Opted-in feeds synced new entries (#3717).
+  feedNewEntries('feed_new_entries');
 
   const NotificationType(this.wire);
 
   /// The type as the API spells it.
   final String wire;
+
+  /// Whether only admins can receive and configure this notification type.
+  bool get adminOnly => this != feedNewEntries;
 
   /// The type the API spells [wire], or null for one this app does not know,
   /// such as a type a newer Quark added.
@@ -47,6 +53,11 @@ class AppNotification {
     this.photos = 0,
     this.videos = 0,
     this.checkedAt,
+    this.entryCount = 0,
+    this.feedCount = 0,
+    this.feedId,
+    this.feedName = '',
+    this.digest = false,
   });
 
   /// What kind of notification this is.
@@ -74,6 +85,22 @@ class AppNotification {
   /// carries it.
   final DateTime? checkedAt;
 
+  /// Number of new entries for [NotificationType.feedNewEntries].
+  final int entryCount;
+
+  /// Number of feeds included in [NotificationType.feedNewEntries].
+  final int feedCount;
+
+  /// Target feed ID when [NotificationType.feedNewEntries] summarizes one feed.
+  final int? feedId;
+
+  /// Target feed display name when [NotificationType.feedNewEntries] summarizes
+  /// one feed.
+  final String feedName;
+
+  /// Whether this [NotificationType.feedNewEntries] summary is a digest.
+  final bool digest;
+
   /// The notification in [json], or null when its type is one this app does
   /// not know or it has no link, so a newer Quark's entry is skipped rather
   /// than breaking the list.
@@ -83,6 +110,7 @@ class AppNotification {
     final link = json['link'];
     final lastBackupAt = json['lastBackupAt'];
     final checkedAt = json['checkedAt'];
+    final rawFeedId = (json['feedId'] as num?)?.toInt();
     if (type == null || link is! String || link.isEmpty) return null;
     return AppNotification(
       type: type,
@@ -94,6 +122,98 @@ class AppNotification {
       photos: (json['photos'] as num?)?.toInt() ?? 0,
       videos: (json['videos'] as num?)?.toInt() ?? 0,
       checkedAt: checkedAt is String ? DateTime.tryParse(checkedAt) : null,
+      entryCount: (json['entryCount'] as num?)?.toInt() ?? 0,
+      feedCount: (json['feedCount'] as num?)?.toInt() ?? 0,
+      feedId: rawFeedId != null && rawFeedId > 0 ? rawFeedId : null,
+      feedName: json['feedName'] as String? ?? '',
+      digest: json['digest'] as bool? ?? false,
     );
   }
+}
+
+/// Daily local time window during which feed entry notifications are
+/// suppressed (#3717).
+@immutable
+class NotificationQuietHours {
+  /// Creates quiet hours preferences.
+  const NotificationQuietHours({
+    this.enabled = false,
+    this.startMinute = defaultStartMinute,
+    this.endMinute = defaultEndMinute,
+    this.utcOffsetMinutes = 0,
+  });
+
+  /// Default start time: 22:00 (10:00 PM).
+  static const int defaultStartMinute = 22 * 60;
+
+  /// Default end time: 07:00 (7:00 AM).
+  static const int defaultEndMinute = 7 * 60;
+
+  /// Whether quiet hours suppression is turned on.
+  final bool enabled;
+
+  /// Minutes past local midnight (0..1439) when quiet hours start.
+  final int startMinute;
+
+  /// Minutes past local midnight (0..1439) when quiet hours end.
+  final int endMinute;
+
+  /// Signed offset from UTC in minutes (-720..840).
+  final int utcOffsetMinutes;
+
+  /// Parses quiet hours from `/api/v0/settings/me` JSON.
+  factory NotificationQuietHours.fromJson(Object? json) {
+    if (json is! Map<String, dynamic>) {
+      return const NotificationQuietHours();
+    }
+    final rawStart = (json['startMinute'] as num?)?.toInt();
+    final rawEnd = (json['endMinute'] as num?)?.toInt();
+    final rawOffset = (json['utcOffsetMinutes'] as num?)?.toInt();
+    return NotificationQuietHours(
+      enabled: json['enabled'] == true,
+      startMinute: rawStart != null && rawStart >= 0 && rawStart < 1440
+          ? rawStart
+          : defaultStartMinute,
+      endMinute: rawEnd != null && rawEnd >= 0 && rawEnd < 1440
+          ? rawEnd
+          : defaultEndMinute,
+      utcOffsetMinutes:
+          rawOffset != null && rawOffset >= -720 && rawOffset <= 840
+          ? rawOffset
+          : 0,
+    );
+  }
+
+  /// Serializes quiet hours for `PUT /api/v0/settings/me`.
+  Map<String, dynamic> toJson() => {
+    'enabled': enabled,
+    'startMinute': startMinute,
+    'endMinute': endMinute,
+    'utcOffsetMinutes': utcOffsetMinutes,
+  };
+
+  /// Returns a copy with updated fields.
+  NotificationQuietHours copyWith({
+    bool? enabled,
+    int? startMinute,
+    int? endMinute,
+    int? utcOffsetMinutes,
+  }) => NotificationQuietHours(
+    enabled: enabled ?? this.enabled,
+    startMinute: startMinute ?? this.startMinute,
+    endMinute: endMinute ?? this.endMinute,
+    utcOffsetMinutes: utcOffsetMinutes ?? this.utcOffsetMinutes,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is NotificationQuietHours &&
+      other.enabled == enabled &&
+      other.startMinute == startMinute &&
+      other.endMinute == endMinute &&
+      other.utcOffsetMinutes == utcOffsetMinutes;
+
+  @override
+  int get hashCode =>
+      Object.hash(enabled, startMinute, endMinute, utcOffsetMinutes);
 }

@@ -27,6 +27,9 @@ const (
 	// TypeBackupCheckFailed means the Quark's last check of a backup drive
 	// found its newest run damaged.
 	TypeBackupCheckFailed = usersettingsutil.NotificationTypeBackupCheckFailed
+	// TypeFeedNewEntries means one or more opted-in feeds received new
+	// entries during a sync run.
+	TypeFeedNewEntries = usersettingsutil.NotificationTypeFeedNewEntries
 )
 
 // BackupStaleAfter is how old the last snapshot backup gets before it is
@@ -37,6 +40,9 @@ const BackupStaleAfter = 30 * 24 * time.Hour
 // BackupLink is the app route a backup or camera card notification opens: the
 // Quark admin page's Storage tab, where a snapshot backup or an import is started.
 const BackupLink = "/admin/storage"
+
+// FeedsLink is the app route a feed notification opens.
+const FeedsLink = "/feeds"
 
 // Types returns every notification type.
 func Types() []Type {
@@ -61,18 +67,31 @@ type Notification struct {
 	// CheckedAt is when the failed check ran. Only TypeBackupCheckFailed
 	// carries it.
 	CheckedAt *time.Time `json:"checkedAt,omitempty"`
+	// EntryCount, FeedCount, FeedID, FeedName, and Digest are set for
+	// TypeFeedNewEntries (#3717). Article titles and feed URLs are never
+	// included.
+	EntryCount int    `json:"entryCount,omitempty"`
+	FeedCount  int    `json:"feedCount,omitempty"`
+	FeedID     int64  `json:"feedId,omitempty"`
+	FeedName   string `json:"feedName,omitempty"`
+	Digest     bool   `json:"digest,omitempty"`
 }
 
 // ListParams describes the account to list notifications for.
 type ListParams struct {
-	// Queries holds the device roles and each backup drive's run cache,
-	// which [backup.LastSnapshot] reads.
+	// Queries holds the device roles, each backup drive's run cache, and
+	// per-user feed notification batches.
 	Queries db.Querier
+	// UserID is the signed-in account id.
+	UserID int64
 	// IsAdmin is whether the account is an admin.
 	IsAdmin bool
 	// Disabled is the types the account turned off.
 	Disabled []Type
-	// Now is the time to judge staleness against.
+	// QuietHours suppresses TypeFeedNewEntries while Now falls inside the
+	// account's quiet hours window.
+	QuietHours *usersettingsutil.QuietHours
+	// Now is the time to judge staleness and quiet hours against.
 	Now time.Time
 	// CameraCards are the camera cards to offer an import from, as
 	// [camera.Offers] lists them.
@@ -87,61 +106,141 @@ type ListResult struct {
 
 // List returns an account's current notifications.
 //
-// Every type goes to admins only, since only an admin can start a backup or
-// import from a card.
-// An admin gets TypeBackupDue while no backup drive holds a complete run and
-// TypeBackupStale once the newest run is BackupStaleAfter old. The runs are
-// the record (#4044): deleting or pruning the last one brings TypeBackupDue
-// back. Because the list is derived, there is at most one backup notification
-// however often it is asked for, and it clears itself when a snapshot backup
-// completes. That is
-// all the coalescing and rate limiting these types need. TypeCameraCard is
-// derived the same way: one per card in CameraCards, gone once the card is
-// imported or unplugged. TypeBackupCheckFailed is one per backup drive whose
-// last check failed, gone once a later check passes.
+// Backup and camera card types go to admins only, since only an admin can
+// start a backup or import from a card. An admin gets TypeBackupDue while no
+// backup drive holds a complete run and TypeBackupStale once the newest run is
+// BackupStaleAfter old. The runs are the record (#4044): deleting or pruning
+// the last one brings TypeBackupDue back. TypeCameraCard is one per card in
+// CameraCards, gone once the card is imported or unplugged.
+// TypeBackupCheckFailed is one per backup drive whose last check failed, gone
+// once a later check passes.
+//
+// TypeFeedNewEntries goes to any signed-in account (unless globally muted or
+// inside QuietHours), summarizing active feed notification batches into at
+// most one immediate ('all') and one digest notification (#3717).
 func List(ctx context.Context, params ListParams) (ListResult, error) {
 	result := ListResult{Notifications: []Notification{}}
-	if !params.IsAdmin {
-		return result, nil
-	}
-	last, err := backup.LastSnapshot(ctx, params.Queries)
-	if err != nil {
-		return ListResult{}, fmt.Errorf("list notifications: %w", err)
-	}
-	backupNotification := Notification{Type: TypeBackupDue, Link: BackupLink}
-	if !last.IsZero() {
-		backupNotification.Type = TypeBackupStale
-		backupNotification.LastBackupAt = &last
-	}
-	if (last.IsZero() || params.Now.Sub(last) >= BackupStaleAfter) &&
-		!slices.Contains(params.Disabled, backupNotification.Type) {
-		result.Notifications = append(result.Notifications, backupNotification)
-	}
-	if !slices.Contains(params.Disabled, TypeBackupCheckFailed) {
-		failed, err := backup.FailedChecks(ctx, params.Queries)
+	if params.IsAdmin {
+		last, err := backup.LastSnapshot(ctx, params.Queries)
 		if err != nil {
 			return ListResult{}, fmt.Errorf("list notifications: %w", err)
 		}
-		for _, serial := range slices.Sorted(maps.Keys(failed)) {
-			checkedAt := failed[serial].CheckedAt
-			result.Notifications = append(result.Notifications, Notification{
-				Type:         TypeBackupCheckFailed,
-				Link:         BackupLink,
-				DeviceSerial: serial,
-				CheckedAt:    &checkedAt,
-			})
+		backupNotification := Notification{Type: TypeBackupDue, Link: BackupLink}
+		if !last.IsZero() {
+			backupNotification.Type = TypeBackupStale
+			backupNotification.LastBackupAt = &last
+		}
+		if (last.IsZero() || params.Now.Sub(last) >= BackupStaleAfter) &&
+			!slices.Contains(params.Disabled, backupNotification.Type) {
+			result.Notifications = append(result.Notifications, backupNotification)
+		}
+		if !slices.Contains(params.Disabled, TypeBackupCheckFailed) {
+			failed, err := backup.FailedChecks(ctx, params.Queries)
+			if err != nil {
+				return ListResult{}, fmt.Errorf("list notifications: %w", err)
+			}
+			for _, serial := range slices.Sorted(maps.Keys(failed)) {
+				checkedAt := failed[serial].CheckedAt
+				result.Notifications = append(result.Notifications, Notification{
+					Type:         TypeBackupCheckFailed,
+					Link:         BackupLink,
+					DeviceSerial: serial,
+					CheckedAt:    &checkedAt,
+				})
+			}
+		}
+		if !slices.Contains(params.Disabled, TypeCameraCard) {
+			for _, card := range params.CameraCards {
+				result.Notifications = append(result.Notifications, Notification{
+					Type:         TypeCameraCard,
+					Link:         BackupLink,
+					DeviceSerial: card.DeviceSerial,
+					Photos:       card.Photos,
+					Videos:       card.Videos,
+				})
+			}
 		}
 	}
-	if !slices.Contains(params.Disabled, TypeCameraCard) {
-		for _, card := range params.CameraCards {
-			result.Notifications = append(result.Notifications, Notification{
-				Type:         TypeCameraCard,
-				Link:         BackupLink,
-				DeviceSerial: card.DeviceSerial,
-				Photos:       card.Photos,
-				Videos:       card.Videos,
-			})
+	if params.UserID > 0 &&
+		params.Queries != nil &&
+		!slices.Contains(params.Disabled, TypeFeedNewEntries) &&
+		!params.QuietHours.IsQuiet(params.Now) {
+		feedNotifications, err := listFeedNotifications(ctx, params.Queries, params.UserID)
+		if err != nil {
+			return ListResult{}, fmt.Errorf("list notifications: %w", err)
 		}
+		result.Notifications = append(result.Notifications, feedNotifications...)
 	}
 	return result, nil
+}
+
+func listFeedNotifications(ctx context.Context, queries db.Querier, userID int64) ([]Notification, error) {
+	batches, err := queries.ListActiveFeedNotificationBatches(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if len(batches) == 0 {
+		return nil, nil
+	}
+	var allBatches, digestBatches []db.FeedNotificationBatch
+	for _, b := range batches {
+		if b.Mode == "digest" {
+			digestBatches = append(digestBatches, b)
+		} else {
+			allBatches = append(allBatches, b)
+		}
+	}
+	var out []Notification
+	if n, ok := summarizeFeedBatchGroup(allBatches, false); ok {
+		out = append(out, n)
+	}
+	if n, ok := summarizeFeedBatchGroup(digestBatches, true); ok {
+		out = append(out, n)
+	}
+	return out, nil
+}
+
+func summarizeFeedBatchGroup(batches []db.FeedNotificationBatch, digest bool) (Notification, bool) {
+	if len(batches) == 0 {
+		return Notification{}, false
+	}
+	var totalEntries int
+	var multiFeedSum int
+	distinctSingle := map[int64]bool{}
+	var singleFeedID int64
+	var singleFeedName string
+
+	for _, b := range batches {
+		totalEntries += int(b.EntryCount)
+		if b.FeedCount == 1 && b.FeedID.Valid && b.FeedID.Int64 > 0 {
+			distinctSingle[b.FeedID.Int64] = true
+			if singleFeedID == 0 {
+				singleFeedID = b.FeedID.Int64
+			}
+			if singleFeedName == "" && b.FeedName != "" {
+				singleFeedName = b.FeedName
+			}
+		} else {
+			multiFeedSum += int(b.FeedCount)
+		}
+	}
+
+	if totalEntries <= 0 {
+		return Notification{}, false
+	}
+	n := Notification{
+		Type:       TypeFeedNewEntries,
+		EntryCount: totalEntries,
+		Digest:     digest,
+	}
+	if multiFeedSum == 0 && len(distinctSingle) == 1 && singleFeedID > 0 {
+		n.FeedCount = 1
+		n.FeedID = singleFeedID
+		n.FeedName = singleFeedName
+		n.Link = fmt.Sprintf("%s?feedId=%d", FeedsLink, singleFeedID)
+	} else {
+		n.FeedCount = max(1, multiFeedSum+len(distinctSingle))
+		n.Link = FeedsLink
+	}
+	return n, true
 }

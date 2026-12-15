@@ -69,3 +69,9 @@ Quark's authenticated SSRF-safe proxy (`GET /api/v0/feeds/entries/{id}/images/{k
 - **Preconditions:** User is signed in on `/feeds`.
 - **Trigger:** Open the **SUBSCRIPTIONS** menu (`feeds_opml_menu`) and choose **Export OPML**.
 - **Outcome:** Quark streams an OPML 2.0 XML file (`quark-feeds.opml`) scoped solely to the caller's subscriptions, grouping feeds assigned to a folder inside folder `<outline>` elements and leaving unfiled feeds at top level, served with `Cache-Control: private, no-store` and saved via the platform save/download dialog.
+
+## JN-FD-011 — Configure per-feed notifications and inspect dedupe anomalies
+
+- **Preconditions:** User is signed in on `/feeds`.
+- **Trigger:** Open a subscription's menu (`feed_menu_<id>`) -> **Rename / Move folder** (or **Notifications: ...**), choose **Off** (default), **All new articles**, or **Digest only**, and save (`PATCH /api/v0/feeds/{id}`).
+- **Outcome:** New subscriptions and OPML imports default to `off`. Opted-in feeds emit one batched notification per sync run (`feed_new_entries`) carrying only entry/feed counts and optional single-feed display name — never article titles or feed URLs. First syncs (`FirstSync`) never notify. If a non-first sync on a feed with existing entries sees a GUID regeneration spike (`dedupeAnomaly == true`), notifications for that feed are suppressed for that sync and a calm notice appears in the library row and entry list banner until a normal or `304 Not Modified` sync clears the flag. Opening `/feeds`, `/feeds?feedId=<id>`, or marking feeds read dismisses matching notification batches (`POST /api/v0/feeds/notifications/dismiss`).

@@ -28,6 +28,11 @@ void main() {
   late List<int> syncFeedCalls;
   late List<({int? feedId, String? folder, DateTime? before})> markAllCalls;
   late int refreshCount;
+  late List<
+    ({int id, String? name, String? folder, FeedNotifyMode? notifyMode})
+  >
+  updateCalls;
+  late List<int?> dismissCalls;
   Uint8List? exportedOpmlBytes;
   OpmlPreviewResult? previewResult;
   OpmlImportResult? importResult;
@@ -132,11 +137,24 @@ void main() {
       serverFeeds = [...serverFeeds, created];
       return created;
     },
-    updateFeed: (id, {name, folder}) async {
+    updateFeed: (id, {name, folder, notifyMode}) async {
+      updateCalls.add((
+        id: id,
+        name: name,
+        folder: folder,
+        notifyMode: notifyMode,
+      ));
       final idx = serverFeeds.indexWhere((f) => f.id == id);
-      final updated = serverFeeds[idx].copyWith(name: name, folder: folder);
+      final updated = serverFeeds[idx].copyWith(
+        name: name,
+        folder: folder,
+        notifyMode: notifyMode,
+      );
       serverFeeds[idx] = updated;
       return updated;
+    },
+    dismissNotifications: ({feedId}) async {
+      dismissCalls.add(feedId);
     },
     deleteFeed: (id) async {
       serverFeeds = serverFeeds.where((f) => f.id != id).toList();
@@ -189,6 +207,8 @@ void main() {
     syncAllCalls = 0;
     syncFeedCalls = [];
     markAllCalls = [];
+    updateCalls = [];
+    dismissCalls = [];
     refreshCount = 0;
     exportedOpmlBytes = null;
     previewResult = null;
@@ -425,6 +445,42 @@ void main() {
       expect(addedRes.added, 1);
       expect(refreshCount, initialRefreshes + 1);
       expect(controller.feedById(200)?.folder, 'Imported');
+
+      controller.dispose();
+      state.dispose();
+    },
+  );
+
+  test(
+    'updates per-feed notifyMode, computes anomaly feeds, and applies route feedId',
+    () async {
+      serverFeeds = [
+        serverFeeds[0],
+        serverFeeds[1].copyWith(dedupeAnomaly: true),
+        serverFeeds[2],
+      ];
+      final state = buildState();
+      final cache = FeedOfflineCache(scope: () => currentScope);
+      final controller = buildController(state, cache);
+      await controller.refresh();
+
+      await controller.setFeedNotifyMode(1, FeedNotifyMode.digest);
+      expect(controller.feedById(1)?.notifyMode, FeedNotifyMode.digest);
+      expect(updateCalls.last.notifyMode, FeedNotifyMode.digest);
+
+      expect(controller.dedupeAnomalyFeedsInSelection.map((f) => f.id), [2]);
+
+      controller.applyRouteFeedId(2);
+      await pumpEventQueue();
+      expect(controller.selection, const FeedSelection.feed(2));
+      expect(controller.entryFilter, FeedEntryFilter.all);
+      expect(dismissCalls, [2]);
+      expect(controller.dedupeAnomalyFeedsInSelection.map((f) => f.id), [2]);
+
+      controller.applyRouteFeedId(null);
+      await pumpEventQueue();
+      expect(controller.selection, const FeedSelection.allUnread());
+      expect(dismissCalls, [2, null]);
 
       controller.dispose();
       state.dispose();

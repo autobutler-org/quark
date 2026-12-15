@@ -11,6 +11,23 @@ import (
 	"time"
 )
 
+const countFeedEntries = `-- name: CountFeedEntries :one
+SELECT
+    CAST(COUNT(*) AS BIGINT) AS total
+FROM
+    feed_entries
+WHERE
+    feed_id = $1
+`
+
+// CountFeedEntries counts stored entries currently belonging to feed_id.
+func (q *Queries) CountFeedEntries(ctx context.Context, feedID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countFeedEntries, feedID)
+	var total int64
+	err := row.Scan(&total)
+	return total, err
+}
+
 const countFeedEntriesForUser = `-- name: CountFeedEntriesForUser :one
 SELECT
     CAST(COUNT(*) AS BIGINT) AS total
@@ -132,6 +149,30 @@ func (q *Queries) CountUnreadForFeed(ctx context.Context, arg CountUnreadForFeed
 	return unread_count, err
 }
 
+const countUserFeedsByNotifyMode = `-- name: CountUserFeedsByNotifyMode :one
+SELECT
+    CAST(COUNT(*) AS BIGINT) AS total
+FROM
+    feeds
+WHERE
+    user_id = $1
+    AND notify_mode = $2
+`
+
+type CountUserFeedsByNotifyModeParams struct {
+	UserID     int64
+	NotifyMode string
+}
+
+// CountUserFeedsByNotifyMode counts subscriptions owned by user_id using
+// notify_mode.
+func (q *Queries) CountUserFeedsByNotifyMode(ctx context.Context, arg CountUserFeedsByNotifyModeParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countUserFeedsByNotifyMode, arg.UserID, arg.NotifyMode)
+	var total int64
+	err := row.Scan(&total)
+	return total, err
+}
+
 const createFeed = `-- name: CreateFeed :one
 INSERT INTO feeds (
     user_id,
@@ -145,7 +186,7 @@ INSERT INTO feeds (
     $1, $2, $3, $4, $5, $6, $7
 )
 RETURNING
-    id, user_id, url, title, name, site_link, icon, folder, etag, last_modified, last_fetched_at, last_error, consecutive_failures, created_at, updated_at, next_fetch_at, failing
+    id, user_id, url, title, name, site_link, icon, folder, etag, last_modified, last_fetched_at, last_error, consecutive_failures, created_at, updated_at, next_fetch_at, failing, notify_mode, dedupe_anomaly
 `
 
 type CreateFeedParams struct {
@@ -189,6 +230,67 @@ func (q *Queries) CreateFeed(ctx context.Context, arg CreateFeedParams) (Feed, e
 		&i.UpdatedAt,
 		&i.NextFetchAt,
 		&i.Failing,
+		&i.NotifyMode,
+		&i.DedupeAnomaly,
+	)
+	return i, err
+}
+
+const createFeedNotificationBatch = `-- name: CreateFeedNotificationBatch :one
+INSERT INTO feed_notification_batches (
+    user_id,
+    mode,
+    entry_count,
+    feed_count,
+    feed_id,
+    feed_name,
+    created_at
+) VALUES (
+    $1,
+    $2,
+    $3,
+    $4,
+    CAST($5 AS BIGINT),
+    $6,
+    CAST($7 AS TIMESTAMPTZ)
+)
+RETURNING
+    id, user_id, mode, entry_count, feed_count, feed_id, feed_name, created_at, dismissed_at
+`
+
+type CreateFeedNotificationBatchParams struct {
+	UserID     int64
+	Mode       string
+	EntryCount int64
+	FeedCount  int64
+	FeedID     sql.NullInt64
+	FeedName   string
+	CreatedAt  time.Time
+}
+
+// CreateFeedNotificationBatch records an active batched notification for
+// newly synced feed entries (#3717).
+func (q *Queries) CreateFeedNotificationBatch(ctx context.Context, arg CreateFeedNotificationBatchParams) (FeedNotificationBatch, error) {
+	row := q.db.QueryRowContext(ctx, createFeedNotificationBatch,
+		arg.UserID,
+		arg.Mode,
+		arg.EntryCount,
+		arg.FeedCount,
+		arg.FeedID,
+		arg.FeedName,
+		arg.CreatedAt,
+	)
+	var i FeedNotificationBatch
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Mode,
+		&i.EntryCount,
+		&i.FeedCount,
+		&i.FeedID,
+		&i.FeedName,
+		&i.CreatedAt,
+		&i.DismissedAt,
 	)
 	return i, err
 }
@@ -214,7 +316,7 @@ INSERT INTO feeds (
     CAST($8 AS TIMESTAMPTZ)
 )
 RETURNING
-    id, user_id, url, title, name, site_link, icon, folder, etag, last_modified, last_fetched_at, last_error, consecutive_failures, created_at, updated_at, next_fetch_at, failing
+    id, user_id, url, title, name, site_link, icon, folder, etag, last_modified, last_fetched_at, last_error, consecutive_failures, created_at, updated_at, next_fetch_at, failing, notify_mode, dedupe_anomaly
 `
 
 type CreateFeedScheduledParams struct {
@@ -262,6 +364,8 @@ func (q *Queries) CreateFeedScheduled(ctx context.Context, arg CreateFeedSchedul
 		&i.UpdatedAt,
 		&i.NextFetchAt,
 		&i.Failing,
+		&i.NotifyMode,
+		&i.DedupeAnomaly,
 	)
 	return i, err
 }
@@ -282,6 +386,32 @@ type DeleteFeedParams struct {
 // key, its entries. Another account's id deletes nothing.
 func (q *Queries) DeleteFeed(ctx context.Context, arg DeleteFeedParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, deleteFeed, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const dismissFeedNotificationBatches = `-- name: DismissFeedNotificationBatches :execrows
+UPDATE feed_notification_batches
+SET
+    dismissed_at = CAST($1 AS TIMESTAMPTZ)
+WHERE
+    user_id = $2
+    AND dismissed_at IS NULL
+    AND (CAST($3 AS BIGINT) IS NULL OR feed_id = CAST($3 AS BIGINT))
+`
+
+type DismissFeedNotificationBatchesParams struct {
+	DismissedAt time.Time
+	UserID      int64
+	FeedID      sql.NullInt64
+}
+
+// DismissFeedNotificationBatches marks matching active notification
+// batches for user_id as dismissed (#3717).
+func (q *Queries) DismissFeedNotificationBatches(ctx context.Context, arg DismissFeedNotificationBatchesParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, dismissFeedNotificationBatches, arg.DismissedAt, arg.UserID, arg.FeedID)
 	if err != nil {
 		return 0, err
 	}
@@ -324,9 +454,49 @@ func (q *Queries) FindFeedEntryByGuidOrHash(ctx context.Context, arg FindFeedEnt
 	return id, err
 }
 
+const getActiveFeedNotificationBatchByMode = `-- name: GetActiveFeedNotificationBatchByMode :one
+SELECT
+    id, user_id, mode, entry_count, feed_count, feed_id, feed_name, created_at, dismissed_at
+FROM
+    feed_notification_batches
+WHERE
+    user_id = $1
+    AND mode = $2
+    AND dismissed_at IS NULL
+ORDER BY
+    created_at DESC,
+    id DESC
+LIMIT
+    1
+`
+
+type GetActiveFeedNotificationBatchByModeParams struct {
+	UserID int64
+	Mode   string
+}
+
+// GetActiveFeedNotificationBatchByMode returns the newest active
+// notification batch for user_id and mode.
+func (q *Queries) GetActiveFeedNotificationBatchByMode(ctx context.Context, arg GetActiveFeedNotificationBatchByModeParams) (FeedNotificationBatch, error) {
+	row := q.db.QueryRowContext(ctx, getActiveFeedNotificationBatchByMode, arg.UserID, arg.Mode)
+	var i FeedNotificationBatch
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Mode,
+		&i.EntryCount,
+		&i.FeedCount,
+		&i.FeedID,
+		&i.FeedName,
+		&i.CreatedAt,
+		&i.DismissedAt,
+	)
+	return i, err
+}
+
 const getFeed = `-- name: GetFeed :one
 SELECT
-    id, user_id, url, title, name, site_link, icon, folder, etag, last_modified, last_fetched_at, last_error, consecutive_failures, created_at, updated_at, next_fetch_at, failing
+    id, user_id, url, title, name, site_link, icon, folder, etag, last_modified, last_fetched_at, last_error, consecutive_failures, created_at, updated_at, next_fetch_at, failing, notify_mode, dedupe_anomaly
 FROM
     feeds
 WHERE
@@ -362,6 +532,8 @@ func (q *Queries) GetFeed(ctx context.Context, arg GetFeedParams) (Feed, error) 
 		&i.UpdatedAt,
 		&i.NextFetchAt,
 		&i.Failing,
+		&i.NotifyMode,
+		&i.DedupeAnomaly,
 	)
 	return i, err
 }
@@ -604,9 +776,57 @@ func (q *Queries) InsertFeedEntryImage(ctx context.Context, arg InsertFeedEntryI
 	return err
 }
 
+const listActiveFeedNotificationBatches = `-- name: ListActiveFeedNotificationBatches :many
+SELECT
+    id, user_id, mode, entry_count, feed_count, feed_id, feed_name, created_at, dismissed_at
+FROM
+    feed_notification_batches
+WHERE
+    user_id = $1
+    AND dismissed_at IS NULL
+ORDER BY
+    created_at DESC,
+    id DESC
+`
+
+// ListActiveFeedNotificationBatches lists active feed notification
+// batches for user_id newest-first (#3717).
+func (q *Queries) ListActiveFeedNotificationBatches(ctx context.Context, userID int64) ([]FeedNotificationBatch, error) {
+	rows, err := q.db.QueryContext(ctx, listActiveFeedNotificationBatches, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FeedNotificationBatch
+	for rows.Next() {
+		var i FeedNotificationBatch
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Mode,
+			&i.EntryCount,
+			&i.FeedCount,
+			&i.FeedID,
+			&i.FeedName,
+			&i.CreatedAt,
+			&i.DismissedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDueFeeds = `-- name: ListDueFeeds :many
 SELECT
-    id, user_id, url, title, name, site_link, icon, folder, etag, last_modified, last_fetched_at, last_error, consecutive_failures, created_at, updated_at, next_fetch_at, failing
+    id, user_id, url, title, name, site_link, icon, folder, etag, last_modified, last_fetched_at, last_error, consecutive_failures, created_at, updated_at, next_fetch_at, failing, notify_mode, dedupe_anomaly
 FROM
     feeds
 WHERE
@@ -646,6 +866,8 @@ func (q *Queries) ListDueFeeds(ctx context.Context, now time.Time) ([]Feed, erro
 			&i.UpdatedAt,
 			&i.NextFetchAt,
 			&i.Failing,
+			&i.NotifyMode,
+			&i.DedupeAnomaly,
 		); err != nil {
 			return nil, err
 		}
@@ -857,7 +1079,7 @@ func (q *Queries) ListFeedEntryImages(ctx context.Context, entryID int64) ([]Fee
 const listFeeds = `-- name: ListFeeds :many
 
 SELECT
-    id, user_id, url, title, name, site_link, icon, folder, etag, last_modified, last_fetched_at, last_error, consecutive_failures, created_at, updated_at, next_fetch_at, failing
+    id, user_id, url, title, name, site_link, icon, folder, etag, last_modified, last_fetched_at, last_error, consecutive_failures, created_at, updated_at, next_fetch_at, failing, notify_mode, dedupe_anomaly
 FROM
     feeds
 WHERE
@@ -899,6 +1121,8 @@ func (q *Queries) ListFeeds(ctx context.Context, userID int64) ([]Feed, error) {
 			&i.UpdatedAt,
 			&i.NextFetchAt,
 			&i.Failing,
+			&i.NotifyMode,
+			&i.DedupeAnomaly,
 		); err != nil {
 			return nil, err
 		}
@@ -1126,7 +1350,7 @@ SET
 WHERE
     id = $5
 RETURNING
-    id, user_id, url, title, name, site_link, icon, folder, etag, last_modified, last_fetched_at, last_error, consecutive_failures, created_at, updated_at, next_fetch_at, failing
+    id, user_id, url, title, name, site_link, icon, folder, etag, last_modified, last_fetched_at, last_error, consecutive_failures, created_at, updated_at, next_fetch_at, failing, notify_mode, dedupe_anomaly
 `
 
 type RecordFeedSyncFailureParams struct {
@@ -1167,6 +1391,8 @@ func (q *Queries) RecordFeedSyncFailure(ctx context.Context, arg RecordFeedSyncF
 		&i.UpdatedAt,
 		&i.NextFetchAt,
 		&i.Failing,
+		&i.NotifyMode,
+		&i.DedupeAnomaly,
 	)
 	return i, err
 }
@@ -1184,11 +1410,12 @@ SET
     last_error = '',
     consecutive_failures = 0,
     failing = FALSE,
+    dedupe_anomaly = $8,
     updated_at = CURRENT_TIMESTAMP
 WHERE
-    id = $8
+    id = $9
 RETURNING
-    id, user_id, url, title, name, site_link, icon, folder, etag, last_modified, last_fetched_at, last_error, consecutive_failures, created_at, updated_at, next_fetch_at, failing
+    id, user_id, url, title, name, site_link, icon, folder, etag, last_modified, last_fetched_at, last_error, consecutive_failures, created_at, updated_at, next_fetch_at, failing, notify_mode, dedupe_anomaly
 `
 
 type RecordFeedSyncSuccessParams struct {
@@ -1199,11 +1426,13 @@ type RecordFeedSyncSuccessParams struct {
 	LastModified  string
 	LastFetchedAt time.Time
 	NextFetchAt   time.Time
+	DedupeAnomaly bool
 	ID            int64
 }
 
-// RecordFeedSyncSuccess updates conditional-GET validators, timestamps, and
-// backfills empty publisher metadata after a 200 or 304 sync response.
+// RecordFeedSyncSuccess updates conditional-GET validators, timestamps,
+// dedupe_anomaly flag, and backfills empty publisher metadata after a 200 or
+// 304 sync response.
 func (q *Queries) RecordFeedSyncSuccess(ctx context.Context, arg RecordFeedSyncSuccessParams) (Feed, error) {
 	row := q.db.QueryRowContext(ctx, recordFeedSyncSuccess,
 		arg.Title,
@@ -1213,6 +1442,7 @@ func (q *Queries) RecordFeedSyncSuccess(ctx context.Context, arg RecordFeedSyncS
 		arg.LastModified,
 		arg.LastFetchedAt,
 		arg.NextFetchAt,
+		arg.DedupeAnomaly,
 		arg.ID,
 	)
 	var i Feed
@@ -1234,6 +1464,8 @@ func (q *Queries) RecordFeedSyncSuccess(ctx context.Context, arg RecordFeedSyncS
 		&i.UpdatedAt,
 		&i.NextFetchAt,
 		&i.Failing,
+		&i.NotifyMode,
+		&i.DedupeAnomaly,
 	)
 	return i, err
 }
@@ -1243,28 +1475,31 @@ UPDATE feeds
 SET
     name = $1,
     folder = $2,
+    notify_mode = $3,
     updated_at = CURRENT_TIMESTAMP
 WHERE
-    id = $3
-    AND user_id = $4
+    id = $4
+    AND user_id = $5
 RETURNING
-    id, user_id, url, title, name, site_link, icon, folder, etag, last_modified, last_fetched_at, last_error, consecutive_failures, created_at, updated_at, next_fetch_at, failing
+    id, user_id, url, title, name, site_link, icon, folder, etag, last_modified, last_fetched_at, last_error, consecutive_failures, created_at, updated_at, next_fetch_at, failing, notify_mode, dedupe_anomaly
 `
 
 type UpdateFeedParams struct {
-	Name   string
-	Folder string
-	ID     int64
-	UserID int64
+	Name       string
+	Folder     string
+	NotifyMode string
+	ID         int64
+	UserID     int64
 }
 
-// UpdateFeed renames one of an account's subscriptions or moves it to another
-// folder. Another account's id updates nothing and returns no row. The feed
-// URL is not changed here.
+// UpdateFeed renames one of an account's subscriptions, moves it to another
+// folder, or updates its notification mode. Another account's id updates
+// nothing and returns no row. The feed URL is not changed here.
 func (q *Queries) UpdateFeed(ctx context.Context, arg UpdateFeedParams) (Feed, error) {
 	row := q.db.QueryRowContext(ctx, updateFeed,
 		arg.Name,
 		arg.Folder,
+		arg.NotifyMode,
 		arg.ID,
 		arg.UserID,
 	)
@@ -1287,6 +1522,60 @@ func (q *Queries) UpdateFeed(ctx context.Context, arg UpdateFeedParams) (Feed, e
 		&i.UpdatedAt,
 		&i.NextFetchAt,
 		&i.Failing,
+		&i.NotifyMode,
+		&i.DedupeAnomaly,
+	)
+	return i, err
+}
+
+const updateFeedNotificationBatch = `-- name: UpdateFeedNotificationBatch :one
+UPDATE feed_notification_batches
+SET
+    entry_count = $1,
+    feed_count = $2,
+    feed_id = CAST($3 AS BIGINT),
+    feed_name = $4,
+    created_at = CAST($5 AS TIMESTAMPTZ)
+WHERE
+    id = $6
+    AND user_id = $7
+RETURNING
+    id, user_id, mode, entry_count, feed_count, feed_id, feed_name, created_at, dismissed_at
+`
+
+type UpdateFeedNotificationBatchParams struct {
+	EntryCount int64
+	FeedCount  int64
+	FeedID     sql.NullInt64
+	FeedName   string
+	CreatedAt  time.Time
+	ID         int64
+	UserID     int64
+}
+
+// UpdateFeedNotificationBatch coalesces new entry/feed counts into an
+// existing active notification batch (#3717).
+func (q *Queries) UpdateFeedNotificationBatch(ctx context.Context, arg UpdateFeedNotificationBatchParams) (FeedNotificationBatch, error) {
+	row := q.db.QueryRowContext(ctx, updateFeedNotificationBatch,
+		arg.EntryCount,
+		arg.FeedCount,
+		arg.FeedID,
+		arg.FeedName,
+		arg.CreatedAt,
+		arg.ID,
+		arg.UserID,
+	)
+	var i FeedNotificationBatch
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Mode,
+		&i.EntryCount,
+		&i.FeedCount,
+		&i.FeedID,
+		&i.FeedName,
+		&i.CreatedAt,
+		&i.DismissedAt,
 	)
 	return i, err
 }

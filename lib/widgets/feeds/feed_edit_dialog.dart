@@ -3,12 +3,17 @@ import 'package:quark/models/feed.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// Opens the dialog to rename a feed subscription or move it into a folder (#3716).
+/// Opens the dialog to rename a feed subscription, move it into a folder, or
+/// configure its notification mode (#3716, #3717).
 Future<bool?> showFeedEditDialog(
   BuildContext context, {
   required FeedSubscription feed,
   required List<String> existingFolders,
-  required Future<void> Function({required String name, required String folder})
+  required Future<void> Function({
+    required String name,
+    required String folder,
+    required FeedNotifyMode notifyMode,
+  })
   onSave,
 }) => showDialog<bool>(
   context: context,
@@ -19,7 +24,8 @@ Future<bool?> showFeedEditDialog(
   ),
 );
 
-/// Dialog editing a subscription's custom label and folder grouping (#3716).
+/// Dialog editing a subscription's custom label, folder grouping, and
+/// notification mode (#3716, #3717).
 class FeedEditDialog extends StatefulWidget {
   /// Creates an edit dialog for [feed].
   const FeedEditDialog({
@@ -35,8 +41,12 @@ class FeedEditDialog extends StatefulWidget {
   /// Existing folder names offered as quick-select chips.
   final List<String> existingFolders;
 
-  /// Callback persisting updated `name` and `folder` values.
-  final Future<void> Function({required String name, required String folder})
+  /// Callback persisting updated `name`, `folder`, and `notifyMode` values.
+  final Future<void> Function({
+    required String name,
+    required String folder,
+    required FeedNotifyMode notifyMode,
+  })
   onSave;
 
   @override
@@ -50,6 +60,7 @@ class _FeedEditDialogState extends State<FeedEditDialog> {
   late final TextEditingController _folderController = TextEditingController(
     text: widget.feed.folder,
   );
+  late FeedNotifyMode _notifyMode = widget.feed.notifyMode;
 
   bool _saving = false;
   String? _errorMessage;
@@ -61,6 +72,12 @@ class _FeedEditDialogState extends State<FeedEditDialog> {
     super.dispose();
   }
 
+  String _notifyModeSubtitle(FeedNotifyMode mode) => switch (mode) {
+    FeedNotifyMode.off => 'No new-article notifications (default).',
+    FeedNotifyMode.all => 'Batched summary after each sync with new articles.',
+    FeedNotifyMode.digest => 'Coalesced into a single pending digest notice.',
+  };
+
   Future<void> _submit() async {
     setState(() {
       _saving = true;
@@ -70,6 +87,7 @@ class _FeedEditDialogState extends State<FeedEditDialog> {
       await widget.onSave(
         name: _nameController.text.trim(),
         folder: _folderController.text.trim(),
+        notifyMode: _notifyMode,
       );
       if (!mounted) return;
       Navigator.of(context).pop(true);
@@ -130,6 +148,36 @@ class _FeedEditDialogState extends State<FeedEditDialog> {
                       ),
                   ],
                 ),
+              Text(
+                'Notifications',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: tokens.foreground,
+                ),
+              ),
+              RadioGroup<FeedNotifyMode>(
+                groupValue: _notifyMode,
+                onChanged: (mode) {
+                  if (_saving || mode == null) return;
+                  setState(() => _notifyMode = mode);
+                },
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final mode in FeedNotifyMode.values)
+                      RadioListTile<FeedNotifyMode>(
+                        key: ValueKey('feed_edit_notify_${mode.apiValue}'),
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        value: mode,
+                        enabled: !_saving,
+                        title: Text(mode.label),
+                        subtitle: Text(_notifyModeSubtitle(mode)),
+                      ),
+                  ],
+                ),
+              ),
               if (_errorMessage != null)
                 Text(
                   _errorMessage!,

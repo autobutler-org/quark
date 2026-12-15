@@ -11,6 +11,7 @@ extension NotificationTypeCopy on NotificationType {
     NotificationType.backupStale => 'Your backup is out of date',
     NotificationType.cameraCard => 'Camera card connected',
     NotificationType.backupCheckFailed => 'A backup failed its check',
+    NotificationType.feedNewEntries => 'New feed articles',
   };
 
   /// The name of the type's switch in Settings.
@@ -19,6 +20,7 @@ extension NotificationTypeCopy on NotificationType {
     NotificationType.backupStale => 'Backup out of date',
     NotificationType.cameraCard => 'Camera card connected',
     NotificationType.backupCheckFailed => 'Backup failed its check',
+    NotificationType.feedNewEntries => 'New feed articles',
   };
 
   /// What the type's switch in Settings turns on.
@@ -31,11 +33,18 @@ extension NotificationTypeCopy on NotificationType {
       'Tell me when a camera card with new photos is plugged in.',
     NotificationType.backupCheckFailed =>
       'Tell me when the Quark finds a damaged backup.',
+    NotificationType.feedNewEntries =>
+      'Notify me when opted-in feeds have new articles.',
   };
 }
 
 /// The words for one [AppNotification] in the notification list.
 extension AppNotificationCopy on AppNotification {
+  /// The headline shown in the notification list.
+  String get headline => type == NotificationType.feedNewEntries && digest
+      ? 'Feed digest'
+      : type.title;
+
   /// The sentence under the headline, with dates as [localizations] writes
   /// them.
   String body(MaterialLocalizations localizations) {
@@ -60,8 +69,36 @@ extension AppNotificationCopy on AppNotification {
       NotificationType.backupCheckFailed =>
         'The Quark found a backup it could not read. It no longer counts as '
             'a copy. Open Storage to back up again.',
+      NotificationType.feedNewEntries => feedEntriesSummary(
+        entryCount: entryCount,
+        feedCount: feedCount,
+        feedName: feedName,
+      ),
     };
   }
+}
+
+/// "12 new articles in 4 feeds", "3 new articles in Tech Blog": summary copy
+/// for [NotificationType.feedNewEntries], never including article titles.
+String feedEntriesSummary({
+  required int entryCount,
+  required int feedCount,
+  required String feedName,
+}) {
+  final articles = '$entryCount new article${entryCount == 1 ? '' : 's'}';
+  if (feedCount <= 1) {
+    final target = feedName.trim().isNotEmpty ? feedName.trim() : '1 feed';
+    return '$articles in $target';
+  }
+  return '$articles in $feedCount feeds';
+}
+
+/// Formats a quiet-hours minute (0..1439) using [localizations].
+String formatQuietMinute(int minute, MaterialLocalizations localizations) {
+  final normalized = minute.clamp(0, 1439);
+  return localizations.formatTimeOfDay(
+    TimeOfDay(hour: normalized ~/ 60, minute: normalized % 60),
+  );
 }
 
 /// "214 photos and 6 videos", "1 photo", "3 videos": what a camera card

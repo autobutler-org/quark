@@ -21,6 +21,8 @@ void main() {
   late List<AppNotification> served;
   late Set<String> storedDisabled;
   late int listCalls;
+  late NotificationQuietHours storedQuietHours;
+  late List<int?> dismissedFeedIds;
   Object? listError;
   Object? readError;
   Object? saveError;
@@ -29,6 +31,7 @@ void main() {
   NotificationsController build({
     Future<List<AppNotification>> Function()? listNotifications,
     Future<Set<String>> Function()? readDisabled,
+    Future<NotificationQuietHours> Function()? readQuietHours,
   }) {
     final controller = NotificationsController(
       listNotifications:
@@ -44,12 +47,26 @@ void main() {
             if (readError != null) throw readError!;
             return {...storedDisabled};
           },
+      readQuietHours:
+          readQuietHours ??
+          () async {
+            if (readError != null) throw readError!;
+            return storedQuietHours;
+          },
       saveEnabled: (type, enabled) async {
         if (saveError != null) throw saveError!;
         enabled
             ? storedDisabled.remove(type.wire)
             : storedDisabled.add(type.wire);
         return {...storedDisabled};
+      },
+      saveQuietHours: (hours) async {
+        if (saveError != null) throw saveError!;
+        storedQuietHours = hours;
+        return hours;
+      },
+      dismissFeedNotifications: ({feedId}) async {
+        dismissedFeedIds.add(feedId);
       },
       events: () => events.stream,
       session: () => session,
@@ -63,6 +80,8 @@ void main() {
     session = ValueNotifier(null);
     served = [];
     storedDisabled = {};
+    storedQuietHours = const NotificationQuietHours();
+    dismissedFeedIds = [];
     listCalls = 0;
     listError = null;
     readError = null;
@@ -129,11 +148,16 @@ void main() {
     await pumpEventQueue();
     expect(listCalls, 2, reason: 'an upload changes no notification');
 
-    for (final kind in ['account_changed', 'resync']) {
+    for (final kind in [
+      'account_changed',
+      'feed_synced',
+      'feed_state_changed',
+      'resync',
+    ]) {
       events.add(FileEvent(kind: kind, path: ''));
     }
     await pumpEventQueue();
-    expect(listCalls, 4);
+    expect(listCalls, 6);
   });
 
   test('fetches again when a drive changes or a camera import completes '
@@ -311,4 +335,51 @@ void main() {
     expect(controller.preferencesLoaded, isTrue);
     expect(controller.preferencesError, isNull);
   });
+
+  test(
+    'saves quiet hours, rolls back on error, and dismisses feed notifications',
+    () async {
+      session.value = 'token';
+      served = const [
+        AppNotification(
+          type: NotificationType.feedNewEntries,
+          link: '/feeds?feedId=9',
+          entryCount: 3,
+          feedCount: 1,
+          feedId: 9,
+          feedName: 'Blog',
+        ),
+      ];
+      final controller = build()..start();
+      await pumpEventQueue();
+      await controller.loadPreferences();
+      expect(controller.quietHours.enabled, isFalse);
+
+      const nextQuiet = NotificationQuietHours(
+        enabled: true,
+        startMinute: 1320,
+        endMinute: 420,
+        utcOffsetMinutes: -300,
+      );
+      await controller.setQuietHours(nextQuiet);
+      expect(controller.quietHours, nextQuiet);
+      expect(storedQuietHours, nextQuiet);
+      expect(listCalls, 2);
+
+      saveError = const ApiException(400);
+      await controller.setQuietHours(
+        nextQuiet.copyWith(startMinute: 60, endMinute: 120),
+      );
+      expect(controller.quietHours, nextQuiet);
+      expect(
+        controller.preferencesError,
+        Errors.message(const ApiException(400), 'save quiet hours'),
+      );
+
+      served = [];
+      await controller.dismissFeedNotifications(feedId: 9);
+      expect(dismissedFeedIds, [9]);
+      expect(controller.notifications, isEmpty);
+    },
+  );
 }

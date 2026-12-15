@@ -45,12 +45,15 @@ const (
 	// NotificationTypeBackupCheckFailed means the Quark's last check of a
 	// backup drive found its newest run damaged (#4447).
 	NotificationTypeBackupCheckFailed NotificationType = "backup_check_failed"
+	// NotificationTypeFeedNewEntries means one or more opted-in feeds received
+	// new entries during a sync run (#3717).
+	NotificationTypeFeedNewEntries NotificationType = "feed_new_entries"
 )
 
 // NotificationTypes returns every notification type.
 func NotificationTypes() []NotificationType {
 	return []NotificationType{
-		NotificationTypeBackupDue, NotificationTypeBackupStale, NotificationTypeCameraCard, NotificationTypeBackupCheckFailed,
+		NotificationTypeBackupDue, NotificationTypeBackupStale, NotificationTypeCameraCard, NotificationTypeBackupCheckFailed, NotificationTypeFeedNewEntries,
 	}
 }
 
@@ -80,6 +83,9 @@ type Settings struct {
 	// DisabledNotifications is the notification types this account turned
 	// off. Empty means every type is on.
 	DisabledNotifications []NotificationType `json:"disabledNotifications,omitempty"`
+	// NotificationQuietHours holds the daily window during which feed entry
+	// notifications are suppressed (#3717). Nil means quiet hours are off.
+	NotificationQuietHours *QuietHours `json:"notificationQuietHours,omitempty"`
 	// ThemeMode is the brightness the app uses: "system", "light" or "dark".
 	// Nil means this account never chose, and the app keeps its own.
 	ThemeMode *string `json:"themeMode,omitempty"`
@@ -233,6 +239,9 @@ func (s Settings) Validate() error {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	if err := s.Subtitles.validate(); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	if err := s.NotificationQuietHours.validate(); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	if s.PhotoDownloadFormat != nil && !slices.Contains(PhotoDownloadFormats, *s.PhotoDownloadFormat) {

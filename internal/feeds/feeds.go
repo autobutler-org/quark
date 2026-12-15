@@ -27,6 +27,13 @@ const (
 	maxCandidates  = 20
 )
 
+// Supported per-feed notification modes (#3717).
+const (
+	NotifyModeOff    = "off"
+	NotifyModeAll    = "all"
+	NotifyModeDigest = "digest"
+)
+
 // Sentinel errors the caller maps onto a status code. Their text is written
 // for a person to read, and none of it contains the address they sent.
 var (
@@ -55,7 +62,9 @@ var (
 	ErrInvalidLabel error = serverutil.NewHttpError(http.StatusBadRequest, "the name or folder is not valid")
 	// ErrLabelTooLong reports a name or folder over the length limit.
 	ErrLabelTooLong error = serverutil.NewHttpError(http.StatusBadRequest, "the name or folder is too long")
-	// ErrNoChange reports an update that names neither a name nor a folder.
+	// ErrInvalidNotifyMode reports an unrecognized per-feed notification mode.
+	ErrInvalidNotifyMode error = serverutil.NewHttpError(http.StatusBadRequest, "notify mode must be off, all, or digest")
+	// ErrNoChange reports an update that names neither a name, folder, nor notifyMode.
 	ErrNoChange error = serverutil.NewHttpError(http.StatusBadRequest, "nothing to change")
 	// ErrStoreFailed reports a failure while saving a subscription. It is
 	// what a database error becomes when its text would repeat a feed URL.
@@ -83,6 +92,8 @@ type Feed struct {
 	LastError           string     `json:"lastError"`
 	ConsecutiveFailures int64      `json:"consecutiveFailures"`
 	Failing             bool       `json:"failing"`
+	NotifyMode          string     `json:"notifyMode"`
+	DedupeAnomaly       bool       `json:"dedupeAnomaly"`
 	UnreadCount         int64      `json:"unreadCount"`
 	CreatedAt           time.Time  `json:"createdAt"`
 	UpdatedAt           time.Time  `json:"updatedAt"`
@@ -234,58 +245,56 @@ func Get(params GetParams) (GetResult, error) {
 	return GetResult{Feed: feed}, nil
 }
 
-// UpdateParams renames a subscription or moves it to a folder. A nil Name or
-// Folder is left as it is. A pointer to an empty string clears it.
+// UpdateParams renames a subscription, moves it to a folder, or updates its
+// notification mode. A nil field is left as it is. A pointer to an empty
+// string clears Name or Folder.
 type UpdateParams struct {
-	Ctx     context.Context
-	Queries db.Querier
-	UserID  int64
-	ID      int64
-	Name    *string
-	Folder  *string
+	Ctx        context.Context
+	Queries    db.Querier
+	UserID     int64
+	ID         int64
+	Name       *string
+	Folder     *string
+	NotifyMode *string
 }
 
-// UpdateResult is the subscription after the change.
-
-// Update renames one of the account's subscriptions or files it in a folder.
-func Update(params UpdateParams) (Feed,
-
-	error) {
-	if params.Name == nil && params.Folder == nil {
-		return Feed{},
-
-			ErrNoChange
+// Update renames one of the account's subscriptions, files it in a folder, or
+// updates its notification mode.
+func Update(params UpdateParams) (Feed, error) {
+	if params.Name == nil && params.Folder == nil && params.NotifyMode == nil {
+		return Feed{}, ErrNoChange
 	}
 	row, err := params.Queries.GetFeed(params.Ctx, db.GetFeedParams{ID: params.ID, UserID: params.UserID})
 	if err != nil {
-		return Feed{},
-
-			notFound(err)
+		return Feed{}, notFound(err)
 	}
-	name, folder := row.Name, row.Folder
+	name, folder, notifyMode := row.Name, row.Folder, row.NotifyMode
+	if notifyMode == "" {
+		notifyMode = NotifyModeOff
+	}
 	if params.Name != nil {
 		name, err = cleanLabel(*params.Name)
 		if err != nil {
-			return Feed{},
-
-				err
+			return Feed{}, err
 		}
 	}
 	if params.Folder != nil {
 		folder, err = cleanLabel(*params.Folder)
 		if err != nil {
-			return Feed{},
-
-				err
+			return Feed{}, err
+		}
+	}
+	if params.NotifyMode != nil {
+		notifyMode, err = cleanNotifyMode(*params.NotifyMode)
+		if err != nil {
+			return Feed{}, err
 		}
 	}
 	updated, err := params.Queries.UpdateFeed(params.Ctx, db.UpdateFeedParams{
-		Name: name, Folder: folder, ID: params.ID, UserID: params.UserID,
+		Name: name, Folder: folder, NotifyMode: notifyMode, ID: params.ID, UserID: params.UserID,
 	})
 	if err != nil {
-		return Feed{},
-
-			notFound(err)
+		return Feed{}, notFound(err)
 	}
 	feed := fromRow(updated)
 	unread, err := params.Queries.CountUnreadForFeed(params.Ctx, db.CountUnreadForFeedParams{
@@ -372,6 +381,10 @@ func fromRow(row db.Feed) Feed {
 		t := row.NextFetchAt.Time.UTC()
 		nextFetch = &t
 	}
+	notifyMode := row.NotifyMode
+	if notifyMode == "" {
+		notifyMode = NotifyModeOff
+	}
 	return Feed{
 		ID:                  row.ID,
 		URL:                 row.Url,
@@ -387,6 +400,8 @@ func fromRow(row db.Feed) Feed {
 		LastError:           row.LastError,
 		ConsecutiveFailures: row.ConsecutiveFailures,
 		Failing:             row.Failing,
+		NotifyMode:          notifyMode,
+		DedupeAnomaly:       row.DedupeAnomaly,
 		CreatedAt:           row.CreatedAt.UTC(),
 		UpdatedAt:           row.UpdatedAt.UTC(),
 	}
@@ -454,6 +469,15 @@ func checkedIcon(params AddParams, icon string) string {
 		return ""
 	}
 	return checked.String()
+}
+
+func cleanNotifyMode(mode string) (string, error) {
+	switch mode {
+	case NotifyModeOff, NotifyModeAll, NotifyModeDigest:
+		return mode, nil
+	default:
+		return "", ErrInvalidNotifyMode
+	}
 }
 
 func cleanLabel(s string) (string, error) {

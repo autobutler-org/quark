@@ -15,6 +15,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/feeds"
+	"github.com/autobutler-org/quark/internal/notifications"
 	"github.com/autobutler-org/quark/internal/server/middleware"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
@@ -288,5 +289,61 @@ func TestFeeds_ReadStarredSyncRoutes(t *testing.T) {
 	}
 	if impRes.Total != 2 || impRes.Added != 1 || impRes.Duplicates != 1 || impRes.Failed != 0 {
 		t.Fatalf("import = %+v", impRes)
+	}
+
+	// PATCH /feeds/{id} sets notifyMode, GET /notifications surfaces member's feed batches
+	// (respecting quiet hours), and POST /feeds/notifications/dismiss clears them.
+	if w := req(http.MethodPatch, fmt.Sprintf("/api/v0/feeds/%d", feedRow.ID), member.SessionToken, `{"notifyMode":"all"}`); w.Code != http.StatusOK {
+		t.Fatalf("PATCH notifyMode = %d %s", w.Code, w.Body.String())
+	} else {
+		var updated feeds.Feed
+		if err := json.Unmarshal(w.Body.Bytes(), &updated); err != nil {
+			t.Fatal(err)
+		}
+		if updated.NotifyMode != feeds.NotifyModeAll {
+			t.Fatalf("updated feed = %+v, want notifyMode=all", updated)
+		}
+	}
+
+	if _, err := database.Queries.CreateFeedNotificationBatch(ctx, db.CreateFeedNotificationBatchParams{
+		UserID:     memberUser.ID,
+		Mode:       feeds.NotifyModeAll,
+		EntryCount: 3,
+		FeedCount:  1,
+		FeedID:     sql.NullInt64{Int64: feedRow.ID, Valid: true},
+		FeedName:   "Member Feed",
+		CreatedAt:  time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	w = req(http.MethodGet, "/api/v0/notifications", member.SessionToken, "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("member GET /notifications = %d %s", w.Code, w.Body.String())
+	}
+	var notificationRes notifications.ListResult
+	if err := json.Unmarshal(w.Body.Bytes(), &notificationRes); err != nil {
+		t.Fatal(err)
+	}
+	if len(notificationRes.Notifications) != 1 ||
+		notificationRes.Notifications[0].Type != notifications.TypeFeedNewEntries ||
+		notificationRes.Notifications[0].Link != fmt.Sprintf("/feeds?feedId=%d", feedRow.ID) ||
+		notificationRes.Notifications[0].EntryCount != 3 {
+		t.Fatalf("member notifications = %+v", notificationRes)
+	}
+
+	// Dismiss via POST /api/v0/feeds/notifications/dismiss clears active batch.
+	if w := req(http.MethodPost, "/api/v0/feeds/notifications/dismiss", member.SessionToken, fmt.Sprintf(`{"feedId":%d}`, feedRow.ID)); w.Code != http.StatusOK {
+		t.Fatalf("POST /feeds/notifications/dismiss = %d %s", w.Code, w.Body.String())
+	}
+	w = req(http.MethodGet, "/api/v0/notifications", member.SessionToken, "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("member GET /notifications after dismiss = %d %s", w.Code, w.Body.String())
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &notificationRes); err != nil {
+		t.Fatal(err)
+	}
+	if len(notificationRes.Notifications) != 0 {
+		t.Fatalf("member notifications after dismiss = %+v, want none", notificationRes)
 	}
 }

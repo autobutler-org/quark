@@ -411,13 +411,14 @@ type FeedChanged struct {
 // It carries IDs, booleans, and counts only — never feed URLs, tokens, or
 // article titles.
 type FeedSyncResult struct {
-	FeedID      int64 `json:"feedId"`
-	UserID      int64 `json:"-"`
-	NewEntries  int   `json:"newEntries"`
-	FirstSync   bool  `json:"firstSync"`
-	NotModified bool  `json:"notModified"`
-	Failed      bool  `json:"failed"`
-	Failing     bool  `json:"failing"`
+	FeedID        int64 `json:"feedId"`
+	UserID        int64 `json:"-"`
+	NewEntries    int   `json:"newEntries"`
+	FirstSync     bool  `json:"firstSync"`
+	NotModified   bool  `json:"notModified"`
+	Failed        bool  `json:"failed"`
+	Failing       bool  `json:"failing"`
+	DedupeAnomaly bool  `json:"dedupeAnomaly"`
 }
 
 // FeedSynced is the data of a feed_synced event (#3715). It carries per-run

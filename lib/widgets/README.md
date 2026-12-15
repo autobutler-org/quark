@@ -76,8 +76,9 @@ lib/widgets/
                                 via Quark's authenticated proxy
     feed_article_pane.dart      editorial reading column + Open original action
     feed_article_table.dart     horizontally scrollable HTML table widget
+    feed_dedupe_anomaly_banner.dart calm banner when GUID regeneration suppressed notifications
     feed_details_disclosure.dart interactive `<details>`/`<summary>` toggle
-    feed_edit_dialog.dart       rename/move folder dialog for a feed
+    feed_edit_dialog.dart       rename/move folder/notify mode dialog for a feed
     feed_entry_list_pane.dart   scoped entry list, filter pills, status banners
     feed_entry_row.dart         article row with unread contrast & 48dp toggles
     feed_failing_banner.dart    warning callout for failing feeds + retry sync

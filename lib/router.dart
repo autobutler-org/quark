@@ -235,6 +235,17 @@ class AppRoutes {
 
   /// The Feeds page: subscribed RSS/Atom reader (#3716).
   static const feeds = '/feeds';
+
+  /// The query parameter naming the feed [FeedsPage] opens directly (#3717).
+  static const feedsFeedIdParam = 'feedId';
+
+  /// Opens [feeds], optionally scoped to [feedId] (`/feeds?feedId=<id>`).
+  static String feedsRoute({int? feedId}) => feedId != null && feedId > 0
+      ? Uri(
+          path: feeds,
+          queryParameters: {feedsFeedIdParam: '$feedId'},
+        ).toString()
+      : feeds;
   static const vault = '/vault';
 
   /// The Quark admin page (#2351, #4213): everything about the whole Quark,
@@ -1055,7 +1066,13 @@ final router = GoRouter(
     ),
     GoRoute(
       path: AppRoutes.feeds,
-      builder: (context, state) => const FeedsPage(),
+      builder: (context, state) {
+        final rawFeedId = state.uri.queryParameters[AppRoutes.feedsFeedIdParam];
+        final feedId = rawFeedId == null ? null : int.tryParse(rawFeedId);
+        return FeedsPage(
+          initialFeedId: feedId != null && feedId > 0 ? feedId : null,
+        );
+      },
     ),
     slidePresentRoute(),
     slideEditorRoute(),

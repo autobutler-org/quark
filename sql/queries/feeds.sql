@@ -70,14 +70,15 @@ INSERT INTO feeds (
 RETURNING
     *;
 
--- UpdateFeed renames one of an account's subscriptions or moves it to another
--- folder. Another account's id updates nothing and returns no row. The feed
--- URL is not changed here.
+-- UpdateFeed renames one of an account's subscriptions, moves it to another
+-- folder, or updates its notification mode. Another account's id updates
+-- nothing and returns no row. The feed URL is not changed here.
 -- name: UpdateFeed :one
 UPDATE feeds
 SET
     name = sqlc.arg(name),
     folder = sqlc.arg(folder),
+    notify_mode = sqlc.arg(notify_mode),
     updated_at = CURRENT_TIMESTAMP
 WHERE
     id = sqlc.arg(id)
@@ -107,8 +108,9 @@ ORDER BY
     next_fetch_at ASC NULLS FIRST,
     id ASC;
 
--- RecordFeedSyncSuccess updates conditional-GET validators, timestamps, and
--- backfills empty publisher metadata after a 200 or 304 sync response.
+-- RecordFeedSyncSuccess updates conditional-GET validators, timestamps,
+-- dedupe_anomaly flag, and backfills empty publisher metadata after a 200 or
+-- 304 sync response.
 -- name: RecordFeedSyncSuccess :one
 UPDATE feeds
 SET
@@ -122,6 +124,7 @@ SET
     last_error = '',
     consecutive_failures = 0,
     failing = FALSE,
+    dedupe_anomaly = sqlc.arg(dedupe_anomaly),
     updated_at = CURRENT_TIMESTAMP
 WHERE
     id = sqlc.arg(id)
@@ -562,3 +565,104 @@ WHERE
     e.id = sqlc.arg(entry_id)
     AND img.image_key = sqlc.arg(image_key)
     AND f.user_id = sqlc.arg(user_id);
+
+-- CountFeedEntries counts stored entries currently belonging to feed_id.
+-- name: CountFeedEntries :one
+SELECT
+    CAST(COUNT(*) AS BIGINT) AS total
+FROM
+    feed_entries
+WHERE
+    feed_id = sqlc.arg(feed_id);
+
+-- CountUserFeedsByNotifyMode counts subscriptions owned by user_id using
+-- notify_mode.
+-- name: CountUserFeedsByNotifyMode :one
+SELECT
+    CAST(COUNT(*) AS BIGINT) AS total
+FROM
+    feeds
+WHERE
+    user_id = sqlc.arg(user_id)
+    AND notify_mode = sqlc.arg(notify_mode);
+
+-- CreateFeedNotificationBatch records an active batched notification for
+-- newly synced feed entries (#3717).
+-- name: CreateFeedNotificationBatch :one
+INSERT INTO feed_notification_batches (
+    user_id,
+    mode,
+    entry_count,
+    feed_count,
+    feed_id,
+    feed_name,
+    created_at
+) VALUES (
+    sqlc.arg(user_id),
+    sqlc.arg(mode),
+    sqlc.arg(entry_count),
+    sqlc.arg(feed_count),
+    CAST(sqlc.narg(feed_id) AS BIGINT),
+    sqlc.arg(feed_name),
+    CAST(sqlc.arg(created_at) AS TIMESTAMPTZ)
+)
+RETURNING
+    *;
+
+-- GetActiveFeedNotificationBatchByMode returns the newest active
+-- notification batch for user_id and mode.
+-- name: GetActiveFeedNotificationBatchByMode :one
+SELECT
+    *
+FROM
+    feed_notification_batches
+WHERE
+    user_id = sqlc.arg(user_id)
+    AND mode = sqlc.arg(mode)
+    AND dismissed_at IS NULL
+ORDER BY
+    created_at DESC,
+    id DESC
+LIMIT
+    1;
+
+-- UpdateFeedNotificationBatch coalesces new entry/feed counts into an
+-- existing active notification batch (#3717).
+-- name: UpdateFeedNotificationBatch :one
+UPDATE feed_notification_batches
+SET
+    entry_count = sqlc.arg(entry_count),
+    feed_count = sqlc.arg(feed_count),
+    feed_id = CAST(sqlc.narg(feed_id) AS BIGINT),
+    feed_name = sqlc.arg(feed_name),
+    created_at = CAST(sqlc.arg(created_at) AS TIMESTAMPTZ)
+WHERE
+    id = sqlc.arg(id)
+    AND user_id = sqlc.arg(user_id)
+RETURNING
+    *;
+
+-- ListActiveFeedNotificationBatches lists active feed notification
+-- batches for user_id newest-first (#3717).
+-- name: ListActiveFeedNotificationBatches :many
+SELECT
+    *
+FROM
+    feed_notification_batches
+WHERE
+    user_id = sqlc.arg(user_id)
+    AND dismissed_at IS NULL
+ORDER BY
+    created_at DESC,
+    id DESC;
+
+-- DismissFeedNotificationBatches marks matching active notification
+-- batches for user_id as dismissed (#3717).
+-- name: DismissFeedNotificationBatches :execrows
+UPDATE feed_notification_batches
+SET
+    dismissed_at = CAST(sqlc.arg(dismissed_at) AS TIMESTAMPTZ)
+WHERE
+    user_id = sqlc.arg(user_id)
+    AND dismissed_at IS NULL
+    AND (CAST(sqlc.narg(feed_id) AS BIGINT) IS NULL OR feed_id = CAST(sqlc.narg(feed_id) AS BIGINT));
