@@ -16,6 +16,10 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// there is none. Open Vault is offered only when the account holds
 /// [AppId.vault] and [onOpenVault] is provided (#4119).
 ///
+/// The new owner is also offered Connect a phone when [onConnectPhone] is
+/// given (#2345): setting a Quark up from a computer is when a phone wants
+/// it next. The page gives it only in a browser.
+///
 /// The actions themselves belong to the page: uploading, creating a folder
 /// and navigating are handed in. With [canChooseDevice], Upload and New
 /// folder each get a second action that asks which device to write to
@@ -31,6 +35,7 @@ class FilesWelcomeCard extends StatelessWidget {
     required this.onUpload,
     required this.onCreateFolder,
     this.onOpenVault,
+    this.onConnectPhone,
     this.canChooseDevice = false,
     super.key,
   });
@@ -43,6 +48,9 @@ class FilesWelcomeCard extends StatelessWidget {
 
   /// Opens Vault. Null or lacking [AppId.vault] hides the Open Vault button.
   final VoidCallback? onOpenVault;
+
+  /// Opens Connect a phone. Null hides the button.
+  final VoidCallback? onConnectPhone;
 
   /// Whether there is more than one device to write to.
   final bool canChooseDevice;
@@ -104,6 +112,14 @@ class FilesWelcomeCard extends StatelessWidget {
                     label: 'Open Vault',
                     keepLabel: true,
                     onPressed: openVault,
+                  ),
+                if (onConnectPhone != null)
+                  QuarkBarChip(
+                    key: const ValueKey('welcome_connect_phone'),
+                    icon: QuarkIcons.smartphone,
+                    label: 'Connect a phone',
+                    keepLabel: true,
+                    onPressed: onConnectPhone!,
                   ),
               ],
             ],

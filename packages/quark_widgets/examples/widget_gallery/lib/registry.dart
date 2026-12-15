@@ -6105,6 +6105,49 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'ConnectPhonePanel',
+    group: 'Settings',
+    build: (context, log) => ConnectPhonePanel(
+      link:
+          'quark://app/add-quark?v=1&n=quark&h=quark.local&h=192.168.1.20'
+          '&c=0123456789abcdef0123456789abcdef',
+      remaining: const Duration(seconds: 95),
+      onNewCode: () => log('ConnectPhonePanel.onNewCode'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'ConnectPhonePanel (expired)',
+    group: 'Settings',
+    build: (context, log) => ConnectPhonePanel(
+      link: 'quark://app/add-quark?v=1&h=quark.local',
+      remaining: Duration.zero,
+      onNewCode: () => log('ConnectPhonePanel.onNewCode'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'ConnectQuarkStatus',
+    group: 'Settings',
+    build: (context, log) => ConnectQuarkStatus(
+      step: ConnectQuarkStep.connecting,
+      quarkName: 'quark',
+      onSignIn: () => log('ConnectQuarkStatus.onSignIn'),
+      onClose: () => log('ConnectQuarkStatus.onClose'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'ConnectQuarkStatus (sign in)',
+    group: 'Settings',
+    build: (context, log) => ConnectQuarkStatus(
+      step: ConnectQuarkStep.signIn,
+      quarkName: 'quark',
+      error:
+          'That code has run out. Sign in with your password, or show a new '
+          'code on your computer and scan it again.',
+      onSignIn: () => log('ConnectQuarkStatus.onSignIn'),
+      onClose: () => log('ConnectQuarkStatus.onClose'),
+    ),
+  ),
+  GalleryEntry(
     name: 'DisplaySignInPrompt',
     group: 'Settings',
     build: (context, log) => DisplaySignInPrompt(

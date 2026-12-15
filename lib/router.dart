@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:quark/controllers/chat_controller.dart';
 import 'package:quark/models/calendar_view.dart';
+import 'package:quark/models/connect_link.dart';
 import 'package:quark/models/trash_item.dart';
 import 'package:quark/pages/account_and_data_page.dart';
 import 'package:quark/pages/api_explorer_page.dart';
@@ -13,6 +14,8 @@ import 'package:quark/pages/books_page.dart';
 import 'package:quark/pages/calendar_page.dart';
 import 'package:quark/pages/chat_page.dart';
 import 'package:quark/pages/code_viewer_page.dart';
+import 'package:quark/pages/connect_page.dart';
+import 'package:quark/pages/connect_phone_page.dart';
 import 'package:quark/pages/display_sign_in_page.dart';
 import 'package:quark/pages/docs_page.dart';
 import 'package:quark/pages/document_editor_page.dart';
@@ -290,6 +293,17 @@ class AppRoutes {
   /// to call it as the signed-in user. A drill-down from Settings' About tab,
   /// reached with `context.push`, open to every signed-in user.
   static const apiExplorer = '/settings/api-explorer';
+
+  /// Connect a phone (#2345): a QR code the phone's camera opens in the app.
+  /// A drill-down from Settings' Account tab and the new owner's welcome on
+  /// Files, reached with `context.push`.
+  static const connectPhone = '/settings/connect-phone';
+
+  /// Where a connect QR code opens in the app on a phone (#2345): its
+  /// `quark://app/add-quark?...` link, routed by path. Open with no session
+  /// and no Quark saved, since saving one is what it does. Not [connect], the
+  /// browser pairing link (#3217), which opens in a browser rather than here.
+  static const addQuark = ConnectLink.path;
 
   /// One tab of the Settings page, e.g. settingsTab(SettingsTab.general) →
   /// '/settings/general', where the backend hosts are managed.
@@ -1115,6 +1129,10 @@ final router = GoRouter(
       path: AppRoutes.apiExplorer,
       builder: (context, state) => const ApiExplorerPage(),
     ),
+    GoRoute(
+      path: AppRoutes.connectPhone,
+      builder: (context, state) => const ConnectPhonePage(),
+    ),
     ...tabbedRoutes(
       path: AppRoutes.settings,
       tabs: SettingsTab.values,
@@ -1174,6 +1192,10 @@ final router = GoRouter(
         code: state.uri.queryParameters[AppRoutes.displayCodeParam],
         unlock: state.uri.queryParameters[AppRoutes.displayUnlockParam] == '1',
       ),
+    ),
+    GoRoute(
+      path: AppRoutes.addQuark,
+      builder: (context, state) => ConnectPage(uri: state.uri),
     ),
     GoRoute(path: AppRoutes.terms, builder: (context, _) => const TermsPage()),
     GoRoute(
@@ -1520,6 +1542,11 @@ Future<String?> authRedirect(BuildContext context, GoRouterState state) async {
 
   // The terms page itself, or the redirect below loops.
   if (location == AppRoutes.terms) return null;
+
+  // A connect QR code (#2345) saves a Quark and signs in, so it needs neither,
+  // and its one-time code must not be copied into a `from` parameter. The
+  // page moves on through this gate once it is done.
+  if (location == AppRoutes.addQuark) return null;
 
   // Routes reachable without a session.
   //

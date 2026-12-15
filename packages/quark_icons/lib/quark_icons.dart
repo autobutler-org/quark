@@ -680,6 +680,10 @@ class QuarkIcons {
   // ── Devices & storage ────────────────────────────────────────────────────────────
   static const IconData devices = Icons.devices;
   static const IconData smartphone = Icons.smartphone;
+
+  /// A QR code, such as the one that connects a phone (#2345).
+  static const IconData qr_code = Icons.qr_code;
+
   static const IconData computer_outlined = Icons.computer_outlined;
 
   /// A storage volume or device. Rounded.

@@ -2589,6 +2589,9 @@ class _FileBrowserPageState extends State<FileBrowserPage>
               onOpenVault: AppSettings.instance.hasApp(AppId.vault)
                   ? () => context.go(AppRoutes.vault)
                   : null,
+              onConnectPhone: kIsWeb
+                  ? () => context.push(AppRoutes.connectPhone)
+                  : null,
             ),
 
           // What users, groups and groups/everyone are for (#2476).

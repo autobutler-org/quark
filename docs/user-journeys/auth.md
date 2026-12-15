@@ -475,3 +475,42 @@ theme step (JN-AUTH-001, step 11). The app reaches the Quark at `https://quark.l
 - A failed rename shows an error under the button and changes nothing.
 - An admin does the same later under Settings → Network → **Device name**. An app with that section open when
   another admin renames the Quark moves its saved address the same way.
+
+### JN-AUTH-020: Connect a phone by scanning a code from the browser
+
+**Preconditions:** The owner finished setup (JN-AUTH-001) in a desktop browser at `https://quark.local` and is
+signed in there. Their phone has the Quark app installed, is on the same Wi-Fi, and has no Quark saved.
+
+**Steps:**
+
+1. In the browser, on the welcome card on Files, tap **Connect a phone**. (Later, the same page is at Settings →
+   Account → **Connect a phone**.)
+2. Point the phone's camera at the code the page shows, and tap the link the camera offers.
+3. Accept the terms if the app asks.
+
+**Expected result:**
+
+- The page shows a QR code, three short steps, "Works once, for 1:59 more." counting down, and a warning to show the
+  code only to your own phone.
+- The camera opens the Quark app, which shows "Connecting to quark" and then the owner's landing app, signed in as
+  the owner. Nothing was typed.
+- The Quark is saved in the app as `quark`, at `https://quark.local` when the phone can resolve `.local` names and
+  at the Quark's home IP address when it can't, as on older Android.
+- Settings → Account → Sessions in the browser lists the phone's new session beside the browser's own.
+
+**Notes:**
+
+- The code is a `quark://app/add-quark` link. It carries the Quark's `.local` name and home IP addresses, the SHA-256
+  of its certificate, and a one-time code. The app pins that certificate before it first connects, so the code is
+  only ever sent to the Quark that showed it, and a later certificate change is refused as for any saved Quark.
+- The code works once and for two minutes. Once it runs out the page takes it away and offers **Show a new code**;
+  a new one is never made by itself.
+- The code ends with the browser's session: after signing out there, changing the password, or the account being
+  turned off, scanning it saves the Quark but says "That code has run out. Sign in with your password, or show a new
+  code on your computer and scan it again." with a **Sign in** button. A used or expired code reads the same.
+- A phone on another network, or a Quark that is off, reads "Your phone couldn't reach your Quark. Check that the
+  phone is on the same Wi-Fi as the Quark, then scan the code again." and nothing is saved.
+- A Quark already saved at that address is switched to and keeps the certificate it has; the code cannot replace it.
+- The phone never saw the password, so Chat asks for it once before it opens the account's encrypted messages.
+- Only the browser shows the code; the app never offers to show one, and nothing in the app scans one. Codes are
+  kept in memory, so restarting the Quark forgets them.

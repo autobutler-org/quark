@@ -28,6 +28,7 @@ void main() {
   Future<void> pumpCard(
     WidgetTester tester, {
     required VoidCallback? onOpenVault,
+    VoidCallback? onConnectPhone,
   }) => tester.pumpWidget(
     MaterialApp(
       theme: QuarkTheme.light(themeColor: QuarkThemeColor.classic),
@@ -36,6 +37,7 @@ void main() {
           onUpload: ({chooseDevice = false}) {},
           onCreateFolder: ({chooseDevice = false}) {},
           onOpenVault: onOpenVault,
+          onConnectPhone: onConnectPhone,
         ),
       ),
     ),
@@ -90,5 +92,20 @@ void main() {
     AppSettings.instance.setApps([AppId.files, AppId.vault]);
     await tester.pump();
     expect(openVault, findsOneWidget);
+  });
+
+  // #2345: a new owner who set the Quark up in a browser is offered to
+  // connect their phone next, and only when the page gives the action.
+  testWidgets('offers Connect a phone only when given', (tester) async {
+    final connect = find.byKey(const ValueKey('welcome_connect_phone'));
+    var tapped = 0;
+
+    await pumpCard(tester, onOpenVault: null);
+    expect(connect, findsNothing);
+
+    await pumpCard(tester, onOpenVault: null, onConnectPhone: () => tapped++);
+    await tester.tap(connect);
+    await tester.pump();
+    expect(tapped, 1);
   });
 }

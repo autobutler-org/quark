@@ -1028,6 +1028,30 @@ abstract final class Errors {
   static const String displayCodeMissing =
       'Scan the square on the screen with your phone’s camera to sign it in.';
 
+  /// Connecting a phone by QR code (#2345) with a code the Quark no longer
+  /// honors: it lasts two minutes, works once, and ends when the browser that
+  /// showed it signs out. The Quark is saved by then, so the phone signs in.
+  static const String connectCodeExpired =
+      'That code has run out. Sign in with your password, or show a new code '
+      'on your computer and scan it again.';
+
+  /// The connect page opened with something other than a Quark's QR code,
+  /// or one made by a newer Quark than this app understands.
+  static const String connectLinkInvalid =
+      'This isn’t a Quark connect code. On your computer, open Settings, '
+      'then Connect a phone, and scan the code it shows.';
+
+  /// No host in a connect QR code answered (#2345): the phone is on another
+  /// network, or the Quark is off.
+  static const String connectUnreachable =
+      'Your phone couldn’t reach your Quark. Check that the phone is on the '
+      'same Wi-Fi as the Quark, then scan the code again.';
+
+  /// A connect QR code opened in a browser rather than the app: a browser
+  /// cannot save a Quark or check its certificate.
+  static const String connectNeedsApp =
+      'Open this code with the Quark app on your phone.';
+
   /// Changing the password with a current password that isn't the account's
   /// (#3022): it doesn't open what the account stores, or the Quark answered
   /// 403 with `incorrect password`.

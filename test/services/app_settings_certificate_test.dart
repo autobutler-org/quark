@@ -344,4 +344,55 @@ void main() {
       );
     });
   });
+
+  // #2345: a connect QR code carries the certificate, pinned before the app
+  // first connects rather than trusted on first use.
+  group('a certificate from a connect code', () {
+    const added = 'https://den.local';
+
+    test('is pinned before the new Quark is published', () async {
+      await load();
+      String? pinnedWhenPublished;
+      void listener() =>
+          pinnedWhenPublished = settings.pinnedCertificateFor(added);
+      settings.activeHostNotifier.addListener(listener);
+      addTearDown(() => settings.activeHostNotifier.removeListener(listener));
+
+      await settings.addHost(
+        HostEntry(name: 'Den', hostAddress: added),
+        certificateSha256: 'AA11',
+      );
+
+      expect(pinnedWhenPublished, first);
+      expect(settings.trustCertificate(added, other), isFalse);
+      expect(settings.trustCertificate(added, first), isTrue);
+      expect((await stored())['den.local:443'], first);
+    });
+
+    test('does not replace a pin a saved Quark already has', () async {
+      await load();
+      settings.trustCertificate(home, first);
+
+      await settings.pinCertificate(home, other);
+
+      expect(settings.pinnedCertificateFor(home), first);
+    });
+
+    test('pins a saved Quark that has none yet', () async {
+      await load();
+
+      await settings.pinCertificate(home, first);
+
+      expect(settings.pinnedCertificateFor(home), first);
+      expect(settings.trustCertificate(home, other), isFalse);
+    });
+
+    test('pins nothing for an address that is not saved', () async {
+      await load();
+
+      await settings.pinCertificate('https://elsewhere.local', first);
+
+      expect(settings.hasCertificateFor('https://elsewhere.local'), isFalse);
+    });
+  });
 }
