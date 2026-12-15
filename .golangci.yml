@@ -78,6 +78,8 @@ linters:
             - "!**/pkg/util/settingsutil/**"
             - "!**/pkg/util/usersettingsutil/**"
             - "!**/pkg/util/authutil/**"
+            # The Quark's server identity key in the data directory (#3217). cspell:ignore identityutil
+            - "!**/pkg/util/identityutil/**"
             - "!**/pkg/util/avatarutil/**"
             - "!**/pkg/util/tlsutil/**"
             - "!**/pkg/util/memutil/**"

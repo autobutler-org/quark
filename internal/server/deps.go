@@ -1,3 +1,5 @@
+// cspell:ignore identityutil
+
 package server
 
 import (
@@ -17,6 +19,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/downloadutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/identityutil"
 	"github.com/autobutler-org/quark/pkg/util/indexutil"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
@@ -58,9 +61,12 @@ type Deps struct {
 	FileIndex       *indexutil.FileIndex
 	FileVersions    *versions.Store
 	HostnameSystem  system.HostnameSystem
-	IOSemaphore     *iosemutil.Semaphore
-	JobQueue        *jobutil.Queue
-	LoginGuard      *ratelimitutil.LoginGuard
+	// Identity is the Quark's server identity key (#3217), nil when it could
+	// not be loaded; the identity routes then answer 503.
+	Identity    *identityutil.Identity
+	IOSemaphore *iosemutil.Semaphore
+	JobQueue    *jobutil.Queue
+	LoginGuard  *ratelimitutil.LoginGuard
 	// MapPacks is where the offline map tile pack is downloaded from and
 	// installed to (#4278).
 	MapPacks              *photos.MapPackSource
@@ -119,6 +125,11 @@ func DefaultDeps() (*Deps, error) {
 	}
 	deps.Settings = settingsStore
 	deps.Remote = settings.NewManager(settingsStore)
+	// A key that cannot be loaded does not stop the server: the identity
+	// routes answer 503 and the log says why.
+	if deps.Identity, err = identityutil.LoadOrCreate(storageutil.GetDataDir()); err != nil {
+		log.Printf("[identity] %v", err)
+	}
 
 	svc := storageutil.NewStorageService(storageutil.NewDetector())
 	deps.StorageService = svc

@@ -103,6 +103,10 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			Collector: systemCollector,
 			Database:  deps.Database,
 		}),
+		system.NewIdentityRouter(system.IdentityDeps{
+			Identity:       deps.Identity,
+			HostnameSystem: deps.HostnameSystem,
+		}),
 		system.NewJobsRouter(system.JobsDeps{
 			Database: deps.Database,
 			JobQueue: deps.JobQueue,
