@@ -56,6 +56,12 @@ class AuthStatus {
   /// omitted (before sign-in, or from a Quark older than #4116).
   final Set<String>? apps;
 
+  /// Chosen opening app id (#4120), or null for automatic (or unauthenticated).
+  final String? landingApp;
+
+  /// Whether the Quark's `/auth/status` payload included the `landingApp` field.
+  final bool landingAppProvided;
+
   static final Set<String> _allAppsSet = Set<String>.unmodifiable(AppId.all);
 
   /// Effective granted apps, treating null as every grantable app.
@@ -70,6 +76,8 @@ class AuthStatus {
     this.accessRequestsEnabled = false,
     this.shortRecoveryPhrase = false,
     this.apps,
+    this.landingApp,
+    this.landingAppProvided = false,
   });
 }
 
@@ -524,6 +532,12 @@ class AuthService {
     final Set<String>? apps = rawApps is List
         ? Set<String>.unmodifiable(rawApps.whereType<String>())
         : null;
+    final landingAppProvided = body.containsKey('landingApp');
+    final rawLandingApp = body['landingApp'];
+    final String? landingApp =
+        rawLandingApp is String && rawLandingApp.isNotEmpty
+        ? rawLandingApp
+        : null;
     return AuthStatus(
       setupComplete: body['setup'] as bool? ?? false,
       username: body['username'] as String?,
@@ -533,6 +547,8 @@ class AuthService {
       accessRequestsEnabled: body['accessRequestsEnabled'] as bool? ?? false,
       shortRecoveryPhrase: body['shortRecoveryPhrase'] as bool? ?? false,
       apps: apps,
+      landingApp: landingApp,
+      landingAppProvided: landingAppProvided,
     );
   }
 
@@ -599,6 +615,7 @@ class AuthService {
     if (settings.sessionToken == null) {
       settings.isAdmin.value = false;
       settings.clearApps();
+      settings.clearLandingApp();
       settings.userId.value = null;
       settings.avatarUpdatedAt.value = null;
       settings.shortRecoveryPhrase.value = false;
@@ -612,7 +629,6 @@ class AuthService {
     try {
       final status = await checkStatus();
       settings.isAdmin.value = status.isAdmin;
-      settings.setApps(status.effectiveApps);
       settings.userId.value = status.userId;
       settings.avatarUpdatedAt.value = status.avatarUpdatedAt;
       settings.shortRecoveryPhrase.value = status.shortRecoveryPhrase;
@@ -624,6 +640,10 @@ class AuthService {
           recovery: status.shortRecoveryPhrase,
         );
       }
+      if (status.landingAppProvided) {
+        await settings.setLandingApp(status.landingApp);
+      }
+      settings.setApps(status.effectiveApps);
       _accountRefreshError = null;
     } catch (e) {
       _accountRefreshError = e;

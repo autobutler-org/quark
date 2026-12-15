@@ -268,7 +268,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['admin'],
     summary: 'Approve an account request',
-    description: 'Turns a pending account request into an active account that can sign in, with a home under users/ on the internal device that it owns. An existing folder of that name under users/ becomes the home. The account starts with the optional apps grant set (every grantable app when omitted) and a one-time copy of the calling admin\'s own settings (GET /settings/me), if the admin has any; later changes by either do not reach the other. The approval is added to the account request history. Admin-only.',
+    description: 'Turns a pending account request into an active account that can sign in, with a home under users/ on the internal device that it owns. An existing folder of that name under users/ becomes the home. The account starts with the optional apps grant set (every grantable app when omitted), optional landingApp (empty when omitted; non-empty must be in apps), and a one-time copy of the calling admin\'s own settings (GET /settings/me), if the admin has any; later changes by either do not reach the other. The approval is added to the account request history. Admin-only.',
     parameters: [
       ApiParameter(
         name: 'username',
@@ -281,10 +281,10 @@ const List<ApiEndpoint> apiEndpoints = [
         name: 'body',
         location: ApiParameterLocation.body,
         type: 'object',
-        description: 'Optional list of grantable app ids (defaults to every app when omitted)',
+        description: 'Optional list of grantable app ids (defaults to every app when omitted) and optional landingApp',
       ),
     ],
-    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/admin_ApproveUserBody.json"],"format":"uri","readOnly":true,"type":"string"},"apps":{"items":{"type":"string"},"type":"array"}},"type":"object"}',
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/admin_ApproveUserBody.json"],"format":"uri","readOnly":true,"type":"string"},"apps":{"items":{"type":"string"},"type":"array"},"landingApp":{"type":"string"}},"type":"object"}',
     responses: [
       ApiResponse(
         status: '200',
@@ -941,12 +941,12 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['admin'],
     summary: 'List all users',
-    description: 'Returns all registered users, including each account\'s granted apps. Admin-only. shortRecoveryPhrase is true for an account whose recovery key\'s phrase had fewer than 16 words or an unknown count (a key stored before #3183), the accounts still to rotate; an account with no recovery key reads false.',
+    description: 'Returns all registered users, including each account\'s granted apps and preferred landingApp (or null). Admin-only. shortRecoveryPhrase is true for an account whose recovery key\'s phrase had fewer than 16 words or an unknown count (a key stored before #3183), the accounts still to rotate; an account with no recovery key reads false.',
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/admin_UserSummary.json"],"format":"uri","readOnly":true,"type":"string"},"apps":{"items":{"type":"string"},"type":["array","null"]},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"isAdmin":{"type":"boolean"},"shortRecoveryPhrase":{"type":"boolean"},"status":{"type":"string"},"username":{"type":"string"}},"required":["id","username","isAdmin","status","createdAt","shortRecoveryPhrase","apps"],"type":"object"},"type":["array","null"]}',
+        schema: '{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/admin_UserSummary.json"],"format":"uri","readOnly":true,"type":"string"},"apps":{"items":{"type":"string"},"type":["array","null"]},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"isAdmin":{"type":"boolean"},"landingApp":{"type":["string","null"]},"shortRecoveryPhrase":{"type":"boolean"},"status":{"type":"string"},"username":{"type":"string"}},"required":["id","username","isAdmin","status","createdAt","shortRecoveryPhrase","apps","landingApp"],"type":"object"},"type":["array","null"]}',
       ),
       ApiResponse(
         status: '401',
@@ -972,7 +972,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['admin'],
     summary: 'Add an account',
-    description: 'Creates an active account with authKey: the standard base64 of the 32-byte key the admin\'s client derived from the password and the salt GET /auth/salt returned for the new username. Optionally accepts apps naming which grantable apps the account can open (defaults to every app when omitted). A body carrying password, the raw password an app from before auth keys sends, is refused with 426 before anything is checked (#2430). The admin never sees a recovery phrase: the account\'s client gives it one on its first sign-in. The account\'s home is made under users/ on the internal device, named after the account, and the account owns it. An existing folder of that name under users/ becomes the home, and a top-level folder of that name does not collide. The account starts with a one-time copy of the calling admin\'s own settings (GET /settings/me), if the admin has any; later changes by either do not reach the other. Admin-only.',
+    description: 'Creates an active account with authKey: the standard base64 of the 32-byte key the admin\'s client derived from the password and the salt GET /auth/salt returned for the new username. Optionally accepts apps naming which grantable apps the account can open (defaults to every app when omitted) and landingApp (must be empty or present in apps). A body carrying password, the raw password an app from before auth keys sends, is refused with 426 before anything is checked (#2430). The admin never sees a recovery phrase: the account\'s client gives it one on its first sign-in. The account\'s home is made under users/ on the internal device, named after the account, and the account owns it. An existing folder of that name under users/ becomes the home, and a top-level folder of that name does not collide. The account starts with a one-time copy of the calling admin\'s own settings (GET /settings/me), if the admin has any; later changes by either do not reach the other. Admin-only.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -982,12 +982,12 @@ const List<ApiEndpoint> apiEndpoints = [
         description: 'The account to add',
       ),
     ],
-    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/admin_CreateUserBody.json"],"format":"uri","readOnly":true,"type":"string"},"apps":{"items":{"type":"string"},"type":"array"},"authKey":{"type":"string"},"password":{"type":"string"},"username":{"type":"string"}},"required":["username"],"type":"object"}',
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/admin_CreateUserBody.json"],"format":"uri","readOnly":true,"type":"string"},"apps":{"items":{"type":"string"},"type":"array"},"authKey":{"type":"string"},"landingApp":{"type":"string"},"password":{"type":"string"},"username":{"type":"string"}},"required":["username"],"type":"object"}',
     responses: [
       ApiResponse(
         status: '201',
         description: 'Created',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/admin_UserSummary.json"],"format":"uri","readOnly":true,"type":"string"},"apps":{"items":{"type":"string"},"type":["array","null"]},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"isAdmin":{"type":"boolean"},"shortRecoveryPhrase":{"type":"boolean"},"status":{"type":"string"},"username":{"type":"string"}},"required":["id","username","isAdmin","status","createdAt","shortRecoveryPhrase","apps"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/admin_UserSummary.json"],"format":"uri","readOnly":true,"type":"string"},"apps":{"items":{"type":"string"},"type":["array","null"]},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"isAdmin":{"type":"boolean"},"landingApp":{"type":["string","null"]},"shortRecoveryPhrase":{"type":"boolean"},"status":{"type":"string"},"username":{"type":"string"}},"required":["id","username","isAdmin","status","createdAt","shortRecoveryPhrase","apps","landingApp"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -1083,7 +1083,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['admin'],
     summary: 'Set an account\'s granted apps',
-    description: 'Replaces the set of grantable apps the named account can open (files, photos, calendar, docs, sheets, slides, books, chat, vault) without changing its admin role. Publishes account_changed. Admin-only.',
+    description: 'Replaces the set of grantable apps the named account can open (files, photos, calendar, docs, sheets, slides, books, chat, vault) without changing its admin role. Optionally updates landingApp when explicitly present (leaving it untouched when omitted). Publishes account_changed. Admin-only.',
     parameters: [
       ApiParameter(
         name: 'username',
@@ -1097,15 +1097,15 @@ const List<ApiEndpoint> apiEndpoints = [
         location: ApiParameterLocation.body,
         required: true,
         type: 'object',
-        description: 'The replacement list of grantable app ids (empty array revokes all grantable apps)',
+        description: 'The replacement list of grantable app ids (empty array revokes all grantable apps) and optional landingApp',
       ),
     ],
-    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/admin_SetUserAppsBody.json"],"format":"uri","readOnly":true,"type":"string"},"apps":{"items":{"type":"string"},"type":["array","null"]}},"required":["apps"],"type":"object"}',
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/admin_SetUserAppsBody.json"],"format":"uri","readOnly":true,"type":"string"},"apps":{"items":{"type":"string"},"type":["array","null"]},"landingApp":{"type":["string","null"]}},"required":["apps"],"type":"object"}',
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/admin_SetUserAppsResponse.json"],"format":"uri","readOnly":true,"type":"string"},"apps":{"items":{"type":"string"},"type":["array","null"]}},"required":["apps"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/admin_SetUserAppsResponse.json"],"format":"uri","readOnly":true,"type":"string"},"apps":{"items":{"type":"string"},"type":["array","null"]},"landingApp":{"type":["string","null"]}},"required":["apps","landingApp"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -2842,7 +2842,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['auth'],
     summary: 'Check auth setup status',
-    description: 'Returns whether initial setup has been completed and, once it has, accessRequestsEnabled: whether the sign-in page may offer to request an account. For a caller with a valid session it also returns that caller\'s username, userId, isAdmin flag, apps (the grantable app ids the account can open: files, photos, calendar, docs, sheets, slides, books, chat, vault), shortRecoveryPhrase, true when the account has a recovery key whose phrase had fewer than 16 words or an unknown count (one stored before #3183), so the app prompts for a new phrase through PUT /auth/recovery-key, and avatarUpdatedAt (Unix milliseconds) when they have a profile picture.',
+    description: 'Returns whether initial setup has been completed and, once it has, accessRequestsEnabled: whether the sign-in page may offer to request an account. For a caller with a valid session it also returns that caller\'s username, userId, isAdmin flag, apps (the grantable app ids the account can open: files, photos, calendar, docs, sheets, slides, books, chat, vault), landingApp (the chosen landing app id, or null for automatic order), shortRecoveryPhrase, true when the account has a recovery key whose phrase had fewer than 16 words or an unknown count (one stored before #3183), so the app prompts for a new phrase through PUT /auth/recovery-key, and avatarUpdatedAt (Unix milliseconds) when they have a profile picture.',
     responses: [
       ApiResponse(
         status: '200',
@@ -13878,6 +13878,47 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['UsersService.removeAvatar'],
+  ),
+  ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/users/me/landing-app',
+    inSwagger: true,
+    tags: ['users'],
+    summary: 'Set your opening app',
+    description: 'Sets the caller\'s preferred opening app id, or clears it to null when null or empty string is sent so automatic order applies. A non-empty id must be a grantable app id currently granted to the caller. Publishes account_changed.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The grantable app id to open on, or null / empty string for automatic',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/users_SetLandingAppBody.json"],"format":"uri","readOnly":true,"type":"string"},"landingApp":{"type":["string","null"]}},"required":["landingApp"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/users_SetLandingAppResponse.json"],"format":"uri","readOnly":true,"type":"string"},"landingApp":{"type":["string","null"]}},"required":["landingApp"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['UsersService.setMyLandingApp'],
   ),
   ApiEndpoint(
     method: 'GET',

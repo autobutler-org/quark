@@ -12,7 +12,7 @@ unknown tab lands on General too. Old links to Settings' former tabs still work:
 | Tab | URL | Holds |
 | --- | --- | --- |
 | **General** | `/settings/general` | Backend hosts, theme, left-handed mode, theme color, the view Calendar opens on ([JN-CA-011](calendar.md)), auto-refresh interval, demo mode, a link to the drives, and last **This device**: this phone's own remote access |
-| **Account** | `/settings/account` | Sign out, your sessions, then an **Account and data** row at the bottom that leads to Delete account |
+| **Account** | `/settings/account` | Profile picture, **Quark opens on**, Sign out, your sessions, then an **Account and data** row at the bottom that leads to Delete account |
 | **About** | `/settings/about` | The app's version, Help & Support, Terms of Service, the software bill of materials |
 
 Quark admin's admin-only tabs that took in the rest (#4152):
@@ -952,3 +952,33 @@ calls answer them 403. Anyone may read which map is installed (`GET /api/v0/phot
 - Both defaults are on until an admin changes them. Another device picks up a changed default the next time it
   signs in or reconnects.
 - A member sees only their own choices; the defaults are not shown to them.
+
+---
+
+### JN-ST-043: Choose the app Quark opens on
+
+**Preconditions:** Logged in (JN-AUTH-002), with more than one app enabled on the account (such as **Files** and **Chat**).
+
+**Steps:**
+
+1. Navigate to `/settings/account` and find **Quark opens on**, directly below **Profile**.
+2. Pick **Chat** from the dropdown.
+3. Reload the app or sign in on another device.
+4. Open a direct link (such as `/files` or a photo URL) while signed out, then sign in.
+5. Return to `/settings/account` and pick **Automatic**.
+
+**Expected result:**
+
+- Step 1 lists **Automatic** followed by only the apps the account can currently open.
+- Picking **Chat** in step 2 saves without redirecting away from Settings.
+- Step 3 opens directly on `/chat` instead of `/files`.
+- In step 4, the direct link still opens where it points after sign-in.
+- Step 5 clears the choice back to **Automatic**, opening the first enabled app in drawer order.
+
+**Notes:**
+
+- Admins can also pick an initial **Opens on** app when adding an account (JN-USR-006) or approving a request
+  (JN-USR-008), and change it later alongside the account's apps.
+- If an admin later turns off the chosen app on the account, sign-in falls back cleanly to **Automatic**, Settings
+  shows the saved choice as unavailable while explaining what opens instead, and re-enabling that app restores the
+  saved behavior automatically.

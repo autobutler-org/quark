@@ -42,6 +42,9 @@ var grantableApps = []string{
 // ErrInvalidApp refuses an unknown grantable app id (#4116).
 var ErrInvalidApp error = serverutil.NewHttpError(http.StatusBadRequest, "unknown app id")
 
+// ErrLandingAppNotGranted refuses a landing app id the account is not granted (#4120).
+var ErrLandingAppNotGranted error = serverutil.NewHttpError(http.StatusBadRequest, "landing app must be one of the account's granted apps")
+
 // ErrAppNotGranted is answered when a signed-in account calls an app it is
 // not granted (#4115). It is a plain sentence with no stack, path, or grant
 // list so clients can show it directly.
@@ -156,32 +159,145 @@ func ListAllUserApps(ctx context.Context, queries db.Querier) (map[int64][]strin
 	return out, nil
 }
 
-// SetUserAppsParams replaces Username's granted apps (#4116).
-type SetUserAppsParams struct {
-	Database *db.DatabaseSqlc
-	Username string
-	Apps     []string
+// ValidateLandingApp checks that an optional landing app id is either empty
+// (nil or "") or one of the grantable app ids present in grantedApps (#4120).
+func ValidateLandingApp(landingApp *string, grantedApps []string) (*string, error) {
+	if landingApp == nil || *landingApp == "" {
+		return nil, nil
+	}
+	v := *landingApp
+	if !slices.Contains(grantableApps, v) {
+		return nil, ErrInvalidApp
+	}
+	if !slices.Contains(grantedApps, v) {
+		return nil, ErrLandingAppNotGranted
+	}
+	return &v, nil
 }
 
-// SetUserAppsResult names the updated account and its canonical granted apps.
+// LandingAppFromNull converts a nullable users.landing_app column to a *string,
+// returning nil when NULL or empty.
+func LandingAppFromNull(ns sql.NullString) *string {
+	if !ns.Valid || ns.String == "" {
+		return nil
+	}
+	v := ns.String
+	return &v
+}
+
+func nullStringFromPtr(s *string) sql.NullString {
+	if s == nil || *s == "" {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: *s, Valid: true}
+}
+
+func setUserLandingAppTx(ctx context.Context, q db.Querier, userID int64, landingApp *string) (*string, error) {
+	if landingApp != nil && *landingApp != "" && !slices.Contains(grantableApps, *landingApp) {
+		return nil, ErrInvalidApp
+	}
+	if _, err := q.GetUserByID(ctx, userID); errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrUserNotFound
+	} else if err != nil {
+		return nil, fmt.Errorf("look up user %d: %w", userID, err)
+	}
+	var normalized *string
+	if landingApp != nil && *landingApp != "" {
+		granted, err := ListUserApps(ctx, q, userID)
+		if err != nil {
+			return nil, err
+		}
+		normalized, err = ValidateLandingApp(landingApp, granted)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err := q.SetUserLandingApp(ctx, db.SetUserLandingAppParams{
+		ID:         userID,
+		LandingApp: nullStringFromPtr(normalized),
+	}); err != nil {
+		return nil, fmt.Errorf("set landing app: %w", err)
+	}
+	return normalized, nil
+}
+
+// SetUserLandingAppParams updates a user's preferred landing app (#4120).
+type SetUserLandingAppParams struct {
+	Database   *db.DatabaseSqlc
+	UserID     int64
+	LandingApp *string
+}
+
+// SetUserLandingAppResult returns the saved landing app id (or nil when cleared).
+type SetUserLandingAppResult struct {
+	LandingApp *string
+}
+
+// SetUserLandingApp sets or clears a user's preferred landing app (#4120).
+// Nil or empty string clears users.landing_app to NULL; non-empty values must
+// name a grantable app currently granted to the account.
+func SetUserLandingApp(ctx context.Context, params SetUserLandingAppParams) (SetUserLandingAppResult, error) {
+	if params.LandingApp != nil && *params.LandingApp != "" && !slices.Contains(grantableApps, *params.LandingApp) {
+		return SetUserLandingAppResult{}, ErrInvalidApp
+	}
+	if params.Database == nil {
+		return SetUserLandingAppResult{}, errors.New("database not initialized")
+	}
+	var saved *string
+	err := db.InTx(ctx, params.Database.Db, func(q db.Querier) error {
+		var err error
+		saved, err = setUserLandingAppTx(ctx, q, params.UserID, params.LandingApp)
+		return err
+	})
+	if err != nil {
+		return SetUserLandingAppResult{}, err
+	}
+	return SetUserLandingAppResult{LandingApp: saved}, nil
+}
+
+// SetUserAppsParams replaces Username's granted apps (#4116), and optionally
+// updates its preferred landing app (#4120).
+type SetUserAppsParams struct {
+	Database      *db.DatabaseSqlc
+	Username      string
+	Apps          []string
+	SetLandingApp bool
+	LandingApp    *string
+}
+
+// SetUserAppsResult names the updated account, its canonical granted apps, and
+// its stored landing app id.
 type SetUserAppsResult struct {
-	UserID int64
-	Apps   []string
+	UserID     int64
+	Apps       []string
+	LandingApp *string
 }
 
 // SetUserApps replaces the named account's app grants without altering its
-// admin role. Returns ErrInvalidApp on unknown app ids and ErrUserNotFound
-// when no account has that username.
+// admin role. When SetLandingApp is true, it validates LandingApp against the
+// replacement Apps list and updates users.landing_app atomically; when false,
+// users.landing_app is left untouched even if its app was revoked (#4120).
+// Returns ErrInvalidApp on unknown app ids, ErrLandingAppNotGranted when an
+// explicit landing app is absent from Apps, and ErrUserNotFound when no
+// account has that username.
 func SetUserApps(ctx context.Context, params SetUserAppsParams) (SetUserAppsResult, error) {
 	ordered, err := ValidateApps(params.Apps)
 	if err != nil {
 		return SetUserAppsResult{}, err
+	}
+	var validatedLanding *string
+	if params.SetLandingApp {
+		validatedLanding, err = ValidateLandingApp(params.LandingApp, ordered)
+		if err != nil {
+			return SetUserAppsResult{}, err
+		}
 	}
 	if params.Database == nil {
 		return SetUserAppsResult{}, errors.New("database not initialized")
 	}
 
 	var userID int64
+	var finalLanding *string
 	err = db.InTx(ctx, params.Database.Db, func(q db.Querier) error {
 		user, err := q.GetUserByUsername(ctx, params.Username)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -191,10 +307,24 @@ func SetUserApps(ctx context.Context, params SetUserAppsParams) (SetUserAppsResu
 			return fmt.Errorf("look up %q: %w", params.Username, err)
 		}
 		userID = user.ID
-		return replaceUserAppsTx(ctx, q, user.ID, ordered)
+		if err := replaceUserAppsTx(ctx, q, user.ID, ordered); err != nil {
+			return err
+		}
+		if params.SetLandingApp {
+			if err := q.SetUserLandingApp(ctx, db.SetUserLandingAppParams{
+				ID:         user.ID,
+				LandingApp: nullStringFromPtr(validatedLanding),
+			}); err != nil {
+				return fmt.Errorf("set landing app: %w", err)
+			}
+			finalLanding = validatedLanding
+		} else {
+			finalLanding = LandingAppFromNull(user.LandingApp)
+		}
+		return nil
 	})
 	if err != nil {
 		return SetUserAppsResult{}, err
 	}
-	return SetUserAppsResult{UserID: userID, Apps: ordered}, nil
+	return SetUserAppsResult{UserID: userID, Apps: ordered, LandingApp: finalLanding}, nil
 }

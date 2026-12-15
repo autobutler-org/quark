@@ -26,6 +26,7 @@ void main() {
     required bool isAdmin,
     bool signedIn = true,
     bool shortRecoveryPhrase = false,
+    Widget? landingApp,
     Size size = wideViewport,
   }) async {
     setViewport(tester, size);
@@ -36,6 +37,7 @@ void main() {
           body: SettingsAccountTab(
             signedIn: signedIn,
             isAdmin: isAdmin,
+            landingApp: landingApp,
             onSignOut: () => calls.add('sign out'),
             onChangePassword: () => calls.add('change password'),
             shortRecoveryPhrase: shortRecoveryPhrase,
@@ -119,10 +121,27 @@ void main() {
   });
 
   testWidgets('nobody signed in has no password to change', (tester) async {
-    await pumpTab(tester, isAdmin: false, signedIn: false);
+    await pumpTab(
+      tester,
+      isAdmin: false,
+      signedIn: false,
+      landingApp: const Text('Quark opens on'),
+    );
 
     expect(tester.takeException(), isNull);
     expect(changePasswordRow, findsNothing);
+    expect(find.text('Quark opens on'), findsNothing);
     expect(find.text('Not signed in'), findsOneWidget);
+  });
+
+  testWidgets('renders landingApp card when signed in', (tester) async {
+    await pumpTab(
+      tester,
+      isAdmin: false,
+      landingApp: const Text('Quark opens on slot'),
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Quark opens on slot'), findsOneWidget);
   });
 }

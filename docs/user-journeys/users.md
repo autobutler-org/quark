@@ -134,6 +134,8 @@ Every journey assumes the user is signed in as an admin unless its preconditions
   being created.
 - A username must be up to 32 lowercase letters, numbers, dots, dashes or underscores, starting with a letter or
   number. The dialog says so before sending.
+- **Opens on** lets the admin pick an initial app for the new account from the apps turned on for it, or leave it on
+  **Automatic** (#4120).
 
 ---
 
@@ -184,6 +186,8 @@ Every journey assumes the user is signed in as an admin unless its preconditions
   without a home it owns.
 - **Recent decisions** keeps the last 100 approvals and denials, newest first, and every admin sees the same
   list. Before any decision it reads "No decisions yet".
+- The approval dialog lets the admin choose which apps the account can open and which enabled app it opens on
+  (**Opens on**), and edit both later from the account's menu.
 
 ---
 

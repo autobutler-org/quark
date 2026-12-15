@@ -53,10 +53,12 @@ void main() {
     await settings.load();
     settings.isAdmin.value = false;
     settings.clearApps();
+    settings.clearLandingApp();
   });
 
   tearDown(() {
     settings.clearApps();
+    settings.clearLandingApp();
     authHttpClientFactory = () => sharedHttpClient;
   });
 
@@ -161,6 +163,53 @@ void main() {
       await settings.setSessionToken(null);
       await AuthService.refreshAccount();
       expect(settings.apps.value, isNull);
+    },
+  );
+
+  test(
+    'parses landingApp from /auth/status, persists per account, and clears in memory on sign-out (#4120)',
+    () async {
+      await settings.setSessionToken('token');
+      serve(
+        '{"setup":true,"username":"ada","apps":["files","chat"],'
+        '"landingApp":"chat"}',
+      );
+
+      final status = await AuthService.checkStatus();
+      expect(status.landingAppProvided, isTrue);
+      expect(status.landingApp, 'chat');
+
+      await AuthService.refreshAccount();
+      expect(settings.landingApp.value, 'chat');
+
+      // Clearing back to null updates landingApp.
+      serve(
+        '{"setup":true,"username":"ada","apps":["files","chat"],"landingApp":null}',
+      );
+      await AuthService.refreshAccount();
+      expect(settings.landingApp.value, isNull);
+
+      // Omitted landingApp (anonymous or older Quark) sets landingAppProvided false.
+      serve('{"setup":true}');
+      final anon = await AuthService.checkStatus();
+      expect(anon.landingAppProvided, isFalse);
+      expect(anon.landingApp, isNull);
+
+      // Restore cached value for signed-in session across reload, and clear in
+      // memory without wiping storage on sign-out.
+      serve(
+        '{"setup":true,"username":"ada","apps":["files","photos"],'
+        '"landingApp":"photos"}',
+      );
+      await AuthService.refreshAccount();
+      expect(settings.landingApp.value, 'photos');
+
+      await settings.load();
+      expect(settings.landingApp.value, 'photos');
+
+      await settings.setSessionToken(null);
+      await AuthService.refreshAccount();
+      expect(settings.landingApp.value, isNull);
     },
   );
 }

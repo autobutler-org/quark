@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"time"
 )
 
@@ -24,7 +25,7 @@ func (q *Queries) CountUsers(ctx context.Context) (int64, error) {
 const createPendingUser = `-- name: CreatePendingUser :one
 INSERT INTO users (username, password_hash, recovery_phrase_hash, auth_key_hash, auth_salt, recovery_key_hash, recovery_phrase_words, status)
 VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending')
-RETURNING id, username, password_hash, recovery_phrase_hash, created_at, is_admin, status, auth_salt, auth_key_hash, recovery_key_hash, recovery_phrase_words
+RETURNING id, username, password_hash, recovery_phrase_hash, created_at, is_admin, status, auth_salt, auth_key_hash, recovery_key_hash, recovery_phrase_words, landing_app
 `
 
 type CreatePendingUserParams struct {
@@ -62,6 +63,7 @@ func (q *Queries) CreatePendingUser(ctx context.Context, arg CreatePendingUserPa
 		&i.AuthKeyHash,
 		&i.RecoveryKeyHash,
 		&i.RecoveryPhraseWords,
+		&i.LandingApp,
 	)
 	return i, err
 }
@@ -100,7 +102,7 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (S
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (username, password_hash, recovery_phrase_hash, auth_key_hash, auth_salt, recovery_key_hash, recovery_phrase_words)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, username, password_hash, recovery_phrase_hash, created_at, is_admin, status, auth_salt, auth_key_hash, recovery_key_hash, recovery_phrase_words
+RETURNING id, username, password_hash, recovery_phrase_hash, created_at, is_admin, status, auth_salt, auth_key_hash, recovery_key_hash, recovery_phrase_words, landing_app
 `
 
 type CreateUserParams struct {
@@ -136,6 +138,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.AuthKeyHash,
 		&i.RecoveryKeyHash,
 		&i.RecoveryPhraseWords,
+		&i.LandingApp,
 	)
 	return i, err
 }
@@ -242,7 +245,7 @@ func (q *Queries) GetSession(ctx context.Context, token string) (GetSessionRow, 
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, username, password_hash, recovery_phrase_hash, created_at, is_admin, status, auth_salt, auth_key_hash, recovery_key_hash, recovery_phrase_words FROM users WHERE id = $1 LIMIT 1
+SELECT id, username, password_hash, recovery_phrase_hash, created_at, is_admin, status, auth_salt, auth_key_hash, recovery_key_hash, recovery_phrase_words, landing_app FROM users WHERE id = $1 LIMIT 1
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, id int64) (User, error) {
@@ -260,12 +263,13 @@ func (q *Queries) GetUserByID(ctx context.Context, id int64) (User, error) {
 		&i.AuthKeyHash,
 		&i.RecoveryKeyHash,
 		&i.RecoveryPhraseWords,
+		&i.LandingApp,
 	)
 	return i, err
 }
 
 const getUserByUsername = `-- name: GetUserByUsername :one
-SELECT id, username, password_hash, recovery_phrase_hash, created_at, is_admin, status, auth_salt, auth_key_hash, recovery_key_hash, recovery_phrase_words FROM users WHERE username = $1 LIMIT 1
+SELECT id, username, password_hash, recovery_phrase_hash, created_at, is_admin, status, auth_salt, auth_key_hash, recovery_key_hash, recovery_phrase_words, landing_app FROM users WHERE username = $1 LIMIT 1
 `
 
 func (q *Queries) GetUserByUsername(ctx context.Context, username string) (User, error) {
@@ -283,6 +287,7 @@ func (q *Queries) GetUserByUsername(ctx context.Context, username string) (User,
 		&i.AuthKeyHash,
 		&i.RecoveryKeyHash,
 		&i.RecoveryPhraseWords,
+		&i.LandingApp,
 	)
 	return i, err
 }
@@ -435,6 +440,24 @@ type SetUserCredentialsParams struct {
 // password hash, so a password the Quark once saw stops signing in.
 func (q *Queries) SetUserCredentials(ctx context.Context, arg SetUserCredentialsParams) error {
 	_, err := q.db.ExecContext(ctx, setUserCredentials, arg.AuthKeyHash, arg.AuthSalt, arg.ID)
+	return err
+}
+
+const setUserLandingApp = `-- name: SetUserLandingApp :exec
+UPDATE users
+SET landing_app = $1
+WHERE id = $2
+`
+
+type SetUserLandingAppParams struct {
+	LandingApp sql.NullString
+	ID         int64
+}
+
+// SetUserLandingApp stores an account's preferred landing app id, or clears it
+// to NULL for automatic landing order (#4120).
+func (q *Queries) SetUserLandingApp(ctx context.Context, arg SetUserLandingAppParams) error {
+	_, err := q.db.ExecContext(ctx, setUserLandingApp, arg.LandingApp, arg.ID)
 	return err
 }
 

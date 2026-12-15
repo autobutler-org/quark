@@ -1569,13 +1569,17 @@ void main() {
       expect(at(r), link);
     });
 
-    testWidgets('a signed-out Files visit keeps the login URL bare', (
+    testWidgets('a signed-out Files visit is remembered across sign-in', (
       tester,
     ) async {
       await signIn();
       await settings.setSessionToken(null);
       final r = await pumpGated(tester, AppRoutes.files);
-      expect(at(r), AppRoutes.login);
+      expect(at(r), '/login?from=${Uri.encodeComponent(AppRoutes.files)}');
+
+      await settings.setSessionToken('token');
+      await tester.pumpAndSettle();
+      expect(at(r), AppRoutes.files);
     });
 
     test('signing in only returns somewhere inside the app', () {
@@ -2004,6 +2008,41 @@ void main() {
       expect(landingRouteFor([AppId.vault, AppId.chat]), AppRoutes.chat);
       expect(landingRouteFor([AppId.vault]), AppRoutes.vault);
       expect(landingRouteFor(const []), AppRoutes.settings);
+    });
+
+    test('landingRouteFor honors chosen landingApp when granted (#4120)', () {
+      expect(
+        landingRouteFor([AppId.files, AppId.chat], landingApp: AppId.chat),
+        AppRoutes.chat,
+      );
+      expect(
+        landingRouteFor([AppId.files, AppId.photos], landingApp: AppId.chat),
+        AppRoutes.files,
+      );
+      expect(
+        landingRouteFor([AppId.files], landingApp: 'unknown'),
+        AppRoutes.files,
+      );
+      expect(
+        landingRouteFor(const [], landingApp: AppId.chat),
+        AppRoutes.settings,
+      );
+      expect(
+        destinationAfterSignIn(
+          null,
+          apps: [AppId.files, AppId.chat],
+          landingApp: AppId.chat,
+        ),
+        AppRoutes.chat,
+      );
+      expect(
+        destinationAfterSignIn(
+          '/files',
+          apps: [AppId.files, AppId.chat],
+          landingApp: AppId.chat,
+        ),
+        '/files',
+      );
     });
 
     test('requiredAppsForRoute maps apps, sub-paths, and viewers (#4114)', () {

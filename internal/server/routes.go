@@ -126,6 +126,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		settings.NewRouter(settingsDeps),
 		storage.NewRouter(storageDeps),
 		users.NewRouter(users.Deps{
+			Database: deps.Database,
 			EventBus: deps.EventBus,
 		}),
 		system.NewVersionRouter(),

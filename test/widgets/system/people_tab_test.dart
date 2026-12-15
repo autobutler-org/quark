@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
+import 'package:quark/services/chat_crypto.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/widgets/system/people_tab.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -22,6 +23,7 @@ import '../../support/text_scale.dart';
 /// in one list.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(ChatCrypto.load);
 
   setUp(() {
     resetSharedHttpClient();
@@ -59,7 +61,10 @@ void main() {
   });
 
   tearDown(() {
+    EventsService.instance.stop();
+    EventsService.connectChannel = connectLocalTrustWsDefault;
     AppSettings.instance.clearApps();
+    AppSettings.instance.clearLandingApp();
     resetSharedHttpClient();
     sharedHttpClientFactory = buildLocalTrustHttpClient;
   });
@@ -339,6 +344,7 @@ void main() {
         find.byKey(const ValueKey('create_user_submit')),
       );
       await tester.tap(find.byKey(const ValueKey('create_user_submit')));
+      await pumpWhileDeriving(tester);
       await tester.pumpAndSettle();
 
       // 400 keeps the dialog open and shows Errors.message copy.
@@ -357,6 +363,7 @@ void main() {
         find.byKey(const ValueKey('create_user_submit')),
       );
       await tester.tap(find.byKey(const ValueKey('create_user_submit')));
+      await pumpWhileDeriving(tester);
       await tester.pumpAndSettle();
 
       expect(find.byType(CreateUserDialog), findsNothing);
@@ -717,6 +724,204 @@ void main() {
         find.byKey(const ValueKey('user_action_message_bob')),
         findsOneWidget,
       );
+
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'create, approve, and edit apps preserve untouched landingApp and send explicit changes (#4120)',
+    (tester) async {
+      final createdBodies = <Map<String, dynamic>>[];
+      final approveBodies = <Map<String, dynamic>>[];
+      final appsBodies = <(String, Map<String, dynamic>)>[];
+      final users = <Map<String, dynamic>>[
+        {
+          'id': 1,
+          'username': 'ada',
+          'isAdmin': true,
+          'status': 'active',
+          'apps': List.of(GrantableApp.allIds),
+          'landingApp': null,
+        },
+        {
+          'id': 2,
+          'username': 'bob',
+          'isAdmin': false,
+          'status': 'active',
+          'apps': ['files', 'photos', 'chat'],
+          'landingApp': 'chat',
+        },
+        {
+          'id': 3,
+          'username': 'grace',
+          'isAdmin': false,
+          'status': 'pending',
+          'apps': List.of(GrantableApp.allIds),
+          'landingApp': null,
+        },
+      ];
+      var gracePending = true;
+
+      sharedHttpClientFactory = () => AuthSaltClient(
+        MockClient((request) async {
+          final path = request.url.path;
+          if (path == '/api/v0/admin/users' && request.method == 'POST') {
+            final body = jsonDecode(request.body) as Map<String, dynamic>;
+            createdBodies.add(body);
+            final added = {
+              'id': 4,
+              'username': body['username'],
+              'isAdmin': false,
+              'status': 'active',
+              'apps': body['apps'],
+              'landingApp': body['landingApp'],
+            };
+            users.add(added);
+            return http.Response(jsonEncode(added), 201);
+          }
+          if (path == '/api/v0/admin/approve/grace' &&
+              request.method == 'PUT') {
+            final body = jsonDecode(request.body) as Map<String, dynamic>;
+            approveBodies.add(body);
+            gracePending = false;
+            final grace = users.firstWhere((u) => u['username'] == 'grace');
+            grace['status'] = 'active';
+            grace['apps'] = body['apps'];
+            grace['landingApp'] = body['landingApp'];
+            return http.Response('{}', 200);
+          }
+          if (path == '/api/v0/admin/users/bob/apps' &&
+              request.method == 'PUT') {
+            final body = jsonDecode(request.body) as Map<String, dynamic>;
+            appsBodies.add(('bob', body));
+            final bob = users.firstWhere((u) => u['username'] == 'bob');
+            bob['apps'] = body['apps'];
+            if (body.containsKey('landingApp')) {
+              bob['landingApp'] = body['landingApp'];
+            }
+            return http.Response(
+              jsonEncode({
+                'apps': bob['apps'],
+                'landingApp': bob['landingApp'],
+              }),
+              200,
+            );
+          }
+          final Object? body = switch (path) {
+            '/api/v0/admin/users' => [
+              for (final u in users)
+                if (u['username'] != 'grace' ||
+                    gracePending ||
+                    u['status'] == 'active')
+                  u,
+            ],
+            '/api/v0/auth/status' => {
+              'setup': true,
+              'accessRequestsEnabled': true,
+            },
+            '/api/v0/admin/groups' => <Object>[],
+            '/api/v0/admin/account-requests/history' => <Object>[],
+            _ => null,
+          };
+          return body == null
+              ? http.Response('', 404)
+              : http.Response(jsonEncode(body), 200);
+        }),
+      );
+
+      setViewport(tester, const Size(1280, 2400));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: QuarkTheme.from(QuarkTokens.dark, Brightness.dark),
+          home: const Scaffold(body: PeopleTab()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Add user picking Chat as landing app.
+      await tester.tap(find.byKey(const ValueKey('users_add')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('create_user_username')),
+        'dee',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('create_user_password')),
+        'correct horse',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('create_user_confirm')),
+        'correct horse',
+      );
+      final createLanding = find.byKey(
+        const ValueKey('create_user_landing_app'),
+      );
+      await tester.ensureVisible(createLanding);
+      await tester.tap(createLanding);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Chat').last);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('create_user_submit')),
+      );
+      await tester.tap(find.byKey(const ValueKey('create_user_submit')));
+      await pumpWhileDeriving(tester);
+      await tester.pumpAndSettle();
+      expect(createdBodies.single['landingApp'], 'chat');
+
+      // 2. Approve grace picking Photos as landing app.
+      await tester.tap(find.byKey(const ValueKey('request_approve_grace')));
+      await tester.pumpAndSettle();
+      final approveLanding = find.byKey(
+        const ValueKey('account_apps_landing_app'),
+      );
+      await tester.ensureVisible(approveLanding);
+      await tester.tap(approveLanding);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Photos').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('account_apps_submit')));
+      await tester.pumpAndSettle();
+      expect(approveBodies.single['landingApp'], 'photos');
+
+      // 3. Edit bob (landingApp: 'chat'): toggle Chat off WITHOUT touching the
+      // Opens on dropdown -> submits without 'landingApp' key (preserving it!).
+      await tester.tap(find.byKey(const ValueKey('user_menu_bob')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('user_action_apps_bob')));
+      await tester.pumpAndSettle();
+      final chatTile = find.byKey(const ValueKey('account_apps_chat'));
+      await tester.ensureVisible(chatTile);
+      await tester.tap(chatTile);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Saved choice (Chat) stays if re-enabled.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('account_apps_submit')));
+      await tester.pumpAndSettle();
+
+      expect(appsBodies.last.$2.containsKey('landingApp'), isFalse);
+
+      // Re-open bob, re-enable Chat -> saved choice restores; explicitly pick
+      // Automatic -> submits landingApp: null.
+      await tester.tap(find.byKey(const ValueKey('user_menu_bob')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('user_action_apps_bob')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(chatTile);
+      await tester.tap(chatTile);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(approveLanding);
+      await tester.tap(approveLanding);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Automatic').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('account_apps_submit')));
+      await tester.pumpAndSettle();
+
+      expect(appsBodies.last.$2['landingApp'], isNull);
 
       await tester.pumpWidget(const SizedBox());
     },

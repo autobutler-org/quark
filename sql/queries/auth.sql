@@ -116,3 +116,10 @@ DELETE FROM users WHERE id = sqlc.arg(id);
 -- (#1911): active ones only, and nothing about them beyond their names.
 -- name: ListActiveUsers :many
 SELECT id, username FROM users WHERE status = 'active' ORDER BY username;
+
+-- SetUserLandingApp stores an account's preferred landing app id, or clears it
+-- to NULL for automatic landing order (#4120).
+-- name: SetUserLandingApp :exec
+UPDATE users
+SET landing_app = sqlc.narg(landing_app)
+WHERE id = sqlc.arg(id);

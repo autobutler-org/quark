@@ -411,6 +411,40 @@ class AppSettings {
     if (apps.value != null) apps.value = null;
   }
 
+  /// Grantable app id the signed-in account chose to open on (#4120), or null
+  /// for automatic selection. Cached per Quark and account in personal
+  /// settings (never device-wide) and kept current from `GET /auth/status` and
+  /// `PUT /users/me/landing-app`.
+  final ValueNotifier<String?> landingApp = ValueNotifier(null);
+
+  /// Updates [landingApp] in memory and caches it per Quark and account.
+  ///
+  /// Empty strings normalize to null (automatic). Does nothing to persistent
+  /// storage when there is no active host or username.
+  Future<void> setLandingApp(String? appId) async {
+    final next = appId != null && appId.isNotEmpty ? appId : null;
+    if (landingApp.value != next) landingApp.value = next;
+    final host = activeHost;
+    final user = username;
+    if (host == null || user == null) return;
+    final hostKey = _hostKey(host);
+    final slot = (_personalSettings[hostKey] ??= {})[user] ??= {};
+    if (next == null) {
+      if (!slot.containsKey(_landingAppKey)) return;
+      slot.remove(_landingAppKey);
+    } else {
+      if (slot[_landingAppKey] == next) return;
+      slot[_landingAppKey] = next;
+    }
+    await _persistPersonalSettings();
+  }
+
+  /// Clears in-memory [landingApp] back to automatic without erasing the
+  /// cached preference stored for an account.
+  void clearLandingApp() {
+    if (landingApp.value != null) landingApp.value = null;
+  }
+
   /// Whether the signed-in account holds [app].
   bool hasApp(String app) => effectiveApps.contains(app);
 
@@ -527,10 +561,11 @@ class AppSettings {
   static const _highContrastKey = 'highContrast';
   static const _leftHandedKey = 'leftHanded';
   static const _photoPreviewCacheBytesKey = 'photoPreviewCacheBytes';
-  // The photo map's fields of a [_personalSettings] slot, never device-wide.
+  // The photo map's and landing app's fields of a [_personalSettings] slot, never device-wide.
   static const _photoMapEnabledKey = 'photoMapEnabled';
   static const _photoMapTilesKey = 'photoMapTiles';
   static const _photoMapCustomTileUrlKey = 'photoMapCustomTileUrl';
+  static const _landingAppKey = 'landingApp';
 
   /// Holds the chosen view's slug.
   static const _defaultCalendarViewKey = 'defaultCalendarView';
@@ -885,6 +920,10 @@ class AppSettings {
     final stripCamera = read(_removeDownloadCameraKey);
     final mapEnabled = slot?[_photoMapEnabledKey];
     final mapCustomUrl = slot?[_photoMapCustomTileUrlKey];
+    final storedLanding = sessionToken == null ? null : slot?[_landingAppKey];
+    landingApp.value = storedLanding is String && storedLanding.isNotEmpty
+        ? storedLanding
+        : null;
     themeMode.value =
         ThemeMode.values.asNameMap()[read(_themeModeKey)] ?? ThemeMode.system;
     refreshInterval.value = interval is int ? interval : 15;
@@ -1295,6 +1334,7 @@ class AppSettings {
       _quarkThemeColor.value = null;
       _userThemeColor.value = null;
       clearApps();
+      clearLandingApp();
     }
     unawaited(_resolveThemeColor());
     _restorePersonalSettings();
