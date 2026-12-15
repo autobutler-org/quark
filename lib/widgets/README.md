@@ -359,6 +359,11 @@ lib/widgets/
       change_password_field.dart
                                 one of that dialog's password fields, with
                                 its show and hide toggle
+    connect_device_section.dart hosts ConnectDevicePanel around
+                                ConnectDeviceController (#3217): the Network
+                                tab's address, QR code, link and Quark ID,
+                                copied through the app's clipboard, absent
+                                on a Quark too old to say
     hostname_field.dart         the device name field and its Rename button;
                                 data in, callbacks out, app-side for now
                                 because it checks names with hostname_rules
@@ -660,7 +665,7 @@ under This device, over `ConnectionController`. Both wrap the package
 controllers, `AppSettings` and the clipboard. The page still loads everything and hands each
 tab its values and callbacks; the tabs stay app-side because they take the
 app's service models and host `HostManager`, `SessionsSection`,
-`HostnameSection`, `SshAccessSection`, `RestartQuarkSection` and
+`ConnectDeviceSection`, `HostnameSection`, `SshAccessSection`, `RestartQuarkSection` and
 `ResetQuarkSection`.
 
 ## Adding a widget

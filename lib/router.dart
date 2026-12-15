@@ -333,6 +333,12 @@ class AppRoutes {
   /// The query parameter on [displaySignIn], `1` when the screen asks to be
   /// unlocked rather than signed in (#4722).
   static const displayUnlockParam = 'unlock';
+
+  /// The pairing link Settings shows under Connect a device, as a QR code
+  /// and as a link (#3217): the Quark's home address with its ID in `id`. A
+  /// phone's camera opens it in the browser, which lands on the account's
+  /// landing page here, signing in first when needed.
+  static const connect = '/connect';
   static const terms = '/terms';
   static const plaintextEditor = '/edit';
 
@@ -1157,6 +1163,10 @@ final router = GoRouter(
     GoRoute(
       path: AppRoutes.requestAccount,
       builder: (context, state) => const RequestAccountPage(),
+    ),
+    GoRoute(
+      path: AppRoutes.connect,
+      redirect: (context, state) => destinationAfterSignIn(null),
     ),
     GoRoute(
       path: AppRoutes.displaySignIn,

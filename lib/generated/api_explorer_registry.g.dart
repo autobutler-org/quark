@@ -7861,6 +7861,71 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/identity',
+    inSwagger: true,
+    tags: ['identity'],
+    summary: 'Prove this is the Quark a client paired with',
+    description: 'Signs the caller\'s challenge with this Quark\'s server identity key, so a client that pinned the key can tell the real Quark from an impersonator at the same or a lookalike address (#3217). challenge is 16 to 64 random bytes as base64url without padding, fresh for every check. The answer holds the Quark\'s name, its Ed25519 publicKey as standard base64, its fingerprint (the first 80 bits of the key\'s SHA-256 as base32 in four groups of four separated by hyphens), and signature, the standard base64 Ed25519 signature over the bytes of "quark-server-identity-v1\\n" followed by the challenge. A client trusts publicKey only when it is the key it pinned or, while pairing, when its fingerprint is the one the pairing link named, and then verifies the signature with it. Needs no session and shares the per-IP sign-in rate limit. 503 when the Quark could not load its key.',
+    parameters: [
+      ApiParameter(
+        name: 'challenge',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: '16 to 64 random bytes as base64url without padding',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/system_IdentityResponse.json"],"format":"uri","readOnly":true,"type":"string"},"fingerprint":{"type":"string"},"name":{"type":"string"},"publicKey":{"type":"string"},"signature":{"type":"string"}},"required":["name","publicKey","fingerprint","signature"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '429',
+        description: 'Too Many Requests',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '503',
+        description: 'Service Unavailable',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/identity/connect',
+    inSwagger: true,
+    tags: ['identity'],
+    summary: 'Get how a device connects to this Quark',
+    description: 'What Settings shows under Connect a device (#3217): the Quark\'s fingerprint, homeAddress (its name on the local network, such as https://quark.local), and pairingLink, homeAddress followed by /connect?id= and the fingerprint, which Settings also shows as a QR code. The link holds only what a client needs to check it reached the real Quark: no session, key or code that signs anyone in. Open to any signed-in user. 503 when the Quark could not load its key.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/system_ConnectResponse.json"],"format":"uri","readOnly":true,"type":"string"},"fingerprint":{"type":"string"},"homeAddress":{"type":"string"},"pairingLink":{"type":"string"}},"required":["fingerprint","homeAddress","pairingLink"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '503',
+        description: 'Service Unavailable',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['IdentityService.getConnectInfo'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/jobs',
     inSwagger: true,
     tags: ['jobs'],
