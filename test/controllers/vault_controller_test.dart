@@ -470,6 +470,25 @@ void main() {
       expect(other.entries, isEmpty);
     });
 
+    test('an edit in the app keeps the match mode another client set '
+        '(#3207)', () async {
+      final c = await unlocked();
+      final id = await c.save(
+        const VaultItemData(
+          kind: VaultItemKind.entry,
+          name: 'GitHub',
+          url: 'https://github.com/login',
+          matchMode: VaultMatchMode.startsWith,
+        ),
+      );
+
+      await c.saveDraft(c.draftOf(id), id: id);
+
+      expect(c.itemById(id)!.data.matchMode, VaultMatchMode.startsWith);
+      final fresh = await c.saveDraft(const VaultEntryDraft(name: 'New'));
+      expect(c.itemById(fresh)!.data.matchMode, VaultMatchMode.baseDomain);
+    });
+
     test('search, folder filtering and URL matching run in memory', () async {
       final c = await unlocked();
       final work = await c.save(const VaultItemData.folder('Work'));
