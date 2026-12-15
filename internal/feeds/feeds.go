@@ -83,6 +83,7 @@ type Feed struct {
 	LastError           string     `json:"lastError"`
 	ConsecutiveFailures int64      `json:"consecutiveFailures"`
 	Failing             bool       `json:"failing"`
+	UnreadCount         int64      `json:"unreadCount"`
 	CreatedAt           time.Time  `json:"createdAt"`
 	UpdatedAt           time.Time  `json:"updatedAt"`
 }
@@ -182,9 +183,22 @@ func List(params ListParams) (ListResult, error) {
 	if err != nil {
 		return ListResult{}, scrubStore(err)
 	}
+	unreadByFeed := map[int64]int64{}
+	if len(rows) > 0 {
+		counts, countErr := params.Queries.CountUnreadByFeedForUser(params.Ctx, params.UserID)
+		if countErr != nil {
+			return ListResult{}, scrubStore(countErr)
+		}
+		unreadByFeed = make(map[int64]int64, len(counts))
+		for _, c := range counts {
+			unreadByFeed[c.FeedID] = c.UnreadCount
+		}
+	}
 	feeds := make([]Feed, 0, len(rows))
 	for _, row := range rows {
-		feeds = append(feeds, fromRow(row))
+		feed := fromRow(row)
+		feed.UnreadCount = unreadByFeed[row.ID]
+		feeds = append(feeds, feed)
 	}
 	return ListResult{Feeds: feeds}, nil
 }
@@ -208,7 +222,16 @@ func Get(params GetParams) (GetResult, error) {
 	if err != nil {
 		return GetResult{}, notFound(err)
 	}
-	return GetResult{Feed: fromRow(row)}, nil
+	feed := fromRow(row)
+	unread, err := params.Queries.CountUnreadForFeed(params.Ctx, db.CountUnreadForFeedParams{
+		UserID: params.UserID,
+		FeedID: row.ID,
+	})
+	if err != nil {
+		return GetResult{}, scrubStore(err)
+	}
+	feed.UnreadCount = unread
+	return GetResult{Feed: feed}, nil
 }
 
 // UpdateParams renames a subscription or moves it to a folder. A nil Name or
@@ -264,7 +287,16 @@ func Update(params UpdateParams) (Feed,
 
 			notFound(err)
 	}
-	return fromRow(updated), nil
+	feed := fromRow(updated)
+	unread, err := params.Queries.CountUnreadForFeed(params.Ctx, db.CountUnreadForFeedParams{
+		UserID: params.UserID,
+		FeedID: updated.ID,
+	})
+	if err != nil {
+		return Feed{}, scrubStore(err)
+	}
+	feed.UnreadCount = unread
+	return feed, nil
 }
 
 // DeleteParams names the subscription to remove.

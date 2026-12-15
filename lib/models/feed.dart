@@ -1,0 +1,602 @@
+import 'package:flutter/foundation.dart';
+
+/// A subscribed RSS/Atom/JSON feed returned by `/api/v0/feeds` (#3714, #3719).
+class FeedSubscription {
+  /// Builds a subscription model.
+  const FeedSubscription({
+    required this.id,
+    required this.url,
+    this.title = '',
+    this.name = '',
+    this.siteLink = '',
+    this.icon = '',
+    this.folder = '',
+    this.etag = '',
+    this.lastModified = '',
+    this.lastFetchedAt,
+    this.nextFetchAt,
+    this.lastError = '',
+    this.consecutiveFailures = 0,
+    this.failing = false,
+    this.unreadCount = 0,
+    this.createdAt,
+    this.updatedAt,
+  });
+
+  final int id;
+  final String url;
+  final String title;
+  final String name;
+  final String siteLink;
+  final String icon;
+  final String folder;
+  final String etag;
+  final String lastModified;
+  final DateTime? lastFetchedAt;
+  final DateTime? nextFetchAt;
+  final String lastError;
+  final int consecutiveFailures;
+  final bool failing;
+  final int unreadCount;
+  final DateTime? createdAt;
+  final DateTime? updatedAt;
+
+  /// Label chosen by the account, falling back to publisher title or URL.
+  String get displayTitle =>
+      name.isNotEmpty ? name : (title.isNotEmpty ? title : url);
+
+  /// Parses a subscription from the backend JSON shape.
+  factory FeedSubscription.fromJson(Map<String, dynamic> json) =>
+      FeedSubscription(
+        id: (json['id'] as num?)?.toInt() ?? 0,
+        url: json['url'] as String? ?? '',
+        title: json['title'] as String? ?? '',
+        name: json['name'] as String? ?? '',
+        siteLink: json['siteLink'] as String? ?? '',
+        icon: json['icon'] as String? ?? '',
+        folder: json['folder'] as String? ?? '',
+        etag: json['etag'] as String? ?? '',
+        lastModified: json['lastModified'] as String? ?? '',
+        lastFetchedAt: _parseNullableDateTime(json['lastFetchedAt']),
+        nextFetchAt: _parseNullableDateTime(json['nextFetchAt']),
+        lastError: json['lastError'] as String? ?? '',
+        consecutiveFailures:
+            (json['consecutiveFailures'] as num?)?.toInt() ?? 0,
+        failing: json['failing'] as bool? ?? false,
+        unreadCount: (json['unreadCount'] as num?)?.toInt() ?? 0,
+        createdAt: _parseNullableDateTime(json['createdAt']),
+        updatedAt: _parseNullableDateTime(json['updatedAt']),
+      );
+
+  /// Serializes this subscription to JSON.
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'url': url,
+    'title': title,
+    'name': name,
+    'siteLink': siteLink,
+    'icon': icon,
+    'folder': folder,
+    'etag': etag,
+    'lastModified': lastModified,
+    'lastFetchedAt': lastFetchedAt?.toUtc().toIso8601String(),
+    'nextFetchAt': nextFetchAt?.toUtc().toIso8601String(),
+    'lastError': lastError,
+    'consecutiveFailures': consecutiveFailures,
+    'failing': failing,
+    'unreadCount': unreadCount,
+    if (createdAt != null) 'createdAt': createdAt!.toUtc().toIso8601String(),
+    if (updatedAt != null) 'updatedAt': updatedAt!.toUtc().toIso8601String(),
+  };
+
+  /// Returns a copy with updated fields.
+  FeedSubscription copyWith({String? name, String? folder, int? unreadCount}) =>
+      FeedSubscription(
+        id: id,
+        url: url,
+        title: title,
+        name: name ?? this.name,
+        siteLink: siteLink,
+        icon: icon,
+        folder: folder ?? this.folder,
+        etag: etag,
+        lastModified: lastModified,
+        lastFetchedAt: lastFetchedAt,
+        nextFetchAt: nextFetchAt,
+        lastError: lastError,
+        consecutiveFailures: consecutiveFailures,
+        failing: failing,
+        unreadCount: unreadCount ?? this.unreadCount,
+        createdAt: createdAt,
+        updatedAt: updatedAt,
+      );
+}
+
+/// A feed link discovered on a site page when subscribing with `discover: true`.
+class FeedCandidate {
+  /// Builds a candidate feed link.
+  const FeedCandidate({required this.url, this.title = '', this.type = ''});
+
+  final String url;
+  final String title;
+  final String type;
+
+  /// Parses a candidate from JSON.
+  factory FeedCandidate.fromJson(Map<String, dynamic> json) => FeedCandidate(
+    url: json['url'] as String? ?? '',
+    title: json['title'] as String? ?? '',
+    type: json['type'] as String? ?? '',
+  );
+
+  /// Serializes this candidate to JSON.
+  Map<String, dynamic> toJson() => {'url': url, 'title': title, 'type': type};
+}
+
+/// Sync result for a single feed subscription.
+class FeedSyncSummary {
+  /// Builds a single-feed sync summary.
+  const FeedSyncSummary({
+    required this.feedId,
+    this.newEntries = 0,
+    this.firstSync = false,
+    this.notModified = false,
+    this.failed = false,
+    this.failing = false,
+  });
+
+  final int feedId;
+  final int newEntries;
+  final bool firstSync;
+  final bool notModified;
+  final bool failed;
+  final bool failing;
+
+  /// Parses a single-feed sync summary from JSON.
+  factory FeedSyncSummary.fromJson(Map<String, dynamic> json) =>
+      FeedSyncSummary(
+        feedId: (json['feedId'] as num?)?.toInt() ?? 0,
+        newEntries: (json['newEntries'] as num?)?.toInt() ?? 0,
+        firstSync: json['firstSync'] as bool? ?? false,
+        notModified: json['notModified'] as bool? ?? false,
+        failed: json['failed'] as bool? ?? false,
+        failing: json['failing'] as bool? ?? false,
+      );
+}
+
+/// Sync summary across all subscriptions owned by the caller.
+class FeedSyncRunSummary {
+  /// Builds a sync run summary.
+  const FeedSyncRunSummary({
+    required this.startedAt,
+    required this.finishedAt,
+    this.feedsPolled = 0,
+    this.notModified = 0,
+    this.newEntries = 0,
+    this.failures = 0,
+    this.feeds = const [],
+  });
+
+  final DateTime startedAt;
+  final DateTime finishedAt;
+  final int feedsPolled;
+  final int notModified;
+  final int newEntries;
+  final int failures;
+  final List<FeedSyncSummary> feeds;
+
+  /// Parses a sync run summary from JSON.
+  factory FeedSyncRunSummary.fromJson(Map<String, dynamic> json) =>
+      FeedSyncRunSummary(
+        startedAt: _parseRequiredDateTime(json['startedAt']),
+        finishedAt: _parseRequiredDateTime(json['finishedAt']),
+        feedsPolled: (json['feedsPolled'] as num?)?.toInt() ?? 0,
+        notModified: (json['notModified'] as num?)?.toInt() ?? 0,
+        newEntries: (json['newEntries'] as num?)?.toInt() ?? 0,
+        failures: (json['failures'] as num?)?.toInt() ?? 0,
+        feeds: (json['feeds'] as List? ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .map(FeedSyncSummary.fromJson)
+            .toList(growable: false),
+      );
+}
+
+/// Rewritten proxy image reference stored for a [FeedEntry].
+@immutable
+class FeedEntryImage {
+  /// Builds an entry image reference.
+  const FeedEntryImage({required this.imageKey});
+
+  final String imageKey;
+
+  /// Parses an entry image reference from JSON.
+  factory FeedEntryImage.fromJson(Map<String, dynamic> json) =>
+      FeedEntryImage(imageKey: json['imageKey'] as String? ?? '');
+
+  /// Serializes this image reference to JSON.
+  Map<String, dynamic> toJson() => {'imageKey': imageKey};
+
+  @override
+  bool operator ==(Object other) =>
+      other is FeedEntryImage && other.imageKey == imageKey;
+
+  @override
+  int get hashCode => imageKey.hashCode;
+}
+
+/// A stored feed article entry paired with the account's read/starred state.
+@immutable
+class FeedEntry {
+  /// Builds a feed entry model.
+  const FeedEntry({
+    required this.id,
+    required this.feedId,
+    required this.guid,
+    this.url = '',
+    this.title = '',
+    this.author = '',
+    this.publishedAt,
+    required this.fetchedAt,
+    this.content = '',
+    this.read = false,
+    this.readAt,
+    this.starred = false,
+    this.images = const [],
+  });
+
+  final int id;
+  final int feedId;
+  final String guid;
+  final String url;
+  final String title;
+  final String author;
+  final DateTime? publishedAt;
+  final DateTime fetchedAt;
+  final String content;
+  final bool read;
+  final DateTime? readAt;
+  final bool starred;
+  final List<FeedEntryImage> images;
+
+  /// Effective entry timestamp used for ordering and `before` filtering.
+  DateTime get effectiveTimestamp => publishedAt ?? fetchedAt;
+
+  /// Parses a feed entry from JSON.
+  factory FeedEntry.fromJson(Map<String, dynamic> json) {
+    final readAt = _parseNullableDateTime(json['readAt']);
+    return FeedEntry(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      feedId: (json['feedId'] as num?)?.toInt() ?? 0,
+      guid: json['guid'] as String? ?? '',
+      url: json['url'] as String? ?? '',
+      title: json['title'] as String? ?? '',
+      author: json['author'] as String? ?? '',
+      publishedAt: _parseNullableDateTime(json['publishedAt']),
+      fetchedAt: _parseRequiredDateTime(json['fetchedAt']),
+      content: json['content'] as String? ?? '',
+      read: json['read'] as bool? ?? (readAt != null),
+      readAt: readAt,
+      starred: json['starred'] as bool? ?? false,
+      images: (json['images'] as List? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(FeedEntryImage.fromJson)
+          .toList(growable: false),
+    );
+  }
+
+  /// Serializes this entry to JSON.
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'feedId': feedId,
+    'guid': guid,
+    'url': url,
+    'title': title,
+    'author': author,
+    'publishedAt': publishedAt?.toUtc().toIso8601String(),
+    'fetchedAt': fetchedAt.toUtc().toIso8601String(),
+    'content': content,
+    'read': read,
+    'readAt': readAt?.toUtc().toIso8601String(),
+    'starred': starred,
+    if (images.isNotEmpty) 'images': [for (final img in images) img.toJson()],
+  };
+
+  /// Returns a copy with updated read/starred fields.
+  FeedEntry copyWith({
+    bool? read,
+    DateTime? readAt,
+    bool clearReadAt = false,
+    bool? starred,
+    List<FeedEntryImage>? images,
+  }) => FeedEntry(
+    id: id,
+    feedId: feedId,
+    guid: guid,
+    url: url,
+    title: title,
+    author: author,
+    publishedAt: publishedAt,
+    fetchedAt: fetchedAt,
+    content: content,
+    read: read ?? this.read,
+    readAt: clearReadAt ? null : (readAt ?? this.readAt),
+    starred: starred ?? this.starred,
+    images: images ?? this.images,
+  );
+}
+
+/// Per-account read/starred state for a single entry.
+@immutable
+class FeedEntryState {
+  /// Builds an entry state model.
+  const FeedEntryState({
+    required this.entryId,
+    required this.feedId,
+    required this.read,
+    this.readAt,
+    required this.starred,
+    required this.updatedAt,
+  });
+
+  final int entryId;
+  final int feedId;
+  final bool read;
+  final DateTime? readAt;
+  final bool starred;
+  final DateTime updatedAt;
+
+  /// Parses an entry state from JSON.
+  factory FeedEntryState.fromJson(Map<String, dynamic> json) {
+    final readAt = _parseNullableDateTime(json['readAt']);
+    return FeedEntryState(
+      entryId: (json['entryId'] as num?)?.toInt() ?? 0,
+      feedId: (json['feedId'] as num?)?.toInt() ?? 0,
+      read: json['read'] as bool? ?? (readAt != null),
+      readAt: readAt,
+      starred: json['starred'] as bool? ?? false,
+      updatedAt: _parseRequiredDateTime(json['updatedAt']),
+    );
+  }
+
+  /// Serializes this entry state to JSON.
+  Map<String, dynamic> toJson() => {
+    'entryId': entryId,
+    'feedId': feedId,
+    'read': read,
+    'readAt': readAt?.toUtc().toIso8601String(),
+    'starred': starred,
+    'updatedAt': updatedAt.toUtc().toIso8601String(),
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is FeedEntryState &&
+      other.entryId == entryId &&
+      other.feedId == feedId &&
+      other.read == read &&
+      other.readAt == readAt &&
+      other.starred == starred &&
+      other.updatedAt == updatedAt;
+
+  @override
+  int get hashCode =>
+      Object.hash(entryId, feedId, read, readAt, starred, updatedAt);
+}
+
+/// Paginated response from `GET /api/v0/feeds/entries`.
+class FeedEntryListResult {
+  /// Builds a paginated entry list response.
+  const FeedEntryListResult({
+    required this.entries,
+    required this.total,
+    required this.limit,
+    required this.offset,
+  });
+
+  final List<FeedEntry> entries;
+  final int total;
+  final int limit;
+  final int offset;
+
+  /// Parses an entry list response from JSON.
+  factory FeedEntryListResult.fromJson(Map<String, dynamic> json) =>
+      FeedEntryListResult(
+        entries: (json['entries'] as List? ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .map(FeedEntry.fromJson)
+            .toList(growable: false),
+        total: (json['total'] as num?)?.toInt() ?? 0,
+        limit: (json['limit'] as num?)?.toInt() ?? 0,
+        offset: (json['offset'] as num?)?.toInt() ?? 0,
+      );
+}
+
+/// Queued offline read/starred operation for reconciliation (#3719).
+@immutable
+class FeedStateOp {
+  /// Builds an offline state operation.
+  const FeedStateOp({required this.entryId, this.read, this.starred});
+
+  final int entryId;
+  final bool? read;
+  final bool? starred;
+
+  /// Merges [other] into this operation using #3719's conflict rule:
+  /// read wins over unread, and starred wins over unstarred.
+  FeedStateOp merge(FeedStateOp other) {
+    assert(other.entryId == entryId);
+    return FeedStateOp(
+      entryId: entryId,
+      read: _mergeWinningFlag(read, other.read),
+      starred: _mergeWinningFlag(starred, other.starred),
+    );
+  }
+
+  static bool? _mergeWinningFlag(bool? a, bool? b) {
+    if (a == true || b == true) return true;
+    return a ?? b;
+  }
+
+  /// Parses an operation from JSON.
+  factory FeedStateOp.fromJson(Map<String, dynamic> json) => FeedStateOp(
+    entryId: (json['entryId'] as num?)?.toInt() ?? 0,
+    read: json['read'] as bool?,
+    starred: json['starred'] as bool?,
+  );
+
+  /// Serializes this operation to JSON.
+  Map<String, dynamic> toJson() => {
+    'entryId': entryId,
+    'read': ?read,
+    'starred': ?starred,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is FeedStateOp &&
+      other.entryId == entryId &&
+      other.read == read &&
+      other.starred == starred;
+
+  @override
+  int get hashCode => Object.hash(entryId, read, starred);
+}
+
+/// Queued offline bulk mark-all-read operation (#3719).
+@immutable
+class FeedMarkAllReadOp {
+  /// Builds a mark-all-read operation.
+  const FeedMarkAllReadOp({this.feedId, this.folder, this.before});
+
+  final int? feedId;
+  final String? folder;
+  final DateTime? before;
+
+  /// Parses a mark-all-read operation from JSON.
+  factory FeedMarkAllReadOp.fromJson(Map<String, dynamic> json) =>
+      FeedMarkAllReadOp(
+        feedId: (json['feedId'] as num?)?.toInt(),
+        folder: json['folder'] as String?,
+        before: _parseNullableDateTime(json['before']),
+      );
+
+  /// Serializes this operation to JSON.
+  Map<String, dynamic> toJson() => {
+    'feedId': ?feedId,
+    'folder': ?folder,
+    if (before != null) 'before': before!.toUtc().toIso8601String(),
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is FeedMarkAllReadOp &&
+      other.feedId == feedId &&
+      other.folder == folder &&
+      other.before == before;
+
+  @override
+  int get hashCode => Object.hash(feedId, folder, before);
+}
+
+/// Result returned by `POST /api/v0/feeds/entries/state/reconcile`.
+class FeedReconcileResult {
+  /// Builds a reconciliation result.
+  const FeedReconcileResult({required this.states, required this.changed});
+
+  final List<FeedEntryState> states;
+  final int changed;
+
+  /// Parses a reconciliation result from JSON.
+  factory FeedReconcileResult.fromJson(Map<String, dynamic> json) =>
+      FeedReconcileResult(
+        states: (json['states'] as List? ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .map(FeedEntryState.fromJson)
+            .toList(growable: false),
+        changed: (json['changed'] as num?)?.toInt() ?? 0,
+      );
+}
+
+/// Single entry change inside a `feed_state_changed` event.
+@immutable
+class FeedEntryStateChange {
+  /// Builds an entry state change payload.
+  const FeedEntryStateChange({
+    required this.feedId,
+    required this.entryId,
+    required this.read,
+    required this.starred,
+  });
+
+  final int feedId;
+  final int entryId;
+  final bool read;
+  final bool starred;
+
+  /// Parses an entry state change payload from JSON.
+  factory FeedEntryStateChange.fromJson(Map<String, dynamic> json) =>
+      FeedEntryStateChange(
+        feedId: (json['feedId'] as num?)?.toInt() ?? 0,
+        entryId: (json['entryId'] as num?)?.toInt() ?? 0,
+        read: json['read'] as bool? ?? false,
+        starred: json['starred'] as bool? ?? false,
+      );
+}
+
+/// Decoded payload of a `feed_state_changed` real-time event (#3719).
+class FeedStateChangedEvent {
+  /// Builds a decoded `feed_state_changed` payload.
+  const FeedStateChangedEvent({
+    this.entries = const [],
+    this.markAllRead = false,
+    this.feedId,
+    this.folder,
+    this.before,
+    this.markedCount = 0,
+    this.unreadCounts = const {},
+  });
+
+  final List<FeedEntryStateChange> entries;
+  final bool markAllRead;
+  final int? feedId;
+  final String? folder;
+  final DateTime? before;
+  final int markedCount;
+  final Map<int, int> unreadCounts;
+
+  /// Parses a `feed_state_changed` payload from JSON.
+  factory FeedStateChangedEvent.fromJson(Map<String, dynamic> json) {
+    final rawCounts = json['unreadCounts'];
+    final counts = <int, int>{};
+    if (rawCounts is Map) {
+      for (final entry in rawCounts.entries) {
+        final id = int.tryParse('${entry.key}');
+        final value = (entry.value as num?)?.toInt();
+        if (id != null && value != null) {
+          counts[id] = value;
+        }
+      }
+    }
+    final rawFeedId = (json['feedId'] as num?)?.toInt();
+    return FeedStateChangedEvent(
+      entries: (json['entries'] as List? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(FeedEntryStateChange.fromJson)
+          .toList(growable: false),
+      markAllRead: json['markAllRead'] as bool? ?? false,
+      feedId: rawFeedId != null && rawFeedId > 0 ? rawFeedId : null,
+      folder: json['folder'] as String?,
+      before: _parseNullableDateTime(json['before']),
+      markedCount: (json['markedCount'] as num?)?.toInt() ?? 0,
+      unreadCounts: Map<int, int>.unmodifiable(counts),
+    );
+  }
+}
+
+DateTime? _parseNullableDateTime(Object? raw) {
+  if (raw is! String || raw.isEmpty) return null;
+  return DateTime.tryParse(raw)?.toUtc();
+}
+
+DateTime _parseRequiredDateTime(Object? raw) =>
+    _parseNullableDateTime(raw) ??
+    DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);

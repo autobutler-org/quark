@@ -1,0 +1,261 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:quark/models/feed.dart';
+import 'package:quark/services/authenticated_service.dart';
+import 'package:quark/services/feeds_service.dart';
+import 'package:quark/utils/error_text.dart';
+
+const _feedJson = {
+  'id': 7,
+  'url': 'https://feeds.example/rss.xml',
+  'title': 'Example',
+  'name': 'Daily',
+  'siteLink': 'https://feeds.example/',
+  'icon': '',
+  'folder': 'News',
+  'etag': '',
+  'lastModified': '',
+  'lastFetchedAt': null,
+  'nextFetchAt': null,
+  'lastError': '',
+  'consecutiveFailures': 0,
+  'failing': false,
+  'unreadCount': 4,
+  'createdAt': '2026-06-15T00:00:00Z',
+  'updatedAt': '2026-06-15T00:00:00Z',
+};
+
+const _entryJson = {
+  'id': 11,
+  'feedId': 7,
+  'guid': 'e-11',
+  'url': 'https://feeds.example/11',
+  'title': 'Post 11',
+  'author': 'Bob',
+  'publishedAt': '2026-06-15T08:00:00Z',
+  'fetchedAt': '2026-06-15T09:00:00Z',
+  'content': '<p>Body</p>',
+  'read': false,
+  'readAt': null,
+  'starred': true,
+  'images': [
+    {'imageKey': 'img-1'},
+  ],
+};
+
+const _stateJson = {
+  'entryId': 11,
+  'feedId': 7,
+  'read': true,
+  'readAt': '2026-06-15T10:00:00Z',
+  'starred': true,
+  'updatedAt': '2026-06-15T10:00:00Z',
+};
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late List<http.Request> requests;
+
+  void mockRespond(int status, [Object? body]) {
+    resetSharedHttpClient();
+    sharedHttpClientFactory = () => MockClient((request) async {
+      requests.add(request);
+      return http.Response(body == null ? '' : jsonEncode(body), status);
+    });
+  }
+
+  setUp(() {
+    requests = [];
+  });
+
+  tearDown(() {
+    resetSharedHttpClient();
+    sharedHttpClientFactory = buildLocalTrustHttpClient;
+  });
+
+  test('lists, gets, adds, updates, deletes, and syncs feeds', () async {
+    mockRespond(200, [_feedJson]);
+    final feeds = await FeedsService.listFeeds();
+    expect(requests.single.method, 'GET');
+    expect(requests.single.url.path, '/api/v0/feeds');
+    expect(feeds.single.unreadCount, 4);
+
+    mockRespond(201, _feedJson);
+    final created = await FeedsService.addFeed(
+      url: 'https://feeds.example/rss.xml',
+      name: 'Daily',
+      folder: 'News',
+    );
+    expect(requests.last.method, 'POST');
+    expect(created.id, 7);
+
+    mockRespond(200, _feedJson);
+    final fetched = await FeedsService.getFeed(7);
+    expect(requests.last.url.path, '/api/v0/feeds/7');
+    expect(fetched.unreadCount, 4);
+
+    mockRespond(200, _feedJson);
+    await FeedsService.updateFeed(7, name: 'Updated', folder: '');
+    expect(requests.last.method, 'PATCH');
+    expect(jsonDecode(requests.last.body), {'name': 'Updated', 'folder': ''});
+
+    mockRespond(204);
+    await FeedsService.deleteFeed(7);
+    expect(requests.last.method, 'DELETE');
+    expect(requests.last.url.path, '/api/v0/feeds/7');
+
+    mockRespond(200, {
+      'startedAt': '2026-06-15T10:00:00Z',
+      'finishedAt': '2026-06-15T10:00:01Z',
+      'feedsPolled': 1,
+      'notModified': 0,
+      'newEntries': 2,
+      'failures': 0,
+      'feeds': [
+        {
+          'feedId': 7,
+          'newEntries': 2,
+          'firstSync': false,
+          'notModified': false,
+          'failed': false,
+          'failing': false,
+        },
+      ],
+    });
+    final run = await FeedsService.syncAllFeeds();
+    expect(requests.last.url.path, '/api/v0/feeds/sync');
+    expect(run.newEntries, 2);
+
+    mockRespond(200, {
+      'feedId': 7,
+      'newEntries': 1,
+      'firstSync': false,
+      'notModified': false,
+      'failed': false,
+      'failing': false,
+    });
+    final oneSync = await FeedsService.syncFeed(7);
+    expect(requests.last.url.path, '/api/v0/feeds/7/sync');
+    expect(oneSync.newEntries, 1);
+  });
+
+  test(
+    'throws FeedCandidatesException when discovery returns 409 candidates',
+    () async {
+      mockRespond(409, {
+        'error': 'that page offers several feeds',
+        'candidates': [
+          {'url': 'https://feeds.example/1.xml', 'title': 'One', 'type': 'rss'},
+        ],
+      });
+
+      await expectLater(
+        FeedsService.addFeed(url: 'https://feeds.example', discover: true),
+        throwsA(
+          isA<FeedCandidatesException>().having(
+            (e) => e.candidates.single.url,
+            'candidate url',
+            'https://feeds.example/1.xml',
+          ),
+        ),
+      );
+    },
+  );
+
+  test(
+    'lists entries with filters, gets entry, updates state, reconciles, and marks read',
+    () async {
+      mockRespond(200, {
+        'entries': [_entryJson],
+        'total': 1,
+        'limit': 25,
+        'offset': 5,
+      });
+      final listResult = await FeedsService.listEntries(
+        feedId: 7,
+        folder: '',
+        unreadOnly: true,
+        starredOnly: true,
+        limit: 25,
+        offset: 5,
+      );
+      expect(requests.last.url.path, '/api/v0/feeds/entries');
+      expect(requests.last.url.queryParameters, {
+        'feedId': '7',
+        'folder': '',
+        'unreadOnly': 'true',
+        'starredOnly': 'true',
+        'limit': '25',
+        'offset': '5',
+      });
+      expect(listResult.entries.single.images.single.imageKey, 'img-1');
+
+      mockRespond(200, _entryJson);
+      final detail = await FeedsService.getEntry(11);
+      expect(requests.last.url.path, '/api/v0/feeds/entries/11');
+      expect(detail.starred, isTrue);
+
+      mockRespond(200, _stateJson);
+      final updated = await FeedsService.updateEntryState(11, read: true);
+      expect(requests.last.method, 'PATCH');
+      expect(requests.last.url.path, '/api/v0/feeds/entries/11/state');
+      expect(jsonDecode(requests.last.body), {'read': true});
+      expect(updated.read, isTrue);
+
+      mockRespond(200, {
+        'changed': 1,
+        'states': [_stateJson],
+      });
+      final reconciled = await FeedsService.reconcileEntryStates(const [
+        FeedStateOp(entryId: 11, read: true, starred: false),
+      ]);
+      expect(requests.last.method, 'POST');
+      expect(requests.last.url.path, '/api/v0/feeds/entries/state/reconcile');
+      expect(jsonDecode(requests.last.body), {
+        'items': [
+          {'entryId': 11, 'read': true, 'starred': false},
+        ],
+      });
+      expect(reconciled.changed, 1);
+
+      mockRespond(200, {'markedCount': 42});
+      final before = DateTime.utc(2026, 6, 15, 10, 0);
+      final marked = await FeedsService.markAllRead(
+        feedId: 7,
+        folder: 'News',
+        before: before,
+      );
+      expect(requests.last.method, 'POST');
+      expect(requests.last.url.path, '/api/v0/feeds/mark-read');
+      expect(jsonDecode(requests.last.body), {
+        'feedId': 7,
+        'folder': 'News',
+        'before': '2026-06-15T10:00:00.000Z',
+      });
+      expect(marked, 42);
+    },
+  );
+
+  test(
+    'maps 4xx server errors to MessageException and 5xx to ApiException',
+    () async {
+      mockRespond(404, {'error': 'feed entry not found'});
+      await expectLater(
+        FeedsService.getEntry(999),
+        throwsA(isA<MessageException>()),
+      );
+
+      mockRespond(500, {'error': 'internal failure'});
+      await expectLater(
+        FeedsService.listFeeds(),
+        throwsA(
+          isA<ApiException>().having((e) => e.statusCode, 'statusCode', 500),
+        ),
+      );
+    },
+  );
+}

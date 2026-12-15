@@ -11,6 +11,127 @@ import (
 	"time"
 )
 
+const countFeedEntriesForUser = `-- name: CountFeedEntriesForUser :one
+SELECT
+    CAST(COUNT(*) AS BIGINT) AS total
+FROM
+    feed_entries AS e
+INNER JOIN feeds AS f
+    ON f.id = e.feed_id
+LEFT JOIN feed_entry_states AS s
+    ON s.entry_id = e.id
+    AND s.user_id = $1
+WHERE
+    f.user_id = $1
+    AND (CAST($2 AS BIGINT) IS NULL OR e.feed_id = CAST($2 AS BIGINT))
+    AND (CAST($3 AS TEXT) IS NULL OR f.folder = CAST($3 AS TEXT))
+    AND (NOT CAST($4 AS BOOLEAN) OR s.read_at IS NULL)
+    AND (NOT CAST($5 AS BOOLEAN) OR COALESCE(s.starred, FALSE) = TRUE)
+`
+
+type CountFeedEntriesForUserParams struct {
+	UserID      int64
+	FeedID      sql.NullInt64
+	Folder      sql.NullString
+	UnreadOnly  bool
+	StarredOnly bool
+}
+
+// CountFeedEntriesForUser counts an account's entries matching the same filters
+// as ListFeedEntriesForUser.
+func (q *Queries) CountFeedEntriesForUser(ctx context.Context, arg CountFeedEntriesForUserParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countFeedEntriesForUser,
+		arg.UserID,
+		arg.FeedID,
+		arg.Folder,
+		arg.UnreadOnly,
+		arg.StarredOnly,
+	)
+	var total int64
+	err := row.Scan(&total)
+	return total, err
+}
+
+const countUnreadByFeedForUser = `-- name: CountUnreadByFeedForUser :many
+SELECT
+    e.feed_id,
+    CAST(COUNT(*) AS BIGINT) AS unread_count
+FROM
+    feed_entries AS e
+INNER JOIN feeds AS f
+    ON f.id = e.feed_id
+LEFT JOIN feed_entry_states AS s
+    ON s.entry_id = e.id
+    AND s.user_id = $1
+WHERE
+    f.user_id = $1
+    AND s.read_at IS NULL
+GROUP BY
+    e.feed_id
+ORDER BY
+    e.feed_id ASC
+`
+
+type CountUnreadByFeedForUserRow struct {
+	FeedID      int64
+	UnreadCount int64
+}
+
+// CountUnreadByFeedForUser returns each subscribed feed's unread entry count
+// for an account.
+func (q *Queries) CountUnreadByFeedForUser(ctx context.Context, userID int64) ([]CountUnreadByFeedForUserRow, error) {
+	rows, err := q.db.QueryContext(ctx, countUnreadByFeedForUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountUnreadByFeedForUserRow
+	for rows.Next() {
+		var i CountUnreadByFeedForUserRow
+		if err := rows.Scan(&i.FeedID, &i.UnreadCount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const countUnreadForFeed = `-- name: CountUnreadForFeed :one
+SELECT
+    CAST(COUNT(*) AS BIGINT) AS unread_count
+FROM
+    feed_entries AS e
+INNER JOIN feeds AS f
+    ON f.id = e.feed_id
+LEFT JOIN feed_entry_states AS s
+    ON s.entry_id = e.id
+    AND s.user_id = $1
+WHERE
+    f.id = $2
+    AND f.user_id = $1
+    AND s.read_at IS NULL
+`
+
+type CountUnreadForFeedParams struct {
+	UserID int64
+	FeedID int64
+}
+
+// CountUnreadForFeed returns the unread entry count for one subscription owned
+// by user_id.
+func (q *Queries) CountUnreadForFeed(ctx context.Context, arg CountUnreadForFeedParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countUnreadForFeed, arg.UserID, arg.FeedID)
+	var unread_count int64
+	err := row.Scan(&unread_count)
+	return unread_count, err
+}
+
 const createFeed = `-- name: CreateFeed :one
 INSERT INTO feeds (
     user_id,
@@ -168,6 +289,121 @@ func (q *Queries) GetFeed(ctx context.Context, arg GetFeedParams) (Feed, error) 
 		&i.UpdatedAt,
 		&i.NextFetchAt,
 		&i.Failing,
+	)
+	return i, err
+}
+
+const getFeedEntryForUser = `-- name: GetFeedEntryForUser :one
+SELECT
+    e.id,
+    e.feed_id,
+    e.guid,
+    e.url,
+    e.title,
+    e.author,
+    e.published_at,
+    e.fetched_at,
+    e.content,
+    e.content_hash,
+    s.read_at,
+    CAST(COALESCE(s.starred, FALSE) AS BOOLEAN) AS starred
+FROM
+    feed_entries AS e
+INNER JOIN feeds AS f
+    ON f.id = e.feed_id
+LEFT JOIN feed_entry_states AS s
+    ON s.entry_id = e.id
+    AND s.user_id = $1
+WHERE
+    e.id = $2
+    AND f.user_id = $1
+`
+
+type GetFeedEntryForUserParams struct {
+	UserID int64
+	ID     int64
+}
+
+type GetFeedEntryForUserRow struct {
+	ID          int64
+	FeedID      int64
+	Guid        string
+	Url         string
+	Title       string
+	Author      string
+	PublishedAt sql.NullTime
+	FetchedAt   time.Time
+	Content     string
+	ContentHash string
+	ReadAt      sql.NullTime
+	Starred     bool
+}
+
+// GetFeedEntryForUser returns one entry owned by user_id with its per-account
+// read/starred state.
+func (q *Queries) GetFeedEntryForUser(ctx context.Context, arg GetFeedEntryForUserParams) (GetFeedEntryForUserRow, error) {
+	row := q.db.QueryRowContext(ctx, getFeedEntryForUser, arg.UserID, arg.ID)
+	var i GetFeedEntryForUserRow
+	err := row.Scan(
+		&i.ID,
+		&i.FeedID,
+		&i.Guid,
+		&i.Url,
+		&i.Title,
+		&i.Author,
+		&i.PublishedAt,
+		&i.FetchedAt,
+		&i.Content,
+		&i.ContentHash,
+		&i.ReadAt,
+		&i.Starred,
+	)
+	return i, err
+}
+
+const getFeedEntryState = `-- name: GetFeedEntryState :one
+SELECT
+    e.id AS entry_id,
+    e.feed_id,
+    s.read_at,
+    CAST(COALESCE(s.starred, FALSE) AS BOOLEAN) AS starred,
+    s.updated_at
+FROM
+    feed_entries AS e
+INNER JOIN feeds AS f
+    ON f.id = e.feed_id
+LEFT JOIN feed_entry_states AS s
+    ON s.entry_id = e.id
+    AND s.user_id = $1
+WHERE
+    e.id = $2
+    AND f.user_id = $1
+`
+
+type GetFeedEntryStateParams struct {
+	UserID  int64
+	EntryID int64
+}
+
+type GetFeedEntryStateRow struct {
+	EntryID   int64
+	FeedID    int64
+	ReadAt    sql.NullTime
+	Starred   bool
+	UpdatedAt sql.NullTime
+}
+
+// GetFeedEntryState returns the current per-account read/starred state for an
+// owned entry, returning sql.ErrNoRows when the entry is missing or unowned.
+func (q *Queries) GetFeedEntryState(ctx context.Context, arg GetFeedEntryStateParams) (GetFeedEntryStateRow, error) {
+	row := q.db.QueryRowContext(ctx, getFeedEntryState, arg.UserID, arg.EntryID)
+	var i GetFeedEntryStateRow
+	err := row.Scan(
+		&i.EntryID,
+		&i.FeedID,
+		&i.ReadAt,
+		&i.Starred,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
@@ -359,6 +595,113 @@ func (q *Queries) ListFeedEntries(ctx context.Context, feedID int64) ([]FeedEntr
 	return items, nil
 }
 
+const listFeedEntriesForUser = `-- name: ListFeedEntriesForUser :many
+SELECT
+    e.id,
+    e.feed_id,
+    e.guid,
+    e.url,
+    e.title,
+    e.author,
+    e.published_at,
+    e.fetched_at,
+    e.content,
+    e.content_hash,
+    s.read_at,
+    CAST(COALESCE(s.starred, FALSE) AS BOOLEAN) AS starred
+FROM
+    feed_entries AS e
+INNER JOIN feeds AS f
+    ON f.id = e.feed_id
+LEFT JOIN feed_entry_states AS s
+    ON s.entry_id = e.id
+    AND s.user_id = $1
+WHERE
+    f.user_id = $1
+    AND (CAST($2 AS BIGINT) IS NULL OR e.feed_id = CAST($2 AS BIGINT))
+    AND (CAST($3 AS TEXT) IS NULL OR f.folder = CAST($3 AS TEXT))
+    AND (NOT CAST($4 AS BOOLEAN) OR s.read_at IS NULL)
+    AND (NOT CAST($5 AS BOOLEAN) OR COALESCE(s.starred, FALSE) = TRUE)
+ORDER BY
+    COALESCE(e.published_at, e.fetched_at) DESC,
+    e.id DESC
+LIMIT
+    CAST($7 AS BIGINT)
+OFFSET
+    CAST($6 AS BIGINT)
+`
+
+type ListFeedEntriesForUserParams struct {
+	UserID      int64
+	FeedID      sql.NullInt64
+	Folder      sql.NullString
+	UnreadOnly  bool
+	StarredOnly bool
+	Offset      int64
+	Limit       int64
+}
+
+type ListFeedEntriesForUserRow struct {
+	ID          int64
+	FeedID      int64
+	Guid        string
+	Url         string
+	Title       string
+	Author      string
+	PublishedAt sql.NullTime
+	FetchedAt   time.Time
+	Content     string
+	ContentHash string
+	ReadAt      sql.NullTime
+	Starred     bool
+}
+
+// ListFeedEntriesForUser returns an account's feed entries with per-account
+// read/starred state, ordered newest-first.
+func (q *Queries) ListFeedEntriesForUser(ctx context.Context, arg ListFeedEntriesForUserParams) ([]ListFeedEntriesForUserRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFeedEntriesForUser,
+		arg.UserID,
+		arg.FeedID,
+		arg.Folder,
+		arg.UnreadOnly,
+		arg.StarredOnly,
+		arg.Offset,
+		arg.Limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListFeedEntriesForUserRow
+	for rows.Next() {
+		var i ListFeedEntriesForUserRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.FeedID,
+			&i.Guid,
+			&i.Url,
+			&i.Title,
+			&i.Author,
+			&i.PublishedAt,
+			&i.FetchedAt,
+			&i.Content,
+			&i.ContentHash,
+			&i.ReadAt,
+			&i.Starred,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFeedEntryImages = `-- name: ListFeedEntryImages :many
 SELECT
     id, entry_id, image_key, original_url
@@ -458,6 +801,68 @@ func (q *Queries) ListFeeds(ctx context.Context, userID int64) ([]Feed, error) {
 	return items, nil
 }
 
+const markAllFeedEntriesRead = `-- name: MarkAllFeedEntriesRead :execrows
+INSERT INTO feed_entry_states (
+    user_id,
+    entry_id,
+    read_at,
+    starred,
+    updated_at
+)
+SELECT
+    $1,
+    e.id,
+    CAST($2 AS TIMESTAMPTZ),
+    FALSE,
+    CURRENT_TIMESTAMP
+FROM
+    feed_entries AS e
+INNER JOIN feeds AS f
+    ON f.id = e.feed_id
+LEFT JOIN feed_entry_states AS s
+    ON s.entry_id = e.id
+    AND s.user_id = $1
+WHERE
+    f.user_id = $1
+    AND s.read_at IS NULL
+    AND (CAST($3 AS BIGINT) IS NULL OR e.feed_id = CAST($3 AS BIGINT))
+    AND (CAST($4 AS TEXT) IS NULL OR f.folder = CAST($4 AS TEXT))
+    AND (CAST($5 AS TIMESTAMPTZ) IS NULL OR COALESCE(e.published_at, e.fetched_at) <= CAST($5 AS TIMESTAMPTZ))
+ON CONFLICT (user_id, entry_id) DO UPDATE
+SET
+    read_at = COALESCE(feed_entry_states.read_at, EXCLUDED.read_at),
+    updated_at = CASE
+        WHEN feed_entry_states.read_at IS NULL THEN CURRENT_TIMESTAMP
+        ELSE feed_entry_states.updated_at
+    END
+WHERE
+    feed_entry_states.read_at IS NULL
+`
+
+type MarkAllFeedEntriesReadParams struct {
+	UserID int64
+	ReadAt time.Time
+	FeedID sql.NullInt64
+	Folder sql.NullString
+	Before sql.NullTime
+}
+
+// MarkAllFeedEntriesRead marks matching unread entries read in a single
+// statement while preserving existing starred flags and read_at timestamps.
+func (q *Queries) MarkAllFeedEntriesRead(ctx context.Context, arg MarkAllFeedEntriesReadParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, markAllFeedEntriesRead,
+		arg.UserID,
+		arg.ReadAt,
+		arg.FeedID,
+		arg.Folder,
+		arg.Before,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const pruneFeedEntriesByAge = `-- name: PruneFeedEntriesByAge :execrows
 DELETE FROM feed_entries
 WHERE
@@ -529,6 +934,73 @@ func (q *Queries) PruneFeedEntriesByCap(ctx context.Context, arg PruneFeedEntrie
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const reconcileFeedEntryState = `-- name: ReconcileFeedEntryState :one
+INSERT INTO feed_entry_states (
+    user_id,
+    entry_id,
+    read_at,
+    starred,
+    updated_at
+)
+SELECT
+    $1,
+    e.id,
+    CAST($2 AS TIMESTAMPTZ),
+    CAST($3 AS BOOLEAN),
+    CURRENT_TIMESTAMP
+FROM
+    feed_entries AS e
+INNER JOIN feeds AS f
+    ON f.id = e.feed_id
+WHERE
+    e.id = $4
+    AND f.user_id = $1
+ON CONFLICT (user_id, entry_id) DO UPDATE
+SET
+    read_at = COALESCE(feed_entry_states.read_at, EXCLUDED.read_at),
+    starred = feed_entry_states.starred OR EXCLUDED.starred,
+    updated_at = CASE
+        WHEN (feed_entry_states.read_at IS NULL AND EXCLUDED.read_at IS NOT NULL)
+            OR (NOT feed_entry_states.starred AND EXCLUDED.starred)
+        THEN CURRENT_TIMESTAMP
+        ELSE feed_entry_states.updated_at
+    END
+RETURNING
+    user_id,
+    entry_id,
+    read_at,
+    starred,
+    updated_at
+`
+
+type ReconcileFeedEntryStateParams struct {
+	UserID  int64
+	ReadAt  sql.NullTime
+	Starred bool
+	EntryID int64
+}
+
+// ReconcileFeedEntryState merges an offline entry state update using #3719's
+// conflict rule (read wins over unread; starred wins over unstarred). Returns
+// sql.ErrNoRows when the entry does not exist or is not owned by user_id.
+func (q *Queries) ReconcileFeedEntryState(ctx context.Context, arg ReconcileFeedEntryStateParams) (FeedEntryState, error) {
+	row := q.db.QueryRowContext(ctx, reconcileFeedEntryState,
+		arg.UserID,
+		arg.ReadAt,
+		arg.Starred,
+		arg.EntryID,
+	)
+	var i FeedEntryState
+	err := row.Scan(
+		&i.UserID,
+		&i.EntryID,
+		&i.ReadAt,
+		&i.Starred,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const recordFeedSyncFailure = `-- name: RecordFeedSyncFailure :one
@@ -735,4 +1207,58 @@ type UpsertFeedEntryStarredParams struct {
 func (q *Queries) UpsertFeedEntryStarred(ctx context.Context, arg UpsertFeedEntryStarredParams) error {
 	_, err := q.db.ExecContext(ctx, upsertFeedEntryStarred, arg.UserID, arg.EntryID, arg.Starred)
 	return err
+}
+
+const upsertFeedEntryState = `-- name: UpsertFeedEntryState :one
+INSERT INTO feed_entry_states (
+    user_id,
+    entry_id,
+    read_at,
+    starred,
+    updated_at
+) VALUES (
+    $1,
+    $2,
+    CAST($3 AS TIMESTAMPTZ),
+    $4,
+    CURRENT_TIMESTAMP
+)
+ON CONFLICT (user_id, entry_id) DO UPDATE
+SET
+    read_at = EXCLUDED.read_at,
+    starred = EXCLUDED.starred,
+    updated_at = CURRENT_TIMESTAMP
+RETURNING
+    user_id,
+    entry_id,
+    read_at,
+    starred,
+    updated_at
+`
+
+type UpsertFeedEntryStateParams struct {
+	UserID  int64
+	EntryID int64
+	ReadAt  sql.NullTime
+	Starred bool
+}
+
+// UpsertFeedEntryState sets an account's explicit read_at and starred state
+// for an entry.
+func (q *Queries) UpsertFeedEntryState(ctx context.Context, arg UpsertFeedEntryStateParams) (FeedEntryState, error) {
+	row := q.db.QueryRowContext(ctx, upsertFeedEntryState,
+		arg.UserID,
+		arg.EntryID,
+		arg.ReadAt,
+		arg.Starred,
+	)
+	var i FeedEntryState
+	err := row.Scan(
+		&i.UserID,
+		&i.EntryID,
+		&i.ReadAt,
+		&i.Starred,
+		&i.UpdatedAt,
+	)
+	return i, err
 }

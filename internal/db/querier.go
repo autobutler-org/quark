@@ -99,6 +99,9 @@ type Querier interface {
 	// Cap the count or cache it if a long channel ever makes the list slow.
 	CountChatUnreadForUser(ctx context.Context, userID int64) ([]CountChatUnreadForUserRow, error)
 	CountConnectedDevices(ctx context.Context) (int64, error)
+	// CountFeedEntriesForUser counts an account's entries matching the same filters
+	// as ListFeedEntriesForUser.
+	CountFeedEntriesForUser(ctx context.Context, arg CountFeedEntriesForUserParams) (int64, error)
 	CountMusicTracks(ctx context.Context, arg CountMusicTracksParams) (int64, error)
 	// CountOtherAccounts counts the active and disabled accounts other than one.
 	// Pending requests are not accounts yet, so they do not count.
@@ -107,6 +110,12 @@ type Querier interface {
 	// change to that account can tell whether it would leave the Quark with none.
 	CountOtherActiveAdmins(ctx context.Context, id int64) (int64, error)
 	CountPhotoBackupUploads(ctx context.Context, backupDeviceID int64) (int64, error)
+	// CountUnreadByFeedForUser returns each subscribed feed's unread entry count
+	// for an account.
+	CountUnreadByFeedForUser(ctx context.Context, userID int64) ([]CountUnreadByFeedForUserRow, error)
+	// CountUnreadForFeed returns the unread entry count for one subscription owned
+	// by user_id.
+	CountUnreadForFeed(ctx context.Context, arg CountUnreadForFeedParams) (int64, error)
 	// CountUserChatReactions is how many reactions one account has on a message.
 	CountUserChatReactions(ctx context.Context, arg CountUserChatReactionsParams) (int64, error)
 	CountUsers(ctx context.Context) (int64, error)
@@ -391,6 +400,12 @@ type Querier interface {
 	// GetFeed returns one of an account's subscriptions. Another account's id
 	// finds nothing.
 	GetFeed(ctx context.Context, arg GetFeedParams) (Feed, error)
+	// GetFeedEntryForUser returns one entry owned by user_id with its per-account
+	// read/starred state.
+	GetFeedEntryForUser(ctx context.Context, arg GetFeedEntryForUserParams) (GetFeedEntryForUserRow, error)
+	// GetFeedEntryState returns the current per-account read/starred state for an
+	// owned entry, returning sql.ErrNoRows when the entry is missing or unowned.
+	GetFeedEntryState(ctx context.Context, arg GetFeedEntryStateParams) (GetFeedEntryStateRow, error)
 	GetGroup(ctx context.Context, id int64) (Group, error)
 	GetInstallID(ctx context.Context) (string, error)
 	GetJob(ctx context.Context, id int64) (Job, error)
@@ -626,6 +641,9 @@ type Querier interface {
 	ListFavoritesAt(ctx context.Context, arg ListFavoritesAtParams) ([]PhotoFavorite, error)
 	// ListFeedEntries returns stored entries for a feed newest-first.
 	ListFeedEntries(ctx context.Context, feedID int64) ([]FeedEntry, error)
+	// ListFeedEntriesForUser returns an account's feed entries with per-account
+	// read/starred state, ordered newest-first.
+	ListFeedEntriesForUser(ctx context.Context, arg ListFeedEntriesForUserParams) ([]ListFeedEntriesForUserRow, error)
 	// ListFeedEntryImages returns proxy image mappings recorded for an entry.
 	ListFeedEntryImages(ctx context.Context, entryID int64) ([]FeedEntryImage, error)
 	// Feed subscriptions (#3714). Every query takes the account's user_id, so no
@@ -828,6 +846,9 @@ type Querier interface {
 	// user. On SQLite the transaction already holds the write lock (BEGIN
 	// IMMEDIATE), and this changes nothing.
 	LockInstall(ctx context.Context) error
+	// MarkAllFeedEntriesRead marks matching unread entries read in a single
+	// statement while preserving existing starred flags and read_at timestamps.
+	MarkAllFeedEntriesRead(ctx context.Context, arg MarkAllFeedEntriesReadParams) (int64, error)
 	// Each account's archive and private collection (#3499). A row only ever
 	// changes the view of the account that wrote it.
 	MarkPhotoVisibility(ctx context.Context, arg MarkPhotoVisibilityParams) error
@@ -926,6 +947,10 @@ type Querier interface {
 	// is load-bearing: without one, SQLite reads the ON of the upsert as a join
 	// constraint of the SELECT. The CAST gives sqlc a type for the heir's id.
 	ReassignOwnerRows(ctx context.Context, arg ReassignOwnerRowsParams) (int64, error)
+	// ReconcileFeedEntryState merges an offline entry state update using #3719's
+	// conflict rule (read wins over unread; starred wins over unstarred). Returns
+	// sql.ErrNoRows when the entry does not exist or is not owned by user_id.
+	ReconcileFeedEntryState(ctx context.Context, arg ReconcileFeedEntryStateParams) (FeedEntryState, error)
 	// RecordFeedSyncFailure records a sync error, increments failure count, marks
 	// failing once past threshold, and sets the next backoff attempt while keeping
 	// prior conditional-GET validators intact.
@@ -1124,6 +1149,9 @@ type Querier interface {
 	UpsertDeviceRole(ctx context.Context, arg UpsertDeviceRoleParams) error
 	// UpsertFeedEntryStarred sets an account's starred flag on an entry.
 	UpsertFeedEntryStarred(ctx context.Context, arg UpsertFeedEntryStarredParams) error
+	// UpsertFeedEntryState sets an account's explicit read_at and starred state
+	// for an entry.
+	UpsertFeedEntryState(ctx context.Context, arg UpsertFeedEntryStateParams) (FeedEntryState, error)
 	UpsertFileContent(ctx context.Context, arg UpsertFileContentParams) error
 	// The filename index (046_file_index), written and read by pkg/util/indexutil.
 	//
