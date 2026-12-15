@@ -251,26 +251,36 @@ abstract final class PhoneBackupText {
     PhoneBackupItemState.waiting => 'Waiting',
     PhoneBackupItemState.uploading => 'Uploading',
     PhoneBackupItemState.waitingOnICloud => 'Waiting on iCloud',
+    PhoneBackupItemState.removedFromQuark => 'Deleted on Quark',
     PhoneBackupItemState.failed => "Couldn't be backed up",
   };
+
+  /// Shown when the Quark could not be reached to confirm the phone's backup
+  /// record (#4736).
+  static const String unverifiedOffline =
+      "Couldn't reach your Quark to confirm these counts. Showing this "
+      "phone's last record.";
 
   /// Shown above the list when the phone lets Quark see only some photos.
   static const String pendingLimited =
       'Quark can only check the photos you allowed it to see. Others on '
       'this phone may not be on your Quark.';
 
-  /// The note above the list: why it may be incomplete or will not move,
-  /// null when there is nothing to say.
+  /// The note above the list: why it may be incomplete, unverified, or will
+  /// not move, null when there is nothing to say.
   static String? pendingNote({
     required PhoneBackupAccess? access,
     required bool enabled,
-  }) => access == PhoneBackupAccess.denied
-      ? noAccess
-      : !enabled
-      ? off
-      : access == PhoneBackupAccess.limited
-      ? pendingLimited
-      : null;
+    bool unverified = false,
+  }) {
+    if (access == PhoneBackupAccess.denied) return noAccess;
+    final notes = [
+      if (!enabled) off,
+      if (access == PhoneBackupAccess.limited) pendingLimited,
+      if (unverified) unverifiedOffline,
+    ];
+    return notes.isEmpty ? null : notes.join(' ');
+  }
 
   /// Shown in place of the list when the phone's library could not be read.
   static const String pendingUnknown =

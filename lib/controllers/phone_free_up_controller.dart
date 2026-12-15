@@ -62,12 +62,14 @@ typedef PhoneFreeUpCandidate = ({
 /// of its files was accepted by the Quark with a matching SHA-256, and it has
 /// not been edited since. Names and dates never match anything.
 ///
-/// [check] lists them. [freeUp] reads the library and ledger again, keeps
-/// only what [check] offered, asks the Quark's `known-hashes` whether it
-/// still holds every file's hash, and hands the phone only the assets it
-/// confirms. The phone then asks the person itself (iOS) or moves them to
-/// its trash (Android 11+), so they can be recovered for 30 days. What it
-/// removed is reported afterwards; nothing is promised before.
+/// [check] reads the library and ledger, then confirms every candidate live
+/// against the Quark's `known-hashes` before offering it (#4736). [freeUp]
+/// reads the library and ledger again, keeps only what [check] offered, asks
+/// the Quark once more whether it still holds every file's hash, and hands the
+/// phone only the assets it confirms. The phone then asks the person itself
+/// (iOS) or moves them to its trash (Android 11+), so they can be recovered
+/// for 30 days. What it removed is reported afterwards; nothing is promised
+/// before.
 ///
 /// Every platform and service call is a constructor parameter, so a test
 /// passes fakes.
@@ -164,36 +166,44 @@ class PhoneFreeUpController extends ChangeNotifier {
   void setScope(PhoneFreeUpScope scope) {
     if (isBusy || scope == _scope) return;
     _scope = scope;
-    _set(_readyOr(_phase));
+    _set(_readyOr(_phase), error: _checkedKey == null ? _error : null);
   }
 
   /// Offers favorites too, or leaves them alone.
   void setIncludeFavorites(bool include) {
     if (isBusy || include == _includeFavorites) return;
     _includeFavorites = include;
-    _set(_readyOr(_phase));
+    _set(_readyOr(_phase), error: _checkedKey == null ? _error : null);
   }
 
   /// A choice changed after a deletion: back to confirming, with the result
   /// of the last one gone.
   PhoneFreeUpPhase _readyOr(PhoneFreeUpPhase phase) =>
-      phase == PhoneFreeUpPhase.idle || phase == PhoneFreeUpPhase.checking
+      _checkedKey == null ||
+          phase == PhoneFreeUpPhase.idle ||
+          phase == PhoneFreeUpPhase.checking
       ? phase
       : PhoneFreeUpPhase.ready;
 
-  /// Finds every asset the ledger holds as it is now on the phone.
+  /// Finds every asset the ledger holds as it is now on the phone and confirms
+  /// live with the Quark that it still holds every file's hash (#4736).
   Future<void> check() async {
     if (isBusy) return;
     final account = _account();
     if (account == null) return _set(PhoneFreeUpPhase.idle);
+    _checkedKey = null;
     _set(PhoneFreeUpPhase.checking);
     try {
-      _backedUp = await _backedUpNow(account);
+      final local = await _backedUpNow(account);
+      final confirmed = await _confirmedOnQuark(local);
+      if (_account()?.key != account.key) return _set(PhoneFreeUpPhase.idle);
+      _backedUp = confirmed;
       _checkedKey = account.key;
       _set(PhoneFreeUpPhase.ready);
     } catch (e) {
       debugPrint('[phone_free_up_controller.dart] Check failed: $e');
       _backedUp = const [];
+      _checkedKey = null;
       _set(PhoneFreeUpPhase.failed, error: e);
     }
   }
@@ -310,23 +320,10 @@ class PhoneFreeUpController extends ChangeNotifier {
   Future<List<PhoneFreeUpCandidate>> _confirmedOnQuark(
     List<PhoneFreeUpCandidate> candidates,
   ) async {
-    final hashes = {
+    final known = await PhotoHashesService.knownHashesBatched([
       for (final candidate in candidates)
         for (final entry in candidate.entries) entry.sha256,
-    }.toList();
-    final known = <String>{};
-    for (
-      var start = 0;
-      start < hashes.length;
-      start += PhoneBackupConfig.knownHashesBatchSize
-    ) {
-      final asked = hashes
-          .skip(start)
-          .take(PhoneBackupConfig.knownHashesBatchSize)
-          .toList();
-      // The Quark answers for what it was asked, nothing more.
-      known.addAll((await _knownHashes(asked)).intersection(asked.toSet()));
-    }
+    ], knownHashes: _knownHashes);
     return [
       for (final candidate in candidates)
         if (candidate.entries.isNotEmpty &&

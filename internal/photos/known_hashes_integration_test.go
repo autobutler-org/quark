@@ -14,6 +14,8 @@ import (
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/internal/photos"
+	"github.com/autobutler-org/quark/internal/trash"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 )
 
@@ -138,5 +140,72 @@ func TestKnownHashes_RejectsABadRequest(t *testing.T) {
 
 	if w := h.do(http.MethodPost, "/api/v0/photos/known-hashes", quoted(tooMany[:1000]...)); w.Code != http.StatusOK {
 		t.Errorf("1000 hashes returned %d, want %d: %s", w.Code, http.StatusOK, w.Body.String())
+	}
+}
+
+func TestKnownHashes_VideosAccessTrashAndRemoval(t *testing.T) {
+	h := newPhotoHarness(t)
+	h.grant(t, "shared", accessutil.Read)
+	sharedVid := hashOf("shared-video")
+	privateVid := hashOf("private-video")
+	goneVid := hashOf("gone-video")
+
+	for _, rel := range []string{"shared/clip.mp4", "private/secret.mp4", "shared/gone.mp4"} {
+		full := filepath.Join(h.filesDir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("mp4-bytes"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for rel, sum := range map[string]string{
+		"shared/clip.mp4":    sharedVid,
+		"private/secret.mp4": privateVid,
+		"shared/gone.mp4":    goneVid,
+	} {
+		if err := photos.StoreContentHash(photos.StoreContentHashParams{
+			Ctx: context.Background(), Queries: h.database.Queries,
+			RelPath: rel, ContentHash: sum,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Admin sees all three videos.
+	if got, want := h.knownHashes(t, sharedVid, privateVid, goneVid), []string{sharedVid, privateVid, goneVid}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("admin known = %v, want %v", got, want)
+	}
+
+	// Member with read only on shared/ sees only shared videos.
+	*h.principal = accessutil.Principal{UserID: h.userID}
+	if got, want := h.knownHashes(t, sharedVid, privateVid, goneVid), []string{sharedVid, goneVid}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("member known = %v, want %v", got, want)
+	}
+
+	// Deleting shared/gone.mp4 outside Quark drops its hash from known-hashes.
+	if err := os.Remove(filepath.Join(h.filesDir, "shared", "gone.mp4")); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := h.knownHashes(t, sharedVid, goneVid), []string{sharedVid}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("after remove known = %v, want %v", got, want)
+	}
+
+	// Trashing shared/clip.mp4 stops returning its hash.
+	trashed, trashErr := trash.Trash(trash.TrashParams{
+		Device: trash.Device{Registry: h.deps.VFSRegistry},
+		Paths:  []string{"shared/clip.mp4"},
+	})
+	if err := trash.FinishDelete(trash.FinishDeleteParams{
+		Database:  h.database,
+		EventBus:  h.deps.EventBus,
+		FilePaths: []string{"shared/clip.mp4"},
+		Trashed:   trashed,
+		TrashErr:  trashErr,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.knownHashes(t, sharedVid); len(got) != 0 {
+		t.Errorf("after trash known = %v, want none", got)
 	}
 }

@@ -1169,8 +1169,10 @@ turned on in Settings (JN-ST-040). At least one run has gone through the library
 
 **Notes:**
 
-- Everything on the screen comes from the phone's own record of its backup, so it works with the Quark out of
-  reach and asks the Quark nothing. That record is kept separately for each Quark and account, like the backup.
+- Opening or pulling to refresh the screen checks the phone's recorded hashes against the Quark so photos or videos
+  trashed or deleted on the Quark stop counting as backed up. When the Quark is out of reach, the screen falls back to
+  the phone's last local record and notes that the counts could not be confirmed. That record is kept separately for each
+  Quark and account, like the backup.
 - A retry is not a run through the whole library, so it does not change "Last backup".
 - Photos recorded as backed up before this screen existed count toward the numbers but not toward the newest
   capture date.
@@ -1233,8 +1235,10 @@ or later.
 
 **Expected result:**
 
-- Step 1 checks the phone against what it backed up and offers only photos and videos backed up from this phone
-  and unchanged since. A photo edited after its backup, or one never backed up, is not offered.
+- Step 1 checks the phone against what it backed up and confirms live against the Quark (by each file's SHA-256)
+  that the Quark still holds it. Only photos and videos backed up from this phone, unchanged since, and still held on
+  the Quark are offered: an item edited after its backup, never backed up, or trashed/deleted on the Quark is not
+  offered, and when the Quark cannot be reached nothing is offered.
 - The dialog names the count and size of what is offered: "Delete 1,240 photos and videos (8.2 GB) from this
   phone? They stay on your Quark. The phone keeps them in its recently deleted items for 30 days."
 - **Older than 30 days**, the default, offers only items taken more than 30 days ago. **Everything backed up**
@@ -2545,10 +2549,12 @@ turned on in Settings (JN-ST-040), with some photos or videos on the phone not b
   drawer.
 - The screen shows the photos and videos themselves, newest first, as a grid of the phone's own thumbnails, under a
   count and **Back up now**. Each carries a plain state: "Waiting", "Uploading", on an iPhone "Waiting on iCloud",
-  or, in red, why it couldn't be backed up ("This phone couldn't open it").
+  "Deleted on Quark" for items previously backed up then removed on the Quark, or, in red, why it couldn't be backed up
+  ("This phone couldn't open it").
 - Step 3 backs up that one item and nothing else. Tapping an item that has not failed does nothing.
-- Step 4 backs up everything shown. The item being sent reads "Uploading", and each leaves the grid as it lands.
-  Both are disabled while a backup is going.
+- Step 4 backs up everything shown, including items marked "Deleted on Quark". Automatic backup runs skip items
+  marked "Deleted on Quark" so deleting a photo or video on the Quark does not silently re-upload it. The item being
+  sent reads "Uploading", and each leaves the grid as it lands. Both are disabled while a backup is going.
 - When nothing is left the screen says so in a full sentence with the date the newest photo on the Quark was
   taken: "Every photo and video on this phone is on your Quark. The newest one there was taken on Thursday,
   December 3, 2026."
@@ -2556,8 +2562,10 @@ turned on in Settings (JN-ST-040), with some photos or videos on the phone not b
 
 **Notes:**
 
-- The list is the phone's library compared with the phone's own record of what the Quark holds, so it asks the
-  Quark nothing. It is read when the screen opens and again by every backup run.
+- Opening or pulling to refresh the screen reads the phone's library and confirms recorded hashes against the Quark so
+  photos and videos trashed or deleted on the Quark appear here. When the Quark cannot be reached, it falls back to the
+  phone's last local record and notes that the counts could not be confirmed. Full backup runs reconcile recorded hashes
+  the same way.
 - When the phone lets Quark see only some photos, the screen says it can only check those, and the empty sentence
   speaks only for them. With no access at all it says so and lists nothing.
 - With backup off the screen still lists what is not on the Quark, says backup is off, and **Back up now** is

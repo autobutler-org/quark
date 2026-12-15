@@ -72,9 +72,11 @@ typedef PhoneBackupDevicePicker =
 /// finishing a run. [retry] runs again for just the items it is given.
 ///
 /// [pending] lists the photos and videos themselves that are not on the
-/// Quark yet (#4452): the phone's library less the ledger, each waiting,
-/// uploading, waiting on iCloud or failed. [backUpPending] runs for all of
-/// them.
+/// Quark yet (#4452, #4736): the phone's library less what the Quark holds,
+/// each waiting, uploading, waiting on iCloud, deleted on the Quark, or
+/// failed. [checkLibrary] and full runs reconcile the ledger against the
+/// Quark's `known-hashes`, falling back to the local ledger when offline.
+/// [backUpPending] runs for all of them.
 class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   /// Creates a controller. The defaults are the real phone and the real
   /// Quark.
@@ -250,6 +252,8 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void>? _checkFuture;
   String? _checkAccountKey;
+  bool _checkReconciling = false;
+  bool _quarkUnverified = false;
   Object? _libraryError;
 
   /// Whether this platform has a phone library. Settings hides the section
@@ -303,9 +307,13 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     ]..sort((a, b) => b.at.compareTo(a.at));
   }
 
-  /// The photos and videos on this phone the ledger does not hold (#4452),
-  /// newest first, each with where it stands. Null until the library has
-  /// been read, by a run or by [checkLibrary].
+  /// Whether the last library check or run could not confirm the local ledger
+  /// with the Quark, leaving counts on the phone's last record (#4736).
+  bool get isQuarkUnverified => _quarkUnverified;
+
+  /// The photos and videos on this phone the Quark does not hold (#4452,
+  /// #4736), newest first, each with where it stands. Null until the library
+  /// has been read, by a run or by [checkLibrary].
   ///
   /// Only the assets the phone lets the app see are here: with
   /// [PhoneBackupAccess.limited] the rest cannot be checked at all.
@@ -335,6 +343,8 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
                 ? PhoneBackupItemState.failed
                 : _inICloud.contains(asset.id)
                 ? PhoneBackupItemState.waitingOnICloud
+                : _isRemovedOnQuark(ledger, asset)
+                ? PhoneBackupItemState.removedFromQuark
                 : PhoneBackupItemState.waiting,
           ),
     ]..sort((a, b) => b.asset.created.compareTo(a.asset.created));
@@ -351,16 +361,31 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
       _checkAccountKey == _openedKey;
 
   /// Reads which photos and videos the phone holds now, so [pending] is
-  /// current before a run has listed them. Reads nothing while the phone
-  /// lets the app see none, signed out, or off iOS and Android.
-  Future<void> checkLibrary() {
+  /// current before a run has listed them. When [reconcile] is true (the
+  /// default), also confirms recorded hashes against the Quark so items deleted
+  /// or trashed on the Quark stop counting as backed up (#4736), falling back
+  /// to the local ledger with [isQuarkUnverified] set if the Quark cannot be
+  /// reached.
+  ///
+  /// Reads nothing while the phone lets the app see none, signed out, or off
+  /// iOS and Android.
+  Future<void> checkLibrary({bool reconcile = true}) {
     final account = _account();
     if (account == null || !_isSupported()) return Future<void>.value();
     final existing = _checkFuture;
-    if (existing != null && _checkAccountKey == account.key) return existing;
+    if (existing != null &&
+        _checkAccountKey == account.key &&
+        (!reconcile || _checkReconciling)) {
+      return existing;
+    }
     _checkAccountKey = account.key;
+    _checkReconciling = reconcile;
     late final Future<void> check;
-    check = _checkLibraryFor(account, () => identical(_checkFuture, check));
+    check = _checkLibraryFor(
+      account,
+      () => identical(_checkFuture, check),
+      reconcile: reconcile,
+    );
     _checkFuture = check;
     _notify();
     return check;
@@ -368,8 +393,9 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> _checkLibraryFor(
     PhoneBackupAccount account,
-    bool Function() isCurrentCheck,
-  ) async {
+    bool Function() isCurrentCheck, {
+    required bool reconcile,
+  }) async {
     try {
       await _openFor(account.key);
       if (!_isCurrentAccount(account.key)) return;
@@ -379,16 +405,47 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
       _libraryError = null;
       if (access == PhoneBackupAccess.denied) {
         _listed = null;
+        _quarkUnverified = false;
         return;
       }
       final assets = await _listAssets();
-      if (_isCurrentAccount(account.key)) _listed = assets;
+      if (!_isCurrentAccount(account.key)) return;
+      _listed = assets;
+      final ledger = _ledger;
+      if (ledger != null &&
+          reconcile &&
+          !(_running && _runningAccountKey == account.key)) {
+        try {
+          await _reconcileLedger(account.key, ledger, assets);
+          if (!_isCurrentAccount(account.key)) return;
+          _quarkUnverified = false;
+        } catch (e) {
+          debugPrint('[phone_backup_controller.dart] Reconcile failed: $e');
+          if (!_isCurrentAccount(account.key)) return;
+          _quarkUnverified = true;
+        }
+      }
+      if (ledger != null && !_running && _isCurrentAccount(account.key)) {
+        final backedUp = [
+          for (final asset in assets)
+            if (_isBackedUp(ledger, asset)) asset,
+        ].length;
+        _status = PhoneBackupStatus(
+          phase: _status.phase,
+          total: assets.length,
+          backedUp: backedUp,
+          failed: failures.length,
+          waitingOnICloud: _status.waitingOnICloud,
+          finishedAt: _status.finishedAt ?? ledger.lastFinishedAt,
+        );
+      }
     } catch (e) {
       if (_isCurrentAccount(account.key)) _libraryError = e;
     } finally {
       if (isCurrentCheck()) {
         _checkFuture = null;
         _checkAccountKey = null;
+        _checkReconciling = false;
       }
       if (_isCurrentAccount(account.key)) _notify();
     }
@@ -565,6 +622,8 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
       _libraryError = null;
       _checkFuture = null;
       _checkAccountKey = null;
+      _checkReconciling = false;
+      _quarkUnverified = false;
       _handedOff.clear();
       _inICloud.clear();
       _status = const PhoneBackupStatus();
@@ -600,6 +659,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     if (_checkAccountKey != accountKey) {
       _checkFuture = null;
       _checkAccountKey = null;
+      _checkReconciling = false;
     }
     return _opening = () async {
       try {
@@ -616,6 +676,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
         _sessions = sessions;
         _listed = null;
         _libraryError = null;
+        _quarkUnverified = false;
         _handedOff.clear();
         _inICloud.clear();
         _loaded = true;
@@ -811,7 +872,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
         _settings.enabled &&
         _isCurrentAccount(account.key) &&
         _photoAccess != PhoneBackupAccess.denied) {
-      unawaited(checkLibrary());
+      unawaited(checkLibrary(reconcile: false));
     }
   }
 
@@ -913,9 +974,25 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     if (!_isCurrentAccount(account.key)) return;
     _listed = assets;
     _libraryError = null;
+    if (!partial) {
+      try {
+        await _reconcileLedger(account.key, run.ledger, assets);
+        if (!_isCurrentAccount(account.key)) return;
+        _quarkUnverified = false;
+      } catch (e) {
+        debugPrint('[phone_backup_controller.dart] Reconcile failed: $e');
+        if (!_isCurrentAccount(account.key)) return;
+        _quarkUnverified = true;
+        run.unreachable = true;
+        run.stopped = true;
+      }
+    }
     var pending = [
       for (final asset in assets)
-        if (!_isBackedUp(run.ledger, asset) && !handedOff.contains(asset.id))
+        if (!(only == null
+                ? _isRecorded(run.ledger, asset)
+                : _isBackedUp(run.ledger, asset)) &&
+            !handedOff.contains(asset.id))
           asset,
     ];
     if (only != null) {
@@ -1078,14 +1155,65 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  /// Whether the ledger holds every file of [asset] as it is now. An asset
-  /// edited on the phone has a newer modification date than its entry, so it
-  /// is backed up again.
-  static bool _isBackedUp(PhoneBackupLedger ledger, PhoneBackupAsset asset) {
-    bool holds(String part) =>
-        ledger.entry(asset.id, part)?.modified == asset.modified;
-    return holds(PhoneBackupFile.mainPart) &&
-        (!asset.isLivePhoto || holds(PhoneBackupFile.livePart));
+  /// Whether the Quark currently holds every file of [asset] as it is now.
+  /// Excludes entries marked removed on the Quark (#4736).
+  static bool _isBackedUp(PhoneBackupLedger ledger, PhoneBackupAsset asset) =>
+      ledger.holding(asset) != null;
+
+  /// Whether the ledger already has entries for every file of [asset] as it is
+  /// now, including entries marked removed on the Quark (#4736) so automatic
+  /// backup runs do not re-upload files the user deleted on the Quark.
+  static bool _isRecorded(PhoneBackupLedger ledger, PhoneBackupAsset asset) =>
+      ledger.recorded(asset) != null;
+
+  /// Whether any currently relevant part of [asset] was previously backed up
+  /// and subsequently marked missing on the Quark (#4736).
+  static bool _isRemovedOnQuark(
+    PhoneBackupLedger ledger,
+    PhoneBackupAsset asset,
+  ) {
+    bool removed(String part) {
+      final entry = ledger.entry(asset.id, part);
+      return entry != null &&
+          entry.modified == asset.modified &&
+          entry.removedOnQuark;
+    }
+
+    return removed(PhoneBackupFile.mainPart) ||
+        (asset.isLivePhoto && removed(PhoneBackupFile.livePart));
+  }
+
+  /// Reconciles every current ledger entry matching [assets] against the Quark's
+  /// `known-hashes`, marking missing hashes [removedOnQuark] and clearing the
+  /// flag if a restored hash reappears (#4736). Throws on network/API failure
+  /// before mutating any ledger entries.
+  Future<void> _reconcileLedger(
+    String accountKey,
+    PhoneBackupLedger ledger,
+    List<PhoneBackupAsset> assets,
+  ) async {
+    final current = <PhoneBackupLedgerEntry>[
+      for (final asset in assets)
+        for (final part in [
+          PhoneBackupFile.mainPart,
+          if (asset.isLivePhoto) PhoneBackupFile.livePart,
+        ])
+          if (ledger.entry(asset.id, part) case final entry?
+              when entry.modified == asset.modified)
+            entry,
+    ];
+    if (current.isEmpty) return;
+    final known = await PhotoHashesService.knownHashesBatched([
+      for (final entry in current) entry.sha256,
+    ], knownHashes: _knownHashes);
+    if (!_isCurrentAccount(accountKey)) return;
+    for (final entry in current) {
+      final removed = !known.contains(entry.sha256);
+      if (removed != entry.removedOnQuark) {
+        await ledger.record(entry.withRemovedOnQuark(removed));
+        if (!_isCurrentAccount(accountKey)) return;
+      }
+    }
   }
 
   /// Whether [run] should take no more work: the Quark stopped answering,
@@ -1125,8 +1253,10 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
         try {
           final files = <String, _HashedFile>{};
           for (final file in opened.files) {
-            if (run.ledger.entry(asset.id, file.part)?.modified ==
-                asset.modified) {
+            final existing = run.ledger.entry(asset.id, file.part);
+            if (existing != null &&
+                existing.modified == asset.modified &&
+                !existing.removedOnQuark) {
               continue;
             }
             // The upload protocol has no chunk to send for an empty file.
@@ -1406,6 +1536,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     final undated = [
       for (final entry in run.ledger.all)
         if (!entry.dated &&
+            !entry.removedOnQuark &&
             entry.path.isNotEmpty &&
             (entry.serial == null || entry.serial == run.serial))
           entry,

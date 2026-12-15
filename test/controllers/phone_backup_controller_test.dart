@@ -125,7 +125,12 @@ void main() {
 
     expect(quark.created, hasLength(sent));
     expect(phone.hashed, hashed);
-    expect(quark.asked, hasLength(1), reason: 'nothing left to ask about');
+    expect(
+      quark.asked,
+      hasLength(2),
+      reason: 'second run reconciles held hashes',
+    );
+    expect(quark.asked[1], unorderedEquals(['sha-a', 'sha-b']));
     expect(controller.status.backedUp, 2);
     expect(controller.status.phase, PhoneBackupPhase.finished);
   });
@@ -854,6 +859,7 @@ void main() {
       final controller = listening();
       await background.wake(PhoneBackupWake.processing);
       final id = background.handedOff.single.id;
+      quark.known.add('sha-v');
       background.finish(
         id,
         200,
@@ -1334,6 +1340,7 @@ void main() {
       phone.add('edited', created: DateTime(2024, 6, 1), modified: now);
       await ledger.record(held('held'));
       await ledger.record(held('edited'));
+      quark.known.add('sha-held');
       final controller = build();
 
       await controller.checkLibrary();
@@ -1716,6 +1723,193 @@ void main() {
         expect(controller.pending!.map((p) => p.asset.id), ['a']);
       },
     );
+
+    test(
+      'reconciles status and pending when a photo or video is deleted on the Quark (#4736)',
+      () async {
+        phone.add('a', name: 'IMG_0001.HEIC', created: DateTime(2026, 1, 1));
+        phone.add('b', name: 'VID_0002.MP4', created: DateTime(2026, 2, 1));
+        final controller = build();
+        await controller.run();
+        expect(controller.status.total, 2);
+        expect(controller.status.backedUp, 2);
+        expect(controller.newestCapture, DateTime(2026, 2, 1));
+        expect(controller.pending, isEmpty);
+
+        // Video 'b' is trashed/deleted directly on the Quark.
+        quark.known.remove('sha-b');
+        quark.landed.removeWhere((_, v) => v == 'sha-b');
+
+        await controller.checkLibrary();
+
+        expect(controller.status.total, 2);
+        expect(controller.status.backedUp, 1);
+        expect(controller.newestCapture, DateTime(2026, 1, 1));
+        expect(controller.pending!.map((p) => p.asset.id), ['b']);
+        expect(
+          controller.pending!.single.state,
+          PhoneBackupItemState.removedFromQuark,
+        );
+
+        // Automatic backup run must not fight user deletion on Quark.
+        final uploadsBefore = quark.created.length;
+        await controller.run();
+        expect(quark.created, hasLength(uploadsBefore));
+        expect(controller.status.backedUp, 1);
+        expect(controller.pending!.map((p) => p.asset.id), ['b']);
+
+        // Explicit backUpPending re-uploads what was deleted on Quark.
+        await controller.backUpPending();
+        expect(controller.status.backedUp, 2);
+        expect(controller.newestCapture, DateTime(2026, 2, 1));
+        expect(controller.pending, isEmpty);
+      },
+    );
+
+    test(
+      'clears deleted-on-Quark state when a restored file reappears in known-hashes (#4736)',
+      () async {
+        phone.add('a', created: DateTime(2026, 1, 1));
+        phone.add('b', name: 'VID_0002.MP4', created: DateTime(2026, 2, 1));
+        final controller = build();
+        await controller.run();
+
+        quark.known.remove('sha-b');
+        await controller.checkLibrary();
+        expect(
+          controller.pending!.single.state,
+          PhoneBackupItemState.removedFromQuark,
+        );
+        expect(controller.status.backedUp, 1);
+
+        // Restored out of Quark trash.
+        quark.known.add('sha-b');
+        final uploadsBefore = quark.created.length;
+        await controller.checkLibrary();
+
+        expect(quark.created, hasLength(uploadsBefore));
+        expect(controller.status.backedUp, 2);
+        expect(controller.newestCapture, DateTime(2026, 2, 1));
+        expect(controller.pending, isEmpty);
+      },
+    );
+
+    test(
+      'partial Live Photo deletion flags item and re-uploads only the missing video (#4736)',
+      () async {
+        phone.add(
+          'live',
+          name: 'IMG_0001.HEIC',
+          liveName: 'IMG_0001.MOV',
+          created: DateTime(2026, 1, 15),
+        );
+        final controller = build();
+        await controller.run();
+        expect(controller.status.backedUp, 1);
+
+        // Only the companion video leaves the Quark.
+        quark.known.remove('sha-live-live');
+        quark.landed.remove(
+          'users/ada/Phone backup/Pixel 8/2026/01/IMG_0001.MOV',
+        );
+
+        await controller.checkLibrary();
+        expect(controller.status.backedUp, 0);
+        expect(
+          controller.pending!.single.state,
+          PhoneBackupItemState.removedFromQuark,
+        );
+
+        quark.created.clear();
+        await controller.backUpPending();
+        expect(quark.created.map((s) => s.sha256), ['sha-live-live']);
+        expect(quark.created.single.fileName, 'IMG_0001.MOV');
+        expect(controller.status.backedUp, 1);
+        expect(controller.pending, isEmpty);
+      },
+    );
+
+    test(
+      'checkLibrary reconciles more than 1000 recorded hashes in batches (#4736)',
+      () async {
+        for (var i = 0; i < 1250; i++) {
+          phone.add('asset-$i');
+        }
+        quark.knowEverythingBut = {'sha-asset-7', 'sha-asset-1200'};
+        final controller = build();
+        await controller.run();
+        // Simulate deleting 2 out of 1,250 files directly on the Quark.
+        quark.knowEverythingBut = {'sha-asset-7', 'sha-asset-1200'};
+        quark.asked.clear();
+
+        await controller.checkLibrary();
+
+        expect(quark.asked.map((b) => b.length), [1000, 250]);
+        expect(controller.status.total, 1250);
+        expect(controller.status.backedUp, 1248);
+        expect(
+          controller.pending!.map((p) => p.asset.id),
+          unorderedEquals(['asset-7', 'asset-1200']),
+        );
+      },
+    );
+
+    test(
+      'offline checkLibrary preserves local ledger and sets isQuarkUnverified (#4736)',
+      () async {
+        phone.add('a', created: DateTime(2026, 1, 1));
+        phone.add('b', created: DateTime(2026, 2, 1));
+        final controller = build();
+        await controller.run();
+
+        quark.knownHashesError = http.ClientException('offline');
+        await controller.checkLibrary();
+
+        expect(controller.isQuarkUnverified, isTrue);
+        expect(controller.libraryError, isNull);
+        expect(controller.status.total, 2);
+        expect(controller.status.backedUp, 2);
+        expect(controller.pending, isEmpty);
+        expect(
+          ledger.entry('b', PhoneBackupFile.mainPart)!.removedOnQuark,
+          isFalse,
+        );
+
+        // Quark returns with 'b' deleted.
+        quark.knownHashesError = null;
+        quark.known.remove('sha-b');
+        await controller.checkLibrary();
+
+        expect(controller.isQuarkUnverified, isFalse);
+        expect(controller.status.backedUp, 1);
+        expect(controller.pending!.map((p) => p.asset.id), ['b']);
+      },
+    );
+
+    test(
+      'offline run during reconciliation interrupts without wiping ledger (#4736)',
+      () async {
+        phone.add('a');
+        phone.add('b');
+        final controller = build();
+        await controller.run();
+
+        quark.knownHashesError = http.ClientException('offline');
+        await controller.run();
+
+        expect(controller.status.phase, PhoneBackupPhase.interrupted);
+        expect(controller.isQuarkUnverified, isTrue);
+        expect(controller.status.backedUp, 2);
+        expect(
+          ledger.entry('a', PhoneBackupFile.mainPart)!.removedOnQuark,
+          isFalse,
+        );
+        expect(
+          ledger.entry('b', PhoneBackupFile.mainPart)!.removedOnQuark,
+          isFalse,
+        );
+      },
+    );
   });
 
   test('a phone name keeps nothing a folder name cannot hold', () {
@@ -1852,6 +2046,7 @@ void main() {
       await ledger.record(older('a', PhoneBackupFile.livePart, video));
       await ledger.record(older('known', PhoneBackupFile.mainPart, ''));
       await ledger.record(older('gone', PhoneBackupFile.mainPart, 'x.jpg'));
+      quark.known.addAll({'sha-a', 'sha-known'});
       final controller = build();
 
       await controller.run();
@@ -2262,8 +2457,13 @@ class _Quark implements ResumableUploadClient {
     datedSerials.add(serial);
   }
 
+  /// When set, [knownHashes] throws this instead of answering.
+  Object? knownHashesError;
+
   Future<Set<String>> knownHashes(List<String> hashes) async {
     asked.add(hashes);
+    final error = knownHashesError;
+    if (error != null) throw error;
     final all = knowEverythingBut;
     return {
       for (final hash in hashes)
@@ -2298,6 +2498,8 @@ class _Quark implements ResumableUploadClient {
     // The same bytes under the name are the file already there (#4212).
     final there = '$rootDir/$fileName';
     if (sha256 != null && landed[there] == sha256) {
+      known.add(sha256);
+      knowEverythingBut?.remove(sha256);
       return UploadSession(
         sessionId: '',
         offset: 0,
@@ -2358,6 +2560,8 @@ class _Quark implements ResumableUploadClient {
           : '${session.rootDir}/${_numbered(session.fileName, groupNumbers[group]!)}';
       final sha = (source as _Source).sha;
       landed[path] = sha;
+      known.add(sha);
+      knowEverythingBut?.remove(sha);
       onLanded?.call();
       return ChunkAccepted(
         offset: end,

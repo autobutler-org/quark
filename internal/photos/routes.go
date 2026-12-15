@@ -402,8 +402,8 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Errors:      []int{403, 500},
 	},
 	"POST /photos/known-hashes": {
-		Summary:         "Report which photo content hashes the account can already read",
-		Description:     "Takes up to 1000 SHA-256 content hashes, each 64 lowercase hex characters, and returns the ones stored for a photo the signed-in account can read, each once and in the order asked. A client backing up photos asks before uploading, so it can skip the ones the Quark holds. Only photos hashed so far are matched: a hash left out means \"not known yet\", not \"not on the Quark\". A photo in the trash, one no longer on disk, or one the account cannot read never makes a hash known.",
+		Summary:         "Report which photo and video content hashes the account can already read",
+		Description:     "Takes up to 1000 SHA-256 content hashes, each 64 lowercase hex characters, and returns the ones stored for a photo or video the signed-in account can read, each once and in the order asked. A client backing up photos and videos asks before uploading and to confirm previously backed-up files are still on the Quark. Only photos and videos hashed so far are matched: a hash left out means \"not known yet\", not \"not on the Quark\". A file in the trash, one no longer on disk, or one the account cannot read never makes a hash known.",
 		Tags:            []string{"photos"},
 		Request:         knownHashesRequest{},
 		RequestRequired: true,

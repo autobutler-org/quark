@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/phone_backup.dart';
+import 'package:quark/services/phone_backup_ledger.dart';
 import 'package:quark/services/phone_backup_ledger_io.dart';
 
 /// The phone backup ledger file (#4162), with the failures and runs the
@@ -89,4 +90,55 @@ void main() {
     expect(ledger.newestCapture, isNull);
     expect(ledger.failures, isEmpty, reason: 'a line cut short is skipped');
   });
+
+  test(
+    'removedOnQuark drops holding and newestCapture without clearing failures (#4736)',
+    () async {
+      final assetA = PhoneBackupAsset(
+        id: 'a',
+        modified: DateTime(2024, 1, 1),
+        created: DateTime(2025, 6, 1),
+      );
+      final assetB = PhoneBackupAsset(
+        id: 'b',
+        modified: DateTime(2024, 1, 1),
+        created: DateTime(2026, 2, 1),
+      );
+      final ledger = await FilePhoneBackupLedger.open(file);
+      await ledger.record(entry('a', created: assetA.created));
+      await ledger.record(entry('b', created: assetB.created));
+      expect(ledger.newestCapture, assetB.created);
+      expect(ledger.holding(assetB), hasLength(1));
+
+      await ledger.recordFailure(failure('b'));
+      await ledger.record(
+        ledger.entry('b', PhoneBackupFile.mainPart)!.withRemovedOnQuark(true),
+      );
+
+      expect(ledger.holding(assetB), isNull);
+      expect(ledger.recorded(assetB), hasLength(1));
+      expect(ledger.newestCapture, assetA.created);
+      expect(ledger.failures.map((f) => f.assetId), ['b']);
+
+      final reopened = await FilePhoneBackupLedger.open(file);
+      expect(
+        reopened.entry('b', PhoneBackupFile.mainPart)!.removedOnQuark,
+        isTrue,
+      );
+      expect(reopened.holding(assetB), isNull);
+      expect(reopened.recorded(assetB), hasLength(1));
+      expect(reopened.newestCapture, assetA.created);
+      expect(reopened.failures.map((f) => f.assetId), ['b']);
+
+      // Restoring on Quark clears removedOnQuark and any lingering failure.
+      await reopened.record(
+        reopened
+            .entry('b', PhoneBackupFile.mainPart)!
+            .withRemovedOnQuark(false),
+      );
+      expect(reopened.holding(assetB), hasLength(1));
+      expect(reopened.newestCapture, assetB.created);
+      expect(reopened.failures, isEmpty);
+    },
+  );
 }

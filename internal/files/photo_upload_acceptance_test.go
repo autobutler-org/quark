@@ -516,3 +516,100 @@ func TestPhotoUploadAcceptance_RawJPEGPair(t *testing.T) {
 		}
 	}
 }
+
+func (h photoUploadHarness) queryKnownHashes(t *testing.T, hashes ...string) []string {
+	t.Helper()
+	body, err := json.Marshal(map[string]any{"hashes": hashes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := doRequest(h.engine, http.MethodPost, "/api/v0/photos/known-hashes", bytes.NewReader(body), "application/json")
+	if w.Code != http.StatusOK {
+		t.Fatalf("known-hashes returned %d: %s", w.Code, w.Body.String())
+	}
+	var decoded struct {
+		Known []string `json:"known"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &decoded); err != nil {
+		t.Fatalf("decode known-hashes: %v", err)
+	}
+	return decoded.Known
+}
+
+// Uploading photos and videos via resumable upload sessions (with or without
+// a declared SHA-256, plus existing-file deduplication) and multipart upload
+// immediately makes their SHA-256 hashes available via POST /photos/known-hashes
+// without waiting for a backfill pass; trashing one drops it immediately (#4736).
+func TestPhotoUploadAcceptance_KnownHashesRecordsVideosAndDropsDeleted(t *testing.T) {
+	h := newPhotoUploadHarness(t)
+
+	photoBytes := plainJPEG(t, 7)
+	photoHash := sha256Hex(photoBytes)
+	videoWithSHA := []byte("synthetic-mp4-video-with-sha256-payload")
+	videoWithSHAHash := sha256Hex(videoWithSHA)
+	videoNoSHA := []byte("synthetic-mov-video-without-sha256-payload")
+	videoNoSHAHash := sha256Hex(videoNoSHA)
+	multipartVideo := []byte("synthetic-multipart-mp4-payload")
+	multipartVideoHash := sha256Hex(multipartVideo)
+
+	// 1. Multipart upload of a photo and a video.
+	code, _ := h.importPhotos(t, []photoPart{
+		{"photo.jpg", photoBytes},
+		{"multi.mp4", multipartVideo},
+	})
+	if code != http.StatusOK {
+		t.Fatalf("multipart upload returned %d", code)
+	}
+
+	// 2. Resumable upload session for a video WITH sha256.
+	w := openSession(t, h.engine, map[string]any{
+		"rootDir":   "Phone backup",
+		"fileName":  "VID_0001.mp4",
+		"totalSize": len(videoWithSHA),
+		"sha256":    videoWithSHAHash,
+		"keepBoth":  true,
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("open session with sha256 returned %d: %s", w.Code, w.Body.String())
+	}
+	sess1 := decodeSession(t, w)
+	if w := putSlice(t, h.engine, sess1.SessionID, videoWithSHA, 0, len(videoWithSHA)); w.Code != http.StatusOK {
+		t.Fatalf("put videoWithSHA returned %d: %s", w.Code, w.Body.String())
+	}
+
+	// 3. Resumable upload session for a video WITHOUT sha256.
+	sess2ID := openSessionOK(t, h.engine, "Phone backup", "VID_0002.mov", len(videoNoSHA))
+	if w := putSlice(t, h.engine, sess2ID, videoNoSHA, 0, len(videoNoSHA)); w.Code != http.StatusOK {
+		t.Fatalf("put videoNoSHA returned %d: %s", w.Code, w.Body.String())
+	}
+
+	// 4. Existing-file deduplication at CreateSession also ensures hash is recorded.
+	w = openSession(t, h.engine, map[string]any{
+		"rootDir":   "Phone backup",
+		"fileName":  "VID_0001.mp4",
+		"totalSize": len(videoWithSHA),
+		"sha256":    videoWithSHAHash,
+		"keepBoth":  true,
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("dedup open session returned %d: %s", w.Code, w.Body.String())
+	}
+	if dedup := decodeSession(t, w); !dedup.Existing {
+		t.Fatalf("expected Existing=true on matching upload session, got %+v", dedup)
+	}
+
+	all := []string{photoHash, multipartVideoHash, videoWithSHAHash, videoNoSHAHash}
+	if got := h.queryKnownHashes(t, all...); !slices.Equal(got, all) {
+		t.Fatalf("known-hashes immediately after upload = %v, want %v", got, all)
+	}
+
+	// Trashing VID_0001.mp4 stops reporting its hash while keeping the rest.
+	delReq := "/api/v0/files?rootDir=" + url.QueryEscape("Phone backup") + "&filePaths=" + url.QueryEscape("VID_0001.mp4")
+	if w := doRequest(h.engine, http.MethodDelete, delReq, nil, ""); w.Code != http.StatusOK {
+		t.Fatalf("delete video returned %d: %s", w.Code, w.Body.String())
+	}
+	wantRemaining := []string{photoHash, multipartVideoHash, videoNoSHAHash}
+	if got := h.queryKnownHashes(t, all...); !slices.Equal(got, wantRemaining) {
+		t.Fatalf("known-hashes after delete = %v, want %v", got, wantRemaining)
+	}
+}

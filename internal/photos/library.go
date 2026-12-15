@@ -5,7 +5,9 @@ package photos
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"github.com/autobutler-org/quark/internal/db"
@@ -29,7 +31,6 @@ import (
 	_ "image/gif"
 	"io"
 	"log"
-	"math"
 	"path"
 	"path/filepath"
 	"slices"
@@ -1883,9 +1884,9 @@ type BackfillHashesResult struct {
 	// embedded video (#3502), a panorama projection (#4505) or its media
 	// kinds (#4178), and now have been.
 	Dated int
-	// Videos is the videos whose frame rate was read for their media kinds
-	// (#4178), each now with a row of its own. They are not counted in
-	// Scanned or the index status, which are about photos.
+	// Videos is the videos whose frame rate, upright size, or content hash was
+	// read and stored (#4178, #4736), each with a row of its own. They are not
+	// counted in Scanned or the index status, which are about photos.
 	Videos int
 	// Failed is the photos that could not be read or stored, or that no
 	// decoder here could give a perceptual hash.
@@ -1898,12 +1899,13 @@ type BackfillHashesResult struct {
 // device stored before #2592 — has its EXIF read, and nothing re-hashed; so
 // has one never looked at for an embedded video (#3502) or read for its
 // projection (#4505), its media kinds (#4178) or its caption (#4176). Every
-// video but a Live Photo's companion gains a row with no hashes, holding the
-// media kinds its container header gives it, slow motion among them. Photos only used to be hashed when their thumbnail was generated,
-// and never by content, so a library whose thumbnails were already cached had
-// nothing for [ListDuplicates] to group (#1666). It is idempotent: once
-// everything is hashed a run costs one library listing and one query, and a
-// pass stopped part way picks up where it left off.
+// video, a Live Photo's companion included, gains a row with no dHash holding
+// its SHA-256 content hash (#4736) and the media kinds its container header
+// gives it, slow motion among them. Photos only used to be hashed when their
+// thumbnail was generated, and never by content, so a library whose thumbnails
+// were already cached had nothing for [ListDuplicates] to group (#1666). It is
+// idempotent: once everything is hashed a run costs one library listing and
+// one query, and a pass stopped part way picks up where it left off.
 //
 // A photo that cannot be decoded keeps the dHash it already had, which a
 // client may have sent with its thumbnail, and gains a content hash. Without
@@ -1915,11 +1917,11 @@ func BackfillHashes(params BackfillHashesParams) (BackfillHashesResult, error) {
 	if err != nil {
 		return BackfillHashesResult{}, err
 	}
-	library, err := ListPhotos(ListPhotosParams{
+	items, err := libraryItems(ListPhotosParams{
 		Ctx: params.Ctx, Registry: params.Registry,
-		Access: system.Access, Limit: math.MaxInt, Index: params.Index,
-		IncludeVideos: true, SkipDurations: true,
-	})
+		Access: system.Access, Index: params.Index,
+		IncludeVideos: true,
+	}, true)
 	if err != nil {
 		return BackfillHashesResult{}, fmt.Errorf("list photos: %w", err)
 	}
@@ -1928,6 +1930,7 @@ func BackfillHashes(params BackfillHashesParams) (BackfillHashesResult, error) {
 		return BackfillHashesResult{}, fmt.Errorf("list photo hashes: %w", err)
 	}
 	complete := map[DuplicatePhoto]bool{}
+	hasContentHash := map[DuplicatePhoto]bool{}
 	dated := map[DuplicatePhoto]bool{}
 	motionChecked := map[DuplicatePhoto]bool{}
 	projected := map[DuplicatePhoto]bool{}
@@ -1937,6 +1940,7 @@ func BackfillHashes(params BackfillHashesParams) (BackfillHashesResult, error) {
 	for _, row := range rows {
 		key := DuplicatePhoto{DeviceSerial: row.DeviceSerial, RelPath: row.RelPath}
 		complete[key] = row.Dhash.Valid && row.HasContentHash
+		hasContentHash[key] = row.HasContentHash
 		dated[key] = row.TakenChecked
 		motionChecked[key] = row.MotionChecked
 		// A row read for its kinds before sizes were stored (#4540) is
@@ -1947,9 +1951,10 @@ func BackfillHashes(params BackfillHashesParams) (BackfillHashesResult, error) {
 		knownDHash[key] = row.Dhash.String
 	}
 
-	var todo, listed, videos []DuplicatePhoto
+	var todo, listed []DuplicatePhoto
+	var videos []videoBackfill
 	scanned, total, hashed, datesRead := 0, 0, 0, 0
-	for _, photo := range library.Photos {
+	for _, photo := range items {
 		key := DuplicatePhoto{DeviceSerial: photo.Serial, RelPath: accessutil.Canonical(photo.RelPath)}
 		if !photo.IsVideo {
 			scanned++
@@ -1958,8 +1963,12 @@ func BackfillHashes(params BackfillHashesParams) (BackfillHashesResult, error) {
 			continue
 		}
 		if photo.IsVideo {
-			if !kindsRead[key] {
-				videos = append(videos, key)
+			if !kindsRead[key] || !hasContentHash[key] {
+				videos = append(videos, videoBackfill{
+					video:        key,
+					needsKinds:   !kindsRead[key],
+					needsContent: !hasContentHash[key],
+				})
 			}
 			continue
 		}
@@ -2161,17 +2170,23 @@ func backfillHeaders(params BackfillHashesParams, photo DuplicatePhoto, state he
 	})
 }
 
-// backfillVideos stores the media kinds of each video in todo, one at a time
-// under the IO semaphore, waiting out a pause before each one. A video whose
-// container will not parse is stored with the kinds its name and type give
-// it, so it is not read again on every pass.
-func backfillVideos(params BackfillHashesParams, todo []DuplicatePhoto, result *BackfillHashesResult) error {
-	for _, video := range todo {
+type videoBackfill struct {
+	video        DuplicatePhoto
+	needsKinds   bool
+	needsContent bool
+}
+
+// backfillVideos stores the media kinds and SHA-256 content hash of each video
+// in todo, one at a time under the IO semaphore, waiting out a pause before
+// each one. A video whose container will not parse is stored with the kinds
+// its name and type give it, so it is not read again on every pass.
+func backfillVideos(params BackfillHashesParams, todo []videoBackfill, result *BackfillHashesResult) error {
+	for _, item := range todo {
 		if err := params.Control.waitWhilePaused(params.Ctx); err != nil {
 			return err
 		}
-		if err := backfillVideo(params, video); err != nil {
-			log.Printf("[photo-hashes] %q (serial=%q): %v", video.RelPath, video.DeviceSerial, err)
+		if err := backfillVideo(params, item); err != nil {
+			log.Printf("[photo-hashes] %q (serial=%q): %v", item.video.RelPath, item.video.DeviceSerial, err)
 			continue
 		}
 		result.Videos++
@@ -2179,40 +2194,57 @@ func backfillVideos(params BackfillHashesParams, todo []DuplicatePhoto, result *
 	return nil
 }
 
-// backfillVideo reads one video's frame rate and size from its container
-// header and stores its media kinds and upright size, on a row of its own with no hashes. The row's
-// capture date is left unread: a video sorts by its date added.
-func backfillVideo(params BackfillHashesParams, video DuplicatePhoto) error {
+// backfillVideo reads one video's container header (for media kinds and upright
+// size) and streams its bytes for a SHA-256 content hash, storing whichever
+// fields were missing with no perceptual dHash. The row's capture date is left
+// unread: a video sorts by its date added.
+func backfillVideo(params BackfillHashesParams, item videoBackfill) error {
 	release, err := acquireBackfillSlot(params)
 	if err != nil {
 		return err
 	}
 	defer release()
-	fsys, err := vfs.FilesFS(params.Registry, video.DeviceSerial)
+	fsys, err := vfs.FilesFS(params.Registry, item.video.DeviceSerial)
 	if err != nil {
 		return err
 	}
-	facts := MediaFacts{RelPath: video.RelPath, MimeType: vfs.MimeTypeForName(video.RelPath)}
-	var width, height int
-	src, err := videos.OpenSource(params.Ctx, videos.OpenSourceParams{FS: fsys, Path: video.RelPath})
-	if err != nil {
-		return err
+	upsert := db.UpsertPhotoHashParams{
+		DeviceSerial: item.video.DeviceSerial,
+		RelPath:      item.video.RelPath,
 	}
-	defer src.Close()
-	if info, probeErr := videos.ProbeSource(params.Ctx, src); probeErr == nil {
-		facts.FrameRate = info.Framerate
-		width, height = info.Width, info.Height
-		// A quarter turn plays a portrait video upright (#4540).
-		if info.Rotation == 90 || info.Rotation == 270 {
-			width, height = height, width
+	if item.needsKinds {
+		facts := MediaFacts{RelPath: item.video.RelPath, MimeType: vfs.MimeTypeForName(item.video.RelPath)}
+		var width, height int
+		src, err := videos.OpenSource(params.Ctx, videos.OpenSourceParams{FS: fsys, Path: item.video.RelPath})
+		if err != nil {
+			return err
 		}
+		if info, probeErr := videos.ProbeSource(params.Ctx, src); probeErr == nil {
+			facts.FrameRate = info.Framerate
+			width, height = info.Width, info.Height
+			// A quarter turn plays a portrait video upright (#4540).
+			if info.Rotation == 90 || info.Rotation == 270 {
+				width, height = height, width
+			}
+		}
+		_ = src.Close()
+		upsert.MediaKinds = sql.NullInt64{Int64: int64(MediaKinds(facts)), Valid: true}
+		upsert.Width = sql.NullInt64{Int64: int64(width), Valid: true}
+		upsert.Height = sql.NullInt64{Int64: int64(height), Valid: true}
 	}
-	return params.Queries.UpsertPhotoHash(params.Ctx, db.UpsertPhotoHashParams{
-		DeviceSerial: video.DeviceSerial, RelPath: video.RelPath,
-		MediaKinds: sql.NullInt64{Int64: int64(MediaKinds(facts)), Valid: true},
-		Width:      sql.NullInt64{Int64: int64(width), Valid: true},
-		Height:     sql.NullInt64{Int64: int64(height), Valid: true},
-	})
+	if item.needsContent {
+		f, err := fsys.Open(params.Ctx, item.video.RelPath)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		h := sha256.New()
+		if _, err := io.Copy(h, f); err != nil {
+			return fmt.Errorf("hash video: %w", err)
+		}
+		upsert.ContentHash = sql.NullString{String: hex.EncodeToString(h.Sum(nil)), Valid: true}
+	}
+	return params.Queries.UpsertPhotoHash(params.Ctx, upsert)
 }
 
 // acquireBackfillSlot waits for the IO semaphore, when there is one, and

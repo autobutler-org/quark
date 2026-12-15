@@ -185,6 +185,9 @@ type UploadedFile struct {
 	// SourceName is the file name the client sent, before any rename. A
 	// sidecar part names its file by it.
 	SourceName string
+	// SHA256 is the lowercase hex SHA-256 of the uploaded bytes for photo and
+	// video files, computed as they streamed in.
+	SHA256 string
 }
 
 // SidecarFunc receives a part of a multipart upload that is not a file, with
@@ -471,6 +474,9 @@ type WriteChunkResult struct {
 	// SHA256 is the verified hash of the finished file, set only when the
 	// session was opened with one.
 	SHA256 string
+	// ContentSHA256 is the SHA-256 of the finished file when known from the
+	// session or computed for media files at commit, for indexing known hashes.
+	ContentSHA256 string
 	// ProgressDue is true when this chunk is the first to land at least
 	// ProgressInterval after the last one that was. The caller publishes a
 	// progress hint then, so a fast upload does not flood the event stream.
@@ -692,9 +698,17 @@ func writeMultipartPart(params WriteMultipartParams, part io.Reader, name string
 			log.Printf("[upload] failed to remove duplicate %s of %s: %v", placed.Path, other.Path, err)
 			break
 		}
-		return UploadedFile{Path: other.Path, Existing: true}, nil
+		var mediaSHA256 string
+		if isMediaPath(other.Path) {
+			mediaSHA256 = sum
+		}
+		return UploadedFile{Path: other.Path, Existing: true, SHA256: mediaSHA256}, nil
 	}
-	return UploadedFile{Path: placed.Path, Created: created}, nil
+	var mediaSHA256 string
+	if isMediaPath(placed.Path) {
+		mediaSHA256 = sum
+	}
+	return UploadedFile{Path: placed.Path, Created: created, SHA256: mediaSHA256}, nil
 }
 
 // WriteFile streams one file into the destination and publishes the upload
@@ -1526,18 +1540,33 @@ func (s *SessionStore) commit(sess *session, params WriteChunkParams) (WriteChun
 		}
 		return WriteChunkResult{}, err
 	}
+	contentSHA256 := sess.sha256
+	if contentSHA256 == "" {
+		contentSHA256 = stagedSum
+	}
+	if contentSHA256 == "" && isMediaPath(written.Path) {
+		if sum, hashErr := sess.stagedSHA256(); hashErr == nil {
+			contentSHA256 = sum
+		}
+	}
 	s.endLocked(sess, SessionCompleted, "")
 
 	return WriteChunkResult{
-		SessionID: sess.id,
-		Offset:    sess.offset,
-		Complete:  true,
-		Path:      written.Path,
-		Serial:    sess.serial,
-		Created:   written.Created,
-		Existing:  written.Existing,
-		SHA256:    sess.sha256,
+		SessionID:     sess.id,
+		Offset:        sess.offset,
+		Complete:      true,
+		Path:          written.Path,
+		Serial:        sess.serial,
+		Created:       written.Created,
+		Existing:      written.Existing,
+		SHA256:        sess.sha256,
+		ContentSHA256: contentSHA256,
 	}, nil
+}
+
+func isMediaPath(relPath string) bool {
+	ft := storageutil.DetermineFileTypeFromPath(relPath)
+	return ft == storageutil.FileTypeImage || ft == storageutil.FileTypeVideo
 }
 
 // sessionName is what nameSession decided about a new session's name.
