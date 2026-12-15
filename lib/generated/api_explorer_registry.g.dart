@@ -13000,7 +13000,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['ssh'],
     summary: 'Turn SSH access on or off',
-    description: 'Enables and starts sshd.service, or stops and disables it, over systemd D-Bus. The choice survives a reboot. Admin-only.',
+    description: 'Starts or stops sshd.service over systemd D-Bus and persists the choice across reboots. Admin-only.',
     parameters: [
       ApiParameter(
         name: 'body',

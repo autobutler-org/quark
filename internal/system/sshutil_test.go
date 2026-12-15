@@ -45,6 +45,7 @@ func (f *fakeHost) system(t *testing.T) SSHSystem {
 			return nil
 		},
 		AuthorizedKeysPath: filepath.Join(t.TempDir(), ".ssh", "authorized_keys"),
+		EnabledFlagPath:    filepath.Join(t.TempDir(), "ssh-enabled"),
 	}
 }
 
@@ -141,26 +142,68 @@ func TestAddKey_RejectsWhatIsNotOneKey(t *testing.T) {
 }
 
 func TestSetEnabled_CallsSystemdOverDBus(t *testing.T) {
-	for _, enabled := range []bool{true, false} {
-		host := &fakeHost{}
-		if err := SetEnabled(context.Background(), SetEnabledParams{System: host.system(t), Enabled: enabled}); err != nil {
-			t.Fatal(err)
-		}
-		want := "disable"
+	host := &fakeHost{}
+	sys := host.system(t)
+	var flagSeenInCallback []bool
+	sys.SetUnitEnabled = func(_ context.Context, enabled bool) error {
+		_, err := os.Stat(sys.EnabledFlagPath)
+		flagSeenInCallback = append(flagSeenInCallback, err == nil)
 		if enabled {
-			want = "enable"
+			host.calls = append(host.calls, "enable")
+		} else {
+			host.calls = append(host.calls, "disable")
 		}
-		if !slices.Equal(host.calls, []string{want}) {
-			t.Errorf("enabled=%v calls = %+v, want [%s]", enabled, host.calls, want)
-		}
+		host.active = enabled
+		return nil
+	}
+
+	// Disabling when the flag is already absent succeeds idempotently.
+	if err := SetEnabled(context.Background(), SetEnabledParams{System: sys, Enabled: false}); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetEnabled(context.Background(), SetEnabledParams{System: sys, Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(sys.EnabledFlagPath); err != nil {
+		t.Fatalf("flag file should exist after enabling: %v", err)
+	}
+	if err := SetEnabled(context.Background(), SetEnabledParams{System: sys, Enabled: false}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(sys.EnabledFlagPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("flag file should be removed after disabling, got err=%v", err)
+	}
+	if want := []string{"disable", "enable", "disable"}; !slices.Equal(host.calls, want) {
+		t.Errorf("calls = %+v, want %+v", host.calls, want)
+	}
+	if want := []bool{false, true, false}; !slices.Equal(flagSeenInCallback, want) {
+		t.Errorf("flag file visibility before unit call = %+v, want %+v", flagSeenInCallback, want)
 	}
 }
 
 func TestDBusFailurePropagates(t *testing.T) {
 	host := &fakeHost{err: errors.New("polkit denied")}
-	err := SetEnabled(context.Background(), SetEnabledParams{System: host.system(t), Enabled: true})
+	sys := host.system(t)
+
+	// Enable failure removes the newly created flag file.
+	err := SetEnabled(context.Background(), SetEnabledParams{System: sys, Enabled: true})
 	if err == nil || !strings.Contains(err.Error(), "polkit denied") {
 		t.Errorf("err = %v, want the D-Bus error", err)
+	}
+	if _, statErr := os.Stat(sys.EnabledFlagPath); !errors.Is(statErr, os.ErrNotExist) {
+		t.Errorf("flag file should be rolled back after enable failure, got err=%v", statErr)
+	}
+
+	// Disable failure restores a pre-existing flag file.
+	if err := writeEnabledFlag(sys.EnabledFlagPath); err != nil {
+		t.Fatal(err)
+	}
+	err = SetEnabled(context.Background(), SetEnabledParams{System: sys, Enabled: false})
+	if err == nil || !strings.Contains(err.Error(), "polkit denied") {
+		t.Errorf("err = %v, want the D-Bus error", err)
+	}
+	if _, statErr := os.Stat(sys.EnabledFlagPath); statErr != nil {
+		t.Errorf("flag file should be restored after disable failure: %v", statErr)
 	}
 }
 

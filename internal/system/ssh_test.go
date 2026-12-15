@@ -46,6 +46,7 @@ func newSSHHarness(t *testing.T, reason syspkg.Reason) sshHarness {
 			return nil
 		},
 		AuthorizedKeysPath: filepath.Join(t.TempDir(), ".ssh", "authorized_keys"),
+		EnabledFlagPath:    filepath.Join(t.TempDir(), "ssh-enabled"),
 	}
 	engine := testkit.NewTestEngine(
 		testkit.WithRouter(syspkg.NewSSHRouter(syspkg.SSHDeps{SSHSystem: system})),
