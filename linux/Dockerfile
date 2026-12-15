@@ -32,7 +32,18 @@ RUN test -n "$FLUTTER_VERSION" || { \
     && git config --system --add safe.directory /opt/flutter \
     && /opt/flutter/bin/flutter --disable-analytics >/dev/null \
     && /opt/flutter/bin/flutter precache --linux
-ENV PATH=/opt/flutter/bin:$PATH
+
+ARG TARGETARCH
+# The Makefile passes go.mod's Go version; hook/build.dart compiles
+# cmd/tsnetbridge with it for Linux.
+ARG GO_VERSION
+RUN test -n "$GO_VERSION" || { \
+        echo "ERROR: the GO_VERSION build arg is required." >&2; \
+        echo "  Run \`make build/frontend/linux LINUX_ARCH=<x64|arm64>\`, which passes go.mod's version." >&2; \
+        exit 1; }; \
+    curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-${TARGETARCH}.tar.gz" \
+    | tar -C /usr/local -xz
+ENV PATH=/opt/flutter/bin:/usr/local/go/bin:$PATH
 
 # appimage-builder at the version the Makefile pins. For amd64, its release AppImage at the
 # pinned checksum, unpacked here rather than installed by `make setup/appimage-builder`.
@@ -42,7 +53,6 @@ ENV PATH=/opt/flutter/bin:$PATH
 # checksum, leaves an ordinary executable that can unpack itself. The release has no
 # aarch64 AppImage, so arm64 installs the same version from PyPI into a venv, hash-locked
 # by appimage-builder-requirements.txt, which says why it pins what it does.
-ARG TARGETARCH
 COPY appimage-builder-requirements.txt /tmp/appimage-builder-requirements.txt
 ARG APPIMAGE_BUILDER_VERSION
 ARG APPIMAGE_BUILDER_SHA256

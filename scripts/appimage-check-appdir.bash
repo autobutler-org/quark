@@ -1,5 +1,5 @@
 #! /usr/bin/env bash
-# cspell:words pixbuf libpixbufloader librsvg
+# cspell:words pixbuf libpixbufloader librsvg gopclntab libtsnetbridge syms tsnetbridge
 
 set -euo pipefail
 
@@ -19,6 +19,8 @@ linux/AppImageBuilder.yml runs it as its after_runtime script.
   3. AppRun.env points GDK_PIXBUF_MODULE_FILE at that cache.
   4. AppRun.env ends XDG_DATA_DIRS with /usr/local/share:/usr/share, the XDG
      default, so GIO finds the system MIME database when the session set none.
+  5. lib/libtsnetbridge.so is present and is the Go tsnetbridge library
+     (exports quark_tsnet_start and includes .gopclntab), not the desktop stub.
 
 Exits 0 when clean, 1 with one line per violation otherwise.
 USAGE
@@ -60,7 +62,21 @@ else
         fail "AppRun.env does not end XDG_DATA_DIRS with /usr/local/share:/usr/share"
 fi
 
+tsnet_lib="$APPDIR/lib/libtsnetbridge.so"
+if [[ ! -f "$tsnet_lib" ]]; then
+    fail "libtsnetbridge.so is not in $APPDIR/lib"
+elif command -v readelf >/dev/null 2>&1; then
+    dyn_syms="$(readelf --wide --dyn-syms "$tsnet_lib")"
+    if ! grep -Eq '[[:space:]]quark_tsnet_start($|@|[[:space:]])' <<<"$dyn_syms"; then
+        fail "$tsnet_lib does not export quark_tsnet_start"
+    fi
+    sections="$(readelf -SW "$tsnet_lib")"
+    if ! grep -q '\.gopclntab' <<<"$sections"; then
+        fail "$tsnet_lib is the stub, not the Go tsnetbridge library"
+    fi
+fi
+
 if [[ $failures -gt 0 ]]; then
     exit 1
 fi
-echo "AppDir check: SVG loader, loaders.cache and AppRun.env are in place"
+echo "AppDir check: SVG loader, loaders.cache, AppRun.env, and libtsnetbridge.so are in place"

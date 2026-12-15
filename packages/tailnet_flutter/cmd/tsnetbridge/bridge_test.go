@@ -8,6 +8,9 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -466,5 +469,58 @@ func TestProxy_BoundsResponseHeaderWaitNotBody(t *testing.T) {
 	quark.Body.Close()
 	if quark.StatusCode != http.StatusBadGateway || quark.Header.Get(UnavailableHeader) != "" {
 		t.Fatalf("the Quark's own 502 came back as %d with %q", quark.StatusCode, quark.Header.Get(UnavailableHeader))
+	}
+}
+
+func TestPrepareStateDir_EnforcesOwnerOnlyPermissions(t *testing.T) {
+	root := t.TempDir()
+	stateDir := filepath.Join(root, "tsnet", "state")
+	subDir := filepath.Join(stateDir, "certs")
+	if err := os.MkdirAll(subDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(stateDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(subDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stateFile := filepath.Join(stateDir, "tailscaled.state")
+	if err := os.WriteFile(stateFile, []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(stateFile, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	nestedFile := filepath.Join(subDir, "cert.pem")
+	if err := os.WriteFile(nestedFile, []byte("pem"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(nestedFile, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := prepareStateDir(stateDir); err != nil {
+		t.Fatalf("prepareStateDir: %v", err)
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	for _, tc := range []struct {
+		path string
+		want os.FileMode
+	}{
+		{stateDir, 0o700},
+		{subDir, 0o700},
+		{stateFile, 0o600},
+		{nestedFile, 0o600},
+	} {
+		info, err := os.Stat(tc.path)
+		if err != nil {
+			t.Fatalf("stat %s: %v", tc.path, err)
+		}
+		if got := info.Mode().Perm(); got != tc.want {
+			t.Errorf("%s mode = %04o, want %04o", tc.path, got, tc.want)
+		}
 	}
 }

@@ -30,18 +30,18 @@ import 'package:tailnet_flutter/tailnet_flutter.dart';
 /// [baseUrl] is what `apiBaseUrl` reads, so every request the app makes
 /// follows the switch. [mode] feeds the app bar's [ConnectionIndicator].
 ///
-/// On iOS and Android the remote address is the on-device proxy in front of
-/// the Quark's tailnet URL (#1881). [embeddedProxy] returns that proxy.
-/// Where this build has no on-device node, the Quark's private tailnet
-/// address is not probed: a desktop cannot reach it (#3779). A proxy the
-/// node returns is still probed, which is how a future desktop node (#2877)
-/// says it can reach the Quark. While a home check succeeds and this phone
-/// has no saved pairing, it asks the Quark for a key, [enroll] starts the
-/// node, and only then is the pairing stored, so the proxy is up before the
-/// phone leaves home (#2876). Coming back from the background keeps a node
-/// that still answers through its proxy, restarts one that does not, and then
-/// checks again (#3882). [whenResumed] lets a page hold its refresh until that
-/// check settles. An overlay or system prompt is not a return.
+/// On iOS, Android, and Linux desktop (#1881, #4097), the remote address is
+/// the on-device proxy in front of the Quark's tailnet URL. [embeddedProxy]
+/// returns that proxy. Where this build has no on-device node (macOS, Windows,
+/// and web), the Quark's private tailnet address is not probed: those hosts
+/// cannot reach it (#2877, #3779). A proxy the node returns is still probed.
+/// While a home check succeeds and this device has no saved pairing, it asks
+/// the Quark for a key, [enroll] starts the node, and only then is the pairing
+/// stored, so the proxy is up before the device leaves home (#2876). Coming
+/// back from the background keeps a node that still answers through its
+/// proxy, restarts one that does not, and then checks again (#3882).
+/// [whenResumed] lets a page hold its refresh until that check settles. An
+/// overlay or system prompt is not a return.
 ///
 /// Setting up heals itself (#3776). A stored pairing whose node does not run,
 /// or whose key the Quark no longer accepts, is dropped on the next check at
@@ -150,9 +150,9 @@ class ConnectionController extends ChangeNotifier {
   /// Replaces a tailnet URL with the on-device proxy in front of it.
   final Future<String?> Function(String upstream, {String host}) _embeddedProxy;
 
-  /// Whether this platform runs an on-device node. False on desktop, web,
-  /// and in tests unless one opts into the phone. A proxy from
-  /// [_embeddedProxy] is probed either way (#3779).
+  /// Whether this platform runs an on-device node. False on macOS, Windows,
+  /// web, and in tests on non-Linux hosts unless one opts in (#3779). A proxy
+  /// from [_embeddedProxy] is probed either way.
   final bool _hasOnDeviceNode;
 
   /// Starts the on-device node, or stops it when the upstream is empty.
@@ -231,7 +231,7 @@ class ConnectionController extends ChangeNotifier {
   Completer<void>? _resumeCheck;
 
   /// What the app was doing when automatic pairing failed, for [Errors].
-  static const _pairAction = 'set up remote access on this phone';
+  static String get _pairAction => 'set up remote access on ${thisDevice()}';
 
   /// How long "For 1 hour" lasts.
   static const _hour = Duration(hours: 1);
@@ -657,8 +657,8 @@ class ConnectionController extends ChangeNotifier {
       _setPhone(
         PhoneRemoteAccess.notWorking,
         rejected
-            ? Errors.phoneRemoteAccessRejected
-            : Errors.phoneRemoteAccessDidNotStart,
+            ? Errors.deviceRemoteAccessRejected()
+            : Errors.deviceRemoteAccessDidNotStart(),
       );
     }
     if (!status.connected) {
@@ -694,7 +694,10 @@ class ConnectionController extends ChangeNotifier {
       switch (error) {
         case ApiException(statusCode: 409):
           _notePairing(PairingOutcome.quarkRefused);
-          _setPhone(PhoneRemoteAccess.notWorking, Errors.quarkRefusedThisPhone);
+          _setPhone(
+            PhoneRemoteAccess.notWorking,
+            Errors.quarkRefusedThisDevice(),
+          );
         case ApiException(statusCode: 503):
           _notePairing(PairingOutcome.quarkStillConnecting);
           _setPhone(
@@ -729,7 +732,7 @@ class ConnectionController extends ChangeNotifier {
       await _warmEmbeddedTunnel('', host: host);
       _setPhone(
         PhoneRemoteAccess.notWorking,
-        Errors.phoneRemoteAccessDidNotStart,
+        Errors.deviceRemoteAccessDidNotStart(),
       );
       return false;
     }

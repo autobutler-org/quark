@@ -18,6 +18,7 @@ import 'package:quark/widgets/layout/connection_sheet_button.dart';
 import 'package:quark/widgets/layout/remote_access_pause_banner.dart';
 import 'package:quark/widgets/settings/settings_general_tab.dart';
 import 'package:quark/widgets/settings/this_phone_card.dart';
+import 'package:quark/widgets/settings/this_phone_diagnostics_card.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -26,9 +27,10 @@ import 'package:tailnet_flutter/tailnet_flutter.dart';
 import '../../support/secure_storage.dart';
 import '../../support/tap_target_guidelines.dart' show setViewport;
 
-/// #3779: with no on-device node, and not on web, Settings' This device
-/// section (#4152, on the Network tab before) and the connection sheet hide
-/// the phone's remote-access switch and pause banner and say why, once.
+/// #3779 and #4097: macOS and Windows (and web) have no on-device node, so
+/// Settings' This device section and the connection sheet hide the device's
+/// remote-access switch and pause banner and say why, once. Linux runs its own
+/// node and shows "this computer" wording, pause/resume, and diagnostics.
 void main() {
   setUpAll(() async {
     mockSecureStorage();
@@ -66,7 +68,6 @@ void main() {
     testWidgets('hides phone remote access at ${size.width}x${size.height}', (
       tester,
     ) async {
-      expect(EmbeddedTunnel.isSupported, isFalse);
       expect(kIsWeb, isFalse);
       setViewport(tester, size);
 
@@ -121,6 +122,7 @@ void main() {
             connection: connection,
             notifications: notifications,
             onNavigate: (_) {},
+            runsOnDeviceNode: false,
             child: child!,
           ),
           home: const QuarkPageScaffold(
@@ -137,6 +139,7 @@ void main() {
               demoMode: false,
               onDemoModeChanged: _ignore,
               onHostsChanged: _nothing,
+              runsOnDeviceNode: false,
               // What the page passes on every build with a Quark set.
               thisPhone: ThisPhoneCard(),
             ),
@@ -196,6 +199,169 @@ void main() {
       connection.dispose();
     });
   }
+
+  group('Linux desktop with an on-device node (#4097)', () {
+    for (final size in [const Size(360, 640), const Size(1280, 800)]) {
+      testWidgets('shows "this computer" switch, banner, and diagnostics at '
+          '${size.width}x${size.height}', (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        setViewport(tester, size);
+
+        final hostChanges = ChangeNotifier();
+        addTearDown(hostChanges.dispose);
+        final connection = ConnectionController(
+          activeHostChanges: hostChanges,
+          activeHost: () => HostEntry(
+            name: 'Home',
+            hostAddress: 'https://quark.local',
+            remoteAddress: 'http://100.64.0.7:80',
+          ),
+          probe: (_) async => false,
+          embeddedProxy: (_, {String host = ''}) async => null,
+          hasOnDeviceNode: true,
+          warmEmbeddedTunnel: (_, {String host = ''}) async {},
+          watchEmbeddedTunnel: (_) {},
+          readPause: (_) async => null,
+          savePause: (_, _) async {},
+          clearPause: (_) async {},
+          readPairing: (_) async => null,
+          savePairing: (_, _) async {},
+          clearPairing: (_) async {},
+          nodeStatus: () async => const TunnelStatus(state: 'Stopped'),
+        );
+        await connection.pause(DevicePauseChoice.untilManual);
+        await connection.check();
+
+        final session = ValueNotifier<String?>('token');
+        addTearDown(session.dispose);
+        final jobs = JobsController(
+          listJobs: ({required kinds}) async => const [],
+          events: () => const Stream<FileEvent>.empty(),
+          session: () => session,
+        );
+        final notifications = NotificationsController(
+          listNotifications: () async => const [],
+          readDisabled: () async => {},
+          saveEnabled: (_, _) async => {},
+          events: () => const Stream<FileEvent>.empty(),
+          session: () => session,
+        );
+        addTearDown(jobs.dispose);
+        addTearDown(notifications.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: QuarkTheme.light(themeColor: QuarkThemeColor.classic),
+            builder: (context, child) => AppBarTrailingHost(
+              jobs: jobs,
+              connection: connection,
+              notifications: notifications,
+              onNavigate: (_) {},
+              runsOnDeviceNode: true,
+              child: child!,
+            ),
+            home: QuarkPageScaffold(
+              title: 'Settings',
+              icon: QuarkIcons.settings_outlined,
+              body: SettingsGeneralTab(
+                theme: ThemeMode.system,
+                onThemeChanged: _ignore,
+                themeColor: QuarkThemeColor.classic,
+                followsQuarkThemeColor: true,
+                quarkThemeColor: QuarkThemeColor.classic,
+                refreshIntervalSeconds: 15,
+                onRefreshIntervalChanged: _ignore,
+                demoMode: false,
+                onDemoModeChanged: _ignore,
+                onHostsChanged: _nothing,
+                runsOnDeviceNode: true,
+                thisPhone: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ThisPhoneCard(connection: connection),
+                    ThisPhoneDiagnosticsCard(
+                      appVersion: '1.0.0',
+                      connection: connection,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text(desktopRemoteAccessUnavailable), findsNothing);
+        expect(find.text(remoteAccessOnThisPhone), findsNothing);
+        expect(
+          find.byKey(const ValueKey('remote_access_pause_banner')),
+          findsOneWidget,
+        );
+
+        final generalScrollable = find
+            .descendant(
+              of: find.byType(SettingsGeneralTab),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        await tester.scrollUntilVisible(
+          find.byKey(const ValueKey('settings_this_device')),
+          300,
+          scrollable: generalScrollable,
+        );
+        expect(
+          find.byKey(const ValueKey('remote_access_on_this_phone')),
+          findsOneWidget,
+        );
+        expect(find.text(remoteAccessOnThisComputer), findsOneWidget);
+
+        await tester.scrollUntilVisible(
+          find.byKey(const ValueKey('this_phone_remote_access_details')),
+          300,
+          scrollable: generalScrollable,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('this_phone_remote_access_details')),
+        );
+        await tester.pumpAndSettle();
+        final nodeDiagnostic = find.byKey(
+          const ValueKey('remote_access_diagnostic_node'),
+        );
+        await tester.scrollUntilVisible(
+          nodeDiagnostic,
+          200,
+          scrollable: generalScrollable,
+        );
+        expect(find.text('Set up on this computer'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: nodeDiagnostic,
+            matching: find.text('Remote access on this computer'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text(remoteAccessOnThisComputer), findsNWidgets(2));
+
+        final phone = size.width < QuarkAppBar.compactBreakpoint;
+        await tester.tap(
+          find.byKey(
+            ValueKey(phone ? 'account_button' : 'connection_indicator'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text(remoteAccessOnThisComputer), findsNWidgets(3));
+        expect(find.text(desktopRemoteAccessUnavailable), findsNothing);
+
+        connection.dispose();
+        debugDefaultTargetPlatformOverride = null;
+      });
+    }
+  });
 }
 
 void _ignore(Object? _) {}

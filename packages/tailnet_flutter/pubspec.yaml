@@ -1,5 +1,5 @@
 name: tailnet_flutter
-description: Embedded tailnet node for Flutter on iOS and Android, with a loopback HTTP proxy.
+description: Embedded tailnet node for Flutter on iOS, Android, and Linux, with a loopback HTTP proxy.
 version: 0.0.1
 homepage: "https://github.com/autobutler-org/quark"
 
@@ -13,8 +13,8 @@ publish_to: none
 dependencies:
   flutter:
     sdk: flutter
-  # The phone joins the tailnet itself (#1881). hook/build.dart compiles
-  # cmd/tsnetbridge for the iOS and Android targets. cspell:words ffi tsnetbridge
+  # The device joins the tailnet itself (#1881, #4097). hook/build.dart
+  # compiles cmd/tsnetbridge for iOS, Android, and Linux targets. cspell:words ffi tsnetbridge
   code_assets: ^2.1.0
   ffi: ^2.2.0
   hooks: ^2.2.0

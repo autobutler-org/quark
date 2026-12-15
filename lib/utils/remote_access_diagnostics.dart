@@ -4,6 +4,7 @@
 /// built from flags and times only, so nothing sensitive can reach one.
 library;
 
+import 'package:flutter/foundation.dart' show TargetPlatform;
 import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/device_pairing_store.dart';
@@ -79,7 +80,7 @@ List<RemoteAccessDiagnostic> quarkDiagnostics(RemoteAccessDiagnostics d) {
     ),
     RemoteAccessDiagnostic(
       id: 'can_pair',
-      label: 'Phones can be set up',
+      label: 'Devices can be set up',
       value: d.canPairDevices
           ? 'Yes'
           : d.setUp
@@ -121,9 +122,8 @@ List<RemoteAccessDiagnostic> quarkDiagnostics(RemoteAccessDiagnostics d) {
   ];
 }
 
-/// This phone's remote access, line by line, from what [ConnectionController]
-/// knows. [hasOnDeviceNode] is whether this device runs its own remote
-/// access at all.
+/// This device's remote access, line by line, from what [ConnectionController]
+/// knows.
 List<RemoteAccessDiagnostic> phoneDiagnostics({
   required bool paired,
   required DevicePauseChoice? pause,
@@ -138,11 +138,13 @@ List<RemoteAccessDiagnostic> phoneDiagnostics({
   required RemoteAccessStatus? quark,
   required DateTime? quarkAt,
   required PhoneConnectionTest? test,
+  TargetPlatform? platform,
 }) {
+  final device = thisDevice(platform);
   return [
     RemoteAccessDiagnostic(
       id: 'paired',
-      label: 'Set up on this phone',
+      label: 'Set up on $device',
       value: paired ? 'Yes' : 'No',
       tone: paired ? _Tone.good : _Tone.warning,
     ),
@@ -162,7 +164,8 @@ List<RemoteAccessDiagnostic> phoneDiagnostics({
       id: 're_pair',
       label: 'Waiting to set up again',
       value: rePairOnHold
-          ? "Yes. Your Quark stopped accepting this phone, so it sets up again the next time you're on your home Wi-Fi."
+          ? 'Yes. Your Quark stopped accepting $device, so it sets up again '
+                "the next time you're on your home Wi-Fi."
           : 'No',
       tone: rePairOnHold ? _Tone.warning : _Tone.neutral,
     ),
@@ -171,7 +174,7 @@ List<RemoteAccessDiagnostic> phoneDiagnostics({
       label: 'Last setup attempt',
       value: lastPairing == null
           ? 'None since the app started'
-          : '${_pairingWords(lastPairing)} (${diagnosticTime(lastPairingAt, never: 'just now')})',
+          : '${_pairingWords(lastPairing, platform)} (${diagnosticTime(lastPairingAt, never: 'just now')})',
       tone: switch (lastPairing) {
         null => _Tone.neutral,
         PairingOutcome.paired => _Tone.good,
@@ -182,7 +185,7 @@ List<RemoteAccessDiagnostic> phoneDiagnostics({
     ),
     RemoteAccessDiagnostic(
       id: 'node',
-      label: 'Remote access on this phone',
+      label: 'Remote access on $device',
       value: switch (nodeState) {
         null => 'Not checked yet',
         PhoneNodeState.stopped => 'Stopped',
@@ -230,7 +233,7 @@ List<RemoteAccessDiagnostic> phoneDiagnostics({
       id: 'quark',
       label: 'Your Quark says',
       value: quark == null
-          ? 'Not heard yet. It tells this phone when you are home.'
+          ? 'Not heard yet. It tells $device when you are home.'
           : '${!quark.enabled
                     ? 'Remote access is off'
                     : quark.connected
@@ -258,7 +261,7 @@ List<RemoteAccessDiagnostic> phoneDiagnostics({
         value: switch (test.remote) {
           true => 'Your Quark answered through remote access',
           false => 'No answer through remote access',
-          null => "Not tried. Remote access isn't ready on this phone.",
+          null => "Not tried. Remote access isn't ready on $device.",
         },
         tone: switch (test.remote) {
           true => _Tone.good,
@@ -272,8 +275,9 @@ List<RemoteAccessDiagnostic> phoneDiagnostics({
 
 /// [phoneDiagnostics] for what [connection] knows now.
 List<RemoteAccessDiagnostic> phoneDiagnosticsOf(
-  ConnectionController connection,
-) => phoneDiagnostics(
+  ConnectionController connection, {
+  TargetPlatform? platform,
+}) => phoneDiagnostics(
   paired: connection.phoneRemoteAccess == PhoneRemoteAccess.ready,
   pause: connection.pauseChoice,
   pauseUntil: connection.pauseUntil,
@@ -287,9 +291,10 @@ List<RemoteAccessDiagnostic> phoneDiagnosticsOf(
   quark: connection.quarkStatus,
   quarkAt: connection.quarkStatusAt,
   test: connection.lastTest,
+  platform: platform,
 );
 
-/// This phone's report for support: [lines], a coarse note on where [host]'s
+/// This device's report for support: [lines], a coarse note on where [host]'s
 /// addresses point, and [setupLog], with [host]'s addresses, support ID and
 /// [username] removed wherever they appear.
 String phoneRemoteAccessReport({
@@ -301,8 +306,9 @@ String phoneRemoteAccessReport({
   required String? quarkVersion,
   required String platform,
   required DateTime now,
+  TargetPlatform? targetPlatform,
 }) => buildRemoteAccessReport(
-  subject: 'this phone',
+  subject: thisDevice(targetPlatform),
   diagnostics: [
     ...lines,
     RemoteAccessDiagnostic(
@@ -332,11 +338,17 @@ String phoneRemoteAccessReport({
   ],
 );
 
-String _pairingWords(PairingOutcome outcome) => switch (outcome) {
-  PairingOutcome.paired => 'Set up',
-  PairingOutcome.quarkRefused => Errors.quarkRefusedThisPhone,
-  PairingOutcome.quarkStillConnecting => Errors.quarkRemoteAccessNotConnected,
-  PairingOutcome.quarkNotConnected => Errors.phonePairingWaitedForQuark,
-  PairingOutcome.nodeDidNotStart => Errors.phoneRemoteAccessDidNotStart,
-  PairingOutcome.failed => Errors.phonePairingFailed,
-};
+String _pairingWords(PairingOutcome outcome, TargetPlatform? platform) =>
+    switch (outcome) {
+      PairingOutcome.paired => 'Set up',
+      PairingOutcome.quarkRefused => Errors.quarkRefusedThisDevice(platform),
+      PairingOutcome.quarkStillConnecting =>
+        Errors.quarkRemoteAccessNotConnected,
+      PairingOutcome.quarkNotConnected => Errors.devicePairingWaitedForQuark(
+        platform,
+      ),
+      PairingOutcome.nodeDidNotStart => Errors.deviceRemoteAccessDidNotStart(
+        platform,
+      ),
+      PairingOutcome.failed => Errors.devicePairingFailed(platform),
+    };

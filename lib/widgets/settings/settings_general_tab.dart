@@ -53,6 +53,7 @@ class SettingsGeneralTab extends StatelessWidget {
     this.onOpenStorage,
     this.thisPhone,
     this.header,
+    @visibleForTesting this.runsOnDeviceNode,
     super.key,
   });
 
@@ -157,14 +158,20 @@ class SettingsGeneralTab extends StatelessWidget {
 
   /// This device's own remote access switch, under **This device** at the
   /// bottom (#4152). Null leaves the section out, as when no Quark is set.
-  /// Where [EmbeddedTunnel.runsOnDeviceNode] is false the switch is left
-  /// out: desktop says [desktopRemoteAccessUnavailable] once instead, and
-  /// web says nothing (#3779).
+  /// Where [EmbeddedTunnel.runsOnDeviceNode] is false (macOS, Windows, and
+  /// web) the switch is left out: macOS and Windows say
+  /// [desktopRemoteAccessUnavailable] once instead, and web says nothing
+  /// (#3779, #4097).
   final Widget? thisPhone;
 
   /// Shown above the tab's content and scrolled with it, such as the
   /// page's disconnected banner; null shows nothing.
   final Widget? header;
+
+  /// Overrides [EmbeddedTunnel.runsOnDeviceNode] in widget tests so tests can
+  /// cover both an on-device node and a stubbed desktop host regardless of the
+  /// host OS running the test suite.
+  final bool? runsOnDeviceNode;
 
   @override
   Widget build(BuildContext context) {
@@ -174,9 +181,10 @@ class SettingsGeneralTab extends StatelessWidget {
     final onQuarkThemeColorChanged = this.onQuarkThemeColorChanged;
     final onDefaultCalendarViewChanged = this.onDefaultCalendarViewChanged;
     final onPhotoDownloadFormatChanged = this.onPhotoDownloadFormatChanged;
-    final thisPhone = EmbeddedTunnel.runsOnDeviceNode
+    final onDevice = runsOnDeviceNode ?? EmbeddedTunnel.runsOnDeviceNode;
+    final thisPhone = onDevice
         ? this.thisPhone
-        : this.thisPhone != null && !kIsWeb && !EmbeddedTunnel.isSupported
+        : this.thisPhone != null && !kIsWeb
         ? const Text(desktopRemoteAccessUnavailable)
         : null;
     final sectionGap = SizedBox(height: tokens.spacingMd);

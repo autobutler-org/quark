@@ -377,4 +377,32 @@ void main() {
       );
     },
   );
+
+  test(
+    'enforces 0700 directory and 0600 tunnel.json permissions on POSIX',
+    () async {
+      if (!Platform.isLinux && !Platform.isMacOS) return;
+      await Process.run('chmod', ['755', root.path]);
+      final manager = buildManager();
+
+      await manager.enroll(
+        controlUrl: controlA,
+        authKey: 'key-a',
+        upstream: upstreamA,
+        host: hostA,
+      );
+
+      final hostsDir = Directory('${root.path}/hosts');
+      final hostDir = TunnelSessionManager.hostDir(root, hostA);
+      final stateDir = Directory(TunnelSessionManager.statePath(hostDir));
+      final configFile = File('${hostDir.path}/tunnel.json');
+
+      for (final dir in [root, hostsDir, hostDir, stateDir]) {
+        final mode = (await dir.stat()).mode & 0x1ff;
+        expect(mode, 0x1c0, reason: '${dir.path} should be 0700');
+      }
+      final fileMode = (await configFile.stat()).mode & 0x1ff;
+      expect(fileMode, 0x180, reason: '${configFile.path} should be 0600');
+    },
+  );
 }

@@ -69,6 +69,10 @@ android:
 linux:
   - *flutter
   - linux/**
+  # setup-go in build-linux reads the Go version from go.mod.
+  - go.mod
+  # linux/AppImageBuilder.yml runs this as its after_runtime check.
+  - scripts/appimage-check-appdir.bash
 ios:
   - *flutter
   - ios/**

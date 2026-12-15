@@ -78,15 +78,17 @@ abstract class LocalMediaProxy {
 
 /// Whether media pointed at [url] needs to be routed through a loopback proxy.
 ///
-/// True only for HTTPS URLs whose host is local per [isLocalTrustHost] — the
-/// single source of truth for "this host is expected to present a self-signed
-/// certificate". A properly verified remote host (Tailscale, a real domain)
-/// streams directly, exactly as before.
+/// True for HTTPS URLs whose host is local per [isLocalTrustHost] (expected to
+/// present a self-signed certificate), and for HTTP URLs pointing at the
+/// embedded tailnet node's loopback proxy (where native players cannot attach
+/// the per-run proxy token). A directly reachable verifiable remote host
+/// streams without this proxy.
 ///
 /// Always false on web: there is no `dart:io` `HttpServer` in a browser, and
 /// the browser owns TLS trust anyway.
 bool mediaNeedsLocalProxy(Uri url) {
   if (kIsWeb) return false;
+  if (impl.isEmbeddedTunnelProxyUrl(url)) return true;
   if (url.scheme != 'https') return false;
   return isLocalTrustHost(url.host);
 }

@@ -1,6 +1,8 @@
 // cspell:ignore rewrap
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:quark/models/account_keys.dart';
 import 'package:quark/models/phone_backup.dart';
 import 'package:quark/services/app_settings.dart';
@@ -9,6 +11,18 @@ import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/photo_index_service.dart';
 import 'package:quark/utils/connection_error.dart';
 import 'package:quark_widgets/quark_widgets.dart';
+
+/// Whether [platform] (or [defaultTargetPlatform]) is a phone rather than a
+/// computer. Flutter tests report Android unless overridden.
+bool isPhonePlatform([TargetPlatform? platform]) {
+  final target = platform ?? defaultTargetPlatform;
+  return target == TargetPlatform.android || target == TargetPlatform.iOS;
+}
+
+/// How remote-access copy names this device: `'this phone'` on iOS and
+/// Android, `'this computer'` on desktop (#3779, #4097).
+String thisDevice([TargetPlatform? platform]) =>
+    isPhonePlatform(platform) ? 'this phone' : 'this computer';
 
 /// Every user-facing error string in the app is produced here (#1622).
 ///
@@ -146,21 +160,32 @@ abstract final class Errors {
   /// The Quark answered a pairing with 409: it has no way to add a device
   /// right now — remote access was turned off, it is on its own network, or
   /// it lost its enrollment (#3776). Each has the same way out.
-  static const String quarkRefusedThisPhone =
-      "Your Quark can't add this phone to remote access right now. An admin "
-      'can turn remote access off and on again in Quark admin to fix it.';
+  static String get quarkRefusedThisPhone => quarkRefusedThisDevice();
 
-  /// This phone paired, but its own connection did not start. The app drops
+  /// Device-aware form of [quarkRefusedThisPhone] for [platform].
+  static String quarkRefusedThisDevice([TargetPlatform? platform]) =>
+      "Your Quark can't add ${thisDevice(platform)} to remote access right "
+      'now. An admin can turn remote access off and on again in Quark admin '
+      'to fix it.';
+
+  /// This device paired, but its own connection did not start. The app drops
   /// the pairing and pairs again on the next check at home (#3776).
-  static const String phoneRemoteAccessDidNotStart =
-      "Remote access couldn't start on this phone. It will set itself up "
-      "again the next time it's on your home Wi-Fi.";
+  static String get phoneRemoteAccessDidNotStart =>
+      deviceRemoteAccessDidNotStart();
 
-  /// The Quark no longer accepts this phone's key. Re-pairing is automatic at
+  /// Device-aware form of [phoneRemoteAccessDidNotStart] for [platform].
+  static String deviceRemoteAccessDidNotStart([TargetPlatform? platform]) =>
+      "Remote access couldn't start on ${thisDevice(platform)}. It will set "
+      "itself up again the next time it's on your home Wi-Fi.";
+
+  /// The Quark no longer accepts this device's key. Re-pairing is automatic at
   /// home, so this shows only while that has not happened yet (#3776).
-  static const String phoneRemoteAccessRejected =
-      'Your Quark stopped accepting this phone. It will set itself up again '
-      "the next time it's on your home Wi-Fi.";
+  static String get phoneRemoteAccessRejected => deviceRemoteAccessRejected();
+
+  /// Device-aware form of [phoneRemoteAccessRejected] for [platform].
+  static String deviceRemoteAccessRejected([TargetPlatform? platform]) =>
+      'Your Quark stopped accepting ${thisDevice(platform)}. It will set '
+      "itself up again the next time it's on your home Wi-Fi.";
 
   /// Why the Quark's own remote access failed, from the diagnostics'
   /// problem code (#3613), in plain words with what to do. The Quark's raw
@@ -183,17 +208,23 @@ abstract final class Errors {
           'the details.',
   };
 
-  /// The Quark's remote access was not connected, so this phone did not ask
+  /// The Quark's remote access was not connected, so this device did not ask
   /// it to set up yet. It asks again on the next check at home (#3613).
-  static const String phonePairingWaitedForQuark =
-      "Your Quark's remote access wasn't connected yet, so this phone will "
-      'try again later.';
+  static String get phonePairingWaitedForQuark => devicePairingWaitedForQuark();
 
-  /// Setting this phone up for remote access failed for a reason the app
+  /// Device-aware form of [phonePairingWaitedForQuark] for [platform].
+  static String devicePairingWaitedForQuark([TargetPlatform? platform]) =>
+      "Your Quark's remote access wasn't connected yet, so "
+      '${thisDevice(platform)} will try again later.';
+
+  /// Setting this device up for remote access failed for a reason the app
   /// cannot name.
-  static const String phonePairingFailed =
-      "Couldn't set up remote access on this phone. It will try again the "
-      "next time it's on your home Wi-Fi.";
+  static String get phonePairingFailed => devicePairingFailed();
+
+  /// Device-aware form of [phonePairingFailed] for [platform].
+  static String devicePairingFailed([TargetPlatform? platform]) =>
+      "Couldn't set up remote access on ${thisDevice(platform)}. It will try "
+      "again the next time it's on your home Wi-Fi.";
 
   /// The device has nowhere safe to keep a sign-in. On a Linux desktop that
   /// is a Secret Service (GNOME Keyring, KWallet) that is missing or locked

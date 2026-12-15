@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show TargetPlatform;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/services/app_settings.dart';
@@ -219,4 +220,50 @@ void main() {
       expect(report, contains('Remote address: Not assigned'));
     },
   );
+
+  test('a Linux desktop report says "this computer" and strips secrets', () {
+    final at = DateTime.utc(2026, 12, 14, 9, 41);
+    final lines = phoneDiagnostics(
+      paired: true,
+      pause: null,
+      pauseUntil: null,
+      rePairOnHold: false,
+      lastPairing: PairingOutcome.quarkRefused,
+      lastPairingAt: at,
+      nodeState: PhoneNodeState.connected,
+      nodeConnectedAt: at,
+      nodeFailedAt: null,
+      mode: ConnectionMode.remote,
+      quark: null,
+      quarkAt: null,
+      test: null,
+      platform: TargetPlatform.linux,
+    );
+    final report = phoneRemoteAccessReport(
+      lines: lines,
+      setupLog: ['$at enroll $_authKey for $_deviceId failed at $_controlUrl'],
+      host: HostEntry(
+        name: 'Home',
+        hostAddress: _homeAddress,
+        remoteAddress: _remoteAddress,
+        household: _household,
+        nodeName: _nodeName,
+      ),
+      username: _username,
+      appVersion: '1.4.0',
+      quarkVersion: '1.4.0',
+      platform: 'Linux',
+      targetPlatform: TargetPlatform.linux,
+      now: at,
+    );
+    for (final secret in _secrets) {
+      expect(report, isNot(contains(secret)), reason: secret);
+    }
+    expect(report, contains('Quark remote access report: this computer'));
+    expect(report, contains('Platform: Linux'));
+    expect(report, contains('Set up on this computer: Yes'));
+    expect(report, contains('Remote access on this computer: Connected'));
+    expect(report, contains("Your Quark can't add this computer"));
+    expect(report, isNot(contains('this phone')));
+  });
 }

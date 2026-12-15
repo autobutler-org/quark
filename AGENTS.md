@@ -235,9 +235,9 @@ delete each marked step; `grep -rn "# errand:" .github` lists them all.
 - `errand-x64-quark-backend` / `errand-arm-quark-backend` run `quark/ci-backend`: Go, Node, Docker, sqlc, swag,
   golangci-lint, and govulncheck. Backend jobs and GoReleaser use it.
 - `errand-x64-quark-frontend` / `errand-arm-quark-frontend` run `quark/ci-frontend`: Flutter, Node, and
-  `linux/apt-packages.txt`. Frontend checks, the web build, the Linux build, and the AppImage use it.
-- `errand-x64-quark-full` / `errand-arm-quark-full` run `quark/ci-full`: both images together. Android uses it, because the
-  build hook compiles the Go tailnet library for Android.
+  `linux/apt-packages.txt`. Frontend checks and the web build use it.
+- `errand-x64-quark-full` / `errand-arm-quark-full` run `quark/ci-full`: both images together. Android and Linux builds
+  (including the AppImage) use it, because the build hook compiles the Go tailnet library for Android and Linux.
 - `errand-x64` / `errand-arm` run the upstream Actions runner image, which has Docker but no `make` or Node. The image
   builds and the Docker release use them.
 
@@ -563,7 +563,7 @@ changes the file tree — upload, move, delete, new folder, conversion, restore 
 | `quark_formula` | spreadsheet formula parsing and evaluation                                           |
 | `quark_icons`   | the icon font, regenerated from `svgs/` by `make generate/frontend/quark-icons`      |
 | `quark_slides`  | the headless presentation engine: slide model, `.qslide` format, and undo history   |
-| `tailnet_flutter` | the on-device tailnet node for iOS and Android, and the Go bridge it loads       |
+| `tailnet_flutter` | the on-device tailnet node for iOS, Android, and Linux, and the Go bridge it loads       |
 
 Each package carries its own `Makefile` and `analysis_options.yaml` and can be checked on its own
 (`make -C packages/quark_widgets check`).

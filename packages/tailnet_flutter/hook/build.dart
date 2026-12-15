@@ -1,10 +1,12 @@
 // cspell:words aarch64 androideabi buildmode cgo CFLAGS dylib dynamiclib ffi GOARM headerpad iphoneos iphonesimulator isysroot ldflags lresolv mios miphoneos ndk rpath SDKROOT sysroot trimpath tsnetbridge
 
-/// Compiles the embedded tailnet library the iOS and Android app loads (#1881).
+/// Compiles the embedded tailnet library the iOS, Android, and Linux app loads
+/// (#1881, #4097).
 ///
-/// Android is a Go c-shared library. iOS is a Go c-archive relinked into a
-/// dynamic library, which is what Flutter bundles. Every other target gets
-/// [stub.c] so a desktop build can link without pulling in the tailnet.
+/// Android and Linux build a Go c-shared library. iOS is a Go c-archive
+/// relinked into a dynamic library, which is what Flutter bundles. Every other
+/// target gets [stub.c] so macOS and Windows builds can link without pulling
+/// in the tailnet (#2877).
 library;
 
 import 'dart:io';
@@ -24,7 +26,9 @@ void main(List<String> args) async {
     );
     await Directory.fromUri(input.outputDirectory).create(recursive: true);
 
-    if (code.targetOS == OS.android || code.targetOS == OS.iOS) {
+    if (code.targetOS == OS.android ||
+        code.targetOS == OS.iOS ||
+        code.targetOS == OS.linux) {
       await _buildGo(input, code, out);
     } else {
       await _buildStub(input, code, out);
@@ -43,6 +47,7 @@ void main(List<String> args) async {
     );
     for (final relative in const [
       'cmd/tsnetbridge/bridge.go',
+      'cmd/tsnetbridge/diag.go',
       'cmd/tsnetbridge/export.go',
       'cmd/tsnetbridge/main.go',
       'cmd/tsnetbridge/proxy.go',
@@ -56,9 +61,9 @@ void main(List<String> args) async {
   });
 }
 
-/// Go arguments shared by the Android and iOS builds. `ts_omit_logtail`
-/// compiles out the networking library's diagnostic log uploader, so a phone
-/// has no path that sends those logs to the vendor (#3786).
+/// Go arguments shared by the Android, iOS, and Linux builds. `ts_omit_logtail`
+/// compiles out the networking library's diagnostic log uploader, so the
+/// client has no path that sends those logs to the vendor (#3786).
 List<String> _goBuildArgs(String buildMode, String out) => [
   'build',
   '-trimpath',
@@ -78,28 +83,15 @@ List<String> _goBuildArgs(String buildMode, String out) => [
 Future<void> _buildGo(HookInput input, CodeConfig code, Uri out) async {
   final go = _requireGo();
   final root = _rootPath(input);
-  if (code.targetOS == OS.android) {
-    final compiler = _compiler(
-      code,
-      'The Android NDK clang was not provided. Install the NDK; Flutter does '
-      'that with the Android SDK.',
-    );
-    final api = code.android.targetNdkApi;
-    final triple = _androidTriple(code.targetArchitecture);
-    final target = '--target=$triple$api';
+  if (code.targetOS == OS.android || code.targetOS == OS.linux) {
+    final environment = code.targetOS == OS.android
+        ? _androidCgoEnv(code)
+        : _linuxCgoEnv(code);
     await _run(
       go,
       _goBuildArgs('c-shared', out.toFilePath()),
       workingDirectory: root,
-      environment: {
-        'CGO_ENABLED': '1',
-        'GOOS': 'android',
-        'GOARCH': _goArch(code.targetArchitecture),
-        if (code.targetArchitecture == Architecture.arm) 'GOARM': '7',
-        'CC': compiler,
-        'CGO_CFLAGS': '$target -fPIC -O2',
-        'CGO_LDFLAGS': target,
-      },
+      environment: environment,
     );
     return;
   }
@@ -157,6 +149,7 @@ Future<void> _buildStub(HookInput input, CodeConfig code, Uri out) async {
   final compiler =
       code.cCompiler?.compiler.toFilePath() ??
       _findOnPath('cc') ??
+      _findOnPath('clang') ??
       _findOnPath('gcc');
   if (compiler == null) {
     throw StateError(
@@ -186,9 +179,55 @@ String _requireGo() {
       _firstExisting(const ['/usr/local/go/bin/go', '/opt/homebrew/bin/go']);
   if (found != null) return found;
   throw StateError(
-    'Go is required to build the embedded tailnet for iOS and Android. '
+    'Go is required to build the embedded tailnet for iOS, Android, and Linux. '
     'Install Go and put it on PATH.',
   );
+}
+
+Map<String, String> _androidCgoEnv(CodeConfig code) {
+  final compiler = _compiler(
+    code,
+    'The Android NDK clang was not provided. Install the NDK; Flutter does '
+    'that with the Android SDK.',
+  );
+  final api = code.android.targetNdkApi;
+  final triple = _androidTriple(code.targetArchitecture);
+  final target = '--target=$triple$api';
+  return {
+    'CGO_ENABLED': '1',
+    'GOOS': 'android',
+    'GOARCH': _goArch(code.targetArchitecture),
+    if (code.targetArchitecture == Architecture.arm) 'GOARM': '7',
+    'CC': compiler,
+    'CGO_CFLAGS': '$target -fPIC -O2',
+    'CGO_LDFLAGS': target,
+  };
+}
+
+Map<String, String> _linuxCgoEnv(CodeConfig code) {
+  if (code.targetArchitecture != Architecture.x64 &&
+      code.targetArchitecture != Architecture.arm64) {
+    throw UnsupportedError(
+      'No Linux tailnet build for ${code.targetArchitecture.name}.',
+    );
+  }
+  final compiler =
+      code.cCompiler?.compiler.toFilePath() ??
+      _findOnPath('cc') ??
+      _findOnPath('clang') ??
+      _findOnPath('gcc');
+  if (compiler == null || compiler.isEmpty) {
+    throw StateError(
+      'No C compiler for the Linux tailnet library. Install clang or gcc.',
+    );
+  }
+  return {
+    'CGO_ENABLED': '1',
+    'GOOS': 'linux',
+    'GOARCH': _goArch(code.targetArchitecture),
+    'CC': compiler,
+    'CGO_CFLAGS': '-fPIC -O2',
+  };
 }
 
 String _compiler(CodeConfig code, String missing) {

@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tailnet_flutter/services/embedded_tunnel.dart';
+import 'package:tailnet_flutter/services/embedded_tunnel_io.dart' as io;
 import 'package:tailnet_flutter/services/embedded_tunnel_stub.dart';
 
 /// The web stand-in, and the JSON the bridge returns.
@@ -56,27 +59,88 @@ void main() {
     expect(failed.error, 'the tailnet rejected the auth key');
   });
 
-  test('the public status on a host without the bridge is stopped', () async {
-    expect(EmbeddedTunnel.isSupported, isFalse);
-    final status = await EmbeddedTunnel.status();
-    expect(status.state, 'Stopped');
+  test('enables native tunnel on iOS, Android, and Linux only', () {
     expect(
-      await EmbeddedTunnel.proxyUrl(
+      io.isTunnelPlatformSupported(
+        isAndroid: true,
+        isIOS: false,
+        isLinux: false,
+      ),
+      isTrue,
+    );
+    expect(
+      io.isTunnelPlatformSupported(
+        isAndroid: false,
+        isIOS: true,
+        isLinux: false,
+      ),
+      isTrue,
+    );
+    expect(
+      io.isTunnelPlatformSupported(
+        isAndroid: false,
+        isIOS: false,
+        isLinux: true,
+      ),
+      isTrue,
+    );
+    expect(
+      io.isTunnelPlatformSupported(
+        isAndroid: false,
+        isIOS: false,
+        isLinux: false,
+      ),
+      isFalse,
+    );
+  });
+
+  test(
+    'the public status starts stopped and lifecycle calls are test no-ops',
+    () async {
+      expect(EmbeddedTunnel.isSupported, Platform.isLinux);
+      expect(EmbeddedTunnel.runsOnDeviceNode, Platform.isLinux);
+      final status = await EmbeddedTunnel.status();
+      expect(status.state, 'Stopped');
+      expect(
+        await EmbeddedTunnel.proxyUrl(
+          'http://100.64.0.1',
+          host: 'https://quark-a.local',
+        ),
+        isNull,
+      );
+      await EmbeddedTunnel.warm(
         'http://100.64.0.1',
         host: 'https://quark-a.local',
-      ),
-      isNull,
-    );
-    await EmbeddedTunnel.warm(
-      'http://100.64.0.1',
-      host: 'https://quark-a.local',
-    );
-    await EmbeddedTunnel.enroll(
-      controlUrl: 'https://control.example',
-      authKey: 'tskey-auth-test',
-      upstream: 'http://100.64.0.1',
-      host: 'https://quark-a.local',
-    );
-    await EmbeddedTunnel.forget(host: 'https://quark-a.local');
-  });
+      );
+      await EmbeddedTunnel.enroll(
+        controlUrl: 'https://control.example',
+        authKey: 'tskey-auth-test',
+        upstream: 'http://100.64.0.1',
+        host: 'https://quark-a.local',
+      );
+      await EmbeddedTunnel.forget(host: 'https://quark-a.local');
+      EmbeddedTunnel.watchLifecycle(
+        (_) => fail('watchLifecycle is a no-op under flutter test'),
+      );
+    },
+  );
+
+  testWidgets(
+    'tunnel lifecycle calls complete under FakeAsync without touching disk',
+    (tester) async {
+      await EmbeddedTunnel.forget(host: 'https://quark-a.local');
+      await EmbeddedTunnel.warm(
+        'http://100.64.0.1',
+        host: 'https://quark-a.local',
+      );
+      expect(
+        await EmbeddedTunnel.proxyUrl(
+          'http://100.64.0.1',
+          host: 'https://quark-a.local',
+        ),
+        isNull,
+      );
+      await tester.pump();
+    },
+  );
 }

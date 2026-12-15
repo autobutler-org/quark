@@ -9,6 +9,21 @@ import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/local_media_proxy.dart';
 import 'package:quark/services/local_trust.dart';
 import 'package:quark/services/local_trust_pin_io.dart';
+import 'package:tailnet_flutter/services/tunnel_token_client.dart';
+
+/// Whether [url] targets the embedded tailnet node's loopback proxy.
+///
+/// Native media players (libmpv on Linux, AVPlayer on iOS, ExoPlayer on
+/// Android) bypass Dart's [HttpOverrides] and never attach
+/// [tunnelTokenHeader]. Routing them through [LocalMediaProxy] forwards
+/// requests over Dart's [HttpClient], which adds the token automatically.
+bool isEmbeddedTunnelProxyUrl(Uri url) {
+  final creds = tunnelProxyCredentials;
+  return creds != null &&
+      url.scheme == 'http' &&
+      url.host == '127.0.0.1' &&
+      url.port == creds.port;
+}
 
 /// Borrows the app's standard `Authorization: Bearer` header so proxied media
 /// requests authenticate the same way every other API call does.

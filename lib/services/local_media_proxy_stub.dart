@@ -15,3 +15,7 @@ Future<LocalMediaProxy> startLocalMediaProxy(
     'and media is played directly from its URL.',
   );
 }
+
+/// Whether [url] targets the embedded tailnet node's loopback proxy. Always
+/// false on web.
+bool isEmbeddedTunnelProxyUrl(Uri url) => false;

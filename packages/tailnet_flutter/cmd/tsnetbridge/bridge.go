@@ -1,11 +1,12 @@
 // cspell:words CorpDNS loopback tsnetbridge userspace
 
-// Command tsnetbridge is the C library the iOS and Android app loads (#1881).
+// Command tsnetbridge is the C library the iOS, Android, and Linux app loads
+// (#1881, #4097).
 //
 // quark_tsnet_start joins a userspace tailnet node and serves a plain HTTP
 // reverse proxy on 127.0.0.1. The proxy dials the Quark with tsnet.Server.Dial.
 // The app points its remote address at that proxy. The node never calls
-// Listen, so nothing on the tailnet can reach into the phone, and it does not
+// Listen, so nothing on the tailnet can reach into the device, and it does not
 // use Server.Loopback, which speaks SOCKS5 only.
 //
 // There is one node per process. The Dart side calls start, stop, and status
@@ -19,6 +20,8 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -197,12 +200,15 @@ func upNode(cfg Config) (*tsnet.Server, DialFunc, error) {
 	// The library uploads diagnostic logs and client metrics to its vendor
 	// from the moment a node starts until the coordination server's first
 	// map response, and for the life of the process if that response never
-	// comes (#3786). Turn it off before a node exists. Phone builds also
+	// comes (#3786). Turn it off before a node exists. Native builds also
 	// pass ts_omit_logtail, which compiles the uploader out.
 	logtail.Disable()
 	envknob.SetNoLogsNoSupport()
 	if cfg.StateDir == "" || cfg.ControlURL == "" || cfg.Hostname == "" {
 		return nil, nil, errors.New("stateDir, controlUrl, and hostname are required")
+	}
+	if err := prepareStateDir(cfg.StateDir); err != nil {
+		return nil, nil, fmt.Errorf("preparing state directory: %w", err)
 	}
 	silent := func(string, ...any) {}
 	srv := &tsnet.Server{
@@ -221,7 +227,7 @@ func upNode(cfg Config) (*tsnet.Server, DialFunc, error) {
 	}
 	// The same idea as `tailscale up --accept-dns=false`. Headscale pushes
 	// override_local_dns. CorpDNSSet with CorpDNS left false turns that off.
-	// There is no TUN here, so this does not touch the phone's resolver; it
+	// There is no TUN here, so this does not touch the device's resolver; it
 	// keeps the node from applying the push if one ever could.
 	lc, err := srv.LocalClient()
 	if err == nil {
@@ -243,4 +249,35 @@ func closePair(n *tsnet.Server, srv *http.Server) {
 	if n != nil {
 		_ = n.Close()
 	}
+}
+
+// prepareStateDir creates dir with owner-only permissions (0700) and tightens
+// existing entries inside it to 0600 for files and 0700 for subdirectories.
+func prepareStateDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.Type()&os.ModeSymlink != 0 {
+			continue
+		}
+		path := filepath.Join(dir, entry.Name())
+		if entry.IsDir() {
+			if err := prepareStateDir(path); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := os.Chmod(path, 0o600); err != nil {
+			return err
+		}
+	}
+	return nil
 }
