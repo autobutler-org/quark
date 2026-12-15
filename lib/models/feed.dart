@@ -1,5 +1,28 @@
 import 'package:flutter/foundation.dart';
 
+/// Per-feed notification opt-in mode (#3717).
+enum FeedNotifyMode {
+  off('off', 'Off'),
+  all('all', 'All new articles'),
+  digest('digest', 'Digest only');
+
+  const FeedNotifyMode(this.apiValue, this.label);
+
+  /// Wire value sent to and returned by `/api/v0/feeds*`.
+  final String apiValue;
+
+  /// Human-readable label shown in feed settings.
+  final String label;
+
+  /// Parses an API notification mode string, defaulting unknown values to
+  /// [off].
+  static FeedNotifyMode fromApi(String? raw) => switch (raw) {
+    'all' => FeedNotifyMode.all,
+    'digest' => FeedNotifyMode.digest,
+    _ => FeedNotifyMode.off,
+  };
+}
+
 /// A subscribed RSS/Atom/JSON feed returned by `/api/v0/feeds` (#3714, #3719).
 class FeedSubscription {
   /// Builds a subscription model.
@@ -18,6 +41,8 @@ class FeedSubscription {
     this.lastError = '',
     this.consecutiveFailures = 0,
     this.failing = false,
+    this.notifyMode = FeedNotifyMode.off,
+    this.dedupeAnomaly = false,
     this.unreadCount = 0,
     this.createdAt,
     this.updatedAt,
@@ -37,6 +62,8 @@ class FeedSubscription {
   final String lastError;
   final int consecutiveFailures;
   final bool failing;
+  final FeedNotifyMode notifyMode;
+  final bool dedupeAnomaly;
   final int unreadCount;
   final DateTime? createdAt;
   final DateTime? updatedAt;
@@ -63,6 +90,8 @@ class FeedSubscription {
         consecutiveFailures:
             (json['consecutiveFailures'] as num?)?.toInt() ?? 0,
         failing: json['failing'] as bool? ?? false,
+        notifyMode: FeedNotifyMode.fromApi(json['notifyMode'] as String?),
+        dedupeAnomaly: json['dedupeAnomaly'] as bool? ?? false,
         unreadCount: (json['unreadCount'] as num?)?.toInt() ?? 0,
         createdAt: _parseNullableDateTime(json['createdAt']),
         updatedAt: _parseNullableDateTime(json['updatedAt']),
@@ -84,32 +113,41 @@ class FeedSubscription {
     'lastError': lastError,
     'consecutiveFailures': consecutiveFailures,
     'failing': failing,
+    'notifyMode': notifyMode.apiValue,
+    'dedupeAnomaly': dedupeAnomaly,
     'unreadCount': unreadCount,
     if (createdAt != null) 'createdAt': createdAt!.toUtc().toIso8601String(),
     if (updatedAt != null) 'updatedAt': updatedAt!.toUtc().toIso8601String(),
   };
 
   /// Returns a copy with updated fields.
-  FeedSubscription copyWith({String? name, String? folder, int? unreadCount}) =>
-      FeedSubscription(
-        id: id,
-        url: url,
-        title: title,
-        name: name ?? this.name,
-        siteLink: siteLink,
-        icon: icon,
-        folder: folder ?? this.folder,
-        etag: etag,
-        lastModified: lastModified,
-        lastFetchedAt: lastFetchedAt,
-        nextFetchAt: nextFetchAt,
-        lastError: lastError,
-        consecutiveFailures: consecutiveFailures,
-        failing: failing,
-        unreadCount: unreadCount ?? this.unreadCount,
-        createdAt: createdAt,
-        updatedAt: updatedAt,
-      );
+  FeedSubscription copyWith({
+    String? name,
+    String? folder,
+    FeedNotifyMode? notifyMode,
+    bool? dedupeAnomaly,
+    int? unreadCount,
+  }) => FeedSubscription(
+    id: id,
+    url: url,
+    title: title,
+    name: name ?? this.name,
+    siteLink: siteLink,
+    icon: icon,
+    folder: folder ?? this.folder,
+    etag: etag,
+    lastModified: lastModified,
+    lastFetchedAt: lastFetchedAt,
+    nextFetchAt: nextFetchAt,
+    lastError: lastError,
+    consecutiveFailures: consecutiveFailures,
+    failing: failing,
+    notifyMode: notifyMode ?? this.notifyMode,
+    dedupeAnomaly: dedupeAnomaly ?? this.dedupeAnomaly,
+    unreadCount: unreadCount ?? this.unreadCount,
+    createdAt: createdAt,
+    updatedAt: updatedAt,
+  );
 }
 
 /// A feed link discovered on a site page when subscribing with `discover: true`.
@@ -142,6 +180,7 @@ class FeedSyncSummary {
     this.notModified = false,
     this.failed = false,
     this.failing = false,
+    this.dedupeAnomaly = false,
   });
 
   final int feedId;
@@ -150,6 +189,7 @@ class FeedSyncSummary {
   final bool notModified;
   final bool failed;
   final bool failing;
+  final bool dedupeAnomaly;
 
   /// Parses a single-feed sync summary from JSON.
   factory FeedSyncSummary.fromJson(Map<String, dynamic> json) =>
@@ -160,6 +200,7 @@ class FeedSyncSummary {
         notModified: json['notModified'] as bool? ?? false,
         failed: json['failed'] as bool? ?? false,
         failing: json['failing'] as bool? ?? false,
+        dedupeAnomaly: json['dedupeAnomaly'] as bool? ?? false,
       );
 }
 

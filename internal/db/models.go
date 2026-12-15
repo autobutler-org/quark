@@ -223,6 +223,8 @@ type Feed struct {
 	UpdatedAt           time.Time
 	NextFetchAt         sql.NullTime
 	Failing             bool
+	NotifyMode          string
+	DedupeAnomaly       bool
 }
 
 type FeedEntry struct {
@@ -251,6 +253,18 @@ type FeedEntryState struct {
 	ReadAt    sql.NullTime
 	Starred   bool
 	UpdatedAt time.Time
+}
+
+type FeedNotificationBatch struct {
+	ID          int64
+	UserID      int64
+	Mode        string
+	EntryCount  int64
+	FeedCount   int64
+	FeedID      sql.NullInt64
+	FeedName    string
+	CreatedAt   time.Time
+	DismissedAt sql.NullTime
 }
 
 type FileContent struct {

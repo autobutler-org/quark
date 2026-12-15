@@ -22,12 +22,14 @@ void main() {
   const retry = ValueKey('notifications_retry');
 
   NotificationsController build(
-    Future<List<AppNotification>> Function() listNotifications,
-  ) {
+    Future<List<AppNotification>> Function() listNotifications, {
+    Future<void> Function({int? feedId})? dismissFeedNotifications,
+  }) {
     final controller = NotificationsController(
       listNotifications: listNotifications,
       readDisabled: () async => {},
       saveEnabled: (_, _) async => {},
+      dismissFeedNotifications: dismissFeedNotifications ?? ({feedId}) async {},
       events: () => const Stream<FileEvent>.empty(),
       session: () => ValueNotifier('token'),
     );
@@ -184,4 +186,54 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets(
+    'renders single-feed and digest feed_new_entries without titles and dismisses on tap',
+    (tester) async {
+      final dismissed = <int?>[];
+      final opened = <AppNotification>[];
+      final controller = build(
+        () async => const [
+          AppNotification(
+            type: NotificationType.feedNewEntries,
+            link: '/feeds?feedId=42',
+            entryCount: 3,
+            feedCount: 1,
+            feedId: 42,
+            feedName: 'Tech Blog',
+          ),
+          AppNotification(
+            type: NotificationType.feedNewEntries,
+            link: '/feeds',
+            entryCount: 12,
+            feedCount: 4,
+            digest: true,
+          ),
+        ],
+        dismissFeedNotifications: ({feedId}) async => dismissed.add(feedId),
+      );
+      await controller.load();
+      await pumpList(tester, controller, onOpen: opened.add);
+      expect(tester.takeException(), isNull);
+
+      expect(find.text('New feed articles'), findsOneWidget);
+      expect(find.text('3 new articles in Tech Blog'), findsOneWidget);
+      expect(find.text('Feed digest'), findsOneWidget);
+      expect(find.text('12 new articles in 4 feeds'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey('notification_tile_feed_new_entries')),
+      );
+      await tester.pump();
+      expect(dismissed, [42]);
+      expect(opened.single.link, '/feeds?feedId=42');
+
+      await tester.tap(
+        find.byKey(const ValueKey('notification_tile_feed_new_entries_digest')),
+      );
+      await tester.pump();
+      expect(dismissed, [42, null]);
+      expect(opened.last.link, '/feeds');
+    },
+  );
 }

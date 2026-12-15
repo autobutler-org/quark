@@ -2,9 +2,11 @@ package notifications_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -199,5 +201,58 @@ func TestListNotifications_FailedCheckNotifiesAdmins(t *testing.T) {
 	}
 	if got := h.list(t, "member"); len(got) != 0 {
 		t.Errorf("a member's notifications = %+v, want none", got)
+	}
+}
+
+func TestListNotifications_MemberGetsFeedWithoutAdminBackupsAndHonorsMute(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	feed, err := h.queries.CreateFeed(ctx, db.CreateFeedParams{
+		UserID: h.memberID,
+		Url:    "https://203.0.113.5/feed.xml?token=secret",
+		Title:  "Member Tech",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.queries.CreateFeedNotificationBatch(ctx, db.CreateFeedNotificationBatchParams{
+		UserID:     h.memberID,
+		Mode:       "all",
+		EntryCount: 4,
+		FeedCount:  1,
+		FeedID:     sql.NullInt64{Int64: feed.ID, Valid: true},
+		FeedName:   "Member Tech",
+		CreatedAt:  time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	got := h.list(t, "member")
+	if len(got) != 1 || got[0].Type != notifications.TypeFeedNewEntries || got[0].EntryCount != 4 || got[0].FeedID != feed.ID {
+		t.Fatalf("member notifications = %+v, want 1 feed_new_entries without backup alerts", got)
+	}
+	raw, _ := json.Marshal(got)
+	if strings.Contains(string(raw), "secret") || strings.Contains(string(raw), "203.0.113.5") {
+		t.Fatalf("response leaked feed URL: %s", raw)
+	}
+
+	// Admin does not see member's feed notification, only backup_due.
+	adminGot := h.list(t, "admin")
+	if len(adminGot) != 1 || adminGot[0].Type != notifications.TypeBackupDue {
+		t.Fatalf("admin notifications = %+v, want only backup_due", adminGot)
+	}
+
+	// Member muting feed_new_entries omits it.
+	if _, err := usersettingsutil.Save(ctx, usersettingsutil.SaveParams{
+		Queries: h.queries,
+		UserID:  h.memberID,
+		Settings: usersettingsutil.Settings{
+			DisabledNotifications: []notifications.Type{notifications.TypeFeedNewEntries},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.list(t, "member"); len(got) != 0 {
+		t.Fatalf("member notifications when muted = %+v, want none", got)
 	}
 }

@@ -230,13 +230,23 @@ void main() {
     });
   });
 
-  testWidgets('a member has no notification switches', (tester) async {
-    await pumpSettings(tester);
-    expect(find.byType(SwitchListTile), findsWidgets);
-    expect(
-      find.byKey(const ValueKey('notification_toggle_backup_due')),
-      findsNothing,
-    );
-    expect(find.text('Notifications'), findsNothing);
-  });
+  testWidgets(
+    'a member sees feed notifications and quiet hours without admin backup switches',
+    (tester) async {
+      await pumpSettings(tester);
+      expect(find.byType(SwitchListTile), findsWidgets);
+      expect(
+        find.byKey(const ValueKey('notification_toggle_backup_due')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('notification_toggle_feed_new_entries')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('notification_quiet_hours_toggle')),
+        findsOneWidget,
+      );
+    },
+  );
 }

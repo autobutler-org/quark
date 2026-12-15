@@ -142,6 +142,11 @@ void main() {
       expect(url.queryParameters, {AppRoutes.editorFromParam: origin});
       expect(url.fragment, isEmpty);
     });
+
+    test('feedsRoute builds bare /feeds or /feeds?feedId=<id>', () {
+      expect(AppRoutes.feedsRoute(), '/feeds');
+      expect(AppRoutes.feedsRoute(feedId: 42), '/feeds?feedId=42');
+    });
   });
 
   group('AppRoutes.canonicalRoute', () {

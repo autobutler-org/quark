@@ -29,7 +29,7 @@ func NewRouter(deps Deps) serverutil.Router {
 var routeOps = map[string]serverutil.OperationSpec{
 	"GET /notifications": {
 		Summary:     "List your notifications",
-		Description: "Returns the caller's current notifications. The list is derived on each request and not stored, so a notification is there for as long as its condition holds. An admin gets backup_due while no snapshot-backup drive holds a complete backup run, and backup_stale, with lastBackupAt, once the newest run on any of them is 30 days old. An admin also gets one camera_card, with deviceSerial, photos and videos, for each USB drive plugged in with a DCIM folder holding a photo or video, while no import from it is pending or running and it has changed since its last completed import (#4186). An admin also gets one backup_check_failed, with deviceSerial and checkedAt, for each backup drive whose last check by the Quark found its newest run damaged, until a later check passes (#4447); a drive that is away keeps its last result. Other accounts get none of these. The runs are read from each drive's backup folders as last scanned, so a drive that is away still counts, and deleting or pruning its last run brings backup_due back. A type listed in the caller's disabledNotifications setting (PUT /settings/me) is left out. link is the app route to open. There is no notification event: refetch on backup_completed, backup_deleted, backup_checked, job_completed and devices_changed, after changing your own settings, and when the app comes back to the foreground.",
+		Description: "Returns the caller's current notifications. Backup and camera notifications are derived on each request for admins only: an admin gets backup_due while no snapshot-backup drive holds a complete backup run, backup_stale (with lastBackupAt) once the newest run is 30 days old, one camera_card per plugged-in USB drive with new DCIM photos or videos (#4186), and one backup_check_failed per backup drive whose last check found damaged data (#4447). Any signed-in account with opted-in feeds also receives batched feed_new_entries notifications (at most one immediate and one digest summary carrying entryCount, feedCount, optional feedId/feedName, and digest, never article titles or feed URLs) unless disabled or suppressed during notificationQuietHours (#3717). A type listed in the caller's disabledNotifications setting (PUT /settings/me) is left out. link is the app route to open. Refetch on backup_completed, backup_deleted, backup_checked, job_completed, devices_changed, feed_synced and feed_state_changed, after changing your own settings, and when the app comes back to the foreground.",
 		Tags:        []string{"notifications"},
 		Response:    ListResult{},
 		Errors:      []int{401, 500},
@@ -68,8 +68,10 @@ func (r *router) listNotifications(c *gin.Context) *serverutil.Response {
 	}
 	result, err := List(c.Request.Context(), ListParams{
 		Queries:     queries,
+		UserID:      principal.UserID,
 		IsAdmin:     principal.IsAdmin,
 		Disabled:    settings.Settings.DisabledNotifications,
+		QuietHours:  settings.Settings.NotificationQuietHours,
 		Now:         time.Now(),
 		CameraCards: cards,
 	})

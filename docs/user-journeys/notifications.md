@@ -1,8 +1,9 @@
 # Notifications Journeys
 
 Covers the notifications a Quark has for an account: the bell in every main page's top bar, the list it opens, and
-the Settings switch that turns a type off. The types today are the backup reminders, `backup_due`, `backup_stale`
-and `backup_check_failed`, and `camera_card`.
+the Settings switch that turns a type off. The types today are the admin-only backup and camera reminders
+(`backup_due`, `backup_stale`, `backup_check_failed`, `camera_card`), plus per-account batched feed notifications
+(`feed_new_entries`).
 
 The bell shows whenever someone is signed in. It wears a count while the account has notifications and no count
 while it has none. Push delivery waits on #1150; this is in-app only (#2493, under the epic #1145).
@@ -102,8 +103,7 @@ snapshot-backup role is connected.
 
 **Expected result:**
 
-- After step 1, there is one switch for each type, **No backup yet**, **Backup out of date**, **Camera card
-  connected** and **Backup failed its check**, all on.
+- After step 1, admins see switches for **No backup yet**, **Backup out of date**, **Camera card connected**, **Backup failed its check**, and **New feed articles**, plus a **Quiet hours** control, all enabled by default (Quiet hours off by default).
 - After step 2, the bell's count goes away.
 - After step 3, the sheet says **You're all caught up**.
 - After step 4, the switch is still off and the bell still has no count.
@@ -134,16 +134,13 @@ snapshot-backup role is connected.
 
 **Expected result:**
 
-- After step 1, the bell has no count and the sheet says **You're all caught up**.
-- After step 2, there is no **Notifications** section.
+- After step 1, the bell has no backup count and the sheet shows no backup or camera notifications (saying **You're all caught up** when no feed notifications are active).
+- After step 2, **Notifications** shows **New feed articles** and **Quiet hours**, and hides all admin-only backup and camera switches (`notification_toggle_backup_due` etc.).
 
 **Notes:**
 
-- Only an admin can start a backup (JN-SD-010), so only admins are reminded, and `GET /api/v0/notifications`
-  answers a non-admin with an empty list.
-- Every type today goes to admins only, so a non-admin has nothing to switch. The section will show for everyone
-  once there is a type every account receives. A non-admin reads whether the files are safe from the drawer instead
-  (JN-SD-023).
+- Only an admin can start a backup (JN-SD-010), so only admins receive backup or camera reminders, and `GET /api/v0/notifications` excludes them for non-admins.
+- Feed notifications (`feed_new_entries`) are scoped per account and available to every signed-in account. A non-admin reads whether the files are safe from the drawer instead (JN-SD-023).
 
 ---
 
@@ -173,3 +170,29 @@ damaged (JN-SD-022).
 - The app asks again when a check finishes (`backup_checked`), as well as on the events JN-NT-002 lists.
 - It can be turned off in Settings under **Backup failed its check** (JN-NT-004).
 - Key: `notification_tile_backup_check_failed`.
+
+---
+
+### JN-NT-007: Receive batched notifications for new feed articles
+
+**Preconditions:** User is signed in (admin or non-admin) and opted at least one feed subscription into `all` or `digest` notifications in `/feeds`.
+
+**Steps:**
+
+1. Wait for or trigger a non-first feed sync (`POST /api/v0/feeds/sync`) that adds new entries.
+2. Tap the bell in the top bar.
+3. Tap the **New feed articles** or **Feed digest** row.
+4. Optionally configure **New feed articles** global mute or **Quiet hours** in Settings -> General -> **Notifications**.
+
+**Expected result:**
+
+- After step 1, all qualifying `all`-mode feeds in the sync run combine into one notification row, and `digest`-mode feeds coalesce into a single pending **Feed digest** row.
+- After step 2, the row displays only entry and feed counts (and the feed's display name when a single feed triggered it, e.g. `"3 new articles in Tech Blog"` or `"12 new articles in 4 feeds"`), never article titles or feed URLs.
+- After step 3, tapping a single-feed notification navigates to `/feeds?feedId=<id>`, tapping a multi-feed notification opens `/feeds` (**All Unread**), and active batches are dismissed (`POST /api/v0/feeds/notifications/dismiss`).
+- While global mute (`disabledNotifications` containing `feed_new_entries`) or `notificationQuietHours` covers the current time, `GET /api/v0/notifications` omits `feed_new_entries`.
+
+**Notes:**
+
+- First syncs (including OPML bulk imports) never generate feed notifications, and non-first syncs with GUID regeneration anomalies (`dedupeAnomaly`) suppress notifications.
+- Clients refetch automatically on `feed_synced` and `feed_state_changed` SSE events.
+- Keys: `notification_tile_feed_new_entries`, `notification_tile_feed_new_entries_digest`, `notification_toggle_feed_new_entries`, `notification_quiet_hours_toggle`, `notification_quiet_hours_start`, `notification_quiet_hours_end`.

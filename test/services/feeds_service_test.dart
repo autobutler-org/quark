@@ -99,9 +99,29 @@ void main() {
     expect(fetched.unreadCount, 4);
 
     mockRespond(200, _feedJson);
-    await FeedsService.updateFeed(7, name: 'Updated', folder: '');
+    await FeedsService.updateFeed(
+      7,
+      name: 'Updated',
+      folder: '',
+      notifyMode: FeedNotifyMode.all,
+    );
     expect(requests.last.method, 'PATCH');
-    expect(jsonDecode(requests.last.body), {'name': 'Updated', 'folder': ''});
+    expect(jsonDecode(requests.last.body), {
+      'name': 'Updated',
+      'folder': '',
+      'notifyMode': 'all',
+    });
+
+    mockRespond(200, {'dismissedCount': 2});
+    final dismissed = await FeedsService.dismissNotifications(feedId: 7);
+    expect(requests.last.method, 'POST');
+    expect(requests.last.url.path, '/api/v0/feeds/notifications/dismiss');
+    expect(jsonDecode(requests.last.body), {'feedId': 7});
+    expect(dismissed, 2);
+
+    mockRespond(200, {'dismissedCount': 1});
+    expect(await FeedsService.dismissNotifications(), 1);
+    expect(jsonDecode(requests.last.body), isEmpty);
 
     mockRespond(204);
     await FeedsService.deleteFeed(7);

@@ -42,61 +42,83 @@ const (
 	DefaultMaxEntryAge = 90 * 24 * time.Hour
 	// DefaultSyncConcurrency bounds simultaneous outbound feed requests.
 	DefaultSyncConcurrency = 4
+	// DefaultDedupeAnomalyMinEntries is the minimum new entries in a non-first
+	// sync that triggers dedupe-anomaly suppression when matched with
+	// DefaultDedupeAnomalyRatioPercent.
+	DefaultDedupeAnomalyMinEntries = 25
+	// DefaultDedupeAnomalyRatioPercent is the percentage of parsed entries
+	// appearing new in a non-first sync that triggers dedupe-anomaly suppression
+	// alongside DefaultDedupeAnomalyMinEntries.
+	DefaultDedupeAnomalyRatioPercent = 80
+	// DefaultDedupeAnomalyCap is the absolute new-entry count in a non-first
+	// sync above which dedupe-anomaly suppression triggers unconditionally.
+	DefaultDedupeAnomalyCap = 50
 )
 
 // SyncConfig configures a SyncEngine. Zero-valued fields use defaults; set
 // PollJitter, MaxEntriesPerFeed, or MaxEntryAge to a negative value to disable
 // jitter or that retention rule explicitly.
 type SyncConfig struct {
-	Database          *db.DatabaseSqlc
-	Queries           db.Querier
-	EventBus          *eventbus.Bus
-	PollInterval      time.Duration
-	MaxPollInterval   time.Duration
-	PollJitter        time.Duration
-	BackoffBase       time.Duration
-	BackoffMax        time.Duration
-	FailureThreshold  int
-	MaxEntriesPerFeed int
-	MaxEntryAge       time.Duration
-	Concurrency       int
-	MaxFeedBytes      int64
-	FetchTimeout      time.Duration
-	Lookup            IPLookup
-	Fetcher           feedFetcher
-	Now               func() time.Time
-	RandFloat64       func() float64
+	Database                *db.DatabaseSqlc
+	Queries                 db.Querier
+	EventBus                *eventbus.Bus
+	PollInterval            time.Duration
+	MaxPollInterval         time.Duration
+	PollJitter              time.Duration
+	BackoffBase             time.Duration
+	BackoffMax              time.Duration
+	FailureThreshold        int
+	MaxEntriesPerFeed       int
+	MaxEntryAge             time.Duration
+	Concurrency             int
+	MaxFeedBytes            int64
+	FetchTimeout            time.Duration
+	DedupeAnomalyMinEntries int
+	DedupeAnomalyCap        int
+	Lookup                  IPLookup
+	Fetcher                 feedFetcher
+	Now                     func() time.Time
+	RandFloat64             func() float64
 }
 
 // DefaultSyncConfig returns the production sync settings bound to database and bus.
 func DefaultSyncConfig(database *db.DatabaseSqlc, bus *eventbus.Bus) SyncConfig {
 	return SyncConfig{
-		Database:          database,
-		EventBus:          bus,
-		PollInterval:      DefaultPollInterval,
-		MaxPollInterval:   DefaultMaxPollInterval,
-		PollJitter:        DefaultPollJitter,
-		BackoffBase:       DefaultBackoffBase,
-		BackoffMax:        DefaultBackoffMax,
-		FailureThreshold:  DefaultFailureThreshold,
-		MaxEntriesPerFeed: DefaultMaxEntriesPerFeed,
-		MaxEntryAge:       DefaultMaxEntryAge,
-		Concurrency:       DefaultSyncConcurrency,
-		MaxFeedBytes:      DefaultFeedBytesLimit,
-		FetchTimeout:      defaultFeedFetchTimeout,
+		Database:                database,
+		EventBus:                bus,
+		PollInterval:            DefaultPollInterval,
+		MaxPollInterval:         DefaultMaxPollInterval,
+		PollJitter:              DefaultPollJitter,
+		BackoffBase:             DefaultBackoffBase,
+		BackoffMax:              DefaultBackoffMax,
+		FailureThreshold:        DefaultFailureThreshold,
+		MaxEntriesPerFeed:       DefaultMaxEntriesPerFeed,
+		MaxEntryAge:             DefaultMaxEntryAge,
+		Concurrency:             DefaultSyncConcurrency,
+		MaxFeedBytes:            DefaultFeedBytesLimit,
+		FetchTimeout:            defaultFeedFetchTimeout,
+		DedupeAnomalyMinEntries: DefaultDedupeAnomalyMinEntries,
+		DedupeAnomalyCap:        DefaultDedupeAnomalyCap,
 	}
 }
 
 // FeedSyncSummary summarizes the outcome of syncing a single subscription.
 // It carries IDs and counts only — never feed URLs, tokens, or titles.
 type FeedSyncSummary struct {
-	FeedID      int64 `json:"feedId"`
-	UserID      int64 `json:"-"`
-	NewEntries  int   `json:"newEntries"`
-	FirstSync   bool  `json:"firstSync"`
-	NotModified bool  `json:"notModified"`
-	Failed      bool  `json:"failed"`
-	Failing     bool  `json:"failing"`
+	FeedID        int64 `json:"feedId"`
+	UserID        int64 `json:"-"`
+	NewEntries    int   `json:"newEntries"`
+	FirstSync     bool  `json:"firstSync"`
+	NotModified   bool  `json:"notModified"`
+	Failed        bool  `json:"failed"`
+	Failing       bool  `json:"failing"`
+	DedupeAnomaly bool  `json:"dedupeAnomaly"`
+}
+
+type syncOutcome struct {
+	summary     FeedSyncSummary
+	notifyMode  string
+	displayName string
 }
 
 // SyncSummary summarizes a sync run across zero or more subscriptions.
@@ -114,22 +136,24 @@ type SyncSummary struct {
 // deduplicates by GUID and content hash, sanitizes HTML with proxy image
 // rewriting, enforces retention, and publishes per-run EventFeedSynced events.
 type SyncEngine struct {
-	database          *db.DatabaseSqlc
-	queries           db.Querier
-	bus               *eventbus.Bus
-	pollInterval      time.Duration
-	maxPollInterval   time.Duration
-	pollJitter        time.Duration
-	backoffBase       time.Duration
-	backoffMax        time.Duration
-	failureThreshold  int
-	maxEntriesPerFeed int
-	maxEntryAge       time.Duration
-	concurrency       int
-	lookup            IPLookup
-	fetcher           feedFetcher
-	now               func() time.Time
-	randFloat64       func() float64
+	database                *db.DatabaseSqlc
+	queries                 db.Querier
+	bus                     *eventbus.Bus
+	pollInterval            time.Duration
+	maxPollInterval         time.Duration
+	pollJitter              time.Duration
+	backoffBase             time.Duration
+	backoffMax              time.Duration
+	failureThreshold        int
+	maxEntriesPerFeed       int
+	maxEntryAge             time.Duration
+	concurrency             int
+	dedupeAnomalyMinEntries int
+	dedupeAnomalyCap        int
+	lookup                  IPLookup
+	fetcher                 feedFetcher
+	now                     func() time.Time
+	randFloat64             func() float64
 }
 
 // NewSyncEngine constructs a SyncEngine from cfg with safe defaults.
@@ -189,6 +213,14 @@ func NewSyncEngine(cfg SyncConfig) *SyncEngine {
 	if concurrency <= 0 {
 		concurrency = DefaultSyncConcurrency
 	}
+	dedupeMin := cfg.DedupeAnomalyMinEntries
+	if dedupeMin <= 0 {
+		dedupeMin = DefaultDedupeAnomalyMinEntries
+	}
+	dedupeCap := cfg.DedupeAnomalyCap
+	if dedupeCap <= 0 {
+		dedupeCap = DefaultDedupeAnomalyCap
+	}
 	nowFn := cfg.Now
 	if nowFn == nil {
 		nowFn = time.Now
@@ -207,22 +239,24 @@ func NewSyncEngine(cfg SyncConfig) *SyncEngine {
 		}
 	}
 	return &SyncEngine{
-		database:          cfg.Database,
-		queries:           queries,
-		bus:               cfg.EventBus,
-		pollInterval:      pollInterval,
-		maxPollInterval:   maxPollInterval,
-		pollJitter:        pollJitter,
-		backoffBase:       backoffBase,
-		backoffMax:        backoffMax,
-		failureThreshold:  failureThreshold,
-		maxEntriesPerFeed: maxEntries,
-		maxEntryAge:       maxAge,
-		concurrency:       concurrency,
-		lookup:            cfg.Lookup,
-		fetcher:           fetcher,
-		now:               nowFn,
-		randFloat64:       randFn,
+		database:                cfg.Database,
+		queries:                 queries,
+		bus:                     cfg.EventBus,
+		pollInterval:            pollInterval,
+		maxPollInterval:         maxPollInterval,
+		pollJitter:              pollJitter,
+		backoffBase:             backoffBase,
+		backoffMax:              backoffMax,
+		failureThreshold:        failureThreshold,
+		maxEntriesPerFeed:       maxEntries,
+		maxEntryAge:             maxAge,
+		concurrency:             concurrency,
+		dedupeAnomalyMinEntries: dedupeMin,
+		dedupeAnomalyCap:        dedupeCap,
+		lookup:                  cfg.Lookup,
+		fetcher:                 fetcher,
+		now:                     nowFn,
+		randFloat64:             randFn,
 	}
 }
 
@@ -295,7 +329,7 @@ func (e *SyncEngine) syncFeeds(ctx context.Context, rows []db.Feed) (SyncSummary
 	}
 
 	jobs := make(chan db.Feed)
-	results := make(chan FeedSyncSummary, len(rows))
+	results := make(chan syncOutcome, len(rows))
 
 	var wg sync.WaitGroup
 	for range workers {
@@ -314,8 +348,8 @@ func (e *SyncEngine) syncFeeds(ctx context.Context, rows []db.Feed) (SyncSummary
 				if ctx.Err() != nil {
 					return
 				}
-				if res, done := e.syncOne(ctx, row); done {
-					results <- res
+				if out, done := e.syncOne(ctx, row); done {
+					results <- out
 				}
 			}
 		})
@@ -333,7 +367,10 @@ dispatch:
 	wg.Wait()
 	close(results)
 
-	for res := range results {
+	var outcomes []syncOutcome
+	for out := range results {
+		outcomes = append(outcomes, out)
+		res := out.summary
 		summary.Feeds = append(summary.Feeds, res)
 		if res.NotModified {
 			summary.NotModified++
@@ -346,32 +383,47 @@ dispatch:
 	slices.SortFunc(summary.Feeds, func(a, b FeedSyncSummary) int {
 		return cmp.Compare(a.FeedID, b.FeedID)
 	})
+	slices.SortFunc(outcomes, func(a, b syncOutcome) int {
+		return cmp.Compare(a.summary.FeedID, b.summary.FeedID)
+	})
 	summary.FeedsPolled = len(summary.Feeds)
 	summary.FinishedAt = e.now().UTC()
 
 	if summary.FeedsPolled > 0 {
+		// Persist notification batches before publishing EventFeedSynced so SSE
+		// clients refetching GET /notifications immediately observe them.
+		e.recordNotificationBatches(ctx, outcomes, summary.FinishedAt)
 		e.publishSynced(summary)
 	}
 	return summary, ctx.Err()
 }
 
-func (e *SyncEngine) syncOne(ctx context.Context, row db.Feed) (FeedSyncSummary, bool) {
+func (e *SyncEngine) syncOne(ctx context.Context, row db.Feed) (syncOutcome, bool) {
 	firstSync := !row.LastFetchedAt.Valid
+	notifyMode := row.NotifyMode
+	if notifyMode == "" {
+		notifyMode = NotifyModeOff
+	}
 	res := FeedSyncSummary{
 		FeedID:    row.ID,
 		UserID:    row.UserID,
 		FirstSync: firstSync,
 	}
+	outcome := syncOutcome{
+		summary:     res,
+		notifyMode:  notifyMode,
+		displayName: feedDisplayName(row.Name, row.Title, ""),
+	}
 
 	feedURL, err := checkAddress(ctx, row.Url, e.lookup)
 	if err != nil {
 		if ctx.Err() != nil {
-			return FeedSyncSummary{}, false
+			return syncOutcome{}, false
 		}
 		failing := e.recordFailure(ctx, row, err, feedFetchResponse{})
-		res.Failed = true
-		res.Failing = failing
-		return res, true
+		outcome.summary.Failed = true
+		outcome.summary.Failing = failing
+		return outcome, true
 	}
 
 	resp, err := e.fetcher.FetchFeed(ctx, feedFetchRequest{
@@ -381,12 +433,12 @@ func (e *SyncEngine) syncOne(ctx context.Context, row db.Feed) (FeedSyncSummary,
 	})
 	if err != nil {
 		if ctx.Err() != nil {
-			return FeedSyncSummary{}, false
+			return syncOutcome{}, false
 		}
 		failing := e.recordFailure(ctx, row, err, resp)
-		res.Failed = true
-		res.Failing = failing
-		return res, true
+		outcome.summary.Failed = true
+		outcome.summary.Failing = failing
+		return outcome, true
 	}
 
 	now := e.now().UTC()
@@ -406,28 +458,29 @@ func (e *SyncEngine) syncOne(ctx context.Context, row db.Feed) (FeedSyncSummary,
 			LastModified:  lastMod,
 			LastFetchedAt: now,
 			NextFetchAt:   nextFetch,
+			DedupeAnomaly: false,
 			ID:            row.ID,
 		}); err != nil {
 			if ctx.Err() != nil {
-				return FeedSyncSummary{}, false
+				return syncOutcome{}, false
 			}
-			res.Failed = true
-			res.Failing = row.Failing
-			return res, true
+			outcome.summary.Failed = true
+			outcome.summary.Failing = row.Failing
+			return outcome, true
 		}
-		if row.Failing || row.LastError != "" || row.ConsecutiveFailures > 0 {
+		if row.Failing || row.LastError != "" || row.ConsecutiveFailures > 0 || row.DedupeAnomaly {
 			PublishChanged(PublishChangedParams{EventBus: e.bus, UserID: row.UserID, FeedID: row.ID})
 		}
-		res.NotModified = true
-		return res, true
+		outcome.summary.NotModified = true
+		return outcome, true
 	}
 
 	parsed, err := parseFeedDocument(resp.Body, resp.ContentType)
 	if err != nil {
 		failing := e.recordFailure(ctx, row, err, resp)
-		res.Failed = true
-		res.Failing = failing
-		return res, true
+		outcome.summary.Failed = true
+		outcome.summary.Failing = failing
+		return outcome, true
 	}
 
 	baseURL := resp.FinalURL
@@ -438,11 +491,22 @@ func (e *SyncEngine) syncOne(ctx context.Context, row db.Feed) (FeedSyncSummary,
 	metaSite := cleanFeedMetadataURL(ctx, baseURL, parsed.SiteLink, e.lookup)
 	metaIcon := cleanFeedMetadataURL(ctx, baseURL, parsed.Icon, e.lookup)
 	contentBase := stripURLCredentialsAndQuery(baseURL)
+	outcome.displayName = feedDisplayName(row.Name, row.Title, metaTitle)
 
 	prepared := e.prepareEntries(parsed.Entries, contentBase, now)
 
 	var newEntries int
+	var dedupeAnomaly bool
 	err = e.withTx(ctx, func(q db.Querier) error {
+		var existingCount int64
+		if !firstSync {
+			var countErr error
+			existingCount, countErr = q.CountFeedEntries(ctx, row.ID)
+			if countErr != nil {
+				return countErr
+			}
+		}
+
 		for _, entry := range prepared {
 			_, findErr := q.FindFeedEntryByGuidOrHash(ctx, db.FindFeedEntryByGuidOrHashParams{
 				FeedID:      row.ID,
@@ -500,6 +564,14 @@ func (e *SyncEngine) syncOne(ctx context.Context, row db.Feed) (FeedSyncSummary,
 				return capErr
 			}
 		}
+		if !firstSync && existingCount > 0 && newEntries > 0 {
+			if newEntries >= e.dedupeAnomalyCap ||
+				(len(prepared) > 0 &&
+					newEntries >= e.dedupeAnomalyMinEntries &&
+					newEntries*100/len(prepared) >= DefaultDedupeAnomalyRatioPercent) {
+				dedupeAnomaly = true
+			}
+		}
 		_, updErr := q.RecordFeedSyncSuccess(ctx, db.RecordFeedSyncSuccessParams{
 			Title:         metaTitle,
 			SiteLink:      metaSite,
@@ -508,29 +580,31 @@ func (e *SyncEngine) syncOne(ctx context.Context, row db.Feed) (FeedSyncSummary,
 			LastModified:  resp.LastModified,
 			LastFetchedAt: now,
 			NextFetchAt:   nextFetch,
+			DedupeAnomaly: dedupeAnomaly,
 			ID:            row.ID,
 		})
 		return updErr
 	})
 	if err != nil {
 		if ctx.Err() != nil {
-			return FeedSyncSummary{}, false
+			return syncOutcome{}, false
 		}
-		res.Failed = true
-		res.Failing = row.Failing
-		return res, true
+		outcome.summary.Failed = true
+		outcome.summary.Failing = row.Failing
+		return outcome, true
 	}
 
 	metadataUpdated := (row.Title == "" && metaTitle != "") ||
 		(row.SiteLink == "" && metaSite != "") ||
 		(row.Icon == "" && metaIcon != "")
 	recovered := row.Failing || row.LastError != "" || row.ConsecutiveFailures > 0
-	if newEntries > 0 || metadataUpdated || recovered {
+	if newEntries > 0 || metadataUpdated || recovered || dedupeAnomaly != row.DedupeAnomaly {
 		PublishChanged(PublishChangedParams{EventBus: e.bus, UserID: row.UserID, FeedID: row.ID})
 	}
 
-	res.NewEntries = newEntries
-	return res, true
+	outcome.summary.NewEntries = newEntries
+	outcome.summary.DedupeAnomaly = dedupeAnomaly
+	return outcome, true
 }
 
 type preparedEntry struct {
@@ -694,13 +768,14 @@ func (e *SyncEngine) publishSynced(summary SyncSummary) {
 	results := make([]eventbus.FeedSyncResult, len(summary.Feeds))
 	for i, f := range summary.Feeds {
 		results[i] = eventbus.FeedSyncResult{
-			FeedID:      f.FeedID,
-			UserID:      f.UserID,
-			NewEntries:  f.NewEntries,
-			FirstSync:   f.FirstSync,
-			NotModified: f.NotModified,
-			Failed:      f.Failed,
-			Failing:     f.Failing,
+			FeedID:        f.FeedID,
+			UserID:        f.UserID,
+			NewEntries:    f.NewEntries,
+			FirstSync:     f.FirstSync,
+			NotModified:   f.NotModified,
+			Failed:        f.Failed,
+			Failing:       f.Failing,
+			DedupeAnomaly: f.DedupeAnomaly,
 		}
 	}
 	e.bus.Publish(eventbus.Event{

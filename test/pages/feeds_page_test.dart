@@ -45,6 +45,7 @@ void main() {
   late List<({int entryId, bool? read, bool? starred})> stateCalls;
   late List<Uri> openedLinks;
   late List<({Uint8List bytes, String fileName})> savedFiles;
+  late List<int?> dismissedFeedNotifications;
   Uint8List? opmlExportBytes;
   PickedOpmlFile? pickedOpmlFile;
   OpmlPreviewResult? opmlPreviewResult;
@@ -182,11 +183,18 @@ void main() {
             serverFeeds = [...serverFeeds, created];
             return created;
           },
-      updateFeed: (id, {name, folder}) async {
+      updateFeed: (id, {name, folder, notifyMode}) async {
         final idx = serverFeeds.indexWhere((f) => f.id == id);
-        final updated = serverFeeds[idx].copyWith(name: name, folder: folder);
+        final updated = serverFeeds[idx].copyWith(
+          name: name,
+          folder: folder,
+          notifyMode: notifyMode,
+        );
         serverFeeds[idx] = updated;
         return updated;
+      },
+      dismissNotifications: ({feedId}) async {
+        dismissedFeedNotifications.add(feedId);
       },
       deleteFeed: (id) async {
         serverFeeds = serverFeeds.where((f) => f.id != id).toList();
@@ -250,23 +258,30 @@ void main() {
   Future<void> pumpFeedsPage(
     WidgetTester tester, {
     required FeedsController controller,
+    String initialLocation = AppRoutes.feeds,
     Size viewport = const Size(1280, 800),
   }) async {
     setViewport(tester, viewport);
     final router = GoRouter(
-      initialLocation: AppRoutes.feeds,
+      initialLocation: initialLocation,
       routes: [
         GoRoute(
           path: AppRoutes.feeds,
-          builder: (context, state) => FeedsPage(
-            controller: controller,
-            onOpenLink: (uri) async => openedLinks.add(uri),
-            onPickOpmlFile: () async => pickedOpmlFile,
-            onSaveBytesToFile: (bytes, fileName) async {
-              savedFiles.add((bytes: bytes, fileName: fileName));
-              return '/tmp/$fileName';
-            },
-          ),
+          builder: (context, state) {
+            final rawFeedId =
+                state.uri.queryParameters[AppRoutes.feedsFeedIdParam];
+            final feedId = rawFeedId == null ? null : int.tryParse(rawFeedId);
+            return FeedsPage(
+              controller: controller,
+              initialFeedId: feedId != null && feedId > 0 ? feedId : null,
+              onOpenLink: (uri) async => openedLinks.add(uri),
+              onPickOpmlFile: () async => pickedOpmlFile,
+              onSaveBytesToFile: (bytes, fileName) async {
+                savedFiles.add((bytes: bytes, fileName: fileName));
+                return '/tmp/$fileName';
+              },
+            );
+          },
         ),
         GoRoute(
           path: AppRoutes.settings,
@@ -305,6 +320,7 @@ void main() {
     stateCalls = [];
     openedLinks = [];
     savedFiles = [];
+    dismissedFeedNotifications = [];
     opmlExportBytes = null;
     pickedOpmlFile = null;
     opmlPreviewResult = null;
@@ -774,6 +790,74 @@ void main() {
       expect(controller.feedById(77)?.folder, 'Systems');
       expect(find.byKey(const ValueKey('feed_folder_Systems')), findsOneWidget);
       expect(find.byKey(const ValueKey('feed_row_77')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'honors ?feedId= deep link, dismisses feed notifications, edits notifyMode, and shows dedupe anomaly banner',
+    (tester) async {
+      serverFeeds = [
+        const FeedSubscription(
+          id: 1,
+          url: 'https://news.example/rss.xml',
+          title: 'Daily News',
+          folder: 'News',
+          unreadCount: 1,
+          dedupeAnomaly: true,
+        ),
+        const FeedSubscription(
+          id: 2,
+          url: 'https://tech.example/atom.xml',
+          title: 'Tech Weekly',
+          unreadCount: 2,
+        ),
+      ];
+      final controller = buildController();
+      addTearDown(controller.dispose);
+      await pumpFeedsPage(
+        tester,
+        controller: controller,
+        initialLocation: AppRoutes.feedsRoute(feedId: 1),
+      );
+
+      expect(controller.selection, const FeedSelection.feed(1));
+      expect(dismissedFeedNotifications, [1]);
+      expect(
+        find.byKey(const ValueKey('feed_dedupe_anomaly_1')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('feeds_dedupe_anomaly_banner')),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'Feed regenerated item IDs — notifications were suppressed for that sync.',
+        ),
+        findsOneWidget,
+      );
+
+      // Open row menu -> Notifications: Off -> choose All new articles -> Save.
+      await tester.tap(find.byKey(const ValueKey('feed_menu_1')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('feed_menu_notifications_1')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('feed_menu_notifications_1')));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('feed_edit_notify_all')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('feed_edit_notify_all')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('feed_edit_save')));
+      await tester.pumpAndSettle();
+
+      expect(controller.feedById(1)?.notifyMode, FeedNotifyMode.all);
+      expect(find.byKey(const ValueKey('feed_notify_badge_1')), findsOneWidget);
     },
   );
 }

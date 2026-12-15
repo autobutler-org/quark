@@ -20,6 +20,8 @@ void main() {
         'lastError': '',
         'consecutiveFailures': 0,
         'failing': false,
+        'notifyMode': 'digest',
+        'dedupeAnomaly': true,
         'unreadCount': 7,
         'createdAt': '2026-06-01T00:00:00Z',
         'updatedAt': '2026-06-15T10:00:00Z',
@@ -27,17 +29,37 @@ void main() {
 
       expect(sub.id, 12);
       expect(sub.unreadCount, 7);
+      expect(sub.notifyMode, FeedNotifyMode.digest);
+      expect(sub.dedupeAnomaly, isTrue);
       expect(sub.displayTitle, 'Daily Tech');
 
       final roundTrip = FeedSubscription.fromJson(sub.toJson());
       expect(roundTrip.id, sub.id);
       expect(roundTrip.unreadCount, 7);
+      expect(roundTrip.notifyMode, FeedNotifyMode.digest);
+      expect(roundTrip.dedupeAnomaly, isTrue);
       expect(roundTrip.folder, 'Tech');
+      expect(
+        sub
+            .copyWith(
+              name: '',
+              unreadCount: 0,
+              notifyMode: FeedNotifyMode.all,
+              dedupeAnomaly: false,
+            )
+            .notifyMode,
+        FeedNotifyMode.all,
+      );
       expect(
         sub.copyWith(name: '', unreadCount: 0).displayTitle,
         'Example Site',
       );
       expect(sub.copyWith(name: '').copyWith(unreadCount: 3).unreadCount, 3);
+
+      expect(FeedNotifyMode.fromApi('off'), FeedNotifyMode.off);
+      expect(FeedNotifyMode.fromApi('all'), FeedNotifyMode.all);
+      expect(FeedNotifyMode.fromApi('digest'), FeedNotifyMode.digest);
+      expect(FeedNotifyMode.fromApi('unknown'), FeedNotifyMode.off);
     });
   });
 
@@ -118,6 +140,7 @@ void main() {
           {
             'feedId': 5,
             'newEntries': 3,
+            'dedupeAnomaly': true,
             'firstSync': true,
             'notModified': false,
             'failed': false,

@@ -15,15 +15,22 @@ import '../../support/tap_target_guidelines.dart' show setViewport;
 void main() {
   const dueToggle = ValueKey('notification_toggle_backup_due');
   const staleToggle = ValueKey('notification_toggle_backup_stale');
+  const feedToggle = ValueKey('notification_toggle_feed_new_entries');
+  const quietToggle = ValueKey('notification_quiet_hours_toggle');
+  const quietStart = ValueKey('notification_quiet_hours_start');
+  const quietEnd = ValueKey('notification_quiet_hours_end');
   const retry = ValueKey('notification_preferences_retry');
 
   late Set<String> stored;
+  late NotificationQuietHours storedQuietHours;
   Object? readError;
   Object? saveError;
 
   NotificationsController build({
     Future<Set<String>> Function()? read,
     Future<Set<String>> Function(NotificationType type, bool enabled)? save,
+    Future<NotificationQuietHours> Function(NotificationQuietHours hours)?
+    saveQuiet,
   }) {
     final controller = NotificationsController(
       listNotifications: () async => const [],
@@ -33,12 +40,23 @@ void main() {
             if (readError != null) throw readError!;
             return {...stored};
           },
+      readQuietHours: () async {
+        if (readError != null) throw readError!;
+        return storedQuietHours;
+      },
       saveEnabled:
           save ??
           (type, enabled) async {
             if (saveError != null) throw saveError!;
             enabled ? stored.remove(type.wire) : stored.add(type.wire);
             return {...stored};
+          },
+      saveQuietHours:
+          saveQuiet ??
+          (hours) async {
+            if (saveError != null) throw saveError!;
+            storedQuietHours = hours;
+            return hours;
           },
       events: () => const Stream<FileEvent>.empty(),
       session: () => ValueNotifier('token'),
@@ -49,6 +67,7 @@ void main() {
 
   setUp(() {
     stored = {};
+    storedQuietHours = const NotificationQuietHours();
     readError = null;
     saveError = null;
   });
@@ -56,6 +75,7 @@ void main() {
   Future<void> pumpCard(
     WidgetTester tester,
     NotificationsController controller, {
+    bool isAdmin = true,
     Size size = const Size(1280, 800),
   }) async {
     setViewport(tester, size);
@@ -65,7 +85,12 @@ void main() {
         home: Scaffold(
           body: ListView(
             padding: const EdgeInsets.all(16),
-            children: [NotificationPreferencesCard(controller: controller)],
+            children: [
+              NotificationPreferencesCard(
+                controller: controller,
+                isAdmin: isAdmin,
+              ),
+            ],
           ),
         ),
       ),
@@ -87,11 +112,11 @@ void main() {
       expect(find.byType(Card), findsNothing);
       expect(
         find.byType(Divider),
-        findsNWidgets(NotificationType.values.length - 1),
+        findsNWidgets(NotificationType.values.length),
       );
       expect(
         find.byType(SwitchListTile),
-        findsNWidgets(NotificationType.values.length),
+        findsNWidgets(NotificationType.values.length + 1),
       );
       expect(isOn(tester, dueToggle), isTrue);
       expect(isOn(tester, staleToggle), isFalse);
@@ -193,4 +218,23 @@ void main() {
       isNotNull,
     );
   });
+
+  testWidgets(
+    'non-admin sees only feed notifications and quiet hours, and toggling quiet hours reveals start/end pickers',
+    (tester) async {
+      await pumpCard(tester, build(), isAdmin: false);
+      expect(find.byKey(dueToggle), findsNothing);
+      expect(find.byKey(staleToggle), findsNothing);
+      expect(find.byKey(feedToggle), findsOneWidget);
+      expect(find.byKey(quietToggle), findsOneWidget);
+      expect(find.byKey(quietStart), findsNothing);
+      expect(find.byKey(quietEnd), findsNothing);
+
+      await tester.tap(find.byKey(quietToggle));
+      await tester.pumpAndSettle();
+      expect(storedQuietHours.enabled, isTrue);
+      expect(find.byKey(quietStart), findsOneWidget);
+      expect(find.byKey(quietEnd), findsOneWidget);
+    },
+  );
 }

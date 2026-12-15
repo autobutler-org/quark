@@ -65,11 +65,78 @@ void main() {
     expect(AppNotification.tryFromJson('backup_due'), isNull);
   });
 
-  test('every type round-trips through its wire name', () {
-    for (final type in NotificationType.values) {
-      expect(NotificationType.tryParse(type.wire), type);
-    }
-    expect(NotificationType.tryParse('nope'), isNull);
-    expect(NotificationType.tryParse(null), isNull);
+  test('reads a single-feed and digest feed_new_entries entry', () {
+    final single = AppNotification.tryFromJson({
+      'type': 'feed_new_entries',
+      'link': '/feeds?feedId=42',
+      'entryCount': 3,
+      'feedCount': 1,
+      'feedId': 42,
+      'feedName': 'Tech Blog',
+      'digest': false,
+    });
+    expect(single?.type, NotificationType.feedNewEntries);
+    expect(single?.link, '/feeds?feedId=42');
+    expect(single?.entryCount, 3);
+    expect(single?.feedCount, 1);
+    expect(single?.feedId, 42);
+    expect(single?.feedName, 'Tech Blog');
+    expect(single?.digest, isFalse);
+
+    final digest = AppNotification.tryFromJson({
+      'type': 'feed_new_entries',
+      'link': '/feeds',
+      'entryCount': 12,
+      'feedCount': 4,
+      'digest': true,
+    });
+    expect(digest?.type, NotificationType.feedNewEntries);
+    expect(digest?.link, '/feeds');
+    expect(digest?.entryCount, 12);
+    expect(digest?.feedCount, 4);
+    expect(digest?.feedId, isNull);
+    expect(digest?.feedName, '');
+    expect(digest?.digest, isTrue);
+  });
+
+  test(
+    'every type round-trips through its wire name and reports adminOnly',
+    () {
+      for (final type in NotificationType.values) {
+        expect(NotificationType.tryParse(type.wire), type);
+        expect(type.adminOnly, type != NotificationType.feedNewEntries);
+      }
+      expect(NotificationType.tryParse('nope'), isNull);
+      expect(NotificationType.tryParse(null), isNull);
+    },
+  );
+
+  test('NotificationQuietHours parses, serializes, and defaults safely', () {
+    const empty = NotificationQuietHours();
+    expect(empty.enabled, isFalse);
+    expect(empty.startMinute, NotificationQuietHours.defaultStartMinute);
+    expect(empty.endMinute, NotificationQuietHours.defaultEndMinute);
+
+    final parsed = NotificationQuietHours.fromJson({
+      'enabled': true,
+      'startMinute': 1320,
+      'endMinute': 420,
+      'utcOffsetMinutes': -300,
+    });
+    expect(parsed.enabled, isTrue);
+    expect(parsed.startMinute, 1320);
+    expect(parsed.endMinute, 420);
+    expect(parsed.utcOffsetMinutes, -300);
+    expect(NotificationQuietHours.fromJson(parsed.toJson()), parsed);
+
+    final clamped = NotificationQuietHours.fromJson({
+      'enabled': true,
+      'startMinute': 9999,
+      'endMinute': -5,
+      'utcOffsetMinutes': 1000,
+    });
+    expect(clamped.startMinute, NotificationQuietHours.defaultStartMinute);
+    expect(clamped.endMinute, NotificationQuietHours.defaultEndMinute);
+    expect(clamped.utcOffsetMinutes, 0);
   });
 }

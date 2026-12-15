@@ -88,18 +88,23 @@ class FeedsService with AuthenticatedService {
     );
   }
 
-  /// Renames subscription [id] or moves it to [folder].
+  /// Renames subscription [id], moves it to [folder], or sets [notifyMode].
   ///
   /// api: PATCH /api/v0/feeds/{id}
   static Future<FeedSubscription> updateFeed(
     int id, {
     String? name,
     String? folder,
+    FeedNotifyMode? notifyMode,
   }) async {
     final response = await instance.authenticatedPatch(
       _uri('/$id'),
       headers: const {'Content-Type': 'application/json'},
-      body: jsonEncode({'name': ?name, 'folder': ?folder}),
+      body: jsonEncode({
+        'name': ?name,
+        'folder': ?folder,
+        if (notifyMode != null) 'notifyMode': notifyMode.apiValue,
+      }),
     );
     _check(response, 'update feed $id');
     return FeedSubscription.fromJson(
@@ -257,6 +262,21 @@ class FeedsService with AuthenticatedService {
     _check(response, 'mark feed entries read');
     final decoded = jsonDecode(response.body) as Map<String, dynamic>;
     return (decoded['markedCount'] as num?)?.toInt() ?? 0;
+  }
+
+  /// Dismisses active feed entry notifications, optionally scoped to [feedId]
+  /// (#3717).
+  ///
+  /// api: POST /api/v0/feeds/notifications/dismiss
+  static Future<int> dismissNotifications({int? feedId}) async {
+    final response = await instance.authenticatedPost(
+      _uri('/notifications/dismiss'),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({'feedId': ?feedId}),
+    );
+    _check(response, 'dismiss feed notifications');
+    final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+    return (decoded['dismissedCount'] as num?)?.toInt() ?? 0;
   }
 
   /// Exports all subscriptions owned by the signed-in account as an OPML 2.0

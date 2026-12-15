@@ -159,9 +159,10 @@ type MarkAllReadResult struct {
 
 // MarkAllReadOutcome carries the marked count plus event payload metadata.
 type MarkAllReadOutcome struct {
-	Result       MarkAllReadResult
-	Folder       *string
-	UnreadCounts map[int64]int64
+	Result                 MarkAllReadResult
+	Folder                 *string
+	UnreadCounts           map[int64]int64
+	DismissedNotifications int64
 }
 
 // ListEntries returns an account's stored entries matching the requested filters,
@@ -461,6 +462,7 @@ func MarkAllRead(params MarkAllReadParams) (MarkAllReadOutcome, error) {
 
 	now := utcNow(params.Now)
 	var marked int64
+	var dismissed int64
 	var unreadCounts map[int64]int64
 
 	err := withFeedTx(params.Ctx, params.Database, params.Queries, func(q db.Querier) error {
@@ -484,6 +486,64 @@ func MarkAllRead(params MarkAllReadParams) (MarkAllReadOutcome, error) {
 		if err != nil {
 			return scrubStore(err)
 		}
+
+		if params.Before == nil {
+			switch {
+			case params.FeedID != nil:
+				n, err := q.DismissFeedNotificationBatches(params.Ctx, db.DismissFeedNotificationBatchesParams{
+					DismissedAt: now,
+					UserID:      params.UserID,
+					FeedID:      sql.NullInt64{Int64: *params.FeedID, Valid: true},
+				})
+				if err != nil {
+					return scrubStore(err)
+				}
+				dismissed += n
+			case params.Folder == nil:
+				n, err := q.DismissFeedNotificationBatches(params.Ctx, db.DismissFeedNotificationBatchesParams{
+					DismissedAt: now,
+					UserID:      params.UserID,
+				})
+				if err != nil {
+					return scrubStore(err)
+				}
+				dismissed += n
+			default:
+				feedsInAccount, err := q.ListFeeds(params.Ctx, params.UserID)
+				if err != nil {
+					return scrubStore(err)
+				}
+				for _, f := range feedsInAccount {
+					if f.Folder != *cleanedFolder {
+						continue
+					}
+					n, err := q.DismissFeedNotificationBatches(params.Ctx, db.DismissFeedNotificationBatchesParams{
+						DismissedAt: now,
+						UserID:      params.UserID,
+						FeedID:      sql.NullInt64{Int64: f.ID, Valid: true},
+					})
+					if err != nil {
+						return scrubStore(err)
+					}
+					dismissed += n
+				}
+				counts, err := q.CountUnreadByFeedForUser(params.Ctx, params.UserID)
+				if err != nil {
+					return scrubStore(err)
+				}
+				if len(counts) == 0 {
+					n, err := q.DismissFeedNotificationBatches(params.Ctx, db.DismissFeedNotificationBatchesParams{
+						DismissedAt: now,
+						UserID:      params.UserID,
+					})
+					if err != nil {
+						return scrubStore(err)
+					}
+					dismissed += n
+				}
+			}
+		}
+
 		if marked == 0 {
 			return nil
 		}
@@ -526,9 +586,10 @@ func MarkAllRead(params MarkAllReadParams) (MarkAllReadOutcome, error) {
 	}
 
 	return MarkAllReadOutcome{
-		Result:       MarkAllReadResult{MarkedCount: marked},
-		Folder:       cleanedFolder,
-		UnreadCounts: unreadCounts,
+		Result:                 MarkAllReadResult{MarkedCount: marked},
+		Folder:                 cleanedFolder,
+		UnreadCounts:           unreadCounts,
+		DismissedNotifications: dismissed,
 	}, nil
 }
 

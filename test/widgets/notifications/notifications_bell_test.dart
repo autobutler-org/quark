@@ -20,7 +20,9 @@ void main() {
   late List<AppNotification> served;
   late int listCalls;
 
-  NotificationsController build() {
+  NotificationsController build({
+    Future<void> Function({int? feedId})? dismissFeedNotifications,
+  }) {
     final controller = NotificationsController(
       listNotifications: () async {
         listCalls++;
@@ -28,6 +30,7 @@ void main() {
       },
       readDisabled: () async => {},
       saveEnabled: (_, _) async => {},
+      dismissFeedNotifications: dismissFeedNotifications ?? ({feedId}) async {},
       events: () => const Stream<FileEvent>.empty(),
       session: () => session,
     )..start();
@@ -148,5 +151,43 @@ void main() {
     session.value = 'token';
     await tester.pumpAndSettle();
     expect(find.byKey(bell), findsOneWidget);
+  });
+
+  testWidgets('tapping a feed notification navigates and dismisses', (
+    tester,
+  ) async {
+    served = const [
+      AppNotification(
+        type: NotificationType.feedNewEntries,
+        link: '/feeds?feedId=7',
+        entryCount: 1,
+        feedCount: 1,
+        feedId: 7,
+        feedName: 'Daily',
+      ),
+    ];
+    final routes = <String>[];
+    final dismissed = <int?>[];
+    await pumpBell(
+      tester,
+      build(
+        dismissFeedNotifications: ({feedId}) async {
+          dismissed.add(feedId);
+          served = [];
+        },
+      ),
+      onNavigate: routes.add,
+    );
+
+    await tester.tap(find.byKey(bell));
+    await tester.pumpAndSettle();
+    expect(find.text('1 new article in Daily'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const ValueKey('notification_tile_feed_new_entries')),
+    );
+    await tester.pumpAndSettle();
+    expect(routes, ['/feeds?feedId=7']);
+    expect(dismissed, [7]);
   });
 }

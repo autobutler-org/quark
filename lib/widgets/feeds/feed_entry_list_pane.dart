@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/feeds_controller.dart';
 import 'package:quark/models/feed.dart';
+import 'package:quark/widgets/feeds/feed_dedupe_anomaly_banner.dart';
 import 'package:quark/widgets/feeds/feed_entry_row.dart';
 import 'package:quark/widgets/feeds/feed_failing_banner.dart';
 import 'package:quark/widgets/feeds/feed_offline_banner.dart';
@@ -29,6 +30,7 @@ class FeedEntryListPane extends StatelessWidget {
     required this.onToggleEntryStarred,
     required this.onRefresh,
     required this.onRetrySync,
+    this.dedupeAnomalyFeeds = const [],
     this.onBack,
     this.onReopenSidebar,
     super.key,
@@ -57,6 +59,9 @@ class FeedEntryListPane extends StatelessWidget {
 
   /// Subscriptions in the active view currently failing sync.
   final List<FeedSubscription> failingFeeds;
+
+  /// Subscriptions in the active view with a recent dedupe anomaly.
+  final List<FeedSubscription> dedupeAnomalyFeeds;
 
   /// Whether a feed sync is currently in progress.
   final bool isSyncing;
@@ -207,6 +212,7 @@ class FeedEntryListPane extends StatelessWidget {
             isSyncing: isSyncing,
             onRetrySync: onRetrySync,
           ),
+          FeedDedupeAnomalyBanner(anomalyFeeds: dedupeAnomalyFeeds),
           Expanded(
             child: RefreshIndicator(
               onRefresh: onRefresh,

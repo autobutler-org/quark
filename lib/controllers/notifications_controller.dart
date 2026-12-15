@@ -6,18 +6,19 @@ import 'package:quark/models/app_notification.dart';
 import 'package:quark/models/job.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/events_service.dart';
+import 'package:quark/services/feeds_service.dart';
 import 'package:quark/services/notifications_service.dart';
 import 'package:quark/utils/error_text.dart';
 
 /// The signed-in account's notifications and which types it turned off, for
-/// the whole app session (#2493).
+/// the whole app session (#2493, #3717).
 ///
 /// One instance, [instance], feeds the top bar's bell, the list it opens and
-/// the switches in Settings. The Quark derives the list on each request and
-/// announces no notification event, so the list is fetched again when the
-/// session changes, when a `backup_completed`, `backup_checked`,
-/// `account_changed` or `resync` event arrives, when the app comes back to the foreground, and after a
-/// switch is saved.
+/// the switches in Settings. The list is fetched again when the session
+/// changes, when a `backup_completed`, `backup_checked`, `account_changed`,
+/// `devices_changed`, `feed_synced`, `feed_state_changed`, or `resync` event
+/// arrives, when the app comes back to the foreground, and after a switch or
+/// quiet hours setting is saved.
 ///
 /// Service calls arrive as function parameters defaulting to the real static
 /// methods, so a test passes fakes without a mocking library.
@@ -26,16 +27,27 @@ class NotificationsController extends ChangeNotifier {
   NotificationsController({
     Future<List<AppNotification>> Function() listNotifications =
         NotificationsService.list,
-    Future<Set<String>> Function() readDisabled =
-        NotificationsService.disabledTypes,
+    Future<Set<String>> Function()? readDisabled,
     Future<Set<String>> Function(NotificationType type, bool enabled)
         saveEnabled =
         NotificationsService.setEnabled,
+    Future<NotificationQuietHours> Function()? readQuietHours,
+    Future<NotificationQuietHours> Function(NotificationQuietHours hours)
+        saveQuietHours =
+        NotificationsService.setQuietHours,
+    Future<NotificationPreferences> Function() readPreferences =
+        NotificationsService.preferences,
+    Future<void> Function({int? feedId}) dismissFeedNotifications =
+        FeedsService.dismissNotifications,
     Stream<FileEvent> Function() events = _appEvents,
     ValueListenable<String?> Function() session = _appSession,
   }) : _listNotifications = listNotifications,
        _readDisabled = readDisabled,
        _saveEnabled = saveEnabled,
+       _readQuietHours = readQuietHours,
+       _saveQuietHours = saveQuietHours,
+       _readPreferences = readPreferences,
+       _dismissFeedNotifications = dismissFeedNotifications,
        _events = events,
        _session = session;
 
@@ -43,9 +55,14 @@ class NotificationsController extends ChangeNotifier {
   static final NotificationsController instance = NotificationsController();
 
   final Future<List<AppNotification>> Function() _listNotifications;
-  final Future<Set<String>> Function() _readDisabled;
+  final Future<Set<String>> Function()? _readDisabled;
   final Future<Set<String>> Function(NotificationType type, bool enabled)
   _saveEnabled;
+  final Future<NotificationQuietHours> Function()? _readQuietHours;
+  final Future<NotificationQuietHours> Function(NotificationQuietHours hours)
+  _saveQuietHours;
+  final Future<NotificationPreferences> Function() _readPreferences;
+  final Future<void> Function({int? feedId}) _dismissFeedNotifications;
   final Stream<FileEvent> Function() _events;
   final ValueListenable<String?> Function() _session;
 
@@ -66,6 +83,7 @@ class NotificationsController extends ChangeNotifier {
   String? _error;
 
   Set<String> _disabled = const {};
+  NotificationQuietHours _quietHours = const NotificationQuietHours();
   bool _preferencesLoaded = false;
   bool _isSaving = false;
   String? _preferencesError;
@@ -97,6 +115,9 @@ class NotificationsController extends ChangeNotifier {
   /// Whether the account receives notifications of [type].
   bool isEnabled(NotificationType type) => !_disabled.contains(type.wire);
 
+  /// Current quiet hours setting for suppressing feed notifications.
+  NotificationQuietHours get quietHours => _quietHours;
+
   /// Subscribes to the events stream, the session and the app's lifecycle,
   /// loading whenever a user is signed in so the bell's count is right before
   /// it is opened. Safe to call more than once.
@@ -114,6 +135,7 @@ class NotificationsController extends ChangeNotifier {
   void _onSessionChanged() {
     _account++;
     _disabled = const {};
+    _quietHours = const NotificationQuietHours();
     _preferencesLoaded = false;
     _isSaving = false;
     _preferencesError = null;
@@ -145,6 +167,8 @@ class NotificationsController extends ChangeNotifier {
           'backup_checked',
           'account_changed',
           'devices_changed',
+          'feed_synced',
+          'feed_state_changed',
           'resync',
         }.contains(event.kind)) {
       _refetch();
@@ -174,16 +198,28 @@ class NotificationsController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Fetches which types the account turned off. Never throws: a failure
-  /// lands in [preferencesError].
+  /// Fetches which types the account turned off and its quiet hours. Never
+  /// throws: a failure lands in [preferencesError].
   Future<void> loadPreferences() async {
     final account = _account;
     _preferencesError = null;
     notifyListeners();
     try {
-      final disabled = await _readDisabled();
+      late final Set<String> disabled;
+      late final NotificationQuietHours quietHours;
+      if (_readDisabled == null && _readQuietHours == null) {
+        final prefs = await _readPreferences();
+        disabled = prefs.disabled;
+        quietHours = prefs.quietHours;
+      } else {
+        disabled = _readDisabled != null ? await _readDisabled() : const {};
+        quietHours = _readQuietHours != null
+            ? await _readQuietHours()
+            : const NotificationQuietHours();
+      }
       if (account != _account) return;
       _disabled = disabled;
+      _quietHours = quietHours;
       _preferencesLoaded = true;
     } catch (e) {
       if (account != _account) return;
@@ -191,6 +227,61 @@ class NotificationsController extends ChangeNotifier {
       _preferencesError = Errors.message(e, 'load your notification settings');
     }
     notifyListeners();
+  }
+
+  /// Updates [quietHours] optimistically and rolls back on failure.
+  Future<void> setQuietHours(NotificationQuietHours next) async {
+    if (_isSaving || _quietHours == next) return;
+    final account = _account;
+    final before = _quietHours;
+    _quietHours = next;
+    _isSaving = true;
+    _preferencesError = null;
+    notifyListeners();
+    var saved = false;
+    try {
+      final persisted = await _saveQuietHours(next);
+      if (account != _account) return;
+      _quietHours = persisted;
+      saved = true;
+    } catch (e) {
+      if (account != _account) return;
+      debugPrint(
+        '[notifications_controller.dart] Failed to save quiet hours: $e',
+      );
+      _quietHours = before;
+      _preferencesError = Errors.message(e, 'save quiet hours');
+    }
+    _isSaving = false;
+    notifyListeners();
+    if (saved) await load();
+  }
+
+  /// Dismisses active feed notification batches on the server and optimistically
+  /// clears matching feed notifications from [notifications].
+  Future<void> dismissFeedNotifications({int? feedId}) async {
+    final hadMatching = _notifications.any(
+      (n) =>
+          n.type == NotificationType.feedNewEntries &&
+          (feedId == null || n.feedId == feedId),
+    );
+    if (hadMatching) {
+      _notifications = [
+        for (final n in _notifications)
+          if (n.type != NotificationType.feedNewEntries ||
+              (feedId != null && n.feedId != feedId))
+            n,
+      ];
+      notifyListeners();
+    }
+    try {
+      await _dismissFeedNotifications(feedId: feedId);
+    } catch (e) {
+      debugPrint(
+        '[notifications_controller.dart] Failed to dismiss feed notifications: $e',
+      );
+    }
+    if (isSignedIn) await load();
   }
 
   /// Turns [type] on or off for the account: flips it at once, saves it, and

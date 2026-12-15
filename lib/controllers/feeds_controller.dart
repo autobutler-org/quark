@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:quark/controllers/feed_state_controller.dart';
+import 'package:quark/controllers/notifications_controller.dart';
 import 'package:quark/models/feed.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/feed_offline_cache.dart';
@@ -112,7 +113,12 @@ class FeedsController extends ChangeNotifier {
         })
         addFeed =
         FeedsService.addFeed,
-    Future<FeedSubscription> Function(int id, {String? name, String? folder})
+    Future<FeedSubscription> Function(
+          int id, {
+          String? name,
+          String? folder,
+          FeedNotifyMode? notifyMode,
+        })
         updateFeed =
         FeedsService.updateFeed,
     Future<void> Function(int id) deleteFeed = FeedsService.deleteFeed,
@@ -126,6 +132,7 @@ class FeedsController extends ChangeNotifier {
         FeedsService.previewOpmlImport,
     Future<OpmlImportResult> Function(Uint8List bytes) importOpml =
         FeedsService.importOpml,
+    Future<void> Function({int? feedId})? dismissNotifications,
     Stream<FileEvent>? events,
   }) : _state = stateController ?? FeedStateController.instance,
        _offlineCache = offlineCache ?? FeedOfflineCache.instance,
@@ -141,6 +148,9 @@ class FeedsController extends ChangeNotifier {
        _exportOpml = exportOpml,
        _previewOpmlImport = previewOpmlImport,
        _importOpml = importOpml,
+       _dismissNotifications =
+           dismissNotifications ??
+           (stateController == null ? _defaultDismissFeedNotifications : null),
        _eventStream = events {
     _state.addListener(_onStateChanged);
     _eventsSub = (_eventStream ?? EventsService.instance.events).listen(
@@ -173,6 +183,7 @@ class FeedsController extends ChangeNotifier {
     int id, {
     String? name,
     String? folder,
+    FeedNotifyMode? notifyMode,
   })
   _updateFeed;
   final Future<void> Function(int id) _deleteFeed;
@@ -183,7 +194,11 @@ class FeedsController extends ChangeNotifier {
   final Future<Uint8List> Function() _exportOpml;
   final Future<OpmlPreviewResult> Function(Uint8List bytes) _previewOpmlImport;
   final Future<OpmlImportResult> Function(Uint8List bytes) _importOpml;
+  final Future<void> Function({int? feedId})? _dismissNotifications;
   final Stream<FileEvent>? _eventStream;
+
+  static Future<void> _defaultDismissFeedNotifications({int? feedId}) =>
+      NotificationsController.instance.dismissFeedNotifications(feedId: feedId);
 
   StreamSubscription<FileEvent>? _eventsSub;
   Future<void>? _inFlightRefresh;
@@ -349,22 +364,32 @@ class FeedsController extends ChangeNotifier {
 
   /// Failing feeds relevant to the active selection (the selected feed, feeds in
   /// the selected folder, or all failing feeds in smart views).
-  List<FeedSubscription> get failingFeedsInSelection {
+  List<FeedSubscription> get failingFeedsInSelection =>
+      _feedsInSelectionWhere((feed) => feed.failing);
+
+  /// Subscriptions in the active view currently flagged for a dedupe anomaly
+  /// (#3717).
+  List<FeedSubscription> get dedupeAnomalyFeedsInSelection =>
+      _feedsInSelectionWhere((feed) => feed.dedupeAnomaly);
+
+  List<FeedSubscription> _feedsInSelectionWhere(
+    bool Function(FeedSubscription feed) test,
+  ) {
     switch (_selection.kind) {
       case FeedLibraryFilterKind.feed:
         final feed = selectedFeed;
-        return feed != null && feed.failing ? [feed] : const [];
+        return feed != null && test(feed) ? [feed] : const [];
       case FeedLibraryFilterKind.folder:
         return [
           for (final feed in _state.feeds)
-            if (feed.folder == _selection.folderName && feed.failing) feed,
+            if (feed.folder == _selection.folderName && test(feed)) feed,
         ];
       case FeedLibraryFilterKind.allUnread:
       case FeedLibraryFilterKind.allArticles:
       case FeedLibraryFilterKind.starred:
         return [
           for (final feed in _state.feeds)
-            if (feed.failing) feed,
+            if (test(feed)) feed,
         ];
     }
   }
@@ -730,13 +755,76 @@ class FeedsController extends ChangeNotifier {
     return created;
   }
 
-  /// Renames or moves [feedId] into [folder] (empty clears the label/folder).
+  /// Applies a `/feeds?feedId=<id>` route target (or resets to All Unread when
+  /// [feedId] is null) and optionally dismisses matching feed notifications
+  /// (#3717).
+  void applyRouteFeedId(
+    int? feedId, {
+    bool notify = true,
+    bool dismiss = true,
+  }) {
+    if (feedId != null && feedId > 0) {
+      _selection = FeedSelection.feed(feedId);
+      _entryFilter = FeedEntryFilter.all;
+      _narrowPane = FeedNarrowPane.entries;
+      if (_selectedEntryId != null &&
+          !visibleEntries.any((e) => e.id == _selectedEntryId)) {
+        _selectedEntryId = null;
+      }
+      if (notify) {
+        _notify();
+      }
+      if (!_isOffline) {
+        unawaited(
+          _supplementScopeEntries(
+            _selection,
+          ).then((_) => _persistCacheSnapshot()),
+        );
+      }
+    } else if (notify) {
+      selectLibrary(const FeedSelection.allUnread());
+    } else {
+      _selection = const FeedSelection.allUnread();
+      _entryFilter = FeedEntryFilter.unread;
+      _narrowPane = FeedNarrowPane.library;
+    }
+    if (dismiss) {
+      unawaited(dismissFeedNotifications(feedId: feedId));
+    }
+  }
+
+  /// Dismisses active feed notification batches for the caller, optionally
+  /// scoped to [feedId].
+  Future<void> dismissFeedNotifications({int? feedId}) async {
+    final dismiss = _dismissNotifications;
+    if (dismiss == null) return;
+    try {
+      await dismiss(feedId: feedId);
+    } catch (e) {
+      debugPrint('[feeds_controller.dart] Failed to dismiss notifications: $e');
+    }
+  }
+
+  /// Renames, moves [feedId] into [folder] (empty clears the label/folder), or
+  /// updates its notification mode.
   Future<void> renameOrMoveFeed(
     int feedId, {
     required String name,
     required String folder,
+    FeedNotifyMode? notifyMode,
   }) async {
-    await _updateFeed(feedId, name: name, folder: folder);
+    await _updateFeed(
+      feedId,
+      name: name,
+      folder: folder,
+      notifyMode: notifyMode,
+    );
+    await refresh();
+  }
+
+  /// Updates [feedId]'s per-feed notification mode (#3717).
+  Future<void> setFeedNotifyMode(int feedId, FeedNotifyMode notifyMode) async {
+    await _updateFeed(feedId, notifyMode: notifyMode);
     await refresh();
   }
 

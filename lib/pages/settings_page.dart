@@ -337,11 +337,12 @@ class _SettingsPageState extends State<SettingsPage> {
                   : null,
               defaultCalendarView: settings.defaultCalendarView.value,
               onDefaultCalendarViewChanged: settings.setDefaultCalendarView,
-              // Every type today is a backup reminder, which only an admin
-              // receives, so only an admin has anything to switch (#2493).
-              notifications: hasHost && isAdmin && settings.sessionToken != null
+              // Every signed-in account can configure feed notifications and quiet
+              // hours; admin-only backup reminders stay hidden for non-admins (#3717).
+              notifications: hasHost && settings.sessionToken != null
                   ? NotificationPreferencesCard(
                       controller: NotificationsController.instance,
+                      isAdmin: isAdmin,
                     )
                   : null,
               photoCache: kIsWeb

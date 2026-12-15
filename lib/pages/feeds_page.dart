@@ -31,6 +31,7 @@ class FeedsPage extends StatefulWidget {
   /// [onOpenLink], [onPickOpmlFile], and [onSaveBytesToFile] callbacks.
   const FeedsPage({
     this.controller,
+    this.initialFeedId,
     this.onOpenLink,
     this.onPickOpmlFile,
     this.onSaveBytesToFile,
@@ -39,6 +40,9 @@ class FeedsPage extends StatefulWidget {
 
   /// Optional controller override for widget tests.
   final FeedsController? controller;
+
+  /// Optional feed ID from `/feeds?feedId=<id>` to select directly.
+  final int? initialFeedId;
 
   /// Optional external link launcher override for tests.
   final Future<void> Function(Uri uri)? onOpenLink;
@@ -63,7 +67,25 @@ class _FeedsPageState extends State<FeedsPage>
   void initState() {
     _ownsController = widget.controller == null;
     _controller = widget.controller ?? FeedsController();
+    if (widget.initialFeedId != null && widget.initialFeedId! > 0) {
+      _controller.applyRouteFeedId(
+        widget.initialFeedId,
+        notify: false,
+        dismiss: false,
+      );
+    }
     super.initState();
+    unawaited(
+      _controller.dismissFeedNotifications(feedId: widget.initialFeedId),
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant FeedsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialFeedId != oldWidget.initialFeedId) {
+      _controller.applyRouteFeedId(widget.initialFeedId);
+    }
   }
 
   @override
@@ -176,8 +198,13 @@ class _FeedsPageState extends State<FeedsPage>
       context,
       feed: feed,
       existingFolders: _controller.existingFolders,
-      onSave: ({required name, required folder}) =>
-          _controller.renameOrMoveFeed(feed.id, name: name, folder: folder),
+      onSave: ({required name, required folder, required notifyMode}) =>
+          _controller.renameOrMoveFeed(
+            feed.id,
+            name: name,
+            folder: folder,
+            notifyMode: notifyMode,
+          ),
     );
   }
 
@@ -320,6 +347,8 @@ class _FeedsPageState extends State<FeedsPage>
                     isOffline: _controller.isOffline,
                     pendingOperationsCount: _controller.pendingOperationsCount,
                     failingFeeds: _controller.failingFeedsInSelection,
+                    dedupeAnomalyFeeds:
+                        _controller.dedupeAnomalyFeedsInSelection,
                     isSyncing: _controller.isSyncing,
                     feedNameForId: _feedNameForId,
                     onFilterChanged: _controller.setEntryFilter,

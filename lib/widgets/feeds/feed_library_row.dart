@@ -137,6 +137,29 @@ class FeedLibraryRow extends StatelessWidget {
                       ),
                     ),
                   ),
+                if (feed.notifyMode != FeedNotifyMode.off)
+                  Tooltip(
+                    key: ValueKey('feed_notify_badge_${feed.id}'),
+                    message: 'Notifications: ${feed.notifyMode.label}',
+                    child: Icon(
+                      QuarkIcons.notifications_outlined,
+                      size: 16,
+                      color: selected
+                          ? tokens.primary
+                          : tokens.secondaryForeground,
+                    ),
+                  ),
+                if (feed.dedupeAnomaly)
+                  Tooltip(
+                    key: ValueKey('feed_dedupe_anomaly_${feed.id}'),
+                    message:
+                        'Feed regenerated item IDs — notifications were suppressed for that sync',
+                    child: Icon(
+                      QuarkIcons.info_outline,
+                      size: 16,
+                      color: tokens.secondaryForeground,
+                    ),
+                  ),
                 if (imagePolicy == FeedImagePolicy.block)
                   Tooltip(
                     message: 'Remote images blocked',
@@ -175,6 +198,12 @@ class FeedLibraryRow extends StatelessWidget {
                       key: ValueKey('feed_menu_edit_${feed.id}'),
                       label: 'Rename / Move folder',
                       icon: QuarkIcons.edit_outlined,
+                      onSelected: onEdit,
+                    ),
+                    QuarkMenuEntry(
+                      key: ValueKey('feed_menu_notifications_${feed.id}'),
+                      label: 'Notifications: ${feed.notifyMode.label}',
+                      icon: QuarkIcons.notifications_outlined,
                       onSelected: onEdit,
                     ),
                     QuarkMenuEntry(

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/notifications_controller.dart';
 import 'package:quark/models/app_notification.dart';
@@ -72,13 +74,31 @@ class NotificationsList extends StatelessWidget {
           children: [
             for (final notification in notifications)
               ListTile(
-                key: ValueKey('notification_tile_${notification.type.wire}'),
+                key: ValueKey(
+                  notification.type == NotificationType.feedNewEntries &&
+                          notification.digest
+                      ? 'notification_tile_${notification.type.wire}_digest'
+                      : 'notification_tile_${notification.type.wire}',
+                ),
                 contentPadding: EdgeInsets.zero,
-                leading: const Icon(QuarkIcons.backup_outlined),
-                title: Text(notification.type.title),
+                leading: Icon(
+                  notification.type == NotificationType.feedNewEntries
+                      ? QuarkIcons.rss_feed
+                      : QuarkIcons.backup_outlined,
+                ),
+                title: Text(notification.headline),
                 subtitle: Text(notification.body(localizations)),
                 trailing: const Icon(QuarkIcons.chevron_right),
-                onTap: () => onOpen(notification),
+                onTap: () {
+                  if (notification.type == NotificationType.feedNewEntries) {
+                    unawaited(
+                      controller.dismissFeedNotifications(
+                        feedId: notification.feedId,
+                      ),
+                    );
+                  }
+                  onOpen(notification);
+                },
               ),
             Padding(
               padding: EdgeInsets.only(top: tokens.spacingSm),

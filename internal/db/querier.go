@@ -99,6 +99,8 @@ type Querier interface {
 	// Cap the count or cache it if a long channel ever makes the list slow.
 	CountChatUnreadForUser(ctx context.Context, userID int64) ([]CountChatUnreadForUserRow, error)
 	CountConnectedDevices(ctx context.Context) (int64, error)
+	// CountFeedEntries counts stored entries currently belonging to feed_id.
+	CountFeedEntries(ctx context.Context, feedID int64) (int64, error)
 	// CountFeedEntriesForUser counts an account's entries matching the same filters
 	// as ListFeedEntriesForUser.
 	CountFeedEntriesForUser(ctx context.Context, arg CountFeedEntriesForUserParams) (int64, error)
@@ -118,6 +120,9 @@ type Querier interface {
 	CountUnreadForFeed(ctx context.Context, arg CountUnreadForFeedParams) (int64, error)
 	// CountUserChatReactions is how many reactions one account has on a message.
 	CountUserChatReactions(ctx context.Context, arg CountUserChatReactionsParams) (int64, error)
+	// CountUserFeedsByNotifyMode counts subscriptions owned by user_id using
+	// notify_mode.
+	CountUserFeedsByNotifyMode(ctx context.Context, arg CountUserFeedsByNotifyModeParams) (int64, error)
 	CountUsers(ctx context.Context) (int64, error)
 	CreateAlbum(ctx context.Context, arg CreateAlbumParams) (PhotoAlbum, error)
 	CreateCalendarEvent(ctx context.Context, arg CreateCalendarEventParams) (CalendarEvent, error)
@@ -172,6 +177,9 @@ type Querier interface {
 	// CreateFeed stores a subscription. A second row with the same url for the
 	// same account is a unique violation. url is stored whole, token included.
 	CreateFeed(ctx context.Context, arg CreateFeedParams) (Feed, error)
+	// CreateFeedNotificationBatch records an active batched notification for
+	// newly synced feed entries (#3717).
+	CreateFeedNotificationBatch(ctx context.Context, arg CreateFeedNotificationBatchParams) (FeedNotificationBatch, error)
 	// CreateFeedScheduled stores an imported subscription with an explicit initial
 	// next_fetch_at schedule while leaving last_fetched_at NULL so its first poll
 	// is treated as FirstSync (#3718). A duplicate (user_id, url) is a unique
@@ -335,6 +343,9 @@ type Querier interface {
 	// unreadable; DeleteVaultItems goes with it.
 	DeleteVaultKey(ctx context.Context, userID int64) error
 	DemoteFromAdmin(ctx context.Context, username string) (DemoteFromAdminRow, error)
+	// DismissFeedNotificationBatches marks matching active notification
+	// batches for user_id as dismissed (#3717).
+	DismissFeedNotificationBatches(ctx context.Context, arg DismissFeedNotificationBatchesParams) (int64, error)
 	// EditChatMessage replaces a live message's ciphertext with its author's new
 	// one and stamps edited_at (#2426). nonce follows the new ciphertext, so the
 	// unique index keeps refusing a replay of what the message says now. A
@@ -360,6 +371,9 @@ type Querier interface {
 	// The backup holding a target device's lock (#3084): idx_jobs_backup_target
 	// allows one pending or running snapshot backup per target.
 	GetActiveBackupJob(ctx context.Context, targetDeviceSerial string) (Job, error)
+	// GetActiveFeedNotificationBatchByMode returns the newest active
+	// notification batch for user_id and mode.
+	GetActiveFeedNotificationBatchByMode(ctx context.Context, arg GetActiveFeedNotificationBatchByModeParams) (FeedNotificationBatch, error)
 	// A pending or running restore reading from a backup drive (#4044): deleting
 	// one of the drive's runs waits for it.
 	GetActiveRestoreJob(ctx context.Context, backupSerial string) (Job, error)
@@ -504,6 +518,9 @@ type Querier interface {
 	// The path is spelled the way authutil.homeRelPath spells it, on the internal
 	// device, whose serial is ''.
 	ListAccountsMissingHome(ctx context.Context) ([]ListAccountsMissingHomeRow, error)
+	// ListActiveFeedNotificationBatches lists active feed notification
+	// batches for user_id newest-first (#3717).
+	ListActiveFeedNotificationBatches(ctx context.Context, userID int64) ([]FeedNotificationBatch, error)
 	ListActiveSessionsForUser(ctx context.Context, userID int64) ([]Session, error)
 	// ListActiveUserChatPublicKeys is every active account's published keys.
 	ListActiveUserChatPublicKeys(ctx context.Context) ([]ListActiveUserChatPublicKeysRow, error)
@@ -964,8 +981,9 @@ type Querier interface {
 	// failing once past threshold, and sets the next backoff attempt while keeping
 	// prior conditional-GET validators intact.
 	RecordFeedSyncFailure(ctx context.Context, arg RecordFeedSyncFailureParams) (Feed, error)
-	// RecordFeedSyncSuccess updates conditional-GET validators, timestamps, and
-	// backfills empty publisher metadata after a 200 or 304 sync response.
+	// RecordFeedSyncSuccess updates conditional-GET validators, timestamps,
+	// dedupe_anomaly flag, and backfills empty publisher metadata after a 200 or
+	// 304 sync response.
 	RecordFeedSyncSuccess(ctx context.Context, arg RecordFeedSyncSuccessParams) (Feed, error)
 	// Play history (#3284): per-user counts and timestamps of played tracks.
 	RecordMusicPlay(ctx context.Context, arg RecordMusicPlayParams) error
@@ -1131,10 +1149,13 @@ type Querier interface {
 	// UpdateChatChannel sets a channel's name, topic and slow mode, which is the
 	// seconds each member waits between two posts, 0 for off (#4434).
 	UpdateChatChannel(ctx context.Context, arg UpdateChatChannelParams) (ChatChannel, error)
-	// UpdateFeed renames one of an account's subscriptions or moves it to another
-	// folder. Another account's id updates nothing and returns no row. The feed
-	// URL is not changed here.
+	// UpdateFeed renames one of an account's subscriptions, moves it to another
+	// folder, or updates its notification mode. Another account's id updates
+	// nothing and returns no row. The feed URL is not changed here.
 	UpdateFeed(ctx context.Context, arg UpdateFeedParams) (Feed, error)
+	// UpdateFeedNotificationBatch coalesces new entry/feed counts into an
+	// existing active notification batch (#3717).
+	UpdateFeedNotificationBatch(ctx context.Context, arg UpdateFeedNotificationBatchParams) (FeedNotificationBatch, error)
 	// The status guard keeps a job finished or canceled since from being touched.
 	UpdateJobDetail(ctx context.Context, arg UpdateJobDetailParams) error
 	// The owner guard keeps an instance whose job was reclaimed from writing to a
