@@ -567,6 +567,9 @@ type FilterEventResult struct {
 //     (#3719), so its other devices stay in sync. Admins get no pass either.
 //   - photo_tags_changed passes only to the account whose tags changed (#4550).
 //     Admins have their own tags and get no pass here either.
+//   - music_command passes only to the account whose player it is for
+//     (#4730). Admins get no pass here either: a frame controls one person's
+//     music.
 //   - photos_changed passes with only the photos the account can
 //     read, and not at all when it can read none (#4175).
 //   - Otherwise an admin hears every event unchanged.
@@ -678,6 +681,10 @@ func FilterEvent(params FilterEventParams) FilterEventResult {
 	if evt.Kind == eventbus.EventPhotoTagsChanged {
 		changed, ok := evt.Data.(eventbus.PhotoTagsChanged)
 		return FilterEventResult{Event: evt, Deliver: ok && changed.UserID != 0 && changed.UserID == access.principal.UserID}
+	}
+	if evt.Kind == eventbus.EventMusicCommand {
+		command, ok := evt.Data.(eventbus.MusicCommand)
+		return FilterEventResult{Event: evt, Deliver: ok && command.UserID != 0 && command.UserID == access.principal.UserID}
 	}
 	if evt.Kind == eventbus.EventUploadSessionChanged {
 		changed, ok := evt.Data.(eventbus.UploadSessionChanged)

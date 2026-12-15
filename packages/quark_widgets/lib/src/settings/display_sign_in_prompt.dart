@@ -26,10 +26,11 @@ enum DisplaySignInStatus {
 ///
 /// The screen gets a view-only sign-in of the phone's account, so the copy
 /// says plainly that it shows photos, the person's own calendar events
-/// (#4719) and what they are playing (#4720), and nothing else. When several
-/// people may use one screen ([shared], #3438), it also says that anyone in
-/// front of the screen can show this person's albums and calendar and see
-/// what they play. Every state is an input: the
+/// (#4719) and what they are playing (#4720), that it can play, pause and
+/// skip what they are playing (#4730), and nothing else. When several people
+/// may use one screen ([shared], #3438), it also says that anyone in front of
+/// the screen can show this person's albums and calendar and control what
+/// they play. Every state is an input: the
 /// page decides when to approve and composes the [error] sentence.
 ///
 /// With [unlock] it is the phone's side of unlocking a screen that is already
@@ -70,7 +71,7 @@ class DisplaySignInPrompt extends StatelessWidget {
   /// Whether several people may use one screen, each signing it in from
   /// their own phone. The prompt then says that others may be on it too and
   /// that anyone in front of it can show this person's albums and calendar
-  /// and see what they play.
+  /// and control what they play.
   final bool shared;
 
   /// Whether the screen asks to be unlocked, to change its album or sign
@@ -105,11 +106,12 @@ class DisplaySignInPrompt extends StatelessWidget {
             ? 'Someone at the screen wants to choose another album or sign '
                   'it out. Say yes only if that’s you or someone you trust.'
             : 'The screen will be able to show your photo albums and your own '
-                  'calendar events and see what you’re playing, and nothing '
-                  'else. It can’t open your other files or change anything.'
+                  'calendar events, and see what you’re playing and control '
+                  'it: play, pause or skip to the next song. It can’t open '
+                  'your other files or change anything else.'
                   '${shared ? ' Other people can sign this screen in too, and '
                             'anyone in front of it can show your albums and '
-                            'calendar and see what you’re playing.' : ''}',
+                            'calendar and control what you’re playing.' : ''}',
         action: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,

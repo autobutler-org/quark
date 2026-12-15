@@ -30,8 +30,8 @@ void main() {
     expect(find.text('Sign in the screen?'), findsOneWidget);
     expect(
       find.textContaining(
-        'show your photo albums and your own calendar events and see what '
-        'you’re playing',
+        'show your photo albums and your own calendar events, and see what '
+        'you’re playing and control it: play, pause or skip to the next song.',
       ),
       findsOneWidget,
     );
@@ -86,6 +86,13 @@ void main() {
         expect(tester.takeException(), isNull, reason: '$status $unlock');
       }
     }
+    // The longest copy: a shared screen that can also control the music.
+    await pumpAt(
+      tester,
+      _prompt(DisplaySignInStatus.ready, shared: true),
+      size: size,
+    );
+    expect(tester.takeException(), isNull, reason: 'shared');
   });
 
   // #4722: a frame asks a phone before it changes album or signs out.
@@ -124,7 +131,7 @@ void main() {
     expect(
       find.textContaining(
         'Other people can sign this screen in too, and anyone in front of it '
-        'can show your albums and calendar and see what you’re playing.',
+        'can show your albums and calendar and control what you’re playing.',
       ),
       findsOneWidget,
     );

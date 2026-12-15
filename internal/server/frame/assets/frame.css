@@ -102,6 +102,8 @@ button:active { opacity: 0.85; }
 #music-bar { height: 10px; margin-top: var(--space-xl); border-radius: 5px; background: var(--border); overflow: hidden; }
 #music-fill { width: 0; height: 100%; background: var(--primary); transition: width 1s linear; }
 #music-time, #music-idle { margin-top: var(--space-sm); color: var(--secondary-foreground); font-size: 24px; }
+#music-keys { display: flex; gap: var(--space-md); margin-top: var(--space-lg); }
+#music-keys button { min-width: 160px; min-height: 72px; margin: 0; font-size: 28px; }
 #music-idle { max-width: 640px; text-align: center; font-size: 32px; }
 #menu { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-wrap: wrap; gap: var(--space-md); justify-content: center; padding: var(--space-lg); background: rgba(7, 13, 25, 0.9); border-top: 1px solid var(--border); }
 

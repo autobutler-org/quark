@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
+import 'package:quark/models/music_command.dart';
 import 'package:quark/models/music_track.dart';
+import 'package:quark/services/events_service.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark/widgets/audio_player/play_queue_sheet.dart';
@@ -29,6 +31,10 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// in place: the page stays, the next file loads into a new player, the
 /// report moves on to it without being cleared, and [onTrackChanged] says
 /// which file is playing now. At the end of a track it moves on by itself.
+///
+/// A photo frame showing the track can play, pause and skip it (#4730): the
+/// Quark sends this account's sessions a `music_command` naming the track the
+/// frame showed, and the player acts on it only while that track plays.
 class AudioPlayerPage extends StatefulWidget {
   final Uri url;
   final String name;
@@ -60,6 +66,10 @@ class AudioPlayerPage extends StatefulWidget {
   /// from. A test passes its own.
   final Uri Function(String relPath, {String? serial}) mediaUrl;
 
+  /// The Quark's events, for a photo frame's play/pause and next. The app's
+  /// own stream when null. A test passes its own.
+  final Stream<FileEvent>? events;
+
   const AudioPlayerPage({
     super.key,
     required this.url,
@@ -71,6 +81,7 @@ class AudioPlayerPage extends StatefulWidget {
     this.queue,
     this.onTrackChanged,
     this.mediaUrl = FilesService.constructMediaUrl,
+    this.events,
   });
 
   static NowPlayingReporter _defaultReporter(String? serial, String relPath) =>
@@ -99,6 +110,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
   bool _downloading = false;
   NowPlayingReporter? _nowPlaying;
   PlayHistoryReporter? _playHistory;
+  StreamSubscription<FileEvent>? _commands;
 
   /// The track playing, from the queue. Null when the URL names no file,
   /// which leaves the queue alone.
@@ -131,8 +143,32 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
       _nowPlaying = widget.nowPlayingReporter(params['serial'], relPath);
       _playHistory = widget.playHistoryReporter(params['serial'], relPath);
       _queue.addListener(_onQueueChanged);
+      _commands = (widget.events ?? EventsService.instance.events).listen(
+        _onEvent,
+      );
     }
     _load(widget.url);
+  }
+
+  /// Plays, pauses or skips when a photo frame asks, if it asks about the
+  /// track playing here; a command for another track, another device's or one
+  /// this player moved on from, is left alone.
+  void _onEvent(FileEvent event) {
+    final command = MusicCommand.fromEvent(event.kind, event.data);
+    final track = _track;
+    if (command == null ||
+        track == null ||
+        !command.isFor(serial: track.serial, relPath: track.relPath)) {
+      return;
+    }
+    final controller = _controller;
+    switch (command.action) {
+      case MusicCommandAction.toggle:
+        if (controller == null) return;
+        controller.value.isPlaying ? controller.pause() : controller.play();
+      case MusicCommandAction.next:
+        if (_queue.hasNext) _next();
+    }
   }
 
   void _onQueueChanged() {
@@ -294,6 +330,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
 
   @override
   void dispose() {
+    _commands?.cancel();
     _queue.removeListener(_onQueueChanged);
     _controller?.removeListener(_onPlayerValue);
     _nowPlaying?.stop();

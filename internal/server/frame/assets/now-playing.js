@@ -4,12 +4,14 @@
  *
  * frame.js loads this only when someone picks Now playing from the frame menu, so a screen that only shows photos
  * never downloads it. Plain ES5 like frame.js. frame.js asks the Quark, as the person showing, every few seconds; this
- * only draws. Display only: play/pause and next follow once the music player has a queue (#2983).
+ * draws. Play/pause and next (#4730) name the track on screen, and the person's phone acts on them only while it plays
+ * that track, so a tap never skips a song the screen has not shown yet.
  */
 (function (root) {
   'use strict';
 
   var cover = null;
+  var shown = null;
 
   // m:ss for a time in milliseconds.
   function clockText(ms) {
@@ -36,6 +38,7 @@
     }
     el('music-idle').hidden = track !== null;
     el('music-now').hidden = !track;
+    shown = track || null;
     if (!track) {
       return;
     }
@@ -44,6 +47,7 @@
     el('music-artist').textContent = [track.artist, track.album].filter(Boolean).join(' · ');
     el('music-fill').style.width = p.pct + '%';
     el('music-time').textContent = p.label;
+    el('music-toggle').textContent = track.paused ? 'Play' : 'Pause';
     var img = el('music-cover');
     if (cover !== src) {
       cover = src;
@@ -57,7 +61,22 @@
     }
   }
 
-  var exported = { progress: progress, show: show };
+  // Wires play/pause and next to send(body), the command for the track on screen. A tap on them does not open the
+  // frame's menu, as a tap elsewhere on the picture does.
+  function keys(doc, send) {
+    function key(id, action) {
+      doc.getElementById(id).onclick = function (event) {
+        event.stopPropagation();
+        if (shown) {
+          send({ action: action, serial: shown.serial, relPath: shown.relPath });
+        }
+      };
+    }
+    key('music-toggle', 'toggle');
+    key('music-next', 'next');
+  }
+
+  var exported = { progress: progress, show: show, keys: keys };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = exported;
   } else {

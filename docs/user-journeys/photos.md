@@ -725,7 +725,8 @@ photo frame or a tablet, on the same network as the Quark.
 
 - After step 2 the page lists your own albums with their photo counts, and nobody else's. With the phone, the
   screen notices within a few seconds of the tap, and the phone says the screen is signed in.
-- A screen signed in from a phone can show photos and your own calendar events (JN-PH-083) and nothing else: it
+- A screen signed in from a phone can show photos, your own calendar events (JN-PH-083) and what you are playing,
+  and play, pause or skip that music (JN-PH-084), and nothing else: it
   cannot open documents, change or delete anything, or sign in another screen. It is listed with your other sign-ins in Settings, where you can sign it
   out, and turning your account off or changing your password signs it out too.
 - The square on the screen works once and for five minutes; the screen puts up a new one when it runs out. A photo
@@ -769,7 +770,7 @@ photo frame or a tablet, on the same network as the Quark.
   left out, `&interval=<seconds>` changes the pace, and `&order=newest` or
   `&order=oldest` plays in date order instead of shuffling. `&night=23-6` changes the dark hours and `&night=off`
   keeps the photos showing all night.
-- The page is plain HTML, CSS and JavaScript with no framework, about 58 KB, so it runs on a screen too weak for the
+- The page is plain HTML, CSS and JavaScript with no framework, about 59 KB, so it runs on a screen too weak for the
   app's web client. It uses the signed-in account, so what it can show is what that account can read.
 - The phone opens the link in its browser, so the browser has to be signed in to Quark too; if it is not, it asks
   for the username and password first and then comes back to the approval.
@@ -3052,3 +3053,39 @@ some made by you and one made by someone else in the household.
 - Nothing on the calendar moves, so reduced motion changes nothing here.
 - The screen asks the Quark only for today and tomorrow, and a screen signed in from a phone is sent only your own
   events, without their notes.
+
+---
+
+### JN-PH-084: Play, pause and skip what is playing from a photo frame
+
+**Preconditions:** A screen showing `/frame` and signed in (JN-PH-026). Quark open on your phone, playing a song from
+an album, so there is a next song in the queue.
+
+**Steps:**
+
+1. On the screen, tap the picture, then **Now playing**, and unlock the screen with your phone (#4722).
+2. Tap **Pause** on the screen.
+3. Tap **Play**.
+4. Tap **Next**.
+
+**Expected result:**
+
+- Before the screen is signed in, the phone's approval says the screen can show your photo albums and your own
+  calendar events, and see what you're playing and control it: play, pause or skip to the next song.
+- After step 1 the screen shows the song's cover, title, artist and album in large type, with a progress bar, and
+  **Pause** and **Next** buttons under it.
+- After step 2 the music stops on the phone within a few seconds, and the screen says **Paused** and its button
+  reads **Play**. Step 3 starts it again.
+- After step 4 the phone plays the next song in its queue, and the screen shows it within a few seconds. At the end
+  of the queue **Next** does nothing.
+- Tapping the buttons does not open the frame's menu, and they need no phone: anyone in front of the screen can
+  pause or skip. On a shared frame (JN-PH-082) they control only the music of the person showing.
+
+**Notes:**
+
+- The screen sends the command with the sign-in of the person showing, and only for the song it shows. If the phone
+  has moved on to another song since, the command is refused and the screen catches up on its next look. Another
+  account's music, an admin's included, can never be controlled from it.
+- The phone hears the command over its live connection to the Quark, so the Quark app has to be open and playing.
+  A phone of the same account playing a different song ignores it.
+- Nothing on the buttons moves, so reduced motion changes nothing here.

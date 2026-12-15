@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
 import 'package:quark/models/music_track.dart';
+import 'package:quark/services/events_service.dart';
 import 'package:quark/pages/audio_player_page.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/now_playing_reporter.dart';
@@ -167,6 +170,7 @@ void main() {
     late List<(String?, String, bool)> reports;
     late int cleared;
     late List<MusicTrack> changes;
+    late StreamController<FileEvent> events;
 
     Uri media(String relPath, {String? serial}) => Uri.http(
       'quark.test',
@@ -184,6 +188,7 @@ void main() {
       queue: queue,
       mediaUrl: media,
       onTrackChanged: changes.add,
+      events: events.stream,
       nowPlayingReporter: (serial, relPath) => NowPlayingReporter(
         serial: serial,
         relPath: relPath,
@@ -207,6 +212,76 @@ void main() {
       reports = [];
       cleared = 0;
       changes = [];
+      events = StreamController<FileEvent>.broadcast();
+    });
+
+    tearDown(() => events.close());
+
+    // A photo frame's play/pause and next (#4730), as the Quark sends them.
+    FileEvent command(String action, MusicTrack track) => FileEvent(
+      kind: 'music_command',
+      path: '',
+      data: {
+        'action': action,
+        'serial': track.serial,
+        'relPath': track.relPath,
+      },
+    );
+
+    testWidgets('a frame\'s play/pause and next act on the track playing', (
+      tester,
+    ) async {
+      queue.playFrom([one, two], one);
+      await pumpPage(tester, player());
+      final plays = platform.playCalls;
+      final pauses = platform.pauseCalls;
+
+      events.add(command('toggle', one));
+      await pumpPage(tester, player());
+      expect(platform.pauseCalls, pauses + 1, reason: 'a playing track pauses');
+      expect(platform.playCalls, plays);
+
+      events.add(command('toggle', one));
+      await pumpPage(tester, player());
+      expect(platform.playCalls, plays + 1, reason: 'a paused track plays');
+
+      events.add(command('next', one));
+      await pumpPage(tester, player());
+      expect(changes, [two]);
+      expect(platform.created, 2);
+
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a command for another track is left alone', (tester) async {
+      queue.playFrom([one, two], one);
+      await pumpPage(tester, player());
+      final plays = platform.playCalls;
+      final pauses = platform.pauseCalls;
+
+      // The frame showed a track this player has moved on from, or one
+      // playing on another of the account's devices.
+      events.add(command('next', two));
+      events.add(command('toggle', two));
+      events.add(
+        const FileEvent(
+          kind: 'music_command',
+          path: '',
+          data: {
+            'action': 'next',
+            'serial': 'USB1',
+            'relPath': 'Music/one.mp3',
+          },
+        ),
+      );
+      await pumpPage(tester, player());
+
+      expect(changes, isEmpty);
+      expect(platform.created, 1);
+      expect(platform.pauseCalls, pauses);
+      expect(platform.playCalls, plays);
+
+      await tester.pumpWidget(const SizedBox());
     });
 
     testWidgets('next plays the queue\'s next track and reports it', (

@@ -15,6 +15,7 @@ import (
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
+	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 
 	"github.com/gin-gonic/gin"
@@ -48,6 +49,8 @@ type musicHarness struct {
 	username  *string
 	admin     accessutil.Principal
 	member    accessutil.Principal
+	// bus is what the music routes publish on.
+	bus *eventbus.Bus
 }
 
 func newMusicHarness(t *testing.T) musicHarness {
@@ -86,6 +89,7 @@ func newMusicHarness(t *testing.T) musicHarness {
 		username:  new(string),
 		admin:     accessutil.Principal{UserID: admin.ID, IsAdmin: true},
 		member:    accessutil.Principal{UserID: member.ID},
+		bus:       eventbus.New(),
 	}
 	h.as(h.admin)
 	h.engine = testkit.NewTestEngine(
@@ -96,6 +100,7 @@ func newMusicHarness(t *testing.T) musicHarness {
 		}),
 		testkit.WithRouter(music.NewRouter(music.Deps{
 			Database: database,
+			EventBus: h.bus,
 			JobQueue: queue,
 			Storage:  store.Service,
 		})),
