@@ -1,5 +1,7 @@
 # Music Journeys
 
+<!-- cspell:ignore MPRIS -->
+
 Covers the Music page (`/music/<tab>`): the songs, albums, artists and genres the Quark found in the audio files
 the user can read, search over their tags, and the album and artist pages (#3283). The library is built by a scan
 of every drive; see [`docs/architecture/music-library.md`](../architecture/music-library.md).
@@ -317,3 +319,27 @@ looked up online. A sidecar above 256 KiB is passed over. The button is keyed `a
 **Notes:** #4764. The queue is saved in this device's app storage, tagged with a hash of the Quark and session it
 belongs to, never sent to the Quark. The bar is `MusicMiniPlayer`, keyed `music_mini_player` (open the player),
 `music_mini_player_play`, `music_mini_player_next` and `music_mini_player_close`.
+
+---
+
+### JN-MU-015: Control the music from the keyboard and the system
+
+**Preconditions:** JN-MU-014's preconditions.
+
+**Steps:**
+
+1. In a browser, switch to another tab, then press the keyboard's play/pause, next and previous media keys.
+2. Open the browser's or the operating system's media controls.
+3. On a phone, switch to another app, or turn the screen off.
+
+**Expected result:**
+
+- The media keys pause and play the song, move on to the next one in the queue and go back, as the bar's buttons
+  do.
+- The media controls show the song's title, artist and album and how far through it is, and their buttons and
+  seek bar control the player.
+- The music keeps playing with the app in the background.
+
+**Notes:** #4768. In the browser this is the Media Session API, and nothing leaves the device. Lock-screen and
+notification controls on Android and iOS, and MPRIS on Linux desktops, are not built yet: they wait on the
+playback engine choice (#2997). Without a foreground service, Android may still stop the app while it is in the background.

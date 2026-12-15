@@ -8,6 +8,7 @@ import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/local_media_proxy.dart';
+import 'package:quark/services/media_session.dart';
 import 'package:quark/services/now_playing_reporter.dart';
 import 'package:quark/services/play_history_reporter.dart';
 import 'package:quark/utils/error_text.dart';
@@ -31,6 +32,11 @@ import 'package:video_player/video_player.dart';
 /// without being cleared, and [stop] clears it. It also records a play in
 /// the account's history once a track has played long enough (#3284).
 ///
+/// It shows the track to the system's now-playing session and answers the
+/// system's media controls through a [MediaSession] (#4768): on the web,
+/// hardware media keys and the browser's media controls. Playback carries on
+/// when the app goes to the background.
+///
 /// It belongs to one sign-in, as the queue does. When the app signs out,
 /// signs in as someone else or switches Quark, it stops, and the queue is
 /// dropped along with its saved copy, so nothing plays on for the next
@@ -42,7 +48,8 @@ class MusicPlayerController extends ChangeNotifier {
   /// plays, [mediaUrl] the URL a track plays from, and
   /// [canAutoplay] says whether playback may start without a press, and
   /// [events] carries a photo frame's commands (the app's own stream when
-  /// null); a test passes its own of each.
+  /// null), and [mediaSession] is the system's now-playing session; a test
+  /// passes its own of each.
   MusicPlayerController({
     PlayQueueController? queue,
     NowPlayingReporter Function(String? serial, String relPath)?
@@ -52,7 +59,9 @@ class MusicPlayerController extends ChangeNotifier {
     Uri Function(String relPath, {String? serial})? mediaUrl,
     bool Function()? canAutoplay,
     Stream<FileEvent>? events,
+    MediaSession? mediaSession,
   }) : _events = events,
+       _session = mediaSession ?? MediaSession(),
        queue = queue ?? PlayQueueController.instance,
        _reporter = nowPlayingReporter ?? _defaultReporter,
        _historyReporter = playHistoryReporter ?? _defaultHistoryReporter,
@@ -84,6 +93,7 @@ class MusicPlayerController extends ChangeNotifier {
   final Uri Function(String relPath, {String? serial}) _mediaUrl;
   final bool Function() _canAutoplay;
   final Stream<FileEvent>? _events;
+  final MediaSession _session;
   StreamSubscription<FileEvent>? _commands;
 
   VideoPlayerController? _player;
@@ -143,6 +153,15 @@ class MusicPlayerController extends ChangeNotifier {
     settings.activeHostNotifier.addListener(_onSignInChanged);
     settings.sessionTokenNotifier.addListener(_onSignInChanged);
     _commands = (_events ?? EventsService.instance.events).listen(_onEvent);
+    _session.bind(
+      MediaSessionActions(
+        play: play,
+        pause: pause,
+        next: next,
+        previous: previous,
+        seekTo: seekTo,
+      ),
+    );
     await queue.restore();
   }
 
@@ -217,6 +236,22 @@ class MusicPlayerController extends ChangeNotifier {
     }
   }
 
+  /// Plays [track], loading it first when nothing is loaded; a track already
+  /// playing plays on.
+  void play() {
+    if (!isPlaying) togglePlay();
+  }
+
+  /// Pauses [track] if it is playing.
+  void pause() {
+    if (isPlaying) unawaited(_player!.pause());
+  }
+
+  /// Moves playback to [position] in [track], once it has loaded.
+  void seekTo(Duration position) {
+    unawaited(_player?.seekTo(position));
+  }
+
   /// Moves on to the queue's next track. At the end of a track repeating
   /// one, plays it again; at the end of the queue, stays.
   void next({bool ended = false}) {
@@ -269,6 +304,7 @@ class MusicPlayerController extends ChangeNotifier {
     _playHistory = null;
     final nowPlaying = _nowPlaying;
     _nowPlaying = null;
+    _session.clear();
     notifyListeners();
     await nowPlaying?.stop();
   }
@@ -304,6 +340,12 @@ class MusicPlayerController extends ChangeNotifier {
     _loading = true;
     _error = null;
     _ended = false;
+    _session.update(
+      track: track,
+      playing: false,
+      position: Duration.zero,
+      duration: Duration.zero,
+    );
     notifyListeners();
 
     final source = url ?? _mediaUrl(track.relPath, serial: serial);
@@ -316,7 +358,12 @@ class MusicPlayerController extends ChangeNotifier {
       if (mediaNeedsLocalProxy(source)) {
         proxy = await LocalMediaProxy.start(source);
       }
-      player = VideoPlayerController.networkUrl(proxy?.localUrl ?? source);
+      // The music plays on with the app in the background or the screen
+      // off; video_player pauses on its own otherwise.
+      player = VideoPlayerController.networkUrl(
+        proxy?.localUrl ?? source,
+        videoPlayerOptions: VideoPlayerOptions(allowBackgroundPlayback: true),
+      );
       await player.initialize();
     } catch (e) {
       debugPrint('[music_player_controller.dart] initialize error: $e');
@@ -367,7 +414,14 @@ class MusicPlayerController extends ChangeNotifier {
 
   void _onPlayerValue() {
     final value = _player?.value;
-    if (value == null) return;
+    final track = _loaded;
+    if (value == null || track == null) return;
+    _session.update(
+      track: track,
+      playing: value.isPlaying,
+      position: value.position,
+      duration: value.duration,
+    );
     _nowPlaying?.update(
       position: value.position,
       duration: value.duration,
@@ -400,6 +454,7 @@ class MusicPlayerController extends ChangeNotifier {
     _releasePlayer();
     _playHistory?.stop();
     unawaited(_nowPlaying?.stop());
+    _session.clear();
     super.dispose();
   }
 }
