@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/services/local_media_proxy.dart';
+import 'package:quark/services/local_trust_overrides_io.dart';
+import 'package:tailnet_flutter/services/tunnel_token_client.dart';
 
 final _rangePattern = RegExp(r'bytes=(\d*)-(\d*)');
 
@@ -45,6 +47,7 @@ class _FakeUpstream {
           'range',
           'x-test',
           'accept-encoding',
+          'x-quark-tunnel-token',
         ])
           if (request.headers.value(name) != null)
             name: request.headers.value(name)!,
@@ -199,6 +202,29 @@ void main() {
         isFalse,
       );
     });
+
+    test('engages for the embedded tunnel loopback proxy URL', () {
+      final previous = tunnelProxyCredentials;
+      addTearDown(() => tunnelProxyCredentials = previous);
+
+      tunnelProxyCredentials = (port: 43210, token: 'secret-token');
+      expect(
+        mediaNeedsLocalProxy(
+          Uri.parse('http://127.0.0.1:43210/api/v0/files/download?filePath=a'),
+        ),
+        isTrue,
+      );
+      expect(
+        mediaNeedsLocalProxy(Uri.parse('http://127.0.0.1:43211/media.mp4')),
+        isFalse,
+      );
+
+      tunnelProxyCredentials = null;
+      expect(
+        mediaNeedsLocalProxy(Uri.parse('http://127.0.0.1:43210/media.mp4')),
+        isFalse,
+      );
+    });
   });
 
   group('LocalMediaProxy', () {
@@ -343,6 +369,40 @@ void main() {
       expect(upstream.receivedHeaders.single['authorization'], 'Bearer tkn');
       expect(upstream.receivedHeaders.single['x-test'], 'yes');
     });
+
+    test(
+      'attaches embedded tunnel token when LocalTrustHttpOverrides is active',
+      () async {
+        final previousCreds = tunnelProxyCredentials;
+        final previousOverrides = HttpOverrides.current;
+        addTearDown(() {
+          tunnelProxyCredentials = previousCreds;
+          HttpOverrides.global = previousOverrides;
+        });
+
+        HttpOverrides.global = LocalTrustHttpOverrides();
+        upstream = await _FakeUpstream.start(body: body);
+        tunnelProxyCredentials = (port: upstream.port, token: 'tunnel-secret');
+        proxy = await LocalMediaProxy.start(
+          upstream.url,
+          headers: const {'Authorization': 'Bearer session'},
+        );
+
+        final response = await _get(proxy.localUrl);
+        final received = await _readAll(response);
+
+        expect(response.statusCode, 200);
+        expect(received, equals(body));
+        expect(
+          upstream.receivedHeaders.single['x-quark-tunnel-token'],
+          'tunnel-secret',
+        );
+        expect(
+          upstream.receivedHeaders.single['authorization'],
+          'Bearer session',
+        );
+      },
+    );
 
     test('surfaces a 404 as a named error, not a codec problem', () async {
       await startProxy(status: HttpStatus.notFound, reason: 'Not Found');

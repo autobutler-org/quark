@@ -1,37 +1,30 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/services/device_pairing_store.dart';
+import 'package:quark/utils/error_text.dart' show isPhonePlatform;
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The switch that pauses remote access on this phone only (#2876).
 const String remoteAccessOnThisPhone = 'Remote access on this phone';
 
-/// The same switch once a desktop can run a node (#2877).
+/// The same switch on a computer running an embedded node (#4097).
 const String remoteAccessOnThisComputer = 'Remote access on this computer';
 
 /// What Settings' This device section says where this build has no
 /// on-device node (#3779, #4152).
 ///
-/// Desktop cannot run remote access yet (#2877). At home the app still
-/// talks to the Quark on the local network.
+/// macOS and Windows desktop cannot run remote access yet (#2877). At home
+/// the app still talks to the Quark on the local network.
 const String desktopRemoteAccessUnavailable =
     "Remote access isn't available in the desktop app yet. "
     'At home, Quark works as usual.';
 
-/// Whether [platform] is a phone. Tests pass a platform; otherwise this is
-/// the one the app is running on. Flutter tests report Android.
-bool _isPhonePlatform(TargetPlatform? platform) {
-  final target = platform ?? defaultTargetPlatform;
-  return target == TargetPlatform.android || target == TargetPlatform.iOS;
-}
-
 /// The switch label for this device's own remote access.
 String remoteAccessOnThisDevice([TargetPlatform? platform]) =>
-    _isPhonePlatform(platform)
+    isPhonePlatform(platform)
     ? remoteAccessOnThisPhone
     : remoteAccessOnThisComputer;
 

@@ -401,6 +401,7 @@ LINUX_DOCKER_IMAGE ?= quark-linux-builder
 define IN_LINUX_DOCKER
 	docker build --platform $(LINUX_DOCKER_PLATFORM) -t $(LINUX_DOCKER_IMAGE):$(LINUX_ARCH) \
 		--build-arg FLUTTER_VERSION=$(FLUTTER_VERSION) \
+		--build-arg GO_VERSION=$(GO_MOD_VERSION) \
 		--build-arg APPIMAGE_BUILDER_VERSION=$(APPIMAGE_BUILDER_VERSION) \
 		--build-arg APPIMAGE_BUILDER_SHA256=$(APPIMAGE_BUILDER_SHA256) linux
 	mkdir -p "$(2)"

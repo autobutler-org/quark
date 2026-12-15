@@ -1372,4 +1372,83 @@ void main() {
       },
     );
   });
+
+  group('Linux desktop with an on-device node (#4097)', () {
+    test('pairs at home, switches to proxy, recovers home, self-heals, '
+        'pauses/resumes, and forgets on sign-out', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      const proxy = 'http://127.0.0.1:42001';
+
+      // Start at home and pair.
+      connectedAtHome();
+      host = HostEntry(name: 'Home', hostAddress: _lan);
+      final c = build(
+        hasOnDeviceNode: true,
+        embeddedProxy: (_, {String host = ''}) async => proxy,
+      );
+      await c.check();
+      expect(c.mode, ConnectionMode.local);
+      expect(pairCalls, 1);
+      expect(enrolled, hasLength(1));
+      expect(c.phoneRemoteAccess, PhoneRemoteAccess.ready);
+      expect(c.remoteAccessOnThisPhone, isTrue);
+
+      // Leave home: probes embedded proxy and moves to remote.
+      answering = {proxy};
+      await c.check();
+      expect(c.mode, ConnectionMode.remote);
+      expect(c.baseUrl, proxy);
+
+      // Pause remote access while away: goes offline and stops node.
+      await c.pause(DevicePauseChoice.untilManual);
+      expect(c.remoteAccessPaused, isTrue);
+      expect(c.mode, ConnectionMode.offline);
+      expect(warmed.last, '');
+
+      // Resume: warms node and reaches remote proxy again.
+      await c.resumeRemoteAccess();
+      expect(c.remoteAccessPaused, isFalse);
+      expect(c.mode, ConnectionMode.remote);
+      expect(c.baseUrl, proxy);
+
+      // Return home: switches back to local LAN address.
+      answering = {_lan, proxy};
+      await c.check();
+      expect(c.mode, ConnectionMode.local);
+      expect(c.baseUrl, isNull);
+
+      // NeedsLogin self-heals on next check at home.
+      node = const TunnelStatus(state: 'NeedsLogin');
+      await c.check();
+      expect(pairCalls, 2);
+      expect(enrolled, hasLength(2));
+      expect(c.phoneRemoteAccess, PhoneRemoteAccess.ready);
+
+      // Sign out forgets pairing and stops node.
+      await c.forgetDevice();
+      expect(forgotten, 1);
+      expect(pairings.containsKey(_lan), isFalse);
+      expect(c.phoneRemoteAccess, PhoneRemoteAccess.notSetUp);
+    });
+
+    test('uses "this computer" wording in Linux pairing errors', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+      connectedAtHome();
+      pairFailure = const ApiException(409, 'no household');
+      final refused = build(hasOnDeviceNode: true);
+      await refused.check();
+      expect(refused.pairingError, contains('this computer'));
+      expect(refused.pairingError, isNot(contains('this phone')));
+
+      pairFailure = null;
+      enrollFailure = StateError('did not start');
+      final failedStart = build(hasOnDeviceNode: true);
+      await failedStart.check();
+      expect(failedStart.pairingError, contains('this computer'));
+      expect(failedStart.pairingError, isNot(contains('this phone')));
+    });
+  });
 }

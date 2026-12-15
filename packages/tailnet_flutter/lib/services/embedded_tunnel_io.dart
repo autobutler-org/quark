@@ -8,11 +8,11 @@
 /// platform. Starting and stopping the node run in a helper isolate: joining
 /// the tailnet blocks, and the UI isolate must not.
 ///
-/// iOS and Android call into the bridge. Every other `dart:io` host, including
-/// the Linux desktop build and the test runner, reports the tunnel
-/// unavailable and never looks the symbols up. The node runs in the foreground
-/// only. Coming back from the background keeps a node that still works and
-/// restarts one that does not (#3882). There is no background mode.
+/// iOS, Android, and Linux desktop call into the bridge (#1881, #4097).
+/// macOS, Windows, and web builds report the tunnel unavailable and never
+/// look the symbols up (#2877). The node runs in the foreground only. Coming
+/// back from the background keeps a node that still works and restarts one
+/// that does not (#3882). There is no background mode.
 library;
 
 import 'dart:async';
@@ -129,13 +129,34 @@ void _log(String message) {
   }());
 }
 
-bool get _mobile => Platform.isAndroid || Platform.isIOS;
+/// Whether this host OS embeds the native tailnet bridge: iOS, Android,
+/// and Linux desktop (#1881, #4097). macOS and Windows link the stub (#2877).
+bool isTunnelPlatformSupported({
+  required bool isAndroid,
+  required bool isIOS,
+  required bool isLinux,
+}) => isAndroid || isIOS || isLinux;
 
-/// Whether this platform joins the tailnet. False on desktop and in tests.
-bool get tunnelIsSupported => _mobile;
+bool get _supported => isTunnelPlatformSupported(
+  isAndroid: Platform.isAndroid,
+  isIOS: Platform.isIOS,
+  isLinux: Platform.isLinux,
+);
+
+/// Whether this process is running under `flutter test`.
+///
+/// Tests must not read, create, or delete the developer's application support
+/// `tsnet/` directory or spawn OS processes (`chmod`) inside a widget test's
+/// fake clock; tests that exercise session persistence construct
+/// [TunnelSessionManager] with a temporary `rootDir` directly.
+bool get _inFlutterTest => Platform.environment.containsKey('FLUTTER_TEST');
+
+/// Whether this platform joins the tailnet. True on iOS, Android, and Linux
+/// desktop; false on macOS and Windows.
+bool get tunnelIsSupported => _supported;
 
 Future<Map<String, dynamic>> tunnelStatusJson() async {
-  if (!_mobile) {
+  if (!_supported) {
     return const {
       'state': 'Stopped',
       'tailnetIPs': <String>[],
@@ -147,7 +168,7 @@ Future<Map<String, dynamic>> tunnelStatusJson() async {
 }
 
 Future<Map<String, dynamic>> tunnelPeerStatusJson() async {
-  if (!_mobile) {
+  if (!_supported) {
     return const {
       'state': 'Stopped',
       'quark': null,
@@ -161,7 +182,7 @@ Future<Map<String, dynamic>> tunnelPeerStatusJson() async {
 }
 
 Future<Map<String, dynamic>> tunnelPingJson(int count) async {
-  if (!_mobile) {
+  if (!_supported) {
     return const {
       'tunnel': null,
       'tcp': {
@@ -209,12 +230,12 @@ void _stopPathLog() {
 }
 
 Future<String?> tunnelProxyUrl(String upstream, {String host = ''}) {
-  if (!_mobile) return Future<String?>.value();
+  if (!_supported || _inFlutterTest) return Future<String?>.value();
   return _session.proxyUrl(upstream, host: host);
 }
 
 Future<void> tunnelWarm(String upstream, {String host = ''}) {
-  if (!_mobile) return Future<void>.value();
+  if (!_supported || _inFlutterTest) return Future<void>.value();
   return _session.warm(upstream, host: host);
 }
 
@@ -224,7 +245,7 @@ Future<void> tunnelEnroll({
   required String upstream,
   String host = '',
 }) {
-  if (!_mobile) return Future<void>.value();
+  if (!_supported || _inFlutterTest) return Future<void>.value();
   return _session.enroll(
     controlUrl: controlUrl,
     authKey: authKey,
@@ -234,12 +255,12 @@ Future<void> tunnelEnroll({
 }
 
 Future<void> tunnelForget({String host = ''}) {
-  if (!_mobile) return Future<void>.value();
+  if (!_supported || _inFlutterTest) return Future<void>.value();
   return _session.forget(host: host);
 }
 
 void tunnelWatch(void Function(Future<void> reconnected) onResume) {
-  if (!_mobile) return;
+  if (!_supported || _inFlutterTest) return;
   _lifecycle.onReturn = () => onResume(_session.resume());
   if (_watching) return;
   _watching = true;
@@ -333,7 +354,5 @@ Map<String, dynamic> _readJson(Pointer<Utf8> pointer) {
 
 Future<Directory> _rootDir() async {
   final support = await getApplicationSupportDirectory();
-  final dir = Directory('${support.path}/tsnet');
-  await dir.create(recursive: true);
-  return dir;
+  return Directory('${support.path}/tsnet');
 }

@@ -102,7 +102,25 @@ class TunnelSessionManager {
       4,
       (_) => rand.nextInt(256).toRadixString(16).padLeft(2, '0'),
     ).join();
-    return 'phone-$hex';
+    final prefix = Platform.isLinux ? 'linux' : 'phone';
+    return '$prefix-$hex';
+  }
+
+  /// Restricts [dir] to owner-only permissions (`0700`) on POSIX hosts.
+  static Future<void> restrictDirectory(Directory dir) =>
+      _restrictMode(dir.path, '700');
+
+  /// Restricts [file] to owner-only permissions (`0600`) on POSIX hosts.
+  static Future<void> restrictFile(File file) =>
+      _restrictMode(file.path, '600');
+
+  static Future<void> _restrictMode(String path, String mode) async {
+    if (!Platform.isLinux && !Platform.isMacOS) return;
+    try {
+      await Process.run('chmod', [mode, path]);
+    } on ProcessException {
+      // Best effort: hosts without chmod keep the process default.
+    }
   }
 
   /// Directory where state and `tunnel.json` live for [host].
@@ -144,7 +162,7 @@ class TunnelSessionManager {
       final dir = hostDir(root, host);
       await _migrateLegacyIfNeeded(root, dir, upstream: upstream, host: host);
       if (!await _hasState(dir)) return null;
-      await dir.create(recursive: true);
+      await _ensureDir(root, dir, host);
       final cfg = await _load(dir);
       final configFile = _configFile(dir);
       if ((upstream.isNotEmpty && cfg.upstream != upstream) ||
@@ -189,7 +207,7 @@ class TunnelSessionManager {
         // The first key comes from enroll. Until that has left state on disk
         // there is nothing here to rejoin.
         if (!await _hasState(dir)) return;
-        await dir.create(recursive: true);
+        await _ensureDir(root, dir, host);
         final cfg = await _load(dir);
         final configFile = _configFile(dir);
         if (cfg.upstream != upstream || !await configFile.exists()) {
@@ -228,7 +246,7 @@ class TunnelSessionManager {
     return _serialized(() async {
       final root = await _rootDir();
       final dir = hostDir(root, host);
-      await dir.create(recursive: true);
+      await _ensureDir(root, dir, host);
       final existing = await _load(dir);
       final next = TunnelConfig(
         controlUrl: controlUrl,
@@ -308,7 +326,9 @@ class TunnelSessionManager {
     required bool allowAlreadyRunning,
   }) async {
     _log?.call('start');
-    await Directory(stateDir).create(recursive: true);
+    final state = Directory(stateDir);
+    await state.create(recursive: true);
+    await restrictDirectory(state);
     final (port, error, token) = await _startNative(
       stateDir: stateDir,
       controlUrl: config.controlUrl,
@@ -377,9 +397,24 @@ class TunnelSessionManager {
     );
   }
 
+  Future<void> _ensureDir(Directory root, Directory dir, String host) async {
+    await root.create(recursive: true);
+    await restrictDirectory(root);
+    if (host.isNotEmpty) {
+      final hostsDir = Directory('${root.path}/hosts');
+      await hostsDir.create(recursive: true);
+      await restrictDirectory(hostsDir);
+    }
+    await dir.create(recursive: true);
+    await restrictDirectory(dir);
+  }
+
   Future<void> _save(Directory dir, TunnelConfig cfg) async {
     await dir.create(recursive: true);
-    await _configFile(dir).writeAsString(jsonEncode(cfg.toJson()));
+    await restrictDirectory(dir);
+    final file = _configFile(dir);
+    await file.writeAsString(jsonEncode(cfg.toJson()));
+    await restrictFile(file);
     if (_running) {
       _config = cfg;
     }
@@ -398,17 +433,20 @@ class TunnelSessionManager {
     if (legacyCfg == null) return;
     if (!_sameUpstream(legacyCfg.upstream, upstream)) return;
 
-    await targetDir.create(recursive: true);
+    await _ensureDir(root, targetDir, host);
     final legacyState = Directory(statePath(root));
     final targetState = Directory(statePath(targetDir));
     if (await targetState.exists()) {
       await targetState.delete(recursive: true);
     }
     await _moveDirectory(legacyState, targetState);
+    await restrictDirectory(targetState);
 
     final legacyConfig = _configFile(root);
     if (await legacyConfig.exists()) {
-      await _moveFile(legacyConfig, _configFile(targetDir));
+      final targetConfig = _configFile(targetDir);
+      await _moveFile(legacyConfig, targetConfig);
+      await restrictFile(targetConfig);
     }
     _log?.call('migrated legacy state');
   }

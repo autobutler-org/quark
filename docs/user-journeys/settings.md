@@ -1,6 +1,6 @@
 # Settings Journeys
 
-Covers the Settings page (`/settings`) — this device and this account: host management, theme, this phone's own
+Covers the Settings page (`/settings`) — this device and this account: host management, theme, this device's own
 remote access, and sign out. It also covers what an admin looks after for the whole Quark on the Quark admin page: the
 Quark's remote access, connected devices, SSH, version, upkeep and beta features. Those moved from Settings to Quark admin's
 **Network** and **Maintenance** tabs (#4152); their journeys keep their IDs here.
@@ -11,7 +11,7 @@ unknown tab lands on General too. Old links to Settings' former tabs still work:
 
 | Tab | URL | Holds |
 | --- | --- | --- |
-| **General** | `/settings/general` | Backend hosts, theme, left-handed mode, theme color, the view Calendar opens on ([JN-CA-011](calendar.md)), auto-refresh interval, demo mode, a link to the drives, and last **This device**: this phone's own remote access |
+| **General** | `/settings/general` | Backend hosts, theme, left-handed mode, theme color, the view Calendar opens on ([JN-CA-011](calendar.md)), auto-refresh interval, demo mode, a link to the drives, and last **This device**: this device's own remote access |
 | **Account** | `/settings/account` | Profile picture, **Quark opens on**, Sign out, your sessions, then an **Account and data** row at the bottom that leads to Delete account |
 | **About** | `/settings/about` | The app's version, Help & Support, Terms of Service, the software bill of materials |
 
@@ -638,18 +638,21 @@ The Quark has at least one feature still in beta.
   is still being asked it says *Checking remote access…*, and when it can't be asked it says it couldn't load the
   status (#2904).
 - Step 2 closes the sheet. For an admin it opens `/admin/network`, the Quark's remote access; for anyone else
-  `/settings/general`, where **This device** holds this phone's own (#4152).
+  `/settings/general`, where **This device** holds this device's own (#4152).
 - Nothing in the sheet names Tailscale, an address, or a raw error.
 
 **Notes:**
 
-- The desktop app shows the same indicator. It has no switch for remote access on this computer, and no
-  pause banner. **This device** on Settings › General says, once: remote access isn't available in the desktop app
-  yet, and at
-  home Quark works as usual (#3779). Away from home the app does not try the Quark's private remote address.
-  A desktop node is #2877.
-- On a phone, the sheet and **This device** on Settings › General offer a switch that pauses remote access on that
-  phone only. A member reaches it there too.
+- On iOS, Android, and Linux desktop (#4097), the app embeds its own userspace remote-access node (no root, TUN device,
+  or system install required). Signing in at home pairs the device automatically and heals itself when needed; signing
+  out stops the node and forgets the pairing (#3785). Both the connection sheet and **This device** on Settings › General
+  offer a switch that pauses or resumes remote access on this device only (worded **Remote access on this phone** on
+  mobile and **Remote access on this computer** on Linux) alongside **Details for support**. A member reaches it there
+  too.
+- The macOS and Windows desktop apps show the same connection indicator, with no switch for remote access on this
+  computer and no pause banner. **This device** on Settings › General says, once: remote access isn't available in the
+  desktop app yet, and at home Quark works as usual (#3779). Away from home those builds do not try the Quark's private
+  remote address. macOS and Windows desktop nodes are tracked in #2877.
 
 ---
 

@@ -112,7 +112,7 @@ void main() {
     );
   });
 
-  test('the stub and an unsupported host report no path', () async {
+  test('the stub and a stopped bridge report no path', () async {
     expect((await tunnelPeerStatusJson())['quark'], isNull);
     expect((await tunnelPingJson(3))['tunnel'], isNull);
     expect((await EmbeddedTunnel.peerStatus())['state'], 'Stopped');

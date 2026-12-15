@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/connection_controller.dart';
@@ -185,4 +187,31 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('Linux desktop diagnostics say "this computer"', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    final c = phone(answering: {_lan});
+    await tester.runAsync(c.check);
+    await pump(
+      tester,
+      ThisPhoneDiagnosticsCard(appVersion: '1', connection: c),
+      viewports['wide']!,
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('this_phone_remote_access_details')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Set up on this computer'), findsOneWidget);
+    expect(find.text('Remote access on this computer'), findsOneWidget);
+    expect(
+      find.textContaining("Your Quark can't add this computer"),
+      findsOneWidget,
+    );
+    expect(find.textContaining('this phone'), findsNothing);
+    expect(tester.takeException(), isNull);
+    debugDefaultTargetPlatformOverride = null;
+  });
 }

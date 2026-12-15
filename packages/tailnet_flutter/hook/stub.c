@@ -1,7 +1,7 @@
 /* cspell:words stdlib strdup tsnetbridge */
 /*
- * Stand-in for hosts that are not the iOS or Android app. The Dart side
- * never calls these there. They exist so a desktop build can link.
+ * Stand-in for hosts without the embedded tailnet node (macOS and Windows).
+ * The Dart side never calls these there. They exist so those builds can link.
  * Kept out of cmd/tsnetbridge: cgo would otherwise link it beside the real
  * exports and fail with duplicate symbols.
  */
