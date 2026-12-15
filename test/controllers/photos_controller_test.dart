@@ -25,7 +25,10 @@ import 'package:quark/models/photo_visibility.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/listing_snapshot_store.dart';
 import 'package:quark_widgets/quark_widgets.dart';
+
+import '../support/memory_listing_snapshot_store.dart';
 
 wire.PhotoItem _wirePhoto(
   int i, {
@@ -266,8 +269,19 @@ class _FakeQuark {
   /// What a visit leaves for the next one, kept to this fake so no test sees
   /// another's photos. [scope] stands for the Quark and account (#1778).
   String scope = 'quark-a';
-  late final PhotosListCache listCache = PhotosListCache(scope: () => scope);
-  late final AlbumsCache albumsCache = AlbumsCache(scope: () => scope);
+
+  /// The disk a launch's caches write to and read from, when set (#1781).
+  ListingSnapshotStore? store;
+  late final PhotosListCache listCache = PhotosListCache(
+    scope: () => scope,
+    store: store,
+    diskScope: () => scope,
+  );
+  late final AlbumsCache albumsCache = AlbumsCache(
+    scope: () => scope,
+    store: store,
+    diskScope: () => scope,
+  );
 
   PhotosController controller() => PhotosController(
     isWeb: false,
@@ -865,6 +879,56 @@ void main() {
       await controller.refresh();
 
       expect(controller.quarkUnreachable, isFalse);
+    });
+  });
+
+  group('cold launch (#1781)', () {
+    test('the grid, favorites and albums show from disk before the Quark '
+        'answers, then refresh', () async {
+      final disk = MemoryListingSnapshotStore();
+      final first = _FakeQuark(total: 60)
+        ..store = disk
+        ..favorites = {'sd1:camera/1.jpg'};
+      await first.controller().refresh();
+      await pumpEventQueue();
+
+      // The next launch: fresh caches over the same disk, and a Quark that
+      // has not answered yet.
+      final gate = Completer<void>();
+      final relaunched = _FakeQuark(total: 61)
+        ..store = disk
+        ..albumsGate = gate.future;
+      final controller = relaunched.controller();
+      expect(controller.photos, isEmpty);
+      await pumpEventQueue();
+
+      expect(relaunched.calls, isEmpty);
+      expect(
+        controller.photos.where((p) => !p.isPlaceholder),
+        hasLength(PhotosController.pageSize),
+      );
+      expect(controller.photos[1].isFavorite, isTrue);
+      expect(controller.albums, isNotEmpty);
+
+      final refreshing = controller.refresh();
+      gate.complete();
+      await refreshing;
+      expect(controller.photos, hasLength(61));
+    });
+
+    test('a snapshot read after the Quark answered does not replace the '
+        'answer', () async {
+      final disk = MemoryListingSnapshotStore();
+      final first = _FakeQuark(total: 3)..store = disk;
+      await first.controller().refresh();
+      await pumpEventQueue();
+
+      final relaunched = _FakeQuark(total: 2)..store = disk;
+      final controller = relaunched.controller();
+      await controller.refresh();
+      await pumpEventQueue();
+
+      expect(controller.photos, hasLength(2));
     });
   });
 

@@ -62,6 +62,9 @@ class _SlowDisk implements ListingSnapshotStore {
   }) async => written[name] = data;
 
   @override
+  Future<void> delete(String name) async => written.remove(name);
+
+  @override
   Future<void> clear() async => written.clear();
 }
 

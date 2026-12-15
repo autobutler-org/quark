@@ -132,4 +132,23 @@ class PhotoItem {
       },
     );
   }
+
+  /// The photo as [PhotoItem.fromJson] reads it, for the listing snapshot a
+  /// cold launch shows (#1781).
+  Map<String, dynamic> toJson() => {
+    'relPath': relPath,
+    'fileName': fileName,
+    'size': size,
+    'mtime': mtime,
+    'serial': serial,
+    if (hasLiveVideo) 'hasLiveVideo': true,
+    if (takenAt != null) 'takenAt': takenAt,
+    if (rotationQuarters != 0) 'rotationQuarters': rotationQuarters,
+    if (keyFrameVersion != null) 'keyFrameVersion': keyFrameVersion,
+    if (isVideo) 'isVideo': true,
+    if (duration case final duration?) 'durationMs': duration.inMilliseconds,
+    if (stackId != null) 'stackId': stackId,
+    if (stackKind != null) 'stackKind': stackKind,
+    if (projection case final projection?) 'projection': projection.name,
+  };
 }

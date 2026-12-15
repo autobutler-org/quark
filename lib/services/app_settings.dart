@@ -108,6 +108,21 @@ String get apiBaseUrl =>
 String get accountScope =>
     '$apiBaseUrl\u0000${AppSettings.instance.username ?? ''}';
 
+/// [accountScope] keyed by the Quark's identity, [AppSettings.activeHost],
+/// rather than [apiBaseUrl], which moves to the remote-access address
+/// whenever [ConnectionController] switches. A cache keyed by it keeps what
+/// it holds across that switch, which on a launch away from home is what
+/// lets a listing kept on disk (#1781) survive until the page reads it.
+String get quarkAccountScope =>
+    '${AppSettings.instance.activeHost ?? apiBaseUrl}'
+    '\u0000${AppSettings.instance.username ?? ''}';
+
+/// [quarkAccountScope] while someone is signed in, and null otherwise: what a
+/// listing snapshot on disk is kept for (#1781). Nothing is written with
+/// nobody signed in, and a snapshot read under another scope is deleted.
+String? get snapshotScope =>
+    AppSettings.instance.sessionToken == null ? null : quarkAccountScope;
+
 /// [apiBaseUrl] as a [Uri], with the Android emulator's loopback alias applied.
 ///
 /// The emulator reaches the host machine at 10.0.2.2 rather than localhost, so

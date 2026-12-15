@@ -1,7 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/albums_cache.dart';
 import 'package:quark/models/photo_album.dart';
+import 'package:quark/models/auto_add_rule.dart';
+import 'package:quark/models/collection_rules.dart';
 import 'package:quark/models/photo_sort.dart';
+import 'package:quark/utils/listing_snapshot_config.dart';
+
+import '../support/memory_listing_snapshot_store.dart';
 
 PhotoAlbum _album(int id) => PhotoAlbum(
   id: id,
@@ -157,5 +162,165 @@ void main() {
 
     expect(cache.albums, isNull);
     expect(peek(1), isNull);
+  });
+
+  // What a cold launch shows before the first listing answers (#1781).
+  group('listing snapshot', () {
+    late MemoryListingSnapshotStore store;
+    String? diskScope;
+
+    AlbumsCache launch() => AlbumsCache(
+      scope: () => scope,
+      store: store,
+      diskScope: () => diskScope,
+    );
+
+    setUp(() {
+      store = MemoryListingSnapshotStore();
+      diskScope = 'quark\u0000ada';
+    });
+
+    test('the album tree is there after the next launch hydrates', () async {
+      final tree = [
+        PhotoAlbum(
+          id: 1,
+          name: 'Trips',
+          createdAt: DateTime.utc(2024, 1, 2),
+          updatedAt: DateTime.utc(2024, 3, 4),
+          itemCount: 12,
+          autoAdd: const AutoAddRule(tags: ['beach']),
+          autoAddPaused: true,
+          cover: (deviceSerial: 'sd1', relPath: 'camera/1.jpg'),
+          children: [
+            PhotoAlbum(
+              id: 2,
+              name: 'Lisbon',
+              parentId: 1,
+              createdAt: DateTime.utc(2024),
+              updatedAt: DateTime.utc(2024),
+              itemCount: 3,
+            ),
+          ],
+        ),
+        PhotoAlbum(
+          id: 3,
+          name: 'Favorites',
+          smartType: 'favorites',
+          createdAt: DateTime.utc(2024),
+          updatedAt: DateTime.utc(2024),
+          itemCount: 0,
+        ),
+        PhotoAlbum(
+          id: 4,
+          name: 'Videos',
+          smartType: 'videos',
+          rules: const CollectionRules(fileTypes: ['mp4']),
+          createdAt: DateTime.utc(2024),
+          updatedAt: DateTime.utc(2024),
+          itemCount: 0,
+        ),
+      ];
+      launch()
+        ..putAlbums(tree)
+        ..putItems(
+          1,
+          [_item(1, 0)],
+          sort: PhotoSortField.added,
+          order: PhotoSortOrder.desc,
+        );
+      await pumpEventQueue();
+
+      final relaunched = launch();
+      expect(relaunched.albums, isNull);
+      await relaunched.hydrate();
+
+      final albums = relaunched.albums!;
+      expect(albums.map((a) => a.toJson()), tree.map((a) => a.toJson()));
+      expect(albums.first.children.single.name, 'Lisbon');
+      expect(albums.first.cover?.relPath, 'camera/1.jpg');
+      expect(albums.first.autoAdd?.tags, ['beach']);
+      expect(albums[1].isFavorites, isTrue);
+      expect(albums[2].rules?.fileTypes, ['mp4']);
+      // An album's items stay in memory only.
+      expect(
+        relaunched.items(
+          1,
+          sort: PhotoSortField.added,
+          order: PhotoSortOrder.desc,
+        ),
+        isNull,
+      );
+      expect(store.snapshots.keys, ['albums']);
+    });
+
+    test('another account sees nothing, and the snapshot is gone', () async {
+      launch().putAlbums([_album(1)]);
+      await pumpEventQueue();
+
+      diskScope = 'other\u0000ada';
+      final relaunched = launch();
+      await relaunched.hydrate();
+
+      expect(relaunched.albums, isNull);
+      expect(store.snapshots, isEmpty);
+    });
+
+    test('dropping the tree drops the snapshot', () async {
+      final cache = launch()..putAlbums([_album(1)]);
+      await pumpEventQueue();
+
+      cache.dropAlbums();
+      await pumpEventQueue();
+
+      expect(store.snapshots, isEmpty);
+    });
+
+    test('a tree dropped while the snapshot is read is not brought '
+        'back', () async {
+      launch().putAlbums([_album(1)]);
+      await pumpEventQueue();
+
+      final relaunched = launch();
+      final hydrating = relaunched.hydrate();
+      relaunched.dropAlbums();
+      await hydrating;
+
+      expect(relaunched.albums, isNull);
+    });
+
+    test('a tree too big to write is not written', () async {
+      final cache = launch()..putAlbums([_album(1)]);
+      await pumpEventQueue();
+
+      cache.putAlbums([
+        for (var i = 0; i <= ListingSnapshotConfig.maxAlbums; i++) _album(i),
+      ]);
+      await pumpEventQueue();
+
+      expect(store.snapshots, isEmpty);
+      expect(cache.albums, hasLength(ListingSnapshotConfig.maxAlbums + 1));
+    });
+
+    test('a malformed snapshot is deleted and ignored', () async {
+      store.snapshots['albums'] = (
+        scope: 'quark\u0000ada',
+        encoded: '[{"id": "one"}]',
+      );
+
+      final cache = launch();
+      await cache.hydrate();
+      await pumpEventQueue();
+
+      expect(cache.albums, isNull);
+      expect(store.snapshots, isEmpty);
+    });
+
+    test('with nobody signed in nothing is written', () async {
+      diskScope = null;
+      launch().putAlbums([_album(1)]);
+      await pumpEventQueue();
+
+      expect(store.snapshots, isEmpty);
+    });
   });
 }

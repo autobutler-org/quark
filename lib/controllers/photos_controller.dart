@@ -394,20 +394,44 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
        _isWeb = isWeb {
     // With no host there is a different page to show, not an old grid.
     if (_activeHost() == null) return;
-    final albums = _albumsCache.albums;
+    _showKept();
+    // A cold launch may still be reading the last listings off disk; show
+    // them once they are in, unless the Quark has answered first (#1781).
+    if (_quarkLoaded && !_albumsLoading) return;
+    unawaited(
+      Future.wait([_listCache.hydrate(), _albumsCache.hydrate()]).then((_) {
+        if (isDisposed || _activeHost() == null) return;
+        if (_showKept()) notifyListeners();
+      }),
+    );
+  }
+
+  /// Shows what the caches kept for anything the Quark has not answered for
+  /// yet: the album tree, and the Quark photos with their favorites. Whether
+  /// it showed anything.
+  bool _showKept() {
+    var shown = false;
+    final albums = _albumsLoading ? _albumsCache.albums : null;
     if (albums != null) {
       _albums = albums;
       _albumsLoading = false;
+      shown = true;
     }
-    _favoriteKeys.addAll(_listCache.favoriteKeys ?? const {});
+    if (_quarkLoaded) return shown;
+    final favorites = _favoriteKeys.isEmpty ? _listCache.favoriteKeys : null;
+    if (favorites != null && favorites.isNotEmpty) {
+      _favoriteKeys.addAll(favorites);
+      shown = true;
+    }
     final cached = _listCache.photos(sort: _sortField, order: _sortOrder);
-    if (cached == null) return;
+    if (cached == null) return shown;
     _slotQuark(cached.total, [(offset: 0, photos: cached.photos)]);
     _libraryTotal = cached.total;
     _libraryTotalFilter = PhotoFilter.none;
     _quarkSort = (_sortField, _sortOrder);
     _pendingDates = cached.pendingDates;
     _quarkLoaded = true;
+    return true;
   }
 
   /// A controller over Demo mode's bundled sample library (#1746).

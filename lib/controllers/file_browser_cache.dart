@@ -162,7 +162,7 @@ class FileBrowserCache {
       listings.forEach((path, files) => _cache.putIfAbsent(path, () => files));
     } catch (e) {
       debugPrint('[file_browser_cache.dart] dropped a malformed snapshot: $e');
-      unawaited(_store.clear());
+      unawaited(_store.delete(_snapshotName));
     }
   }
 }

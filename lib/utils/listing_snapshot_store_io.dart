@@ -7,11 +7,16 @@ import 'package:quark/utils/listing_snapshot_config.dart';
 import 'package:quark/utils/listing_snapshot_store.dart';
 
 /// Snapshots as JSON files, one per name, under the app's support directory:
-/// `listing_cache/<name>.json` holding `{"scope": ..., "data": ...}`.
+/// `listing_cache/<name>.json` holding
+/// `{"version": ..., "scope": ..., "data": ...}`. A file of another
+/// [ListingSnapshotConfig.formatVersion] is deleted unread, so a change to
+/// what a snapshot holds never parses the old shape.
 ///
 /// Every call is asynchronous and queued behind the one before it, so a
 /// [clear] issued after a [write] always wins and nothing here can hold up a
-/// frame.
+/// frame. A burst of writes under one name while the disk is busy costs one
+/// write: each queued write that a later one for the same name overtakes is
+/// skipped.
 class IoListingSnapshotStore implements ListingSnapshotStore {
   /// [root] is the directory the files live in; a test passes a temporary
   /// one.
@@ -38,6 +43,10 @@ class IoListingSnapshotStore implements ListingSnapshotStore {
   /// the same listing back on every refresh, and that must not reach the
   /// disk.
   final _requested = <String, String>{};
+
+  /// The newest write asked for under each name. A queued write that is no
+  /// longer the newest leaves the disk to the one that is.
+  final _newest = <String, Object>{};
 
   static Future<Directory> _supportDirectory() async => Directory(
     '${(await getApplicationSupportDirectory()).path}/'
@@ -66,6 +75,7 @@ class IoListingSnapshotStore implements ListingSnapshotStore {
               final contents = await file.readAsString();
               final decoded = jsonDecode(contents);
               if (decoded is Map &&
+                  decoded['version'] == ListingSnapshotConfig.formatVersion &&
                   decoded['scope'] == scope &&
                   decoded.containsKey('data')) {
                 // Writing this back unchanged is not a write either.
@@ -76,7 +86,8 @@ class IoListingSnapshotStore implements ListingSnapshotStore {
           } catch (e) {
             debugPrint('[listing_snapshot_store_io.dart] unreadable $name: $e');
           }
-          // Too big, corrupt, or another account's: gone, not surfaced.
+          // Too big, corrupt, an old format, or another account's: gone, not
+          // surfaced.
           await file.delete();
         } catch (e) {
           debugPrint('[listing_snapshot_store_io.dart] read $name failed: $e');
@@ -86,10 +97,17 @@ class IoListingSnapshotStore implements ListingSnapshotStore {
 
   @override
   Future<void> write(String name, Object? data, {required String scope}) {
-    final encoded = jsonEncode({'scope': scope, 'data': data});
+    final encoded = jsonEncode({
+      'version': ListingSnapshotConfig.formatVersion,
+      'scope': scope,
+      'data': data,
+    });
     if (_requested[name] == encoded) return Future.value();
     _requested[name] = encoded;
+    final ticket = Object();
+    _newest[name] = ticket;
     return _queued(() async {
+      if (!identical(_newest[name], ticket)) return;
       try {
         final file = await _file(name);
         if (file == null) return;
@@ -112,8 +130,23 @@ class IoListingSnapshotStore implements ListingSnapshotStore {
   }
 
   @override
+  Future<void> delete(String name) {
+    _requested.remove(name);
+    _newest.remove(name);
+    return _queued(() async {
+      try {
+        final file = await _file(name);
+        if (file != null && await file.exists()) await file.delete();
+      } catch (e) {
+        debugPrint('[listing_snapshot_store_io.dart] delete $name failed: $e');
+      }
+    });
+  }
+
+  @override
   Future<void> clear() {
     _requested.clear();
+    _newest.clear();
     return _queued(() async {
       try {
         final root = await _root;

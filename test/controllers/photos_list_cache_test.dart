@@ -1,8 +1,14 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/controllers/file_browser_cache.dart';
 import 'package:quark/controllers/photos_list_cache.dart';
 import 'package:quark/models/paginated_photos_response.dart';
 import 'package:quark/models/photo_sort.dart';
+import 'package:quark/utils/listing_snapshot_config.dart';
 import 'package:quark/utils/photo_grid_config.dart';
+import 'package:quark_widgets/quark_widgets.dart' show PanoramaKind;
+
+import '../support/memory_listing_snapshot_store.dart';
 
 PhotoItem _photo(int i) => PhotoItem(
   relPath: 'camera/$i.jpg',
@@ -177,4 +183,297 @@ void main() {
 
     expect(cache.favoriteKeys, {'sd1:camera/2.jpg'});
   });
+
+  // What a cold launch shows before the first listing answers (#1781).
+  group('listing snapshot', () {
+    late MemoryListingSnapshotStore store;
+    String? diskScope;
+
+    PhotosListCache launch() => PhotosListCache(
+      scope: () => scope,
+      store: store,
+      diskScope: () => diskScope,
+    );
+
+    setUp(() {
+      store = MemoryListingSnapshotStore();
+      diskScope = 'quark\u0000ada';
+    });
+
+    test('the first page and favorites are there after the next launch '
+        'hydrates', () async {
+      launch()
+        ..putPhotos(
+          [
+            const PhotoItem(
+              relPath: 'camera/pano.jpg',
+              fileName: 'pano.jpg',
+              size: 9,
+              mtime: 7,
+              serial: 'sd1',
+              hasLiveVideo: true,
+              takenAt: 1700000000,
+              rotationQuarters: 1,
+              keyFrameVersion: 'k1',
+              isVideo: true,
+              duration: Duration(seconds: 3),
+              stackId: 's1',
+              stackKind: 'burst',
+              projection: PanoramaKind.panorama,
+            ),
+            _photo(1),
+          ],
+          total: 40,
+          sort: PhotoSortField.taken,
+          order: PhotoSortOrder.asc,
+          pendingDates: 2,
+        )
+        ..putFavoriteKeys({'sd1:camera/1.jpg'});
+      await pumpEventQueue();
+
+      final relaunched = launch();
+      expect(relaunched.favoriteKeys, isNull);
+      await relaunched.hydrate();
+
+      final page = relaunched.photos(
+        sort: PhotoSortField.taken,
+        order: PhotoSortOrder.asc,
+      )!;
+      expect(page.total, 40);
+      expect(page.pendingDates, 2);
+      expect(page.photos.map((p) => p.relPath), [
+        'camera/pano.jpg',
+        'camera/1.jpg',
+      ]);
+      final pano = page.photos.first;
+      expect(pano.hasLiveVideo, isTrue);
+      expect(pano.takenAt, 1700000000);
+      expect(pano.rotationQuarters, 1);
+      expect(pano.keyFrameVersion, 'k1');
+      expect(pano.isVideo, isTrue);
+      expect(pano.duration, const Duration(seconds: 3));
+      expect(pano.stackId, 's1');
+      expect(pano.stackKind, 'burst');
+      expect(pano.projection, PanoramaKind.panorama);
+      // Shown only under the sort it arrived in, as in memory.
+      expect(
+        relaunched.photos(
+          sort: PhotoSortField.added,
+          order: PhotoSortOrder.desc,
+        ),
+        isNull,
+      );
+      expect(relaunched.favoriteKeys, {'sd1:camera/1.jpg'});
+    });
+
+    test('another account sees nothing, and the snapshot is gone', () async {
+      launch().putPhotos(
+        [_photo(1)],
+        total: 1,
+        sort: PhotoSortField.added,
+        order: PhotoSortOrder.desc,
+      );
+      await pumpEventQueue();
+
+      diskScope = 'quark\u0000grace';
+      final relaunched = launch();
+      await relaunched.hydrate();
+
+      expect(
+        relaunched.photos(
+          sort: PhotoSortField.added,
+          order: PhotoSortOrder.desc,
+        ),
+        isNull,
+      );
+      expect(store.snapshots, isEmpty);
+    });
+
+    test('with nobody signed in nothing is written or read', () async {
+      diskScope = null;
+      launch().putFavoriteKeys({'sd1:camera/1.jpg'});
+      await pumpEventQueue();
+
+      expect(store.snapshots, isEmpty);
+      final relaunched = launch();
+      await relaunched.hydrate();
+      expect(relaunched.favoriteKeys, isNull);
+    });
+
+    test('signing out clears it with the Files snapshot', () async {
+      launch().putFavoriteKeys({'sd1:camera/1.jpg'});
+      await pumpEventQueue();
+      ({String host, String username})? account = (
+        host: 'quark',
+        username: 'ada',
+      );
+      final changes = _Changes();
+      final files = FileBrowserCache(
+        store: store,
+        account: () => account,
+        accountChanges: changes,
+      )..get('');
+
+      account = null;
+      changes.fire();
+      await pumpEventQueue();
+
+      expect(store.snapshots, isEmpty);
+      expect(files.get(''), isNull);
+    });
+
+    test('a dropped photo stays dropped on the next launch', () async {
+      final first = launch()
+        ..putPhotos(
+          [_photo(1), _photo(2)],
+          total: 2,
+          sort: PhotoSortField.added,
+          order: PhotoSortOrder.desc,
+        )
+        ..putFavoriteKeys({'sd1:camera/1.jpg'});
+      first.dropPhotos([(serial: 'sd1', relPath: 'camera/1.jpg')]);
+      await pumpEventQueue();
+
+      final relaunched = launch();
+      await relaunched.hydrate();
+
+      final page = relaunched.photos(
+        sort: PhotoSortField.added,
+        order: PhotoSortOrder.desc,
+      )!;
+      expect(page.photos.map((p) => p.relPath), ['camera/2.jpg']);
+      expect(page.total, 1);
+      expect(relaunched.favoriteKeys, isEmpty);
+    });
+
+    test('a photo dropped while the snapshot is read is not brought '
+        'back', () async {
+      launch().putPhotos(
+        [_photo(1)],
+        total: 1,
+        sort: PhotoSortField.added,
+        order: PhotoSortOrder.desc,
+      );
+      await pumpEventQueue();
+
+      final relaunched = launch();
+      final hydrating = relaunched.hydrate();
+      relaunched.dropPhotos([(serial: 'sd1', relPath: 'camera/1.jpg')]);
+      await hydrating;
+      await pumpEventQueue();
+
+      expect(
+        relaunched.photos(
+          sort: PhotoSortField.added,
+          order: PhotoSortOrder.desc,
+        ),
+        isNull,
+      );
+      final again = launch();
+      await again.hydrate();
+      expect(
+        again.photos(sort: PhotoSortField.added, order: PhotoSortOrder.desc),
+        isNull,
+      );
+    });
+
+    test('a page fetched this session wins over the snapshot', () async {
+      launch().putPhotos(
+        [_photo(1)],
+        total: 1,
+        sort: PhotoSortField.added,
+        order: PhotoSortOrder.desc,
+      );
+      await pumpEventQueue();
+
+      final relaunched = launch();
+      final hydrating = relaunched.hydrate();
+      relaunched.putPhotos(
+        [_photo(5), _photo(6)],
+        total: 2,
+        sort: PhotoSortField.added,
+        order: PhotoSortOrder.desc,
+      );
+      await hydrating;
+
+      expect(
+        relaunched
+            .photos(sort: PhotoSortField.added, order: PhotoSortOrder.desc)!
+            .photos
+            .map((p) => p.relPath),
+        ['camera/5.jpg', 'camera/6.jpg'],
+      );
+    });
+
+    test('a malformed snapshot is deleted and ignored', () async {
+      store.snapshots['photos'] = (
+        scope: 'quark\u0000ada',
+        encoded: '{"sort": "sideways", "order": "desc", "photos": []}',
+      );
+
+      final cache = launch();
+      await cache.hydrate();
+      await pumpEventQueue();
+
+      expect(
+        cache.photos(sort: PhotoSortField.added, order: PhotoSortOrder.desc),
+        isNull,
+      );
+      expect(store.snapshots, isEmpty);
+    });
+
+    test('too many favorites to write are left out, the photos kept', () async {
+      launch()
+        ..putPhotos(
+          [_photo(1)],
+          total: 1,
+          sort: PhotoSortField.added,
+          order: PhotoSortOrder.desc,
+        )
+        ..putFavoriteKeys({
+          for (var i = 0; i <= ListingSnapshotConfig.maxFavoriteKeys; i++)
+            'sd1:camera/$i.jpg',
+        });
+      await pumpEventQueue();
+
+      final relaunched = launch();
+      await relaunched.hydrate();
+
+      expect(relaunched.favoriteKeys, isNull);
+      expect(
+        relaunched.photos(
+          sort: PhotoSortField.added,
+          order: PhotoSortOrder.desc,
+        ),
+        isNotNull,
+      );
+    });
+
+    test('the snapshot holds the listing fields and nothing else', () async {
+      launch().putPhotos(
+        [_photo(1)],
+        total: 1,
+        sort: PhotoSortField.added,
+        order: PhotoSortOrder.desc,
+      );
+      await pumpEventQueue();
+
+      expect(
+        store.snapshots['photos']!.encoded,
+        '{"sort":"added","order":"desc","total":1,"pendingDates":0,'
+        '"photos":[{"relPath":"camera/1.jpg","fileName":"1.jpg","size":1,'
+        '"mtime":0,"serial":"sd1"}]}',
+      );
+    });
+
+    test('a cache without a store writes nothing', () async {
+      PhotosListCache(scope: () => scope).putFavoriteKeys({'a'});
+      await pumpEventQueue();
+      expect(store.snapshots, isEmpty);
+    });
+  });
+}
+
+class _Changes extends ChangeNotifier {
+  void fire() => notifyListeners();
 }

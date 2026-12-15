@@ -13,7 +13,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/chat_channel_keys_controller.dart';
 import 'package:quark/controllers/chat_keys_controller.dart';
 import 'package:quark/controllers/connection_controller.dart';
+import 'package:quark/controllers/albums_cache.dart';
 import 'package:quark/controllers/file_browser_cache.dart';
+import 'package:quark/controllers/photos_list_cache.dart';
 import 'package:quark/controllers/jobs_controller.dart';
 import 'package:quark/controllers/kept_albums_controller.dart';
 import 'package:quark/controllers/music_player_controller.dart';
@@ -108,6 +110,8 @@ Future<void> _startServices() async {
   // What the last launch left on disk shows while the first listing loads
   // (#1781). Not awaited: a snapshot is not worth holding the first frame.
   unawaited(FileBrowserCache.instance.hydrate());
+  unawaited(PhotosListCache.instance.hydrate());
+  unawaited(AlbumsCache.instance.hydrate());
   // Quarks on the local network serve self-signed certificates. Install the
   // trust policy after settings load so it can consult the configured host.
   installLocalTrustHttpOverrides();
