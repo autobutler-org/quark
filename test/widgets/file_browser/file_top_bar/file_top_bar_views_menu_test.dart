@@ -2,6 +2,7 @@ import 'dart:ui' show Tristate;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/models/file_browser_view_mode.dart';
 import 'package:quark/models/file_list_column.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/widgets/file_browser/file_top_bar/file_top_bar_views_menu.dart';
@@ -35,9 +36,9 @@ void main() {
               child: SizedBox(
                 width: 300,
                 child: FileTopBarViewsMenu(
-                  isGridView: true,
+                  viewMode: FileBrowserViewMode.grid,
                   isUnifiedView: false,
-                  onToggleView: () {},
+                  onViewModeChanged: (_) {},
                   onToggleUnifiedView: () {},
                   devices: [_device('sda'), _device('sdb')],
                   activeDevicePaths: const {'/dev/sda'},
@@ -66,6 +67,10 @@ void main() {
             .isSelected,
         Tristate.isFalse,
       );
+      expect(
+        find.byKey(const ValueKey('file_top_bar_views_tree')),
+        size == wideViewport ? findsOneWidget : findsNothing,
+      );
       handle.dispose();
 
       await expectTapTargetGuidelines(tester);
@@ -82,9 +87,9 @@ void main() {
           home: Scaffold(
             body: SingleChildScrollView(
               child: FileTopBarViewsMenu(
-                isGridView: false,
+                viewMode: FileBrowserViewMode.list,
                 isUnifiedView: true,
-                onToggleView: () {},
+                onViewModeChanged: (_) {},
                 onToggleUnifiedView: () {},
                 columns: const {FileListColumn.modified, FileListColumn.size},
                 onColumnToggled: enabled
@@ -137,9 +142,9 @@ void main() {
           home: Scaffold(
             body: SingleChildScrollView(
               child: FileTopBarViewsMenu(
-                isGridView: false,
+                viewMode: FileBrowserViewMode.list,
                 isUnifiedView: unified,
-                onToggleView: () {},
+                onViewModeChanged: (_) {},
                 onToggleUnifiedView: () => toggles++,
               ),
             ),

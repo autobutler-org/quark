@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:quark/models/file_browser_view_mode.dart';
 import 'package:quark/models/file_list_column.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/widgets/file_browser/file_top_bar/file_top_bar_nav_buttons.dart';
@@ -26,13 +27,13 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// so a compact bar's height follows [isSearchMode], which the page keeps
 /// true from [onSearchOpened] until the field closes.
 ///
-/// Probe keys: those of [FileTopBarNavButtons], [FileTopBarSearchArea] and
-/// [FileTopBarPathRow].
+/// Probe keys: `file_top_bar_tree_view` (wide viewports), plus those of
+/// [FileTopBarNavButtons], [FileTopBarSearchArea] and [FileTopBarPathRow].
 class FileTopBar extends StatefulWidget implements PreferredSizeWidget {
   const FileTopBar({
     required this.currentPath,
     required this.rootPath,
-    required this.isGridView,
+    required this.viewMode,
     required this.isUnifiedView,
     required this.onToggleUnifiedView,
     required this.isSearchMode,
@@ -45,7 +46,7 @@ class FileTopBar extends StatefulWidget implements PreferredSizeWidget {
     required this.onGoHome,
     required this.onGoUp,
     this.onPathSelected,
-    required this.onToggleView,
+    required this.onViewModeChanged,
     required this.onSearchChanged,
     this.onSearchDraft,
     required this.onSearchClosed,
@@ -83,7 +84,7 @@ class FileTopBar extends StatefulWidget implements PreferredSizeWidget {
   /// The lowest folder the caller can open — empty for the real root. Up and
   /// the breadcrumb both stop here (#2139).
   final String rootPath;
-  final bool isGridView;
+  final FileBrowserViewMode viewMode;
   final bool isUnifiedView;
   final VoidCallback onToggleUnifiedView;
   final bool isSearchMode;
@@ -96,7 +97,7 @@ class FileTopBar extends StatefulWidget implements PreferredSizeWidget {
   final VoidCallback onGoHome;
   final VoidCallback onGoUp;
   final ValueChanged<String>? onPathSelected;
-  final VoidCallback onToggleView;
+  final ValueChanged<FileBrowserViewMode> onViewModeChanged;
   final ValueChanged<String> onSearchChanged;
 
   /// The trimmed field text, including `''` when the field is cleared.
@@ -255,6 +256,21 @@ class _FileTopBarState extends State<FileTopBar> {
       icon: QuarkIcons.storage,
       onRefresh: widget.onRefresh,
       isRefreshing: widget.isRefreshing,
+      actions: [
+        if (!searchOpen && !QuarkSplitView.isCollapsed(context))
+          QuarkBarChip(
+            key: const ValueKey('file_top_bar_tree_view'),
+            icon: QuarkIcons.account_tree_rounded,
+            label: 'Tree',
+            tooltip: 'Tree view',
+            active: widget.viewMode == FileBrowserViewMode.tree,
+            onPressed: () => widget.onViewModeChanged(
+              widget.viewMode == FileBrowserViewMode.tree
+                  ? FileBrowserViewMode.list
+                  : FileBrowserViewMode.tree,
+            ),
+          ),
+      ],
       // The way up stays whole on a phone. Search and Select sit in the
       // second row, so the top row fits beside the app-wide controls (#3454).
       middleMinWidth: QuarkBarIconButton.tapTargetSize,
@@ -275,14 +291,14 @@ class _FileTopBarState extends State<FileTopBar> {
               rootPath: widget.rootPath,
               navEnabled: !widget.disableNavigation,
               hiddenCrumbsController: _hiddenCrumbsController,
-              isGridView: widget.isGridView,
+              viewMode: widget.viewMode,
               isUnifiedView: widget.isUnifiedView,
               isUploading: widget.isUploading,
               isCreatingFolder: widget.isCreatingFolder,
               uploadTotal: widget.uploadTotal,
               uploadCompleted: widget.uploadCompleted,
               onGoHome: widget.onGoHome,
-              onToggleView: widget.onToggleView,
+              onViewModeChanged: widget.onViewModeChanged,
               onToggleUnifiedView: widget.onToggleUnifiedView,
               onUploadPressed: widget.onUploadPressed,
               onCreateFolderPressed: widget.onCreateFolderPressed,

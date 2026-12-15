@@ -22,6 +22,8 @@ import 'package:quark/utils/rename_doc_sheet.dart';
 import 'package:quark/widgets/document_editor/document_editor_body.dart';
 import 'package:quark/widgets/document_editor/document_more_sheet.dart';
 import 'package:quark/widgets/document_editor/highlight_picker_dialog.dart';
+import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
+import 'package:quark/widgets/layout/embedded_file_viewer_header.dart';
 import 'package:quark/widgets/layout/leave_pop_scope.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark/services/app_settings.dart';
@@ -520,72 +522,89 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
 
   @override
   Widget build(BuildContext context) {
-    final compact = QuarkAppBar.isCompact(context);
+    final embedded = EmbeddedFilePaneScope.maybeOf(context) != null;
+    final compact = !embedded && QuarkAppBar.isCompact(context);
+    final body = DocumentEditorBody(
+      loading: _loading,
+      error: _error,
+      onRetry: _loadDocument,
+      controller: _controller,
+      editorFocus: _editorFocus,
+      scrollController: _scrollController,
+      isReadOnly: _isReadOnly,
+      showFindBar: _showFindBar,
+      onToggleFindBar: _toggleFindBar,
+      onPickBackgroundColor: _pickBackgroundColor,
+      darkPage: _editorDarkPage,
+      onToggleDarkPage: _toggleDarkPage,
+      onEditorTap: _onEditorTapped,
+      onEditorKey: _handleEditorKey,
+      onDone: _exitEditMode,
+      wordCount: _wordCount,
+      dirty: _dirty,
+    );
+
+    final shortcuts = CallbackShortcuts(
+      bindings: {
+        // Ctrl+F / Cmd+F — toggle find bar (#1046). Only fires when focus is
+        // outside the editor; the editor handles it in _handleEditorKey.
+        const SingleActivator(LogicalKeyboardKey.keyF, control: true):
+            _toggleFindBar,
+        const SingleActivator(LogicalKeyboardKey.keyF, meta: true):
+            _toggleFindBar,
+        const SingleActivator(LogicalKeyboardKey.escape): () {
+          if (_showFindBar) setState(() => _showFindBar = false);
+        },
+      },
+      child: Focus(
+        // Take focus on open so Ctrl+F reaches CallbackShortcuts before the
+        // user has clicked into the editor (which never autofocuses). In
+        // embedded split view, avoid stealing focus from the file tree.
+        autofocus: !embedded,
+        child: embedded
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  EmbeddedFileViewerHeader(
+                    title: _dirty ? '$_displayName •' : _displayName,
+                    fileNameForIcon: widget.filePath.split('/').last,
+                    actions: _desktopActions(context, compact: false),
+                  ),
+                  Expanded(child: body),
+                ],
+              )
+            : Scaffold(
+                appBar: ChromeAppBar(
+                  leading: _backButton(),
+                  title: QuarkBarTitle(
+                    key: const ValueKey('doc_rename_title'),
+                    // A phone has no status strip, so its title carries the
+                    // mode and save state instead of a trailing dot (#4228).
+                    title: _dirty && !compact
+                        ? '$_displayName •'
+                        : _displayName,
+                    status: compact ? _statusWord : null,
+                    tooltip: 'Rename',
+                    onTap: _loading || _error != null ? null : _renameDocument,
+                  ),
+                  actions: _buildAppBarActions(context, compact),
+                ),
+                body: body,
+              ),
+      ),
+    );
+
+    if (embedded) return shortcuts;
     return LeavePopScope(
       onLeave: _leave,
       dirty: _dirty,
       mayLeave: _mayLeave,
-      child: CallbackShortcuts(
-        bindings: {
-          // Ctrl+F / Cmd+F — toggle find bar (#1046). Only fires when focus is
-          // outside the editor; the editor handles it in _handleEditorKey.
-          const SingleActivator(LogicalKeyboardKey.keyF, control: true):
-              _toggleFindBar,
-          const SingleActivator(LogicalKeyboardKey.keyF, meta: true):
-              _toggleFindBar,
-          const SingleActivator(LogicalKeyboardKey.escape): () {
-            if (_showFindBar) setState(() => _showFindBar = false);
-          },
-        },
-        child: Focus(
-          // Take focus on open so Ctrl+F reaches CallbackShortcuts before the
-          // user has clicked into the editor (which never autofocuses).
-          autofocus: true,
-          child: Scaffold(
-            appBar: ChromeAppBar(
-              leading: _backButton(),
-              title: QuarkBarTitle(
-                key: const ValueKey('doc_rename_title'),
-                // A phone has no status strip, so its title carries the
-                // mode and save state instead of a trailing dot (#4228).
-                title: _dirty && !compact ? '$_displayName •' : _displayName,
-                status: compact ? _statusWord : null,
-                tooltip: 'Rename',
-                onTap: _loading || _error != null ? null : _renameDocument,
-              ),
-              actions: _buildAppBarActions(context, compact),
-            ),
-            body: DocumentEditorBody(
-              loading: _loading,
-              error: _error,
-              onRetry: _loadDocument,
-              controller: _controller,
-              editorFocus: _editorFocus,
-              scrollController: _scrollController,
-              isReadOnly: _isReadOnly,
-              showFindBar: _showFindBar,
-              onToggleFindBar: _toggleFindBar,
-              onPickBackgroundColor: _pickBackgroundColor,
-              darkPage: _editorDarkPage,
-              onToggleDarkPage: _toggleDarkPage,
-              onEditorTap: _onEditorTapped,
-              onEditorKey: _handleEditorKey,
-              onDone: _exitEditMode,
-              wordCount: _wordCount,
-              dirty: _dirty,
-            ),
-          ),
-        ),
-      ),
+      child: shortcuts,
     );
   }
 
-  /// The bar's actions. A phone gets Find and More and nothing else (#4150):
-  /// tapping the text starts editing, the format bar's Done ends it, and
-  /// More holds the rest (#4228).
-  List<Widget> _buildAppBarActions(BuildContext context, bool compact) {
+  List<Widget> _desktopActions(BuildContext context, {required bool compact}) {
     final tokens = QuarkTokens.of(context);
-    // In-document find bar (#1046)
     final find = QuarkBarIconButton(
       key: const ValueKey('document_editor_find'),
       icon: _showFindBar ? QuarkIcons.close : QuarkIcons.search,
@@ -599,60 +618,86 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
       isBusy: _exporting,
       onPressed: () => _showOverflowMenu(context, compact),
     );
-    if (compact) return [find, more];
+    return [
+      find,
+      if (!_isReadOnly)
+        QuarkBarIconButton(
+          key: const ValueKey('document_editor_autosave'),
+          icon: _autoSaveEnabled
+              ? QuarkIcons.cloud_sync_outlined
+              : QuarkIcons.cloud_off_outlined,
+          tooltip: _autoSaveEnabled ? 'Auto-save on' : 'Auto-save off',
+          onPressed: () => _setAutoSaveEnabled(!_autoSaveEnabled),
+        ),
+      more,
+      if (!_isReadOnly)
+        QuarkBarChip(
+          key: const ValueKey('document_editor_save'),
+          icon: QuarkIcons.save,
+          label: _saving ? 'Saving...' : 'Save',
+          onPressed: _dirty && !_saving ? _saveDocument : null,
+        ),
+      // Edit / Done toggle button (#939) with glow hint (#940)
+      AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        decoration: _hintEditButton
+            ? BoxDecoration(
+                borderRadius: BorderRadius.circular(tokens.radiusLg),
+                boxShadow: [
+                  BoxShadow(
+                    color: tokens.primary.withValues(alpha: 0.6),
+                    blurRadius: 12,
+                    spreadRadius: 2,
+                  ),
+                ],
+              )
+            : null,
+        child: _isReadOnly
+            ? QuarkBarChip(
+                key: const ValueKey('document_editor_edit'),
+                icon: QuarkIcons.edit_outlined,
+                label: 'Edit',
+                onPressed: _enterEditMode,
+              )
+            : QuarkBarChip(
+                key: const ValueKey('document_editor_done'),
+                icon: QuarkIcons.check,
+                label: 'Done',
+                onPressed: _exitEditMode,
+              ),
+      ),
+    ];
+  }
+
+  /// The bar's actions. A phone gets Find and More and nothing else (#4150):
+  /// tapping the text starts editing, the format bar's Done ends it, and
+  /// More holds the rest (#4228).
+  List<Widget> _buildAppBarActions(BuildContext context, bool compact) {
+    final tokens = QuarkTokens.of(context);
+    if (compact) {
+      return [
+        QuarkBarIconButton(
+          key: const ValueKey('document_editor_find'),
+          icon: _showFindBar ? QuarkIcons.close : QuarkIcons.search,
+          tooltip: _showFindBar
+              ? 'Close find bar'
+              : 'Find in document (Ctrl+F)',
+          onPressed: _toggleFindBar,
+        ),
+        QuarkBarIconButton(
+          key: const ValueKey('document_editor_more'),
+          icon: QuarkIcons.more_vert,
+          tooltip: 'More options',
+          isBusy: _exporting,
+          onPressed: () => _showOverflowMenu(context, compact),
+        ),
+      ];
+    }
     return [
       Row(
         mainAxisSize: MainAxisSize.min,
         spacing: tokens.spacingSm,
-        children: [
-          find,
-          if (!_isReadOnly)
-            QuarkBarIconButton(
-              key: const ValueKey('document_editor_autosave'),
-              icon: _autoSaveEnabled
-                  ? QuarkIcons.cloud_sync_outlined
-                  : QuarkIcons.cloud_off_outlined,
-              tooltip: _autoSaveEnabled ? 'Auto-save on' : 'Auto-save off',
-              onPressed: () => _setAutoSaveEnabled(!_autoSaveEnabled),
-            ),
-          more,
-          if (!_isReadOnly)
-            QuarkBarChip(
-              key: const ValueKey('document_editor_save'),
-              icon: QuarkIcons.save,
-              label: _saving ? 'Saving...' : 'Save',
-              onPressed: _dirty && !_saving ? _saveDocument : null,
-            ),
-          // Edit / Done toggle button (#939) with glow hint (#940)
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            decoration: _hintEditButton
-                ? BoxDecoration(
-                    borderRadius: BorderRadius.circular(tokens.radiusLg),
-                    boxShadow: [
-                      BoxShadow(
-                        color: tokens.primary.withValues(alpha: 0.6),
-                        blurRadius: 12,
-                        spreadRadius: 2,
-                      ),
-                    ],
-                  )
-                : null,
-            child: _isReadOnly
-                ? QuarkBarChip(
-                    key: const ValueKey('document_editor_edit'),
-                    icon: QuarkIcons.edit_outlined,
-                    label: 'Edit',
-                    onPressed: _enterEditMode,
-                  )
-                : QuarkBarChip(
-                    key: const ValueKey('document_editor_done'),
-                    icon: QuarkIcons.check,
-                    label: 'Done',
-                    onPressed: _exitEditMode,
-                  ),
-          ),
-        ],
+        children: _desktopActions(context, compact: false),
       ),
     ];
   }

@@ -66,6 +66,7 @@ class _GenericFileViewerPageState extends State<GenericFileViewerPage> {
     return FileViewerChrome(
       name: widget.node.name,
       onClose: widget.onClose,
+      hasDownloadAction: true,
       body: Center(
         child: Padding(
           padding: const EdgeInsets.all(32),

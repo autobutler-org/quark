@@ -2,6 +2,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/router.dart';
 import 'package:quark/widgets/layout/chrome_app_bar.dart';
+import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
+import 'package:quark/widgets/layout/embedded_file_viewer_header.dart';
 import 'package:quark/widgets/layout/leave_pop_scope.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -22,6 +24,7 @@ class FileRouteChrome extends StatelessWidget {
     this.deviceSerial = '',
     this.dirty = false,
     this.actions = const [],
+    this.hasDownloadAction = false,
     super.key,
   });
 
@@ -37,12 +40,30 @@ class FileRouteChrome extends StatelessWidget {
   /// The page's own bar buttons.
   final List<Widget> actions;
 
+  /// Whether [actions] or [body] already provides a download control.
+  final bool hasDownloadAction;
+
   /// The page's content.
   final Widget body;
 
   @override
   Widget build(BuildContext context) {
     final name = filePath.split('/').last;
+    if (EmbeddedFilePaneScope.maybeOf(context) != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          EmbeddedFileViewerHeader(
+            title: dirty ? '$name •' : name,
+            fileNameForIcon: name,
+            actions: actions,
+            hasDownloadAction: hasDownloadAction,
+          ),
+          Expanded(child: body),
+        ],
+      );
+    }
+
     final canPop = context.canPop();
     void leave() => context.go(
       AppRoutes.leaveFile(context, filePath, serial: deviceSerial),

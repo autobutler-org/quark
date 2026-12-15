@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/models/file_browser_view_mode.dart';
 import 'package:quark/models/file_list_column.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/widgets/file_browser/file_top_bar/view_grouping_copy.dart';
@@ -6,6 +7,7 @@ import 'package:quark/widgets/file_browser/file_top_bar/view_grouping_help_butto
 import 'package:quark/widgets/file_browser/file_top_bar/top_bar_menu_radio_item.dart';
 import 'package:quark/widgets/file_browser/file_top_bar/top_bar_menu_section_header.dart';
 import 'package:quark_icons/quark_icons.dart';
+import 'package:quark_widgets/quark_widgets.dart' show QuarkSplitView;
 
 /// What the compact layout's labeled Views menu holds: everything the wide
 /// layout spreads across the path row — device filter, layout, list columns
@@ -15,7 +17,8 @@ import 'package:quark_icons/quark_icons.dart';
 ///
 /// Every row is at least 48dp tall: no compact density (#2605).
 ///
-/// Probe keys: `file_top_bar_views_list`, `file_top_bar_views_grid` and
+/// Probe keys: `file_top_bar_views_list`, `file_top_bar_views_grid`,
+/// `file_top_bar_views_tree` (wide screens only), and
 /// `file_top_bar_views_grouping` (the Per-device switch, on while the
 /// per-device view is), `file_top_bar_grouping_help` for the
 /// grouping's (i), plus `file_top_bar_views_column_<name>` for
@@ -24,9 +27,9 @@ import 'package:quark_icons/quark_icons.dart';
 /// and `file_top_bar_views_column_size`.
 class FileTopBarViewsMenu extends StatelessWidget {
   const FileTopBarViewsMenu({
-    required this.isGridView,
+    required this.viewMode,
     required this.isUnifiedView,
-    required this.onToggleView,
+    required this.onViewModeChanged,
     required this.onToggleUnifiedView,
     this.devices,
     this.activeDevicePaths,
@@ -36,9 +39,9 @@ class FileTopBarViewsMenu extends StatelessWidget {
     super.key,
   });
 
-  final bool isGridView;
+  final FileBrowserViewMode viewMode;
   final bool isUnifiedView;
-  final VoidCallback onToggleView;
+  final ValueChanged<FileBrowserViewMode> onViewModeChanged;
   final VoidCallback onToggleUnifiedView;
   final List<StorageDevice>? devices;
   final Set<String>? activeDevicePaths;
@@ -55,6 +58,10 @@ class FileTopBarViewsMenu extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final hasDeviceFilter = devices != null && devices!.length > 1;
     final onColumnToggled = this.onColumnToggled;
+    final showTree = !QuarkSplitView.isCollapsed(context);
+    final effectiveMode = !showTree && viewMode == FileBrowserViewMode.tree
+        ? FileBrowserViewMode.list
+        : viewMode;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -86,20 +93,36 @@ class FileTopBarViewsMenu extends StatelessWidget {
           key: const ValueKey('file_top_bar_views_list'),
           icon: QuarkIcons.view_list_rounded,
           label: 'List',
-          selected: !isGridView,
+          selected: effectiveMode == FileBrowserViewMode.list,
           onTap: () {
-            if (isGridView) onToggleView();
+            if (effectiveMode != FileBrowserViewMode.list) {
+              onViewModeChanged(FileBrowserViewMode.list);
+            }
           },
         ),
         TopBarMenuRadioItem(
           key: const ValueKey('file_top_bar_views_grid'),
           icon: QuarkIcons.grid_view,
           label: 'Grid',
-          selected: isGridView,
+          selected: effectiveMode == FileBrowserViewMode.grid,
           onTap: () {
-            if (!isGridView) onToggleView();
+            if (effectiveMode != FileBrowserViewMode.grid) {
+              onViewModeChanged(FileBrowserViewMode.grid);
+            }
           },
         ),
+        if (showTree)
+          TopBarMenuRadioItem(
+            key: const ValueKey('file_top_bar_views_tree'),
+            icon: QuarkIcons.account_tree_rounded,
+            label: 'Tree',
+            selected: effectiveMode == FileBrowserViewMode.tree,
+            onTap: () {
+              if (effectiveMode != FileBrowserViewMode.tree) {
+                onViewModeChanged(FileBrowserViewMode.tree);
+              }
+            },
+          ),
         const Divider(height: 1, indent: 16, endIndent: 16),
 
         const TopBarMenuSectionHeader(title: 'Columns'),

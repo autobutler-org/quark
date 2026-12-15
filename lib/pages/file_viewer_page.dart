@@ -16,6 +16,7 @@ import 'package:quark/services/files_service.dart';
 import 'package:quark/services/photo_preview_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_kind.dart';
+import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
 import 'package:quark/widgets/layout/file_viewer_chrome.dart';
 import 'package:quark/widgets/layout/file_viewer_unavailable.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -77,6 +78,10 @@ class FileViewerPage extends StatefulWidget {
   /// without a Quark.
   final Future<void> Function(String filePath, {String? serial}) statFile;
 
+  /// Optional node metadata when opened from a listing or tree, so the fallback
+  /// generic viewer can show file size immediately (#3242).
+  final FileNode? initialNode;
+
   const FileViewerPage({
     super.key,
     required this.filePath,
@@ -85,6 +90,7 @@ class FileViewerPage extends StatefulWidget {
     this.downloadPreview = PhotoPreviewService.downloadPreviewBytes,
     this.listFiles = FilesService.getFiles,
     this.statFile = FilesService.statFile,
+    this.initialNode,
   });
 
   @override
@@ -203,6 +209,7 @@ class _FileViewerPageState extends State<FileViewerPage> {
   /// Replaces this history entry's URL with the `/view` URL of the file at
   /// [path] on drive [serial], keeping where the viewer was opened from.
   void _replaceAddress(String path, String serial) {
+    if (EmbeddedFilePaneScope.maybeOfUnwatched(context) != null) return;
     final from = GoRouterState.of(
       context,
     ).uri.queryParameters[AppRoutes.editorFromParam];
@@ -216,6 +223,11 @@ class _FileViewerPageState extends State<FileViewerPage> {
   /// where this one was opened from (#4711).
   void _playEpisode(UpNextEpisode next) {
     if (_closed) return;
+    final embedded = EmbeddedFilePaneScope.maybeOfUnwatched(context);
+    if (embedded?.onSelectFilePath != null) {
+      embedded!.onSelectFilePath!(next.relPath, next.deviceSerial);
+      return;
+    }
     context.go(
       AppRoutes.viewFilePath(
         next.relPath,
@@ -228,6 +240,11 @@ class _FileViewerPageState extends State<FileViewerPage> {
   void _close() {
     if (_closed) return;
     _closed = true;
+    final embedded = EmbeddedFilePaneScope.maybeOfUnwatched(context);
+    if (embedded != null) {
+      embedded.onCloseViewer?.call();
+      return;
+    }
     Router.neglect(
       context,
       () => context.go(
@@ -238,87 +255,93 @@ class _FileViewerPageState extends State<FileViewerPage> {
 
   @override
   Widget build(BuildContext context) {
+    final embedded = EmbeddedFilePaneScope.maybeOf(context);
+    final viewer = FutureBuilder<void>(
+      future: _available,
+      builder: (context, available) => switch (_kind) {
+        _ when available.hasError => FileViewerUnavailable(
+          name: _name,
+          error: available.error,
+          onClose: _close,
+        ),
+        _
+            when _available != null &&
+                available.connectionState != ConnectionState.done =>
+          FileViewerChrome(
+            name: _name,
+            onClose: _close,
+            body: const Center(child: QuarkLoader()),
+          ),
+        FileKind.image => ImageViewerPage(
+          name: _name,
+          relPath: widget.filePath,
+          serial: _serial,
+          initialIndex: _photos?.indexOf(_name) ?? 0,
+          imageCount: _photos?.length ?? 1,
+          onLoadImage: _photos == null ? null : _loadPhoto,
+          onPrefetchImage: _photos == null ? null : _photoBytes,
+          loadBytes: _previewBytes,
+          loadOriginal: _originalBytes,
+          onImageShown: _showInAddressBar,
+          onClose: _close,
+        ),
+        FileKind.svg => FutureBuilder<Uint8List?>(
+          future: _svgBytes,
+          builder: (context, snapshot) => SvgViewerPage(
+            bytes: snapshot.data,
+            name: _name,
+            error:
+                snapshot.connectionState == ConnectionState.done &&
+                    snapshot.data == null
+                ? Errors.message(snapshot.error, 'open the file')
+                : null,
+            onClose: _close,
+          ),
+        ),
+        // Audio has no video track, so the video viewer paints only its black
+        // backdrop (#1573).
+        FileKind.audio => AudioPlayerPage(
+          url: _mediaUrl,
+          name: _name,
+          onClose: _close,
+          onTrackChanged: _showTrackInAddressBar,
+        ),
+        FileKind.video => VideoViewerPage(
+          url: _mediaUrl,
+          name: _name,
+          onClose: _close,
+          onPlayNext: _playEpisode,
+        ),
+        FileKind.pdf => PdfViewerPage(
+          filePath: widget.filePath,
+          serial: _serial,
+          name: _name,
+          onClose: _close,
+        ),
+        _ => GenericFileViewerPage(
+          node:
+              widget.initialNode ??
+              FileNode(
+                name: _name,
+                size: 0,
+                isDir: false,
+                deviceName: '',
+                devicePath: '',
+                deviceSerial: widget.serial,
+                dirPath: widget.filePath,
+              ),
+          onClose: _close,
+        ),
+      },
+    );
+
+    if (embedded != null) return viewer;
     return PopScope<Object?>(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _close();
       },
-      child: FutureBuilder<void>(
-        future: _available,
-        builder: (context, available) => switch (_kind) {
-          _ when available.hasError => FileViewerUnavailable(
-            name: _name,
-            error: available.error,
-            onClose: _close,
-          ),
-          _
-              when _available != null &&
-                  available.connectionState != ConnectionState.done =>
-            FileViewerChrome(
-              name: _name,
-              onClose: _close,
-              body: const Center(child: QuarkLoader()),
-            ),
-          FileKind.image => ImageViewerPage(
-            name: _name,
-            relPath: widget.filePath,
-            serial: _serial,
-            initialIndex: _photos?.indexOf(_name) ?? 0,
-            imageCount: _photos?.length ?? 1,
-            onLoadImage: _photos == null ? null : _loadPhoto,
-            onPrefetchImage: _photos == null ? null : _photoBytes,
-            loadBytes: _previewBytes,
-            loadOriginal: _originalBytes,
-            onImageShown: _showInAddressBar,
-            onClose: _close,
-          ),
-          FileKind.svg => FutureBuilder<Uint8List?>(
-            future: _svgBytes,
-            builder: (context, snapshot) => SvgViewerPage(
-              bytes: snapshot.data,
-              name: _name,
-              error:
-                  snapshot.connectionState == ConnectionState.done &&
-                      snapshot.data == null
-                  ? Errors.message(snapshot.error, 'open the file')
-                  : null,
-              onClose: _close,
-            ),
-          ),
-          // Audio has no video track, so the video viewer paints only its black
-          // backdrop (#1573).
-          FileKind.audio => AudioPlayerPage(
-            url: _mediaUrl,
-            name: _name,
-            onClose: _close,
-            onTrackChanged: _showTrackInAddressBar,
-          ),
-          FileKind.video => VideoViewerPage(
-            url: _mediaUrl,
-            name: _name,
-            onClose: _close,
-            onPlayNext: _playEpisode,
-          ),
-          FileKind.pdf => PdfViewerPage(
-            filePath: widget.filePath,
-            serial: _serial,
-            name: _name,
-            onClose: _close,
-          ),
-          _ => GenericFileViewerPage(
-            node: FileNode(
-              name: _name,
-              size: 0,
-              isDir: false,
-              deviceName: '',
-              devicePath: '',
-              deviceSerial: widget.serial,
-              dirPath: widget.filePath,
-            ),
-            onClose: _close,
-          ),
-        },
-      ),
+      child: viewer,
     );
   }
 }

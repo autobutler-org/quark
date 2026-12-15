@@ -4,6 +4,7 @@ import 'package:quark/controllers/code_viewer_controller.dart';
 import 'package:quark/router.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/widgets/code_viewer/code_viewer_body.dart';
+import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
 import 'package:quark/widgets/layout/file_route_chrome.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -57,6 +58,7 @@ class _CodeViewerPageState extends State<CodeViewerPage> {
 
   @override
   Widget build(BuildContext context) {
+    final embedded = EmbeddedFilePaneScope.maybeOf(context);
     return ListenableBuilder(
       listenable: _controller,
       builder: (context, _) => FileRouteChrome(
@@ -74,14 +76,15 @@ class _CodeViewerPageState extends State<CodeViewerPage> {
                     _controller.error != null ||
                     _controller.hasMore
                 ? null
-                : () => context.go(
-                    AppRoutes.plaintextEditorPath(
-                      widget.filePath,
-                      serial: widget.deviceSerial,
-                      // Back from the editor returns here (#3186).
-                      from: GoRouterState.of(context).uri.toString(),
-                    ),
-                  ),
+                : embedded?.onEditPlaintext ??
+                      () => context.go(
+                        AppRoutes.plaintextEditorPath(
+                          widget.filePath,
+                          serial: widget.deviceSerial,
+                          // Back from the editor returns here (#3186).
+                          from: GoRouterState.of(context).uri.toString(),
+                        ),
+                      ),
           ),
         ],
         body: CodeViewerBody(controller: _controller),

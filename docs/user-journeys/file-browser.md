@@ -1340,3 +1340,34 @@ Quark holds dozens of automatic versions. The account can change the folder.
 - An account that can only read the folder sees the settings but saving is refused with a sentence.
 - The Quark uses `GET /api/v0/versions/retention`, `GET /api/v0/versions/retention/preview` and
   `PUT /api/v0/versions/retention`; see docs/architecture/versions.md.
+
+---
+
+### JN-FB-056: Browse and preview files in the wide-screen tree split view
+
+**Preconditions:** User is logged in on a viewport at least 900 pixels wide (`QuarkSplitView.collapseBreakpoint`). Folders and files of various types (such as code, Markdown, images, PDFs, `.qdoc`/`.qsheet`/`.qslide`, and generic binary files) exist in Files.
+
+**Steps:**
+
+1. Navigate to `/files` on a wide window and switch the view toggle in the top bar (or in the **Views** menu on medium-wide windows) to **Tree**.
+2. Inspect the right pane before selecting any file.
+3. Click a folder in the left tree to expand it, then click a nested file.
+4. Drag the divider handle between the tree and the viewer, and click the sidebar collapse/expand button in the embedded header.
+5. Switch rapidly between different file types (code/Markdown with inline **Edit** and **Preview**, `.qdoc`/`.qsheet`/`.qslide` when their app is granted, images/PDFs/audio/video, and generic files with **Download**).
+6. Click the **Open in full page** button in the embedded header.
+7. Return to `/files` in **Tree** mode and resize the viewport narrower than 900 pixels, then widen it back to at least 900 pixels.
+
+**Expected result:**
+
+- **Tree** appears alongside **List** and **Grid** only on viewports at or above 900 pixels wide; narrow/mobile viewports never show or offer **Tree**.
+- Before a file is chosen, the right pane displays the empty state **Select a file to preview**.
+- Expanding a folder lazily fetches its children from the Quark and renders them indented beneath it with an expand/collapse chevron; **Collapse all folders** collapses expanded branches back to the root.
+- Dragging the handle resizes the tree sidebar, and the header toggle collapses and restores the tree sidebar cleanly.
+- Each selected file opens directly inside the right pane with its compact header bar (filename, file actions, download, and **Open in full page**) and no nested navigation drawer or back-to-root chrome. `.qdoc`, `.qsheet`, and `.qslide` open their embedded editors only when the account holds the matching app grant (`docs`, `sheets`, `slides`), falling back to the generic download viewer otherwise.
+- Tapping **Open in full page** navigates to the file's canonical standalone viewer or editor URL.
+- Narrowing the viewport below 900 pixels while **Tree** is active falls back cleanly to the normal list/grid view without crashing or losing the folder listing, and widening back restores the split tree view with expanded folders and selection intact.
+
+**Notes:**
+
+- The view mode preference is stored locally per device; narrow viewports ignore `tree` at render time and fall back to list/grid.
+- Tree folder listings respect the active device filter and current sort order, and refresh on file mutations (upload, new folder, rename, move, delete) and real-time server events.

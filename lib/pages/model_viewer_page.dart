@@ -7,6 +7,7 @@ import 'package:quark/router.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
+import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
 import 'package:quark/widgets/layout/file_route_chrome.dart';
 import 'package:quark/widgets/layout/leave_pop_scope.dart';
 import 'package:quark/widgets/model_viewer/model_viewer_body.dart';
@@ -71,7 +72,8 @@ class _ModelViewerPageState extends State<ModelViewerPage> {
 
   @override
   Widget build(BuildContext context) {
-    final canPop = context.canPop();
+    final embedded = EmbeddedFilePaneScope.maybeOf(context) != null;
+    final canPop = embedded ? false : context.canPop();
     void leave() => context.go(
       AppRoutes.leaveFile(
         context,
@@ -80,24 +82,25 @@ class _ModelViewerPageState extends State<ModelViewerPage> {
       ),
     );
 
+    Widget fallbackViewer() => GenericFileViewerPage(
+      node: FileNode(
+        name: widget.filePath.split('/').last,
+        size: _controller.fileSize ?? 0,
+        isDir: false,
+        deviceName: '',
+        devicePath: '',
+        deviceSerial: widget.deviceSerial,
+        dirPath: widget.filePath,
+      ),
+      onClose: embedded ? null : (canPop ? context.pop : leave),
+    );
+
     return ListenableBuilder(
       listenable: _controller,
       builder: (context, _) => _controller.fallback != null
-          ? LeavePopScope(
-              onLeave: leave,
-              child: GenericFileViewerPage(
-                node: FileNode(
-                  name: widget.filePath.split('/').last,
-                  size: _controller.fileSize ?? 0,
-                  isDir: false,
-                  deviceName: '',
-                  devicePath: '',
-                  deviceSerial: widget.deviceSerial,
-                  dirPath: widget.filePath,
-                ),
-                onClose: canPop ? context.pop : leave,
-              ),
-            )
+          ? embedded
+                ? fallbackViewer()
+                : LeavePopScope(onLeave: leave, child: fallbackViewer())
           : FileRouteChrome(
               filePath: widget.filePath,
               deviceSerial: widget.deviceSerial,

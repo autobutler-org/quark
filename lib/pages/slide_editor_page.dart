@@ -10,6 +10,8 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/files_route_path_utils.dart';
 import 'package:quark/widgets/file_versions/file_versions_sheet.dart';
+import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
+import 'package:quark/widgets/layout/embedded_file_viewer_header.dart';
 import 'package:quark/widgets/layout/leave_pop_scope.dart';
 import 'package:quark/widgets/sharing/show_share_sheet.dart';
 import 'package:quark/widgets/slides/find/slide_find_controller.dart';
@@ -216,7 +218,9 @@ class _SlideEditorPageState extends State<SlideEditorPage> {
         widget.filePath,
         serial: widget.deviceSerial,
         slide: presentation.indexOfSlide(slideId) + 1,
-        from: AppRoutes.editorOrigin(context),
+        from: GoRouter.maybeOf(context) != null
+            ? AppRoutes.editorOrigin(context)
+            : null,
       ),
       extra: presentation,
     );
@@ -351,149 +355,170 @@ class _SlideEditorPageState extends State<SlideEditorPage> {
 
   @override
   Widget build(BuildContext context) {
-    final canPop = Navigator.of(context).canPop();
-    return LeavePopScope(
-      onLeave: _leave,
-      child: ListenableBuilder(
-        listenable: Listenable.merge([
-          _controller,
-          _slidePane,
-          _propertiesPane,
-        ]),
-        builder: (context, _) {
-          final present = QuarkBarChip(
-            key: const ValueKey('slide_editor_present'),
-            icon: QuarkIcons.play_arrow,
-            label: 'Present',
-            tooltip: 'Present from the first slide',
-            onPressed: _controller.slides.isEmpty
-                ? null
-                : () => _present(_controller.slides.first.id),
-          );
-          final status = _controller.isReadOnly
-              ? SlideViewOnlyBadge.label
-              : SlideSaveStatus.statusOf(_controller.saveState);
-          return QuarkEditorScaffold(
-            onBack: canPop ? null : _leave,
-            title: fileNameWithoutExtension(
-              widget.filePath,
-              SlidesService.extension,
+    final embedded = EmbeddedFilePaneScope.maybeOf(context) != null;
+    final canPop = embedded ? false : Navigator.of(context).canPop();
+    final content = ListenableBuilder(
+      listenable: Listenable.merge([_controller, _slidePane, _propertiesPane]),
+      builder: (context, _) {
+        final present = QuarkBarChip(
+          key: const ValueKey('slide_editor_present'),
+          icon: QuarkIcons.play_arrow,
+          label: 'Present',
+          tooltip: 'Present from the first slide',
+          onPressed: _controller.slides.isEmpty
+              ? null
+              : () => _present(_controller.slides.first.id),
+        );
+        final wideActions = <Widget>[
+          QuarkBarIconButton(
+            key: const ValueKey('slide_editor_undo'),
+            icon: QuarkIcons.undo,
+            tooltip: 'Undo',
+            onPressed: _controller.canUndo ? _controller.undo : null,
+          ),
+          QuarkBarIconButton(
+            key: const ValueKey('slide_editor_redo'),
+            icon: QuarkIcons.redo,
+            tooltip: 'Redo',
+            onPressed: _controller.canRedo ? _controller.redo : null,
+          ),
+          if (_controller.isReadOnly)
+            const SlideViewOnlyBadge()
+          else
+            SlideSaveStatus(
+              state: _controller.saveState,
+              onSave: _controller.save,
             ),
-            subtitle: _controller.presentation == null
+          SlideExportButton(
+            isExporting: _controller.isExporting,
+            onPressed: _controller.presentation == null
                 ? null
-                : 'Slide ${_controller.selectedIndex + 1} of '
-                      '${_controller.slides.length} · $status',
-            actions: [
-              QuarkBarIconButton(
-                key: const ValueKey('slide_editor_undo'),
-                icon: QuarkIcons.undo,
-                tooltip: 'Undo',
-                onPressed: _controller.canUndo ? _controller.undo : null,
-              ),
-              QuarkBarIconButton(
-                key: const ValueKey('slide_editor_redo'),
-                icon: QuarkIcons.redo,
-                tooltip: 'Redo',
-                onPressed: _controller.canRedo ? _controller.redo : null,
-              ),
-              if (_controller.isReadOnly)
-                const SlideViewOnlyBadge()
-              else
-                SlideSaveStatus(
-                  state: _controller.saveState,
-                  onSave: _controller.save,
-                ),
-              SlideExportButton(
-                isExporting: _controller.isExporting,
-                onPressed: _controller.presentation == null
-                    ? null
-                    : _controller.exportPptx,
-              ),
-              SlideShareBarButton(
-                onPressed: _controller.presentation == null ? null : _share,
-              ),
-              if (_controller.hasVersionHistory)
-                SlideVersionsBarButton(
-                  onPressed: _controller.presentation == null
-                      ? null
-                      : _openVersions,
-                ),
-              present,
-            ],
-            compactActions: [
-              present,
-              SlideEditorMoreMenu(
+                : _controller.exportPptx,
+          ),
+          SlideShareBarButton(
+            onPressed: _controller.presentation == null ? null : _share,
+          ),
+          if (_controller.hasVersionHistory)
+            SlideVersionsBarButton(
+              onPressed: _controller.presentation == null
+                  ? null
+                  : _openVersions,
+            ),
+          present,
+        ];
+        final editorBody = SafeArea(
+          top: false,
+          child: SlideShortcutsHelp(
+            child: SlideFindLayout(
+              controller: _find,
+              child: SlideEditorBody(
                 controller: _controller,
+                onPresent: _present,
                 onImageFromDevice: _controller.insertImageFromDevice,
                 onImageFromQuark: _insertImageFromQuark,
-                onOpenProperties: _openPropertiesSheet,
                 onShowShortcuts: _showShortcuts,
-                onOpenTheme: _openThemeSheet,
+                onDeleteSlide: _deleteSlide,
                 onOpenLayout: _openLayoutSheet,
-                onOpenTransition: _openTransitionSheet,
-                onFind: _find.open,
-                onOpenTable: _openTableSheet,
-                onOpenChart: _openChartSheet,
-                onOpenNotes: _openNotesSheet,
-                onShare: _controller.presentation == null ? null : _share,
-                onOpenVersions: _controller.hasVersionHistory
-                    ? _openVersions
-                    : null,
-              ),
-            ],
-            bottom: _controller.presentation == null
-                ? null
-                : SlideEditorBarBottom(
-                    position:
-                        'Slide ${_controller.selectedIndex + 1} of '
-                        '${_controller.slides.length}'
-                        '${_controller.isReadOnly ? SlideViewOnlyBadge.suffix : ''}',
-                    zoomPercent: _controller.zoomPercent,
-                    onZoomIn: _controller.canZoomIn ? _controller.zoomIn : null,
-                    onZoomOut: _controller.canZoomOut
-                        ? _controller.zoomOut
-                        : null,
-                    onFit: _controller.zoomToFit,
-                    phoneTools: SlidePhoneToolbar(
-                      controller: _controller,
-                      onImageFromDevice: _controller.insertImageFromDevice,
-                      onImageFromQuark: _insertImageFromQuark,
-                      onOpenProperties: _openPropertiesSheet,
-                      onShowShortcuts: _showShortcuts,
-                      onOpenTheme: _openThemeSheet,
-                      onOpenLayout: _openLayoutSheet,
-                      onOpenTransition: _openTransitionSheet,
-                      onFind: _find.open,
-                      onOpenTable: _openTableSheet,
-                      onOpenChart: _openChartSheet,
-                      onShare: _controller.presentation == null ? null : _share,
-                      onOpenVersions: _controller.hasVersionHistory
-                          ? _openVersions
-                          : null,
-                    ),
-                  ),
-            body: SafeArea(
-              top: false,
-              child: SlideShortcutsHelp(
-                child: SlideFindLayout(
-                  controller: _find,
-                  child: SlideEditorBody(
-                    controller: _controller,
-                    onPresent: _present,
-                    onImageFromDevice: _controller.insertImageFromDevice,
-                    onImageFromQuark: _insertImageFromQuark,
-                    onShowShortcuts: _showShortcuts,
-                    onDeleteSlide: _deleteSlide,
-                    onOpenLayout: _openLayoutSheet,
-                    slidePane: _slidePane,
-                    propertiesPane: _propertiesPane,
-                  ),
-                ),
+                slidePane: _slidePane,
+                propertiesPane: _propertiesPane,
               ),
             ),
+          ),
+        );
+        final bottomBar = _controller.presentation == null
+            ? null
+            : SlideEditorBarBottom(
+                position:
+                    'Slide ${_controller.selectedIndex + 1} of '
+                    '${_controller.slides.length}'
+                    '${_controller.isReadOnly ? SlideViewOnlyBadge.suffix : ''}',
+                zoomPercent: _controller.zoomPercent,
+                onZoomIn: _controller.canZoomIn ? _controller.zoomIn : null,
+                onZoomOut: _controller.canZoomOut ? _controller.zoomOut : null,
+                onFit: _controller.zoomToFit,
+                phoneTools: embedded
+                    ? null
+                    : SlidePhoneToolbar(
+                        controller: _controller,
+                        onImageFromDevice: _controller.insertImageFromDevice,
+                        onImageFromQuark: _insertImageFromQuark,
+                        onOpenProperties: _openPropertiesSheet,
+                        onShowShortcuts: _showShortcuts,
+                        onOpenTheme: _openThemeSheet,
+                        onOpenLayout: _openLayoutSheet,
+                        onOpenTransition: _openTransitionSheet,
+                        onFind: _find.open,
+                        onOpenTable: _openTableSheet,
+                        onOpenChart: _openChartSheet,
+                        onShare: _controller.presentation == null
+                            ? null
+                            : _share,
+                        onOpenVersions: _controller.hasVersionHistory
+                            ? _openVersions
+                            : null,
+                      ),
+              );
+
+        if (embedded) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              EmbeddedFileViewerHeader(
+                title: fileNameWithoutExtension(
+                  widget.filePath,
+                  SlidesService.extension,
+                ),
+                fileNameForIcon: widget.filePath.split('/').last,
+                actions: wideActions,
+              ),
+              ?bottomBar,
+              Expanded(child: editorBody),
+            ],
           );
-        },
-      ),
+        }
+
+        final status = _controller.isReadOnly
+            ? SlideViewOnlyBadge.label
+            : SlideSaveStatus.statusOf(_controller.saveState);
+        return QuarkEditorScaffold(
+          onBack: canPop ? null : _leave,
+          title: fileNameWithoutExtension(
+            widget.filePath,
+            SlidesService.extension,
+          ),
+          subtitle: _controller.presentation == null
+              ? null
+              : 'Slide ${_controller.selectedIndex + 1} of '
+                    '${_controller.slides.length} · $status',
+          actions: wideActions,
+          compactActions: [
+            present,
+            SlideEditorMoreMenu(
+              controller: _controller,
+              onImageFromDevice: _controller.insertImageFromDevice,
+              onImageFromQuark: _insertImageFromQuark,
+              onOpenProperties: _openPropertiesSheet,
+              onShowShortcuts: _showShortcuts,
+              onOpenTheme: _openThemeSheet,
+              onOpenLayout: _openLayoutSheet,
+              onOpenTransition: _openTransitionSheet,
+              onFind: _find.open,
+              onOpenTable: _openTableSheet,
+              onOpenChart: _openChartSheet,
+              onOpenNotes: _openNotesSheet,
+              onShare: _controller.presentation == null ? null : _share,
+              onOpenVersions: _controller.hasVersionHistory
+                  ? _openVersions
+                  : null,
+            ),
+          ],
+          bottom: bottomBar,
+          body: editorBody,
+        );
+      },
     );
+
+    if (embedded) return content;
+    return LeavePopScope(onLeave: _leave, child: content);
   }
 }

@@ -6,6 +6,7 @@ import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/file_kind.dart';
+import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
 import 'package:quark/widgets/layout/file_route_chrome.dart';
 import 'package:quark/widgets/plaintext_editor/plaintext_editor_body.dart';
 import 'package:quark_icons/quark_icons.dart';
@@ -120,11 +121,19 @@ class _PlaintextEditorPageState extends State<PlaintextEditorPage> {
 
   @override
   Widget build(BuildContext context) {
+    final embedded = EmbeddedFilePaneScope.maybeOf(context);
     return FileRouteChrome(
       filePath: widget.filePath,
       deviceSerial: widget.deviceSerial,
       dirty: _dirty,
       actions: [
+        if (embedded?.onClosePlaintextEdit != null)
+          QuarkBarChip(
+            key: const ValueKey('plaintext_editor_done'),
+            icon: QuarkIcons.visibility,
+            label: 'Preview',
+            onPressed: embedded!.onClosePlaintextEdit,
+          ),
         QuarkBarChip(
           key: const ValueKey('plaintext_editor_save'),
           icon: QuarkIcons.save,

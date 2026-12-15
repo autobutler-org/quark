@@ -11,6 +11,7 @@ import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark/widgets/document_viewer/document_convert_conflict_dialog.dart';
 import 'package:quark/widgets/document_viewer/document_converted_dialog.dart';
 import 'package:quark/widgets/document_viewer/document_viewer_body.dart';
+import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
 import 'package:quark/widgets/layout/file_route_chrome.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -89,14 +90,23 @@ class _DocumentViewerPageState extends State<DocumentViewerPage> {
     }
   }
 
-  void _openDoc(String path) => context.go(
-    AppRoutes.docFile(
-      path,
-      serial: widget.deviceSerial,
-      // Back from the editor returns here.
-      from: GoRouterState.of(context).uri.toString(),
-    ),
-  );
+  void _openDoc(String path) {
+    final embedded = EmbeddedFilePaneScope.maybeOfUnwatched(context);
+    if (embedded?.onSelectFilePath != null) {
+      embedded!.onSelectFilePath!(path, widget.deviceSerial);
+      return;
+    }
+    context.go(
+      AppRoutes.docFile(
+        path,
+        serial: widget.deviceSerial,
+        // Back from the editor returns here.
+        from: GoRouter.maybeOf(context) != null
+            ? GoRouterState.of(context).uri.toString()
+            : null,
+      ),
+    );
+  }
 
   Future<void> _convert({bool overwrite = false}) async {
     try {
@@ -152,6 +162,7 @@ class _DocumentViewerPageState extends State<DocumentViewerPage> {
       builder: (context, _) => FileRouteChrome(
         filePath: widget.filePath,
         deviceSerial: widget.deviceSerial,
+        hasDownloadAction: true,
         actions: [
           if (AppSettings.instance.hasApp(AppId.docs))
             QuarkBarChip(

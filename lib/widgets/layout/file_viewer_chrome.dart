@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/widgets/layout/chrome_app_bar.dart';
+import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
+import 'package:quark/widgets/layout/embedded_file_viewer_header.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The scaffold of a viewer pushed over another page (the audio, video, PDF,
@@ -16,6 +18,7 @@ class FileViewerChrome extends StatelessWidget {
     required this.body,
     this.onClose,
     this.actions = const [],
+    this.hasDownloadAction = false,
     super.key,
   });
 
@@ -28,11 +31,29 @@ class FileViewerChrome extends StatelessWidget {
   /// The page's own bar buttons.
   final List<Widget> actions;
 
+  /// Whether [actions] or [body] already provides a download control.
+  final bool hasDownloadAction;
+
   /// The page's content.
   final Widget body;
 
   @override
   Widget build(BuildContext context) {
+    if (EmbeddedFilePaneScope.maybeOf(context) != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          EmbeddedFileViewerHeader(
+            title: name,
+            fileNameForIcon: name,
+            actions: actions,
+            hasDownloadAction: hasDownloadAction,
+          ),
+          Expanded(child: body),
+        ],
+      );
+    }
+
     final onClose = this.onClose;
     return Scaffold(
       appBar: ChromeAppBar(

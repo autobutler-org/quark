@@ -16,6 +16,8 @@ import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/files_route_path_utils.dart';
 import 'package:quark/utils/rename_doc_sheet.dart';
 import 'package:quark/utils/sheet_tab_names.dart';
+import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
+import 'package:quark/widgets/layout/embedded_file_viewer_header.dart';
 import 'package:quark/widgets/layout/leave_pop_scope.dart';
 import 'package:quark/widgets/spreadsheet_editor/sheet_tab_view.dart';
 import 'package:quark/widgets/spreadsheet_editor/spreadsheet_more_menu.dart';
@@ -367,9 +369,65 @@ class _SpreadsheetEditorPageState extends State<SpreadsheetEditorPage> {
 
   @override
   Widget build(BuildContext context) {
+    final embedded = EmbeddedFilePaneScope.maybeOf(context) != null;
     final title = Text(_displayName);
     final error = _error;
-    final phone = QuarkAppBar.isCompact(context);
+    final phone = !embedded && QuarkAppBar.isCompact(context);
+
+    if (embedded) {
+      final Widget contentBody;
+      if (_loading) {
+        contentBody = const Center(child: QuarkLoader());
+      } else if (error != null) {
+        contentBody = isQuarkUnreachableError(error)
+            ? QuarkDisconnectedView(
+                hostAddress: AppSettings.instance.activeHost,
+                onRetry: _loadFile,
+              )
+            : Center(child: Text(Errors.message(error, 'load the sheet')));
+      } else {
+        final tab = _tabs[_selected];
+        contentBody = SheetTabView(
+          key: ObjectKey(tab),
+          controller: tab.controller,
+          table: tab.table,
+          onExportXlsx: _exportXlsx,
+        );
+      }
+
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          EmbeddedFileViewerHeader(
+            title: _dirty ? '$_displayName •' : _displayName,
+            fileNameForIcon: widget.filePath.split('/').last,
+            actions: [
+              if (!_loading && error == null)
+                QuarkBarChip(
+                  key: const ValueKey('spreadsheet_editor_save'),
+                  icon: QuarkIcons.save,
+                  label: _saving ? 'Saving...' : 'Save',
+                  onPressed: _saving ? null : _manualSave,
+                ),
+            ],
+          ),
+          Expanded(child: contentBody),
+          if (!_loading && error == null)
+            SheetTabStrip(
+              tabNames: _tabNames,
+              selectedIndex: _selected,
+              onSelect: (index) => setState(() => _selected = index),
+              onAdd: _addTab,
+              onRename: _renameTab,
+              onDuplicate: _duplicateTab,
+              onMoveLeft: (index) => _moveTab(index, index - 1),
+              onMoveRight: (index) => _moveTab(index, index + 1),
+              onDelete: _deleteTab,
+            ),
+        ],
+      );
+    }
+
     final Widget page;
 
     if (_loading) {

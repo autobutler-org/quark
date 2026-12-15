@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/models/file_browser_view_mode.dart';
 import 'package:quark/models/file_list_column.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/widgets/file_browser/file_top_bar/file_top_bar_actions.dart';
@@ -34,14 +35,14 @@ class FileTopBarPathRow extends StatelessWidget implements PreferredSizeWidget {
     required this.rootPath,
     required this.navEnabled,
     required this.hiddenCrumbsController,
-    required this.isGridView,
+    required this.viewMode,
     required this.isUnifiedView,
     required this.isUploading,
     required this.isCreatingFolder,
     required this.uploadTotal,
     required this.uploadCompleted,
     required this.onGoHome,
-    required this.onToggleView,
+    required this.onViewModeChanged,
     required this.onToggleUnifiedView,
     required this.onUploadPressed,
     required this.onCreateFolderPressed,
@@ -67,14 +68,14 @@ class FileTopBarPathRow extends StatelessWidget implements PreferredSizeWidget {
   final String rootPath;
   final bool navEnabled;
   final MenuController hiddenCrumbsController;
-  final bool isGridView;
+  final FileBrowserViewMode viewMode;
   final bool isUnifiedView;
   final bool isUploading;
   final bool isCreatingFolder;
   final int uploadTotal;
   final int uploadCompleted;
   final VoidCallback onGoHome;
-  final VoidCallback onToggleView;
+  final ValueChanged<FileBrowserViewMode> onViewModeChanged;
   final VoidCallback onToggleUnifiedView;
   final DeviceWriteCallback onUploadPressed;
   final DeviceWriteCallback onCreateFolderPressed;
@@ -131,7 +132,9 @@ class FileTopBarPathRow extends StatelessWidget implements PreferredSizeWidget {
     final devices = this.devices;
     final canChooseDevice = devices != null && devices.length > 1;
     final onStartSelection = this.onStartSelection;
-    final onColumnToggled = isGridView && isUnifiedView
+    final onColumnToggled =
+        (viewMode == FileBrowserViewMode.grid && isUnifiedView) ||
+            viewMode == FileBrowserViewMode.tree
         ? null
         : this.onColumnToggled;
     return QuarkAppBarBottom(
@@ -173,9 +176,9 @@ class FileTopBarPathRow extends StatelessWidget implements PreferredSizeWidget {
           canChooseDevice: canChooseDevice,
         ),
         FileTopBarViewChips(
-          isGridView: isGridView,
+          viewMode: viewMode,
           isUnifiedView: isUnifiedView,
-          onToggleView: onToggleView,
+          onViewModeChanged: onViewModeChanged,
           onToggleUnifiedView: onToggleUnifiedView,
           columns: columns,
           onColumnToggled: onColumnToggled,
@@ -183,9 +186,9 @@ class FileTopBarPathRow extends StatelessWidget implements PreferredSizeWidget {
       ],
       menuChildren: [
         FileTopBarViewsMenu(
-          isGridView: isGridView,
+          viewMode: viewMode,
           isUnifiedView: isUnifiedView,
-          onToggleView: onToggleView,
+          onViewModeChanged: onViewModeChanged,
           onToggleUnifiedView: onToggleUnifiedView,
           devices: devices,
           activeDevicePaths: activeDevicePaths,
