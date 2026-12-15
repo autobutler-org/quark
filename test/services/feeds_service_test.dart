@@ -258,4 +258,33 @@ void main() {
       );
     },
   );
+
+  test(
+    'builds entryImageUrl and fetches entry image bytes with auth headers',
+    () async {
+      final url = FeedsService.entryImageUrl(11, 'img-key/1');
+      expect(url.path, '/api/v0/feeds/entries/11/images/img-key%2F1');
+
+      resetSharedHttpClient();
+      sharedHttpClientFactory = () => MockClient((request) async {
+        requests.add(request);
+        return http.Response.bytes(
+          [0x89, 0x50, 0x4E, 0x47],
+          200,
+          headers: const {'content-type': 'image/png'},
+        );
+      });
+
+      final bytes = await FeedsService.fetchEntryImage(11, 'img-1');
+      expect(requests.last.method, 'GET');
+      expect(requests.last.url.path, '/api/v0/feeds/entries/11/images/img-1');
+      expect(bytes, [0x89, 0x50, 0x4E, 0x47]);
+
+      mockRespond(404, {'error': 'feed image not found'});
+      await expectLater(
+        FeedsService.fetchEntryImage(11, 'missing'),
+        throwsA(isA<MessageException>()),
+      );
+    },
+  );
 }

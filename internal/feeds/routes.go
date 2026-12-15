@@ -16,9 +16,10 @@ import (
 
 // Deps holds the dependencies used by the feeds router.
 type Deps struct {
-	Database   *db.DatabaseSqlc
-	EventBus   *eventbus.Bus
-	SyncEngine *SyncEngine
+	Database     *db.DatabaseSqlc
+	EventBus     *eventbus.Bus
+	SyncEngine   *SyncEngine
+	imageFetcher imageFetcher
 }
 
 // NewRouter returns the router for /api/v0/feeds.
@@ -120,6 +121,18 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response: FeedEntry{},
 		Errors:   []int{401, 404, 500},
 	},
+	"GET /feeds/entries/{id}/images/{key}": {
+		Summary:     "Proxy a sanitized feed entry image",
+		Description: "Fetches and serves a safe raster image referenced by a rewritten data-quark-image key in one of the caller's feed entries. Looks up the stored URL server-side, never accepts a raw URL parameter, enforces SSRF protections on requests and redirects, rejects non-raster content such as SVG or HTML, and returns 404 for unknown keys or another account's entries (including for admins).",
+		Tags:        []string{"feeds"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Entry id"},
+			{Name: "key", In: "path", Type: "string", Required: true, Description: "Rewritten image key"},
+		},
+		ResponseDesc: "Proxied raster image bytes",
+		ResponseType: "image/png",
+		Errors:       []int{400, 401, 404, 413, 415, 500, 502},
+	},
 	"PATCH /feeds/entries/{id}/state": {
 		Summary:     "Update an entry's read or starred state",
 		Description: "Explicitly sets read and/or starred state for one entry owned by the caller. Missing or unowned entries return 404, even for an admin. Publishes feed_state_changed to the caller's sessions.",
@@ -165,6 +178,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("POST", "/feeds/sync", r.syncUserFeeds),
 		serverutil.ApiRoute("GET", "/feeds/entries", r.listEntries),
 		serverutil.ApiRoute("GET", "/feeds/entries/:id", r.getEntry),
+		serverutil.ApiRoute("GET", "/feeds/entries/:id/images/:key", r.getEntryImage),
 		serverutil.ApiRoute("PATCH", "/feeds/entries/:id/state", r.updateEntryState),
 		serverutil.ApiRoute("POST", "/feeds/entries/state/reconcile", r.reconcileEntryStates),
 		serverutil.ApiRoute("POST", "/feeds/mark-read", r.markAllRead),
@@ -546,6 +560,36 @@ func (r *router) getEntry(c *gin.Context) *serverutil.Response {
 		return feedError(err)
 	}
 	return serverutil.Ok().WithData(entry)
+}
+
+func (r *router) getEntryImage(c *gin.Context) *serverutil.Response {
+	if failed := apiutil.RequireDatabase(r.deps.Database); failed != nil {
+		return failed
+	}
+	principal, failed := apiutil.Principal(c)
+	if failed != nil {
+		return failed
+	}
+	id, failed := parsePositiveID(c.Param("id"), ErrImageNotFound)
+	if failed != nil {
+		return failed
+	}
+	img, err := ProxyEntryImage(ProxyImageParams{
+		Ctx:      c.Request.Context(),
+		Queries:  r.deps.Database.Queries,
+		UserID:   principal.UserID,
+		EntryID:  id,
+		ImageKey: c.Param("key"),
+		Fetcher:  r.deps.imageFetcher,
+	})
+	if err != nil {
+		return feedError(err)
+	}
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("Content-Security-Policy", "default-src 'none'; sandbox")
+	c.Header("Cache-Control", "private, max-age=86400")
+	c.Data(http.StatusOK, img.ContentType, img.Data)
+	return nil
 }
 
 func (r *router) updateEntryState(c *gin.Context) *serverutil.Response {

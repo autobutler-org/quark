@@ -47,6 +47,9 @@ enum QuarkDrawerSection {
   /// The book list: every PDF and EPUB on the Quark.
   books(QuarkIcons.menu_book_outlined, 'Books'),
 
+  /// RSS/Atom feed reader (#3716).
+  feeds(QuarkIcons.rss_feed, 'Feeds'),
+
   /// Chat.
   chat(QuarkIcons.forum_outlined, 'Chat'),
 

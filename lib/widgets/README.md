@@ -65,6 +65,30 @@ lib/widgets/
                                 CodeViewerController; reads AppSettings for
                                 the disconnected state and writes its
                                 sentences with Errors
+  feeds/                        the Feeds reader panes and dialogs (#3716);
+                                FeedLibraryPane, FeedEntryListPane, and
+                                FeedArticlePane take callbacks/data without
+                                owning services directly, while FeedsPage wires
+                                FeedsController, FeedOfflineCache, and
+                                FeedsService.fetchEntryImage
+    feed_article_content.dart   pure-Dart sanitized HTML renderer; opens links
+                                externally and loads `<img data-quark-image>`
+                                via Quark's authenticated proxy
+    feed_article_pane.dart      editorial reading column + Open original action
+    feed_article_table.dart     horizontally scrollable HTML table widget
+    feed_details_disclosure.dart interactive `<details>`/`<summary>` toggle
+    feed_edit_dialog.dart       rename/move folder dialog for a feed
+    feed_entry_list_pane.dart   scoped entry list, filter pills, status banners
+    feed_entry_row.dart         article row with unread contrast & 48dp toggles
+    feed_failing_banner.dart    warning callout for failing feeds + retry sync
+    feed_folder_section.dart    collapsible folder group & Mark folder read
+    feed_library_pane.dart      smart views, alphabetical folders, unfiled feeds
+    feed_library_row.dart       feed row with unread/failing badges & menu
+    feed_offline_banner.dart    subtle banner for cached offline reading
+    feed_proxied_image.dart     authenticated `Image.memory` proxy or per-feed
+                                block placeholder
+    feed_subscribe_dialog.dart  subscribe by URL + 409 candidate chooser
+    feeds_layout.dart           wide 3-pane `QuarkResizablePane` / narrow drill-down
   file_browser/
     file_browser_view.dart      lists files, calls FilesService; keeps the
                                 caller's snapshot listing (#1781) on screen

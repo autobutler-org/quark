@@ -80,6 +80,7 @@ class AppDrawer extends StatefulWidget {
     QuarkDrawerSection.sheets,
     QuarkDrawerSection.slides,
     QuarkDrawerSection.books,
+    QuarkDrawerSection.feeds,
     QuarkDrawerSection.chat,
     QuarkDrawerSection.vault,
   ];
@@ -100,6 +101,7 @@ class AppDrawer extends StatefulWidget {
     QuarkDrawerSection.sheets => grantedApps.contains(AppId.sheets),
     QuarkDrawerSection.slides => grantedApps.contains(AppId.slides),
     QuarkDrawerSection.books => grantedApps.contains(AppId.books),
+    QuarkDrawerSection.feeds => grantedApps.isNotEmpty,
     QuarkDrawerSection.chat => grantedApps.contains(AppId.chat),
     QuarkDrawerSection.vault => grantedApps.contains(AppId.vault),
     QuarkDrawerSection.admin || QuarkDrawerSection.settings => true,
@@ -120,6 +122,7 @@ class AppDrawer extends StatefulWidget {
         QuarkDrawerSection.vault => AppId.vault,
         QuarkDrawerSection.music ||
         QuarkDrawerSection.videos ||
+        QuarkDrawerSection.feeds ||
         QuarkDrawerSection.trash ||
         QuarkDrawerSection.admin ||
         QuarkDrawerSection.settings => null,
@@ -233,6 +236,7 @@ class AppDrawer extends StatefulWidget {
     QuarkDrawerSection.sheets => AppRoutes.sheets,
     QuarkDrawerSection.slides => AppRoutes.slides,
     QuarkDrawerSection.books => AppRoutes.books,
+    QuarkDrawerSection.feeds => AppRoutes.feeds,
     QuarkDrawerSection.chat => AppRoutes.chat,
     QuarkDrawerSection.admin => AppRoutes.admin,
     QuarkDrawerSection.vault => AppRoutes.vault,

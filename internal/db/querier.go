@@ -403,6 +403,10 @@ type Querier interface {
 	// GetFeedEntryForUser returns one entry owned by user_id with its per-account
 	// read/starred state.
 	GetFeedEntryForUser(ctx context.Context, arg GetFeedEntryForUserParams) (GetFeedEntryForUserRow, error)
+	// GetFeedEntryImageForUser returns one stored proxy image mapping owned by
+	// user_id, joining through feed_entries and feeds so no account (not even an
+	// admin) can fetch another account's entry images.
+	GetFeedEntryImageForUser(ctx context.Context, arg GetFeedEntryImageForUserParams) (FeedEntryImage, error)
 	// GetFeedEntryState returns the current per-account read/starred state for an
 	// owned entry, returning sql.ErrNoRows when the entry is missing or unowned.
 	GetFeedEntryState(ctx context.Context, arg GetFeedEntryStateParams) (GetFeedEntryStateRow, error)

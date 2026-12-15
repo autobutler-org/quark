@@ -89,6 +89,14 @@ void main() {
             savePinnedApps: savePinnedApps,
           ),
         ),
+        GoRoute(
+          path: AppRoutes.feeds,
+          builder: (_, _) => page(
+            'feeds',
+            QuarkDrawerSection.feeds,
+            savePinnedApps: savePinnedApps,
+          ),
+        ),
       ],
     );
     await tester.pumpWidget(MaterialApp.router(routerConfig: router));
@@ -113,6 +121,7 @@ void main() {
       QuarkDrawerSection.docs,
       QuarkDrawerSection.sheets,
       QuarkDrawerSection.books,
+      QuarkDrawerSection.feeds,
       QuarkDrawerSection.chat,
       QuarkDrawerSection.admin,
       QuarkDrawerSection.vault,
@@ -247,6 +256,16 @@ void main() {
     expect(find.text('files page'), findsNothing);
   });
 
+  testWidgets('feeds row goes to /feeds', (tester) async {
+    await pumpDrawer(tester);
+
+    await tester.tap(find.byKey(const ValueKey('drawer_feeds')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('feeds page'), findsOneWidget);
+    expect(find.text('files page'), findsNothing);
+  });
+
   testWidgets('the current page closes the drawer and stays put', (
     tester,
   ) async {
@@ -315,6 +334,9 @@ void main() {
 
       expect(find.byKey(const ValueKey('drawer_group_apps')), findsOneWidget);
       expect(find.byKey(const ValueKey('drawer_chat')), findsOneWidget);
+      // Feeds requires an authenticated session without a separate AppId grant,
+      // so any account with at least one granted app keeps access (#3716).
+      expect(find.byKey(const ValueKey('drawer_feeds')), findsOneWidget);
       expect(find.byKey(const ValueKey('drawer_settings')), findsOneWidget);
 
       for (final hidden in [
@@ -411,6 +433,7 @@ void main() {
         QuarkDrawerSection.sheets,
         QuarkDrawerSection.slides,
         QuarkDrawerSection.books,
+        QuarkDrawerSection.feeds,
         QuarkDrawerSection.vault,
       ]);
     });
@@ -461,6 +484,7 @@ void main() {
         ]);
         expect(partial.moreApps, const [
           QuarkDrawerSection.videos,
+          QuarkDrawerSection.feeds,
           QuarkDrawerSection.chat,
         ]);
 
@@ -472,6 +496,7 @@ void main() {
         expect(allRevoked.apps, const [
           QuarkDrawerSection.photos,
           QuarkDrawerSection.videos,
+          QuarkDrawerSection.feeds,
           QuarkDrawerSection.chat,
         ]);
         expect(allRevoked.moreApps, isEmpty);

@@ -197,4 +197,23 @@ func TestFeeds_ReadStarredSyncRoutes(t *testing.T) {
 	if !gotE2.Read {
 		t.Fatalf("e2 should be read: %+v", gotE2)
 	}
+
+	// Image proxy route requires authentication, enforces per-account isolation
+	// even for admins, and returns 404 for unknown image keys.
+	if err := database.Queries.InsertFeedEntryImage(ctx, db.InsertFeedEntryImageParams{
+		EntryID:     e1ID,
+		ImageKey:    "imgKey1",
+		OriginalUrl: "https://203.0.113.5/photo.png",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if w := req(http.MethodGet, fmt.Sprintf("/api/v0/feeds/entries/%d/images/imgKey1", e1ID), "", ""); w.Code != http.StatusUnauthorized {
+		t.Fatalf("unauth GET entry image = %d, want 401", w.Code)
+	}
+	if w := req(http.MethodGet, fmt.Sprintf("/api/v0/feeds/entries/%d/images/imgKey1", e1ID), admin.SessionToken, ""); w.Code != http.StatusNotFound {
+		t.Fatalf("admin GET member entry image = %d, want 404", w.Code)
+	}
+	if w := req(http.MethodGet, fmt.Sprintf("/api/v0/feeds/entries/%d/images/missing", e1ID), member.SessionToken, ""); w.Code != http.StatusNotFound {
+		t.Fatalf("member GET missing entry image = %d, want 404", w.Code)
+	}
 }
