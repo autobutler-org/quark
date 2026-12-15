@@ -1,8 +1,9 @@
 import 'package:quark/models/auto_add_rule.dart';
 import 'package:quark/models/collection_rules.dart';
 
-/// A photo album as the Quark returns it, including the system albums (Favorites and the inbox) that users cannot
-/// rename or delete, and rule-based collections (#3570), whose [rules] choose their photos. An ordinary album can
+/// A photo album as the Quark returns it, including the system album (Favorites) that users cannot rename or delete,
+/// and rule-based collections (#3570), whose [rules] choose their photos. One collection, To-Do (#978), is also the
+/// Quark's: it cannot be renamed, moved, deleted or converted. An ordinary album can
 /// also fill itself by an [autoAdd] rule (#3568), on top of the photos picked into it by hand.
 class PhotoAlbum {
   final int id;
@@ -44,6 +45,12 @@ class PhotoAlbum {
   });
 
   bool get isFavorites => smartType == 'favorites';
+
+  /// Whether this is the To-Do collection (#978): the photos that arrived on
+  /// their own, by a phone backing up or a Google Photos import, waiting to
+  /// be looked at. The account changes how long they stay and takes photos
+  /// out, but cannot rename, move, delete or convert it.
+  bool get isToDo => smartType == 'todo';
 
   /// Whether rules choose this album's photos (#3570). A collection is the
   /// account's to rename, edit and delete, but takes no photo by hand.

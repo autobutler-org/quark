@@ -17,6 +17,7 @@ export 'src/albums/auto_add_log_list.dart';
 export 'src/albums/auto_add_rule_form.dart';
 export 'src/albums/collection_exclusion_list.dart';
 export 'src/albums/collection_rules_form.dart';
+export 'src/albums/review_window_picker.dart';
 export 'src/albums/sub_album_strip.dart';
 export 'src/api_explorer/api_endpoint_details.dart';
 export 'src/api_explorer/api_endpoint_list.dart';

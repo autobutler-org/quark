@@ -20,7 +20,10 @@ import 'album_tree_tile.dart';
 /// expand a branch, or open a context menu of its own. System albums get
 /// their own glyph (a star for favorites) and no menu, since the server
 /// maintains them rather than the user. A rule-based collection gets a
-/// filter glyph and keeps its menu, since its rules are the user's.
+/// filter glyph and keeps its menu, since its rules are the user's. The To-Do
+/// collection ([AlbumItem.isInbox]) gets an inbox glyph and its count, and
+/// sits with the system albums at the top; it keeps its menu, which the
+/// caller fills with what To-Do allows.
 ///
 /// Give it [onCreateCollection] and the create button opens a menu choosing
 /// an album or a collection.
@@ -36,7 +39,7 @@ import 'album_tree_tile.dart';
 /// go back to.
 ///
 /// Give it [smartAlbums] and [onSmartAlbumSelected] and a row for each sits
-/// under the system albums (Favorites and the inbox), above the user's own:
+/// under the system albums (Favorites and To-Do), above the user's own:
 /// "Recently added", "Recently deleted" (#4180). They are views, not albums,
 /// so they have no menu, and they stay visible while the albums load, fail
 /// or turn out to be empty, under "All photos". [smartAlbumCounts] puts a
@@ -220,8 +223,9 @@ class AlbumSidebar extends StatelessWidget {
             onTap: () => onSmartAlbumSelected(smart),
           ),
     ];
-    // The smart rows sit right under the system albums, which lead the list.
-    final systemCount = albums.takeWhile((a) => a.isSystem).length;
+    // The smart rows sit right under the system albums and To-Do, which lead
+    // the list.
+    final systemCount = albums.takeWhile((a) => a.isSystem || a.isInbox).length;
     final hint = TextStyle(
       fontSize: 13,
       color: colorScheme.onSurface.withValues(alpha: 0.4),
@@ -276,7 +280,9 @@ class AlbumSidebar extends StatelessWidget {
           onToggleExpanded: onToggleExpanded,
           onMenu: album.isSystem ? null : onAlbumMenu,
           coverBuilder: coverBuilder,
-          systemIcon: album.isCollection
+          systemIcon: album.isInbox
+              ? QuarkIcons.pending_actions_outlined
+              : album.isCollection
               ? QuarkIcons.filter_active
               : album.isSystem
               ? (album.isFavorites

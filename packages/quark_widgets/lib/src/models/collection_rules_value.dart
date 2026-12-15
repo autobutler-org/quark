@@ -256,6 +256,7 @@ class CollectionRulesValue {
     this.namePatterns = const [],
     this.tagIds = const [],
     this.dimensions = const CollectionDimensions(),
+    this.reviewDays,
   });
 
   /// Whether one rule is enough; otherwise every rule has to match.
@@ -293,6 +294,11 @@ class CollectionRulesValue {
   /// The size and shape a photo has to have; empty for no such rule.
   final CollectionDimensions dimensions;
 
+  /// How many days a photo that arrived on its own, by a phone backing up or
+  /// a Google Photos import, matches after it arrived: `0` for no limit, or
+  /// null for no such rule. A To-Do collection is this rule.
+  final int? reviewDays;
+
   /// Whether no rule is set, which a collection cannot be saved with.
   bool get isEmpty =>
       from == null &&
@@ -303,10 +309,12 @@ class CollectionRulesValue {
       fileTypes.isEmpty &&
       namePatterns.isEmpty &&
       tagIds.isEmpty &&
-      dimensions.isEmpty;
+      dimensions.isEmpty &&
+      reviewDays == null;
 
-  /// A copy with the fields given changed. [from] and [to] are changed by
-  /// [withFrom] and [withTo], since null is a value for them.
+  /// A copy with the fields given changed. [from], [to] and [reviewDays] are
+  /// changed by [withFrom], [withTo] and [withReviewDays], since null is a
+  /// value for them.
   CollectionRulesValue copyWith({
     bool? matchAny,
     CollectionDateField? dateField,
@@ -329,28 +337,40 @@ class CollectionRulesValue {
     namePatterns: namePatterns ?? this.namePatterns,
     tagIds: tagIds ?? this.tagIds,
     dimensions: dimensions ?? this.dimensions,
+    reviewDays: reviewDays,
   );
 
   /// A copy starting its range on [day], or open at the start for null.
-  CollectionRulesValue withFrom(DateTime? day) => _withRange(from: day, to: to);
+  CollectionRulesValue withFrom(DateTime? day) =>
+      _with(from: day, to: to, reviewDays: reviewDays);
 
   /// A copy ending its range on [day], or open at the end for null.
-  CollectionRulesValue withTo(DateTime? day) => _withRange(from: from, to: day);
+  CollectionRulesValue withTo(DateTime? day) =>
+      _with(from: from, to: day, reviewDays: reviewDays);
 
-  CollectionRulesValue _withRange({DateTime? from, DateTime? to}) =>
-      CollectionRulesValue(
-        matchAny: matchAny,
-        dateField: dateField,
-        from: from,
-        to: to,
-        folders: folders,
-        folderNames: folderNames,
-        favoritesOnly: favoritesOnly,
-        fileTypes: fileTypes,
-        namePatterns: namePatterns,
-        tagIds: tagIds,
-        dimensions: dimensions,
-      );
+  /// A copy keeping photos that arrived on their own for [days], `0` for no
+  /// limit, or with no such rule for null.
+  CollectionRulesValue withReviewDays(int? days) =>
+      _with(from: from, to: to, reviewDays: days);
+
+  CollectionRulesValue _with({
+    required DateTime? from,
+    required DateTime? to,
+    required int? reviewDays,
+  }) => CollectionRulesValue(
+    matchAny: matchAny,
+    dateField: dateField,
+    from: from,
+    to: to,
+    folders: folders,
+    folderNames: folderNames,
+    favoritesOnly: favoritesOnly,
+    fileTypes: fileTypes,
+    namePatterns: namePatterns,
+    tagIds: tagIds,
+    dimensions: dimensions,
+    reviewDays: reviewDays,
+  );
 
   @override
   bool operator ==(Object other) =>
@@ -365,7 +385,8 @@ class CollectionRulesValue {
       listEquals(other.fileTypes, fileTypes) &&
       listEquals(other.namePatterns, namePatterns) &&
       listEquals(other.tagIds, tagIds) &&
-      other.dimensions == dimensions;
+      other.dimensions == dimensions &&
+      other.reviewDays == reviewDays;
 
   @override
   int get hashCode => Object.hash(
@@ -380,5 +401,6 @@ class CollectionRulesValue {
     Object.hashAll(namePatterns),
     Object.hashAll(tagIds),
     dimensions,
+    reviewDays,
   );
 }

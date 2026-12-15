@@ -365,6 +365,37 @@ void main() {
     expect(find.byKey(const ValueKey('collection_tags')), findsNothing);
   });
 
+  testWidgets('the arrival window is a rule of its own', (tester) async {
+    final changes = <CollectionRulesValue>[];
+    await pumpAt(
+      tester,
+      _Host(initial: const CollectionRulesValue(), changes: changes),
+    );
+    final off = find.byKey(const ValueKey('review_window_off'));
+    await tester.ensureVisible(off);
+    expect(tester.widget<ChoiceChip>(off).selected, isTrue);
+
+    final twoWeeks = find.byKey(const ValueKey('review_window_14'));
+    await tester.ensureVisible(twoWeeks);
+    await tester.tap(twoWeeks);
+    await tester.pump();
+    expect(changes.last.reviewDays, 14);
+    expect(changes.last.isEmpty, isFalse);
+
+    await tester.tap(off);
+    await tester.pump();
+    expect(changes.last.reviewDays, isNull);
+    expect(changes.last.isEmpty, isTrue);
+  });
+
+  test('an arrival window survives the other edits', () {
+    final rules = const CollectionRulesValue(
+      reviewDays: 30,
+    ).copyWith(favoritesOnly: true).withFrom(DateTime(2024)).withTo(null);
+    expect(rules.reviewDays, 30);
+    expect(rules.withReviewDays(0).reviewDays, 0);
+  });
+
   testWidgets('leaves Add folder out without onAddFolder', (tester) async {
     await pumpAt(
       tester,

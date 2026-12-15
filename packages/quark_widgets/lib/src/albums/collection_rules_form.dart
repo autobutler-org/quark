@@ -8,13 +8,15 @@ import '../theme/quark_tokens.dart';
 import 'collection_rules_form/collection_day_button.dart';
 import 'collection_rules_form/collection_dimensions_fields.dart';
 import 'collection_rules_form/collection_list_field.dart';
+import 'review_window_picker.dart';
 
 /// The rules of a rule-based collection, as a form: whether a photo has to
 /// pass every rule or any one, a date range over the date taken or added,
 /// folders, folder names, favorites only, the account's own tags, file types,
-/// file-name patterns, and a size and shape. Every rule is plain: it reads
-/// the file's name, type, place, dates, size and the tags a person typed on
-/// it, never what the picture shows.
+/// file-name patterns, a size and shape, and how long a photo that arrived on
+/// its own (a phone backing up, a Google Photos import) stays. Every rule is
+/// plain: it reads the file's name, type, place, dates, size, how it arrived
+/// and the tags a person typed on it, never what the picture shows.
 ///
 /// It edits nothing itself. Every change comes back through [onChanged] as a
 /// new [CollectionRulesValue], and the caller hands the next one in. Adding a
@@ -34,7 +36,8 @@ import 'collection_rules_form/collection_list_field.dart';
 /// `collection_file_types`, `collection_name_patterns`, and
 /// `collection_dimensions_min_width`, `_max_width`, `_min_height`,
 /// `_max_height` and `collection_dimensions_shape_<slug>` (with `any` and
-/// `custom`) on the size and shape rule.
+/// `custom`) on the size and shape rule, and `review_window_<days>` and
+/// `review_window_off` from [ReviewWindowPicker] on the arrival rule.
 ///
 /// ```dart
 /// CollectionRulesForm(
@@ -235,6 +238,20 @@ class CollectionRulesForm extends StatelessWidget {
           value: value.dimensions,
           onChanged: (dimensions) =>
               onChanged(value.copyWith(dimensions: dimensions)),
+        ),
+        gap,
+        Text('Arrived on their own', style: heading),
+        SizedBox(height: tokens.spacingXs),
+        Text(
+          'Photos your phone backed up or a Google Photos import brought in, '
+          'for this long after they arrived',
+          style: TextStyle(color: tokens.mutedForeground),
+        ),
+        SizedBox(height: tokens.spacingSm),
+        ReviewWindowPicker(
+          days: value.reviewDays,
+          allowOff: true,
+          onChanged: (days) => onChanged(value.withReviewDays(days)),
         ),
         if (error != null) ...[
           gap,

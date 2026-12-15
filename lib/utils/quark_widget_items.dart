@@ -27,6 +27,7 @@ extension PhotoAlbumToItem on PhotoAlbum {
     isSystem: isSystemAlbum,
     isFavorites: isFavorites,
     isCollection: isCollection,
+    isInbox: isToDo,
     // Only an album the account arranges shows a cover; Favorites, the inbox
     // and a collection keep their glyphs (#4194).
     coverId: switch (cover) {
@@ -83,6 +84,7 @@ extension CollectionRulesToValue on CollectionRules {
         aspectTolerance: d.aspectTolerance,
       ),
     },
+    reviewDays: reviewDays,
   );
 }
 
@@ -116,6 +118,7 @@ extension CollectionValueToRules on CollectionRulesValue {
             aspect: dimensions.aspect,
             aspectTolerance: dimensions.aspectTolerance,
           ),
+    reviewDays: reviewDays,
   );
 }
 

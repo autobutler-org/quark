@@ -81,6 +81,7 @@ import 'package:quark/widgets/photos/photos_empty_state.dart';
 import 'package:quark/widgets/photos/export/photo_export_sheet.dart';
 import 'package:quark/widgets/photos/photos_search_bar.dart';
 import 'package:quark/widgets/photos/remove_from_album_dialog.dart';
+import 'package:quark/widgets/photos/review_window_dialog.dart';
 import 'package:quark/widgets/photos/save_to_phone/save_to_phone_dialog.dart';
 import 'package:quark/widgets/upload_drop_zone.dart';
 import 'package:quark_icons/quark_icons.dart';
@@ -1602,6 +1603,28 @@ class PhotosPageState extends State<PhotosPage>
 
   /// Pins the photos the collection [album] holds now as a normal album,
   /// after asking.
+  /// Chooses how long photos stay in To-Do (#978), and saves it as the
+  /// collection's arrival rule.
+  Future<void> _editReviewWindow(AlbumItem album) async {
+    final rules = _controller.albumById(album.id)?.rules;
+    if (rules == null) return;
+    final days = await ReviewWindowDialog.show(
+      context,
+      days: rules.reviewDays ?? 0,
+    );
+    if (days == null || !mounted) return;
+    try {
+      await _controller.setCollectionRules(
+        album.id,
+        rules.toValue().withReviewDays(days).toRules(),
+      );
+    } catch (e) {
+      if (mounted) {
+        showMessage(context, Errors.collection(e, 'save how long photos stay'));
+      }
+    }
+  }
+
   Future<void> _convertCollection(AlbumItem album) async {
     if (!await ConvertCollectionDialog.show(context, name: album.name) ||
         !mounted) {
@@ -1705,14 +1728,18 @@ class PhotosPageState extends State<PhotosPage>
   void _showAlbumActions(AlbumItem album, Offset position) {
     // A collection holds no albums and picks its own photos, so it trades
     // the sub-album and export entries for its rules and converting (#3570).
+    // To-Do (#978) is the Quark's: no rename, delete or convert, and its one
+    // setting, how long photos stay, gets an entry of its own.
     final collection = album.isCollection && !_demo;
+    final toDo = album.isInbox;
     AlbumActionsMenu(
-      onRename: () => _renameAlbum(album),
+      onRename: toDo ? null : () => _renameAlbum(album),
+      onReviewWindow: toDo && !_demo ? () => _editReviewWindow(album) : null,
       onCreateSubAlbum: album.isCollection
           ? null
           : () => _createAlbum(parentId: album.id),
       onEditRules: collection ? () => _editCollection(album) : null,
-      onConvert: collection ? () => _convertCollection(album) : null,
+      onConvert: collection && !toDo ? () => _convertCollection(album) : null,
       onAutoAdd: album.isCollection || _demo ? null : () => _editAutoAdd(album),
       onExport: album.isCollection
           ? null
@@ -1720,7 +1747,7 @@ class PhotosPageState extends State<PhotosPage>
       onRestoreToPhone: _demo || !SaveToPhoneController.isAvailable
           ? null
           : () => _restoreAlbumToPhone(album),
-      onDelete: () => _deleteAlbum(album),
+      onDelete: toDo ? null : () => _deleteAlbum(album),
       // The web leaves caching to the browser, and Demo mode's albums are
       // not on a Quark.
       onKeepOnPhone: kIsWeb || _demo ? null : () => _toggleKeepOnPhone(album),
