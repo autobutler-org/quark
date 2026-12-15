@@ -8,6 +8,7 @@ import (
 
 	"github.com/autobutler-org/quark/internal/chat"
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/internal/feeds"
 	"github.com/autobutler-org/quark/internal/photos"
 	"github.com/autobutler-org/quark/internal/server/middleware"
 	"github.com/autobutler-org/quark/internal/settings"
@@ -53,6 +54,7 @@ type Deps struct {
 	Database        *db.DatabaseSqlc
 	DownloadTokens  *downloadutil.TokenStore
 	EventBus        *eventbus.Bus
+	FeedSync        *feeds.SyncEngine
 	FileIndex       *indexutil.FileIndex
 	FileVersions    *versions.Store
 	HostnameSystem  system.HostnameSystem
@@ -135,6 +137,7 @@ func DefaultDeps() (*Deps, error) {
 	syncDevices()
 	deps.VFSRegistry = registry
 	deps.EventBus = eventbus.New()
+	deps.FeedSync = feeds.NewSyncEngine(feeds.DefaultSyncConfig(database, deps.EventBus))
 	deps.JobQueue = jobutil.NewQueue(jobutil.NewQueueParams{
 		Database: database,
 		EventBus: deps.EventBus,

@@ -60,6 +60,11 @@ var (
 	// ErrStoreFailed reports a failure while saving a subscription. It is
 	// what a database error becomes when its text would repeat a feed URL.
 	ErrStoreFailed = errors.New("could not save the feed")
+	// ErrFeedTooLarge reports a feed response exceeding the maximum byte cap.
+	ErrFeedTooLarge = errors.New("feed response exceeded size limit")
+	// ErrParseFailed reports a feed response whose body could not be parsed
+	// as RSS, Atom, RDF, or JSON Feed.
+	ErrParseFailed = errors.New("could not parse feed")
 )
 
 // Feed is one account's subscription, as the API serves it to that account.
@@ -74,8 +79,10 @@ type Feed struct {
 	ETag                string     `json:"etag"`
 	LastModified        string     `json:"lastModified"`
 	LastFetchedAt       *time.Time `json:"lastFetchedAt"`
+	NextFetchAt         *time.Time `json:"nextFetchAt"`
 	LastError           string     `json:"lastError"`
 	ConsecutiveFailures int64      `json:"consecutiveFailures"`
+	Failing             bool       `json:"failing"`
 	CreatedAt           time.Time  `json:"createdAt"`
 	UpdatedAt           time.Time  `json:"updatedAt"`
 }
@@ -328,6 +335,11 @@ func fromRow(row db.Feed) Feed {
 		t := row.LastFetchedAt.Time.UTC()
 		fetched = &t
 	}
+	var nextFetch *time.Time
+	if row.NextFetchAt.Valid {
+		t := row.NextFetchAt.Time.UTC()
+		nextFetch = &t
+	}
 	return Feed{
 		ID:                  row.ID,
 		URL:                 row.Url,
@@ -339,8 +351,10 @@ func fromRow(row db.Feed) Feed {
 		ETag:                row.Etag,
 		LastModified:        row.LastModified,
 		LastFetchedAt:       fetched,
+		NextFetchAt:         nextFetch,
 		LastError:           row.LastError,
 		ConsecutiveFailures: row.ConsecutiveFailures,
+		Failing:             row.Failing,
 		CreatedAt:           row.CreatedAt.UTC(),
 		UpdatedAt:           row.UpdatedAt.UTC(),
 	}

@@ -30,6 +30,7 @@ import (
 
 	"github.com/autobutler-org/quark/internal/admin"
 	"github.com/autobutler-org/quark/internal/chat"
+	"github.com/autobutler-org/quark/internal/feeds"
 	"github.com/autobutler-org/quark/internal/photos"
 	"github.com/autobutler-org/quark/internal/settings"
 	"github.com/autobutler-org/quark/internal/system"
@@ -415,6 +416,33 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 	if sessions := deps.UploadSessions; sessions != nil {
 		sessions.StartSweeper(ctx, files.DefaultSweepInterval)
 	}
+
+	// Poll due feed subscriptions every 5 minutes (#3715). Each feed enforces
+	// its own poll interval, Cache-Control: max-age floor, jitter, and
+	// exponential backoff via next_fetch_at.
+	rt.goLoop(func() {
+		syncDue := func() {
+			if deps.Database == nil {
+				return
+			}
+			engine := deps.FeedSync
+			if engine == nil {
+				engine = feeds.NewSyncEngine(feeds.DefaultSyncConfig(deps.Database, deps.EventBus))
+			}
+			taskCtx, taskCancel := context.WithTimeout(ctx, 10*time.Minute)
+			defer taskCancel()
+			res, err := engine.SyncDue(taskCtx)
+			if err != nil && ctx.Err() == nil {
+				log.Printf("[feeds] scheduled sync failed: %v", err)
+				return
+			}
+			if res.FeedsPolled > 0 {
+				log.Printf("[feeds] synced %d feed(s): %d new, %d not modified, %d failed",
+					res.FeedsPolled, res.NewEntries, res.NotModified, res.Failures)
+			}
+		}
+		runPeriodically(ctx, deps.Database.Queries, "feed-sync", 5*time.Minute, syncDue)
+	})
 
 	return rt, nil
 }

@@ -13,8 +13,9 @@ import (
 
 // Deps holds the dependencies used by the feeds router.
 type Deps struct {
-	Database *db.DatabaseSqlc
-	EventBus *eventbus.Bus
+	Database   *db.DatabaseSqlc
+	EventBus   *eventbus.Bus
+	SyncEngine *SyncEngine
 }
 
 // NewRouter returns the router for /api/v0/feeds.
@@ -74,6 +75,23 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response:        Feed{},
 		Errors:          []int{400, 401, 404, 413, 500},
 	},
+	"POST /feeds/sync": {
+		Summary:     "Sync the caller's feed subscriptions",
+		Description: "Polls all subscriptions owned by the caller immediately, honoring conditional GET and backoff rules. Never polls another account's feeds. Publishes feed_synced with IDs and counts.",
+		Tags:        []string{"feeds"},
+		Response:    SyncSummary{},
+		Errors:      []int{401, 500},
+	},
+	"POST /feeds/{id}/sync": {
+		Summary:     "Sync one feed subscription",
+		Description: "Polls one of the caller's subscriptions immediately. Another account's id, or one that names nothing, is a 404, for an admin too. Publishes feed_synced with IDs and counts.",
+		Tags:        []string{"feeds"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Subscription id"},
+		},
+		Response: FeedSyncSummary{},
+		Errors:   []int{401, 404, 500},
+	},
 }
 
 type router struct {
@@ -84,9 +102,11 @@ func (r *router) Routes() []*serverutil.Route {
 	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("POST", "/feeds", r.addFeed),
 		serverutil.ApiRoute("GET", "/feeds", r.listFeeds),
+		serverutil.ApiRoute("POST", "/feeds/sync", r.syncUserFeeds),
 		serverutil.ApiRoute("GET", "/feeds/:id", r.getFeed),
 		serverutil.ApiRoute("PATCH", "/feeds/:id", r.updateFeed),
 		serverutil.ApiRoute("DELETE", "/feeds/:id", r.deleteFeed),
+		serverutil.ApiRoute("POST", "/feeds/:id/sync", r.syncFeed),
 	}, routeOps)
 }
 
@@ -290,4 +310,45 @@ func (r *router) updateFeed(c *gin.Context) *serverutil.Response {
 	}
 	r.publish(principal.UserID, result.ID)
 	return serverutil.Ok().WithData(result)
+}
+
+func (r *router) syncEngine() *SyncEngine {
+	if r.deps.SyncEngine != nil {
+		return r.deps.SyncEngine
+	}
+	return NewSyncEngine(DefaultSyncConfig(r.deps.Database, r.deps.EventBus))
+}
+
+func (r *router) syncUserFeeds(c *gin.Context) *serverutil.Response {
+	if failed := apiutil.RequireDatabase(r.deps.Database); failed != nil {
+		return failed
+	}
+	principal, failed := apiutil.Principal(c)
+	if failed != nil {
+		return failed
+	}
+	summary, err := r.syncEngine().SyncUserFeeds(c.Request.Context(), principal.UserID)
+	if err != nil {
+		return feedError(err)
+	}
+	return serverutil.Ok().WithData(summary)
+}
+
+func (r *router) syncFeed(c *gin.Context) *serverutil.Response {
+	if failed := apiutil.RequireDatabase(r.deps.Database); failed != nil {
+		return failed
+	}
+	principal, failed := apiutil.Principal(c)
+	if failed != nil {
+		return failed
+	}
+	id, failed := feedID(c)
+	if failed != nil {
+		return failed
+	}
+	summary, err := r.syncEngine().SyncFeed(c.Request.Context(), principal.UserID, id)
+	if err != nil {
+		return feedError(err)
+	}
+	return serverutil.Ok().WithData(summary)
 }

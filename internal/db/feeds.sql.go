@@ -7,6 +7,8 @@ package db
 
 import (
 	"context"
+	"database/sql"
+	"time"
 )
 
 const createFeed = `-- name: CreateFeed :one
@@ -22,7 +24,7 @@ INSERT INTO feeds (
     $1, $2, $3, $4, $5, $6, $7
 )
 RETURNING
-    id, user_id, url, title, name, site_link, icon, folder, etag, last_modified, last_fetched_at, last_error, consecutive_failures, created_at, updated_at
+    id, user_id, url, title, name, site_link, icon, folder, etag, last_modified, last_fetched_at, last_error, consecutive_failures, created_at, updated_at, next_fetch_at, failing
 `
 
 type CreateFeedParams struct {
@@ -64,6 +66,8 @@ func (q *Queries) CreateFeed(ctx context.Context, arg CreateFeedParams) (Feed, e
 		&i.ConsecutiveFailures,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.NextFetchAt,
+		&i.Failing,
 	)
 	return i, err
 }
@@ -90,9 +94,45 @@ func (q *Queries) DeleteFeed(ctx context.Context, arg DeleteFeedParams) (int64, 
 	return result.RowsAffected()
 }
 
+const findFeedEntryByGuidOrHash = `-- name: FindFeedEntryByGuidOrHash :one
+SELECT
+    id
+FROM
+    feed_entries
+WHERE
+    feed_id = $1
+    AND (
+        guid = $2
+        OR (
+            content_hash <> ''
+            AND content_hash = $3
+        )
+    )
+ORDER BY
+    id ASC
+LIMIT
+    1
+`
+
+type FindFeedEntryByGuidOrHashParams struct {
+	FeedID      int64
+	Guid        string
+	ContentHash string
+}
+
+// FindFeedEntryByGuidOrHash checks whether a feed already has an entry with
+// the given GUID or non-empty content_hash so regenerated GUIDs do not insert
+// duplicates.
+func (q *Queries) FindFeedEntryByGuidOrHash(ctx context.Context, arg FindFeedEntryByGuidOrHashParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, findFeedEntryByGuidOrHash, arg.FeedID, arg.Guid, arg.ContentHash)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getFeed = `-- name: GetFeed :one
 SELECT
-    id, user_id, url, title, name, site_link, icon, folder, etag, last_modified, last_fetched_at, last_error, consecutive_failures, created_at, updated_at
+    id, user_id, url, title, name, site_link, icon, folder, etag, last_modified, last_fetched_at, last_error, consecutive_failures, created_at, updated_at, next_fetch_at, failing
 FROM
     feeds
 WHERE
@@ -126,14 +166,243 @@ func (q *Queries) GetFeed(ctx context.Context, arg GetFeedParams) (Feed, error) 
 		&i.ConsecutiveFailures,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.NextFetchAt,
+		&i.Failing,
 	)
 	return i, err
+}
+
+const insertFeedEntryIfAbsent = `-- name: InsertFeedEntryIfAbsent :one
+INSERT INTO feed_entries (
+    feed_id,
+    guid,
+    url,
+    title,
+    author,
+    published_at,
+    fetched_at,
+    content,
+    content_hash
+) VALUES (
+    $1,
+    $2,
+    $3,
+    $4,
+    $5,
+    $6,
+    $7,
+    $8,
+    $9
+)
+ON CONFLICT (feed_id, guid) DO NOTHING
+RETURNING
+    id
+`
+
+type InsertFeedEntryIfAbsentParams struct {
+	FeedID      int64
+	Guid        string
+	Url         string
+	Title       string
+	Author      string
+	PublishedAt sql.NullTime
+	FetchedAt   time.Time
+	Content     string
+	ContentHash string
+}
+
+// InsertFeedEntryIfAbsent stores a new entry when (feed_id, guid) is not yet
+// present, returning the inserted id or sql.ErrNoRows on conflict.
+func (q *Queries) InsertFeedEntryIfAbsent(ctx context.Context, arg InsertFeedEntryIfAbsentParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, insertFeedEntryIfAbsent,
+		arg.FeedID,
+		arg.Guid,
+		arg.Url,
+		arg.Title,
+		arg.Author,
+		arg.PublishedAt,
+		arg.FetchedAt,
+		arg.Content,
+		arg.ContentHash,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertFeedEntryImage = `-- name: InsertFeedEntryImage :exec
+INSERT INTO feed_entry_images (
+    entry_id,
+    image_key,
+    original_url
+) VALUES (
+    $1,
+    $2,
+    $3
+)
+ON CONFLICT (entry_id, image_key) DO NOTHING
+`
+
+type InsertFeedEntryImageParams struct {
+	EntryID     int64
+	ImageKey    string
+	OriginalUrl string
+}
+
+// InsertFeedEntryImage records a rewritten remote image URL under an entry's
+// deterministic proxy key.
+func (q *Queries) InsertFeedEntryImage(ctx context.Context, arg InsertFeedEntryImageParams) error {
+	_, err := q.db.ExecContext(ctx, insertFeedEntryImage, arg.EntryID, arg.ImageKey, arg.OriginalUrl)
+	return err
+}
+
+const listDueFeeds = `-- name: ListDueFeeds :many
+SELECT
+    id, user_id, url, title, name, site_link, icon, folder, etag, last_modified, last_fetched_at, last_error, consecutive_failures, created_at, updated_at, next_fetch_at, failing
+FROM
+    feeds
+WHERE
+    next_fetch_at IS NULL
+    OR next_fetch_at <= CAST($1 AS TIMESTAMPTZ)
+ORDER BY
+    next_fetch_at ASC NULLS FIRST,
+    id ASC
+`
+
+// ListDueFeeds returns subscriptions that have never been scheduled or whose
+// next_fetch_at is at or before now, oldest due first.
+func (q *Queries) ListDueFeeds(ctx context.Context, now time.Time) ([]Feed, error) {
+	rows, err := q.db.QueryContext(ctx, listDueFeeds, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Feed
+	for rows.Next() {
+		var i Feed
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Url,
+			&i.Title,
+			&i.Name,
+			&i.SiteLink,
+			&i.Icon,
+			&i.Folder,
+			&i.Etag,
+			&i.LastModified,
+			&i.LastFetchedAt,
+			&i.LastError,
+			&i.ConsecutiveFailures,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.NextFetchAt,
+			&i.Failing,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFeedEntries = `-- name: ListFeedEntries :many
+SELECT
+    id, feed_id, guid, url, title, author, published_at, fetched_at, content, content_hash
+FROM
+    feed_entries
+WHERE
+    feed_id = $1
+ORDER BY
+    COALESCE(published_at, fetched_at) DESC,
+    id DESC
+`
+
+// ListFeedEntries returns stored entries for a feed newest-first.
+func (q *Queries) ListFeedEntries(ctx context.Context, feedID int64) ([]FeedEntry, error) {
+	rows, err := q.db.QueryContext(ctx, listFeedEntries, feedID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FeedEntry
+	for rows.Next() {
+		var i FeedEntry
+		if err := rows.Scan(
+			&i.ID,
+			&i.FeedID,
+			&i.Guid,
+			&i.Url,
+			&i.Title,
+			&i.Author,
+			&i.PublishedAt,
+			&i.FetchedAt,
+			&i.Content,
+			&i.ContentHash,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFeedEntryImages = `-- name: ListFeedEntryImages :many
+SELECT
+    id, entry_id, image_key, original_url
+FROM
+    feed_entry_images
+WHERE
+    entry_id = $1
+ORDER BY
+    id ASC
+`
+
+// ListFeedEntryImages returns proxy image mappings recorded for an entry.
+func (q *Queries) ListFeedEntryImages(ctx context.Context, entryID int64) ([]FeedEntryImage, error) {
+	rows, err := q.db.QueryContext(ctx, listFeedEntryImages, entryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FeedEntryImage
+	for rows.Next() {
+		var i FeedEntryImage
+		if err := rows.Scan(
+			&i.ID,
+			&i.EntryID,
+			&i.ImageKey,
+			&i.OriginalUrl,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listFeeds = `-- name: ListFeeds :many
 
 SELECT
-    id, user_id, url, title, name, site_link, icon, folder, etag, last_modified, last_fetched_at, last_error, consecutive_failures, created_at, updated_at
+    id, user_id, url, title, name, site_link, icon, folder, etag, last_modified, last_fetched_at, last_error, consecutive_failures, created_at, updated_at, next_fetch_at, failing
 FROM
     feeds
 WHERE
@@ -173,6 +442,8 @@ func (q *Queries) ListFeeds(ctx context.Context, userID int64) ([]Feed, error) {
 			&i.ConsecutiveFailures,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.NextFetchAt,
+			&i.Failing,
 		); err != nil {
 			return nil, err
 		}
@@ -187,17 +458,213 @@ func (q *Queries) ListFeeds(ctx context.Context, userID int64) ([]Feed, error) {
 	return items, nil
 }
 
+const pruneFeedEntriesByAge = `-- name: PruneFeedEntriesByAge :execrows
+DELETE FROM feed_entries
+WHERE
+    feed_id = $1
+    AND COALESCE(published_at, fetched_at) < CAST($2 AS TIMESTAMPTZ)
+    AND NOT EXISTS (
+        SELECT
+            1
+        FROM
+            feed_entry_states AS s
+        WHERE
+            s.entry_id = feed_entries.id
+            AND s.starred = TRUE
+    )
+`
+
+type PruneFeedEntriesByAgeParams struct {
+	FeedID int64
+	Cutoff time.Time
+}
+
+// PruneFeedEntriesByAge deletes entries older than cutoff for a feed while
+// exempting entries starred by any account.
+func (q *Queries) PruneFeedEntriesByAge(ctx context.Context, arg PruneFeedEntriesByAgeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, pruneFeedEntriesByAge, arg.FeedID, arg.Cutoff)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const pruneFeedEntriesByCap = `-- name: PruneFeedEntriesByCap :execrows
+DELETE FROM feed_entries
+WHERE
+    id IN (
+        SELECT
+            fe.id
+        FROM
+            feed_entries AS fe
+        WHERE
+            fe.feed_id = $1
+            AND NOT EXISTS (
+                SELECT
+                    1
+                FROM
+                    feed_entry_states AS s
+                WHERE
+                    s.entry_id = fe.id
+                    AND s.starred = TRUE
+            )
+        ORDER BY
+            COALESCE(fe.published_at, fe.fetched_at) DESC,
+            fe.id DESC
+        OFFSET
+            CAST($2 AS BIGINT)
+    )
+`
+
+type PruneFeedEntriesByCapParams struct {
+	FeedID     int64
+	MaxEntries int64
+}
+
+// PruneFeedEntriesByCap deletes unstarred entries beyond the newest
+// max_entries unstarred entries for a feed while exempting starred entries.
+func (q *Queries) PruneFeedEntriesByCap(ctx context.Context, arg PruneFeedEntriesByCapParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, pruneFeedEntriesByCap, arg.FeedID, arg.MaxEntries)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const recordFeedSyncFailure = `-- name: RecordFeedSyncFailure :one
+UPDATE feeds
+SET
+    last_error = $1,
+    consecutive_failures = $2,
+    failing = $3,
+    next_fetch_at = CAST($4 AS TIMESTAMPTZ),
+    updated_at = CURRENT_TIMESTAMP
+WHERE
+    id = $5
+RETURNING
+    id, user_id, url, title, name, site_link, icon, folder, etag, last_modified, last_fetched_at, last_error, consecutive_failures, created_at, updated_at, next_fetch_at, failing
+`
+
+type RecordFeedSyncFailureParams struct {
+	LastError           string
+	ConsecutiveFailures int64
+	Failing             bool
+	NextFetchAt         time.Time
+	ID                  int64
+}
+
+// RecordFeedSyncFailure records a sync error, increments failure count, marks
+// failing once past threshold, and sets the next backoff attempt while keeping
+// prior conditional-GET validators intact.
+func (q *Queries) RecordFeedSyncFailure(ctx context.Context, arg RecordFeedSyncFailureParams) (Feed, error) {
+	row := q.db.QueryRowContext(ctx, recordFeedSyncFailure,
+		arg.LastError,
+		arg.ConsecutiveFailures,
+		arg.Failing,
+		arg.NextFetchAt,
+		arg.ID,
+	)
+	var i Feed
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Url,
+		&i.Title,
+		&i.Name,
+		&i.SiteLink,
+		&i.Icon,
+		&i.Folder,
+		&i.Etag,
+		&i.LastModified,
+		&i.LastFetchedAt,
+		&i.LastError,
+		&i.ConsecutiveFailures,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.NextFetchAt,
+		&i.Failing,
+	)
+	return i, err
+}
+
+const recordFeedSyncSuccess = `-- name: RecordFeedSyncSuccess :one
+UPDATE feeds
+SET
+    title = CASE WHEN title = '' THEN $1 ELSE title END,
+    site_link = CASE WHEN site_link = '' THEN $2 ELSE site_link END,
+    icon = CASE WHEN icon = '' THEN $3 ELSE icon END,
+    etag = $4,
+    last_modified = $5,
+    last_fetched_at = CAST($6 AS TIMESTAMPTZ),
+    next_fetch_at = CAST($7 AS TIMESTAMPTZ),
+    last_error = '',
+    consecutive_failures = 0,
+    failing = FALSE,
+    updated_at = CURRENT_TIMESTAMP
+WHERE
+    id = $8
+RETURNING
+    id, user_id, url, title, name, site_link, icon, folder, etag, last_modified, last_fetched_at, last_error, consecutive_failures, created_at, updated_at, next_fetch_at, failing
+`
+
+type RecordFeedSyncSuccessParams struct {
+	Title         string
+	SiteLink      string
+	Icon          string
+	Etag          string
+	LastModified  string
+	LastFetchedAt time.Time
+	NextFetchAt   time.Time
+	ID            int64
+}
+
+// RecordFeedSyncSuccess updates conditional-GET validators, timestamps, and
+// backfills empty publisher metadata after a 200 or 304 sync response.
+func (q *Queries) RecordFeedSyncSuccess(ctx context.Context, arg RecordFeedSyncSuccessParams) (Feed, error) {
+	row := q.db.QueryRowContext(ctx, recordFeedSyncSuccess,
+		arg.Title,
+		arg.SiteLink,
+		arg.Icon,
+		arg.Etag,
+		arg.LastModified,
+		arg.LastFetchedAt,
+		arg.NextFetchAt,
+		arg.ID,
+	)
+	var i Feed
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Url,
+		&i.Title,
+		&i.Name,
+		&i.SiteLink,
+		&i.Icon,
+		&i.Folder,
+		&i.Etag,
+		&i.LastModified,
+		&i.LastFetchedAt,
+		&i.LastError,
+		&i.ConsecutiveFailures,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.NextFetchAt,
+		&i.Failing,
+	)
+	return i, err
+}
+
 const updateFeed = `-- name: UpdateFeed :one
 UPDATE feeds
 SET
     name = $1,
     folder = $2,
-    updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
+    updated_at = CURRENT_TIMESTAMP
 WHERE
     id = $3
     AND user_id = $4
 RETURNING
-    id, user_id, url, title, name, site_link, icon, folder, etag, last_modified, last_fetched_at, last_error, consecutive_failures, created_at, updated_at
+    id, user_id, url, title, name, site_link, icon, folder, etag, last_modified, last_fetched_at, last_error, consecutive_failures, created_at, updated_at, next_fetch_at, failing
 `
 
 type UpdateFeedParams struct {
@@ -234,6 +701,38 @@ func (q *Queries) UpdateFeed(ctx context.Context, arg UpdateFeedParams) (Feed, e
 		&i.ConsecutiveFailures,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.NextFetchAt,
+		&i.Failing,
 	)
 	return i, err
+}
+
+const upsertFeedEntryStarred = `-- name: UpsertFeedEntryStarred :exec
+INSERT INTO feed_entry_states (
+    user_id,
+    entry_id,
+    starred,
+    updated_at
+) VALUES (
+    $1,
+    $2,
+    $3,
+    CURRENT_TIMESTAMP
+)
+ON CONFLICT (user_id, entry_id) DO UPDATE
+SET
+    starred = EXCLUDED.starred,
+    updated_at = CURRENT_TIMESTAMP
+`
+
+type UpsertFeedEntryStarredParams struct {
+	UserID  int64
+	EntryID int64
+	Starred bool
+}
+
+// UpsertFeedEntryStarred sets an account's starred flag on an entry.
+func (q *Queries) UpsertFeedEntryStarred(ctx context.Context, arg UpsertFeedEntryStarredParams) error {
+	_, err := q.db.ExecContext(ctx, upsertFeedEntryStarred, arg.UserID, arg.EntryID, arg.Starred)
+	return err
 }

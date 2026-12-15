@@ -221,6 +221,8 @@ type Feed struct {
 	ConsecutiveFailures int64
 	CreatedAt           time.Time
 	UpdatedAt           time.Time
+	NextFetchAt         sql.NullTime
+	Failing             bool
 }
 
 type FeedEntry struct {
@@ -234,6 +236,21 @@ type FeedEntry struct {
 	FetchedAt   time.Time
 	Content     string
 	ContentHash string
+}
+
+type FeedEntryImage struct {
+	ID          int64
+	EntryID     int64
+	ImageKey    string
+	OriginalUrl string
+}
+
+type FeedEntryState struct {
+	UserID    int64
+	EntryID   int64
+	ReadAt    sql.NullTime
+	Starred   bool
+	UpdatedAt time.Time
 }
 
 type FileContent struct {
