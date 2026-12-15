@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/file_browser_controller.dart';
 import 'package:quark/models/file_node.dart';
 import 'package:quark/models/takeout_import.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/file_browser/file_browser_view.dart';
 import 'package:quark/widgets/file_browser/file_browser_view/file_menu.dart';
@@ -30,6 +31,8 @@ void main() {
     started = [];
     outcomes = [];
   });
+
+  tearDown(AppSettings.instance.clearApps);
 
   Future<void> openMenu(
     WidgetTester tester,
@@ -110,4 +113,22 @@ void main() {
       expect(find.text('Import into Photos'), findsNothing);
     });
   }
+
+  testWidgets('is hidden without photos grant (#4119)', (tester) async {
+    AppSettings.instance.setApps([AppId.files]);
+    await openMenu(tester, _node('Downloads/takeout-20241201T101010Z-002.zip'));
+    expect(
+      find.byKey(const ValueKey('file_menu_importGooglePhotos')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('is shown with photos grant (#4119)', (tester) async {
+    AppSettings.instance.setApps([AppId.files, AppId.photos]);
+    await openMenu(tester, _node('Downloads/takeout-20241201T101010Z-002.zip'));
+    expect(
+      find.byKey(const ValueKey('file_menu_importGooglePhotos')),
+      findsOneWidget,
+    );
+  });
 }

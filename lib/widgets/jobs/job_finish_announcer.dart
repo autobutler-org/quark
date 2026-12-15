@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/jobs_controller.dart';
+import 'package:quark/router.dart';
+import 'package:quark/services/app_settings.dart';
 
 /// Shows a snack bar whenever [controller] announces a finished job, on
 /// whatever page is open. Sits at the root of the app for the whole session.
@@ -42,10 +44,14 @@ class _JobFinishAnnouncerState extends State<JobFinishAnnouncer> {
 
   void _show(JobAnnouncement announcement) {
     final route = announcement.route;
+    final requiredApps = route == null ? null : requiredAppsForRoute(route);
+    final canOpen =
+        route != null &&
+        (requiredApps == null || AppSettings.instance.hasAnyApp(requiredApps));
     widget.messengerKey.currentState?.showSnackBar(
       SnackBar(
         content: Text(announcement.message),
-        action: route == null
+        action: !canOpen
             ? null
             : SnackBarAction(
                 label: announcement.actionLabel ?? '',

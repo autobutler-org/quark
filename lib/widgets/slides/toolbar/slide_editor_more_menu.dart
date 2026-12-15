@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/slide_editor_controller.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/widgets/slides/chart/slide_chart_data_dialog.dart';
 import 'package:quark/widgets/slides/slide_save_status.dart';
 import 'package:quark/widgets/slides/slide_share_button.dart';
@@ -97,6 +98,7 @@ class SlideEditorMoreMenu extends StatelessWidget {
       controller,
       controller.tools,
       controller.textEditing,
+      AppSettings.instance.apps,
     ]),
     builder: (context, _) {
       final c = controller;

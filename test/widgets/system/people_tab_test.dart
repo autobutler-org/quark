@@ -59,6 +59,7 @@ void main() {
   });
 
   tearDown(() {
+    AppSettings.instance.clearApps();
     resetSharedHttpClient();
     sharedHttpClientFactory = buildLocalTrustHttpClient;
   });
@@ -657,6 +658,65 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Apps: Chat'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'Message action hides without chat grant and reacts live (#4119)',
+    (tester) async {
+      AppSettings.instance.setApps([AppId.files]);
+      sharedHttpClientFactory = () => MockClient((request) async {
+        final Object? body = switch (request.url.path) {
+          '/api/v0/admin/users' => [
+            {'id': 1, 'username': 'ada', 'isAdmin': true, 'status': 'active'},
+            {'id': 2, 'username': 'bob', 'isAdmin': false, 'status': 'active'},
+          ],
+          '/api/v0/auth/status' => {
+            'setup': true,
+            'accessRequestsEnabled': true,
+          },
+          '/api/v0/admin/groups' => <Object>[],
+          '/api/v0/admin/account-requests/history' => <Object>[],
+          _ => null,
+        };
+        return body == null
+            ? http.Response('', 404)
+            : http.Response(jsonEncode(body), 200);
+      });
+      setViewport(tester, const Size(1280, 2400));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: QuarkTheme.from(QuarkTokens.dark, Brightness.dark),
+          home: const Scaffold(body: PeopleTab()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('user_menu_bob')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('user_action_message_bob')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('user_action_promote_bob')),
+        findsOneWidget,
+      );
+
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      AppSettings.instance.setApps([AppId.files, AppId.chat]);
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('user_menu_bob')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('user_action_message_bob')),
+        findsOneWidget,
+      );
 
       await tester.pumpWidget(const SizedBox());
     },

@@ -49,6 +49,7 @@ class _PeopleTabState extends State<PeopleTab>
     _controller,
     _groups,
     _history,
+    AppSettings.instance.apps,
   ]);
   StreamSubscription<FileEvent>? _eventSub;
 
@@ -415,7 +416,9 @@ class _PeopleTabState extends State<PeopleTab>
                 isLoading: isLoading,
                 error: shownError,
                 busyUsernames: c.busyUsernames,
-                onMessage: _message,
+                onMessage: AppSettings.instance.hasApp(AppId.chat)
+                    ? _message
+                    : null,
                 onEditApps: _openEditAppsDialog,
                 onPromote: (username) =>
                     _report(c.promote(username), 'make $username an admin'),

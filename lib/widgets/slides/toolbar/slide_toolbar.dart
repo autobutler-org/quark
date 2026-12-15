@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/slide_editor_controller.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/widgets/slides/chart/slide_chart_data_dialog.dart';
 import 'package:quark/widgets/slides/toolbar/slide_format_row.dart';
 import 'package:quark/widgets/slides/toolbar/slide_tool_row.dart';
@@ -83,6 +84,7 @@ class SlideToolbar extends StatelessWidget {
         controller,
         controller.tools,
         controller.textEditing,
+        AppSettings.instance.apps,
       ]),
       builder: (context, _) {
         final actions = SlideToolbarActions(

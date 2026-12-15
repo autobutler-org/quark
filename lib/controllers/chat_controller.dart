@@ -1748,16 +1748,17 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       chatPollExport(chatPollExportRows(entry, nameOf), format),
     );
     final fileName = format.fileNameFor(entry.question!.prompt);
+    final home = homePath(AppSettings.instance.username);
     return switch (destination) {
       ChatPollExportDestination.download => _saveBytes(bytes, fileName),
       ChatPollExportDestination.quark =>
         (await _uploadBytes(
-              homePath(AppSettings.instance.username),
+              home,
               fileName,
               bytes,
               keepBoth: true,
             )).firstOrNull ??
-            fileName,
+            (home.isEmpty ? fileName : '$home/$fileName'),
     };
   }
 

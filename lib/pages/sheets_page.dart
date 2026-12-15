@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/doc_sheet_listing_controller.dart';
@@ -34,16 +36,34 @@ class _SheetsPageState extends State<SheetsPage>
   );
   final _search = TextEditingController();
   late final Listenable _listing;
+  bool _hadOtherApp = false;
 
   @override
   void initState() {
-    _listing = Listenable.merge([_controller, AppSettings.instance.isAdmin]);
+    _hadOtherApp = AppSettings.instance.hasApp(AppId.docs);
+    _listing = Listenable.merge([
+      _controller,
+      AppSettings.instance.isAdmin,
+      AppSettings.instance.apps,
+    ]);
+    AppSettings.instance.apps.addListener(_onAppsChanged);
     super.initState();
     _search.addListener(() => _controller.setQuery(_search.text));
   }
 
+  void _onAppsChanged() {
+    final hasOther = AppSettings.instance.hasApp(AppId.docs);
+    if (hasOther && !_hadOtherApp) {
+      _hadOtherApp = true;
+      unawaited(manualRefresh());
+    } else {
+      _hadOtherApp = hasOther;
+    }
+  }
+
   @override
   void dispose() {
+    AppSettings.instance.apps.removeListener(_onAppsChanged);
     _search.dispose();
     _controller.dispose();
     super.dispose();
@@ -52,13 +72,25 @@ class _SheetsPageState extends State<SheetsPage>
   @override
   Future<void> refresh() => _controller.refresh();
 
-  void _openDoc(FileNode node) => context.go(
-    AppRoutes.docFile(
-      node.apiPath,
-      serial: node.deviceSerial,
-      from: AppRoutes.sheets,
-    ),
-  );
+  void _openDoc(FileNode node) {
+    if (AppSettings.instance.hasApp(AppId.docs)) {
+      context.go(
+        AppRoutes.docFile(
+          node.apiPath,
+          serial: node.deviceSerial,
+          from: AppRoutes.sheets,
+        ),
+      );
+    } else if (AppSettings.instance.hasApp(AppId.files)) {
+      context.go(
+        AppRoutes.viewFilePath(
+          node.apiPath,
+          serial: node.deviceSerial,
+          from: AppRoutes.sheets,
+        ),
+      );
+    }
+  }
 
   void _openSheet(FileNode node) => context.go(
     AppRoutes.sheetFile(

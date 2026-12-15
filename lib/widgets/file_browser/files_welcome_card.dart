@@ -13,8 +13,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// stored session, a reload — renders nothing.
 ///
 /// The greeting uses [AppSettings.username] and leaves the name out when
-/// there is none. Every account has its own vault (#3461), so Open Vault is
-/// offered to everyone.
+/// there is none. Open Vault is offered only when the account holds
+/// [AppId.vault] and [onOpenVault] is provided (#4119).
 ///
 /// The actions themselves belong to the page: uploading, creating a folder
 /// and navigating are handed in. With [canChooseDevice], Upload and New
@@ -30,7 +30,7 @@ class FilesWelcomeCard extends StatelessWidget {
   const FilesWelcomeCard({
     required this.onUpload,
     required this.onCreateFolder,
-    required this.onOpenVault,
+    this.onOpenVault,
     this.canChooseDevice = false,
     super.key,
   });
@@ -41,8 +41,8 @@ class FilesWelcomeCard extends StatelessWidget {
   /// Starts creating a folder in the folder on screen.
   final DeviceWriteCallback onCreateFolder;
 
-  /// Opens Vault.
-  final VoidCallback onOpenVault;
+  /// Opens Vault. Null or lacking [AppId.vault] hides the Open Vault button.
+  final VoidCallback? onOpenVault;
 
   /// Whether there is more than one device to write to.
   final bool canChooseDevice;
@@ -51,10 +51,12 @@ class FilesWelcomeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final settings = AppSettings.instance;
     return ListenableBuilder(
-      listenable: settings.filesWelcome,
+      listenable: Listenable.merge([settings.filesWelcome, settings.apps]),
       builder: (context, _) {
         final welcome = settings.filesWelcome.value;
         if (welcome == FilesWelcome.none) return const SizedBox.shrink();
+
+        final openVault = settings.hasApp(AppId.vault) ? onOpenVault : null;
 
         final tokens = QuarkTokens.of(context);
         final username = settings.username;
@@ -95,13 +97,14 @@ class FilesWelcomeCard extends StatelessWidget {
                       ? () => onCreateFolder(chooseDevice: true)
                       : null,
                 ),
-                QuarkBarChip(
-                  key: const ValueKey('welcome_vault'),
-                  icon: QuarkIcons.lock_outline,
-                  label: 'Open Vault',
-                  keepLabel: true,
-                  onPressed: onOpenVault,
-                ),
+                if (openVault != null)
+                  QuarkBarChip(
+                    key: const ValueKey('welcome_vault'),
+                    icon: QuarkIcons.lock_outline,
+                    label: 'Open Vault',
+                    keepLabel: true,
+                    onPressed: openVault,
+                  ),
               ],
             ],
             onDismiss: settings.dismissFilesWelcome,

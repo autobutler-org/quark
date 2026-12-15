@@ -95,8 +95,27 @@ void main() {
           builder: (_, _) => const Scaffold(body: Text('sheets')),
         ),
         GoRoute(
+          path: '${AppRoutes.sheets}/:path(.*)',
+          builder: (_, state) =>
+              Scaffold(body: Text('sheet ${state.pathParameters['path']}')),
+        ),
+        GoRoute(
           path: AppRoutes.slides,
           builder: (_, _) => const Scaffold(body: Text('slides')),
+        ),
+        GoRoute(
+          path: '${AppRoutes.slides}/:path(.*)',
+          builder: (_, state) =>
+              Scaffold(body: Text('slide ${state.pathParameters['path']}')),
+        ),
+        GoRoute(
+          path: '${AppRoutes.viewFile}/:path(.*)',
+          redirect: (_, state) => viewFileRedirect(
+            state.pathParameters['path'] ?? '',
+            state.uri.queryParameters['serial'],
+          ),
+          builder: (_, state) =>
+              Scaffold(body: Text('view ${state.pathParameters['path']}')),
         ),
         GoRoute(
           path: AppRoutes.books,
@@ -829,6 +848,61 @@ void main() {
 
         expect(find.text('chat'), findsOneWidget);
         expect(find.text(Errors.appNotGranted), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'files-only account can open /view for editor types while direct editor routes stay blocked (#4119)',
+      (tester) async {
+        settings.setApps([AppId.files]);
+
+        for (final path in [
+          '/view/notes.qdoc',
+          '/view/budget.qsheet',
+          '/view/deck.qslide',
+        ]) {
+          await pumpGatedRouter(tester, initialLocation: path);
+          expect(find.text('view ${path.substring(6)}'), findsOneWidget);
+          expect(find.text(Errors.appNotGranted), findsNothing);
+        }
+
+        for (final blocked in [
+          '/docs/notes.qdoc',
+          '/sheets/budget.qsheet',
+          '/slides/deck.qslide',
+        ]) {
+          await pumpGatedRouter(tester, initialLocation: blocked);
+          expect(find.text('files'), findsOneWidget, reason: blocked);
+          expect(
+            find.text(Errors.appNotGranted),
+            findsOneWidget,
+            reason: blocked,
+          );
+        }
+      },
+    );
+
+    testWidgets(
+      'account with files and docs redirects /view for .qdoc to docs editor (#4119)',
+      (tester) async {
+        settings.setApps([AppId.files, AppId.docs]);
+
+        await pumpGatedRouter(tester, initialLocation: '/view/notes.qdoc');
+
+        expect(find.text('doc notes.qdoc'), findsOneWidget);
+        expect(find.text(Errors.appNotGranted), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'account without files or editor app cannot open /view for editor types (#4119)',
+      (tester) async {
+        settings.setApps([AppId.chat]);
+
+        await pumpGatedRouter(tester, initialLocation: '/view/notes.qdoc');
+
+        expect(find.text('chat'), findsOneWidget);
+        expect(find.text(Errors.appNotGranted), findsOneWidget);
       },
     );
   });

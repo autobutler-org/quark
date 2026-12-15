@@ -2,6 +2,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/photo_storage_controller.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/error_text.dart';
@@ -89,7 +90,7 @@ class _PhotoStoragePageState extends State<PhotoStoragePage>
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: _controller,
+      listenable: Listenable.merge([_controller, AppSettings.instance.apps]),
       builder: (context, _) {
         final error = _controller.error;
         return Scaffold(
@@ -100,7 +101,9 @@ class _PhotoStoragePageState extends State<PhotoStoragePage>
               drives: _controller.drives,
               accounts: _controller.accounts,
               trashBytes: _controller.trashBytes,
-              onOpenTrash: () => context.go(AppRoutes.trash),
+              onOpenTrash: AppSettings.instance.hasApp(AppId.files)
+                  ? () => context.go(AppRoutes.trash)
+                  : null,
               onOpenDuplicates: () => context.go(AppRoutes.photoDuplicates),
               onOpenCleanup: () => context.go(AppRoutes.photoCleanup),
             ),

@@ -26,10 +26,11 @@ void main() {
           return true;
         });
   });
-  tearDown(
-    () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, null),
-  );
+  tearDown(() {
+    AppSettings.instance.clearApps();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null);
+  });
 
   Future<void> pumpContent(
     WidgetTester tester,
@@ -37,6 +38,7 @@ void main() {
     int? fileSize,
     Size size = wideViewport,
     bool locationOverridden = false,
+    List<AlbumRef> albums = const [],
     VoidCallback? onEditLocation,
   }) async {
     setViewport(tester, size);
@@ -59,7 +61,7 @@ void main() {
                         width: 10,
                         height: 10,
                         exif: exif,
-                        albums: const [],
+                        albums: albums,
                         locationOverridden: locationOverridden,
                       ),
                 loading: false,
@@ -225,4 +227,38 @@ void main() {
       expect(find.text('Location'), findsNothing);
     });
   });
+
+  testWidgets(
+    'map preview and Albums section follow photos grant live (#4119)',
+    (tester) async {
+      final settings = AppSettings.instance;
+      final was = settings.photoMapEnabled.value;
+      addTearDown(() => settings.photoMapEnabled.value = was);
+      settings.photoMapEnabled.value = true;
+      settings.setApps([AppId.files]);
+
+      await pumpContent(
+        tester,
+        const PhotoExif(latitude: 48.8566, longitude: 2.3522),
+        albums: const [AlbumRef(id: 1, name: 'Trips')],
+      );
+
+      final preview = find.byKey(const ValueKey('photo_map_preview'));
+      expect(preview, findsNothing);
+      expect(find.text('ALBUMS'), findsNothing);
+      expect(find.text('Trips'), findsNothing);
+      expect(openInMaps, findsOneWidget);
+
+      settings.setApps([AppId.files, AppId.photos]);
+      await tester.pump();
+      expect(preview, findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Trips'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('ALBUMS'), findsOneWidget);
+      expect(find.text('Trips'), findsOneWidget);
+    },
+  );
 }

@@ -348,6 +348,13 @@ class _FileBrowserPageState extends State<FileBrowserPage>
     });
   }
 
+  /// Granted app ids changed live: rebuild so cross-app controls follow (#4119).
+  void _onAppsChanged() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
   /// A different Quark is a different tree: whatever folder was open belongs
   /// to the last one, so start over at this one's landing folder (#2230).
   void _onActiveHostChanged() {
@@ -383,6 +390,7 @@ class _FileBrowserPageState extends State<FileBrowserPage>
     );
     _fileBrowserScrollController.addListener(_onScroll);
     AppSettings.instance.isAdmin.addListener(_onAdminFlagChanged);
+    AppSettings.instance.apps.addListener(_onAppsChanged);
     AppSettings.instance.activeHostNotifier.addListener(_onActiveHostChanged);
     AppSettings.instance.fileListColumns.addListener(_onFileListColumnsChanged);
     EventsService.instance.start();
@@ -670,6 +678,7 @@ class _FileBrowserPageState extends State<FileBrowserPage>
     }
     _folderDragExitTimer?.cancel();
     AppSettings.instance.isAdmin.removeListener(_onAdminFlagChanged);
+    AppSettings.instance.apps.removeListener(_onAppsChanged);
     AppSettings.instance.activeHostNotifier.removeListener(
       _onActiveHostChanged,
     );
@@ -1627,11 +1636,12 @@ class _FileBrowserPageState extends State<FileBrowserPage>
       case FileKind.archive:
         _openArchive(node);
         return;
-      // CSV — offer to convert to .qsheet (#1019).
-      case FileKind.csv:
+      // CSV — offer to convert to .qsheet when Sheets is granted (#1019, #4119).
+      case FileKind.csv when AppSettings.instance.hasApp(AppId.sheets):
         return _handleCsvOpen(node);
-      // Excel workbooks — offer to convert to .qsheet (#1741).
-      case FileKind.xlsx:
+      // Excel workbooks — offer to convert to .qsheet when Sheets is granted
+      // (#1741, #4119).
+      case FileKind.xlsx when AppSettings.instance.hasApp(AppId.sheets):
         return _handleXlsxOpen(node);
       default:
         break;
@@ -2063,7 +2073,10 @@ class _FileBrowserPageState extends State<FileBrowserPage>
           FileKind.svg ||
           FileKind.video ||
           FileKind.audio ||
-          FileKind.pdf:
+          FileKind.pdf ||
+          FileKind.qdoc ||
+          FileKind.qsheet ||
+          FileKind.qslide:
       case _ when usesGenericFileViewer(kind):
         _goToEditor(
           filePath,
@@ -2393,7 +2406,9 @@ class _FileBrowserPageState extends State<FileBrowserPage>
               onUpload: _handleUploadPressed,
               onCreateFolder: _handleCreateFolderPressed,
               canChooseDevice: _allDevices.length > 1,
-              onOpenVault: () => context.go(AppRoutes.vault),
+              onOpenVault: AppSettings.instance.hasApp(AppId.vault)
+                  ? () => context.go(AppRoutes.vault)
+                  : null,
             ),
 
           // What users, groups and groups/everyone are for (#2476).
@@ -2518,7 +2533,10 @@ class _FileBrowserPageState extends State<FileBrowserPage>
                         RefreshIndicator(
                           onRefresh: manualRefresh,
                           child: ListenableBuilder(
-                            listenable: AppSettings.instance.isAdmin,
+                            listenable: Listenable.merge([
+                              AppSettings.instance.isAdmin,
+                              AppSettings.instance.apps,
+                            ]),
                             builder: (context, _) => FileBrowserView(
                               isAdmin: AppSettings.instance.isAdmin.value,
                               filesFuture: _isSearchMode

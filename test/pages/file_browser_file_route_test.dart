@@ -35,8 +35,16 @@ FakeIoQuark _recordingQuark() => FakeIoQuark((method, url) async {
 });
 
 /// Extensions the fake stat reports as files. Every other path is a folder.
-bool _statNamesAFile(String path) =>
-    const ['.pdf', '.qslide', '.jpg', '.epub'].any(path.endsWith);
+bool _statNamesAFile(String path) => const [
+  '.pdf',
+  '.qdoc',
+  '.qsheet',
+  '.qslide',
+  '.jpg',
+  '.epub',
+  '.csv',
+  '.xlsx',
+].any(path.endsWith);
 
 /// A path under `missing` does not exist: stat and listing both 404, as the
 /// Quark answers for a deep link to a folder that is not there.
@@ -59,48 +67,95 @@ String _bodyFor(Uri url) {
     });
   }
   if (url.path.endsWith('/api/v0/files')) {
+    final rootDir = url.queryParameters['rootDir'] ?? '';
+    if (rootDir == 'work') {
+      return jsonEncode([
+        {
+          'name': 'notes.qdoc',
+          'size': 12,
+          'isDir': false,
+          'dirPath': '$rootDir/notes.qdoc',
+          'fileType': 'qdoc',
+        },
+        {
+          'name': 'budget.qsheet',
+          'size': 12,
+          'isDir': false,
+          'dirPath': '$rootDir/budget.qsheet',
+          'fileType': 'qsheet',
+        },
+        {
+          'name': 'deck.qslide',
+          'size': 12,
+          'isDir': false,
+          'dirPath': '$rootDir/deck.qslide',
+          'fileType': 'qslide',
+        },
+        {
+          'name': 'table.csv',
+          'size': 12,
+          'isDir': false,
+          'dirPath': '$rootDir/table.csv',
+          'fileType': 'csv',
+        },
+        {
+          'name': 'book.xlsx',
+          'size': 12,
+          'isDir': false,
+          'dirPath': '$rootDir/book.xlsx',
+          'fileType': 'xlsx',
+        },
+      ]);
+    }
     return jsonEncode([
       {
         'name': 'notes.txt',
         'size': 12,
         'isDir': false,
-        'dirPath': '${url.queryParameters['rootDir'] ?? ''}/notes.txt',
+        'dirPath': '$rootDir/notes.txt',
         'fileType': 'txt',
       },
       {
         'name': 'beach.jpg',
         'size': 12,
         'isDir': false,
-        'dirPath': '${url.queryParameters['rootDir'] ?? ''}/beach.jpg',
+        'dirPath': '$rootDir/beach.jpg',
         'fileType': 'image',
       },
       {
         'name': 'song.mp3',
         'size': 12,
         'isDir': false,
-        'dirPath': '${url.queryParameters['rootDir'] ?? ''}/song.mp3',
+        'dirPath': '$rootDir/song.mp3',
         'fileType': 'audio',
       },
       {
         'name': 'report.pdf',
         'size': 12,
         'isDir': false,
-        'dirPath': '${url.queryParameters['rootDir'] ?? ''}/report.pdf',
+        'dirPath': '$rootDir/report.pdf',
         'fileType': 'pdf',
       },
       {
         'name': 'notes.epub',
         'size': 12,
         'isDir': false,
-        'dirPath': '${url.queryParameters['rootDir'] ?? ''}/notes.epub',
+        'dirPath': '$rootDir/notes.epub',
         'fileType': 'epub',
       },
       {
         'name': 'clip.mp4',
         'size': 12,
         'isDir': false,
-        'dirPath': '${url.queryParameters['rootDir'] ?? ''}/clip.mp4',
+        'dirPath': '$rootDir/clip.mp4',
         'fileType': 'video',
+      },
+      {
+        'name': 'deck.qslide',
+        'size': 12,
+        'isDir': false,
+        'dirPath': '$rootDir/deck.qslide',
+        'fileType': 'qslide',
       },
     ]);
   }
@@ -129,7 +184,10 @@ void main() {
 
   // The shared client is built once and kept (#1782), so a client built inside
   // one test's HttpOverrides zone would answer the next test's requests too.
-  tearDown(resetSharedHttpClient);
+  tearDown(() {
+    resetSharedHttpClient();
+    AppSettings.instance.clearApps();
+  });
 
   /// Listing requests whose rootDir names [path] — the exact shape of the
   /// doomed request, so an unrelated root listing cannot pass or fail this.
@@ -149,6 +207,14 @@ void main() {
       routes: [
         app.router.configuration.routes.whereType<GoRoute>().firstWhere(
           (route) => route.path == '${AppRoutes.viewFile}/:path(.*)',
+        ),
+        GoRoute(
+          path: '${AppRoutes.docs}/:path(.*)',
+          builder: (_, _) => const Text('doc editor'),
+        ),
+        GoRoute(
+          path: '${AppRoutes.sheets}/:path(.*)',
+          builder: (_, _) => const Text('sheet editor'),
         ),
         GoRoute(
           path: '${AppRoutes.slides}/:path(.*)',
@@ -640,6 +706,80 @@ void main() {
           expect(find.byType(viewer), findsOneWidget);
           expect(find.byType(FileBrowserPage), findsNothing);
           await unmount(tester);
+        }, createHttpClient: overrides.createHttpClient);
+      });
+    }
+  });
+
+  group('cross-app editor grant gating (#4119)', () {
+    for (final (name, granted, editorText) in [
+      ('notes.qdoc', AppId.docs, 'doc editor'),
+      ('budget.qsheet', AppId.sheets, 'sheet editor'),
+      ('deck.qslide', AppId.slides, 'slide editor'),
+    ]) {
+      testWidgets('opens $name in generic viewer when $granted is revoked', (
+        tester,
+      ) async {
+        AppSettings.instance.setApps([AppId.files]);
+        await HttpOverrides.runZoned(() async {
+          final router = await clickFile(tester, '/files/work', name);
+          await tester.pump(const Duration(milliseconds: 500));
+
+          expect(router.state.uri.path, '/view/work/$name');
+          expect(find.byType(GenericFileViewerPage), findsOneWidget);
+          expect(find.text('Download'), findsOneWidget);
+          expect(find.text(editorText), findsNothing);
+          await tester.pump(const Duration(seconds: 1));
+          await tester.pumpWidget(const SizedBox());
+        }, createHttpClient: overrides.createHttpClient);
+      });
+
+      testWidgets('opens $name in editor when $granted is granted', (
+        tester,
+      ) async {
+        AppSettings.instance.setApps([AppId.files, granted]);
+        await HttpOverrides.runZoned(() async {
+          await clickFile(tester, '/files/work', name);
+          await tester.pump(const Duration(milliseconds: 500));
+
+          expect(find.text(editorText), findsOneWidget);
+          expect(find.byType(GenericFileViewerPage), findsNothing);
+          await tester.pump(const Duration(seconds: 1));
+          await tester.pumpWidget(const SizedBox());
+        }, createHttpClient: overrides.createHttpClient);
+      });
+    }
+
+    for (final name in ['table.csv', 'book.xlsx']) {
+      testWidgets('opens $name in generic viewer without sheets grant', (
+        tester,
+      ) async {
+        AppSettings.instance.setApps([AppId.files]);
+        await HttpOverrides.runZoned(() async {
+          final router = await clickFile(tester, '/files/work', name);
+          await tester.pump(const Duration(milliseconds: 500));
+
+          expect(router.state.uri.path, '/view/work/$name');
+          expect(find.byType(GenericFileViewerPage), findsOneWidget);
+          expect(find.text('Convert to .qsheet?'), findsNothing);
+          await tester.pump(const Duration(seconds: 1));
+          await tester.pumpWidget(const SizedBox());
+        }, createHttpClient: overrides.createHttpClient);
+      });
+
+      testWidgets('offers conversion for $name when sheets is granted', (
+        tester,
+      ) async {
+        AppSettings.instance.setApps([AppId.files, AppId.sheets]);
+        await HttpOverrides.runZoned(() async {
+          await clickFile(tester, '/files/work', name);
+          await tester.pumpAndSettle();
+
+          expect(find.text('Convert to .qsheet?'), findsOneWidget);
+          await tester.tap(find.text('Cancel'));
+          await tester.pumpAndSettle();
+          await tester.pump(const Duration(seconds: 1));
+          await tester.pumpWidget(const SizedBox());
         }, createHttpClient: overrides.createHttpClient);
       });
     }

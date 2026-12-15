@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/file_browser_controller.dart';
 import 'package:quark/models/file_node.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/file_browser/file_browser_view.dart';
 import 'package:quark/widgets/file_browser/file_browser_view/file_menu.dart';
@@ -31,6 +32,8 @@ void main() {
     imported = [];
     failure = null;
   });
+
+  tearDown(AppSettings.instance.clearApps);
 
   Future<GoRouter> openMenu(
     WidgetTester tester,
@@ -132,4 +135,22 @@ void main() {
       expect(find.text('Open as presentation'), findsNothing);
     });
   }
+
+  testWidgets('is hidden without slides grant (#4119)', (tester) async {
+    AppSettings.instance.setApps([AppId.files]);
+    await openMenu(tester, _node('talks/Talk.pptx'));
+    expect(
+      find.byKey(const ValueKey('file_menu_openAsPresentation')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('is shown with slides grant (#4119)', (tester) async {
+    AppSettings.instance.setApps([AppId.files, AppId.slides]);
+    await openMenu(tester, _node('talks/Talk.pptx'));
+    expect(
+      find.byKey(const ValueKey('file_menu_openAsPresentation')),
+      findsOneWidget,
+    );
+  });
 }

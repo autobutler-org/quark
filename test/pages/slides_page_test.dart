@@ -3,12 +3,15 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:quark/controllers/slide_editor_controller.dart';
 import 'package:quark/controllers/slides_controller.dart';
 import 'package:quark/models/file_node.dart';
 import 'package:quark/pages/slides_page.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/slides_service.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/widgets/slides/toolbar/slide_toolbar_actions.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -46,6 +49,8 @@ void main() {
     importFailure = null;
     devicePick = null;
   });
+
+  tearDown(AppSettings.instance.clearApps);
 
   SlidesController fakeController() => SlidesController(
     peekSlides: () => null,
@@ -463,5 +468,66 @@ void main() {
       expect(find.text('Work · Yesterday'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
+  });
+
+  group('cross-app grant gating (#4119)', () {
+    testWidgets(
+      'wide page hides Import PowerPoint without files and reacts live',
+      (tester) async {
+        AppSettings.instance.setApps([AppId.slides]);
+        tap.setViewport(tester, tap.wideViewport);
+        await visit(tester);
+
+        expect(find.byKey(const ValueKey('slides_import')), findsNothing);
+        expect(find.byKey(const ValueKey('slides_new')), findsOneWidget);
+
+        AppSettings.instance.setApps([AppId.slides, AppId.files]);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('slides_import')), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'phone + FAB opens New presentation directly without files grant',
+      (tester) async {
+        AppSettings.instance.setApps([AppId.slides]);
+        tap.setViewport(tester, tap.narrowViewport);
+        await visit(tester);
+
+        await tester.tap(find.byKey(const ValueKey('slides_create_fab')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('slides_create_import')),
+          findsNothing,
+        );
+        expect(find.text('Import a PowerPoint file'), findsNothing);
+        expect(find.text('New presentation'), findsOneWidget);
+      },
+    );
+
+    test(
+      'SlideToolbarActions.imageSources omits Quark picture source without files',
+      () {
+        final editor = SlideEditorController(filePath: 'deck.qslide');
+        addTearDown(editor.dispose);
+        final actions = SlideToolbarActions(
+          editor,
+          onImageFromDevice: () {},
+          onImageFromQuark: () {},
+        );
+
+        AppSettings.instance.setApps([AppId.slides]);
+        expect(actions.imageSources.map((choice) => choice.key), [
+          'slide_image_device',
+        ]);
+
+        AppSettings.instance.setApps([AppId.slides, AppId.files]);
+        expect(actions.imageSources.map((choice) => choice.key), [
+          'slide_image_device',
+          'slide_image_quark',
+        ]);
+      },
+    );
   });
 }

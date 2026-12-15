@@ -46,8 +46,11 @@ class DocSheetListingController extends ChangeNotifier with SafeNotifier {
     this.searchContent = ContentSearchService.search,
     this.uploadBytes = FilesService.uploadBytes,
     this.landingFolder = _landingFolder,
+    this.hasApp = _defaultHasApp,
   }) : _files = peekListing(fileType) ?? const [],
-       _others = peekListing(otherType) ?? const [],
+       _others = _canAccessType(otherType, hasApp)
+           ? (peekListing(otherType) ?? const [])
+           : const [],
        _hasListing = peekListing(fileType) != null;
 
   /// The type this page lists, without the dot: `qdoc` or `qsheet`.
@@ -67,8 +70,30 @@ class DocSheetListingController extends ChangeNotifier with SafeNotifier {
   /// only their home (#2139).
   final String Function() landingFolder;
 
+  /// Whether the signed-in account holds a given app grant (#4119).
+  final bool Function(String appId) hasApp;
+
   /// How long typing has to pause before the contents are searched.
   static const searchDebounce = Duration(milliseconds: 400);
+
+  static bool _defaultHasApp(String app) => AppSettings.instance.hasApp(app);
+
+  static String? _appIdForType(String fileType) => switch (fileType) {
+    'qdoc' => AppId.docs,
+    'qsheet' => AppId.sheets,
+    'qslide' => AppId.slides,
+    _ => null,
+  };
+
+  static bool _canAccessType(
+    String fileType,
+    bool Function(String appId) hasApp,
+  ) {
+    final app = _appIdForType(fileType);
+    return app == null || hasApp(app);
+  }
+
+  bool get _canIncludeOther => _canAccessType(otherType, hasApp);
 
   static Future<List<FileNode>> _fetchCached(String type) =>
       FileTypeListingCache.instance.fetch(type);
@@ -114,9 +139,10 @@ class DocSheetListingController extends ChangeNotifier with SafeNotifier {
             if (f.matchesSearch(_needle)) f,
         ];
 
-  /// The [otherType] files whose name matches [query]. Empty with no query:
-  /// the other type only appears as search results, never as the library.
-  List<FileNode> get otherFiltered => _needle.isEmpty
+  /// The [otherType] files whose name matches [query]. Empty with no query or
+  /// when the account lacks the grant for [otherType] (#4119): the other type
+  /// only appears as search results, never as the library.
+  List<FileNode> get otherFiltered => !_canIncludeOther || _needle.isEmpty
       ? const []
       : [
           for (final f in _others)
@@ -138,15 +164,21 @@ class DocSheetListingController extends ChangeNotifier with SafeNotifier {
   /// request failed" (#1637). Null after a good one.
   Object? get error => _error;
 
-  /// Fetches both listings again.
+  /// Fetches [fileType], and [otherType] when the account holds its app grant
+  /// (#4119).
   Future<void> refresh() async {
     try {
-      final results = await Future.wait([
-        fetchListing(fileType),
-        fetchListing(otherType),
-      ]);
-      _files = results[0];
-      _others = results[1];
+      if (_canIncludeOther) {
+        final results = await Future.wait([
+          fetchListing(fileType),
+          fetchListing(otherType),
+        ]);
+        _files = results[0];
+        _others = results[1];
+      } else {
+        _files = await fetchListing(fileType);
+        _others = const [];
+      }
       _hasListing = true;
       _error = null;
     } catch (e) {

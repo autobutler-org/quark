@@ -8,6 +8,7 @@ import 'package:http/testing.dart';
 import 'package:quark/pages/docs_page.dart';
 import 'package:quark/pages/sheets_page.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/widgets/content_result_tile.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -51,6 +52,7 @@ void main() {
   });
 
   tearDown(() {
+    AppSettings.instance.clearApps();
     resetSharedHttpClient();
     sharedHttpClientFactory = buildLocalTrustHttpClient;
   });
@@ -123,4 +125,54 @@ void main() {
     expect(location(router), '/sheets/notes/plan.qsheet?from=/docs');
     expect(find.text('sheet editor notes/plan.qsheet'), findsOneWidget);
   });
+
+  testWidgets(
+    'Docs-only account loads cleanly without sheets and hides In Sheets (#4119)',
+    (tester) async {
+      AppSettings.instance.setApps([AppId.docs]);
+      final requestedTypes = <String?>[];
+      sharedHttpClientFactory = () => MockClient((request) async {
+        if (request.url.path == '/api/v0/files/search/content') {
+          return http.Response(
+            jsonEncode([
+              {'serial': '', 'relPath': 'notes/plan.qsheet', 'snippet': 'q3'},
+            ]),
+            200,
+          );
+        }
+        if (request.url.path == '/api/v0/files/by-type') {
+          final type = request.url.queryParameters['fileType'];
+          requestedTypes.add(type);
+          if (type == 'qsheet') {
+            return http.Response('{"error":"forbidden"}', 403);
+          }
+          return http.Response(
+            jsonEncode([
+              {
+                'name': 'budget.qdoc',
+                'size': 1,
+                'isDir': false,
+                'dirPath': 'reports/budget.qdoc',
+                'fileType': 'qdoc',
+              },
+            ]),
+            200,
+          );
+        }
+        return http.Response('[]', 200);
+      });
+
+      await pumpList(tester, AppRoutes.docs);
+      expect(requestedTypes, ['qdoc']);
+      expect(find.text('budget'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), 'plan');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+
+      expect(find.text('In Sheets'), findsNothing);
+      expect(find.text('q3'), findsNothing);
+      expect(find.byType(ContentResultTile), findsNothing);
+    },
+  );
 }

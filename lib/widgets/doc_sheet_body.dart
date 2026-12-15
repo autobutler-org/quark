@@ -17,7 +17,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// Everything under the Docs or Sheets search bar, as [kind] says: the load
 /// state, the files of that type whose name matches, those whose content
 /// matches, and then an "In Sheets" or "In Docs" section with the other
-/// type's files that match either way (#2259).
+/// type's files that match either way when the account holds that app's grant
+/// (#2259, #4119).
 ///
 /// Key prefixes: `docs_create_cta` or `sheets_create_cta` on the empty
 /// state's create button, and [DocSheetTile]'s on each row.
@@ -93,155 +94,176 @@ class DocSheetBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (loading) {
-      return const Center(child: QuarkLoader());
-    }
-    final error = this.error;
-    if (error != null) {
-      if (isQuarkUnreachableError(error)) {
-        return QuarkDisconnectedView(
-          hostAddress: AppSettings.instance.activeHost,
-          onRetry: onRetry,
-          onManageHosts: () =>
-              context.go(AppRoutes.settingsTab(SettingsTab.general)),
-        );
-      }
-      return EmptyStateWidget(
-        icon: QuarkIcons.error_outline,
-        headline: Errors.message(error, kind.loadAction),
-        action: FilledButton(onPressed: onRetry, child: const Text('Retry')),
-      );
-    }
-    // Content matches are rendered by the list, so the empty state must
-    // account for them too. Checking only the filename matches here would
-    // short-circuit every content-only search — the common case, since a query
-    // that matches a file's text usually does not also match its filename.
-    // The same goes for the other type's section (#2259). The guard and the
-    // list read the same lists so they cannot disagree about whether there is
-    // anything to show.
-    final isSearching = searchQuery.isNotEmpty;
-    final otherFiles = isSearching ? this.otherFiles : const <FileNode>[];
-    // A file that matched by name and by content is listed once, in the
-    // filename rows, carrying the content hit's snippet (#2272).
-    final listed = {
-      for (final node in [...files, ...otherFiles])
-        DocSheetTile.fileKey(node.deviceSerial, node.apiPath),
-    };
-    final hits = isSearching ? contentResults : const <ContentSearchResult>[];
-    final snippets = {
-      for (final r in hits)
-        DocSheetTile.fileKey(r.deviceSerial, r.relPath): r.plainSnippet,
-    };
-    final contentOnly = hits
-        .where(
-          (r) =>
-              !listed.contains(DocSheetTile.fileKey(r.deviceSerial, r.relPath)),
-        )
-        .toList();
-    final ownContent = contentOnly.where((r) => kind.owns(r.relPath)).toList();
-    final otherContent = contentOnly
-        .where((r) => kind.other.owns(r.relPath))
-        .toList();
-    final hasOther = otherFiles.isNotEmpty || otherContent.isNotEmpty;
-
-    if (files.isEmpty && ownContent.isEmpty && !hasOther) {
-      return CustomScrollView(
-        // Scrollable, so a phone, whose bar has no refresh button, can still
-        // pull an empty list to refresh it (#4150).
-        physics: const AlwaysScrollableScrollPhysics(),
-        slivers: [
-          SliverFillRemaining(
-            hasScrollBody: false,
-            child: EmptyStateWidget(
-              icon: kind.icon,
-              headline: isSearching
-                  ? 'No ${kind.noun}s match your search.'
-                  : 'No ${kind.noun}s yet.',
-              action: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (contentSearching) ...const [
-                    QuarkLoader(size: 20),
-                    SizedBox(height: 16),
-                  ],
-                  // Offered while searching too (#2044). A search that found
-                  // nothing is the moment someone knows exactly what they wanted
-                  // and does not have it — sending them back to a toolbar icon to
-                  // start it is the long way round.
-                  FilledButton.icon(
-                    key: ValueKey('${kind.name}_create_cta'),
-                    onPressed: onCreateNew,
-                    icon: const Icon(QuarkIcons.add),
-                    label: Text(
-                      isSearching
-                          ? 'Create a new ${kind.noun} instead'
-                          : 'Create new ${kind.noun}',
-                    ),
-                  ),
-                ],
-              ),
+    return ListenableBuilder(
+      listenable: AppSettings.instance.apps,
+      builder: (context, _) {
+        if (loading) {
+          return const Center(child: QuarkLoader());
+        }
+        final error = this.error;
+        if (error != null) {
+          if (isQuarkUnreachableError(error)) {
+            return QuarkDisconnectedView(
+              hostAddress: AppSettings.instance.activeHost,
+              onRetry: onRetry,
+              onManageHosts: () =>
+                  context.go(AppRoutes.settingsTab(SettingsTab.general)),
+            );
+          }
+          return EmptyStateWidget(
+            icon: QuarkIcons.error_outline,
+            headline: Errors.message(error, kind.loadAction),
+            action: FilledButton(
+              onPressed: onRetry,
+              child: const Text('Retry'),
             ),
-          ),
-        ],
-      );
-    }
+          );
+        }
+        // Content matches are rendered by the list, so the empty state must
+        // account for them too. Checking only the filename matches here would
+        // short-circuit every content-only search — the common case, since a query
+        // that matches a file's text usually does not also match its filename.
+        // The same goes for the other type's section (#2259). The guard and the
+        // list read the same lists so they cannot disagree about whether there is
+        // anything to show.
+        final canOpenOther = AppSettings.instance.hasApp(kind.other.appId);
+        final isSearching = searchQuery.isNotEmpty;
+        final otherFiles = isSearching && canOpenOther
+            ? this.otherFiles
+            : const <FileNode>[];
+        // A file that matched by name and by content is listed once, in the
+        // filename rows, carrying the content hit's snippet (#2272).
+        final listed = {
+          for (final node in [...files, ...otherFiles])
+            DocSheetTile.fileKey(node.deviceSerial, node.apiPath),
+        };
+        final hits = isSearching
+            ? contentResults
+            : const <ContentSearchResult>[];
+        final snippets = {
+          for (final r in hits)
+            DocSheetTile.fileKey(r.deviceSerial, r.relPath): r.plainSnippet,
+        };
+        final contentOnly = hits
+            .where(
+              (r) => !listed.contains(
+                DocSheetTile.fileKey(r.deviceSerial, r.relPath),
+              ),
+            )
+            .toList();
+        final ownContent = contentOnly
+            .where((r) => kind.owns(r.relPath))
+            .toList();
+        final otherContent = canOpenOther
+            ? contentOnly.where((r) => kind.other.owns(r.relPath)).toList()
+            : const <ContentSearchResult>[];
+        final hasOther = otherFiles.isNotEmpty || otherContent.isNotEmpty;
 
-    // The device name only tells rows apart when they span more than one
-    // device; on a single-storage Quark it would repeat on every row (#2272).
-    final serials = {
-      for (final node in [...files, ...otherFiles]) node.deviceSerial,
-      for (final r in [...ownContent, ...otherContent]) r.deviceSerial,
-    };
-    final showDevice = serials.length > 1;
-    // A content hit carries only a serial, so its device name comes from a
-    // filename match on the same device; with none, the row shows the folder.
-    final deviceNames = {
-      for (final node in [...files, ...otherFiles])
-        node.deviceSerial: node.deviceName,
-    };
-    final onRename = this.onRename;
-    final onDelete = this.onDelete;
-    final openOwn = kind == DocSheetKind.docs ? onOpenDoc : onOpenSheet;
-    final openOther = kind == DocSheetKind.docs ? onOpenSheet : onOpenDoc;
-    DocSheetTile nodeTile(FileNode node, VoidCallback onTap) => DocSheetTile(
-      relPath: node.apiPath,
-      deviceName: node.deviceName,
-      modifiedAt: node.modifiedAt,
-      showDevice: showDevice,
-      snippet: snippets[DocSheetTile.fileKey(node.deviceSerial, node.apiPath)],
-      onTap: onTap,
-      onRename: onRename == null ? null : () => onRename(node),
-      onDelete: onDelete == null || !canDeleteListedFile(node)
-          ? null
-          : () => onDelete(node),
-    );
-    ContentResultTile hitTile(ContentSearchResult r) => ContentResultTile(
-      result: r,
-      deviceName: deviceNames[r.deviceSerial] ?? '',
-      showDevice: showDevice,
-    );
+        if (files.isEmpty && ownContent.isEmpty && !hasOther) {
+          return CustomScrollView(
+            // Scrollable, so a phone, whose bar has no refresh button, can still
+            // pull an empty list to refresh it (#4150).
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: EmptyStateWidget(
+                  icon: kind.icon,
+                  headline: isSearching
+                      ? 'No ${kind.noun}s match your search.'
+                      : 'No ${kind.noun}s yet.',
+                  action: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (contentSearching) ...const [
+                        QuarkLoader(size: 20),
+                        SizedBox(height: 16),
+                      ],
+                      // Offered while searching too (#2044). A search that found
+                      // nothing is the moment someone knows exactly what they wanted
+                      // and does not have it — sending them back to a toolbar icon to
+                      // start it is the long way round.
+                      FilledButton.icon(
+                        key: ValueKey('${kind.name}_create_cta'),
+                        onPressed: onCreateNew,
+                        icon: const Icon(QuarkIcons.add),
+                        label: Text(
+                          isSearching
+                              ? 'Create a new ${kind.noun} instead'
+                              : 'Create new ${kind.noun}',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          );
+        }
 
-    // Built up front but laid out lazily by the builder.
-    final items = <Widget>[
-      for (final node in files) nodeTile(node, () => openOwn(node)),
-      if (ownContent.isNotEmpty)
-        const SearchSectionHeader(
-          icon: QuarkIcons.search,
-          label: 'Content matches',
-        ),
-      for (final result in ownContent) hitTile(result),
-      if (hasOther)
-        SearchSectionHeader(
-          icon: kind.other.icon,
-          label: kind.other.sectionLabel,
-        ),
-      for (final node in otherFiles) nodeTile(node, () => openOther(node)),
-      for (final result in otherContent) hitTile(result),
-    ];
+        // The device name only tells rows apart when they span more than one
+        // device; on a single-storage Quark it would repeat on every row (#2272).
+        final serials = {
+          for (final node in [...files, ...otherFiles]) node.deviceSerial,
+          for (final r in [...ownContent, ...otherContent]) r.deviceSerial,
+        };
+        final showDevice = serials.length > 1;
+        // A content hit carries only a serial, so its device name comes from a
+        // filename match on the same device; with none, the row shows the folder.
+        final deviceNames = {
+          for (final node in [...files, ...otherFiles])
+            node.deviceSerial: node.deviceName,
+        };
+        final onRename = this.onRename;
+        final onDelete = this.onDelete;
+        final openOwn = kind == DocSheetKind.docs ? onOpenDoc : onOpenSheet;
+        final openOther = kind == DocSheetKind.docs ? onOpenSheet : onOpenDoc;
+        DocSheetTile nodeTile(FileNode node, VoidCallback onTap) =>
+            DocSheetTile(
+              relPath: node.apiPath,
+              deviceName: node.deviceName,
+              modifiedAt: node.modifiedAt,
+              showDevice: showDevice,
+              snippet:
+                  snippets[DocSheetTile.fileKey(
+                    node.deviceSerial,
+                    node.apiPath,
+                  )],
+              onTap: onTap,
+              onRename: onRename == null ? null : () => onRename(node),
+              onDelete: onDelete == null || !canDeleteListedFile(node)
+                  ? null
+                  : () => onDelete(node),
+            );
+        ContentResultTile hitTile(ContentSearchResult r) => ContentResultTile(
+          result: r,
+          deviceName: deviceNames[r.deviceSerial] ?? '',
+          showDevice: showDevice,
+        );
 
-    return ListView.builder(
-      itemCount: items.length,
-      itemBuilder: (context, i) => items[i],
+        // Built up front but laid out lazily by the builder.
+        final items = <Widget>[
+          for (final node in files) nodeTile(node, () => openOwn(node)),
+          if (ownContent.isNotEmpty)
+            const SearchSectionHeader(
+              icon: QuarkIcons.search,
+              label: 'Content matches',
+            ),
+          for (final result in ownContent) hitTile(result),
+          if (hasOther)
+            SearchSectionHeader(
+              icon: kind.other.icon,
+              label: kind.other.sectionLabel,
+            ),
+          for (final node in otherFiles) nodeTile(node, () => openOther(node)),
+          for (final result in otherContent) hitTile(result),
+        ];
+
+        return ListView.builder(
+          itemCount: items.length,
+          itemBuilder: (context, i) => items[i],
+        );
+      },
     );
   }
 }

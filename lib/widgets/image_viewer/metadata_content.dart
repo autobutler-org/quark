@@ -133,24 +133,28 @@ class MetadataContent {
       );
     }
 
+    final settings = AppSettings.instance;
     final hasLocation = exif?.hasLocation == true;
     final overridden = metadata?.locationOverridden ?? false;
     if (hasLocation || overridden || onEditLocation != null) {
-      final settings = AppSettings.instance;
       sections.add(
         Section(
           title: 'Location',
           children: [
             if (hasLocation) ...[
-              // Follows the photo map setting live (#4277): off, the preview
-              // is gone and no tile is fetched.
+              // Follows the photo map setting and the photos grant live
+              // (#4277, #4119): off, the preview is gone and no tile is
+              // fetched.
               ListenableBuilder(
                 listenable: Listenable.merge([
                   settings.photoMapEnabled,
                   settings.photoMapTiles,
                   settings.photoMapCustomTileUrl,
+                  settings.apps,
                 ]),
-                builder: (context, _) => !settings.photoMapEnabled.value
+                builder: (context, _) =>
+                    !settings.photoMapEnabled.value ||
+                        !settings.hasApp(AppId.photos)
                     ? const SizedBox.shrink()
                     : Padding(
                         padding: const EdgeInsets.only(bottom: 8),
@@ -277,20 +281,25 @@ class MetadataContent {
 
     if (metadata != null && metadata.albums.isNotEmpty) {
       sections.add(
-        Section(
-          title: 'Albums',
-          children: metadata.albums
-              .map(
-                (a) => InkWell(
-                  onTap: () => onAlbumTap(a),
-                  child: InfoRow(
-                    icon: QuarkIcons.photo_album_outlined,
-                    value: a.name,
-                    tappable: true,
-                  ),
-                ),
-              )
-              .toList(),
+        ListenableBuilder(
+          listenable: settings.apps,
+          builder: (context, _) => settings.hasApp(AppId.photos)
+              ? Section(
+                  title: 'Albums',
+                  children: metadata.albums
+                      .map(
+                        (a) => InkWell(
+                          onTap: () => onAlbumTap(a),
+                          child: InfoRow(
+                            icon: QuarkIcons.photo_album_outlined,
+                            value: a.name,
+                            tappable: true,
+                          ),
+                        ),
+                      )
+                      .toList(),
+                )
+              : const SizedBox.shrink(),
         ),
       );
     }
