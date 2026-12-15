@@ -111,6 +111,12 @@ type LyricsResponse struct {
 	Lyrics *Lyrics `json:"lyrics"`
 }
 
+// GainResponse is a track's ReplayGain values, Gain null when its tags carry
+// none.
+type GainResponse struct {
+	Gain *Gain `json:"gain"`
+}
+
 // SearchResponse is the readable matches, best ranked first.
 type SearchResponse struct {
 	Results []SearchResult `json:"results"`
@@ -188,6 +194,17 @@ var routeOps = map[string]serverutil.OperationSpec{
 			{Name: "serial", In: "query", Description: "The device holding the file; the internal drive when absent"},
 		},
 		Response: LyricsResponse{},
+		Errors:   []int{400, 404, 500},
+	},
+	"GET /music/gain": {
+		Summary:     "Get a track's ReplayGain values",
+		Description: "Returns the loudness leveling an audio file's own tags carry, for a player to even out volume between tracks: the ReplayGain track and album gains and peaks in Vorbis comments, ID3 user text frames or MP4 freeform atoms, and the Opus R128 track and album gains converted to the ReplayGain reference loudness. Gains are in decibels and peaks in full scale. The Quark never decodes audio to measure loudness, so gain is null when the file carries no such tags or they cannot be read, and each field is null when that one tag is missing. Needs read access on the file.",
+		Tags:        []string{"music"},
+		Params: []serverutil.ParamSpec{
+			{Name: "relPath", In: "query", Required: true, Description: "The audio file's path within the device's files namespace"},
+			{Name: "serial", In: "query", Description: "The device holding the file; the internal drive when absent"},
+		},
+		Response: GainResponse{},
 		Errors:   []int{400, 404, 500},
 	},
 	"GET /music/now-playing": {
@@ -283,6 +300,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/music/search", r.searchMusic),
 		serverutil.ApiRoute("GET", "/music/status", r.getStatus),
 		serverutil.ApiRoute("GET", "/music/lyrics", r.getLyrics),
+		serverutil.ApiRoute("GET", "/music/gain", r.getGain),
 		serverutil.ApiRoute("GET", "/music/now-playing", r.getNowPlaying, serverutil.WithDisplayAccess()),
 		serverutil.ApiRoute("PUT", "/music/now-playing", r.putNowPlaying),
 		serverutil.ApiRoute("DELETE", "/music/now-playing", r.deleteNowPlaying),
@@ -505,43 +523,80 @@ func (r *router) searchMusic(c *gin.Context) *serverutil.Response {
 	return serverutil.Ok().WithData(SearchResponse(result))
 }
 
-func (r *router) getLyrics(c *gin.Context) *serverutil.Response {
+// openedTrack is an audio file a request names that the caller may read.
+type openedTrack struct {
+	// fs is the files namespace of the device holding it.
+	fs      vfs.VFS
+	relPath string
+	serial  string
+	access  accessutil.Access
+}
+
+// openTrack checks the caller may read the audio file a request names, or
+// returns the response refusing it.
+func (r *router) openTrack(c *gin.Context) (openedTrack, *serverutil.Response) {
 	relPath := accessutil.Canonical(c.Query("relPath"))
 	if relPath == "" {
-		return serverutil.BadRequest(errors.New("relPath is required"))
+		return openedTrack{}, serverutil.BadRequest(errors.New("relPath is required"))
 	}
 	serial := c.Query("serial")
 	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
-		return resp
+		return openedTrack{}, resp
 	}
 	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {
-		return resp
+		return openedTrack{}, resp
 	}
 	if resp := apiutil.CheckAccess(access, serial, relPath, accessutil.Read, errTrackNotFound); resp != nil {
-		return resp
+		return openedTrack{}, resp
 	}
 	fsys, err := vfs.FilesFS(r.deps.VFSRegistry, serial)
 	if err != nil {
-		return serverutil.ErrorResponse(err)
+		return openedTrack{}, serverutil.ErrorResponse(err)
 	}
-	lyrics, err := FindLyrics(FindLyricsParams{
-		Ctx:     c.Request.Context(),
-		FS:      fsys,
-		RelPath: relPath,
-		Readable: func(p string) bool {
-			return access.Check(serial, p, accessutil.Read).Allowed
-		},
-	})
+	return openedTrack{fs: fsys, relPath: relPath, serial: serial, access: access}, nil
+}
+
+// trackError answers a FindLyrics or FindGain error.
+func trackError(err error) *serverutil.Response {
 	switch {
 	case errors.Is(err, ErrNotAudio):
 		return serverutil.BadRequest(err)
 	case errors.Is(err, vfs.ErrNotFound):
 		return serverutil.NotFound(errTrackNotFound)
-	case err != nil:
-		return serverutil.InternalServerError(err)
+	}
+	return serverutil.InternalServerError(err)
+}
+
+func (r *router) getLyrics(c *gin.Context) *serverutil.Response {
+	track, resp := r.openTrack(c)
+	if resp != nil {
+		return resp
+	}
+	lyrics, err := FindLyrics(FindLyricsParams{
+		Ctx:     c.Request.Context(),
+		FS:      track.fs,
+		RelPath: track.relPath,
+		Readable: func(p string) bool {
+			return track.access.Check(track.serial, p, accessutil.Read).Allowed
+		},
+	})
+	if err != nil {
+		return trackError(err)
 	}
 	return serverutil.Ok().WithData(LyricsResponse{Lyrics: lyrics})
+}
+
+func (r *router) getGain(c *gin.Context) *serverutil.Response {
+	track, resp := r.openTrack(c)
+	if resp != nil {
+		return resp
+	}
+	gain, err := FindGain(FindGainParams{Ctx: c.Request.Context(), FS: track.fs, RelPath: track.relPath})
+	if err != nil {
+		return trackError(err)
+	}
+	return serverutil.Ok().WithData(GainResponse{Gain: gain})
 }
 
 // nowPlayingResponse answers with what userID is playing, or playing null.

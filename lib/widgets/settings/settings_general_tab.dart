@@ -12,7 +12,7 @@ import 'package:tailnet_flutter/tailnet_flutter.dart';
 
 /// The General tab of Settings (#2350): backend hosts, theme, the high
 /// contrast switch (#2601), the left-handed switch (#1812), the theme color (#2740), the view Calendar opens on
-/// (#2521), the [notifications] switches (#2493), the [photoCache] (#4221), what a HEIC photo downloads as (#4188), [phoneBackup] (#4162), the [photoFolders] (#4172), the [photoMap] (#3557), the [lookBack] switch (#3497), the auto-refresh interval and demo mode, plus a link to the
+/// (#2521), the [notifications] switches (#2493), the [photoCache] (#4221), what a HEIC photo downloads as (#4188), [phoneBackup] (#4162), the [photoFolders] (#4172), the [photoMap] (#3557), the [lookBack] switch (#3497), [musicLeveling] (#4765), the auto-refresh interval and demo mode, plus a link to the
 /// drives, and last a **This device** section with [thisPhone], this
 /// device's own remote access (#4152). Beta switches live on Quark admin's
 /// Maintenance tab (#2542).
@@ -45,6 +45,7 @@ class SettingsGeneralTab extends StatelessWidget {
     this.photoFolders,
     this.photoMap,
     this.lookBack,
+    this.musicLeveling,
     required this.refreshIntervalSeconds,
     required this.onRefreshIntervalChanged,
     required this.demoMode,
@@ -137,6 +138,10 @@ class SettingsGeneralTab extends StatelessWidget {
   /// The switch for the look-back in Photos (#3497), shown under
   /// [photoFolders]; null shows nothing, as signed out.
   final Widget? lookBack;
+
+  /// The section choosing music volume leveling (#4765), shown under
+  /// [phoneBackup]; null shows nothing.
+  final Widget? musicLeveling;
 
   /// How often pages refresh themselves, in seconds; 0 is off.
   final int refreshIntervalSeconds;
@@ -308,6 +313,7 @@ class SettingsGeneralTab extends StatelessWidget {
         if (photoFolders != null) ...[sectionGap, photoFolders!],
         if (lookBack != null) ...[sectionGap, lookBack!],
         if (phoneBackup != null) ...[sectionGap, phoneBackup!],
+        if (musicLeveling != null) ...[sectionGap, musicLeveling!],
         sectionGap,
         QuarkSection(
           title: 'Auto-refresh interval',

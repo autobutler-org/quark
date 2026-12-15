@@ -1,18 +1,23 @@
+// cspell:ignore unmuting unleveled
+
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
 import 'package:quark/models/music_command.dart';
+import 'package:quark/models/music_gain.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/local_media_proxy.dart';
 import 'package:quark/services/media_session.dart';
+import 'package:quark/services/music_service.dart';
 import 'package:quark/services/now_playing_reporter.dart';
 import 'package:quark/services/play_history_reporter.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/media_autoplay.dart';
+import 'package:quark/utils/replay_gain.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:video_player/video_player.dart';
 
@@ -37,6 +42,12 @@ import 'package:video_player/video_player.dart';
 /// hardware media keys and the browser's media controls. Playback carries on
 /// when the app goes to the background.
 ///
+/// It levels each track's volume from the ReplayGain values in its tags in
+/// the mode Settings picked (#4765), read when the track loads. The player
+/// cannot go above full volume, so leveling only turns tracks down. Mute is
+/// the player's, so it holds from track to track and unmuting goes back to
+/// the leveled volume.
+///
 /// It belongs to one sign-in, as the queue does. When the app signs out,
 /// signs in as someone else or switches Quark, it stops, and the queue is
 /// dropped along with its saved copy, so nothing plays on for the next
@@ -46,10 +57,11 @@ class MusicPlayerController extends ChangeNotifier {
   /// Plays [queue] (the app's own when null). [nowPlayingReporter] makes the
   /// reporter for a track, [playHistoryReporter] the one that records its
   /// plays, [mediaUrl] the URL a track plays from, and
-  /// [canAutoplay] says whether playback may start without a press, and
+  /// [canAutoplay] says whether playback may start without a press,
   /// [events] carries a photo frame's commands (the app's own stream when
-  /// null), and [mediaSession] is the system's now-playing session; a test
-  /// passes its own of each.
+  /// null), [mediaSession] is the system's now-playing session, [gainOf]
+  /// reads a track's ReplayGain values and [replayGainMode] is the leveling
+  /// Settings picked; a test passes its own of each.
   MusicPlayerController({
     PlayQueueController? queue,
     NowPlayingReporter Function(String? serial, String relPath)?
@@ -60,14 +72,19 @@ class MusicPlayerController extends ChangeNotifier {
     bool Function()? canAutoplay,
     Stream<FileEvent>? events,
     MediaSession? mediaSession,
+    Future<MusicGain?> Function(MusicTrack track)? gainOf,
+    ValueListenable<ReplayGainMode>? replayGainMode,
   }) : _events = events,
        _session = mediaSession ?? MediaSession(),
+       _gainOf = gainOf ?? _defaultGainOf,
+       _replayGainMode = replayGainMode ?? AppSettings.instance.replayGainMode,
        queue = queue ?? PlayQueueController.instance,
        _reporter = nowPlayingReporter ?? _defaultReporter,
        _historyReporter = playHistoryReporter ?? _defaultHistoryReporter,
        _mediaUrl = mediaUrl ?? FilesService.constructMediaUrl,
        _canAutoplay = canAutoplay ?? canAutoplayMedia {
     this.queue.addListener(_onQueueChanged);
+    _replayGainMode.addListener(_onReplayGainModeChanged);
   }
 
   /// The app's one player.
@@ -80,6 +97,16 @@ class MusicPlayerController extends ChangeNotifier {
     String? serial,
     String relPath,
   ) => PlayHistoryReporter(serial: serial, relPath: relPath);
+
+  static Future<MusicGain?> _defaultGainOf(MusicTrack track) =>
+      MusicService.gain(
+        relPath: track.relPath,
+        serial: track.serial.isEmpty ? null : track.serial,
+      );
+
+  /// How long a track's ReplayGain values may take to read before it starts
+  /// playing without them; they apply when they do arrive.
+  static const gainWait = Duration(seconds: 2);
 
   /// Previous within this far of a track's start goes to the track before;
   /// past it, back to this track's start.
@@ -94,6 +121,8 @@ class MusicPlayerController extends ChangeNotifier {
   final bool Function() _canAutoplay;
   final Stream<FileEvent>? _events;
   final MediaSession _session;
+  final Future<MusicGain?> Function(MusicTrack track) _gainOf;
+  final ValueListenable<ReplayGainMode> _replayGainMode;
   StreamSubscription<FileEvent>? _commands;
 
   VideoPlayerController? _player;
@@ -105,6 +134,12 @@ class MusicPlayerController extends ChangeNotifier {
   MusicTrack? _loaded;
   bool _loading = false;
   String? _error;
+
+  /// The ReplayGain values read for [_gainTrack], which is null until they
+  /// have been: they are read only while leveling is on.
+  MusicGain? _gain;
+  MusicTrack? _gainTrack;
+  bool _muted = false;
 
   /// Counts loads, so a load overtaken by a later one gives up.
   int _loads = 0;
@@ -129,6 +164,9 @@ class MusicPlayerController extends ChangeNotifier {
 
   /// Why [track] could not play, ready for a user to read; null otherwise.
   String? get error => _error;
+
+  /// Whether the player is muted.
+  bool get muted => _muted;
 
   /// Whether [track] is playing now.
   bool get isPlaying => _player?.value.isPlaying ?? false;
@@ -192,6 +230,9 @@ class MusicPlayerController extends ChangeNotifier {
       unawaited(stop());
       return;
     }
+    // A shuffle, or a track queued after this one, changes whether it plays
+    // as part of its album, and with it automatic leveling.
+    unawaited(_applyVolume());
     notifyListeners();
   }
 
@@ -250,6 +291,13 @@ class MusicPlayerController extends ChangeNotifier {
   /// Moves playback to [position] in [track], once it has loaded.
   void seekTo(Duration position) {
     unawaited(_player?.seekTo(position));
+  }
+
+  /// Mutes the player, or unmutes it back to the leveled volume.
+  void toggleMute() {
+    _muted = !_muted;
+    notifyListeners();
+    unawaited(_applyVolume());
   }
 
   /// Moves on to the queue's next track. At the end of a track repeating
@@ -347,6 +395,7 @@ class MusicPlayerController extends ChangeNotifier {
       duration: Duration.zero,
     );
     notifyListeners();
+    final gainRead = _readGain(track);
 
     final source = url ?? _mediaUrl(track.relPath, serial: serial);
     VideoPlayerController? player;
@@ -388,6 +437,8 @@ class MusicPlayerController extends ChangeNotifier {
       return;
     }
 
+    // Waits for the track's leveling, so a loud track does not start loud.
+    await gainRead;
     if (load != _loads) {
       await player.dispose();
       await proxy?.close();
@@ -399,6 +450,7 @@ class MusicPlayerController extends ChangeNotifier {
     _loading = false;
     notifyListeners();
     player.addListener(_onPlayerValue);
+    await _applyVolume();
 
     // A play() the browser blocks for lack of a user gesture does not throw;
     // it leaves the controller in an error state where play does nothing
@@ -410,6 +462,67 @@ class MusicPlayerController extends ChangeNotifier {
         // A native player that refuses to start leaves the audio paused.
       }
     }
+  }
+
+  /// Reads [track]'s ReplayGain values while leveling is on, unless they
+  /// have been already. A read that fails or takes too long leaves the track
+  /// unleveled; one that arrives late still applies.
+  Future<void> _readGain(MusicTrack track) async {
+    if (_replayGainMode.value == ReplayGainMode.off ||
+        identical(_gainTrack, track)) {
+      return;
+    }
+    final read = _gainOf(track).then<MusicGain?>(
+      (gain) => gain,
+      onError: (Object e) {
+        debugPrint('[music_player_controller.dart] gain read error: $e');
+        return null;
+      },
+    );
+    final gain = await read.timeout(
+      gainWait,
+      onTimeout: () {
+        unawaited(read.then((gain) => _gotGain(track, gain)));
+        return null;
+      },
+    );
+    _gotGain(track, gain);
+  }
+
+  void _gotGain(MusicTrack track, MusicGain? gain) {
+    if (!identical(track, _loaded) || _disposed) return;
+    if (gain == null && identical(_gainTrack, track)) return;
+    _gain = gain;
+    _gainTrack = track;
+    unawaited(_applyVolume());
+  }
+
+  /// Sets the player's volume: none when muted, else [track]'s leveled.
+  Future<void> _applyVolume() async {
+    final player = _player;
+    final track = _loaded;
+    if (player == null || track == null || !identical(track, queue.current)) {
+      return;
+    }
+    final volume = _muted
+        ? 0.0
+        : replayGainVolume(
+            mode: _replayGainMode.value,
+            gain: identical(_gainTrack, track) ? _gain : null,
+            playingAlbum: queue.playingAlbum,
+          );
+    if (player.value.volume == volume) return;
+    try {
+      await player.setVolume(volume);
+    } catch (_) {
+      // A player released meanwhile has no volume to set.
+    }
+  }
+
+  void _onReplayGainModeChanged() {
+    final track = _loaded;
+    if (track == null) return;
+    unawaited(_readGain(track).then((_) => _applyVolume()));
   }
 
   void _onPlayerValue() {
@@ -447,6 +560,7 @@ class MusicPlayerController extends ChangeNotifier {
     _disposed = true;
     unawaited(_commands?.cancel());
     queue.removeListener(_onQueueChanged);
+    _replayGainMode.removeListener(_onReplayGainModeChanged);
     final settings = AppSettings.instance;
     settings.activeHostNotifier.removeListener(_onSignInChanged);
     settings.sessionTokenNotifier.removeListener(_onSignInChanged);

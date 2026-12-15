@@ -52,6 +52,39 @@ void main() {
     expect(requests.single.url.queryParameters, {'relPath': 'Music/song.mp3'});
   });
 
+  // #4765: a track's ReplayGain values, read from its tags.
+  test('reads a track\'s gain, null fields and all', () async {
+    answer(200, {
+      'gain': {
+        'trackGainDb': -6.5,
+        'trackPeak': null,
+        'albumGainDb': -8,
+        'albumPeak': 0.9,
+      },
+    });
+
+    final gain = await MusicService.gain(
+      relPath: 'Music/song.mp3',
+      serial: 'STICK',
+    );
+
+    expect(requests.single.url.path, '/api/v0/music/gain');
+    expect(requests.single.url.queryParameters, {
+      'relPath': 'Music/song.mp3',
+      'serial': 'STICK',
+    });
+    expect(gain!.trackGainDb, -6.5);
+    expect(gain.trackPeak, isNull);
+    expect(gain.albumGainDb, -8.0);
+    expect(gain.albumPeak, 0.9);
+  });
+
+  test('an untagged track has no gain', () async {
+    answer(200, {'gain': null});
+
+    expect(await MusicService.gain(relPath: 'Music/song.mp3'), isNull);
+  });
+
   test('lists the albums', () async {
     answer(200, {
       'albums': [

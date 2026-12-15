@@ -152,6 +152,7 @@ type parsed struct {
 	tags    Tags
 	picture *picture
 	lyrics  embeddedLyrics
+	gain    Gain
 }
 
 // picture is an embedded picture before it is reduced to a PictureRef.
@@ -363,7 +364,7 @@ func libraryTags(src io.ReaderAt, off, n int64, readTags func(io.ReadSeeker) (ta
 	case err != nil:
 		return parsed{}, fmt.Errorf("%w: %v", ErrMalformed, err)
 	}
-	return parsed{tags: metadataTags(m), picture: libraryPicture(m), lyrics: libraryLyrics(m)}, nil
+	return parsed{tags: metadataTags(m), picture: libraryPicture(m), lyrics: libraryLyrics(m), gain: libraryGain(m)}, nil
 }
 
 // metadataTags copies the library's metadata into Tags.

@@ -148,6 +148,31 @@ void main() {
     expect(queue.upcoming().toSet(), {a, b, d});
   });
 
+  test('knows when a track plays as part of its album (#4765)', () {
+    MusicTrack on(String name, String album) =>
+        MusicTrack(relPath: 'Music/$name.mp3', title: name, albumKey: album);
+    final [x1, x2, y1] = [on('x1', 'X'), on('x2', 'X'), on('y1', 'Y')];
+
+    queue.playFrom([x1, x2, y1], x1);
+    expect(queue.playingAlbum, isTrue, reason: 'the next track is its album');
+    queue.next();
+    expect(queue.playingAlbum, isTrue, reason: 'the track before is');
+    queue.next();
+    expect(queue.playingAlbum, isFalse, reason: 'Y has one track here');
+
+    queue.playFrom([x1, x2], x1);
+    queue.addToQueue(x2);
+    queue.next();
+    expect(queue.playingAlbum, isFalse, reason: 'queued by hand');
+
+    queue.playFrom([x1, x2], x1);
+    queue.toggleShuffle();
+    expect(queue.playingAlbum, isFalse, reason: 'shuffled');
+
+    queue.playFrom(tracks, a);
+    expect(queue.playingAlbum, isFalse, reason: 'untagged tracks');
+  });
+
   test('another sign-in drops the queue, shuffle and repeat', () {
     queue.playFrom(tracks, a);
     queue.addToQueue(d);

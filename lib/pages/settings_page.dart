@@ -201,13 +201,15 @@ class _SettingsPageState extends State<SettingsPage> {
 
   /// Everything the theme controls show: the mode the app bar toggle also
   /// changes (#2053), and the theme color pickers' state (#2740). The
-  /// left-handed switch (#1812), the view Calendar opens on (#2521) and the
+  /// left-handed switch (#1812), music volume leveling (#4765), the view
+  /// Calendar opens on (#2521) and the
   /// auto-refresh interval, what a HEIC photo downloads as (#4188) and what a
   /// downloaded photo loses (#4496), which follow the account (#1914), ride
   /// along.
   final Listenable _themeColors = Listenable.merge([
     AppSettings.instance.themeMode,
     AppSettings.instance.leftHanded,
+    AppSettings.instance.replayGainMode,
     AppSettings.instance.defaultCalendarView,
     AppSettings.instance.refreshInterval,
     AppSettings.instance.photoDownloadFormat,
@@ -369,6 +371,11 @@ class _SettingsPageState extends State<SettingsPage> {
                 onRemoveCameraChanged: (on) => _savePersonalSetting(
                   SettingsService.setMyRemoveDownloadCamera(on),
                 ),
+              ),
+              // Leveling belongs to this device, signed in or not (#4765).
+              musicLeveling: ReplayGainSetting(
+                mode: settings.replayGainMode.value,
+                onChanged: settings.setReplayGainMode,
               ),
               // Photo folders belong to the account (#4172).
               photoFolders: hasHost && settings.sessionToken != null

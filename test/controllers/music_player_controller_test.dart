@@ -1,12 +1,17 @@
+// cspell:ignore unmuting unleveled
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
+import 'package:quark/models/music_gain.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/media_session.dart';
 import 'package:quark/services/now_playing_reporter.dart';
 import 'package:quark/services/play_history_reporter.dart';
+import 'package:quark_widgets/quark_widgets.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
 import '../support/fake_video_player_platform.dart';
@@ -30,6 +35,36 @@ void main() {
     {'filePath': relPath, 'serial': ?serial},
   );
 
+  MusicPlayerController makePlayer({
+    Future<MusicGain?> Function(MusicTrack track)? gainOf,
+    ValueListenable<ReplayGainMode>? replayGainMode,
+  }) => MusicPlayerController(
+    queue: queue,
+    gainOf: gainOf,
+    replayGainMode: replayGainMode,
+    canAutoplay: () => canAutoplay,
+    mediaUrl: media,
+    mediaSession: session,
+    playHistoryReporter: (serial, relPath) => PlayHistoryReporter(
+      serial: serial,
+      relPath: relPath,
+      record: ({required serial, required relPath}) async {},
+    ),
+    nowPlayingReporter: (serial, relPath) => NowPlayingReporter(
+      serial: serial,
+      relPath: relPath,
+      report:
+          ({
+            required serial,
+            required relPath,
+            required positionMs,
+            required durationMs,
+            required paused,
+          }) async {},
+      clear: () async => cleared++,
+    ),
+  );
+
   setUp(() {
     platform = FakeVideoPlayerPlatform();
     VideoPlayerPlatform.instance = platform;
@@ -38,30 +73,7 @@ void main() {
     canAutoplay = false;
     session = FakeMediaSession();
     queue = PlayQueueController(owner: () => owner);
-    player = MusicPlayerController(
-      queue: queue,
-      canAutoplay: () => canAutoplay,
-      mediaUrl: media,
-      mediaSession: session,
-      playHistoryReporter: (serial, relPath) => PlayHistoryReporter(
-        serial: serial,
-        relPath: relPath,
-        record: ({required serial, required relPath}) async {},
-      ),
-      nowPlayingReporter: (serial, relPath) => NowPlayingReporter(
-        serial: serial,
-        relPath: relPath,
-        report:
-            ({
-              required serial,
-              required relPath,
-              required positionMs,
-              required durationMs,
-              required paused,
-            }) async {},
-        clear: () async => cleared++,
-      ),
-    );
+    player = makePlayer();
   });
 
   tearDown(() => player.dispose());
@@ -240,6 +252,109 @@ void main() {
 
     await player.stop();
     await tester.pump();
+  });
+
+  group('volume leveling (#4765)', () {
+    const gains = {
+      'Music/one.mp3': MusicGain(trackGainDb: -20, albumGainDb: -6),
+      'Music/two.mp3': MusicGain(trackGainDb: 6),
+    };
+    late ValueNotifier<ReplayGainMode> mode;
+    late List<String> reads;
+
+    setUp(() {
+      player.dispose();
+      mode = ValueNotifier(ReplayGainMode.track);
+      reads = [];
+      player = makePlayer(
+        replayGainMode: mode,
+        gainOf: (track) async {
+          reads.add(track.relPath);
+          return gains[track.relPath];
+        },
+      );
+    });
+
+    testWidgets('sets each track to its leveled volume before it plays', (
+      tester,
+    ) async {
+      canAutoplay = true;
+      queue.playFrom([one, two], one);
+      player.open(media(one.relPath), 'one.mp3');
+      await settle(tester);
+
+      expect(platform.volumes.last, closeTo(0.1, 1e-9));
+      expect(platform.playCalls, 1);
+
+      player.next();
+      await settle(tester);
+      expect(
+        platform.volumes.last,
+        1,
+        reason: 'a quiet track is never turned up past full volume',
+      );
+      expect(reads, ['Music/one.mp3', 'Music/two.mp3']);
+
+      await player.stop();
+      await tester.pump();
+    });
+
+    testWidgets('a change of mode applies to the track playing', (
+      tester,
+    ) async {
+      mode.value = ReplayGainMode.off;
+      queue.playFrom([one, two], one);
+      player.open(media(one.relPath), 'one.mp3');
+      await settle(tester);
+      expect(reads, isEmpty, reason: 'off reads nothing');
+
+      mode.value = ReplayGainMode.album;
+      await settle(tester);
+      expect(platform.volumes.last, closeTo(0.5012, 1e-4));
+
+      mode.value = ReplayGainMode.off;
+      await settle(tester);
+      expect(platform.volumes.last, 1);
+      expect(reads, ['Music/one.mp3']);
+
+      await player.stop();
+      await tester.pump();
+    });
+
+    testWidgets('unmuting goes back to the leveled volume', (tester) async {
+      queue.playFrom([one, two], one);
+      player.open(media(one.relPath), 'one.mp3');
+      await settle(tester);
+
+      player.toggleMute();
+      await settle(tester);
+      expect(player.muted, isTrue);
+      expect(platform.volumes.last, 0);
+
+      player.toggleMute();
+      await settle(tester);
+      expect(platform.volumes.last, closeTo(0.1, 1e-9));
+
+      await player.stop();
+      await tester.pump();
+    });
+
+    testWidgets('a failed read plays the track unleveled', (tester) async {
+      player.dispose();
+      player = makePlayer(
+        replayGainMode: mode,
+        gainOf: (track) async => throw Exception('offline'),
+      );
+      queue.playFrom([one], one);
+      player.open(media(one.relPath), 'one.mp3');
+      await settle(tester);
+
+      expect(player.player, isNotNull);
+      expect(platform.volumes.where((v) => v != 1), isEmpty);
+
+      await player.stop();
+      await tester.pump();
+    });
   });
 }
 
