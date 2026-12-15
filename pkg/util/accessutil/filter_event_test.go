@@ -433,6 +433,89 @@ func TestFilterEventFeedChanged(t *testing.T) {
 	}
 }
 
+// TestFilterEventFeedStateChanged passes feed_state_changed only to the
+// account whose entry states changed, never to another account or an admin
+// (#3719), and never serializes userId.
+func TestFilterEventFeedStateChanged(t *testing.T) {
+	f := newFixture(t)
+	stranger := f.load(t, accessutil.Principal{UserID: createUser(t, f.database, "carol")})
+	admin := f.load(t, accessutil.Principal{UserID: createUser(t, f.database, "root"), IsAdmin: true})
+	owner := f.load(t, accessutil.Principal{UserID: f.userID})
+	folder := "News"
+	before := time.Date(2026, 6, 15, 10, 0, 0, 0, time.UTC)
+	entryEvt := eventbus.Event{
+		Kind: eventbus.EventFeedStateChanged,
+		Data: eventbus.FeedStateChanged{
+			UserID: f.userID,
+			Entries: []eventbus.FeedEntryStateChange{
+				{FeedID: 4, EntryID: 12, Read: true, Starred: true},
+			},
+			UnreadCounts: map[int64]int64{4: 2},
+		},
+	}
+	markAllEvt := eventbus.Event{
+		Kind: eventbus.EventFeedStateChanged,
+		Data: eventbus.FeedStateChanged{
+			UserID:       f.userID,
+			MarkAllRead:  true,
+			FeedID:       4,
+			Folder:       &folder,
+			Before:       &before,
+			MarkedCount:  5,
+			UnreadCounts: map[int64]int64{4: 0},
+		},
+	}
+	zeroUser := eventbus.Event{
+		Kind: eventbus.EventFeedStateChanged,
+		Data: eventbus.FeedStateChanged{
+			Entries: []eventbus.FeedEntryStateChange{{FeedID: 4, EntryID: 12, Read: true}},
+		},
+	}
+
+	for _, tc := range []struct {
+		name   string
+		access accessutil.Access
+		event  eventbus.Event
+		want   bool
+	}{
+		{name: "owner entries", access: owner, event: entryEvt, want: true},
+		{name: "owner mark all", access: owner, event: markAllEvt, want: true},
+		{name: "another account", access: stranger, event: entryEvt},
+		{name: "admin", access: admin, event: entryEvt},
+		{name: "system", access: f.load(t, accessutil.System), event: entryEvt},
+		{name: "zero user", access: owner, event: zeroUser},
+		{name: "no data", access: owner, event: eventbus.Event{Kind: eventbus.EventFeedStateChanged}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := accessutil.FilterEvent(accessutil.FilterEventParams{Access: tc.access, Event: tc.event}); got.Deliver != tc.want {
+				t.Errorf("Deliver = %v, want %v", got.Deliver, tc.want)
+			}
+		})
+	}
+
+	raw, err := json.Marshal(entryEvt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "userId") || strings.Contains(string(raw), "UserID") {
+		t.Fatalf("entry event leaked userId: %s", raw)
+	}
+	if want := `{"kind":"feed_state_changed","data":{"entries":[{"feedId":4,"entryId":12,"read":true,"starred":true}],"unreadCounts":{"4":2}}}`; string(raw) != want {
+		t.Errorf("entry event JSON = %s, want %s", raw, want)
+	}
+
+	markRaw, err := json.Marshal(markAllEvt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(markRaw), "userId") || strings.Contains(string(markRaw), "UserID") {
+		t.Fatalf("mark-all event leaked userId: %s", markRaw)
+	}
+	if want := `{"kind":"feed_state_changed","data":{"markAllRead":true,"feedId":4,"folder":"News","before":"2026-06-15T10:00:00Z","markedCount":5,"unreadCounts":{"4":0}}}`; string(markRaw) != want {
+		t.Errorf("mark-all event JSON = %s, want %s", markRaw, want)
+	}
+}
+
 // TestFilterEventFeedSynced delivers feed_synced only with the subscriber's
 // own feeds and recomputed per-account counts, never exposing another account's
 // feeds (even to admins) or serializing userId (#3715).

@@ -2,13 +2,16 @@ package feeds
 
 import (
 	"errors"
+	"io"
+	"net/http"
+	"strconv"
+	"time"
+
 	"github.com/autobutler-org/quark/internal/apiutil"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
-	"net/http"
-	"strconv"
 )
 
 // Deps holds the dependencies used by the feeds router.
@@ -92,6 +95,63 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response: FeedSyncSummary{},
 		Errors:   []int{401, 404, 500},
 	},
+	"GET /feeds/entries": {
+		Summary:     "List the caller's feed entries",
+		Description: "Returns paginated entries from the caller's subscriptions newest-first, joined with per-account read and starred state. Supports optional feedId, folder, unreadOnly, starredOnly, limit, and offset filters.",
+		Tags:        []string{"feeds"},
+		Params: []serverutil.ParamSpec{
+			{Name: "feedId", In: "query", Type: "integer", Description: "Filter to one subscription id"},
+			{Name: "folder", In: "query", Type: "string", Description: "Filter to subscriptions in this folder (empty string for feeds with no folder)"},
+			{Name: "unreadOnly", In: "query", Type: "boolean", Description: "Only return unread entries"},
+			{Name: "starredOnly", In: "query", Type: "boolean", Description: "Only return starred entries"},
+			{Name: "limit", In: "query", Type: "integer", Description: "Maximum entries to return (default 50, max 200)"},
+			{Name: "offset", In: "query", Type: "integer", Description: "Pagination offset (default 0)"},
+		},
+		Response: EntryListResult{},
+		Errors:   []int{400, 401, 500},
+	},
+	"GET /feeds/entries/{id}": {
+		Summary:     "Get one feed entry",
+		Description: "Returns one entry from the caller's subscriptions with its per-account read/starred state and rewritten proxy image keys. Another account's entry id, or one that names nothing, is a 404, for an admin too.",
+		Tags:        []string{"feeds"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Entry id"},
+		},
+		Response: FeedEntry{},
+		Errors:   []int{401, 404, 500},
+	},
+	"PATCH /feeds/entries/{id}/state": {
+		Summary:     "Update an entry's read or starred state",
+		Description: "Explicitly sets read and/or starred state for one entry owned by the caller. Missing or unowned entries return 404, even for an admin. Publishes feed_state_changed to the caller's sessions.",
+		Tags:        []string{"feeds"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Entry id"},
+		},
+		Request:         updateEntryStateRequest{},
+		RequestRequired: true,
+		RequestDesc:     "Read and/or starred flags to set",
+		Response:        EntryState{},
+		Errors:          []int{400, 401, 404, 413, 500},
+	},
+	"POST /feeds/entries/state/reconcile": {
+		Summary:         "Reconcile queued offline entry state edits",
+		Description:     "Applies a batch of offline entry state edits under #3719's conflict rule (read wins over unread; starred wins over unstarred), skipping missing or unowned entry IDs safely. Publishes feed_state_changed to the caller's sessions when any state changes.",
+		Tags:            []string{"feeds"},
+		Request:         reconcileEntryStatesRequest{},
+		RequestRequired: true,
+		RequestDesc:     "Offline entry state edits to reconcile",
+		Response:        ReconcileResult{},
+		Errors:          []int{400, 401, 413, 500},
+	},
+	"POST /feeds/mark-read": {
+		Summary:     "Mark matching feed entries read",
+		Description: "Marks all matching unread entries owned by the caller as read in a single database operation while preserving starred flags and existing read timestamps. Publishes feed_state_changed to the caller's sessions when at least one entry is marked.",
+		Tags:        []string{"feeds"},
+		Request:     markAllReadRequest{},
+		RequestDesc: "Optional feedId, folder, and before timestamp filters",
+		Response:    MarkAllReadResult{},
+		Errors:      []int{400, 401, 404, 413, 500},
+	},
 }
 
 type router struct {
@@ -103,6 +163,11 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("POST", "/feeds", r.addFeed),
 		serverutil.ApiRoute("GET", "/feeds", r.listFeeds),
 		serverutil.ApiRoute("POST", "/feeds/sync", r.syncUserFeeds),
+		serverutil.ApiRoute("GET", "/feeds/entries", r.listEntries),
+		serverutil.ApiRoute("GET", "/feeds/entries/:id", r.getEntry),
+		serverutil.ApiRoute("PATCH", "/feeds/entries/:id/state", r.updateEntryState),
+		serverutil.ApiRoute("POST", "/feeds/entries/state/reconcile", r.reconcileEntryStates),
+		serverutil.ApiRoute("POST", "/feeds/mark-read", r.markAllRead),
 		serverutil.ApiRoute("GET", "/feeds/:id", r.getFeed),
 		serverutil.ApiRoute("PATCH", "/feeds/:id", r.updateFeed),
 		serverutil.ApiRoute("DELETE", "/feeds/:id", r.deleteFeed),
@@ -126,6 +191,24 @@ type updateRequest struct {
 	Folder *string `json:"folder"`
 }
 
+// updateEntryStateRequest is the body of PATCH /feeds/entries/{id}/state.
+type updateEntryStateRequest struct {
+	Read    *bool `json:"read"`
+	Starred *bool `json:"starred"`
+}
+
+// reconcileEntryStatesRequest is the body of POST /feeds/entries/state/reconcile.
+type reconcileEntryStatesRequest struct {
+	Items []ReconcileItem `json:"items"`
+}
+
+// markAllReadRequest is the body of POST /feeds/mark-read.
+type markAllReadRequest struct {
+	FeedID *int64     `json:"feedId"`
+	Folder *string    `json:"folder"`
+	Before *time.Time `json:"before"`
+}
+
 // ChoiceJSON is the 409 body when a site offers several feeds. The caller
 // subscribes to one of Candidates by its URL.
 type ChoiceJSON struct {
@@ -140,23 +223,44 @@ var errBadRequest = errors.New("the request is not valid")
 // errBodyTooLarge is the 413 a body over its limit gets.
 var errBodyTooLarge = errors.New("request body is too large")
 
-const maxBodyBytes = 16 << 10
+const (
+	maxBodyBytes          = 16 << 10
+	maxReconcileBodyBytes = 256 << 10
+)
+
+func parsePositiveID(raw string, notFoundErr error) (int64, *serverutil.Response) {
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id <= 0 {
+		return 0, serverutil.NotFound(notFoundErr)
+	}
+	return id, nil
+}
 
 // feedID reads the :id path parameter. One that isn't a positive integer
 // names no subscription.
 func feedID(c *gin.Context) (int64, *serverutil.Response) {
-	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
-	if err != nil || id <= 0 {
-		return 0, serverutil.NotFound(ErrNotFound)
-	}
-	return id, nil
+	return parsePositiveID(c.Param("id"), ErrNotFound)
+}
+
+func entryID(c *gin.Context) (int64, *serverutil.Response) {
+	return parsePositiveID(c.Param("id"), ErrEntryNotFound)
 }
 
 // bindBody decodes a JSON body of at most maxBodyBytes into out. A body over
 // the limit is a 413. Any other malformed body is a 400 that does not quote it.
 func bindBody(c *gin.Context, out any) *serverutil.Response {
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBodyBytes)
+	return bindBodyWithLimit(c, out, maxBodyBytes, false)
+}
+
+func bindBodyWithLimit(c *gin.Context, out any, limit int64, allowEmpty bool) *serverutil.Response {
+	if allowEmpty && c.Request.Body == nil {
+		return nil
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
 	err := c.ShouldBindJSON(out)
+	if allowEmpty && errors.Is(err, io.EOF) {
+		return nil
+	}
 	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
 		return serverutil.NewResponse().WithStatusCode(http.StatusRequestEntityTooLarge).WithError(errBodyTooLarge)
 	}
@@ -351,4 +455,229 @@ func (r *router) syncFeed(c *gin.Context) *serverutil.Response {
 		return feedError(err)
 	}
 	return serverutil.Ok().WithData(summary)
+}
+
+func (r *router) listEntries(c *gin.Context) *serverutil.Response {
+	if failed := apiutil.RequireDatabase(r.deps.Database); failed != nil {
+		return failed
+	}
+	principal, failed := apiutil.Principal(c)
+	if failed != nil {
+		return failed
+	}
+
+	var feedFilter *int64
+	if raw, ok := c.GetQuery("feedId"); ok && raw != "" {
+		v, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || v <= 0 {
+			return serverutil.BadRequest(ErrInvalidQuery)
+		}
+		feedFilter = &v
+	}
+
+	var folderFilter *string
+	if raw, ok := c.GetQuery("folder"); ok {
+		folderFilter = &raw
+	}
+
+	unreadOnly, failed := parseOptionalBoolQuery(c, "unreadOnly")
+	if failed != nil {
+		return failed
+	}
+	starredOnly, failed := parseOptionalBoolQuery(c, "starredOnly")
+	if failed != nil {
+		return failed
+	}
+
+	var limit int64
+	if raw, ok := c.GetQuery("limit"); ok && raw != "" {
+		v, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || v <= 0 {
+			return serverutil.BadRequest(ErrInvalidQuery)
+		}
+		limit = v
+	}
+
+	var offset int64
+	if raw, ok := c.GetQuery("offset"); ok && raw != "" {
+		v, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || v < 0 {
+			return serverutil.BadRequest(ErrInvalidQuery)
+		}
+		offset = v
+	}
+
+	result, err := ListEntries(EntryListParams{
+		Ctx:         c.Request.Context(),
+		Queries:     r.deps.Database.Queries,
+		UserID:      principal.UserID,
+		FeedID:      feedFilter,
+		Folder:      folderFilter,
+		UnreadOnly:  unreadOnly,
+		StarredOnly: starredOnly,
+		Limit:       limit,
+		Offset:      offset,
+	})
+	if err != nil {
+		return feedError(err)
+	}
+	return serverutil.Ok().WithData(result)
+}
+
+func (r *router) getEntry(c *gin.Context) *serverutil.Response {
+	if failed := apiutil.RequireDatabase(r.deps.Database); failed != nil {
+		return failed
+	}
+	principal, failed := apiutil.Principal(c)
+	if failed != nil {
+		return failed
+	}
+	id, failed := entryID(c)
+	if failed != nil {
+		return failed
+	}
+	entry, err := GetEntry(GetEntryParams{
+		Ctx:     c.Request.Context(),
+		Queries: r.deps.Database.Queries,
+		UserID:  principal.UserID,
+		ID:      id,
+	})
+	if err != nil {
+		return feedError(err)
+	}
+	return serverutil.Ok().WithData(entry)
+}
+
+func (r *router) updateEntryState(c *gin.Context) *serverutil.Response {
+	if failed := apiutil.RequireDatabase(r.deps.Database); failed != nil {
+		return failed
+	}
+	principal, failed := apiutil.Principal(c)
+	if failed != nil {
+		return failed
+	}
+	id, failed := entryID(c)
+	if failed != nil {
+		return failed
+	}
+	var body updateEntryStateRequest
+	if failed := bindBody(c, &body); failed != nil {
+		return failed
+	}
+	outcome, err := UpdateEntryState(UpdateEntryStateParams{
+		Ctx:      c.Request.Context(),
+		Database: r.deps.Database,
+		Queries:  r.deps.Database.Queries,
+		UserID:   principal.UserID,
+		EntryID:  id,
+		Read:     body.Read,
+		Starred:  body.Starred,
+	})
+	if err != nil {
+		return feedError(err)
+	}
+	PublishStateChanged(r.deps.EventBus, eventbus.FeedStateChanged{
+		UserID: principal.UserID,
+		Entries: []eventbus.FeedEntryStateChange{
+			{
+				FeedID:  outcome.State.FeedID,
+				EntryID: outcome.State.EntryID,
+				Read:    outcome.State.Read,
+				Starred: outcome.State.Starred,
+			},
+		},
+		UnreadCounts: map[int64]int64{outcome.State.FeedID: outcome.UnreadCount},
+	})
+	return serverutil.Ok().WithData(outcome.State)
+}
+
+func (r *router) reconcileEntryStates(c *gin.Context) *serverutil.Response {
+	if failed := apiutil.RequireDatabase(r.deps.Database); failed != nil {
+		return failed
+	}
+	principal, failed := apiutil.Principal(c)
+	if failed != nil {
+		return failed
+	}
+	var body reconcileEntryStatesRequest
+	if failed := bindBodyWithLimit(c, &body, maxReconcileBodyBytes, false); failed != nil {
+		return failed
+	}
+	outcome, err := ReconcileEntryStates(ReconcileEntryStatesParams{
+		Ctx:      c.Request.Context(),
+		Database: r.deps.Database,
+		Queries:  r.deps.Database.Queries,
+		UserID:   principal.UserID,
+		Items:    body.Items,
+	})
+	if err != nil {
+		return feedError(err)
+	}
+	if outcome.Result.Changed > 0 {
+		PublishStateChanged(r.deps.EventBus, eventbus.FeedStateChanged{
+			UserID:       principal.UserID,
+			Entries:      outcome.Changes,
+			UnreadCounts: outcome.UnreadCounts,
+		})
+	}
+	return serverutil.Ok().WithData(outcome.Result)
+}
+
+func (r *router) markAllRead(c *gin.Context) *serverutil.Response {
+	if failed := apiutil.RequireDatabase(r.deps.Database); failed != nil {
+		return failed
+	}
+	principal, failed := apiutil.Principal(c)
+	if failed != nil {
+		return failed
+	}
+	var body markAllReadRequest
+	if failed := bindBodyWithLimit(c, &body, maxBodyBytes, true); failed != nil {
+		return failed
+	}
+	outcome, err := MarkAllRead(MarkAllReadParams{
+		Ctx:      c.Request.Context(),
+		Database: r.deps.Database,
+		Queries:  r.deps.Database.Queries,
+		UserID:   principal.UserID,
+		FeedID:   body.FeedID,
+		Folder:   body.Folder,
+		Before:   body.Before,
+	})
+	if err != nil {
+		return feedError(err)
+	}
+	if outcome.Result.MarkedCount > 0 {
+		var feedIDVal int64
+		if body.FeedID != nil {
+			feedIDVal = *body.FeedID
+		}
+		var beforeUTC *time.Time
+		if body.Before != nil {
+			t := body.Before.UTC()
+			beforeUTC = &t
+		}
+		PublishStateChanged(r.deps.EventBus, eventbus.FeedStateChanged{
+			UserID:       principal.UserID,
+			MarkAllRead:  true,
+			FeedID:       feedIDVal,
+			Folder:       outcome.Folder,
+			Before:       beforeUTC,
+			MarkedCount:  outcome.Result.MarkedCount,
+			UnreadCounts: outcome.UnreadCounts,
+		})
+	}
+	return serverutil.Ok().WithData(outcome.Result)
+}
+
+func parseOptionalBoolQuery(c *gin.Context, key string) (bool, *serverutil.Response) {
+	raw, ok := c.GetQuery(key)
+	if !ok || raw == "" {
+		return false, nil
+	}
+	v, err := strconv.ParseBool(raw)
+	if err != nil {
+		return false, serverutil.BadRequest(ErrInvalidQuery)
+	}
+	return v, nil
 }

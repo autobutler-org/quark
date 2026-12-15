@@ -5381,7 +5381,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/feeds_Feed.json"],"format":"uri","readOnly":true,"type":"string"},"consecutiveFailures":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"etag":{"type":"string"},"failing":{"type":"boolean"},"folder":{"type":"string"},"icon":{"type":"string"},"id":{"format":"int64","type":"integer"},"lastError":{"type":"string"},"lastFetchedAt":{"format":"date-time","type":["string","null"]},"lastModified":{"type":"string"},"name":{"type":"string"},"nextFetchAt":{"format":"date-time","type":["string","null"]},"siteLink":{"type":"string"},"title":{"type":"string"},"updatedAt":{"format":"date-time","type":"string"},"url":{"type":"string"}},"required":["id","url","title","name","siteLink","icon","folder","etag","lastModified","lastFetchedAt","nextFetchAt","lastError","consecutiveFailures","failing","createdAt","updatedAt"],"type":"object"},"type":["array","null"]}',
+        schema: '{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/feeds_Feed.json"],"format":"uri","readOnly":true,"type":"string"},"consecutiveFailures":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"etag":{"type":"string"},"failing":{"type":"boolean"},"folder":{"type":"string"},"icon":{"type":"string"},"id":{"format":"int64","type":"integer"},"lastError":{"type":"string"},"lastFetchedAt":{"format":"date-time","type":["string","null"]},"lastModified":{"type":"string"},"name":{"type":"string"},"nextFetchAt":{"format":"date-time","type":["string","null"]},"siteLink":{"type":"string"},"title":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"},"updatedAt":{"format":"date-time","type":"string"},"url":{"type":"string"}},"required":["id","url","title","name","siteLink","icon","folder","etag","lastModified","lastFetchedAt","nextFetchAt","lastError","consecutiveFailures","failing","unreadCount","createdAt","updatedAt"],"type":"object"},"type":["array","null"]}',
       ),
       ApiResponse(
         status: '401',
@@ -5394,6 +5394,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
+    callers: ['FeedsService.listFeeds'],
   ),
   ApiEndpoint(
     method: 'POST',
@@ -5416,7 +5417,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '201',
         description: 'Created',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/feeds_Feed.json"],"format":"uri","readOnly":true,"type":"string"},"consecutiveFailures":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"etag":{"type":"string"},"failing":{"type":"boolean"},"folder":{"type":"string"},"icon":{"type":"string"},"id":{"format":"int64","type":"integer"},"lastError":{"type":"string"},"lastFetchedAt":{"format":"date-time","type":["string","null"]},"lastModified":{"type":"string"},"name":{"type":"string"},"nextFetchAt":{"format":"date-time","type":["string","null"]},"siteLink":{"type":"string"},"title":{"type":"string"},"updatedAt":{"format":"date-time","type":"string"},"url":{"type":"string"}},"required":["id","url","title","name","siteLink","icon","folder","etag","lastModified","lastFetchedAt","nextFetchAt","lastError","consecutiveFailures","failing","createdAt","updatedAt"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/feeds_Feed.json"],"format":"uri","readOnly":true,"type":"string"},"consecutiveFailures":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"etag":{"type":"string"},"failing":{"type":"boolean"},"folder":{"type":"string"},"icon":{"type":"string"},"id":{"format":"int64","type":"integer"},"lastError":{"type":"string"},"lastFetchedAt":{"format":"date-time","type":["string","null"]},"lastModified":{"type":"string"},"name":{"type":"string"},"nextFetchAt":{"format":"date-time","type":["string","null"]},"siteLink":{"type":"string"},"title":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"},"updatedAt":{"format":"date-time","type":"string"},"url":{"type":"string"}},"required":["id","url","title","name","siteLink","icon","folder","etag","lastModified","lastFetchedAt","nextFetchAt","lastError","consecutiveFailures","failing","unreadCount","createdAt","updatedAt"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -5444,6 +5445,270 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
+    callers: ['FeedsService.addFeed'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/feeds/entries',
+    inSwagger: true,
+    tags: ['feeds'],
+    summary: 'List the caller\'s feed entries',
+    description: 'Returns paginated entries from the caller\'s subscriptions newest-first, joined with per-account read and starred state. Supports optional feedId, folder, unreadOnly, starredOnly, limit, and offset filters.',
+    parameters: [
+      ApiParameter(
+        name: 'feedId',
+        location: ApiParameterLocation.query,
+        type: 'integer',
+        description: 'Filter to one subscription id',
+      ),
+      ApiParameter(
+        name: 'folder',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Filter to subscriptions in this folder (empty string for feeds with no folder)',
+      ),
+      ApiParameter(
+        name: 'unreadOnly',
+        location: ApiParameterLocation.query,
+        type: 'boolean',
+        description: 'Only return unread entries',
+      ),
+      ApiParameter(
+        name: 'starredOnly',
+        location: ApiParameterLocation.query,
+        type: 'boolean',
+        description: 'Only return starred entries',
+      ),
+      ApiParameter(
+        name: 'limit',
+        location: ApiParameterLocation.query,
+        type: 'integer',
+        description: 'Maximum entries to return (default 50, max 200)',
+      ),
+      ApiParameter(
+        name: 'offset',
+        location: ApiParameterLocation.query,
+        type: 'integer',
+        description: 'Pagination offset (default 0)',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/feeds_EntryListResult.json"],"format":"uri","readOnly":true,"type":"string"},"entries":{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/feeds_FeedEntry.json"],"format":"uri","readOnly":true,"type":"string"},"author":{"type":"string"},"content":{"type":"string"},"feedId":{"format":"int64","type":"integer"},"fetchedAt":{"format":"date-time","type":"string"},"guid":{"type":"string"},"id":{"format":"int64","type":"integer"},"images":{"items":{"additionalProperties":false,"properties":{"imageKey":{"type":"string"}},"required":["imageKey"],"type":"object"},"type":["array","null"]},"publishedAt":{"format":"date-time","type":["string","null"]},"read":{"type":"boolean"},"readAt":{"format":"date-time","type":["string","null"]},"starred":{"type":"boolean"},"title":{"type":"string"},"url":{"type":"string"}},"required":["id","feedId","guid","url","title","author","publishedAt","fetchedAt","content","read","readAt","starred"],"type":"object"},"type":["array","null"]},"limit":{"format":"int64","type":"integer"},"offset":{"format":"int64","type":"integer"},"total":{"format":"int64","type":"integer"}},"required":["entries","total","limit","offset"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['FeedsService.listEntries'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/feeds/entries/state/reconcile',
+    inSwagger: true,
+    tags: ['feeds'],
+    summary: 'Reconcile queued offline entry state edits',
+    description: 'Applies a batch of offline entry state edits under #3719\'s conflict rule (read wins over unread; starred wins over unstarred), skipping missing or unowned entry IDs safely. Publishes feed_state_changed to the caller\'s sessions when any state changes.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'Offline entry state edits to reconcile',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/feeds_ReconcileEntryStatesRequest.json"],"format":"uri","readOnly":true,"type":"string"},"items":{"items":{"additionalProperties":false,"properties":{"entryId":{"format":"int64","type":"integer"},"read":{"type":"boolean"},"starred":{"type":"boolean"}},"required":["entryId"],"type":"object"},"type":["array","null"]}},"required":["items"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/feeds_ReconcileResult.json"],"format":"uri","readOnly":true,"type":"string"},"changed":{"format":"int64","type":"integer"},"states":{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/feeds_EntryState.json"],"format":"uri","readOnly":true,"type":"string"},"entryId":{"format":"int64","type":"integer"},"feedId":{"format":"int64","type":"integer"},"read":{"type":"boolean"},"readAt":{"format":"date-time","type":["string","null"]},"starred":{"type":"boolean"},"updatedAt":{"format":"date-time","type":"string"}},"required":["entryId","feedId","read","readAt","starred","updatedAt"],"type":"object"},"type":["array","null"]}},"required":["states","changed"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'Request Entity Too Large',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['FeedsService.reconcileEntryStates'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/feeds/entries/{id}',
+    inSwagger: true,
+    tags: ['feeds'],
+    summary: 'Get one feed entry',
+    description: 'Returns one entry from the caller\'s subscriptions with its per-account read/starred state and rewritten proxy image keys. Another account\'s entry id, or one that names nothing, is a 404, for an admin too.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Entry id',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/feeds_FeedEntry.json"],"format":"uri","readOnly":true,"type":"string"},"author":{"type":"string"},"content":{"type":"string"},"feedId":{"format":"int64","type":"integer"},"fetchedAt":{"format":"date-time","type":"string"},"guid":{"type":"string"},"id":{"format":"int64","type":"integer"},"images":{"items":{"additionalProperties":false,"properties":{"imageKey":{"type":"string"}},"required":["imageKey"],"type":"object"},"type":["array","null"]},"publishedAt":{"format":"date-time","type":["string","null"]},"read":{"type":"boolean"},"readAt":{"format":"date-time","type":["string","null"]},"starred":{"type":"boolean"},"title":{"type":"string"},"url":{"type":"string"}},"required":["id","feedId","guid","url","title","author","publishedAt","fetchedAt","content","read","readAt","starred"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['FeedsService.getEntry'],
+  ),
+  ApiEndpoint(
+    method: 'PATCH',
+    path: '/api/v0/feeds/entries/{id}/state',
+    inSwagger: true,
+    tags: ['feeds'],
+    summary: 'Update an entry\'s read or starred state',
+    description: 'Explicitly sets read and/or starred state for one entry owned by the caller. Missing or unowned entries return 404, even for an admin. Publishes feed_state_changed to the caller\'s sessions.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Entry id',
+      ),
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'Read and/or starred flags to set',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/feeds_UpdateEntryStateRequest.json"],"format":"uri","readOnly":true,"type":"string"},"read":{"type":["boolean","null"]},"starred":{"type":["boolean","null"]}},"required":["read","starred"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/feeds_EntryState.json"],"format":"uri","readOnly":true,"type":"string"},"entryId":{"format":"int64","type":"integer"},"feedId":{"format":"int64","type":"integer"},"read":{"type":"boolean"},"readAt":{"format":"date-time","type":["string","null"]},"starred":{"type":"boolean"},"updatedAt":{"format":"date-time","type":"string"}},"required":["entryId","feedId","read","readAt","starred","updatedAt"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'Request Entity Too Large',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['FeedsService.updateEntryState'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/feeds/mark-read',
+    inSwagger: true,
+    tags: ['feeds'],
+    summary: 'Mark matching feed entries read',
+    description: 'Marks all matching unread entries owned by the caller as read in a single database operation while preserving starred flags and existing read timestamps. Publishes feed_state_changed to the caller\'s sessions when at least one entry is marked.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        type: 'object',
+        description: 'Optional feedId, folder, and before timestamp filters',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/feeds_MarkAllReadRequest.json"],"format":"uri","readOnly":true,"type":"string"},"before":{"format":"date-time","type":["string","null"]},"feedId":{"format":"int64","type":["integer","null"]},"folder":{"type":["string","null"]}},"required":["feedId","folder","before"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/feeds_MarkAllReadResult.json"],"format":"uri","readOnly":true,"type":"string"},"markedCount":{"format":"int64","type":"integer"}},"required":["markedCount"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'Request Entity Too Large',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['FeedsService.markAllRead'],
   ),
   ApiEndpoint(
     method: 'POST',
@@ -5469,6 +5734,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
+    callers: ['FeedsService.syncAllFeeds'],
   ),
   ApiEndpoint(
     method: 'GET',
@@ -5490,7 +5756,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/feeds_Feed.json"],"format":"uri","readOnly":true,"type":"string"},"consecutiveFailures":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"etag":{"type":"string"},"failing":{"type":"boolean"},"folder":{"type":"string"},"icon":{"type":"string"},"id":{"format":"int64","type":"integer"},"lastError":{"type":"string"},"lastFetchedAt":{"format":"date-time","type":["string","null"]},"lastModified":{"type":"string"},"name":{"type":"string"},"nextFetchAt":{"format":"date-time","type":["string","null"]},"siteLink":{"type":"string"},"title":{"type":"string"},"updatedAt":{"format":"date-time","type":"string"},"url":{"type":"string"}},"required":["id","url","title","name","siteLink","icon","folder","etag","lastModified","lastFetchedAt","nextFetchAt","lastError","consecutiveFailures","failing","createdAt","updatedAt"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/feeds_Feed.json"],"format":"uri","readOnly":true,"type":"string"},"consecutiveFailures":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"etag":{"type":"string"},"failing":{"type":"boolean"},"folder":{"type":"string"},"icon":{"type":"string"},"id":{"format":"int64","type":"integer"},"lastError":{"type":"string"},"lastFetchedAt":{"format":"date-time","type":["string","null"]},"lastModified":{"type":"string"},"name":{"type":"string"},"nextFetchAt":{"format":"date-time","type":["string","null"]},"siteLink":{"type":"string"},"title":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"},"updatedAt":{"format":"date-time","type":"string"},"url":{"type":"string"}},"required":["id","url","title","name","siteLink","icon","folder","etag","lastModified","lastFetchedAt","nextFetchAt","lastError","consecutiveFailures","failing","unreadCount","createdAt","updatedAt"],"type":"object"}',
       ),
       ApiResponse(
         status: '401',
@@ -5508,6 +5774,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
+    callers: ['FeedsService.getFeed'],
   ),
   ApiEndpoint(
     method: 'PATCH',
@@ -5537,7 +5804,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/feeds_Feed.json"],"format":"uri","readOnly":true,"type":"string"},"consecutiveFailures":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"etag":{"type":"string"},"failing":{"type":"boolean"},"folder":{"type":"string"},"icon":{"type":"string"},"id":{"format":"int64","type":"integer"},"lastError":{"type":"string"},"lastFetchedAt":{"format":"date-time","type":["string","null"]},"lastModified":{"type":"string"},"name":{"type":"string"},"nextFetchAt":{"format":"date-time","type":["string","null"]},"siteLink":{"type":"string"},"title":{"type":"string"},"updatedAt":{"format":"date-time","type":"string"},"url":{"type":"string"}},"required":["id","url","title","name","siteLink","icon","folder","etag","lastModified","lastFetchedAt","nextFetchAt","lastError","consecutiveFailures","failing","createdAt","updatedAt"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/feeds_Feed.json"],"format":"uri","readOnly":true,"type":"string"},"consecutiveFailures":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"etag":{"type":"string"},"failing":{"type":"boolean"},"folder":{"type":"string"},"icon":{"type":"string"},"id":{"format":"int64","type":"integer"},"lastError":{"type":"string"},"lastFetchedAt":{"format":"date-time","type":["string","null"]},"lastModified":{"type":"string"},"name":{"type":"string"},"nextFetchAt":{"format":"date-time","type":["string","null"]},"siteLink":{"type":"string"},"title":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"},"updatedAt":{"format":"date-time","type":"string"},"url":{"type":"string"}},"required":["id","url","title","name","siteLink","icon","folder","etag","lastModified","lastFetchedAt","nextFetchAt","lastError","consecutiveFailures","failing","unreadCount","createdAt","updatedAt"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -5565,6 +5832,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
+    callers: ['FeedsService.updateFeed'],
   ),
   ApiEndpoint(
     method: 'DELETE',
@@ -5603,6 +5871,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
+    callers: ['FeedsService.deleteFeed'],
   ),
   ApiEndpoint(
     method: 'POST',
@@ -5642,6 +5911,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
+    callers: ['FeedsService.syncFeed'],
   ),
   ApiEndpoint(
     method: 'GET',

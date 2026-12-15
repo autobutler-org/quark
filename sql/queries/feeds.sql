@@ -266,3 +266,252 @@ ON CONFLICT (user_id, entry_id) DO UPDATE
 SET
     starred = EXCLUDED.starred,
     updated_at = CURRENT_TIMESTAMP;
+
+-- CountUnreadByFeedForUser returns each subscribed feed's unread entry count
+-- for an account.
+-- name: CountUnreadByFeedForUser :many
+SELECT
+    e.feed_id,
+    CAST(COUNT(*) AS BIGINT) AS unread_count
+FROM
+    feed_entries AS e
+INNER JOIN feeds AS f
+    ON f.id = e.feed_id
+LEFT JOIN feed_entry_states AS s
+    ON s.entry_id = e.id
+    AND s.user_id = sqlc.arg(user_id)
+WHERE
+    f.user_id = sqlc.arg(user_id)
+    AND s.read_at IS NULL
+GROUP BY
+    e.feed_id
+ORDER BY
+    e.feed_id ASC;
+
+-- CountUnreadForFeed returns the unread entry count for one subscription owned
+-- by user_id.
+-- name: CountUnreadForFeed :one
+SELECT
+    CAST(COUNT(*) AS BIGINT) AS unread_count
+FROM
+    feed_entries AS e
+INNER JOIN feeds AS f
+    ON f.id = e.feed_id
+LEFT JOIN feed_entry_states AS s
+    ON s.entry_id = e.id
+    AND s.user_id = sqlc.arg(user_id)
+WHERE
+    f.id = sqlc.arg(feed_id)
+    AND f.user_id = sqlc.arg(user_id)
+    AND s.read_at IS NULL;
+
+-- ListFeedEntriesForUser returns an account's feed entries with per-account
+-- read/starred state, ordered newest-first.
+-- name: ListFeedEntriesForUser :many
+SELECT
+    e.id,
+    e.feed_id,
+    e.guid,
+    e.url,
+    e.title,
+    e.author,
+    e.published_at,
+    e.fetched_at,
+    e.content,
+    e.content_hash,
+    s.read_at,
+    CAST(COALESCE(s.starred, FALSE) AS BOOLEAN) AS starred
+FROM
+    feed_entries AS e
+INNER JOIN feeds AS f
+    ON f.id = e.feed_id
+LEFT JOIN feed_entry_states AS s
+    ON s.entry_id = e.id
+    AND s.user_id = sqlc.arg(user_id)
+WHERE
+    f.user_id = sqlc.arg(user_id)
+    AND (CAST(sqlc.narg(feed_id) AS BIGINT) IS NULL OR e.feed_id = CAST(sqlc.narg(feed_id) AS BIGINT))
+    AND (CAST(sqlc.narg(folder) AS TEXT) IS NULL OR f.folder = CAST(sqlc.narg(folder) AS TEXT))
+    AND (NOT CAST(sqlc.arg(unread_only) AS BOOLEAN) OR s.read_at IS NULL)
+    AND (NOT CAST(sqlc.arg(starred_only) AS BOOLEAN) OR COALESCE(s.starred, FALSE) = TRUE)
+ORDER BY
+    COALESCE(e.published_at, e.fetched_at) DESC,
+    e.id DESC
+LIMIT
+    CAST(sqlc.arg('limit') AS BIGINT)
+OFFSET
+    CAST(sqlc.arg('offset') AS BIGINT);
+
+-- CountFeedEntriesForUser counts an account's entries matching the same filters
+-- as ListFeedEntriesForUser.
+-- name: CountFeedEntriesForUser :one
+SELECT
+    CAST(COUNT(*) AS BIGINT) AS total
+FROM
+    feed_entries AS e
+INNER JOIN feeds AS f
+    ON f.id = e.feed_id
+LEFT JOIN feed_entry_states AS s
+    ON s.entry_id = e.id
+    AND s.user_id = sqlc.arg(user_id)
+WHERE
+    f.user_id = sqlc.arg(user_id)
+    AND (CAST(sqlc.narg(feed_id) AS BIGINT) IS NULL OR e.feed_id = CAST(sqlc.narg(feed_id) AS BIGINT))
+    AND (CAST(sqlc.narg(folder) AS TEXT) IS NULL OR f.folder = CAST(sqlc.narg(folder) AS TEXT))
+    AND (NOT CAST(sqlc.arg(unread_only) AS BOOLEAN) OR s.read_at IS NULL)
+    AND (NOT CAST(sqlc.arg(starred_only) AS BOOLEAN) OR COALESCE(s.starred, FALSE) = TRUE);
+
+-- GetFeedEntryForUser returns one entry owned by user_id with its per-account
+-- read/starred state.
+-- name: GetFeedEntryForUser :one
+SELECT
+    e.id,
+    e.feed_id,
+    e.guid,
+    e.url,
+    e.title,
+    e.author,
+    e.published_at,
+    e.fetched_at,
+    e.content,
+    e.content_hash,
+    s.read_at,
+    CAST(COALESCE(s.starred, FALSE) AS BOOLEAN) AS starred
+FROM
+    feed_entries AS e
+INNER JOIN feeds AS f
+    ON f.id = e.feed_id
+LEFT JOIN feed_entry_states AS s
+    ON s.entry_id = e.id
+    AND s.user_id = sqlc.arg(user_id)
+WHERE
+    e.id = sqlc.arg(id)
+    AND f.user_id = sqlc.arg(user_id);
+
+-- GetFeedEntryState returns the current per-account read/starred state for an
+-- owned entry, returning sql.ErrNoRows when the entry is missing or unowned.
+-- name: GetFeedEntryState :one
+SELECT
+    e.id AS entry_id,
+    e.feed_id,
+    s.read_at,
+    CAST(COALESCE(s.starred, FALSE) AS BOOLEAN) AS starred,
+    s.updated_at
+FROM
+    feed_entries AS e
+INNER JOIN feeds AS f
+    ON f.id = e.feed_id
+LEFT JOIN feed_entry_states AS s
+    ON s.entry_id = e.id
+    AND s.user_id = sqlc.arg(user_id)
+WHERE
+    e.id = sqlc.arg(entry_id)
+    AND f.user_id = sqlc.arg(user_id);
+
+-- UpsertFeedEntryState sets an account's explicit read_at and starred state
+-- for an entry.
+-- name: UpsertFeedEntryState :one
+INSERT INTO feed_entry_states (
+    user_id,
+    entry_id,
+    read_at,
+    starred,
+    updated_at
+) VALUES (
+    sqlc.arg(user_id),
+    sqlc.arg(entry_id),
+    CAST(sqlc.narg(read_at) AS TIMESTAMPTZ),
+    sqlc.arg(starred),
+    CURRENT_TIMESTAMP
+)
+ON CONFLICT (user_id, entry_id) DO UPDATE
+SET
+    read_at = EXCLUDED.read_at,
+    starred = EXCLUDED.starred,
+    updated_at = CURRENT_TIMESTAMP
+RETURNING
+    user_id,
+    entry_id,
+    read_at,
+    starred,
+    updated_at;
+
+-- ReconcileFeedEntryState merges an offline entry state update using #3719's
+-- conflict rule (read wins over unread; starred wins over unstarred). Returns
+-- sql.ErrNoRows when the entry does not exist or is not owned by user_id.
+-- name: ReconcileFeedEntryState :one
+INSERT INTO feed_entry_states (
+    user_id,
+    entry_id,
+    read_at,
+    starred,
+    updated_at
+)
+SELECT
+    sqlc.arg(user_id),
+    e.id,
+    CAST(sqlc.narg(read_at) AS TIMESTAMPTZ),
+    CAST(sqlc.arg(starred) AS BOOLEAN),
+    CURRENT_TIMESTAMP
+FROM
+    feed_entries AS e
+INNER JOIN feeds AS f
+    ON f.id = e.feed_id
+WHERE
+    e.id = sqlc.arg(entry_id)
+    AND f.user_id = sqlc.arg(user_id)
+ON CONFLICT (user_id, entry_id) DO UPDATE
+SET
+    read_at = COALESCE(feed_entry_states.read_at, EXCLUDED.read_at),
+    starred = feed_entry_states.starred OR EXCLUDED.starred,
+    updated_at = CASE
+        WHEN (feed_entry_states.read_at IS NULL AND EXCLUDED.read_at IS NOT NULL)
+            OR (NOT feed_entry_states.starred AND EXCLUDED.starred)
+        THEN CURRENT_TIMESTAMP
+        ELSE feed_entry_states.updated_at
+    END
+RETURNING
+    user_id,
+    entry_id,
+    read_at,
+    starred,
+    updated_at;
+
+-- MarkAllFeedEntriesRead marks matching unread entries read in a single
+-- statement while preserving existing starred flags and read_at timestamps.
+-- name: MarkAllFeedEntriesRead :execrows
+INSERT INTO feed_entry_states (
+    user_id,
+    entry_id,
+    read_at,
+    starred,
+    updated_at
+)
+SELECT
+    sqlc.arg(user_id),
+    e.id,
+    CAST(sqlc.arg(read_at) AS TIMESTAMPTZ),
+    FALSE,
+    CURRENT_TIMESTAMP
+FROM
+    feed_entries AS e
+INNER JOIN feeds AS f
+    ON f.id = e.feed_id
+LEFT JOIN feed_entry_states AS s
+    ON s.entry_id = e.id
+    AND s.user_id = sqlc.arg(user_id)
+WHERE
+    f.user_id = sqlc.arg(user_id)
+    AND s.read_at IS NULL
+    AND (CAST(sqlc.narg(feed_id) AS BIGINT) IS NULL OR e.feed_id = CAST(sqlc.narg(feed_id) AS BIGINT))
+    AND (CAST(sqlc.narg(folder) AS TEXT) IS NULL OR f.folder = CAST(sqlc.narg(folder) AS TEXT))
+    AND (CAST(sqlc.narg(before) AS TIMESTAMPTZ) IS NULL OR COALESCE(e.published_at, e.fetched_at) <= CAST(sqlc.narg(before) AS TIMESTAMPTZ))
+ON CONFLICT (user_id, entry_id) DO UPDATE
+SET
+    read_at = COALESCE(feed_entry_states.read_at, EXCLUDED.read_at),
+    updated_at = CASE
+        WHEN feed_entry_states.read_at IS NULL THEN CURRENT_TIMESTAMP
+        ELSE feed_entry_states.updated_at
+    END
+WHERE
+    feed_entry_states.read_at IS NULL;

@@ -73,6 +73,12 @@ const (
 	// tokens, or article titles. Access filtering slices it to each
 	// account's own feeds.
 	EventFeedSynced EventKind = "feed_synced"
+	// EventFeedStateChanged fires when an account marks feed entries read/unread,
+	// toggles entry stars, reconciles offline state, or marks entries read in
+	// bulk (#3719). Data is a FeedStateChanged carrying only IDs, booleans,
+	// optional folder/before scope, and counts — never feed URLs or article
+	// titles. It reaches only that account's sessions.
+	EventFeedStateChanged EventKind = "feed_state_changed"
 	// EventUploadSessionChanged fires when a resumable upload session opens,
 	// commits a chunk at most once per uploadutil.ProgressInterval, finishes,
 	// fails or is canceled (#3971). Data is an UploadSessionChanged; Path is
@@ -425,6 +431,29 @@ type FeedSynced struct {
 	NewEntries  int              `json:"newEntries"`
 	Failures    int              `json:"failures"`
 	Feeds       []FeedSyncResult `json:"feeds"`
+}
+
+// FeedEntryStateChange is a single entry's read/starred state change inside a
+// feed_state_changed event (#3719). It carries only IDs and booleans — never
+// feed URLs, tokens, or article titles.
+type FeedEntryStateChange struct {
+	FeedID  int64 `json:"feedId"`
+	EntryID int64 `json:"entryId"`
+	Read    bool  `json:"read"`
+	Starred bool  `json:"starred"`
+}
+
+// FeedStateChanged is the data of a feed_state_changed event (#3719). It
+// reaches only the sessions of the account whose entry states changed.
+type FeedStateChanged struct {
+	UserID       int64                  `json:"-"`
+	Entries      []FeedEntryStateChange `json:"entries,omitempty"`
+	MarkAllRead  bool                   `json:"markAllRead,omitempty"`
+	FeedID       int64                  `json:"feedId,omitempty"`
+	Folder       *string                `json:"folder,omitempty"`
+	Before       *time.Time             `json:"before,omitempty"`
+	MarkedCount  int64                  `json:"markedCount,omitempty"`
+	UnreadCounts map[int64]int64        `json:"unreadCounts,omitempty"`
 }
 
 // UploadSessionChanged is the data of an upload_session_changed event.
