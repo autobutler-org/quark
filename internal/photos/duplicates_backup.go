@@ -1318,6 +1318,8 @@ type RecordBackupUploadsParams struct {
 // paths (#3569). The Quark takes no device's word for it: a path counts only
 // when a photo is on disk there, outside the trash, and the account can read
 // it. The device's last copy time moves only when at least one path counts.
+// A photo recorded for the first time is also recorded as imported, which
+// puts it in the account's To-Do collection (#978).
 func RecordBackupUploads(params RecordBackupUploadsParams) (
 
 	int, error) {
@@ -1339,12 +1341,23 @@ func RecordBackupUploads(params RecordBackupUploadsParams) (
 			(params.Exists != nil && !params.Exists(params.Serial, relPath)) {
 			continue
 		}
-		if _, err := params.Queries.AddPhotoBackupUpload(params.Ctx, db.AddPhotoBackupUploadParams{
+		added, err := params.Queries.AddPhotoBackupUpload(params.Ctx, db.AddPhotoBackupUploadParams{
 			BackupDeviceID: row.ID,
 			DeviceSerial:   params.Serial,
 			RelPath:        relPath,
-		}); err != nil {
+		})
+		if err != nil {
 			return 0, fmt.Errorf("failed to record a copied photo: %w", err)
+		}
+		// A photo the device copies for the first time arrived by an
+		// automatic import, so it goes in the account's To-Do (#978). One it
+		// reports again, or one copied before To-Do existed, does not.
+		if added > 0 {
+			if err := params.Queries.AddPhotoImport(params.Ctx, db.AddPhotoImportParams{
+				UserID: params.Device.UserID, DeviceSerial: params.Serial, RelPath: relPath,
+			}); err != nil {
+				return 0, fmt.Errorf("failed to record an imported photo: %w", err)
+			}
 		}
 		recorded++
 	}

@@ -335,7 +335,8 @@ func storeFolder(dir string) string {
 // write stores one photo under the import folder, in a folder named after the
 // export folder it came from, and dates it: the file's modification time and,
 // for a photo, its pinned capture date. It records the photo's hashes so a
-// later import finds it, and announces the new file.
+// later import finds it, records it as imported for the account's To-Do, and
+// announces the new file.
 func (r *importRun) write(e *mediaEntry, taken time.Time) (photos.DuplicatePhoto, error) {
 	ctx := r.params.Ctx
 	serial := r.params.Job.Serial
@@ -364,6 +365,14 @@ func (r *importRun) write(e *mediaEntry, taken time.Time) (photos.DuplicatePhoto
 		}
 	}
 	r.storeHashes(target, taken, isVideo(e.name))
+	// A photo the import stored is one the account has not looked at yet, so
+	// it goes in their To-Do (#978). A failure is logged: the photo is stored
+	// either way.
+	if err := r.params.Queries.AddPhotoImport(ctx, db.AddPhotoImportParams{
+		UserID: r.params.Access.Principal().UserID, DeviceSerial: serial, RelPath: accessutil.Canonical(target),
+	}); err != nil {
+		log.Printf("[takeout] record %s as imported: %v", target, err)
+	}
 	if r.params.EventBus != nil {
 		r.params.EventBus.Publish(eventbus.Event{Kind: eventbus.EventUpload, Path: target, DeviceSerial: serial})
 	}

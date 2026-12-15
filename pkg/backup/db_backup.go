@@ -94,6 +94,7 @@ var (
 		"user_settings",
 		"photo_backup_devices",
 		"photo_backup_uploads",
+		"photo_imports",
 	}
 )
 

@@ -93,6 +93,12 @@ func FinishDelete(params FinishDeleteParams) error {
 			}); err != nil {
 				log.Printf("quark: delete cleanup: remove backup records for %q (serial=%q): %v", p, serial, err)
 			}
+			if err := database.Queries.DeletePhotoImportsUnder(ctx, db.DeletePhotoImportsUnderParams{
+				DeviceSerial: serial,
+				RelPath:      key,
+			}); err != nil {
+				log.Printf("quark: delete cleanup: remove import records for %q (serial=%q): %v", p, serial, err)
+			}
 			if err := database.Queries.DeletePhotoTagItemsUnder(ctx, db.DeletePhotoTagItemsUnderParams{
 				DeviceSerial: serial,
 				RelPath:      key,

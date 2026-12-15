@@ -47,6 +47,18 @@ const DateLayout = "2006-01-02"
 const (
 	PresetScreenshots = "screenshots"
 	PresetDocuments   = "documents"
+	// PresetToDo is the To-Do collection (#978): the photos that reached the
+	// account by an automatic import inside its review window. Quark makes it
+	// once a photo arrives that way; the account cannot start, rename, move,
+	// delete or convert it, only change its rules and take photos out.
+	PresetToDo = "todo"
+)
+
+// DefaultReviewDays is how long a photo stays in a new To-Do collection.
+// MaxReviewDays bounds the review window an ImportedRule may set.
+const (
+	DefaultReviewDays = 30
+	MaxReviewDays     = 3650
 )
 
 // MaxRuleValues caps the entries in each list of a Rules, and
@@ -111,6 +123,19 @@ type Rules struct {
 	Tags []int64 `json:"tags,omitempty"`
 	// Dimensions keeps the photos of a size and shape (#4540).
 	Dimensions *DimensionsRule `json:"dimensions,omitempty"`
+	// Imported keeps the photos that reached the account by an automatic
+	// import, a phone backing up or a Google Photos import, inside a review
+	// window (#978).
+	Imported *ImportedRule `json:"imported,omitempty"`
+}
+
+// ImportedRule keeps the photos that reached the collection's owner by an
+// automatic import (#978), read from photo_imports. A photo another account
+// imported, or one uploaded by hand, never matches.
+type ImportedRule struct {
+	// Days is the review window: a photo matches for this many days after it
+	// arrived. Zero keeps it for good.
+	Days int `json:"days,omitempty"`
 }
 
 // DimensionsRule keeps the photos of a size and shape (#4540), read from the
@@ -181,7 +206,8 @@ func (r Rules) Validate() error {
 		return fmt.Errorf("%w: unknown match %q", ErrInvalidRules, r.Match)
 	}
 	if r.Dates == nil && len(r.Folders) == 0 && len(r.FolderNames) == 0 && !r.Favorites &&
-		len(r.FileTypes) == 0 && len(r.NamePatterns) == 0 && len(r.Tags) == 0 && r.Dimensions == nil {
+		len(r.FileTypes) == 0 && len(r.NamePatterns) == 0 && len(r.Tags) == 0 && r.Dimensions == nil &&
+		r.Imported == nil {
 		return fmt.Errorf("%w: a collection needs at least one rule", ErrInvalidRules)
 	}
 	if r.Dates != nil {
@@ -193,6 +219,9 @@ func (r Rules) Validate() error {
 		if err := r.Dimensions.validate(); err != nil {
 			return err
 		}
+	}
+	if r.Imported != nil && (r.Imported.Days < 0 || r.Imported.Days > MaxReviewDays) {
+		return fmt.Errorf("%w: review window %d is not between 0 and %d days", ErrInvalidRules, r.Imported.Days, MaxReviewDays)
 	}
 	folders := photos.FolderFilter{Mode: photos.FolderModeInclude, Folders: r.Folders}
 	if err := folders.Validate(); err != nil {
@@ -298,6 +327,9 @@ type Photo struct {
 	Tags []int64
 	// Width and Height are its upright size in pixels, zero when not known.
 	Width, Height int
+	// Imported is when an automatic import brought it to the collection's
+	// owner, zero for a photo that did not arrive that way.
+	Imported time.Time
 }
 
 // Matcher answers whether a photo belongs to a collection. Build one with
@@ -625,6 +657,15 @@ func Convert(params ConvertParams) (ConvertResult, error) {
 	return ConvertResult{Album: album, Pinned: len(members.Photos)}, nil
 }
 
+// since is the earliest arrival the rule keeps at now: the zero time when it
+// keeps photos for good.
+func (r ImportedRule) since(now time.Time) time.Time {
+	if r.Days <= 0 {
+		return time.Time{}
+	}
+	return now.AddDate(0, 0, -r.Days)
+}
+
 // validate refuses a size or shape no photo can have, wrapping
 // ErrInvalidRules with the reason.
 func (d DimensionsRule) validate() error {
@@ -731,9 +772,62 @@ func encode(ctx context.Context, q db.Querier, userID int64, rules Rules) (sql.N
 	return sql.NullString{String: string(raw), Valid: true}, nil
 }
 
+// toDoPreset is the To-Do collection Quark makes for an account once a photo
+// reaches it by an automatic import. It is not one of Presets: the account
+// never starts it.
+func toDoPreset() Preset {
+	return Preset{SmartType: PresetToDo, Name: "To-Do", Rules: Rules{
+		Imported: &ImportedRule{Days: DefaultReviewDays},
+	}}
+}
+
+// maxToDoNames bounds the "To-Do (2)" spellings EnsureToDo tries when the
+// account already has an album called To-Do.
+const maxToDoNames = 20
+
+// EnsureToDo answers the account's To-Do collection (#978), making it when
+// the account has none. An album of the account's own already called
+// "To-Do" keeps its name, and the collection takes "To-Do (2)" or the next
+// free one.
+func EnsureToDo(ctx context.Context, q db.Querier, userID int64) (db.PhotoAlbum, error) {
+	result, err := Create(CreateParams{Ctx: ctx, Queries: q, UserID: userID, Preset: PresetToDo})
+	if !errors.Is(err, ErrNameConflict) {
+		return result.Album, err
+	}
+	preset := toDoPreset()
+	encoded, err := encode(ctx, q, userID, preset.Rules)
+	if err != nil {
+		return db.PhotoAlbum{}, err
+	}
+	smartType := sql.NullString{String: preset.SmartType, Valid: true}
+	for n := 2; n <= maxToDoNames; n++ {
+		created, err := CreateAlbum(ctx, CreateAlbumParams{
+			Queries: q, UserID: userID, Name: fmt.Sprintf("%s (%d)", preset.Name, n),
+			Rules: encoded, SmartType: smartType,
+		})
+		if !errors.Is(err, ErrNameConflict) {
+			return created.Album, err
+		}
+		// The name is taken, or a concurrent call made the collection first.
+		existing, lookupErr := q.GetAlbumBySmartType(ctx, db.GetAlbumBySmartTypeParams{UserID: userID, SmartType: smartType})
+		if lookupErr == nil {
+			return existing, nil
+		}
+		if !errors.Is(lookupErr, sql.ErrNoRows) {
+			return db.PhotoAlbum{}, lookupErr
+		}
+	}
+	return db.PhotoAlbum{}, ErrNameConflict
+}
+
+// IsToDo reports whether album is an account's To-Do collection.
+func IsToDo(album db.PhotoAlbum) bool {
+	return album.SmartType.Valid && album.SmartType.String == PresetToDo
+}
+
 // presetFor finds a preset by its smart_type.
 func presetFor(smartType string) (Preset, bool) {
-	for _, preset := range Presets() {
+	for _, preset := range append(Presets(), toDoPreset()) {
 		if preset.SmartType == smartType {
 			return preset, true
 		}
@@ -814,11 +908,16 @@ func conditions(rules Rules) []func(Photo) bool {
 		dimensions := *rules.Dimensions
 		out = append(out, func(p Photo) bool { return dimensions.matches(p.Width, p.Height) })
 	}
+	if rules.Imported != nil {
+		since := rules.Imported.since(time.Now())
+		out = append(out, func(p Photo) bool { return !p.Imported.IsZero() && !p.Imported.Before(since) })
+	}
 	return out
 }
 
 // keeper loads what the rules need about the caller's photos (favorites,
-// capture dates, the owner's own tags, sizes) and the collection's exclusions, and answers the predicate
+// capture dates, the owner's own tags, sizes, the owner's imports) and the
+// collection's exclusions, and answers the predicate
 // photoutil.ListPhotos keeps a photo by.
 func keeper(params ListParams, rules Rules) (func(photos.PhotoSummary) bool, error) {
 	excluded := map[photos.DuplicatePhoto]bool{}
@@ -872,6 +971,20 @@ func keeper(params ListParams, rules Rules) (func(photos.PhotoSummary) bool, err
 			sizes[key] = size{int(row.Width), int(row.Height)}
 		}
 	}
+	imported := map[photos.DuplicatePhoto]time.Time{}
+	if rules.Imported != nil {
+		// Only the collection owner's imports: a photo another account's
+		// phone backed up is not this account's to review.
+		rows, err := params.Queries.ListPhotoImportsSince(params.Ctx, db.ListPhotoImportsSinceParams{
+			UserID: params.Album.UserID.Int64, Since: rules.Imported.since(time.Now()),
+		})
+		if err != nil {
+			return nil, fmt.Errorf("list imported photos: %w", err)
+		}
+		for _, row := range rows {
+			imported[photos.DuplicatePhoto{DeviceSerial: row.DeviceSerial, RelPath: accessutil.Canonical(row.RelPath)}] = row.ImportedAt
+		}
+	}
 	matcher := NewMatcher(rules)
 	return func(p photos.PhotoSummary) bool {
 		key := photos.DuplicatePhoto{DeviceSerial: p.Serial, RelPath: accessutil.Canonical(p.RelPath)}
@@ -884,6 +997,7 @@ func keeper(params ListParams, rules Rules) (func(photos.PhotoSummary) bool, err
 			Tags:     tags[key],
 			Width:    sizes[key].width,
 			Height:   sizes[key].height,
+			Imported: imported[key],
 		})
 	}, nil
 }

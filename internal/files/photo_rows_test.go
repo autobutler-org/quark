@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -692,6 +693,50 @@ func TestMoveFileCarriesBackupRecords(t *testing.T) {
 	}
 	if got := backupCount(t, q, device); got != 0 {
 		t.Errorf("records left at the old paths = %d, want 0", got)
+	}
+}
+
+// TestMoveFileCarriesImportRecords: a photo waiting in an account's To-Do
+// (#978) stays there after it is renamed or its folder is moved.
+func TestMoveFileCarriesImportRecords(t *testing.T) {
+	ctx := context.Background()
+	internal := vfstest.NewMemVFS(vfs.FilesNamespace(""))
+	registry := vfs.NewRegistry()
+	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, internal); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"a.jpg", "trip/c.jpg"} {
+		if err := internal.Write(ctx, p, strings.NewReader("x"), vfs.WriteOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	database := dbtest.NewDB(t)
+	q := database.Queries
+	owner := photoOwner(t, q, "ann")
+	for _, p := range []string{"a.jpg", "trip/c.jpg"} {
+		if err := q.AddPhotoImport(ctx, db.AddPhotoImportParams{UserID: owner, RelPath: p}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, m := range []struct{ oldPath, newPath string }{{"a.jpg", "renamed.jpg"}, {"/trip", "2024/trip"}} {
+		if err := MoveFile(MoveFileParams{
+			Ctx: ctx, Registry: registry, EventBus: eventbus.New(), Database: database,
+			OldFilePath: m.oldPath, NewFilePath: m.newPath,
+		}); err != nil {
+			t.Fatalf("MoveFile(%q, %q): %v", m.oldPath, m.newPath, err)
+		}
+	}
+	rows, err := q.ListPhotoImportsSince(ctx, db.ListPhotoImportsSinceParams{UserID: owner})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, row := range rows {
+		got = append(got, row.RelPath)
+	}
+	slices.Sort(got)
+	if want := []string{"2024/trip/c.jpg", "renamed.jpg"}; !slices.Equal(got, want) {
+		t.Errorf("imports after the moves = %v, want %v", got, want)
 	}
 }
 

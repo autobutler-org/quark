@@ -18,6 +18,10 @@ type Querier interface {
 	// nothing and reports no rows.
 	AddGroupMember(ctx context.Context, arg AddGroupMemberParams) (int64, error)
 	AddPhotoBackupUpload(ctx context.Context, arg AddPhotoBackupUploadParams) (int64, error)
+	// AddPhotoImport records that a photo reached an account's library by an
+	// automatic import (#978). A photo already recorded keeps its first arrival,
+	// so reporting it again never moves it back to the top of To-Do.
+	AddPhotoImport(ctx context.Context, arg AddPhotoImportParams) error
 	// The caller has already read the tag with GetPhotoTag, which is what ties
 	// tag_id to an account here and in RemovePhotoTagItem.
 	AddPhotoTagItem(ctx context.Context, arg AddPhotoTagItemParams) error
@@ -300,6 +304,9 @@ type Querier interface {
 	// DeletePhotoHashesUnder drops the hashes of a deleted or moved path, and of
 	// everything under it when the path is a folder.
 	DeletePhotoHashesUnder(ctx context.Context, arg DeletePhotoHashesUnderParams) error
+	// DeletePhotoImportsUnder drops the record of a deleted path, and of
+	// everything under it when the path is a folder, for every account.
+	DeletePhotoImportsUnder(ctx context.Context, arg DeletePhotoImportsUnderParams) error
 	DeletePhotoKeyFrame(ctx context.Context, arg DeletePhotoKeyFrameParams) error
 	// DeletePhotoKeyFramesUnder drops every account's key photo of a deleted
 	// path, and of every photo under it when the path is a folder.
@@ -498,6 +505,9 @@ type Querier interface {
 	// GetVaultKey returns an account's wrapped vault key. Only the account itself
 	// may be served it.
 	GetVaultKey(ctx context.Context, userID int64) (VaultKey, error)
+	// HasPhotoImports reports whether any photo reached the account by an
+	// automatic import, which is when its To-Do collection is made.
+	HasPhotoImports(ctx context.Context, userID int64) (bool, error)
 	// An instance's heartbeat: every job it is still running, which it compares
 	// with what it has in memory to learn of one canceled or reclaimed elsewhere.
 	HeartbeatJobs(ctx context.Context, owner string) ([]int64, error)
@@ -791,6 +801,9 @@ type Querier interface {
 	// ListPhotoHashStates reports what is stored for every photo, for the
 	// backfill to find what is missing.
 	ListPhotoHashStates(ctx context.Context) ([]ListPhotoHashStatesRow, error)
+	// ListPhotoImportsSince is the account's imported photos that arrived at or
+	// after since.
+	ListPhotoImportsSince(ctx context.Context, arg ListPhotoImportsSinceParams) ([]ListPhotoImportsSinceRow, error)
 	// ListPhotoLocationEdits returns every location edit, for the Locations view
 	// to lay over the positions read from EXIF.
 	ListPhotoLocationEdits(ctx context.Context) ([]ListPhotoLocationEditsRow, error)
@@ -938,6 +951,11 @@ type Querier interface {
 	// The caller clears the destination with DeletePhotoEditsUnder first, so no
 	// moved row collides with one already there.
 	MovePhotoEdits(ctx context.Context, arg MovePhotoEditsParams) error
+	// MovePhotoImports points the records at a moved file or folder. The count
+	// guard skips a row whose destination the account already has, as in
+	// MovePhotoBackupUploads; DeletePhotoImportsUnder on the old path clears
+	// those leftovers.
+	MovePhotoImports(ctx context.Context, arg MovePhotoImportsParams) error
 	// MovePhotoKeyFrames points the key photos of a moved file or folder at its
 	// new path. The caller clears the destination with DeletePhotoKeyFramesUnder
 	// first, so no moved row collides with one already there.
