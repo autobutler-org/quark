@@ -7,8 +7,9 @@ import 'quark_menu_button.dart';
 import 'show_quark_menu.dart';
 
 /// One row of a list whose actions sit in a menu: a leading glyph, a one-line
-/// title, a muted one-line subtitle, and a trailing [QuarkMenuButton] that a
-/// right-click on the row opens too (#2276).
+/// title, a muted one-line subtitle, an optional wrapping muted [detail] line,
+/// and a trailing [QuarkMenuButton] that a right-click on the row opens too
+/// (#2276).
 ///
 /// While [busy], a [QuarkLoader] takes the button's place and the right-click
 /// does nothing. With no [entries] the row has no trailing widget. The caller
@@ -35,6 +36,7 @@ class QuarkMenuRow extends StatelessWidget {
     required this.title,
     this.leading,
     this.subtitle,
+    this.detail,
     this.busy = false,
     this.entries = const [],
     this.menuTooltip = 'More',
@@ -50,6 +52,10 @@ class QuarkMenuRow extends StatelessWidget {
 
   /// The muted line under the title, cut to one line. Null leaves it out.
   final String? subtitle;
+
+  /// An optional muted wrapping detail under [subtitle] (or under [title]
+  /// when [subtitle] is null), such as an account's granted apps.
+  final String? detail;
 
   /// Whether an action on this row is in flight. Shows a loader in place of
   /// the menu and turns the right-click off.
@@ -71,6 +77,27 @@ class QuarkMenuRow extends StatelessWidget {
     final tokens = QuarkTokens.of(context);
     final hasMenu = !busy && entries.isNotEmpty;
     final subtitle = this.subtitle;
+    final detail = this.detail;
+    final detailStyle = TextStyle(color: tokens.mutedForeground);
+    final subtitleText = subtitle == null
+        ? null
+        : Text(
+            subtitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: detailStyle,
+          );
+    final detailText = detail == null ? null : Text(detail, style: detailStyle);
+    final Widget? subtitleWidget = switch ((subtitleText, detailText)) {
+      (final sub?, final det?) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [sub, det],
+      ),
+      (final sub?, null) => sub,
+      (null, final det?) => det,
+      (null, null) => null,
+    };
 
     return GestureDetector(
       onSecondaryTapUp: hasMenu
@@ -84,14 +111,7 @@ class QuarkMenuRow extends StatelessWidget {
         contentPadding: EdgeInsets.zero,
         leading: leading,
         title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
-        subtitle: subtitle == null
-            ? null
-            : Text(
-                subtitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: tokens.mutedForeground),
-              ),
+        subtitle: subtitleWidget,
         trailing: busy
             ? const QuarkLoader(size: 24)
             : hasMenu

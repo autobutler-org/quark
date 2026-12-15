@@ -14,14 +14,15 @@ import 'user_list/user_row.dart';
 /// renders on its own. The list lays out as a column rather than scrolling
 /// itself, so it sits in a page's own scroll view with the sections around it.
 ///
-/// The signed-in account's row, [selfUsername], never offers actions: an admin
-/// changes their own account from Settings. An action whose callback is null
-/// is left out of every menu, and a row whose menu would be empty has none.
+/// The signed-in account's row, [selfUsername], offers only [onEditApps] (when
+/// provided) and leaves role, disable, and delete changes to Settings. An
+/// action whose callback is null is left out of every menu, and a row whose
+/// menu would be empty has none.
 ///
 /// Key prefixes: `user_row_<username>` on each row, `user_menu_<username>` on
 /// its menu button, and `user_action_<action>_<username>` on the menu
-/// entries, where the action is `message`, `promote`, `demote`, `disable`,
-/// `enable` or `delete`.
+/// entries, where the action is `message`, `apps`, `promote`, `demote`,
+/// `disable`, `enable` or `delete`.
 ///
 /// ```dart
 /// UserList(
@@ -31,6 +32,7 @@ import 'user_list/user_row.dart';
 ///   error: loadError,
 ///   busyUsernames: controller.busyUsernames,
 ///   onMessage: message,
+///   onEditApps: editApps,
 ///   onPromote: promote,
 ///   onDemote: demote,
 ///   onDisable: disable,
@@ -47,6 +49,7 @@ class UserList extends StatelessWidget {
     this.error,
     this.busyUsernames = const {},
     this.onMessage,
+    this.onEditApps,
     this.onPromote,
     this.onDemote,
     this.onDisable,
@@ -58,7 +61,8 @@ class UserList extends StatelessWidget {
   /// The accounts to list, in the order they are shown.
   final List<UserAccountItem> users;
 
-  /// The signed-in account, whose row offers no actions. Null when unknown.
+  /// The signed-in account, whose row offers only [onEditApps]. Null when
+  /// unknown.
   final String? selfUsername;
 
   /// Whether the accounts are still loading. Shows a spinner in place of the
@@ -76,6 +80,11 @@ class UserList extends StatelessWidget {
   /// Called with the username to message in chat (#2423). Offered on active
   /// accounts. Null leaves the entry out.
   final ValueChanged<String>? onMessage;
+
+  /// Called with the username to change granted apps (#4118). Offered on
+  /// active and disabled accounts, including [selfUsername]. Null leaves the
+  /// entry out.
+  final ValueChanged<String>? onEditApps;
 
   /// Called with the username to make an admin. Offered on active accounts
   /// that are not admins. Null leaves the entry out.
@@ -134,6 +143,7 @@ class UserList extends StatelessWidget {
             isSelf: user.username == selfUsername,
             isBusy: busyUsernames.contains(user.username),
             onMessage: bind(onMessage, user.username),
+            onEditApps: bind(onEditApps, user.username),
             onPromote: bind(onPromote, user.username),
             onDemote: bind(onDemote, user.username),
             onDisable: bind(onDisable, user.username),

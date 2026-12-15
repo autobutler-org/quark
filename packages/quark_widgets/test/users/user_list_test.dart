@@ -430,4 +430,133 @@ void main() {
       );
     }
   });
+
+  testBothViewports('shows granted apps only when restricted (#4118)', (
+    tester,
+    size,
+  ) async {
+    await pumpAt(
+      tester,
+      const UserList(
+        users: [
+          UserAccountItem(username: 'ada', isAdmin: true),
+          UserAccountItem(
+            username: 'bob',
+            apps: {GrantableApp.vault, GrantableApp.photos, GrantableApp.chat},
+          ),
+          UserAccountItem(
+            username: 'cy',
+            status: UserAccountStatus.disabled,
+            apps: {},
+          ),
+        ],
+        selfUsername: 'ada',
+      ),
+      size: size,
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Apps: Photos, Chat, Vault'), findsOneWidget);
+    expect(find.text('No apps'), findsOneWidget);
+    // An account with all nine apps shows no apps line.
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('user_row_ada')),
+        matching: find.textContaining('Apps:'),
+      ),
+      findsNothing,
+    );
+  });
+
+  testWidgets(
+    'offers Edit apps on other accounts and on selfUsername (#4118)',
+    (tester) async {
+      final edited = <String>[];
+      await pumpAt(
+        tester,
+        UserList(
+          users: users,
+          selfUsername: 'ada',
+          onMessage: (_) {},
+          onEditApps: edited.add,
+          onPromote: (_) {},
+          onDemote: (_) {},
+          onDisable: (_) {},
+          onEnable: (_) {},
+          onDelete: (_) {},
+        ),
+      );
+
+      // Signed-in admin's own row offers only Edit apps.
+      await openMenu(tester, 'ada');
+      expect(
+        find.byKey(const ValueKey('user_action_apps_ada')),
+        findsOneWidget,
+      );
+      for (final forbidden in [
+        'message',
+        'promote',
+        'demote',
+        'disable',
+        'enable',
+        'delete',
+      ]) {
+        expect(
+          find.byKey(ValueKey('user_action_${forbidden}_ada')),
+          findsNothing,
+        );
+      }
+      await tester.tap(find.byKey(const ValueKey('user_action_apps_ada')));
+      await tester.pumpAndSettle();
+
+      // Active and disabled accounts also offer Edit apps without disturbing
+      // admin/disable actions.
+      await openMenu(tester, 'bob');
+      expect(
+        find.byKey(const ValueKey('user_action_apps_bob')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('user_action_promote_bob')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('user_action_apps_bob')));
+      await tester.pumpAndSettle();
+
+      await openMenu(tester, 'cy');
+      await tester.tap(find.byKey(const ValueKey('user_action_apps_cy')));
+      await tester.pumpAndSettle();
+
+      expect(edited, ['ada', 'bob', 'cy']);
+    },
+  );
+
+  testWidgets('right-click on selfUsername offers only Edit apps (#4118)', (
+    tester,
+  ) async {
+    final edited = <String>[];
+    await pumpAt(
+      tester,
+      scrolling(
+        UserList(
+          users: users,
+          selfUsername: 'ada',
+          onEditApps: edited.add,
+          onDelete: (_) {},
+        ),
+      ),
+    );
+
+    await tester.tapAt(
+      tester.getCenter(find.byKey(const ValueKey('user_row_ada'))),
+      buttons: kSecondaryButton,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('user_action_apps_ada')), findsOneWidget);
+    expect(find.byKey(const ValueKey('user_action_delete_ada')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('user_action_apps_ada')));
+    await tester.pumpAndSettle();
+    expect(edited, ['ada']);
+  });
 }

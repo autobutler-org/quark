@@ -2,11 +2,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
 
 import '../../core/quark_menu_row.dart';
-import '../../models/user_account_item.dart';
+import '../../models/grantable_app.dart';
 import '../../models/quark_menu_entry.dart';
+import '../../models/user_account_item.dart';
 
 /// One account in a [UserList]: its name, what it is (including a recovery
-/// phrase too short to keep), and a menu of the actions on offer.
+/// phrase too short to keep and any restricted app grants), and a menu of the
+/// actions on offer.
 ///
 /// A part of [UserList], tested through it.
 ///
@@ -19,6 +21,7 @@ class UserRow extends StatelessWidget {
     this.isSelf = false,
     this.isBusy = false,
     this.onMessage,
+    this.onEditApps,
     this.onPromote,
     this.onDemote,
     this.onDisable,
@@ -30,7 +33,7 @@ class UserRow extends StatelessWidget {
   /// The account this row shows.
   final UserAccountItem user;
 
-  /// Whether this is the signed-in account, which offers no actions.
+  /// Whether this is the signed-in account, which offers only [onEditApps].
   final bool isSelf;
 
   /// Whether an action on this account is in flight.
@@ -39,6 +42,10 @@ class UserRow extends StatelessWidget {
   /// Messages the account in chat. Offered on active accounts; null leaves
   /// it out.
   final VoidCallback? onMessage;
+
+  /// Changes which apps the account can open (#4118). Offered on active and
+  /// disabled accounts, including [isSelf]; null leaves it out.
+  final VoidCallback? onEditApps;
 
   /// Makes the account an admin. Offered on active accounts that are not
   /// admins; null leaves it out.
@@ -63,20 +70,21 @@ class UserRow extends StatelessWidget {
     final isActive = user.status == UserAccountStatus.active;
     final isDisabled = user.status == UserAccountStatus.disabled;
 
-    final actions = isSelf
-        ? const <(String, String, VoidCallback)>[]
-        : <(String, String, VoidCallback)>[
-            if (isActive && onMessage != null)
-              ('message', 'Message', onMessage!),
-            if (!user.isAdmin && isActive && onPromote != null)
-              ('promote', 'Make admin', onPromote!),
-            if (user.isAdmin && onDemote != null)
-              ('demote', 'Remove admin', onDemote!),
-            if (isActive && onDisable != null)
-              ('disable', 'Disable', onDisable!),
-            if (isDisabled && onEnable != null) ('enable', 'Enable', onEnable!),
-            if (onDelete != null) ('delete', 'Delete', onDelete!),
-          ];
+    final actions = <(String, String, VoidCallback)>[
+      if (!isSelf && isActive && onMessage != null)
+        ('message', 'Message', onMessage!),
+      if (user.status != UserAccountStatus.pending && onEditApps != null)
+        ('apps', 'Edit apps', onEditApps!),
+      if (!isSelf && !user.isAdmin && isActive && onPromote != null)
+        ('promote', 'Make admin', onPromote!),
+      if (!isSelf && user.isAdmin && onDemote != null)
+        ('demote', 'Remove admin', onDemote!),
+      if (!isSelf && isActive && onDisable != null)
+        ('disable', 'Disable', onDisable!),
+      if (!isSelf && isDisabled && onEnable != null)
+        ('enable', 'Enable', onEnable!),
+      if (!isSelf && onDelete != null) ('delete', 'Delete', onDelete!),
+    ];
 
     final details = [
       if (isSelf) 'You',
@@ -85,6 +93,14 @@ class UserRow extends StatelessWidget {
       if (user.status == UserAccountStatus.pending) 'Waiting for approval',
       if (user.shortRecoveryPhrase) 'Short recovery phrase',
     ];
+
+    final String? appsDetail =
+        user.status == UserAccountStatus.pending ||
+            GrantableApp.isAll(user.apps)
+        ? null
+        : user.apps.isEmpty
+        ? 'No apps'
+        : 'Apps: ${GrantableApp.orderedLabels(user.apps).join(', ')}';
 
     final entries = [
       for (final (id, label, action) in actions)
@@ -103,6 +119,7 @@ class UserRow extends StatelessWidget {
       ),
       title: name,
       subtitle: details.isEmpty ? null : details.join(' · '),
+      detail: appsDetail,
       busy: isBusy,
       menuTooltip: 'Actions for $name',
       entries: entries,

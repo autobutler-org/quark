@@ -32,6 +32,7 @@ void main() {
     Object? sharedScreensError,
     Future<List<UserAccount>> Function()? listUsers,
     Future<void> Function(String)? promoteUser,
+    Future<List<String>> Function(String, List<String>)? setUserApps,
   }) {
     Future<void> action(String name, String username) async {
       calls.add('$name $username');
@@ -49,7 +50,17 @@ void main() {
           },
       promoteUser: promoteUser ?? (u) => action('promote', u),
       demoteUser: (u) => action('demote', u),
-      approveRequest: (u) => action('approve', u),
+      approveRequest: (u, {apps}) async {
+        calls.add(apps == null ? 'approve $u' : 'approve $u $apps');
+        if (actionError != null) throw actionError;
+      },
+      setUserApps:
+          setUserApps ??
+          (u, apps) async {
+            calls.add('setApps $u $apps');
+            if (actionError != null) throw actionError;
+            return apps;
+          },
       denyRequest: (u) => action('deny', u),
       disableUser: (u) => action('disable', u),
       enableUser: (u) => action('enable', u),
@@ -71,10 +82,14 @@ void main() {
         calls.add('shared screens $enabled');
         return enabled;
       },
-      createUser: ({required username, required password}) async {
-        calls.add('create $username');
+      createUser: ({required username, required password, apps}) async {
+        calls.add(apps == null ? 'create $username' : 'create $username $apps');
         if (createError != null) throw createError;
-        return UserAccount(id: 9, username: username);
+        return UserAccount(
+          id: 9,
+          username: username,
+          apps: apps ?? GrantableApp.allIds,
+        );
       },
       openDirectMessage: (userIds, {fromChannelId}) async {
         calls.add('open dm ${userIds.join(',')}');
@@ -256,10 +271,44 @@ void main() {
     );
 
     expect(created, isTrue);
-    expect(calls, ['create dee', 'list']);
+    expect(calls, ['create dee ${GrantableApp.allIds}', 'list']);
     expect(c.createError, isNull);
     expect(c.isCreating, isFalse);
   });
+
+  test(
+    'creates with restricted or empty apps and passes them through',
+    () async {
+      final c = controller();
+
+      expect(
+        await c.create(
+          const CreateUserInput(
+            username: 'chatter',
+            password: 'hunter2hunter2',
+            apps: {GrantableApp.chat},
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        await c.create(
+          const CreateUserInput(
+            username: 'none',
+            password: 'hunter2hunter2',
+            apps: {},
+          ),
+        ),
+        isTrue,
+      );
+      expect(calls, [
+        'create chatter [chat]',
+        'list',
+        'create none []',
+        'list',
+      ]);
+    },
+  );
 
   test(
     'keeps a refused create for the open dialog, reloading nothing',
@@ -273,7 +322,7 @@ void main() {
 
       expect(created, isFalse);
       expect(c.createError, same(refusal));
-      expect(calls, ['create bob']);
+      expect(calls, ['create bob ${GrantableApp.allIds}']);
 
       c.clearCreateError();
       expect(c.createError, isNull);
@@ -286,7 +335,7 @@ void main() {
     final c = UsersController(
       listUsers: () async => users,
       readAccessRequests: () async => true,
-      createUser: ({required username, required password}) {
+      createUser: ({required username, required password, apps}) {
         creates++;
         return gate.future;
       },
@@ -357,6 +406,63 @@ void main() {
       expect(c.sharedScreensEnabled, isNull);
       expect(c.error, isNull);
       expect(c.accounts, isNotEmpty);
+    },
+  );
+
+  test(
+    'maps apps through itemFor and appsFor, approves with apps, and saves setApps',
+    () async {
+      users = [
+        const UserAccount(
+          id: 1,
+          username: 'ada',
+          isAdmin: true,
+          apps: ['chat', 'photos'],
+        ),
+        const UserAccount(id: 2, username: 'bob', apps: []),
+      ];
+      final c = controller();
+      await c.load();
+      calls.clear();
+
+      expect(c.accounts.first.apps, {GrantableApp.photos, GrantableApp.chat});
+      expect(c.accounts.last.apps, isEmpty);
+      expect(c.appsFor('ada'), {GrantableApp.photos, GrantableApp.chat});
+      expect(c.appsFor('bob'), isEmpty);
+      expect(c.appsFor('nobody'), isNull);
+
+      expect(
+        await c.approve(
+          'cy',
+          apps: const {GrantableApp.files, GrantableApp.chat},
+        ),
+        isNull,
+      );
+      expect(await c.setApps('ada', const {GrantableApp.vault}), isNull);
+      expect(calls, [
+        'approve cy [files, chat]',
+        'list',
+        'setApps ada [vault]',
+        'list',
+      ]);
+    },
+  );
+
+  test(
+    'marks account busy during setApps and keeps failure without reloading',
+    () async {
+      final gate = Completer<List<String>>();
+      final c = controller(setUserApps: (_, _) => gate.future);
+
+      final pending = c.setApps('bob', const {GrantableApp.chat});
+      expect(c.busyUsernames, {'bob'});
+      expect(await c.setApps('bob', const {GrantableApp.files}), isNull);
+
+      gate.completeError(const MessageException('unknown app id'));
+      final err = await pending;
+      expect(err, isA<MessageException>());
+      expect(c.busyUsernames, isEmpty);
+      expect(calls, isEmpty);
     },
   );
 }

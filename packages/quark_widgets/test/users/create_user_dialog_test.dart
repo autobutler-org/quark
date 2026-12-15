@@ -178,6 +178,14 @@ void main() {
 
     expect(submitted, isEmpty);
     expect(events, isEmpty);
+    expect(
+      tester
+          .widget<SwitchListTile>(
+            find.byKey(const ValueKey('create_user_app_files')),
+          )
+          .onChanged,
+      isNull,
+    );
   });
 
   testWidgets('the length helper stays single while the password is typed', (
@@ -196,6 +204,70 @@ void main() {
     expect(find.textContaining('At least 8 characters'), findsOneWidget);
     expect(find.byType(PasswordStrengthBar), findsOneWidget);
     expect(find.text('Very strong'), findsOneWidget);
+  });
+
+  testWidgets(
+    'lists all nine apps on by default and lets admin turn them off',
+    (tester) async {
+      final submitted = <CreateUserInput>[];
+      await pumpAt(
+        tester,
+        CreateUserDialog(onSubmit: submitted.add, onCancel: () {}),
+      );
+
+      expect(find.text(AccountAppsPicker.explanation), findsOneWidget);
+      for (final app in GrantableApp.values) {
+        final tile = tester.widget<SwitchListTile>(
+          find.byKey(ValueKey('create_user_app_${app.id}')),
+        );
+        expect(tile.value, isTrue);
+      }
+
+      await fill(tester, username: 'dee');
+      await tester.pumpAndSettle();
+      for (final app in GrantableApp.values) {
+        if (app == GrantableApp.chat) continue;
+        final tile = find.byKey(ValueKey('create_user_app_${app.id}'));
+        await tester.ensureVisible(tile);
+        await tester.pump();
+        await tester.tap(tile);
+        await tester.pump();
+      }
+      await submit(tester);
+
+      expect(submitted, const [
+        CreateUserInput(
+          username: 'dee',
+          password: 'correct horse',
+          apps: {GrantableApp.chat},
+        ),
+      ]);
+    },
+  );
+
+  testWidgets('allows turning every app off when adding a user', (
+    tester,
+  ) async {
+    final submitted = <CreateUserInput>[];
+    await pumpAt(
+      tester,
+      CreateUserDialog(onSubmit: submitted.add, onCancel: () {}),
+    );
+
+    await fill(tester, username: 'none');
+    await tester.pumpAndSettle();
+    for (final app in GrantableApp.values) {
+      final tile = find.byKey(ValueKey('create_user_app_${app.id}'));
+      await tester.ensureVisible(tile);
+      await tester.pump();
+      await tester.tap(tile);
+      await tester.pump();
+    }
+    await submit(tester);
+
+    expect(submitted, const [
+      CreateUserInput(username: 'none', password: 'correct horse', apps: {}),
+    ]);
   });
 
   for (final (label, brightness, tokens) in [

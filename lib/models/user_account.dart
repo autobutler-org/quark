@@ -1,3 +1,5 @@
+import 'package:quark_widgets/quark_widgets.dart' show GrantableApp;
+
 /// One account on the Quark, as `GET /api/v0/admin/users` lists it.
 class UserAccount {
   const UserAccount({
@@ -7,6 +9,7 @@ class UserAccount {
     this.status = UserAccount.active,
     this.createdAt,
     this.shortRecoveryPhrase = false,
+    this.apps = GrantableApp.allIds,
   });
 
   /// [status] of an account someone requested and no admin has approved.
@@ -33,12 +36,23 @@ class UserAccount {
   /// False when the account has no recovery key.
   final bool shortRecoveryPhrase;
 
-  factory UserAccount.fromJson(Map<String, dynamic> json) => UserAccount(
-    id: (json['id'] as num?)?.toInt() ?? 0,
-    username: json['username'] as String? ?? '',
-    isAdmin: json['isAdmin'] as bool? ?? false,
-    status: json['status'] as String? ?? active,
-    createdAt: DateTime.tryParse(json['createdAt'] as String? ?? ''),
-    shortRecoveryPhrase: json['shortRecoveryPhrase'] as bool? ?? false,
-  );
+  /// Grantable app ids this account can open (#4118). Defaults to all
+  /// grantable apps when an older Quark omits `apps`.
+  final List<String> apps;
+
+  factory UserAccount.fromJson(Map<String, dynamic> json) {
+    final rawApps = json['apps'];
+    final apps = rawApps is List
+        ? List<String>.unmodifiable(rawApps.whereType<String>())
+        : GrantableApp.allIds;
+    return UserAccount(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      username: json['username'] as String? ?? '',
+      isAdmin: json['isAdmin'] as bool? ?? false,
+      status: json['status'] as String? ?? active,
+      createdAt: DateTime.tryParse(json['createdAt'] as String? ?? ''),
+      shortRecoveryPhrase: json['shortRecoveryPhrase'] as bool? ?? false,
+      apps: apps,
+    );
+  }
 }

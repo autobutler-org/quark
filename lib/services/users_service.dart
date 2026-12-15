@@ -60,10 +60,14 @@ class UsersService with AuthenticatedService {
 
   /// Approves the pending request from [username], who can then sign in.
   ///
+  /// When [apps] is given, grants only those app ids; omitted grants every app.
+  ///
   /// api: PUT /api/v0/admin/approve/{username}
-  static Future<void> approve(String username) async {
+  static Future<void> approve(String username, {List<String>? apps}) async {
     final response = await instance.authenticatedPut(
       _accountUri('/api/v0/admin/approve', username),
+      headers: apps == null ? null : const {'Content-Type': 'application/json'},
+      body: apps == null ? null : jsonEncode({'apps': apps}),
     );
     _check(response, 'approve $username');
   }
@@ -139,7 +143,8 @@ class UsersService with AuthenticatedService {
 
   /// Creates an active account named [username] with the initial [password]
   /// (#1873), sent as the auth key derived from it ([AuthSecret]), and a home at `users/<username>` that only it and the admins
-  /// can open. Returns the new account.
+  /// can open. When [apps] is given, grants only those app ids; omitted grants
+  /// every app. Returns the new account.
   ///
   /// The account has no recovery phrase until its first sign-in, when the
   /// app there gives it one (#2430). A taken username or an existing home is a
@@ -149,6 +154,7 @@ class UsersService with AuthenticatedService {
   static Future<UserAccount> create({
     required String username,
     required String password,
+    List<String>? apps,
   }) async {
     final secret = await AuthSecret.resolve(
       username: username,
@@ -158,12 +164,41 @@ class UsersService with AuthenticatedService {
     final response = await instance.authenticatedPost(
       apiBaseUri.resolve('/api/v0/admin/users'),
       headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'username': username, 'authKey': secret.authKey}),
+      body: jsonEncode({
+        'username': username,
+        'authKey': secret.authKey,
+        'apps': ?apps,
+      }),
     );
     _check(response, 'create $username');
     return UserAccount.fromJson(
       jsonDecode(response.body) as Map<String, dynamic>,
     );
+  }
+
+  /// Replaces [username]'s granted apps without altering its admin role (#4118).
+  /// Returns the canonical list of granted app ids saved by the Quark.
+  ///
+  /// api: PUT /api/v0/admin/users/{username}/apps
+  static Future<List<String>> setApps(
+    String username,
+    List<String> apps,
+  ) async {
+    final response = await instance.authenticatedPut(
+      apiBaseUri.resolve(
+        '/api/v0/admin/users/${Uri.encodeComponent(username)}/apps',
+      ),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({'apps': apps}),
+    );
+    _check(response, 'update apps for $username');
+    final body = jsonDecode(response.body);
+    if (body is Map && body['apps'] is List) {
+      return List<String>.unmodifiable(
+        (body['apps'] as List).whereType<String>(),
+      );
+    }
+    return List<String>.unmodifiable(apps);
   }
 
   /// The Quark's limit on a profile picture upload, 10 MiB.
