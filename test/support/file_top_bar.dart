@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/models/file_browser_view_mode.dart';
 import 'package:quark/models/file_list_column.dart';
 import 'package:quark/widgets/file_browser/file_top_bar.dart';
 
@@ -9,8 +10,10 @@ import 'package:quark/widgets/file_browser/file_top_bar.dart';
 /// [FileTopBar] itself.
 FileTopBar testFileTopBar({
   String currentPath = '/docs',
+  FileBrowserViewMode? viewMode,
   bool isGridView = false,
   bool isUnifiedView = false,
+  ValueChanged<FileBrowserViewMode>? onViewModeChanged,
   bool isSearchMode = false,
   bool isUploading = false,
   int uploadTotal = 0,
@@ -32,7 +35,9 @@ FileTopBar testFileTopBar({
 }) => FileTopBar(
   currentPath: currentPath,
   rootPath: '',
-  isGridView: isGridView,
+  viewMode:
+      viewMode ??
+      (isGridView ? FileBrowserViewMode.grid : FileBrowserViewMode.list),
   isUnifiedView: isUnifiedView,
   onToggleUnifiedView: () {},
   isSearchMode: isSearchMode,
@@ -44,7 +49,7 @@ FileTopBar testFileTopBar({
   onGoHome: () {},
   onGoUp: () {},
   onPathSelected: onPathSelected,
-  onToggleView: () {},
+  onViewModeChanged: onViewModeChanged ?? (_) {},
   onSearchChanged: onSearchChanged ?? (_) {},
   onSearchDraft: onSearchDraft,
   onSearchClosed: onSearchClosed ?? () {},

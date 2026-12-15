@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/models/file_browser_view_mode.dart';
 import 'package:quark/models/file_list_column.dart';
 import 'package:quark/widgets/file_browser/file_top_bar/file_top_bar_columns_button.dart';
 import 'package:quark/widgets/file_browser/file_top_bar/file_top_bar_view_chips.dart';
@@ -97,21 +98,23 @@ void main() {
   });
 
   // Columns belong to a list. Per device the listing is a list whatever the
-  // layout switch says, so only the unified grid has none to choose.
-  for (final (isGridView, isUnifiedView, live) in const [
-    (false, true, true),
-    (false, false, true),
-    (true, false, true),
-    (true, true, false),
+  // layout switch says, so only the unified grid (and tree mode) has none to
+  // choose.
+  for (final (viewMode, isUnifiedView, live) in const [
+    (FileBrowserViewMode.list, true, true),
+    (FileBrowserViewMode.list, false, true),
+    (FileBrowserViewMode.grid, false, true),
+    (FileBrowserViewMode.grid, true, false),
+    (FileBrowserViewMode.tree, true, false),
   ]) {
-    testWidgets('in the bar, grid $isGridView and unified $isUnifiedView '
+    testWidgets('in the bar, mode ${viewMode.id} and unified $isUnifiedView '
         'leaves the picker ${live ? 'live' : 'disabled'}', (tester) async {
       setViewport(tester, wideViewport);
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
             appBar: testFileTopBar(
-              isGridView: isGridView,
+              viewMode: viewMode,
               isUnifiedView: isUnifiedView,
               columns: const {FileListColumn.size},
               onColumnToggled: (_, _) {},
@@ -139,9 +142,9 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: FileTopBarViewChips(
-            isGridView: false,
+            viewMode: FileBrowserViewMode.list,
             isUnifiedView: true,
-            onToggleView: () {},
+            onViewModeChanged: (_) {},
             onToggleUnifiedView: () {},
             columns: const {FileListColumn.kind},
             onColumnToggled: (_, _) {},

@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/models/file_list_column.dart';
-import 'package:quark/widgets/file_browser/file_browser_view.dart';
 import 'package:quark/widgets/file_browser/file_browser_view/file_list_leading.dart';
 import 'package:quark/widgets/file_browser/file_browser_view/file_sort_header_cell.dart';
 import 'package:quark_widgets/quark_widgets.dart';

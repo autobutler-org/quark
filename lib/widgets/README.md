@@ -70,6 +70,12 @@ lib/widgets/
                                 caller's snapshot listing (#1781) on screen
                                 until the future answers or the Quark is
                                 unreachable, via connection_error utils
+    file_tree/                  wide-screen tree split view (#3242):
+                                FileBrowserSplitView (QuarkResizablePane +
+                                FileTreePanel + EmbeddedFileViewer),
+                                FileTreeRow, and FileTreeStatusRow; reads
+                                FileTreeController, FileMenu, AppSettings,
+                                and Errors
     file_top_bar.dart           Files' QuarkAppBar: holds the inline search
                                 state and takes the app's StorageDevice
     file_top_bar/               its parts, on the package bar buttons
@@ -156,6 +162,13 @@ lib/widgets/
                                 keyboard on a tap outside the focused field;
                                 wraps the app's navigator once, so it stays
                                 with `main`
+    embedded_file_pane_scope.dart
+                                InheritedWidget telling viewers and editors
+                                they sit inside the Files tree split pane (#3242)
+    embedded_file_viewer_header.dart
+                                compact header for an embedded viewer/editor:
+                                tree toggle, icon, title, actions, download,
+                                and open-full-page button
     file_library_page.dart      FileLibraryPage, the Docs, Sheets and Slides
                                 page: bar, create chip, FileTypeSearchBar and
                                 listing; holds AppDrawer

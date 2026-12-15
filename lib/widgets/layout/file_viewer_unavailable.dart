@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
 import 'package:quark/widgets/layout/file_viewer_chrome.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -32,19 +33,25 @@ class FileViewerUnavailable extends StatelessWidget {
   final VoidCallback onClose;
 
   @override
-  Widget build(BuildContext context) => FileViewerChrome(
-    name: name,
-    onClose: onClose,
-    body: EmptyStateWidget(
-      icon: error is DriveNotConnected
-          ? QuarkIcons.usb_outlined
-          : QuarkIcons.error_outline,
-      headline: Errors.message(error, 'open the file'),
-      action: FilledButton(
-        key: const ValueKey('file_viewer_unavailable_back'),
-        onPressed: onClose,
-        child: const Text('Go back'),
+  Widget build(BuildContext context) {
+    final embedded = EmbeddedFilePaneScope.maybeOf(context) != null;
+    return FileViewerChrome(
+      name: name,
+      onClose: onClose,
+      hasDownloadAction: true,
+      body: EmptyStateWidget(
+        icon: error is DriveNotConnected
+            ? QuarkIcons.usb_outlined
+            : QuarkIcons.error_outline,
+        headline: Errors.message(error, 'open the file'),
+        action: embedded
+            ? null
+            : FilledButton(
+                key: const ValueKey('file_viewer_unavailable_back'),
+                onPressed: onClose,
+                child: const Text('Go back'),
+              ),
       ),
-    ),
-  );
+    );
+  }
 }

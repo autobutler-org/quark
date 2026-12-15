@@ -106,6 +106,7 @@ class _PdfViewerPageState extends State<PdfViewerPage> {
     return FileViewerChrome(
       name: widget.name,
       onClose: widget.onClose,
+      hasDownloadAction: bytes == null,
       actions: [
         if (bytes == null)
           QuarkBarIconButton(

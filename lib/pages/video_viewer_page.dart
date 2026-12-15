@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_kind.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
+import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
 import 'package:quark/widgets/layout/file_viewer_chrome.dart';
 import 'package:quark/controllers/jobs_controller.dart';
 import 'package:quark/controllers/subtitle_controller.dart';
@@ -626,10 +627,14 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
   Widget build(BuildContext context) {
     final controller = _controller;
     final playback = _playback;
+    final embedded = EmbeddedFilePaneScope.maybeOf(context) != null;
     // A text button is drawn in the content's accent, which the chrome is not
     // a surface for (#2740).
-    final onChrome = TextButton.styleFrom(
-      foregroundColor: QuarkTokens.of(context).onChrome.foreground,
+    final tokens = QuarkTokens.of(context);
+    final trimButtonStyle = TextButton.styleFrom(
+      foregroundColor: embedded
+          ? tokens.foreground
+          : tokens.onChrome.foreground,
     );
 
     return FileViewerChrome(
@@ -643,12 +648,12 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
           )
         else if (_trimMode) ...[
           TextButton(
-            style: onChrome,
+            style: trimButtonStyle,
             onPressed: _exportTrim,
             child: const Text('Save Clip'),
           ),
           TextButton(
-            style: onChrome,
+            style: trimButtonStyle,
             onPressed: () => setState(() {
               _trimMode = false;
               _trimStart = 0.0;

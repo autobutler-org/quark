@@ -11,6 +11,9 @@ import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/file_browser_cache.dart';
 import 'package:quark/controllers/file_browser_controller.dart';
 import 'package:quark/controllers/file_browser_events_controller.dart';
+import 'package:quark/controllers/file_tree_controller.dart';
+import 'package:quark/controllers/sidebar_controller.dart';
+import 'package:quark/models/file_browser_view_mode.dart';
 import 'package:quark/models/file_node.dart';
 import 'package:quark/models/path_grant.dart';
 import 'package:quark/pages/image_viewer_page.dart';
@@ -42,6 +45,7 @@ import 'package:quark/utils/upload_tree_utils.dart';
 import 'package:quark/widgets/device_upload_picker.dart';
 import 'package:quark/widgets/file_browser/archive_text_preview.dart';
 import 'package:quark/widgets/file_browser/file_browser_view.dart';
+import 'package:quark/widgets/file_browser/file_tree/file_browser_split_view.dart';
 import 'package:quark/widgets/file_browser/upload_conflict_prompt.dart';
 import 'package:quark/widgets/file_versions/file_versions_sheet.dart';
 import 'package:quark/widgets/file_versions/folder_versions_sheet.dart';
@@ -130,7 +134,18 @@ class _FileBrowserPageState extends State<FileBrowserPage>
   bool _handlingPendingFile = false;
 
   _FilesRouteFailure? _routeFailure;
-  bool _isGridView = false;
+  late FileBrowserViewMode _viewMode =
+      AppSettings.instance.fileBrowserViewMode.value;
+  late FileBrowserViewMode _fallbackViewMode =
+      _viewMode == FileBrowserViewMode.grid
+      ? FileBrowserViewMode.grid
+      : FileBrowserViewMode.list;
+  final _treeSidebar = SidebarController(
+    'files_tree',
+    defaultWidth: QuarkSplitView.defaultSidebarWidth,
+  );
+  late final _fileTree = FileTreeController(fetchFiles: _controller.fetchFiles);
+  final Set<String> _treeExtractingPaths = {};
 
   /// When true, files from all devices are shown merged (unified).
   /// When false, they are grouped by device with section headers.
@@ -296,6 +311,83 @@ class _FileBrowserPageState extends State<FileBrowserPage>
     username: AppSettings.instance.username,
   );
 
+  void _syncTreeConfig() {
+    _fileTree.configure(
+      rootPath: _currentPath,
+      serials: _serialsForActiveDevices(),
+      sortColumn: _sortColumn,
+      sortDirection: _sortDirection,
+    );
+  }
+
+  /// Selects [path] on [serial] inside the embedded right pane and refreshes its
+  /// parent folder in the tree so newly created siblings appear right away.
+  void _selectTreeFilePath(String path, String serial) {
+    final normalized = normalizePath(path);
+    if (normalized.isEmpty) return;
+    final apiPath = toRootDir(normalized);
+    _fileTree.selectFile(
+      FileNode(
+        name: apiPath.split('/').last,
+        size: 0,
+        isDir: false,
+        deviceName: '',
+        devicePath: '',
+        deviceSerial: serial,
+        dirPath: apiPath,
+      ),
+    );
+    unawaited(_fileTree.loadFolder(parentPath(normalized)));
+  }
+
+  /// Dispatches a file context-menu action from a row in [FileTreePanel].
+  void _dispatchTreeMenuAction(
+    BuildContext menuContext,
+    FileNode item,
+    FileMenuAction action,
+  ) {
+    Future<void>.delayed(Duration.zero, () async {
+      if (!menuContext.mounted) return;
+      if (action == FileMenuAction.extractHere) {
+        if (_treeExtractingPaths.contains(item.apiPath)) return;
+        if (mounted) setState(() => _treeExtractingPaths.add(item.apiPath));
+        try {
+          await _handleFileMenuAction(item, action);
+        } finally {
+          if (mounted) {
+            setState(() => _treeExtractingPaths.remove(item.apiPath));
+          }
+        }
+      } else {
+        await _handleFileMenuAction(item, action);
+      }
+    });
+  }
+
+  void _setViewMode(FileBrowserViewMode mode) {
+    setState(() {
+      _viewMode = mode;
+      if (mode != FileBrowserViewMode.tree) {
+        _fallbackViewMode = mode;
+      }
+      if (mode == FileBrowserViewMode.tree) {
+        _syncTreeConfig();
+        if (_cachedFiles != null) {
+          _fileTree.syncRootFiles(_currentPath, _cachedFiles!);
+        }
+      }
+    });
+    unawaited(AppSettings.instance.setFileBrowserViewMode(mode));
+  }
+
+  String _treeRootLabel() {
+    if (_currentPath.isEmpty) return 'Files';
+    if (_currentPath == homePath(AppSettings.instance.username)) {
+      return 'My files';
+    }
+    return _currentPath.split('/').last;
+  }
+
   void _applyIncomingRoutePath(String? initialPath) {
     final requested = initialPath == null ? '' : normalizePath(initialPath);
     _landingPath = _landingFor();
@@ -344,7 +436,10 @@ class _FileBrowserPageState extends State<FileBrowserPage>
       return;
     }
     setState(() {
-      if (_followLanding()) _reloadFiles();
+      if (_followLanding()) {
+        _syncTreeConfig();
+        _reloadFiles();
+      }
     });
   }
 
@@ -365,6 +460,8 @@ class _FileBrowserPageState extends State<FileBrowserPage>
     // drops the call while one for the old Quark is still in flight.
     setState(() {
       _applyIncomingRoutePath(null);
+      _syncTreeConfig();
+      _fileTree.resetForHostChange();
       _reloadFiles();
     });
     manualRefresh();
@@ -374,6 +471,10 @@ class _FileBrowserPageState extends State<FileBrowserPage>
   void initState() {
     // Apply deep-link initial path before AutoRefreshMixin triggers the first load.
     _applyIncomingRoutePath(widget.initialPath);
+    _syncTreeConfig();
+    if (_cachedFiles != null) {
+      _fileTree.syncRootFiles(_currentPath, _cachedFiles!);
+    }
     // Only a bare /files opens at the landing; a path in the URL needs no
     // answer to be listed.
     _awaitingAccount = _pendingFileOpen == null;
@@ -385,7 +486,10 @@ class _FileBrowserPageState extends State<FileBrowserPage>
       FileBrowserCache.instance.hydrate().then((_) {
         if (!mounted || _cachedFiles != null) return;
         final kept = FileBrowserCache.instance.get(_currentPath);
-        if (kept != null) setState(() => _cachedFiles = kept);
+        if (kept != null) {
+          setState(() => _cachedFiles = kept);
+          _fileTree.syncRootFiles(_currentPath, kept);
+        }
       }),
     );
     _fileBrowserScrollController.addListener(_onScroll);
@@ -533,6 +637,10 @@ class _FileBrowserPageState extends State<FileBrowserPage>
     setState(() {
       _applyIncomingRoutePath(widget.initialPath);
       _activeDevicePaths = _urlDrive(_allDevices) ?? _activeDevicePaths;
+      _syncTreeConfig();
+      if (_cachedFiles != null) {
+        _fileTree.syncRootFiles(_currentPath, _cachedFiles!);
+      }
       _reloadFiles();
     });
 
@@ -584,10 +692,17 @@ class _FileBrowserPageState extends State<FileBrowserPage>
         _awaitingAccount = false;
         _followLanding();
       }
+      _syncTreeConfig();
+      if (_cachedFiles != null) {
+        _fileTree.syncRootFiles(_currentPath, _cachedFiles!);
+      }
       // Refetch the strips in place so they don't blink (#2080, #2446).
       _landingStripsRefreshToken++;
       _reloadFiles();
     });
+    if (_viewMode == FileBrowserViewMode.tree && _archiveContext == null) {
+      unawaited(_fileTree.refreshExpandedFolders());
+    }
     // The member landing stands in, and the flag is retried on its own.
     if (accountError != null) {
       showMessage(context, Errors.message(accountError, 'check your account'));
@@ -625,6 +740,7 @@ class _FileBrowserPageState extends State<FileBrowserPage>
             _activeDevicePaths.isEmpty) {
           _activeDevicePaths = _urlDrive(devices) ?? newPaths;
         }
+        _syncTreeConfig();
       });
     } catch (e) {
       debugPrint('[file_browser_page.dart] Failed to load devices: $e');
@@ -685,6 +801,8 @@ class _FileBrowserPageState extends State<FileBrowserPage>
     AppSettings.instance.fileListColumns.removeListener(
       _onFileListColumnsChanged,
     );
+    _treeSidebar.dispose();
+    _fileTree.dispose();
     _fileBrowserScrollController.dispose();
     super.dispose();
   }
@@ -736,20 +854,29 @@ class _FileBrowserPageState extends State<FileBrowserPage>
       fetchFuture = _controller.fetchFiles(listPath, serials: serials);
     }
 
-    _filesFuture = fetchFuture.then((files) {
-      if (mounted && _generation == generation) {
-        setState(() {
-          _cachedFiles = files;
-          _allCurrentFiles = files;
-        });
-        // Cache the listing so rebuilt pages (from context.go navigation) can
-        // display it instantly while a fresh fetch is in flight.
-        if (archive == null) {
-          FileBrowserCache.instance.put(listPath, files);
+    _filesFuture = fetchFuture.then(
+      (files) {
+        if (mounted && _generation == generation) {
+          setState(() {
+            _cachedFiles = files;
+            _allCurrentFiles = files;
+          });
+          // Cache the listing so rebuilt pages (from context.go navigation) can
+          // display it instantly while a fresh fetch is in flight.
+          if (archive == null) {
+            FileBrowserCache.instance.put(listPath, files);
+            _fileTree.syncRootFiles(listPath, files);
+          }
         }
-      }
-      return files;
-    });
+        return files;
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        if (mounted && _generation == generation && archive == null) {
+          _fileTree.syncRootError(listPath, error);
+        }
+        Error.throwWithStackTrace(error, stackTrace);
+      },
+    );
   }
 
   Future<void> _refreshFileState() => manualRefresh();
@@ -861,6 +988,7 @@ class _FileBrowserPageState extends State<FileBrowserPage>
   /// Immediately remove a node from the displayed list.
   /// If the server call fails, [_refreshFileState] will reconcile.
   void _optimisticRemove(FileNode node) {
+    _fileTree.removeNodeOptimistically(node);
     final current = _cachedFiles;
     if (current == null) return;
     final updated = current.where((n) => n.apiPath != node.apiPath).toList();
@@ -873,6 +1001,11 @@ class _FileBrowserPageState extends State<FileBrowserPage>
   /// Immediately add a placeholder folder to the displayed list.
   void _optimisticAddFolder(String folderName) {
     final current = _cachedFiles;
+    _fileTree.addFolderOptimistically(
+      _currentPath,
+      folderName,
+      template: current?.firstOrNull,
+    );
     if (current == null) return;
     final placeholder = FileNode(
       name: folderName,
@@ -1312,6 +1445,11 @@ class _FileBrowserPageState extends State<FileBrowserPage>
       // Open the editor for the kinds we can edit; otherwise just refresh
       // the listing.
       _refreshFileState();
+      if (!FileBrowserView.isCompactWidth(context) &&
+          _viewMode == FileBrowserViewMode.tree) {
+        _selectTreeFilePath(filePath, '');
+        return;
+      }
       switch (kind) {
         case FileKind.qdoc || FileKind.qsheet || FileKind.qslide:
           _openResolvedFile(filePath, kind, justCreated: true);
@@ -1399,6 +1537,10 @@ class _FileBrowserPageState extends State<FileBrowserPage>
       // Roll back the optimistic update on failure
       if (snapshot != null) {
         setState(() => _cachedFiles = snapshot);
+      }
+      if (action == FileMenuAction.delete &&
+          _viewMode == FileBrowserViewMode.tree) {
+        unawaited(_fileTree.refreshExpandedFolders(includeRoot: true));
       }
 
       showMessage(context, _controller.failureMessage(action, e));
@@ -1490,13 +1632,19 @@ class _FileBrowserPageState extends State<FileBrowserPage>
       // Refresh the file list so the new .qsheet appears.
       _refreshFileState();
 
-      // Open the new .qsheet through the canonical files route.
+      // Open the new .qsheet through the canonical files route, or keep the
+      // user in the right-hand split pane when tree view is active.
       final qsheetPath = folder.isEmpty ? qsheetName : '$folder/$qsheetName';
-      _openResolvedFile(
-        qsheetPath,
-        FileKind.qsheet,
-        serial: serialOrNull(node.deviceSerial),
-      );
+      if (!FileBrowserView.isCompactWidth(context) &&
+          _viewMode == FileBrowserViewMode.tree) {
+        _selectTreeFilePath(qsheetPath, node.deviceSerial);
+      } else {
+        _openResolvedFile(
+          qsheetPath,
+          FileKind.qsheet,
+          serial: serialOrNull(node.deviceSerial),
+        );
+      }
     } catch (e) {
       if (!mounted) return;
       showMessage(context, Errors.message(e, 'convert the file'));
@@ -1536,13 +1684,18 @@ class _FileBrowserPageState extends State<FileBrowserPage>
       if (!mounted) return;
 
       // Refresh the file list so the new .qsheet appears, then open it through
-      // the canonical files route.
+      // the canonical files route or the embedded split pane.
       _refreshFileState();
-      _openResolvedFile(
-        qsheetPath,
-        FileKind.qsheet,
-        serial: serialOrNull(node.deviceSerial),
-      );
+      if (!FileBrowserView.isCompactWidth(context) &&
+          _viewMode == FileBrowserViewMode.tree) {
+        _selectTreeFilePath(qsheetPath, node.deviceSerial);
+      } else {
+        _openResolvedFile(
+          qsheetPath,
+          FileKind.qsheet,
+          serial: serialOrNull(node.deviceSerial),
+        );
+      }
     } on ApiException catch (e) {
       if (!mounted) return;
       if (e.statusCode == 409 && !overwrite) {
@@ -1603,8 +1756,14 @@ class _FileBrowserPageState extends State<FileBrowserPage>
   /// Opens the .qsheet sitting beside [node]'s workbook.
   void _openSiblingQsheet(FileNode node, String qsheetName) {
     final folder = parentPath(node.apiPath);
+    final qsheetPath = folder.isEmpty ? qsheetName : '$folder/$qsheetName';
+    if (!FileBrowserView.isCompactWidth(context) &&
+        _viewMode == FileBrowserViewMode.tree) {
+      _selectTreeFilePath(qsheetPath, node.deviceSerial);
+      return;
+    }
     _openResolvedFile(
-      folder.isEmpty ? qsheetName : '$folder/$qsheetName',
+      qsheetPath,
       FileKind.qsheet,
       serial: serialOrNull(node.deviceSerial),
     );
@@ -2207,6 +2366,7 @@ class _FileBrowserPageState extends State<FileBrowserPage>
   void _setSort(SortColumn column, SortDirection direction) => setState(() {
     _sortColumn = column;
     _sortDirection = direction;
+    _syncTreeConfig();
   });
 
   /// Shows or hides one drive's files (#801). Hiding the last one shows them
@@ -2221,6 +2381,7 @@ class _FileBrowserPageState extends State<FileBrowserPage>
       } else {
         _activeDevicePaths.add(devicePath);
       }
+      _syncTreeConfig();
       _reloadFiles();
     });
   }
@@ -2247,12 +2408,24 @@ class _FileBrowserPageState extends State<FileBrowserPage>
     final onGoHome = archive != null ? _exitArchive : _goHome;
     final onPathSelected = archive != null ? null : _setPath;
     final devices = _allDevices.length > 1 ? _allDevices : null;
-    void toggleView() => setState(() => _isGridView = !_isGridView);
     void toggleUnifiedView() =>
         setState(() => _isUnifiedView = !_isUnifiedView);
     // A phone's list is one line per file, with the path and the sort over
     // it rather than in the bar (#4226).
     final compact = FileBrowserView.isCompactWidth(context);
+    final showTreeView =
+        !compact &&
+        !searchActive &&
+        archive == null &&
+        !_selectionMode &&
+        !_noHostSelected &&
+        routeFailure == null &&
+        _viewMode == FileBrowserViewMode.tree;
+    final effectiveIsGrid =
+        (_viewMode == FileBrowserViewMode.tree
+            ? _fallbackViewMode
+            : _viewMode) ==
+        FileBrowserViewMode.grid;
     // Not a QuarkPageScaffold: selecting drops the bar altogether, so the
     // page picks the edge for its drawer and its create button itself (#1812).
     final leftHanded = QuarkHandedness.isLeftHanded(context);
@@ -2267,7 +2440,7 @@ class _FileBrowserPageState extends State<FileBrowserPage>
           : FileTopBar(
               currentPath: displayPath,
               rootPath: rootPath,
-              isGridView: _isGridView,
+              viewMode: _viewMode,
               // An open field counts too, so a phone's bar keeps its second
               // row for it before anything is typed.
               isSearchMode: searchActive || _searchFieldOpen,
@@ -2281,7 +2454,7 @@ class _FileBrowserPageState extends State<FileBrowserPage>
               onGoUp: _goUpOneLevel,
               onPathSelected: onPathSelected,
               isUnifiedView: _isUnifiedView,
-              onToggleView: toggleView,
+              onViewModeChanged: _setViewMode,
               onToggleUnifiedView: toggleUnifiedView,
               onSearchChanged: _handleSearchChanged,
               onSearchDraft: _handleSearchDraft,
@@ -2347,10 +2520,14 @@ class _FileBrowserPageState extends State<FileBrowserPage>
               ),
               sortColumn: _sortColumn,
               sortDirection: _sortDirection,
-              isGridView: _isGridView,
+              isGridView: effectiveIsGrid,
               isUnifiedView: _isUnifiedView,
               onSortChanged: _setSort,
-              onToggleView: toggleView,
+              onToggleView: () => _setViewMode(
+                effectiveIsGrid
+                    ? FileBrowserViewMode.list
+                    : FileBrowserViewMode.grid,
+              ),
               onToggleUnifiedView: toggleUnifiedView,
               devices: devices,
               activeDevicePaths: _activeDevicePaths,
@@ -2401,7 +2578,10 @@ class _FileBrowserPageState extends State<FileBrowserPage>
 
           // The greeting after setup or an explicit sign-in (#2022). Unlike
           // Recent Files it shows at every width.
-          if (!searchActive && _currentPath == _landingPath && !_noHostSelected)
+          if (!showTreeView &&
+              !searchActive &&
+              _currentPath == _landingPath &&
+              !_noHostSelected)
             FilesWelcomeCard(
               onUpload: _handleUploadPressed,
               onCreateFolder: _handleCreateFolderPressed,
@@ -2412,7 +2592,10 @@ class _FileBrowserPageState extends State<FileBrowserPage>
             ),
 
           // What users, groups and groups/everyone are for (#2476).
-          if (!searchActive && _archiveContext == null && !_noHostSelected)
+          if (!showTreeView &&
+              !searchActive &&
+              _archiveContext == null &&
+              !_noHostSelected)
             FolderExplainer(
               serial: _serialsForActiveDevices()?.firstOrNull ?? '',
               path: _currentPath,
@@ -2421,7 +2604,8 @@ class _FileBrowserPageState extends State<FileBrowserPage>
           // Videos started and not finished (#2985). Unlike Recent Files it
           // shows at every width: a phone is where most of them get watched,
           // and it takes no space until there is something to resume.
-          if (!searchActive &&
+          if (!showTreeView &&
+              !searchActive &&
               _currentPath == _landingPath &&
               !_awaitingAccount &&
               !_noHostSelected)
@@ -2435,7 +2619,8 @@ class _FileBrowserPageState extends State<FileBrowserPage>
             ),
 
           // Hide Recent Files on mobile — show only on tablet/desktop (#959).
-          if (!searchActive &&
+          if (!showTreeView &&
+              !searchActive &&
               _currentPath == _landingPath &&
               !_awaitingAccount &&
               !_noHostSelected &&
@@ -2528,39 +2713,29 @@ class _FileBrowserPageState extends State<FileBrowserPage>
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
-                        // A phone's bar has no refresh button, so the
-                        // listing pulls to refresh (#4150).
-                        RefreshIndicator(
-                          onRefresh: manualRefresh,
-                          child: ListenableBuilder(
+                        if (showTreeView)
+                          ListenableBuilder(
                             listenable: Listenable.merge([
+                              _treeSidebar,
+                              _fileTree,
                               AppSettings.instance.isAdmin,
                               AppSettings.instance.apps,
                             ]),
-                            builder: (context, _) => FileBrowserView(
-                              isAdmin: AppSettings.instance.isAdmin.value,
-                              filesFuture: _isSearchMode
-                                  ? (_searchFuture ??
-                                        Future.value(const <FileNode>[]))
-                                  : _filesFuture,
-                              initialData: _isSearchMode ? null : _cachedFiles,
+                            builder: (context, _) => FileBrowserSplitView(
+                              controller: _fileTree,
+                              rootLabel: _treeRootLabel(),
+                              sidebarWidth: _treeSidebar.width,
+                              isSidebarCollapsed: _treeSidebar.isCollapsed,
+                              onSidebarWidthChanged: _treeSidebar.setWidth,
+                              onSidebarCollapsedChanged:
+                                  _treeSidebar.setCollapsed,
                               isInitialLoad: isInitialLoad,
-                              onFileMenuAction: _handleFileMenuAction,
-                              onOpenDirectory: _handleOpenNode,
-                              isGridView: _isGridView,
-                              isUnifiedView: _isUnifiedView,
-                              deviceSerials: [
-                                for (final device in _allDevices) device.serial,
-                              ],
-                              compact: compact,
-                              sortColumn: _sortColumn,
-                              sortDirection: _sortDirection,
-                              onSortChanged: _setSort,
-                              columns:
-                                  AppSettings.instance.fileListColumns.value,
-                              isSearchMode: _isSearchMode,
-                              searchQuery: _searchQuery,
-                              onNavigateToFolder: _navigateToFolder,
+                              isAdmin: AppSettings.instance.isAdmin.value,
+                              extractingPaths: _treeExtractingPaths,
+                              onToggleFolder: (folder) =>
+                                  unawaited(_fileTree.toggleFolder(folder)),
+                              onSelectFile: _fileTree.selectFile,
+                              onDispatchMenuAction: _dispatchTreeMenuAction,
                               onVersionHistory: (node) => node.isDir
                                   ? showFolderVersionsSheet(
                                       context,
@@ -2573,7 +2748,7 @@ class _FileBrowserPageState extends State<FileBrowserPage>
                                       name: node.name,
                                       size: node.size,
                                     ),
-                              currentPath: _currentPath,
+                              onRetryRoot: _refreshFileState,
                               errorBuilder: (context, error) =>
                                   FolderRouteErrorState(
                                     error: error,
@@ -2587,22 +2762,102 @@ class _FileBrowserPageState extends State<FileBrowserPage>
                                     onOpenPath: _setPath,
                                     onGoHome: _goHome,
                                   ),
-                              loadingBuilder: _currentPath.isNotEmpty
-                                  ? (context) => RouteResolutionLoadingShell(
-                                      path: _currentPath,
-                                    )
-                                  : null,
-                              onDropToFolder: _handleDropToFolder,
-                              onFolderDragEnter: _handleFolderDragEnter,
-                              onFolderDragExit: _handleFolderDragExit,
-                              scrollController: _fileBrowserScrollController,
-                              inArchive: _archiveContext != null,
-                              selectionMode: _selectionMode,
-                              selectedPaths: _selectedPaths,
-                              onSelectionChanged: _onSelectionChanged,
+                              onOpenFullPage: (file) => _openResolvedFile(
+                                file.apiPath,
+                                fileKindForName(file.name),
+                                serial: serialOrNull(file.deviceSerial),
+                              ),
+                              onBrowseArchive: _openArchive,
+                              onConvertSpreadsheet: (file) =>
+                                  fileKindForName(file.name) == FileKind.csv
+                                  ? _handleCsvOpen(file)
+                                  : _handleXlsxOpen(file),
+                              onSelectFilePath: _selectTreeFilePath,
+                              onFileDeleted: () {
+                                _fileTree.clearSelection();
+                                unawaited(_refreshFileState());
+                              },
+                            ),
+                          )
+                        else
+                          // A phone's bar has no refresh button, so the
+                          // listing pulls to refresh (#4150).
+                          RefreshIndicator(
+                            onRefresh: manualRefresh,
+                            child: ListenableBuilder(
+                              listenable: Listenable.merge([
+                                AppSettings.instance.isAdmin,
+                                AppSettings.instance.apps,
+                              ]),
+                              builder: (context, _) => FileBrowserView(
+                                isAdmin: AppSettings.instance.isAdmin.value,
+                                filesFuture: _isSearchMode
+                                    ? (_searchFuture ??
+                                          Future.value(const <FileNode>[]))
+                                    : _filesFuture,
+                                initialData: _isSearchMode
+                                    ? null
+                                    : _cachedFiles,
+                                isInitialLoad: isInitialLoad,
+                                onFileMenuAction: _handleFileMenuAction,
+                                onOpenDirectory: _handleOpenNode,
+                                isGridView: effectiveIsGrid,
+                                isUnifiedView: _isUnifiedView,
+                                deviceSerials: [
+                                  for (final device in _allDevices)
+                                    device.serial,
+                                ],
+                                compact: compact,
+                                sortColumn: _sortColumn,
+                                sortDirection: _sortDirection,
+                                onSortChanged: _setSort,
+                                columns:
+                                    AppSettings.instance.fileListColumns.value,
+                                isSearchMode: _isSearchMode,
+                                searchQuery: _searchQuery,
+                                onNavigateToFolder: _navigateToFolder,
+                                onVersionHistory: (node) => node.isDir
+                                    ? showFolderVersionsSheet(
+                                        context,
+                                        relPath: node.apiPath,
+                                        name: node.name,
+                                      )
+                                    : showFileVersionsSheet(
+                                        context,
+                                        relPath: node.apiPath,
+                                        name: node.name,
+                                        size: node.size,
+                                      ),
+                                currentPath: _currentPath,
+                                errorBuilder: (context, error) =>
+                                    FolderRouteErrorState(
+                                      error: error,
+                                      currentPath: _currentPath,
+                                      onRetry: _refreshFileState,
+                                      onManageHosts: () => context.go(
+                                        AppRoutes.settingsTab(
+                                          SettingsTab.general,
+                                        ),
+                                      ),
+                                      onOpenPath: _setPath,
+                                      onGoHome: _goHome,
+                                    ),
+                                loadingBuilder: _currentPath.isNotEmpty
+                                    ? (context) => RouteResolutionLoadingShell(
+                                        path: _currentPath,
+                                      )
+                                    : null,
+                                onDropToFolder: _handleDropToFolder,
+                                onFolderDragEnter: _handleFolderDragEnter,
+                                onFolderDragExit: _handleFolderDragExit,
+                                scrollController: _fileBrowserScrollController,
+                                inArchive: _archiveContext != null,
+                                selectionMode: _selectionMode,
+                                selectedPaths: _selectedPaths,
+                                onSelectionChanged: _onSelectionChanged,
+                              ),
                             ),
                           ),
-                        ),
                         if (_isWebDragging && !_isHoveringFolderDropTarget)
                           IgnorePointer(
                             child: Container(

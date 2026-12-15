@@ -69,6 +69,9 @@ import 'package:quark/widgets/photos/export/photo_export_sheet.dart';
 import 'package:quark/widgets/photos/save_to_phone/save_to_phone_dialog.dart';
 import 'package:quark/utils/quark_widget_items.dart';
 import 'package:quark/utils/thumbnail_version.dart';
+import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
+import 'package:quark/widgets/layout/embedded_file_viewer_header.dart';
+import 'package:quark_icons/quark_icons.dart';
 
 const _kSidebarOpenKey = 'photo_viewer_sidebar_open';
 const _kSidebarWidthKey = 'sidebar_photo_viewer_width';
@@ -284,6 +287,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
 
   // The desktop sidebar, remembered across visits.
   bool _sidebarOpen = true;
+  bool _embeddedSidebarInitialized = false;
   // The phone's details drawer, closed on every open until Info asks (#4235).
   bool _infoOpen = false;
   // Whether an HDR photo shows in HDR, where the screen can; the badge
@@ -434,6 +438,16 @@ class _ImageViewerPageState extends State<ImageViewerPage>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final isEmbedded = EmbeddedFilePaneScope.maybeOf(context) != null;
+    if (isEmbedded && !_embeddedSidebarInitialized) {
+      _embeddedSidebarInitialized = true;
+      _sidebarOpen = false;
+    }
+    if (isEmbedded) {
+      _route?.animation?.removeStatusListener(_onRouteAnimation);
+      _route = null;
+      return;
+    }
     final route = ModalRoute.of(context);
     if (route == _route) return;
     _route?.animation?.removeStatusListener(_onRouteAnimation);
@@ -477,7 +491,10 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     final prefs = await SharedPreferences.getInstance();
     if (!mounted) return;
     _prefs = prefs;
-    final sidebarOpen = prefs.getBool(_kSidebarOpenKey) ?? true;
+    final isEmbedded = EmbeddedFilePaneScope.maybeOfUnwatched(context) != null;
+    final sidebarOpen = isEmbedded
+        ? false
+        : (prefs.getBool(_kSidebarOpenKey) ?? true);
     final sidebarWidth =
         prefs.getDouble(_kSidebarWidthKey) ?? DesktopBody.defaultSidebarWidth;
 
@@ -1135,7 +1152,9 @@ class _ImageViewerPageState extends State<ImageViewerPage>
 
   void _setSidebarOpen(bool open) {
     setState(() => _sidebarOpen = open);
-    _prefs?.setBool(_kSidebarOpenKey, open);
+    if (EmbeddedFilePaneScope.maybeOfUnwatched(context) == null) {
+      _prefs?.setBool(_kSidebarOpenKey, open);
+    }
   }
 
   void _setSidebarWidth(double width) {
@@ -1643,9 +1662,14 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     final onClose = widget.onClose;
     if (onClose != null) {
       onClose();
-    } else {
-      Navigator.of(context).pop(_listChanged);
+      return;
     }
+    final embedded = EmbeddedFilePaneScope.maybeOfUnwatched(context);
+    if (embedded != null) {
+      embedded.onCloseViewer?.call();
+      return;
+    }
+    Navigator.of(context).pop(_listChanged);
   }
 
   /// Zooms to [ImageViewerConfig.doubleTapZoomScale] around the double-tap,
@@ -1685,6 +1709,9 @@ class _ImageViewerPageState extends State<ImageViewerPage>
         _goToPage(1);
         return KeyEventResult.handled;
       case LogicalKeyboardKey.escape:
+        if (EmbeddedFilePaneScope.maybeOfUnwatched(context) != null) {
+          return KeyEventResult.ignored;
+        }
         _close();
         return KeyEventResult.handled;
       case LogicalKeyboardKey.keyI:
@@ -1705,7 +1732,8 @@ class _ImageViewerPageState extends State<ImageViewerPage>
 
   @override
   Widget build(BuildContext context) {
-    final isDesktop = _isDesktop;
+    final embedded = EmbeddedFilePaneScope.maybeOf(context);
+    final isDesktop = embedded != null || _isDesktop;
     final metadata = _metadata;
     // The bytes on screen are the file itself only once they are the original.
     final fileSize = _showingOriginal ? _currentBytes?.length : null;
@@ -1887,7 +1915,9 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       onTapDismissSidebar: !isDesktop && _infoOpen
           ? () => setState(() => _infoOpen = false)
           : null,
-      onSwipeDown: _zoomedIn || lookingAround ? null : _close,
+      onSwipeDown: embedded != null || _zoomedIn || lookingAround
+          ? null
+          : _close,
       panoramaKind: projection == null
           ? null
           : projection.isSphere
@@ -1905,6 +1935,104 @@ class _ImageViewerPageState extends State<ImageViewerPage>
           : (details) => moreMenu.showAt(context, details.globalPosition),
       child: photoArea,
     );
+    final desktopBody = DesktopBody(
+      photoArea: clickablePhoto,
+      sidebarOpen: _sidebarOpen,
+      sidebarWidth: _sidebarWidth,
+      onSidebarWidthChanged: _setSidebarWidth,
+      onSidebarOpenChanged: _setSidebarOpen,
+      name: _currentName,
+      fileSize: fileSize,
+      metadata: metadata,
+      loading: _metadataLoading,
+      onAlbumTap: _navigateToAlbum,
+      caption: caption,
+      tags: tags,
+      onEditLocation: canEditLocation ? _editLocation : null,
+      onEditDate: editDate,
+    );
+    if (embedded != null) {
+      final showNav = _pageCount > 1;
+      return Focus(
+        key: const ValueKey('image_viewer_focus'),
+        focusNode: _focusNode,
+        autofocus: false,
+        onKeyEvent: _handleKey,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            EmbeddedFileViewerHeader(
+              title: _currentName,
+              fileNameForIcon: _currentName,
+              hasDownloadAction: _currentRelPath != null,
+              actions: [
+                if (showNav) ...[
+                  QuarkBarIconButton(
+                    key: const ValueKey('image_viewer_previous'),
+                    icon: QuarkIcons.chevron_left,
+                    tooltip: 'Previous (←)',
+                    onPressed: _hasPrev ? () => _goToPage(-1) : null,
+                  ),
+                  QuarkBarIconButton(
+                    key: const ValueKey('image_viewer_next'),
+                    icon: QuarkIcons.chevron_right,
+                    tooltip: 'Next (→)',
+                    onPressed: _hasNext ? () => _goToPage(1) : null,
+                  ),
+                ],
+                QuarkBarIconButton(
+                  key: const ValueKey('image_viewer_favorite'),
+                  icon: _isFavorite ? QuarkIcons.star : QuarkIcons.star_border,
+                  tooltip: 'Favorite (F)',
+                  onPressed: _toggleFavorite,
+                ),
+                QuarkBarIconButton(
+                  key: const ValueKey('image_viewer_rotate'),
+                  icon: QuarkIcons.rotate_90_degrees_cw_outlined,
+                  tooltip: 'Rotate 90° CW (R)',
+                  onPressed: _rotate,
+                ),
+                if (_currentRelPath != null)
+                  QuarkBarIconButton(
+                    key: const ValueKey('image_viewer_download'),
+                    icon: QuarkIcons.download_outlined,
+                    tooltip: 'Download',
+                    onPressed: _download,
+                  ),
+                QuarkBarIconButton(
+                  key: const ValueKey('image_viewer_info'),
+                  icon: _sidebarOpen
+                      ? QuarkIcons.info
+                      : QuarkIcons.info_outline,
+                  tooltip: 'Info (I)',
+                  onPressed: _toggleInfo,
+                ),
+                if (!moreMenu.isEmpty)
+                  Builder(
+                    builder: (context) => QuarkBarIconButton(
+                      key: const ValueKey('image_viewer_more'),
+                      icon: QuarkIcons.more_vert,
+                      tooltip: 'More options',
+                      onPressed: () =>
+                          moreMenu.showAt(context, quarkMenuAnchor(context)),
+                    ),
+                  ),
+                QuarkBarIconButton(
+                  key: const ValueKey('image_viewer_shortcuts'),
+                  icon: QuarkIcons.keyboard_outlined,
+                  tooltip: 'Keyboard shortcuts (?)',
+                  onPressed: () => _showShortcutsDialog(context),
+                ),
+              ],
+            ),
+            Expanded(
+              child: ColoredBox(color: Colors.black, child: desktopBody),
+            ),
+          ],
+        ),
+      );
+    }
+
     // `canPop: false` reports `RoutePopDisposition.doNotPop`, which is what
     // turns off the iOS left-edge back-swipe on this route. Without it that
     // edge gesture beats the photo page view near the bezel and drops the
@@ -1956,22 +2084,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
                   onDelete: _isQuarkPhoto ? _confirmDelete : null,
                 ),
           body: isDesktop
-              ? DesktopBody(
-                  photoArea: clickablePhoto,
-                  sidebarOpen: _sidebarOpen,
-                  sidebarWidth: _sidebarWidth,
-                  onSidebarWidthChanged: _setSidebarWidth,
-                  onSidebarOpenChanged: _setSidebarOpen,
-                  name: _currentName,
-                  fileSize: fileSize,
-                  metadata: metadata,
-                  loading: _metadataLoading,
-                  onAlbumTap: _navigateToAlbum,
-                  caption: caption,
-                  tags: tags,
-                  onEditLocation: canEditLocation ? _editLocation : null,
-                  onEditDate: editDate,
-                )
+              ? desktopBody
               : MobileBody(
                   photoArea: clickablePhoto,
                   sidebarOpen: _infoOpen,

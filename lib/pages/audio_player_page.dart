@@ -328,6 +328,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
     return FileViewerChrome(
       name: _moved ? track!.title : widget.name,
       onClose: widget.onClose,
+      hasDownloadAction: true,
       actions: [
         if (track != null)
           QuarkBarIconButton(

@@ -43,3 +43,12 @@ enum SortColumn {
   /// What the sort is called on the phone's "Sort and view" chip and sheet.
   final String label;
 }
+
+/// Which direction a [SortColumn] orders entries.
+enum SortDirection {
+  /// Smallest or earliest first (A–Z for names).
+  asc,
+
+  /// Largest or newest first (Z–A for names).
+  desc,
+}

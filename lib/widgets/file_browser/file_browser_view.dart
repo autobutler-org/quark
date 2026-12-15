@@ -3,6 +3,7 @@ import 'package:quark/models/file_list_column.dart';
 import 'package:quark/models/file_node.dart';
 import 'package:quark/utils/connection_error.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/file_node_sort.dart';
 import 'package:quark/widgets/file_browser/file_browser_view/file_browser_list_tile.dart';
 import 'package:quark/widgets/file_browser/file_browser_view/file_device_group.dart';
 import 'package:quark/widgets/file_browser/file_browser_view/file_grid_layout.dart';
@@ -19,7 +20,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 // SortColumn lives beside FileListColumn, which names the column each one
 // sorts; it is still part of this file's surface.
-export 'package:quark/models/file_list_column.dart' show SortColumn;
+export 'package:quark/models/file_list_column.dart'
+    show SortColumn, SortDirection;
 
 enum FileMenuAction {
   download,
@@ -51,8 +53,6 @@ enum FileMenuAction {
   /// albums, into a "Google Photos" folder beside it (#4446).
   importGooglePhotos,
 }
-
-enum SortDirection { asc, desc }
 
 /// The body of the Files page: the listing of one folder, with sorting, selection, context menus and
 /// drag-and-drop.
@@ -258,35 +258,8 @@ class _FileBrowserViewState extends State<FileBrowserView> {
   /// The group a node naming no device is listed under.
   static const _unknownDevice = FileDevice(serial: '', name: 'Unknown Device');
 
-  /// A node with no modification time sorts as the oldest there is.
-  static final _noTime = DateTime.fromMillisecondsSinceEpoch(0);
-
-  List<FileNode> _sorted(List<FileNode> files) {
-    final sorted = List<FileNode>.from(files);
-    sorted.sort((a, b) {
-      // Directories always first.
-      final dirCmp = (b.isDir ? 1 : 0) - (a.isDir ? 1 : 0);
-      if (dirCmp != 0) return dirCmp;
-
-      final byName = a.name.toLowerCase().compareTo(b.name.toLowerCase());
-      final byColumn = switch (_sortColumn) {
-        SortColumn.name => byName,
-        SortColumn.type => fileKindText(a).compareTo(fileKindText(b)),
-        SortColumn.modified => (a.modifiedAt ?? _noTime).compareTo(
-          b.modifiedAt ?? _noTime,
-        ),
-        SortColumn.size => a.size.compareTo(b.size),
-        SortColumn.device => a.deviceName.toLowerCase().compareTo(
-          b.deviceName.toLowerCase(),
-        ),
-      };
-      // Many files share a kind or a device: name settles the tie, so equal
-      // rows do not land in whatever order the sort left them.
-      final cmp = byColumn != 0 ? byColumn : byName;
-      return _sortDirection == SortDirection.asc ? cmp : -cmp;
-    });
-    return sorted;
-  }
+  List<FileNode> _sorted(List<FileNode> files) =>
+      sortFileNodes(files, column: _sortColumn, direction: _sortDirection);
 
   void _dispatchMenuAction(
     BuildContext context,

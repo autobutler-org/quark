@@ -3,7 +3,6 @@ import 'dart:ui' show Tristate;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/file_list_column.dart';
-import 'package:quark/widgets/file_browser/file_browser_view.dart';
 import 'package:quark/widgets/file_browser/file_browser_view/file_grid_sort_header.dart';
 import 'package:quark/widgets/file_browser/file_browser_view/file_sort_header.dart';
 

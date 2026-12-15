@@ -6,6 +6,7 @@ import 'package:quark/router.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/markdown_viewer_files.dart';
 import 'package:quark/widgets/code_viewer/code_viewer_body.dart';
+import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
 import 'package:quark/widgets/layout/file_route_chrome.dart';
 import 'package:quark/widgets/markdown_viewer/markdown_viewer_body.dart';
 import 'package:quark_icons/quark_icons.dart';
@@ -92,9 +93,14 @@ class _MarkdownViewerPageState extends State<MarkdownViewerPage> {
     final target = resolveMarkdownLink(widget.filePath, href);
     switch (target.kind) {
       case MarkdownLinkKind.file:
-        context.go(
-          AppRoutes.viewFilePath(target.value, serial: widget.deviceSerial),
-        );
+        final embedded = EmbeddedFilePaneScope.maybeOfUnwatched(context);
+        if (embedded?.onSelectFilePath != null) {
+          embedded!.onSelectFilePath!(target.value, widget.deviceSerial);
+        } else {
+          context.go(
+            AppRoutes.viewFilePath(target.value, serial: widget.deviceSerial),
+          );
+        }
       case MarkdownLinkKind.remote:
         widget.openExternal(Uri.parse(target.value));
       case MarkdownLinkKind.other:
@@ -104,6 +110,7 @@ class _MarkdownViewerPageState extends State<MarkdownViewerPage> {
 
   @override
   Widget build(BuildContext context) {
+    final embedded = EmbeddedFilePaneScope.maybeOf(context);
     return ListenableBuilder(
       listenable: _controller,
       builder: (context, _) => FileRouteChrome(
@@ -129,14 +136,15 @@ class _MarkdownViewerPageState extends State<MarkdownViewerPage> {
                     _controller.error != null ||
                     _controller.isTruncated
                 ? null
-                : () => context.go(
-                    AppRoutes.plaintextEditorPath(
-                      widget.filePath,
-                      serial: widget.deviceSerial,
-                      // Back from the editor returns here (#3186).
-                      from: GoRouterState.of(context).uri.toString(),
-                    ),
-                  ),
+                : embedded?.onEditPlaintext ??
+                      () => context.go(
+                        AppRoutes.plaintextEditorPath(
+                          widget.filePath,
+                          serial: widget.deviceSerial,
+                          // Back from the editor returns here (#3186).
+                          from: GoRouterState.of(context).uri.toString(),
+                        ),
+                      ),
           ),
         ],
         body: _controller.showSource

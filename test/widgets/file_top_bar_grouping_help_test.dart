@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/models/file_browser_view_mode.dart';
 import 'package:quark/widgets/file_browser/file_top_bar/file_top_bar_view_chips.dart';
 import 'package:quark/widgets/file_browser/file_top_bar/file_top_bar_views_menu.dart';
 import 'package:quark/widgets/file_browser/file_top_bar/view_grouping_copy.dart';
@@ -17,9 +18,9 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: FileTopBarViewChips(
-            isGridView: false,
+            viewMode: FileBrowserViewMode.list,
             isUnifiedView: unified,
-            onToggleView: () {},
+            onViewModeChanged: (_) {},
             onToggleUnifiedView: () {},
           ),
         ),
@@ -71,9 +72,9 @@ void main() {
         home: Scaffold(
           body: SingleChildScrollView(
             child: FileTopBarViewsMenu(
-              isGridView: false,
+              viewMode: FileBrowserViewMode.list,
               isUnifiedView: true,
-              onToggleView: () {},
+              onViewModeChanged: (_) {},
               onToggleUnifiedView: () {},
             ),
           ),

@@ -727,6 +727,10 @@ class QuarkIcons {
 
   /// The list. Rounded, the pair of [grid_view].
   static const IconData view_list_rounded = Icons.view_list_rounded;
+
+  /// The tree split view (#3242). Rounded, with [view_list_rounded] and
+  /// [grid_view].
+  static const IconData account_tree_rounded = Icons.account_tree_rounded;
   static const IconData view_column_outlined = Icons.view_column_outlined;
   static const IconData lens_outlined = Icons.lens_outlined;
 

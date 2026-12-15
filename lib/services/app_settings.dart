@@ -11,6 +11,7 @@ import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/controllers/file_browser_cache.dart';
 import 'package:quark/models/calendar_view.dart';
 import 'package:quark/models/feature_flag.dart';
+import 'package:quark/models/file_browser_view_mode.dart';
 import 'package:quark/models/file_list_column.dart';
 import 'package:quark/models/download_strip.dart';
 import 'package:quark/models/photo_download_format.dart';
@@ -351,6 +352,12 @@ class AppSettings {
   /// the account.
   final ValueNotifier<bool> drawerMoreAppsExpanded = ValueNotifier(false);
 
+  /// The layout chosen in Files (list, grid, or wide-screen tree split view,
+  /// #3242). Kept on this device; narrow screens ignore `tree` at render time.
+  final ValueNotifier<FileBrowserViewMode> fileBrowserViewMode = ValueNotifier(
+    FileBrowserViewMode.list,
+  );
+
   List<HostEntry> _hosts = [];
   int _activeIndex = -1;
 
@@ -632,6 +639,7 @@ class AppSettings {
   static const _albumSortKey = 'albumSort';
   static const _lastUploadSerialKey = 'lastUploadSerial';
   static const _fileListColumnsKey = 'fileListColumns';
+  static const _fileBrowserViewModeKey = 'fileBrowserViewMode';
 
   /// Holds a JSON object of host key -> username. Absent for a session that
   /// predates it.
@@ -754,6 +762,9 @@ class AppSettings {
         : {for (final name in columnsRaw) columnsByName[name]!};
     drawerMoreAppsExpanded.value =
         _prefs!.getBool(_drawerMoreAppsExpandedKey) ?? false;
+    fileBrowserViewMode.value = FileBrowserViewMode.parse(
+      _prefs!.getString(_fileBrowserViewModeKey),
+    );
 
     final hostsJson = _prefs!.getString('hosts') ?? '[]';
     try {
@@ -1914,6 +1925,12 @@ class AppSettings {
       _fileListColumnsKey,
       columns.map((shown) => shown.name).toList(),
     );
+  }
+
+  /// Persists the Files page's view mode (#3242).
+  Future<void> setFileBrowserViewMode(FileBrowserViewMode mode) async {
+    fileBrowserViewMode.value = mode;
+    await _prefs?.setString(_fileBrowserViewModeKey, mode.id);
   }
 
   /// The serial of the device the user last chose in the upload picker —

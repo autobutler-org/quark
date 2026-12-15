@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/models/file_browser_view_mode.dart';
 import 'package:quark/models/file_list_column.dart';
 import 'package:quark/widgets/file_browser/file_top_bar/file_top_bar_columns_button.dart';
 import 'package:quark/widgets/file_browser/file_top_bar/view_grouping_copy.dart';
@@ -6,26 +7,26 @@ import 'package:quark/widgets/file_browser/file_top_bar/view_grouping_help_butto
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The wide layout's list/grid switch, device-grouping toggle and column
+/// The wide layout's list/grid switch, device-grouping toggle, and column
 /// picker.
 ///
-/// Probe keys: `bar_segment_list`, `bar_segment_grid` and
-/// `file_top_bar_grouping` and `file_top_bar_grouping_help`, plus those of
+/// Probe keys: `bar_segment_list`, `bar_segment_grid`,
+/// `file_top_bar_grouping`, and `file_top_bar_grouping_help`, plus those of
 /// [FileTopBarColumnsButton].
 class FileTopBarViewChips extends StatelessWidget {
   const FileTopBarViewChips({
-    required this.isGridView,
+    required this.viewMode,
     required this.isUnifiedView,
-    required this.onToggleView,
+    required this.onViewModeChanged,
     required this.onToggleUnifiedView,
     this.columns = const {},
     this.onColumnToggled,
     super.key,
   });
 
-  final bool isGridView;
+  final FileBrowserViewMode viewMode;
   final bool isUnifiedView;
-  final VoidCallback onToggleView;
+  final ValueChanged<FileBrowserViewMode> onViewModeChanged;
   final VoidCallback onToggleUnifiedView;
 
   /// The list columns currently shown.
@@ -36,6 +37,10 @@ class FileTopBarViewChips extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final showTree = !QuarkSplitView.isCollapsed(context);
+    final effectiveMode = !showTree && viewMode == FileBrowserViewMode.tree
+        ? FileBrowserViewMode.list
+        : viewMode;
     return Row(
       mainAxisSize: MainAxisSize.min,
       spacing: QuarkTokens.of(context).spacingXs,
@@ -53,10 +58,8 @@ class FileTopBarViewChips extends StatelessWidget {
               label: 'Grid',
             ),
           ],
-          selectedId: isGridView ? 'grid' : 'list',
-          onSelected: (id) {
-            if ((id == 'grid') != isGridView) onToggleView();
-          },
+          selectedId: effectiveMode.id,
+          onSelected: (id) => onViewModeChanged(FileBrowserViewMode.parse(id)),
         ),
         QuarkBarChip(
           key: const ValueKey('file_top_bar_grouping'),
