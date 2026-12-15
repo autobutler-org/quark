@@ -5778,6 +5778,122 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['FeedsService.markAllRead'],
   ),
   ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/feeds/opml',
+    inSwagger: true,
+    tags: ['feeds'],
+    summary: 'Export the caller\'s feed subscriptions as OPML 2.0',
+    description: 'Exports all of the caller\'s subscriptions as a valid OPML 2.0 XML document, grouping subscriptions with a folder inside folder <outline> containers and keeping unfiled feeds at the top level. Never includes another account\'s feeds, and sets Cache-Control: private, no-store because feed URLs may carry private tokens.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OPML 2.0 XML document',
+        schema: '{"contentMediaType":"application/octet-stream","format":"binary","type":"string"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['FeedsService.exportOpml'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/feeds/opml/import',
+    inSwagger: true,
+    tags: ['feeds'],
+    summary: 'Import feed subscriptions from OPML',
+    description: 'Parses an OPML 1.0/2.0 document (raw XML body, multipart file upload, or JSON {opml}), validates every feed URL against SSRF rules, skips duplicates, inserts valid new subscriptions with staggered next_fetch_at schedules and NULL last_fetched_at (so the first poll records FirstSync), and publishes a single feed_changed event when at least one feed is added. Partial failures never abort valid entries.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'string',
+        description: 'OPML 1.0/2.0 XML document (raw XML body, multipart file upload, or JSON {opml})',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/feeds_OPMLImportResult.json"],"format":"uri","readOnly":true,"type":"string"},"added":{"format":"int64","type":"integer"},"duplicates":{"format":"int64","type":"integer"},"failed":{"format":"int64","type":"integer"},"items":{"items":{"additionalProperties":false,"properties":{"feedId":{"format":"int64","type":"integer"},"folder":{"type":"string"},"reason":{"type":"string"},"siteLink":{"type":"string"},"status":{"type":"string"},"title":{"type":"string"},"url":{"type":"string"}},"required":["title","url","folder","status"],"type":"object"},"type":["array","null"]},"total":{"format":"int64","type":"integer"}},"required":["total","added","duplicates","failed","items"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'Request Entity Too Large',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['FeedsService.importOpml'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/feeds/opml/preview',
+    inSwagger: true,
+    tags: ['feeds'],
+    summary: 'Preview an OPML feed subscription import',
+    description: 'Parses an OPML 1.0/2.0 document (raw XML body, multipart file upload, or JSON {opml}), preserves folder hierarchy, validates every feed URL against SSRF rules, resolves duplicates against existing subscriptions and earlier entries in the file, and returns a per-item preview without modifying the database. Partial failures never abort valid entries.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'string',
+        description: 'OPML 1.0/2.0 XML document (raw XML body, multipart file upload, or JSON {opml})',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/feeds_OPMLPreviewResult.json"],"format":"uri","readOnly":true,"type":"string"},"duplicates":{"format":"int64","type":"integer"},"failed":{"format":"int64","type":"integer"},"items":{"items":{"additionalProperties":false,"properties":{"feedId":{"format":"int64","type":"integer"},"folder":{"type":"string"},"reason":{"type":"string"},"siteLink":{"type":"string"},"status":{"type":"string"},"title":{"type":"string"},"url":{"type":"string"}},"required":["title","url","folder","status"],"type":"object"},"type":["array","null"]},"toAdd":{"format":"int64","type":"integer"},"total":{"format":"int64","type":"integer"}},"required":["total","toAdd","duplicates","failed","items"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'Request Entity Too Large',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['FeedsService.previewOpmlImport'],
+  ),
+  ApiEndpoint(
     method: 'POST',
     path: '/api/v0/feeds/sync',
     inSwagger: true,

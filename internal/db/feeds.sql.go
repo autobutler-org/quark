@@ -193,6 +193,79 @@ func (q *Queries) CreateFeed(ctx context.Context, arg CreateFeedParams) (Feed, e
 	return i, err
 }
 
+const createFeedScheduled = `-- name: CreateFeedScheduled :one
+INSERT INTO feeds (
+    user_id,
+    url,
+    title,
+    name,
+    site_link,
+    icon,
+    folder,
+    next_fetch_at
+) VALUES (
+    $1,
+    $2,
+    $3,
+    $4,
+    $5,
+    $6,
+    $7,
+    CAST($8 AS TIMESTAMPTZ)
+)
+RETURNING
+    id, user_id, url, title, name, site_link, icon, folder, etag, last_modified, last_fetched_at, last_error, consecutive_failures, created_at, updated_at, next_fetch_at, failing
+`
+
+type CreateFeedScheduledParams struct {
+	UserID      int64
+	Url         string
+	Title       string
+	Name        string
+	SiteLink    string
+	Icon        string
+	Folder      string
+	NextFetchAt sql.NullTime
+}
+
+// CreateFeedScheduled stores an imported subscription with an explicit initial
+// next_fetch_at schedule while leaving last_fetched_at NULL so its first poll
+// is treated as FirstSync (#3718). A duplicate (user_id, url) is a unique
+// violation.
+func (q *Queries) CreateFeedScheduled(ctx context.Context, arg CreateFeedScheduledParams) (Feed, error) {
+	row := q.db.QueryRowContext(ctx, createFeedScheduled,
+		arg.UserID,
+		arg.Url,
+		arg.Title,
+		arg.Name,
+		arg.SiteLink,
+		arg.Icon,
+		arg.Folder,
+		arg.NextFetchAt,
+	)
+	var i Feed
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Url,
+		&i.Title,
+		&i.Name,
+		&i.SiteLink,
+		&i.Icon,
+		&i.Folder,
+		&i.Etag,
+		&i.LastModified,
+		&i.LastFetchedAt,
+		&i.LastError,
+		&i.ConsecutiveFailures,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.NextFetchAt,
+		&i.Failing,
+	)
+	return i, err
+}
+
 const deleteFeed = `-- name: DeleteFeed :execrows
 DELETE FROM feeds
 WHERE

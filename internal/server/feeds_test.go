@@ -216,4 +216,77 @@ func TestFeeds_ReadStarredSyncRoutes(t *testing.T) {
 	if w := req(http.MethodGet, fmt.Sprintf("/api/v0/feeds/entries/%d/images/missing", e1ID), member.SessionToken, ""); w.Code != http.StatusNotFound {
 		t.Fatalf("member GET missing entry image = %d, want 404", w.Code)
 	}
+
+	// OPML routes enforce authentication and per-account isolation (even for admins).
+	if w := req(http.MethodGet, "/api/v0/feeds/opml", "", ""); w.Code != http.StatusUnauthorized {
+		t.Fatalf("unauth GET /feeds/opml = %d, want 401", w.Code)
+	}
+	if w := req(http.MethodPost, "/api/v0/feeds/opml/preview", "", `<opml version="2.0"><body/></opml>`); w.Code != http.StatusUnauthorized {
+		t.Fatalf("unauth POST /feeds/opml/preview = %d, want 401", w.Code)
+	}
+	if w := req(http.MethodPost, "/api/v0/feeds/opml/import", "", `<opml version="2.0"><body/></opml>`); w.Code != http.StatusUnauthorized {
+		t.Fatalf("unauth POST /feeds/opml/import = %d, want 401", w.Code)
+	}
+
+	// Admin export never includes member's feed URLs.
+	adminOPML := req(http.MethodGet, "/api/v0/feeds/opml", admin.SessionToken, "")
+	if adminOPML.Code != http.StatusOK {
+		t.Fatalf("admin GET /feeds/opml = %d %s", adminOPML.Code, adminOPML.Body.String())
+	}
+	if strings.Contains(adminOPML.Body.String(), "203.0.113.5/feed.xml") {
+		t.Fatalf("admin export leaked member feed URL: %s", adminOPML.Body.String())
+	}
+
+	// Member export includes member's feed with private no-store caching and attachment header.
+	memberOPML := req(http.MethodGet, "/api/v0/feeds/opml", member.SessionToken, "")
+	if memberOPML.Code != http.StatusOK {
+		t.Fatalf("member GET /feeds/opml = %d %s", memberOPML.Code, memberOPML.Body.String())
+	}
+	if cc := memberOPML.Header().Get("Cache-Control"); cc != "private, no-store" {
+		t.Fatalf("member export Cache-Control = %q, want private, no-store", cc)
+	}
+	if cd := memberOPML.Header().Get("Content-Disposition"); cd != `attachment; filename="quark-feeds.opml"` {
+		t.Fatalf("member export Content-Disposition = %q", cd)
+	}
+	if !strings.Contains(memberOPML.Body.String(), "https://203.0.113.5/feed.xml") {
+		t.Fatalf("member export missing feed URL: %s", memberOPML.Body.String())
+	}
+
+	// Member preview and import via HTTP route work end-to-end with raw OPML XML.
+	rawReq := func(path, body string) *httptest.ResponseRecorder {
+		httpReq := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		httpReq.Header.Set("Authorization", "Bearer "+member.SessionToken)
+		httpReq.Header.Set("Content-Type", "text/x-opml")
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, httpReq)
+		return rec
+	}
+	importDoc := `<opml version="2.0"><body>
+		<outline text="Tech">
+			<outline title="Existing" xmlUrl="https://203.0.113.5/feed.xml" />
+			<outline title="Second" xmlUrl="https://203.0.113.6/second.xml" />
+		</outline>
+	</body></opml>`
+	prevW := rawReq("/api/v0/feeds/opml/preview", importDoc)
+	if prevW.Code != http.StatusOK {
+		t.Fatalf("POST /feeds/opml/preview = %d %s", prevW.Code, prevW.Body.String())
+	}
+	var prevRes feeds.OPMLPreviewResult
+	if err := json.Unmarshal(prevW.Body.Bytes(), &prevRes); err != nil {
+		t.Fatal(err)
+	}
+	if prevRes.Total != 2 || prevRes.ToAdd != 1 || prevRes.Duplicates != 1 || prevRes.Failed != 0 {
+		t.Fatalf("preview = %+v", prevRes)
+	}
+	impW := rawReq("/api/v0/feeds/opml/import", importDoc)
+	if impW.Code != http.StatusOK {
+		t.Fatalf("POST /feeds/opml/import = %d %s", impW.Code, impW.Body.String())
+	}
+	var impRes feeds.OPMLImportResult
+	if err := json.Unmarshal(impW.Body.Bytes(), &impRes); err != nil {
+		t.Fatal(err)
+	}
+	if impRes.Total != 2 || impRes.Added != 1 || impRes.Duplicates != 1 || impRes.Failed != 0 {
+		t.Fatalf("import = %+v", impRes)
+	}
 }

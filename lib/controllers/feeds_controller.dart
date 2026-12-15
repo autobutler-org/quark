@@ -121,6 +121,11 @@ class FeedsController extends ChangeNotifier {
     Future<FeedSyncSummary> Function(int id) syncFeed = FeedsService.syncFeed,
     Future<Uint8List> Function(int entryId, String imageKey) fetchEntryImage =
         FeedsService.fetchEntryImage,
+    Future<Uint8List> Function() exportOpml = FeedsService.exportOpml,
+    Future<OpmlPreviewResult> Function(Uint8List bytes) previewOpmlImport =
+        FeedsService.previewOpmlImport,
+    Future<OpmlImportResult> Function(Uint8List bytes) importOpml =
+        FeedsService.importOpml,
     Stream<FileEvent>? events,
   }) : _state = stateController ?? FeedStateController.instance,
        _offlineCache = offlineCache ?? FeedOfflineCache.instance,
@@ -133,6 +138,9 @@ class FeedsController extends ChangeNotifier {
        _syncAllFeeds = syncAllFeeds,
        _syncFeed = syncFeed,
        _fetchEntryImage = fetchEntryImage,
+       _exportOpml = exportOpml,
+       _previewOpmlImport = previewOpmlImport,
+       _importOpml = importOpml,
        _eventStream = events {
     _state.addListener(_onStateChanged);
     _eventsSub = (_eventStream ?? EventsService.instance.events).listen(
@@ -172,6 +180,9 @@ class FeedsController extends ChangeNotifier {
   final Future<FeedSyncSummary> Function(int id) _syncFeed;
   final Future<Uint8List> Function(int entryId, String imageKey)
   _fetchEntryImage;
+  final Future<Uint8List> Function() _exportOpml;
+  final Future<OpmlPreviewResult> Function(Uint8List bytes) _previewOpmlImport;
+  final Future<OpmlImportResult> Function(Uint8List bytes) _importOpml;
   final Stream<FileEvent>? _eventStream;
 
   StreamSubscription<FileEvent>? _eventsSub;
@@ -190,6 +201,7 @@ class FeedsController extends ChangeNotifier {
 
   bool _isOffline = false;
   bool _isSyncing = false;
+  bool _isExportingOpml = false;
   int? _syncingFeedId;
   Object? _error;
   Map<int, FeedImagePolicy> _imagePolicies = const {};
@@ -221,6 +233,9 @@ class FeedsController extends ChangeNotifier {
 
   /// Whether a manual or triggered feed sync is currently running.
   bool get isSyncing => _isSyncing;
+
+  /// Whether an OPML export download is currently in progress.
+  bool get isExportingOpml => _isExportingOpml;
 
   /// Feed ID currently being synced, or null if syncing all or idle.
   int? get syncingFeedId => _syncingFeedId;
@@ -738,6 +753,33 @@ class FeedsController extends ChangeNotifier {
       _selectedEntryId = null;
     }
     await refresh();
+  }
+
+  /// Exports all subscriptions owned by the caller as OPML 2.0 XML bytes (#3718).
+  Future<Uint8List> exportSubscriptionsOpml() async {
+    _isExportingOpml = true;
+    _notify();
+    try {
+      return await _exportOpml();
+    } finally {
+      if (!_disposed) {
+        _isExportingOpml = false;
+        _notify();
+      }
+    }
+  }
+
+  /// Previews an OPML document without mutating subscriptions (#3718).
+  Future<OpmlPreviewResult> previewOpml(Uint8List bytes) =>
+      _previewOpmlImport(bytes);
+
+  /// Imports OPML subscriptions and refreshes the library when any feed was added (#3718).
+  Future<OpmlImportResult> importOpmlSubscriptions(Uint8List bytes) async {
+    final result = await _importOpml(bytes);
+    if (result.added > 0) {
+      await refresh();
+    }
+    return result;
   }
 
   void _onStateChanged() {

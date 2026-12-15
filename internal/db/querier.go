@@ -172,6 +172,11 @@ type Querier interface {
 	// CreateFeed stores a subscription. A second row with the same url for the
 	// same account is a unique violation. url is stored whole, token included.
 	CreateFeed(ctx context.Context, arg CreateFeedParams) (Feed, error)
+	// CreateFeedScheduled stores an imported subscription with an explicit initial
+	// next_fetch_at schedule while leaving last_fetched_at NULL so its first poll
+	// is treated as FirstSync (#3718). A duplicate (user_id, url) is a unique
+	// violation.
+	CreateFeedScheduled(ctx context.Context, arg CreateFeedScheduledParams) (Feed, error)
 	CreateGroup(ctx context.Context, name string) (Group, error)
 	CreateJob(ctx context.Context, arg CreateJobParams) (Job, error)
 	// CreatePendingUser records an account request from the sign-in page (#1908).
