@@ -65,11 +65,13 @@ class RecentDecisionsList extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final (index, decision) in decisions.indexed)
+        for (final (index, decision) in decisions.indexed) ...[
+          if (index > 0) const Divider(height: 1),
           RecentDecisionRow(
             key: ValueKey('decision_row_$index'),
             decision: decision,
           ),
+        ],
       ],
     );
   }

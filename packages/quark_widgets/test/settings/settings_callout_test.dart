@@ -36,13 +36,15 @@ void main() {
     final cardRect = tester.getRect(
       find.descendant(of: card, matching: find.byType(Material)).first,
     );
+    final calloutRect = tester.getRect(find.byKey(_key));
     final textRect = tester.getRect(text);
+    expect(cardRect.left - calloutRect.left, closeTo(0, 0.5));
     expect(textRect.left - cardRect.left, closeTo(16, 0.5));
     expect(textRect.top - cardRect.top, closeTo(16, 0.5));
     expect(
       tester.getBottomLeft(find.byKey(_key)).dy -
           tester.getBottomLeft(find.byType(QuarkSection)).dy,
-      24,
+      QuarkTokens.dark.spacingMd,
     );
     expect(cardRect.right, lessThanOrEqualTo(size.width));
     expect(tester.takeException(), isNull);

@@ -58,12 +58,14 @@ class SettingsAboutTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = QuarkTokens.of(context);
     final flutterSbom = this.flutterSbom;
     final goSbom = this.goSbom;
+    final sectionGap = SizedBox(height: tokens.spacingMd);
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.all(tokens.spacingMd),
       children: [
-        if (header != null) ...[header!, const SizedBox(height: 24)],
+        if (header != null) ...[header!, sectionGap],
         QuarkSection(
           title: 'Quark',
           // Tapping the version is the whole affordance here: a button under
@@ -89,7 +91,7 @@ class SettingsAboutTab extends StatelessWidget {
                   ),
                 ),
         ),
-        const SizedBox(height: 24),
+        sectionGap,
         QuarkSection(
           title: 'Help & Support',
           icon: QuarkIcons.info_outline,
@@ -97,14 +99,14 @@ class SettingsAboutTab extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const HelpSupportCard(),
-              const SizedBox(height: 16),
+              SizedBox(height: tokens.spacingSm),
               SettingsRow(
                 leading: const Icon(QuarkIcons.gavel_outlined),
                 title: const Text('Terms of Service'),
                 chevron: true,
                 onTap: onOpenTerms,
               ),
-              const SizedBox(height: 8),
+              const Divider(height: 1),
               SettingsRow(
                 key: const ValueKey('settings_api_explorer'),
                 leading: const Icon(QuarkIcons.api),
@@ -118,7 +120,7 @@ class SettingsAboutTab extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 24),
+        sectionGap,
         QuarkSection(
           title: 'Software Bill of Materials',
           icon: QuarkIcons.info_outline,
@@ -126,16 +128,16 @@ class SettingsAboutTab extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (isLoadingSbom)
-                const Center(
+                Center(
                   child: Padding(
-                    padding: EdgeInsets.all(16),
-                    child: QuarkLoader(),
+                    padding: EdgeInsets.all(tokens.spacingMd),
+                    child: const QuarkLoader(),
                   ),
                 )
               else ...[
                 if (sbomError != null)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
+                    padding: EdgeInsets.only(bottom: tokens.spacingSm),
                     child: Text(
                       sbomError!,
                       style: TextStyle(color: theme.colorScheme.error),
@@ -150,7 +152,7 @@ class SettingsAboutTab extends StatelessWidget {
                         SbomEntry(name: p.name, version: p.version),
                     ],
                   ),
-                const SizedBox(height: 8),
+                SizedBox(height: tokens.spacingSm),
                 if (goSbom != null)
                   SbomExpansionTile(
                     title: 'Go dependencies',

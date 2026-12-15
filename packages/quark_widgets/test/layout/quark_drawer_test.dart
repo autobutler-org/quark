@@ -858,6 +858,24 @@ void main() {
     expect(find.byKey(const ValueKey('drawer_chat')), findsNothing);
     expect(find.byKey(const ValueKey('drawer_chat_unread')), findsNothing);
   });
+
+  testBothViewports('drawer rows stay compact with 48dp touch targets', (
+    tester,
+    size,
+  ) async {
+    await pumpAt(tester, everyApp(QuarkDrawerSection.files), size: size);
+
+    expect(
+      tester.getSize(find.byKey(const ValueKey('drawer_files'))).height,
+      kMinInteractiveDimension,
+    );
+    if (size == wideViewport) {
+      final last = find.byKey(const ValueKey('drawer_settings'));
+      expect(last, findsOneWidget);
+      expect(tester.getRect(last).bottom, lessThanOrEqualTo(size.height));
+    }
+    await expectTapTargetGuidelines(tester);
+  });
 }
 
 void _ignore(int _) {}

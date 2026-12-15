@@ -69,56 +69,60 @@ class QuarkProgressRow extends StatelessWidget {
     final subtitle = this.subtitle;
     final progress = this.progress;
 
-    return Padding(
-      padding: EdgeInsets.symmetric(
-        horizontal: tokens.spacingMd,
-        vertical: tokens.spacingSm,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleSmall,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: kMinInteractiveDimension),
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: tokens.spacingMd,
+          vertical: tokens.spacingXs,
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall,
+                  ),
+                ),
+                ...actions,
+              ],
+            ),
+            if (subtitle != null)
+              Text(
+                subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: tokens.mutedForeground,
                 ),
               ),
-              ...actions,
-            ],
-          ),
-          if (subtitle != null)
             Text(
-              subtitle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              status,
               style: theme.textTheme.bodySmall?.copyWith(
-                color: tokens.mutedForeground,
+                color: statusColor ?? tokens.mutedForeground,
+                // Percentages, clocks and byte counts change while the row is
+                // on screen; equal-width digits keep the line from jittering.
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
-          Text(
-            status,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: statusColor ?? tokens.mutedForeground,
-              // Percentages, clocks and byte counts change while the row is
-              // on screen; equal-width digits keep the line from jittering.
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-          if (progress != null)
-            Padding(
-              padding: EdgeInsets.only(top: tokens.spacingXs),
-              child: LinearProgressIndicator(
-                value: progress.clamp(0, 1).toDouble(),
-                color: tokens.primary,
-                backgroundColor: tokens.border,
+            if (progress != null)
+              Padding(
+                padding: EdgeInsets.only(top: tokens.spacingXs),
+                child: LinearProgressIndicator(
+                  value: progress.clamp(0, 1).toDouble(),
+                  color: tokens.primary,
+                  backgroundColor: tokens.border,
+                ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }

@@ -47,6 +47,7 @@ class _RescanMusicSectionState extends State<RescanMusicSection> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = QuarkTokens.of(context);
     final status = _status;
     return SettingsCallout(
       title: 'Music library',
@@ -57,7 +58,7 @@ class _RescanMusicSectionState extends State<RescanMusicSection> {
             'Look through every drive for music again, if a song is missing '
             'from Music.',
           ),
-          const SizedBox(height: 12),
+          SizedBox(height: tokens.spacingSm),
           FilledButton.icon(
             key: const ValueKey('rescan_music_button'),
             onPressed: _busy ? null : _rescan,
@@ -65,7 +66,7 @@ class _RescanMusicSectionState extends State<RescanMusicSection> {
             label: const Text('Rescan music library'),
           ),
           if (status != null) ...[
-            const SizedBox(height: 8),
+            SizedBox(height: tokens.spacingSm),
             Text(status, key: const ValueKey('rescan_music_status')),
           ],
         ],

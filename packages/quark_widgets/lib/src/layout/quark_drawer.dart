@@ -223,6 +223,11 @@ class QuarkDrawer extends StatelessWidget {
         textColor: tokens.foreground,
         iconColor: tokens.secondaryForeground,
         selectedColor: tokens.primary,
+        minTileHeight: kMinInteractiveDimension,
+        minVerticalPadding: tokens.spacingSm,
+        horizontalTitleGap: tokens.spacingSm,
+        contentPadding: EdgeInsets.symmetric(horizontal: tokens.spacingMd),
+        titleTextStyle: Theme.of(context).textTheme.bodyMedium,
         child: Drawer(
           child: ListView(
             padding: EdgeInsets.zero,

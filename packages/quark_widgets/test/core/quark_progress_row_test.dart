@@ -135,4 +135,29 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('thing_cancel')));
     expect(taps, 1);
   });
+
+  testBothViewports('keeps at least a 48dp touch target height', (
+    tester,
+    size,
+  ) async {
+    await pumpAt(
+      tester,
+      Padding(
+        padding: const EdgeInsets.all(16),
+        child: QuarkProgressRow(
+          key: rowKey,
+          title: 'notes.txt',
+          status: 'Completed',
+          actions: [TextButton(onPressed: () {}, child: const Text('Retry'))],
+        ),
+      ),
+      size: size,
+    );
+
+    expect(
+      tester.getSize(find.byKey(rowKey)).height,
+      greaterThanOrEqualTo(kMinInteractiveDimension),
+    );
+    await expectTapTargetGuidelines(tester);
+  });
 }

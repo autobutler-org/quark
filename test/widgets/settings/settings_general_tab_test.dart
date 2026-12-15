@@ -8,7 +8,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../support/secure_storage.dart';
-import '../../support/tap_target_guidelines.dart' show setViewport;
+import '../../support/tap_target_guidelines.dart'
+    show expectTapTargetGuidelines, narrowViewport, setViewport, wideViewport;
 
 /// #2740: the General tab offers every signed-in user an theme color of their own
 /// and an admin the Quark's default.
@@ -154,4 +155,54 @@ void main() {
     expect(find.byKey(slot), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  for (final size in [narrowViewport, wideViewport]) {
+    testWidgets(
+      'settings rows render flat with hairlines and 48dp touch targets at $size',
+      (tester) async {
+        setViewport(tester, size);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: QuarkTheme.dark(themeColor: QuarkThemeColor.classic),
+            home: Scaffold(
+              body: SettingsGeneralTab(
+                theme: ThemeMode.system,
+                onThemeChanged: (_) {},
+                highContrast: false,
+                onHighContrastChanged: (_) {},
+                leftHanded: false,
+                onLeftHandedChanged: (_) {},
+                themeColor: QuarkThemeColor.classic,
+                followsQuarkThemeColor: true,
+                quarkThemeColor: QuarkThemeColor.classic,
+                refreshIntervalSeconds: 15,
+                onRefreshIntervalChanged: (_) {},
+                demoMode: false,
+                onDemoModeChanged: (_) {},
+                onHostsChanged: () {},
+                onOpenStorage: () {},
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(tester.takeException(), isNull);
+        for (final target in [
+          find.byKey(const ValueKey('host_row_0')),
+          find.byKey(const ValueKey('settings_high_contrast')),
+          find.byKey(const ValueKey('settings_left_handed')),
+          find.text('Demo mode'),
+          find.byKey(const ValueKey('settings_open_storage')),
+        ]) {
+          expect(
+            find.ancestor(of: target, matching: find.byType(Card)),
+            findsNothing,
+          );
+        }
+        expect(find.byType(Divider), findsWidgets);
+        await expectTapTargetGuidelines(tester);
+      },
+    );
+  }
 }

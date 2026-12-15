@@ -87,30 +87,34 @@ class MusicSearchResults extends StatelessWidget {
       );
     }
 
+    final theme = Theme.of(context);
     final coverBuilder = this.coverBuilder;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final result in results) ...[
+        for (var i = 0; i < results.length; i++) ...[
+          if (i > 0) const Divider(height: 1),
           TrackListTile(
-            item: result.track,
+            item: results[i].track,
             coverBuilder: coverBuilder == null
                 ? null
-                : (context) => coverBuilder(context, result),
+                : (context) => coverBuilder(context, results[i]),
             onTap: onTrackTap,
           ),
           Padding(
             padding: EdgeInsets.only(
-              left: tokens.spacingMd + 48 + tokens.spacingMd,
+              left: tokens.spacingMd + 40 + tokens.spacingSm,
               right: tokens.spacingMd,
-              bottom: tokens.spacingSm,
+              bottom: tokens.spacingXs,
             ),
             child: Text(
-              result.snippet,
+              results[i].snippet,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: tokens.mutedForeground),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: tokens.mutedForeground,
+              ),
             ),
           ),
         ],

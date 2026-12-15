@@ -212,14 +212,14 @@ void main() {
   ) async {
     const dueToggle = ValueKey('notification_toggle_backup_due');
     await pumpSettings(tester, isAdmin: true);
-    expect(tester.widget<SwitchListTile>(find.byKey(dueToggle)).value, isTrue);
+    expect(tester.widget<SettingsRow>(find.byKey(dueToggle)).value, isTrue);
 
     await tester.tap(find.byKey(dueToggle));
     await tester.pump(const Duration(milliseconds: 200));
     expect(jsonDecode(saves.last.body), {
       'disabledNotifications': ['backup_due'],
     });
-    expect(tester.widget<SwitchListTile>(find.byKey(dueToggle)).value, isFalse);
+    expect(tester.widget<SettingsRow>(find.byKey(dueToggle)).value, isFalse);
 
     await tester.tap(within(userPicker, 'theme_color_swatch_violet'));
     await tester.pump(const Duration(milliseconds: 200));

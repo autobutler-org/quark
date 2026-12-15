@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/widgets/settings/settings_account_tab.dart';
+import 'package:quark_widgets/quark_widgets.dart';
 
-import '../../support/tap_target_guidelines.dart' show setViewport;
+import '../../support/tap_target_guidelines.dart'
+    show expectTapTargetGuidelines, setViewport;
 
 /// #2474: a member who opened Settings → Account found Sign out and a row
 /// that only led to deleting their account, with no word on who manages
@@ -144,4 +146,58 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('Quark opens on slot'), findsOneWidget);
   });
+
+  for (final size in [narrowViewport, wideViewport]) {
+    testWidgets(
+      'uses flat hairline rows while keeping single-object cards at $size',
+      (tester) async {
+        setViewport(tester, size);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: QuarkTheme.dark(themeColor: QuarkThemeColor.classic),
+            home: Scaffold(
+              body: SettingsAccountTab(
+                signedIn: true,
+                isAdmin: true,
+                shortRecoveryPhrase: true,
+                onSignOut: () {},
+                onChangePassword: () {},
+                onNewRecoveryPhrase: () {},
+                onOpenAccountAndData: () {},
+                onOpenUsers: () {},
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(tester.takeException(), isNull);
+        expect(
+          find.ancestor(of: changePasswordRow, matching: find.byType(Card)),
+          findsNothing,
+        );
+        expect(
+          find.ancestor(of: find.text('Sign out'), matching: find.byType(Card)),
+          findsNothing,
+        );
+        expect(
+          find.ancestor(of: usersRow, matching: find.byType(Card)),
+          findsNothing,
+        );
+        expect(
+          find.ancestor(
+            of: find.byKey(const ValueKey('settings_account_and_data')),
+            matching: find.byType(Card),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.ancestor(of: newPhraseButton, matching: find.byType(Card)),
+          findsOneWidget,
+        );
+        expect(find.byType(Divider), findsNWidgets(2));
+        await expectTapTargetGuidelines(tester);
+      },
+    );
+  }
 }

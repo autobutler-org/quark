@@ -16,9 +16,10 @@ class MusicGenreList extends StatelessWidget {
   final ValueChanged<String> onTap;
 
   @override
-  Widget build(BuildContext context) => ListView.builder(
+  Widget build(BuildContext context) => ListView.separated(
     physics: const AlwaysScrollableScrollPhysics(),
     itemCount: genres.length,
+    separatorBuilder: (_, _) => const Divider(height: 1),
     itemBuilder: (context, i) => GenreListTile(
       name: genres[i].name,
       trackCount: genres[i].trackCount,

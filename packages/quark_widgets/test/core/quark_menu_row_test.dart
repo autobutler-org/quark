@@ -175,4 +175,30 @@ void main() {
       expect(detailOnly.style?.color, QuarkTokens.dark.mutedForeground);
     },
   );
+
+  testBothViewports('cozy row height keeps a 48dp touch target', (
+    tester,
+    size,
+  ) async {
+    await pumpAt(
+      tester,
+      Padding(
+        padding: const EdgeInsets.all(16),
+        child: QuarkMenuRow(
+          key: rowKey,
+          menuKey: menuKey,
+          leading: const Icon(QuarkIcons.group_outlined),
+          title: 'Family',
+          subtitle: '3 members',
+          entries: entriesFor([]),
+        ),
+      ),
+      size: size,
+    );
+
+    final height = tester.getSize(find.byKey(rowKey)).height;
+    expect(height, greaterThanOrEqualTo(kMinInteractiveDimension));
+    expect(height, lessThan(64));
+    await expectTapTargetGuidelines(tester);
+  });
 }

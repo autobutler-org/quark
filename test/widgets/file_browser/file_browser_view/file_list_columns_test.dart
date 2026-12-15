@@ -3,10 +3,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/file_list_column.dart';
 import 'package:quark/models/file_node.dart';
 import 'package:quark/widgets/file_browser/file_browser_view.dart';
+import 'package:quark/widgets/file_browser/file_browser_view/file_browser_list_tile.dart';
+import 'package:quark_widgets/quark_widgets.dart';
 
 import '../../../support/text_scale.dart' show narrowViewport, wideViewport;
 
-import '../../../support/tap_target_guidelines.dart' show setViewport;
+import '../../../support/tap_target_guidelines.dart'
+    show expectTapTargetGuidelines, setViewport;
 
 FileNode _node(
   String name, {
@@ -205,4 +208,50 @@ void main() {
     // Archive, Spreadsheet, Text.
     expect(order(tester), ['Taxes', 'archive.zip', 'budget.csv', 'notes.txt']);
   });
+
+  testWidgets(
+    'wide list uses cozy flat hairline rows with 48dp touch targets',
+    (tester) async {
+      final manyFiles = [
+        for (var i = 0; i < 16; i++)
+          _node('report-$i.csv', modifiedAt: DateTime(2026, 10, 6, 14, i)),
+      ];
+      setViewport(tester, wideViewport);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: QuarkTheme.dark(themeColor: QuarkThemeColor.classic),
+          home: Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.all(16),
+              child: FileBrowserView(
+                filesFuture: Future.value(manyFiles),
+                initialData: manyFiles,
+                currentPath: '',
+                onFileMenuAction: (_, _) async {},
+                onOpenDirectory: (_) {},
+                isGridView: false,
+                columns: const {FileListColumn.modified, FileListColumn.size},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byType(Card), findsNothing);
+      expect(find.byType(Divider), findsWidgets);
+
+      final tiles = tester
+          .widgetList<FileBrowserListTile>(find.byType(FileBrowserListTile))
+          .toList();
+      expect(tiles.length, greaterThanOrEqualTo(14));
+      for (final tile in tiles) {
+        expect(
+          tester.getSize(find.byWidget(tile)).height,
+          FileBrowserListTile.wideMinHeight,
+        );
+      }
+      await expectTapTargetGuidelines(tester);
+    },
+  );
 }

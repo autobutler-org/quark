@@ -30,6 +30,8 @@ class KeptAlbumsSetting extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = QuarkTokens.of(context);
     final kept = controller ?? KeptAlbumsController.instance;
     return QuarkSection(
       title: KeptAlbumsText.settingsTitle,
@@ -43,22 +45,36 @@ class KeptAlbumsSetting extends StatelessWidget {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              for (final album in albums)
+              for (var i = 0; i < albums.length; i++) ...[
+                if (i > 0) const Divider(height: 1),
                 ListTile(
-                  key: ValueKey('settings_kept_album_${album.albumId}'),
+                  key: ValueKey('settings_kept_album_${albums[i].albumId}'),
                   contentPadding: EdgeInsets.zero,
-                  title: Text(album.name),
+                  minTileHeight: kMinInteractiveDimension,
+                  minVerticalPadding: tokens.spacingSm,
+                  horizontalTitleGap: tokens.spacingSm,
+                  title: Text(
+                    albums[i].name,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
                   subtitle: Text(
-                    _describe(album, kept.progressOf(album.albumId)),
+                    _describe(albums[i], kept.progressOf(albums[i].albumId)),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: tokens.mutedForeground,
+                    ),
                   ),
                   trailing: TextButton(
                     key: ValueKey(
-                      'settings_kept_album_remove_${album.albumId}',
+                      'settings_kept_album_remove_${albums[i].albumId}',
                     ),
-                    onPressed: () => unawaited(kept.stopKeeping(album.albumId)),
+                    onPressed: () =>
+                        unawaited(kept.stopKeeping(albums[i].albumId)),
                     child: const Text('Remove'),
                   ),
                 ),
+              ],
             ],
           );
         },

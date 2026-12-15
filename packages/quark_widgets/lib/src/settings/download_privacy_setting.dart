@@ -63,8 +63,8 @@ class DownloadPrivacySetting extends StatelessWidget {
             ),
             value: removeLocation,
             onChanged: onRemoveLocationChanged,
-            flush: true,
           ),
+          const Divider(height: 1),
           SettingsRow.toggle(
             key: const ValueKey('settings_download_remove_camera'),
             title: const Text('Also remove camera details'),
@@ -74,7 +74,6 @@ class DownloadPrivacySetting extends StatelessWidget {
             ),
             value: removeCamera,
             onChanged: onRemoveCameraChanged,
-            flush: true,
           ),
         ],
       ),

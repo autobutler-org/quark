@@ -53,7 +53,6 @@ class AccessRequestsTile extends StatelessWidget {
 
     return SettingsRow.toggle(
       key: const ValueKey('access_requests_toggle'),
-      flush: true,
       title: const Text('Allow account requests'),
       subtitle: Text.rich(
         TextSpan(

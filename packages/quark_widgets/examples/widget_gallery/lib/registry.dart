@@ -6012,7 +6012,7 @@ final List<GalleryEntry> registry = [
       title: 'Restart Quark',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 12,
+        spacing: 8,
         children: [
           const Text(
             'Turn Quark off and back on, if something is not working the '
@@ -6038,6 +6038,7 @@ final List<GalleryEntry> registry = [
           chevron: true,
           onTap: () => log('SettingsRow.onTap(storage)'),
         ),
+        const Divider(height: 1),
         SettingsRow(
           leading: const Icon(QuarkIcons.restart),
           title: const Text('Reset this Quark'),
@@ -6045,17 +6046,12 @@ final List<GalleryEntry> registry = [
           destructive: true,
           onTap: () => log('SettingsRow.onTap(reset)'),
         ),
+        const Divider(height: 1),
         SettingsRow.toggle(
           title: const Text('Demo mode'),
           subtitle: const Text('Shows bundled sample photos and albums'),
           value: true,
           onChanged: (on) => log('SettingsRow.onChanged(demo, $on)'),
-        ),
-        SettingsRow.toggle(
-          title: const Text('Flush, inside a section'),
-          value: false,
-          flush: true,
-          onChanged: (on) => log('SettingsRow.onChanged(flush, $on)'),
         ),
       ],
     ),

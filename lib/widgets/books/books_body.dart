@@ -71,10 +71,13 @@ class BooksBody extends StatelessWidget {
         ],
       );
     }
+    final theme = Theme.of(context);
+    final tokens = QuarkTokens.of(context);
     // The drive only tells rows apart when they span more than one (#2272).
     final showDrive = {for (final b in books) b.deviceSerial}.length > 1;
-    return ListView.builder(
+    return ListView.separated(
       itemCount: books.length,
+      separatorBuilder: (_, _) => const Divider(height: 1),
       itemBuilder: (context, i) {
         final book = books[i];
         final slash = book.apiPath.lastIndexOf('/');
@@ -84,11 +87,22 @@ class BooksBody extends StatelessWidget {
             : 'book_tile_${book.deviceSerial}_${book.apiPath}';
         return ListTile(
           key: ValueKey(tile),
+          contentPadding: EdgeInsets.symmetric(horizontal: tokens.spacingMd),
+          minTileHeight: kMinInteractiveDimension,
+          minVerticalPadding: tokens.spacingSm,
+          horizontalTitleGap: tokens.spacingSm,
           leading: QuarkFileIcon(
             kind: fileIconKindForName(book.name),
             size: 24,
           ),
-          title: Text(book.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+          title: Text(
+            book.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              fontWeight: FontWeight.w500,
+            ),
+          ),
           subtitle: Text(
             [
               if (showDrive && book.deviceName.isNotEmpty) book.deviceName,
@@ -97,6 +111,9 @@ class BooksBody extends StatelessWidget {
             ].join(' · '),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: tokens.mutedForeground,
+            ),
           ),
           onTap: () => onOpen(book),
         );

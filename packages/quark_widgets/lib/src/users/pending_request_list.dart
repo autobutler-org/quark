@@ -87,15 +87,17 @@ class PendingRequestList extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final request in requests)
+        for (var i = 0; i < requests.length; i++) ...[
+          if (i > 0) const Divider(height: 1),
           PendingRequestRow(
-            username: request.username,
-            isBusy: busyUsernames.contains(request.username),
+            username: requests[i].username,
+            isBusy: busyUsernames.contains(requests[i].username),
             onApprove: onApprove == null
                 ? null
-                : () => onApprove(request.username),
-            onDeny: onDeny == null ? null : () => onDeny(request.username),
+                : () => onApprove(requests[i].username),
+            onDeny: onDeny == null ? null : () => onDeny(requests[i].username),
           ),
+        ],
       ],
     );
   }

@@ -311,7 +311,7 @@ class _FileBrowserViewState extends State<FileBrowserView> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = QuarkTokens.of(context);
 
     return FutureBuilder<List<FileNode>>(
       future: widget.filesFuture,
@@ -488,7 +488,12 @@ class _FileBrowserViewState extends State<FileBrowserView> {
                                 gridItem(items[index]),
                           ),
                         ]
-                      : [for (final item in items) listItem(item)],
+                      : [
+                          for (var i = 0; i < items.length; i++) ...[
+                            if (i > 0) Divider(height: 1, color: tokens.border),
+                            listItem(items[i]),
+                          ],
+                        ],
                 ),
             ],
           );
@@ -504,10 +509,8 @@ class _FileBrowserViewState extends State<FileBrowserView> {
           body = ListView.separated(
             controller: widget.scrollController,
             itemCount: files.length,
-            separatorBuilder: (_, _) => Divider(
-              height: 1,
-              color: colors.outlineVariant.withValues(alpha: 0.5),
-            ),
+            separatorBuilder: (_, _) =>
+                Divider(height: 1, color: tokens.border),
             itemBuilder: (context, index) => listItem(files[index]),
           );
         }

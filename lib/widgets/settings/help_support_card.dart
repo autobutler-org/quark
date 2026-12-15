@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/utils/app_log.dart';
 import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark_icons/quark_icons.dart';
+import 'package:quark_widgets/quark_widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 /// The card in Settings that points at the support page and the bug tracker,
@@ -35,9 +36,11 @@ class HelpSupportCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final log = this.log ?? AppLog.instance;
+    final tokens = QuarkTokens.of(context);
     return Card(
+      margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.all(tokens.spacingMd),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -45,7 +48,7 @@ class HelpSupportCard extends StatelessWidget {
               'Need help or found a bug?',
               style: TextStyle(fontWeight: FontWeight.w600),
             ),
-            const SizedBox(height: 12),
+            SizedBox(height: tokens.spacingSm),
             OutlinedButton.icon(
               onPressed: () => launchUrl(
                 Uri.parse(supportUrl),
@@ -54,7 +57,7 @@ class HelpSupportCard extends StatelessWidget {
               icon: const Icon(QuarkIcons.help_outline, size: 16),
               label: const Text('Visit support page'),
             ),
-            const SizedBox(height: 8),
+            SizedBox(height: tokens.spacingSm),
             OutlinedButton.icon(
               onPressed: () => launchUrl(
                 Uri.parse(_bugUrl),
@@ -64,7 +67,7 @@ class HelpSupportCard extends StatelessWidget {
               label: const Text('Report an issue'),
             ),
             if (log.persists) ...[
-              const SizedBox(height: 8),
+              SizedBox(height: tokens.spacingSm),
               OutlinedButton.icon(
                 key: const ValueKey('help_copy_app_logs'),
                 onPressed: () => _copyLogs(context, log),

@@ -196,6 +196,7 @@ class _HostManagerState extends State<HostManager> {
     final presented = AppSettings.instance.pendingCertificateFor(address);
     if (presented == null) return;
     final previous = AppSettings.instance.forgottenCertificateFor(address);
+    final tokens = QuarkTokens.of(context);
     final confirm = await QuarkWidget.showDialog<bool>(
       context,
       builder: (context) => ConfirmDeleteDialog(
@@ -214,11 +215,11 @@ class _HostManagerState extends State<HostManager> {
               "one your Quark shows. If it doesn't, you may be on a network "
               'that is impersonating your Quark.',
             ),
-            const SizedBox(height: 12),
+            SizedBox(height: tokens.spacingSm),
             const Text('New fingerprint (SHA-256)'),
             SelectableText(formatCertificateFingerprint(presented)),
             if (previous != null) ...[
-              const SizedBox(height: 12),
+              SizedBox(height: tokens.spacingSm),
               const Text('Previous fingerprint'),
               SelectableText(formatCertificateFingerprint(previous)),
             ],
@@ -245,6 +246,8 @@ class _HostManagerState extends State<HostManager> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = QuarkTokens.of(context);
     final hosts = AppSettings.instance.hosts;
     final active = AppSettings.instance.activeIndex;
 
@@ -261,7 +264,7 @@ class _HostManagerState extends State<HostManager> {
             _setActive(v);
           },
           child: Column(
-            children: hosts.asMap().entries.map((e) {
+            children: hosts.asMap().entries.expand((e) {
               final idx = e.key;
               final host = e.value;
               final (
@@ -280,17 +283,18 @@ class _HostManagerState extends State<HostManager> {
                   : (null, null);
               // A right-click on the row opens the same menu as its button
               // (#2276).
-              return GestureDetector(
-                key: ValueKey('host_row_$idx'),
-                // A pointer shortcut for the menu button, which is what a
-                // screen reader gets; left in, it reads as an unnamed tap.
-                excludeFromSemantics: true,
-                onSecondaryTapUp: (details) => showQuarkMenu(
-                  context,
-                  position: details.globalPosition,
-                  entries: _hostMenu(idx),
-                ),
-                child: Card(
+              return [
+                if (idx > 0) const Divider(height: 1),
+                GestureDetector(
+                  key: ValueKey('host_row_$idx'),
+                  // A pointer shortcut for the menu button, which is what a
+                  // screen reader gets; left in, it reads as an unnamed tap.
+                  excludeFromSemantics: true,
+                  onSecondaryTapUp: (details) => showQuarkMenu(
+                    context,
+                    position: details.globalPosition,
+                    entries: _hostMenu(idx),
+                  ),
                   // The row is the radio to a screen reader, named by the
                   // Quark it picks; the drawn radio would be a second,
                   // unnamed target for the same tap (#2603).
@@ -298,23 +302,42 @@ class _HostManagerState extends State<HostManager> {
                     checked: idx == active,
                     inMutuallyExclusiveGroup: true,
                     child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      minTileHeight: kMinInteractiveDimension,
+                      minVerticalPadding: tokens.spacingSm,
+                      horizontalTitleGap: tokens.spacingSm,
                       leading: ExcludeSemantics(child: Radio<int>(value: idx)),
-                      title: Text(host.name),
+                      title: Text(
+                        host.name,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
                       subtitle: notice != null
                           ? Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(host.hostAddress),
+                                Text(
+                                  host.hostAddress,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: tokens.mutedForeground,
+                                  ),
+                                ),
                                 Text(
                                   notice,
                                   key: ValueKey(noticeKey!),
-                                  style: TextStyle(
-                                    color: Theme.of(context).colorScheme.error,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: theme.colorScheme.error,
                                   ),
                                 ),
                               ],
                             )
-                          : Text(host.hostAddress),
+                          : Text(
+                              host.hostAddress,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: tokens.mutedForeground,
+                              ),
+                            ),
                       trailing: QuarkMenuButton(
                         key: ValueKey('host_menu_$idx'),
                         tooltip: 'Actions for ${host.name}',
@@ -324,11 +347,11 @@ class _HostManagerState extends State<HostManager> {
                     ),
                   ),
                 ),
-              );
+              ];
             }).toList(),
           ),
         ),
-        const SizedBox(height: 8),
+        SizedBox(height: tokens.spacingSm),
         // Filled, so it takes the theme's primary colors: an ElevatedButton has
         // no theme here and fell back to Material's pale default, easy to miss
         // beside the host rows (#2072). 48dp is the minimum touch target.

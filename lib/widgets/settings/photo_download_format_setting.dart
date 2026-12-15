@@ -34,6 +34,14 @@ class PhotoDownloadFormatSetting extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = QuarkTokens.of(context);
+    final titleStyle = theme.textTheme.bodyMedium?.copyWith(
+      fontWeight: FontWeight.w500,
+    );
+    final subtitleStyle = theme.textTheme.bodySmall?.copyWith(
+      color: tokens.mutedForeground,
+    );
     return QuarkSection(
       title: 'Photo downloads',
       child: RadioGroup<PhotoDownloadFormat>(
@@ -41,24 +49,35 @@ class PhotoDownloadFormatSetting extends StatelessWidget {
         onChanged: (format) {
           if (format != null) onChanged(format);
         },
-        child: const Column(
+        child: Column(
           children: [
             RadioListTile<PhotoDownloadFormat>(
-              key: ValueKey('settings_photo_download_original'),
-              title: Text('Original'),
+              key: const ValueKey('settings_photo_download_original'),
+              contentPadding: EdgeInsets.zero,
+              minTileHeight: kMinInteractiveDimension,
+              minVerticalPadding: tokens.spacingSm,
+              horizontalTitleGap: tokens.spacingSm,
+              title: Text('Original', style: titleStyle),
               subtitle: Text(
                 'The photo exactly as it was taken. iPhone photos stay HEIC, '
                 'which some computers and websites cannot open.',
+                style: subtitleStyle,
               ),
               value: PhotoDownloadFormat.original,
             ),
+            const Divider(height: 1),
             RadioListTile<PhotoDownloadFormat>(
-              key: ValueKey('settings_photo_download_compatible'),
-              title: Text('Most compatible (JPEG)'),
+              key: const ValueKey('settings_photo_download_compatible'),
+              contentPadding: EdgeInsets.zero,
+              minTileHeight: kMinInteractiveDimension,
+              minVerticalPadding: tokens.spacingSm,
+              horizontalTitleGap: tokens.spacingSm,
+              title: Text('Most compatible (JPEG)', style: titleStyle),
               subtitle: Text(
                 'HEIC photos download as full-size JPEGs that open anywhere, '
                 'keeping the date they were taken. Other photos are '
                 'unchanged.',
+                style: subtitleStyle,
               ),
               value: PhotoDownloadFormat.compatible,
             ),

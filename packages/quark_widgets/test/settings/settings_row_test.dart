@@ -7,39 +7,44 @@ import '../support/pump.dart';
 
 const _key = ValueKey('settings_row');
 
-/// One row of a settings screen: a tap row or a switch row in a card, or a
-/// flush switch row inside a section (#4104).
+/// One flat row of a settings screen: a tap row or a switch row sized for
+/// hairline-separated sections (#4104, #4096).
 void main() {
-  testBothViewports('tap row: shows its parts in a card and reports a tap', (
-    tester,
-    size,
-  ) async {
-    var taps = 0;
-    await pumpAt(
-      tester,
-      SettingsRow(
-        key: _key,
-        leading: const Icon(QuarkIcons.storage),
-        title: const Text('Storage devices'),
-        subtitle: Text('View, mount and rename drives ' * 10),
-        chevron: true,
-        onTap: () => taps++,
-      ),
-      size: size,
-    );
+  testBothViewports(
+    'tap row: shows its parts without a card and reports a tap',
+    (tester, size) async {
+      var taps = 0;
+      await pumpAt(
+        tester,
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: SettingsRow(
+            key: _key,
+            leading: const Icon(QuarkIcons.storage),
+            title: const Text('Storage devices'),
+            subtitle: Text('View, mount and rename drives ' * 10),
+            chevron: true,
+            onTap: () => taps++,
+          ),
+        ),
+        size: size,
+      );
 
-    expect(find.text('Storage devices'), findsOneWidget);
-    expect(find.byIcon(QuarkIcons.storage), findsOneWidget);
-    expect(find.byIcon(QuarkIcons.chevron_right), findsOneWidget);
-    expect(
-      find.descendant(of: find.byKey(_key), matching: find.byType(Card)),
-      findsOneWidget,
-    );
+      expect(find.text('Storage devices'), findsOneWidget);
+      expect(find.byIcon(QuarkIcons.storage), findsOneWidget);
+      expect(find.byIcon(QuarkIcons.chevron_right), findsOneWidget);
+      expect(find.byType(Card), findsNothing);
+      expect(
+        tester.widget<ListTile>(find.byType(ListTile)).contentPadding,
+        EdgeInsets.zero,
+      );
 
-    await tester.tap(find.byKey(_key));
-    expect(taps, 1);
-    expect(tester.takeException(), isNull);
-  });
+      await tester.tap(find.byKey(_key));
+      expect(taps, 1);
+      expect(tester.takeException(), isNull);
+      await expectTapTargetGuidelines(tester);
+    },
+  );
 
   testWidgets('no chevron unless asked', (tester) async {
     await pumpAt(tester, const SettingsRow(title: Text('Sign out')));
@@ -119,20 +124,54 @@ void main() {
     );
   });
 
-  testWidgets('flush switch row: no card, no side padding', (tester) async {
-    await pumpAt(
-      tester,
-      SettingsRow.toggle(
-        title: const Text('Chat'),
-        value: true,
-        flush: true,
-        onChanged: (_) {},
-      ),
-    );
-    expect(find.byType(Card), findsNothing);
-    expect(
-      tester.widget<SwitchListTile>(find.byType(SwitchListTile)).contentPadding,
-      EdgeInsets.zero,
-    );
-  });
+  testBothViewports(
+    'hairline-separated section uses cozy height with 48dp hit targets',
+    (tester, size) async {
+      await pumpAt(
+        tester,
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SettingsRow(
+                key: const ValueKey('row_1'),
+                title: const Text('One line'),
+                onTap: () {},
+              ),
+              const Divider(height: 1),
+              SettingsRow(
+                key: const ValueKey('row_2'),
+                title: const Text('Two lines'),
+                subtitle: const Text('Short muted detail'),
+                chevron: true,
+                onTap: () {},
+              ),
+              const Divider(height: 1),
+              SettingsRow.toggle(
+                key: const ValueKey('row_3'),
+                title: const Text('Toggle row'),
+                value: true,
+                onChanged: (_) {},
+              ),
+            ],
+          ),
+        ),
+        size: size,
+      );
+
+      expect(find.byType(Card), findsNothing);
+      expect(find.byType(Divider), findsNWidgets(2));
+      expect(
+        tester.getSize(find.byKey(const ValueKey('row_1'))).height,
+        kMinInteractiveDimension,
+      );
+      final twoLineHeight = tester
+          .getSize(find.byKey(const ValueKey('row_2')))
+          .height;
+      expect(twoLineHeight, greaterThanOrEqualTo(kMinInteractiveDimension));
+      expect(twoLineHeight, lessThan(60));
+      await expectTapTargetGuidelines(tester);
+    },
+  );
 }

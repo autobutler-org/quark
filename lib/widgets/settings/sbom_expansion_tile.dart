@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:quark_widgets/quark_widgets.dart';
 
 /// One dependency in a software bill of materials.
 class SbomEntry {
@@ -37,26 +38,49 @@ class SbomExpansionTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = QuarkTokens.of(context);
     return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
       child: ExpansionTile(
-        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-        subtitle: Text(subtitle),
-        children: items
-            .map(
-              (item) => ListTile(
-                dense: true,
-                title: Text(item.name, style: const TextStyle(fontSize: 13)),
-                trailing: Text(
-                  item.version,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    fontFamily: 'monospace',
-                  ),
+        tilePadding: EdgeInsets.symmetric(horizontal: tokens.spacingMd),
+        childrenPadding: EdgeInsets.zero,
+        shape: const Border(),
+        collapsedShape: const Border(),
+        title: Text(
+          title,
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        subtitle: Text(
+          subtitle,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: tokens.mutedForeground,
+          ),
+        ),
+        children: [
+          for (final item in items) ...[
+            const Divider(height: 1),
+            ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.symmetric(
+                horizontal: tokens.spacingMd,
+              ),
+              minTileHeight: kMinInteractiveDimension,
+              minVerticalPadding: tokens.spacingSm,
+              title: Text(item.name, style: theme.textTheme.bodySmall),
+              trailing: Text(
+                item.version,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: tokens.mutedForeground,
+                  fontFamily: 'monospace',
                 ),
               ),
-            )
-            .toList(),
+            ),
+          ],
+        ],
       ),
     );
   }

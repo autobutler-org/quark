@@ -5,7 +5,7 @@ import '../theme/quark_tokens.dart';
 
 /// A settings block that stands on its own: a [QuarkSection] heading over
 /// one card holding [child], with the token's medium spacing inside the card
-/// and its large spacing under the whole block.
+/// and under the whole block.
 ///
 /// The gap below belongs to the callout, so a section that renders nothing
 /// in some states leaves no orphaned spacing in its parent.
@@ -33,10 +33,11 @@ class SettingsCallout extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     return Padding(
-      padding: EdgeInsets.only(bottom: tokens.spacingLg),
+      padding: EdgeInsets.only(bottom: tokens.spacingMd),
       child: QuarkSection(
         title: title,
         child: Card(
+          margin: EdgeInsets.zero,
           child: Padding(
             padding: EdgeInsets.all(tokens.spacingMd),
             child: child,

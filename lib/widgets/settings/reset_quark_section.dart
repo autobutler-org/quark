@@ -72,29 +72,34 @@ class _ResetQuarkSectionState extends State<ResetQuarkSection> {
     final tokens = QuarkTokens.of(context);
     return ListenableBuilder(
       listenable: _controller,
-      builder: (context, _) => DecoratedBox(
+      builder: (context, _) => Material(
         key: const ValueKey('reset_quark_box'),
-        decoration: BoxDecoration(
-          color: scheme.error.withValues(alpha: 0.08),
-          border: Border.all(color: scheme.error.withValues(alpha: 0.4)),
+        // A Material, not a DecoratedBox, so SettingsRow's ListTile ink shows on it.
+        color: scheme.error.withValues(alpha: 0.08),
+        shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(tokens.radiusMd),
+          side: BorderSide(color: scheme.error.withValues(alpha: 0.4)),
         ),
-        child: SettingsRow(
-          key: const ValueKey('settings_reset_quark'),
-          destructive: true,
-          leading: const Icon(QuarkIcons.restart),
-          title: const Text('Reset this Quark'),
-          // Says what the dialog will ask rather than promising the widest
-          // possible wipe: attached drives are left alone unless the user
-          // asks for them (#2052), and the box that asks is named so they
-          // know where to look (#2479).
-          subtitle: const Text(
-            'Erases every account, not just yours, and returns this Quark '
-            'to first-boot setup. The next step lists what it erases; '
-            'attached drives are left alone unless you check '
-            '“$kResetQuarkDevicesLabel” there',
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: tokens.spacingMd),
+          child: SettingsRow(
+            key: const ValueKey('settings_reset_quark'),
+            destructive: true,
+            leading: const Icon(QuarkIcons.restart),
+            title: const Text('Reset this Quark'),
+            // Says what the dialog will ask rather than promising the widest
+            // possible wipe: attached drives are left alone unless the user
+            // asks for them (#2052), and the box that asks is named so they
+            // know where to look (#2479).
+            subtitle: const Text(
+              'Erases every account, not just yours, and returns this Quark '
+              'to first-boot setup. The next step lists what it erases; '
+              'attached drives are left alone unless you check '
+              '“$kResetQuarkDevicesLabel” there',
+            ),
+            onTap: _controller.isWorking ? null : _resetQuark,
           ),
-          onTap: _controller.isWorking ? null : _resetQuark,
         ),
       ),
     );

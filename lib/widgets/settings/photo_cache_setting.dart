@@ -73,6 +73,7 @@ class PhotoCacheSettingState extends State<PhotoCacheSetting> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = QuarkTokens.of(context);
     final used = _usedBytes;
     return QuarkSection(
       title: 'Photos on this device',
@@ -84,7 +85,7 @@ class PhotoCacheSettingState extends State<PhotoCacheSetting> {
             'and without a connection. They stay private to this app.'
             '${used == null ? '' : ' Now using ${StorageDevice.formatBytes(used)}.'}',
           ),
-          const SizedBox(height: 12),
+          SizedBox(height: tokens.spacingSm),
           QuarkDropdownField<int>(
             key: const ValueKey('settings_photo_cache_budget'),
             initialValue: AppSettings.instance.photoPreviewCacheBytes.value,
@@ -99,7 +100,7 @@ class PhotoCacheSettingState extends State<PhotoCacheSetting> {
               if (bytes != null) unawaited(_setBudget(bytes));
             },
           ),
-          const SizedBox(height: 12),
+          SizedBox(height: tokens.spacingSm),
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: OutlinedButton.icon(

@@ -50,14 +50,16 @@ class SettingsProfileCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final id = userId;
     final theme = Theme.of(context);
+    final tokens = QuarkTokens.of(context);
     return Card(
+      margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.all(tokens.spacingMd),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('Profile', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 16),
+            SizedBox(height: tokens.spacingMd),
             Row(
               children: [
                 if (id != null)
@@ -69,11 +71,11 @@ class SettingsProfileCard extends StatelessWidget {
                   )
                 else
                   QuarkAvatar(id: username, name: username, size: 64),
-                const SizedBox(width: 16),
+                SizedBox(width: tokens.spacingMd),
                 Expanded(
                   child: Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
+                    spacing: tokens.spacingSm,
+                    runSpacing: tokens.spacingSm,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       FilledButton.icon(
@@ -95,7 +97,7 @@ class SettingsProfileCard extends StatelessWidget {
               ],
             ),
             if (error != null) ...[
-              const SizedBox(height: 12),
+              SizedBox(height: tokens.spacingSm),
               Text(error!, style: TextStyle(color: theme.colorScheme.error)),
             ],
           ],

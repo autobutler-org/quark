@@ -137,19 +137,21 @@ class UserList extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final user in users)
+        for (var i = 0; i < users.length; i++) ...[
+          if (i > 0) const Divider(height: 1),
           UserRow(
-            user: user,
-            isSelf: user.username == selfUsername,
-            isBusy: busyUsernames.contains(user.username),
-            onMessage: bind(onMessage, user.username),
-            onEditApps: bind(onEditApps, user.username),
-            onPromote: bind(onPromote, user.username),
-            onDemote: bind(onDemote, user.username),
-            onDisable: bind(onDisable, user.username),
-            onEnable: bind(onEnable, user.username),
-            onDelete: bind(onDelete, user.username),
+            user: users[i],
+            isSelf: users[i].username == selfUsername,
+            isBusy: busyUsernames.contains(users[i].username),
+            onMessage: bind(onMessage, users[i].username),
+            onEditApps: bind(onEditApps, users[i].username),
+            onPromote: bind(onPromote, users[i].username),
+            onDemote: bind(onDemote, users[i].username),
+            onDisable: bind(onDisable, users[i].username),
+            onEnable: bind(onEnable, users[i].username),
+            onDelete: bind(onDelete, users[i].username),
           ),
+        ],
       ],
     );
   }

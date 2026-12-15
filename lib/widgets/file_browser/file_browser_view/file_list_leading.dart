@@ -29,7 +29,7 @@ import 'package:shimmer/shimmer.dart';
 class FileListLeading extends StatelessWidget {
   const FileListLeading({required this.item, this.backfill, super.key});
 
-  static const double size = 40;
+  static const double size = 32;
 
   final FileNode item;
 
@@ -38,6 +38,8 @@ class FileListLeading extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = QuarkTokens.of(context);
+    final radius = BorderRadius.circular(tokens.radiusSm);
     final icon = Center(
       child: QuarkFileIcon(
         kind: fileIconKindForName(item.name, isDir: item.isDir),
@@ -56,7 +58,7 @@ class FileListLeading extends StatelessWidget {
       child: Container(
         decoration: BoxDecoration(
           color: Colors.grey[800],
-          borderRadius: BorderRadius.circular(4),
+          borderRadius: radius,
         ),
       ),
     );
@@ -91,7 +93,7 @@ class FileListLeading extends StatelessWidget {
               builder: (context, generation, onFailed) => KeyedSubtree(
                 key: ValueKey('${thumbKey.value}:$generation'),
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
+                  borderRadius: radius,
                   child: Image(
                     key: thumbKey,
                     image: ThumbnailCacheManager.image(url),

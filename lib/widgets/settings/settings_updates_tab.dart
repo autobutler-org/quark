@@ -66,16 +66,19 @@ class SettingsUpdatesTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final error = Theme.of(context).colorScheme.error;
-    final linkInset = QuarkTokens.of(context).spacingSm;
+    final tokens = QuarkTokens.of(context);
+    final linkInset = tokens.spacingSm;
+    final sectionGap = SizedBox(height: tokens.spacingMd);
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.all(tokens.spacingMd),
       children: [
-        if (header != null) ...[header!, const SizedBox(height: 24)],
+        if (header != null) ...[header!, sectionGap],
         QuarkSection(
           title: 'Updates',
           child: Card(
+            margin: EdgeInsets.zero,
             child: Padding(
-              padding: const EdgeInsets.all(16),
+              padding: EdgeInsets.all(tokens.spacingMd),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -86,7 +89,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                     'Quark version (installed)',
                     style: TextStyle(fontWeight: FontWeight.w600),
                   ),
-                  const SizedBox(height: 6),
+                  SizedBox(height: tokens.spacingXs),
                   if (!hasHost)
                     const Text(
                       'Not connected — add your Quark address under Backend '
@@ -130,7 +133,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                       ),
                     ),
                   if (hasHost) ...[
-                    const SizedBox(height: 12),
+                    SizedBox(height: tokens.spacingSm),
                     Text(
                       'OS and Quark updates are managed by NixOS.',
                       key: const ValueKey('updates_managed_note'),
@@ -143,7 +146,7 @@ class SettingsUpdatesTab extends StatelessWidget {
           ),
         ),
         if (hasHost && isAdmin) ...[
-          const SizedBox(height: 24),
+          sectionGap,
           const QuarkSection(
             key: ValueKey('settings_maintenance'),
             title: 'Keep it running',
@@ -160,7 +163,7 @@ class SettingsUpdatesTab extends StatelessWidget {
             ),
           ),
           if (betaFeatures != null) ...[
-            const SizedBox(height: 24),
+            sectionGap,
             QuarkSection(
               key: const ValueKey('settings_beta_features'),
               title: 'Beta features',
@@ -169,7 +172,7 @@ class SettingsUpdatesTab extends StatelessWidget {
           ],
           // Wipes the household's whole device, so it lives here with the
           // device's upkeep, not under one account (#4151), and comes last.
-          const SizedBox(height: 24),
+          sectionGap,
           const ResetQuarkSection(),
         ],
       ],

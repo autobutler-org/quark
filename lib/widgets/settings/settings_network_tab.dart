@@ -39,13 +39,15 @@ class SettingsNetworkTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = QuarkTokens.of(context);
+    final sectionGap = SizedBox(height: tokens.spacingMd);
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.all(tokens.spacingMd),
       children: [
-        if (header != null) ...[header!, const SizedBox(height: 24)],
+        if (header != null) ...[header!, sectionGap],
         if (hasHost) ...[
           QuarkSection(title: 'Remote access', child: remoteAccess),
-          const SizedBox(height: 24),
+          sectionGap,
         ],
         QuarkSection(
           title: 'Connected devices',
@@ -59,7 +61,7 @@ class SettingsNetworkTab extends StatelessWidget {
         // Admin-only: what the device is called on the network (#2344), and
         // a shell login on it (#2131).
         if (hasHost && isAdmin) ...[
-          const SizedBox(height: 24),
+          sectionGap,
           // Brings its own heading and the gap under it, and takes no space
           // on a Quark that can't be renamed.
           const HostnameSection(),

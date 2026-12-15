@@ -99,6 +99,8 @@ class PhotoFoldersSettingState extends State<PhotoFoldersSetting> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = QuarkTokens.of(context);
     return QuarkSection(
       title: 'Folders in Photos',
       child: ListenableBuilder(
@@ -132,7 +134,7 @@ class PhotoFoldersSettingState extends State<PhotoFoldersSetting> {
                         },
                 ),
               ),
-              const SizedBox(height: 8),
+              SizedBox(height: tokens.spacingSm),
               if (folders.folders.isEmpty)
                 Text(
                   folders.mode == PhotoFolderMode.include
@@ -142,14 +144,26 @@ class PhotoFoldersSettingState extends State<PhotoFoldersSetting> {
                             'its pictures out of Photos; they stay in Files.',
                 )
               else
-                for (final (index, rule) in folders.folders.indexed)
+                for (final (index, rule) in folders.folders.indexed) ...[
+                  if (index > 0) const Divider(height: 1),
                   ListTile(
                     key: ValueKey('settings_photo_folder_$index'),
                     contentPadding: EdgeInsets.zero,
+                    minTileHeight: kMinInteractiveDimension,
+                    minVerticalPadding: tokens.spacingSm,
+                    horizontalTitleGap: tokens.spacingSm,
                     title: Text(
                       rule.path.isEmpty ? 'The whole drive' : rule.path,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
-                    subtitle: Text(c.driveName(rule.serial)),
+                    subtitle: Text(
+                      c.driveName(rule.serial),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: tokens.mutedForeground,
+                      ),
+                    ),
                     trailing: TextButton(
                       key: ValueKey('settings_photo_folder_remove_$index'),
                       onPressed: c.isSaving
@@ -158,8 +172,9 @@ class PhotoFoldersSettingState extends State<PhotoFoldersSetting> {
                       child: const Text('Remove'),
                     ),
                   ),
+                ],
               if (drives.length > 1) ...[
-                const SizedBox(height: 8),
+                SizedBox(height: tokens.spacingSm),
                 QuarkDropdownField<String>(
                   key: const ValueKey('settings_photo_folders_drive'),
                   labelText: 'Drive',
@@ -176,7 +191,7 @@ class PhotoFoldersSettingState extends State<PhotoFoldersSetting> {
                   },
                 ),
               ],
-              const SizedBox(height: 8),
+              SizedBox(height: tokens.spacingSm),
               Align(
                 alignment: AlignmentDirectional.centerStart,
                 child: OutlinedButton.icon(
@@ -187,11 +202,8 @@ class PhotoFoldersSettingState extends State<PhotoFoldersSetting> {
                 ),
               ),
               if (error != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  error,
-                  style: TextStyle(color: QuarkTokens.of(context).error),
-                ),
+                SizedBox(height: tokens.spacingSm),
+                Text(error, style: TextStyle(color: tokens.error)),
               ],
             ],
           );

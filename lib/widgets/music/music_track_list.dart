@@ -55,9 +55,11 @@ class MusicTrackList extends StatelessWidget {
       context,
     ).showSnackBar(SnackBar(content: Text(message)));
     final offset = header == null ? 0 : 1;
-    return ListView.builder(
+    return ListView.separated(
       physics: const AlwaysScrollableScrollPhysics(),
       itemCount: tracks.length + offset,
+      separatorBuilder: (_, i) =>
+          i < offset ? const SizedBox.shrink() : const Divider(height: 1),
       itemBuilder: (context, i) {
         if (i < offset) return header!;
         final track = tracks[i - offset];

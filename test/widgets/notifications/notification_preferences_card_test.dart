@@ -74,7 +74,7 @@ void main() {
   }
 
   bool isOn(WidgetTester tester, Key key) =>
-      tester.widget<SwitchListTile>(find.byKey(key)).value;
+      tester.widget<SettingsRow>(find.byKey(key)).value!;
 
   for (final size in [const Size(360, 640), const Size(1280, 800)]) {
     testWidgets('shows a switch per type and saves a flip (${size.width})', (
@@ -84,6 +84,11 @@ void main() {
       await pumpCard(tester, build(), size: size);
       expect(tester.takeException(), isNull);
       expect(find.text('Notifications'), findsOneWidget);
+      expect(find.byType(Card), findsNothing);
+      expect(
+        find.byType(Divider),
+        findsNWidgets(NotificationType.values.length - 1),
+      );
       expect(
         find.byType(SwitchListTile),
         findsNWidgets(NotificationType.values.length),
@@ -178,13 +183,13 @@ void main() {
     await tester.pump();
     expect(isOn(tester, dueToggle), isFalse, reason: 'flips at once');
     expect(
-      tester.widget<SwitchListTile>(find.byKey(staleToggle)).onChanged,
+      tester.widget<SettingsRow>(find.byKey(staleToggle)).onChanged,
       isNull,
     );
     answer.complete({'backup_due'});
     await tester.pumpAndSettle();
     expect(
-      tester.widget<SwitchListTile>(find.byKey(staleToggle)).onChanged,
+      tester.widget<SettingsRow>(find.byKey(staleToggle)).onChanged,
       isNotNull,
     );
   });

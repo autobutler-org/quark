@@ -61,7 +61,6 @@ class FeatureFlagTile extends StatelessWidget {
 
     return SettingsRow.toggle(
       key: ValueKey('feature_flag_tile_$flagKey'),
-      flush: true,
       title: Row(
         spacing: tokens.spacingSm,
         children: [

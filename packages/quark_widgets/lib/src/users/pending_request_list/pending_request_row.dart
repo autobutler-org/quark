@@ -34,18 +34,27 @@ class PendingRequestRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final tokens = QuarkTokens.of(context);
 
     return ListTile(
       key: ValueKey('request_row_$username'),
       contentPadding: EdgeInsets.zero,
+      minTileHeight: kMinInteractiveDimension,
+      minVerticalPadding: tokens.spacingSm,
+      horizontalTitleGap: tokens.spacingSm,
+      titleTextStyle: theme.textTheme.bodyMedium?.copyWith(
+        fontWeight: FontWeight.w500,
+      ),
       leading: const Icon(QuarkIcons.person_outline),
       title: Text(username, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Text(
         'Waiting for approval',
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: TextStyle(color: tokens.mutedForeground),
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: tokens.mutedForeground,
+        ),
       ),
       trailing: isBusy
           ? const QuarkLoader(size: 24)

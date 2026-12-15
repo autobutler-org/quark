@@ -118,7 +118,6 @@ class PhoneFreeUpDialogState extends State<PhoneFreeUpDialog> {
                 title: const Text(PhoneBackupText.freeUpFavorites),
                 subtitle: const Text(PhoneBackupText.freeUpFavoritesDetail),
                 value: c.includeFavorites,
-                flush: true,
                 onChanged: c.isBusy ? null : c.setIncludeFavorites,
               ),
               SizedBox(height: tokens.spacingSm),
