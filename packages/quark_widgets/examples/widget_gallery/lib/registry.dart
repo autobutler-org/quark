@@ -2380,6 +2380,109 @@ final List<GalleryEntry> registry = [
   ),
 
   GalleryEntry(
+    name: 'QuarkFileTree',
+    group: 'Files',
+    build: (context, log) {
+      final colors = DeviceTag.colorsFor(context, ['', 'usb1']);
+      final internal = QuarkFileTreeDevice(
+        name: 'Internal',
+        color: colors['']!,
+      );
+      final usb = QuarkFileTreeDevice(
+        name: 'USB stick',
+        color: colors['usb1']!,
+      );
+      final expanded = <String>{'Photos'};
+      String? selected = 'Photos/beach.jpg';
+      return StatefulBuilder(
+        builder: (context, setState) => SizedBox(
+          height: 420,
+          width: 320,
+          child: QuarkFileTree(
+            items: [
+              QuarkFileTreeNode(
+                id: 'Documents',
+                depth: 0,
+                name: 'Documents',
+                kind: QuarkFileKind.folder,
+                isExpanded: expanded.contains('Documents'),
+                devices: [internal],
+              ),
+              if (expanded.contains('Documents'))
+                const QuarkFileTreeMessage(
+                  id: 'Documents/#empty',
+                  depth: 1,
+                  parentId: 'Documents',
+                  message: 'Empty folder',
+                ),
+              QuarkFileTreeNode(
+                id: 'Photos',
+                depth: 0,
+                name: 'Photos',
+                kind: QuarkFileKind.folder,
+                isExpanded: expanded.contains('Photos'),
+                devices: [internal, usb],
+              ),
+              if (expanded.contains('Photos')) ...[
+                QuarkFileTreeNode(
+                  id: 'Photos/beach.jpg',
+                  depth: 1,
+                  name: 'beach.jpg',
+                  kind: QuarkFileKind.image,
+                  devices: [internal],
+                ),
+                QuarkFileTreeNode(
+                  id: 'Photos/trip.mp4',
+                  depth: 1,
+                  name: 'trip.mp4',
+                  kind: QuarkFileKind.video,
+                  devices: [usb],
+                ),
+              ],
+              QuarkFileTreeNode(
+                id: 'Backups',
+                depth: 0,
+                name: 'Backups',
+                kind: QuarkFileKind.folder,
+                isExpanded: expanded.contains('Backups'),
+                devices: [usb],
+              ),
+              if (expanded.contains('Backups'))
+                const QuarkFileTreeMessage(
+                  id: 'Backups/#error',
+                  depth: 1,
+                  parentId: 'Backups',
+                  message: "Couldn't load this folder.",
+                  isError: true,
+                ),
+              QuarkFileTreeNode(
+                id: 'notes.md',
+                depth: 0,
+                name: 'notes.md',
+                kind: QuarkFileKind.document,
+                devices: [internal],
+              ),
+            ],
+            selectedId: selected,
+            onToggle: (id) {
+              log('QuarkFileTree.onToggle($id)');
+              setState(() {
+                if (!expanded.remove(id)) expanded.add(id);
+              });
+            },
+            onOpen: (id) {
+              log('QuarkFileTree.onOpen($id)');
+              setState(() => selected = id);
+            },
+            onRetryFolder: (id) => log('QuarkFileTree.onRetryFolder($id)'),
+            onContextMenu: (id, _) => log('QuarkFileTree.onContextMenu($id)'),
+          ),
+        ),
+      );
+    },
+  ),
+
+  GalleryEntry(
     name: 'FileVersionsPanel',
     group: 'File versions',
     build: (context, log) => Wrap(

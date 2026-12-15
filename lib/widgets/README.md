@@ -102,10 +102,11 @@ lib/widgets/
                                 unreachable, via connection_error utils
     file_tree/                  wide-screen tree split view (#3242):
                                 FileBrowserSplitView (QuarkResizablePane +
-                                FileTreePanel + EmbeddedFileViewer),
-                                FileTreeRow, and FileTreeStatusRow; reads
-                                FileTreeController, FileMenu, AppSettings,
-                                and Errors
+                                FileTreePanel + EmbeddedFileViewer); the
+                                panel maps FileTreeController into the
+                                package's QuarkFileTree (#328) and supplies
+                                FileMenu, device colors, AppSettings, and
+                                Errors
     file_top_bar.dart           Files' QuarkAppBar: holds the inline search
                                 state and takes the app's StorageDevice
     file_top_bar/               its parts, on the package bar buttons
