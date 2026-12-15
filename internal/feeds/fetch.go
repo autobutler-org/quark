@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"html"
 	"io"
 	"mime"
@@ -139,7 +140,47 @@ func defaultLookup(ctx context.Context, host string) ([]net.IP, error) {
 // errTooManyRedirects stops a redirect chain. It is not returned to a caller.
 var errTooManyRedirects = errors.New("too many redirects")
 
-// safeFetcher fetches a public page. It dials an address it has already
+const (
+	// DefaultFeedBytesLimit caps a single fetched feed document at 5 MiB so a
+	// pathological or malicious feed cannot exhaust memory on ARM devices.
+	DefaultFeedBytesLimit int64 = 5 << 20
+
+	defaultPageFetchTimeout = 15 * time.Second
+	defaultFeedFetchTimeout = 20 * time.Second
+)
+
+type feedFetchRequest struct {
+	URL          *url.URL
+	ETag         string
+	LastModified string
+}
+
+type feedFetchResponse struct {
+	FinalURL     *url.URL
+	StatusCode   int
+	NotModified  bool
+	ContentType  string
+	Body         []byte
+	BodyTooLarge bool
+	ETag         string
+	LastModified string
+	CacheMaxAge  time.Duration
+	RetryAfter   time.Duration
+}
+
+type feedFetcher interface {
+	FetchFeed(ctx context.Context, req feedFetchRequest) (feedFetchResponse, error)
+}
+
+type httpStatusError struct {
+	code int
+}
+
+func (e httpStatusError) Error() string {
+	return fmt.Sprintf("server returned HTTP %d", e.code)
+}
+
+// safeFetcher fetches a public page or feed. It dials an address it has already
 // checked, so a name that starts public and then answers from the LAN is
 // still refused. Redirects are checked the same way, and the Referer header
 // is removed so a token in the first URL is not sent to the next host.
@@ -147,17 +188,13 @@ type safeFetcher struct {
 	lookup IPLookup
 	// dial, when set, connects to the pinned address. Nil uses net.Dialer.
 	// Tests set it. The address is the resolved public IP, not the name.
-	dial func(ctx context.Context, network, addr string) (net.Conn, error)
+	dial         func(ctx context.Context, network, addr string) (net.Conn, error)
+	maxFeedBytes int64
+	timeout      time.Duration
+	now          func() time.Time
 }
 
-func (f safeFetcher) Fetch(ctx context.Context, page *url.URL) (pageBody, error) {
-	checked, err := checkAddress(ctx, page.String(), f.lookup)
-	if err != nil {
-		return pageBody{}, err
-	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-
+func (f safeFetcher) newClient(timeout time.Duration) *http.Client {
 	transport := &http.Transport{
 		Proxy:                 nil,
 		DialContext:           f.dialChecked,
@@ -169,9 +206,9 @@ func (f safeFetcher) Fetch(ctx context.Context, page *url.URL) (pageBody, error)
 		MaxResponseHeaderBytes: 1 << 20,
 		TLSNextProto:           map[string]func(string, *tls.Conn) http.RoundTripper{},
 	}
-	client := &http.Client{
+	return &http.Client{
 		Transport: transport,
-		Timeout:   15 * time.Second,
+		Timeout:   timeout,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= maxRedirects {
 				return errTooManyRedirects
@@ -183,6 +220,21 @@ func (f safeFetcher) Fetch(ctx context.Context, page *url.URL) (pageBody, error)
 			return nil
 		},
 	}
+}
+
+func (f safeFetcher) Fetch(ctx context.Context, page *url.URL) (pageBody, error) {
+	checked, err := checkAddress(ctx, page.String(), f.lookup)
+	if err != nil {
+		return pageBody{}, err
+	}
+	timeout := f.timeout
+	if timeout <= 0 {
+		timeout = defaultPageFetchTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	client := f.newClient(timeout)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, checked.String(), nil)
 	if err != nil {
 		return pageBody{}, ErrInvalidURL
@@ -218,6 +270,165 @@ func (f safeFetcher) Fetch(ctx context.Context, page *url.URL) (pageBody, error)
 		return pageBody{}, err
 	}
 	return pageBody{URL: canon, ContentType: resp.Header.Get("Content-Type"), Body: body}, nil
+}
+
+// FetchFeed performs a polite conditional GET on a subscription feed, honoring
+// ETag, Last-Modified, Cache-Control: max-age, Retry-After, and the SSRF
+// defenses of safeFetcher.
+func (f safeFetcher) FetchFeed(ctx context.Context, req feedFetchRequest) (feedFetchResponse, error) {
+	if req.URL == nil {
+		return feedFetchResponse{}, ErrInvalidURL
+	}
+	checked, err := checkAddress(ctx, req.URL.String(), f.lookup)
+	if err != nil {
+		return feedFetchResponse{}, err
+	}
+	timeout := f.timeout
+	if timeout <= 0 {
+		timeout = defaultFeedFetchTimeout
+	}
+	fetchCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	client := f.newClient(timeout)
+	httpReq, err := http.NewRequestWithContext(fetchCtx, http.MethodGet, checked.String(), nil)
+	if err != nil {
+		return feedFetchResponse{}, ErrInvalidURL
+	}
+	httpReq.Header.Set("User-Agent", "Quark")
+	httpReq.Header.Set("Accept", "application/rss+xml, application/atom+xml, application/feed+json, application/rdf+xml, application/xml, text/xml;q=0.9, */*;q=0.1")
+	if req.ETag != "" {
+		httpReq.Header.Set("If-None-Match", req.ETag)
+	}
+	if req.LastModified != "" {
+		httpReq.Header.Set("If-Modified-Since", req.LastModified)
+	}
+
+	resp, err := client.Do(httpReq)
+	if resp != nil && resp.Body != nil {
+		defer resp.Body.Close()
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			return feedFetchResponse{}, ctx.Err()
+		}
+		return feedFetchResponse{}, scrubFetch(err)
+	}
+
+	nowFn := f.now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	cacheMaxAge := parseCacheControlMaxAge(resp.Header.Get("Cache-Control"))
+	retryAfter := parseRetryAfter(resp.Header.Get("Retry-After"), nowFn().UTC())
+	etag := strings.TrimSpace(resp.Header.Get("ETag"))
+	lastModified := strings.TrimSpace(resp.Header.Get("Last-Modified"))
+
+	if resp.StatusCode == http.StatusNotModified {
+		return feedFetchResponse{
+			StatusCode:   resp.StatusCode,
+			NotModified:  true,
+			ETag:         etag,
+			LastModified: lastModified,
+			CacheMaxAge:  cacheMaxAge,
+		}, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		return feedFetchResponse{
+			StatusCode:  resp.StatusCode,
+			CacheMaxAge: cacheMaxAge,
+			RetryAfter:  retryAfter,
+		}, httpStatusError{code: resp.StatusCode}
+	}
+
+	limit := f.maxFeedBytes
+	if limit <= 0 {
+		limit = DefaultFeedBytesLimit
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil {
+		if ctx.Err() != nil {
+			return feedFetchResponse{}, ctx.Err()
+		}
+		return feedFetchResponse{}, ErrFetchFailed
+	}
+	if int64(len(body)) > limit {
+		return feedFetchResponse{
+			StatusCode:   resp.StatusCode,
+			BodyTooLarge: true,
+		}, ErrFeedTooLarge
+	}
+
+	final := resp.Request.URL
+	if final == nil {
+		final = checked
+	}
+	canon, err := checkAddress(fetchCtx, final.String(), f.lookup)
+	if err != nil {
+		if ctx.Err() != nil {
+			return feedFetchResponse{}, ctx.Err()
+		}
+		return feedFetchResponse{}, err
+	}
+	return feedFetchResponse{
+		FinalURL:     canon,
+		StatusCode:   resp.StatusCode,
+		ContentType:  resp.Header.Get("Content-Type"),
+		Body:         body,
+		ETag:         etag,
+		LastModified: lastModified,
+		CacheMaxAge:  cacheMaxAge,
+	}, nil
+}
+
+const maxParsedSeconds int64 = 365 * 24 * 60 * 60
+
+func parseCacheControlMaxAge(header string) time.Duration {
+	if header == "" {
+		return 0
+	}
+	for _, part := range strings.Split(header, ",") {
+		part = strings.TrimSpace(part)
+		lower := strings.ToLower(part)
+		if !strings.HasPrefix(lower, "max-age=") {
+			continue
+		}
+		val := strings.TrimSpace(part[len("max-age="):])
+		val = strings.Trim(val, `"`)
+		secs, err := strconv.ParseInt(val, 10, 64)
+		if err != nil || secs <= 0 {
+			return 0
+		}
+		if secs > maxParsedSeconds {
+			secs = maxParsedSeconds
+		}
+		return time.Duration(secs) * time.Second
+	}
+	return 0
+}
+
+func parseRetryAfter(header string, now time.Time) time.Duration {
+	header = strings.TrimSpace(header)
+	if header == "" {
+		return 0
+	}
+	if secs, err := strconv.ParseInt(header, 10, 64); err == nil {
+		if secs <= 0 {
+			return 0
+		}
+		if secs > maxParsedSeconds {
+			secs = maxParsedSeconds
+		}
+		return time.Duration(secs) * time.Second
+	}
+	if t, err := http.ParseTime(header); err == nil {
+		d := t.UTC().Sub(now.UTC())
+		if d <= 0 {
+			return 0
+		}
+		return d
+	}
+	return 0
 }
 
 func (f safeFetcher) dialChecked(ctx context.Context, network, addr string) (net.Conn, error) {

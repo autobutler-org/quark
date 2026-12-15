@@ -51,7 +51,7 @@ UPDATE feeds
 SET
     name = sqlc.arg(name),
     folder = sqlc.arg(folder),
-    updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
+    updated_at = CURRENT_TIMESTAMP
 WHERE
     id = sqlc.arg(id)
     AND user_id = sqlc.arg(user_id)
@@ -65,3 +65,204 @@ DELETE FROM feeds
 WHERE
     id = sqlc.arg(id)
     AND user_id = sqlc.arg(user_id);
+
+-- ListDueFeeds returns subscriptions that have never been scheduled or whose
+-- next_fetch_at is at or before now, oldest due first.
+-- name: ListDueFeeds :many
+SELECT
+    *
+FROM
+    feeds
+WHERE
+    next_fetch_at IS NULL
+    OR next_fetch_at <= CAST(sqlc.arg(now) AS TIMESTAMPTZ)
+ORDER BY
+    next_fetch_at ASC NULLS FIRST,
+    id ASC;
+
+-- RecordFeedSyncSuccess updates conditional-GET validators, timestamps, and
+-- backfills empty publisher metadata after a 200 or 304 sync response.
+-- name: RecordFeedSyncSuccess :one
+UPDATE feeds
+SET
+    title = CASE WHEN title = '' THEN sqlc.arg(title) ELSE title END,
+    site_link = CASE WHEN site_link = '' THEN sqlc.arg(site_link) ELSE site_link END,
+    icon = CASE WHEN icon = '' THEN sqlc.arg(icon) ELSE icon END,
+    etag = sqlc.arg(etag),
+    last_modified = sqlc.arg(last_modified),
+    last_fetched_at = CAST(sqlc.arg(last_fetched_at) AS TIMESTAMPTZ),
+    next_fetch_at = CAST(sqlc.arg(next_fetch_at) AS TIMESTAMPTZ),
+    last_error = '',
+    consecutive_failures = 0,
+    failing = FALSE,
+    updated_at = CURRENT_TIMESTAMP
+WHERE
+    id = sqlc.arg(id)
+RETURNING
+    *;
+
+-- RecordFeedSyncFailure records a sync error, increments failure count, marks
+-- failing once past threshold, and sets the next backoff attempt while keeping
+-- prior conditional-GET validators intact.
+-- name: RecordFeedSyncFailure :one
+UPDATE feeds
+SET
+    last_error = sqlc.arg(last_error),
+    consecutive_failures = sqlc.arg(consecutive_failures),
+    failing = sqlc.arg(failing),
+    next_fetch_at = CAST(sqlc.arg(next_fetch_at) AS TIMESTAMPTZ),
+    updated_at = CURRENT_TIMESTAMP
+WHERE
+    id = sqlc.arg(id)
+RETURNING
+    *;
+
+-- FindFeedEntryByGuidOrHash checks whether a feed already has an entry with
+-- the given GUID or non-empty content_hash so regenerated GUIDs do not insert
+-- duplicates.
+-- name: FindFeedEntryByGuidOrHash :one
+SELECT
+    id
+FROM
+    feed_entries
+WHERE
+    feed_id = sqlc.arg(feed_id)
+    AND (
+        guid = sqlc.arg(guid)
+        OR (
+            content_hash <> ''
+            AND content_hash = sqlc.arg(content_hash)
+        )
+    )
+ORDER BY
+    id ASC
+LIMIT
+    1;
+
+-- InsertFeedEntryIfAbsent stores a new entry when (feed_id, guid) is not yet
+-- present, returning the inserted id or sql.ErrNoRows on conflict.
+-- name: InsertFeedEntryIfAbsent :one
+INSERT INTO feed_entries (
+    feed_id,
+    guid,
+    url,
+    title,
+    author,
+    published_at,
+    fetched_at,
+    content,
+    content_hash
+) VALUES (
+    sqlc.arg(feed_id),
+    sqlc.arg(guid),
+    sqlc.arg(url),
+    sqlc.arg(title),
+    sqlc.arg(author),
+    sqlc.arg(published_at),
+    sqlc.arg(fetched_at),
+    sqlc.arg(content),
+    sqlc.arg(content_hash)
+)
+ON CONFLICT (feed_id, guid) DO NOTHING
+RETURNING
+    id;
+
+-- InsertFeedEntryImage records a rewritten remote image URL under an entry's
+-- deterministic proxy key.
+-- name: InsertFeedEntryImage :exec
+INSERT INTO feed_entry_images (
+    entry_id,
+    image_key,
+    original_url
+) VALUES (
+    sqlc.arg(entry_id),
+    sqlc.arg(image_key),
+    sqlc.arg(original_url)
+)
+ON CONFLICT (entry_id, image_key) DO NOTHING;
+
+-- PruneFeedEntriesByAge deletes entries older than cutoff for a feed while
+-- exempting entries starred by any account.
+-- name: PruneFeedEntriesByAge :execrows
+DELETE FROM feed_entries
+WHERE
+    feed_id = sqlc.arg(feed_id)
+    AND COALESCE(published_at, fetched_at) < CAST(sqlc.arg(cutoff) AS TIMESTAMPTZ)
+    AND NOT EXISTS (
+        SELECT
+            1
+        FROM
+            feed_entry_states AS s
+        WHERE
+            s.entry_id = feed_entries.id
+            AND s.starred = TRUE
+    );
+
+-- PruneFeedEntriesByCap deletes unstarred entries beyond the newest
+-- max_entries unstarred entries for a feed while exempting starred entries.
+-- name: PruneFeedEntriesByCap :execrows
+DELETE FROM feed_entries
+WHERE
+    id IN (
+        SELECT
+            fe.id
+        FROM
+            feed_entries AS fe
+        WHERE
+            fe.feed_id = sqlc.arg(feed_id)
+            AND NOT EXISTS (
+                SELECT
+                    1
+                FROM
+                    feed_entry_states AS s
+                WHERE
+                    s.entry_id = fe.id
+                    AND s.starred = TRUE
+            )
+        ORDER BY
+            COALESCE(fe.published_at, fe.fetched_at) DESC,
+            fe.id DESC
+        OFFSET
+            CAST(sqlc.arg(max_entries) AS BIGINT)
+    );
+
+-- ListFeedEntries returns stored entries for a feed newest-first.
+-- name: ListFeedEntries :many
+SELECT
+    *
+FROM
+    feed_entries
+WHERE
+    feed_id = sqlc.arg(feed_id)
+ORDER BY
+    COALESCE(published_at, fetched_at) DESC,
+    id DESC;
+
+-- ListFeedEntryImages returns proxy image mappings recorded for an entry.
+-- name: ListFeedEntryImages :many
+SELECT
+    *
+FROM
+    feed_entry_images
+WHERE
+    entry_id = sqlc.arg(entry_id)
+ORDER BY
+    id ASC;
+
+-- UpsertFeedEntryStarred sets an account's starred flag on an entry.
+-- name: UpsertFeedEntryStarred :exec
+INSERT INTO feed_entry_states (
+    user_id,
+    entry_id,
+    starred,
+    updated_at
+) VALUES (
+    sqlc.arg(user_id),
+    sqlc.arg(entry_id),
+    sqlc.arg(starred),
+    CURRENT_TIMESTAMP
+)
+ON CONFLICT (user_id, entry_id) DO UPDATE
+SET
+    starred = EXCLUDED.starred,
+    updated_at = CURRENT_TIMESTAMP;

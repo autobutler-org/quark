@@ -638,6 +638,37 @@ func FilterEvent(params FilterEventParams) FilterEventResult {
 		changed, ok := evt.Data.(eventbus.FeedChanged)
 		return FilterEventResult{Event: evt, Deliver: ok && changed.UserID != 0 && changed.UserID == access.principal.UserID}
 	}
+	if evt.Kind == eventbus.EventFeedSynced {
+		synced, ok := evt.Data.(eventbus.FeedSynced)
+		if !ok || access.principal.UserID == 0 {
+			return FilterEventResult{}
+		}
+		var mine []eventbus.FeedSyncResult
+		var notModified, newEntries, failures int
+		for _, f := range synced.Feeds {
+			if f.UserID == 0 || f.UserID != access.principal.UserID {
+				continue
+			}
+			mine = append(mine, f)
+			if f.NotModified {
+				notModified++
+			}
+			newEntries += f.NewEntries
+			if f.Failed {
+				failures++
+			}
+		}
+		if len(mine) == 0 {
+			return FilterEventResult{}
+		}
+		synced.FeedsPolled = len(mine)
+		synced.NotModified = notModified
+		synced.NewEntries = newEntries
+		synced.Failures = failures
+		synced.Feeds = mine
+		evt.Data = synced
+		return FilterEventResult{Event: evt, Deliver: true}
+	}
 	if evt.Kind == eventbus.EventPhotoTagsChanged {
 		changed, ok := evt.Data.(eventbus.PhotoTagsChanged)
 		return FilterEventResult{Event: evt, Deliver: ok && changed.UserID != 0 && changed.UserID == access.principal.UserID}

@@ -95,8 +95,11 @@ func TestFeeds_SubscribeOrganizeUnsubscribe(t *testing.T) {
 
 	var created feeds.Feed
 	raw := h.expect(t, http.StatusCreated, http.MethodPost, "/feeds", "bob", body, &created)
-	if !strings.Contains(raw, token) || created.Name != "Morning" || created.Folder != "News" || created.URL != "https://203.0.113.5/feed?token="+token {
+	if !strings.Contains(raw, token) || created.Name != "Morning" || created.Folder != "News" || created.URL != "https://203.0.113.5/feed?token="+token || created.Failing || created.NextFetchAt != nil {
 		t.Fatalf("created = %+v %s", created, raw)
+	}
+	if !strings.Contains(raw, `"nextFetchAt":null`) || !strings.Contains(raw, `"failing":false`) {
+		t.Fatalf("created json missing sync fields: %s", raw)
 	}
 	if heard := h.heard(); len(heard) != 1 || heard[0] != (eventbus.FeedChanged{FeedID: created.ID, UserID: bob}) {
 		t.Fatalf("events = %v", heard)
@@ -146,6 +149,16 @@ func TestFeeds_SubscribeOrganizeUnsubscribe(t *testing.T) {
 	h.expect(t, http.StatusBadRequest, http.MethodPatch, "/feeds/"+id, "bob", `{}`, nil)
 	long := strings.Repeat("n", 201)
 	h.expect(t, http.StatusBadRequest, http.MethodPatch, "/feeds/"+id, "bob", `{"name":"`+long+`"}`, nil)
+
+	h.expect(t, http.StatusUnauthorized, http.MethodPost, "/feeds/sync", "stranger", "", nil)
+	h.expect(t, http.StatusUnauthorized, http.MethodPost, "/feeds/"+id+"/sync", "stranger", "", nil)
+	h.expect(t, http.StatusNotFound, http.MethodPost, "/feeds/"+id+"/sync", "carol", "", nil)
+	h.expect(t, http.StatusNotFound, http.MethodPost, "/feeds/"+id+"/sync", "admin", "", nil)
+	var adminSync feeds.SyncSummary
+	h.expect(t, http.StatusOK, http.MethodPost, "/feeds/sync", "admin", "", &adminSync)
+	if adminSync.FeedsPolled != 0 || len(adminSync.Feeds) != 0 {
+		t.Fatalf("admin sync with no feeds = %+v", adminSync)
+	}
 
 	h.expect(t, http.StatusNoContent, http.MethodDelete, "/feeds/"+id, "bob", "", nil)
 	h.expect(t, http.StatusNotFound, http.MethodGet, "/feeds/"+id, "bob", "", nil)

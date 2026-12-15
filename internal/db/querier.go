@@ -335,6 +335,10 @@ type Querier interface {
 	// started max_attempts times fails here, so a job that kills its process does
 	// not do it forever; run this before RequeueStaleJobs.
 	FailExhaustedStaleJobs(ctx context.Context, arg FailExhaustedStaleJobsParams) ([]Job, error)
+	// FindFeedEntryByGuidOrHash checks whether a feed already has an entry with
+	// the given GUID or non-empty content_hash so regenerated GUIDs do not insert
+	// duplicates.
+	FindFeedEntryByGuidOrHash(ctx context.Context, arg FindFeedEntryByGuidOrHashParams) (int64, error)
 	// Only a running job is finished here, so a job canceled while its handler
 	// was still unwinding keeps the canceled status Cancel gave it, and only by
 	// its owner, so a reclaimed job is settled by the instance that reran it.
@@ -459,6 +463,12 @@ type Querier interface {
 	// InsertChatKeyGrant stores a grant unless the account already has one for
 	// that version: the first grant wins.
 	InsertChatKeyGrant(ctx context.Context, arg InsertChatKeyGrantParams) error
+	// InsertFeedEntryIfAbsent stores a new entry when (feed_id, guid) is not yet
+	// present, returning the inserted id or sql.ErrNoRows on conflict.
+	InsertFeedEntryIfAbsent(ctx context.Context, arg InsertFeedEntryIfAbsentParams) (int64, error)
+	// InsertFeedEntryImage records a rewritten remote image URL under an entry's
+	// deterministic proxy key.
+	InsertFeedEntryImage(ctx context.Context, arg InsertFeedEntryImageParams) error
 	InsertUserAppGrant(ctx context.Context, arg InsertUserAppGrantParams) error
 	IsFavorite(ctx context.Context, arg IsFavoriteParams) (bool, error)
 	IsUserAdmin(ctx context.Context, username string) (int64, error)
@@ -602,6 +612,9 @@ type Querier interface {
 	ListChatRepliesBefore(ctx context.Context, arg ListChatRepliesBeforeParams) ([]ChatMessage, error)
 	ListChildAlbums(ctx context.Context, parentID sql.NullInt64) ([]PhotoAlbum, error)
 	ListConnectedDevices(ctx context.Context) ([]ConnectedDevice, error)
+	// ListDueFeeds returns subscriptions that have never been scheduled or whose
+	// next_fetch_at is at or before now, oldest due first.
+	ListDueFeeds(ctx context.Context, now time.Time) ([]Feed, error)
 	ListExactDuplicates(ctx context.Context) ([]ListExactDuplicatesRow, error)
 	// ListExpiredChatMessageIDs is up to max_rows live messages in a channel sent
 	// before cutoff, oldest first, for the auto-delete sweep (#4361). A tombstone
@@ -611,6 +624,10 @@ type Querier interface {
 	// ListFavoritesAt lists every account's favorite on one path, for a duplicate
 	// merge to carry each onto the copy that is kept (#4185).
 	ListFavoritesAt(ctx context.Context, arg ListFavoritesAtParams) ([]PhotoFavorite, error)
+	// ListFeedEntries returns stored entries for a feed newest-first.
+	ListFeedEntries(ctx context.Context, feedID int64) ([]FeedEntry, error)
+	// ListFeedEntryImages returns proxy image mappings recorded for an entry.
+	ListFeedEntryImages(ctx context.Context, entryID int64) ([]FeedEntryImage, error)
 	// Feed subscriptions (#3714). Every query takes the account's user_id, so no
 	// call can reach another account's rows. url is a credential and is returned
 	// only to that account.
@@ -893,6 +910,12 @@ type Querier interface {
 	// Drops peers not seen since the cutoff, and every peer past the newest keep
 	// by last_seen_at, so the table holds at most keep rows (#2756).
 	PruneConnectedDevices(ctx context.Context, arg PruneConnectedDevicesParams) (int64, error)
+	// PruneFeedEntriesByAge deletes entries older than cutoff for a feed while
+	// exempting entries starred by any account.
+	PruneFeedEntriesByAge(ctx context.Context, arg PruneFeedEntriesByAgeParams) (int64, error)
+	// PruneFeedEntriesByCap deletes unstarred entries beyond the newest
+	// max_entries unstarred entries for a feed while exempting starred entries.
+	PruneFeedEntriesByCap(ctx context.Context, arg PruneFeedEntriesByCapParams) (int64, error)
 	// Drops finished jobs that finished before the cutoff, and every finished job
 	// past each owner's newest keep, so job history is bounded per account
 	// (#2756). Pending and running jobs are never touched.
@@ -903,6 +926,13 @@ type Querier interface {
 	// is load-bearing: without one, SQLite reads the ON of the upsert as a join
 	// constraint of the SELECT. The CAST gives sqlc a type for the heir's id.
 	ReassignOwnerRows(ctx context.Context, arg ReassignOwnerRowsParams) (int64, error)
+	// RecordFeedSyncFailure records a sync error, increments failure count, marks
+	// failing once past threshold, and sets the next backoff attempt while keeping
+	// prior conditional-GET validators intact.
+	RecordFeedSyncFailure(ctx context.Context, arg RecordFeedSyncFailureParams) (Feed, error)
+	// RecordFeedSyncSuccess updates conditional-GET validators, timestamps, and
+	// backfills empty publisher metadata after a 200 or 304 sync response.
+	RecordFeedSyncSuccess(ctx context.Context, arg RecordFeedSyncSuccessParams) (Feed, error)
 	// Play history (#3284): per-user counts and timestamps of played tracks.
 	RecordMusicPlay(ctx context.Context, arg RecordMusicPlayParams) error
 	// RegisterPhotoBackupDevice finds or makes the row for one of an account's
@@ -1092,6 +1122,8 @@ type Querier interface {
 	UpsertConnectedDevice(ctx context.Context, arg UpsertConnectedDeviceParams) (ConnectedDevice, error)
 	UpsertDeviceName(ctx context.Context, arg UpsertDeviceNameParams) error
 	UpsertDeviceRole(ctx context.Context, arg UpsertDeviceRoleParams) error
+	// UpsertFeedEntryStarred sets an account's starred flag on an entry.
+	UpsertFeedEntryStarred(ctx context.Context, arg UpsertFeedEntryStarredParams) error
 	UpsertFileContent(ctx context.Context, arg UpsertFileContentParams) error
 	// The filename index (046_file_index), written and read by pkg/util/indexutil.
 	//

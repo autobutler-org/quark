@@ -3,7 +3,9 @@ package accessutil_test
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
@@ -428,6 +430,80 @@ func TestFilterEventFeedChanged(t *testing.T) {
 	}
 	if want := `{"kind":"feed_changed","data":{"feedId":4}}`; string(body) != want {
 		t.Errorf("event JSON = %s, want %s", body, want)
+	}
+}
+
+// TestFilterEventFeedSynced delivers feed_synced only with the subscriber's
+// own feeds and recomputed per-account counts, never exposing another account's
+// feeds (even to admins) or serializing userId (#3715).
+func TestFilterEventFeedSynced(t *testing.T) {
+	f := newFixture(t)
+	carolID := createUser(t, f.database, "carol")
+	stranger := f.load(t, accessutil.Principal{UserID: carolID})
+	bobID := createUser(t, f.database, "dave")
+	bob := f.load(t, accessutil.Principal{UserID: bobID})
+	admin := f.load(t, accessutil.Principal{UserID: createUser(t, f.database, "root"), IsAdmin: true})
+	owner := f.load(t, accessutil.Principal{UserID: f.userID})
+
+	started := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	finished := started.Add(2 * time.Second)
+	synced := eventbus.Event{
+		Kind: eventbus.EventFeedSynced,
+		Data: eventbus.FeedSynced{
+			StartedAt:   started,
+			FinishedAt:  finished,
+			FeedsPolled: 3,
+			NotModified: 1,
+			NewEntries:  5,
+			Failures:    1,
+			Feeds: []eventbus.FeedSyncResult{
+				{FeedID: 10, UserID: f.userID, NewEntries: 2, FirstSync: true},
+				{FeedID: 11, UserID: f.userID, NotModified: true},
+				{FeedID: 12, UserID: bobID, NewEntries: 3, Failed: true, Failing: true},
+			},
+		},
+	}
+
+	for _, tc := range []struct {
+		name       string
+		access     accessutil.Access
+		event      eventbus.Event
+		want       bool
+		wantPolled int
+		wantNew    int
+		want304    int
+		wantFail   int
+	}{
+		{name: "owner", access: owner, event: synced, want: true, wantPolled: 2, wantNew: 2, want304: 1, wantFail: 0},
+		{name: "bob", access: bob, event: synced, want: true, wantPolled: 1, wantNew: 3, want304: 0, wantFail: 1},
+		{name: "stranger with no feeds", access: stranger, event: synced},
+		{name: "admin with no feeds", access: admin, event: synced},
+		{name: "system", access: f.load(t, accessutil.System), event: synced},
+		{name: "no data", access: owner, event: eventbus.Event{Kind: eventbus.EventFeedSynced}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := accessutil.FilterEvent(accessutil.FilterEventParams{Access: tc.access, Event: tc.event})
+			if got.Deliver != tc.want {
+				t.Fatalf("Deliver = %v, want %v", got.Deliver, tc.want)
+			}
+			if !tc.want {
+				return
+			}
+			data, ok := got.Event.Data.(eventbus.FeedSynced)
+			if !ok {
+				t.Fatalf("data type = %T, want FeedSynced", got.Event.Data)
+			}
+			if data.FeedsPolled != tc.wantPolled || data.NewEntries != tc.wantNew || data.NotModified != tc.want304 || data.Failures != tc.wantFail || len(data.Feeds) != tc.wantPolled {
+				t.Fatalf("filtered summary = %+v", data)
+			}
+			raw, err := json.Marshal(got.Event)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(raw), "userId") || strings.Contains(string(raw), "UserID") {
+				t.Fatalf("serialized event leaked userId: %s", raw)
+			}
+		})
 	}
 }
 

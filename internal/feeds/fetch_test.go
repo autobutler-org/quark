@@ -166,3 +166,32 @@ func TestSafeFetchCapsTheBody(t *testing.T) {
 		t.Fatalf("candidates = %+v", found.candidates)
 	}
 }
+
+func TestSafeFetchFeed_EnforcesLimitAndSSRF(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/huge":
+			w.Header().Set("Content-Type", "application/rss+xml")
+			_, _ = io.WriteString(w, strings.Repeat("a", 256))
+		case "/redirect":
+			http.Redirect(w, r, "http://127.0.0.1/secret?token=priv", http.StatusFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	fetcher := safeFetcher{
+		lookup: publicLookup(t, "feeds.example"),
+		dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, srv.Listener.Addr().String())
+		},
+		maxFeedBytes: 128,
+	}
+	hugeURL, _ := url.Parse("http://feeds.example/huge?token=feed-secret")
+	if _, err := fetcher.FetchFeed(context.Background(), feedFetchRequest{URL: hugeURL}); !errors.Is(err, ErrFeedTooLarge) {
+		t.Fatalf("huge err = %v, want ErrFeedTooLarge", err)
+	}
+	redirectURL, _ := url.Parse("http://feeds.example/redirect?token=feed-secret")
+	if _, err := fetcher.FetchFeed(context.Background(), feedFetchRequest{URL: redirectURL}); !errors.Is(err, ErrForbiddenAddress) || strings.Contains(err.Error(), "feed-secret") || strings.Contains(err.Error(), "priv") {
+		t.Fatalf("redirect err = %v, want ErrForbiddenAddress without token", err)
+	}
+}

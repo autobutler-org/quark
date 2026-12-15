@@ -120,8 +120,9 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			VFSRegistry: deps.VFSRegistry,
 		}),
 		feeds.NewRouter(feeds.Deps{
-			Database: deps.Database,
-			EventBus: deps.EventBus,
+			Database:   deps.Database,
+			EventBus:   deps.EventBus,
+			SyncEngine: deps.FeedSync,
 		}),
 		settings.NewRouter(settingsDeps),
 		storage.NewRouter(storageDeps),

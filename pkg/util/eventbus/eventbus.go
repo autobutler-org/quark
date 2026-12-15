@@ -68,6 +68,11 @@ const (
 	// Path is empty. It reaches only that account's sessions. A feed URL can
 	// carry a private token, and the event never carries the URL.
 	EventFeedChanged EventKind = "feed_changed"
+	// EventFeedSynced fires when a feed sync run finishes (#3715). Data is a
+	// FeedSynced carrying only IDs, booleans, and counts — never feed URLs,
+	// tokens, or article titles. Access filtering slices it to each
+	// account's own feeds.
+	EventFeedSynced EventKind = "feed_synced"
 	// EventUploadSessionChanged fires when a resumable upload session opens,
 	// commits a chunk at most once per uploadutil.ProgressInterval, finishes,
 	// fails or is canceled (#3971). Data is an UploadSessionChanged; Path is
@@ -394,6 +399,32 @@ type FeedChanged struct {
 	FeedID int64 `json:"feedId"`
 	// UserID is the account whose subscription changed. It is never sent.
 	UserID int64 `json:"-"`
+}
+
+// FeedSyncResult is the per-feed outcome inside a feed_synced event (#3715).
+// It carries IDs, booleans, and counts only — never feed URLs, tokens, or
+// article titles.
+type FeedSyncResult struct {
+	FeedID      int64 `json:"feedId"`
+	UserID      int64 `json:"-"`
+	NewEntries  int   `json:"newEntries"`
+	FirstSync   bool  `json:"firstSync"`
+	NotModified bool  `json:"notModified"`
+	Failed      bool  `json:"failed"`
+	Failing     bool  `json:"failing"`
+}
+
+// FeedSynced is the data of a feed_synced event (#3715). It carries per-run
+// summary counts and per-feed results. Access filtering restricts Feeds and
+// recomputes totals per account so no account sees another's sync activity.
+type FeedSynced struct {
+	StartedAt   time.Time        `json:"startedAt"`
+	FinishedAt  time.Time        `json:"finishedAt"`
+	FeedsPolled int              `json:"feedsPolled"`
+	NotModified int              `json:"notModified"`
+	NewEntries  int              `json:"newEntries"`
+	Failures    int              `json:"failures"`
+	Feeds       []FeedSyncResult `json:"feeds"`
 }
 
 // UploadSessionChanged is the data of an upload_session_changed event.
