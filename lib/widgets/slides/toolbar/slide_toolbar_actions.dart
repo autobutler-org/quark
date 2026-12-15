@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:quark/controllers/slide_editor_controller.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/widgets/slides/properties/slide_number_field.dart';
 import 'package:quark/widgets/slides/toolbar/slide_toolbar_choice.dart';
 import 'package:quark_icons/quark_icons.dart';
@@ -111,7 +112,8 @@ class SlideToolbarActions {
   /// Whether a shape tool is the active one, which lights the shape menu.
   bool get shapeToolActive => _tool.mode == SlideToolMode.shape;
 
-  /// Where a picture comes from.
+  /// Where a picture comes from. "From your Quark" requires [AppId.files]
+  /// (#4119).
   List<SlideToolbarChoice> get imageSources => [
     SlideToolbarChoice(
       key: 'slide_image_device',
@@ -119,12 +121,13 @@ class SlideToolbarActions {
       icon: QuarkIcons.upload_rounded,
       onSelected: controller.imageUpload == null ? onImageFromDevice : null,
     ),
-    SlideToolbarChoice(
-      key: 'slide_image_quark',
-      label: 'From your Quark',
-      icon: QuarkIcons.folder,
-      onSelected: controller.imageUpload == null ? onImageFromQuark : null,
-    ),
+    if (onImageFromQuark != null && AppSettings.instance.hasApp(AppId.files))
+      SlideToolbarChoice(
+        key: 'slide_image_quark',
+        label: 'From your Quark',
+        icon: QuarkIcons.folder,
+        onSelected: controller.imageUpload == null ? onImageFromQuark : null,
+      ),
   ];
 
   /// A new slide after the selected one, on each layout (#1163).

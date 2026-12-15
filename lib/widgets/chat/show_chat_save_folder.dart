@@ -11,6 +11,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 /// Asks which Quark folder an attachment should be saved into.
 ///
+/// Returns null immediately without opening the dialog when the signed-in
+/// account does not hold [AppId.files] (#4119).
+///
 /// The listing starts where the file browser does: an admin at the top of
 /// the files, anyone else in their home ([landingPath]). Up stops there.
 /// Null means the dialog was dismissed. `/` is the top, and any other path
@@ -20,6 +23,9 @@ Future<String?> showChatSaveFolderPicker(
   String? rootPath,
   Future<List<FileNode>> Function(String path)? listFiles,
 }) {
+  if (!AppSettings.instance.hasApp(AppId.files)) {
+    return Future<String?>.value(null);
+  }
   final root =
       rootPath ??
       landingPath(

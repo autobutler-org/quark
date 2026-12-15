@@ -1205,27 +1205,42 @@ final router = GoRouter(
 );
 
 /// Where `/view/[path]` belongs instead, or null when [FileViewerPage] shows
-/// it. Docs, sheets and presentations have editors at their own URLs, source
-/// and plain text the code viewer, Markdown its rendered viewer, 3D models the
-/// model viewer, G-code the toolpath viewer, Word, OpenDocument and RTF
-/// documents the document viewer; a folder or an archive is browsed in Files.
+/// it. Docs, sheets and presentations have editors at their own URLs when the
+/// account holds the matching app grant ([grantedApps], defaulting to
+/// [AppSettings.effectiveApps]); without that grant they stay on `/view` so
+/// the generic viewer offers Download and Open with… (#4119). Source and plain
+/// text open in the code viewer, Markdown rendered, 3D models in the model
+/// viewer, G-code in the toolpath viewer, Word, OpenDocument and RTF documents
+/// in the document viewer; a folder or an archive is browsed in Files.
 /// [serial] rides along to whichever it is.
-String? viewFileRedirect(String path, String? serial) {
+String? viewFileRedirect(
+  String path,
+  String? serial, {
+  Set<String>? grantedApps,
+}) {
   final folder = AppRoutes.filesPath(path);
   if (!isLikelyFilePath(path)) return _withSerial(folder, serial);
   if (fileKindForName(path) == FileKind.archive) {
     return _withSerial(folder, serial);
   }
-  return viewerRouteFor(path, serial: serial);
+  return viewerRouteFor(path, serial: serial, grantedApps: grantedApps);
 }
 
 /// The URL of the page of its own that opens the file at [path], or null for
 /// a kind [FileViewerPage] shows at `/view`. Source and plain text open in the
 /// code viewer, Markdown rendered, 3D models in the model viewer, G-code in
 /// the toolpath viewer, Word, OpenDocument and RTF documents in the document
-/// viewer, and docs, sheets and presentations in their editors. [from] is
-/// where a presentation is opened from, for [AppRoutes.editorOrigin].
-String? viewerRouteFor(String path, {String? serial, String? from}) {
+/// viewer, and docs, sheets and presentations in their editors when the
+/// account holds that app in [grantedApps] (defaulting to
+/// [AppSettings.effectiveApps]) (#4119). [from] is where a presentation is
+/// opened from, for [AppRoutes.editorOrigin].
+String? viewerRouteFor(
+  String path, {
+  String? serial,
+  String? from,
+  Set<String>? grantedApps,
+}) {
+  final apps = grantedApps ?? AppSettings.instance.effectiveApps;
   final name = path.substring(path.lastIndexOf('/') + 1);
   if (opensInCodeViewer(name)) {
     return AppRoutes.codeViewerPath(path, serial: serial);
@@ -1243,9 +1258,19 @@ String? viewerRouteFor(String path, {String? serial, String? from}) {
     return AppRoutes.documentViewerPath(path, serial: serial);
   }
   return switch (fileKindForName(name)) {
-    FileKind.qdoc => AppRoutes.docFile(path, serial: serial),
-    FileKind.qsheet => AppRoutes.sheetFile(path, serial: serial),
-    FileKind.qslide => AppRoutes.slideFile(path, serial: serial, from: from),
+    FileKind.qdoc when apps.contains(AppId.docs) => AppRoutes.docFile(
+      path,
+      serial: serial,
+    ),
+    FileKind.qsheet when apps.contains(AppId.sheets) => AppRoutes.sheetFile(
+      path,
+      serial: serial,
+    ),
+    FileKind.qslide when apps.contains(AppId.slides) => AppRoutes.slideFile(
+      path,
+      serial: serial,
+      from: from,
+    ),
     _ => null,
   };
 }
@@ -1375,9 +1400,9 @@ Set<String>? requiredAppsForRoute(String location) {
       FileKind.image ||
       FileKind.video ||
       FileKind.svg => const {AppId.files, AppId.photos},
-      FileKind.qdoc => const {AppId.docs},
-      FileKind.qsheet => const {AppId.sheets},
-      FileKind.qslide => const {AppId.slides},
+      FileKind.qdoc => const {AppId.files, AppId.docs},
+      FileKind.qsheet => const {AppId.files, AppId.sheets},
+      FileKind.qslide => const {AppId.files, AppId.slides},
       _ => const {AppId.files},
     };
   }

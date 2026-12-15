@@ -2029,10 +2029,102 @@ void main() {
         AppId.files,
         AppId.photos,
       });
+      expect(requiredAppsForRoute('/view/notes.qdoc'), {
+        AppId.files,
+        AppId.docs,
+      });
+      expect(requiredAppsForRoute('/view/budget.qsheet'), {
+        AppId.files,
+        AppId.sheets,
+      });
+      expect(requiredAppsForRoute('/view/deck.qslide'), {
+        AppId.files,
+        AppId.slides,
+      });
       expect(requiredAppsForRoute('/view/notes.txt'), {AppId.files});
       expect(requiredAppsForRoute('/settings/general'), isNull);
       expect(requiredAppsForRoute('/admin/people'), isNull);
     });
+
+    test(
+      'viewerRouteFor and viewFileRedirect follow editor app grants (#4119)',
+      () {
+        expect(
+          viewerRouteFor('a/q1.qdoc', grantedApps: {AppId.files, AppId.docs}),
+          '/docs/a/q1.qdoc',
+        );
+        expect(viewerRouteFor('a/q1.qdoc', grantedApps: {AppId.files}), isNull);
+        expect(
+          viewFileRedirect('a/q1.qdoc', 's1', grantedApps: {AppId.files}),
+          isNull,
+        );
+        expect(
+          viewFileRedirect(
+            'a/q1.qdoc',
+            's1',
+            grantedApps: {AppId.files, AppId.docs},
+          ),
+          '/docs/a/q1.qdoc?serial=s1',
+        );
+
+        expect(
+          viewerRouteFor(
+            'a/b.qsheet',
+            grantedApps: {AppId.files, AppId.sheets},
+          ),
+          '/sheets/a/b.qsheet',
+        );
+        expect(
+          viewerRouteFor('a/b.qsheet', grantedApps: {AppId.files}),
+          isNull,
+        );
+        expect(
+          viewFileRedirect('a/b.qsheet', null, grantedApps: {AppId.files}),
+          isNull,
+        );
+
+        expect(
+          viewerRouteFor(
+            'a/deck.qslide',
+            from: '/files/a',
+            grantedApps: {AppId.files, AppId.slides},
+          ),
+          '/slides/a/deck.qslide?from=/files/a',
+        );
+        expect(
+          viewerRouteFor('a/deck.qslide', grantedApps: {AppId.files}),
+          isNull,
+        );
+        expect(
+          viewFileRedirect('a/deck.qslide', 's1', grantedApps: {AppId.files}),
+          isNull,
+        );
+
+        // Books (.pdf, .epub) remain on /view regardless of books grant.
+        expect(
+          viewerRouteFor('books/novel.epub', grantedApps: {AppId.files}),
+          isNull,
+        );
+        expect(
+          viewerRouteFor(
+            'books/novel.epub',
+            grantedApps: {AppId.files, AppId.books},
+          ),
+          isNull,
+        );
+        expect(
+          viewerRouteFor('papers/report.pdf', grantedApps: {AppId.files}),
+          isNull,
+        );
+        expect(
+          viewerRouteFor(
+            'papers/report.pdf',
+            grantedApps: {AppId.files, AppId.books},
+          ),
+          isNull,
+        );
+      },
+    );
   });
 }
 

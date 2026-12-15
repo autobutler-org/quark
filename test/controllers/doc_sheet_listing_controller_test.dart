@@ -1,7 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/doc_sheet_listing_controller.dart';
 import 'package:quark/models/file_node.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/content_search_service.dart';
+import 'package:quark/utils/error_text.dart';
 
 FileNode _node(String path) => FileNode(
   name: path.split('/').last,
@@ -21,6 +23,7 @@ void main() {
     Future<List<FileNode>> Function(String type)? fetch,
     Future<List<ContentSearchResult>> Function(String query)? search,
     UploadBytesFn? upload,
+    bool Function(String appId)? hasApp,
   }) {
     final c = DocSheetListingController(
       fileType: 'qdoc',
@@ -34,6 +37,7 @@ void main() {
           (dir, name, bytes, {serial, overwrite = false, keepBoth = false}) =>
               fail('nothing is uploaded'),
       landingFolder: () => 'home/ann',
+      hasApp: hasApp ?? (_) => true,
     );
     addTearDown(c.dispose);
     return c;
@@ -170,5 +174,65 @@ void main() {
       },
     );
     expect(c.siblings.map((n) => n.name), ['a.qdoc', 'a.qsheet']);
+  });
+
+  group('cross-app grant gating (#4119)', () {
+    test(
+      'Docs skips fetching sheets and clears others without sheets grant',
+      () async {
+        final fetched = <String>[];
+        final c = docs(
+          cached: {
+            'qdoc': [_node('budget.qdoc')],
+            'qsheet': [_node('budget.qsheet')],
+          },
+          hasApp: (app) => app == AppId.docs,
+          fetch: (type) async {
+            fetched.add(type);
+            if (type == 'qsheet') throw const ApiException(403);
+            return [_node('fresh.qdoc')];
+          },
+        );
+
+        expect(c.others, isEmpty);
+        c.setQuery('fresh');
+        expect(c.otherFiltered, isEmpty);
+
+        await c.refresh();
+        expect(fetched, ['qdoc']);
+        expect(c.error, isNull);
+        expect(c.files.single.name, 'fresh.qdoc');
+        expect(c.others, isEmpty);
+        expect(c.otherFiltered, isEmpty);
+      },
+    );
+
+    test('Sheets skips fetching docs without docs grant', () async {
+      final fetched = <String>[];
+      final c = DocSheetListingController(
+        fileType: 'qsheet',
+        otherType: 'qdoc',
+        emptyFile: '{}',
+        peekListing: (_) => null,
+        hasApp: (app) => app == AppId.sheets,
+        fetchListing: (type) async {
+          fetched.add(type);
+          if (type == 'qdoc') throw const ApiException(403);
+          return [_node('ledger.qsheet')];
+        },
+        searchContent: (_) async => const [],
+        uploadBytes:
+            (dir, name, bytes, {serial, overwrite = false, keepBoth = false}) =>
+                fail('nothing is uploaded'),
+        landingFolder: () => 'home/ann',
+      );
+      addTearDown(c.dispose);
+
+      await c.refresh();
+      expect(fetched, ['qsheet']);
+      expect(c.error, isNull);
+      expect(c.files.single.name, 'ledger.qsheet');
+      expect(c.others, isEmpty);
+    });
   });
 }

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:quark/controllers/save_to_phone_controller.dart';
 import 'package:quark/models/file_node.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/slides_service.dart';
 import 'package:quark/services/takeout_import_service.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
@@ -41,10 +42,12 @@ bool canChangeFileNode(
 /// [entries] leaves out whatever does not apply to [item]: nothing that
 /// changes or shares a file inside an archive, Extract only on an archive,
 /// Convert video only on a video file, Open as presentation only on a
-/// PowerPoint file the Quark can import, Restore to this phone only on a
-/// phone backup folder and only on a phone, Navigate to folder only in search
-/// results, and no Move/Rename or Delete on the `users` or `groups` folder, a
-/// home folder, or a group's folder itself unless the viewer is an admin.
+/// PowerPoint file the Quark can import when [AppId.slides] is granted,
+/// Import into Photos only on a Google Takeout export when [AppId.photos] is
+/// granted, Restore to this phone only on a phone backup folder and only on a
+/// phone, Navigate to folder only in search results, and no Move/Rename or
+/// Delete on the `users` or `groups` folder, a home folder, or a group's
+/// folder itself unless the viewer is an admin.
 /// Version history is offered on a file or folder on the internal drive, the
 /// only place the Quark keeps versions, and only where [onVersionHistory] is
 /// set: a file's opens its versions, a folder's how long it keeps them.
@@ -153,6 +156,7 @@ class FileMenu {
       if (menuActions.contains(FileMenuAction.openAsPresentation) &&
           !inArchive &&
           !item.isDir &&
+          AppSettings.instance.hasApp(AppId.slides) &&
           SlidesService.isPowerPoint(item.name))
         entry(FileMenuAction.openAsPresentation, 'Open as presentation'),
       if (menuActions.contains(FileMenuAction.restoreToPhone) &&
@@ -164,6 +168,7 @@ class FileMenu {
       if (menuActions.contains(FileMenuAction.importGooglePhotos) &&
           !inArchive &&
           !item.isDir &&
+          AppSettings.instance.hasApp(AppId.photos) &&
           TakeoutImportService.isTakeoutExport(item.name))
         entry(FileMenuAction.importGooglePhotos, 'Import into Photos'),
       if (menuActions.contains(FileMenuAction.navigateToFolder) &&

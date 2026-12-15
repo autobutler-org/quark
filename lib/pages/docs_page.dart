@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/doc_sheet_listing_controller.dart';
@@ -34,16 +36,34 @@ class _DocsPageState extends State<DocsPage>
   );
   final _search = TextEditingController();
   late final Listenable _listing;
+  bool _hadOtherApp = false;
 
   @override
   void initState() {
-    _listing = Listenable.merge([_controller, AppSettings.instance.isAdmin]);
+    _hadOtherApp = AppSettings.instance.hasApp(AppId.sheets);
+    _listing = Listenable.merge([
+      _controller,
+      AppSettings.instance.isAdmin,
+      AppSettings.instance.apps,
+    ]);
+    AppSettings.instance.apps.addListener(_onAppsChanged);
     super.initState();
     _search.addListener(() => _controller.setQuery(_search.text));
   }
 
+  void _onAppsChanged() {
+    final hasOther = AppSettings.instance.hasApp(AppId.sheets);
+    if (hasOther && !_hadOtherApp) {
+      _hadOtherApp = true;
+      unawaited(manualRefresh());
+    } else {
+      _hadOtherApp = hasOther;
+    }
+  }
+
   @override
   void dispose() {
+    AppSettings.instance.apps.removeListener(_onAppsChanged);
     _search.dispose();
     _controller.dispose();
     super.dispose();
@@ -60,13 +80,25 @@ class _DocsPageState extends State<DocsPage>
     ),
   );
 
-  void _openSheet(FileNode node) => context.go(
-    AppRoutes.sheetFile(
-      node.apiPath,
-      serial: node.deviceSerial,
-      from: AppRoutes.docs,
-    ),
-  );
+  void _openSheet(FileNode node) {
+    if (AppSettings.instance.hasApp(AppId.sheets)) {
+      context.go(
+        AppRoutes.sheetFile(
+          node.apiPath,
+          serial: node.deviceSerial,
+          from: AppRoutes.docs,
+        ),
+      );
+    } else if (AppSettings.instance.hasApp(AppId.files)) {
+      context.go(
+        AppRoutes.viewFilePath(
+          node.apiPath,
+          serial: node.deviceSerial,
+          from: AppRoutes.docs,
+        ),
+      );
+    }
+  }
 
   Future<void> _rename(FileNode node) async {
     final renamed = await renameDocOrSheet(

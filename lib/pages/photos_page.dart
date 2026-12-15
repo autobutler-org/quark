@@ -177,6 +177,8 @@ class PhotosPageState extends State<PhotosPage>
     _tags,
     // Locations and Trips come and go with the photo map setting (#4277).
     AppSettings.instance.photoMapEnabled,
+    // Cross-app Trash button follows the files grant (#4119).
+    AppSettings.instance.apps,
     _lookBack,
   ]);
 
@@ -2057,7 +2059,8 @@ class PhotosPageState extends State<PhotosPage>
                             ? null
                             : () => context.go(AppRoutes.photoStorage),
                         onExport: _demo ? null : _exportPhotos,
-                        onTrash: _demo
+                        onTrash:
+                            _demo || !AppSettings.instance.hasApp(AppId.files)
                             ? null
                             : () => context.go(AppRoutes.trash),
                         onSlideshow: !showingDeleted && phone && canSlideshow

@@ -16,6 +16,7 @@ import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/chat_attachment_playback.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/chat_config.dart';
+import 'package:quark/utils/chat_poll_export.dart';
 import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
@@ -388,7 +389,7 @@ class _ChatPageState extends State<ChatPage>
   }
 
   Future<void> _saveAttachmentToFiles(ChatAttachmentItem item) async {
-    if (_savingAttachment) return;
+    if (_savingAttachment || !AppSettings.instance.hasApp(AppId.files)) return;
     _savingAttachment = true;
     try {
       final folder = await showChatSaveFolderPicker(context);
@@ -506,11 +507,26 @@ class _ChatPageState extends State<ChatPage>
 
   Future<void> _exportPoll(String id) async {
     final choice = await showChatPollExport(context);
-    if (choice == null) return;
+    if (choice == null || !mounted) return;
     final (format, destination) = choice;
+    if (destination == ChatPollExportDestination.quark &&
+        !AppSettings.instance.hasApp(AppId.files)) {
+      return;
+    }
     try {
       final saved = await _controller.exportPoll(id, format, destination);
-      if (saved != null && mounted) showMessage(context, 'Exported to $saved');
+      if (saved == null || !mounted) return;
+      showMessage(context, 'Exported to $saved');
+      if (destination == ChatPollExportDestination.quark &&
+          format == ChatPollExportFormat.qsheet &&
+          AppSettings.instance.hasApp(AppId.sheets)) {
+        context.go(
+          AppRoutes.sheetFile(
+            saved,
+            from: GoRouterState.of(context).uri.toString(),
+          ),
+        );
+      }
     } catch (e) {
       if (!mounted) return;
       showMessage(context, Errors.message(e, 'export the results'));
@@ -941,11 +957,13 @@ class _ChatPageState extends State<ChatPage>
         _channelPane,
         _memberPane,
         _branchPane,
+        AppSettings.instance.apps,
       ]),
       builder: (context, _) {
         final c = _controller;
         final channel = c.selectedChannel;
         final settings = AppSettings.instance;
+        final canSaveToFiles = settings.hasApp(AppId.files);
         final hostIndex = settings.activeIndex;
         final serverName = hostIndex >= 0 && hostIndex < settings.hosts.length
             ? settings.hosts[hostIndex].name
@@ -1158,10 +1176,11 @@ class _ChatPageState extends State<ChatPage>
                                           unawaited(
                                             _saveAttachmentToDevice(item),
                                           ),
-                                      onSaveAttachmentToFiles: (_, item) =>
-                                          unawaited(
-                                            _saveAttachmentToFiles(item),
-                                          ),
+                                      onSaveAttachmentToFiles: canSaveToFiles
+                                          ? (_, item) => unawaited(
+                                              _saveAttachmentToFiles(item),
+                                            )
+                                          : null,
                                       thumbnailBuilder: (context, item) {
                                         final bytes = c.thumbnailFor(item.id);
                                         if (bytes != null && bytes.isNotEmpty) {

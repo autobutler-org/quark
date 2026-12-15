@@ -4,6 +4,7 @@ import 'package:quark/controllers/photo_storage_controller.dart';
 import 'package:quark/models/paginated_photos_response.dart' as api;
 import 'package:quark/models/photo_storage_usage.dart';
 import 'package:quark/pages/photo_storage_page.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/utils/error_text.dart';
 
 import '../support/tap_target_guidelines.dart' show setViewport;
@@ -11,6 +12,8 @@ import '../support/tap_target_guidelines.dart' show setViewport;
 /// #4189: the storage view shows the totals and the biggest items, asks
 /// before deleting, and only says how much moved once it has.
 void main() {
+  tearDown(AppSettings.instance.clearApps);
+
   Future<void> pumpPage(
     WidgetTester tester, {
     Size size = const Size(390, 844),
@@ -141,4 +144,22 @@ void main() {
     );
     expect(error.data, isNot(contains('ApiException')));
   });
+
+  testWidgets(
+    'Open trash is hidden without files grant and reacts live (#4119)',
+    (tester) async {
+      AppSettings.instance.setApps([AppId.photos]);
+      await pumpPage(tester);
+
+      expect(find.byKey(const ValueKey('photo_storage_trash')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('photo_storage_duplicates')),
+        findsOneWidget,
+      );
+
+      AppSettings.instance.setApps([AppId.photos, AppId.files]);
+      await tester.pump();
+      expect(find.byKey(const ValueKey('photo_storage_trash')), findsOneWidget);
+    },
+  );
 }

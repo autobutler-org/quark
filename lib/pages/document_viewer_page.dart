@@ -2,6 +2,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/document_viewer_controller.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/utils/document_viewer_files.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
@@ -19,12 +20,13 @@ import 'package:url_launcher/url_launcher.dart';
 /// `.docm`, `.odt` or `.rtf` file with its headings, lists, tables and
 /// pictures, as the Quark read it.
 ///
-/// "Open as Quark doc" writes the document as a `.qdoc` beside it and opens
-/// that in the editor; the original is never changed. When that `.qdoc` is
-/// already there the reader chooses between it and a fresh copy, and when the
-/// copy could not hold everything they are told what was left out first.
-/// Download saves the original. A link opens in the browser or mail app, and
-/// only an `http`, `https` or `mailto` one.
+/// "Open as Quark doc" (shown when the account holds [AppId.docs], #4119)
+/// writes the document as a `.qdoc` beside it and opens that in the editor;
+/// the original is never changed. When that `.qdoc` is already there the
+/// reader chooses between it and a fresh copy, and when the copy could not
+/// hold everything they are told what was left out first. Download saves the
+/// original. A link opens in the browser or mail app, and only an `http`,
+/// `https` or `mailto` one.
 ///
 /// Keys: `document_viewer_open_as_doc` and `document_viewer_download`.
 class DocumentViewerPage extends StatefulWidget {
@@ -146,18 +148,19 @@ class _DocumentViewerPageState extends State<DocumentViewerPage> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: _controller,
+      listenable: Listenable.merge([_controller, AppSettings.instance.apps]),
       builder: (context, _) => FileRouteChrome(
         filePath: widget.filePath,
         deviceSerial: widget.deviceSerial,
         actions: [
-          QuarkBarChip(
-            key: const ValueKey('document_viewer_open_as_doc'),
-            icon: QuarkIcons.edit_document,
-            label: 'Open as Quark doc',
-            tooltip: 'Open as Quark doc',
-            onPressed: _controller.canConvert ? _convert : null,
-          ),
+          if (AppSettings.instance.hasApp(AppId.docs))
+            QuarkBarChip(
+              key: const ValueKey('document_viewer_open_as_doc'),
+              icon: QuarkIcons.edit_document,
+              label: 'Open as Quark doc',
+              tooltip: 'Open as Quark doc',
+              onPressed: _controller.canConvert ? _convert : null,
+            ),
           QuarkBarIconButton(
             key: const ValueKey('document_viewer_download'),
             icon: QuarkIcons.download_outlined,

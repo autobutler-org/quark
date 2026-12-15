@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/document_viewer_controller.dart';
 import 'package:quark/pages/document_viewer_page.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/document_viewer/document_convert_conflict_dialog.dart';
@@ -20,6 +21,8 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  tearDown(AppSettings.instance.clearApps);
 
   final sample = QuarkDocument.parse(
     '{"type":"meta","version":1,"format":"docx","title":"CV"}\n'
@@ -294,4 +297,22 @@ void main() {
     expect(find.textContaining('boom'), findsNothing);
     expect(location(router), '/document/papers/cv.docx');
   });
+
+  testWidgets(
+    'Open as Quark doc is hidden without docs grant and follows live grant changes (#4119)',
+    (tester) async {
+      AppSettings.instance.setApps([AppId.files]);
+      await pumpViewer(tester);
+
+      expect(openAsDoc, findsNothing);
+      expect(
+        find.byKey(const ValueKey('document_viewer_download')),
+        findsOneWidget,
+      );
+
+      AppSettings.instance.setApps([AppId.files, AppId.docs]);
+      await tester.pumpAndSettle();
+      expect(openAsDoc, findsOneWidget);
+    },
+  );
 }

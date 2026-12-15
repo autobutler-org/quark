@@ -13,8 +13,10 @@ import 'package:quark/models/chat_message.dart';
 import 'package:quark/models/chat_poll.dart';
 import 'package:quark/pages/chat_page.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/utils/chat_config.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/widgets/chat/show_chat_save_folder.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 import '../support/fake_chat.dart';
@@ -33,7 +35,10 @@ void main() {
     FakeChat? chat,
   }) async {
     ChatController.clearSessionDrafts();
-    addTearDown(ChatController.clearSessionDrafts);
+    addTearDown(() {
+      ChatController.clearSessionDrafts();
+      AppSettings.instance.clearApps();
+    });
     setViewport(tester, size);
     final fake = chat ?? FakeChat();
     // The app's two chat routes, sharing one page as lib/router.dart's do.
@@ -51,6 +56,12 @@ void main() {
       routes: [
         GoRoute(path: AppRoutes.chat, pageBuilder: page),
         GoRoute(path: '${AppRoutes.chat}/:channelId', pageBuilder: page),
+        GoRoute(
+          path: '${AppRoutes.sheets}/:path(.*)',
+          builder: (_, state) => Scaffold(
+            body: Text('sheet editor ${state.pathParameters['path']}'),
+          ),
+        ),
       ],
     );
     addTearDown(r.dispose);
@@ -1942,7 +1953,7 @@ void main() {
           ),
         ),
       ];
-      await pumpChat(tester, size, chat: chat);
+      final (r, _) = await pumpChat(tester, size, chat: chat);
 
       await tester.tap(find.byKey(const ValueKey('poll_export_5')));
       await tester.pumpAndSettle();
@@ -1958,6 +1969,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(chat.calls.last, endsWith('Lunch.qsheet keepBoth=true'));
+      expect(at(r), '/sheets/Lunch.qsheet?from=/chat/1');
+      expect(find.text('sheet editor Lunch.qsheet'), findsOneWidget);
       expect(find.textContaining('Exported to '), findsOneWidget);
     });
   }
@@ -2325,6 +2338,210 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+  });
+
+  group('cross-app grant gating (#4119)', () {
+    ChatTimelineMessage attachmentEntry() => ChatTimelineMessage(
+      message: ChatMessage(
+        id: 20,
+        channelId: 1,
+        authorId: 8,
+        keyVersion: 1,
+        ciphertext: null,
+        createdAt: DateTime.utc(2026, 9, 25, 10),
+      ),
+      state: ChatMessageState.ready,
+      attachments: [
+        ChatOpenAttachment(
+          id: 'att1',
+          name: 'notes.pdf',
+          mime: 'application/pdf',
+          size: 512,
+          key: Uint8List(32),
+          nonce: Uint8List(16),
+        ),
+      ],
+    );
+
+    ChatTimelineMessage pollEntry() => ChatTimelineMessage(
+      message: ChatMessage(
+        id: 21,
+        channelId: 1,
+        authorId: 8,
+        keyVersion: 1,
+        ciphertext: null,
+        createdAt: DateTime.utc(2026, 9, 25, 10),
+        poll: const ChatPoll(),
+      ),
+      state: ChatMessageState.ready,
+      question: const ChatPollQuestion(
+        prompt: 'Lunch?',
+        options: ['Soup', 'Salad'],
+      ),
+    );
+
+    testWidgets(
+      'hides Save to my files on attachments without files grant while keeping Save to device, and reacts live',
+      (tester) async {
+        final chat = FakeChat();
+        chat.entries[1] = [attachmentEntry()];
+        AppSettings.instance.setApps([AppId.chat]);
+
+        await pumpChat(tester, wide, chat: chat);
+
+        expect(
+          find.byKey(const ValueKey('chat_attachment_save_device_att1')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('chat_attachment_save_files_att1')),
+          findsNothing,
+        );
+
+        AppSettings.instance.setApps([AppId.chat, AppId.files]);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('chat_attachment_save_device_att1')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('chat_attachment_save_files_att1')),
+          findsOneWidget,
+        );
+
+        AppSettings.instance.setApps([AppId.chat]);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('chat_attachment_save_files_att1')),
+          findsNothing,
+        );
+      },
+    );
+
+    testWidgets(
+      'showChatSaveFolderPicker returns null without listing files when files is not granted',
+      (tester) async {
+        AppSettings.instance.setApps([AppId.chat]);
+        addTearDown(AppSettings.instance.clearApps);
+        var listed = false;
+        late BuildContext captured;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (context) {
+                captured = context;
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        );
+
+        final picked = await showChatSaveFolderPicker(
+          captured,
+          listFiles: (_) async {
+            listed = true;
+            return const [];
+          },
+        );
+        expect(picked, isNull);
+        expect(listed, isFalse);
+      },
+    );
+
+    testWidgets(
+      'poll export hides Save to Quark without files grant and keeps Download',
+      (tester) async {
+        final chat = FakeChat();
+        chat.entries[1] = [pollEntry()];
+        AppSettings.instance.setApps([AppId.chat, AppId.sheets]);
+
+        await pumpChat(tester, wide, chat: chat);
+
+        await tester.tap(find.byKey(const ValueKey('poll_export_21')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('poll_export_dialog_quark')),
+          findsNothing,
+        );
+        expect(
+          find.text('A copy saved to your Quark is not end-to-end encrypted.'),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('poll_export_dialog_download')),
+          findsOneWidget,
+        );
+
+        await tester.tap(
+          find.byKey(const ValueKey('poll_export_dialog_download')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(chat.calls, contains('download Lunch.csv'));
+        expect(find.textContaining('Exported to Lunch.csv'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'poll Save to Quark as Sheet saves without opening Sheets when sheets is not granted',
+      (tester) async {
+        final chat = FakeChat();
+        chat.entries[1] = [pollEntry()];
+        AppSettings.instance.setApps([AppId.chat, AppId.files]);
+
+        final (r, _) = await pumpChat(tester, wide, chat: chat);
+
+        await tester.tap(find.byKey(const ValueKey('poll_export_21')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('poll_export_dialog_quark')),
+          findsOneWidget,
+        );
+
+        await tester.tap(
+          find.byKey(const ValueKey('poll_export_dialog_format_qsheet')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('poll_export_dialog_quark')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(chat.calls.last, endsWith('Lunch.qsheet keepBoth=true'));
+        expect(at(r), '/chat/1');
+        expect(find.text('sheet editor Lunch.qsheet'), findsNothing);
+        expect(find.textContaining('Exported to '), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'poll Save to Quark as Sheet opens Sheets when both files and sheets are granted',
+      (tester) async {
+        final chat = FakeChat();
+        chat.entries[1] = [pollEntry()];
+        AppSettings.instance.setApps([AppId.chat, AppId.files, AppId.sheets]);
+
+        final (r, _) = await pumpChat(tester, wide, chat: chat);
+
+        await tester.tap(find.byKey(const ValueKey('poll_export_21')));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('poll_export_dialog_format_qsheet')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('poll_export_dialog_quark')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(at(r), '/sheets/Lunch.qsheet?from=/chat/1');
+        expect(find.text('sheet editor Lunch.qsheet'), findsOneWidget);
+      },
+    );
   });
 }
 

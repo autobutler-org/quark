@@ -137,45 +137,55 @@ class _SlidesPageState extends State<SlidesPage>
 
   @override
   Widget build(BuildContext context) {
-    return FileLibraryPage(
-      title: 'Slides',
-      icon: QuarkIcons.slideshow_outlined,
-      drawerSection: QuarkDrawerSection.slides,
-      keyPrefix: 'slides',
-      createLabel: 'New presentation',
-      createTooltip: 'New presentation',
-      onCreate: _create,
-      onPhoneCreate: () => showSlidesCreateSheet(
-        context,
-        onNew: _create,
-        onImportFromQuark: _importFromQuark,
-        onImportFromDevice: _importFromDevice,
-      ),
-      searchController: _search,
-      searchHint: 'Search presentations…',
-      onRefresh: manualRefresh,
-      isRefreshing: isRefreshing,
-      bottom: SlidesImportBarBottom(
-        onImportFromQuark: _importFromQuark,
-        onImportFromDevice: _importFromDevice,
-      ),
-      child: ListenableBuilder(
-        listenable: _listing,
-        builder: (context, _) => SlidesBody(
-          loading: isInitialLoad && _controller.files.isEmpty,
-          error: _controller.error,
-          files: _controller.filtered,
-          contentResults: _controller.contentResults,
-          contentSearching: _controller.contentSearching,
-          searchQuery: _controller.query,
-          onRetry: manualRefresh,
-          onCreateNew: _create,
-          onOpen: _open,
-          onRename: _rename,
-          onShare: _share,
-          onDelete: _delete,
-        ),
-      ),
+    return ListenableBuilder(
+      listenable: AppSettings.instance.apps,
+      builder: (context, _) {
+        final canUseFiles = AppSettings.instance.hasApp(AppId.files);
+        return FileLibraryPage(
+          title: 'Slides',
+          icon: QuarkIcons.slideshow_outlined,
+          drawerSection: QuarkDrawerSection.slides,
+          keyPrefix: 'slides',
+          createLabel: 'New presentation',
+          createTooltip: 'New presentation',
+          onCreate: _create,
+          onPhoneCreate: canUseFiles
+              ? () => showSlidesCreateSheet(
+                  context,
+                  onNew: _create,
+                  onImportFromQuark: _importFromQuark,
+                  onImportFromDevice: _importFromDevice,
+                )
+              : null,
+          searchController: _search,
+          searchHint: 'Search presentations…',
+          onRefresh: manualRefresh,
+          isRefreshing: isRefreshing,
+          bottom: canUseFiles
+              ? SlidesImportBarBottom(
+                  onImportFromQuark: _importFromQuark,
+                  onImportFromDevice: _importFromDevice,
+                )
+              : null,
+          child: ListenableBuilder(
+            listenable: _listing,
+            builder: (context, _) => SlidesBody(
+              loading: isInitialLoad && _controller.files.isEmpty,
+              error: _controller.error,
+              files: _controller.filtered,
+              contentResults: _controller.contentResults,
+              contentSearching: _controller.contentSearching,
+              searchQuery: _controller.query,
+              onRetry: manualRefresh,
+              onCreateNew: _create,
+              onOpen: _open,
+              onRename: _rename,
+              onShare: _share,
+              onDelete: _delete,
+            ),
+          ),
+        );
+      },
     );
   }
 }

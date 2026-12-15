@@ -636,6 +636,7 @@ class _FakeQuark {
 void main() {
   setUp(() {
     PhotoBytesCache.instance.clear();
+    AppSettings.instance.clearApps();
     // AppSettings is a singleton; a sort choice from one test must not leak
     // into the next controller's initial state (#2509).
     AppSettings.instance.photoSortField.value = PhotoSortField.added;
@@ -646,6 +647,8 @@ void main() {
     AppSettings.instance.photoStackPicks.value = const {};
     AppSettings.instance.customOrderAlbums.value = const {};
   });
+
+  tearDown(AppSettings.instance.clearApps);
 
   group('album cover and custom order (#4194)', () {
     List<String> ids(PhotosController c) => [for (final p in c.photos) p.id];
@@ -1577,6 +1580,16 @@ void main() {
 
       await controller.downloadPhoto('sd1:camera/1.jpg');
 
+      expect(quark.calls, ['save(camera/1.jpg, sd1, 1.jpg)']);
+    });
+
+    test('downloads photo without files grant (#4119)', () async {
+      AppSettings.instance.setApps([AppId.photos]);
+      final (quark, controller) = await loaded();
+
+      final result = await controller.downloadPhoto('sd1:camera/1.jpg');
+
+      expect(result, (name: '1.jpg', locationKept: false));
       expect(quark.calls, ['save(camera/1.jpg, sd1, 1.jpg)']);
     });
 
