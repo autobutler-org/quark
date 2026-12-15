@@ -11,6 +11,7 @@ class UserAccount {
     this.shortRecoveryPhrase = false,
     this.apps = GrantableApp.allIds,
     this.landingApp,
+    this.pinnedApps = const [],
   });
 
   /// [status] of an account someone requested and no admin has approved.
@@ -44,12 +45,19 @@ class UserAccount {
   /// Chosen opening app id (#4120), or null for automatic.
   final String? landingApp;
 
+  /// Ordered grantable app ids pinned to the top of the drawer (#4662).
+  final List<String> pinnedApps;
+
   factory UserAccount.fromJson(Map<String, dynamic> json) {
     final rawApps = json['apps'];
     final apps = rawApps is List
         ? List<String>.unmodifiable(rawApps.whereType<String>())
         : GrantableApp.allIds;
     final rawLandingApp = json['landingApp'];
+    final rawPinnedApps = json['pinnedApps'];
+    final pinnedApps = rawPinnedApps is List
+        ? List<String>.unmodifiable(rawPinnedApps.whereType<String>())
+        : const <String>[];
     return UserAccount(
       id: (json['id'] as num?)?.toInt() ?? 0,
       username: json['username'] as String? ?? '',
@@ -61,6 +69,7 @@ class UserAccount {
       landingApp: rawLandingApp is String && rawLandingApp.isNotEmpty
           ? rawLandingApp
           : null,
+      pinnedApps: pinnedApps,
     );
   }
 }

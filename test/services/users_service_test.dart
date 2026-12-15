@@ -613,4 +613,63 @@ void main() {
       },
     );
   });
+
+  group('pinnedApps (#4662)', () {
+    tearDown(() => AppSettings.instance.clearPinnedApps());
+
+    test('parses pinnedApps from list and defaults omitted to empty', () async {
+      answer(200, [
+        {
+          'id': 1,
+          'username': 'ada',
+          'isAdmin': true,
+          'status': 'active',
+          'pinnedApps': ['photos', 'chat'],
+        },
+        {'id': 2, 'username': 'bob', 'isAdmin': false, 'status': 'active'},
+      ]);
+
+      final users = await UsersService.list();
+      expect(users.first.pinnedApps, ['photos', 'chat']);
+      expect(users.last.pinnedApps, isEmpty);
+    });
+
+    test(
+      'setMyPinnedApps sends PUT, updates AppSettings, and surfaces 400',
+      () async {
+        answer(200, {
+          'pinnedApps': ['photos', 'chat'],
+        });
+        expect(await UsersService.setMyPinnedApps(const ['photos', 'chat']), [
+          'photos',
+          'chat',
+        ]);
+        expect(requests.single.method, 'PUT');
+        expect(requests.single.url.path, '/api/v0/users/me/landing-app');
+        expect(jsonDecode(requests.single.body), {
+          'pinnedApps': ['photos', 'chat'],
+        });
+        expect(AppSettings.instance.pinnedApps.value, ['photos', 'chat']);
+
+        requests.clear();
+        answer(200, {'pinnedApps': <String>[]});
+        expect(await UsersService.setMyPinnedApps(const []), isEmpty);
+        expect(jsonDecode(requests.single.body), {'pinnedApps': <String>[]});
+        expect(AppSettings.instance.pinnedApps.value, isEmpty);
+
+        requests.clear();
+        answer(400, {'error': 'app is not enabled on your account'});
+        await expectLater(
+          UsersService.setMyPinnedApps(const ['vault']),
+          throwsA(
+            isA<MessageException>().having(
+              (e) => e.message,
+              'message',
+              'app is not enabled on your account',
+            ),
+          ),
+        );
+      },
+    );
+  });
 }

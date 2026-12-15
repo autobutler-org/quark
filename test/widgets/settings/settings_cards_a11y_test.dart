@@ -5,6 +5,7 @@ import 'package:quark/services/remote_access_service.dart';
 import 'package:quark/widgets/settings/connected_devices_card.dart';
 import 'package:quark/widgets/settings/delete_account_dialog.dart';
 import 'package:quark/widgets/settings/help_support_card.dart';
+import 'package:quark/widgets/settings/pinned_apps_setting.dart';
 import 'package:quark/widgets/settings/remote_access_card.dart';
 import 'package:quark/widgets/settings/reset_quark_dialog.dart';
 import 'package:quark/widgets/settings/sbom_expansion_tile.dart';
@@ -103,6 +104,21 @@ void main() {
       error: null,
       onPick: () {},
       onRemove: () {},
+    ),
+    'pinned apps': PinnedAppsSetting(
+      availableApps: const {
+        GrantableApp.files,
+        GrantableApp.photos,
+        GrantableApp.calendar,
+        GrantableApp.chat,
+      },
+      pinnedApps: const [
+        GrantableApp.photos,
+        GrantableApp.calendar,
+        GrantableApp.chat,
+      ],
+      landingApp: GrantableApp.files,
+      onChanged: (_) {},
     ),
     'help and support': const HelpSupportCard(),
     'software list': const SbomExpansionTile(

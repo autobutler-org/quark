@@ -1,12 +1,17 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:quark/models/feature_flag.dart';
 import 'package:quark/pages/account_and_data_page.dart';
 import 'package:quark/pages/settings_page.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/authenticated_service.dart';
+import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 import '../support/text_scale.dart';
@@ -30,6 +35,10 @@ void main() {
     await settings.setSessionToken(null);
     settings.isAdmin.value = false;
     settings.featureFlags.value = const [];
+    settings.clearApps();
+    settings.clearLandingApp();
+    settings.clearPinnedApps();
+    await settings.setDrawerMoreAppsExpanded(false);
   }
 
   setUp(() async {
@@ -102,4 +111,86 @@ void main() {
     await pumpPage(tester, const AccountAndDataPage());
     await expectWholePageAccessible(tester);
   });
+
+  testWidgets(
+    'Account tab persists pinned apps on 200 and rolls back with error on failure',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 1200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final requests = <http.Request>[];
+      var shouldFail = false;
+      sharedHttpClientFactory = () => MockClient((request) async {
+        requests.add(request);
+        if (request.url.path == '/api/v0/users/me/landing-app') {
+          if (shouldFail) {
+            return http.Response(
+              jsonEncode({'error': 'app is not enabled on your account'}),
+              400,
+            );
+          }
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          return http.Response(
+            jsonEncode({'pinnedApps': body['pinnedApps']}),
+            200,
+          );
+        }
+        if (request.url.path == '/api/v0/auth/sessions') {
+          return http.Response('[]', 200);
+        }
+        return http.Response('{"packages":[]}', 200);
+      });
+      resetSharedHttpClient();
+      addTearDown(() {
+        resetSharedHttpClient();
+        sharedHttpClientFactory = buildLocalTrustHttpClient;
+      });
+
+      settings.setApps([AppId.files, AppId.photos, AppId.chat]);
+      await settings.setPinnedApps(const []);
+
+      await pumpPage(
+        tester,
+        SettingsPage(tab: SettingsTab.account, onTabSelected: (_) {}),
+      );
+
+      final photosSwitch = find.byKey(
+        const ValueKey('settings_pinned_apps_photos'),
+      );
+      await tester.ensureVisible(photosSwitch);
+      await tester.pump();
+      await tester.tap(photosSwitch);
+      await tester.pumpAndSettle();
+
+      final saveCalls = requests
+          .where((r) => r.url.path == '/api/v0/users/me/landing-app')
+          .toList();
+      expect(saveCalls, hasLength(1));
+      expect(jsonDecode(saveCalls.single.body), {
+        'pinnedApps': ['photos'],
+      });
+      expect(settings.pinnedApps.value, ['photos']);
+
+      shouldFail = true;
+      final chatSwitch = find.byKey(
+        const ValueKey('settings_pinned_apps_chat'),
+      );
+      await tester.ensureVisible(chatSwitch);
+      await tester.pump();
+      await tester.tap(chatSwitch);
+      await tester.pumpAndSettle();
+
+      expect(settings.pinnedApps.value, ['photos']);
+      expect(
+        find.text(
+          Errors.message(
+            const MessageException('app is not enabled on your account'),
+            'save your pinned apps',
+          ),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
 }

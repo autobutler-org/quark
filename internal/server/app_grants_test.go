@@ -443,6 +443,12 @@ func TestAppGrants_AdminEditorAndNonAppRoutes(t *testing.T) {
 	if w := h.doJSON(http.MethodPut, "/api/v0/users/me/landing-app", empty.token, map[string]any{"landingApp": authutil.AppFiles}); w.Code != http.StatusBadRequest {
 		t.Errorf("empty-grant landing-app files = %d, want 400; body = %s", w.Code, w.Body.String())
 	}
+	if w := h.doJSON(http.MethodPut, "/api/v0/users/me/landing-app", empty.token, map[string]any{"pinnedApps": []string{}}); w.Code != http.StatusOK {
+		t.Errorf("empty-grant pinnedApps clear = %d, want 200; body = %s", w.Code, w.Body.String())
+	}
+	if w := h.doJSON(http.MethodPut, "/api/v0/users/me/landing-app", empty.token, map[string]any{"pinnedApps": []string{authutil.AppFiles}}); w.Code != http.StatusBadRequest {
+		t.Errorf("empty-grant pinnedApps files = %d, want 400; body = %s", w.Code, w.Body.String())
+	}
 }
 
 func TestAppGrants_MultiAppObjects(t *testing.T) {

@@ -54,11 +54,13 @@ void main() {
     settings.isAdmin.value = false;
     settings.clearApps();
     settings.clearLandingApp();
+    settings.clearPinnedApps();
   });
 
   tearDown(() {
     settings.clearApps();
     settings.clearLandingApp();
+    settings.clearPinnedApps();
     authHttpClientFactory = () => sharedHttpClient;
   });
 
@@ -210,6 +212,53 @@ void main() {
       await settings.setSessionToken(null);
       await AuthService.refreshAccount();
       expect(settings.landingApp.value, isNull);
+    },
+  );
+
+  test(
+    'parses pinnedApps from /auth/status, persists per account, and clears in memory on sign-out (#4662)',
+    () async {
+      await settings.setSessionToken('token');
+      serve(
+        '{"setup":true,"username":"ada","apps":["files","photos","calendar","chat"],'
+        '"pinnedApps":["photos","calendar","chat"]}',
+      );
+
+      final status = await AuthService.checkStatus();
+      expect(status.pinnedAppsProvided, isTrue);
+      expect(status.pinnedApps, ['photos', 'calendar', 'chat']);
+
+      await AuthService.refreshAccount();
+      expect(settings.pinnedApps.value, ['photos', 'calendar', 'chat']);
+
+      // Cached value restores across settings reload for the signed-in session.
+      await settings.load();
+      expect(settings.pinnedApps.value, ['photos', 'calendar', 'chat']);
+
+      // Updating to empty clears pinnedApps.
+      serve(
+        '{"setup":true,"username":"ada","apps":["files","photos","calendar","chat"],'
+        '"pinnedApps":[]}',
+      );
+      await AuthService.refreshAccount();
+      expect(settings.pinnedApps.value, isEmpty);
+
+      // Omitted pinnedApps sets pinnedAppsProvided false.
+      serve('{"setup":true}');
+      final omitted = await AuthService.checkStatus();
+      expect(omitted.pinnedAppsProvided, isFalse);
+      expect(omitted.pinnedApps, isEmpty);
+
+      // Sign-out clears in memory without losing per-account storage.
+      serve(
+        '{"setup":true,"username":"ada","apps":["files","photos"],'
+        '"pinnedApps":["photos"]}',
+      );
+      await AuthService.refreshAccount();
+      expect(settings.pinnedApps.value, ['photos']);
+      await settings.setSessionToken(null);
+      await AuthService.refreshAccount();
+      expect(settings.pinnedApps.value, isEmpty);
     },
   );
 }

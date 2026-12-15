@@ -483,3 +483,166 @@ func TestLandingApp_CreateApproveAndSetApps(t *testing.T) {
 		t.Errorf("listed req-ok landingApp = %v, want vault", byName["req-ok"]["landingApp"])
 	}
 }
+
+func TestPinnedApps_CreateApproveAndSetApps(t *testing.T) {
+	h := newAdminHarness(t)
+	ctx := context.Background()
+	key := dbtest.AuthKey("initial-password")
+
+	// Create with ordered pinnedApps returns deduplicated pin order and persists it.
+	w := h.postJSON("/api/v0/admin/users", map[string]any{
+		"username":   "pinner",
+		"authKey":    key,
+		"apps":       []string{"files", "photos", "chat"},
+		"pinnedApps": []string{"chat", "photos", "chat"},
+	})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create pinner = %d: %s", w.Code, w.Body.String())
+	}
+	var created struct {
+		PinnedApps []string `json:"pinnedApps"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(created.PinnedApps, []string{"chat", "photos"}) {
+		t.Errorf("created.PinnedApps = %v, want [chat photos]", created.PinnedApps)
+	}
+
+	// Create with pinnedApps outside granted apps returns 400 and creates nothing.
+	h.drainEvents()
+	w = h.postJSON("/api/v0/admin/users", map[string]any{
+		"username":   "bad-pinner",
+		"authKey":    key,
+		"apps":       []string{"files"},
+		"pinnedApps": []string{"vault"},
+	})
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("create disallowed pinnedApps = %d: %s", w.Code, w.Body.String())
+	}
+	if _, err := h.database.Queries.GetUserByUsername(ctx, "bad-pinner"); err == nil {
+		t.Error("refused create inserted user row")
+	}
+	if n := h.drainEvents(); n != 0 {
+		t.Errorf("refused create emitted %d events", n)
+	}
+
+	// Approve pending requests with valid and disallowed pinnedApps.
+	for _, name := range []string{"pin-ok", "pin-bad"} {
+		h.addUser(t, name, authutil.StatusPending, false)
+	}
+	if w := h.putJSON("/api/v0/admin/approve/pin-ok", map[string]any{
+		"apps":       []string{"chat", "vault"},
+		"pinnedApps": []string{"vault", "chat"},
+	}); w.Code != http.StatusOK {
+		t.Fatalf("approve pin-ok = %d: %s", w.Code, w.Body.String())
+	}
+	pinOkRow, err := h.database.Queries.GetUserByUsername(ctx, "pin-ok")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pinOkRow.PinnedApps != `["vault","chat"]` {
+		t.Errorf("pin-ok PinnedApps = %q, want [vault,chat]", pinOkRow.PinnedApps)
+	}
+
+	h.drainEvents()
+	if w := h.putJSON("/api/v0/admin/approve/pin-bad", map[string]any{
+		"apps":       []string{"chat"},
+		"pinnedApps": []string{"photos"},
+	}); w.Code != http.StatusBadRequest {
+		t.Fatalf("approve pin-bad = %d: %s", w.Code, w.Body.String())
+	}
+	if n := h.drainEvents(); n != 0 {
+		t.Errorf("refused approve emitted %d events", n)
+	}
+
+	// PUT /admin/users/:username/apps tri-state behavior for pinnedApps:
+	// 1. Omitting pinnedApps preserves stored pins across revoke and re-grant.
+	w = h.putJSON("/api/v0/admin/users/pinner/apps", map[string]any{
+		"apps": []string{"files"},
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("revoke while omitting pinnedApps = %d: %s", w.Code, w.Body.String())
+	}
+	var setResp struct {
+		Apps       []string `json:"apps"`
+		PinnedApps []string `json:"pinnedApps"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &setResp); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(setResp.PinnedApps, []string{"chat", "photos"}) {
+		t.Errorf("omitted pinnedApps after revoke = %v, want [chat photos]", setResp.PinnedApps)
+	}
+
+	// 2. Explicit pinnedApps updates atomically.
+	w = h.putJSON("/api/v0/admin/users/pinner/apps", map[string]any{
+		"apps":       []string{"files", "vault"},
+		"pinnedApps": []string{"vault", "files"},
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("explicit pinnedApps update = %d: %s", w.Code, w.Body.String())
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &setResp); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(setResp.PinnedApps, []string{"vault", "files"}) {
+		t.Errorf("explicit pinnedApps = %v, want [vault files]", setResp.PinnedApps)
+	}
+
+	// 3. Explicit pinnedApps outside new apps returns 400 and changes nothing.
+	h.drainEvents()
+	w = h.putJSON("/api/v0/admin/users/pinner/apps", map[string]any{
+		"apps":       []string{"files"},
+		"pinnedApps": []string{"vault"},
+	})
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("explicit disallowed pinnedApps = %d: %s", w.Code, w.Body.String())
+	}
+	if n := h.drainEvents(); n != 0 {
+		t.Errorf("refused setApps emitted %d events", n)
+	}
+	pinnerRow, err := h.database.Queries.GetUserByUsername(ctx, "pinner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pinnerRow.PinnedApps != `["vault","files"]` {
+		t.Errorf("pinner PinnedApps after 400 = %q, want [vault,files]", pinnerRow.PinnedApps)
+	}
+
+	// 4. Explicit null clears pinnedApps to empty JSON array.
+	w = h.putJSON("/api/v0/admin/users/pinner/apps", map[string]any{
+		"apps":       []string{"files"},
+		"pinnedApps": nil,
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("explicit null pinnedApps = %d: %s", w.Code, w.Body.String())
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &setResp); err != nil {
+		t.Fatal(err)
+	}
+	if setResp.PinnedApps == nil || len(setResp.PinnedApps) != 0 {
+		t.Errorf("explicit null pinnedApps = %#v, want non-nil empty slice", setResp.PinnedApps)
+	}
+
+	// GET /admin/users reports pinnedApps as a JSON array on every account.
+	listW := h.do(http.MethodGet, "/api/v0/admin/users")
+	if listW.Code != http.StatusOK {
+		t.Fatalf("list users = %d: %s", listW.Code, listW.Body.String())
+	}
+	var listed []map[string]any
+	if err := json.Unmarshal(listW.Body.Bytes(), &listed); err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]map[string]any{}
+	for _, u := range listed {
+		name, _ := u["username"].(string)
+		byName[name] = u
+	}
+	if got, ok := byName["pin-ok"]["pinnedApps"].([]any); !ok || len(got) != 2 || got[0] != "vault" || got[1] != "chat" {
+		t.Errorf("listed pin-ok pinnedApps = %#v, want [vault chat]", byName["pin-ok"]["pinnedApps"])
+	}
+	if got, ok := byName["pinner"]["pinnedApps"].([]any); !ok || len(got) != 0 {
+		t.Errorf("listed pinner pinnedApps = %#v, want []", byName["pinner"]["pinnedApps"])
+	}
+}

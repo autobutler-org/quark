@@ -368,6 +368,7 @@ export 'src/settings/download_privacy_setting.dart';
 export 'src/settings/look_back_setting.dart';
 export 'src/settings/feature_flag_tile.dart';
 export 'src/settings/photo_map_setting.dart';
+export 'src/settings/pinned_apps_picker.dart';
 export 'src/settings/quark_theme_color_picker.dart';
 export 'src/settings/record_list_card.dart';
 export 'src/settings/remote_access_diagnostics_panel.dart';

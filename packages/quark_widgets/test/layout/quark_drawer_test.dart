@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
+import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -875,6 +876,229 @@ void main() {
       expect(tester.getRect(last).bottom, lessThanOrEqualTo(size.height));
     }
     await expectTapTargetGuidelines(tester);
+  });
+
+  group('Pinning (#4662)', () {
+    testBothViewports('pinning and unpinning via the row menu calls back', (
+      tester,
+      size,
+    ) async {
+      final changes = <(QuarkDrawerSection, bool)>[];
+      await pumpAt(
+        tester,
+        QuarkDrawer(
+          activeSection: QuarkDrawerSection.files,
+          apps: const [QuarkDrawerSection.files, QuarkDrawerSection.photos],
+          moreApps: const [QuarkDrawerSection.chat],
+          moreAppsExpanded: true,
+          onMoreAppsChanged: (_) {},
+          pinnedApps: const {QuarkDrawerSection.photos},
+          pinnableApps: const {
+            QuarkDrawerSection.files,
+            QuarkDrawerSection.photos,
+            QuarkDrawerSection.chat,
+          },
+          onPinChanged: (section, pin) => changes.add((section, pin)),
+          onSelect: (_) {},
+        ),
+        size: size,
+      );
+
+      // Pinned row offers "Remove from the top".
+      await tester.tap(find.byKey(const ValueKey('drawer_menu_photos')));
+      await tester.pumpAndSettle();
+      expect(find.text(QuarkDrawer.unpinLabel), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('drawer_unpin_photos')));
+      await tester.pumpAndSettle();
+
+      // Unpinned row under More apps offers "Put first in the menu".
+      await tester.tap(find.byKey(const ValueKey('drawer_menu_chat')));
+      await tester.pumpAndSettle();
+      expect(find.text(QuarkDrawer.pinLabel), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('drawer_pin_chat')));
+      await tester.pumpAndSettle();
+
+      expect(changes, [
+        (QuarkDrawerSection.photos, false),
+        (QuarkDrawerSection.chat, true),
+      ]);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('long-press and right-click open the pin menu', (tester) async {
+      final changes = <(QuarkDrawerSection, bool)>[];
+      await pumpAt(
+        tester,
+        QuarkDrawer(
+          activeSection: QuarkDrawerSection.files,
+          apps: const [QuarkDrawerSection.files, QuarkDrawerSection.photos],
+          pinnableApps: const {
+            QuarkDrawerSection.files,
+            QuarkDrawerSection.photos,
+          },
+          onPinChanged: (section, pin) => changes.add((section, pin)),
+          onSelect: (_) {},
+        ),
+      );
+
+      await tester.longPress(find.byKey(const ValueKey('drawer_photos')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('drawer_pin_photos')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey('drawer_photos')),
+        buttons: kSecondaryButton,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('drawer_pin_photos')));
+      await tester.pumpAndSettle();
+
+      expect(changes, [
+        (QuarkDrawerSection.photos, true),
+        (QuarkDrawerSection.photos, true),
+      ]);
+    });
+
+    testWidgets(
+      'non-pinnable and manage rows omit menus and ignore long-press',
+      (tester) async {
+        await pumpAt(
+          tester,
+          QuarkDrawer(
+            activeSection: QuarkDrawerSection.files,
+            apps: const [QuarkDrawerSection.files, QuarkDrawerSection.music],
+            manage: const [
+              QuarkDrawerSection.admin,
+              QuarkDrawerSection.settings,
+            ],
+            pinnableApps: const {QuarkDrawerSection.files},
+            onPinChanged: (_, _) => fail('non-pinnable row should not pin'),
+            onSelect: (_) {},
+          ),
+        );
+
+        expect(find.byKey(const ValueKey('drawer_menu_files')), findsOneWidget);
+        expect(find.byKey(const ValueKey('drawer_menu_music')), findsNothing);
+        expect(find.byKey(const ValueKey('drawer_menu_admin')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('drawer_menu_settings')),
+          findsNothing,
+        );
+
+        await tester.longPress(find.byKey(const ValueKey('drawer_music')));
+        await tester.pumpAndSettle();
+        expect(find.text(QuarkDrawer.pinLabel), findsNothing);
+        expect(find.text(QuarkDrawer.unpinLabel), findsNothing);
+
+        await tester.longPress(find.byKey(const ValueKey('drawer_settings')));
+        await tester.pumpAndSettle();
+        expect(find.text(QuarkDrawer.pinLabel), findsNothing);
+      },
+    );
+
+    testBothViewports('pinning menus meet tap target guidelines', (
+      tester,
+      size,
+    ) async {
+      await pumpAt(
+        tester,
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: QuarkDrawer(
+            activeSection: QuarkDrawerSection.files,
+            apps: const [QuarkDrawerSection.files, QuarkDrawerSection.photos],
+            moreApps: const [QuarkDrawerSection.calendar],
+            moreAppsExpanded: true,
+            onMoreAppsChanged: (_) {},
+            pinnedApps: const {QuarkDrawerSection.photos},
+            pinnableApps: const {
+              QuarkDrawerSection.files,
+              QuarkDrawerSection.photos,
+              QuarkDrawerSection.calendar,
+            },
+            onPinChanged: (_, _) {},
+            manage: const [QuarkDrawerSection.settings],
+            onSelect: (_) {},
+          ),
+        ),
+        size: size,
+      );
+
+      await expectTapTargetGuidelines(tester);
+      expect(tester.takeException(), isNull);
+    });
+
+    testLargeText('pinning menus do not clip text', (tester, size) async {
+      await pumpAt(
+        tester,
+        QuarkDrawer(
+          activeSection: QuarkDrawerSection.files,
+          apps: const [QuarkDrawerSection.files, QuarkDrawerSection.photos],
+          moreApps: const [QuarkDrawerSection.calendar],
+          moreAppsExpanded: true,
+          onMoreAppsChanged: (_) {},
+          pinnedApps: const {QuarkDrawerSection.photos},
+          pinnableApps: const {
+            QuarkDrawerSection.files,
+            QuarkDrawerSection.photos,
+            QuarkDrawerSection.calendar,
+          },
+          onPinChanged: (_, _) {},
+          manage: const [QuarkDrawerSection.settings],
+          onSelect: (_) {},
+        ),
+        size: size,
+      );
+
+      expectNoClippedText(tester);
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final themeColor in [QuarkThemeColor.magenta, QuarkThemeColor.lime]) {
+      for (final brightness in Brightness.values) {
+        testWidgets(
+          '${themeColor.name} ${brightness.name}: menu icon is legible on chrome',
+          (tester) async {
+            await pumpAt(
+              tester,
+              QuarkDrawer(
+                activeSection: QuarkDrawerSection.photos,
+                apps: const [
+                  QuarkDrawerSection.files,
+                  QuarkDrawerSection.photos,
+                ],
+                pinnableApps: const {
+                  QuarkDrawerSection.files,
+                  QuarkDrawerSection.photos,
+                },
+                onPinChanged: (_, _) {},
+                onSelect: (_) {},
+              ),
+              brightness: brightness,
+              themeColor: themeColor,
+            );
+
+            final tokens = themeColor.tokensFor(brightness);
+            final iconColor = tester
+                .renderObject<RenderParagraph>(
+                  find.descendant(
+                    of: find.byKey(const ValueKey('drawer_menu_files')),
+                    matching: find.byType(RichText),
+                  ),
+                )
+                .text
+                .style!
+                .color!;
+            expect(iconColor, tokens.chromeSecondaryForeground);
+            expect(
+              contrastRatio(iconColor, tokens.chrome),
+              greaterThanOrEqualTo(3.0),
+            );
+          },
+        );
+      }
+    }
   });
 }
 

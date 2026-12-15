@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
 
 import '../models/host_item.dart';
+import '../models/quark_menu_entry.dart';
 import '../theme/quark_tokens.dart';
 import 'quark_chrome.dart';
 import 'quark_drawer/quark_drawer_group_label.dart';
@@ -104,10 +105,18 @@ enum QuarkDrawerSection {
 /// closed "More apps" row, that row carries the dot instead. Whether anything
 /// is unread is the caller's to know; without a Chat row there is no dot.
 ///
+/// When [onPinChanged] is provided, eligible app rows in [apps] and [moreApps]
+/// (all of them unless narrowed by [pinnableApps]) offer a menu button, long
+/// press, and right-click with `"Put first in the menu"` or
+/// `"Remove from the top"` depending on membership in [pinnedApps]. Rows in
+/// [manage] are never pinnable.
+///
 /// Key prefixes: `drawer_<section>` on each row, for example `drawer_photos`
-/// and `drawer_admin`; `drawer_chat_unread` on the Chat row's unread dot;
-/// `drawer_more_apps` on the "More apps" row and `drawer_more_apps_unread` on
-/// its dot; `drawer_group_apps` and `drawer_group_manage` on the headings;
+/// and `drawer_admin`; `drawer_menu_<section>`, `drawer_pin_<section>`, and
+/// `drawer_unpin_<section>` on pinnable app rows and their menu items;
+/// `drawer_chat_unread` on the Chat row's unread dot; `drawer_more_apps` on
+/// the "More apps" row and `drawer_more_apps_unread` on its dot;
+/// `drawer_group_apps` and `drawer_group_manage` on the headings;
 /// `drawer_wordmark` on the product name; `drawer_host` on the header when it
 /// names a Quark; `drawer_host_header` on the button that opens the switcher,
 /// and `drawer_host_<index>` on each Quark in it.
@@ -141,11 +150,20 @@ class QuarkDrawer extends StatelessWidget {
     this.moreAppsExpanded = false,
     this.onMoreAppsChanged,
     this.manage = const [],
+    this.pinnedApps = const {},
+    this.pinnableApps,
+    this.onPinChanged,
     this.onSelect,
     this.hasUnreadChat = false,
     this.status,
     super.key,
   });
+
+  /// Menu label shown on an unpinned app row to pin it to the top.
+  static const String pinLabel = 'Put first in the menu';
+
+  /// Menu label shown on a pinned app row to unpin it from the top.
+  static const String unpinLabel = 'Remove from the top';
 
   /// The page the drawer was opened from, drawn as selected.
   final QuarkDrawerSection activeSection;
@@ -180,6 +198,19 @@ class QuarkDrawer extends StatelessWidget {
   /// heading.
   final List<QuarkDrawerSection> manage;
 
+  /// App sections currently pinned by the account, shown with the unpin action
+  /// when [onPinChanged] is provided.
+  final Set<QuarkDrawerSection> pinnedApps;
+
+  /// Optional subset of sections in [apps] and [moreApps] that can be pinned
+  /// or unpinned. Null allows pinning every section in [apps] and [moreApps].
+  final Set<QuarkDrawerSection>? pinnableApps;
+
+  /// Called when the user chooses to pin (`true`) or unpin (`false`) an app
+  /// row from its menu or long press. Null omits pin controls.
+  final FutureOr<void> Function(QuarkDrawerSection section, bool pinned)?
+  onPinChanged;
+
   /// Called with the section of the row that was tapped. Null draws every row
   /// disabled.
   final FutureOr<void> Function(QuarkDrawerSection section)? onSelect;
@@ -199,9 +230,29 @@ class QuarkDrawer extends StatelessWidget {
     final tokens = QuarkTokens.of(context).onChrome;
     final onSelect = this.onSelect;
     final onMoreAppsChanged = this.onMoreAppsChanged;
+    final onPinChanged = this.onPinChanged;
+    final pinnableApps = this.pinnableApps;
 
-    Widget row(QuarkDrawerSection section) {
+    Widget row(QuarkDrawerSection section, {bool allowPin = false}) {
       final unread = section == QuarkDrawerSection.chat && hasUnreadChat;
+      final canPin =
+          allowPin &&
+          onPinChanged != null &&
+          (pinnableApps == null || pinnableApps.contains(section));
+      final isPinned = pinnedApps.contains(section);
+      final menuEntries = canPin
+          ? [
+              QuarkMenuEntry(
+                key: ValueKey(
+                  isPinned
+                      ? 'drawer_unpin_${section.name}'
+                      : 'drawer_pin_${section.name}',
+                ),
+                label: isPinned ? unpinLabel : pinLabel,
+                onSelected: () => onPinChanged(section, !isPinned),
+              ),
+            ]
+          : const <QuarkMenuEntry>[];
       return QuarkDrawerRow(
         key: ValueKey('drawer_${section.name}'),
         icon: section.icon,
@@ -209,6 +260,9 @@ class QuarkDrawer extends StatelessWidget {
         selected: section == activeSection,
         unread: unread,
         unreadKey: unread ? const ValueKey('drawer_chat_unread') : null,
+        menuEntries: menuEntries,
+        menuKey: canPin ? ValueKey('drawer_menu_${section.name}') : null,
+        menuTooltip: canPin ? 'Options for ${section.label}' : null,
         onTap: onSelect == null ? null : () => onSelect(section),
       );
     }
@@ -244,7 +298,7 @@ class QuarkDrawer extends StatelessWidget {
                   label: 'Apps',
                   divider: false,
                 ),
-              for (final section in apps) row(section),
+              for (final section in apps) row(section, allowPin: true),
               if (moreApps.isNotEmpty) ...[
                 QuarkDrawerMoreRow(
                   key: const ValueKey('drawer_more_apps'),
@@ -258,7 +312,7 @@ class QuarkDrawer extends StatelessWidget {
                       : () => onMoreAppsChanged(!moreAppsExpanded),
                 ),
                 if (moreAppsExpanded)
-                  for (final section in moreApps) row(section),
+                  for (final section in moreApps) row(section, allowPin: true),
               ],
               if (manage.isNotEmpty)
                 QuarkDrawerGroupLabel(

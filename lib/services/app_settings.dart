@@ -346,6 +346,11 @@ class AppSettings {
     defaultFileListColumns,
   );
 
+  /// Whether the "More apps" section in the navigation drawer is expanded on
+  /// this device (#4662). Kept locally as a display preference, not synced to
+  /// the account.
+  final ValueNotifier<bool> drawerMoreAppsExpanded = ValueNotifier(false);
+
   List<HostEntry> _hosts = [];
   int _activeIndex = -1;
 
@@ -443,6 +448,51 @@ class AppSettings {
   /// cached preference stored for an account.
   void clearLandingApp() {
     if (landingApp.value != null) landingApp.value = null;
+  }
+
+  /// Ordered grantable app ids pinned to the top of the drawer (#4662). Cached
+  /// per Quark and account in personal settings (never device-wide) and kept
+  /// current from `GET /auth/status` and `PUT /users/me/landing-app`.
+  final ValueNotifier<List<String>> pinnedApps = ValueNotifier(const []);
+
+  static List<String> _normalizePinnedApps(Iterable<String> appIds) {
+    final seen = <String>{};
+    return List<String>.unmodifiable([
+      for (final id in appIds)
+        if (id.isNotEmpty && seen.add(id)) id,
+    ]);
+  }
+
+  /// Updates [pinnedApps] in memory and caches it per Quark and account.
+  ///
+  /// Deduplicates while preserving pin order. Does nothing to persistent
+  /// storage when there is no active host or username.
+  Future<void> setPinnedApps(Iterable<String> appIds) async {
+    final next = _normalizePinnedApps(appIds);
+    if (!listEquals(pinnedApps.value, next)) pinnedApps.value = next;
+    final host = activeHost;
+    final user = username;
+    if (host == null || user == null) return;
+    final hostKey = _hostKey(host);
+    final slot = (_personalSettings[hostKey] ??= {})[user] ??= {};
+    if (next.isEmpty) {
+      if (!slot.containsKey(_pinnedAppsKey)) return;
+      slot.remove(_pinnedAppsKey);
+    } else {
+      final existing = slot[_pinnedAppsKey];
+      if (existing is List &&
+          listEquals(existing.whereType<String>().toList(), next)) {
+        return;
+      }
+      slot[_pinnedAppsKey] = next;
+    }
+    await _persistPersonalSettings();
+  }
+
+  /// Clears in-memory [pinnedApps] back to empty without erasing the cached
+  /// preference stored for an account.
+  void clearPinnedApps() {
+    if (pinnedApps.value.isNotEmpty) pinnedApps.value = const [];
   }
 
   /// Whether the signed-in account holds [app].
@@ -561,11 +611,13 @@ class AppSettings {
   static const _highContrastKey = 'highContrast';
   static const _leftHandedKey = 'leftHanded';
   static const _photoPreviewCacheBytesKey = 'photoPreviewCacheBytes';
-  // The photo map's and landing app's fields of a [_personalSettings] slot, never device-wide.
+  // The photo map's, landing app's, and pinned apps' fields of a [_personalSettings] slot, never device-wide.
   static const _photoMapEnabledKey = 'photoMapEnabled';
   static const _photoMapTilesKey = 'photoMapTiles';
   static const _photoMapCustomTileUrlKey = 'photoMapCustomTileUrl';
   static const _landingAppKey = 'landingApp';
+  static const _pinnedAppsKey = 'pinnedApps';
+  static const _drawerMoreAppsExpandedKey = 'drawerMoreAppsExpanded';
 
   /// Holds the chosen view's slug.
   static const _defaultCalendarViewKey = 'defaultCalendarView';
@@ -700,6 +752,8 @@ class AppSettings {
         columnsRaw == null || !columnsRaw.every(columnsByName.containsKey)
         ? defaultFileListColumns
         : {for (final name in columnsRaw) columnsByName[name]!};
+    drawerMoreAppsExpanded.value =
+        _prefs!.getBool(_drawerMoreAppsExpandedKey) ?? false;
 
     final hostsJson = _prefs!.getString('hosts') ?? '[]';
     try {
@@ -924,6 +978,10 @@ class AppSettings {
     landingApp.value = storedLanding is String && storedLanding.isNotEmpty
         ? storedLanding
         : null;
+    final storedPinned = sessionToken == null ? null : slot?[_pinnedAppsKey];
+    pinnedApps.value = storedPinned is List
+        ? _normalizePinnedApps(storedPinned.whereType<String>())
+        : const [];
     themeMode.value =
         ThemeMode.values.asNameMap()[read(_themeModeKey)] ?? ThemeMode.system;
     refreshInterval.value = interval is int ? interval : 15;
@@ -1335,6 +1393,7 @@ class AppSettings {
       _userThemeColor.value = null;
       clearApps();
       clearLandingApp();
+      clearPinnedApps();
     }
     unawaited(_resolveThemeColor());
     _restorePersonalSettings();
@@ -1775,6 +1834,15 @@ class AppSettings {
   Future<void> setDemoMode(bool enabled) async {
     demoMode.value = enabled;
     await _prefs?.setBool(_demoModeKey, enabled);
+  }
+
+  /// Sets whether the drawer's "More apps" section is expanded on this device
+  /// and persists it (#4662).
+  Future<void> setDrawerMoreAppsExpanded(bool expanded) async {
+    if (drawerMoreAppsExpanded.value != expanded) {
+      drawerMoreAppsExpanded.value = expanded;
+    }
+    await _prefs?.setBool(_drawerMoreAppsExpandedKey, expanded);
   }
 
   /// Sets the photo grid's sort field and order and persists both (#2509).

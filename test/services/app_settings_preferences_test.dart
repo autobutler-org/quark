@@ -102,6 +102,16 @@ void main() {
           (() => settings.setDemoMode(true), true),
           {'demoMode': true},
         ),
+        // #4662: "More apps" drawer disclosure stays local to this device.
+        (
+          'drawer more apps expanded',
+          () => settings.drawerMoreAppsExpanded.value,
+          false,
+          ({'drawerMoreAppsExpanded': true}, true),
+          null,
+          (() => settings.setDrawerMoreAppsExpanded(true), true),
+          {'drawerMoreAppsExpanded': true},
+        ),
       ]) {
     group(name, () {
       test('is the default until changed', () async {
@@ -170,4 +180,20 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getBool('demoMode'), isFalse);
   });
+
+  test(
+    'collapsing drawer more apps clears the persisted flag across restart',
+    () async {
+      await loadWith({'drawerMoreAppsExpanded': true});
+      expect(settings.drawerMoreAppsExpanded.value, isTrue);
+
+      await settings.setDrawerMoreAppsExpanded(false);
+
+      expect(settings.drawerMoreAppsExpanded.value, isFalse);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getBool('drawerMoreAppsExpanded'), isFalse);
+      await settings.load();
+      expect(settings.drawerMoreAppsExpanded.value, isFalse);
+    },
+  );
 }

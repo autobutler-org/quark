@@ -13,7 +13,7 @@ import 'package:quark/utils/error_text.dart';
 ///
 /// Also profile pictures and account preferences under `/api/v0/users`, which
 /// every signed-in user may call: [avatarUrl], [setAvatar], [removeAvatar],
-/// and [setMyLandingApp].
+/// [setMyLandingApp], and [setMyPinnedApps].
 ///
 /// A refusal the Quark explains in its own words, such as "no account has
 /// that username", goes through [throwApiError], which passes that text on.
@@ -239,6 +239,29 @@ class UsersService with AuthenticatedService {
     final raw = body is Map ? body['landingApp'] : null;
     final saved = raw is String && raw.isNotEmpty ? raw : null;
     await AppSettings.instance.setLandingApp(saved);
+    return saved;
+  }
+
+  /// Saves which granted apps the signed-in account pins to the top of the
+  /// drawer (#4662), in pin order. Pass an empty list to clear all pins.
+  ///
+  /// Not app-gated, so any signed-in account can update its own pins. Returns
+  /// the normalized ordered app ids stored by the Quark.
+  ///
+  /// api: PUT /api/v0/users/me/landing-app
+  static Future<List<String>> setMyPinnedApps(List<String> appIds) async {
+    final response = await instance.authenticatedPut(
+      apiBaseUri.resolve('/api/v0/users/me/landing-app'),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({'pinnedApps': appIds}),
+    );
+    _check(response, 'save your pinned apps');
+    final body = jsonDecode(response.body);
+    final raw = body is Map ? body['pinnedApps'] : null;
+    final saved = raw is List
+        ? List<String>.unmodifiable(raw.whereType<String>())
+        : List<String>.unmodifiable(appIds);
+    await AppSettings.instance.setPinnedApps(saved);
     return saved;
   }
 

@@ -3,6 +3,7 @@ package authutil
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -44,6 +45,9 @@ var ErrInvalidApp error = serverutil.NewHttpError(http.StatusBadRequest, "unknow
 
 // ErrLandingAppNotGranted refuses a landing app id the account is not granted (#4120).
 var ErrLandingAppNotGranted error = serverutil.NewHttpError(http.StatusBadRequest, "landing app must be one of the account's granted apps")
+
+// ErrPinnedAppNotGranted refuses a pinned app id the account is not granted (#4662).
+var ErrPinnedAppNotGranted error = serverutil.NewHttpError(http.StatusBadRequest, "pinned apps must be among the account's granted apps")
 
 // ErrAppNotGranted is answered when a signed-in account calls an app it is
 // not granted (#4115). It is a plain sentence with no stack, path, or grant
@@ -175,6 +179,83 @@ func ValidateLandingApp(landingApp *string, grantedApps []string) (*string, erro
 	return &v, nil
 }
 
+// ValidatePinnedApps checks that every id in pinnedApps is a known grantable app
+// id granted in grantedApps (#4662), returning a non-nil deduplicated slice in
+// caller pin order.
+func ValidatePinnedApps(pinnedApps, grantedApps []string) ([]string, error) {
+	ordered := make([]string, 0, len(pinnedApps))
+	seen := make(map[string]bool, len(pinnedApps))
+	for _, app := range pinnedApps {
+		if !slices.Contains(grantableApps, app) {
+			return nil, ErrInvalidApp
+		}
+		if !slices.Contains(grantedApps, app) {
+			return nil, ErrPinnedAppNotGranted
+		}
+		if seen[app] {
+			continue
+		}
+		seen[app] = true
+		ordered = append(ordered, app)
+	}
+	return ordered, nil
+}
+
+// MarshalPinnedApps serializes an ordered pinned-app slice for users.pinned_apps,
+// always encoding an empty/nil slice as "[]".
+func MarshalPinnedApps(pinnedApps []string) (string, error) {
+	if pinnedApps == nil {
+		pinnedApps = []string{}
+	}
+	raw, err := json.Marshal(pinnedApps)
+	if err != nil {
+		return "", err
+	}
+	return string(raw), nil
+}
+
+// ParsePinnedApps decodes users.pinned_apps into known grantable app ids,
+// preserving pin order and deduplicating. Empty or unreadable values return a
+// non-nil empty slice.
+func ParsePinnedApps(raw string) []string {
+	if raw == "" {
+		return []string{}
+	}
+	var parsed []string
+	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
+		return []string{}
+	}
+	return filterKnownApps(parsed)
+}
+
+// FilterPinnedApps returns the grantable apps in pinnedApps that are also in
+// grantedApps, preserving pin order and deduplicating (#4662).
+func FilterPinnedApps(pinnedApps, grantedApps []string) []string {
+	out := make([]string, 0, len(pinnedApps))
+	seen := make(map[string]bool, len(pinnedApps))
+	for _, app := range pinnedApps {
+		if seen[app] || !slices.Contains(grantableApps, app) || !slices.Contains(grantedApps, app) {
+			continue
+		}
+		seen[app] = true
+		out = append(out, app)
+	}
+	return out
+}
+
+func filterKnownApps(apps []string) []string {
+	out := make([]string, 0, len(apps))
+	seen := make(map[string]bool, len(apps))
+	for _, app := range apps {
+		if seen[app] || !slices.Contains(grantableApps, app) {
+			continue
+		}
+		seen[app] = true
+		out = append(out, app)
+	}
+	return out
+}
+
 // LandingAppFromNull converts a nullable users.landing_app column to a *string,
 // returning nil when NULL or empty.
 func LandingAppFromNull(ns sql.NullString) *string {
@@ -192,33 +273,174 @@ func nullStringFromPtr(s *string) sql.NullString {
 	return sql.NullString{String: *s, Valid: true}
 }
 
-func setUserLandingAppTx(ctx context.Context, q db.Querier, userID int64, landingApp *string) (*string, error) {
-	if landingApp != nil && *landingApp != "" && !slices.Contains(grantableApps, *landingApp) {
-		return nil, ErrInvalidApp
+// SetUserAppPrefsParams updates a user's landing app (#4120) and/or ordered
+// pinned drawer apps (#4662).
+type SetUserAppPrefsParams struct {
+	Database      *db.DatabaseSqlc
+	UserID        int64
+	SetLandingApp bool
+	LandingApp    *string
+	SetPinnedApps bool
+	PinnedApps    []string
+}
+
+// SetUserAppPrefsResult returns the saved landing app id and effective granted
+// pinned app ids in pin order.
+type SetUserAppPrefsResult struct {
+	LandingApp *string
+	PinnedApps []string
+}
+
+func writeUserAppPrefsTx(
+	ctx context.Context,
+	q db.Querier,
+	userID int64,
+	writeLanding bool,
+	landingApp *string,
+	writePinned bool,
+	pinnedApps []string,
+) error {
+	if writeLanding {
+		if err := q.SetUserLandingApp(ctx, db.SetUserLandingAppParams{
+			ID:         userID,
+			LandingApp: nullStringFromPtr(landingApp),
+		}); err != nil {
+			return fmt.Errorf("set landing app: %w", err)
+		}
 	}
-	if _, err := q.GetUserByID(ctx, userID); errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrUserNotFound
+	if writePinned {
+		marshaled, err := MarshalPinnedApps(pinnedApps)
+		if err != nil {
+			return fmt.Errorf("marshal pinned apps: %w", err)
+		}
+		if err := q.SetUserPinnedApps(ctx, db.SetUserPinnedAppsParams{
+			ID:         userID,
+			PinnedApps: marshaled,
+		}); err != nil {
+			return fmt.Errorf("set pinned apps: %w", err)
+		}
+	}
+	return nil
+}
+
+func setUserAppPrefsTx(
+	ctx context.Context,
+	q db.Querier,
+	userID int64,
+	setLandingApp bool,
+	landingApp *string,
+	setPinnedApps bool,
+	pinnedApps []string,
+) (SetUserAppPrefsResult, error) {
+	if setLandingApp && landingApp != nil && *landingApp != "" && !slices.Contains(grantableApps, *landingApp) {
+		return SetUserAppPrefsResult{}, ErrInvalidApp
+	}
+	if setPinnedApps {
+		for _, app := range pinnedApps {
+			if !slices.Contains(grantableApps, app) {
+				return SetUserAppPrefsResult{}, ErrInvalidApp
+			}
+		}
+	}
+	user, err := q.GetUserByID(ctx, userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return SetUserAppPrefsResult{}, ErrUserNotFound
 	} else if err != nil {
-		return nil, fmt.Errorf("look up user %d: %w", userID, err)
+		return SetUserAppPrefsResult{}, fmt.Errorf("look up user %d: %w", userID, err)
 	}
-	var normalized *string
-	if landingApp != nil && *landingApp != "" {
-		granted, err := ListUserApps(ctx, q, userID)
+
+	storedPins := ParsePinnedApps(user.PinnedApps)
+	needGrants := (setLandingApp && landingApp != nil && *landingApp != "") ||
+		(setPinnedApps && len(pinnedApps) > 0) ||
+		(!setPinnedApps && len(storedPins) > 0)
+	var granted []string
+	if needGrants {
+		granted, err = ListUserApps(ctx, q, userID)
 		if err != nil {
-			return nil, err
-		}
-		normalized, err = ValidateLandingApp(landingApp, granted)
-		if err != nil {
-			return nil, err
+			return SetUserAppPrefsResult{}, err
 		}
 	}
-	if err := q.SetUserLandingApp(ctx, db.SetUserLandingAppParams{
-		ID:         userID,
-		LandingApp: nullStringFromPtr(normalized),
-	}); err != nil {
-		return nil, fmt.Errorf("set landing app: %w", err)
+
+	var finalLanding *string
+	if setLandingApp {
+		if landingApp != nil && *landingApp != "" {
+			finalLanding, err = ValidateLandingApp(landingApp, granted)
+			if err != nil {
+				return SetUserAppPrefsResult{}, err
+			}
+		}
+	} else {
+		finalLanding = LandingAppFromNull(user.LandingApp)
 	}
-	return normalized, nil
+
+	var finalPinned []string
+	if setPinnedApps {
+		if len(pinnedApps) > 0 {
+			finalPinned, err = ValidatePinnedApps(pinnedApps, granted)
+			if err != nil {
+				return SetUserAppPrefsResult{}, err
+			}
+		} else {
+			finalPinned = []string{}
+		}
+	} else if len(storedPins) > 0 {
+		finalPinned = FilterPinnedApps(storedPins, granted)
+	} else {
+		finalPinned = []string{}
+	}
+
+	if err := writeUserAppPrefsTx(ctx, q, userID, setLandingApp, finalLanding, setPinnedApps, finalPinned); err != nil {
+		return SetUserAppPrefsResult{}, err
+	}
+
+	return SetUserAppPrefsResult{
+		LandingApp: finalLanding,
+		PinnedApps: finalPinned,
+	}, nil
+}
+
+func setUserLandingAppTx(ctx context.Context, q db.Querier, userID int64, landingApp *string) (*string, error) {
+	res, err := setUserAppPrefsTx(ctx, q, userID, true, landingApp, false, nil)
+	if err != nil {
+		return nil, err
+	}
+	return res.LandingApp, nil
+}
+
+// SetUserAppPrefs updates a user's preferred landing app and/or ordered pinned
+// drawer apps (#4120, #4662).
+func SetUserAppPrefs(ctx context.Context, params SetUserAppPrefsParams) (SetUserAppPrefsResult, error) {
+	if params.SetLandingApp && params.LandingApp != nil && *params.LandingApp != "" && !slices.Contains(grantableApps, *params.LandingApp) {
+		return SetUserAppPrefsResult{}, ErrInvalidApp
+	}
+	if params.SetPinnedApps {
+		for _, app := range params.PinnedApps {
+			if !slices.Contains(grantableApps, app) {
+				return SetUserAppPrefsResult{}, ErrInvalidApp
+			}
+		}
+	}
+	if params.Database == nil {
+		return SetUserAppPrefsResult{}, errors.New("database not initialized")
+	}
+	var saved SetUserAppPrefsResult
+	err := db.InTx(ctx, params.Database.Db, func(q db.Querier) error {
+		var err error
+		saved, err = setUserAppPrefsTx(
+			ctx,
+			q,
+			params.UserID,
+			params.SetLandingApp,
+			params.LandingApp,
+			params.SetPinnedApps,
+			params.PinnedApps,
+		)
+		return err
+	})
+	if err != nil {
+		return SetUserAppPrefsResult{}, err
+	}
+	return saved, nil
 }
 
 // SetUserLandingAppParams updates a user's preferred landing app (#4120).
@@ -237,49 +459,46 @@ type SetUserLandingAppResult struct {
 // Nil or empty string clears users.landing_app to NULL; non-empty values must
 // name a grantable app currently granted to the account.
 func SetUserLandingApp(ctx context.Context, params SetUserLandingAppParams) (SetUserLandingAppResult, error) {
-	if params.LandingApp != nil && *params.LandingApp != "" && !slices.Contains(grantableApps, *params.LandingApp) {
-		return SetUserLandingAppResult{}, ErrInvalidApp
-	}
-	if params.Database == nil {
-		return SetUserLandingAppResult{}, errors.New("database not initialized")
-	}
-	var saved *string
-	err := db.InTx(ctx, params.Database.Db, func(q db.Querier) error {
-		var err error
-		saved, err = setUserLandingAppTx(ctx, q, params.UserID, params.LandingApp)
-		return err
+	res, err := SetUserAppPrefs(ctx, SetUserAppPrefsParams{
+		Database:      params.Database,
+		UserID:        params.UserID,
+		SetLandingApp: true,
+		LandingApp:    params.LandingApp,
 	})
 	if err != nil {
 		return SetUserLandingAppResult{}, err
 	}
-	return SetUserLandingAppResult{LandingApp: saved}, nil
+	return SetUserLandingAppResult{LandingApp: res.LandingApp}, nil
 }
 
 // SetUserAppsParams replaces Username's granted apps (#4116), and optionally
-// updates its preferred landing app (#4120).
+// updates its preferred landing app (#4120) and pinned drawer apps (#4662).
 type SetUserAppsParams struct {
 	Database      *db.DatabaseSqlc
 	Username      string
 	Apps          []string
 	SetLandingApp bool
 	LandingApp    *string
+	SetPinnedApps bool
+	PinnedApps    []string
 }
 
-// SetUserAppsResult names the updated account, its canonical granted apps, and
-// its stored landing app id.
+// SetUserAppsResult names the updated account, its canonical granted apps, its
+// stored landing app id, and its stored pinned app ids.
 type SetUserAppsResult struct {
 	UserID     int64
 	Apps       []string
 	LandingApp *string
+	PinnedApps []string
 }
 
 // SetUserApps replaces the named account's app grants without altering its
-// admin role. When SetLandingApp is true, it validates LandingApp against the
-// replacement Apps list and updates users.landing_app atomically; when false,
-// users.landing_app is left untouched even if its app was revoked (#4120).
-// Returns ErrInvalidApp on unknown app ids, ErrLandingAppNotGranted when an
-// explicit landing app is absent from Apps, and ErrUserNotFound when no
-// account has that username.
+// admin role. When SetLandingApp / SetPinnedApps is true, it validates against
+// the replacement Apps list and updates users.landing_app / users.pinned_apps
+// atomically; when false, those columns are left untouched even if an app was
+// revoked (#4120, #4662). Returns ErrInvalidApp on unknown app ids,
+// ErrLandingAppNotGranted / ErrPinnedAppNotGranted when an explicit preference
+// is absent from Apps, and ErrUserNotFound when no account has that username.
 func SetUserApps(ctx context.Context, params SetUserAppsParams) (SetUserAppsResult, error) {
 	ordered, err := ValidateApps(params.Apps)
 	if err != nil {
@@ -292,12 +511,20 @@ func SetUserApps(ctx context.Context, params SetUserAppsParams) (SetUserAppsResu
 			return SetUserAppsResult{}, err
 		}
 	}
+	var validatedPinned []string
+	if params.SetPinnedApps {
+		validatedPinned, err = ValidatePinnedApps(params.PinnedApps, ordered)
+		if err != nil {
+			return SetUserAppsResult{}, err
+		}
+	}
 	if params.Database == nil {
 		return SetUserAppsResult{}, errors.New("database not initialized")
 	}
 
 	var userID int64
 	var finalLanding *string
+	var finalPinned []string
 	err = db.InTx(ctx, params.Database.Db, func(q db.Querier) error {
 		user, err := q.GetUserByUsername(ctx, params.Username)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -311,20 +538,24 @@ func SetUserApps(ctx context.Context, params SetUserAppsParams) (SetUserAppsResu
 			return err
 		}
 		if params.SetLandingApp {
-			if err := q.SetUserLandingApp(ctx, db.SetUserLandingAppParams{
-				ID:         user.ID,
-				LandingApp: nullStringFromPtr(validatedLanding),
-			}); err != nil {
-				return fmt.Errorf("set landing app: %w", err)
-			}
 			finalLanding = validatedLanding
 		} else {
 			finalLanding = LandingAppFromNull(user.LandingApp)
 		}
-		return nil
+		if params.SetPinnedApps {
+			finalPinned = validatedPinned
+		} else {
+			finalPinned = ParsePinnedApps(user.PinnedApps)
+		}
+		return writeUserAppPrefsTx(ctx, q, user.ID, params.SetLandingApp, validatedLanding, params.SetPinnedApps, validatedPinned)
 	})
 	if err != nil {
 		return SetUserAppsResult{}, err
 	}
-	return SetUserAppsResult{UserID: userID, Apps: ordered, LandingApp: finalLanding}, nil
+	return SetUserAppsResult{
+		UserID:     userID,
+		Apps:       ordered,
+		LandingApp: finalLanding,
+		PinnedApps: finalPinned,
+	}, nil
 }

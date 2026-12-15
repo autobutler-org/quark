@@ -1043,6 +1043,9 @@ type Querier interface {
 	// SetUserPathAccess grants a user a level on a path, replacing the level any
 	// earlier grant to that user on that path carried.
 	SetUserPathAccess(ctx context.Context, arg SetUserPathAccessParams) error
+	// SetUserPinnedApps stores an account's ordered pinned drawer app ids as a
+	// JSON array (#4662).
+	SetUserPinnedApps(ctx context.Context, arg SetUserPinnedAppsParams) error
 	SetUserSettings(ctx context.Context, arg SetUserSettingsParams) error
 	// SetUserStatus moves an account from one status to another in one
 	// conditional update, so two admins acting at once cannot both succeed.
