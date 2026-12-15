@@ -140,4 +140,39 @@ void main() {
 
     expect(picked, ['delete']);
   });
+
+  testBothViewports(
+    'renders optional wrapping detail with and without subtitle',
+    (tester, size) async {
+      await pumpAt(
+        tester,
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: const [
+            QuarkMenuRow(
+              key: ValueKey('row_with_sub'),
+              title: 'ada',
+              subtitle: 'Admin',
+              detail: 'Apps: Files, Photos, Calendar, Docs, Sheets, Slides',
+            ),
+            QuarkMenuRow(
+              key: ValueKey('row_detail_only'),
+              title: 'bob',
+              detail: 'No apps',
+            ),
+          ],
+        ),
+        size: size,
+      );
+
+      expect(tester.takeException(), isNull);
+      final withSub = tester.widget<Text>(
+        find.text('Apps: Files, Photos, Calendar, Docs, Sheets, Slides'),
+      );
+      expect(withSub.maxLines, isNull);
+      expect(withSub.style?.color, QuarkTokens.dark.mutedForeground);
+      final detailOnly = tester.widget<Text>(find.text('No apps'));
+      expect(detailOnly.style?.color, QuarkTokens.dark.mutedForeground);
+    },
+  );
 }

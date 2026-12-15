@@ -116,6 +116,81 @@ class _PeopleTabState extends State<PeopleTab>
     return error;
   }
 
+  /// Shows [AccountAppsDialog] and submits through [onConfirm]. Keeps the
+  /// dialog open on failure with `Errors.message`, returning whether it saved.
+  Future<bool> _openAppsDialog({
+    required String title,
+    required String submitLabel,
+    required Set<GrantableApp> initialApps,
+    required String failureAction,
+    required Future<Object?> Function(Set<GrantableApp> apps) onConfirm,
+  }) async {
+    final submitting = ValueNotifier<bool>(false);
+    final errorText = ValueNotifier<String?>(null);
+    var disposed = false;
+    var saved = false;
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => ListenableBuilder(
+          listenable: Listenable.merge([submitting, errorText]),
+          builder: (dialogContext, _) => AccountAppsDialog(
+            title: title,
+            submitLabel: submitLabel,
+            initialApps: initialApps,
+            isSubmitting: submitting.value,
+            error: errorText.value,
+            onCancel: () => Navigator.of(dialogContext).pop(),
+            onSubmit: (apps) async {
+              if (submitting.value) return;
+              submitting.value = true;
+              errorText.value = null;
+              final error = await onConfirm(apps);
+              if (disposed || !dialogContext.mounted) return;
+              submitting.value = false;
+              if (error == null) {
+                saved = true;
+                Navigator.of(dialogContext).pop();
+              } else {
+                errorText.value = Errors.message(error, failureAction);
+              }
+            },
+          ),
+        ),
+      );
+    } finally {
+      disposed = true;
+      submitting.dispose();
+      errorText.dispose();
+    }
+    return saved;
+  }
+
+  Future<void> _approveRequest(String username) async {
+    final approved = await _openAppsDialog(
+      title: 'Approve $username',
+      submitLabel: 'Approve',
+      initialApps: GrantableApp.all,
+      failureAction: "approve $username's request",
+      onConfirm: (apps) => _decide(_controller.approve(username, apps: apps)),
+    );
+    if (approved && mounted) {
+      showMessage(context, 'Approved $username. They can sign in now.');
+    }
+  }
+
+  Future<void> _openEditAppsDialog(String username) async {
+    final initialApps = _controller.appsFor(username);
+    if (initialApps == null) return;
+    await _openAppsDialog(
+      title: 'Apps for $username',
+      submitLabel: 'Save',
+      initialApps: initialApps,
+      failureAction: 'update apps for $username',
+      onConfirm: (apps) => _controller.setApps(username, apps),
+    );
+  }
+
   /// Opens the add-account dialog. It rebuilds with the controller, so a
   /// refusal such as a taken name shows in the open dialog, and it closes
   /// once the account exists.
@@ -293,11 +368,7 @@ class _PeopleTabState extends State<PeopleTab>
                 isLoading: isLoading,
                 error: shownError,
                 busyUsernames: c.busyUsernames,
-                onApprove: (username) => _report(
-                  _decide(c.approve(username)),
-                  "approve $username's request",
-                  success: 'Approved $username. They can sign in now.',
-                ),
+                onApprove: _approveRequest,
                 onDeny: (username) => _report(
                   _decide(c.deny(username)),
                   "deny $username's request",
@@ -345,6 +416,7 @@ class _PeopleTabState extends State<PeopleTab>
                 error: shownError,
                 busyUsernames: c.busyUsernames,
                 onMessage: _message,
+                onEditApps: _openEditAppsDialog,
                 onPromote: (username) =>
                     _report(c.promote(username), 'make $username an admin'),
                 onDemote: (username) =>

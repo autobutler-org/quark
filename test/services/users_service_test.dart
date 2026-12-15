@@ -4,9 +4,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:quark/models/user_account.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/users_service.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark_widgets/quark_widgets.dart';
 
 import '../support/auth_salt.dart';
 
@@ -64,7 +66,37 @@ void main() {
     // Missing reads as false; the Quark sets it for a short phrase (#3183).
     expect(users.first.shortRecoveryPhrase, isFalse);
     expect(users.last.shortRecoveryPhrase, isTrue);
+    // Omitted apps defaults to all nine grantable apps (#4118).
+    expect(users.first.apps, GrantableApp.allIds);
+    expect(GrantableApp.allIds, AppId.all);
   });
+
+  test(
+    'list parses explicit app subsets and empty app lists (#4118)',
+    () async {
+      answer(200, [
+        {
+          'id': 1,
+          'username': 'ada',
+          'isAdmin': true,
+          'status': 'active',
+          'apps': ['files', 'chat'],
+        },
+        {
+          'id': 2,
+          'username': 'restricted',
+          'isAdmin': false,
+          'status': 'active',
+          'apps': <String>[],
+        },
+      ]);
+
+      final users = await UsersService.list();
+
+      expect(users.first.apps, ['files', 'chat']);
+      expect(users.last.apps, isEmpty);
+    },
+  );
 
   for (final (name, call, path) in [
     ('promotes', UsersService.promote, '/api/v0/admin/promote/bob.smith'),
@@ -159,6 +191,114 @@ void main() {
       'username': 'bob',
       'authKey': await testAuthKey('hunter2hunter2'),
     });
+  });
+
+  test(
+    'creates an account with explicit granted apps including empty (#4118)',
+    () async {
+      answer(201, {
+        'id': 6,
+        'username': 'chatter',
+        'isAdmin': false,
+        'status': 'active',
+        'apps': ['chat'],
+      });
+
+      final created = await UsersService.create(
+        username: 'chatter',
+        password: 'hunter2hunter2',
+        apps: const ['chat'],
+      );
+
+      expect(created.apps, ['chat']);
+      expect(jsonDecode(requests.single.body), {
+        'username': 'chatter',
+        'authKey': await testAuthKey('hunter2hunter2'),
+        'apps': ['chat'],
+      });
+
+      requests.clear();
+      answer(201, {
+        'id': 7,
+        'username': 'none',
+        'isAdmin': false,
+        'status': 'active',
+        'apps': <String>[],
+      });
+      final empty = await UsersService.create(
+        username: 'none',
+        password: 'hunter2hunter2',
+        apps: const [],
+      );
+      expect(empty.apps, isEmpty);
+      expect((jsonDecode(requests.single.body) as Map)['apps'], isEmpty);
+    },
+  );
+
+  test(
+    'approves a request with granted apps and handles 400 (#4118)',
+    () async {
+      answer(200, {});
+
+      await UsersService.approve('bob.smith', apps: const ['photos', 'chat']);
+
+      expect(requests.single.method, 'PUT');
+      expect(requests.single.url.path, '/api/v0/admin/approve/bob.smith');
+      expect(requests.single.headers['content-type'], 'application/json');
+      expect(jsonDecode(requests.single.body), {
+        'apps': ['photos', 'chat'],
+      });
+
+      requests.clear();
+      answer(400, {'error': 'unknown app id'});
+      await expectLater(
+        UsersService.approve('bob.smith', apps: const ['bogus']),
+        throwsA(
+          isA<MessageException>().having(
+            (e) => e.message,
+            'message',
+            'unknown app id',
+          ),
+        ),
+      );
+    },
+  );
+
+  test('replaces an account granted apps through setApps (#4118)', () async {
+    answer(200, {
+      'apps': ['files', 'vault'],
+    });
+
+    final saved = await UsersService.setApps('bob.smith', const [
+      'vault',
+      'files',
+    ]);
+
+    expect(saved, ['files', 'vault']);
+    expect(requests.single.method, 'PUT');
+    expect(requests.single.url.path, '/api/v0/admin/users/bob.smith/apps');
+    expect(requests.single.headers['content-type'], 'application/json');
+    expect(jsonDecode(requests.single.body), {
+      'apps': ['vault', 'files'],
+    });
+
+    requests.clear();
+    answer(200, {'apps': <String>[]});
+    expect(await UsersService.setApps('bob.smith', const []), isEmpty);
+    expect(jsonDecode(requests.single.body), {'apps': <String>[]});
+
+    requests.clear();
+    answer(400, {'error': 'unknown app id'});
+    await expectLater(
+      UsersService.setApps('bob.smith', const ['bogus']),
+      throwsA(
+        isA<MessageException>().having(
+          (e) => e.message,
+          'message',
+          'unknown app id',
+        ),
+      ),
+    );
   });
 
   test("a taken username passes the Quark's text on", () async {

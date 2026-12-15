@@ -3,10 +3,12 @@ import 'package:material_ui/material_ui.dart';
 import '../core/password_strength_bar.dart';
 import '../core/quark_loader.dart';
 import '../models/create_user_input.dart';
+import '../models/grantable_app.dart';
 import '../theme/quark_tokens.dart';
+import 'account_apps_picker.dart';
 
-/// The form an admin fills in to add an account: a username and an initial
-/// password typed twice.
+/// The form an admin fills in to add an account: a username, an initial
+/// password typed twice, and the nine grantable apps (all on by default).
 ///
 /// It does not close itself. [onSubmit] receives the input once every field
 /// validates, and [onCancel] fires on the cancel button; the caller that
@@ -19,12 +21,13 @@ import '../theme/quark_tokens.dart';
 /// is checked as typed and never rewritten, so what is submitted is exactly
 /// what the admin saw.
 ///
-/// The text fields are [State] because they are the form's own transient
-/// input, thrown away when the dialog closes. The outcome leaves through
-/// [onSubmit].
+/// The text fields and app switches are [State] because they are the form's
+/// own transient input, thrown away when the dialog closes. The outcome leaves
+/// through [onSubmit].
 ///
 /// Key prefixes: `create_user_username`, `create_user_password`,
-/// `create_user_confirm`, `create_user_cancel`, and `create_user_submit`.
+/// `create_user_confirm`, `create_user_app_explanation`,
+/// `create_user_app_<id>`, `create_user_cancel`, and `create_user_submit`.
 ///
 /// ```dart
 /// showDialog<void>(
@@ -72,6 +75,7 @@ class _CreateUserDialogState extends State<CreateUserDialog> {
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmController = TextEditingController();
+  Set<GrantableApp> _apps = GrantableApp.all;
 
   @override
   void dispose() {
@@ -107,6 +111,7 @@ class _CreateUserDialogState extends State<CreateUserDialog> {
       CreateUserInput(
         username: _usernameController.text,
         password: _passwordController.text,
+        apps: Set.unmodifiable(_apps),
       ),
     );
   }
@@ -181,6 +186,16 @@ class _CreateUserDialogState extends State<CreateUserDialog> {
                   onFieldSubmitted: (_) => _submit(),
                   autovalidateMode: AutovalidateMode.onUserInteraction,
                   validator: _validateConfirm,
+                ),
+                SizedBox(height: tokens.spacingMd),
+                Text('Apps', style: Theme.of(context).textTheme.labelLarge),
+                SizedBox(height: tokens.spacingXs),
+                AccountAppsPicker(
+                  selected: _apps,
+                  keyPrefix: 'create_user_app',
+                  onChanged: widget.isSubmitting
+                      ? null
+                      : (apps) => setState(() => _apps = apps),
                 ),
                 if (error != null) ...[
                   SizedBox(height: tokens.spacingSm),

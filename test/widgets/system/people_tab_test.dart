@@ -4,10 +4,16 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
+import 'package:quark/services/events_service.dart';
 import 'package:quark/widgets/system/people_tab.dart';
 import 'package:quark_widgets/quark_widgets.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../support/auth_salt.dart';
+import '../../support/fake_events_channel.dart';
+import '../../support/secure_storage.dart';
 import '../../support/tap_target_guidelines.dart' show setViewport;
 import '../../support/text_scale.dart';
 
@@ -197,6 +203,10 @@ void main() {
       expect(find.text('No decisions yet'), findsOneWidget);
       await tester.tap(find.byKey(ValueKey('request_${action}_grace')));
       await tester.pumpAndSettle();
+      if (action == 'approve') {
+        await tester.tap(find.byKey(const ValueKey('account_apps_submit')));
+        await tester.pumpAndSettle();
+      }
 
       expect(decided, isTrue);
       expect(find.byKey(const ValueKey('request_row_grace')), findsNothing);
@@ -233,4 +243,422 @@ void main() {
 
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets(
+    'add user lists all nine apps on by default, sends apps, and keeps dialog open on 400 (#4118)',
+    (tester) async {
+      final createBodies = <Map<String, dynamic>>[];
+      var returnBadRequest = true;
+      final users = <Map<String, dynamic>>[
+        {'id': 1, 'username': 'ada', 'isAdmin': true, 'status': 'active'},
+      ];
+      sharedHttpClientFactory = () => AuthSaltClient(
+        MockClient((request) async {
+          final path = request.url.path;
+          if (path == '/api/v0/admin/users' && request.method == 'POST') {
+            final body = jsonDecode(request.body) as Map<String, dynamic>;
+            createBodies.add(body);
+            if (returnBadRequest) {
+              return http.Response(
+                jsonEncode({'error': 'unknown app id'}),
+                400,
+              );
+            }
+            users.add({
+              'id': 2,
+              'username': body['username'],
+              'isAdmin': false,
+              'status': 'active',
+              'apps': body['apps'],
+            });
+            return http.Response(jsonEncode(users.last), 201);
+          }
+          final Object? body = switch (path) {
+            '/api/v0/admin/users' => users,
+            '/api/v0/auth/status' => {
+              'setup': true,
+              'accessRequestsEnabled': true,
+            },
+            '/api/v0/admin/groups' => <Object>[],
+            '/api/v0/admin/account-requests/history' => <Object>[],
+            _ => null,
+          };
+          return body == null
+              ? http.Response('', 404)
+              : http.Response(jsonEncode(body), 200);
+        }),
+      );
+
+      setViewport(tester, const Size(1280, 2400));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: QuarkTheme.from(QuarkTokens.dark, Brightness.dark),
+          home: const Scaffold(body: PeopleTab()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('users_add')));
+      await tester.pumpAndSettle();
+
+      expect(find.text(AccountAppsPicker.explanation), findsOneWidget);
+      for (final app in GrantableApp.values) {
+        expect(
+          tester
+              .widget<SwitchListTile>(
+                find.byKey(ValueKey('create_user_app_${app.id}')),
+              )
+              .value,
+          isTrue,
+        );
+      }
+
+      await tester.enterText(
+        find.byKey(const ValueKey('create_user_username')),
+        'dee',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('create_user_password')),
+        'correct horse',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('create_user_confirm')),
+        'correct horse',
+      );
+      // Keep only Chat on.
+      for (final app in GrantableApp.values) {
+        if (app == GrantableApp.chat) continue;
+        final tile = find.byKey(ValueKey('create_user_app_${app.id}'));
+        await tester.ensureVisible(tile);
+        await tester.tap(tile);
+        await tester.pump();
+      }
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('create_user_submit')),
+      );
+      await tester.tap(find.byKey(const ValueKey('create_user_submit')));
+      await tester.pumpAndSettle();
+
+      // 400 keeps the dialog open and shows Errors.message copy.
+      expect(find.byType(CreateUserDialog), findsOneWidget);
+      expect(find.text('Unknown app id.'), findsOneWidget);
+      expect(createBodies.single['apps'], ['chat']);
+
+      // Turn Chat off too (all 9 off) and succeed.
+      returnBadRequest = false;
+      final chatTile = find.byKey(const ValueKey('create_user_app_chat'));
+      await tester.ensureVisible(chatTile);
+      await tester.tap(chatTile);
+      await tester.pump();
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('create_user_submit')),
+      );
+      await tester.tap(find.byKey(const ValueKey('create_user_submit')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CreateUserDialog), findsNothing);
+      expect(createBodies.last['apps'], isEmpty);
+      expect(find.byKey(const ValueKey('user_row_dee')), findsOneWidget);
+      expect(find.text('No apps'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'approve request asks for apps, cancel leaves pending, 400 stays open, confirm sends apps (#4118)',
+    (tester) async {
+      final approveBodies = <Map<String, dynamic>>[];
+      var returnBadRequest = true;
+      var approved = false;
+      sharedHttpClientFactory = () => MockClient((request) async {
+        final path = request.url.path;
+        if (path == '/api/v0/admin/approve/grace' && request.method == 'PUT') {
+          approveBodies.add(jsonDecode(request.body) as Map<String, dynamic>);
+          if (returnBadRequest) {
+            return http.Response(jsonEncode({'error': 'unknown app id'}), 400);
+          }
+          approved = true;
+          return http.Response('{}', 200);
+        }
+        final Object? body = switch (path) {
+          '/api/v0/admin/users' => [
+            {'id': 1, 'username': 'ada', 'isAdmin': true, 'status': 'active'},
+            if (!approved)
+              {
+                'id': 2,
+                'username': 'grace',
+                'isAdmin': false,
+                'status': 'pending',
+              }
+            else
+              {
+                'id': 2,
+                'username': 'grace',
+                'isAdmin': false,
+                'status': 'active',
+                'apps': approveBodies.last['apps'],
+              },
+          ],
+          '/api/v0/auth/status' => {
+            'setup': true,
+            'accessRequestsEnabled': true,
+          },
+          '/api/v0/admin/groups' => <Object>[],
+          '/api/v0/admin/account-requests/history' => [
+            if (approved)
+              {
+                'username': 'grace',
+                'outcome': 'approved',
+                'decidedBy': 'ada',
+                'decidedAt': DateTime.now().toUtc().toIso8601String(),
+              },
+          ],
+          _ => null,
+        };
+        return body == null
+            ? http.Response('', 404)
+            : http.Response(jsonEncode(body), 200);
+      });
+
+      setViewport(tester, const Size(1280, 2400));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: QuarkTheme.from(QuarkTokens.dark, Brightness.dark),
+          home: const Scaffold(body: PeopleTab()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Cancel leaves request pending and sends nothing.
+      await tester.tap(find.byKey(const ValueKey('request_approve_grace')));
+      await tester.pumpAndSettle();
+      expect(find.byType(AccountAppsDialog), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('account_apps_cancel')));
+      await tester.pumpAndSettle();
+      expect(approveBodies, isEmpty);
+      expect(find.byKey(const ValueKey('request_row_grace')), findsOneWidget);
+
+      // Re-open, toggle off everything except Photos and Chat, hit 400 first.
+      await tester.tap(find.byKey(const ValueKey('request_approve_grace')));
+      await tester.pumpAndSettle();
+      for (final app in GrantableApp.values) {
+        if (app == GrantableApp.photos || app == GrantableApp.chat) continue;
+        final tile = find.byKey(ValueKey('account_apps_${app.id}'));
+        await tester.ensureVisible(tile);
+        await tester.tap(tile);
+        await tester.pump();
+      }
+
+      await tester.tap(find.byKey(const ValueKey('account_apps_submit')));
+      await tester.pumpAndSettle();
+      expect(find.byType(AccountAppsDialog), findsOneWidget);
+      expect(find.text('Unknown app id.'), findsOneWidget);
+      expect(find.byKey(const ValueKey('request_row_grace')), findsOneWidget);
+
+      // Retry and confirm.
+      returnBadRequest = false;
+      await tester.tap(find.byKey(const ValueKey('account_apps_submit')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AccountAppsDialog), findsNothing);
+      expect(approveBodies.last['apps'], ['photos', 'chat']);
+      expect(find.byKey(const ValueKey('request_row_grace')), findsNothing);
+      expect(find.byKey(const ValueKey('user_row_grace')), findsOneWidget);
+      expect(find.text('Apps: Photos, Chat'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'account rows show restricted apps only, edit apps works on others and self, and live-updates on account_changed (#4118)',
+    (tester) async {
+      final channels = <FakeChannel>[];
+      EventsService.connectChannel = (uri, {headers}) {
+        final channel = FakeChannel();
+        channels.add(channel);
+        return channel;
+      };
+      mockSecureStorage();
+      SharedPreferences.setMockInitialValues({});
+      final settings = AppSettings.instance;
+      await settings.load();
+      await settings.addHost(
+        HostEntry(name: 'Quark', hostAddress: 'https://quark.local'),
+      );
+      await settings.setSessionToken('a-token');
+      await settings.setUsername('ada');
+      addTearDown(() async {
+        EventsService.instance.stop();
+        EventsService.connectChannel = connectLocalTrustWsDefault;
+        settings.isAdmin.value = false;
+        settings.clearApps();
+        while (settings.hosts.isNotEmpty) {
+          await settings.removeHost(settings.hosts.length - 1);
+        }
+      });
+
+      final appsByUser = <String, List<String>>{
+        'ada': List.of(GrantableApp.allIds),
+        'bob': ['photos', 'chat'],
+      };
+      final putRequests = <(String, List<String>)>[];
+      var returnBadRequest = true;
+
+      sharedHttpClientFactory = () => MockClient((request) async {
+        final path = request.url.path;
+        if (path.startsWith('/api/v0/admin/users/') &&
+            path.endsWith('/apps') &&
+            request.method == 'PUT') {
+          final target = path.split('/')[5];
+          final apps = ((jsonDecode(request.body) as Map)['apps'] as List)
+              .cast<String>();
+          putRequests.add((target, apps));
+          if (returnBadRequest) {
+            return http.Response(jsonEncode({'error': 'unknown app id'}), 400);
+          }
+          appsByUser[target] = apps;
+          return http.Response(jsonEncode({'apps': apps}), 200);
+        }
+        final Object? body = switch (path) {
+          '/api/v0/admin/users' => [
+            {
+              'id': 1,
+              'username': 'ada',
+              'isAdmin': true,
+              'status': 'active',
+              'apps': appsByUser['ada'],
+            },
+            {
+              'id': 2,
+              'username': 'bob',
+              'isAdmin': false,
+              'status': 'active',
+              'apps': appsByUser['bob'],
+            },
+          ],
+          '/api/v0/auth/status' => {
+            'setup': true,
+            'accessRequestsEnabled': true,
+          },
+          '/api/v0/admin/groups' => <Object>[],
+          '/api/v0/admin/account-requests/history' => <Object>[],
+          _ => null,
+        };
+        return body == null
+            ? http.Response('', 404)
+            : http.Response(jsonEncode(body), 200);
+      });
+
+      setViewport(tester, const Size(1280, 2400));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: QuarkTheme.from(QuarkTokens.dark, Brightness.dark),
+          home: const Scaffold(body: PeopleTab()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // All-nine row (ada) shows no apps label; bob shows Photos, Chat.
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('user_row_ada')),
+          matching: find.textContaining('Apps:'),
+        ),
+        findsNothing,
+      );
+      expect(find.text('Apps: Photos, Chat'), findsOneWidget);
+
+      // Edit bob's apps; verify 400 stays open, then succeed.
+      await tester.tap(find.byKey(const ValueKey('user_menu_bob')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('user_action_promote_bob')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('user_action_apps_bob')));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester
+            .widget<SwitchListTile>(
+              find.byKey(const ValueKey('account_apps_photos')),
+            )
+            .value,
+        isTrue,
+      );
+      expect(
+        tester
+            .widget<SwitchListTile>(
+              find.byKey(const ValueKey('account_apps_files')),
+            )
+            .value,
+        isFalse,
+      );
+
+      final vaultTile = find.byKey(const ValueKey('account_apps_vault'));
+      await tester.ensureVisible(vaultTile);
+      await tester.tap(vaultTile);
+      await tester.pump();
+
+      await tester.tap(find.byKey(const ValueKey('account_apps_submit')));
+      await tester.pumpAndSettle();
+      expect(find.byType(AccountAppsDialog), findsOneWidget);
+      expect(find.text('Unknown app id.'), findsOneWidget);
+
+      returnBadRequest = false;
+      await tester.tap(find.byKey(const ValueKey('account_apps_submit')));
+      await tester.pumpAndSettle();
+      expect(find.byType(AccountAppsDialog), findsNothing);
+      expect(putRequests.last.$1, 'bob');
+      expect(putRequests.last.$2, ['photos', 'chat', 'vault']);
+      expect(find.text('Apps: Photos, Chat, Vault'), findsOneWidget);
+
+      // Signed-in admin (ada) can edit own apps and has no other admin actions.
+      await tester.tap(find.byKey(const ValueKey('user_menu_ada')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('user_action_apps_ada')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('user_action_demote_ada')),
+        findsNothing,
+      );
+      await tester.tap(find.byKey(const ValueKey('user_action_apps_ada')));
+      await tester.pumpAndSettle();
+
+      final filesTile = find.byKey(const ValueKey('account_apps_files'));
+      await tester.ensureVisible(filesTile);
+      await tester.tap(filesTile);
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('account_apps_submit')));
+      await tester.pumpAndSettle();
+
+      expect(putRequests.last.$1, 'ada');
+      expect(putRequests.last.$2, isNot(contains('files')));
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('user_row_ada')),
+          matching: find.textContaining('Apps:'),
+        ),
+        findsOneWidget,
+      );
+
+      // Live update when another admin changes bob's apps via account_changed.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 1100)),
+      );
+      appsByUser['bob'] = ['chat'];
+      channels.last.send('{"kind":"account_changed","path":""}');
+      await tester.pumpAndSettle();
+
+      expect(find.text('Apps: Chat'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 }

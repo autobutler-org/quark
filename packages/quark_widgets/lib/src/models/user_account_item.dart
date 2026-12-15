@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import 'grantable_app.dart';
+
 /// Where an account stands on the Quark.
 enum UserAccountStatus {
   /// Someone asked for the account and no admin has approved it yet.
@@ -13,7 +15,7 @@ enum UserAccountStatus {
 }
 
 /// One account as the user widgets need it: a name, whether it is an admin,
-/// its status, and whether its recovery phrase is short.
+/// its status, whether its recovery phrase is short, and its granted apps.
 ///
 /// The package's own view of an account, so no widget imports the app's
 /// model. Controllers map their account type into this at the edge, and
@@ -26,6 +28,7 @@ class UserAccountItem {
     this.isAdmin = false,
     this.status = UserAccountStatus.active,
     this.shortRecoveryPhrase = false,
+    this.apps = GrantableApp.all,
   });
 
   /// The account's username, unique on the Quark, and what callbacks carry.
@@ -41,6 +44,9 @@ class UserAccountItem {
   /// an admin can see who has yet to make a new one.
   final bool shortRecoveryPhrase;
 
+  /// Grantable apps this account can open (#4118).
+  final Set<GrantableApp> apps;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -48,9 +54,15 @@ class UserAccountItem {
           other.username == username &&
           other.isAdmin == isAdmin &&
           other.status == status &&
-          other.shortRecoveryPhrase == shortRecoveryPhrase;
+          other.shortRecoveryPhrase == shortRecoveryPhrase &&
+          setEquals(other.apps, apps);
 
   @override
-  int get hashCode =>
-      Object.hash(username, isAdmin, status, shortRecoveryPhrase);
+  int get hashCode => Object.hash(
+    username,
+    isAdmin,
+    status,
+    shortRecoveryPhrase,
+    Object.hashAllUnordered(apps),
+  );
 }

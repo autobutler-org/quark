@@ -9,6 +9,10 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 typedef ListUsersFn = Future<List<UserAccount>> Function();
 typedef AccountActionFn = Future<void> Function(String username);
+typedef ApproveRequestFn =
+    Future<void> Function(String username, {List<String>? apps});
+typedef SetUserAppsFn =
+    Future<List<String>> Function(String username, List<String> apps);
 typedef DeleteUserFn = Future<int> Function(String username);
 typedef ReadAccessRequestsFn = Future<bool> Function();
 typedef SetAccessRequestsFn = Future<bool> Function(bool enabled);
@@ -18,6 +22,7 @@ typedef CreateUserFn =
     Future<UserAccount> Function({
       required String username,
       required String password,
+      List<String>? apps,
     });
 
 /// State behind Quark admin › People (#1662, #4152): the accounts and pending requests on
@@ -34,7 +39,8 @@ class UsersController extends ChangeNotifier with SafeNotifier {
     ListUsersFn listUsers = UsersService.list,
     AccountActionFn promoteUser = UsersService.promote,
     AccountActionFn demoteUser = UsersService.demote,
-    AccountActionFn approveRequest = UsersService.approve,
+    ApproveRequestFn approveRequest = UsersService.approve,
+    SetUserAppsFn setUserApps = UsersService.setApps,
     AccountActionFn denyRequest = UsersService.deny,
     AccountActionFn disableUser = UsersService.disable,
     AccountActionFn enableUser = UsersService.enable,
@@ -54,6 +60,7 @@ class UsersController extends ChangeNotifier with SafeNotifier {
        _promoteUser = promoteUser,
        _demoteUser = demoteUser,
        _approveRequest = approveRequest,
+       _setUserApps = setUserApps,
        _denyRequest = denyRequest,
        _disableUser = disableUser,
        _enableUser = enableUser,
@@ -65,13 +72,14 @@ class UsersController extends ChangeNotifier with SafeNotifier {
        _createUser = createUser,
        _openDirectMessage = openDirectMessage;
 
-  /// The signed-in account, which the list offers no actions on.
+  /// The signed-in account, whose row offers only changing granted apps.
   final String? selfUsername;
 
   final ListUsersFn _listUsers;
   final AccountActionFn _promoteUser;
   final AccountActionFn _demoteUser;
-  final AccountActionFn _approveRequest;
+  final ApproveRequestFn _approveRequest;
+  final SetUserAppsFn _setUserApps;
   final AccountActionFn _denyRequest;
   final AccountActionFn _disableUser;
   final AccountActionFn _enableUser;
@@ -162,7 +170,16 @@ class UsersController extends ChangeNotifier with SafeNotifier {
       _ => UserAccountStatus.active,
     },
     shortRecoveryPhrase: user.shortRecoveryPhrase,
+    apps: GrantableApp.fromIds(user.apps),
   );
+
+  /// The granted apps currently known for [username], or null if not loaded.
+  Set<GrantableApp>? appsFor(String username) {
+    for (final user in _users) {
+      if (user.username == username) return GrantableApp.fromIds(user.apps);
+    }
+    return null;
+  }
 
   /// Fetches the accounts, the access-requests setting and the shared frame
   /// setting. A newer load supersedes this one. The shared frame setting
@@ -200,10 +217,22 @@ class UsersController extends ChangeNotifier with SafeNotifier {
   Future<Object?> demote(String username) =>
       _act(username, () => _demoteUser(username));
 
-  /// Approves the request from [username]. Null on success, otherwise the
-  /// failure.
-  Future<Object?> approve(String username) =>
-      _act(username, () => _approveRequest(username));
+  /// Approves the request from [username] with optional [apps]. Null on
+  /// success, otherwise the failure.
+  Future<Object?> approve(String username, {Set<GrantableApp>? apps}) => _act(
+    username,
+    () => _approveRequest(
+      username,
+      apps: apps == null ? null : GrantableApp.toIds(apps),
+    ),
+  );
+
+  /// Replaces [username]'s granted [apps] (#4118). Null on success, otherwise
+  /// the failure.
+  Future<Object?> setApps(String username, Set<GrantableApp> apps) =>
+      _act(username, () async {
+        await _setUserApps(username, GrantableApp.toIds(apps));
+      });
 
   /// Denies the request from [username]. Null on success, otherwise the
   /// failure.
@@ -241,7 +270,11 @@ class UsersController extends ChangeNotifier with SafeNotifier {
     _createError = null;
     notifyListeners();
     try {
-      await _createUser(username: input.username, password: input.password);
+      await _createUser(
+        username: input.username,
+        password: input.password,
+        apps: GrantableApp.toIds(input.apps),
+      );
       await load();
       return true;
     } catch (error) {

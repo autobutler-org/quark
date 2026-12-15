@@ -6690,16 +6690,53 @@ final List<GalleryEntry> registry = [
       users: const [
         UserAccountItem(username: 'ada', isAdmin: true),
         UserAccountItem(username: 'grace', isAdmin: true),
-        UserAccountItem(username: 'bob', shortRecoveryPhrase: true),
-        UserAccountItem(username: 'cy', status: UserAccountStatus.disabled),
+        UserAccountItem(
+          username: 'bob',
+          shortRecoveryPhrase: true,
+          apps: {GrantableApp.photos, GrantableApp.chat},
+        ),
+        UserAccountItem(
+          username: 'cy',
+          status: UserAccountStatus.disabled,
+          apps: {},
+        ),
       ],
       selfUsername: 'ada',
       onMessage: (username) => log('UserList.onMessage($username)'),
+      onEditApps: (username) => log('UserList.onEditApps($username)'),
       onPromote: (username) => log('UserList.onPromote($username)'),
       onDemote: (username) => log('UserList.onDemote($username)'),
       onDisable: (username) => log('UserList.onDisable($username)'),
       onEnable: (username) => log('UserList.onEnable($username)'),
       onDelete: (username) => log('UserList.onDelete($username)'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'AccountAppsPicker',
+    group: 'Users',
+    build: (context, log) {
+      var selected = const {GrantableApp.photos, GrantableApp.chat};
+      return StatefulBuilder(
+        builder: (context, setState) => AccountAppsPicker(
+          selected: selected,
+          onChanged: (next) {
+            setState(() => selected = next);
+            log('AccountAppsPicker.onChanged(${GrantableApp.toIds(next)})');
+          },
+        ),
+      );
+    },
+  ),
+  GalleryEntry(
+    name: 'AccountAppsDialog',
+    group: 'Users',
+    build: (context, log) => AccountAppsDialog(
+      title: 'Apps for bob',
+      submitLabel: 'Save',
+      initialApps: const {GrantableApp.photos, GrantableApp.chat},
+      onSubmit: (apps) =>
+          log('AccountAppsDialog.onSubmit(${GrantableApp.toIds(apps)})'),
+      onCancel: () => log('AccountAppsDialog.onCancel'),
     ),
   ),
   GalleryEntry(
