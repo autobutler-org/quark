@@ -29,14 +29,14 @@ class QuarkDrawerGroupLabel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (divider) Divider(color: tokens.border),
+        if (divider) Divider(height: 1, color: tokens.border),
         Padding(
           // A row's icon starts one spacingMd in; so does the heading.
           padding: EdgeInsetsDirectional.fromSTEB(
             tokens.spacingMd,
-            tokens.spacingXs,
+            divider ? tokens.spacingSm : tokens.spacingXs,
             tokens.spacingMd,
-            tokens.spacingSm,
+            tokens.spacingXs,
           ),
           child: Semantics(
             header: true,

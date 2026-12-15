@@ -39,7 +39,6 @@ class LookBackSetting extends StatelessWidget {
         ),
         value: enabled,
         onChanged: onChanged,
-        flush: true,
       ),
     );
   }

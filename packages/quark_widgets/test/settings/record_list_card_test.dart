@@ -129,4 +129,29 @@ void main() {
     expect(refreshes, 1);
     expect(find.byTooltip('Refresh devices'), findsOneWidget);
   });
+
+  testBothViewports(
+    'one card wraps hairline-separated cozy rows with 48dp touch targets',
+    (tester, size) async {
+      await pumpAt(
+        tester,
+        SingleChildScrollView(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: _card(onAction: (_) {}),
+          ),
+        ),
+        size: size,
+      );
+
+      expect(find.byType(Card), findsOneWidget);
+      expect(find.byType(Divider), findsNWidgets(_records.length));
+      for (final record in _records) {
+        final height = tester.getSize(_tile(record.id)).height;
+        expect(height, greaterThanOrEqualTo(kMinInteractiveDimension));
+        expect(height, lessThan(64));
+      }
+      await expectTapTargetGuidelines(tester);
+    },
+  );
 }

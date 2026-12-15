@@ -43,6 +43,9 @@ class QuarkDrawerRow extends StatelessWidget {
     final tokens = QuarkTokens.of(context);
     return ListTile(
       leading: Icon(icon),
+      titleTextStyle: Theme.of(context).textTheme.bodyMedium?.copyWith(
+        fontWeight: selected ? FontWeight.w600 : null,
+      ),
       title: unread
           ? Row(
               children: [

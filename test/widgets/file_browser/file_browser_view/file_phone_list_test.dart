@@ -14,7 +14,7 @@ import 'package:quark/widgets/file_browser/file_sort_view_row.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 import '../../../support/tap_target_guidelines.dart'
-    show narrowViewport, setViewport, wideViewport;
+    show expectTapTargetGuidelines, narrowViewport, setViewport, wideViewport;
 
 // #4226: at 390 px the list kept the desktop's columns, so Modified and Size
 // got about 40 px each and every date read "Nov 1..." and every size
@@ -116,8 +116,14 @@ void main() {
         find.byType(FileBrowserListTile),
       )) {
         final rect = tester.getRect(find.byWidget(row));
-        expect(rect.height, greaterThanOrEqualTo(56), reason: row.item.name);
+        expect(
+          rect.height,
+          greaterThanOrEqualTo(FileBrowserListTile.compactMinHeight),
+          reason: row.item.name,
+        );
+        expect(rect.height, lessThan(56), reason: row.item.name);
       }
+      expect(find.byType(Card), findsNothing);
       for (final menu in find.byType(FileMenuButton).evaluate()) {
         final box = menu.renderObject! as RenderBox;
         expect(box.size.width, greaterThanOrEqualTo(44));
@@ -125,6 +131,38 @@ void main() {
       }
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets(
+      'compact phone list meets 48dp tap target guidelines ($label)',
+      (tester) async {
+        setViewport(tester, size);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: QuarkTheme.dark(themeColor: QuarkThemeColor.classic),
+            home: Scaffold(
+              body: Padding(
+                padding: const EdgeInsets.all(16),
+                child: FileBrowserView(
+                  filesFuture: Future.value([folder, photo]),
+                  currentPath: '',
+                  onFileMenuAction: (_, _) async {},
+                  onOpenDirectory: (_) {},
+                  isGridView: false,
+                  compact: true,
+                  columns: const {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.text('Documents'), findsOneWidget);
+        expect(find.text('IMG_4021.jpg'), findsOneWidget);
+        await expectTapTargetGuidelines(tester);
+      },
+    );
 
     testWidgets('the wide list keeps its column header ($label)', (
       tester,

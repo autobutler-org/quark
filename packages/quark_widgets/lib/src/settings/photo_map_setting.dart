@@ -154,7 +154,6 @@ class PhotoMapSetting extends StatelessWidget {
                   ),
                   value: enabled,
                   onChanged: onEnabledChanged,
-                  flush: true,
                 ),
                 if (enabled) ...[
                   RadioGroup<PhotoMapTileSource>(
@@ -170,13 +169,26 @@ class PhotoMapSetting extends StatelessWidget {
                               'settings_photo_map_tiles_${source.name}',
                             ),
                             contentPadding: EdgeInsets.zero,
+                            minTileHeight: kMinInteractiveDimension,
+                            minVerticalPadding: tokens.spacingSm,
+                            horizontalTitleGap: tokens.spacingSm,
                             value: source,
                             enabled:
                                 onTilesChanged != null &&
                                 (source != PhotoMapTileSource.openStreetMap ||
                                     openStreetMapAllowed),
-                            title: Text(_title(source)),
-                            subtitle: Text(_subtitle(source)),
+                            title: Text(
+                              _title(source),
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            subtitle: Text(
+                              _subtitle(source),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: tokens.mutedForeground,
+                              ),
+                            ),
                           ),
                       ],
                     ),
@@ -202,8 +214,8 @@ class PhotoMapSetting extends StatelessWidget {
                     ),
                     value: defaultEnabled,
                     onChanged: onDefaultEnabledChanged,
-                    flush: true,
                   ),
+                  const Divider(height: 1),
                   SettingsRow.toggle(
                     key: const ValueKey('settings_photo_map_osm_allowed'),
                     title: const Text('Offer maps from OpenStreetMap'),
@@ -213,7 +225,6 @@ class PhotoMapSetting extends StatelessWidget {
                     ),
                     value: openStreetMapAllowed,
                     onChanged: onOpenStreetMapAllowedChanged,
-                    flush: true,
                   ),
                 ],
               ],

@@ -118,15 +118,19 @@ class GroupList extends StatelessWidget {
             icon: QuarkIcons.group_outlined,
             headline: 'No groups yet',
           )
-        else
-          for (final group in groups)
+        else ...[
+          if (onCreate != null) SizedBox(height: tokens.spacingSm),
+          for (var i = 0; i < groups.length; i++) ...[
+            if (i > 0) const Divider(height: 1),
             GroupRow(
-              group: group,
-              isBusy: busyIds.contains(group.id),
-              onMembers: bind(onMembers, group.id),
-              onRename: bind(onRename, group.id),
-              onDelete: bind(onDelete, group.id),
+              group: groups[i],
+              isBusy: busyIds.contains(groups[i].id),
+              onMembers: bind(onMembers, groups[i].id),
+              onRename: bind(onRename, groups[i].id),
+              onDelete: bind(onDelete, groups[i].id),
             ),
+          ],
+        ],
       ],
     );
   }

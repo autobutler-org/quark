@@ -55,7 +55,6 @@ class SharedScreensTile extends StatelessWidget {
 
     return SettingsRow.toggle(
       key: const ValueKey('shared_screens_toggle'),
-      flush: true,
       title: const Text('Let several people use one photo frame'),
       subtitle: Text.rich(
         TextSpan(

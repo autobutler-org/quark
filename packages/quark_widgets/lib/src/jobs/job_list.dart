@@ -96,13 +96,20 @@ class JobList extends StatelessWidget {
       );
     }
 
+    final rows = <Widget>[
+      for (final upload in uploads)
+        UploadRow(item: upload, onCancel: onCancelUpload),
+      for (final item in items)
+        JobRow(item: item, onCancel: onCancel, onRetry: onRetry),
+    ];
+
     return ListView(
       children: [
         ?errorText,
-        for (final upload in uploads)
-          UploadRow(item: upload, onCancel: onCancelUpload),
-        for (final item in items)
-          JobRow(item: item, onCancel: onCancel, onRetry: onRetry),
+        for (var i = 0; i < rows.length; i++) ...[
+          if (i > 0) const Divider(height: 1),
+          rows[i],
+        ],
       ],
     );
   }

@@ -80,6 +80,7 @@ class _OfflineMapSectionState extends State<OfflineMapSection> {
             'Installed: ${i.name} (${StorageDevice.formatBytes(i.bytes)})'
                 '${c.updateAvailable ? '. A newer version is available.' : '.'}',
         };
+        final tokens = QuarkTokens.of(context);
         return SettingsCallout(
           title: 'Offline map',
           child: Column(
@@ -90,13 +91,13 @@ class _OfflineMapSectionState extends State<OfflineMapSection> {
                 'so no map website sees where you look. Pick your region to '
                 'download it.',
               ),
-              const SizedBox(height: 12),
+              SizedBox(height: tokens.spacingSm),
               if (c.isLoading)
                 const QuarkLoader(size: 20)
               else ...[
                 Text(status, key: const ValueKey('offline_map_status')),
                 if (c.packs.isNotEmpty) ...[
-                  const SizedBox(height: 12),
+                  SizedBox(height: tokens.spacingSm),
                   QuarkDropdownField<String>(
                     key: const ValueKey('offline_map_region'),
                     labelText: 'Region',
@@ -114,17 +115,17 @@ class _OfflineMapSectionState extends State<OfflineMapSection> {
                     onChanged: busy ? null : c.select,
                   ),
                   if (selected != null && selected.description.isNotEmpty) ...[
-                    const SizedBox(height: 8),
+                    SizedBox(height: tokens.spacingSm),
                     Text(
                       selected.description,
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ],
                 ],
-                const SizedBox(height: 12),
+                SizedBox(height: tokens.spacingSm),
                 Wrap(
-                  spacing: 12,
-                  runSpacing: 8,
+                  spacing: tokens.spacingSm,
+                  runSpacing: tokens.spacingSm,
                   children: [
                     if (c.packs.isNotEmpty)
                       FilledButton.icon(
@@ -151,12 +152,12 @@ class _OfflineMapSectionState extends State<OfflineMapSection> {
                   ],
                 ),
                 if (progress != null) ...[
-                  const SizedBox(height: 12),
+                  SizedBox(height: tokens.spacingSm),
                   LinearProgressIndicator(
                     key: const ValueKey('offline_map_progress'),
                     value: progress,
                   ),
-                  const SizedBox(height: 8),
+                  SizedBox(height: tokens.spacingSm),
                   Text(
                     c.justQueued
                         ? 'Downloading. You can leave this page; its '
@@ -166,7 +167,7 @@ class _OfflineMapSectionState extends State<OfflineMapSection> {
                 ],
               ],
               if (error != null) ...[
-                const SizedBox(height: 8),
+                SizedBox(height: tokens.spacingSm),
                 Text(
                   Errors.message(error, c.errorAction),
                   key: const ValueKey('offline_map_error'),

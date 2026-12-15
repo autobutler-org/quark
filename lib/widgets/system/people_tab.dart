@@ -402,6 +402,8 @@ class _PeopleTabState extends State<PeopleTab>
                       : 'turn account requests off',
                 ),
               ),
+            if (accessRequestsEnabled != null && c.sharedScreensEnabled != null)
+              const Divider(height: 1),
             if (c.sharedScreensEnabled case final shared?)
               SharedScreensTile(
                 enabled: shared,

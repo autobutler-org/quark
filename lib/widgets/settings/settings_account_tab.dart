@@ -85,34 +85,37 @@ class SettingsAccountTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = QuarkTokens.of(context);
+    final sectionGap = SizedBox(height: tokens.spacingMd);
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.all(tokens.spacingMd),
       children: [
-        if (header != null) ...[header!, const SizedBox(height: 24)],
+        if (header != null) ...[header!, sectionGap],
         if (!signedIn)
           const Text('Not signed in')
         else ...[
-          if (profile != null) ...[profile!, const SizedBox(height: 16)],
-          if (landingApp != null) ...[landingApp!, const SizedBox(height: 16)],
+          if (profile != null) ...[profile!, sectionGap],
+          if (landingApp != null) ...[landingApp!, sectionGap],
           if (shortRecoveryPhrase) ...[
             Card(
+              margin: EdgeInsets.zero,
               child: Padding(
-                padding: const EdgeInsets.all(16),
+                padding: EdgeInsets.all(tokens.spacingMd),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Row(
+                    Row(
                       children: [
-                        Icon(QuarkIcons.key),
-                        SizedBox(width: 16),
-                        Expanded(
+                        const Icon(QuarkIcons.key),
+                        SizedBox(width: tokens.spacingMd),
+                        const Expanded(
                           child: Text(
                             'Your recovery phrase is short; make a new one.',
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
+                    SizedBox(height: tokens.spacingSm),
                     Align(
                       alignment: AlignmentDirectional.centerEnd,
                       child: Tooltip(
@@ -129,7 +132,7 @@ class SettingsAccountTab extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 16),
+            sectionGap,
           ],
           Tooltip(
             message: 'Change the password you sign in with',
@@ -141,14 +144,14 @@ class SettingsAccountTab extends StatelessWidget {
               onTap: onChangePassword,
             ),
           ),
-          const SizedBox(height: 16),
+          const Divider(height: 1),
           SettingsRow(
             leading: const Icon(QuarkIcons.logout),
             title: const Text('Sign out'),
             onTap: onSignOut,
           ),
-          if (sessions != null) ...[const SizedBox(height: 16), sessions!],
-          const SizedBox(height: 16),
+          if (sessions != null) ...[sectionGap, sessions!],
+          sectionGap,
           if (isAdmin)
             SettingsRow(
               key: const ValueKey('settings_account_users'),
@@ -172,9 +175,9 @@ class SettingsAccountTab extends StatelessWidget {
               ),
             ),
           // Kept well clear of Sign out, so a mis-tap cannot reach it.
-          const SizedBox(height: 32),
-          const Divider(),
-          const SizedBox(height: 16),
+          SizedBox(height: tokens.spacingLg),
+          const Divider(height: 1),
+          SizedBox(height: tokens.spacingSm),
           SettingsRow(
             key: const ValueKey('settings_account_and_data'),
             leading: const Icon(QuarkIcons.person_outline),

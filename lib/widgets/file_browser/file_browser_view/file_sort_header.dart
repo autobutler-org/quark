@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/models/file_list_column.dart';
 import 'package:quark/widgets/file_browser/file_browser_view.dart';
+import 'package:quark/widgets/file_browser/file_browser_view/file_list_leading.dart';
 import 'package:quark/widgets/file_browser/file_browser_view/file_sort_header_cell.dart';
+import 'package:quark_widgets/quark_widgets.dart';
 
 /// Column headers above the list view: Name, then one per entry of [columns].
 /// `FileBrowserListTile` lays its cells out from the same list and the same
@@ -28,35 +30,41 @@ class FileSortHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Container(
-      color: colorScheme.secondary,
+    final tokens = QuarkTokens.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: tokens.sidebar,
+        border: Border(bottom: BorderSide(color: tokens.border)),
+      ),
       // No vertical padding: each cell is a 48dp tap target on its own.
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Row(
-        children: [
-          // Leading icon placeholder
-          const SizedBox(width: 40),
-          FileSortHeaderCell(
-            label: 'Name',
-            column: SortColumn.name,
-            sortColumn: sortColumn,
-            sortDirection: sortDirection,
-            onToggleSort: onToggleSort,
-            flex: FileListColumn.nameFlex,
-          ),
-          for (final column in columns)
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: tokens.spacingMd),
+        child: Row(
+          children: [
+            // Leading icon + horizontalTitleGap placeholder
+            SizedBox(width: FileListLeading.size + tokens.spacingSm),
             FileSortHeaderCell(
-              label: column.label,
-              column: column.sortColumn,
+              label: 'Name',
+              column: SortColumn.name,
               sortColumn: sortColumn,
               sortDirection: sortDirection,
               onToggleSort: onToggleSort,
-              flex: FileListColumn.flex,
+              flex: FileListColumn.nameFlex,
             ),
-          // Trailing menu placeholder
-          if (showFileSizeAndMenu) const SizedBox(width: 48),
-        ],
+            for (final column in columns)
+              FileSortHeaderCell(
+                label: column.label,
+                column: column.sortColumn,
+                sortColumn: sortColumn,
+                sortDirection: sortDirection,
+                onToggleSort: onToggleSort,
+                flex: FileListColumn.flex,
+              ),
+            // Trailing menu + horizontalTitleGap placeholder
+            if (showFileSizeAndMenu)
+              SizedBox(width: kMinInteractiveDimension + tokens.spacingSm),
+          ],
+        ),
       ),
     );
   }

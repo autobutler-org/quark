@@ -32,15 +32,17 @@ class BetaFeaturesList extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final flag in flags)
+        for (var i = 0; i < flags.length; i++) ...[
+          if (i > 0) const Divider(height: 1),
           FeatureFlagTile(
-            flagKey: flag.key,
-            label: flag.label,
-            description: flag.description,
-            enabled: flag.enabled,
-            isBusy: isSaving(flag.key),
-            onChanged: (enabled) => onChanged(flag.key, enabled),
+            flagKey: flags[i].key,
+            label: flags[i].label,
+            description: flags[i].description,
+            enabled: flags[i].enabled,
+            isBusy: isSaving(flags[i].key),
+            onChanged: (enabled) => onChanged(flags[i].key, enabled),
           ),
+        ],
       ],
     );
   }

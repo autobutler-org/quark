@@ -168,6 +168,8 @@ class SettingsGeneralTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final tokens = QuarkTokens.of(context);
     final onThemeColorChanged = this.onThemeColorChanged;
     final onQuarkThemeColorChanged = this.onQuarkThemeColorChanged;
     final onDefaultCalendarViewChanged = this.onDefaultCalendarViewChanged;
@@ -177,15 +179,16 @@ class SettingsGeneralTab extends StatelessWidget {
         : this.thisPhone != null && !kIsWeb && !EmbeddedTunnel.isSupported
         ? const Text(desktopRemoteAccessUnavailable)
         : null;
+    final sectionGap = SizedBox(height: tokens.spacingMd);
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.all(tokens.spacingMd),
       children: [
-        if (header != null) ...[header!, const SizedBox(height: 24)],
+        if (header != null) ...[header!, sectionGap],
         QuarkSection(
           title: 'Backend hosts',
           child: HostManager(onChanged: onHostsChanged),
         ),
-        const SizedBox(height: 24),
+        sectionGap,
         QuarkSection(
           title: 'Theme',
           child: Column(
@@ -196,24 +199,26 @@ class SettingsGeneralTab extends StatelessWidget {
                 onChanged: (v) {
                   if (v != null) onThemeChanged(v);
                 },
-                child: const Column(
+                child: Column(
                   children: [
-                    RadioListTile<ThemeMode>(
-                      title: Text('System'),
-                      value: ThemeMode.system,
-                    ),
-                    RadioListTile<ThemeMode>(
-                      title: Text('Light'),
-                      value: ThemeMode.light,
-                    ),
-                    RadioListTile<ThemeMode>(
-                      title: Text('Dark'),
-                      value: ThemeMode.dark,
-                    ),
+                    for (final (label, value) in const [
+                      ('System', ThemeMode.system),
+                      ('Light', ThemeMode.light),
+                      ('Dark', ThemeMode.dark),
+                    ])
+                      RadioListTile<ThemeMode>(
+                        contentPadding: EdgeInsets.zero,
+                        minTileHeight: kMinInteractiveDimension,
+                        minVerticalPadding: tokens.spacingSm,
+                        horizontalTitleGap: tokens.spacingSm,
+                        title: Text(label, style: textTheme.bodyMedium),
+                        value: value,
+                      ),
                   ],
                 ),
               ),
-              if (onHighContrastChanged != null)
+              if (onHighContrastChanged != null) ...[
+                const Divider(height: 1),
                 SettingsRow.toggle(
                   key: const ValueKey('settings_high_contrast'),
                   title: const Text('High contrast'),
@@ -224,7 +229,9 @@ class SettingsGeneralTab extends StatelessWidget {
                   value: highContrast,
                   onChanged: onHighContrastChanged,
                 ),
-              if (onLeftHandedChanged != null)
+              ],
+              if (onLeftHandedChanged != null) ...[
+                const Divider(height: 1),
                 SettingsRow.toggle(
                   key: const ValueKey('settings_left_handed'),
                   title: const Text('Left-handed mode'),
@@ -235,11 +242,12 @@ class SettingsGeneralTab extends StatelessWidget {
                   value: leftHanded,
                   onChanged: onLeftHandedChanged,
                 ),
+              ],
             ],
           ),
         ),
         if (onThemeColorChanged != null) ...[
-          const SizedBox(height: 24),
+          sectionGap,
           QuarkSection(
             title: 'Theme color',
             child: QuarkThemeColorPicker(
@@ -252,7 +260,7 @@ class SettingsGeneralTab extends StatelessWidget {
           ),
         ],
         if (onQuarkThemeColorChanged != null) ...[
-          const SizedBox(height: 24),
+          sectionGap,
           QuarkSection(
             title: "This Quark's default",
             child: Column(
@@ -261,7 +269,7 @@ class SettingsGeneralTab extends StatelessWidget {
                 const Text(
                   'The theme color for everyone who has not picked their own.',
                 ),
-                const SizedBox(height: 8),
+                SizedBox(height: tokens.spacingSm),
                 QuarkThemeColorPicker(
                   key: const ValueKey('settings_quark_theme_color'),
                   value: quarkThemeColor,
@@ -273,35 +281,26 @@ class SettingsGeneralTab extends StatelessWidget {
           ),
         ],
         if (onDefaultCalendarViewChanged != null) ...[
-          const SizedBox(height: 24),
+          sectionGap,
           CalendarViewSetting(
             value: defaultCalendarView,
             onChanged: onDefaultCalendarViewChanged,
           ),
         ],
-        if (notifications != null) ...[
-          const SizedBox(height: 24),
-          notifications!,
-        ],
-        if (photoCache != null) ...[const SizedBox(height: 24), photoCache!],
+        if (notifications != null) ...[sectionGap, notifications!],
+        if (photoCache != null) ...[sectionGap, photoCache!],
         if (onPhotoDownloadFormatChanged != null) ...[
-          const SizedBox(height: 24),
+          sectionGap,
           PhotoDownloadFormatSetting(
             value: photoDownloadFormat,
             onChanged: onPhotoDownloadFormatChanged,
           ),
         ],
-        if (downloadPrivacy != null) ...[
-          const SizedBox(height: 24),
-          downloadPrivacy!,
-        ],
-        if (photoFolders != null) ...[
-          const SizedBox(height: 24),
-          photoFolders!,
-        ],
-        if (lookBack != null) ...[const SizedBox(height: 24), lookBack!],
-        if (phoneBackup != null) ...[const SizedBox(height: 24), phoneBackup!],
-        const SizedBox(height: 24),
+        if (downloadPrivacy != null) ...[sectionGap, downloadPrivacy!],
+        if (photoFolders != null) ...[sectionGap, photoFolders!],
+        if (lookBack != null) ...[sectionGap, lookBack!],
+        if (phoneBackup != null) ...[sectionGap, phoneBackup!],
+        sectionGap,
         QuarkSection(
           title: 'Auto-refresh interval',
           child: QuarkDropdownField<int>(
@@ -320,7 +319,7 @@ class SettingsGeneralTab extends StatelessWidget {
             },
           ),
         ),
-        const SizedBox(height: 24),
+        sectionGap,
         SettingsRow.toggle(
           title: const Text('Demo mode'),
           subtitle: const Text(
@@ -330,11 +329,11 @@ class SettingsGeneralTab extends StatelessWidget {
           value: demoMode,
           onChanged: onDemoModeChanged,
         ),
-        if (photoMap != null) ...[const SizedBox(height: 24), photoMap!],
+        if (photoMap != null) ...[sectionGap, photoMap!],
         // Drives are viewed, mounted and renamed on their own page; Settings
         // kept a second copy of that list until #2350.
         if (onOpenStorage != null) ...[
-          const SizedBox(height: 16),
+          if (photoMap != null) sectionGap else const Divider(height: 1),
           SettingsRow(
             key: const ValueKey('settings_open_storage'),
             leading: const Icon(QuarkIcons.storage),
@@ -345,7 +344,7 @@ class SettingsGeneralTab extends StatelessWidget {
           ),
         ],
         if (thisPhone != null) ...[
-          const SizedBox(height: 24),
+          sectionGap,
           QuarkSection(
             key: const ValueKey('settings_this_device'),
             title: 'This device',

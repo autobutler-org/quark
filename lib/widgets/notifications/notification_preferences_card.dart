@@ -53,22 +53,32 @@ class _NotificationPreferencesCardState
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (controller.preferencesLoaded)
-                Card(
-                  child: Column(
-                    children: [
-                      for (final type in NotificationType.values)
-                        SwitchListTile(
-                          key: ValueKey('notification_toggle_${type.wire}'),
-                          title: Text(type.settingTitle),
-                          subtitle: Text(type.settingDescription),
-                          value: controller.isEnabled(type),
-                          onChanged: controller.isSaving
-                              ? null
-                              : (enabled) =>
-                                    controller.setEnabled(type, enabled),
+                Column(
+                  children: [
+                    for (
+                      var i = 0;
+                      i < NotificationType.values.length;
+                      i++
+                    ) ...[
+                      if (i > 0) const Divider(height: 1),
+                      SettingsRow.toggle(
+                        key: ValueKey(
+                          'notification_toggle_${NotificationType.values[i].wire}',
                         ),
+                        title: Text(NotificationType.values[i].settingTitle),
+                        subtitle: Text(
+                          NotificationType.values[i].settingDescription,
+                        ),
+                        value: controller.isEnabled(NotificationType.values[i]),
+                        onChanged: controller.isSaving
+                            ? null
+                            : (enabled) => controller.setEnabled(
+                                NotificationType.values[i],
+                                enabled,
+                              ),
+                      ),
                     ],
-                  ),
+                  ],
                 )
               else if (error == null)
                 const Center(child: QuarkLoader(size: 20)),

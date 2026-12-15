@@ -34,11 +34,18 @@ class GenreListTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final tokens = QuarkTokens.of(context);
 
     return ListTile(
       key: ValueKey('music_genre_$name'),
       contentPadding: EdgeInsets.symmetric(horizontal: tokens.spacingMd),
+      minTileHeight: kMinInteractiveDimension,
+      minVerticalPadding: tokens.spacingSm,
+      horizontalTitleGap: tokens.spacingSm,
+      titleTextStyle: theme.textTheme.bodyMedium?.copyWith(
+        fontWeight: FontWeight.w500,
+      ),
       leading: DecoratedBox(
         decoration: BoxDecoration(
           color: tokens.sidebar,
@@ -55,7 +62,9 @@ class GenreListTile extends StatelessWidget {
       title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
       trailing: Text(
         '$trackCount ${trackCount == 1 ? 'track' : 'tracks'}',
-        style: TextStyle(color: tokens.mutedForeground),
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: tokens.mutedForeground,
+        ),
       ),
       onTap: () => onTap(name),
     );

@@ -17,11 +17,15 @@ class RecentDecisionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final tokens = QuarkTokens.of(context);
     final outcome = decision.approved ? 'Approved' : 'Denied';
 
     return ListTile(
       contentPadding: EdgeInsets.zero,
+      minTileHeight: kMinInteractiveDimension,
+      minVerticalPadding: tokens.spacingSm,
+      horizontalTitleGap: tokens.spacingSm,
       leading: Icon(
         decision.approved ? QuarkIcons.check_circle_outline : QuarkIcons.close,
       ),
@@ -29,13 +33,18 @@ class RecentDecisionRow extends StatelessWidget {
         decision.username,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
+        style: theme.textTheme.bodyMedium?.copyWith(
+          fontWeight: FontWeight.w500,
+        ),
       ),
       subtitle: Text(
         '$outcome by ${decision.decidedBy} · '
         '${formatRelative(decision.decidedAt)}',
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: TextStyle(color: tokens.mutedForeground),
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: tokens.mutedForeground,
+        ),
       ),
     );
   }

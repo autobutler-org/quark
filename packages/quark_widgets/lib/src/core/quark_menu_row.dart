@@ -74,11 +74,14 @@ class QuarkMenuRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final tokens = QuarkTokens.of(context);
     final hasMenu = !busy && entries.isNotEmpty;
     final subtitle = this.subtitle;
     final detail = this.detail;
-    final detailStyle = TextStyle(color: tokens.mutedForeground);
+    final detailStyle = theme.textTheme.bodySmall?.copyWith(
+      color: tokens.mutedForeground,
+    );
     final subtitleText = subtitle == null
         ? null
         : Text(
@@ -109,6 +112,12 @@ class QuarkMenuRow extends StatelessWidget {
           : null,
       child: ListTile(
         contentPadding: EdgeInsets.zero,
+        minTileHeight: kMinInteractiveDimension,
+        minVerticalPadding: tokens.spacingSm,
+        horizontalTitleGap: tokens.spacingSm,
+        titleTextStyle: theme.textTheme.bodyMedium?.copyWith(
+          fontWeight: FontWeight.w500,
+        ),
         leading: leading,
         title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
         subtitle: subtitleWidget,

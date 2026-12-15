@@ -146,7 +146,6 @@ class PhoneBackupSectionState extends State<PhoneBackupSection> {
                 key: const ValueKey('settings_phone_backup_enabled'),
                 title: const Text(PhoneBackupText.enable),
                 value: settings.enabled,
-                flush: true,
                 onChanged: (on) =>
                     _change(() => _controller.setEnabled(on, pick: _pick)),
               ),
@@ -170,6 +169,7 @@ class PhoneBackupSectionState extends State<PhoneBackupSection> {
                     ),
                   ),
                 ],
+                const Divider(height: 1),
                 SettingsRow(
                   key: const ValueKey('settings_phone_backup_device'),
                   title: const Text(PhoneBackupText.device),
@@ -205,16 +205,15 @@ class PhoneBackupSectionState extends State<PhoneBackupSection> {
                   title: const Text(PhoneBackupText.wifiOnly),
                   subtitle: const Text(PhoneBackupText.wifiOnlyDetail),
                   value: settings.wifiOnly,
-                  flush: true,
                   onChanged: _controller.setWifiOnly,
                 ),
                 if (_controller.runsInBackground) ...[
+                  const Divider(height: 1),
                   SettingsRow.toggle(
                     key: const ValueKey('settings_phone_backup_charging_only'),
                     title: const Text(PhoneBackupText.chargingOnly),
                     subtitle: const Text(PhoneBackupText.chargingOnlyDetail),
                     value: settings.chargingOnly,
-                    flush: true,
                     onChanged: _controller.setChargingOnly,
                   ),
                   Text(
@@ -223,6 +222,7 @@ class PhoneBackupSectionState extends State<PhoneBackupSection> {
                         : PhoneBackupText.backgroundNote,
                   ),
                 ],
+                const Divider(height: 1),
                 SettingsRow(
                   key: const ValueKey('settings_phone_backup_status'),
                   title: const Text(PhoneBackupText.statusTitle),
@@ -230,6 +230,7 @@ class PhoneBackupSectionState extends State<PhoneBackupSection> {
                   chevron: true,
                   onTap: () => context.push(AppRoutes.phoneBackup),
                 ),
+                const Divider(height: 1),
                 SettingsRow(
                   key: const ValueKey('settings_phone_backup_free_up'),
                   title: const Text(PhoneBackupText.freeUp),

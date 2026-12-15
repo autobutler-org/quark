@@ -46,17 +46,21 @@ class ArtistListTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final tokens = QuarkTokens.of(context);
 
     return ListTile(
       key: ValueKey('music_artist_$name'),
-      contentPadding: EdgeInsets.symmetric(
-        horizontal: tokens.spacingMd,
-        vertical: tokens.spacingXs,
+      contentPadding: EdgeInsets.symmetric(horizontal: tokens.spacingMd),
+      minTileHeight: kMinInteractiveDimension,
+      minVerticalPadding: tokens.spacingSm,
+      horizontalTitleGap: tokens.spacingSm,
+      titleTextStyle: theme.textTheme.bodyMedium?.copyWith(
+        fontWeight: FontWeight.w500,
       ),
       leading: ClipOval(
         child: SizedBox.square(
-          dimension: 48,
+          dimension: 40,
           child: MusicCoverArt(
             semanticLabel: 'Cover for $name',
             coverBuilder: coverBuilder,
@@ -69,7 +73,9 @@ class ArtistListTile extends StatelessWidget {
         '$trackCount ${trackCount == 1 ? 'track' : 'tracks'}',
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: TextStyle(color: tokens.mutedForeground),
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: tokens.mutedForeground,
+        ),
       ),
       onTap: () => onTap(name),
     );

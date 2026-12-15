@@ -59,6 +59,7 @@ class _RestartQuarkSectionState extends State<RestartQuarkSection> {
       listenable: _controller,
       builder: (context, _) {
         if (!_controller.isAvailable) return const SizedBox.shrink();
+        final tokens = QuarkTokens.of(context);
         final error = _controller.error;
         final busy = _controller.isWorking || _controller.isRestarting;
         return SettingsCallout(
@@ -70,7 +71,7 @@ class _RestartQuarkSectionState extends State<RestartQuarkSection> {
                 'Turn Quark off and back on, if something is not '
                 'working the way it should.',
               ),
-              const SizedBox(height: 12),
+              SizedBox(height: tokens.spacingSm),
               FilledButton.icon(
                 key: const ValueKey('restart_quark_button'),
                 onPressed: busy ? null : _restart,
@@ -78,21 +79,21 @@ class _RestartQuarkSectionState extends State<RestartQuarkSection> {
                 label: const Text('Restart Quark'),
               ),
               if (_controller.isRestarting) ...[
-                const SizedBox(height: 12),
-                const Row(
+                SizedBox(height: tokens.spacingSm),
+                Row(
                   children: [
-                    QuarkLoader(size: 20),
-                    SizedBox(width: 12),
-                    Flexible(child: Text('Restarting…')),
+                    const QuarkLoader(size: 20),
+                    SizedBox(width: tokens.spacingSm),
+                    const Flexible(child: Text('Restarting…')),
                   ],
                 ),
               ],
               if (_controller.isBack) ...[
-                const SizedBox(height: 12),
+                SizedBox(height: tokens.spacingSm),
                 const Text('Quark is back.'),
               ],
               if (error != null) ...[
-                const SizedBox(height: 8),
+                SizedBox(height: tokens.spacingSm),
                 Text(
                   error,
                   style: TextStyle(color: Theme.of(context).colorScheme.error),

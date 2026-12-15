@@ -21,9 +21,10 @@ class MusicArtistList extends StatelessWidget {
   final ValueChanged<String> onTap;
 
   @override
-  Widget build(BuildContext context) => ListView.builder(
+  Widget build(BuildContext context) => ListView.separated(
     physics: const AlwaysScrollableScrollPhysics(),
     itemCount: artists.length,
+    separatorBuilder: (_, _) => const Divider(height: 1),
     itemBuilder: (context, i) {
       final artist = artists[i];
       return ArtistListTile(
