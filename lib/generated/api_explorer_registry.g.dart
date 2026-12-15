@@ -14928,7 +14928,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['vault'],
     summary: 'List the caller\'s vault items',
-    description: 'Returns every item of the caller\'s vault, entries and folders alike, oldest first, as stored: ciphertext and nonce in base64 and the client\'s formatVersion. What an item is lives inside its ciphertext. An account with no vault gets an empty list.',
+    description: 'Returns every item of the caller\'s vault, entries and folders alike, oldest first, as stored: ciphertext and nonce in base64 and the client\'s formatVersion. What an item is lives inside its ciphertext. An account with no vault gets an empty list. Each item is whole, so a client that decrypts the list has every entry\'s full url and needs no per-item fetch. Plaintext layout 1 is a JSON object: kind (entry, the default, or folder), name, url, username, password, notes, totpSecret, customFields, folderId and matchMode, the URL match detection a browser extension applies to the entry: baseDomain, host, origin (scheme, host and port), startsWith (URL prefix) or never. A missing field reads as empty, and a missing or unknown matchMode as baseDomain (#3207). The Quark never sees any of it.',
     responses: [
       ApiResponse(
         status: '200',

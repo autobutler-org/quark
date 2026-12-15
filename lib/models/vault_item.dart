@@ -10,6 +10,31 @@ enum VaultItemKind {
   folder,
 }
 
+/// How a browser extension decides that a page's URL is an entry's site
+/// (#3207), stored in the entry's plaintext as `matchMode`.
+enum VaultMatchMode {
+  /// The page and the entry share a registrable domain, so
+  /// `login.example.com` matches `example.com`. The default.
+  baseDomain,
+
+  /// The page's host is the entry's host.
+  host,
+
+  /// The page's scheme, host and port are the entry's.
+  origin,
+
+  /// The page's URL starts with the entry's URL.
+  startsWith,
+
+  /// The entry is never suggested for a page.
+  never;
+
+  /// Reads a stored `matchMode`. A missing or unknown one, from an older or
+  /// newer client, reads as [baseDomain], so it matches as it always has.
+  static VaultMatchMode parse(Object? name) =>
+      name is String ? values.asNameMap()[name] ?? baseDomain : baseDomain;
+}
+
 /// A name and value the user added to an entry beyond the standard fields.
 class VaultCustomField {
   /// Builds a field.
@@ -63,6 +88,7 @@ class VaultItemData {
     this.totpSecret = '',
     this.customFields = const [],
     this.folderId,
+    this.matchMode = VaultMatchMode.baseDomain,
   });
 
   /// A folder named [name].
@@ -74,7 +100,8 @@ class VaultItemData {
       notes = '',
       totpSecret = '',
       customFields = const [],
-      folderId = null;
+      folderId = null,
+      matchMode = VaultMatchMode.baseDomain;
 
   /// The plaintext layout this class reads and writes, sent beside the
   /// ciphertext as `formatVersion` and bound into it as additional data.
@@ -107,6 +134,11 @@ class VaultItemData {
   /// The item id of the folder this is filed in, or null for none. A folder
   /// that has since been deleted reads as none.
   final int? folderId;
+
+  /// How the browser extension matches [url] against a page. Left out of the
+  /// plaintext when it is the default, so an entry that never set one is
+  /// stored as it was before the field existed.
+  final VaultMatchMode matchMode;
 
   /// [url]'s host, lowercased, or empty when it has none. A URL typed with
   /// no scheme (`example.com/login`) is read as https.
@@ -143,6 +175,7 @@ class VaultItemData {
           VaultCustomField.fromJson(field as Map<String, dynamic>),
       ],
       folderId: (json['folderId'] as num?)?.toInt(),
+      matchMode: VaultMatchMode.parse(json['matchMode']),
     );
   }
 
@@ -158,6 +191,7 @@ class VaultItemData {
     if (customFields.isNotEmpty)
       'customFields': [for (final field in customFields) field.toJson()],
     'folderId': ?folderId,
+    if (matchMode != VaultMatchMode.baseDomain) 'matchMode': matchMode.name,
   };
 
   /// [toJson] as the UTF-8 bytes that are encrypted.
