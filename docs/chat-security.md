@@ -511,6 +511,20 @@ app instead, over the messages that channel has loaded and decrypted in memory.
 A persistent index, encrypted under a key held in the device's secure storage, would let search cover history
 that isn't loaded and every channel at once. It isn't built yet.
 
+### Saved messages (#3562)
+
+Each account keeps a private list of messages it wants to find again. The Quark stores a row per save naming
+the message, not a copy of it: the list serves the message's ciphertext as the channel holds it, and the
+account's device opens it with the channel key it already has.
+
+- **Private to the account.** Only the account's own requests read or change its list. No route takes another
+  account's id, an admin's included, and `chat_saved_changed` reaches the account's own sessions alone. Whether
+  a message is saved shows only on the account's own message pages (`saved`), never in an event.
+- **A message deleted for everyone leaves every list**, by hand or by auto-delete.
+- **Leaving a channel drops the account's saves there.** A save in a channel the account can no longer read,
+  or sealed before the history it is served there, is left out of the list either way.
+- **What the Quark learns:** which messages an account saved and when. Never the text.
+
 ### Routes
 
 All need `read_messages`: anyone else gets 404, delegated managers and admins included.
@@ -524,6 +538,9 @@ All need `read_messages`: anyone else gets 404, delegated managers and admins in
   they hold `read_messages`. Another reader gets 403.
 - `DELETE /api/v0/chat/messages/:id` is allowed for the author or a holder of `delete_messages`, while they hold
   `read_messages`.
+- `PUT /api/v0/chat/messages/:id/saved` saves a live message to the caller's list. `DELETE` on the same path
+  takes it off, and needs no access to the channel, since it only touches the caller's own list.
+  `GET /api/v0/chat/saved?before=<save id>&limit=50` pages the list, most recently saved first.
 
 ## Attachments
 

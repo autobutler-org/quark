@@ -7,7 +7,7 @@ for a channel key, and creating, sharing, renaming, leaving and deleting
 channels (#2422), reacting to messages (#2426), a message's menu (#2631),
 searching a channel on the device (#2429), mentioning a member (#2623) or everyone (#4293), polls (#3894),
 attaching a file and saving it (#2425), resizing or hiding the channel and member panes (#4294), anonymous
-channels (#2949), side conversations branched from one message (#3561), slow mode (#4434), hiding a channel's earlier messages from new members (#4426), seeing who is online (#4636), link previews (#4637), formatting a message with Markdown (#4408), deleting messages automatically after a chosen number of days (#4361), and putting emoji in messages (#4409).
+channels (#2949), side conversations branched from one message (#3561), slow mode (#4434), hiding a channel's earlier messages from new members (#4426), seeing who is online (#4636), link previews (#4637), formatting a message with Markdown (#4408), deleting messages automatically after a chosen number of days (#4361), putting emoji in messages (#4409), and saving messages to a private list (#3562).
 
 ---
 
@@ -1552,3 +1552,43 @@ months, some with photos.
 
 - Sent messages hold plain Unicode emoji inside the encrypted payload, so nothing changes on the Quark or in the
   protocol.
+
+---
+
+### JN-CHAT-056: Save a message to find it again
+
+**Preconditions:** `carol` and `dave` are **Members** of `family`. `dave` has posted `The new address is 12 Elm
+Street` and, earlier, `Grandma's apple pie: 6 apples, 1 cup sugar`, far enough back that it is above what `family`
+loads first.
+
+**Steps:**
+
+1. As `carol`, open the menu of `dave`'s address message (long press on a phone, the three-dot button or a
+   right-click on a desktop) and choose **Save**. Do the same for the recipe after scrolling up to it.
+2. Open the menu of the address message again.
+3. Tap the **Saved messages** button in the top bar.
+4. Open `general`, then tap **Saved messages** again and tap the recipe.
+5. Reload the app, unlock chat if asked, and open **Saved messages**.
+6. Sign in as `dave` on another device and open **Saved messages**; sign in as an admin and do the same.
+7. As `dave`, delete the address message for everyone.
+8. As an owner of `family`, remove `carol` from it, then add her back.
+
+**Expected result:**
+
+- In step 2 the entry reads **Remove from saved**; choosing it takes the message off the list.
+- In step 3 a sheet titled **Saved messages** says `Only you can see what you save.` and lists both messages, the most
+  recently saved first, each on one line over `#family` and the day it was sent.
+- In step 4 the sheet closes, `family` opens, older messages load until the recipe is reached, and it is scrolled
+  into view and tinted for a moment.
+- In step 5 the list is unchanged: saves are kept by the Quark for `carol`'s account, on every device she signs in on.
+- In step 6 neither `dave` nor the admin sees `carol`'s saves; each sees only their own, or **Nothing saved yet**.
+- In step 7 the address message leaves `carol`'s list, on every device, without a reload.
+- In step 8 `carol`'s list loses everything she saved in `family`, and adding her back does not bring it back.
+
+**Notes:**
+
+- The Quark stores which messages an account saved and when, never their text: the list serves each message as the
+  channel holds it, encrypted, and the device opens it with the channel's key. A message whose key the device does not
+  hold yet reads `Waiting for the key to this message`.
+- Saving is not a pin: nobody else in the channel sees it. A reply in a side conversation can be saved too, and
+  choosing it opens its side conversation and goes to it there.

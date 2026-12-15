@@ -229,6 +229,12 @@ type Querier interface {
 	DeleteChatPollAnswer(ctx context.Context, id int64) error
 	DeleteChatPollAnswerByVoterTag(ctx context.Context, arg DeleteChatPollAnswerByVoterTagParams) error
 	DeleteChatReaction(ctx context.Context, id int64) error
+	// DeleteChatSavedMessagesByMessage drops a message from every list it is on,
+	// when it is deleted for everyone.
+	DeleteChatSavedMessagesByMessage(ctx context.Context, messageID int64) error
+	// DeleteChatSavedMessagesInChannel drops a channel's messages from one
+	// account's list, when the account leaves the channel.
+	DeleteChatSavedMessagesInChannel(ctx context.Context, arg DeleteChatSavedMessagesInChannelParams) error
 	DeleteConnectedDevice(ctx context.Context, id int64) error
 	DeleteDeviceRole(ctx context.Context, deviceSerial string) error
 	// DeleteEmptyPhotoEdit deletes a photo's row once it holds no edit, after a
@@ -651,6 +657,13 @@ type Querier interface {
 	// newest first (#4345), from key version key_version on, as
 	// ListChatMessagesBefore does.
 	ListChatRepliesBefore(ctx context.Context, arg ListChatRepliesBeforeParams) ([]ChatMessage, error)
+	// ListChatSavedMessageIDsBetween gives which of a page of a channel's
+	// messages, first through last by id, an account has saved.
+	ListChatSavedMessageIDsBetween(ctx context.Context, arg ListChatSavedMessageIDsBetweenParams) ([]int64, error)
+	// ListChatSavedMessagesBefore pages an account's live saved messages, most
+	// recently saved first, from the save before the given id. chatutil drops
+	// the ones the account no longer reads.
+	ListChatSavedMessagesBefore(ctx context.Context, arg ListChatSavedMessagesBeforeParams) ([]ListChatSavedMessagesBeforeRow, error)
 	ListChildAlbums(ctx context.Context, parentID sql.NullInt64) ([]PhotoAlbum, error)
 	ListConnectedDevices(ctx context.Context) ([]ConnectedDevice, error)
 	// ListDueFeeds returns subscriptions that have never been scheduled or whose
@@ -1030,6 +1043,11 @@ type Querier interface {
 	// The id is made in Go (db.NewInstallID), so no engine needs a random-bytes
 	// function.
 	RotateInstallID(ctx context.Context, installID string) error
+	// Chat saved messages (#3562): each account's private list. Every query is
+	// scoped to one account; none lists another's saves.
+	// SaveChatMessage adds a message to an account's list. Saving one already
+	// there changes no row.
+	SaveChatMessage(ctx context.Context, arg SaveChatMessageParams) (int64, error)
 	// SetAlbumAutoAdd sets, pauses, or (with a NULL rule) removes an ordinary
 	// album's auto-add rule (#3568). A collection is left alone: its rules already
 	// choose everything it holds.
@@ -1145,6 +1163,7 @@ type Querier interface {
 	TombstoneChatMessage(ctx context.Context, id int64) (ChatMessage, error)
 	TrimAccountRequestHistory(ctx context.Context, limit int64) error
 	UnmarkPhotoVisibility(ctx context.Context, arg UnmarkPhotoVisibilityParams) error
+	UnsaveChatMessage(ctx context.Context, arg UnsaveChatMessageParams) (int64, error)
 	UpdateCalendarEvent(ctx context.Context, arg UpdateCalendarEventParams) (CalendarEvent, error)
 	// UpdateChatChannel sets a channel's name, topic and slow mode, which is the
 	// seconds each member waits between two posts, 0 for off (#4434).

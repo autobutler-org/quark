@@ -12,7 +12,8 @@ import 'package:quark/services/authenticated_service.dart';
 /// The chat message routes (#2418): paging a channel's messages, posting
 /// one, editing one (#2426), and deleting one; reacting to one and taking a reaction back
 /// (#2426); posting, answering and closing a poll (#3894); and uploading
-/// and downloading an attachment's ciphertext (#2425).
+/// and downloading an attachment's ciphertext (#2425); and the signed-in
+/// account's private saved list (#3562).
 ///
 /// Everything here is ciphertext; `ChatMessagesController` encrypts and
 /// decrypts. The file key stays inside the message.
@@ -285,6 +286,47 @@ class ChatMessagesService with AuthenticatedService {
     );
     throwUnlessOk(response, 'mark side conversation $rootId read');
     return ChatReadMarker.fromJson(_json(response));
+  }
+
+  /// Puts message [messageId] on the signed-in account's saved list
+  /// (#3562), or with [saved] false takes it off. The Quark keeps which
+  /// message, never its text.
+  ///
+  /// api: PUT /api/v0/chat/messages/{id}/saved
+  /// api: DELETE /api/v0/chat/messages/{id}/saved
+  static Future<void> setSaved(int messageId, {required bool saved}) async {
+    final uri = _messageUri(messageId, 'saved');
+    final response = saved
+        ? await instance.authenticatedPut(uri)
+        : await instance.authenticatedDelete(uri);
+    throwUnlessOk(response, '${saved ? 'save' : 'unsave'} message $messageId');
+  }
+
+  /// A page of the signed-in account's saved list (#3562), most recently
+  /// saved first, from [before], the `nextBefore` of the page above.
+  /// `nextBefore` is null on the last page; a page may be short and still
+  /// have one after it.
+  ///
+  /// api: GET /api/v0/chat/saved
+  static Future<({List<ChatSavedMessage> saved, int? nextBefore})> fetchSaved({
+    int? before,
+  }) async {
+    final response = await instance.authenticatedGet(
+      apiBaseUri
+          .resolve('/api/v0/chat/saved')
+          .replace(
+            queryParameters: before == null ? null : {'before': '$before'},
+          ),
+    );
+    throwUnlessOk(response, 'fetch saved messages');
+    final body = _json(response);
+    return (
+      saved: [
+        for (final s in body['saved'] as List? ?? const [])
+          ChatSavedMessage.fromJson(s as Map<String, dynamic>),
+      ],
+      nextBefore: (body['nextBefore'] as num?)?.toInt(),
+    );
   }
 
   /// Deletes message [messageId] and returns its tombstone.

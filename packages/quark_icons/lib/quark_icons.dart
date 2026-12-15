@@ -815,6 +815,14 @@ class QuarkIcons {
   /// Start or open a side conversation on a message (#3561). Outlined.
   static const IconData side_conversation = Icons.mode_comment_outlined;
 
+  /// Save a message to your own saved list, and open that list (#3562).
+  /// Outlined.
+  static const IconData saved_message = Icons.bookmark_border;
+
+  /// A message already on your saved list, and taking it off (#3562).
+  /// The filled glyph of saved_message.
+  static const IconData saved_message_filled = Icons.bookmark;
+
   /// Open the sidebar. Sharp.
   static const IconData menu = Icons.menu;
 

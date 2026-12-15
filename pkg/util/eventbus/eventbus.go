@@ -156,6 +156,10 @@ const (
 	// channel, or in a side conversation (#4349), moves forward (#2424), so
 	// its other sessions clear their unread count. Data is a ChatReadMarkerChanged.
 	EventChatReadMarkerChanged EventKind = "chat_read_marker_changed"
+	// EventChatSavedChanged fires when an account saves a chat message or
+	// takes one off its saved list (#3562), so its other sessions follow.
+	// Data is a ChatSavedChanged.
+	EventChatSavedChanged EventKind = "chat_saved_changed"
 	// EventChatTyping fires when a member says they are typing in a channel
 	// (#2426). Data is a ChatTyping. Nothing about it is stored or logged.
 	EventChatTyping EventKind = "chat_typing"
@@ -327,6 +331,20 @@ type ChatReadMarkerChanged struct {
 	// side conversation of RootID, after the move.
 	UnreadCount int64 `json:"unreadCount"`
 	// UserID is the account whose marker moved. It is never sent.
+	UserID int64 `json:"-"`
+}
+
+// ChatSavedChanged is the data of a chat_saved_changed event. It reaches
+// only the sessions of the account whose saved list changed: no other
+// member hears it, and neither does an admin.
+type ChatSavedChanged struct {
+	MessageID int64 `json:"messageId"`
+	// ChannelID is the message's channel; absent when the message was
+	// unsaved, which needs no read of the channel.
+	ChannelID int64 `json:"channelId,omitempty"`
+	// Saved is whether the message is on the list now.
+	Saved bool `json:"saved"`
+	// UserID is the account whose list changed. It is never sent.
 	UserID int64 `json:"-"`
 }
 

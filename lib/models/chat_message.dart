@@ -12,7 +12,9 @@ import 'package:quark/models/chat_poll.dart';
 /// and key version bound as additional data (`ChatCrypto.messageAad`), and
 /// [rootId] too on a side conversation's reply. A deleted message is a tombstone: [deletedAt] set, no ciphertext, no
 /// [reactions] and no [poll]. [branch] summarizes the side conversation
-/// branched from it, a deleted one's too.
+/// branched from it, a deleted one's too. [saved] is whether the signed-in
+/// account has it on its saved list (#3562), as a page of messages reports
+/// it; an event never carries it.
 class ChatMessage {
   /// Builds a message explicitly; tests use it.
   const ChatMessage({
@@ -28,6 +30,7 @@ class ChatMessage {
     this.poll,
     this.rootId,
     this.branch,
+    this.saved = false,
   });
 
   /// Increasing within the Quark, across every channel.
@@ -68,6 +71,10 @@ class ChatMessage {
   /// last reported it (#4346), null when it never had a live reply.
   final ChatBranch? branch;
 
+  /// Whether the signed-in account had it on its saved list (#3562) when
+  /// the page holding it was read. False from an event.
+  final bool saved;
+
   /// Whether this is a tombstone.
   bool get isDeleted => deletedAt != null;
 
@@ -86,11 +93,13 @@ class ChatMessage {
     branch: branch,
   );
 
-  /// This message with [reactions], [poll] or [branch] in place of its own.
+  /// This message with [reactions], [poll], [branch] or [saved] in place
+  /// of its own.
   ChatMessage copyWith({
     List<ChatReaction>? reactions,
     ChatPoll? poll,
     ChatBranch? branch,
+    bool? saved,
   }) => ChatMessage(
     id: id,
     channelId: channelId,
@@ -106,6 +115,7 @@ class ChatMessage {
     poll: poll ?? this.poll,
     rootId: rootId,
     branch: branch ?? this.branch,
+    saved: saved ?? this.saved,
   );
 
   /// This message with [reactions] in place of its own.
@@ -140,8 +150,38 @@ class ChatMessage {
       branch: json['branch'] is Map<String, dynamic>
           ? ChatBranch.fromJson(json['branch'] as Map<String, dynamic>)
           : null,
+      saved: json['saved'] == true,
     );
   }
+}
+
+/// One entry of the signed-in account's saved list (#3562): the save's id,
+/// which pages the list, when it was saved, and the message, still
+/// encrypted under its channel's key.
+class ChatSavedMessage {
+  /// Builds an entry explicitly; tests use it.
+  const ChatSavedMessage({
+    required this.id,
+    required this.savedAt,
+    required this.message,
+  });
+
+  /// The save's id, the `before` of the page after it.
+  final int id;
+
+  /// When it was saved.
+  final DateTime savedAt;
+
+  /// The message as its channel holds it.
+  final ChatMessage message;
+
+  /// Reads one entry of `GET /chat/saved`.
+  factory ChatSavedMessage.fromJson(Map<String, dynamic> json) =>
+      ChatSavedMessage(
+        id: (json['id'] as num).toInt(),
+        savedAt: DateTime.parse(json['savedAt'] as String),
+        message: ChatMessage.fromJson(json['message'] as Map<String, dynamic>),
+      );
 }
 
 /// A channel message's side conversation as the Quark reports it (#4346):

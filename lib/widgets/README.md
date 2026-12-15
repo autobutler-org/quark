@@ -56,6 +56,9 @@ lib/widgets/
     chat_branch_list_sheet.dart the open channel's side conversations (#4351)
                                 as a QuarkBranchList fed from ChatController;
                                 reads Errors and ChatConfig
+    chat_saved_list_sheet.dart  this account's saved messages (#3562) as a
+                                QuarkSavedMessageList fed from
+                                ChatSavedController; reads Errors
     show_chat_poll_editor.dart  opens QuarkPollEditor as a sheet or a dialog
                                 and posts through ChatController (#3894)
     show_chat_poll_export.dart  asks a poll export's format and destination;

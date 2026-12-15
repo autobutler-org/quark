@@ -54,7 +54,7 @@ class ChatChannelPreviewsController extends ChangeNotifier with SafeNotifier {
   }) : _fetchMessages = fetchMessages,
        _ensureKeys =
            ensureKeys ?? ChatChannelKeysController.instance.ensureKeys,
-       _openMessage = openMessage ?? _open,
+       _openMessage = openMessage ?? openPlain,
        _isUnlocked =
            isUnlocked ?? (() => ChatKeysController.instance.isUnlocked),
        _keyChanges =
@@ -206,7 +206,7 @@ class ChatChannelPreviewsController extends ChangeNotifier with SafeNotifier {
     final plain = message == null || !_isUnlocked()
         ? null
         : _openMessage(message);
-    final line = plain == null ? null : _lineOf(plain, message!);
+    final line = plain == null ? null : lineOf(plain, message!);
     if (line == null) {
       _lines.remove(channelId);
     } else {
@@ -291,12 +291,9 @@ class ChatChannelPreviewsController extends ChangeNotifier with SafeNotifier {
 
   /// The line for [message], whose plaintext is [plain]: a poll's question,
   /// otherwise its text without Markdown on one line, otherwise its files'
-  /// names. Null when there is nothing to show.
-  @visibleForTesting
-  static String? lineOf(Uint8List plain, ChatMessage message) =>
-      _lineOf(plain, message);
-
-  static String? _lineOf(Uint8List plain, ChatMessage message) {
+  /// names. Null when there is nothing to show. The saved list (#3562)
+  /// shows its messages the same way.
+  static String? lineOf(Uint8List plain, ChatMessage message) {
     final DecodedAttachmentMessage? decoded;
     final String text;
     try {
@@ -322,8 +319,9 @@ class ChatChannelPreviewsController extends ChangeNotifier with SafeNotifier {
       line.characters.take(ChatConfig.channelPreviewLength).toString();
 
   /// [message]'s plaintext under the key this account holds for it, or null
-  /// when chat is locked, the key has not arrived, or it won't open.
-  static Uint8List? _open(ChatMessage message) {
+  /// when chat is locked, the key has not arrived, or it won't open. Any
+  /// channel's message opens here, which the saved list (#3562) needs too.
+  static Uint8List? openPlain(ChatMessage message) {
     final ciphertext = message.ciphertext;
     final crypto = ChatKeysController.instance.crypto;
     final key = ChatChannelKeysController.instance.keyFor(

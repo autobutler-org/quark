@@ -79,6 +79,14 @@ import 'quark_message_list/chat_system_line.dart';
 /// with [onLoadOlder], page by page while [hasMore], and gone to once it
 /// arrives.
 ///
+/// [jumpToId] goes to a message from outside the list the same way, such as
+/// one picked from the reader's saved list (#3562): once [messages] is not
+/// empty, the list scrolls to it, asking for older pages while it isn't
+/// loaded, and tints it. [onJumped] fires when it is there, or when it
+/// can't be found, so the caller can clear [jumpToId]. A text message's
+/// menu offers "Save", or "Remove from saved" once
+/// [ChatMessageItem.isSaved], with [onToggleSaved].
+///
 /// On macOS, Windows and Linux, in a browser or not, the list is a
 /// `SelectionArea`: dragging selects message text, across messages, and the
 /// platform's copy shortcut copies it. There a long press is the selection's,
@@ -147,7 +155,8 @@ import 'quark_message_list/chat_system_line.dart';
 /// the highlight of one that mentions the user, `message_body_<id>` on a
 /// text message's body (a link is reached by its text inside it),
 /// `message_menu_<id>` on its menu button, `message_copy_<id>`,
-/// `message_reply_<id>`, `message_forward_<id>`, `message_start_branch_<id>`,
+/// `message_reply_<id>`, `message_forward_<id>`, `message_save_<id>`,
+/// `message_start_branch_<id>`,
 /// `message_menu_react_<id>`, `message_edit_<id>` and
 /// `message_delete_<id>` on the menu's entries, `message_forwarded_<id>` on
 /// a forwarded copy's mark, `message_edited_<id>` on the "(edited)" marker, `message_quote_<id>` on a reply's quote,
@@ -212,6 +221,9 @@ class QuarkMessageList extends StatefulWidget {
     this.onCopy,
     this.onReply,
     this.onForward,
+    this.onToggleSaved,
+    this.jumpToId,
+    this.onJumped,
     this.onOpenBranch,
     this.isBranch = false,
     this.onEdit,
@@ -311,6 +323,18 @@ class QuarkMessageList extends StatefulWidget {
   /// picking and the sending are the caller's. Null leaves "Forward" out of
   /// every menu.
   final ValueChanged<String>? onForward;
+
+  /// Called with a text message's id to put it on the reader's own saved
+  /// list, or take it off when [ChatMessageItem.isSaved] (#3562). Null
+  /// leaves "Save" out of every menu.
+  final ValueChanged<String>? onToggleSaved;
+
+  /// A message to go to and tint, as a tap on a quote does. Null goes
+  /// nowhere. A new id goes again; the same one is gone to once.
+  final String? jumpToId;
+
+  /// Called once the list has gone to [jumpToId], or found it is not there.
+  final VoidCallback? onJumped;
 
   /// Called with a message's id to open the side conversation branched from
   /// it (#3561), from its chip or from "Start side conversation". Null, or
@@ -445,6 +469,9 @@ class _QuarkMessageListState extends State<QuarkMessageList> {
   /// A quoted message older than what is loaded, gone to once it arrives.
   String? _seeking;
 
+  /// The [QuarkMessageList.jumpToId] last acted on.
+  String? _jumped;
+
   ScrollController get _scroll =>
       widget.controller ?? (_owned ??= ScrollController());
 
@@ -452,6 +479,7 @@ class _QuarkMessageListState extends State<QuarkMessageList> {
   void initState() {
     super.initState();
     _remember(widget.messages);
+    _jumpIfAsked();
   }
 
   @override
@@ -465,6 +493,23 @@ class _QuarkMessageListState extends State<QuarkMessageList> {
         if (mounted && _seeking == seeking) _goTo(seeking);
       });
     }
+    _jumpIfAsked();
+  }
+
+  /// Goes to [QuarkMessageList.jumpToId] once there are messages to look
+  /// through, unless it already went there.
+  void _jumpIfAsked() {
+    final id = widget.jumpToId;
+    if (id == null || id == _jumped || widget.messages.isEmpty) return;
+    _jumped = id;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _goTo(id);
+    });
+  }
+
+  /// Tells the caller the jump to [id] is over, if it was [jumpToId]'s.
+  void _jumpDone(String id) {
+    if (id == widget.jumpToId) widget.onJumped?.call();
   }
 
   @override
@@ -482,6 +527,7 @@ class _QuarkMessageListState extends State<QuarkMessageList> {
     if (index < 0) {
       final onLoadOlder = widget.onLoadOlder;
       _seeking = widget.hasMore && onLoadOlder != null ? id : null;
+      if (_seeking == null) _jumpDone(id);
       if (_seeking != null && !widget.isLoading) onLoadOlder!();
       return;
     }
@@ -514,6 +560,7 @@ class _QuarkMessageListState extends State<QuarkMessageList> {
       if (!mounted) return;
     }
     if (!mounted) return;
+    _jumpDone(id);
     _highlightTimer?.cancel();
     setState(() => _highlighted = id);
     _highlightTimer = Timer(QuarkMessageList.highlightDuration, () {
@@ -740,6 +787,12 @@ class _QuarkMessageListState extends State<QuarkMessageList> {
                             message.isUnverified
                         ? null
                         : () => widget.onForward!(message.id),
+                    onToggleSaved:
+                        widget.onToggleSaved == null ||
+                            message.kind != ChatMessageKind.text ||
+                            message.isUnverified
+                        ? null
+                        : () => widget.onToggleSaved!(message.id),
                     onStartBranch:
                         onOpenBranch == null ||
                             !sends ||

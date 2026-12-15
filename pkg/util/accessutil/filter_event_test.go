@@ -354,6 +354,45 @@ func TestFilterEventChatReadMarker(t *testing.T) {
 	}
 }
 
+// TestFilterEventChatSaved passes chat_saved_changed only to the account
+// whose saved list changed, never to another member or an admin (#3562).
+func TestFilterEventChatSaved(t *testing.T) {
+	f := newFixture(t)
+	stranger := f.load(t, accessutil.Principal{UserID: createUser(t, f.database, "carol")})
+	admin := f.load(t, accessutil.Principal{UserID: createUser(t, f.database, "root"), IsAdmin: true})
+	owner := f.load(t, accessutil.Principal{UserID: f.userID})
+	saved := eventbus.Event{
+		Kind: eventbus.EventChatSavedChanged,
+		Data: eventbus.ChatSavedChanged{MessageID: 3, ChannelID: 7, Saved: true, UserID: f.userID},
+	}
+	for _, tc := range []struct {
+		name   string
+		access accessutil.Access
+		event  eventbus.Event
+		want   bool
+	}{
+		{name: "owner", access: owner, event: saved, want: true},
+		{name: "another member", access: stranger, event: saved},
+		{name: "admin", access: admin, event: saved},
+		{name: "system", access: f.load(t, accessutil.System), event: saved},
+		{name: "no data", access: owner, event: eventbus.Event{Kind: eventbus.EventChatSavedChanged}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := accessutil.FilterEvent(accessutil.FilterEventParams{Access: tc.access, Event: tc.event}); got.Deliver != tc.want {
+				t.Errorf("Deliver = %v, want %v", got.Deliver, tc.want)
+			}
+		})
+	}
+
+	body, err := json.Marshal(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"kind":"chat_saved_changed","data":{"messageId":3,"channelId":7,"saved":true}}`; string(body) != want {
+		t.Errorf("event JSON = %s, want %s", body, want)
+	}
+}
+
 // TestFilterEventVaultChanged passes vault_changed only to the account whose
 // vault changed, never to another account or an admin (#3459).
 func TestFilterEventVaultChanged(t *testing.T) {

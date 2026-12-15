@@ -2561,4 +2561,131 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+
+  group('saved messages (#3562)', () {
+    Finder key(String value) => find.byKey(ValueKey(value));
+    final pointer = QuarkTheme.from(
+      QuarkThemeColor.classic.tokensFor(Brightness.dark),
+      Brightness.dark,
+    ).copyWith(platform: TargetPlatform.macOS);
+
+    testWidgets('the menu saves a message, and takes a saved one off', (
+      tester,
+    ) async {
+      final toggled = <String>[];
+      final shown = [
+        for (final m in messages)
+          m.id == 'm4'
+              ? ChatMessageItem(
+                  id: m.id,
+                  authorId: m.authorId,
+                  authorName: m.authorName,
+                  sentAt: m.sentAt,
+                  body: m.body,
+                  isSaved: true,
+                )
+              : m,
+      ];
+      await pumpAt(
+        tester,
+        theme: pointer,
+        QuarkMessageList(messages: shown, onToggleSaved: toggled.add),
+      );
+
+      await tester.tap(key('message_menu_m2'));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: key('message_save_m2'),
+          matching: find.text('Save'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(key('message_save_m2'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(key('message_menu_m4'));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: key('message_save_m4'),
+          matching: find.text('Remove from saved'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(key('message_save_m4'));
+      await tester.pumpAndSettle();
+
+      expect(toggled, ['m2', 'm4']);
+    });
+
+    testWidgets('waiting, deleted and unopened messages offer no Save', (
+      tester,
+    ) async {
+      await pumpAt(
+        tester,
+        theme: pointer,
+        QuarkMessageList(
+          messages: [
+            msg('u1', day2, isUnverified: true, body: 'unopened'),
+            ...messages,
+          ],
+          onToggleSaved: (_) {},
+        ),
+      );
+      for (final id in ['u1', 'm5', 'm6']) {
+        expect(key('message_menu_$id'), findsNothing, reason: id);
+      }
+    });
+
+    testBothViewports('jumpToId goes to a message far back and tints it', (
+      tester,
+      size,
+    ) async {
+      final many = [
+        for (var i = 59; i >= 0; i--)
+          msg('$i', day1.add(Duration(minutes: i)), body: 'line $i'),
+      ];
+      var jumped = 0;
+      await pumpAt(
+        tester,
+        QuarkMessageList(
+          messages: many,
+          jumpToId: '3',
+          onJumped: () => jumped++,
+        ),
+        size: size,
+      );
+      await tester.pumpAndSettle();
+
+      expect(key('message_body_3'), findsOneWidget);
+      expect(jumped, 1);
+      expect(
+        (tester.widget<DecoratedBox>(key('message_menu_open_3')).decoration
+                as BoxDecoration)
+            .color,
+        isNotNull,
+      );
+      await tester.pump(QuarkMessageList.highlightDuration);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('jumpToId waits for messages, and gives up on a missing one', (
+      tester,
+    ) async {
+      var jumped = 0;
+      Widget list(List<ChatMessageItem> shown) => QuarkMessageList(
+        messages: shown,
+        jumpToId: 'gone',
+        onJumped: () => jumped++,
+      );
+      await pumpAt(tester, list(const []));
+      await tester.pumpAndSettle();
+      expect(jumped, 0);
+
+      await pumpAt(tester, list(messages));
+      await tester.pumpAndSettle();
+      expect(jumped, 1);
+    });
+  });
 }

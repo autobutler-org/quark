@@ -121,6 +121,48 @@ void main() {
     }
   });
 
+  test('a saved message is marked, and toggling it goes through', () async {
+    final chat = FakeChat();
+    chat.controller.select('1');
+    await chat.controller.refresh();
+    chat.opened[1]!.fakeEntries = [
+      ChatTimelineMessage(
+        message: message(5),
+        state: ChatMessageState.ready,
+        text: 'the address',
+      ),
+    ];
+
+    expect(chat.controller.messageItems.single.isSaved, isFalse);
+    expect(await chat.controller.toggleSaved('5'), isNull);
+    expect(chat.opened[1]!.fakeSaved, {5});
+    expect(chat.controller.messageItems.single.isSaved, isTrue);
+    chat.controller.dispose();
+  });
+
+  test('a jump waits for its channel and is forgotten for another', () async {
+    final chat = FakeChat();
+    chat.controller.select('1');
+    await chat.controller.refresh();
+
+    chat.controller.jumpTo(2, 40);
+    expect(chat.controller.channelJumpId, isNull, reason: 'not open yet');
+    chat.controller.select('2');
+    expect(chat.controller.channelJumpId, '40');
+    expect(chat.controller.branchJumpId, isNull);
+    chat.controller.clearJump();
+    expect(chat.controller.channelJumpId, isNull);
+
+    chat.controller.jumpTo(2, 41);
+    chat.controller.select('1');
+    chat.controller.select('2');
+    expect(chat.controller.channelJumpId, isNull, reason: 'left for another');
+
+    expect(chat.controller.channelNameOf(2), '#random');
+    expect(chat.controller.channelNameOf(999), 'Chat');
+    chat.controller.dispose();
+  });
+
   test('switching channels disposes the old timeline', () async {
     final chat = FakeChat();
     chat.controller.select('1');

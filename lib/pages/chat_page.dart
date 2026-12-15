@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/chat_channel_share_target.dart';
 import 'package:quark/controllers/chat_controller.dart';
+import 'package:quark/controllers/chat_saved_controller.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/controllers/chat_messages_controller.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
@@ -25,6 +26,7 @@ import 'package:quark/utils/folder_picker.dart';
 import 'package:quark/widgets/add_recovery_phrase_wrap_dialog.dart';
 import 'package:quark/widgets/chat/chat_attachment_preview.dart';
 import 'package:quark/widgets/chat/chat_branch_list_sheet.dart';
+import 'package:quark/widgets/chat/chat_saved_list_sheet.dart';
 import 'package:quark/widgets/chat/chat_branch_pane.dart';
 import 'package:quark/widgets/chat/chat_channel_header.dart';
 import 'package:quark/widgets/chat/chat_channel_not_found.dart';
@@ -170,6 +172,10 @@ class _ChatPageState extends State<ChatPage>
     defaultWidth: QuarkChatLayout.branchWidth,
   );
 
+  /// This account's saved messages (#3562), made when the list first opens
+  /// and read afresh each time.
+  ChatSavedController? _saved;
+
   /// Whether a URL change is waiting to reach the controller, which the
   /// URL is not followed back to meanwhile.
   bool _selecting = false;
@@ -233,6 +239,7 @@ class _ChatPageState extends State<ChatPage>
     _channelPane.dispose();
     _memberPane.dispose();
     _branchPane.dispose();
+    _saved?.dispose();
     super.dispose();
   }
 
@@ -277,6 +284,57 @@ class _ChatPageState extends State<ChatPage>
     final channel = _controller.selectedChannel;
     if (channel == null) return;
     context.go(AppRoutes.chatChannel('${channel.id}'));
+  }
+
+  /// Puts message [id] on this account's saved list, or takes it off.
+  Future<void> _toggleSaved(String id) async {
+    final error = await _controller.toggleSaved(id);
+    if (error == null || !mounted) return;
+    showMessage(context, Errors.message(error, 'save the message'));
+  }
+
+  /// Lists this account's saved messages in a sheet (#3562), read afresh
+  /// each time it opens. Choosing one closes the sheet, opens its channel,
+  /// and its side conversation when it is a reply, and goes to it there.
+  Future<void> _openSavedList() async {
+    final saved = _saved ??= ChatSavedController();
+    unawaited(saved.load());
+    await showQuarkSheet<void>(
+      context,
+      title: 'Saved messages',
+      scrollable: false,
+      builder: (sheetContext) => ChatSavedListSheet(
+        saved: saved,
+        channelName: _controller.channelNameOf,
+        onOpen: (item) {
+          Navigator.of(sheetContext).pop();
+          final message = saved.find(int.parse(item.messageId))?.message;
+          if (message == null) return;
+          _controller.jumpTo(
+            message.channelId,
+            message.id,
+            rootId: message.rootId,
+          );
+          context.go(
+            AppRoutes.chatChannel(
+              '${message.channelId}',
+              branch: message.rootId?.toString(),
+            ),
+          );
+        },
+        onRemove: (id) => unawaited(_removeSaved(id)),
+      ),
+    );
+  }
+
+  /// Takes message [id] off this account's saved list.
+  Future<void> _removeSaved(String id) async {
+    try {
+      await _saved?.remove(int.parse(id));
+    } catch (e) {
+      if (!mounted) return;
+      showMessage(context, Errors.message(e, 'remove the saved message'));
+    }
   }
 
   Future<void> _deleteMessage(String id) async {
@@ -1002,6 +1060,12 @@ class _ChatPageState extends State<ChatPage>
                 )
               : null,
           actions: [
+            QuarkBarIconButton(
+              key: const ValueKey('chat_saved'),
+              icon: QuarkIcons.saved_message,
+              tooltip: 'Saved messages',
+              onPressed: c.isLocked ? null : _openSavedList,
+            ),
             if (!phone) ...[
               QuarkBarChip(
                 key: const ValueKey('chat_message_someone'),
@@ -1158,6 +1222,9 @@ class _ChatPageState extends State<ChatPage>
                                       onCopy: _copyMessage,
                                       onReply: c.startReply,
                                       onForward: _forwardMessage,
+                                      onToggleSaved: _toggleSaved,
+                                      jumpToId: c.channelJumpId,
+                                      onJumped: c.clearJump,
                                       onOpenBranch: _openBranch,
                                       onEdit: c.startEdit,
                                       onDelete: _deleteMessage,
@@ -1388,6 +1455,7 @@ class _ChatPageState extends State<ChatPage>
                                 onClose: _closeBranch,
                                 onCopy: _copyMessage,
                                 onForward: _forwardMessage,
+                                onToggleSaved: _toggleSaved,
                                 onDelete: _deleteMessage,
                                 onReact: _react,
                                 onSubmitEdit: _submitEdit,

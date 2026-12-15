@@ -14,8 +14,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// [ChatController.startEdit] put one there.
 ///
 /// Replies that haven't sent wait above the composer with their own retry
-/// and discard, as the channel's do. Copy, forward, delete, react, links,
-/// edits and closing are the page's, through the callbacks, so their confirmations
+/// and discard, as the channel's do. A reply picked from the saved list
+/// (#3562) is gone to through [ChatController.branchJumpId]. Copy, forward,
+/// save, delete, react, links, edits and closing are the page's, through the callbacks, so their confirmations
 /// and errors read the same as in the channel. [composerEpoch] remounts the
 /// composer, as the page does after a failed edit.
 ///
@@ -30,6 +31,7 @@ class ChatBranchPane extends StatelessWidget {
     required this.onClose,
     required this.onCopy,
     required this.onForward,
+    required this.onToggleSaved,
     required this.onDelete,
     required this.onReact,
     required this.onSubmitEdit,
@@ -51,6 +53,9 @@ class ChatBranchPane extends StatelessWidget {
 
   /// Forwards a copy of a reply elsewhere (#4638), by id.
   final ValueChanged<String> onForward;
+
+  /// Saves a reply to this account's own list, or takes it off (#3562).
+  final ValueChanged<String> onToggleSaved;
 
   /// Deletes a reply, by id, after whatever confirmation the page asks.
   final ValueChanged<String> onDelete;
@@ -105,6 +110,9 @@ class ChatBranchPane extends StatelessWidget {
         currentUserName: c.currentUserName,
         onCopy: onCopy,
         onForward: onForward,
+        onToggleSaved: onToggleSaved,
+        jumpToId: c.branchJumpId,
+        onJumped: c.clearJump,
         onEdit: c.startEdit,
         onDelete: onDelete,
         onReact: onReact,
