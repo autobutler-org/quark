@@ -1,0 +1,331 @@
+import 'dart:async';
+
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/feeds_controller.dart';
+import 'package:quark/models/feed.dart';
+import 'package:quark/router.dart';
+import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/feed_offline_cache.dart';
+import 'package:quark/utils/auto_refresh_mixin.dart';
+import 'package:quark/utils/connection_error.dart';
+import 'package:quark/utils/error_text.dart';
+import 'package:quark/widgets/feeds/feed_article_pane.dart';
+import 'package:quark/widgets/feeds/feed_edit_dialog.dart';
+import 'package:quark/widgets/feeds/feed_entry_list_pane.dart';
+import 'package:quark/widgets/feeds/feed_library_pane.dart';
+import 'package:quark/widgets/feeds/feed_subscribe_dialog.dart';
+import 'package:quark/widgets/feeds/feeds_layout.dart';
+import 'package:quark/widgets/layout/app_drawer.dart';
+import 'package:quark_icons/quark_icons.dart';
+import 'package:quark_widgets/quark_widgets.dart';
+
+/// Top-level Feeds reader page: library with folders and unread counts,
+/// offline article cache, failing-feed visibility, and proxied remote content
+/// (#3716).
+class FeedsPage extends StatefulWidget {
+  /// Creates the Feeds page. Tests may inject a custom [controller] and
+  /// [onOpenLink] callback.
+  const FeedsPage({this.controller, this.onOpenLink, super.key});
+
+  /// Optional controller override for widget tests.
+  final FeedsController? controller;
+
+  /// Optional external link launcher override for tests.
+  final Future<void> Function(Uri uri)? onOpenLink;
+
+  @override
+  State<FeedsPage> createState() => _FeedsPageState();
+}
+
+class _FeedsPageState extends State<FeedsPage>
+    with WidgetsBindingObserver, AutoRefreshMixin {
+  late final FeedsController _controller;
+  late final bool _ownsController;
+
+  @override
+  void initState() {
+    _ownsController = widget.controller == null;
+    _controller = widget.controller ?? FeedsController();
+    super.initState();
+  }
+
+  @override
+  void dispose() {
+    if (_ownsController) {
+      _controller.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Future<void> refresh() => _controller.refresh();
+
+  void _showErrorSnackBar(Object error, String action) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(Errors.message(error, action))));
+  }
+
+  Future<void> _handleSyncAll() async {
+    try {
+      await _controller.syncAll();
+    } catch (e) {
+      _showErrorSnackBar(e, 'sync feeds');
+    }
+  }
+
+  Future<void> _handleSyncFeed(int feedId) async {
+    try {
+      await _controller.syncFeed(feedId);
+    } catch (e) {
+      _showErrorSnackBar(e, 'sync feed');
+    }
+  }
+
+  Future<void> _handleRetrySync(int? feedId) async {
+    if (feedId != null) {
+      await _handleSyncFeed(feedId);
+    } else {
+      await _handleSyncAll();
+    }
+  }
+
+  Future<void> _handleMarkAllRead({int? feedId, String? folder}) async {
+    try {
+      await _controller.markAllRead(feedId: feedId, folder: folder);
+    } catch (e) {
+      _showErrorSnackBar(e, 'mark articles read');
+    }
+  }
+
+  Future<void> _handleMarkCurrentScopeRead() async {
+    try {
+      await _controller.markCurrentScopeRead();
+    } catch (e) {
+      _showErrorSnackBar(e, 'mark articles read');
+    }
+  }
+
+  Future<void> _handleSetImagePolicy(int feedId, FeedImagePolicy policy) async {
+    try {
+      await _controller.setImagePolicy(feedId, policy);
+    } catch (e) {
+      _showErrorSnackBar(e, 'save image preference');
+    }
+  }
+
+  Future<void> _openSubscribeDialog() async {
+    await showFeedSubscribeDialog(
+      context,
+      existingFolders: _controller.existingFolders,
+      onSubscribe:
+          ({required url, required name, required folder, required discover}) =>
+              _controller.subscribe(
+                url: url,
+                name: name,
+                folder: folder,
+                discover: discover,
+              ),
+    );
+  }
+
+  Future<void> _openEditFeedDialog(FeedSubscription feed) async {
+    await showFeedEditDialog(
+      context,
+      feed: feed,
+      existingFolders: _controller.existingFolders,
+      onSave: ({required name, required folder}) =>
+          _controller.renameOrMoveFeed(feed.id, name: name, folder: folder),
+    );
+  }
+
+  Future<void> _confirmUnsubscribe(FeedSubscription feed) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => ConfirmDeleteDialog(
+        title: 'Unsubscribe from ${feed.displayTitle}?',
+        body:
+            'This removes the subscription and its synced articles from your Quark.',
+        keyPrefix: 'feed_unsubscribe',
+        confirmLabel: 'Unsubscribe',
+        onConfirm: () => Navigator.of(ctx).pop(true),
+        onCancel: () => Navigator.of(ctx).pop(false),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await _controller.unsubscribeFeed(feed.id);
+    } catch (e) {
+      _showErrorSnackBar(e, 'unsubscribe from feed');
+    }
+  }
+
+  String _feedNameForId(int feedId) =>
+      _controller.feedById(feedId)?.displayTitle ?? '';
+
+  @override
+  Widget build(BuildContext context) {
+    final isNarrow = QuarkSplitView.isCollapsed(context);
+
+    return ListenableBuilder(
+      listenable: _controller,
+      builder: (context, _) {
+        final selectedEntry = _controller.selectedEntry;
+        final activeEntryPolicy = selectedEntry == null
+            ? FeedImagePolicy.proxy
+            : _controller.imagePolicyForFeed(selectedEntry.feedId);
+        final fatalError = _controller.error;
+        final showFatal =
+            fatalError != null &&
+            _controller.feeds.isEmpty &&
+            _controller.visibleEntries.isEmpty;
+
+        return QuarkPageScaffold(
+          title: 'Feeds',
+          icon: QuarkIcons.rss_feed,
+          onRefresh: manualRefresh,
+          isRefreshing: isRefreshing,
+          drawer: const AppDrawer(activeSection: QuarkDrawerSection.feeds),
+          actions: [
+            QuarkBarChip(
+              key: const ValueKey('feeds_subscribe'),
+              icon: QuarkIcons.add,
+              label: 'Subscribe',
+              onPressed: _openSubscribeDialog,
+            ),
+            QuarkBarIconButton(
+              key: const ValueKey('feeds_sync_all'),
+              icon: QuarkIcons.cloud_sync_outlined,
+              tooltip: 'Sync all feeds',
+              isBusy:
+                  _controller.isSyncing && _controller.syncingFeedId == null,
+              onPressed: _controller.isSyncing ? null : _handleSyncAll,
+            ),
+          ],
+          body: showFatal
+              ? RefreshIndicator(
+                  onRefresh: manualRefresh,
+                  child: LayoutBuilder(
+                    builder: (context, constraints) => SingleChildScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minHeight: constraints.maxHeight,
+                        ),
+                        child: isQuarkUnreachableError(fatalError)
+                            ? QuarkDisconnectedView(
+                                hostAddress: AppSettings.instance.activeHost,
+                                onRetry: manualRefresh,
+                                onManageHosts: () =>
+                                    context.go(AppRoutes.settings),
+                              )
+                            : EmptyStateWidget(
+                                icon: QuarkIcons.error_outline,
+                                headline: Errors.message(
+                                  fatalError,
+                                  'load feeds',
+                                ),
+                                action: FilledButton(
+                                  onPressed: manualRefresh,
+                                  child: const Text('Try again'),
+                                ),
+                              ),
+                      ),
+                    ),
+                  ),
+                )
+              : FeedsLayout(
+                  narrowPane: _controller.narrowPane,
+                  libraryWidth: _controller.libraryWidth,
+                  entriesWidth: _controller.entriesWidth,
+                  isSidebarCollapsed: _controller.isSidebarCollapsed,
+                  onLibraryWidthChanged: _controller.setLibraryWidth,
+                  onEntriesWidthChanged: _controller.setEntriesWidth,
+                  onSidebarCollapsedChanged: _controller.setSidebarCollapsed,
+                  onBackToEntries: _controller.backToEntries,
+                  onBackToLibrary: _controller.backToLibrary,
+                  library: FeedLibraryPane(
+                    selection: _controller.selection,
+                    totalUnreadCount: _controller.totalUnreadCount,
+                    starredCount: _controller.starredCount,
+                    folders: _controller.folders,
+                    unfiledFeeds: _controller.unfiledFeeds,
+                    isFolderCollapsed: _controller.isFolderCollapsed,
+                    syncingFeedId: _controller.syncingFeedId,
+                    imagePolicyForFeed: _controller.imagePolicyForFeed,
+                    onRefresh: manualRefresh,
+                    onSelect: _controller.selectLibrary,
+                    onToggleFolderCollapsed: _controller.toggleFolderCollapsed,
+                    onMarkFolderRead: (folder) =>
+                        _handleMarkAllRead(folder: folder),
+                    onSyncFeed: (feed) => _handleSyncFeed(feed.id),
+                    onMarkFeedRead: (feed) =>
+                        _handleMarkAllRead(feedId: feed.id),
+                    onEditFeed: _openEditFeedDialog,
+                    onToggleImagePolicy: _handleSetImagePolicy,
+                    onUnsubscribeFeed: _confirmUnsubscribe,
+                    onSubscribe: _openSubscribeDialog,
+                  ),
+                  entries: FeedEntryListPane(
+                    title: _controller.selectionTitle,
+                    entryFilter: _controller.entryFilter,
+                    entries: _controller.visibleEntries,
+                    selectedEntryId: _controller.selectedEntryId,
+                    canMarkAllRead: _controller.canMarkCurrentScopeRead,
+                    isOffline: _controller.isOffline,
+                    pendingOperationsCount: _controller.pendingOperationsCount,
+                    failingFeeds: _controller.failingFeedsInSelection,
+                    isSyncing: _controller.isSyncing,
+                    feedNameForId: _feedNameForId,
+                    onFilterChanged: _controller.setEntryFilter,
+                    onMarkAllRead: _handleMarkCurrentScopeRead,
+                    onOpenEntry: (entry) =>
+                        unawaited(_controller.openEntry(entry)),
+                    onToggleEntryRead: (id) =>
+                        unawaited(_controller.toggleEntryRead(id)),
+                    onToggleEntryStarred: (id) =>
+                        unawaited(_controller.toggleEntryStarred(id)),
+                    onRefresh: manualRefresh,
+                    onRetrySync: _handleRetrySync,
+                    onBack: isNarrow ? _controller.backToLibrary : null,
+                    onReopenSidebar:
+                        (!isNarrow && _controller.isSidebarCollapsed)
+                        ? () => _controller.setSidebarCollapsed(false)
+                        : null,
+                  ),
+                  article: FeedArticlePane(
+                    entry: selectedEntry,
+                    feedName: selectedEntry == null
+                        ? ''
+                        : _feedNameForId(selectedEntry.feedId),
+                    imagePolicy: activeEntryPolicy,
+                    fetchImage: _controller.fetchImage,
+                    onToggleRead: selectedEntry == null
+                        ? () {}
+                        : () => unawaited(
+                            _controller.toggleEntryRead(selectedEntry.id),
+                          ),
+                    onToggleStarred: selectedEntry == null
+                        ? () {}
+                        : () => unawaited(
+                            _controller.toggleEntryStarred(selectedEntry.id),
+                          ),
+                    onToggleImagePolicy: selectedEntry == null
+                        ? () {}
+                        : () => _handleSetImagePolicy(
+                            selectedEntry.feedId,
+                            activeEntryPolicy == FeedImagePolicy.proxy
+                                ? FeedImagePolicy.block
+                                : FeedImagePolicy.proxy,
+                          ),
+                    onBack: isNarrow ? _controller.backToEntries : null,
+                    onOpenLink: widget.onOpenLink,
+                  ),
+                ),
+        );
+      },
+    );
+  }
+}

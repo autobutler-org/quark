@@ -361,6 +361,45 @@ func (q *Queries) GetFeedEntryForUser(ctx context.Context, arg GetFeedEntryForUs
 	return i, err
 }
 
+const getFeedEntryImageForUser = `-- name: GetFeedEntryImageForUser :one
+SELECT
+    img.id,
+    img.entry_id,
+    img.image_key,
+    img.original_url
+FROM
+    feed_entry_images AS img
+INNER JOIN feed_entries AS e
+    ON e.id = img.entry_id
+INNER JOIN feeds AS f
+    ON f.id = e.feed_id
+WHERE
+    e.id = $1
+    AND img.image_key = $2
+    AND f.user_id = $3
+`
+
+type GetFeedEntryImageForUserParams struct {
+	EntryID  int64
+	ImageKey string
+	UserID   int64
+}
+
+// GetFeedEntryImageForUser returns one stored proxy image mapping owned by
+// user_id, joining through feed_entries and feeds so no account (not even an
+// admin) can fetch another account's entry images.
+func (q *Queries) GetFeedEntryImageForUser(ctx context.Context, arg GetFeedEntryImageForUserParams) (FeedEntryImage, error) {
+	row := q.db.QueryRowContext(ctx, getFeedEntryImageForUser, arg.EntryID, arg.ImageKey, arg.UserID)
+	var i FeedEntryImage
+	err := row.Scan(
+		&i.ID,
+		&i.EntryID,
+		&i.ImageKey,
+		&i.OriginalUrl,
+	)
+	return i, err
+}
+
 const getFeedEntryState = `-- name: GetFeedEntryState :one
 SELECT
     e.id AS entry_id,

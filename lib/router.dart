@@ -17,6 +17,7 @@ import 'package:quark/pages/display_sign_in_page.dart';
 import 'package:quark/pages/docs_page.dart';
 import 'package:quark/pages/document_editor_page.dart';
 import 'package:quark/pages/document_viewer_page.dart';
+import 'package:quark/pages/feeds_page.dart';
 import 'package:quark/pages/file_browser_page.dart';
 import 'package:quark/pages/file_viewer_page.dart';
 import 'package:quark/pages/login_page.dart';
@@ -231,6 +232,9 @@ class AppRoutes {
 
   /// The Books page: every PDF and EPUB on the Quark (#1678).
   static const books = '/books';
+
+  /// The Feeds page: subscribed RSS/Atom reader (#3716).
+  static const feeds = '/feeds';
   static const vault = '/vault';
 
   /// The Quark admin page (#2351, #4213): everything about the whole Quark,
@@ -1048,6 +1052,10 @@ final router = GoRouter(
     GoRoute(
       path: AppRoutes.books,
       builder: (context, state) => const BooksPage(),
+    ),
+    GoRoute(
+      path: AppRoutes.feeds,
+      builder: (context, state) => const FeedsPage(),
     ),
     slidePresentRoute(),
     slideEditorRoute(),

@@ -35,6 +35,7 @@ Journey IDs are stable — don't renumber when adding new ones.
 | [sheets.md](sheets.md)                   | Spreadsheet editor (.qsheet files)                    |
 | [slides.md](slides.md)                   | Presentation editor (.qslide files)                   |
 | [books.md](books.md)                     | Books page (every PDF and EPUB, opened in the viewer)  |
+| [feeds.md](feeds.md)                     | Feeds reader (RSS/Atom library, offline cache, image proxy) |
 | [music.md](music.md)                     | Music page (songs, albums, artists, genres, search)    |
 | [videos.md](videos.md)                   | Videos page (Movies and TV folders, posters, watched)  |
 | [vault.md](vault.md)                     | Each account's password vault (setup, entries, import/export) |

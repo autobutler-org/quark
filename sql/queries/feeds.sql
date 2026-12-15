@@ -515,3 +515,23 @@ SET
     END
 WHERE
     feed_entry_states.read_at IS NULL;
+
+-- GetFeedEntryImageForUser returns one stored proxy image mapping owned by
+-- user_id, joining through feed_entries and feeds so no account (not even an
+-- admin) can fetch another account's entry images.
+-- name: GetFeedEntryImageForUser :one
+SELECT
+    img.id,
+    img.entry_id,
+    img.image_key,
+    img.original_url
+FROM
+    feed_entry_images AS img
+INNER JOIN feed_entries AS e
+    ON e.id = img.entry_id
+INNER JOIN feeds AS f
+    ON f.id = e.feed_id
+WHERE
+    e.id = sqlc.arg(entry_id)
+    AND img.image_key = sqlc.arg(image_key)
+    AND f.user_id = sqlc.arg(user_id);

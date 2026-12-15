@@ -5603,6 +5603,73 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['FeedsService.getEntry'],
   ),
   ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/feeds/entries/{id}/images/{key}',
+    inSwagger: true,
+    tags: ['feeds'],
+    summary: 'Proxy a sanitized feed entry image',
+    description: 'Fetches and serves a safe raster image referenced by a rewritten data-quark-image key in one of the caller\'s feed entries. Looks up the stored URL server-side, never accepts a raw URL parameter, enforces SSRF protections on requests and redirects, rejects non-raster content such as SVG or HTML, and returns 404 for unknown keys or another account\'s entries (including for admins).',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Entry id',
+      ),
+      ApiParameter(
+        name: 'key',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'string',
+        description: 'Rewritten image key',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'Proxied raster image bytes',
+        schema: '{"contentMediaType":"application/octet-stream","format":"binary","type":"string"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'Request Entity Too Large',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '415',
+        description: 'Unsupported Media Type',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '502',
+        description: 'Bad Gateway',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['FeedsService.entryImageUrl', 'FeedsService.fetchEntryImage'],
+  ),
+  ApiEndpoint(
     method: 'PATCH',
     path: '/api/v0/feeds/entries/{id}/state',
     inSwagger: true,

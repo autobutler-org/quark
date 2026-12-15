@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:quark/models/feed.dart';
@@ -173,6 +174,27 @@ class FeedsService with AuthenticatedService {
     return FeedEntry.fromJson(
       jsonDecode(response.body) as Map<String, dynamic>,
     );
+  }
+
+  /// Returns the Quark image proxy URL for [imageKey] in entry [entryId].
+  ///
+  /// Clients must never load third-party `<img src>` URLs directly; all article
+  /// images pass through this authenticated Quark proxy endpoint.
+  ///
+  /// api: GET /api/v0/feeds/entries/{id}/images/{key}
+  static Uri entryImageUrl(int entryId, String imageKey) =>
+      _uri('/entries/$entryId/images/${Uri.encodeComponent(imageKey)}');
+
+  /// Fetches the bytes of proxied image [imageKey] for entry [entryId] with
+  /// the caller's authentication headers.
+  ///
+  /// api: GET /api/v0/feeds/entries/{id}/images/{key}
+  static Future<Uint8List> fetchEntryImage(int entryId, String imageKey) async {
+    final response = await instance.authenticatedGet(
+      entryImageUrl(entryId, imageKey),
+    );
+    _check(response, 'load feed image');
+    return response.bodyBytes;
   }
 
   /// Explicitly updates [read] and/or [starred] state for entry [id].

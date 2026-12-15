@@ -188,10 +188,11 @@ type safeFetcher struct {
 	lookup IPLookup
 	// dial, when set, connects to the pinned address. Nil uses net.Dialer.
 	// Tests set it. The address is the resolved public IP, not the name.
-	dial         func(ctx context.Context, network, addr string) (net.Conn, error)
-	maxFeedBytes int64
-	timeout      time.Duration
-	now          func() time.Time
+	dial          func(ctx context.Context, network, addr string) (net.Conn, error)
+	maxFeedBytes  int64
+	maxImageBytes int64
+	timeout       time.Duration
+	now           func() time.Time
 }
 
 func (f safeFetcher) newClient(timeout time.Duration) *http.Client {

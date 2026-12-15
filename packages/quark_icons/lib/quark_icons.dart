@@ -822,4 +822,25 @@ class QuarkIcons {
   static const IconData menu_open = Icons.menu_open;
   static const IconData person_add_outlined = Icons.person_add_outlined;
   static const IconData add_reaction_outlined = Icons.add_reaction_outlined;
+
+  // ── Feeds ────────────────────────────────────────────────────────────────────
+  /// RSS/Atom feeds destination and feed badge. Rounded.
+  static const IconData rss_feed = Icons.rss_feed_rounded;
+
+  /// An article or entry item. Outlined.
+  static const IconData article_outlined = Icons.article_outlined;
+
+  /// Mark all items read. Rounded.
+  static const IconData done_all = Icons.done_all_rounded;
+
+  /// Mark an article as read. Outlined.
+  static const IconData mark_email_read_outlined =
+      Icons.mark_email_read_outlined;
+
+  /// Mark an article as unread. Outlined.
+  static const IconData mark_email_unread_outlined =
+      Icons.mark_email_unread_outlined;
+
+  /// Remote images blocked for privacy. Outlined.
+  static const IconData hide_image_outlined = Icons.hide_image_outlined;
 }

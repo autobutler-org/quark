@@ -1168,6 +1168,7 @@ final List<GalleryEntry> registry = [
         QuarkDrawerSection.sheets,
         QuarkDrawerSection.slides,
         QuarkDrawerSection.books,
+        QuarkDrawerSection.feeds,
         QuarkDrawerSection.chat,
         QuarkDrawerSection.vault,
       ];
@@ -1179,6 +1180,7 @@ final List<GalleryEntry> registry = [
         QuarkDrawerSection.sheets,
         QuarkDrawerSection.slides,
         QuarkDrawerSection.books,
+        QuarkDrawerSection.feeds,
         QuarkDrawerSection.chat,
         QuarkDrawerSection.vault,
       };

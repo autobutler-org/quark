@@ -18,7 +18,7 @@ order, and which ones a given account sees.
 **Expected result:**
 
 - Under the header that names the Quark, an **Apps** heading, then the apps in this order: **Files**, **Photos**,
-  **Music**, **Videos**, **Calendar**, **Docs**, **Sheets**, **Slides**, **Books**, **Chat**, **Vault**.
+  **Music**, **Videos**, **Calendar**, **Docs**, **Sheets**, **Slides**, **Books**, **Feeds**, **Chat**, **Vault**.
 - A hairline and a **Manage** heading follow, then the pages for looking after the Quark: **Quark admin** and
   **Settings**. People are a tab of Quark admin, with no row of their own (#4152).
 - There is no **Trash** row. Files and Photos lead to the trash (JN-TR-001).
@@ -48,7 +48,7 @@ order, and which ones a given account sees.
 
 **Expected result:**
 
-- The apps are **Files**, **Photos**, **Music**, **Videos**, **Calendar**, **Docs**, **Sheets**, **Slides**, **Books**, **Chat**,
+- The apps are **Files**, **Photos**, **Music**, **Videos**, **Calendar**, **Docs**, **Sheets**, **Slides**, **Books**, **Feeds**, **Chat**,
   **Vault**. **Vault** opens the account's own vault (JN-VT-000).
 - The **Manage** heading is still there, with **Settings** under it. There is no **Quark admin** row (JN-USR-002).
 
