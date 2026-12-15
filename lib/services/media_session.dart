@@ -1,0 +1,60 @@
+// cspell:ignore MPRIS
+import 'package:quark/models/music_track.dart';
+import 'package:quark/services/media_session_io.dart'
+    if (dart.library.js_interop) 'package:quark/services/media_session_web.dart';
+
+/// What a [MediaSession] calls when the user presses a system control: a
+/// media key, the browser's media hub, or a headset button.
+class MediaSessionActions {
+  /// Each action the player answers.
+  const MediaSessionActions({
+    required this.play,
+    required this.pause,
+    required this.next,
+    required this.previous,
+    required this.seekTo,
+  });
+
+  /// Plays the loaded track.
+  final void Function() play;
+
+  /// Pauses the loaded track.
+  final void Function() pause;
+
+  /// Moves on to the queue's next track.
+  final void Function() next;
+
+  /// Goes back to the track's start, or to the track before.
+  final void Function() previous;
+
+  /// Moves playback to a position in the loaded track.
+  final void Function(Duration position) seekTo;
+}
+
+/// The system's now-playing session for the music player (#4768): it shows
+/// the track to the operating system and routes the system's media controls
+/// back to the player.
+///
+/// On the web it is the browser's Media Session API, which answers hardware
+/// media keys and the browser's and the OS's media controls. Elsewhere it
+/// does nothing yet: the Android and iOS lock screens and Linux MPRIS wait on
+/// the playback engine decision (#2997).
+abstract class MediaSession {
+  /// The session for this platform.
+  factory MediaSession() => createMediaSession();
+
+  /// Routes the system's controls to [actions].
+  void bind(MediaSessionActions actions);
+
+  /// Shows [track] as now playing, [playing] or paused, [position] into a
+  /// track [duration] long (zero while it is unknown).
+  void update({
+    required MusicTrack track,
+    required bool playing,
+    required Duration position,
+    required Duration duration,
+  });
+
+  /// Says nothing is playing.
+  void clear();
+}
