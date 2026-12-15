@@ -3,6 +3,7 @@
 package server
 
 import (
+	"crypto/tls"
 	"fmt"
 	"log"
 	"sync"
@@ -52,6 +53,10 @@ type Deps struct {
 	AccessCache     *accessutil.Cache
 	AuthRateLimiter *ratelimitutil.Limiter
 	Background      sync.WaitGroup
+	// Certificate returns the certificate the server serves, set by
+	// StartServer; nil for plain HTTP. A connect code carries its fingerprint
+	// (#2345).
+	Certificate     func(*tls.ClientHelloInfo) (*tls.Certificate, error)
 	ChatRateLimiter *ratelimitutil.Limiter
 	ChatPresence    *chat.PresenceTracker
 	Database        *db.DatabaseSqlc

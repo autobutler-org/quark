@@ -3,11 +3,14 @@
 package tlsutil
 
 import (
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -42,6 +45,37 @@ func EnsureSelfSignedCert(dataDir string) (certFile, keyFile string, err error) 
 	}
 
 	return certFile, keyFile, nil
+}
+
+// LANAddresses returns the hosts a phone on the home network can reach this
+// machine at, best first: its mDNS name, then each private IPv4 address. Both
+// are names the self-signed certificate covers. The IP addresses are there for
+// phones that cannot resolve .local names, such as older Android (#2345).
+func LANAddresses() []string {
+	var hosts []string
+	for _, name := range localDNSNames() {
+		if strings.Contains(name, ".") {
+			hosts = append(hosts, name)
+		}
+	}
+	ips, _ := localInterfaceIPs()
+	for _, ip := range ips {
+		if ip.To4() != nil && ip.IsPrivate() {
+			hosts = append(hosts, ip.String())
+		}
+	}
+	return hosts
+}
+
+// CertificateSHA256 returns the lowercase hex SHA-256 of cert's leaf in DER,
+// what the app pins a Quark's certificate to (#2721), or "" for no
+// certificate.
+func CertificateSHA256(cert *tls.Certificate) string {
+	if cert == nil || len(cert.Certificate) == 0 {
+		return ""
+	}
+	sum := sha256.Sum256(cert.Certificate[0])
+	return hex.EncodeToString(sum[:])
 }
 
 // CertificateGetter returns a tls.Config.GetCertificate that serves the pair

@@ -774,6 +774,7 @@ func StartServer(deps *Deps, opts StartOptions) error {
 	if err != nil {
 		return err
 	}
+	deps.Certificate = getCertificate
 	if opts.TLSCert != "" {
 		// A rename must not write a self-signed pair the server never reads.
 		deps.HostnameSystem.RefreshCertificate = func() error { return nil }
