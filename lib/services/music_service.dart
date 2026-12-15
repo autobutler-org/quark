@@ -4,6 +4,7 @@ import 'package:quark/models/music_album.dart';
 import 'package:quark/models/music_artist.dart';
 import 'package:quark/models/music_genre.dart';
 import 'package:quark/models/music_history_entry.dart';
+import 'package:quark/models/music_lyrics.dart';
 import 'package:quark/models/music_status.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/services/app_settings.dart';
@@ -15,8 +16,9 @@ import 'package:quark/utils/error_text.dart';
 typedef MusicSearchHit = ({MusicTrack track, String snippet});
 
 /// The music library API under `/api/v0/music`: the songs, albums, artists
-/// and genres the signed-in user can read, search over them, the library's
-/// scan status, queuing a rescan, and reporting what this device plays.
+/// and genres the signed-in user can read, search over them, a track's
+/// lyrics, the library's scan status, queuing a rescan, and reporting what
+/// this device plays.
 class MusicService with AuthenticatedService {
   MusicService._();
   static final MusicService instance = MusicService._();
@@ -147,6 +149,23 @@ class MusicService with AuthenticatedService {
   static Future<MusicStatus> status() async => MusicStatus.fromJson(
     await _get('/api/v0/music/status', const {}, 'read music status'),
   );
+
+  /// The lyrics of the audio file at [relPath] on the drive [serial] (null
+  /// for the internal one), or null when it has none. The Quark reads them
+  /// from its own files and looks nothing up online.
+  ///
+  /// api: GET /api/v0/music/lyrics
+  static Future<MusicLyrics?> lyrics({
+    required String relPath,
+    String? serial,
+  }) async {
+    final json = await _get('/api/v0/music/lyrics', {
+      'relPath': relPath,
+      'serial': ?serial,
+    }, 'read lyrics');
+    final lyrics = json['lyrics'];
+    return lyrics is Map<String, dynamic> ? MusicLyrics.fromJson(lyrics) : null;
+  }
 
   /// Queues a scan of every drive's music, for an admin. Its progress shows
   /// through the usual `job_*` events.

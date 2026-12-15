@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/lyrics_controller.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
 import 'package:quark/models/music_command.dart';
 import 'package:quark/models/music_track.dart';
@@ -15,6 +16,7 @@ import 'package:quark/services/play_history_reporter.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/media_autoplay.dart';
 import 'package:quark/widgets/audio_player/audio_controls.dart';
+import 'package:quark/widgets/audio_player/audio_lyrics_panel.dart';
 import 'package:quark/widgets/audio_player/error_view.dart';
 import 'package:video_player/video_player.dart';
 import 'package:quark_icons/quark_icons.dart';
@@ -35,6 +37,10 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// A photo frame showing the track can play, pause and skip it (#4730): the
 /// Quark sends this account's sessions a `music_command` naming the track the
 /// frame showed, and the player acts on it only while that track plays.
+///
+/// The Lyrics button shows the track's lyrics under the controls (#4767),
+/// read from the Quark's own files and following playback when they are
+/// timed; they move on with the queue while shown.
 class AudioPlayerPage extends StatefulWidget {
   final Uri url;
   final String name;
@@ -70,6 +76,9 @@ class AudioPlayerPage extends StatefulWidget {
   /// own stream when null. A test passes its own.
   final Stream<FileEvent>? events;
 
+  /// Fetches a track's lyrics; the Quark's when null. A test passes its own.
+  final LyricsFetcher? fetchLyrics;
+
   const AudioPlayerPage({
     super.key,
     required this.url,
@@ -82,6 +91,7 @@ class AudioPlayerPage extends StatefulWidget {
     this.onTrackChanged,
     this.mediaUrl = FilesService.constructMediaUrl,
     this.events,
+    this.fetchLyrics,
   });
 
   static NowPlayingReporter _defaultReporter(String? serial, String relPath) =>
@@ -103,6 +113,12 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
 
   late final PlayQueueController _queue =
       widget.queue ?? PlayQueueController.instance;
+  late final LyricsController _lyrics = LyricsController(
+    fetch: widget.fetchLyrics,
+  );
+
+  /// Whether the lyrics show under the controls.
+  bool _showLyrics = false;
   VideoPlayerController? _controller;
   LocalMediaProxy? _proxy;
   bool _loading = true;
@@ -317,8 +333,15 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
     });
     _nowPlaying?.switchTo(serial: serial, relPath: track.relPath);
     _playHistory?.switchTo(serial: serial, relPath: track.relPath);
+    if (_showLyrics) _lyrics.load(track);
     widget.onTrackChanged?.call(track);
     _load(widget.mediaUrl(track.relPath, serial: serial));
+  }
+
+  void _toggleLyrics() {
+    setState(() => _showLyrics = !_showLyrics);
+    final track = _track;
+    if (_showLyrics && track != null) _lyrics.load(track);
   }
 
   void _showQueue() => showQuarkSheet<void>(
@@ -332,6 +355,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
   void dispose() {
     _commands?.cancel();
     _queue.removeListener(_onQueueChanged);
+    _lyrics.dispose();
     _controller?.removeListener(_onPlayerValue);
     _nowPlaying?.stop();
     _playHistory?.stop();
@@ -367,6 +391,14 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
       onClose: widget.onClose,
       hasDownloadAction: true,
       actions: [
+        if (track != null)
+          QuarkBarIconButton(
+            key: const ValueKey('audio_player_lyrics'),
+            icon: QuarkIcons.lyrics,
+            tooltip: _showLyrics ? 'Hide lyrics' : 'Lyrics',
+            selected: _showLyrics,
+            onPressed: _toggleLyrics,
+          ),
         if (track != null)
           QuarkBarIconButton(
             key: const ValueKey('audio_player_queue'),
@@ -407,6 +439,8 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
                   onNext: _queue.hasNext ? _next : null,
                   onRepeat: _queue.cycleRepeat,
                 ),
+              if (track != null && _showLyrics)
+                AudioLyricsPanel(lyrics: _lyrics, player: _controller),
             ],
           ),
         ),

@@ -671,6 +671,9 @@ class QuarkIcons {
   /// Subtitles, while a track is on. Filled.
   static const IconData subtitles = Icons.closed_caption;
 
+  /// A track's lyrics: the audio player's lyrics panel.
+  static const IconData lyrics = Icons.lyrics;
+
   /// A music note. Rounded.
   static const IconData music_note = Icons.music_note_rounded;
 

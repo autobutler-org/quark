@@ -17,6 +17,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
+	"github.com/autobutler-org/quark/pkg/vfs"
 
 	"github.com/gin-gonic/gin"
 )
@@ -51,6 +52,8 @@ type musicHarness struct {
 	member    accessutil.Principal
 	// bus is what the music routes publish on.
 	bus *eventbus.Bus
+	// files is the internal drive the routes read.
+	files vfs.VFS
 }
 
 func newMusicHarness(t *testing.T) musicHarness {
@@ -90,6 +93,7 @@ func newMusicHarness(t *testing.T) musicHarness {
 		admin:     accessutil.Principal{UserID: admin.ID, IsAdmin: true},
 		member:    accessutil.Principal{UserID: member.ID},
 		bus:       eventbus.New(),
+		files:     store.Files,
 	}
 	h.as(h.admin)
 	h.engine = testkit.NewTestEngine(
@@ -99,10 +103,11 @@ func newMusicHarness(t *testing.T) musicHarness {
 			c.Next()
 		}),
 		testkit.WithRouter(music.NewRouter(music.Deps{
-			Database: database,
-			EventBus: h.bus,
-			JobQueue: queue,
-			Storage:  store.Service,
+			Database:    database,
+			EventBus:    h.bus,
+			JobQueue:    queue,
+			Storage:     store.Service,
+			VFSRegistry: store.Registry,
 		})),
 		testkit.WithAdminRouter(database, music.NewAdminRouter(music.AdminDeps{
 			JobQueue: queue,

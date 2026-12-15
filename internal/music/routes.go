@@ -10,6 +10,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 	"net/http"
 	"strconv"
@@ -27,6 +28,8 @@ type Deps struct {
 	// EventBus carries a photo frame's play/pause and next to the account's
 	// player (#4730).
 	EventBus *eventbus.Bus
+	// VFSRegistry opens a track and the lyrics files beside it.
+	VFSRegistry vfs.Registry
 }
 
 // AdminDeps holds the dependencies used by the admin music router.
@@ -103,6 +106,11 @@ type nowPlayingCommandRequest struct {
 	RelPath string `json:"relPath"`
 }
 
+// LyricsResponse is a track's lyrics, Lyrics null when it has none.
+type LyricsResponse struct {
+	Lyrics *Lyrics `json:"lyrics"`
+}
+
 // SearchResponse is the readable matches, best ranked first.
 type SearchResponse struct {
 	Results []SearchResult `json:"results"`
@@ -170,6 +178,17 @@ var routeOps = map[string]serverutil.OperationSpec{
 		RequestDesc:     "The device serial and file path of the played track",
 		ResponseStatus:  http.StatusNoContent,
 		Errors:          []int{400, 401, 404, 500},
+	},
+	"GET /music/lyrics": {
+		Summary:     "Get a track's lyrics",
+		Description: "Returns the lyrics of an audio file, read from the Quark alone and never looked up online: a .lrc file beside it with the same name, then its own tags (ID3 synced or unsynced lyrics frames, a Vorbis LYRICS comment, an MP4 lyrics atom), then a .txt file beside it. Timed LRC lines and synced lyrics frames come back synced, each with the millisecond it starts at. A sidecar above 256 KiB is passed over. lyrics is null when the file has none. Needs read access on the file, and on a sidecar for it to be read.",
+		Tags:        []string{"music"},
+		Params: []serverutil.ParamSpec{
+			{Name: "relPath", In: "query", Required: true, Description: "The audio file's path within the device's files namespace"},
+			{Name: "serial", In: "query", Description: "The device holding the file; the internal drive when absent"},
+		},
+		Response: LyricsResponse{},
+		Errors:   []int{400, 404, 500},
 	},
 	"GET /music/now-playing": {
 		Summary:     "Get what the caller is playing",
@@ -263,6 +282,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("POST", "/music/plays", r.recordPlay),
 		serverutil.ApiRoute("GET", "/music/search", r.searchMusic),
 		serverutil.ApiRoute("GET", "/music/status", r.getStatus),
+		serverutil.ApiRoute("GET", "/music/lyrics", r.getLyrics),
 		serverutil.ApiRoute("GET", "/music/now-playing", r.getNowPlaying, serverutil.WithDisplayAccess()),
 		serverutil.ApiRoute("PUT", "/music/now-playing", r.putNowPlaying),
 		serverutil.ApiRoute("DELETE", "/music/now-playing", r.deleteNowPlaying),
@@ -483,6 +503,45 @@ func (r *router) searchMusic(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 	return serverutil.Ok().WithData(SearchResponse(result))
+}
+
+func (r *router) getLyrics(c *gin.Context) *serverutil.Response {
+	relPath := accessutil.Canonical(c.Query("relPath"))
+	if relPath == "" {
+		return serverutil.BadRequest(errors.New("relPath is required"))
+	}
+	serial := c.Query("serial")
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
+	}
+	if resp := apiutil.CheckAccess(access, serial, relPath, accessutil.Read, errTrackNotFound); resp != nil {
+		return resp
+	}
+	fsys, err := vfs.FilesFS(r.deps.VFSRegistry, serial)
+	if err != nil {
+		return serverutil.ErrorResponse(err)
+	}
+	lyrics, err := FindLyrics(FindLyricsParams{
+		Ctx:     c.Request.Context(),
+		FS:      fsys,
+		RelPath: relPath,
+		Readable: func(p string) bool {
+			return access.Check(serial, p, accessutil.Read).Allowed
+		},
+	})
+	switch {
+	case errors.Is(err, ErrNotAudio):
+		return serverutil.BadRequest(err)
+	case errors.Is(err, vfs.ErrNotFound):
+		return serverutil.NotFound(errTrackNotFound)
+	case err != nil:
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(LyricsResponse{Lyrics: lyrics})
 }
 
 // nowPlayingResponse answers with what userID is playing, or playing null.

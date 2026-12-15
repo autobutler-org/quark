@@ -584,6 +584,9 @@ lib/widgets/
                                 queue" change PlayQueueController and show a
                                 snack bar (#2983)
   audio_player/
+    audio_lyrics_panel.dart     hosts MusicLyricsView over the
+                                LyricsController, at the player's position
+                                (#4767)
     play_queue_sheet.dart       hosts MusicQueueList in a bottom sheet over
                                 the PlayQueueController (#2983)
   file_type_search_bar.dart     the Docs, Sheets and Slides filter field, keyed

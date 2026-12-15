@@ -14,6 +14,44 @@ void main() {
 
   useFakeQuark();
 
+  // #4767: a track's lyrics, read from the Quark's own files.
+  test('reads a track\'s lyrics', () async {
+    answer(200, {
+      'lyrics': {
+        'source': 'lrc',
+        'synced': true,
+        'lines': [
+          {'timeMs': 1500, 'text': 'Hello'},
+          {'timeMs': 3000, 'text': ''},
+        ],
+      },
+    });
+
+    final lyrics = await MusicService.lyrics(
+      relPath: 'Music/song.mp3',
+      serial: 'STICK',
+    );
+
+    expect(requests.single.url.path, '/api/v0/music/lyrics');
+    expect(requests.single.url.queryParameters, {
+      'relPath': 'Music/song.mp3',
+      'serial': 'STICK',
+    });
+    expect(lyrics!.source, 'lrc');
+    expect(lyrics.synced, isTrue);
+    expect(lyrics.lines, [
+      (time: const Duration(milliseconds: 1500), text: 'Hello'),
+      (time: const Duration(milliseconds: 3000), text: ''),
+    ]);
+  });
+
+  test('a track without lyrics reads as null', () async {
+    answer(200, {'lyrics': null});
+
+    expect(await MusicService.lyrics(relPath: 'Music/song.mp3'), isNull);
+    expect(requests.single.url.queryParameters, {'relPath': 'Music/song.mp3'});
+  });
+
   test('lists the albums', () async {
     answer(200, {
       'albums': [
