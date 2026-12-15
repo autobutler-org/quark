@@ -103,3 +103,13 @@ factory_worker:
   - scripts/ci-image-base.bash
   - .github/path-filters.yml
   - .github/workflows/ci-image.yml
+# nixos-check.yml: the Nix flake, appliance module, board profiles, and host-facing Go code.
+nixos:
+  - flake.nix
+  - flake.lock
+  - nix/**
+  - internal/system/**
+  - internal/settings/localapi.go
+  - pkg/util/storageutil/udisks2*
+  - .github/workflows/nixos-check.yml
+  - .github/path-filters.yml

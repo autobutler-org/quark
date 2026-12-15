@@ -1,0 +1,277 @@
+# NixOS appliance module for Quark: provisions the unprivileged quark service,
+# local Unix-socket PostgreSQL, udisks2, Tailscale, Avahi, SSH, polkit rules,
+# mutable hostname support, and the #2378 patent-free closure guard.
+self:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+
+let
+  cfg = config.services.quark-appliance;
+in
+{
+  options.services.quark-appliance = {
+    enable = lib.mkEnableOption "the Quark personal cloud appliance";
+
+    package = lib.mkOption {
+      type = lib.types.package;
+      default = self.packages.${pkgs.stdenv.hostPlatform.system}.quark;
+      defaultText = lib.literalExpression "self.packages.\${pkgs.stdenv.hostPlatform.system}.quark";
+      description = "The Quark server package to run.";
+    };
+
+    httpsPort = lib.mkOption {
+      type = lib.types.port;
+      default = 443;
+      description = "TCP port Quark listens on for HTTPS traffic.";
+    };
+
+    defaultHostname = lib.mkOption {
+      type = lib.types.str;
+      default = "quark";
+      description = "Initial hostname seeded into /etc/hostname when no hostname exists yet.";
+    };
+
+    enableSSHByDefault = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Whether to seed /var/lib/quark/ssh-enabled on first boot (for dev builds).";
+    };
+
+    postgresql = {
+      package = lib.mkOption {
+        type = lib.types.package;
+        default = pkgs.postgresql_19;
+        defaultText = lib.literalExpression "pkgs.postgresql_19";
+        description = "Pinned PostgreSQL package to prevent silent major-version PGDATA mismatches.";
+      };
+
+      sharedBuffers = lib.mkOption {
+        type = lib.types.str;
+        default = "64MB";
+        description = "PostgreSQL shared_buffers setting tuned for constrained SBCs.";
+      };
+    };
+
+    enforcePatentFreeClosure = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Reject patent-encumbered media codecs (#2378) from the NixOS system closure.";
+    };
+  };
+
+  config = lib.mkIf cfg.enable {
+    users.groups.quark = { };
+    users.users.quark = {
+      isSystemUser = true;
+      group = "quark";
+      home = "/var/lib/quark";
+      createHome = true;
+      # ssh_platform_linux.go checks /etc/passwd for a valid login shell so
+      # admin-managed SSH access with authorized_keys can sign in as quark.
+      shell = pkgs.bashInteractive;
+    };
+
+    systemd.tmpfiles.rules = [
+      "d /var/lib/quark 0750 quark quark -"
+      "d /var/lib/quark/data 0750 quark quark -"
+      "d /var/lib/quark/.ssh 0700 quark quark -"
+    ]
+    ++ lib.optional cfg.enableSSHByDefault "f /var/lib/quark/ssh-enabled 0644 quark quark - enabled";
+
+    # Keep /etc/hostname mutable so org.freedesktop.hostname1.SetStaticHostname
+    # persists across reboots while seeding defaultHostname before systemd starts.
+    networking.hostName = "";
+    system.activationScripts.quarkHostname = lib.stringAfter [ "etc" ] ''
+      if [ ! -s /etc/hostname ]; then
+        printf '%s\n' ${lib.escapeShellArg cfg.defaultHostname} > /etc/hostname
+      fi
+    '';
+    systemd.services."systemd-hostnamed".environment.SYSTEMD_ETC_HOSTNAME = lib.mkForce "/etc/hostname";
+
+    services.avahi = {
+      enable = true;
+      nssmdns4 = true;
+      openFirewall = true;
+      settings.publish = {
+        disable-publishing = false;
+        disable-user-service-publishing = false;
+        publish-addresses = true;
+      };
+      extraServiceFiles.quark = ''
+        <?xml version="1.0" standalone='no'?>
+        <!DOCTYPE service-group SYSTEM "avahi-service.dtd">
+        <service-group>
+          <name replace-wildcards="yes">Quark on %h</name>
+          <service>
+            <type>_quark._tcp</type>
+            <port>${toString cfg.httpsPort}</port>
+          </service>
+        </service-group>
+      '';
+    };
+
+    # avahi-daemon runs with ProtectHostname=true (isolated UTS namespace) and
+    # reads the hostname only at startup, so restart it whenever /etc/hostname changes.
+    systemd.paths.quark-avahi-hostname-sync = {
+      description = "Watch /etc/hostname to sync Avahi mDNS hostname";
+      wantedBy = [ "multi-user.target" ];
+      pathConfig = {
+        PathChanged = "/etc/hostname";
+        Unit = "quark-avahi-hostname-sync.service";
+      };
+    };
+    systemd.services.quark-avahi-hostname-sync = {
+      description = "Restart Avahi after hostname change";
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = "${config.systemd.package}/bin/systemctl try-restart avahi-daemon.service";
+      };
+    };
+
+    services.openssh = {
+      enable = true;
+      openFirewall = true;
+      authorizedKeysInHomedir = false;
+      authorizedKeysFiles = lib.mkForce [ "/var/lib/quark/.ssh/authorized_keys" ];
+      settings = {
+        PasswordAuthentication = false;
+        KbdInteractiveAuthentication = false;
+        PermitRootLogin = "no";
+        AllowUsers = [ "quark" ];
+      };
+    };
+
+    # Gate sshd startup on a writable flag file instead of mutating read-only
+    # /etc/systemd/system symlinks via EnableUnitFiles/DisableUnitFiles.
+    systemd.services.sshd.unitConfig.ConditionPathExists = "/var/lib/quark/ssh-enabled";
+
+    services.postgresql = {
+      enable = true;
+      package = cfg.postgresql.package;
+      ensureDatabases = [ "quark" ];
+      ensureUsers = [
+        {
+          name = "quark";
+          ensureDBOwnership = true;
+        }
+      ];
+      settings = {
+        fsync = "on";
+        synchronous_commit = "on";
+        shared_buffers = cfg.postgresql.sharedBuffers;
+        work_mem = "4MB";
+        maintenance_work_mem = "32MB";
+        effective_cache_size = "256MB";
+        max_connections = 32;
+      };
+    };
+
+    services.tailscale = {
+      enable = true;
+      openFirewall = true;
+      disableUpstreamLogging = true;
+      extraSetFlags = [ "--operator=quark" ];
+    };
+
+    services.udisks2.enable = true;
+    boot.supportedFilesystems = [
+      "vfat"
+      "exfat"
+      "ntfs"
+      "ext4"
+      "btrfs"
+    ];
+
+    security.polkit.enable = true;
+    security.polkit.extraConfig = ''
+      polkit.addRule(function(action, subject) {
+        if (subject.user !== "quark") {
+          return polkit.Result.NOT_HANDLED;
+        }
+        if (action.id === "org.freedesktop.hostname1.set-static-hostname") {
+          return polkit.Result.YES;
+        }
+        if (action.id === "org.freedesktop.systemd1.manage-units" &&
+            action.lookup("unit") === "sshd.service") {
+          var verb = action.lookup("verb");
+          if (verb === "start" || verb === "stop") {
+            return polkit.Result.YES;
+          }
+        }
+        if (action.id === "org.freedesktop.udisks2.filesystem-mount" ||
+            action.id === "org.freedesktop.udisks2.filesystem-mount-other-seat" ||
+            action.id === "org.freedesktop.udisks2.filesystem-unmount-others" ||
+            action.id === "org.freedesktop.udisks2.ata-smart-update" ||
+            action.id === "org.freedesktop.udisks2.ata-smart-selftest" ||
+            action.id === "org.freedesktop.udisks2.nvme-smart-update") {
+          return polkit.Result.YES;
+        }
+        return polkit.Result.NOT_HANDLED;
+      });
+    '';
+
+    networking.firewall = {
+      enable = true;
+      allowedTCPPorts = [ cfg.httpsPort ];
+      trustedInterfaces = [ "tailscale0" ];
+    };
+
+    zramSwap.enable = true;
+
+    systemd.services.quark = {
+      description = "Quark personal cloud server";
+      wantedBy = [ "multi-user.target" ];
+      requires = [ "postgresql.service" ];
+      wants = [
+        "network-online.target"
+        "avahi-daemon.service"
+        "udisks2.service"
+        "tailscaled.service"
+        "tailscaled-set.service"
+      ];
+      after = [
+        "network-online.target"
+        "postgresql.service"
+        "avahi-daemon.service"
+        "udisks2.service"
+        "tailscaled.service"
+        "tailscaled-set.service"
+      ];
+      # internal/photos/decode.go decodes RAW previews in pure Go with exiftool
+      # fallback, omitting dcraw-9.28.0 (unmaintained upstream with 5 CVEs).
+      path = [
+        cfg.postgresql.package
+        pkgs.restic
+        pkgs.exiftool
+      ];
+      environment = {
+        QUARK_DATABASE_URL = "postgres:///quark?host=/run/postgresql";
+        HTTPS_PORT = toString cfg.httpsPort;
+        GIN_MODE = "release";
+      };
+      serviceConfig = {
+        User = "quark";
+        Group = "quark";
+        WorkingDirectory = "/var/lib/quark";
+        ExecStart = "${lib.getExe cfg.package} serve";
+        Restart = "always";
+        RestartSec = "2s";
+        AmbientCapabilities = [ "CAP_NET_BIND_SERVICE" ];
+        CapabilityBoundingSet = [ "CAP_NET_BIND_SERVICE" ];
+        NoNewPrivileges = true;
+        MemoryHigh = "80%";
+        MemoryMax = "90%";
+      };
+    };
+
+    system.forbiddenDependenciesRegexes = lib.mkIf cfg.enforcePatentFreeClosure [
+      "ffmpeg"
+      "libheif"
+      "libde265"
+    ];
+  };
+}
