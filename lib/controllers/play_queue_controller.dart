@@ -1,8 +1,12 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/play_queue_store.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The music player's play queue (#2983): what plays now, and what plays
@@ -15,18 +19,23 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// a new one. [next] and [previous] move through both, honoring [shuffle]
 /// and [repeat].
 ///
-/// The queue lives on this device, in memory, as the player's own state
-/// always has: nothing about it goes to the Quark but the track playing,
-/// which the player reports (#4720). It belongs to one account. Every read
-/// and change first checks the Quark and the session it was made under, and
-/// a queue made under another sign-in is dropped, shuffle and repeat with
-/// it, so one person's queue never plays for the next.
+/// The queue lives on this device: nothing about it goes to the Quark but
+/// the track playing, which the player reports (#4720). Every change is
+/// saved through [PlayQueueStore] and [restore] reads it back when the app
+/// starts again (#4764). It belongs to one account. Every read and change
+/// first checks the Quark and the session it was made under, and a
+/// queue made under another sign-in is dropped, shuffle and repeat with it,
+/// and its saved copy deleted, so one person's queue never plays for the
+/// next. The saved copy carries only a hash of that sign-in, never the
+/// session token, and is read back only under the same one.
 class PlayQueueController extends ChangeNotifier {
   /// Creates an empty queue. [owner] names the account the app is signed in
-  /// as, and [random] shuffles; a test passes its own of each.
-  PlayQueueController({String Function()? owner, Random? random})
+  /// as, [random] shuffles, and [persist] says whether the queue is saved on
+  /// this device; a test passes its own of each.
+  PlayQueueController({String Function()? owner, Random? random, bool? persist})
     : _ownerOf = owner ?? _signedIn,
-      _random = random ?? Random();
+      _random = random ?? Random(),
+      _persist = persist ?? owner == null;
 
   /// The app's one queue, shared by the music pages and the player.
   static final instance = PlayQueueController();
@@ -41,6 +50,7 @@ class PlayQueueController extends ChangeNotifier {
 
   final String Function() _ownerOf;
   final Random _random;
+  final bool _persist;
 
   String? _owner;
   List<MusicTrack> _context = const [];
@@ -58,11 +68,26 @@ class PlayQueueController extends ChangeNotifier {
   bool _shuffle = false;
   MusicRepeatMode _repeat = MusicRepeatMode.off;
 
-  /// Drops everything when the app is now signed in as someone else.
-  void _checkOwner() {
+  /// Drops everything, the saved copy too, when the app is now signed in as
+  /// someone else, and says whether it did.
+  bool _checkOwner() {
     final owner = _ownerOf();
-    if (owner == _owner) return;
+    if (owner == _owner) return false;
+    final had = _owner != null;
     _owner = owner;
+    _reset();
+    if (had && _persist) unawaited(PlayQueueStore.clear());
+    return had;
+  }
+
+  /// Drops the queue, as every read does, when the app is now signed in as
+  /// someone else, and tells listeners. The player calls it the moment the
+  /// sign-in changes, rather than waiting for the next read.
+  void checkSignIn() {
+    if (_checkOwner()) notifyListeners();
+  }
+
+  void _reset() {
     _context = const [];
     _order = const [];
     _position = 0;
@@ -71,6 +96,106 @@ class PlayQueueController extends ChangeNotifier {
     _fromQueue = false;
     _shuffle = false;
     _repeat = MusicRepeatMode.off;
+  }
+
+  /// A hash of [owner], which the saved queue is tagged with.
+  static String _tag(String owner) =>
+      sha256.convert(utf8.encode(owner)).toString();
+
+  /// Reads back the queue saved under the account the app is signed in as,
+  /// when nothing has been played yet. A queue saved under another sign-in
+  /// is deleted.
+  Future<void> restore() async {
+    if (!_persist) return;
+    final saved = await PlayQueueStore.load();
+    _checkOwner();
+    final tag = _tag(_owner!);
+    final state = saved.state;
+    final context = saved.context;
+    if (state == null || state['owner'] != tag || context?['owner'] != tag) {
+      if (state != null || context != null) await PlayQueueStore.clear();
+      return;
+    }
+    if (_current != null) return;
+    try {
+      List<MusicTrack> tracks(Object? list) => [
+        for (final json in list as List<dynamic>)
+          MusicTrack.fromJson(json as Map<String, dynamic>),
+      ];
+      final contextTracks = tracks(context!['tracks']);
+      final order = [
+        for (final i in context['order'] as List<dynamic>) i as int,
+      ];
+      final position = state['position'] as int;
+      final fromQueue = state['fromQueue'] == true;
+      if (order.any((i) => i < 0 || i >= contextTracks.length) ||
+          (order.isNotEmpty && (position < 0 || position >= order.length))) {
+        throw const FormatException('play queue out of range');
+      }
+      final current = fromQueue || order.isEmpty
+          ? state['current'] == null
+                ? null
+                : MusicTrack.fromJson(state['current'] as Map<String, dynamic>)
+          : contextTracks[order[position]];
+      _context = List.unmodifiable(contextTracks);
+      _order = order;
+      _position = position;
+      _queued
+        ..clear()
+        ..addAll(tracks(state['queued']));
+      _current = current;
+      _fromQueue = fromQueue;
+      _shuffle = state['shuffle'] == true;
+      _repeat =
+          MusicRepeatMode.values.asNameMap()[state['repeat']] ??
+          MusicRepeatMode.off;
+    } on Object catch (e) {
+      debugPrint('[play_queue_controller.dart] unreadable saved queue: $e');
+      _reset();
+      await PlayQueueStore.clear();
+      return;
+    }
+    notifyListeners();
+  }
+
+  /// Tells listeners the queue changed, and saves it: its [context] too when
+  /// that changed.
+  void _changed({bool context = false}) {
+    notifyListeners();
+    if (!_persist) return;
+    final tag = _tag(_owner!);
+    unawaited(
+      PlayQueueStore.save(
+        {
+          'owner': tag,
+          'position': _position,
+          'fromQueue': _fromQueue,
+          'current': _current?.toJson(),
+          'queued': [for (final track in _queued) track.toJson()],
+          'shuffle': _shuffle,
+          'repeat': _repeat.name,
+        },
+        context: context
+            ? {
+                'owner': tag,
+                'tracks': [for (final track in _context) track.toJson()],
+                'order': _order,
+              }
+            : null,
+      ),
+    );
+  }
+
+  /// Empties the queue: nothing plays, nothing is queued, and the saved
+  /// copy is deleted. Shuffle and repeat stay as they are.
+  void clear() {
+    _checkOwner();
+    final shuffle = _shuffle;
+    final repeat = _repeat;
+    _reset();
+    _shuffle = shuffle;
+    _repeat = repeat;
+    _changed(context: true);
   }
 
   /// The track playing, or null before anything has.
@@ -137,7 +262,7 @@ class PlayQueueController extends ChangeNotifier {
     _position = _shuffle ? 0 : start;
     _current = track;
     _fromQueue = false;
-    notifyListeners();
+    _changed(context: true);
   }
 
   /// Plays [track] alone, such as an audio file opened from Files.
@@ -154,7 +279,7 @@ class PlayQueueController extends ChangeNotifier {
     if (_queued.isNotEmpty) {
       _current = _queued.removeAt(0);
       _fromQueue = true;
-      notifyListeners();
+      _changed();
       return _current;
     }
     if (_order.isEmpty) return null;
@@ -190,7 +315,7 @@ class PlayQueueController extends ChangeNotifier {
   MusicTrack _playContextPosition() {
     _current = _context[_order[_position]];
     _fromQueue = false;
-    notifyListeners();
+    _changed();
     return _current!;
   }
 
@@ -207,28 +332,28 @@ class PlayQueueController extends ChangeNotifier {
           : List.generate(_context.length, (i) => i);
       _position = _shuffle ? 0 : at;
     }
-    notifyListeners();
+    _changed(context: true);
   }
 
   /// Moves [repeat] on: off, all, one, off.
   void cycleRepeat() {
     _checkOwner();
     _repeat = _repeat.next;
-    notifyListeners();
+    _changed();
   }
 
   /// Queues [track] to play straight after the one playing.
   void playNext(MusicTrack track) {
     _checkOwner();
     _queued.insert(0, track);
-    notifyListeners();
+    _changed();
   }
 
   /// Queues [track] after everything already queued by hand.
   void addToQueue(MusicTrack track) {
     _checkOwner();
     _queued.add(track);
-    notifyListeners();
+    _changed();
   }
 
   /// Takes the track at [index] in [queued] out of the queue.
@@ -236,14 +361,14 @@ class PlayQueueController extends ChangeNotifier {
     _checkOwner();
     if (index < 0 || index >= _queued.length) return;
     _queued.removeAt(index);
-    notifyListeners();
+    _changed();
   }
 
   /// Empties [queued]. The context plays on.
   void clearQueue() {
     _checkOwner();
     _queued.clear();
-    notifyListeners();
+    _changed();
   }
 
   /// The context's indexes, [first] first and the rest shuffled.

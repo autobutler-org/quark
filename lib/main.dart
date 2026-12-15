@@ -16,6 +16,7 @@ import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/controllers/file_browser_cache.dart';
 import 'package:quark/controllers/jobs_controller.dart';
 import 'package:quark/controllers/kept_albums_controller.dart';
+import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/controllers/upload_sessions_controller.dart';
 import 'package:quark/controllers/notifications_controller.dart';
 import 'package:quark/controllers/phone_backup_controller.dart';
@@ -34,6 +35,7 @@ import 'package:quark/utils/startup_trace.dart';
 import 'package:quark/widgets/jobs/job_finish_announcer.dart';
 import 'package:quark/widgets/layout/app_bar_trailing_host.dart';
 import 'package:quark/widgets/layout/dismiss_keyboard_on_tap_outside.dart';
+import 'package:quark/widgets/layout/music_player_bar_host.dart';
 import 'package:quark/widgets/layout/startup_loader.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:quark/probe_bootstrap.dart';
@@ -129,6 +131,10 @@ Future<void> _startServices() async {
   // Resumes downloading the albums kept on this phone (#4222). Not awaited:
   // a sync runs as long as its downloads do.
   if (!kIsWeb) unawaited(KeptAlbumsController.instance.start());
+  // Music plays on from page to page, and the queue this account left on
+  // this device comes back, ready to play (#4764). Not awaited: the saved
+  // queue is not worth holding the first frame.
+  unawaited(MusicPlayerController.instance.start());
   // A right-click opens an item's own menu everywhere it has one (#2276), so
   // the browser's menu is turned off once, for the whole app. Text fields
   // fall back to Flutter's own copy/paste menu.
@@ -147,8 +153,8 @@ Future<void> _startServices() async {
 final GlobalKey<ScaffoldMessengerState> rootScaffoldMessengerKey =
     GlobalKey<ScaffoldMessengerState>();
 
-/// The app's root: the theme, the router, and the job announcements, jobs badge, notifications bell and connection indicator that sit
-/// above every page.
+/// The app's root: the theme, the router, and the job announcements, jobs badge, notifications bell, connection indicator and
+/// mini music player that sit above every page.
 class QuarkApp extends StatelessWidget {
   const QuarkApp({super.key});
 
@@ -211,7 +217,22 @@ class QuarkApp extends StatelessWidget {
                       // the whole app mirrors from the one setting (#1812).
                       child: QuarkHandedness(
                         leftHanded: settings.leftHanded.value,
-                        child: child ?? const SizedBox.shrink(),
+                        // The mini player bar under every page (#4764).
+                        child: MusicPlayerBarHost(
+                          player: MusicPlayerController.instance,
+                          onOpen: (track) => router.go(
+                            AppRoutes.viewFilePath(
+                              track.relPath,
+                              serial: track.serial,
+                              from: router
+                                  .routerDelegate
+                                  .currentConfiguration
+                                  .uri
+                                  .toString(),
+                            ),
+                          ),
+                          child: child ?? const SizedBox.shrink(),
+                        ),
                       ),
                     ),
                   ),

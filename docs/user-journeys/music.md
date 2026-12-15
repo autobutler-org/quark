@@ -210,8 +210,9 @@ again on it, and on a `resync` after its socket reconnects.
   song, and **Next** is disabled there.
 - **Queue** lists the song playing, the songs queued by hand, and what plays after them.
 
-**Notes:** #2983. The queue is kept in memory on this device, for the account signed in; signing out or into
-another account starts an empty one. An audio file opened from Files plays as a queue of one. Buttons are keyed
+**Notes:** #2983. The queue is kept on this device, for the account signed in, and comes back when the app
+starts again (JN-MU-014); signing out or into another account stops the music and starts an empty one. An audio
+file opened from Files plays as a queue of one. Buttons are keyed
 `music_queue_shuffle`, `music_queue_previous`, `music_queue_next`, `music_queue_repeat` and `audio_player_queue`.
 
 ---
@@ -285,3 +286,34 @@ lists readable played tracks. The strips are keyed `music_recent_section` (`musi
 its tags (ID3 synced or unsynced lyrics, a Vorbis `LYRICS` comment, an MP4 lyrics atom), then a `.txt` beside it. Nothing is
 looked up online. A sidecar above 256 KiB is passed over. The button is keyed `audio_player_lyrics`, the panel
 `audio_player_lyrics_view`, its lines `music_lyrics_line_<index>`.
+
+---
+
+### JN-MU-014: Keep listening from any page
+
+**Preconditions:** JN-MU-010's first step passes, and a song is playing.
+
+**Steps:**
+
+1. Close the player with its back button, and go to another page, such as Files or Photos.
+2. In the bar at the bottom of the page, tap **Pause**, then **Play**, then **Next**.
+3. Tap the song's title in the bar.
+4. Close the player again, and close the app. Open it again.
+5. Tap **Stop** in the bar.
+
+**Expected result:**
+
+- Closing the player leaves the music playing. A bar at the bottom of every page shows the song's cover, title and
+  artist and how far through it is, with **Play**/**Pause**, **Next** and **Stop**.
+- The bar's buttons pause, play and move on to the next song, as the player's do.
+- Tapping the title opens the full player on the song playing, without starting it again; the bar is hidden there,
+  and while the keyboard is open.
+- After a restart the bar shows the song the queue was on, paused, and **Play** plays it with the rest of the
+  queue after it.
+- **Stop** stops the music, empties the queue and puts the bar away.
+- Signing out, signing in as someone else or switching Quark stops the music, puts the bar away and forgets the
+  queue saved on this device.
+
+**Notes:** #4764. The queue is saved in this device's app storage, tagged with a hash of the Quark and session it
+belongs to, never sent to the Quark. The bar is `MusicMiniPlayer`, keyed `music_mini_player` (open the player),
+`music_mini_player_play`, `music_mini_player_next` and `music_mini_player_close`.

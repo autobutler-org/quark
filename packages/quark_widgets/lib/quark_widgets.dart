@@ -181,6 +181,7 @@ export 'src/music/music_history_item.dart';
 export 'src/music/music_history_row.dart';
 export 'src/music/music_library_empty_state.dart';
 export 'src/music/music_lyrics_view.dart';
+export 'src/music/music_mini_player.dart';
 export 'src/music/music_queue_controls.dart';
 export 'src/music/music_queue_list.dart';
 export 'src/music/music_search_result.dart';

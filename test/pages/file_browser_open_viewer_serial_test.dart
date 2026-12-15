@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/controllers/photos_controller.dart';
 import 'package:quark/models/paginated_photos_response.dart' as wire;
 import 'package:quark/models/photo_filter.dart';
@@ -212,10 +213,12 @@ void main() {
             expect(askedForOnB(name), isTrue, reason: 'the photo is on B');
           }
 
-          // The video player's timers and the folder listing must not
-          // outlive the test.
+          // The video player's timers, the music player's (#4764) and the
+          // folder listing must not outlive the test.
           await tester.pump(const Duration(seconds: 1));
+          await MusicPlayerController.instance.stop();
           await tester.pumpWidget(const SizedBox());
+          await tester.pump();
         });
       }
     });

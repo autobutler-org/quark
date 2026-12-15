@@ -2,11 +2,12 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
 import 'package:quark/models/music_lyrics.dart';
 import 'package:quark/models/music_track.dart';
-import 'package:quark/services/events_service.dart';
 import 'package:quark/pages/audio_player_page.dart';
+import 'package:quark/services/events_service.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/now_playing_reporter.dart';
 import 'package:quark/services/play_history_reporter.dart';
@@ -20,7 +21,24 @@ import '../support/fake_video_player_platform.dart';
 /// play() with no user gesture behind it. The browser rejected it, the
 /// controller went erroneous, and the play button did nothing from then on.
 void main() {
-  final url = Uri.parse('http://quark.test/api/v0/files/download?token=t');
+  final url = Uri.http('quark.test', '/api/v0/files/download', {
+    'filePath': 'Music/song.mp3',
+  });
+
+  NowPlayingReporter silentReporter(String? serial, String relPath) =>
+      NowPlayingReporter(
+        serial: serial,
+        relPath: relPath,
+        report:
+            ({
+              required serial,
+              required relPath,
+              required positionMs,
+              required durationMs,
+              required paused,
+            }) async {},
+        clear: () async {},
+      );
 
   PlayHistoryReporter silentHistory(String? serial, String relPath) =>
       PlayHistoryReporter(
@@ -28,6 +46,34 @@ void main() {
         relPath: relPath,
         record: ({required serial, required relPath}) async {},
       );
+
+  /// A player of its own, let go when the test ends.
+  MusicPlayerController playerFor(
+    WidgetTester tester, {
+    required bool Function() canAutoplay,
+    NowPlayingReporter Function(String? serial, String relPath)? reporter,
+    PlayHistoryReporter Function(String? serial, String relPath)? history,
+    PlayQueueController? queue,
+    Uri Function(String relPath, {String? serial})? mediaUrl,
+  }) {
+    final player = MusicPlayerController(
+      queue: queue ?? PlayQueueController(owner: () => 'ann'),
+      canAutoplay: canAutoplay,
+      nowPlayingReporter: reporter ?? silentReporter,
+      playHistoryReporter: history ?? silentHistory,
+      mediaUrl: mediaUrl,
+    );
+    addTearDown(player.dispose);
+    return player;
+  }
+
+  /// Stops [player] and lets its timers go, then takes the page down: the
+  /// music outlives the page, and a test must not leave it playing.
+  Future<void> finish(WidgetTester tester, MusicPlayerController player) async {
+    await player.stop();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+  }
 
   Future<void> pumpPage(WidgetTester tester, Widget page) async {
     await tester.pumpWidget(MaterialApp(home: page));
@@ -40,12 +86,13 @@ void main() {
   testWidgets('without a user gesture, stays paused and playable', (
     tester,
   ) async {
+    final player = playerFor(tester, canAutoplay: () => false);
     final platform = FakeVideoPlayerPlatform(rejectPlay: true);
     VideoPlayerPlatform.instance = platform;
 
     await pumpPage(
       tester,
-      AudioPlayerPage(url: url, name: 'song.mp3', canAutoplay: () => false),
+      AudioPlayerPage(url: url, name: 'song.mp3', player: player),
     );
 
     expect(platform.playCalls, 0);
@@ -54,25 +101,27 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
     expect(platform.playCalls, 1);
 
-    await tester.pumpWidget(const SizedBox());
+    await finish(tester, player);
   });
 
   testWidgets('after a user gesture, starts playing', (tester) async {
+    final player = playerFor(tester, canAutoplay: () => true);
     final platform = FakeVideoPlayerPlatform();
     VideoPlayerPlatform.instance = platform;
 
     await pumpPage(
       tester,
-      AudioPlayerPage(url: url, name: 'song.mp3', canAutoplay: () => true),
+      AudioPlayerPage(url: url, name: 'song.mp3', player: player),
     );
 
     expect(platform.playCalls, 1);
 
-    await tester.pumpWidget(const SizedBox());
+    await finish(tester, player);
   });
 
   // #3728: Download says it downloaded, as the other viewers do (#3160).
   testWidgets('Download reports the saved file', (tester) async {
+    final player = playerFor(tester, canAutoplay: () => false);
     VideoPlayerPlatform.instance = FakeVideoPlayerPlatform();
     final saves = <(String, String?, String?)>[];
     saveViewedFile = (path, {serial, fileName, strip}) async {
@@ -89,21 +138,7 @@ void main() {
           'serial': 'USB1',
         }),
         name: 'song.mp3',
-        canAutoplay: () => false,
-        nowPlayingReporter: (serial, relPath) => NowPlayingReporter(
-          serial: serial,
-          relPath: relPath,
-          report:
-              ({
-                required serial,
-                required relPath,
-                required positionMs,
-                required durationMs,
-                required paused,
-              }) async {},
-          clear: () async {},
-        ),
-        playHistoryReporter: silentHistory,
+        player: player,
       ),
     );
     await tester.tap(find.byKey(const ValueKey('audio_player_download')));
@@ -113,17 +148,36 @@ void main() {
     expect(saves, [('Music/song.mp3', 'USB1', 'song.mp3')]);
     expect(find.text('Downloaded song.mp3'), findsOneWidget);
 
-    await tester.pumpWidget(const SizedBox());
+    await finish(tester, player);
   });
 
   // #4720: the player tells the Quark what it plays, for a photo frame, and
-  // that it stopped when it closes.
-  testWidgets('reports the track it plays, and clears it on close', (
+  // that it stopped when it stops. #4764: closing the page is not stopping;
+  // the music plays on under the mini bar.
+  testWidgets('reports the track it plays, and clears it on stop, not close', (
     tester,
   ) async {
-    VideoPlayerPlatform.instance = FakeVideoPlayerPlatform();
+    final platform = FakeVideoPlayerPlatform();
+    VideoPlayerPlatform.instance = platform;
     final reports = <(String?, String, bool)>[];
     var cleared = 0;
+    final player = playerFor(
+      tester,
+      canAutoplay: () => true,
+      reporter: (serial, relPath) => NowPlayingReporter(
+        serial: serial,
+        relPath: relPath,
+        report:
+            ({
+              required serial,
+              required relPath,
+              required positionMs,
+              required durationMs,
+              required paused,
+            }) async => reports.add((serial, relPath, paused)),
+        clear: () async => cleared++,
+      ),
+    );
 
     await pumpPage(
       tester,
@@ -133,28 +187,23 @@ void main() {
           'serial': 'USB1',
         }),
         name: 'song.mp3',
-        canAutoplay: () => true,
-        nowPlayingReporter: (serial, relPath) => NowPlayingReporter(
-          serial: serial,
-          relPath: relPath,
-          report:
-              ({
-                required serial,
-                required relPath,
-                required positionMs,
-                required durationMs,
-                required paused,
-              }) async => reports.add((serial, relPath, paused)),
-          clear: () async => cleared++,
-        ),
-        playHistoryReporter: silentHistory,
+        player: player,
       ),
     );
 
     expect(reports, contains(('USB1', 'Music/song.mp3', false)));
+    expect(player.isViewOpen, isTrue);
 
     await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    expect(cleared, 0, reason: 'closing the page leaves the music playing');
+    expect(player.isViewOpen, isFalse);
+    expect(player.player, isNotNull);
+    expect(platform.created, 1);
+
+    await finish(tester, player);
     expect(cleared, 1);
+    expect(player.player, isNull);
   });
 
   // #2983: the player plays through the queue, in place, and the report
@@ -168,11 +217,12 @@ void main() {
     );
     late FakeVideoPlayerPlatform platform;
     late PlayQueueController queue;
+    late MusicPlayerController musicPlayer;
+    late StreamController<FileEvent> events;
+    late List<(String, String?)> lyricsAsked;
     late List<(String?, String, bool)> reports;
     late int cleared;
     late List<MusicTrack> changes;
-    late StreamController<FileEvent> events;
-    late List<(String, String?)> lyricsAsked;
 
     Uri media(String relPath, {String? serial}) => Uri.http(
       'quark.test',
@@ -186,11 +236,8 @@ void main() {
     }) => AudioPlayerPage(
       url: media(relPath),
       name: name,
-      canAutoplay: () => true,
-      queue: queue,
-      mediaUrl: media,
+      player: musicPlayer,
       onTrackChanged: changes.add,
-      events: events.stream,
       fetchLyrics: ({required relPath, serial}) async {
         lyricsAsked.add((relPath, serial));
         return MusicLyrics(
@@ -199,20 +246,6 @@ void main() {
           lines: [(time: Duration.zero, text: 'Lyrics of $relPath')],
         );
       },
-      nowPlayingReporter: (serial, relPath) => NowPlayingReporter(
-        serial: serial,
-        relPath: relPath,
-        report:
-            ({
-              required serial,
-              required relPath,
-              required positionMs,
-              required durationMs,
-              required paused,
-            }) async => reports.add((serial, relPath, paused)),
-        clear: () async => cleared++,
-      ),
-      playHistoryReporter: silentHistory,
     );
 
     setUp(() {
@@ -224,9 +257,32 @@ void main() {
       changes = [];
       events = StreamController<FileEvent>.broadcast();
       lyricsAsked = [];
+      musicPlayer = MusicPlayerController(
+        queue: queue,
+        events: events.stream,
+        canAutoplay: () => true,
+        mediaUrl: media,
+        playHistoryReporter: silentHistory,
+        nowPlayingReporter: (serial, relPath) => NowPlayingReporter(
+          serial: serial,
+          relPath: relPath,
+          report:
+              ({
+                required serial,
+                required relPath,
+                required positionMs,
+                required durationMs,
+                required paused,
+              }) async => reports.add((serial, relPath, paused)),
+          clear: () async => cleared++,
+        ),
+      );
     });
 
-    tearDown(() => events.close());
+    tearDown(() {
+      musicPlayer.dispose();
+      return events.close();
+    });
 
     // #4767: Lyrics shows the track's lyrics, and they move on with it.
     testWidgets('Lyrics shows the track\'s lyrics and follows the queue', (
@@ -259,7 +315,7 @@ void main() {
         findsNothing,
       );
 
-      await tester.pumpWidget(const SizedBox());
+      await finish(tester, musicPlayer);
     });
 
     // A photo frame's play/pause and next (#4730), as the Quark sends them.
@@ -276,6 +332,7 @@ void main() {
     testWidgets('a frame\'s play/pause and next act on the track playing', (
       tester,
     ) async {
+      await musicPlayer.start();
       queue.playFrom([one, two], one);
       await pumpPage(tester, player());
       final plays = platform.playCalls;
@@ -295,10 +352,32 @@ void main() {
       expect(changes, [two]);
       expect(platform.created, 2);
 
+      await finish(tester, musicPlayer);
+    });
+
+    // #4764: the music outlives the page, and so does the frame's control.
+    testWidgets('a frame\'s next reaches the player with its page closed', (
+      tester,
+    ) async {
+      await musicPlayer.start();
+      queue.playFrom([one, two], one);
+      await pumpPage(tester, player());
       await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+
+      events.add(command('next', one));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      expect(queue.current, two);
+      expect(platform.created, 2);
+
+      await finish(tester, musicPlayer);
     });
 
     testWidgets('a command for another track is left alone', (tester) async {
+      await musicPlayer.start();
       queue.playFrom([one, two], one);
       await pumpPage(tester, player());
       final plays = platform.playCalls;
@@ -326,7 +405,7 @@ void main() {
       expect(platform.pauseCalls, pauses);
       expect(platform.playCalls, plays);
 
-      await tester.pumpWidget(const SizedBox());
+      await finish(tester, musicPlayer);
     });
 
     testWidgets('next plays the queue\'s next track and reports it', (
@@ -350,8 +429,9 @@ void main() {
       );
       expect(next.onPressed, isNull, reason: 'the end of the queue');
 
-      await tester.pumpWidget(const SizedBox());
+      await musicPlayer.stop();
       expect(cleared, 1);
+      await finish(tester, musicPlayer);
     });
 
     testWidgets('moves on by itself when a track ends, and stops at the end', (
@@ -370,7 +450,7 @@ void main() {
       expect(platform.created, 2, reason: 'nothing after the last track');
       expect(queue.current, two);
 
-      await tester.pumpWidget(const SizedBox());
+      await finish(tester, musicPlayer);
     });
 
     testWidgets('repeat one plays the track again from the start', (
@@ -392,7 +472,7 @@ void main() {
       expect(platform.playCalls, greaterThan(plays));
       expect(changes, isEmpty);
 
-      await tester.pumpWidget(const SizedBox());
+      await finish(tester, musicPlayer);
     });
 
     testWidgets('previous at a track\'s start goes to the track before', (
@@ -411,7 +491,7 @@ void main() {
       expect(changes, [one]);
       expect(queue.current, one);
 
-      await tester.pumpWidget(const SizedBox());
+      await finish(tester, musicPlayer);
     });
 
     testWidgets('a file the queue is not on plays as a queue of one', (
@@ -436,13 +516,19 @@ void main() {
       await tester.pump();
       expect(queue.queued, isEmpty);
 
-      await tester.pumpWidget(const SizedBox());
+      await finish(tester, musicPlayer);
     });
   });
 
   // #3284: play history posts once playback crosses 30s (or half of a short
   // track), resets on track switch and repeat-one replay.
   group('play history reporting', () {
+    Uri media(String relPath, {String? serial}) => Uri.http(
+      'quark.test',
+      '/api/v0/files/download',
+      {'filePath': relPath, 'serial': ?serial},
+    );
+
     testWidgets('posts once at 30s on long track and resets on switch', (
       tester,
     ) async {
@@ -459,11 +545,18 @@ void main() {
       );
       queue.playFrom([one, two], one);
       final recorded = <(String?, String)>[];
-
-      Uri media(String relPath, {String? serial}) => Uri.http(
-        'quark.test',
-        '/api/v0/files/download',
-        {'filePath': relPath, 'serial': ?serial},
+      final player = playerFor(
+        tester,
+        canAutoplay: () => true,
+        queue: queue,
+        mediaUrl: media,
+        history: (serial, relPath) => PlayHistoryReporter(
+          serial: serial,
+          relPath: relPath,
+          record: ({required serial, required relPath}) async {
+            recorded.add((serial, relPath));
+          },
+        ),
       );
 
       await pumpPage(
@@ -471,29 +564,7 @@ void main() {
         AudioPlayerPage(
           url: media(one.relPath),
           name: 'one.mp3',
-          canAutoplay: () => true,
-          queue: queue,
-          mediaUrl: media,
-          nowPlayingReporter: (serial, relPath) => NowPlayingReporter(
-            serial: serial,
-            relPath: relPath,
-            report:
-                ({
-                  required serial,
-                  required relPath,
-                  required positionMs,
-                  required durationMs,
-                  required paused,
-                }) async {},
-            clear: () async {},
-          ),
-          playHistoryReporter: (serial, relPath) => PlayHistoryReporter(
-            serial: serial,
-            relPath: relPath,
-            record: ({required serial, required relPath}) async {
-              recorded.add((serial, relPath));
-            },
-          ),
+          player: player,
         ),
       );
 
@@ -520,7 +591,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 550));
       expect(recorded, [(null, 'Music/one.mp3'), ('USB1', 'Music/two.mp3')]);
 
-      await tester.pumpWidget(const SizedBox());
+      await finish(tester, player);
     });
 
     testWidgets('uses half duration on short track and resets on repeat-one', (
@@ -537,36 +608,25 @@ void main() {
       queue.cycleRepeat(); // one
       expect(queue.repeat, MusicRepeatMode.one);
       final recorded = <(String?, String)>[];
+      final player = playerFor(
+        tester,
+        canAutoplay: () => true,
+        queue: queue,
+        history: (serial, relPath) => PlayHistoryReporter(
+          serial: serial,
+          relPath: relPath,
+          record: ({required serial, required relPath}) async {
+            recorded.add((serial, relPath));
+          },
+        ),
+      );
 
       await pumpPage(
         tester,
         AudioPlayerPage(
-          url: Uri.http('quark.test', '/api/v0/files/download', {
-            'filePath': short.relPath,
-          }),
+          url: media(short.relPath),
           name: 'short.mp3',
-          canAutoplay: () => true,
-          queue: queue,
-          nowPlayingReporter: (serial, relPath) => NowPlayingReporter(
-            serial: serial,
-            relPath: relPath,
-            report:
-                ({
-                  required serial,
-                  required relPath,
-                  required positionMs,
-                  required durationMs,
-                  required paused,
-                }) async {},
-            clear: () async {},
-          ),
-          playHistoryReporter: (serial, relPath) => PlayHistoryReporter(
-            serial: serial,
-            relPath: relPath,
-            record: ({required serial, required relPath}) async {
-              recorded.add((serial, relPath));
-            },
-          ),
+          player: player,
         ),
       );
 
@@ -589,7 +649,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 550));
       expect(recorded, hasLength(2));
 
-      await tester.pumpWidget(const SizedBox());
+      await finish(tester, player);
     });
   });
 }

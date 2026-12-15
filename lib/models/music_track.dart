@@ -28,6 +28,21 @@ class MusicTrack {
     hasCover: json['hasCover'] == true,
   );
 
+  /// The track as [MusicTrack.fromJson] reads it, for the play queue saved
+  /// on this device (#4764).
+  Map<String, Object> toJson() => {
+    'relPath': relPath,
+    'serial': serial,
+    'title': title,
+    'artist': artist,
+    'albumArtist': albumArtist,
+    'album': album,
+    'albumKey': albumKey,
+    'genre': genre,
+    'durationMs': durationMs,
+    'hasCover': hasCover,
+  };
+
   /// The file's path within its device's files.
   final String relPath;
 
