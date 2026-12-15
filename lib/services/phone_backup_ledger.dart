@@ -8,10 +8,13 @@ import 'package:quark/services/phone_backup_ledger_stub.dart'
 /// one Quark and one account, and of how backup has gone (#4166): the files
 /// the last attempt could not back up and how the last run ended.
 ///
-/// A run skips whatever is here, so an entry is written only once the Quark
-/// has accepted the upload with a matching hash, or has said it already
-/// knows the hash. Nothing is ever removed: an edited asset gets a newer
-/// entry in place of the old one, and an entry clears its asset's failure.
+/// A run skips whatever is already recorded, so an entry is written only once
+/// the Quark has accepted the upload with a matching hash, or has said it
+/// already knows the hash. Nothing is ever deleted: an edited asset gets a
+/// newer entry in place of the old one, a held entry clears its asset's failure,
+/// and a file later deleted on the Quark is marked `removedOnQuark` so
+/// automatic runs do not undo the user's Quark deletion while status and
+/// freeing space reflect it (#4736).
 abstract class PhoneBackupLedger {
   /// The entry for [part] of the asset [assetId], or null when that file has
   /// never been backed up.
@@ -47,9 +50,10 @@ abstract class PhoneBackupLedger {
 /// What a ledger says about a whole asset.
 extension PhoneBackupLedgerAssets on PhoneBackupLedger {
   /// The entries for every file of [asset] as it is now, main file first, or
-  /// null when the ledger misses one. An asset edited on the phone has a
-  /// newer modification date than its entries, so it is not held.
-  List<PhoneBackupLedgerEntry>? holding(PhoneBackupAsset asset) {
+  /// null when the ledger misses one. Includes entries marked
+  /// [PhoneBackupLedgerEntry.removedOnQuark] so automatic backup runs do not
+  /// re-upload files the user deleted on the Quark (#4736).
+  List<PhoneBackupLedgerEntry>? recorded(PhoneBackupAsset asset) {
     final entries = [
       for (final part in [
         PhoneBackupFile.mainPart,
@@ -60,6 +64,16 @@ extension PhoneBackupLedgerAssets on PhoneBackupLedger {
     return entries.every((e) => e?.modified == asset.modified)
         ? entries.nonNulls.toList()
         : null;
+  }
+
+  /// The entries for every file of [asset] still held on the Quark now, main
+  /// file first, or null when the ledger misses one or any part is marked
+  /// removed on the Quark (#4736). An asset edited on the phone has a newer
+  /// modification date than its entries, so it is not held.
+  List<PhoneBackupLedgerEntry>? holding(PhoneBackupAsset asset) {
+    final entries = recorded(asset);
+    if (entries == null || entries.any((e) => e.removedOnQuark)) return null;
+    return entries;
   }
 }
 
@@ -78,6 +92,7 @@ class InMemoryPhoneBackupLedger implements PhoneBackupLedger {
   PhoneBackupRun? _lastRun;
   DateTime? _lastFinishedAt;
   DateTime? _newestCapture;
+  bool _newestCaptureDirty = false;
 
   @override
   PhoneBackupLedgerEntry? entry(String assetId, String part) =>
@@ -96,7 +111,21 @@ class InMemoryPhoneBackupLedger implements PhoneBackupLedger {
   DateTime? get lastFinishedAt => _lastFinishedAt;
 
   @override
-  DateTime? get newestCapture => _newestCapture;
+  DateTime? get newestCapture {
+    if (_newestCaptureDirty) {
+      DateTime? newest;
+      for (final entry in entries.values) {
+        if (entry.removedOnQuark) continue;
+        final created = entry.created;
+        if (created != null && (newest == null || created.isAfter(newest))) {
+          newest = created;
+        }
+      }
+      _newestCapture = newest;
+      _newestCaptureDirty = false;
+    }
+    return _newestCapture;
+  }
 
   @override
   Future<void> record(PhoneBackupLedgerEntry entry) => _keep(entry.toJson());
@@ -133,12 +162,8 @@ class InMemoryPhoneBackupLedger implements PhoneBackupLedger {
         final entry = PhoneBackupLedgerEntry.fromJson(line);
         if (entry == null) return;
         entries[(entry.assetId, entry.part)] = entry;
-        failuresById.remove(entry.assetId);
-        final created = entry.created;
-        final newest = _newestCapture;
-        if (created != null && (newest == null || created.isAfter(newest))) {
-          _newestCapture = created;
-        }
+        if (!entry.removedOnQuark) failuresById.remove(entry.assetId);
+        _newestCaptureDirty = true;
     }
   }
 }

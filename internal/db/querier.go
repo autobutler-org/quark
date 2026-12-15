@@ -1104,15 +1104,17 @@ type Querier interface {
 	// that file. The id is stable across a replacement.
 	UpsertMusicTrack(ctx context.Context, arg UpsertMusicTrackParams) (MusicTrack, error)
 	UpsertPhotoCaption(ctx context.Context, arg UpsertPhotoCaptionParams) error
-	// UpsertPhotoHash stores a photo's hashes, and its capture date and GPS
-	// position when taken_checked says the EXIF was read. A write that did not
-	// read it keeps the date and position already stored. motion_video_bytes is
-	// kept the same way: NULL says the file was not looked at for an embedded
-	// video (#3502). So is projection: NULL says it was not read for one (#4505),
-	// and media_kinds: NULL says the file was not read for its kinds (#4178),
-	// and embedded_caption: NULL says the file's caption was not read (#4176).
-	// width and height are kept the same way, written in the same read (#4540).
-	// A pinned capture date (#4446) outlasts every reread of the EXIF.
+	// UpsertPhotoHash stores a photo's or video's hashes, and its capture date and
+	// GPS position when taken_checked says the EXIF was read. NULL dhash or
+	// content_hash keeps the value already stored; a non-NULL value replaces it.
+	// A write that did not read EXIF keeps the date and position already stored.
+	// motion_video_bytes is kept the same way: NULL says the file was not looked
+	// at for an embedded video (#3502). So is projection: NULL says it was not
+	// read for one (#4505), and media_kinds: NULL says the file was not read for
+	// its kinds (#4178), and embedded_caption: NULL says the file's caption was
+	// not read (#4176). width and height are kept the same way, written in the
+	// same read (#4540). A pinned capture date (#4446) outlasts every reread of
+	// the EXIF.
 	UpsertPhotoHash(ctx context.Context, arg UpsertPhotoHashParams) error
 	// UpsertPhotoKeyFrame records an account's choice for a photo, replacing the
 	// one it made before.

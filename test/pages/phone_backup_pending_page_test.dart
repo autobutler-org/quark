@@ -58,7 +58,11 @@ void main() {
     ),
   );
 
-  Future<PhoneBackupController> pumpPage(WidgetTester tester, Size size) async {
+  Future<PhoneBackupController> pumpPage(
+    WidgetTester tester,
+    Size size, {
+    Future<Set<String>> Function(List<String> hashes)? knownHashes,
+  }) async {
     setViewport(tester, size);
     final controller = PhoneBackupController(
       background: const _NoBackground(),
@@ -66,6 +70,7 @@ void main() {
       openSessions: (_) async => InMemoryUploadSessionStore(),
       loadSettings: (_) async => settings,
       access: ({bool request = false}) async => access,
+      knownHashes: knownHashes ?? (hashes) async => hashes.toSet(),
       listDevices: () async => const [],
       listAssets: () async => library,
       openAsset: (asset) async {
@@ -178,6 +183,58 @@ void main() {
     expect(find.text(PhoneBackupText.pendingUnknown), findsOneWidget);
   });
 
+  testBothViewports(
+    'shows items deleted on the Quark and lets Back up now re-upload them (#4736)',
+    (tester, size) async {
+      for (final asset in library) {
+        await hold(asset.id, created: asset.created);
+      }
+
+      await pumpPage(
+        tester,
+        size,
+        knownHashes: (hashes) async =>
+            {'sha-old', 'sha-held'}.intersection(hashes.toSet()),
+      );
+
+      expect(find.text('1 not on the Quark yet'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('phone_backup_pending_new')),
+        findsOneWidget,
+      );
+      expect(find.text('Deleted on Quark'), findsOneWidget);
+
+      await tester.tap(backUpNow);
+      await tester.pumpAndSettle();
+
+      expect(opened, ['new']);
+    },
+  );
+
+  testBothViewports(
+    'keeps held items out of pending with an unverified note when offline (#4736)',
+    (tester, size) async {
+      for (final asset in library) {
+        await hold(asset.id, created: asset.created);
+      }
+
+      await pumpPage(
+        tester,
+        size,
+        knownHashes: (_) async => throw Exception('offline'),
+      );
+
+      expect(
+        find.byKey(const ValueKey('phone_backup_pending_empty')),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(PhoneBackupText.unverifiedOffline),
+        findsOneWidget,
+      );
+    },
+  );
+
   testWidgets('Back up now runs for everything shown', (tester) async {
     await hold('held');
     await pumpPage(tester, wideViewport);
@@ -224,6 +281,7 @@ void main() {
       openSessions: (_) async => InMemoryUploadSessionStore(),
       loadSettings: (_) async => settings,
       access: ({bool request = false}) async => access,
+      knownHashes: (hashes) async => hashes.toSet(),
       listDevices: () async => const [],
       listAssets: () async => library,
       thumbnail: (_) async => null,

@@ -92,6 +92,7 @@ class PhoneBackupPendingGrid extends StatelessWidget {
 
     return CustomScrollView(
       key: const ValueKey('phone_backup_pending_grid'),
+      physics: const AlwaysScrollableScrollPhysics(),
       slivers: [
         SliverPadding(
           padding: padding.copyWith(top: tokens.spacingMd),

@@ -109,6 +109,63 @@ func StorePhotoHashes(params StorePhotoHashesParams) (string,
 	return content, nil
 }
 
+// StoreContentHashParams names a photo or video and its verified SHA-256
+// content hash.
+type StoreContentHashParams struct {
+	Ctx     context.Context
+	Queries db.Querier
+	// FS, when set, checks whether RelPath belongs to embedded document media,
+	// which stays out of the photo library index.
+	FS vfs.VFS
+	// Serial and RelPath name the photo or video, spelled any way a request
+	// spells it.
+	Serial  string
+	RelPath string
+	// ContentHash is the SHA-256 content hash in 64 lowercase hex characters.
+	ContentHash string
+	// Replaced reports that this write overwrote an existing file at RelPath,
+	// so any earlier perceptual hash and header metadata for the old bytes are
+	// dropped before recording ContentHash.
+	Replaced bool
+}
+
+// StoreContentHash records a photo's or video's verified SHA-256 content hash
+// in photo_hashes without re-reading the file (#4736), keeping any perceptual
+// hash and metadata already stored unless Replaced is set. Non-media files,
+// trashed files, backups, document media, and invalid hashes are ignored.
+func StoreContentHash(params StoreContentHashParams) error {
+	if params.Queries == nil || !isSHA256Hex(params.ContentHash) {
+		return nil
+	}
+	relPath := accessutil.Canonical(params.RelPath)
+	if relPath == "" || storageutil.IsTrashPath(relPath) || storageutil.IsBackupPath(relPath) {
+		return nil
+	}
+	ft := storageutil.DetermineFileTypeFromPath(relPath)
+	if ft != storageutil.FileTypeImage && ft != storageutil.FileTypeVideo {
+		return nil
+	}
+	if params.FS != nil && IsDocumentMedia(params.Ctx, params.FS, relPath) {
+		return nil
+	}
+	if params.Replaced {
+		if err := params.Queries.DeletePhotoHash(params.Ctx, db.DeletePhotoHashParams{
+			DeviceSerial: params.Serial,
+			RelPath:      relPath,
+		}); err != nil {
+			return fmt.Errorf("drop replaced photo hashes: %w", err)
+		}
+	}
+	if err := params.Queries.UpsertPhotoHash(params.Ctx, db.UpsertPhotoHashParams{
+		DeviceSerial: params.Serial,
+		RelPath:      relPath,
+		ContentHash:  sql.NullString{String: params.ContentHash, Valid: true},
+	}); err != nil {
+		return fmt.Errorf("store content hash: %w", err)
+	}
+	return nil
+}
+
 // readExifFacts reads a photo's EXIF capture date and GPS position, its
 // projection, its media kinds, its caption and its upright size from source,
 // spelled as relPath for its format. A photo with no date or no position, or EXIF that will not decode, has none: it sorts by its other
@@ -416,12 +473,12 @@ type KnownHashesParams struct {
 	// Hashes are SHA-256 content hashes, each 64 lowercase hex characters,
 	// at most [MaxKnownHashes] of them.
 	Hashes []string
-	// Access decides which photos count: a hash stored only for a photo the
-	// caller cannot read is not known to them.
+	// Access decides which photos and videos count: a hash stored only for a
+	// file the caller cannot read is not known to them.
 	Access accessutil.Access
-	// Exists reports whether a photo is still on disk. A photo that is not
-	// does not count and its hashes are dropped. Nil treats every photo as
-	// present.
+	// Exists reports whether a photo or video is still on disk. A file that
+	// is not does not count and its hashes are dropped. Nil treats every file
+	// as present.
 	Exists func(serial, relPath string) bool
 }
 
@@ -429,15 +486,15 @@ type KnownHashesParams struct {
 
 // Known lists each known hash once, in the order it was first asked.
 
-// KnownHashes reports which of the given content hashes belong to a photo the
-// caller can read (#4161). A phone asks before backing up, so it can skip the
-// photos the Quark already holds.
+// KnownHashes reports which of the given content hashes belong to a photo or
+// video the caller can read (#4161, #4736). A phone asks before backing up and
+// to confirm backed-up copies are still on the Quark.
 //
-// It reads the hashes [StorePhotoHashes] stored, so only a photo hashed so
-// far can match: a hash left out means "not known yet", not "not on the
-// Quark". A hash is never known through a photo in the trash, one no longer
-// on disk, or one the caller cannot read, so the answer tells an account
-// nothing about what another holds.
+// It reads the hashes [StorePhotoHashes], [StoreContentHash], and
+// [BackfillHashes] stored, so only a file hashed so far can match: a hash left
+// out means "not known yet", not "not on the Quark". A hash is never known
+// through a file in the trash, one no longer on disk, or one the caller cannot
+// read, so the answer tells an account nothing about what another holds.
 func KnownHashes(params KnownHashesParams) ([]string,
 
 	error) {
@@ -479,19 +536,19 @@ type FindByContentHashParams struct {
 	Queries db.Querier
 	// Hash is a SHA-256 content hash in lowercase hex.
 	Hash string
-	// Access decides which photos count, as in [KnownHashesParams].
+	// Access decides which photos and videos count, as in [KnownHashesParams].
 	Access accessutil.Access
-	// Exists reports whether a photo is still on disk, as in
-	// [KnownHashesParams]. Nil treats every photo as present.
+	// Exists reports whether a file is still on disk, as in
+	// [KnownHashesParams]. Nil treats every file as present.
 	Exists func(serial, relPath string) bool
 }
 
-// FindByContentHash finds a photo the caller can read whose content hash is
-// Hash, by the rules [KnownHashes] answers with: never one in the trash or one
-// no longer on disk, whose hashes are dropped. It returns the first such
-// photo in the order the hashes were stored, and whether there is one. A
-// Google Takeout import (#4446) uses it to put a photo the Quark already
-// holds into its albums instead of storing it twice.
+// FindByContentHash finds a photo or video the caller can read whose content
+// hash is Hash, by the rules [KnownHashes] answers with: never one in the
+// trash or one no longer on disk, whose hashes are dropped. It returns the
+// first such file in the order the hashes were stored, and whether there is
+// one. A Google Takeout import (#4446) uses it to put a photo the Quark
+// already holds into its albums instead of storing it twice.
 func FindByContentHash(params FindByContentHashParams) (DuplicatePhoto, bool, error) {
 	// One query per hash: an IN-list over a parameter has no form both
 	// engines accept (see ListPhotosByContentHash).
@@ -722,12 +779,17 @@ func ListDuplicates(params ListDuplicatesParams) ([]DuplicateGroup,
 		finish(members)
 	}
 
-	// Identical files that have no dHash, one that could not be decoded, say.
+	// Identical photos that have no dHash, one that could not be decoded, say.
+	// Videos carry a content hash for KnownHashes (#4736), never for
+	// duplicate photo grouping.
 	byContent := map[string][]candidate{}
 	var order []string
 	for _, row := range exactRows {
 		photo := DuplicatePhoto{DeviceSerial: row.DeviceSerial, RelPath: row.RelPath}
-		if !row.ContentHash.Valid || clustered[photo] || !present(row.DeviceSerial, row.RelPath) {
+		if !row.ContentHash.Valid ||
+			storageutil.DetermineFileTypeFromPath(row.RelPath) == storageutil.FileTypeVideo ||
+			clustered[photo] ||
+			!present(row.DeviceSerial, row.RelPath) {
 			continue
 		}
 		key := row.ContentHash.String

@@ -1,10 +1,12 @@
 package files
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/autobutler-org/quark/internal/apiutil"
+	"github.com/autobutler-org/quark/internal/photos"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
@@ -523,6 +525,9 @@ func (r *router) uploadFilesNested(c *gin.Context, rootDir string) *serverutil.R
 	// Files that landed before a failure are the caller's too, and the
 	// clients have to hear about them however the request ended.
 	r.grantOwners(c, access, serial, written.Written)
+	for _, u := range written.Written {
+		r.recordUploadedMediaHash(c.Request.Context(), serial, u.Path, u.SHA256, !u.Created && !u.Existing)
+	}
 	r.publishUpload(serial, rootDir, written.Written)
 	if err == nil {
 		return serverutil.Ok().WithData(uploadedPaths(written.Written))
@@ -589,6 +594,7 @@ func (r *router) createUploadSession(c *gin.Context) *serverutil.Response {
 		return uploadSessionError(c, err)
 	}
 	if result.Existing {
+		r.recordUploadedMediaHash(c.Request.Context(), request.Serial, result.Path, request.SHA256, false)
 		return serverutil.Ok().WithData(createUploadSessionResponse{Existing: true, Path: result.Path})
 	}
 	r.publishUploadSessionChanged(access.Principal().UserID, result.SessionID)
@@ -708,6 +714,9 @@ func (r *router) uploadSessionChunk(c *gin.Context) *serverutil.Response {
 			accessutil.RecordOwner(c.Request.Context(), r.deps.Database, access, result.Serial, result.Path)
 		}
 	}
+	if result.Complete {
+		r.recordUploadedMediaHash(c.Request.Context(), result.Serial, result.Path, result.ContentSHA256, !result.Created && !result.Existing)
+	}
 	return serverutil.Ok().WithData(uploadChunkResponse{
 		SessionID: result.SessionID,
 		Offset:    result.Offset,
@@ -716,6 +725,24 @@ func (r *router) uploadSessionChunk(c *gin.Context) *serverutil.Response {
 		SHA256:    result.SHA256,
 		Existing:  result.Existing,
 	})
+}
+
+func (r *router) recordUploadedMediaHash(ctx context.Context, serial, relPath, sha256Hex string, replaced bool) {
+	if r.deps.Database == nil || sha256Hex == "" {
+		return
+	}
+	fsys, _ := FilesVFS(r.deps.VFSRegistry, serial)
+	if err := photos.StoreContentHash(photos.StoreContentHashParams{
+		Ctx:         ctx,
+		Queries:     r.deps.Database.Queries,
+		FS:          fsys,
+		Serial:      serial,
+		RelPath:     relPath,
+		ContentHash: sha256Hex,
+		Replaced:    replaced,
+	}); err != nil {
+		slog.Warn("upload: failed to store content hash", "path", relPath, "serial", serial, "err", err)
+	}
 }
 
 func (r *router) deleteUploadSession(c *gin.Context) *serverutil.Response {

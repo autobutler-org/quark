@@ -19,8 +19,10 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// A drill-down at `/photos/phone-backup`, opened from the Photos status line and
 /// from Settings > Phone backup, so it has a back button rather than the
-/// drawer. Everything comes from [PhoneBackupController], which reads the
-/// phone's own ledger; nothing is asked of the Quark.
+/// drawer. [PhoneBackupController] reads the phone's library and confirms
+/// recorded hashes against the Quark so deletions on the Quark appear here,
+/// falling back to the phone's last local record with an offline note when the
+/// Quark cannot be reached (#4736).
 class PhoneBackupPage extends StatefulWidget {
   /// Creates the page over [controller], [PhoneBackupController.instance]
   /// unless a test passes its own.
@@ -42,8 +44,8 @@ class _PhoneBackupPageState extends State<PhoneBackupPage> {
     super.initState();
     // The controller is the app's and always live; this only makes sure it
     // has read the ledger before the first run of this launch has.
-    // It also reads the library, so the row of what is not on the Quark yet
-    // has its count.
+    // It also reads the library and reconciles recorded hashes with the Quark
+    // so counts and the pending row are current (#4736).
     unawaited(_controller.load().then((_) => _controller.checkLibrary()));
   }
 
@@ -61,60 +63,71 @@ class _PhoneBackupPageState extends State<PhoneBackupPage> {
           key: const ValueKey('phone_backup_page'),
           appBar: ChromeAppBar(title: const Text(PhoneBackupText.title)),
           body: SafeArea(
-            child: ListView(
-              padding: EdgeInsets.all(tokens.spacingMd),
-              children: [
-                if (!enabled) const QuarkInfoNote(text: PhoneBackupText.off),
-                PhoneBackupSummary(
-                  lastBackup: PhoneBackupText.lastBackup(
-                    _controller.lastFinishedAt,
+            child: RefreshIndicator(
+              onRefresh: _controller.checkLibrary,
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: EdgeInsets.all(tokens.spacingMd),
+                children: [
+                  if (!enabled) const QuarkInfoNote(text: PhoneBackupText.off),
+                  if (_controller.isQuarkUnverified) ...[
+                    if (!enabled) SizedBox(height: tokens.spacingSm),
+                    const QuarkInfoNote(
+                      key: ValueKey('phone_backup_unverified_note'),
+                      text: PhoneBackupText.unverifiedOffline,
+                    ),
+                  ],
+                  PhoneBackupSummary(
+                    lastBackup: PhoneBackupText.lastBackup(
+                      _controller.lastFinishedAt,
+                    ),
+                    backedUp: status.backedUp,
+                    remaining: status.total - status.backedUp,
+                    newestCapture: _controller.newestCapture,
+                    waitingOnICloud: status.waitingOnICloud,
+                    status: PhoneBackupText.statusLine(status),
+                    isRunning: running,
+                    warning: _controller.needsCatchUp
+                        ? PhoneBackupText.catchUpWarning
+                        : null,
+                    isLoading: !_controller.isLoaded,
                   ),
-                  backedUp: status.backedUp,
-                  remaining: status.total - status.backedUp,
-                  newestCapture: _controller.newestCapture,
-                  waitingOnICloud: status.waitingOnICloud,
-                  status: PhoneBackupText.statusLine(status),
-                  isRunning: running,
-                  warning: _controller.needsCatchUp
-                      ? PhoneBackupText.catchUpWarning
-                      : null,
-                  isLoading: !_controller.isLoaded,
-                ),
-                if (pending != null) ...[
-                  SizedBox(height: tokens.spacingMd),
-                  SettingsRow(
-                    key: const ValueKey('phone_backup_pending_row'),
-                    title: Text(PhoneBackupText.pendingCount(pending.length)),
-                    chevron: true,
-                    onTap: () => context.push(AppRoutes.phoneBackupPending),
+                  if (pending != null) ...[
+                    SizedBox(height: tokens.spacingMd),
+                    SettingsRow(
+                      key: const ValueKey('phone_backup_pending_row'),
+                      title: Text(PhoneBackupText.pendingCount(pending.length)),
+                      chevron: true,
+                      onTap: () => context.push(AppRoutes.phoneBackupPending),
+                    ),
+                  ],
+                  SizedBox(height: tokens.spacingLg),
+                  PhoneBackupFailureList(
+                    failures: [
+                      for (final failure in _controller.failures)
+                        PhoneBackupFailureItem(
+                          id: failure.assetId,
+                          name: failure.name.isEmpty
+                              ? PhoneBackupText.unnamedItem
+                              : failure.name,
+                          reason: Errors.phoneBackupFailure(failure.reason),
+                        ),
+                    ],
+                    thumbnailBuilder: (context, item) => PhoneBackupThumbnail(
+                      key: ValueKey(item.id),
+                      assetId: item.id,
+                      controller: _controller,
+                    ),
+                    onRetry: enabled
+                        ? (id) => unawaited(_controller.retry([id]))
+                        : null,
+                    onRetryAll: enabled
+                        ? () => unawaited(_controller.retryAll())
+                        : null,
+                    isRetrying: running,
                   ),
                 ],
-                SizedBox(height: tokens.spacingLg),
-                PhoneBackupFailureList(
-                  failures: [
-                    for (final failure in _controller.failures)
-                      PhoneBackupFailureItem(
-                        id: failure.assetId,
-                        name: failure.name.isEmpty
-                            ? PhoneBackupText.unnamedItem
-                            : failure.name,
-                        reason: Errors.phoneBackupFailure(failure.reason),
-                      ),
-                  ],
-                  thumbnailBuilder: (context, item) => PhoneBackupThumbnail(
-                    key: ValueKey(item.id),
-                    assetId: item.id,
-                    controller: _controller,
-                  ),
-                  onRetry: enabled
-                      ? (id) => unawaited(_controller.retry([id]))
-                      : null,
-                  onRetryAll: enabled
-                      ? () => unawaited(_controller.retryAll())
-                      : null,
-                  isRetrying: running,
-                ),
-              ],
+              ),
             ),
           ),
         );

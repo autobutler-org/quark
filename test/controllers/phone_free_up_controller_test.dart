@@ -159,49 +159,89 @@ void main() {
     },
   );
 
-  test('asks the Quark once more just before deleting', () async {
+  test('confirms at check and asks once more just before deleting', () async {
     add('a');
     final controller = build();
     await controller.check();
-    expect(asked, isEmpty, reason: 'the check reads only the ledger');
+    expect(asked, [
+      ['sha-a'],
+    ]);
 
     await controller.freeUp();
 
     expect(asked, [
       ['sha-a'],
+      ['sha-a'],
     ]);
   });
 
-  test('a Live Photo goes only when the Quark holds both files', () async {
-    final modified = DateTime(2024);
-    library.add(
-      PhoneBackupAsset(
-        id: 'live',
-        modified: modified,
-        created: old,
-        isLivePhoto: true,
-      ),
-    );
-    for (final part in [PhoneBackupFile.mainPart, PhoneBackupFile.livePart]) {
-      ledger.entries[('live', part)] = PhoneBackupLedgerEntry(
-        assetId: 'live',
-        part: part,
-        modified: modified,
-        size: 500,
-        sha256: 'sha-live-$part',
-        path: '',
+  test(
+    'a Live Photo is not offered when either file is missing on the Quark (#4736)',
+    () async {
+      final modified = DateTime(2024);
+      library.add(
+        PhoneBackupAsset(
+          id: 'live',
+          modified: modified,
+          created: old,
+          isLivePhoto: true,
+        ),
       );
-    }
-    quarkHolds.add('sha-live-');
-    final controller = build();
-    await controller.check();
-    expect(controller.bytes, 1000);
+      for (final part in [PhoneBackupFile.mainPart, PhoneBackupFile.livePart]) {
+        ledger.entries[('live', part)] = PhoneBackupLedgerEntry(
+          assetId: 'live',
+          part: part,
+          modified: modified,
+          size: 500,
+          sha256: 'sha-live-$part',
+          path: '',
+        );
+      }
+      quarkHolds.add('sha-live-');
+      final controller = build();
 
-    await controller.freeUp();
+      await controller.check();
 
-    expect(deleteRequests, isEmpty);
-    expect(controller.phase, PhoneFreeUpPhase.unconfirmed);
-  });
+      expect(controller.phase, PhoneFreeUpPhase.ready);
+      expect(controller.candidates, isEmpty);
+      expect(controller.bytes, 0);
+    },
+  );
+
+  test(
+    'a Live Photo goes only when the Quark still holds both files at deletion time',
+    () async {
+      final modified = DateTime(2024);
+      library.add(
+        PhoneBackupAsset(
+          id: 'live',
+          modified: modified,
+          created: old,
+          isLivePhoto: true,
+        ),
+      );
+      for (final part in [PhoneBackupFile.mainPart, PhoneBackupFile.livePart]) {
+        ledger.entries[('live', part)] = PhoneBackupLedgerEntry(
+          assetId: 'live',
+          part: part,
+          modified: modified,
+          size: 500,
+          sha256: 'sha-live-$part',
+          path: '',
+        );
+        quarkHolds.add('sha-live-$part');
+      }
+      final controller = build();
+      await controller.check();
+      expect(controller.bytes, 1000);
+
+      quarkHolds.remove('sha-live-${PhoneBackupFile.livePart}');
+      await controller.freeUp();
+
+      expect(deleteRequests, isEmpty);
+      expect(controller.phase, PhoneFreeUpPhase.unconfirmed);
+    },
+  );
 
   test('deletes nothing when the Quark cannot be asked', () async {
     add('a');
@@ -304,7 +344,59 @@ void main() {
       await controller.freeUp();
 
       expect(deleteRequests, isEmpty);
-      expect(asked, isEmpty);
+      expect(asked, [
+        ['sha-a'],
+      ], reason: 'freeUp asks nothing after account switch');
     },
   );
+
+  test(
+    'excludes a backed-up file deleted on the Quark during check (#4736)',
+    () async {
+      add('photo', onQuark: true);
+      add('video', onQuark: false, backedUp: true);
+      final controller = build();
+
+      await controller.check();
+
+      expect(controller.phase, PhoneFreeUpPhase.ready);
+      expect(controller.candidates.map((c) => c.asset.id), ['photo']);
+    },
+  );
+
+  test(
+    'fails and offers nothing during check when the Quark is unreachable (#4736)',
+    () async {
+      add('a');
+      quarkUnreachable = true;
+      final controller = build();
+
+      await controller.check();
+
+      expect(controller.phase, PhoneFreeUpPhase.failed);
+      expect(controller.candidates, isEmpty);
+      expect(controller.count, 0);
+
+      controller.setScope(PhoneFreeUpScope.everything);
+      expect(controller.phase, PhoneFreeUpPhase.failed);
+      expect(controller.count, 0);
+    },
+  );
+
+  test('check batches more than 1000 hashes (#4736)', () async {
+    for (var i = 0; i < 1250; i++) {
+      add('item-$i', onQuark: i != 1200);
+    }
+    final controller = build();
+
+    await controller.check();
+
+    expect(asked.map((b) => b.length), [1000, 250]);
+    expect(controller.phase, PhoneFreeUpPhase.ready);
+    expect(controller.count, 1249);
+    expect(
+      controller.candidates.any((c) => c.asset.id == 'item-1200'),
+      isFalse,
+    );
+  });
 }

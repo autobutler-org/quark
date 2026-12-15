@@ -46,6 +46,7 @@ type sessionResponse struct {
 	FileName  string    `json:"fileName"`
 	RootDir   string    `json:"rootDir"`
 	Complete  bool      `json:"complete"`
+	Existing  bool      `json:"existing"`
 	Path      string    `json:"path"`
 	ExpiresAt time.Time `json:"expiresAt"`
 }

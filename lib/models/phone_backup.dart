@@ -221,7 +221,8 @@ class PhoneFreeUpUnsupported extends PhoneFreeUpDeletion {
   const PhoneFreeUpUnsupported();
 }
 
-/// One file the Quark is known to hold, as the ledger records it.
+/// One file recorded by phone backup (#4162). Once confirmed, [removedOnQuark]
+/// stays false unless reconciliation finds the hash gone from the Quark.
 class PhoneBackupLedgerEntry {
   /// Creates an entry.
   const PhoneBackupLedgerEntry({
@@ -233,6 +234,7 @@ class PhoneBackupLedgerEntry {
     required this.path,
     this.serial,
     this.dated = false,
+    this.removedOnQuark = false,
     this.created,
   });
 
@@ -247,6 +249,7 @@ class PhoneBackupLedgerEntry {
     final path = json['path'];
     final serial = json['serial'];
     final dated = json['dated'];
+    final removedOnQuark = json['removedOnQuark'];
     final created = json['created'];
     if (assetId is! String ||
         assetId.isEmpty ||
@@ -264,6 +267,7 @@ class PhoneBackupLedgerEntry {
       path: path is String ? path : '',
       serial: serial is String ? serial : null,
       dated: dated is bool && dated,
+      removedOnQuark: removedOnQuark is bool && removedOnQuark,
       created: created is int
           ? DateTime.fromMillisecondsSinceEpoch(created)
           : null,
@@ -299,22 +303,35 @@ class PhoneBackupLedgerEntry {
   /// which a later run dates.
   final bool dated;
 
+  /// Whether reconciliation found that this file's hash is no longer on the
+  /// Quark (for example after being trashed or deleted there, #4736). Keeps
+  /// status and Free up space accurate without automatically re-uploading it.
+  final bool removedOnQuark;
+
   /// When the photo was taken, null in an entry written before it was kept
   /// (#4166).
   final DateTime? created;
 
+  PhoneBackupLedgerEntry _copyWith({bool? dated, bool? removedOnQuark}) =>
+      PhoneBackupLedgerEntry(
+        assetId: assetId,
+        part: part,
+        modified: modified,
+        size: size,
+        sha256: sha256,
+        path: path,
+        serial: serial,
+        dated: dated ?? this.dated,
+        removedOnQuark: removedOnQuark ?? this.removedOnQuark,
+        created: created,
+      );
+
   /// This entry with [dated] set.
-  PhoneBackupLedgerEntry asDated() => PhoneBackupLedgerEntry(
-    assetId: assetId,
-    part: part,
-    modified: modified,
-    size: size,
-    sha256: sha256,
-    path: path,
-    serial: serial,
-    dated: true,
-    created: created,
-  );
+  PhoneBackupLedgerEntry asDated() => _copyWith(dated: true);
+
+  /// This entry with [removedOnQuark] set to [removed].
+  PhoneBackupLedgerEntry withRemovedOnQuark(bool removed) =>
+      _copyWith(removedOnQuark: removed);
 
   /// The stored form.
   Map<String, dynamic> toJson() => {
@@ -326,6 +343,7 @@ class PhoneBackupLedgerEntry {
     'path': path,
     'serial': ?serial,
     if (dated) 'dated': true,
+    if (removedOnQuark) 'removedOnQuark': true,
     'created': ?created?.millisecondsSinceEpoch,
   };
 }
@@ -478,6 +496,9 @@ enum PhoneBackupItemState {
   /// Its original is only in iCloud, which has to bring it to the phone
   /// first (iOS).
   waitingOnICloud,
+
+  /// Was backed up before, then deleted or trashed on the Quark (#4736).
+  removedFromQuark,
 
   /// The last attempt at it failed, for the reason its failure records.
   failed,

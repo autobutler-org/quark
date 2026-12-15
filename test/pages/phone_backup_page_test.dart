@@ -12,6 +12,7 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/phone_backup_config.dart';
 import 'package:quark/utils/upload_session_record.dart';
 import 'package:quark_icons/quark_icons.dart';
+import 'package:quark_widgets/quark_widgets.dart';
 
 import '../support/tap_target_guidelines.dart' show setViewport;
 
@@ -41,6 +42,7 @@ void main() {
     Size size, {
     Future<List<PhoneBackupAsset>> Function()? listAssets,
     Future<Uint8List?> Function(String assetId)? thumbnail,
+    Future<Set<String>> Function(List<String> hashes)? knownHashes,
     bool settle = true,
   }) async {
     setViewport(tester, size);
@@ -50,6 +52,7 @@ void main() {
       openSessions: (_) async => InMemoryUploadSessionStore(),
       loadSettings: (_) async => settings,
       access: ({bool request = false}) async => PhoneBackupAccess.full,
+      knownHashes: knownHashes ?? (hashes) async => hashes.toSet(),
       listDevices: () async => const [],
       listAssets:
           listAssets ??
@@ -110,17 +113,27 @@ void main() {
     tester,
     size,
   ) async {
-    await ledger.record(
-      PhoneBackupLedgerEntry(
-        assetId: 'a',
-        part: PhoneBackupFile.mainPart,
-        modified: DateTime(2024),
-        size: 10,
-        sha256: 'sha-a',
-        path: '',
-        created: DateTime(2026, 11, 24),
-      ),
-    );
+    final assets = [
+      for (var i = 0; i < 3400; i++)
+        PhoneBackupAsset(
+          id: 'a-$i',
+          modified: DateTime(2024),
+          created: i == 0 ? DateTime(2026, 11, 24) : DateTime(2024),
+        ),
+    ];
+    for (var i = 0; i < 3398; i++) {
+      await ledger.record(
+        PhoneBackupLedgerEntry(
+          assetId: 'a-$i',
+          part: PhoneBackupFile.mainPart,
+          modified: DateTime(2024),
+          size: 10,
+          sha256: 'sha-a-$i',
+          path: '',
+          created: assets[i].created,
+        ),
+      );
+    }
     await ledger.recordRun(
       PhoneBackupRun(
         at: DateTime.now().subtract(const Duration(hours: 2)),
@@ -131,7 +144,7 @@ void main() {
       ),
     );
 
-    await pumpPage(tester, size);
+    await pumpPage(tester, size, listAssets: () async => assets);
 
     expect(find.text(PhoneBackupText.title), findsOneWidget);
     expect(find.text('2 hours ago'), findsOneWidget);
@@ -142,6 +155,73 @@ void main() {
     expect(find.text(PhoneBackupText.catchUpWarning), findsNothing);
     expect(find.byKey(const ValueKey('phone_backup_failures')), findsNothing);
   });
+
+  testBothViewports(
+    'reconciles counts when a file is deleted on the Quark (#4736)',
+    (tester, size) async {
+      for (final id in ['asset-1', 'asset-2']) {
+        await ledger.record(
+          PhoneBackupLedgerEntry(
+            assetId: id,
+            part: PhoneBackupFile.mainPart,
+            modified: DateTime(2024),
+            size: 10,
+            sha256: 'sha-$id',
+            path: 'Phone backup/$id.jpg',
+          ),
+        );
+      }
+
+      await pumpPage(
+        tester,
+        size,
+        knownHashes: (hashes) async =>
+            {'sha-asset-1'}.intersection(hashes.toSet()),
+      );
+
+      final summary = tester.widget<PhoneBackupSummary>(
+        find.byType(PhoneBackupSummary),
+      );
+      expect(summary.backedUp, 1);
+      expect(summary.remaining, 1);
+      expect(find.text('1 not on the Quark yet'), findsOneWidget);
+    },
+  );
+
+  testBothViewports(
+    'shows unverified note and keeps local counts when offline (#4736)',
+    (tester, size) async {
+      for (final id in ['asset-1', 'asset-2']) {
+        await ledger.record(
+          PhoneBackupLedgerEntry(
+            assetId: id,
+            part: PhoneBackupFile.mainPart,
+            modified: DateTime(2024),
+            size: 10,
+            sha256: 'sha-$id',
+            path: 'Phone backup/$id.jpg',
+          ),
+        );
+      }
+
+      await pumpPage(
+        tester,
+        size,
+        knownHashes: (_) async => throw Exception('offline'),
+      );
+
+      expect(
+        find.byKey(const ValueKey('phone_backup_unverified_note')),
+        findsOneWidget,
+      );
+      expect(find.text(PhoneBackupText.unverifiedOffline), findsOneWidget);
+      final summary = tester.widget<PhoneBackupSummary>(
+        find.byType(PhoneBackupSummary),
+      );
+      expect(summary.backedUp, 2);
+      expect(summary.remaining, 0);
+    },
+  );
 
   testBothViewports('counts what is not on the Quark yet', (
     tester,
@@ -227,6 +307,7 @@ void main() {
       openSessions: (_) async => InMemoryUploadSessionStore(),
       loadSettings: (_) async => settings,
       access: ({bool request = false}) async => PhoneBackupAccess.full,
+      knownHashes: (hashes) async => hashes.toSet(),
       listDevices: () async => const [],
       listAssets: () async => [
         PhoneBackupAsset(
@@ -255,6 +336,26 @@ void main() {
   testWidgets('Retry and Retry all are disabled while backup is off', (
     tester,
   ) async {
+    final assets = [
+      for (var i = 1; i <= 10; i++)
+        PhoneBackupAsset(
+          id: 'asset-$i',
+          modified: DateTime(2024),
+          created: DateTime(2024),
+        ),
+    ];
+    for (var i = 3; i <= 10; i++) {
+      await ledger.record(
+        PhoneBackupLedgerEntry(
+          assetId: 'asset-$i',
+          part: PhoneBackupFile.mainPart,
+          modified: DateTime(2024),
+          size: 10,
+          sha256: 'sha-asset-$i',
+          path: '',
+        ),
+      );
+    }
     await ledger.recordRun(
       PhoneBackupRun(
         at: DateTime.now().subtract(const Duration(hours: 1)),
@@ -266,7 +367,7 @@ void main() {
     await failed('asset-1', 'IMG_0042.HEIC');
     settings = const PhoneBackupSettings();
 
-    await pumpPage(tester, wideViewport);
+    await pumpPage(tester, wideViewport, listAssets: () async => assets);
 
     final retryButton = tester.widget<TextButton>(
       find.byKey(const ValueKey('phone_backup_retry_asset-1')),

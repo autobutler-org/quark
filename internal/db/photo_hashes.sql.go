@@ -628,8 +628,8 @@ INSERT INTO photo_hashes (device_serial, rel_path, dhash, content_hash, taken_at
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 ON CONFLICT (device_serial, rel_path)
 DO UPDATE SET
-    dhash         = excluded.dhash,
-    content_hash  = excluded.content_hash,
+    dhash         = COALESCE(excluded.dhash, photo_hashes.dhash),
+    content_hash  = COALESCE(excluded.content_hash, photo_hashes.content_hash),
     taken_at      = CASE WHEN excluded.taken_checked AND NOT photo_hashes.taken_pinned THEN excluded.taken_at ELSE photo_hashes.taken_at END,
     latitude      = CASE WHEN excluded.taken_checked THEN excluded.latitude ELSE photo_hashes.latitude END,
     longitude     = CASE WHEN excluded.taken_checked THEN excluded.longitude ELSE photo_hashes.longitude END,
@@ -660,15 +660,17 @@ type UpsertPhotoHashParams struct {
 	Height           sql.NullInt64
 }
 
-// UpsertPhotoHash stores a photo's hashes, and its capture date and GPS
-// position when taken_checked says the EXIF was read. A write that did not
-// read it keeps the date and position already stored. motion_video_bytes is
-// kept the same way: NULL says the file was not looked at for an embedded
-// video (#3502). So is projection: NULL says it was not read for one (#4505),
-// and media_kinds: NULL says the file was not read for its kinds (#4178),
-// and embedded_caption: NULL says the file's caption was not read (#4176).
-// width and height are kept the same way, written in the same read (#4540).
-// A pinned capture date (#4446) outlasts every reread of the EXIF.
+// UpsertPhotoHash stores a photo's or video's hashes, and its capture date and
+// GPS position when taken_checked says the EXIF was read. NULL dhash or
+// content_hash keeps the value already stored; a non-NULL value replaces it.
+// A write that did not read EXIF keeps the date and position already stored.
+// motion_video_bytes is kept the same way: NULL says the file was not looked
+// at for an embedded video (#3502). So is projection: NULL says it was not
+// read for one (#4505), and media_kinds: NULL says the file was not read for
+// its kinds (#4178), and embedded_caption: NULL says the file's caption was
+// not read (#4176). width and height are kept the same way, written in the
+// same read (#4540). A pinned capture date (#4446) outlasts every reread of
+// the EXIF.
 func (q *Queries) UpsertPhotoHash(ctx context.Context, arg UpsertPhotoHashParams) error {
 	_, err := q.db.ExecContext(ctx, upsertPhotoHash,
 		arg.DeviceSerial,
