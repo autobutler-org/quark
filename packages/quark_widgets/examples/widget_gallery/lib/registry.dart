@@ -1,4 +1,4 @@
-// cspell:ignore gcode toolpath
+// cspell:ignore gcode toolpath EFGH IJKL MNOP
 // @dart=3.11
 // cspell:words reallocated
 import 'dart:typed_data';
@@ -2613,6 +2613,16 @@ final List<GalleryEntry> registry = [
     ),
   ),
 
+  GalleryEntry(
+    name: 'QuarkQrCode',
+    group: 'Core',
+    build: (context, log) => const Center(
+      child: QuarkQrCode(
+        data: 'https://quark.local/connect?id=ABCD-EFGH-IJKL-MNOP',
+        semanticLabel: 'Code to scan with a phone’s camera',
+      ),
+    ),
+  ),
   GalleryEntry(
     name: 'QuarkProgressRow',
     group: 'Core',
@@ -6079,6 +6089,19 @@ final List<GalleryEntry> registry = [
       isLoading: true,
       onSelect: (quark) =>
           log('DiscoveredQuarkList.onSelect(${quark.address})'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'ConnectDevicePanel',
+    group: 'Settings',
+    build: (context, log) => ConnectDevicePanel(
+      info: const ConnectDeviceInfo(
+        address: 'https://quark.local',
+        fingerprint: 'ABCD-EFGH-IJKL-MNOP',
+        pairingLink: 'https://quark.local/connect?id=ABCD-EFGH-IJKL-MNOP',
+      ),
+      onRetry: () => log('ConnectDevicePanel.onRetry'),
+      onCopy: (text) async => log('ConnectDevicePanel.onCopy($text)'),
     ),
   ),
   GalleryEntry(

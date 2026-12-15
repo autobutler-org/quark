@@ -1,5 +1,7 @@
 # Settings Journeys
 
+<!-- cspell:ignore EFGH IJKL MNOP -->
+
 Covers the Settings page (`/settings`) — this device and this account: host management, theme, this device's own
 remote access, and sign out. It also covers what an admin looks after for the whole Quark on the Quark admin page: the
 Quark's remote access, connected devices, SSH, version, upkeep and beta features. Those moved from Settings to Quark admin's
@@ -19,7 +21,7 @@ Quark admin's admin-only tabs that took in the rest (#4152):
 
 | Tab | URL | Holds |
 | --- | --- | --- |
-| **Network** | `/admin/network` | The Quark's remote access, connected devices, the device name and SSH access |
+| **Network** | `/admin/network` | Connect a device, the Quark's remote access, connected devices, the device name and SSH access |
 | **Maintenance** | `/admin/maintenance` | **Updates** (the Quark's version, a note that updates are managed for you), **Keep it running** (Restart Quark, Rescan music library, Offline map), **Beta features** (only while a beta exists), and last **Reset this Quark** in a red-tinted box |
 
 ---
@@ -1008,3 +1010,37 @@ calls answer them 403. Anyone may read which map is installed (`GET /api/v0/phot
 - Apps the account cannot open never appear in the drawer or in **Pinned apps**, even if pinned before access was revoked.
 - The open/closed state of **More apps** persists locally on the device across restarts, without syncing across devices.
 - Pinned apps and their order belong to the account: they survive sign-out and appear on the account's other devices.
+
+---
+
+### JN-ST-045: Connect a device without typing the Quark's address
+
+**Preconditions:** User is signed in as an admin and on Quark admin › Network (`/admin/network`).
+
+**Steps:**
+
+1. Find the **Connect a device** section at the top of the tab.
+2. Scan the code with a phone's camera.
+3. On a computer, copy the link instead and open it there.
+4. Tap **Copy a note for your household** and send the note to someone in the house.
+
+**Expected result:**
+
+- The section shows **Your Quark is at** with the Quark's home address (its name under `.local`, such as
+  `https://quark.local`), a QR code, the same link written out, and the **Quark ID**, a short code in four groups of
+  four such as `ABCD-EFGH-IJKL-MNOP` (#3217).
+- The address, the link and the note each have a copy button; on a plain-HTTP web page, where the browser blocks the
+  clipboard, the buttons are off and the text can still be selected.
+- The code and the link are the home address followed by `/connect?id=` and the Quark ID. They carry nothing that
+  signs anyone in: no password, session or one-time code. Opening one lands on the account's first app, after
+  signing in when needed.
+- The ID is the same every time and on every device. It comes from a key the Quark makes once and keeps in its data
+  directory, and the section says not to sign in on a device that shows a different ID for the Quark.
+- The note reads "Our Quark is at … Its ID is …" with the same warning, and holds no link to scan.
+- The remote access address is never shown, as in JN-ST-011.
+- On a Quark too old to say how to connect, the section is not shown at all.
+
+**Notes:**
+
+- `GET /api/v0/identity` lets a client check the ID: it signs a random challenge the client sends with the Quark's
+  key, needs no session, and shares the sign-in rate limit. The apps and the browser extension do not check it yet.

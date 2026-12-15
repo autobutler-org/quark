@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:quark/services/authenticated_service.dart';
+import 'package:quark/widgets/settings/connect_device_section.dart';
 import 'package:quark/widgets/settings/hostname_section.dart';
 import 'package:quark/widgets/settings/settings_network_tab.dart';
 import 'package:quark/widgets/settings/ssh_access_section.dart';
@@ -18,7 +19,7 @@ void main() {
   const wideViewport = Size(1280, 800);
 
   setUp(() {
-    // A Quark with neither endpoint: both admin sections ask and get a 404.
+    // A Quark with none of the endpoints: every section that asks gets a 404.
     resetSharedHttpClient();
     sharedHttpClientFactory = () => MockClient(
       (request) async => http.Response(jsonEncode({'error': ''}), 404),
@@ -77,11 +78,33 @@ void main() {
       );
     });
 
+    // #3217: Connect a device asks the Quark too, and takes no room on one
+    // too old to say.
+    testWidgets('connect a device sits above remote access at $size', (
+      tester,
+    ) async {
+      await pumpTab(tester, size, isAdmin: false);
+
+      // A zero-height first item counts as offstage to a finder.
+      final section = find.byType(ConnectDeviceSection, skipOffstage: false);
+      expect(section, findsOneWidget);
+      expect(find.text('Connect a device'), findsNothing);
+      expect(tester.getSize(section).height, 0);
+      expect(
+        tester.getTopLeft(section).dy,
+        lessThanOrEqualTo(tester.getTopLeft(find.text('Remote access')).dy),
+      );
+    });
+
     testWidgets('nobody gets it with no Quark set at $size', (tester) async {
       await pumpTab(tester, size, isAdmin: true, hasHost: false);
 
       expect(tester.takeException(), isNull);
       expect(find.byType(HostnameSection), findsNothing);
+      expect(
+        find.byType(ConnectDeviceSection, skipOffstage: false),
+        findsNothing,
+      );
     });
   }
 }
