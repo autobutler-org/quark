@@ -39,6 +39,9 @@ class _FakeStore implements ListingSnapshotStore {
   }
 
   @override
+  Future<void> delete(String name) async => snapshots.remove(name);
+
+  @override
   Future<void> clear() async {
     clears++;
     snapshots.clear();

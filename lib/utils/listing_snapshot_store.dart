@@ -6,7 +6,8 @@ import 'package:quark/utils/listing_snapshot_store_io.dart'
 /// while the first request is still out (#1781).
 ///
 /// A snapshot is JSON under a name, and belongs to the [scope] it was written
-/// for: reading it under any other scope deletes it. Only what a listing
+/// for: reading it under any other scope deletes it, as does reading one
+/// written in another `ListingSnapshotConfig.formatVersion`. Only what a listing
 /// request returns belongs in one, never a session token, file bytes or a
 /// thumbnail.
 ///
@@ -20,6 +21,9 @@ abstract interface class ListingSnapshotStore {
   /// Keeps the JSON value [data] under [name] for [scope], in place of what
   /// was there.
   Future<void> write(String name, Object? data, {required String scope});
+
+  /// Deletes the snapshot under [name], whatever scope it was written for.
+  Future<void> delete(String name);
 
   /// Deletes every snapshot.
   Future<void> clear();

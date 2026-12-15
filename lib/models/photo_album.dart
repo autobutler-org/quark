@@ -92,6 +92,25 @@ class PhotoAlbum {
           [],
     );
   }
+
+  /// The album and its [children] as [PhotoAlbum.fromJson] reads them, for
+  /// the album tree a cold launch shows (#1781).
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    if (parentId != null) 'parentId': parentId,
+    if (smartType != null) 'smartType': smartType,
+    if (rules case final rules?) 'rules': rules.toJson(),
+    if (autoAdd case final autoAdd?) 'autoAdd': autoAdd.toJson(),
+    if (autoAddPaused) 'autoAddPaused': true,
+    'createdAt': createdAt.toIso8601String(),
+    'updatedAt': updatedAt.toIso8601String(),
+    'itemCount': itemCount,
+    if (cover case final cover?)
+      'cover': {'deviceSerial': cover.deviceSerial, 'relPath': cover.relPath},
+    if (children.isNotEmpty)
+      'children': [for (final child in children) child.toJson()],
+  };
 }
 
 class PhotoAlbumItem {

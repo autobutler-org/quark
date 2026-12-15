@@ -16,6 +16,9 @@ class NoListingSnapshotStore implements ListingSnapshotStore {
   }) async {}
 
   @override
+  Future<void> delete(String name) async {}
+
+  @override
   Future<void> clear() async {}
 }
 

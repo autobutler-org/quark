@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -154,4 +155,64 @@ void main() {
       await unresolved.clear();
     },
   );
+
+  test('a file of another format version is deleted unread', () async {
+    await root.create(recursive: true);
+    await fileFor('files').writeAsString(
+      jsonEncode({
+        'version': ListingSnapshotConfig.formatVersion + 1,
+        'scope': 'quark\u0000ada',
+        'data': {'': <Object>[]},
+      }),
+    );
+
+    expect(await store.read('files', scope: 'quark\u0000ada'), isNull);
+    expect(await fileFor('files').exists(), isFalse);
+  });
+
+  test('a file written before versioning is deleted unread', () async {
+    // What #3053 wrote: no version at all.
+    await root.create(recursive: true);
+    await fileFor('files').writeAsString(
+      jsonEncode({
+        'scope': 'quark\u0000ada',
+        'data': {'': <Object>[]},
+      }),
+    );
+
+    expect(await store.read('files', scope: 'quark\u0000ada'), isNull);
+    expect(await fileFor('files').exists(), isFalse);
+  });
+
+  test('what is written carries the format version', () async {
+    await store.write('files', {'': <Object>[]}, scope: 'quark\u0000ada');
+
+    final written = jsonDecode(await fileFor('files').readAsString()) as Map;
+    expect(written['version'], ListingSnapshotConfig.formatVersion);
+  });
+
+  test('delete removes one snapshot and leaves the rest', () async {
+    await store.write('files', {'': <Object>[]}, scope: 'quark\u0000ada');
+    await store.write('photos', <Object>[], scope: 'quark\u0000ada');
+
+    await store.delete('photos');
+
+    expect(await fileFor('photos').exists(), isFalse);
+    expect(await store.read('files', scope: 'quark\u0000ada'), {
+      '': <Object>[],
+    });
+    // The same data again is a real write, not a repeat of what is on disk.
+    await store.write('photos', <Object>[], scope: 'quark\u0000ada');
+    expect(await fileFor('photos').exists(), isTrue);
+  });
+
+  test('a burst of writes lands the last one', () async {
+    final burst = [
+      for (var i = 0; i < 20; i++)
+        store.write('photos', [i], scope: 'quark\u0000ada'),
+    ];
+    await Future.wait(burst);
+
+    expect(await store.read('photos', scope: 'quark\u0000ada'), [19]);
+  });
 }
