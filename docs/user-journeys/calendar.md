@@ -5,7 +5,8 @@
 Covers the Calendar page (`/calendar`): one household calendar, Personal, that every signed-in account sees and edits
 (#1144). Views have their own URLs (`/calendar/list`, `/calendar/day`, `/calendar/week`, `/calendar/month`,
 `/calendar/upcoming`) and the date on show is the `date` query (`?date=2026-09-29`). A bare `/calendar` opens the
-view chosen in Settings; until one is chosen, List on a phone and Week on anything wider (JN-CA-011, JN-CA-016). Reminders show inside the app only; phone alerts are #1145.
+view chosen in Settings; until one is chosen, List on a phone and Week on anything wider (JN-CA-011, JN-CA-016). Reminders show inside the app; a phone can also show a summary of the day each morning (JN-CA-022), and alerts for
+each reminder are #4845.
 
 ---
 
@@ -573,3 +574,36 @@ within it.
 
 **Notes:** Quark matches the capture dates it has already read, so asking never reads every photo. A photo it has
 not dated yet joins the row on a later visit, once the photo index pass or the Taken sort has read it (#4830).
+
+---
+
+### JN-CA-022: Get a morning summary of today on the phone
+
+**Preconditions:** Signed in on an iPhone or Android phone, with events that have a reminder.
+
+**Steps:**
+
+1. Open **Settings**, and on the General tab turn on **Tell me each morning what's on today** under **Morning
+   summary**.
+2. Allow notifications when the phone asks.
+3. Tap **Time** to pick another time than 7:30 AM.
+4. Wait for the time, then tap the alert.
+
+**Expected result:**
+
+- It is off until turned on. The phone asks for permission the first time it is turned on, not at sign-in.
+- At the time, the phone shows "Today: Dentist at 3:00 PM and Ada's recital at 6:30 PM." with up to three events,
+  all-day ones first and without a time ("Ada's birthday"), or "Today: 5 things, starting with Dentist at 9:00 AM."
+  with more.
+- It lists the events with a reminder, the ones the reminder bar would show, less a followed calendar the account
+  hides. A day with none of them shows nothing.
+- Tapping the alert opens the calendar's Day view on today.
+- If the phone refuses, the switch stays off and the section says alerts are off for Quark on this phone and how to
+  allow them in the phone's Settings.
+- Signing out cancels every summary still to come.
+
+**Notes:** The summary is the phone's own alert, with no cloud service, so it knows what the app knew when it last
+synced: on opening, on coming back to the screen, when the Quark says the calendar changed, and when the setting
+changes. An event someone adds on another device after this phone last opened the app is not in it. The app plans
+two weeks of mornings at a time, so a phone that does not open the app for two weeks gets no summary after that. On
+Android, a phone that does not allow the app exact alarms may show it a few minutes late (#4852).

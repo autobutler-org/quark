@@ -21,6 +21,7 @@ import 'package:quark/controllers/kept_albums_controller.dart';
 import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/controllers/upload_sessions_controller.dart';
 import 'package:quark/controllers/notifications_controller.dart';
+import 'package:quark/controllers/morning_summary_controller.dart';
 import 'package:quark/controllers/phone_backup_controller.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
@@ -128,6 +129,9 @@ Future<void> _startServices() async {
   // Backs up the phone's photos while the app is open (#4162). Does
   // nothing off iOS and Android, or with backup off.
   PhoneBackupController.instance.start();
+  // Plans the phone's morning summary of the calendar (#4852). Does nothing
+  // off iOS and Android, or with the summary off.
+  MorningSummaryController.instance.start();
   // Not awaited: a cached chat identity is not worth holding the first frame.
   ChatKeysController.instance.start();
   // Shares channel keys with members who are waiting for them (#2417).

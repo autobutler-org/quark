@@ -149,14 +149,16 @@ class FollowedCalendarsController extends ChangeNotifier with SafeNotifier {
 
   Future<void> _loadHidden() async {
     try {
-      _hidden = _hiddenIn(await loadMySettings());
+      _hidden = hiddenIn(await loadMySettings());
     } catch (_) {
       // Without the settings, what was hidden stays hidden and the rest
       // shows; the list's own load reports a Quark out of reach.
     }
   }
 
-  static Set<int> _hiddenIn(Map<String, dynamic> settings) => {
+  /// The ids of the followed calendars the account hides, from its
+  /// [settings]. The morning summary (#4852) leaves their events out too.
+  static Set<int> hiddenIn(Map<String, dynamic> settings) => {
     for (final id in settings[_hiddenKey] as List<dynamic>? ?? const [])
       if (id is int) id,
   };

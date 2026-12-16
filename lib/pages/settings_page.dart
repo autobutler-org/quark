@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/change_password_controller.dart';
+import 'package:quark/controllers/morning_summary_controller.dart';
 import 'package:quark/controllers/new_recovery_phrase_controller.dart';
 import 'package:quark/controllers/notifications_controller.dart';
 import 'package:quark/controllers/phone_backup_controller.dart';
@@ -32,6 +33,7 @@ import 'package:quark/widgets/settings/new_recovery_phrase/new_recovery_phrase_d
 import 'package:quark/widgets/settings/kept_albums_setting.dart';
 import 'package:quark/widgets/settings/look_back_setting_section.dart';
 import 'package:quark/widgets/settings/new_event_reminder_setting_section.dart';
+import 'package:quark/widgets/settings/morning_summary_section.dart';
 import 'package:quark/widgets/settings/photo_folders_setting.dart';
 import 'package:quark/widgets/settings/phone_backup_section.dart';
 import 'package:quark/widgets/settings/photo_cache_setting.dart';
@@ -343,6 +345,13 @@ class _SettingsPageState extends State<SettingsPage> {
               // A new event's reminder belongs to the account (#4850).
               newEventReminders: hasHost && settings.sessionToken != null
                   ? const NewEventReminderSettingSection()
+                  : null,
+              // An alert this phone shows (#4852), so iOS and Android only.
+              morningSummary:
+                  MorningSummaryController.instance.isSupported &&
+                      hasHost &&
+                      settings.sessionToken != null
+                  ? const MorningSummarySection()
                   : null,
               // Every signed-in account can configure feed notifications and quiet
               // hours; admin-only backup reminders stay hidden for non-admins (#3717).
