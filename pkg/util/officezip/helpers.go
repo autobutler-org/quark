@@ -25,6 +25,7 @@ func (l Limits) withDefaults() Limits {
 	l.MaxTotalBytes = orDefault(l.MaxTotalBytes, DefaultMaxTotalBytes)
 	l.MaxElements = int(orDefault(int64(l.MaxElements), DefaultMaxElements))
 	l.MaxDepth = int(orDefault(int64(l.MaxDepth), DefaultMaxDepth))
+	l.MaxRatio = int(orDefault(int64(l.MaxRatio), DefaultMaxRatio))
 	return l
 }
 

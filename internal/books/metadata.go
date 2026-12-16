@@ -1,5 +1,7 @@
 package books
 
+// cspell:ignore epubutil
+
 import (
 	"bytes"
 	"context"
@@ -8,24 +10,20 @@ import (
 	"io"
 	"path"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
+	"github.com/autobutler-org/quark/pkg/util/epubutil"
 	"github.com/autobutler-org/quark/pkg/util/officezip"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
-// Field bounds, so a hostile book cannot make its metadata large.
+// Field bounds, so a hostile book cannot make its metadata large. A PDF's
+// fields are held to the bounds an EPUB's are.
 const (
 	// maxFieldBytes bounds a title, an author, a series, a sort form.
-	maxFieldBytes = 512
-	// maxLanguageBytes bounds a language tag.
-	maxLanguageBytes = 35
-	// maxDescriptionBytes bounds a description.
-	maxDescriptionBytes = 4 << 10
+	maxFieldBytes = epubutil.MaxFieldBytes
 	// maxAuthors bounds the authors kept, and the identifiers.
-	maxAuthors = 32
+	maxAuthors = epubutil.MaxAuthors
 	// MaxCoverBytes bounds a cover image read by [ReadCover].
 	MaxCoverBytes = 10 << 20
 	// sidecarListLimit is how many entries a folder may hold and still be
@@ -143,10 +141,10 @@ func ReadMetadata(ctx context.Context, fsys vfs.VFS, p string) (Metadata, error)
 
 	switch m.Format {
 	case FormatEPUB:
-		if opf, err := readEPUBMeta(f, size); err == nil {
-			m.apply(opf)
-			if opf.Cover != "" {
-				m.Cover = Cover{Kind: CoverPackage, Path: opf.Cover}
+		if book, err := epubutil.Open(f, size); err == nil {
+			m.apply(book.Metadata)
+			if book.Cover != "" {
+				m.Cover = Cover{Kind: CoverPackage, Path: book.Cover}
 			}
 		}
 	case FormatPDF:
@@ -181,12 +179,15 @@ func ReadMetadata(ctx context.Context, fsys vfs.VFS, p string) (Metadata, error)
 
 // apply lays an OPF's fields over m, each only where the OPF has one. An
 // OPF that names authors replaces the authors m had.
-func (m *Metadata) apply(o opfMeta) {
+func (m *Metadata) apply(o epubutil.Metadata) {
 	if o.Title != "" {
 		m.Title, m.SortTitle = o.Title, o.TitleSort
 	}
 	if len(o.Authors) > 0 {
-		m.Authors = o.Authors
+		m.Authors = make([]Author, len(o.Authors))
+		for i, a := range o.Authors {
+			m.Authors[i] = Author{Name: a.Name, SortName: a.FileAs}
+		}
 	}
 	if o.Series != "" {
 		m.Series, m.SeriesIndex = o.Series, o.SeriesIndex
@@ -234,7 +235,7 @@ func readSidecar(ctx context.Context, fsys vfs.VFS, p string, m *Metadata) {
 			return
 		}
 	}
-	if opf == nil || opf.Size > opfMaxBytes {
+	if opf == nil || opf.Size > epubutil.MaxPackageBytes {
 		return
 	}
 	f, err := fsys.Open(ctx, path.Join(dir, sidecarOPF))
@@ -242,7 +243,7 @@ func readSidecar(ctx context.Context, fsys vfs.VFS, p string, m *Metadata) {
 		return
 	}
 	defer func() { _ = f.Close() }()
-	o, err := readOPF(f)
+	o, err := epubutil.ReadOPF(f)
 	if err != nil {
 		return
 	}
@@ -273,7 +274,7 @@ func ReadCover(ctx context.Context, fsys vfs.VFS, p string, cover Cover) ([]byte
 		if err != nil {
 			return nil, fmt.Errorf("sizing %s: %w", p, err)
 		}
-		pkg, err := officezip.Open(f, size, officezip.Limits{MaxEntries: epubMaxEntries, MaxPartBytes: MaxCoverBytes})
+		pkg, err := officezip.Open(f, size, officezip.Limits{MaxEntries: epubutil.MaxEntries, MaxPartBytes: MaxCoverBytes})
 		if err != nil {
 			return nil, fmt.Errorf("reading %s: %w", p, err)
 		}
@@ -333,23 +334,4 @@ func sortName(name string) string {
 }
 
 // clip caps a field at maxFieldBytes.
-func clip(s string) string { return clipTo(s, maxFieldBytes) }
-
-// clipTo collapses runs of whitespace to one space, drops other control
-// characters and invalid UTF-8, and cuts s at n bytes on a character
-// boundary.
-func clipTo(s string, n int) string {
-	s = strings.Join(strings.Fields(strings.Map(func(r rune) rune {
-		if r == utf8.RuneError || (unicode.IsControl(r) && !unicode.IsSpace(r)) {
-			return -1
-		}
-		return r
-	}, s)), " ")
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return s[:n]
-}
+func clip(s string) string { return epubutil.Clip(s, maxFieldBytes) }

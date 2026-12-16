@@ -1,6 +1,6 @@
 package books
 
-// cspell:ignore rootfile rootfiles oebps metas moby idref itemref relators Brontë Tolkien
+// cspell:ignore rootfile rootfiles oebps metas moby idref itemref relators Brontë Tolkien epubutil
 
 import (
 	"archive/zip"
@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/autobutler-org/quark/pkg/util/epubutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
@@ -309,7 +310,7 @@ func TestFieldsAreCapped(t *testing.T) {
 	long := string(bytes.Repeat([]byte("é"), maxFieldBytes))
 	opf := `<package><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>` + long + `</dc:title><dc:language>` + long + `</dc:language></metadata></package>`
 	got := read(t, put(t, map[string][]byte{"x.epub": buildEPUB(t, "META-INF/container.xml", containerXML, "OEBPS/content.opf", opf)}), "x.epub")
-	if len(got.Title) > maxFieldBytes || len(got.Title) < maxFieldBytes-1 || len(got.Language) > maxLanguageBytes {
+	if len(got.Title) > maxFieldBytes || len(got.Title) < maxFieldBytes-1 || len(got.Language) > epubutil.MaxLanguageBytes {
 		t.Fatalf("title %d bytes, language %d bytes", len(got.Title), len(got.Language))
 	}
 }
@@ -330,27 +331,6 @@ func TestSortForms(t *testing.T) {
 			t.Errorf("sortName(%q) = %q, want %q", in, got, want)
 		}
 	}
-}
-
-// FuzzReadEPUBMeta feeds the EPUB reader corrupt packages; it must never
-// panic.
-func FuzzReadEPUBMeta(f *testing.F) {
-	f.Add(epub3(f))
-	f.Add(buildEPUB(f, "META-INF/container.xml", containerXML, "OEBPS/content.opf", epub2OPF))
-	f.Add([]byte("PK\x05\x06" + string(make([]byte, 18))))
-	f.Fuzz(func(t *testing.T, data []byte) {
-		_, _ = readEPUBMeta(bytes.NewReader(data), int64(len(data)))
-	})
-}
-
-// FuzzParseOPF feeds the package document reader corrupt XML.
-func FuzzParseOPF(f *testing.F) {
-	f.Add([]byte(epub3OPF))
-	f.Add([]byte(epub2OPF))
-	f.Add([]byte(sidecarOPFDoc))
-	f.Fuzz(func(t *testing.T, data []byte) {
-		_, _ = readOPF(bytes.NewReader(data))
-	})
 }
 
 // TestReadMetadataPublication reads the publisher, publication date,
@@ -375,12 +355,12 @@ func TestReadMetadataPublication(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 
-	// A description is capped at maxDescriptionBytes, not maxFieldBytes.
+	// A description is capped at MaxDescriptionBytes, not maxFieldBytes.
 	long := strings.Repeat("word ", 2000)
 	data = buildEPUB(t, "META-INF/container.xml", containerXML, "OEBPS/content.opf",
 		strings.Replace(opf, "&lt;p&gt;A time-travel novel.&lt;/p&gt;", long, 1))
 	got = read(t, put(t, map[string][]byte{"kindred.epub": data}), "kindred.epub")
-	if n := len(got.Description); n <= maxFieldBytes || n > maxDescriptionBytes {
+	if n := len(got.Description); n <= maxFieldBytes || n > epubutil.MaxDescriptionBytes {
 		t.Fatalf("description is %d bytes", n)
 	}
 }

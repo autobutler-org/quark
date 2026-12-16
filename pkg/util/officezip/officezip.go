@@ -1,15 +1,16 @@
 // Package officezip opens the zip packages office documents are made of —
-// DOCX, PPTX, XLSX and their ODF cousins ODT, ODP and ODS — with every read
-// bounded, so a hostile file costs one failed request rather than the
-// server's memory.
+// DOCX, PPTX, XLSX and their ODF cousins ODT, ODP and ODS — and the EPUB
+// books that share their shape, with every read bounded, so a hostile file
+// costs one failed request rather than the server's memory.
 //
 // A package is opened in place from an [io.ReaderAt] and its size: [Open]
 // checks the entry count and the size of the zip's directory against
 // [Limits] before archive/zip reads a byte of it, and refuses entry names
 // that climb out of the package or that two entries share. A part is then
 // read with [Package.Part], which never hands out more than
-// [Limits.MaxPartBytes] whatever size the entry declares, and every part
-// read from one package draws on a shared [Limits.MaxTotalBytes] budget.
+// [Limits.MaxPartBytes] whatever size the entry declares, nor reads one that
+// declares a compression ratio past [Limits.MaxRatio], and every part read
+// from one package draws on a shared [Limits.MaxTotalBytes] budget.
 // [Package.PartLimited] and [Package.XMLLimited] tighten that cap for one
 // read, such as an XML part beside a larger picture, and cannot raise it.
 // Reaching either cap is [ErrTooLarge], never a silent truncation.
@@ -56,6 +57,14 @@ const (
 	DefaultMaxElements = 2_000_000
 	// DefaultMaxDepth bounds how deeply one XML part's elements nest.
 	DefaultMaxDepth = 256
+	// DefaultMaxRatio bounds the ratio of a part's declared size to its
+	// compressed size. Deflate cannot pass about 1032:1, so the default
+	// refuses only a size no honest entry declares; a caller that reads
+	// only text can ask for less.
+	DefaultMaxRatio = 1_100
+	// ratioSlack is the declared size a part may have whatever its ratio,
+	// so a tiny part's container overhead never trips MaxRatio.
+	ratioSlack = 4 << 10
 )
 
 var (
@@ -84,6 +93,10 @@ type Limits struct {
 	MaxElements int
 	// MaxDepth bounds how deeply one XML part's elements nest.
 	MaxDepth int
+	// MaxRatio bounds a part's declared uncompressed size over its
+	// compressed size. archive/zip fails a read that inflates past the
+	// declared size, so the declaration bounds the real ratio too.
+	MaxRatio int
 }
 
 // Package is an opened office zip: its entries by name and what is left of
@@ -208,7 +221,9 @@ func (p *Package) Has(name string) bool {
 // Part opens a part for reading. A part that declares more than
 // [Limits.MaxPartBytes], or more than is left of the package's budget, is
 // refused before a byte is decompressed; one that expands past either while
-// it is read fails that read with [ErrTooLarge]. A part the package does not
+// it is read fails that read with [ErrTooLarge]. So is a part whose declared
+// size is more than [Limits.MaxRatio] times its compressed size, past a few
+// KiB. A part the package does not
 // hold is [ErrMissingPart].
 func (p *Package) Part(name string) (io.ReadCloser, error) {
 	return p.PartLimited(name, p.limits.MaxPartBytes)
@@ -229,6 +244,9 @@ func (p *Package) PartLimited(name string, limit int64) (io.ReadCloser, error) {
 	}
 	if f.UncompressedSize64 > uint64(limit) {
 		return nil, fmt.Errorf("%w: %s declares more than %d bytes", ErrTooLarge, name, limit)
+	}
+	if f.UncompressedSize64 > ratioSlack && f.UncompressedSize64/uint64(p.limits.MaxRatio) > f.CompressedSize64 {
+		return nil, fmt.Errorf("%w: %s declares a compression ratio past %d:1", ErrTooLarge, name, p.limits.MaxRatio)
 	}
 	if f.UncompressedSize64 > uint64(max(p.remaining, 0)) {
 		return nil, fmt.Errorf("%w: the package unpacks to more than %d bytes", ErrTooLarge, p.limits.MaxTotalBytes)
