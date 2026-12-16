@@ -56,6 +56,11 @@ const (
 // wrapped with the rule that failed, and that text is the copy a client shows.
 var ErrInvalidEvent error = serverutil.NewHttpError(http.StatusBadRequest, "invalid event")
 
+// ErrReadOnlyEvent refuses a change to an event of a followed calendar
+// (#4882): the calendar's owner keeps it, and the next refresh would undo the
+// change anyway.
+var ErrReadOnlyEvent error = serverutil.NewHttpError(http.StatusForbidden, "events from a followed calendar cannot be changed")
+
 // EventInput is what a caller sets on an event, for a create or an update.
 type EventInput struct {
 	Title    string
@@ -108,6 +113,8 @@ type Event struct {
 	UpdatedAt time.Time
 	// ExcludedStarts are the occurrence starts this series skips (#3215).
 	ExcludedStarts []time.Time
+	// ReadOnly is true for an event of a followed calendar (#4882).
+	ReadOnly bool
 }
 
 // CreateEventParams adds an event to the default calendar.
@@ -164,7 +171,18 @@ func GetEvent(ctx context.Context, params GetEventParams) (GetEventResult, error
 		return GetEventResult{}, err
 	}
 	event, err := fromRow(row.CalendarEvent, row.OwnerName)
+	event.ReadOnly = row.Followed
 	return GetEventResult{Event: event}, err
+}
+
+// requireWritable is sql.ErrNoRows for a missing event and ErrReadOnlyEvent
+// for one of a followed calendar.
+func requireWritable(ctx context.Context, q db.Querier, id int64) error {
+	got, err := GetEvent(ctx, GetEventParams{Queries: q, ID: id})
+	if err == nil && got.Event.ReadOnly {
+		return ErrReadOnlyEvent
+	}
+	return err
 }
 
 // ListEventsParams lists the events that may have an occurrence in [From, To).
@@ -179,7 +197,8 @@ type ListEventsResult struct {
 	Events []Event
 }
 
-// ListEvents lists the one-off events overlapping [From, To) and every
+// ListEvents lists, across the household's calendar and every followed one,
+// the one-off events overlapping [From, To) and every
 // repeating event with an occurrence there, however long ago its series began
 // (#2535); a series that ended before the range is left out. The range is widened by a day each way so an all-day event, whose
 // date means midnight wherever it is read, is not missed at the edges, and so
@@ -209,10 +228,14 @@ type UpdateEventResult struct {
 }
 
 // UpdateEvent validates Input and replaces the event's fields with it. A
-// missing event is sql.ErrNoRows.
+// missing event is sql.ErrNoRows, and one of a followed calendar
+// ErrReadOnlyEvent.
 func UpdateEvent(ctx context.Context, params UpdateEventParams) (UpdateEventResult, error) {
 	input, err := validate(params.Input)
 	if err != nil {
+		return UpdateEventResult{}, err
+	}
+	if err := requireWritable(ctx, params.Queries, params.ID); err != nil {
 		return UpdateEventResult{}, err
 	}
 	if _, err := params.Queries.UpdateCalendarEvent(ctx, updateParams(params.ID, input)); err != nil {
@@ -230,8 +253,12 @@ type DeleteEventParams struct {
 
 // DeleteEventResult is empty: a delete either happened or returned an error.
 
-// DeleteEvent deletes the event. A missing event is sql.ErrNoRows.
+// DeleteEvent deletes the event. A missing event is sql.ErrNoRows, and one
+// of a followed calendar ErrReadOnlyEvent.
 func DeleteEvent(ctx context.Context, params DeleteEventParams) error {
+	if err := requireWritable(ctx, params.Queries, params.ID); err != nil {
+		return err
+	}
 	n, err := params.Queries.DeleteCalendarEvent(ctx, params.ID)
 	if err != nil {
 		return err
@@ -470,13 +497,8 @@ func checkRange(from, to time.Time) error {
 // listEvents is ListEvents without the range rules, which ListReminders has
 // already applied to a narrower range than the one it reads.
 func listEvents(ctx context.Context, queries db.Querier, from, to time.Time) ([]Event, error) {
-	calendar, err := queries.GetDefaultCalendar(ctx)
-	if err != nil {
-		return nil, err
-	}
 	from, to = from.Add(-24*time.Hour), to.Add(24*time.Hour)
 	rows, err := queries.ListCalendarEventsInRange(ctx, db.ListCalendarEventsInRangeParams{
-		CalendarID: calendar.ID,
 		RangeStart: formatTime(from),
 		RangeEnd:   formatTime(to),
 		// Only a series that occursIn would refuse is left out here: an
@@ -493,6 +515,7 @@ func listEvents(ctx context.Context, queries db.Querier, from, to time.Time) ([]
 		if err != nil {
 			return nil, err
 		}
+		event.ReadOnly = row.Followed
 		if occursIn(event, from, to) {
 			events = append(events, event)
 		}
@@ -799,6 +822,9 @@ func moveEvent(ctx context.Context, q db.Querier, params MoveEventParams) (MoveE
 		return MoveEventResult{}, err
 	}
 	event := got.Event
+	if event.ReadOnly {
+		return MoveEventResult{}, ErrReadOnlyEvent
+	}
 	if event.Repeat == RepeatNone && params.Scope != MoveAllEvents {
 		return MoveEventResult{}, invalid("only a repeating event can move one occurrence")
 	}

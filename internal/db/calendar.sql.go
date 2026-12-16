@@ -10,6 +10,25 @@ import (
 	"database/sql"
 )
 
+const countFollowedCalendarsByUser = `-- name: CountFollowedCalendarsByUser :one
+SELECT
+    COUNT(*)
+FROM
+    calendars
+WHERE
+    url <> ''
+    AND added_by = $1
+`
+
+// Followed calendars (#4882). A followed calendar is a calendars row with a
+// url; the household's own calendar has none.
+func (q *Queries) CountFollowedCalendarsByUser(ctx context.Context, addedBy sql.NullInt64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countFollowedCalendarsByUser, addedBy)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createCalendarEvent = `-- name: CreateCalendarEvent :one
 INSERT INTO
     calendar_events (
@@ -26,7 +45,8 @@ INSERT INTO
         color_index,
         repeat_until,
         created_by,
-        excluded_starts
+        excluded_starts,
+        external_uid
     )
 VALUES
     (
@@ -43,9 +63,10 @@ VALUES
         $11,
         $12,
         $13,
-        $14
+        $14,
+        $15
     )
-RETURNING id, calendar_id, title, notes, location, starts_at, ends_at, all_day, time_zone, repeat, reminder_minutes, color_index, created_at, updated_at, created_by, repeat_until, excluded_starts
+RETURNING id, calendar_id, title, notes, location, starts_at, ends_at, all_day, time_zone, repeat, reminder_minutes, color_index, created_at, updated_at, created_by, repeat_until, excluded_starts, external_uid
 `
 
 type CreateCalendarEventParams struct {
@@ -63,6 +84,7 @@ type CreateCalendarEventParams struct {
 	RepeatUntil     sql.NullString
 	CreatedBy       sql.NullInt64
 	ExcludedStarts  sql.NullString
+	ExternalUid     string
 }
 
 func (q *Queries) CreateCalendarEvent(ctx context.Context, arg CreateCalendarEventParams) (CalendarEvent, error) {
@@ -81,6 +103,7 @@ func (q *Queries) CreateCalendarEvent(ctx context.Context, arg CreateCalendarEve
 		arg.RepeatUntil,
 		arg.CreatedBy,
 		arg.ExcludedStarts,
+		arg.ExternalUid,
 	)
 	var i CalendarEvent
 	err := row.Scan(
@@ -101,6 +124,53 @@ func (q *Queries) CreateCalendarEvent(ctx context.Context, arg CreateCalendarEve
 		&i.CreatedBy,
 		&i.RepeatUntil,
 		&i.ExcludedStarts,
+		&i.ExternalUid,
+	)
+	return i, err
+}
+
+const createFollowedCalendar = `-- name: CreateFollowedCalendar :one
+INSERT INTO
+    calendars (name, url, added_by, color_index)
+VALUES
+    (
+        $1,
+        $2,
+        $3,
+        $4
+    )
+RETURNING id, name, is_default, created_at, url, added_by, color_index, etag, last_modified, last_fetched_at, next_fetch_at, last_error, consecutive_failures
+`
+
+type CreateFollowedCalendarParams struct {
+	Name       string
+	Url        string
+	AddedBy    sql.NullInt64
+	ColorIndex int64
+}
+
+func (q *Queries) CreateFollowedCalendar(ctx context.Context, arg CreateFollowedCalendarParams) (Calendar, error) {
+	row := q.db.QueryRowContext(ctx, createFollowedCalendar,
+		arg.Name,
+		arg.Url,
+		arg.AddedBy,
+		arg.ColorIndex,
+	)
+	var i Calendar
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.IsDefault,
+		&i.CreatedAt,
+		&i.Url,
+		&i.AddedBy,
+		&i.ColorIndex,
+		&i.Etag,
+		&i.LastModified,
+		&i.LastFetchedAt,
+		&i.NextFetchAt,
+		&i.LastError,
+		&i.ConsecutiveFailures,
 	)
 	return i, err
 }
@@ -119,12 +189,30 @@ func (q *Queries) DeleteCalendarEvent(ctx context.Context, id int64) (int64, err
 	return result.RowsAffected()
 }
 
+const deleteFollowedCalendar = `-- name: DeleteFollowedCalendar :execrows
+DELETE FROM calendars
+WHERE
+    id = $1
+    AND url <> ''
+`
+
+// Its events go with it (ON DELETE CASCADE).
+func (q *Queries) DeleteFollowedCalendar(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteFollowedCalendar, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getCalendarEvent = `-- name: GetCalendarEvent :one
 SELECT
-    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts,
-    CAST(COALESCE(users.username, '') AS TEXT) AS owner_name
+    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid,
+    CAST(COALESCE(users.username, '') AS TEXT) AS owner_name,
+    CAST(calendars.url <> '' AS BOOLEAN) AS followed
 FROM
     calendar_events
+    JOIN calendars ON calendars.id = calendar_events.calendar_id
     LEFT JOIN users ON users.id = calendar_events.created_by
 WHERE
     calendar_events.id = $1
@@ -135,9 +223,12 @@ LIMIT
 type GetCalendarEventRow struct {
 	CalendarEvent CalendarEvent
 	OwnerName     string
+	Followed      bool
 }
 
-// Reads carry the owner's username, empty for an event with no owner (#2544).
+// Reads carry the owner's username, empty for an event with no owner (#2544),
+// and whether the event belongs to a followed calendar, which makes it
+// read-only (#4882).
 func (q *Queries) GetCalendarEvent(ctx context.Context, id int64) (GetCalendarEventRow, error) {
 	row := q.db.QueryRowContext(ctx, getCalendarEvent, id)
 	var i GetCalendarEventRow
@@ -159,14 +250,16 @@ func (q *Queries) GetCalendarEvent(ctx context.Context, id int64) (GetCalendarEv
 		&i.CalendarEvent.CreatedBy,
 		&i.CalendarEvent.RepeatUntil,
 		&i.CalendarEvent.ExcludedStarts,
+		&i.CalendarEvent.ExternalUid,
 		&i.OwnerName,
+		&i.Followed,
 	)
 	return i, err
 }
 
 const getDefaultCalendar = `-- name: GetDefaultCalendar :one
 SELECT
-    id, name, is_default, created_at
+    id, name, is_default, created_at, url, added_by, color_index, etag, last_modified, last_fetched_at, next_fetch_at, last_error, consecutive_failures
 FROM
     calendars
 WHERE
@@ -183,13 +276,63 @@ func (q *Queries) GetDefaultCalendar(ctx context.Context) (Calendar, error) {
 		&i.Name,
 		&i.IsDefault,
 		&i.CreatedAt,
+		&i.Url,
+		&i.AddedBy,
+		&i.ColorIndex,
+		&i.Etag,
+		&i.LastModified,
+		&i.LastFetchedAt,
+		&i.NextFetchAt,
+		&i.LastError,
+		&i.ConsecutiveFailures,
+	)
+	return i, err
+}
+
+const getFollowedCalendar = `-- name: GetFollowedCalendar :one
+SELECT
+    calendars.id, calendars.name, calendars.is_default, calendars.created_at, calendars.url, calendars.added_by, calendars.color_index, calendars.etag, calendars.last_modified, calendars.last_fetched_at, calendars.next_fetch_at, calendars.last_error, calendars.consecutive_failures,
+    CAST(COALESCE(users.username, '') AS TEXT) AS added_by_name
+FROM
+    calendars
+    LEFT JOIN users ON users.id = calendars.added_by
+WHERE
+    calendars.id = $1
+    AND calendars.url <> ''
+LIMIT
+    1
+`
+
+type GetFollowedCalendarRow struct {
+	Calendar    Calendar
+	AddedByName string
+}
+
+func (q *Queries) GetFollowedCalendar(ctx context.Context, id int64) (GetFollowedCalendarRow, error) {
+	row := q.db.QueryRowContext(ctx, getFollowedCalendar, id)
+	var i GetFollowedCalendarRow
+	err := row.Scan(
+		&i.Calendar.ID,
+		&i.Calendar.Name,
+		&i.Calendar.IsDefault,
+		&i.Calendar.CreatedAt,
+		&i.Calendar.Url,
+		&i.Calendar.AddedBy,
+		&i.Calendar.ColorIndex,
+		&i.Calendar.Etag,
+		&i.Calendar.LastModified,
+		&i.Calendar.LastFetchedAt,
+		&i.Calendar.NextFetchAt,
+		&i.Calendar.LastError,
+		&i.Calendar.ConsecutiveFailures,
+		&i.AddedByName,
 	)
 	return i, err
 }
 
 const listCalendarEvents = `-- name: ListCalendarEvents :many
 SELECT
-    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts,
+    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid,
     CAST(COALESCE(users.username, '') AS TEXT) AS owner_name
 FROM
     calendar_events
@@ -234,6 +377,7 @@ func (q *Queries) ListCalendarEvents(ctx context.Context, calendarID int64) ([]L
 			&i.CalendarEvent.CreatedBy,
 			&i.CalendarEvent.RepeatUntil,
 			&i.CalendarEvent.ExcludedStarts,
+			&i.CalendarEvent.ExternalUid,
 			&i.OwnerName,
 		); err != nil {
 			return nil, err
@@ -251,21 +395,22 @@ func (q *Queries) ListCalendarEvents(ctx context.Context, calendarID int64) ([]L
 
 const listCalendarEventsInRange = `-- name: ListCalendarEventsInRange :many
 SELECT
-    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts,
-    CAST(COALESCE(users.username, '') AS TEXT) AS owner_name
+    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid,
+    CAST(COALESCE(users.username, '') AS TEXT) AS owner_name,
+    CAST(calendars.url <> '' AS BOOLEAN) AS followed
 FROM
     calendar_events
+    JOIN calendars ON calendars.id = calendar_events.calendar_id
     LEFT JOIN users ON users.id = calendar_events.created_by
 WHERE
-    calendar_events.calendar_id = $1
-    AND calendar_events.starts_at < $2
+    calendar_events.starts_at < $1
     AND (
         calendar_events.repeat != 'none'
-        OR calendar_events.ends_at > $3
+        OR calendar_events.ends_at > $2
     )
     AND (
         calendar_events.repeat_until IS NULL
-        OR calendar_events.repeat_until >= CAST($4 AS TEXT)
+        OR calendar_events.repeat_until >= CAST($3 AS TEXT)
     )
 ORDER BY
     calendar_events.starts_at,
@@ -273,7 +418,6 @@ ORDER BY
 `
 
 type ListCalendarEventsInRangeParams struct {
-	CalendarID  int64
 	RangeEnd    string
 	RangeStart  string
 	EndedBefore string
@@ -282,19 +426,16 @@ type ListCalendarEventsInRangeParams struct {
 type ListCalendarEventsInRangeRow struct {
 	CalendarEvent CalendarEvent
 	OwnerName     string
+	Followed      bool
 }
 
 // A one-off event is listed when it overlaps [range_start, range_end). A
 // repeating event is listed when its series starts before range_end and has
 // not ended before ended_before (#2535), since any of its occurrences may fall
-// in the range; the app expands them. A series with no end never ends.
+// in the range; the app expands them. A series with no end never ends. Every
+// calendar is listed: the household's own and each followed one (#4882).
 func (q *Queries) ListCalendarEventsInRange(ctx context.Context, arg ListCalendarEventsInRangeParams) ([]ListCalendarEventsInRangeRow, error) {
-	rows, err := q.db.QueryContext(ctx, listCalendarEventsInRange,
-		arg.CalendarID,
-		arg.RangeEnd,
-		arg.RangeStart,
-		arg.EndedBefore,
-	)
+	rows, err := q.db.QueryContext(ctx, listCalendarEventsInRange, arg.RangeEnd, arg.RangeStart, arg.EndedBefore)
 	if err != nil {
 		return nil, err
 	}
@@ -320,7 +461,9 @@ func (q *Queries) ListCalendarEventsInRange(ctx context.Context, arg ListCalenda
 			&i.CalendarEvent.CreatedBy,
 			&i.CalendarEvent.RepeatUntil,
 			&i.CalendarEvent.ExcludedStarts,
+			&i.CalendarEvent.ExternalUid,
 			&i.OwnerName,
+			&i.Followed,
 		); err != nil {
 			return nil, err
 		}
@@ -333,6 +476,194 @@ func (q *Queries) ListCalendarEventsInRange(ctx context.Context, arg ListCalenda
 		return nil, err
 	}
 	return items, nil
+}
+
+const listDueFollowedCalendars = `-- name: ListDueFollowedCalendars :many
+SELECT
+    id, name, is_default, created_at, url, added_by, color_index, etag, last_modified, last_fetched_at, next_fetch_at, last_error, consecutive_failures
+FROM
+    calendars
+WHERE
+    url <> ''
+    AND (
+        next_fetch_at IS NULL
+        OR next_fetch_at <= $1
+    )
+ORDER BY
+    next_fetch_at NULLS FIRST,
+    id
+`
+
+func (q *Queries) ListDueFollowedCalendars(ctx context.Context, now sql.NullTime) ([]Calendar, error) {
+	rows, err := q.db.QueryContext(ctx, listDueFollowedCalendars, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Calendar
+	for rows.Next() {
+		var i Calendar
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.IsDefault,
+			&i.CreatedAt,
+			&i.Url,
+			&i.AddedBy,
+			&i.ColorIndex,
+			&i.Etag,
+			&i.LastModified,
+			&i.LastFetchedAt,
+			&i.NextFetchAt,
+			&i.LastError,
+			&i.ConsecutiveFailures,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFollowedCalendars = `-- name: ListFollowedCalendars :many
+SELECT
+    calendars.id, calendars.name, calendars.is_default, calendars.created_at, calendars.url, calendars.added_by, calendars.color_index, calendars.etag, calendars.last_modified, calendars.last_fetched_at, calendars.next_fetch_at, calendars.last_error, calendars.consecutive_failures,
+    CAST(COALESCE(users.username, '') AS TEXT) AS added_by_name
+FROM
+    calendars
+    LEFT JOIN users ON users.id = calendars.added_by
+WHERE
+    calendars.url <> ''
+ORDER BY
+    calendars.name,
+    calendars.id
+`
+
+type ListFollowedCalendarsRow struct {
+	Calendar    Calendar
+	AddedByName string
+}
+
+func (q *Queries) ListFollowedCalendars(ctx context.Context) ([]ListFollowedCalendarsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFollowedCalendars)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListFollowedCalendarsRow
+	for rows.Next() {
+		var i ListFollowedCalendarsRow
+		if err := rows.Scan(
+			&i.Calendar.ID,
+			&i.Calendar.Name,
+			&i.Calendar.IsDefault,
+			&i.Calendar.CreatedAt,
+			&i.Calendar.Url,
+			&i.Calendar.AddedBy,
+			&i.Calendar.ColorIndex,
+			&i.Calendar.Etag,
+			&i.Calendar.LastModified,
+			&i.Calendar.LastFetchedAt,
+			&i.Calendar.NextFetchAt,
+			&i.Calendar.LastError,
+			&i.Calendar.ConsecutiveFailures,
+			&i.AddedByName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const recordFollowedCalendarFailure = `-- name: RecordFollowedCalendarFailure :exec
+UPDATE calendars
+SET
+    last_error = $1,
+    consecutive_failures = $2,
+    next_fetch_at = $3
+WHERE
+    id = $4
+`
+
+type RecordFollowedCalendarFailureParams struct {
+	LastError           string
+	ConsecutiveFailures int64
+	NextFetchAt         sql.NullTime
+	ID                  int64
+}
+
+func (q *Queries) RecordFollowedCalendarFailure(ctx context.Context, arg RecordFollowedCalendarFailureParams) error {
+	_, err := q.db.ExecContext(ctx, recordFollowedCalendarFailure,
+		arg.LastError,
+		arg.ConsecutiveFailures,
+		arg.NextFetchAt,
+		arg.ID,
+	)
+	return err
+}
+
+const recordFollowedCalendarSuccess = `-- name: RecordFollowedCalendarSuccess :exec
+UPDATE calendars
+SET
+    etag = $1,
+    last_modified = $2,
+    last_fetched_at = $3,
+    next_fetch_at = $4,
+    last_error = '',
+    consecutive_failures = 0
+WHERE
+    id = $5
+`
+
+type RecordFollowedCalendarSuccessParams struct {
+	Etag          string
+	LastModified  string
+	LastFetchedAt sql.NullTime
+	NextFetchAt   sql.NullTime
+	ID            int64
+}
+
+func (q *Queries) RecordFollowedCalendarSuccess(ctx context.Context, arg RecordFollowedCalendarSuccessParams) error {
+	_, err := q.db.ExecContext(ctx, recordFollowedCalendarSuccess,
+		arg.Etag,
+		arg.LastModified,
+		arg.LastFetchedAt,
+		arg.NextFetchAt,
+		arg.ID,
+	)
+	return err
+}
+
+const setCalendarEventsColor = `-- name: SetCalendarEventsColor :exec
+UPDATE calendar_events
+SET
+    color_index = $1
+WHERE
+    calendar_id = $2
+`
+
+type SetCalendarEventsColorParams struct {
+	ColorIndex int64
+	CalendarID int64
+}
+
+// A followed calendar's events take its color, so a recolor repaints them.
+func (q *Queries) SetCalendarEventsColor(ctx context.Context, arg SetCalendarEventsColorParams) error {
+	_, err := q.db.ExecContext(ctx, setCalendarEventsColor, arg.ColorIndex, arg.CalendarID)
+	return err
 }
 
 const updateCalendarEvent = `-- name: UpdateCalendarEvent :one
@@ -353,7 +684,7 @@ SET
     updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE
     id = $13
-RETURNING id, calendar_id, title, notes, location, starts_at, ends_at, all_day, time_zone, repeat, reminder_minutes, color_index, created_at, updated_at, created_by, repeat_until, excluded_starts
+RETURNING id, calendar_id, title, notes, location, starts_at, ends_at, all_day, time_zone, repeat, reminder_minutes, color_index, created_at, updated_at, created_by, repeat_until, excluded_starts, external_uid
 `
 
 type UpdateCalendarEventParams struct {
@@ -407,6 +738,45 @@ func (q *Queries) UpdateCalendarEvent(ctx context.Context, arg UpdateCalendarEve
 		&i.CreatedBy,
 		&i.RepeatUntil,
 		&i.ExcludedStarts,
+		&i.ExternalUid,
+	)
+	return i, err
+}
+
+const updateFollowedCalendar = `-- name: UpdateFollowedCalendar :one
+UPDATE calendars
+SET
+    name = $1,
+    color_index = $2
+WHERE
+    id = $3
+    AND url <> ''
+RETURNING id, name, is_default, created_at, url, added_by, color_index, etag, last_modified, last_fetched_at, next_fetch_at, last_error, consecutive_failures
+`
+
+type UpdateFollowedCalendarParams struct {
+	Name       string
+	ColorIndex int64
+	ID         int64
+}
+
+func (q *Queries) UpdateFollowedCalendar(ctx context.Context, arg UpdateFollowedCalendarParams) (Calendar, error) {
+	row := q.db.QueryRowContext(ctx, updateFollowedCalendar, arg.Name, arg.ColorIndex, arg.ID)
+	var i Calendar
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.IsDefault,
+		&i.CreatedAt,
+		&i.Url,
+		&i.AddedBy,
+		&i.ColorIndex,
+		&i.Etag,
+		&i.LastModified,
+		&i.LastFetchedAt,
+		&i.NextFetchAt,
+		&i.LastError,
+		&i.ConsecutiveFailures,
 	)
 	return i, err
 }

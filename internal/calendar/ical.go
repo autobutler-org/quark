@@ -133,12 +133,31 @@ func icalTime(name string, e Event, t time.Time) string {
 	}
 }
 
+// icalCalendar is a parsed iCalendar: its events, and the calendar-level
+// properties a followed calendar uses (#4882).
+type icalCalendar struct {
+	events []icalEvent
+	// name is X-WR-CALNAME, or empty.
+	name string
+	// refresh is how often the calendar asks to be read again
+	// (REFRESH-INTERVAL, RFC 7986, or X-PUBLISHED-TTL), or zero.
+	refresh time.Duration
+}
+
 // parseICal reads the VEVENTs of the iCalendar on r. Components nested in a
 // VEVENT, a VALARM say, and everything outside one but X-WR-TIMEZONE are
 // ignored.
 func parseICal(r io.Reader) ([]icalEvent, error) {
+	parsed, err := parseICalCalendar(r)
+	return parsed.events, err
+}
+
+// parseICalCalendar is parseICal plus the calendar's name and refresh
+// interval. It reads r line by line as it arrives.
+func parseICalCalendar(r io.Reader) (icalCalendar, error) {
 	var stack []string
 	var raws []map[string][]icalProperty
+	var parsed icalCalendar
 	calendarZone := ""
 	seen := false
 	handle := func(line string) {
@@ -158,6 +177,12 @@ func parseICal(r io.Reader) ([]icalEvent, error) {
 			raws[len(raws)-1][name] = append(raws[len(raws)-1][name], prop)
 		case len(stack) == 1 && name == "X-WR-TIMEZONE":
 			calendarZone = prop.value
+		case len(stack) == 1 && name == "X-WR-CALNAME":
+			parsed.name = icalUntext.Replace(prop.value)
+		case len(stack) == 1 && (name == "REFRESH-INTERVAL" || name == "X-PUBLISHED-TTL"):
+			if d, ok := parseICalDuration(prop.value); ok {
+				parsed.refresh = d
+			}
 		}
 	}
 
@@ -177,12 +202,12 @@ func parseICal(r io.Reader) ([]icalEvent, error) {
 			break
 		}
 		if err != nil {
-			return nil, fmt.Errorf("read iCalendar: %w", err)
+			return icalCalendar{}, fmt.Errorf("read iCalendar: %w", err)
 		}
 	}
 	handle(current.String())
 	if !seen {
-		return nil, ErrInvalidICal
+		return icalCalendar{}, ErrInvalidICal
 	}
 
 	if !isIANAZone(calendarZone) {
@@ -202,7 +227,8 @@ func parseICal(r io.Reader) ([]icalEvent, error) {
 			events[i].input.ExcludedStarts = append(events[i].input.ExcludedStarts, *e.recurrenceID)
 		}
 	}
-	return events, nil
+	parsed.events = events
+	return parsed, nil
 }
 
 // parseContentLine splits NAME;PARAM=VALUE...:VALUE, where a parameter value

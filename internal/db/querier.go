@@ -108,6 +108,9 @@ type Querier interface {
 	// CountFeedEntriesForUser counts an account's entries matching the same filters
 	// as ListFeedEntriesForUser.
 	CountFeedEntriesForUser(ctx context.Context, arg CountFeedEntriesForUserParams) (int64, error)
+	// Followed calendars (#4882). A followed calendar is a calendars row with a
+	// url; the household's own calendar has none.
+	CountFollowedCalendarsByUser(ctx context.Context, addedBy sql.NullInt64) (int64, error)
 	CountMusicTracks(ctx context.Context, arg CountMusicTracksParams) (int64, error)
 	// CountOtherAccounts counts the active and disabled accounts other than one.
 	// Pending requests are not accounts yet, so they do not count.
@@ -189,6 +192,7 @@ type Querier interface {
 	// is treated as FirstSync (#3718). A duplicate (user_id, url) is a unique
 	// violation.
 	CreateFeedScheduled(ctx context.Context, arg CreateFeedScheduledParams) (Feed, error)
+	CreateFollowedCalendar(ctx context.Context, arg CreateFollowedCalendarParams) (Calendar, error)
 	CreateGroup(ctx context.Context, name string) (Group, error)
 	CreateJob(ctx context.Context, arg CreateJobParams) (Job, error)
 	// CreatePendingUser records an account request from the sign-in page (#1908).
@@ -254,6 +258,8 @@ type Querier interface {
 	DeleteFeed(ctx context.Context, arg DeleteFeedParams) (int64, error)
 	DeleteFileContent(ctx context.Context, arg DeleteFileContentParams) error
 	DeleteFileContentBySerial(ctx context.Context, serial string) error
+	// Its events go with it (ON DELETE CASCADE).
+	DeleteFollowedCalendar(ctx context.Context, id int64) (int64, error)
 	// DeleteGroup drops a group; ON DELETE CASCADE drops its members and grants.
 	DeleteGroup(ctx context.Context, id int64) (int64, error)
 	// DeleteGroupPathAccess drops a group's row on exactly one path.
@@ -405,7 +411,9 @@ type Querier interface {
 	GetAlbumItem(ctx context.Context, arg GetAlbumItemParams) (PhotoAlbumItem, error)
 	GetAllDeviceNames(ctx context.Context) ([]GetAllDeviceNamesRow, error)
 	GetAllDeviceRoles(ctx context.Context) ([]GetAllDeviceRolesRow, error)
-	// Reads carry the owner's username, empty for an event with no owner (#2544).
+	// Reads carry the owner's username, empty for an event with no owner (#2544),
+	// and whether the event belongs to a followed calendar, which makes it
+	// read-only (#4882).
 	GetCalendarEvent(ctx context.Context, id int64) (GetCalendarEventRow, error)
 	// The account's calendar link key, for Sync (#4872). No row means the account
 	// never had a link; a row with a NULL selector is one whose old link stopped
@@ -450,6 +458,7 @@ type Querier interface {
 	// GetFeedEntryState returns the current per-account read/starred state for an
 	// owned entry, returning sql.ErrNoRows when the entry is missing or unowned.
 	GetFeedEntryState(ctx context.Context, arg GetFeedEntryStateParams) (GetFeedEntryStateRow, error)
+	GetFollowedCalendar(ctx context.Context, id int64) (GetFollowedCalendarRow, error)
 	GetGroup(ctx context.Context, id int64) (Group, error)
 	GetInstallID(ctx context.Context) (string, error)
 	GetJob(ctx context.Context, id int64) (Job, error)
@@ -577,7 +586,8 @@ type Querier interface {
 	// A one-off event is listed when it overlaps [range_start, range_end). A
 	// repeating event is listed when its series starts before range_end and has
 	// not ended before ended_before (#2535), since any of its occurrences may fall
-	// in the range; the app expands them. A series with no end never ends.
+	// in the range; the app expands them. A series with no end never ends. Every
+	// calendar is listed: the household's own and each followed one (#4882).
 	ListCalendarEventsInRange(ctx context.Context, arg ListCalendarEventsInRangeParams) ([]ListCalendarEventsInRangeRow, error)
 	// ListChatAttachmentIDsByChannel is every attachment in one channel, so
 	// deleting the channel can remove the files after the rows are gone.
@@ -687,6 +697,7 @@ type Querier interface {
 	// ListDueFeeds returns subscriptions that have never been scheduled or whose
 	// next_fetch_at is at or before now, oldest due first.
 	ListDueFeeds(ctx context.Context, now time.Time) ([]Feed, error)
+	ListDueFollowedCalendars(ctx context.Context, now sql.NullTime) ([]Calendar, error)
 	ListExactDuplicates(ctx context.Context) ([]ListExactDuplicatesRow, error)
 	// ListExpiredChatMessageIDs is up to max_rows live messages in a channel sent
 	// before cutoff, oldest first, for the auto-delete sweep (#4361). A tombstone
@@ -708,6 +719,7 @@ type Querier interface {
 	// only to that account.
 	// ListFeeds returns an account's subscriptions, filed folders first.
 	ListFeeds(ctx context.Context, userID int64) ([]Feed, error)
+	ListFollowedCalendars(ctx context.Context) ([]ListFollowedCalendarsRow, error)
 	// ListGroupMembers lists every membership with the member's username, for
 	// ListGroups to fold into its groups.
 	ListGroupMembers(ctx context.Context) ([]ListGroupMembersRow, error)
@@ -1024,6 +1036,8 @@ type Querier interface {
 	// dedupe_anomaly flag, and backfills empty publisher metadata after a 200 or
 	// 304 sync response.
 	RecordFeedSyncSuccess(ctx context.Context, arg RecordFeedSyncSuccessParams) (Feed, error)
+	RecordFollowedCalendarFailure(ctx context.Context, arg RecordFollowedCalendarFailureParams) error
+	RecordFollowedCalendarSuccess(ctx context.Context, arg RecordFollowedCalendarSuccessParams) error
 	// Play history (#3284): per-user counts and timestamps of played tracks.
 	RecordMusicPlay(ctx context.Context, arg RecordMusicPlayParams) error
 	// RegisterPhotoBackupDevice finds or makes the row for one of an account's
@@ -1086,6 +1100,8 @@ type Querier interface {
 	// ordinary one and is left alone, so no hand-picked album turns into a
 	// collection here.
 	SetAlbumRules(ctx context.Context, arg SetAlbumRulesParams) (PhotoAlbum, error)
+	// A followed calendar's events take its color, so a recolor repaints them.
+	SetCalendarEventsColor(ctx context.Context, arg SetCalendarEventsColorParams) error
 	// Makes or replaces the account's key; the old one stops at once.
 	SetCalendarLinkKey(ctx context.Context, arg SetCalendarLinkKeyParams) error
 	// SetChatBranchReadMarker moves an account's marker in a side conversation
@@ -1206,6 +1222,7 @@ type Querier interface {
 	// UpdateFeedNotificationBatch coalesces new entry/feed counts into an
 	// existing active notification batch (#3717).
 	UpdateFeedNotificationBatch(ctx context.Context, arg UpdateFeedNotificationBatchParams) (FeedNotificationBatch, error)
+	UpdateFollowedCalendar(ctx context.Context, arg UpdateFollowedCalendarParams) (Calendar, error)
 	// The status guard keeps a job finished or canceled since from being touched.
 	UpdateJobDetail(ctx context.Context, arg UpdateJobDetailParams) error
 	// The owner guard keeps an instance whose job was reclaimed from writing to a
