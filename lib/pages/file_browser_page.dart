@@ -2735,6 +2735,9 @@ class _FileBrowserPageState extends State<FileBrowserPage>
                               isInitialLoad: isInitialLoad,
                               isAdmin: AppSettings.instance.isAdmin.value,
                               extractingPaths: _treeExtractingPaths,
+                              deviceSerials: [
+                                for (final device in _allDevices) device.serial,
+                              ],
                               onToggleFolder: (folder) =>
                                   unawaited(_fileTree.toggleFolder(folder)),
                               onSelectFile: _fileTree.selectFile,

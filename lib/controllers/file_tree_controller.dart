@@ -113,13 +113,28 @@ class FileTreeController extends ChangeNotifier with SafeNotifier {
   bool get hasRootData => _rootLoaded || _childrenByPath.containsKey(_rootPath);
 
   /// Flattened tree rows in display order, respecting current sort and expansion.
-  List<FileTreeEntry> get entries {
+  ///
+  /// Built once per change and reused until the next [notifyListeners], so a
+  /// rebuild that changes nothing never re-sorts a folder of tens of
+  /// thousands of entries, and the list keeps its identity between changes.
+  List<FileTreeEntry> get entries => _entries ??= _buildEntries();
+
+  List<FileTreeEntry>? _entries;
+
+  List<FileTreeEntry> _buildEntries() {
     final rootItems = _childrenByPath[_rootPath];
     if (rootItems == null) return const [];
     final result = <FileTreeEntry>[];
     final visited = <String>{_rootPath};
     _appendEntries(_rootPath, rootItems, 0, visited, result);
-    return result;
+    return List.unmodifiable(result);
+  }
+
+  /// Every state change goes through here, so it is where [entries] goes stale.
+  @override
+  void notifyListeners() {
+    _entries = null;
+    super.notifyListeners();
   }
 
   /// Updates the active root, drive filter, and sort order.

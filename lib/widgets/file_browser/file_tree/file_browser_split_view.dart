@@ -25,6 +25,7 @@ class FileBrowserSplitView extends StatelessWidget {
     required this.onDispatchMenuAction,
     required this.onRetryRoot,
     required this.onOpenFullPage,
+    this.deviceSerials = const [],
     this.onVersionHistory,
     this.errorBuilder,
     this.onBrowseArchive,
@@ -61,6 +62,10 @@ class FileBrowserSplitView extends StatelessWidget {
 
   /// `FileNode.apiPath` values currently extracting.
   final Set<String> extractingPaths;
+
+  /// Serials of the Quark's drives in their listing order, so the tree colors
+  /// each drive the way the Files list does.
+  final List<String> deviceSerials;
 
   /// Called when a folder row is tapped.
   final ValueChanged<FileNode> onToggleFolder;
@@ -123,6 +128,7 @@ class FileBrowserSplitView extends StatelessWidget {
                 isInitialLoad: isInitialLoad,
                 isAdmin: isAdmin,
                 extractingPaths: extractingPaths,
+                deviceSerials: deviceSerials,
                 onToggleFolder: onToggleFolder,
                 onSelectFile: onSelectFile,
                 onDispatchMenuAction: onDispatchMenuAction,

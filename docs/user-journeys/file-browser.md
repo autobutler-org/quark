@@ -1371,3 +1371,25 @@ Quark holds dozens of automatic versions. The account can change the folder.
 
 - The view mode preference is stored locally per device; narrow viewports ignore `tree` at render time and fall back to list/grid.
 - Tree folder listings respect the active device filter and current sort order, and refresh on file mutations (upload, new folder, rename, move, delete) and real-time server events.
+
+### JN-FB-057: Walk the file tree from the keyboard and see which drive holds what
+
+**Preconditions:** User is logged in on a viewport at least 900 pixels wide with Files in **Tree** mode (JN-FB-056). The Quark has its internal drive and at least one USB drive attached, with files on each.
+
+**Steps:**
+
+1. Press Tab until the file tree takes focus.
+2. Press Down and Up, then Home and End.
+3. On a collapsed folder press Right, press Right again, then press Left twice.
+4. Press Enter on a file.
+5. Press Shift+F10 (or the context-menu key) on a row.
+6. Expand a folder that holds tens of thousands of files and scroll through it.
+
+**Expected result:**
+
+- The tree is one tab stop; a focus outline marks the row the keyboard is on, and Up, Down, Home and End move it, scrolling the row into view.
+- Right expands a collapsed folder (fetching its children on the drives in view), then steps into its first child; Left collapses an expanded folder, or steps out to the parent.
+- Enter or Space opens a file in the right pane, or toggles a folder.
+- Shift+F10 opens the same file menu as the row's menu button, so **Delete** moves the item to the trash of the drive it is on.
+- Each row shows one colored dot per drive it is on, in the same color as that drive's tag in the list and grid views; a Quark with a single drive shows no dots. A screen reader reads the row's name, whether it is expanded or selected, and "On" followed by the drive names.
+- A huge folder expands and scrolls smoothly: only the rows on screen are built.
