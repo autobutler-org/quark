@@ -192,6 +192,57 @@ void main() {
     expect(find.byKey(const ValueKey('album_menu_2')), findsOneWidget);
   });
 
+  testBothViewports('leads with To-Do: inbox glyph, count and a menu (#978)', (
+    tester,
+    size,
+  ) async {
+    final events = <String>[];
+    await pumpAt(
+      tester,
+      bounded(
+        sidebar(
+          albums: [
+            _albums[0],
+            const AlbumItem(
+              id: 9,
+              name: 'To-Do',
+              itemCount: 14,
+              isCollection: true,
+              isInbox: true,
+            ),
+            _albums[1],
+          ],
+          withSmartAlbums: true,
+          events: events,
+        ),
+      ),
+      size: size,
+    );
+    expect(tester.takeException(), isNull);
+    expect(find.byIcon(QuarkIcons.pending_actions_outlined), findsOneWidget);
+    final toDo = find.byKey(const ValueKey('album_tile_9'));
+    expect(
+      find.descendant(of: toDo, matching: find.text('14')),
+      findsOneWidget,
+    );
+    // Under Favorites, above the smart rows and the user's own albums.
+    final y = tester.getTopLeft(find.text('To-Do')).dy;
+    expect(tester.getTopLeft(find.text('Favorites')).dy, lessThan(y));
+    expect(
+      y,
+      lessThan(
+        tester
+            .getTopLeft(
+              find.byKey(const ValueKey('album_sidebar_recently_added')),
+            )
+            .dy,
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('album_menu_9')));
+    await tester.pump();
+    expect(events, ['menu:9']);
+  });
+
   testWidgets('leaves out the sort button without its callback', (
     tester,
   ) async {

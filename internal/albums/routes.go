@@ -47,7 +47,7 @@ func NewRouter(deps Deps) serverutil.Router {
 var routeOps = map[string]serverutil.OperationSpec{
 	"GET /albums": {
 		Summary:     "List all photo albums",
-		Description: "Returns the caller's own photo albums as a flat list, creating their Favorites album on first use. Admins see only their own albums too. Use ?tree=true to get a nested tree.",
+		Description: "Returns the caller's own photo albums as a flat list, creating their Favorites album on first use, and their To-Do collection (smartType todo, #978) once a photo has reached them by a phone backup or a Google Photos import. Admins see only their own albums too. Use ?tree=true to get a nested tree.",
 		Tags:        []string{"albums"},
 		Params: []serverutil.ParamSpec{
 			{Name: "tree", In: "query", Type: "boolean", Description: "Return as nested tree (default false)"},
@@ -92,7 +92,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"DELETE /albums/{id}": {
 		Summary:     "Delete a photo album",
-		Description: "Deletes one of the caller's albums and all its children (cascades). Does not delete photos from disk.",
+		Description: "Deletes one of the caller's albums and all its children (cascades). Does not delete photos from disk. Favorites and the To-Do collection answer 403.",
 		Tags:        []string{"albums"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Album ID"},
@@ -136,13 +136,13 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /albums/{id}/convert": {
 		Summary:     "Convert a collection into an ordinary album",
-		Description: "Makes one of the caller's rule-based collections (#3570) an ordinary album holding, as album items, the photos it holds now that the caller can open. Its rules and the photos taken out of it are dropped, and photos added later that the rules would have kept stay out. No file is copied or moved.",
+		Description: "Makes one of the caller's rule-based collections (#3570) an ordinary album holding, as album items, the photos it holds now that the caller can open. Its rules and the photos taken out of it are dropped, and photos added later that the rules would have kept stay out. No file is copied or moved. The To-Do collection (#978) answers 403.",
 		Tags:        []string{"albums"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Album ID"},
 		},
 		Response: AlbumJSON{},
-		Errors:   []int{400, 404, 500},
+		Errors:   []int{400, 403, 404, 500},
 	},
 	"DELETE /albums/{id}/exclusions": {
 		Summary:     "Put a photo back in a collection",
@@ -217,7 +217,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"PATCH /albums/{id}/move": {
 		Summary:     "Move a photo album to a new parent",
-		Description: "Changes the parent of one of the caller's albums. Pass null parentId to move to root. The new parent must be the caller's own and must not already hold an album with the same name ignoring case; the caller's root albums, their Favorites album included, are siblings of each other.",
+		Description: "Changes the parent of one of the caller's albums. Pass null parentId to move to root. The new parent must be the caller's own and must not already hold an album with the same name ignoring case; the caller's root albums, their Favorites album included, are siblings of each other. Favorites and the To-Do collection (#978) answer 403.",
 		Tags:        []string{"albums"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Album ID"},
@@ -230,7 +230,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"PATCH /albums/{id}/rename": {
 		Summary:     "Rename a photo album",
-		Description: "Updates the name of one of the caller's albums. The name cannot contain / and must be unique among the album's siblings ignoring case; changing only the case of the album's own name is allowed.",
+		Description: "Updates the name of one of the caller's albums. The name cannot contain / and must be unique among the album's siblings ignoring case; changing only the case of the album's own name is allowed. Favorites and the To-Do collection (#978) answer 403.",
 		Tags:        []string{"albums"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Album ID"},
@@ -610,11 +610,28 @@ func (r *router) loadCollection(c *gin.Context, id int64) (db.PhotoAlbum, *serve
 	return album, resp
 }
 
-// rejectSystemAlbum loads the caller's album and applies forbidSystemAlbum. A
-// missing album, or another account's, answers 404.
+// errToDoAlbum is why the To-Do collection refuses a rename, a move, a
+// delete or a conversion (#978): Quark keeps it, and only its rules and the
+// photos taken out of it are the account's.
+var errToDoAlbum = errors.New("the To-Do album cannot be renamed, moved, deleted or converted")
+
+// forbidToDo answers 403 for the To-Do collection and nil for any other.
+func forbidToDo(album db.PhotoAlbum) *serverutil.Response {
+	if !IsToDo(album) {
+		return nil
+	}
+	return serverutil.NewResponse().WithStatusCode(http.StatusForbidden).WithError(errToDoAlbum)
+}
+
+// rejectSystemAlbum loads the caller's album and applies forbidSystemAlbum,
+// and forbidToDo for the rename, move and delete that call it. A missing
+// album, or another account's, answers 404.
 func rejectSystemAlbum(ctx context.Context, q db.Querier, userID, id int64) *serverutil.Response {
 	album, resp := loadAlbum(ctx, q, userID, id)
 	if resp != nil {
+		return resp
+	}
+	if resp := forbidToDo(album); resp != nil {
 		return resp
 	}
 	return forbidSystemAlbum(album)

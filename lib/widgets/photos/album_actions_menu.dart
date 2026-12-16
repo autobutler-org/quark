@@ -7,13 +7,16 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// a right-click: rename, new sub-album, export, restore to this phone, keep
 /// on this device, delete. A rule-based collection (#3570) trades the sub-album
 /// and export entries for edit rules and convert to album. An ordinary album
-/// offers "Fill automatically", its auto-add rule (#3568).
+/// offers "Fill automatically", its auto-add rule (#3568). The To-Do
+/// collection (#978) cannot be renamed, deleted or converted, so it leaves
+/// those out and offers "How long photos stay" instead.
 /// It opens at the pointer, the way every item's menu does (#2267).
 ///
 /// The menu closes before an entry fires, so the next dialog opens over the
 /// page rather than over the menu.
 ///
-/// Key prefixes: `album_action_rename`, `album_action_new_sub_album`,
+/// Key prefixes: `album_action_rename`, `album_action_review_window`,
+/// `album_action_new_sub_album`,
 /// `album_action_edit_rules`, `album_action_convert`, `album_action_auto_add`, `album_action_export`, `album_action_restore_to_phone`,
 /// `album_action_keep_on_phone` and
 /// `album_action_delete` on the entries.
@@ -21,8 +24,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 class AlbumActionsMenu {
   /// Creates the menu.
   const AlbumActionsMenu({
-    required this.onRename,
-    required this.onDelete,
+    this.onRename,
+    this.onDelete,
+    this.onReviewWindow,
     this.onCreateSubAlbum,
     this.onEditRules,
     this.onConvert,
@@ -33,8 +37,12 @@ class AlbumActionsMenu {
     this.isKeptOnPhone = false,
   });
 
-  /// Renames the album.
-  final VoidCallback onRename;
+  /// Renames the album. Null leaves the entry out, as for To-Do.
+  final VoidCallback? onRename;
+
+  /// Chooses how long photos stay in To-Do (#978). Null leaves the entry
+  /// out.
+  final VoidCallback? onReviewWindow;
 
   /// Creates an album under this one. Null leaves the entry out, as for a
   /// collection, which holds no albums.
@@ -50,8 +58,8 @@ class AlbumActionsMenu {
   /// entry out.
   final VoidCallback? onAutoAdd;
 
-  /// Deletes the album.
-  final VoidCallback onDelete;
+  /// Deletes the album. Null leaves the entry out, as for To-Do.
+  final VoidCallback? onDelete;
 
   /// Exports the album as copied files (#3501). Null leaves Export out.
   final VoidCallback? onExport;
@@ -70,6 +78,9 @@ class AlbumActionsMenu {
 
   /// Opens the menu at [globalPosition].
   Future<void> showAt(BuildContext context, Offset globalPosition) {
+    final onRename = this.onRename;
+    final onReviewWindow = this.onReviewWindow;
+    final onDelete = this.onDelete;
     final onCreateSubAlbum = this.onCreateSubAlbum;
     final onEditRules = this.onEditRules;
     final onConvert = this.onConvert;
@@ -81,12 +92,20 @@ class AlbumActionsMenu {
       context,
       position: globalPosition,
       entries: [
-        QuarkMenuEntry(
-          key: const ValueKey('album_action_rename'),
-          label: 'Rename',
-          icon: QuarkIcons.edit_outlined,
-          onSelected: onRename,
-        ),
+        if (onRename != null)
+          QuarkMenuEntry(
+            key: const ValueKey('album_action_rename'),
+            label: 'Rename',
+            icon: QuarkIcons.edit_outlined,
+            onSelected: onRename,
+          ),
+        if (onReviewWindow != null)
+          QuarkMenuEntry(
+            key: const ValueKey('album_action_review_window'),
+            label: 'How long photos stay…',
+            icon: QuarkIcons.pending_actions_outlined,
+            onSelected: onReviewWindow,
+          ),
         if (onCreateSubAlbum != null)
           QuarkMenuEntry(
             key: const ValueKey('album_action_new_sub_album'),
@@ -140,13 +159,14 @@ class AlbumActionsMenu {
                 : QuarkIcons.smartphone,
             onSelected: onKeepOnPhone,
           ),
-        QuarkMenuEntry(
-          key: const ValueKey('album_action_delete'),
-          label: 'Delete',
-          icon: QuarkIcons.delete_outline,
-          destructive: true,
-          onSelected: onDelete,
-        ),
+        if (onDelete != null)
+          QuarkMenuEntry(
+            key: const ValueKey('album_action_delete'),
+            label: 'Delete',
+            icon: QuarkIcons.delete_outline,
+            destructive: true,
+            onSelected: onDelete,
+          ),
       ],
     );
   }

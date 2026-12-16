@@ -120,4 +120,46 @@ void main() {
     expect(kept.tags, [2]);
     expect(kept.dimensions!.minWidth, 10);
   });
+
+  test('the arrival window round-trips, 0 for no limit (#978)', () {
+    final month = CollectionRules.fromJson({
+      'imported': {'days': 30},
+    });
+    expect(month.reviewDays, 30);
+    expect(month.toJson(), {
+      'imported': {'days': 30},
+    });
+    expect(month.toValue().reviewDays, 30);
+    expect(month.toValue().withReviewDays(7).toRules().toJson(), {
+      'imported': {'days': 7},
+    });
+
+    final forever = CollectionRules.fromJson({'imported': <String, dynamic>{}});
+    expect(forever.reviewDays, 0);
+    expect(forever.toJson(), {'imported': <String, dynamic>{}});
+    expect(const CollectionRules().toJson().containsKey('imported'), isFalse);
+    expect(
+      const CollectionRules(
+        reviewDays: 30,
+        tags: [1],
+      ).keepingTags(const []).reviewDays,
+      30,
+    );
+  });
+
+  test('only the todo smart type is To-Do (#978)', () {
+    PhotoAlbum album(String? smartType) => PhotoAlbum(
+      id: 1,
+      name: 'x',
+      smartType: smartType,
+      rules: const CollectionRules(reviewDays: 30),
+      createdAt: DateTime(2024),
+      updatedAt: DateTime(2024),
+      itemCount: 0,
+    );
+    expect(album('todo').isToDo, isTrue);
+    expect(album('todo').toAlbumItem().isInbox, isTrue);
+    expect(album('screenshots').isToDo, isFalse);
+    expect(album('todo').isSystemAlbum, isFalse);
+  });
 }

@@ -122,7 +122,7 @@ func dbRelPath(p string) string {
 	return strings.TrimPrefix(path.Clean("/"+filepath.ToSlash(p)), "/")
 }
 
-// movePhotoRows points favorites, backup records, album items, collection
+// movePhotoRows points favorites, backup and import records, album items, collection
 // exclusions, tags, rotations, captions and key photos at a moved file, or at
 // everything under a moved folder. A row whose destination already exists is
 // left behind by the update and dropped afterwards: the file it named is gone.
@@ -147,6 +147,15 @@ func movePhotoRows(ctx context.Context, q db.Querier, oldSerial, oldPath, newSer
 		return err
 	}
 	if err := q.DeletePhotoBackupUploadsUnder(ctx, db.DeletePhotoBackupUploadsUnderParams{DeviceSerial: oldSerial, RelPath: oldPath}); err != nil {
+		return err
+	}
+	if err := q.MovePhotoImports(ctx, db.MovePhotoImportsParams{
+		OldDeviceSerial: oldSerial, OldRelPath: oldPath,
+		NewDeviceSerial: newSerial, NewRelPath: newPath,
+	}); err != nil {
+		return err
+	}
+	if err := q.DeletePhotoImportsUnder(ctx, db.DeletePhotoImportsUnderParams{DeviceSerial: oldSerial, RelPath: oldPath}); err != nil {
 		return err
 	}
 	if err := q.MoveAlbumItems(ctx, db.MoveAlbumItemsParams{

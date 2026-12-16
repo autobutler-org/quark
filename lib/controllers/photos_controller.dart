@@ -1412,20 +1412,18 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// How the user's albums are ordered in [albums].
   AlbumSort get albumSort => _albumSort;
 
-  /// The album tree in display order: system albums first, favorites leading
-  /// them, then the user's in [albumSort] order, sub-albums included.
+  /// The album tree in display order: system albums and To-Do first,
+  /// favorites leading them and To-Do after it (#978), then the user's in
+  /// [albumSort] order, sub-albums included.
   List<AlbumItem> get albums {
     final order = albumOrder(_albumSort);
-    final system = _albums.where((a) => a.isSystemAlbum).toList()
-      ..sort((a, b) {
-        if (a.isFavorites) return -1;
-        if (b.isFavorites) return 1;
-        return 0;
-      });
+    bool leads(PhotoAlbum a) => a.isSystemAlbum || a.isToDo;
+    int rank(PhotoAlbum a) => a.isFavorites ? 0 : (a.isToDo ? 1 : 2);
+    final system = _albums.where(leads).toList()
+      ..sort((a, b) => rank(a) - rank(b));
     return [
       for (final album in system) album.toAlbumItem(),
-      for (final album
-          in _albums.where((a) => !a.isSystemAlbum).toList()..sort(order))
+      for (final album in _albums.where((a) => !leads(a)).toList()..sort(order))
         album.toAlbumItem(childOrder: order),
     ];
   }

@@ -1,9 +1,10 @@
 import 'package:quark/models/photo_folders.dart';
 
 /// The rules of a rule-based collection (#3570), as `/api/v0/albums` sends
-/// and takes them: plain rules over a file's name, type, place, dates, size
-/// and the account's own tags,
-/// combined so a photo passes every rule set, or any one when [matchAny].
+/// and takes them: plain rules over a file's name, type, place, dates, size,
+/// the account's own tags, and how long ago a photo arrived on its own (the
+/// To-Do collection, #978), combined so a photo passes every rule set, or any
+/// one when [matchAny].
 class CollectionRules {
   /// Creates the rules.
   const CollectionRules({
@@ -16,6 +17,7 @@ class CollectionRules {
     this.namePatterns = const [],
     this.tags = const [],
     this.dimensions,
+    this.reviewDays,
   });
 
   /// Reads the rules as the Quark sends them.
@@ -29,6 +31,7 @@ class CollectionRules {
     final tags = json['tags'];
     final dimensions = json['dimensions'];
     final folders = json['folders'];
+    final imported = json['imported'];
     return CollectionRules(
       matchAny: json['match'] == 'any',
       dates: dates is Map<String, dynamic>
@@ -50,6 +53,12 @@ class CollectionRules {
       ],
       dimensions: dimensions is Map<String, dynamic>
           ? CollectionDimensionsRule.fromJson(dimensions)
+          : null,
+      reviewDays: imported is Map<String, dynamic>
+          ? switch (imported['days']) {
+              final num days when days > 0 => days.toInt(),
+              _ => 0,
+            }
           : null,
     );
   }
@@ -83,6 +92,11 @@ class CollectionRules {
   /// rule.
   final CollectionDimensionsRule? dimensions;
 
+  /// How many days a photo that arrived on its own, by a phone backing up or
+  /// a Google Photos import, stays matched after it arrived (#978): `0` for
+  /// no limit, or null for no such rule. The To-Do collection is this rule.
+  final int? reviewDays;
+
   /// These rules keeping only the tag ids among [ids], for when a tag they
   /// asked for has been deleted. Unchanged when every one is still there.
   CollectionRules keepingTags(Iterable<int> ids) {
@@ -101,6 +115,7 @@ class CollectionRules {
           if (kept.contains(id)) id,
       ],
       dimensions: dimensions,
+      reviewDays: reviewDays,
     );
   }
 
@@ -115,6 +130,7 @@ class CollectionRules {
     if (namePatterns.isNotEmpty) 'namePatterns': namePatterns,
     if (tags.isNotEmpty) 'tags': tags,
     if (dimensions case final dimensions?) 'dimensions': dimensions.toJson(),
+    if (reviewDays case final days?) 'imported': {if (days > 0) 'days': days},
   };
 }
 

@@ -16,6 +16,7 @@ class AlbumItem {
     this.isSystem = false,
     this.isFavorites = false,
     this.isCollection = false,
+    this.isInbox = false,
     this.coverId,
     this.children = const [],
   });
@@ -42,6 +43,11 @@ class AlbumItem {
   /// Whether this is a rule-based collection, whose rules choose its photos:
   /// it gets its own glyph, keeps its menu, and takes no photos by hand.
   final bool isCollection;
+
+  /// Whether this is the To-Do collection, the photos that arrived on their
+  /// own and are waiting to be looked at: it leads the list beside the
+  /// system albums with an inbox glyph, and keeps a menu of its own.
+  final bool isInbox;
 
   /// The photo the album shows as its cover, as the caller identifies it,
   /// or null for none: the widget draws the album's glyph instead. A widget
@@ -86,6 +92,7 @@ class AlbumItem {
           other.isSystem == isSystem &&
           other.isFavorites == isFavorites &&
           other.isCollection == isCollection &&
+          other.isInbox == isInbox &&
           other.coverId == coverId &&
           listEquals(other.children, children);
 
@@ -98,6 +105,7 @@ class AlbumItem {
     isSystem,
     isFavorites,
     isCollection,
+    isInbox,
     coverId,
     Object.hashAll(children),
   );

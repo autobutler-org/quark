@@ -96,6 +96,9 @@ func (r *router) convertAlbum(c *gin.Context) *serverutil.Response {
 	}
 
 	album, resp := r.loadCollection(c, id)
+	if resp == nil {
+		resp = forbidToDo(album)
+	}
 	if resp != nil {
 		return resp
 	}
@@ -386,6 +389,11 @@ func (r *router) listAlbums(c *gin.Context) *serverutil.Response {
 	// Each account's Favorites album is created the first time it lists its
 	// albums. A failure only leaves it out of this listing.
 	if _, err := favorites.EnsureFavoritesAlbum(c.Request.Context(), r.deps.Database.Queries, access.Principal().UserID); err != nil {
+		_ = c.Error(err)
+	}
+	// The To-Do collection (#978) is made the first time the account lists its
+	// albums after a photo reached it by an automatic import.
+	if err := r.ensureToDo(c.Request.Context(), access.Principal().UserID); err != nil {
 		_ = c.Error(err)
 	}
 	albums, err := r.deps.Database.Queries.ListAlbums(context.Background(), access.Principal().UserID)
@@ -684,4 +692,15 @@ func (r *router) setAlbumRules(c *gin.Context) *serverutil.Response {
 		return resp
 	}
 	return serverutil.Ok().WithData(toAlbumJSON(result.Album, r.countItems(c, access, view, result.Album)))
+}
+
+// ensureToDo makes the account's To-Do collection once a photo has reached
+// it by an automatic import (#978), and leaves an account without one alone.
+func (r *router) ensureToDo(ctx context.Context, userID int64) error {
+	imported, err := r.deps.Database.Queries.HasPhotoImports(ctx, userID)
+	if err != nil || !imported {
+		return err
+	}
+	_, err = EnsureToDo(ctx, r.deps.Database.Queries, userID)
+	return err
 }

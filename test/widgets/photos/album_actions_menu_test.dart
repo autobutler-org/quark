@@ -296,4 +296,37 @@ void main() {
       expect(events, ['restore']);
     });
   });
+
+  testWidgets('To-Do offers how long photos stay, and no rename, delete or '
+      'convert (#978)', (tester) async {
+    final events = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => AlbumActionsMenu(
+                onReviewWindow: () => events.add('review'),
+                onEditRules: () {},
+              ).showAt(context, Offset.zero),
+              child: const Text('menu'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('menu'));
+    await tester.pumpAndSettle();
+    for (final key in [
+      'album_action_rename',
+      'album_action_delete',
+      'album_action_convert',
+    ]) {
+      expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
+    }
+    expect(find.text('How long photos stay…'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('album_action_review_window')));
+    await tester.pumpAndSettle();
+    expect(events, ['review']);
+  });
 }

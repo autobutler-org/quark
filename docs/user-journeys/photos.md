@@ -3089,3 +3089,38 @@ an album, so there is a next song in the queue.
 - The phone hears the command over its live connection to the Quark, so the Quark app has to be open and playing.
   A phone of the same account playing a different song ignores it.
 - Nothing on the buttons moves, so reduced motion changes nothing here.
+
+---
+
+### JN-PH-085: Look through new photos in To-Do
+
+**Preconditions:** JN-PH-001, logged in (JN-AUTH-002), with Quark on your phone set to back up its photos
+(JN-PH-032), or a Google Photos export ready to import.
+
+**Steps:**
+
+1. Let the phone back up a few new photos, or import the Google Photos export.
+2. In Photos, look at the top of **Albums**.
+3. Open **To-Do**, then open one photo's menu and remove it from the album.
+4. Open the **To-Do** menu and choose **How long photos stay…**, then choose **2 weeks** and **Save**.
+5. Upload a photo by hand from **Upload**.
+
+**Expected result:**
+
+- After step 2 **To-Do** sits right under **Favorites** with an inbox glyph and the number of photos waiting in it.
+  It holds the photos that arrived on their own, and only yours: another person's backed-up photos never show in
+  your To-Do.
+- In step 3 the photo leaves To-Do and stays in All photos and in Files.
+- The **To-Do** menu has no **Rename**, **Delete** or **Convert to album**. Step 4 offers 1 week, 2 weeks, 1 month,
+  2 months, 3 months and **Until I remove them**, with 1 month chosen at first.
+- A photo leaves To-Do on its own once it has been there longer than that. Nothing is deleted: it stays in All
+  photos and in Files.
+- The photo uploaded by hand in step 5 does not appear in To-Do.
+
+**Notes:**
+
+- Quark makes To-Do the first time photos arrive on their own; until then there is none. A photo that was already on
+  the Quark before To-Do existed never lands in it.
+- If you already have an album called To-Do, yours keeps its name and the new one is called **To-Do (2)**.
+- **Edit rules** on To-Do shows the same choice under **Arrived on their own**, and any collection can use that rule
+  (JN-PH-048).

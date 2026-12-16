@@ -3318,6 +3318,39 @@ void main() {
       expect(controller.albumById(1)?.name, 'Trips');
     });
 
+    test(
+      'puts To-Do right after Favorites, marked as the inbox (#978)',
+      () async {
+        final quark = _FakeQuark()
+          ..albums = [
+            _album(1, 'Trips'),
+            PhotoAlbum(
+              id: 4,
+              name: 'To-Do',
+              smartType: 'todo',
+              rules: const CollectionRules(reviewDays: 30),
+              createdAt: DateTime(2024),
+              updatedAt: DateTime(2024),
+              itemCount: 14,
+            ),
+            _album(3, 'Favorites', smartType: 'favorites'),
+          ];
+        final controller = quark.controller();
+
+        await controller.loadAlbums();
+
+        expect(controller.albums.map((a) => a.name), [
+          'Favorites',
+          'To-Do',
+          'Trips',
+        ]);
+        final toDo = controller.albums[1];
+        expect(toDo.isInbox, isTrue);
+        expect(toDo.isSystem, isFalse);
+        expect(toDo.itemCount, 14);
+      },
+    );
+
     group('sort (#2510)', () {
       PhotoAlbum dated(
         int id,

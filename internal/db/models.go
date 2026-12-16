@@ -474,6 +474,14 @@ type PhotoHash struct {
 	Height           sql.NullInt64
 }
 
+type PhotoImport struct {
+	ID           int64
+	UserID       int64
+	DeviceSerial string
+	RelPath      string
+	ImportedAt   time.Time
+}
+
 type PhotoKeyFrame struct {
 	ID           int64
 	UserID       int64

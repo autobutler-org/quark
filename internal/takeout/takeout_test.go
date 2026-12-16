@@ -296,6 +296,22 @@ func TestImportKeepsDatesAndAlbums(t *testing.T) {
 		t.Errorf("albums %v, want %v", albums, wantAlbums)
 	}
 
+	// Every photo and video stored lands in the account's To-Do (#978); the
+	// summary is not one.
+	imports, err := f.queries.ListPhotoImportsSince(ctx, db.ListPhotoImportsSinceParams{UserID: f.owner})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var imported []string
+	for _, row := range imports {
+		imported = append(imported, row.RelPath)
+	}
+	slices.Sort(imported)
+	wantImported := []string{"Google Photos/Photos from 2019/rome.jpg", "Google Photos/Photos from 2020/beach.jpg", "Google Photos/Trip/clip.mp4"}
+	if !slices.Equal(imported, wantImported) {
+		t.Errorf("recorded as imported %v, want %v", imported, wantImported)
+	}
+
 	// The sidecar's date is the photo's and the video's modification time.
 	for rel, want := range map[string]time.Time{
 		"Photos from 2019/rome.jpg": editedDate,

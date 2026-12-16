@@ -242,3 +242,33 @@ func TestBackupDevices_RejectsABadRequest(t *testing.T) {
 		t.Errorf("devices after only bad requests = %+v, want none", got)
 	}
 }
+
+// A photo a phone copies for the first time is recorded as imported for the
+// account, which puts it in their To-Do (#978). One the record already held
+// before, as for a photo copied before To-Do existed, is not.
+func TestBackupDevices_RecordsFirstCopiesAsImported(t *testing.T) {
+	h := newPhotoHarness(t)
+	h.asUser(t, "shared")
+	h.recordUploads(t, "shared/a.jpg")
+	devices, err := h.database.Queries.ListPhotoBackupDevices(context.Background(), h.userID)
+	if err != nil || len(devices) != 1 {
+		t.Fatalf("devices = %v, %v, want one", devices, err)
+	}
+	// Recorded straight into the backup table, as an upgrade finds it.
+	if _, err := h.database.Queries.AddPhotoBackupUpload(context.Background(), db.AddPhotoBackupUploadParams{
+		BackupDeviceID: devices[0].ID, RelPath: "shared/sub/b.jpg",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.recordUploads(t, "shared/a.jpg", "shared/sub/b.jpg"); got != 2 {
+		t.Fatalf("recorded = %d, want 2", got)
+	}
+
+	rows, err := h.database.Queries.ListPhotoImportsSince(context.Background(), db.ListPhotoImportsSinceParams{UserID: h.userID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].RelPath != "shared/a.jpg" {
+		t.Errorf("imports = %+v, want only shared/a.jpg", rows)
+	}
+}

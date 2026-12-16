@@ -141,6 +141,7 @@ erDiagram
     photo_hashes { string device_serial  string rel_path  string dhash  string content_hash }
     photo_backup_devices { int id  int user_id  string client_id  string platform  datetime last_upload_at }
     photo_backup_uploads { int backup_device_id  string device_serial  string rel_path }
+    photo_imports { int user_id  string device_serial  string rel_path  datetime imported_at }
     file_content { string serial  string rel_path  string extracted }
     music_tracks { string serial  string rel_path  string title  string album_key }
     file_index { string serial  string dir  string name  bool is_dir  int size  int mod_time }
@@ -191,6 +192,7 @@ join. `path_access.level` is `read`, `write` or `owner`, and each row names exac
 | `073_album_cover_and_order` | `cover_item_id` on `photo_albums`, `sort_position` on `photo_album_items`: an album's cover and custom order (#4194) |
 | `075_photo_edit_dates` | `taken_at`, `taken_offset_minutes` on `photo_edits`: a photo's corrected capture date and time zone (#4174) |
 | `076_photo_key_frames` | `photo_key_frames`: a Live Photo's chosen key photo, shared or one account's own (#4159) |
+| `087_photo_imports`    | `photo_imports`: the photos that reached an account by a phone backup or a Google Photos import, and when (#978) |
 
 `music_tracks` (#2982) is a cache built from audio files, not a record: every column is derived, and a rescan
 rebuilds it. `music_tracks_fts` is its FTS5 mirror and exists only on SQLite, like `file_content_fts`, whose
@@ -259,6 +261,12 @@ library holds. `photo_backup_uploads` has one row per photo a device copied, key
 delete drops the row and a move carries it, as for a favorite, so counting the rows counts photos on the Quark and
 not uploads once made. The newest capture date comes from joining them to `photo_hashes.taken_at`. Neither table
 is a cache: nothing on disk says which device a photo came from.
+
+`photo_imports` (#978) is one row per photo that reached an account on its own, by a phone copying it for the first
+time or by a Google Photos import storing it, with when it arrived. A delete drops it and a move carries it, as
+for a backup record. It feeds the account's To-Do collection: a collection whose `imported` rule keeps the photos
+that arrived inside its review window, so a photo leaves To-Do by the clock with nothing deleted or rewritten. A
+photo uploaded by hand, or already on the Quark when the table was made, has no row.
 
 Migrations are numbered, gap-free and paired; `make check/migrations` fails a PR whose number is at or below
 `main`'s highest, because golang-migrate would silently skip it on upgraded devices. It also fails a migration

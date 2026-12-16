@@ -4709,6 +4709,7 @@ final List<GalleryEntry> registry = [
                   ),
                 ],
                 favoritesOnly: true,
+                reviewDays: 30,
               ),
               error: 'A collection needs at least one rule.',
               log: log,
@@ -4717,6 +4718,44 @@ final List<GalleryEntry> registry = [
         ),
       ],
     ),
+  ),
+  GalleryEntry(
+    name: 'ReviewWindowPicker',
+    group: 'Albums',
+    build: (context, log) {
+      int? toDo = 30;
+      int? rule;
+      return StatefulBuilder(
+        builder: (context, setState) => SizedBox(
+          width: 420,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('To-Do: how long photos stay'),
+              const SizedBox(height: 8),
+              ReviewWindowPicker(
+                days: toDo,
+                onChanged: (days) {
+                  log('ReviewWindowPicker.onChanged($days)');
+                  setState(() => toDo = days);
+                },
+              ),
+              const SizedBox(height: 24),
+              const Text('In a collection\'s rules, with "Not used"'),
+              const SizedBox(height: 8),
+              ReviewWindowPicker(
+                days: rule,
+                allowOff: true,
+                onChanged: (days) {
+                  log('ReviewWindowPicker.onChanged($days)');
+                  setState(() => rule = days);
+                },
+              ),
+            ],
+          ),
+        ),
+      );
+    },
   ),
   GalleryEntry(
     name: 'CollectionExclusionList',
@@ -8514,8 +8553,8 @@ const List<PhotoCategoryEntry> _galleryCategories = [
   ),
 ];
 
-/// The fake album tree the album entries share: a system album, then a user
-/// album with sub-albums.
+/// The fake album tree the album entries share: system albums and To-Do,
+/// then a collection and a user album with sub-albums.
 const List<AlbumItem> _galleryAlbumList = [
   AlbumItem(
     id: 1,
@@ -8525,6 +8564,13 @@ const List<AlbumItem> _galleryAlbumList = [
     isFavorites: true,
   ),
   AlbumItem(id: 2, name: 'Recently added', itemCount: 30, isSystem: true),
+  AlbumItem(
+    id: 7,
+    name: 'To-Do',
+    itemCount: 14,
+    isCollection: true,
+    isInbox: true,
+  ),
   AlbumItem(id: 6, name: 'Screenshots', itemCount: 57, isCollection: true),
   AlbumItem(
     id: 3,
