@@ -9,13 +9,14 @@ import 'reminder_choice_chip.dart';
 /// The reminder choices as a row of chips, with a line beneath saying where a
 /// reminder shows up.
 ///
-/// A timed event offers Off, At start, and 5, 15, 30 and 60 minutes before.
+/// A timed event offers None, At start, 15 min, 1 hour, 1 day and 1 week.
 /// An all-day event counts back from its midnight, so it offers the day itself
 /// or the day before, at 9 AM until a time is picked. Once it has a reminder,
 /// a time button beneath the chips reports [onPickTime], and both chips move
 /// to the time chosen. A saved value that is not one of these (set elsewhere)
-/// is kept as a chip of its own, so opening the editor never quietly changes
-/// it.
+/// (5 or 30 minutes, 2 days, or whatever an import brought in) is kept as a
+/// selected chip of its own, in words, so opening the editor never quietly
+/// changes it.
 ///
 /// Key prefixes: `event_remind_off`, `event_remind_<minutes>` on each
 /// choice, for example `event_remind_15` and `event_remind_900`, and
@@ -44,7 +45,7 @@ class ReminderPicker extends StatelessWidget {
   final VoidCallback? onPickTime;
 
   /// The minutes a timed event offers.
-  static const List<int> timedChoices = [0, 5, 15, 30, 60];
+  static const List<int> timedChoices = [0, 15, 60, 1440, 10080];
 
   /// The minutes an all-day event offers at [minuteOfDay]: that time on the
   /// day, and the day before.
@@ -68,8 +69,7 @@ class ReminderPicker extends StatelessWidget {
 
     String label(int minutes) {
       if (!allDay) {
-        if (minutes == 0) return 'At start';
-        return minutes == 60 ? '1 hour' : '$minutes min';
+        return CalendarLabels.reminderChoice(minutes);
       }
       return CalendarLabels.reminder(
         minutes,
@@ -88,7 +88,7 @@ class ReminderPicker extends StatelessWidget {
           children: [
             ReminderChoiceChip(
               minutes: null,
-              label: 'Off',
+              label: 'None',
               selected: current == null,
               onSelected: onChanged,
             ),
@@ -98,13 +98,7 @@ class ReminderPicker extends StatelessWidget {
             ])
               ReminderChoiceChip(
                 minutes: minutes,
-                label: choices.contains(minutes)
-                    ? label(minutes)
-                    : CalendarLabels.reminder(
-                        minutes,
-                        allDay: allDay,
-                        use24Hour: use24Hour,
-                      ),
+                label: label(minutes),
                 selected: current == minutes,
                 onSelected: onChanged,
               ),

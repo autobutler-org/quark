@@ -153,7 +153,7 @@ directly.
 
 **Steps:**
 
-1. Under **Remind me**, choose **15 min**.
+1. Under **Remind me**, choose **15 min**. A timed event offers None, At start, 15 min, 1 hour, 1 day and 1 week; a value saved earlier (30 min, 2 days) still shows as a selected chip.
 2. Save, then wait until 15 minutes before the event.
 
 **Expected result:**

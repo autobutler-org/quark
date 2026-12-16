@@ -140,13 +140,44 @@ void main() {
     expect(h.changed!.reminderMinutes, isNull);
   });
 
-  testWidgets('keeps a saved reminder it does not offer', (tester) async {
-    await pumpAt(
-      tester,
-      _Harness().editor(draft: _draft.copyWith(reminderMinutes: 1440)),
-    );
-    expect(find.byKey(const ValueKey('event_remind_1440')), findsOneWidget);
-    expect(find.text('1 day before'), findsOneWidget);
+  testBothViewports('a timed event offers six reminder choices', (
+    tester,
+    size,
+  ) async {
+    await pumpAt(tester, _Harness().editor(), size: size);
+    for (final key in ['off', '0', '15', '60', '1440', '10080']) {
+      expect(find.byKey(ValueKey('event_remind_$key')), findsOneWidget);
+    }
+    for (final label in [
+      'None',
+      'At start',
+      '15 min',
+      '1 hour',
+      '1 day',
+      '1 week',
+    ]) {
+      expect(find.text(label), findsOneWidget);
+    }
+    expect(find.byKey(const ValueKey('event_remind_5')), findsNothing);
+    expect(find.byKey(const ValueKey('event_remind_30')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testBothViewports('keeps a saved reminder it does not offer', (
+    tester,
+    size,
+  ) async {
+    for (final (minutes, label) in [(30, '30 min'), (2880, '2 days')]) {
+      final h = _Harness();
+      await pumpAt(
+        tester,
+        h.editor(draft: _draft.copyWith(reminderMinutes: minutes)),
+        size: size,
+      );
+      expect(find.byKey(ValueKey('event_remind_$minutes')), findsOneWidget);
+      expect(find.text(label), findsOneWidget);
+      expect(h.changed, isNull);
+    }
   });
 
   // #2522: an all-day reminder's time of day is picked per event.

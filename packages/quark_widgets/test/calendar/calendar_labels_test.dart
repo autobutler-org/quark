@@ -97,6 +97,11 @@ void main() {
     expect(CalendarLabels.reminder(60), '1 hour before');
     expect(CalendarLabels.reminder(120), '2 hours before');
     expect(CalendarLabels.reminder(1440), '1 day before');
+    expect(CalendarLabels.reminder(2880), '2 days before');
+    expect(CalendarLabels.reminder(10080), '1 week before');
+    expect(CalendarLabels.reminderChoice(30), '30 min');
+    expect(CalendarLabels.reminderChoice(2880), '2 days');
+    expect(CalendarLabels.reminderChoice(10080), '1 week');
   });
 
   test('all-day reminders fall at a clock time on a date', () {
