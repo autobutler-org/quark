@@ -4,6 +4,7 @@ package notifications
 import (
 	"context"
 	"fmt"
+	"github.com/autobutler-org/quark/internal/calendar"
 	"github.com/autobutler-org/quark/internal/camera"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/backup"
@@ -30,6 +31,8 @@ const (
 	// TypeFeedNewEntries means one or more opted-in feeds received new
 	// entries during a sync run.
 	TypeFeedNewEntries = usersettingsutil.NotificationTypeFeedNewEntries
+	// TypeCalendarReminder is one calendar event's reminder, due now (#4843).
+	TypeCalendarReminder = usersettingsutil.NotificationTypeCalendarReminder
 )
 
 // BackupStaleAfter is how old the last snapshot backup gets before it is
@@ -43,6 +46,11 @@ const BackupLink = "/admin/storage"
 
 // FeedsLink is the app route a feed notification opens.
 const FeedsLink = "/feeds"
+
+// CalendarLink is the app route a calendar reminder opens, followed by
+// ?date= and the occurrence's date, so the calendar opens on that day in the
+// view the account chose.
+const CalendarLink = "/calendar"
 
 // Types returns every notification type.
 func Types() []Type {
@@ -75,6 +83,14 @@ type Notification struct {
 	FeedID     int64  `json:"feedId,omitempty"`
 	FeedName   string `json:"feedName,omitempty"`
 	Digest     bool   `json:"digest,omitempty"`
+	// EventID, EventTitle, StartsAt and AllDay are set for
+	// TypeCalendarReminder: the event, and when its due occurrence starts.
+	// An all-day occurrence's StartsAt is midnight UTC on its first date, as
+	// the calendar API stores an all-day date.
+	EventID    int64      `json:"eventId,omitempty"`
+	EventTitle string     `json:"eventTitle,omitempty"`
+	StartsAt   *time.Time `json:"startsAt,omitempty"`
+	AllDay     bool       `json:"allDay,omitempty"`
 }
 
 // ListParams describes the account to list notifications for.
@@ -91,6 +107,9 @@ type ListParams struct {
 	// QuietHours suppresses TypeFeedNewEntries while Now falls inside the
 	// account's quiet hours window.
 	QuietHours *usersettingsutil.QuietHours
+	// HiddenCalendars are the followed calendars the account hid, whose
+	// reminders it does not get.
+	HiddenCalendars []int64
 	// Now is the time to judge staleness and quiet hours against.
 	Now time.Time
 	// CameraCards are the camera cards to offer an import from, as
@@ -102,6 +121,10 @@ type ListParams struct {
 type ListResult struct {
 	// Notifications is never nil, so an account with none reads [].
 	Notifications []Notification `json:"notifications"`
+	// RefreshAt is when the list changes with nothing published: a calendar
+	// reminder falls due or stops being due. Nil when calendar reminders are
+	// off, or the account cannot have any.
+	RefreshAt *time.Time `json:"refreshAt,omitempty"`
 }
 
 // List returns an account's current notifications.
@@ -118,6 +141,11 @@ type ListResult struct {
 // TypeFeedNewEntries goes to any signed-in account (unless globally muted or
 // inside QuietHours), summarizing active feed notification batches into at
 // most one immediate ('all') and one digest notification (#3717).
+//
+// TypeCalendarReminder is one per reminder due at Now, as
+// [calendar.DueReminders] decides, for events the account added and events
+// with no owner (#4843), leaving out followed calendars it hid. Quiet hours do not hold it back: the person asked to
+// be reminded at that time.
 func List(ctx context.Context, params ListParams) (ListResult, error) {
 	result := ListResult{Notifications: []Notification{}}
 	if params.IsAdmin {
@@ -171,7 +199,42 @@ func List(ctx context.Context, params ListParams) (ListResult, error) {
 		}
 		result.Notifications = append(result.Notifications, feedNotifications...)
 	}
+	if params.UserID > 0 &&
+		params.Queries != nil &&
+		!slices.Contains(params.Disabled, TypeCalendarReminder) {
+		due, err := calendar.DueReminders(ctx, calendar.DueRemindersParams{
+			Queries: params.Queries, UserID: params.UserID,
+			HiddenCalendars: params.HiddenCalendars, Now: params.Now,
+		})
+		if err != nil {
+			return ListResult{}, fmt.Errorf("list notifications: %w", err)
+		}
+		for _, r := range due.Reminders {
+			result.Notifications = append(result.Notifications, calendarReminder(r))
+		}
+		result.RefreshAt = &due.ChangesAt
+	}
 	return result, nil
+}
+
+// calendarReminder is the notification for one due reminder.
+func calendarReminder(r calendar.Reminder) Notification {
+	start := r.Occurrence.Start
+	date := start.Format(time.DateOnly)
+	if r.Event.AllDay {
+		year, month, day := start.Date()
+		start = time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+	} else {
+		start = start.UTC()
+	}
+	return Notification{
+		Type:       TypeCalendarReminder,
+		Link:       CalendarLink + "?date=" + date,
+		EventID:    r.Event.ID,
+		EventTitle: r.Event.Title,
+		StartsAt:   &start,
+		AllDay:     r.Event.AllDay,
+	}
 }
 
 func listFeedNotifications(ctx context.Context, queries db.Querier, userID int64) ([]Notification, error) {

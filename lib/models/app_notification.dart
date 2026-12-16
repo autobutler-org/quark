@@ -19,7 +19,10 @@ enum NotificationType {
   backupCheckFailed('backup_check_failed'),
 
   /// Opted-in feeds synced new entries (#3717).
-  feedNewEntries('feed_new_entries');
+  feedNewEntries('feed_new_entries'),
+
+  /// A calendar event's reminder is due (#4843).
+  calendarReminder('calendar_reminder');
 
   const NotificationType(this.wire);
 
@@ -27,7 +30,7 @@ enum NotificationType {
   final String wire;
 
   /// Whether only admins can receive and configure this notification type.
-  bool get adminOnly => this != feedNewEntries;
+  bool get adminOnly => this != feedNewEntries && this != calendarReminder;
 
   /// The type the API spells [wire], or null for one this app does not know,
   /// such as a type a newer Quark added.
@@ -58,6 +61,10 @@ class AppNotification {
     this.feedId,
     this.feedName = '',
     this.digest = false,
+    this.eventId,
+    this.eventTitle = '',
+    this.startsAt,
+    this.allDay = false,
   });
 
   /// What kind of notification this is.
@@ -101,6 +108,21 @@ class AppNotification {
   /// Whether this [NotificationType.feedNewEntries] summary is a digest.
   final bool digest;
 
+  /// The calendar event a [NotificationType.calendarReminder] is for.
+  final int? eventId;
+
+  /// The title of the event a [NotificationType.calendarReminder] is for.
+  final String eventTitle;
+
+  /// When the due occurrence of a [NotificationType.calendarReminder]
+  /// starts, in local time. An all-day one's is local midnight on its first
+  /// date.
+  final DateTime? startsAt;
+
+  /// Whether the occurrence of a [NotificationType.calendarReminder] takes
+  /// whole dates.
+  final bool allDay;
+
   /// The notification in [json], or null when its type is one this app does
   /// not know or it has no link, so a newer Quark's entry is skipped rather
   /// than breaking the list.
@@ -111,6 +133,12 @@ class AppNotification {
     final lastBackupAt = json['lastBackupAt'];
     final checkedAt = json['checkedAt'];
     final rawFeedId = (json['feedId'] as num?)?.toInt();
+    final rawEventId = (json['eventId'] as num?)?.toInt();
+    final allDay = json['allDay'] == true;
+    final rawStartsAt = json['startsAt'];
+    final startsAt = rawStartsAt is String
+        ? DateTime.tryParse(rawStartsAt)
+        : null;
     if (type == null || link is! String || link.isEmpty) return null;
     return AppNotification(
       type: type,
@@ -127,8 +155,33 @@ class AppNotification {
       feedId: rawFeedId != null && rawFeedId > 0 ? rawFeedId : null,
       feedName: json['feedName'] as String? ?? '',
       digest: json['digest'] as bool? ?? false,
+      eventId: rawEventId != null && rawEventId > 0 ? rawEventId : null,
+      eventTitle: json['eventTitle'] as String? ?? '',
+      // An all-day date is sent as midnight UTC: it is that date here too.
+      startsAt: startsAt == null
+          ? null
+          : allDay
+          ? DateTime(startsAt.year, startsAt.month, startsAt.day)
+          : startsAt.toLocal(),
+      allDay: allDay,
     );
   }
+}
+
+/// What `GET /api/v0/notifications` answers: the account's [notifications]
+/// and when the list next changes without an event saying so.
+@immutable
+class NotificationList {
+  /// Creates a list of [notifications].
+  const NotificationList(this.notifications, {this.refreshAt});
+
+  /// The account's current notifications, leaving out any of a type this
+  /// app does not know.
+  final List<AppNotification> notifications;
+
+  /// When to fetch the list again because a calendar reminder falls due or
+  /// stops being due, or null when nothing is expected to change.
+  final DateTime? refreshAt;
 }
 
 /// Daily local time window during which feed entry notifications are

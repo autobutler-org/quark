@@ -30,12 +30,12 @@ void main() {
         session: () => session,
       );
       final notifications = NotificationsController(
-        listNotifications: () async => const [
+        listNotifications: () async => const NotificationList([
           AppNotification(
             type: NotificationType.backupDue,
             link: '/admin/storage',
           ),
-        ],
+        ]),
         readDisabled: () async => {},
         saveEnabled: (_, _) async => {},
         events: () => const Stream<FileEvent>.empty(),
@@ -96,7 +96,7 @@ void main() {
       session: () => session,
     );
     final notifications = NotificationsController(
-      listNotifications: () async => const [],
+      listNotifications: () async => const NotificationList([]),
       readDisabled: () async => {},
       saveEnabled: (_, _) async => {},
       events: () => const Stream<FileEvent>.empty(),

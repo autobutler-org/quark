@@ -16,16 +16,19 @@ import 'package:quark/utils/error_text.dart';
 /// One instance, [instance], feeds the top bar's bell, the list it opens and
 /// the switches in Settings. The list is fetched again when the session
 /// changes, when a `backup_completed`, `backup_checked`, `account_changed`,
-/// `devices_changed`, `feed_synced`, `feed_state_changed`, or `resync` event
-/// arrives, when the app comes back to the foreground, and after a switch or
-/// quiet hours setting is saved.
+/// `devices_changed`, `feed_synced`, `feed_state_changed`,
+/// `calendar_changed`, or `resync` event arrives, when the app comes back to
+/// the foreground, after a switch or quiet hours setting is saved, and at the
+/// list's `refreshAt`, when a calendar reminder falls due or stops being due
+/// (#4843). While a calendar reminder is listed it notifies every minute, so
+/// "starts in 15 min" counts down.
 ///
 /// Service calls arrive as function parameters defaulting to the real static
 /// methods, so a test passes fakes without a mocking library.
 class NotificationsController extends ChangeNotifier {
   /// Creates a controller talking to the real services unless overridden.
   NotificationsController({
-    Future<List<AppNotification>> Function() listNotifications =
+    Future<NotificationList> Function() listNotifications =
         NotificationsService.list,
     Future<Set<String>> Function()? readDisabled,
     Future<Set<String>> Function(NotificationType type, bool enabled)
@@ -41,6 +44,7 @@ class NotificationsController extends ChangeNotifier {
         FeedsService.dismissNotifications,
     Stream<FileEvent> Function() events = _appEvents,
     ValueListenable<String?> Function() session = _appSession,
+    DateTime Function() clock = DateTime.now,
   }) : _listNotifications = listNotifications,
        _readDisabled = readDisabled,
        _saveEnabled = saveEnabled,
@@ -49,12 +53,13 @@ class NotificationsController extends ChangeNotifier {
        _readPreferences = readPreferences,
        _dismissFeedNotifications = dismissFeedNotifications,
        _events = events,
-       _session = session;
+       _session = session,
+       _clock = clock;
 
   /// The app's one controller.
   static final NotificationsController instance = NotificationsController();
 
-  final Future<List<AppNotification>> Function() _listNotifications;
+  final Future<NotificationList> Function() _listNotifications;
   final Future<Set<String>> Function()? _readDisabled;
   final Future<Set<String>> Function(NotificationType type, bool enabled)
   _saveEnabled;
@@ -65,6 +70,17 @@ class NotificationsController extends ChangeNotifier {
   final Future<void> Function({int? feedId}) _dismissFeedNotifications;
   final Stream<FileEvent> Function() _events;
   final ValueListenable<String?> Function() _session;
+  final DateTime Function() _clock;
+
+  /// The least wait before fetching again at a `refreshAt`, so a clock
+  /// running ahead of the Quark's cannot fetch in a loop.
+  static const Duration minRefreshDelay = Duration(seconds: 15);
+
+  /// How often a listed calendar reminder's copy is brought up to date.
+  static const Duration reminderTick = Duration(minutes: 1);
+
+  Timer? _refreshTimer;
+  Timer? _reminderTicker;
 
   StreamSubscription<FileEvent>? _subscription;
   ValueListenable<String?>? _sessionToken;
@@ -90,6 +106,9 @@ class NotificationsController extends ChangeNotifier {
 
   /// The account's current notifications.
   List<AppNotification> get notifications => _notifications;
+
+  /// The time to write the notifications' copy against.
+  DateTime get now => _clock();
 
   /// Whether [notifications] has been fetched for this session, so an empty
   /// list means there are none rather than that nobody has asked yet.
@@ -142,6 +161,7 @@ class NotificationsController extends ChangeNotifier {
     _notifications = const [];
     _hasLoaded = false;
     _error = null;
+    _schedule(null);
     if (isSignedIn) {
       unawaited(load());
       return;
@@ -169,6 +189,7 @@ class NotificationsController extends ChangeNotifier {
           'devices_changed',
           'feed_synced',
           'feed_state_changed',
+          'calendar_changed',
           'resync',
         }.contains(event.kind)) {
       _refetch();
@@ -185,17 +206,44 @@ class NotificationsController extends ChangeNotifier {
     final generation = ++_generation;
     notifyListeners();
     try {
-      final notifications = await _listNotifications();
+      final list = await _listNotifications();
       if (generation != _generation) return;
-      _notifications = notifications;
+      _notifications = list.notifications;
       _hasLoaded = true;
       _error = null;
+      _schedule(list.refreshAt);
     } catch (e) {
       if (generation != _generation) return;
       debugPrint('[notifications_controller.dart] Failed to list: $e');
       _error = Errors.message(e, 'load your notifications');
     }
     notifyListeners();
+  }
+
+  /// Fetches again at [refreshAt], and ticks while a calendar reminder is
+  /// listed. Null [refreshAt] and no reminder stop both.
+  void _schedule(DateTime? refreshAt) {
+    _refreshTimer?.cancel();
+    _refreshTimer = null;
+    if (refreshAt != null) {
+      final wait = refreshAt.difference(now);
+      _refreshTimer = Timer(
+        wait < minRefreshDelay ? minRefreshDelay : wait,
+        _refetch,
+      );
+    }
+    final hasReminder = _notifications.any(
+      (n) => n.type == NotificationType.calendarReminder,
+    );
+    if (!hasReminder) {
+      _reminderTicker?.cancel();
+      _reminderTicker = null;
+    } else {
+      _reminderTicker ??= Timer.periodic(
+        reminderTick,
+        (_) => notifyListeners(),
+      );
+    }
   }
 
   /// Fetches which types the account turned off and its quiet hours. Never
@@ -317,6 +365,8 @@ class NotificationsController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _refreshTimer?.cancel();
+    _reminderTicker?.cancel();
     unawaited(_subscription?.cancel());
     _sessionToken?.removeListener(_onSessionChanged);
     _lifecycle?.dispose();

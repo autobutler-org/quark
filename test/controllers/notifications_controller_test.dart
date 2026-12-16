@@ -19,6 +19,7 @@ void main() {
   late StreamController<FileEvent> events;
   late ValueNotifier<String?> session;
   late List<AppNotification> served;
+  DateTime? servedRefreshAt;
   late Set<String> storedDisabled;
   late int listCalls;
   late NotificationQuietHours storedQuietHours;
@@ -32,15 +33,17 @@ void main() {
     Future<List<AppNotification>> Function()? listNotifications,
     Future<Set<String>> Function()? readDisabled,
     Future<NotificationQuietHours> Function()? readQuietHours,
+    DateTime Function()? clock,
   }) {
     final controller = NotificationsController(
-      listNotifications:
-          listNotifications ??
-          () async {
-            listCalls++;
-            if (listError != null) throw listError!;
-            return served;
-          },
+      listNotifications: () async {
+        if (listNotifications != null) {
+          return NotificationList(await listNotifications());
+        }
+        listCalls++;
+        if (listError != null) throw listError!;
+        return NotificationList(served, refreshAt: servedRefreshAt);
+      },
       readDisabled:
           readDisabled ??
           () async {
@@ -70,6 +73,7 @@ void main() {
       },
       events: () => events.stream,
       session: () => session,
+      clock: clock ?? DateTime.now,
     );
     built.add(controller);
     return controller;
@@ -83,6 +87,7 @@ void main() {
     storedQuietHours = const NotificationQuietHours();
     dismissedFeedIds = [];
     listCalls = 0;
+    servedRefreshAt = null;
     listError = null;
     readError = null;
     saveError = null;
@@ -152,12 +157,73 @@ void main() {
       'account_changed',
       'feed_synced',
       'feed_state_changed',
+      'calendar_changed',
       'resync',
     ]) {
       events.add(FileEvent(kind: kind, path: ''));
     }
     await pumpEventQueue();
-    expect(listCalls, 6);
+    expect(listCalls, 7);
+  });
+
+  testWidgets('fetches again at refreshAt and ticks while a calendar '
+      'reminder is listed (#4843)', (tester) async {
+    final start = DateTime.utc(2026, 3, 8, 12);
+    var elapsed = Duration.zero;
+    Future<void> advance(Duration d) async {
+      elapsed += d;
+      await tester.pump(d);
+    }
+
+    final dentist = AppNotification(
+      type: NotificationType.calendarReminder,
+      link: '/calendar?date=2026-03-08',
+      eventId: 12,
+      eventTitle: 'Dentist',
+      startsAt: start.add(const Duration(minutes: 15)),
+    );
+    served = [dentist];
+    servedRefreshAt = start.add(const Duration(minutes: 15));
+    session.value = 'token';
+    final controller = build(clock: () => start.add(elapsed))..start();
+    var notified = 0;
+    controller.addListener(() => notified++);
+    await tester.pump();
+    expect(listCalls, 1);
+    expect(controller.now, start);
+
+    // The copy is brought up to date every minute, with no fetch.
+    notified = 0;
+    await advance(const Duration(minutes: 1));
+    expect(notified, 1);
+    expect(listCalls, 1);
+
+    // When the dentist starts, the reminder stops being due: ask again.
+    served = [];
+    servedRefreshAt = start.add(const Duration(days: 1));
+    await advance(const Duration(minutes: 14));
+    expect(listCalls, 2);
+    expect(controller.notifications, isEmpty);
+
+    // With no reminder listed, nothing ticks.
+    notified = 0;
+    await advance(const Duration(minutes: 5));
+    expect(notified, 0);
+
+    // A refreshAt already passed by this clock waits a little, so a clock
+    // ahead of the Quark's cannot fetch in a loop.
+    servedRefreshAt = start;
+    await controller.load();
+    expect(listCalls, 3);
+    await advance(const Duration(seconds: 14));
+    expect(listCalls, 3);
+    await advance(const Duration(seconds: 1));
+    expect(listCalls, 4);
+
+    // Signing out stops the timers.
+    session.value = null;
+    await advance(const Duration(days: 2));
+    expect(listCalls, 4);
   });
 
   test('fetches again when a drive changes or a camera import completes '

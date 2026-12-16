@@ -53,7 +53,7 @@ void main() {
           },
         ],
       });
-      final notifications = await NotificationsService.list();
+      final notifications = (await NotificationsService.list()).notifications;
       expect(requests.single.method, 'GET');
       expect(requests.single.url.path, '/api/v0/notifications');
       expect(requests.single.headers['Authorization'], 'Bearer token');
@@ -64,18 +64,54 @@ void main() {
 
     test('an account with none reads an empty list', () async {
       answer(200, {'notifications': <Object>[]});
-      expect(await NotificationsService.list(), isEmpty);
+      final list = await NotificationsService.list();
+      expect(list.notifications, isEmpty);
+      expect(list.refreshAt, isNull);
     });
 
     test('leaves out a type this app does not know', () async {
       answer(200, {
         'notifications': [
-          {'type': 'calendar_reminder', 'link': '/calendar'},
+          {'type': 'parcel_arrived', 'link': '/parcels'},
           {'type': 'backup_due', 'link': '/admin/storage'},
         ],
       });
-      final notifications = await NotificationsService.list();
+      final notifications = (await NotificationsService.list()).notifications;
       expect(notifications.single.type, NotificationType.backupDue);
+    });
+
+    test('reads a calendar reminder and when to ask again (#4843)', () async {
+      answer(200, {
+        'notifications': [
+          {
+            'type': 'calendar_reminder',
+            'link': '/calendar?date=2026-03-08',
+            'eventId': 12,
+            'eventTitle': 'Dentist',
+            'startsAt': '2026-03-08T12:15:00Z',
+          },
+          {
+            'type': 'calendar_reminder',
+            'link': '/calendar?date=2026-03-09',
+            'eventId': 13,
+            'eventTitle': "Ada's recital",
+            'startsAt': '2026-03-09T00:00:00Z',
+            'allDay': true,
+          },
+        ],
+        'refreshAt': '2026-03-08T12:15:00Z',
+      });
+      final list = await NotificationsService.list();
+      final [dentist, recital] = list.notifications;
+      expect(dentist.type, NotificationType.calendarReminder);
+      expect(dentist.eventId, 12);
+      expect(dentist.eventTitle, 'Dentist');
+      expect(dentist.allDay, isFalse);
+      expect(dentist.startsAt!.toUtc(), DateTime.utc(2026, 3, 8, 12, 15));
+      // An all-day date is the same date wherever the app is.
+      expect(recital.allDay, isTrue);
+      expect(recital.startsAt, DateTime(2026, 3, 9));
+      expect(list.refreshAt!.toUtc(), DateTime.utc(2026, 3, 8, 12, 15));
     });
 
     test('a refusal is an ApiException carrying the status', () async {

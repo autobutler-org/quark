@@ -8,6 +8,7 @@ import 'package:http/testing.dart';
 import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/controllers/jobs_controller.dart';
 import 'package:quark/controllers/notifications_controller.dart';
+import 'package:quark/models/app_notification.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/device_pairing_store.dart';
@@ -105,7 +106,7 @@ void main() {
         session: () => session,
       );
       final notifications = NotificationsController(
-        listNotifications: () async => const [],
+        listNotifications: () async => const NotificationList([]),
         readDisabled: () async => {},
         saveEnabled: (_, _) async => {},
         events: () => const Stream<FileEvent>.empty(),
@@ -241,7 +242,7 @@ void main() {
           session: () => session,
         );
         final notifications = NotificationsController(
-          listNotifications: () async => const [],
+          listNotifications: () async => const NotificationList([]),
           readDisabled: () async => {},
           saveEnabled: (_, _) async => {},
           events: () => const Stream<FileEvent>.empty(),

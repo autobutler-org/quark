@@ -161,6 +161,8 @@ directly.
 - The form notes "Shows in Upcoming. Phone alerts coming later."
 - In Upcoming the event shows a bell with "15 min before"; once due, "Starts in 15 min" in the warning color.
 - Day, Week and Month show a reminder bar above the view, with **Open** and **Dismiss**.
+- On every page, the bell in the top bar counts the due reminder and lists it as "Dentist · starts in 15 min"
+  (JN-NT-008).
 
 **Notes:** An all-day event's reminder is on the day or the day before, at 9 AM until you choose another time: once
 one is set, the time button under the choices opens a time picker, and the time is kept per event (#2522).

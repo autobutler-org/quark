@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/controllers/jobs_controller.dart';
 import 'package:quark/controllers/notifications_controller.dart';
+import 'package:quark/models/app_notification.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/widgets/layout/app_bar_trailing_host.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -92,7 +93,7 @@ void main() {
       session: () => session,
     );
     final notifications = NotificationsController(
-      listNotifications: () async => const [],
+      listNotifications: () async => const NotificationList([]),
       readDisabled: () async => {},
       saveEnabled: (_, _) async => {},
       events: () => const Stream<FileEvent>.empty(),

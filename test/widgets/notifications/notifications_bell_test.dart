@@ -26,7 +26,7 @@ void main() {
     final controller = NotificationsController(
       listNotifications: () async {
         listCalls++;
-        return served;
+        return NotificationList(served);
       },
       readDisabled: () async => {},
       saveEnabled: (_, _) async => {},

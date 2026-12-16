@@ -33,7 +33,7 @@ void main() {
     saveQuiet,
   }) {
     final controller = NotificationsController(
-      listNotifications: () async => const [],
+      listNotifications: () async => const NotificationList([]),
       readDisabled:
           read ??
           () async {
@@ -184,8 +184,11 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: QuarkTheme.light(themeColor: QuarkThemeColor.classic),
+        // The Settings tab scrolls its cards, as pumpCard's ListView does.
         home: Scaffold(
-          body: NotificationPreferencesCard(controller: controller),
+          body: SingleChildScrollView(
+            child: NotificationPreferencesCard(controller: controller),
+          ),
         ),
       ),
     );

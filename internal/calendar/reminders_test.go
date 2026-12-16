@@ -2,12 +2,16 @@ package calendar_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/autobutler-org/quark/internal/calendar"
+	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
+	"github.com/autobutler-org/quark/internal/testkit"
 )
 
 const newYork = "America/New_York"
@@ -201,5 +205,123 @@ func TestListReminders(t *testing.T) {
 		Queries: q, From: at("2026-03-08T00:00:00Z"), To: at("2026-03-08T00:00:00Z"),
 	}); !errors.Is(err, calendar.ErrInvalidEvent) {
 		t.Errorf("empty range: err = %v, want ErrInvalidEvent", err)
+	}
+}
+
+func TestDueReminders(t *testing.T) {
+	database := dbtest.NewDB(t)
+	q := database.Queries
+	ada := testkit.CreateUser(t, database, "ada").ID
+	sam := testkit.CreateUser(t, database, "sam").ID
+	now := at("2026-03-08T12:00:00Z")
+	add := func(owner int64, input calendar.EventInput) calendar.Event {
+		t.Helper()
+		result, err := calendar.CreateEvent(context.Background(), calendar.CreateEventParams{Queries: q, Input: input, CreatedBy: owner})
+		if err != nil {
+			t.Fatalf("CreateEvent(%q): %v", input.Title, err)
+		}
+		return result.Event
+	}
+	remind := func(input calendar.EventInput, m int) calendar.EventInput {
+		input.ReminderMinutes = minutes(m)
+		return input
+	}
+
+	// Due since 11:55, until it starts at 12:10.
+	dentist := add(ada, remind(timed("Dentist", "2026-03-08T12:10:00Z", "2026-03-08T13:00:00Z"), 15))
+	// Started at 11:50: no longer due, though it has not ended.
+	add(ada, remind(timed("Standup", "2026-03-08T11:50:00Z", "2026-03-08T12:30:00Z"), 30))
+	// Falls due at 12:30.
+	add(ada, remind(timed("Lunch", "2026-03-08T13:00:00Z", "2026-03-08T14:00:00Z"), 30))
+	// All day on Mar 8 in New York, reminded at 9 AM the day before: due
+	// until midnight ends the day there, though it began hours ago.
+	recital := add(ada, calendar.EventInput{
+		Title: "Recital", Start: at("2026-03-08T00:00:00Z"), End: at("2026-03-09T00:00:00Z"),
+		AllDay: true, TimeZone: newYork, ReminderMinutes: minutes(900),
+	})
+	// No owner: everyone's.
+	bins := add(0, remind(timed("Bins", "2026-03-08T12:30:00Z", "2026-03-08T12:45:00Z"), 60))
+	// Sam's: not Ada's.
+	gym := add(sam, remind(timed("Gym", "2026-03-08T12:20:00Z", "2026-03-08T13:00:00Z"), 30))
+	// No reminder at all.
+	add(ada, timed("Quiet", "2026-03-08T12:05:00Z", "2026-03-08T13:00:00Z"))
+
+	due := func(user int64) calendar.DueRemindersResult {
+		t.Helper()
+		result, err := calendar.DueReminders(context.Background(), calendar.DueRemindersParams{Queries: q, UserID: user, Now: now})
+		if err != nil {
+			t.Fatalf("DueReminders: %v", err)
+		}
+		return result
+	}
+	ids := func(r calendar.DueRemindersResult) []int64 {
+		var got []int64
+		for _, reminder := range r.Reminders {
+			got = append(got, reminder.Event.ID)
+		}
+		return got
+	}
+	check := func(who string, got calendar.DueRemindersResult, want []int64, changesAt string) {
+		t.Helper()
+		if g := ids(got); len(g) != len(want) || !slices.Equal(g, want) {
+			t.Errorf("%s's due reminders = %v, want %v", who, g, want)
+		}
+		if !got.ChangesAt.Equal(at(changesAt)) {
+			t.Errorf("%s's ChangesAt = %v, want %s", who, got.ChangesAt, changesAt)
+		}
+	}
+	// By when they fell due; the list next changes when the dentist starts.
+	check("Ada", due(ada), []int64{recital.ID, bins.ID, dentist.ID}, "2026-03-08T12:10:00Z")
+	check("Sam", due(sam), []int64{bins.ID, gym.ID}, "2026-03-08T12:20:00Z")
+
+	// The recital's occurrence runs to midnight in New York.
+	for _, r := range due(ada).Reminders {
+		if r.Event.ID == recital.ID && !r.Occurrence.End.Equal(at("2026-03-09T04:00:00Z")) {
+			t.Errorf("recital ends %v, want midnight in New York", r.Occurrence.End)
+		}
+	}
+
+	// A followed calendar's reminder is everyone's, until an account hides
+	// that calendar, as the Calendar page then hides its events (#4885).
+	followed, err := q.CreateFollowedCalendar(context.Background(), db.CreateFollowedCalendarParams{
+		Name: "School", Url: "https://school.example/cal.ics",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assembly, err := q.CreateCalendarEvent(context.Background(), db.CreateCalendarEventParams{
+		CalendarID: followed.ID, Title: "Assembly", Repeat: string(calendar.RepeatNone),
+		StartsAt: "2026-03-08T12:40:00Z", EndsAt: "2026-03-08T13:00:00Z",
+		ReminderMinutes: sql.NullInt64{Int64: 60, Valid: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(due(sam)); !slices.Contains(got, assembly.ID) {
+		t.Errorf("Sam's due reminders = %v, want the followed calendar's", got)
+	}
+	hidden, err := calendar.DueReminders(context.Background(), calendar.DueRemindersParams{
+		Queries: q, UserID: sam, HiddenCalendars: []int64{followed.ID}, Now: now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(hidden); slices.Contains(got, assembly.ID) {
+		t.Errorf("with School hidden = %v, want no assembly", got)
+	}
+
+	if got := due(0); len(got.Reminders) != 2 {
+		t.Errorf("no account: %+v, want only the unowned reminders", got.Reminders)
+	}
+
+	// With nothing due or coming within a day, look again in a day.
+	quiet, err := calendar.DueReminders(context.Background(), calendar.DueRemindersParams{
+		Queries: q, UserID: ada, Now: at("2026-06-01T12:00:00Z"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(quiet.Reminders) != 0 || !quiet.ChangesAt.Equal(at("2026-06-02T12:00:00Z")) {
+		t.Errorf("in June = %+v, want none and a look a day later", quiet)
 	}
 }

@@ -17,7 +17,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// the rows a line says where the reminders are switched off.
 ///
 /// Keys: `notification_tile_<type>` on each row, where `<type>` is the
-/// type as the API spells it (`notification_tile_backup_due`), and
+/// type as the API spells it (`notification_tile_backup_due`); a calendar
+/// reminder's adds its event id and start in milliseconds since the epoch
+/// (`notification_tile_calendar_reminder_12_1772971200000`), and
 /// `notifications_retry`.
 class NotificationsList extends StatelessWidget {
   /// Creates the list of [controller]'s notifications.
@@ -69,24 +71,35 @@ class NotificationsList extends StatelessWidget {
           );
         }
         final localizations = MaterialLocalizations.of(context);
+        final now = controller.now;
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             for (final notification in notifications)
               ListTile(
-                key: ValueKey(
-                  notification.type == NotificationType.feedNewEntries &&
-                          notification.digest
-                      ? 'notification_tile_${notification.type.wire}_digest'
-                      : 'notification_tile_${notification.type.wire}',
-                ),
+                key: ValueKey(switch (notification) {
+                  AppNotification(
+                    type: NotificationType.feedNewEntries,
+                    digest: true,
+                  ) =>
+                    'notification_tile_${notification.type.wire}_digest',
+                  AppNotification(
+                    type: NotificationType.calendarReminder,
+                    :final eventId,
+                    :final startsAt,
+                  ) =>
+                    'notification_tile_${notification.type.wire}_${eventId}_'
+                        '${startsAt?.millisecondsSinceEpoch}',
+                  _ => 'notification_tile_${notification.type.wire}',
+                }),
                 contentPadding: EdgeInsets.zero,
-                leading: Icon(
-                  notification.type == NotificationType.feedNewEntries
-                      ? QuarkIcons.rss_feed
-                      : QuarkIcons.backup_outlined,
-                ),
-                title: Text(notification.headline),
+                leading: Icon(switch (notification.type) {
+                  NotificationType.feedNewEntries => QuarkIcons.rss_feed,
+                  NotificationType.calendarReminder =>
+                    QuarkIcons.calendar_month_outlined,
+                  _ => QuarkIcons.backup_outlined,
+                }),
+                title: Text(notification.headline(now)),
                 subtitle: Text(notification.body(localizations)),
                 trailing: const Icon(QuarkIcons.chevron_right),
                 onTap: () {

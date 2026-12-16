@@ -34,11 +34,11 @@ class NotificationsService with AuthenticatedService {
   static const _disabledKey = 'disabledNotifications';
   static const _quietHoursKey = 'notificationQuietHours';
 
-  /// The account's current notifications. An entry of a type this app does
-  /// not know is left out.
+  /// The account's current notifications and when to ask again. An entry of
+  /// a type this app does not know is left out.
   ///
   /// api: GET /api/v0/notifications
-  static Future<List<AppNotification>> list() async {
+  static Future<NotificationList> list() async {
     final response = await instance.authenticatedGet(
       apiBaseUri.resolve('/api/v0/notifications'),
     );
@@ -50,7 +50,13 @@ class NotificationsService with AuthenticatedService {
     if (entries is! List) {
       throw const FormatException('Invalid notifications response format');
     }
-    return [for (final entry in entries) ?AppNotification.tryFromJson(entry)];
+    final refreshAt = decoded['refreshAt'];
+    return NotificationList(
+      [for (final entry in entries) ?AppNotification.tryFromJson(entry)],
+      refreshAt: refreshAt is String
+          ? DateTime.tryParse(refreshAt)?.toLocal()
+          : null,
+    );
   }
 
   /// Reads both disabled notification types and quiet hours in one request.

@@ -51,7 +51,7 @@ void main() {
 
   test('skips a type this app does not know', () {
     expect(
-      AppNotification.tryFromJson({'type': 'calendar_reminder', 'link': '/x'}),
+      AppNotification.tryFromJson({'type': 'parcel_arrived', 'link': '/x'}),
       isNull,
     );
   });
@@ -104,7 +104,11 @@ void main() {
     () {
       for (final type in NotificationType.values) {
         expect(NotificationType.tryParse(type.wire), type);
-        expect(type.adminOnly, type != NotificationType.feedNewEntries);
+        expect(
+          type.adminOnly,
+          type != NotificationType.feedNewEntries &&
+              type != NotificationType.calendarReminder,
+        );
       }
       expect(NotificationType.tryParse('nope'), isNull);
       expect(NotificationType.tryParse(null), isNull);

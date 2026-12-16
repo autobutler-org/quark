@@ -3,7 +3,7 @@
 Covers the notifications a Quark has for an account: the bell in every main page's top bar, the list it opens, and
 the Settings switch that turns a type off. The types today are the admin-only backup and camera reminders
 (`backup_due`, `backup_stale`, `backup_check_failed`, `camera_card`), plus per-account batched feed notifications
-(`feed_new_entries`).
+(`feed_new_entries`) and due calendar reminders (`calendar_reminder`).
 
 The bell shows whenever someone is signed in. It wears a count while the account has notifications and no count
 while it has none. Push delivery waits on #1150; this is in-app only (#2493, under the epic #1145).
@@ -103,7 +103,7 @@ snapshot-backup role is connected.
 
 **Expected result:**
 
-- After step 1, admins see switches for **No backup yet**, **Backup out of date**, **Camera card connected**, **Backup failed its check**, and **New feed articles**, plus a **Quiet hours** control, all enabled by default (Quiet hours off by default).
+- After step 1, admins see switches for **No backup yet**, **Backup out of date**, **Camera card connected**, **Backup failed its check**, **New feed articles**, and **Calendar reminders**, plus a **Quiet hours** control, all enabled by default (Quiet hours off by default).
 - After step 2, the bell's count goes away.
 - After step 3, the sheet says **You're all caught up**.
 - After step 4, the switch is still off and the bell still has no count.
@@ -196,3 +196,37 @@ damaged (JN-SD-022).
 - First syncs (including OPML bulk imports) never generate feed notifications, and non-first syncs with GUID regeneration anomalies (`dedupeAnomaly`) suppress notifications.
 - Clients refetch automatically on `feed_synced` and `feed_state_changed` SSE events.
 - Keys: `notification_tile_feed_new_entries`, `notification_tile_feed_new_entries_digest`, `notification_toggle_feed_new_entries`, `notification_quiet_hours_toggle`, `notification_quiet_hours_start`, `notification_quiet_hours_end`.
+
+---
+
+### JN-NT-008: Be reminded of a calendar event on any page
+
+**Preconditions:** User is signed in (admin or non-admin) and has added a timed event starting within the week, with
+**Remind me** set to **15 min** (JN-CA-007).
+
+**Steps:**
+
+1. Open any page other than Calendar, such as Files, and wait until 15 minutes before the event.
+2. Tap the bell in the top bar.
+3. Tap the reminder's row.
+4. Wait until the event starts.
+
+**Expected result:**
+
+- After step 1, the bell wears a count without a reload.
+- After step 2, the row reads "Dentist · starts in 15 min", with the day and time under it, and counts down each
+  minute. An all-day event's reads "Ada's recital · today" or "· tomorrow", with "All day" and its date under it.
+- After step 3, the calendar opens on the event's day, in the view chosen in Settings.
+- After step 4, the row is gone. An all-day event's stays until its last day ends.
+
+**Notes:**
+
+- A reminder is due from its time until a timed event starts, or until an all-day event's last day ends: the rule the
+  Calendar page's reminder bar uses, so the two always agree. The Calendar page keeps its own bar.
+- Derived, not stored: there is nothing to dismiss. Turn the type off under **Calendar reminders** (JN-NT-004).
+  Quiet hours do not hold a calendar reminder back.
+- An account gets reminders for events it added and events with no owner, never another account's. A followed
+  calendar it hid on the Calendar page (#4885) sends it none.
+- The entry carries `eventId`, `eventTitle`, `startsAt` and `allDay`. The answer's `refreshAt` says when the list next
+  changes, and the app asks again then; it also asks on `calendar_changed`.
+- Keys: `notification_tile_calendar_reminder_<eventId>_<start in ms>`, `notification_toggle_calendar_reminder`.
