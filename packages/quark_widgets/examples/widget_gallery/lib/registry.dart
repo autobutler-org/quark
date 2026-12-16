@@ -5079,6 +5079,38 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'MusicAudiobookControls',
+    group: 'Music',
+    build: (context, log) => MusicAudiobookControls(
+      onSkipBack: () => log('MusicAudiobookControls.onSkipBack'),
+      onSkipForward: () => log('MusicAudiobookControls.onSkipForward'),
+      sleepRemaining: const Duration(minutes: 12, seconds: 5),
+      onSleepAfter: (after) =>
+          log('MusicAudiobookControls.onSleepAfter($after)'),
+      onSleepAtChapterEnd: () =>
+          log('MusicAudiobookControls.onSleepAtChapterEnd'),
+      onSleepOff: () => log('MusicAudiobookControls.onSleepOff'),
+      onAddBookmark: () => log('MusicAudiobookControls.onAddBookmark'),
+      onOpenBookmarks: () => log('MusicAudiobookControls.onOpenBookmarks'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'MusicBookmarkList',
+    group: 'Music',
+    build: (context, log) => MusicBookmarkList(
+      bookmarks: const [
+        MusicBookmarkItem(
+          id: 1,
+          position: Duration(minutes: 14, seconds: 2),
+          note: 'Where the map turns up',
+        ),
+        MusicBookmarkItem(id: 2, position: Duration(hours: 2, minutes: 7)),
+      ],
+      onSelected: (b) => log('MusicBookmarkList.onSelected(${b.id})'),
+      onDelete: (b) => log('MusicBookmarkList.onDelete(${b.id})'),
+    ),
+  ),
+  GalleryEntry(
     name: 'MusicChapterBar',
     group: 'Music',
     build: (context, log) => MusicChapterBar(

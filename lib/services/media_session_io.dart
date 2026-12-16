@@ -18,6 +18,8 @@ class NativeMediaSession implements MediaSession {
     required bool playing,
     required Duration position,
     required Duration duration,
+    double speed = 1,
+    bool skips = false,
   }) {}
 
   @override

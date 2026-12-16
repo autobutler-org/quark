@@ -10,6 +10,100 @@ import (
 	"time"
 )
 
+const countPlaybackBookmarks = `-- name: CountPlaybackBookmarks :one
+SELECT
+    COUNT(*)
+FROM
+    playback_bookmarks
+WHERE
+    user_id = $1
+    AND device_serial = $2
+    AND rel_path = $3
+`
+
+type CountPlaybackBookmarksParams struct {
+	UserID       int64
+	DeviceSerial string
+	RelPath      string
+}
+
+// CountPlaybackBookmarks is how many bookmarks an account has in one file,
+// which is capped.
+func (q *Queries) CountPlaybackBookmarks(ctx context.Context, arg CountPlaybackBookmarksParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countPlaybackBookmarks, arg.UserID, arg.DeviceSerial, arg.RelPath)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const createPlaybackBookmark = `-- name: CreatePlaybackBookmark :one
+INSERT INTO
+    playback_bookmarks (user_id, device_serial, rel_path, position_ms, note, created_at)
+VALUES
+    ($1, $2, $3, $4, $5, $6)
+RETURNING
+    id,
+    user_id,
+    device_serial,
+    rel_path,
+    position_ms,
+    note,
+    created_at
+`
+
+type CreatePlaybackBookmarkParams struct {
+	UserID       int64
+	DeviceSerial string
+	RelPath      string
+	PositionMs   int64
+	Note         string
+	CreatedAt    time.Time
+}
+
+func (q *Queries) CreatePlaybackBookmark(ctx context.Context, arg CreatePlaybackBookmarkParams) (PlaybackBookmark, error) {
+	row := q.db.QueryRowContext(ctx, createPlaybackBookmark,
+		arg.UserID,
+		arg.DeviceSerial,
+		arg.RelPath,
+		arg.PositionMs,
+		arg.Note,
+		arg.CreatedAt,
+	)
+	var i PlaybackBookmark
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.DeviceSerial,
+		&i.RelPath,
+		&i.PositionMs,
+		&i.Note,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const deletePlaybackBookmark = `-- name: DeletePlaybackBookmark :execrows
+DELETE FROM playback_bookmarks
+WHERE
+    id = $1
+    AND user_id = $2
+`
+
+type DeletePlaybackBookmarkParams struct {
+	ID     int64
+	UserID int64
+}
+
+// DeletePlaybackBookmark removes one of an account's own bookmarks; another
+// account's id deletes nothing.
+func (q *Queries) DeletePlaybackBookmark(ctx context.Context, arg DeletePlaybackBookmarkParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deletePlaybackBookmark, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deletePlaybackState = `-- name: DeletePlaybackState :exec
 DELETE FROM playback_state
 WHERE
@@ -115,6 +209,65 @@ func (q *Queries) ListInProgressPlayback(ctx context.Context, arg ListInProgress
 			&i.DurationMs,
 			&i.Watched,
 			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPlaybackBookmarks = `-- name: ListPlaybackBookmarks :many
+SELECT
+    id,
+    user_id,
+    device_serial,
+    rel_path,
+    position_ms,
+    note,
+    created_at
+FROM
+    playback_bookmarks
+WHERE
+    user_id = $1
+    AND device_serial = $2
+    AND rel_path = $3
+ORDER BY
+    position_ms,
+    id
+`
+
+type ListPlaybackBookmarksParams struct {
+	UserID       int64
+	DeviceSerial string
+	RelPath      string
+}
+
+// ListPlaybackBookmarks returns an account's bookmarks in one file, in the
+// order they come in the file (#4931).
+func (q *Queries) ListPlaybackBookmarks(ctx context.Context, arg ListPlaybackBookmarksParams) ([]PlaybackBookmark, error) {
+	rows, err := q.db.QueryContext(ctx, listPlaybackBookmarks, arg.UserID, arg.DeviceSerial, arg.RelPath)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PlaybackBookmark
+	for rows.Next() {
+		var i PlaybackBookmark
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.DeviceSerial,
+			&i.RelPath,
+			&i.PositionMs,
+			&i.Note,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}

@@ -16,6 +16,9 @@ import 'quark_loader.dart';
 /// is out the caller passes [isSubmitting], and a refusal comes back in as
 /// [error], so the dialog stays open with what was typed.
 ///
+/// With [allowEmpty] the text is optional, as a bookmark's note is: submit
+/// works on an empty field and passes an empty string.
+///
 /// [validator] checks the name as it is typed: a sentence it returns shows
 /// under the field and holds the submit button, so a name the caller can
 /// already tell is wrong (a slash, a name taken) never leaves the dialog.
@@ -54,6 +57,7 @@ class QuarkNameDialog extends StatefulWidget {
     this.isSubmitting = false,
     this.error,
     this.validator,
+    this.allowEmpty = false,
     super.key,
   });
 
@@ -67,7 +71,8 @@ class QuarkNameDialog extends StatefulWidget {
   final String submitLabel;
 
   /// Called with the trimmed name when the submit button is tapped or the
-  /// keyboard's done key is pressed. Never called with an empty name.
+  /// keyboard's done key is pressed. Never called with an empty name unless
+  /// [allowEmpty].
   final ValueChanged<String> onSubmit;
 
   /// Called when the cancel button is tapped.
@@ -93,6 +98,9 @@ class QuarkNameDialog extends StatefulWidget {
   /// one, submitting is held. Null checks nothing.
   final String? Function(String name)? validator;
 
+  /// Whether an empty field may be submitted, for text that is optional.
+  final bool allowEmpty;
+
   @override
   State<QuarkNameDialog> createState() => _QuarkNameDialogState();
 }
@@ -113,7 +121,9 @@ class _QuarkNameDialogState extends State<QuarkNameDialog> {
   String? get _problem => _name.isEmpty ? null : widget.validator?.call(_name);
 
   bool get _canSubmit =>
-      !widget.isSubmitting && _name.isNotEmpty && _problem == null;
+      !widget.isSubmitting &&
+      (widget.allowEmpty || _name.isNotEmpty) &&
+      _problem == null;
 
   void _submit() {
     if (_canSubmit) widget.onSubmit(_name);

@@ -604,6 +604,12 @@ lib/widgets/
                                 queue" change PlayQueueController and show a
                                 snack bar (#2983)
   audio_player/
+    add_bookmark_dialog.dart    hosts QuarkNameDialog to note a bookmark,
+                                stored through the AudioBookmarksController
+                                (#4931)
+    audio_bookmarks_sheet.dart  hosts MusicBookmarkList in a bottom sheet over
+                                the AudioBookmarksController, seeking the
+                                player (#4931)
     audio_chapters_panel.dart   hosts MusicChapterBar over the
                                 VideoChaptersController, at the player's
                                 position, seeking it (#2984)

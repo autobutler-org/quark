@@ -12500,6 +12500,132 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/playback/bookmarks',
+    inSwagger: true,
+    tags: ['playback'],
+    summary: 'List the caller\'s bookmarks in an audio file',
+    description: 'Returns the positions the caller marked in the file (an audiobook, say), each with its note, in the order they come in the file. Another account\'s bookmarks are never listed. Needs read access on the file.',
+    parameters: [
+      ApiParameter(
+        name: 'relPath',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'Files-relative path of the audio file',
+      ),
+      ApiParameter(
+        name: 'deviceSerial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Device serial number; empty for the internal drive',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/playback_Bookmark.json"],"format":"uri","readOnly":true,"type":"string"},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"note":{"type":"string"},"positionMs":{"format":"int64","type":"integer"}},"required":["id","positionMs","note","createdAt"],"type":"object"},"type":["array","null"]}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['PlaybackPositionService.bookmarks'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/playback/bookmarks',
+    inSwagger: true,
+    tags: ['playback'],
+    summary: 'Bookmark a position in an audio file for the caller',
+    description: 'Marks a position in the file, with an optional note of up to 500 characters, trimmed. A file holds at most 500 of one account\'s bookmarks. Needs read access on the file.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'File reference, position in milliseconds and note',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/playback_AddBookmarkRequest.json"],"format":"uri","readOnly":true,"type":"string"},"deviceSerial":{"type":"string"},"note":{"type":"string"},"positionMs":{"format":"int64","type":"integer"},"relPath":{"type":"string"}},"required":["relPath","deviceSerial","positionMs","note"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '201',
+        description: 'Created',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/playback_Bookmark.json"],"format":"uri","readOnly":true,"type":"string"},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"note":{"type":"string"},"positionMs":{"format":"int64","type":"integer"}},"required":["id","positionMs","note","createdAt"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['PlaybackPositionService.addBookmark'],
+  ),
+  ApiEndpoint(
+    method: 'DELETE',
+    path: '/api/v0/playback/bookmarks/{id}',
+    inSwagger: true,
+    tags: ['playback'],
+    summary: 'Delete one of the caller\'s bookmarks',
+    description: 'Removes the bookmark. Another account\'s bookmark, or one already gone, is 404.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Bookmark id',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '204',
+        description: 'No Content',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['PlaybackPositionService.deleteBookmark'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/playback/chapters',
     inSwagger: true,
     tags: ['playback'],

@@ -11,7 +11,9 @@ import 'package:video_player/video_player.dart';
 /// Transport controls for the audio player: scrubber, seek, play/pause, mute
 /// and playback speed. Mute is the caller's, [muted] in and [onToggleMute]
 /// out, so that unmuting goes back to the leveled volume (#4765) rather than
-/// to full.
+/// to full. So is the speed, [speed] in and [onSpeed] out, which long audio
+/// keeps on the device (#4931). Long audio has skip buttons of its own, so
+/// [showSeekButtons] can leave the ten-second ones out.
 class AudioControls extends StatefulWidget {
   final VideoPlayerController controller;
 
@@ -21,11 +23,27 @@ class AudioControls extends StatefulWidget {
   /// Called when the mute button is pressed.
   final VoidCallback onToggleMute;
 
+  /// The speed playing now.
+  final double speed;
+
+  /// The speeds the speed menu offers.
+  final List<double> speeds;
+
+  /// Called with the speed picked.
+  final ValueChanged<double> onSpeed;
+
+  /// Whether the ten-second back and forward buttons show.
+  final bool showSeekButtons;
+
   const AudioControls({
     super.key,
     required this.controller,
     required this.muted,
     required this.onToggleMute,
+    required this.speed,
+    required this.speeds,
+    required this.onSpeed,
+    this.showSeekButtons = true,
   });
 
   @override
@@ -123,12 +141,14 @@ class _AudioControlsState extends State<AudioControls> {
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                IconButton(
-                  onPressed: () => _seekBy(const Duration(seconds: -10)),
-                  icon: const Icon(QuarkIcons.replay_10),
-                  iconSize: 28,
-                ),
-                const SizedBox(width: 12),
+                if (widget.showSeekButtons) ...[
+                  IconButton(
+                    onPressed: () => _seekBy(const Duration(seconds: -10)),
+                    icon: const Icon(QuarkIcons.replay_10),
+                    iconSize: 28,
+                  ),
+                  const SizedBox(width: 12),
+                ],
                 IconButton.filled(
                   onPressed: () {
                     isPlaying
@@ -146,12 +166,14 @@ class _AudioControlsState extends State<AudioControls> {
                     foregroundColor: QuarkTokens.of(context).primaryForeground,
                   ),
                 ),
-                const SizedBox(width: 12),
-                IconButton(
-                  onPressed: () => _seekBy(const Duration(seconds: 10)),
-                  icon: const Icon(QuarkIcons.forward_10),
-                  iconSize: 28,
-                ),
+                if (widget.showSeekButtons) ...[
+                  const SizedBox(width: 12),
+                  IconButton(
+                    onPressed: () => _seekBy(const Duration(seconds: 10)),
+                    icon: const Icon(QuarkIcons.forward_10),
+                    iconSize: 28,
+                  ),
+                ],
               ],
             ),
             const SizedBox(height: 16),
@@ -165,8 +187,10 @@ class _AudioControlsState extends State<AudioControls> {
                   ),
                 ),
                 QuarkPlaybackSpeedMenu(
-                  speed: value.playbackSpeed,
-                  onSelected: widget.controller.setPlaybackSpeed,
+                  key: const ValueKey('audio_player_speed'),
+                  speed: widget.speed,
+                  speeds: widget.speeds,
+                  onSelected: widget.onSpeed,
                 ),
               ],
             ),

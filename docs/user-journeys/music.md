@@ -408,3 +408,33 @@ more, ideally with chapters in its tags (or a `Book.chapters.txt` beside `Book.m
 frames in an MP3, or the Nero chapter list of an M4A or M4B (`GET /api/v0/playback/chapters`). An M4B's QuickTime
 chapter track alone is not read yet. The row is keyed `audio_player_chapter_bar`, its parts
 `music_chapter_bar_previous`, `music_chapter_bar_next` and `music_chapter_bar_title`.
+
+### JN-MU-018: Listen to an audiobook at your own pace
+
+**Preconditions:** JN-MU-017's preconditions. The audiobook has chapters.
+
+**Steps:**
+
+1. Open the audiobook. Under the controls, tap the back 15 and forward 30 buttons.
+2. Open the speed menu beside the mute button and pick 1.5x. Close the player, open a different audiobook, then a
+   song.
+3. Tap the moon and pick 15 minutes. Play, pause for a while, then play again.
+4. Tap the moon again and pick **End of chapter**.
+5. Tap the bookmark button, write a note, and tap **Add**. Play on a little, then tap the bookmarks button and pick
+   the bookmark. Sign in as the other account and open the bookmarks.
+6. On the web, use the browser's or the system's media controls to skip back and forward.
+
+**Expected result:**
+
+- The skips move back 15 seconds and forward 30, no further than the start or the end.
+- Every long file on this device plays at 1.5x, up to 3x if picked; the song plays at normal speed. A song has the
+  ten-second skips and no audiobook row.
+- The moon shows the time left, counting only while playing, and playback pauses when it runs out. **End of chapter**
+  pauses at the start of the next chapter, or at the end of the book in the last one, without moving on in the queue.
+- The bookmark lists with its time and note, and picking it jumps there. The other account sees none of them.
+- The system's skip controls move back 15 and forward 30 seconds.
+
+**Notes:** #4931. Bookmarks are stored per account on the Quark (`/api/v0/playback/bookmarks`), at most 500 a file,
+with notes of up to 500 characters. The speed is kept on the device. The row is keyed
+`audio_player_audiobook_controls`, its buttons `music_audiobook_skip_back`, `music_audiobook_skip_forward`,
+`music_audiobook_sleep`, `music_audiobook_add_bookmark` and `music_audiobook_bookmarks`.

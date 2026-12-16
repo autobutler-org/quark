@@ -124,6 +124,9 @@ type Querier interface {
 	// change to that account can tell whether it would leave the Quark with none.
 	CountOtherActiveAdmins(ctx context.Context, id int64) (int64, error)
 	CountPhotoBackupUploads(ctx context.Context, backupDeviceID int64) (int64, error)
+	// CountPlaybackBookmarks is how many bookmarks an account has in one file,
+	// which is capped.
+	CountPlaybackBookmarks(ctx context.Context, arg CountPlaybackBookmarksParams) (int64, error)
 	// CountUnreadByFeedForUser returns each subscribed feed's unread entry count
 	// for an account.
 	CountUnreadByFeedForUser(ctx context.Context, userID int64) ([]CountUnreadByFeedForUserRow, error)
@@ -207,6 +210,7 @@ type Querier interface {
 	// changes one names the account. A taken name_key is a unique violation the
 	// caller turns into a conflict.
 	CreatePhotoTag(ctx context.Context, arg CreatePhotoTagParams) (PhotoTag, error)
+	CreatePlaybackBookmark(ctx context.Context, arg CreatePlaybackBookmarkParams) (PlaybackBookmark, error)
 	CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
 	CreateVaultItem(ctx context.Context, arg CreateVaultItemParams) (VaultItem, error)
@@ -343,6 +347,9 @@ type Querier interface {
 	// DeletePhotoVisibilityUnder drops the marks on a path that is gone for good,
 	// and every mark under it when the path is a folder, for every account.
 	DeletePhotoVisibilityUnder(ctx context.Context, arg DeletePhotoVisibilityUnderParams) error
+	// DeletePlaybackBookmark removes one of an account's own bookmarks; another
+	// account's id deletes nothing.
+	DeletePlaybackBookmark(ctx context.Context, arg DeletePlaybackBookmarkParams) (int64, error)
 	DeletePlaybackState(ctx context.Context, arg DeletePlaybackStateParams) error
 	DeleteSession(ctx context.Context, token string) error
 	// DeleteSharedPhotoKeyFrames drops the shared choice for a photo, so the one
@@ -895,6 +902,9 @@ type Querier interface {
 	// differently from PostgreSQL's array, so a per-engine pair cannot share a
 	// signature (rule 15 in sql/queries/AGENTS.md).
 	ListPhotosByContentHash(ctx context.Context, contentHash sql.NullString) ([]ListPhotosByContentHashRow, error)
+	// ListPlaybackBookmarks returns an account's bookmarks in one file, in the
+	// order they come in the file (#4931).
+	ListPlaybackBookmarks(ctx context.Context, arg ListPlaybackBookmarksParams) ([]PlaybackBookmark, error)
 	// ListPlaybackStates returns every video an account has state for, so the
 	// theater library (#4709) can mark each tile watched or in progress with one
 	// query rather than one per tile.

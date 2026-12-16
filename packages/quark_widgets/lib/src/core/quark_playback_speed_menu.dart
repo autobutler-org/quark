@@ -1,7 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 /// The one playback speed picker: the current speed as text, opening a menu
-/// of the six speeds from 0.5x to 2x.
+/// of [speeds], the six from 0.5x to 2x unless the caller names others, as
+/// long audio does up to 3x.
 ///
 /// The video and audio players both show it. The menu is a popup menu, so it
 /// opens on the shared menu panel (#4099). The caller owns the speed and
@@ -22,11 +23,15 @@ class QuarkPlaybackSpeedMenu extends StatelessWidget {
     required this.speed,
     required this.onSelected,
     this.textStyle,
+    this.speeds = defaultSpeeds,
     super.key,
   });
 
+  /// The speeds the menu offers when the caller names none, slowest first.
+  static const defaultSpeeds = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+
   /// The speeds the menu offers, slowest first.
-  static const speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+  final List<double> speeds;
 
   /// The speed playing now, shown on the button and checked in the menu.
   final double speed;
