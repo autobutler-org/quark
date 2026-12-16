@@ -1,8 +1,9 @@
 /*
  * Quark Frame's calendar dashboard (#4719): today's and tomorrow's events of the person showing, in large type.
+ * It also works out which of their reminders are due, for the banner every mode shows (#4855).
  *
- * frame.js loads this only when someone picks Calendar from the frame menu, so a screen that only shows photos never
- * downloads it. Plain ES5 like frame.js.
+ * frame.js loads this only when someone picks Calendar from the frame menu, or when one of the person's events has a
+ * reminder, so a screen that only shows photos never downloads it. Plain ES5 like frame.js.
  *
  * The frame shows the person's own events only, never a housemate's from the shared household calendar (#3438); the
  * Quark sends a display session nothing else, and a typed sign-in is filtered the same way here.
@@ -68,7 +69,8 @@
         var end = e.allDay ? addDays(start, days(first, last)) : new Date(start.getTime() + (last - first));
         var key = e.allDay ? start.getTime() : Math.floor(start.getTime() / 1000);
         if (skipped.indexOf(key) < 0 && end > from && start < to) {
-          out.push({ title: e.title, location: e.location, start: start, end: end, allDay: e.allDay, id: e.id });
+          out.push({ title: e.title, location: e.location, start: start, end: end, allDay: e.allDay, id: e.id,
+            remind: e.reminderMinutes });
         }
         if (!repeats) {
           break;
@@ -134,7 +136,52 @@
     fill(doc, 'tomorrow', occurrences(mine, tomorrow, addDays(today, 2)), tomorrow);
   }
 
-  var exported = { occurrences: occurrences, range: range, show: show };
+  // ---- Reminders (#4855) ----
+
+  // The occurrences whose reminder is due at now, by start, by the app's rule (CalendarReminders.isDue in
+  // packages/quark_widgets): from the reminder's time, which counts back from the start, until a timed occurrence
+  // starts or an all-day one's last date ends. A reminder is at most a week ahead, so a week and a day covers it.
+  function due(events, now) {
+    var mine = events.filter(function (e) { return e.mine && e.reminderMinutes != null; });
+    return occurrences(mine, now, new Date(now.getTime() + 8 * DAY)).filter(function (o) {
+      return o.start - o.remind * 6e4 <= now && now < (o.allDay ? o.end : o.start);
+    });
+  }
+
+  // When a due occurrence is, after its title: "in 15 minutes" within the hour, else "today at 6:30 PM",
+  // "tomorrow at 9:00 AM" or "Tuesday, Dec 22 at ...". An all-day one is "today", "tomorrow" or the date.
+  function dueWhen(o, now) {
+    var d = days(now, o.start);
+    var minutes = Math.ceil((o.start - now) / 6e4);
+    var day = d < 1 ? 'today' : d < 2 ? 'tomorrow' : o.start.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
+    if (o.allDay) {
+      return day;
+    }
+    return minutes <= 60 ? 'in ' + minutes + (minutes === 1 ? ' minute' : ' minutes') : day + ' at ' + clock(o.start);
+  }
+
+  // Fills the banner with what is due at now and is not in dismissed, one line each, and says how many. Touching a line
+  // hands its key, which names that one occurrence, to onDismiss.
+  function remind(doc, events, now, dismissed, onDismiss) {
+    var ul = doc.getElementById('reminders');
+    ul.innerHTML = '';
+    var list = due(events, now).filter(function (o) {
+      o.key = o.id + '@' + o.start.getTime();
+      return dismissed.indexOf(o.key) < 0;
+    });
+    list.forEach(function (o) {
+      var li = doc.createElement('li');
+      li.textContent = (o.title || 'Untitled event') + ' \u00b7 ' + dueWhen(o, now);
+      li.onclick = function (event) {
+        event.stopPropagation();
+        onDismiss(o.key);
+      };
+      ul.appendChild(li);
+    });
+    return list.length;
+  }
+
+  var exported = { occurrences: occurrences, range: range, show: show, due: due, remind: remind };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = exported;
   } else {

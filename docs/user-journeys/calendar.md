@@ -176,6 +176,8 @@ directly.
 - On a phone, at the reminder's time the phone shows an alert, "Piano lesson · 4:00 PM", even with the app closed.
   An all-day event's says the day, "Ada's recital · tomorrow". Tapping it opens the calendar's Day view on the
   event's date.
+- A photo frame showing your photos, calendar or music shows it across the bottom of the screen as "Dentist · in 15
+  minutes" (JN-PH-086).
 
 **Notes:** An all-day event's reminder is on the day or the day before, at 9 AM until you choose another time: once
 one is set, the time button under the choices opens a time picker, and the time is kept per event (#2522).

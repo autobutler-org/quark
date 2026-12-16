@@ -19,6 +19,7 @@
  * Calendar shows the clock and the person's events instead (#4719), from agenda.js, loaded only then.
  * Now playing shows what the person showing is playing in Quark on their phone instead (#4720), from now-playing.js,
  * with play/pause and next that their phone acts on (#4730).
+ * In every mode, a due reminder of the person showing runs across the bottom until the event starts (#4855).
  *
  * Address options: /frame?album=<id>[,<id>...]&interval=<seconds>&order=shuffle|newest|oldest&night=<from>-<to>|off
  *
@@ -39,6 +40,7 @@
   var AGENDA_MS = 5 * 60 * 1000;
   var NIGHT = { from: 22, to: 7 };
   var MUSIC_POLL_MS = 5000;
+  var REMIND_MS = 15 * 60 * 1000;
 
   // Shown as a screen-sized preview, or as they are when the Quark has none. RAW is asked for as a JPEG. The Quark
   // does not decode HEIC (#2382), so a HEIC's preview is one a client uploaded (#4470), and without one the frame
@@ -75,7 +77,10 @@
     track: null,
     polled: 0,
     unlock: null,
-    unlocked: false
+    unlocked: false,
+    reminders: null,
+    remindWho: null,
+    dismissed: []
   };
 
   // ---- Key derivation. Must stay byte-identical to lib/services/chat_crypto.dart and the server. ----
@@ -195,7 +200,7 @@
     for (var i = 0; i < ids.length; i += 1) {
       el(ids[i]).hidden = ids[i] !== id;
     }
-    minute();
+    return id === 'show' ? loadReminders() : minute();
   }
 
   function say(text, isError) {
@@ -930,6 +935,38 @@
     showMusic();
   }
 
+  // ---- Reminders (#4855) ----
+
+  // Asks for the next week of the person's events now and every 15 minutes. agenda.js, which works out what is
+  // due, loads only when one of them has a reminder. No sound: the screen may be in a bedroom.
+  function loadReminders() {
+    root.clearTimeout(state.remindTimer);
+    state.remindTimer = root.setTimeout(loadReminders, REMIND_MS);
+    var who = read().who;
+    var now = new Date();
+    if (state.remindWho !== who || read().noRemind) {
+      state.reminders = null;
+    }
+    state.remindWho = who;
+    if (!read().noRemind && !el('show').hidden) {
+      api('GET', '/calendar/events?from=' + encodeURIComponent(now.toISOString()) + '&to=' +
+        encodeURIComponent(new Date(now.getTime() + 8 * 864e5).toISOString())).then(function (result) {
+        if (result.status !== 200 || !result.data) {
+          throw new Error();
+        }
+        var events = result.data.events || [];
+        var any = events.some(function (e) { return e.mine && e.reminderMinutes != null; });
+        return (any ? loadScript('/frame/agenda.js', 'QuarkAgenda') : Promise.resolve()).then(function () {
+          if (state.remindWho === who) {
+            state.reminders = any ? events : null;
+            minute();
+          }
+        });
+      }).catch(function () { /* keep what shows; ask again at the next */ });
+    }
+    minute();
+  }
+
   // ---- Clock, night and wake ----
 
   // The hours the screen goes dark, from the night=<from>-<to> option: 22-7 unless it names others, none for "off".
@@ -978,7 +1015,13 @@
     state.lock = mine;
   }
 
-  // Runs once a minute: sets the clock, and darkens or lightens the screen for the night.
+  // Forgets a reminder for the occurrence key names, so it does not come back.
+  function dismiss(key) {
+    state.dismissed.push(key);
+    minute();
+  }
+
+  // Runs once a minute: sets the clock and the due reminders, and darkens or lightens the screen for the night.
   function minute() {
     root.clearTimeout(state.clock);
     var now = new Date();
@@ -989,7 +1032,9 @@
       loadAgenda();
     }
     var show = el('show');
-    show.className = ((state.dark ? 'night ' : '') + (state.agenda ? 'agenda' : '')).trim();
+    var due = state.reminders && root.QuarkAgenda ? root.QuarkAgenda.remind(document, state.reminders, now, state.dismissed, dismiss) : 0;
+    el('reminders').hidden = !due;
+    show.className = ((state.dark ? 'night ' : '') + (state.agenda ? 'agenda ' : '') + (due ? 'remind' : '')).trim();
     el('agenda').hidden = !state.agenda || state.dark;
     el('music').hidden = !state.music || state.dark;
     el('menu-music').hidden = state.music;
@@ -999,6 +1044,7 @@
     el('time').textContent = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     el('date').textContent = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
     el('menu-clock').textContent = read().clock ? 'Hide clock' : 'Show clock';
+    el('menu-remind').textContent = read().noRemind ? 'Turn on reminders' : 'Turn off reminders';
     holdScreen(!show.hidden && !state.dark);
     state.clock = root.setTimeout(minute, 60000 - now.getSeconds() * 1000);
   }
@@ -1060,6 +1106,10 @@
     onMenu('menu-clock', function () {
       write({ clock: !read().clock });
       minute();
+    });
+    onMenu('menu-remind', function () {
+      write({ noRemind: !read().noRemind });
+      loadReminders();
     });
     if (document.addEventListener) {
       document.addEventListener('visibilitychange', function () {
