@@ -38,6 +38,7 @@ chooses another.
 2. Tap the next arrow twice.
 3. Tap a date in the grid.
 4. Tap **Today**.
+5. Tap the date title in the bar ("September 2026"), choose a date in the picker, and tap **OK**.
 
 **Expected result:**
 
@@ -45,6 +46,8 @@ chooses another.
 - The arrows step by the view: a month here, a week in Week, a day in Day.
 - Tapping a date opens it in Day view.
 - **Today** returns to today in the view on show.
+- The title's tooltip reads "Go to a date". Choosing a date goes there in the view on show; **Cancel** changes
+  nothing. Upcoming always starts today, so its title is not a button.
 - The address bar follows every step, so reloading or sharing the link shows the same view and date.
 
 **Notes:** On a phone a horizontal swipe on List, Day, Week or Month steps the same way as the arrows.

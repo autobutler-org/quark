@@ -1,12 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/models/calendar_view.dart';
 import 'package:quark/widgets/calendar/calendar_bar_bottom.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 import '../../support/tap_target_guidelines.dart';
 
 /// #2603, #2605: the Calendar's second bar row is labeled 48dp targets in
-/// every view, collapsed to its menu or spread out.
+/// every view, collapsed to its menu or spread out. Outside Upcoming the
+/// title is one of them, the button that goes to a date (#4865).
 void main() {
   final anchor = DateTime(2026, 9, 29);
 
@@ -34,6 +36,7 @@ void main() {
                     onNext: () {},
                     onToday: () {},
                     onViewSelected: (_) {},
+                    onTitleTap: () {},
                   ),
                 ),
               ),
@@ -41,6 +44,10 @@ void main() {
           ),
         );
         await expectTapTargetGuidelines(tester);
+        expect(
+          find.byKey(const ValueKey('calendar_jump_to_date')),
+          view == CalendarView.upcoming ? findsNothing : findsOneWidget,
+        );
       });
     }
   }
