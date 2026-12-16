@@ -1,12 +1,16 @@
 package server
 
+// cspell:ignore nendobj nstartxref
+
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -15,6 +19,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/photos"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/indexutil"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/searchutil"
@@ -48,7 +53,7 @@ func tinyJPEG(t *testing.T) []byte {
 
 // TestUnifiedIngestion_SingleWalkDrivesAllExtractors proves that startup walks
 // each device once and populates file_index, content FTS, music tracks, and
-// photo hashes (and warms thumbnails), while preserving the #2378 licensing
+// photo hashes (and warms thumbnails) and the book library, while preserving the #2378 licensing
 // boundary for HEIC/video/3D files.
 func TestUnifiedIngestion_SingleWalkDrivesAllExtractors(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
@@ -65,6 +70,9 @@ func TestUnifiedIngestion_SingleWalkDrivesAllExtractors(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := mem.Write(ctx, "music/song.flac", bytes.NewReader(flacTrack("Unified")), vfs.WriteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := mem.Write(ctx, "books/manual.pdf", bytes.NewReader(bookPDF("Unified Manual")), vfs.WriteOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := mem.Write(ctx, "photos/pic.jpg", bytes.NewReader(tinyJPEG(t)), vfs.WriteOptions{ContentType: "image/jpeg"}); err != nil {
@@ -126,12 +134,17 @@ func TestUnifiedIngestion_SingleWalkDrivesAllExtractors(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		bookRows, err := database.Queries.ListBooks(ctx, db.ListBooksParams{Pattern: "%", Limit: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
 		if len(hits) == 1 && len(tracks) == 1 && tracks[0].Title == "Unified" &&
+			len(bookRows) == 1 && bookRows[0].Title == "Unified Manual" &&
 			status.LastRunAt != nil && !status.Running && status.Hashed >= 1 {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for unified startup: hits=%d tracks=%+v photoStatus=%+v", len(hits), tracks, status)
+			t.Fatalf("timed out waiting for unified startup: hits=%d tracks=%+v books=%+v photoStatus=%+v", len(hits), tracks, bookRows, status)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -146,6 +159,124 @@ func TestUnifiedIngestion_SingleWalkDrivesAllExtractors(t *testing.T) {
 	if !rt.stop(5 * time.Second) {
 		t.Fatal("ingestion workers did not drain cleanly on context cancellation")
 	}
+}
+
+// bookPDF is a minimal PDF whose information dictionary names its title.
+func bookPDF(title string) []byte {
+	var buf bytes.Buffer
+	buf.WriteString("%PDF-1.4\n")
+	offsets := make([]int, 0, 3)
+	for _, obj := range []string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [] /Count 0 >>",
+		"<< /Title (" + title + ") >>",
+	} {
+		offsets = append(offsets, buf.Len())
+		fmt.Fprintf(&buf, "%d 0 obj\n%s\nendobj\n", len(offsets), obj)
+	}
+	xref := buf.Len()
+	buf.WriteString("xref\n0 4\n0000000000 65535 f \n")
+	for _, off := range offsets {
+		fmt.Fprintf(&buf, "%010d 00000 n \n", off)
+	}
+	fmt.Fprintf(&buf, "trailer\n<< /Size 4 /Root 1 0 R /Info 3 0 R >>\nstartxref\n%d\n%%%%EOF\n", xref)
+	return buf.Bytes()
+}
+
+// TestBookExtractor_LiveEvents drives the book library through the pipeline's
+// file events: an upload indexes, a folder move rewrites paths without a
+// read, a delete drops, an unplugged drive loses its rows, and each change
+// announces book_library_changed.
+func TestBookExtractor_LiveEvents(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	database := dbtest.NewDB(t)
+	bus := eventbus.New()
+	reg := vfs.NewRegistry()
+	internal := vfstest.NewMemVFS(vfs.FilesNamespace(""))
+	usb := vfstest.NewMemVFS(vfs.FilesNamespace("USB-1"))
+	for serial, fsys := range map[string]vfs.VFS{"": internal, "USB-1": usb} {
+		if err := reg.Register(vfs.Namespace{ID: vfs.FilesNamespace(serial)}, fsys); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx := context.Background()
+	for _, w := range []struct {
+		fsys vfs.VFS
+		path string
+	}{{internal, "shelf/a.pdf"}, {internal, "shelf/b.pdf"}, {usb, "c.pdf"}} {
+		if err := w.fsys.MkdirAll(ctx, "shelf"); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.fsys.Write(ctx, w.path, bytes.NewReader(bookPDF(w.path)), vfs.WriteOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	books := newBookExtractor(bus, database.Db)
+	books.changes.delay = 10 * time.Millisecond
+	t.Cleanup(books.changes.stop)
+	events, unsub := bus.Subscribe("test")
+	t.Cleanup(unsub)
+	pipeline := indexutil.NewPipeline(indexutil.PipelineParams{
+		Index: indexutil.NewFileIndex(database), Registry: reg, Extractors: []indexutil.Extractor{books},
+	})
+
+	paths := func() []string {
+		t.Helper()
+		list, err := database.Queries.ListBooks(ctx, db.ListBooksParams{Pattern: "%", Sort: "title", Limit: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := []string{}
+		for _, row := range list {
+			out = append(out, row.DeviceSerial+":"+row.RelPath)
+		}
+		slices.Sort(out)
+		return out
+	}
+	expectChange := func(serial string) {
+		t.Helper()
+		timeout := time.After(2 * time.Second)
+		for {
+			select {
+			case evt := <-events:
+				if evt.Kind == eventbus.EventBookLibraryChanged && evt.DeviceSerial == serial {
+					return
+				}
+			case <-timeout:
+				t.Fatalf("no book_library_changed for %q", serial)
+			}
+		}
+	}
+
+	pipeline.Startup(ctx)
+	if got := paths(); !slices.Equal(got, []string{":shelf/a.pdf", ":shelf/b.pdf", "USB-1:c.pdf"}) {
+		t.Fatalf("after startup = %v", got)
+	}
+	expectChange("")
+
+	if err := internal.Write(ctx, "new.pdf", bytes.NewReader(bookPDF("New")), vfs.WriteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	pipeline.HandleEvent(ctx, eventbus.Event{Kind: eventbus.EventUpload, Path: "new.pdf"})
+	expectChange("")
+
+	if err := internal.Move(ctx, "shelf", "library"); err != nil {
+		t.Fatal(err)
+	}
+	pipeline.HandleEvent(ctx, eventbus.Event{Kind: eventbus.EventMove, Path: "shelf", NewPath: "library"})
+	pipeline.HandleEvent(ctx, eventbus.Event{Kind: eventbus.EventDelete, Path: "new.pdf"})
+	if got := paths(); !slices.Equal(got, []string{":library/a.pdf", ":library/b.pdf", "USB-1:c.pdf"}) {
+		t.Fatalf("after move and delete = %v", got)
+	}
+	expectChange("")
+
+	reg.Unregister(vfs.FilesNamespace("USB-1"))
+	pipeline.SyncDevices(ctx)
+	if got := paths(); !slices.Equal(got, []string{":library/a.pdf", ":library/b.pdf"}) {
+		t.Fatalf("after unplug = %v", got)
+	}
+	expectChange("USB-1")
 }
 
 // TestSetupServices_GracefulShutdown verifies that setupServices wires a root

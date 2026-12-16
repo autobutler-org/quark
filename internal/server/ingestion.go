@@ -32,19 +32,21 @@ const (
 	// contentIndexTimeout bounds text extraction for one file.
 	contentIndexTimeout = 5 * time.Second
 
-	// musicChangedDelay is the least time between two music_library_changed
-	// events for one device while changes keep landing.
-	musicChangedDelay = 2 * time.Second
+	// libraryChangedDelay is the least time between two music_library_changed
+	// (or book_library_changed) events for one device while changes keep
+	// landing.
+	libraryChangedDelay = 2 * time.Second
 )
 
-// ingestionSystem wires the single canonical file_index pipeline and its four
-// pluggable extractors: content FTS, music metadata, photo hash/EXIF backfill,
-// and royalty-free thumbnail warming.
+// ingestionSystem wires the single canonical file_index pipeline and its five
+// pluggable extractors: content FTS, music metadata, book metadata, photo
+// hash/EXIF backfill, and royalty-free thumbnail warming.
 type ingestionSystem struct {
 	index    *indexutil.FileIndex
 	pipeline *indexutil.Pipeline
 	content  *contentExtractor
 	music    *musicExtractor
+	books    *bookExtractor
 	photos   *photoExtractor
 	thumbs   *thumbnailExtractor
 	warmer   *photos.Warmer
@@ -69,12 +71,13 @@ func newIngestion(deps *Deps) *ingestionSystem {
 
 	content := newContentExtractor(sqlDB)
 	music := newMusicExtractor(deps, sqlDB)
+	books := newBookExtractor(deps.EventBus, sqlDB)
 	photos := newPhotoExtractor(deps, queries, idx, warmer)
 	thumbs := newThumbnailExtractor(warmer, idx)
 
-	extractors := make([]indexutil.Extractor, 0, 4)
+	extractors := make([]indexutil.Extractor, 0, 5)
 	if sqlDB != nil {
-		extractors = append(extractors, content, music)
+		extractors = append(extractors, content, music, books)
 	}
 	if queries != nil {
 		extractors = append(extractors, photos, thumbs)
@@ -93,6 +96,7 @@ func newIngestion(deps *Deps) *ingestionSystem {
 		pipeline: pipeline,
 		content:  content,
 		music:    music,
+		books:    books,
 		photos:   photos,
 		thumbs:   thumbs,
 		warmer:   warmer,
@@ -108,6 +112,9 @@ func (s *ingestionSystem) start(ctx context.Context, goLoop func(func())) {
 func (s *ingestionSystem) stop() {
 	if s.music != nil {
 		s.music.stop()
+	}
+	if s.books != nil {
+		s.books.changes.stop()
 	}
 }
 
@@ -231,7 +238,7 @@ type musicExtractor struct {
 	registry vfs.Registry
 	bus      *eventbus.Bus
 	jobs     *jobutil.Queue
-	changes  *musicChanges
+	changes  *libraryChanges
 
 	// scanMu serializes whole-device scans so the rescan job and pipeline walks
 	// never scan the same device concurrently.
@@ -244,7 +251,7 @@ func newMusicExtractor(deps *Deps, sqlDB *sql.DB) *musicExtractor {
 		registry: deps.VFSRegistry,
 		bus:      deps.EventBus,
 		jobs:     deps.JobQueue,
-		changes:  newMusicChanges(deps.EventBus, musicChangedDelay),
+		changes:  newLibraryChanges(deps.EventBus, eventbus.EventMusicLibraryChanged, libraryChangedDelay),
 	}
 }
 
@@ -510,10 +517,12 @@ func rescanProgress(scanned int, total int64, devicesDone, devices int) float64 
 	return min(float64(devicesDone)/float64(devices), 0.99)
 }
 
-// musicChanges publishes music_library_changed for a device at most once per
-// delay while changes keep landing; flush publishes immediately.
-type musicChanges struct {
+// libraryChanges publishes a library's changed event (music_library_changed,
+// book_library_changed) for a device at most once per delay while changes
+// keep landing; flush publishes immediately.
+type libraryChanges struct {
 	bus   *eventbus.Bus
+	kind  eventbus.EventKind
 	delay time.Duration
 
 	mu      sync.Mutex
@@ -521,11 +530,11 @@ type musicChanges struct {
 	pending map[string]*time.Timer
 }
 
-func newMusicChanges(bus *eventbus.Bus, delay time.Duration) *musicChanges {
-	return &musicChanges{bus: bus, delay: delay, pending: map[string]*time.Timer{}}
+func newLibraryChanges(bus *eventbus.Bus, kind eventbus.EventKind, delay time.Duration) *libraryChanges {
+	return &libraryChanges{bus: bus, kind: kind, delay: delay, pending: map[string]*time.Timer{}}
 }
 
-func (c *musicChanges) changed(serial string) {
+func (c *libraryChanges) changed(serial string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.stopped {
@@ -549,7 +558,7 @@ func (c *musicChanges) changed(serial string) {
 	c.pending[serial] = timer
 }
 
-func (c *musicChanges) flush(serial string) {
+func (c *libraryChanges) flush(serial string) {
 	c.mu.Lock()
 	stopped := c.stopped
 	if timer, ok := c.pending[serial]; ok {
@@ -562,7 +571,7 @@ func (c *musicChanges) flush(serial string) {
 	}
 }
 
-func (c *musicChanges) stop() {
+func (c *libraryChanges) stop() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.stopped = true
@@ -572,9 +581,9 @@ func (c *musicChanges) stop() {
 	}
 }
 
-func (c *musicChanges) publish(serial string) {
+func (c *libraryChanges) publish(serial string) {
 	if c.bus != nil {
-		c.bus.Publish(eventbus.Event{Kind: eventbus.EventMusicLibraryChanged, DeviceSerial: serial})
+		c.bus.Publish(eventbus.Event{Kind: c.kind, DeviceSerial: serial})
 	}
 }
 

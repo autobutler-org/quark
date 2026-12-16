@@ -17,6 +17,31 @@ type AccountRequestHistory struct {
 	DecidedAt time.Time
 }
 
+type BookLibrary struct {
+	ID             int64
+	DeviceSerial   string
+	RelPath        string
+	Format         string
+	Title          string
+	SortTitle      string
+	Authors        string
+	AuthorSort     string
+	Series         string
+	SeriesIndex    float64
+	Language       string
+	Publisher      string
+	Published      string
+	Description    string
+	Identifiers    string
+	PageCount      int64
+	CoverKind      string
+	CoverPath      string
+	Size           int64
+	Mtime          int64
+	ScannerVersion int64
+	IndexedAt      time.Time
+}
+
 type Calendar struct {
 	ID                  int64
 	Name                string

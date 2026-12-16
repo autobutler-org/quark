@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -350,4 +351,36 @@ func FuzzParseOPF(f *testing.F) {
 	f.Fuzz(func(t *testing.T, data []byte) {
 		_, _ = readOPF(bytes.NewReader(data))
 	})
+}
+
+// TestReadMetadataPublication reads the publisher, publication date,
+// description and identifiers from an OPF.
+func TestReadMetadataPublication(t *testing.T) {
+	opf := `<?xml version="1.0"?>
+<package xmlns="http://www.idpf.org/2007/opf" xmlns:opf="http://www.idpf.org/2007/opf" version="2.0">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+<dc:title>Kindred</dc:title>
+<dc:publisher>Doubleday</dc:publisher>
+<dc:date opf:event="modification">2020-01-01</dc:date>
+<dc:date>1979-06</dc:date>
+<dc:description>&lt;p&gt;A time-travel novel.&lt;/p&gt;</dc:description>
+<dc:identifier opf:scheme="ISBN">9780385137935</dc:identifier>
+<dc:identifier>urn:uuid:1234</dc:identifier>
+</metadata>
+</package>`
+	data := buildEPUB(t, "META-INF/container.xml", containerXML, "OEBPS/content.opf", opf)
+	got := read(t, put(t, map[string][]byte{"kindred.epub": data}), "kindred.epub")
+	if got.Publisher != "Doubleday" || got.Published != "1979-06" || got.Description != "<p>A time-travel novel.</p>" ||
+		!reflect.DeepEqual(got.Identifiers, []string{"isbn:9780385137935", "urn:uuid:1234"}) {
+		t.Fatalf("got %+v", got)
+	}
+
+	// A description is capped at maxDescriptionBytes, not maxFieldBytes.
+	long := strings.Repeat("word ", 2000)
+	data = buildEPUB(t, "META-INF/container.xml", containerXML, "OEBPS/content.opf",
+		strings.Replace(opf, "&lt;p&gt;A time-travel novel.&lt;/p&gt;", long, 1))
+	got = read(t, put(t, map[string][]byte{"kindred.epub": data}), "kindred.epub")
+	if n := len(got.Description); n <= maxFieldBytes || n > maxDescriptionBytes {
+		t.Fatalf("description is %d bytes", n)
+	}
 }

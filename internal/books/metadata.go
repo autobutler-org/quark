@@ -22,7 +22,9 @@ const (
 	maxFieldBytes = 512
 	// maxLanguageBytes bounds a language tag.
 	maxLanguageBytes = 35
-	// maxAuthors bounds the authors kept.
+	// maxDescriptionBytes bounds a description.
+	maxDescriptionBytes = 4 << 10
+	// maxAuthors bounds the authors kept, and the identifiers.
 	maxAuthors = 32
 	// MaxCoverBytes bounds a cover image read by [ReadCover].
 	MaxCoverBytes = 10 << 20
@@ -97,7 +99,15 @@ type Metadata struct {
 	SeriesIndex float64
 	// Language is a BCP 47 tag, "" when the book does not say.
 	Language string
-	Format   Format
+	// Publisher, Published (the publication date as the book writes it,
+	// "2001" or "2001-05-17"), Description (plain or HTML text, at most
+	// 4 KiB) and Identifiers ("isbn:9780…", "urn:uuid:…") come from an OPF
+	// only, and are empty when it does not say.
+	Publisher   string
+	Published   string
+	Description string
+	Identifiers []string
+	Format      Format
 	// PageCount is a PDF's page count, 0 for an EPUB or when unknown.
 	PageCount int
 	Cover     Cover
@@ -183,6 +193,18 @@ func (m *Metadata) apply(o opfMeta) {
 	}
 	if o.Language != "" {
 		m.Language = o.Language
+	}
+	if o.Publisher != "" {
+		m.Publisher = o.Publisher
+	}
+	if o.Published != "" {
+		m.Published = o.Published
+	}
+	if o.Description != "" {
+		m.Description = o.Description
+	}
+	if len(o.Identifiers) > 0 {
+		m.Identifiers = o.Identifiers
 	}
 }
 

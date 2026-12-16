@@ -37,6 +37,10 @@ type opfMeta struct {
 	Series           string
 	SeriesIndex      float64
 	Language         string
+	Publisher        string
+	Published        string
+	Description      string
+	Identifiers      []string
 	// Cover is the cover image's href, resolved against the package
 	// document by the caller.
 	Cover string
@@ -126,8 +130,15 @@ func parseOPF(dec tokenSource) (opfMeta, error) {
 				text.Reset()
 			}
 		case xml.CharData:
-			if field != nil && text.Len() < maxFieldBytes {
-				text.Write(t[:min(len(t), maxFieldBytes-text.Len())])
+			if field == nil {
+				break
+			}
+			limit := maxFieldBytes
+			if field.Name.Local == "description" {
+				limit = maxDescriptionBytes
+			}
+			if text.Len() < limit {
+				text.Write(t[:min(len(t), limit-text.Len())])
 			}
 		case xml.EndElement:
 			depth--
@@ -184,6 +195,27 @@ func (st *opfState) element(el xml.StartElement, text string) {
 	case "language":
 		if st.meta.Language == "" {
 			st.meta.Language = clipTo(text, maxLanguageBytes)
+		}
+	case "publisher":
+		if st.meta.Publisher == "" {
+			st.meta.Publisher = clip(text)
+		}
+	case "date":
+		// EPUB 2 may give several dates told apart by opf:event; the
+		// publication date is the one with no event or event="publication".
+		if event := attr(el, "event"); st.meta.Published == "" && (event == "" || event == "publication") {
+			st.meta.Published = clipTo(text, maxLanguageBytes)
+		}
+	case "description":
+		if st.meta.Description == "" {
+			st.meta.Description = clipTo(text, maxDescriptionBytes)
+		}
+	case "identifier":
+		if text = clip(text); text != "" && len(st.meta.Identifiers) < maxAuthors {
+			if scheme := attr(el, "scheme"); scheme != "" && !strings.Contains(text, ":") {
+				text = clip(strings.ToLower(scheme) + ":" + text)
+			}
+			st.meta.Identifiers = append(st.meta.Identifiers, text)
 		}
 	case "meta":
 		st.refine(el, text)

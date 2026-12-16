@@ -39,6 +39,7 @@ func TestFilterEvent(t *testing.T) {
 		{name: "hostname changed", access: stranger, event: eventbus.Event{Kind: eventbus.EventHostnameChanged, Data: eventbus.HostnameChanged{Hostname: "kitchen"}}},
 		{name: "calendar changed", access: stranger, event: eventbus.Event{Kind: eventbus.EventCalendarChanged, Data: int64(7)}},
 		{name: "music library changed", access: stranger, event: eventbus.Event{Kind: eventbus.EventMusicLibraryChanged, DeviceSerial: "USB-1"}},
+		{name: "book library changed", access: stranger, event: eventbus.Event{Kind: eventbus.EventBookLibraryChanged, DeviceSerial: "USB-1"}},
 		{name: "backup checked", access: stranger, event: eventbus.Event{Kind: eventbus.EventBackupChecked, Data: eventbus.BackupChecked{DeviceSerial: "USB-1", Passed: true}}},
 		{name: "resync", access: stranger, event: eventbus.Event{Kind: eventbus.EventResync, Data: eventbus.Resync{Dropped: 3}}},
 		{name: "backup dropped", access: before, event: eventbus.Event{Kind: eventbus.EventBackupProgress}, want: &eventbus.Event{}},

@@ -144,6 +144,7 @@ erDiagram
     photo_imports { int user_id  string device_serial  string rel_path  datetime imported_at }
     file_content { string serial  string rel_path  string extracted }
     music_tracks { string serial  string rel_path  string title  string album_key }
+    book_library { string device_serial  string rel_path  string title  string authors  string series }
     file_index { string serial  string dir  string name  bool is_dir  int size  int mod_time }
     jobs { int id  string kind  string status  string lane  real progress  int attempts }
     connected_devices { string ip_address  string user_agent  datetime last_seen_at }
@@ -194,10 +195,17 @@ join. `path_access.level` is `read`, `write` or `owner`, and each row names exac
 | `076_photo_key_frames` | `photo_key_frames`: a Live Photo's chosen key photo, shared or one account's own (#4159) |
 | `087_photo_imports`    | `photo_imports`: the photos that reached an account by a phone backup or a Google Photos import, and when (#978) |
 | `088_calendar_link_keys` | `calendar_link_keys`: each account's calendar link key, stored hashed (#4872) |
+| `090_book_library`     | `book_library`: what Quark read from each PDF and EPUB, one row per book file (#4884) |
 
 `music_tracks` (#2982) is a cache built from audio files, not a record: every column is derived, and a rescan
 rebuilds it. `music_tracks_fts` is its FTS5 mirror and exists only on SQLite, like `file_content_fts`, whose
 PostgreSQL counterpart is the `search_vector` column of `041_content_search`.
+
+`book_library` (#4884) is derived the same way: one row per PDF or EPUB, keyed by `(device_serial, rel_path)`,
+holding what `internal/books` read from the book, its Calibre sidecar or its file name. Dropping it loses
+nothing; the ingestion pipeline's startup walk rebuilds it, skipping a book whose size, mtime and scanner
+version match its row, and file events keep it current. Finding a book by title, author or series is a `LIKE`,
+not a full-text index: a library is thousands of rows.
 
 `file_index` (#2956) is the filename index, also a cache: one row per file and folder on every device, addressed
 as `(serial, dir, name)` rather than `rel_path` so that a folder's subtree is a range of `dir`. The server walks
