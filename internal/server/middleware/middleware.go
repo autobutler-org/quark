@@ -242,6 +242,9 @@ func requireAuth(cfg Config) gin.HandlerFunc {
 			if err == nil {
 				defer func() {
 					interrupted, _ := ctxutil.Get[bool](c, "downloadInterrupted")
+					// A HEAD delivers nothing (#4901), so it never spends
+					// the token the GET after it needs.
+					interrupted = interrupted || c.Request.Method == http.MethodHead
 					tokens.ReleaseToken(downloadutil.ReleaseTokenParams{
 						Token:       dt,
 						Status:      c.Writer.Status(),

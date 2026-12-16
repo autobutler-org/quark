@@ -83,10 +83,23 @@ func (r *router) downloadFile(c *gin.Context) *serverutil.Response {
 		return resp
 	}
 
+	// A HEAD (#4901) gets the headers its GET would and no body. pdfrx asks
+	// for one to size a PDF it reads in ranges. The file branch needs nothing
+	// for that: http.ServeContent answers a HEAD itself, with Content-Length,
+	// Accept-Ranges and Last-Modified. The branches that build their body
+	// stop before the work: a zip or a re-encoded JPEG has no length to give.
+	head := c.Request.Method == http.MethodHead
+
 	switch opened.Kind {
 	case DownloadFolder:
 		if !unrestricted && !canAccessSlideMediaDir(ctx, r.deps.VFSRegistry, callerApps, serial, filePath) {
 			return serverutil.Forbidden(authutil.ErrAppNotGranted)
+		}
+		if head {
+			c.Header("Content-Disposition", contentDisposition(c, opened.FileName, fmt.Sprintf("attachment; filename=%q", opened.FileName)))
+			c.Header("Content-Type", "application/octet-stream")
+			c.Status(http.StatusOK)
+			return nil
 		}
 		release, ok := r.acquireZipSlot(c, filePath)
 		if !ok {
@@ -117,6 +130,12 @@ func (r *router) downloadFile(c *gin.Context) *serverutil.Response {
 		// to go has gone.
 		if strip.Any() {
 			c.Header(MetadataRemovedHeader, "true")
+		}
+		if head {
+			c.Header("Content-Disposition", contentDisposition(c, opened.FileName, fmt.Sprintf("inline; filename=%s", opened.FileName)))
+			c.Header("Content-Type", opened.ContentType)
+			c.Status(http.StatusOK)
+			return nil
 		}
 		// Acquire IO semaphore: JPEG conversion is the most memory-intensive IO
 		// path (full uncompressed image.Image decode + re-encode). Limit
