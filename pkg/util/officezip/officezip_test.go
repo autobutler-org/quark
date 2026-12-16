@@ -604,3 +604,23 @@ func FuzzOpen(f *testing.F) {
 		}
 	})
 }
+
+func TestPartDeclaringAnImpossibleRatioIsRefused(t *testing.T) {
+	// Four bytes deflated cannot unpack to 1 MiB; no honest entry declares
+	// that, so the part is refused before it is read.
+	pkg := mustOpen(t, declaringZip(t, "word/document.xml", 1<<20), officezip.Limits{})
+	if _, err := pkg.Part("word/document.xml"); !errors.Is(err, officezip.ErrTooLarge) {
+		t.Fatalf("Part err = %v, want ErrTooLarge", err)
+	}
+	// A part that really compresses well, under the ratio, still reads.
+	body := strings.Repeat("a", 1<<20)
+	pkg = mustOpen(t, buildZip(t, entry{"big.xml", body}), officezip.Limits{})
+	if got, err := readPart(pkg, "big.xml"); err != nil || got != body {
+		t.Fatalf("a well-compressed part: %d bytes, %v", len(got), err)
+	}
+	// A caller can ask for a tighter ratio.
+	pkg = mustOpen(t, buildZip(t, entry{"big.xml", body}), officezip.Limits{MaxRatio: 10})
+	if _, err := pkg.Part("big.xml"); !errors.Is(err, officezip.ErrTooLarge) {
+		t.Fatalf("Part err = %v, want ErrTooLarge", err)
+	}
+}
