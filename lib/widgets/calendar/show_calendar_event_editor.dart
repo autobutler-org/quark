@@ -1,6 +1,11 @@
+import 'dart:async';
+
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/calendar_controller.dart';
 import 'package:quark/controllers/calendar_editor_controller.dart';
+import 'package:quark/controllers/taken_span_controller.dart';
+import 'package:quark/router.dart';
 import 'package:quark/widgets/calendar/calendar_event_editor_host.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -8,17 +13,46 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// dialog on a wider screen (#2490). It opens on [draft], editing event
 /// [eventId] or creating one when that is null, and saves and deletes through
 /// [calendar]. It completes when the form closes.
+///
+/// Opened from [occurrence], an event that has started also shows the photos
+/// taken during that occurrence (#4830), asked for once the form is open; See
+/// all closes the form and opens them in Photos. An event still to come never
+/// asks.
 Future<void> showCalendarEventEditor(
   BuildContext context, {
   required CalendarController calendar,
   required CalendarEventDraft draft,
   int? eventId,
+  CalendarEventItem? occurrence,
+  TakenSpanController Function(DateTime from, DateTime to) photosBetween =
+      _photosBetween,
 }) async {
   final editor = CalendarEditorController(
     draft: draft,
     eventId: eventId,
     save: calendar.save,
     delete: calendar.delete,
+  );
+  final span = occurrence == null
+      ? null
+      : photosBetween(occurrence.start, occurrence.end);
+  final photos = span != null && span.hasStarted ? span : null;
+  unawaited(photos?.load());
+  Widget host(BuildContext ctx) => CalendarEventEditorHost(
+    editor: editor,
+    photos: photos,
+    onSeeAllPhotos: occurrence == null
+        ? null
+        : () {
+            Navigator.of(ctx).pop();
+            context.push(
+              AppRoutes.photosTakenBetween(
+                occurrence.start,
+                occurrence.end,
+                title: occurrence.title,
+              ),
+            );
+          },
   );
   final compact =
       MediaQuery.sizeOf(context).width < QuarkBarChip.compactBreakpoint;
@@ -32,10 +66,7 @@ Future<void> showCalendarEventEditor(
         builder: (ctx) => Padding(
           // The keyboard pushes the form up rather than covering Save.
           padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-          child: FractionallySizedBox(
-            heightFactor: 0.92,
-            child: CalendarEventEditorHost(editor: editor),
-          ),
+          child: FractionallySizedBox(heightFactor: 0.92, child: host(ctx)),
         ),
       );
     } else {
@@ -44,12 +75,20 @@ Future<void> showCalendarEventEditor(
         builder: (ctx) => Dialog(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 520, maxHeight: 760),
-            child: CalendarEventEditorHost(editor: editor),
+            child: host(ctx),
           ),
         ),
       );
     }
   } finally {
     editor.dispose();
+    span?.dispose();
   }
 }
+
+TakenSpanController _photosBetween(DateTime from, DateTime to) =>
+    TakenSpanController(
+      from: from,
+      to: to,
+      pageSize: CalendarEventPhotoStrip.maxPhotos,
+    );

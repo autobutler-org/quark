@@ -176,6 +176,7 @@ class _CalendarPageState extends State<CalendarPage>
       calendar: _calendar,
       draft: event.toDraft(),
       eventId: event.id,
+      occurrence: item,
     );
   }
 

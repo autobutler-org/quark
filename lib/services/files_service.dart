@@ -206,6 +206,26 @@ class FilesService with AuthenticatedService {
     collection: collection,
   );
 
+  /// The photos and videos the caller can see that were taken at or after
+  /// [from] and before [to], oldest first, a page at a time (#4830). The
+  /// Quark matches the capture dates it has already read, so a photo it has
+  /// not dated yet is left out and counted in `pendingDates`.
+  ///
+  /// api: GET /api/v0/photos
+  static Future<PaginatedPhotosResponse> getPhotosTakenBetween(
+    DateTime from,
+    DateTime to, {
+    int offset = 0,
+    int limit = 50,
+  }) => _getPhotoPage(
+    offset: offset,
+    limit: limit,
+    sort: PhotoSortField.taken.apiValue,
+    order: PhotoSortOrder.asc.apiValue,
+    takenFrom: from,
+    takenTo: to,
+  );
+
   /// The biggest photos and videos the caller can read, largest first, a
   /// page at a time, for the Photos storage view (#4189). The library's own
   /// sort menu never offers size, so it is not a [PhotoSortField].
@@ -348,6 +368,8 @@ class FilesService with AuthenticatedService {
     PhotoFilter filter = PhotoFilter.none,
     int? addedWithinDays,
     PhotoMark? collection,
+    DateTime? takenFrom,
+    DateTime? takenTo,
   }) async {
     final querySegments = <String>[
       'offset=$offset',
@@ -370,6 +392,11 @@ class FilesService with AuthenticatedService {
     }
     if (collection != null) {
       querySegments.add('collection=${collection.apiValue}');
+    }
+    for (final (name, at) in [('takenFrom', takenFrom), ('takenTo', takenTo)]) {
+      if (at == null) continue;
+      final value = Uri.encodeQueryComponent(at.toUtc().toIso8601String());
+      querySegments.add('$name=$value');
     }
 
     final endpointUri = apiBaseUri.resolve('/api/v0/photos');

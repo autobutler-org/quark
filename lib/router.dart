@@ -37,6 +37,7 @@ import 'package:quark/pages/photo_duplicates_page.dart';
 import 'package:quark/pages/photo_storage_page.dart';
 import 'package:quark/pages/photo_cleanup_page.dart';
 import 'package:quark/pages/photo_collection_page.dart';
+import 'package:quark/pages/photo_taken_span_page.dart';
 import 'package:quark/pages/photo_trip_page.dart';
 import 'package:quark/pages/photo_trips_page.dart';
 import 'package:quark/models/photo_visibility.dart';
@@ -128,6 +129,26 @@ class AppRoutes {
   /// The signed-in account's trips, its photos grouped by where and when
   /// they were taken away from home, a drill-down from Photos (#4187).
   static const photoTrips = '/photos/trips';
+
+  /// The photos taken in a span of time, a drill-down from a past calendar
+  /// event's photos (#4830). Its `from`, `to` and `title` queries name it.
+  static const photoTakenSpan = '/photos/taken';
+
+  /// [photoTakenSpan] for [from] to [to], titled [title].
+  /// e.g. photosTakenBetween(from, to, title: 'Recital') →
+  /// '/photos/taken?from=2025-06-14T19:00:00.000Z&to=…&title=Recital'
+  static String photosTakenBetween(
+    DateTime from,
+    DateTime to, {
+    String title = '',
+  }) => Uri(
+    path: photoTakenSpan,
+    queryParameters: {
+      'from': from.toUtc().toIso8601String(),
+      'to': to.toUtc().toIso8601String(),
+      if (title.isNotEmpty) 'title': title,
+    },
+  ).toString();
 
   /// One trip's photos, a drill-down from [photoTrips].
   /// e.g. photoTrip('2025-06-12') → '/photos/trips/2025-06-12'
@@ -954,6 +975,20 @@ final router = GoRouter(
           path: 'locations',
           builder: (context, state) =>
               PhotoLocationsPage(focus: state.extra as LatLng?),
+        ),
+        GoRoute(
+          path: 'taken',
+          builder: (context, state) {
+            final query = state.uri.queryParameters;
+            DateTime at(String name) =>
+                DateTime.tryParse(query[name] ?? '')?.toLocal() ??
+                DateTime.now();
+            return PhotoTakenSpanPage(
+              from: at('from'),
+              to: at('to'),
+              title: query['title'] ?? '',
+            );
+          },
         ),
         GoRoute(
           path: 'trips',

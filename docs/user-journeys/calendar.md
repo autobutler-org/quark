@@ -511,3 +511,29 @@ does not say "subscribe" for anything free (#4885).
 - Reminders a followed calendar carries do not ring.
 
 **Notes:** This read view stands in for the event read view (#4823) until that lands (#4885).
+
+### JN-CA-021: See the photos taken during a past event
+
+**Preconditions:** Signed in, with an event that has already started and photos in Photos whose capture date falls
+within it.
+
+**Steps:**
+
+1. Open **Calendar** and tap the event.
+2. Tap a thumbnail.
+3. Go back and tap **See all**.
+
+**Expected result:**
+
+- The event opens at once. A moment later a row titled "Photos from this event" appears under the title with up to
+  eight thumbnails of the photos and videos taken between the event's start and end (for an all-day event, its
+  dates). For a repeating event they are the photos of the occurrence tapped.
+- A thumbnail opens the photo in the viewer, or a video in the player.
+- **See all** (with the count when there are more than eight) closes the event and opens `/photos/taken`, every
+  photo from that span, oldest first.
+- Only photos the account already sees in Photos appear: not another account's private folders, and not the
+  account's own archived or private photos.
+- An event with no photos shows no row at all. An event still to come never asks.
+
+**Notes:** Quark matches the capture dates it has already read, so asking never reads every photo. A photo it has
+not dated yet joins the row on a later visit, once the photo index pass or the Taken sort has read it (#4830).

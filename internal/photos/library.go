@@ -402,6 +402,18 @@ type ListPhotosParams struct {
 	// SkipDurations leaves DurationMs unset, for a caller that reports no
 	// duration and would otherwise have every video on its page probed.
 	SkipDurations bool
+	// TakenFrom and TakenTo, when either is set, keep only the photos taken
+	// at or after TakenFrom and before TakenTo (#4830), by [TakenDates]
+	// alone: no file is opened to read a date. A video counts by its date
+	// added, the date the Taken sort orders it by. A photo whose capture
+	// date has not been read yet is left out and counted in PendingDates.
+	TakenFrom time.Time
+	TakenTo   time.Time
+}
+
+// takenRange reports whether params asks for a capture-time range.
+func (params ListPhotosParams) takenRange() bool {
+	return !params.TakenFrom.IsZero() || !params.TakenTo.IsZero()
 }
 
 // ListPhotosResult is a page of photos plus the pagination metadata.
@@ -451,6 +463,35 @@ func ParseAddedWithinDays(raw string, now time.Time) time.Time {
 		return time.Time{}
 	}
 	return now.AddDate(0, 0, -days)
+}
+
+// ErrInvalidTakenRange is a takenFrom or takenTo that is not RFC 3339, or a
+// range that ends before it starts.
+var ErrInvalidTakenRange = errors.New("takenFrom and takenTo must be RFC 3339 times, takenFrom before takenTo")
+
+// ParseTakenRange reads the takenFrom and takenTo query parameters (#4830).
+// Either may be blank, leaving that end open.
+func ParseTakenRange(fromRaw, toRaw string) (from, to time.Time, err error) {
+	parse := func(raw string) (time.Time, error) {
+		if raw == "" {
+			return time.Time{}, nil
+		}
+		at, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			return time.Time{}, fmt.Errorf("%w: %q", ErrInvalidTakenRange, raw)
+		}
+		return at, nil
+	}
+	if from, err = parse(fromRaw); err != nil {
+		return time.Time{}, time.Time{}, err
+	}
+	if to, err = parse(toRaw); err != nil {
+		return time.Time{}, time.Time{}, err
+	}
+	if !from.IsZero() && !to.IsZero() && !from.Before(to) {
+		return time.Time{}, time.Time{}, ErrInvalidTakenRange
+	}
+	return from, to, nil
 }
 
 // TakenDatesParams names where capture dates are stored.
@@ -654,7 +695,11 @@ func sortedLibrary(params ListPhotosParams) (photos []PhotoSummary, pending int,
 			return kinds&params.Kind == 0
 		})
 	}
-	if params.Sort == SortTaken && params.Queries != nil {
+	if params.takenRange() {
+		if photos, pending, err = keepTakenWithin(params, photos); err != nil {
+			return nil, 0, err
+		}
+	} else if params.Sort == SortTaken && params.Queries != nil {
 		if pending, err = fillTakenDates(params, photos); err != nil {
 			return nil, 0, err
 		}
@@ -981,6 +1026,53 @@ func fillTakenDates(params ListPhotosParams, photos []PhotoSummary) (int, error)
 		}
 	}
 	return 0, nil
+}
+
+// keepTakenWithin keeps the photos taken within params.TakenFrom and
+// params.TakenTo, setting TakenAt on each, and counts the photos left out
+// because their capture date has not been read yet (#4830). It reads only the
+// dates already recorded, so asking about a span never opens a file; the
+// photo index pass and Taken-sorted listings date the rest, and a later ask
+// finds them. A video, which has no capture date to read, counts by its date
+// added. Without Queries no photo is dated, so only videos can match.
+func keepTakenWithin(params ListPhotosParams, photos []PhotoSummary) ([]PhotoSummary, int, error) {
+	taken := map[DuplicatePhoto]time.Time{}
+	checked := map[DuplicatePhoto]bool{}
+	if params.Queries != nil {
+		var err error
+		if taken, err = TakenDates(TakenDatesParams{Ctx: params.Ctx, Queries: params.Queries}); err != nil {
+			return nil, 0, err
+		}
+		states, err := params.Queries.ListPhotoHashStates(params.Ctx)
+		if err != nil {
+			return nil, 0, fmt.Errorf("list photo hashes: %w", err)
+		}
+		for _, row := range states {
+			checked[DuplicatePhoto{DeviceSerial: row.DeviceSerial, RelPath: row.RelPath}] = row.TakenChecked
+		}
+	}
+	pending := 0
+	kept := photos[:0]
+	for _, photo := range photos {
+		key := DuplicatePhoto{DeviceSerial: photo.Serial, RelPath: accessutil.Canonical(photo.RelPath)}
+		at, ok := taken[key]
+		switch {
+		case ok:
+		case photo.IsVideo:
+			at = time.Unix(photo.MTime, 0)
+		default:
+			if !checked[key] {
+				pending++
+			}
+			continue
+		}
+		if (!params.TakenFrom.IsZero() && at.Before(params.TakenFrom)) || (!params.TakenTo.IsZero() && !at.Before(params.TakenTo)) {
+			continue
+		}
+		photo.TakenAt = at.Unix()
+		kept = append(kept, photo)
+	}
+	return kept, pending, nil
 }
 
 // recordTakenAt reads one photo's capture date and GPS position through its
