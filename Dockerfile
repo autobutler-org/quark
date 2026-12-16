@@ -32,6 +32,7 @@ RUN line="$(grep " $(ls quark_Linux_*.tar.gz)$" "quark_${VERSION}_checksums.txt"
     test -n "$line" || { echo "ERROR: no checksum line for $(ls quark_Linux_*.tar.gz)." >&2; exit 1; }; \
     echo "$line" | sha256sum -c -
 RUN tar xzf quark_Linux_*.tar.gz quark
+RUN wget -q https://www.postgresql.org/media/keys/ACCC4CF8.asc -O /fetch/postgresql.asc
 
 # Debian, not alpine: the published binaries are dynamically linked against glibc -- they carry
 # PT_INTERP /lib/ld-linux-*.so and need libc.so.6. That is not a GoReleaser misconfiguration;
@@ -51,11 +52,18 @@ LABEL org.opencontainers.image.title="Quark" \
       org.opencontainers.image.version="${VERSION}"
 
 # tzdata: Quark's calendar and backup schedules resolve local times, and slim ships no zoneinfo.
-# dcraw, libimage-exiftool-perl: photoutil reads a RAW photo's embedded preview with `dcraw`, then
-# `exiftool`. There is no ffmpeg: video is probed, trimmed and remuxed in pure Go (#2378).
-# sudo: storageutil mounts a USB drive with `sudo mount`, as it does on a device (#2515).
+# dcraw, libimage-exiftool-perl: internal/photos reads a RAW photo's embedded preview in pure Go,
+# falling back to dcraw or exiftool when needed.
+# postgresql-client-19 (PGDG), restic: pkg/backup and quark bundle invoke pg_dump, pg_restore, psql,
+# and restic; client-19 matches PostgreSQL 19 servers because pg_dump rejects newer server versions.
+# There is no ffmpeg, libheif, or libde265 (#2378).
+COPY --from=fetch /fetch/postgresql.asc /etc/apt/keyrings/postgresql.asc
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates dcraw libimage-exiftool-perl sudo tzdata \
+ && apt-get install -y --no-install-recommends ca-certificates dcraw libimage-exiftool-perl restic tzdata \
+ && printf 'Types: deb\nURIs: https://apt.postgresql.org/pub/repos/apt\nSuites: trixie-pgdg\nComponents: main\nSigned-By: /etc/apt/keyrings/postgresql.asc\n' \
+      > /etc/apt/sources.list.d/pgdg.sources \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends postgresql-client-19 \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=fetch /fetch/quark /usr/local/bin/quark
@@ -63,17 +71,9 @@ COPY --from=fetch /fetch/quark /usr/local/bin/quark
 # The user has to be named "quark": storageutil.GetDataDir() resolves to /var/lib/quark/data only
 # when user.Current().Username == "quark" (pkg/util/storageutil/dir.go). Under any other name the
 # state lands in $HOME/quark/data instead, which is not the volume declared below.
-#
-# USB drives (#2515), which only mount in a --privileged container -- see docs/container.md. The
-# sudoers rule covers mount/umount on /var/lib/quark/data/mounts/*, and nothing else. The disk group
-# lets blkid read a drive's filesystem type: without it blkid prints nothing, and an exFAT drive
-# mounts owned by root.
-RUN useradd --system --user-group --groups disk --home-dir /var/lib/quark --shell /usr/sbin/nologin quark \
+RUN useradd --system --user-group --home-dir /var/lib/quark --shell /usr/sbin/nologin quark \
  && mkdir -p /var/lib/quark/data \
- && chown -R quark:quark /var/lib/quark \
- && echo 'quark ALL=(root) NOPASSWD: /bin/mount * /var/lib/quark/data/mounts/*, /bin/umount /var/lib/quark/data/mounts/*' \
-      > /etc/sudoers.d/quark \
- && chmod 0440 /etc/sudoers.d/quark
+ && chown -R quark:quark /var/lib/quark
 USER quark
 
 # QUARK_INSECURE: TLS terminates at the ingress in every deployment this image targets. Unset it
@@ -82,8 +82,8 @@ ENV PORT=8080 \
     QUARK_INSECURE=true \
     GIN_MODE=release
 EXPOSE 8080
-# The whole root, not just data/: remoteutil.stateDir() puts tsnet state in the sibling
-# /var/lib/quark/tsnet, so mounting only data/ discards any tailnet enrollment.
+# /var/lib/quark is the quark user's home directory and holds data/ (uploaded files, TLS
+# certificates, and runtime state) alongside .cache/.
 VOLUME /var/lib/quark
 # Split so the default is `quark serve` while `docker run <image> version` still reaches the CLI;
 # folding "serve" into the ENTRYPOINT makes every other subcommand unreachable.
