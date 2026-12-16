@@ -596,6 +596,19 @@ type PlaybackState struct {
 	UpdatedAt    time.Time
 }
 
+type ReadingState struct {
+	UserID       int64
+	DeviceSerial string
+	RelPath      string
+	Locator      string
+	Progress     float64
+	Finished     bool
+	DeviceName   string
+	StartedAt    time.Time
+	FinishedAt   sql.NullTime
+	UpdatedAt    time.Time
+}
+
 type Session struct {
 	Token      string
 	UserID     int64

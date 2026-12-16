@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/internal/reading"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
@@ -86,6 +87,9 @@ func FinishDelete(params FinishDeleteParams) error {
 				RelPath:      key,
 			}); err != nil {
 				log.Printf("quark: delete cleanup: remove favorites for %q (serial=%q): %v", p, serial, err)
+			}
+			if err := reading.DeleteUnder(ctx, database.Queries, serial, key); err != nil {
+				log.Printf("quark: delete cleanup: remove reading state for %q (serial=%q): %v", p, serial, err)
 			}
 			if err := database.Queries.DeletePhotoBackupUploadsUnder(ctx, db.DeletePhotoBackupUploadsUnderParams{
 				DeviceSerial: serial,
