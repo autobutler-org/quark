@@ -145,6 +145,7 @@ erDiagram
     file_content { string serial  string rel_path  string extracted }
     music_tracks { string serial  string rel_path  string title  string album_key }
     book_library { string device_serial  string rel_path  string title  string authors  string series }
+    reading_state { int user_id  string device_serial  string rel_path  string locator  real progress  bool finished }
     file_index { string serial  string dir  string name  bool is_dir  int size  int mod_time }
     jobs { int id  string kind  string status  string lane  real progress  int attempts }
     connected_devices { string ip_address  string user_agent  datetime last_seen_at }
@@ -197,6 +198,7 @@ join. `path_access.level` is `read`, `write` or `owner`, and each row names exac
 | `088_calendar_link_keys` | `calendar_link_keys`: each account's calendar link key, stored hashed (#4872) |
 | `090_book_library`     | `book_library`: what Quark read from each PDF and EPUB, one row per book file (#4884) |
 | `091_calendar_event_people` | `calendar_event_people` and `for_household` on `calendar_events`: who an event is for (#4833) |
+| `093_reading_state`    | `reading_state`: each account's place in each book, its progress and whether it is finished (#4847) |
 
 `music_tracks` (#2982) is a cache built from audio files, not a record: every column is derived, and a rescan
 rebuilds it. `music_tracks_fts` is its FTS5 mirror and exists only on SQLite, like `file_content_fts`, whose
@@ -207,6 +209,13 @@ holding what `internal/books` read from the book, its Calibre sidecar or its fil
 nothing; the ingestion pipeline's startup walk rebuilds it, skipping a book whose size, mtime and scanner
 version match its row, and file events keep it current. Finding a book by title, author or series is a `LIKE`,
 not a full-text index: a library is thousands of rows.
+
+`reading_state` (#4847) is a record, not a cache: one row per account and book, keyed by
+`(user_id, device_serial, rel_path)` so it joins `book_library` on the file. No row is an unread book, a row with
+`finished` false one being read, and `updated_at` is when it was last read. `locator` is opaque to the server,
+each reader's own spelling of a place, at most 512 bytes. It lives in the database rather than beside the book
+because it is per account and the drive may be read-only or shared. Rows follow a moved file and go with a
+deleted one, like `photo_favorites`, and go with a deleted account.
 
 `file_index` (#2956) is the filename index, also a cache: one row per file and folder on every device, addressed
 as `(serial, dir, name)` rather than `rel_path` so that a folder's subtree is a range of `dir`. The server walks

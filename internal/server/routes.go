@@ -18,6 +18,7 @@ import (
 	"github.com/autobutler-org/quark/internal/music"
 	"github.com/autobutler-org/quark/internal/notifications"
 	"github.com/autobutler-org/quark/internal/playback"
+	"github.com/autobutler-org/quark/internal/reading"
 	"github.com/autobutler-org/quark/internal/system"
 
 	"github.com/autobutler-org/quark/internal/files"
@@ -282,6 +283,11 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		books.NewRouter(books.Deps{
 			Database:    deps.Database,
 			FileIndex:   deps.FileIndex,
+			Storage:     deps.StorageService,
+			VFSRegistry: deps.VFSRegistry,
+		}),
+		reading.NewRouter(reading.Deps{
+			Database:    deps.Database,
 			Storage:     deps.StorageService,
 			VFSRegistry: deps.VFSRegistry,
 		}),

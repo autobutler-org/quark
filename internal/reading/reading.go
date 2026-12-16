@@ -1,0 +1,291 @@
+// Package reading keeps each account's place in each book (#4847), so any
+// device can resume a book and the library can show how far along it is.
+//
+// The state lives in the reading_state table, one row per account and book
+// file keyed by (user_id, device_serial, rel_path), the key book_library uses
+// beside the account. No row is an unread book, a row with finished false is
+// one being read, and finished true is a finished one; updated_at is when it
+// was last read. The books listing joins the table on that key for its
+// status filter and recent sort. Rows follow a moved file ([MovePath]) and go
+// with a deleted one ([DeleteUnder]).
+package reading
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"math"
+	"path"
+	"time"
+
+	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/pkg/util/accessutil"
+)
+
+// MaxLocatorBytes and MaxDeviceNameBytes bound what a client may store. The
+// locator is opaque to the server: each reader stores its own form of a place.
+const (
+	MaxLocatorBytes    = 512
+	MaxDeviceNameBytes = 128
+)
+
+// ErrInvalid reports a place that cannot be stored: progress outside 0..1, or
+// a locator or device name over its limit.
+var ErrInvalid = errors.New("invalid reading state")
+
+// State is one account's place in one book. The zero State is an unread book.
+type State struct {
+	// Locator is the reader's own spelling of the place, empty when none was
+	// saved.
+	Locator string `json:"locator"`
+	// Progress is how far through the book the place is, 0 to 1.
+	Progress float64 `json:"progress"`
+	// Finished stays set until the book is marked unread.
+	Finished bool `json:"finished"`
+	// DeviceName is the name the client that last saved the state gave.
+	DeviceName string `json:"deviceName"`
+	// StartedAt, FinishedAt and UpdatedAt are RFC 3339 in UTC, empty when
+	// unset. UpdatedAt is when the book was last read.
+	StartedAt  string `json:"startedAt,omitempty"`
+	FinishedAt string `json:"finishedAt,omitempty"`
+	UpdatedAt  string `json:"updatedAt,omitempty"`
+}
+
+// Recent is a book an account has started and not finished: one entry of a
+// "Continue reading" row.
+type Recent struct {
+	// DeviceSerial is the drive the book is on, empty for the internal drive.
+	DeviceSerial string `json:"deviceSerial"`
+	// RelPath is the book's files-relative path.
+	RelPath string `json:"relPath"`
+	// Name is the last element of RelPath.
+	Name string `json:"name"`
+	State
+}
+
+// MaxRecent is the most entries ListRecent returns, and recentScan how many
+// stored rows it reads to find them: rows whose file is gone or unreadable
+// are skipped, and the scan stops there.
+const (
+	MaxRecent  = 50
+	recentScan = 200
+)
+
+// GetParams names the account and the book whose state to read.
+type GetParams struct {
+	Queries      db.Querier
+	UserID       int64
+	DeviceSerial string
+	RelPath      string
+}
+
+// GetResult is the stored state, zero when there is none.
+type GetResult struct {
+	State State
+}
+
+// SaveParams is where an account has got to in a book.
+type SaveParams struct {
+	Queries      db.Querier
+	UserID       int64
+	DeviceSerial string
+	RelPath      string
+	Locator      string
+	Progress     float64
+	DeviceName   string
+}
+
+// SaveResult is the state as stored.
+type SaveResult struct {
+	State State
+}
+
+// SetFinishedParams marks a book finished or unread for an account.
+type SetFinishedParams struct {
+	Queries      db.Querier
+	UserID       int64
+	DeviceSerial string
+	RelPath      string
+	Finished     bool
+	DeviceName   string
+}
+
+// SetFinishedResult is the state as stored, zero after marking it unread.
+type SetFinishedResult struct {
+	State State
+}
+
+// ListRecentParams names the account whose books in progress to list.
+type ListRecentParams struct {
+	Queries db.Querier
+	UserID  int64
+	// Limit outside 1..MaxRecent is MaxRecent.
+	Limit int
+	// Keep decides whether a stored book still belongs in the list (it exists
+	// and the account may read it); an error from Keep ends the listing.
+	Keep func(deviceSerial, relPath string) (bool, error)
+}
+
+// ListRecentResult is the books in progress, the most recently read first.
+type ListRecentResult struct {
+	Books []Recent
+}
+
+// Get returns an account's state for a book, the zero State when it has none.
+func Get(ctx context.Context, params GetParams) (GetResult, error) {
+	row, err := params.Queries.GetReadingState(ctx, db.GetReadingStateParams{
+		UserID:       params.UserID,
+		DeviceSerial: params.DeviceSerial,
+		RelPath:      accessutil.Canonical(params.RelPath),
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return GetResult{}, nil
+	}
+	return GetResult{State: fromRow(row)}, err
+}
+
+// Save stores an account's place in a book. Progress 1 marks the book
+// finished; an earlier place keeps a finished book finished. Progress outside
+// 0..1, or a locator or device name over its limit, is ErrInvalid.
+func Save(ctx context.Context, params SaveParams) (SaveResult, error) {
+	if math.IsNaN(params.Progress) || params.Progress < 0 || params.Progress > 1 {
+		return SaveResult{}, fmt.Errorf("%w: progress must be between 0 and 1", ErrInvalid)
+	}
+	if len(params.Locator) > MaxLocatorBytes {
+		return SaveResult{}, fmt.Errorf("%w: locator is over %d bytes", ErrInvalid, MaxLocatorBytes)
+	}
+	if err := checkDeviceName(params.DeviceName); err != nil {
+		return SaveResult{}, err
+	}
+	row, err := params.Queries.SaveReadingPlace(ctx, db.SaveReadingPlaceParams{
+		UserID:       params.UserID,
+		DeviceSerial: params.DeviceSerial,
+		RelPath:      accessutil.Canonical(params.RelPath),
+		Locator:      params.Locator,
+		Progress:     params.Progress,
+		Finished:     params.Progress == 1,
+		DeviceName:   params.DeviceName,
+		Now:          now(),
+	})
+	if err != nil {
+		return SaveResult{}, err
+	}
+	return SaveResult{State: fromRow(row)}, nil
+}
+
+// SetFinished marks a book finished, keeping its place, or unread, which
+// forgets the state entirely.
+func SetFinished(ctx context.Context, params SetFinishedParams) (SetFinishedResult, error) {
+	relPath := accessutil.Canonical(params.RelPath)
+	if !params.Finished {
+		return SetFinishedResult{}, params.Queries.DeleteReadingState(ctx, db.DeleteReadingStateParams{
+			UserID:       params.UserID,
+			DeviceSerial: params.DeviceSerial,
+			RelPath:      relPath,
+		})
+	}
+	if err := checkDeviceName(params.DeviceName); err != nil {
+		return SetFinishedResult{}, err
+	}
+	row, err := params.Queries.MarkReadingFinished(ctx, db.MarkReadingFinishedParams{
+		UserID:       params.UserID,
+		DeviceSerial: params.DeviceSerial,
+		RelPath:      relPath,
+		DeviceName:   params.DeviceName,
+		Now:          now(),
+	})
+	if err != nil {
+		return SetFinishedResult{}, err
+	}
+	return SetFinishedResult{State: fromRow(row)}, nil
+}
+
+// ListRecent returns an account's started, unfinished books that Keep keeps,
+// the most recently read first.
+func ListRecent(ctx context.Context, params ListRecentParams) (ListRecentResult, error) {
+	limit := params.Limit
+	if limit <= 0 || limit > MaxRecent {
+		limit = MaxRecent
+	}
+	rows, err := params.Queries.ListRecentReading(ctx, db.ListRecentReadingParams{UserID: params.UserID, Limit: recentScan})
+	if err != nil {
+		return ListRecentResult{}, err
+	}
+	books := []Recent{}
+	for _, row := range rows {
+		if len(books) == limit {
+			break
+		}
+		ok, err := params.Keep(row.DeviceSerial, row.RelPath)
+		if err != nil {
+			return ListRecentResult{}, err
+		}
+		if ok {
+			books = append(books, Recent{
+				DeviceSerial: row.DeviceSerial,
+				RelPath:      row.RelPath,
+				Name:         path.Base(row.RelPath),
+				State:        fromRow(row),
+			})
+		}
+	}
+	return ListRecentResult{Books: books}, nil
+}
+
+// MovePath points every account's state for a moved book, or for every book
+// under a moved folder, at the new path. A row whose account already has
+// state at the destination is dropped: the file it named is gone.
+func MovePath(ctx context.Context, queries db.Querier, oldSerial, oldPath, newSerial, newPath string) error {
+	oldPath, newPath = accessutil.Canonical(oldPath), accessutil.Canonical(newPath)
+	if oldPath == "" || newPath == "" || (oldSerial == newSerial && oldPath == newPath) {
+		return nil
+	}
+	if err := queries.MoveReadingState(ctx, db.MoveReadingStateParams{
+		OldDeviceSerial: oldSerial, OldRelPath: oldPath,
+		NewDeviceSerial: newSerial, NewRelPath: newPath,
+	}); err != nil {
+		return err
+	}
+	return DeleteUnder(ctx, queries, oldSerial, oldPath)
+}
+
+// DeleteUnder drops every account's state for a deleted book, or for every
+// book under a deleted folder. The device root is never matched.
+func DeleteUnder(ctx context.Context, queries db.Querier, serial, relPath string) error {
+	relPath = accessutil.Canonical(relPath)
+	if relPath == "" {
+		return nil
+	}
+	return queries.DeleteReadingStateUnder(ctx, db.DeleteReadingStateUnderParams{DeviceSerial: serial, RelPath: relPath})
+}
+
+func checkDeviceName(name string) error {
+	if len(name) > MaxDeviceNameBytes {
+		return fmt.Errorf("%w: deviceName is over %d bytes", ErrInvalid, MaxDeviceNameBytes)
+	}
+	return nil
+}
+
+func now() time.Time {
+	return time.Now().UTC().Truncate(time.Second)
+}
+
+func formatTime(t time.Time) string {
+	return t.UTC().Format(time.RFC3339)
+}
+
+func fromRow(row db.ReadingState) State {
+	state := State{
+		Locator:    row.Locator,
+		Progress:   row.Progress,
+		Finished:   row.Finished,
+		DeviceName: row.DeviceName,
+		StartedAt:  formatTime(row.StartedAt),
+		UpdatedAt:  formatTime(row.UpdatedAt),
+	}
+	if row.FinishedAt.Valid {
+		state.FinishedAt = formatTime(row.FinishedAt.Time)
+	}
+	return state
+}

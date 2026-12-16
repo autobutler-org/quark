@@ -351,6 +351,12 @@ type Querier interface {
 	// account's id deletes nothing.
 	DeletePlaybackBookmark(ctx context.Context, arg DeletePlaybackBookmarkParams) (int64, error)
 	DeletePlaybackState(ctx context.Context, arg DeletePlaybackStateParams) error
+	// DeleteReadingState forgets an account's place in a book: marking it unread.
+	DeleteReadingState(ctx context.Context, arg DeleteReadingStateParams) error
+	// DeleteReadingStateUnder drops every account's place in a deleted book, and
+	// in every book under a deleted folder. Matched with substr rather than LIKE,
+	// so a '%' or '_' in a name is not a wildcard.
+	DeleteReadingStateUnder(ctx context.Context, arg DeleteReadingStateUnderParams) error
 	DeleteSession(ctx context.Context, token string) error
 	// DeleteSharedPhotoKeyFrames drops the shared choice for a photo, so the one
 	// a writer makes next is the only one.
@@ -526,6 +532,13 @@ type Querier interface {
 	// before message id, a reply or a deleted message included, for slow mode
 	// (#4434). No row means they never have.
 	GetPreviousChatMessageTime(ctx context.Context, arg GetPreviousChatMessageTimeParams) (time.Time, error)
+	// Queries behind internal/reading: each account's place in each book (#4847).
+	//
+	// No row is an unread book, a row with finished false a book being read, and
+	// a row with finished true a finished one. The books listing joins
+	// reading_state on (user_id, device_serial, rel_path) for that status and
+	// orders its recent sort by updated_at.
+	GetReadingState(ctx context.Context, arg GetReadingStateParams) (ReadingState, error)
 	// Only an active account's session counts (#1908): a pending account has
 	// never been approved, and a disabled one was turned off.
 	GetSession(ctx context.Context, token string) (GetSessionRow, error)
@@ -912,6 +925,9 @@ type Querier interface {
 	// ListProjectedPhotos returns every photo known to be a panorama or a 360
 	// photo, with its kind, for the listing to badge.
 	ListProjectedPhotos(ctx context.Context) ([]ListProjectedPhotosRow, error)
+	// ListRecentReading returns an account's started, unfinished books, the most
+	// recently read first.
+	ListRecentReading(ctx context.Context, arg ListRecentReadingParams) ([]ReadingState, error)
 	ListRootAlbums(ctx context.Context, userID int64) ([]PhotoAlbum, error)
 	ListSettings(ctx context.Context) ([]Setting, error)
 	// ListStaleIndexedChildren names what directly in dir a rescan did not write.
@@ -968,6 +984,8 @@ type Querier interface {
 	// Each account's archive and private collection (#3499). A row only ever
 	// changes the view of the account that wrote it.
 	MarkPhotoVisibility(ctx context.Context, arg MarkPhotoVisibilityParams) error
+	// MarkReadingFinished marks a book finished by hand, keeping the stored place.
+	MarkReadingFinished(ctx context.Context, arg MarkReadingFinishedParams) (ReadingState, error)
 	MoveAlbum(ctx context.Context, arg MoveAlbumParams) (PhotoAlbum, error)
 	// MoveAlbumExclusions points exclusions at a moved file or folder, so a photo
 	// taken out of a collection stays out when it moves. The count guard and the
@@ -1043,6 +1061,10 @@ type Querier interface {
 	// mark the account already holds at the destination; DeletePhotoVisibilityUnder
 	// on the old path clears those leftovers.
 	MovePhotoVisibility(ctx context.Context, arg MovePhotoVisibilityParams) error
+	// MoveReadingState points every account's places at a moved book or folder.
+	// A row whose account already has a place at the destination is skipped;
+	// DeleteReadingStateUnder on the old path clears those leftovers.
+	MoveReadingState(ctx context.Context, arg MoveReadingStateParams) error
 	// NewestPhotoBackupTakenAt is the latest capture date among the photos a
 	// device copied, from the dates the library index read out of each photo. No
 	// row when none of them has a date yet.
@@ -1140,6 +1162,10 @@ type Querier interface {
 	// SaveChatMessage adds a message to an account's list. Saving one already
 	// there changes no row.
 	SaveChatMessage(ctx context.Context, arg SaveChatMessageParams) (int64, error)
+	// SaveReadingPlace stores where an account is in a book. finished is sticky:
+	// a save with it false keeps a finished book finished, and finished_at keeps
+	// the first time it was finished. started_at is the first save's.
+	SaveReadingPlace(ctx context.Context, arg SaveReadingPlaceParams) (ReadingState, error)
 	// SetAlbumAutoAdd sets, pauses, or (with a NULL rule) removes an ordinary
 	// album's auto-add rule (#3568). A collection is left alone: its rules already
 	// choose everything it holds.

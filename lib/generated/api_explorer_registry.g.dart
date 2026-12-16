@@ -13176,6 +13176,159 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/reading',
+    inSwagger: true,
+    tags: ['reading'],
+    summary: 'Get the caller\'s place in a book',
+    description: 'Returns the caller\'s own place in the book: the reader\'s locator, progress from 0 to 1, whether it is finished, the name of the device that saved it, and when it was started, finished and last read. All zero with no times when the book is unread. Needs read access on the book.',
+    parameters: [
+      ApiParameter(
+        name: 'relPath',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'Files-relative path of the book',
+      ),
+      ApiParameter(
+        name: 'deviceSerial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Device serial number; empty for the internal drive',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/reading_State.json"],"format":"uri","readOnly":true,"type":"string"},"deviceName":{"type":"string"},"finished":{"type":"boolean"},"finishedAt":{"type":"string"},"locator":{"type":"string"},"progress":{"format":"double","type":"number"},"startedAt":{"type":"string"},"updatedAt":{"type":"string"}},"required":["locator","progress","finished","deviceName"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/reading',
+    inSwagger: true,
+    tags: ['reading'],
+    summary: 'Save the caller\'s place in a book',
+    description: 'Stores where the caller has got to. The locator is the reader\'s own spelling of the place, up to 512 bytes, and is not read by the server. Progress 1 marks the book finished; an earlier place keeps a finished book finished. Needs read access on the book.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'Book reference, locator, progress from 0 to 1 and the saving device\'s name',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/reading_SaveRequest.json"],"format":"uri","readOnly":true,"type":"string"},"deviceName":{"type":"string"},"deviceSerial":{"type":"string"},"locator":{"type":"string"},"progress":{"format":"double","type":"number"},"relPath":{"type":"string"}},"required":["relPath","deviceSerial","locator","progress","deviceName"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/reading_State.json"],"format":"uri","readOnly":true,"type":"string"},"deviceName":{"type":"string"},"finished":{"type":"boolean"},"finishedAt":{"type":"string"},"locator":{"type":"string"},"progress":{"format":"double","type":"number"},"startedAt":{"type":"string"},"updatedAt":{"type":"string"}},"required":["locator","progress","finished","deviceName"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/reading/finished',
+    inSwagger: true,
+    tags: ['reading'],
+    summary: 'Mark a book finished or unread for the caller',
+    description: 'Marking a book finished keeps the caller\'s place and sets progress to 1. Marking it unread forgets the caller\'s state for it, place included, and returns the zero state. Needs read access on the book.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'Book reference and the finished flag',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/reading_SetFinishedRequest.json"],"format":"uri","readOnly":true,"type":"string"},"deviceName":{"type":"string"},"deviceSerial":{"type":"string"},"finished":{"type":"boolean"},"relPath":{"type":"string"}},"required":["relPath","deviceSerial","finished","deviceName"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/reading_State.json"],"format":"uri","readOnly":true,"type":"string"},"deviceName":{"type":"string"},"finished":{"type":"boolean"},"finishedAt":{"type":"string"},"locator":{"type":"string"},"progress":{"format":"double","type":"number"},"startedAt":{"type":"string"},"updatedAt":{"type":"string"}},"required":["locator","progress","finished","deviceName"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/reading/recent',
+    inSwagger: true,
+    tags: ['reading'],
+    summary: 'List the books the caller has started and not finished',
+    description: 'Returns the caller\'s own started, unfinished books for a Continue reading row, the most recently read first. Books that are gone, on a device that is not attached, or that the caller can no longer read are left out.',
+    parameters: [
+      ApiParameter(
+        name: 'limit',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Most entries to return, 1 to 50; 50 when absent or out of range',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"items":{"additionalProperties":false,"properties":{"deviceName":{"type":"string"},"deviceSerial":{"type":"string"},"finished":{"type":"boolean"},"finishedAt":{"type":"string"},"locator":{"type":"string"},"name":{"type":"string"},"progress":{"format":"double","type":"number"},"relPath":{"type":"string"},"startedAt":{"type":"string"},"updatedAt":{"type":"string"}},"required":["deviceSerial","relPath","name","locator","progress","finished","deviceName"],"type":"object"},"type":["array","null"]}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/sbom',
     inSwagger: true,
     tags: ['version'],

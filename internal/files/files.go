@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/photos"
+	"github.com/autobutler-org/quark/internal/reading"
 	"github.com/autobutler-org/quark/internal/trash"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
@@ -774,6 +775,12 @@ func MoveFile(params MoveFileParams) error {
 		if err := movePhotoRows(context.WithoutCancel(params.Ctx), params.Database.Queries,
 			params.OldDeviceSerial, params.OldFilePath, params.NewDeviceSerial, params.NewFilePath); err != nil {
 			log.Printf("quark: move cleanup: carry favorites, album items and rotations from %q to %q: %v",
+				params.OldFilePath, params.NewFilePath, err)
+		}
+		// Each account's place in a book follows it (#4847).
+		if err := reading.MovePath(context.WithoutCancel(params.Ctx), params.Database.Queries,
+			params.OldDeviceSerial, params.OldFilePath, params.NewDeviceSerial, params.NewFilePath); err != nil {
+			log.Printf("quark: move cleanup: carry reading state from %q to %q: %v",
 				params.OldFilePath, params.NewFilePath, err)
 		}
 		// Each account's photo folders follow a folder moved or renamed
