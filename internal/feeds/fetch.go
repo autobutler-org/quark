@@ -277,70 +277,23 @@ func (f safeFetcher) Fetch(ctx context.Context, page *url.URL) (pageBody, error)
 // ETag, Last-Modified, Cache-Control: max-age, Retry-After, and the SSRF
 // defenses of safeFetcher.
 func (f safeFetcher) FetchFeed(ctx context.Context, req feedFetchRequest) (feedFetchResponse, error) {
-	if req.URL == nil {
-		return feedFetchResponse{}, ErrInvalidURL
-	}
-	checked, err := checkAddress(ctx, req.URL.String(), f.lookup)
-	if err != nil {
-		return feedFetchResponse{}, err
-	}
-	timeout := f.timeout
-	if timeout <= 0 {
-		timeout = defaultFeedFetchTimeout
-	}
-	fetchCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-
-	client := f.newClient(timeout)
-	httpReq, err := http.NewRequestWithContext(fetchCtx, http.MethodGet, checked.String(), nil)
-	if err != nil {
-		return feedFetchResponse{}, ErrInvalidURL
-	}
-	httpReq.Header.Set("User-Agent", "Quark")
-	httpReq.Header.Set("Accept", "application/rss+xml, application/atom+xml, application/feed+json, application/rdf+xml, application/xml, text/xml;q=0.9, */*;q=0.1")
-	if req.ETag != "" {
-		httpReq.Header.Set("If-None-Match", req.ETag)
-	}
-	if req.LastModified != "" {
-		httpReq.Header.Set("If-Modified-Since", req.LastModified)
-	}
-
-	resp, err := client.Do(httpReq)
-	if resp != nil && resp.Body != nil {
-		defer resp.Body.Close()
-	}
-	if err != nil {
-		if ctx.Err() != nil {
-			return feedFetchResponse{}, ctx.Err()
-		}
-		return feedFetchResponse{}, scrubFetch(err)
-	}
-
-	nowFn := f.now
-	if nowFn == nil {
-		nowFn = time.Now
-	}
-	cacheMaxAge := parseCacheControlMaxAge(resp.Header.Get("Cache-Control"))
-	retryAfter := parseRetryAfter(resp.Header.Get("Retry-After"), nowFn().UTC())
-	etag := strings.TrimSpace(resp.Header.Get("ETag"))
-	lastModified := strings.TrimSpace(resp.Header.Get("Last-Modified"))
-
-	if resp.StatusCode == http.StatusNotModified {
+	resp, err := f.Open(ctx, ConditionalRequest{
+		URL:          req.URL,
+		ETag:         req.ETag,
+		LastModified: req.LastModified,
+		Accept:       "application/rss+xml, application/atom+xml, application/feed+json, application/rdf+xml, application/xml, text/xml;q=0.9, */*;q=0.1",
+	})
+	if err != nil || resp.NotModified {
 		return feedFetchResponse{
 			StatusCode:   resp.StatusCode,
-			NotModified:  true,
-			ETag:         etag,
-			LastModified: lastModified,
-			CacheMaxAge:  cacheMaxAge,
-		}, nil
+			NotModified:  resp.NotModified,
+			ETag:         resp.ETag,
+			LastModified: resp.LastModified,
+			CacheMaxAge:  resp.CacheMaxAge,
+			RetryAfter:   resp.RetryAfter,
+		}, err
 	}
-	if resp.StatusCode != http.StatusOK {
-		return feedFetchResponse{
-			StatusCode:  resp.StatusCode,
-			CacheMaxAge: cacheMaxAge,
-			RetryAfter:  retryAfter,
-		}, httpStatusError{code: resp.StatusCode}
-	}
+	defer resp.Body.Close()
 
 	limit := f.maxFeedBytes
 	if limit <= 0 {
@@ -359,6 +312,146 @@ func (f safeFetcher) FetchFeed(ctx context.Context, req feedFetchRequest) (feedF
 			BodyTooLarge: true,
 		}, ErrFeedTooLarge
 	}
+	return feedFetchResponse{
+		FinalURL:     resp.FinalURL,
+		StatusCode:   resp.StatusCode,
+		ContentType:  resp.ContentType,
+		Body:         body,
+		ETag:         resp.ETag,
+		LastModified: resp.LastModified,
+		CacheMaxAge:  resp.CacheMaxAge,
+	}, nil
+}
+
+// ConditionalRequest is one conditional GET of an outside document: the
+// address, already accepted by CheckAddress, and the validators the server
+// gave last time.
+type ConditionalRequest struct {
+	URL          *url.URL
+	ETag         string
+	LastModified string
+	// Accept is the Accept header; empty sends */*.
+	Accept string
+}
+
+// ConditionalResponse is the answer to a ConditionalRequest. Body is set only
+// on a 200, streams from the connection, and is the caller's to close and to
+// bound; closing it ends the request's time limit too.
+type ConditionalResponse struct {
+	FinalURL     *url.URL
+	StatusCode   int
+	NotModified  bool
+	ContentType  string
+	Body         io.ReadCloser
+	ETag         string
+	LastModified string
+	CacheMaxAge  time.Duration
+	RetryAfter   time.Duration
+}
+
+// Fetcher opens outside documents under the rules feeds are held to: http or
+// https only, never a private, loopback or link-local address, redirects
+// checked the same way, a time limit on the whole exchange, and no error that
+// repeats the address. Followed calendars read through it (#4882).
+type Fetcher interface {
+	Open(ctx context.Context, req ConditionalRequest) (ConditionalResponse, error)
+}
+
+// NewFetcher returns the production Fetcher. A nil lookup uses the system
+// resolver; a timeout of zero or less is the feed fetch timeout.
+func NewFetcher(lookup IPLookup, timeout time.Duration) Fetcher {
+	return safeFetcher{lookup: lookup, timeout: timeout}
+}
+
+// CheckAddress accepts an http or https URL whose host resolves only to
+// public addresses, and returns it canonical. Its error never contains raw.
+func CheckAddress(ctx context.Context, raw string, lookup IPLookup) (*url.URL, error) {
+	return checkAddress(ctx, raw, lookup)
+}
+
+// cancelBody closes the response body and releases the request's deadline.
+type cancelBody struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (b cancelBody) Close() error {
+	err := b.ReadCloser.Close()
+	b.cancel()
+	return err
+}
+
+// Open performs a conditional GET and hands back the body unread. A 304 or an
+// error leaves Body nil, with the response's caching headers still read.
+func (f safeFetcher) Open(ctx context.Context, req ConditionalRequest) (ConditionalResponse, error) {
+	if req.URL == nil {
+		return ConditionalResponse{}, ErrInvalidURL
+	}
+	checked, err := checkAddress(ctx, req.URL.String(), f.lookup)
+	if err != nil {
+		return ConditionalResponse{}, err
+	}
+	timeout := f.timeout
+	if timeout <= 0 {
+		timeout = defaultFeedFetchTimeout
+	}
+	fetchCtx, cancel := context.WithTimeout(ctx, timeout)
+
+	client := f.newClient(timeout)
+	httpReq, err := http.NewRequestWithContext(fetchCtx, http.MethodGet, checked.String(), nil)
+	if err != nil {
+		cancel()
+		return ConditionalResponse{}, ErrInvalidURL
+	}
+	accept := req.Accept
+	if accept == "" {
+		accept = "*/*"
+	}
+	httpReq.Header.Set("User-Agent", "Quark")
+	httpReq.Header.Set("Accept", accept)
+	if req.ETag != "" {
+		httpReq.Header.Set("If-None-Match", req.ETag)
+	}
+	if req.LastModified != "" {
+		httpReq.Header.Set("If-Modified-Since", req.LastModified)
+	}
+
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		if resp != nil && resp.Body != nil {
+			_ = resp.Body.Close()
+		}
+		cancel()
+		if ctx.Err() != nil {
+			return ConditionalResponse{}, ctx.Err()
+		}
+		return ConditionalResponse{}, scrubFetch(err)
+	}
+	body := cancelBody{ReadCloser: resp.Body, cancel: cancel}
+
+	nowFn := f.now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	out := ConditionalResponse{
+		StatusCode:   resp.StatusCode,
+		ContentType:  resp.Header.Get("Content-Type"),
+		ETag:         strings.TrimSpace(resp.Header.Get("ETag")),
+		LastModified: strings.TrimSpace(resp.Header.Get("Last-Modified")),
+		CacheMaxAge:  parseCacheControlMaxAge(resp.Header.Get("Cache-Control")),
+	}
+	switch resp.StatusCode {
+	case http.StatusNotModified:
+		_ = body.Close()
+		out.NotModified = true
+		return out, nil
+	case http.StatusOK:
+	default:
+		_ = body.Close()
+		out.RetryAfter = parseRetryAfter(resp.Header.Get("Retry-After"), nowFn().UTC())
+		out.ETag, out.LastModified = "", ""
+		return out, httpStatusError{code: resp.StatusCode}
+	}
 
 	final := resp.Request.URL
 	if final == nil {
@@ -366,20 +459,15 @@ func (f safeFetcher) FetchFeed(ctx context.Context, req feedFetchRequest) (feedF
 	}
 	canon, err := checkAddress(fetchCtx, final.String(), f.lookup)
 	if err != nil {
+		_ = body.Close()
 		if ctx.Err() != nil {
-			return feedFetchResponse{}, ctx.Err()
+			return ConditionalResponse{}, ctx.Err()
 		}
-		return feedFetchResponse{}, err
+		return ConditionalResponse{}, err
 	}
-	return feedFetchResponse{
-		FinalURL:     canon,
-		StatusCode:   resp.StatusCode,
-		ContentType:  resp.Header.Get("Content-Type"),
-		Body:         body,
-		ETag:         etag,
-		LastModified: lastModified,
-		CacheMaxAge:  cacheMaxAge,
-	}, nil
+	out.FinalURL = canon
+	out.Body = body
+	return out, nil
 }
 
 const maxParsedSeconds int64 = 365 * 24 * 60 * 60

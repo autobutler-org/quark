@@ -1,5 +1,7 @@
 package calendar
 
+// cspell:ignore webcal
+
 import (
 	"database/sql"
 	"encoding/json"
@@ -18,17 +20,23 @@ import (
 type Deps struct {
 	Database *db.DatabaseSqlc
 	EventBus *eventbus.Bus
+	// Follower reads followed calendars. Nil builds one on Database and
+	// EventBus; tests pass one with a fake fetcher.
+	Follower *Follower
 }
 
 // NewRouter returns the router for /api/v0/calendar.
 func NewRouter(deps Deps) serverutil.Router {
+	if deps.Follower == nil {
+		deps.Follower = NewFollower(FollowerConfig{Database: deps.Database, EventBus: deps.EventBus})
+	}
 	return &router{deps: deps}
 }
 
 var routeOps = map[string]serverutil.OperationSpec{
 	"GET /calendar/events": {
 		Summary:     "List calendar events in a range",
-		Description: "Lists the household calendar's one-off events that overlap [from, to) and every repeating event with an occurrence there, by start. A series whose repeatUntil date ends before the range is left out; one without repeatUntil repeats forever. A repeating event is listed once, as its first occurrence and preset; the client expands the occurrences. The range is widened by a day each way so all-day events are not missed at its edges, and can span at most 400 days. A photo frame's view-only display session may call it too (#4719): it gets only the events its own account created, with notes left empty.",
+		Description: "Lists the one-off events of the household calendar and of every followed calendar (#4882) that overlap [from, to) and every repeating event with an occurrence there, by start. A series whose repeatUntil date ends before the range is left out; one without repeatUntil repeats forever. A repeating event is listed once, as its first occurrence and preset; the client expands the occurrences. The range is widened by a day each way so all-day events are not missed at its edges, and can span at most 400 days. A photo frame's view-only display session may call it too (#4719): it gets only the events its own account created, with notes left empty.",
 		Tags:        []string{"calendar"},
 		Params: []serverutil.ParamSpec{
 			{Name: "from", In: "query", Required: true, Description: "Range start, RFC 3339"},
@@ -36,6 +44,43 @@ var routeOps = map[string]serverutil.OperationSpec{
 		},
 		Response: EventListJSON{},
 		Errors:   []int{400, 500},
+	},
+	"GET /calendar/followed": {
+		Summary:     "List followed calendars",
+		Description: "Lists every calendar the household follows from an outside address (#4882), by name, with when each was last read and why the last read failed, if it did. The address is returned only to the account that added it: it may carry a secret.",
+		Tags:        []string{"calendar"},
+		Response:    FollowedListJSON{},
+		Errors:      []int{500},
+	},
+	"POST /calendar/followed": {
+		Summary:         "Follow a calendar from its address",
+		Description:     "Reads the iCalendar at url once and, when it is one, stores it as a read-only calendar with its events, and tells every open client the calendar changed (#4882). url is http or https, and a calendar subscription link is read as https; an address that is private, loopback or link-local, or redirects to one, is refused, as feeds are. The file may be at most 8 MiB. An empty name takes the calendar's own name, or the address's host. colorIndex is 0 to 5. The Quark reads it again on a schedule: the interval the calendar asks for, held between an hour and a day, or every six hours. An account can follow at most 20 calendars; a second follow of the same address is a 409. No error repeats the address.",
+		Tags:            []string{"calendar"},
+		Request:         followRequest{},
+		RequestRequired: true,
+		RequestDesc:     "The calendar's name and address",
+		ResponseStatus:  201,
+		Response:        FollowedCalendarJSON{},
+		Errors:          []int{400, 409, 500},
+	},
+	"PATCH /calendar/followed/{id}": {
+		Summary:         "Rename or recolor a followed calendar",
+		Description:     "Changes a followed calendar's name or color, or both; an absent field keeps its value. A recolor repaints the calendar's events. Tells every open client the calendar changed.",
+		Tags:            []string{"calendar"},
+		Params:          []serverutil.ParamSpec{{Name: "id", In: "path", Type: "integer", Required: true, Description: "Followed calendar ID"}},
+		Request:         followUpdateRequest{},
+		RequestRequired: true,
+		RequestDesc:     "The fields to change",
+		Response:        FollowedCalendarJSON{},
+		Errors:          []int{400, 404, 500},
+	},
+	"DELETE /calendar/followed/{id}": {
+		Summary:        "Stop following a calendar",
+		Description:    "Removes a followed calendar and every one of its events, and tells every open client the calendar changed.",
+		Tags:           []string{"calendar"},
+		Params:         []serverutil.ParamSpec{{Name: "id", In: "path", Type: "integer", Required: true, Description: "Followed calendar ID"}},
+		ResponseStatus: 204,
+		Errors:         []int{400, 404, 500},
 	},
 	"POST /calendar/events": {
 		Summary:         "Create a calendar event",
@@ -50,13 +95,13 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"DELETE /calendar/events/{id}": {
 		Summary:     "Delete a calendar event",
-		Description: "Deletes an event, every occurrence of a repeating one included, and tells every open client it changed.",
+		Description: "Deletes an event, every occurrence of a repeating one included, and tells every open client it changed. An event of a followed calendar is read-only and is a 403.",
 		Tags:        []string{"calendar"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Event ID"},
 		},
 		ResponseStatus: 204,
-		Errors:         []int{400, 404, 500},
+		Errors:         []int{400, 403, 404, 500},
 	},
 	"GET /calendar/events/{id}": {
 		Summary:     "Get a calendar event",
@@ -70,7 +115,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"PUT /calendar/events/{id}": {
 		Summary:     "Update a calendar event",
-		Description: "Replaces every field of an event, under the same rules as a create, and tells every open client it changed. For a repeating event the change applies to the whole series. The event keeps its owner.",
+		Description: "Replaces every field of an event, under the same rules as a create, and tells every open client it changed. For a repeating event the change applies to the whole series. The event keeps its owner. An event of a followed calendar is read-only and is a 403.",
 		Tags:        []string{"calendar"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Event ID"},
@@ -79,11 +124,11 @@ var routeOps = map[string]serverutil.OperationSpec{
 		RequestRequired: true,
 		RequestDesc:     "The event's new fields",
 		Response:        EventJSON{},
-		Errors:          []int{400, 404, 500},
+		Errors:          []int{400, 403, 404, 500},
 	},
 	"POST /calendar/events/{id}/move": {
 		Summary:     "Move a calendar event's occurrence",
-		Description: "Moves one occurrence of a repeating event, that occurrence and every one after it, or the whole series. scope is one, following or all. occurrenceStart is the start of the occurrence that was moved, and start and end are where it was dropped, all RFC 3339. one records that start on the series and creates a one-off at the new time, owned by the series' owner. following ends the series the day before that occurrence and creates a new series at the new time, carrying later skipped starts shifted by the same amount; the first occurrence moves the whole series. all moves the series' own start and end as far as that occurrence moved. The series, and the created event when there is one, come back together.",
+		Description: "Moves one occurrence of a repeating event, that occurrence and every one after it, or the whole series. scope is one, following or all. occurrenceStart is the start of the occurrence that was moved, and start and end are where it was dropped, all RFC 3339. one records that start on the series and creates a one-off at the new time, owned by the series' owner. following ends the series the day before that occurrence and creates a new series at the new time, carrying later skipped starts shifted by the same amount; the first occurrence moves the whole series. all moves the series' own start and end as far as that occurrence moved. The series, and the created event when there is one, come back together. An event of a followed calendar is read-only and is a 403.",
 		Tags:        []string{"calendar"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Event ID"},
@@ -92,11 +137,11 @@ var routeOps = map[string]serverutil.OperationSpec{
 		RequestRequired: true,
 		RequestDesc:     "Which occurrence moved, and where",
 		Response:        MoveJSON{},
-		Errors:          []int{400, 404, 500},
+		Errors:          []int{400, 403, 404, 500},
 	},
 	"GET /calendar/ical": {
 		Summary:     "Export the calendar as iCalendar",
-		Description: "Streams the household calendar as an RFC 5545 iCalendar file (#1151), one VEVENT per event with a stable UID. A repeating event carries its RRULE and the occurrences it skips as EXDATEs; reminders and colors are left out. The URL is also a subscription feed that Apple Calendar, Google Calendar and Thunderbird can poll. Those apps cannot send an Authorization header, so it accepts the account's calendar link key as ?calendarKey= (#4872), which POST /calendar/ical/link makes and which opens no other route. Requests with a key are rate limited per address, and a wrong, replaced or turned-off key is answered 401 like no key at all. A session token in ?token= is not accepted here.",
+		Description: "Streams the household calendar as an RFC 5545 iCalendar file (#1151), one VEVENT per event with a stable UID. Followed calendars are left out: they are not Quark's to republish. A repeating event carries its RRULE and the occurrences it skips as EXDATEs; reminders and colors are left out. The URL is also a subscription feed that Apple Calendar, Google Calendar and Thunderbird can poll. Those apps cannot send an Authorization header, so it accepts the account's calendar link key as ?calendarKey= (#4872), which POST /calendar/ical/link makes and which opens no other route. Requests with a key are rate limited per address, and a wrong, replaced or turned-off key is answered 401 like no key at all. A session token in ?token= is not accepted here.",
 		Tags:        []string{"calendar"},
 		Params: []serverutil.ParamSpec{
 			{Name: "calendarKey", In: "query", Description: "The account's calendar link key, for a calendar app that cannot send an Authorization header"},
@@ -166,7 +211,10 @@ type EventJSON struct {
 	// for an event with no owner (#2544).
 	Owner string `json:"owner"`
 	// Mine is true when the caller created the event.
-	Mine      bool   `json:"mine"`
+	Mine bool `json:"mine"`
+	// ReadOnly is true for an event of a followed calendar, which update,
+	// delete and move refuse with a 403 (#4882).
+	ReadOnly  bool   `json:"readOnly"`
 	CreatedAt string `json:"createdAt"`
 	UpdatedAt string `json:"updatedAt"`
 }
@@ -231,6 +279,44 @@ type CalendarLinkJSON struct {
 	Changed bool `json:"changed"`
 }
 
+// FollowedCalendarJSON is a followed calendar (#4882).
+type FollowedCalendarJSON struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	// URL is the calendar's address, sent only to the account that added it:
+	// it may carry a secret.
+	URL        string `json:"url,omitempty"`
+	ColorIndex int    `json:"colorIndex"`
+	// AddedBy is the username of the account that followed it, or empty.
+	AddedBy string `json:"addedBy"`
+	// Mine is true when the caller followed it.
+	Mine bool `json:"mine"`
+	// LastFetchedAt is the last good read, RFC 3339, or null before one.
+	LastFetchedAt *string `json:"lastFetchedAt"`
+	// LastError is why the last read failed, empty after a good one.
+	LastError string `json:"lastError"`
+}
+
+// FollowedListJSON is the response to a list of followed calendars.
+type FollowedListJSON struct {
+	Calendars []FollowedCalendarJSON `json:"calendars"`
+}
+
+// followRequest is the body of a follow.
+type followRequest struct {
+	Name string `json:"name"`
+	// URL is http, https or webcal.
+	URL        string `json:"url" binding:"required"`
+	ColorIndex int    `json:"colorIndex"`
+}
+
+// followUpdateRequest is the body of a rename or recolor; an absent field
+// keeps its value.
+type followUpdateRequest struct {
+	Name       *string `json:"name"`
+	ColorIndex *int    `json:"colorIndex"`
+}
+
 // ImportICalJSON counts the events an iCalendar import stored and skipped.
 type ImportICalJSON struct {
 	Imported int `json:"imported"`
@@ -254,6 +340,10 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("POST", "/calendar/ical/link", r.makeCalendarLink),
 		serverutil.ApiRoute("DELETE", "/calendar/ical/link", r.turnOffCalendarLink),
 		serverutil.ApiRoute("POST", "/calendar/ical", r.importICal),
+		serverutil.ApiRoute("GET", "/calendar/followed", r.listFollowed),
+		serverutil.ApiRoute("POST", "/calendar/followed", r.follow),
+		serverutil.ApiRoute("PATCH", "/calendar/followed/:id", r.updateFollowed),
+		serverutil.ApiRoute("DELETE", "/calendar/followed/:id", r.unfollow),
 	}, routeOps)
 }
 
@@ -379,6 +469,7 @@ func toEventJSON(e Event, caller int64) EventJSON {
 		ExcludedStarts:  excluded,
 		Owner:           e.OwnerName,
 		Mine:            e.OwnerID != 0 && e.OwnerID == caller,
+		ReadOnly:        e.ReadOnly,
 		CreatedAt:       e.CreatedAt.UTC().Format(time.RFC3339),
 		UpdatedAt:       e.UpdatedAt.UTC().Format(time.RFC3339),
 	}
@@ -391,6 +482,28 @@ func eventError(err error) *serverutil.Response {
 		return serverutil.NotFound(errEventNotFound)
 	}
 	return serverutil.ErrorResponse(err)
+}
+
+// toFollowedJSON converts a followed calendar for a response to account
+// caller, who sees the address only when they added it.
+func toFollowedJSON(c FollowedCalendar, caller int64) FollowedCalendarJSON {
+	mine := c.AddedBy != 0 && c.AddedBy == caller
+	out := FollowedCalendarJSON{
+		ID:         c.ID,
+		Name:       c.Name,
+		ColorIndex: c.ColorIndex,
+		AddedBy:    c.AddedByName,
+		Mine:       mine,
+		LastError:  c.LastError,
+	}
+	if mine {
+		out.URL = c.URL
+	}
+	if c.LastFetchedAt != nil {
+		s := c.LastFetchedAt.UTC().Format(time.RFC3339)
+		out.LastFetchedAt = &s
+	}
+	return out
 }
 
 // publishChanged tells every open client that event id changed, so each

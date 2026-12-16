@@ -29,6 +29,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 
 	"github.com/autobutler-org/quark/internal/admin"
+	"github.com/autobutler-org/quark/internal/calendar"
 	"github.com/autobutler-org/quark/internal/chat"
 	"github.com/autobutler-org/quark/internal/feeds"
 	"github.com/autobutler-org/quark/internal/photos"
@@ -442,6 +443,27 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 			}
 		}
 		runPeriodically(ctx, deps.Database.Queries, "feed-sync", 5*time.Minute, syncDue)
+	})
+
+	// Read due followed calendars (#4882) beside the feed sync, on the same
+	// worker and through the same fetcher. Each calendar keeps its own
+	// next_fetch_at: the interval it asks for, an hour to a day, or six hours.
+	rt.goLoop(func() {
+		follower := calendar.NewFollower(calendar.FollowerConfig{Database: deps.Database, EventBus: deps.EventBus})
+		syncDue := func() {
+			taskCtx, taskCancel := context.WithTimeout(ctx, 30*time.Minute)
+			defer taskCancel()
+			res, err := follower.SyncDue(taskCtx)
+			if err != nil && ctx.Err() == nil {
+				// The error never carries a calendar's address.
+				log.Printf("[calendar] followed calendar sync failed: %v", err)
+				return
+			}
+			if res.Read > 0 {
+				log.Printf("[calendar] read %d followed calendar(s): %d changed, %d failed", res.Read, res.Changed, res.Failed)
+			}
+		}
+		runPeriodically(ctx, deps.Database.Queries, "calendar-follow-sync", 5*time.Minute, syncDue)
 	})
 
 	return rt, nil

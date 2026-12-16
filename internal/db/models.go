@@ -18,10 +18,19 @@ type AccountRequestHistory struct {
 }
 
 type Calendar struct {
-	ID        int64
-	Name      string
-	IsDefault int64
-	CreatedAt time.Time
+	ID                  int64
+	Name                string
+	IsDefault           int64
+	CreatedAt           time.Time
+	Url                 string
+	AddedBy             sql.NullInt64
+	ColorIndex          int64
+	Etag                string
+	LastModified        string
+	LastFetchedAt       sql.NullTime
+	NextFetchAt         sql.NullTime
+	LastError           string
+	ConsecutiveFailures int64
 }
 
 type CalendarEvent struct {
@@ -42,6 +51,7 @@ type CalendarEvent struct {
 	CreatedBy       sql.NullInt64
 	RepeatUntil     sql.NullString
 	ExcludedStarts  sql.NullString
+	ExternalUid     string
 }
 
 type CalendarLinkKey struct {

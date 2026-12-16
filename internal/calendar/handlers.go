@@ -282,3 +282,85 @@ func (r *router) updateEvent(c *gin.Context) *serverutil.Response {
 	r.publishChanged(id)
 	return serverutil.Ok().WithData(toEventJSON(result.Event, apiutil.OptionalCallerID(c)))
 }
+
+// errBadFollowBody answers a follow body that is not JSON or has no url.
+var errBadFollowBody = errors.New("the body must be JSON with a url")
+
+// errBadCalendarID answers a followed calendar id that is not a number.
+var errBadCalendarID = errors.New("calendar id must be a number")
+
+func (r *router) follow(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	var req followRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return serverutil.BadRequest(errBadFollowBody)
+	}
+	caller := apiutil.OptionalCallerID(c)
+	followed, err := r.deps.Follower.Follow(c.Request.Context(), caller, req.Name, req.URL, req.ColorIndex)
+	if err != nil {
+		return followError(err)
+	}
+	return serverutil.Ok().WithStatusCode(http.StatusCreated).WithData(toFollowedJSON(followed, caller))
+}
+
+func (r *router) listFollowed(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	list, err := ListFollowedCalendars(c.Request.Context(), r.deps.Database.Queries)
+	if err != nil {
+		return followError(err)
+	}
+	caller := apiutil.OptionalCallerID(c)
+	out := make([]FollowedCalendarJSON, len(list))
+	for i, followed := range list {
+		out[i] = toFollowedJSON(followed, caller)
+	}
+	return serverutil.Ok().WithData(FollowedListJSON{Calendars: out})
+}
+
+func (r *router) updateFollowed(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	id, ok := eventID(c)
+	if !ok {
+		return serverutil.BadRequest(errBadCalendarID)
+	}
+	var req followUpdateRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return serverutil.BadRequest(errors.New("the body must be JSON"))
+	}
+	followed, err := r.deps.Follower.UpdateFollowed(c.Request.Context(), id, req.Name, req.ColorIndex)
+	if err != nil {
+		return followError(err)
+	}
+	return serverutil.Ok().WithData(toFollowedJSON(followed, apiutil.OptionalCallerID(c)))
+}
+
+func (r *router) unfollow(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	id, ok := eventID(c)
+	if !ok {
+		return serverutil.BadRequest(errBadCalendarID)
+	}
+	if err := r.deps.Follower.Unfollow(c.Request.Context(), id); err != nil {
+		return followError(err)
+	}
+	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
+}
+
+// followError answers a followed calendar's error. The domain's own errors
+// carry their status and copy, none of which repeats the address; anything
+// else is a 500 whose cause is not sent, since a database error could quote
+// the address.
+func followError(err error) *serverutil.Response {
+	if serverutil.HTTPStatusOf(err) != 0 {
+		return serverutil.ErrorResponse(err)
+	}
+	return serverutil.InternalServerError(errors.New("could not save the calendar"))
+}

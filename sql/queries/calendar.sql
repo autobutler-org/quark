@@ -24,7 +24,8 @@ INSERT INTO
         color_index,
         repeat_until,
         created_by,
-        excluded_starts
+        excluded_starts,
+        external_uid
     )
 VALUES
     (
@@ -41,17 +42,22 @@ VALUES
         sqlc.arg(color_index),
         sqlc.arg(repeat_until),
         sqlc.arg(created_by),
-        sqlc.arg(excluded_starts)
+        sqlc.arg(excluded_starts),
+        sqlc.arg(external_uid)
     )
 RETURNING *;
 
--- Reads carry the owner's username, empty for an event with no owner (#2544).
+-- Reads carry the owner's username, empty for an event with no owner (#2544),
+-- and whether the event belongs to a followed calendar, which makes it
+-- read-only (#4882).
 -- name: GetCalendarEvent :one
 SELECT
     sqlc.embed(calendar_events),
-    CAST(COALESCE(users.username, '') AS TEXT) AS owner_name
+    CAST(COALESCE(users.username, '') AS TEXT) AS owner_name,
+    CAST(calendars.url <> '' AS BOOLEAN) AS followed
 FROM
     calendar_events
+    JOIN calendars ON calendars.id = calendar_events.calendar_id
     LEFT JOIN users ON users.id = calendar_events.created_by
 WHERE
     calendar_events.id = sqlc.arg(id)
@@ -75,17 +81,19 @@ ORDER BY
 -- A one-off event is listed when it overlaps [range_start, range_end). A
 -- repeating event is listed when its series starts before range_end and has
 -- not ended before ended_before (#2535), since any of its occurrences may fall
--- in the range; the app expands them. A series with no end never ends.
+-- in the range; the app expands them. A series with no end never ends. Every
+-- calendar is listed: the household's own and each followed one (#4882).
 -- name: ListCalendarEventsInRange :many
 SELECT
     sqlc.embed(calendar_events),
-    CAST(COALESCE(users.username, '') AS TEXT) AS owner_name
+    CAST(COALESCE(users.username, '') AS TEXT) AS owner_name,
+    CAST(calendars.url <> '' AS BOOLEAN) AS followed
 FROM
     calendar_events
+    JOIN calendars ON calendars.id = calendar_events.calendar_id
     LEFT JOIN users ON users.id = calendar_events.created_by
 WHERE
-    calendar_events.calendar_id = sqlc.arg(calendar_id)
-    AND calendar_events.starts_at < sqlc.arg(range_end)
+    calendar_events.starts_at < sqlc.arg(range_end)
     AND (
         calendar_events.repeat != 'none'
         OR calendar_events.ends_at > sqlc.arg(range_start)
@@ -120,5 +128,115 @@ RETURNING *;
 
 -- name: DeleteCalendarEvent :execrows
 DELETE FROM calendar_events
+WHERE
+    id = sqlc.arg(id);
+
+-- Followed calendars (#4882). A followed calendar is a calendars row with a
+-- url; the household's own calendar has none.
+-- name: CountFollowedCalendarsByUser :one
+SELECT
+    COUNT(*)
+FROM
+    calendars
+WHERE
+    url <> ''
+    AND added_by = sqlc.arg(added_by);
+
+-- name: CreateFollowedCalendar :one
+INSERT INTO
+    calendars (name, url, added_by, color_index)
+VALUES
+    (
+        sqlc.arg(name),
+        sqlc.arg(url),
+        sqlc.arg(added_by),
+        sqlc.arg(color_index)
+    )
+RETURNING *;
+
+-- name: GetFollowedCalendar :one
+SELECT
+    sqlc.embed(calendars),
+    CAST(COALESCE(users.username, '') AS TEXT) AS added_by_name
+FROM
+    calendars
+    LEFT JOIN users ON users.id = calendars.added_by
+WHERE
+    calendars.id = sqlc.arg(id)
+    AND calendars.url <> ''
+LIMIT
+    1;
+
+-- name: ListFollowedCalendars :many
+SELECT
+    sqlc.embed(calendars),
+    CAST(COALESCE(users.username, '') AS TEXT) AS added_by_name
+FROM
+    calendars
+    LEFT JOIN users ON users.id = calendars.added_by
+WHERE
+    calendars.url <> ''
+ORDER BY
+    calendars.name,
+    calendars.id;
+
+-- name: ListDueFollowedCalendars :many
+SELECT
+    *
+FROM
+    calendars
+WHERE
+    url <> ''
+    AND (
+        next_fetch_at IS NULL
+        OR next_fetch_at <= sqlc.arg(now)
+    )
+ORDER BY
+    next_fetch_at NULLS FIRST,
+    id;
+
+-- name: UpdateFollowedCalendar :one
+UPDATE calendars
+SET
+    name = sqlc.arg(name),
+    color_index = sqlc.arg(color_index)
+WHERE
+    id = sqlc.arg(id)
+    AND url <> ''
+RETURNING *;
+
+-- A followed calendar's events take its color, so a recolor repaints them.
+-- name: SetCalendarEventsColor :exec
+UPDATE calendar_events
+SET
+    color_index = sqlc.arg(color_index)
+WHERE
+    calendar_id = sqlc.arg(calendar_id);
+
+-- Its events go with it (ON DELETE CASCADE).
+-- name: DeleteFollowedCalendar :execrows
+DELETE FROM calendars
+WHERE
+    id = sqlc.arg(id)
+    AND url <> '';
+
+-- name: RecordFollowedCalendarSuccess :exec
+UPDATE calendars
+SET
+    etag = sqlc.arg(etag),
+    last_modified = sqlc.arg(last_modified),
+    last_fetched_at = sqlc.arg(last_fetched_at),
+    next_fetch_at = sqlc.arg(next_fetch_at),
+    last_error = '',
+    consecutive_failures = 0
+WHERE
+    id = sqlc.arg(id);
+
+-- name: RecordFollowedCalendarFailure :exec
+UPDATE calendars
+SET
+    last_error = sqlc.arg(last_error),
+    consecutive_failures = sqlc.arg(consecutive_failures),
+    next_fetch_at = sqlc.arg(next_fetch_at)
 WHERE
     id = sqlc.arg(id);

@@ -195,3 +195,55 @@ func TestSafeFetchFeed_EnforcesLimitAndSSRF(t *testing.T) {
 		t.Fatalf("redirect err = %v, want ErrForbiddenAddress without token", err)
 	}
 }
+
+// Open is what followed calendars read through (#4882): it hands back the
+// body unread, sends the validators, answers a 304 without a body, and
+// refuses a redirect to a private address as FetchFeed does.
+func TestOpenStreamsTheBodyAndChecksRedirects(t *testing.T) {
+	var ifNoneMatch string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/private":
+			http.Redirect(w, r, "http://169.254.169.254/latest/meta-data", http.StatusFound)
+		case "/unchanged":
+			w.WriteHeader(http.StatusNotModified)
+		default:
+			ifNoneMatch = r.Header.Get("If-None-Match")
+			w.Header().Set("ETag", `"v2"`)
+			_, _ = io.WriteString(w, "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n")
+		}
+	}))
+	t.Cleanup(srv.Close)
+	fetcher := safeFetcher{
+		lookup: publicLookup(t, "cal.example"),
+		dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, srv.Listener.Addr().String())
+		},
+	}
+	open := func(path string) (ConditionalResponse, error) {
+		u, err := url.Parse("http://cal.example" + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fetcher.Open(context.Background(), ConditionalRequest{URL: u, ETag: `"v1"`})
+	}
+
+	resp, err := open("/cal.ics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if err != nil || !strings.HasPrefix(string(body), "BEGIN:VCALENDAR") || resp.ETag != `"v2"` || ifNoneMatch != `"v1"` {
+		t.Fatalf("body = %q, etag = %q, sent If-None-Match %q, err = %v", body, resp.ETag, ifNoneMatch, err)
+	}
+
+	resp, err = open("/unchanged")
+	if err != nil || !resp.NotModified || resp.Body != nil {
+		t.Fatalf("304 = %+v, %v; want NotModified and no body", resp, err)
+	}
+
+	if _, err := open("/private"); !errors.Is(err, ErrForbiddenAddress) {
+		t.Fatalf("private redirect = %v, want ErrForbiddenAddress", err)
+	}
+}
