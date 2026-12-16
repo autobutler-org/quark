@@ -371,3 +371,34 @@ Both directions are read-only; changes made in the other app do not come back (#
 
 **Notes:** On a tablet or computer, List is in the view switch too, and New event, Sync and the Everyone / My
 events row stay where they were (#4231).
+
+---
+
+### JN-CA-017: Print the month or the week
+
+**Preconditions:** Signed in, with events on the calendar.
+
+**Steps:**
+
+1. Open **Calendar** on the Month view, narrowed to one person if wanted.
+2. Tap **Print** in the top bar (on a phone, under **More**).
+3. Leave **Month** chosen, or pick **List**, and turn on **Large print** if wanted.
+4. Tap **Print**.
+
+**Expected result:**
+
+- The dialog names what will print, such as "Sam's calendar, February 2026".
+- **Month** makes a landscape page: the month and year as the heading, whose calendar it is beneath, a box for every
+  day with each event's time and title, and weeks starting on the same weekday as on screen.
+- **List** makes a portrait list by day, in large type, with each event's times, title and place. From the Week, List,
+  Day or Upcoming view it is the only layout and prints the days on show.
+- **Large print** raises the type. A day with more events than its box holds says how many more and lists them
+  beneath the grid, rather than shrinking them.
+- The page is black on white, each event marked by a thin bar in its color, and times follow the device's 12 or 24
+  hour setting.
+- The platform's print dialog opens (the browser's on the web, the system's on a computer or phone), where the page
+  can also be saved as a PDF. The Print dialog closes when it is done.
+
+**Notes:** The page is built on the device from the events already on show, with the person filter applied, so
+nothing is sent to the Quark. Notes never print (#4867).
+

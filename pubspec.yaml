@@ -62,6 +62,9 @@ dependencies:
   shimmer: ^4.0.0
   flutter_quill_to_pdf: ^2.3.9
   printing: ^5.15.0
+  # Already resolved through printing; named so the calendar's print layout
+  # (#4867) can build its pages with it.
+  pdf: ^3.13.1
   flutter_svg: ^2.3.0
   # mDNS browsing for `_quark._tcp` on iOS and Android (#2312).
   bonsoir: ^7.1.5

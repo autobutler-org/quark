@@ -27,6 +27,10 @@ lib/widgets/
     calendar_event_editor_host.dart
                                 CalendarEventEditor around a
                                 CalendarEditorController; confirms delete
+    calendar_print_dialog_host.dart
+                                CalendarPrintDialog over what is on show,
+                                then the printout (#4867); reads the
+                                controller, the fonts and the print dialog
     calendar_swipe_detector.dart
                                 the sideways swipe that steps a span, by
                                 distance or fling
@@ -35,6 +39,8 @@ lib/widgets/
                                 clipboard and the file picker
     show_calendar_event_editor.dart
                                 opens that form as a sheet or a dialog
+    show_calendar_print_dialog.dart
+                                opens the print dialog
     show_calendar_sync_dialog.dart
                                 opens the sync dialog
   chat/

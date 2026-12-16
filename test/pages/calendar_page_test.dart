@@ -14,6 +14,7 @@ import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/widgets/calendar/calendar_print_dialog_host.dart';
 import 'package:quark/widgets/calendar/calendar_sync_dialog.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -768,6 +769,32 @@ void main() {
     expect(at(r), '/calendar/week?date=2026-09-29');
   });
 
+  testWidgets('Print sits in the wide bar and offers the month on Month '
+      '(#4867)', (tester) async {
+    await pumpCalendar(
+      tester,
+      AppRoutes.calendarView(CalendarView.month, date: today),
+      const Size(1280, 800),
+    );
+    expect(find.byTooltip('Print'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('calendar_print')));
+    await tester.pumpAndSettle();
+    expect(find.byType(CalendarPrintDialogHost), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('calendar_print_layout_month')),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining(
+        "Everyone's calendar, ${CalendarLabels.monthTitle(today)}",
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('calendar_print_cancel')));
+    await tester.pumpAndSettle();
+    expect(find.byType(CalendarPrintDialogHost), findsNothing);
+  });
+
   // #4231: a phone opens on a list by day under a week strip.
   group('on a phone', () {
     testWidgets('the default view is List, titles on one line', (tester) async {
@@ -804,6 +831,24 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('calendar_sync')));
       await tester.pumpAndSettle();
       expect(find.byType(CalendarSyncDialog), findsOneWidget);
+    });
+
+    testWidgets('Print is under More and prints the list (#4867)', (
+      tester,
+    ) async {
+      await pumpCalendar(tester, AppRoutes.calendar, narrowViewport);
+      expect(find.byKey(const ValueKey('calendar_print')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('calendar_more')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('calendar_print')));
+      await tester.pumpAndSettle();
+      expect(find.byType(CalendarPrintDialogHost), findsOneWidget);
+      // List shows a week, so the month grid is not on offer.
+      expect(
+        find.byKey(const ValueKey('calendar_print_layout_month')),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('the view menu offers List, Week and Month', (tester) async {

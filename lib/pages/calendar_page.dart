@@ -14,6 +14,7 @@ import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/widgets/calendar/calendar_bar_bottom.dart';
 import 'package:quark/widgets/calendar/calendar_body.dart';
 import 'package:quark/widgets/calendar/show_calendar_event_editor.dart';
+import 'package:quark/widgets/calendar/show_calendar_print_dialog.dart';
 import 'package:quark/widgets/calendar/show_calendar_sync_dialog.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark_icons/quark_icons.dart';
@@ -26,8 +27,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// so every step, switch and Today is a `context.go` and the address bar
 /// always says what is on screen. [CalendarController] holds everything else.
 ///
-/// On a phone (#4231) New event is a + button, Sync sits under More, and
-/// whose events to show moves from its own row into the view menu.
+/// On a phone (#4231) New event is a + button, Sync and Print (#4867) sit
+/// under More, and whose events to show moves from its own row into the view
+/// menu.
 class CalendarPage extends StatefulWidget {
   const CalendarPage({
     required this.view,
@@ -256,6 +258,8 @@ class _CalendarPageState extends State<CalendarPage>
             void onMine() => _go(view, _calendar.anchor, mine: true);
             void onPerson(String name) =>
                 _go(view, _calendar.anchor, mine: false, person: name);
+            void onPrint() =>
+                showCalendarPrintDialog(context, calendar: _calendar);
             return QuarkPageScaffold(
               title: 'Calendar',
               icon: QuarkIcons.calendar_month_outlined,
@@ -335,6 +339,14 @@ class _CalendarPageState extends State<CalendarPage>
                             label: const Text('Sync'),
                           ),
                         ),
+                        MenuItemButton(
+                          key: const ValueKey('calendar_print'),
+                          onPressed: onPrint,
+                          child: quarkMenuLabel(
+                            leading: const Icon(QuarkIcons.print_outlined),
+                            label: const Text('Print'),
+                          ),
+                        ),
                       ],
                     )
                   else ...[
@@ -350,6 +362,12 @@ class _CalendarPageState extends State<CalendarPage>
                       label: 'Sync',
                       onPressed: () =>
                           showCalendarSyncDialog(context, calendar: _calendar),
+                    ),
+                    QuarkBarIconButton(
+                      key: const ValueKey('calendar_print'),
+                      icon: QuarkIcons.print_outlined,
+                      tooltip: 'Print',
+                      onPressed: onPrint,
                     ),
                   ],
                 ],

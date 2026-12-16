@@ -8213,6 +8213,32 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'CalendarPrintDialog',
+    group: 'Calendar',
+    // The choice lives here, as it lives in the app's page.
+    build: (context, log) {
+      var layout = CalendarPrintLayout.month;
+      var large = false;
+      return StatefulBuilder(
+        builder: (context, setState) => CalendarPrintDialog(
+          subject: "Sam's calendar, February 2026",
+          layout: layout,
+          largePrint: large,
+          onLayoutChanged: (value) {
+            log('CalendarPrintDialog.onLayoutChanged(${value.name})');
+            setState(() => layout = value);
+          },
+          onLargePrintChanged: (value) {
+            log('CalendarPrintDialog.onLargePrintChanged($value)');
+            setState(() => large = value);
+          },
+          onPrint: () => log('CalendarPrintDialog.onPrint'),
+          onCancel: () => log('CalendarPrintDialog.onCancel'),
+        ),
+      );
+    },
+  ),
+  GalleryEntry(
     name: 'CalendarMonthGrid',
     group: 'Calendar',
     build: (context, log) => Wrap(

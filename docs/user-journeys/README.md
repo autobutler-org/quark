@@ -29,7 +29,7 @@ Journey IDs are stable — don't renumber when adding new ones.
 | [navigation.md](navigation.md)           | Navigation drawer (destinations, groups, hidden rows)  |
 | [file-browser.md](file-browser.md)       | file browser (browse, upload, download, manage) |
 | [photos.md](photos.md)                   | Photos, albums, favorites                              |
-| [calendar.md](calendar.md)               | Calendar (views, events, repeats, reminders)           |
+| [calendar.md](calendar.md)               | Calendar (views, events, repeats, reminders, printing) |
 | [trash.md](trash.md)                     | Trash (browse, restore, delete permanently, empty)     |
 | [docs.md](docs.md)                       | Document editor (.qdoc files)                         |
 | [sheets.md](sheets.md)                   | Spreadsheet editor (.qsheet files)                    |
