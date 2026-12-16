@@ -1,3 +1,5 @@
+// cspell:ignore mobi gcode
+
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -36,6 +38,12 @@ class AppLog {
   /// Everything kept, oldest first.
   Future<String> read() => _sink.read();
 
+  /// What [read] returns, scrubbed again by [redactLogText]: the text a
+  /// user is shown before it leaves the app, and the only text that does.
+  /// Entries written by an older build, before a rule existed, are caught
+  /// here too.
+  Future<String> readForSharing() async => redactLogText(await read());
+
   /// Runs [body] with every uncaught error recorded: what Flutter reports
   /// through [FlutterError.onError], and what escapes an async gap, which
   /// is routed there too. Each error still reaches the handler that was
@@ -68,7 +76,11 @@ class AppLog {
     StackTrace? stack,
   ]) {
     try {
-      final text = [message, ?error, ?stack].join('\n').trimRight();
+      final text = [
+        message,
+        if (error != null) _describe(error),
+        ?stack,
+      ].join('\n').trimRight();
       // Cut before redacting, so the patterns only ever run over a bounded
       // entry.
       final capped = text.length > AppLogConfig.maxEntryChars
@@ -83,6 +95,15 @@ class AppLog {
   }
 }
 
+/// [error] as the log writes it. A [FormatException] prints the text it
+/// failed to parse, which may be a message or a file's contents, so only
+/// what went wrong and where is kept.
+String _describe(Object error) => switch (error) {
+  FormatException(:final message, :final offset) =>
+    'FormatException: $message${offset == null ? '' : ' (at offset $offset)'}',
+  _ => '$error',
+};
+
 final _credentialPattern = RegExp(
   '((?:token|password|passwd|secret|authorization|cookie|api[_-]?key|auth[_-]?key)'
   r'''[\w-]*["']?\s*[=:]\s*)'''
@@ -90,16 +111,55 @@ final _credentialPattern = RegExp(
   caseSensitive: false,
 );
 final _bearerPattern = RegExp(r'\b(Bearer)\s+[^\s"]+', caseSensitive: false);
-final _userInfoPattern = RegExp(r'://[^/\s@]+@');
+final _doubleQuotedPattern = RegExp(r'"[^"\n]*"');
+final _singleQuotedPattern = RegExp(r"(?<!\w)'[^'\n]*'(?!\w)");
+final _urlPattern = RegExp(
+  r'''\b([a-zA-Z][a-zA-Z0-9+.-]*://)([^\s/?#"'<>()]*@)?'''
+  r'''([^\s/?#"'<>()]*)([^\s"'<>()]*)''',
+);
+final _apiRoutePattern = RegExp(r'^/api/v\d+/[\w-]+');
+final _trailingPunctuation = RegExp(r'[.,;:!?]+$');
+final _pathPattern = RegExp(
+  r'''(?<![\w:/\\.~])(?:~|[A-Za-z]:)?[/\\](?=[^\s/\\])[^\s"'<>()]+''',
+);
+final _fileNamePattern = RegExp(
+  r'(?<![\w/\\.-])[\w-][\w.-]*\.(?:'
+  'jpe?g|png|gif|heic|heif|webp|tiff?|bmp|dng|raw|cr2|cr3|nef|arw|orf|rw2|'
+  'mp4|mov|m4v|mkv|avi|webm|3gp|mp3|m4a|flac|wav|ogg|opus|aac|'
+  'pdf|docx?|xlsx?|pptx?|odt|ods|odp|txt|md|csv|rtf|epub|mobi|cbz|'
+  'zip|tar|gz|tgz|7z|rar|json|xml|html?|ics|vcf|eml|stl|gcode|'
+  r'qdoc|qsheet|qslide)\b',
+  caseSensitive: false,
+);
 
-/// [text] with anything shaped like a credential replaced by `[redacted]`:
-/// a `token=…`, `password: …` or `Authorization: …` pair, a bare
-/// `Bearer …`, and the `user:pass@` of a URL.
+/// [text] with what must never leave the device taken out (#1822):
 ///
-/// Errors carry request URIs and response bodies, so this keeps an
-/// accidental credential off the disk. It matches shapes, not secrets: it
-/// cannot recognize one that arrives with no label.
+/// - a credential: a `token=…`, `password: …` or `Authorization: …` pair,
+///   a bare `Bearer …`, and the `user:pass@` of a URL become `[redacted]`;
+/// - quoted text, which is how errors carry a message, a file name or a
+///   response body, becomes `"[text]"`;
+/// - a URL keeps its scheme, its host and the `/api/v0/<area>` it called,
+///   and the rest becomes `/[path]`;
+/// - a folder path, `/home/ada/…` or `C:\Users\…`, becomes `[path]`;
+/// - a file name with a known extension, `IMG_1234.jpg`, becomes `[file]`.
+///
+/// Running it twice gives the same result as running it once, so text
+/// that was already scrubbed when it was written can be scrubbed again
+/// before it is shared. It matches shapes, not secrets: it cannot
+/// recognize one that arrives with no label, no quotes and no extension.
 String redactLogText(String text) => text
     .replaceAllMapped(_credentialPattern, (m) => '${m[1]}[redacted]')
     .replaceAllMapped(_bearerPattern, (m) => '${m[1]} [redacted]')
-    .replaceAll(_userInfoPattern, '://[redacted]@');
+    .replaceAll(_doubleQuotedPattern, '"[text]"')
+    .replaceAll(_singleQuotedPattern, "'[text]'")
+    .replaceAllMapped(_urlPattern, (m) {
+      // Punctuation that ends the sentence is not part of the URL.
+      final tail = _trailingPunctuation.stringMatch(m[4]!) ?? '';
+      final path = m[4]!.substring(0, m[4]!.length - tail.length);
+      final route = _apiRoutePattern.stringMatch(path) ?? '';
+      final rest = path.length > route.length ? '/[path]' : '';
+      return '${m[1]}${m[2] == null ? '' : '[redacted]@'}${m[3]}'
+          '$route$rest$tail';
+    })
+    .replaceAll(_pathPattern, '[path]')
+    .replaceAll(_fileNamePattern, '[file]');

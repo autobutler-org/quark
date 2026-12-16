@@ -374,6 +374,7 @@ export 'src/photos/trip_home_card.dart';
 export 'src/photos/trip_home_dialog.dart';
 export 'src/photos/trip_list.dart';
 export 'src/photos/video_badge.dart';
+export 'src/settings/app_log_preview_dialog.dart';
 export 'src/settings/connect_device_panel.dart';
 export 'src/settings/connect_phone_panel.dart';
 export 'src/settings/connect_quark_status.dart';

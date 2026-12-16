@@ -688,31 +688,39 @@ The Quark has at least one feature still in beta.
 
 ---
 
-### JN-ST-034: Copy the app logs for a bug report
+### JN-ST-034: Save or copy the app logs for a bug report
 
-**Preconditions:** User is on the About tab of Settings (`/settings/about`), in the iOS or Android app.
+**Preconditions:** User is on the About tab of Settings (`/settings/about`), in the iOS, Android or desktop app.
 
 **Steps:**
 
 1. Find the **Help & Support** section.
-2. Tap **Copy app logs**.
-3. Paste into a bug report or a message to support.
+2. Tap **View app logs**.
+3. Read what the logs include and never include, and optionally tap **Show exactly what's in them** to see every
+   line.
+4. Tap **Save to a file** and pick where to save `quark-app-logs.txt`, or tap **Copy**.
+5. Attach the file, or paste the text, into a bug report or a message to support.
 
 **Expected result:**
 
-- A snack bar reads **App logs copied**, or **No app logs yet** when nothing has been logged.
-- The pasted text is the app's own log from this device, oldest entry first: a timestamped line for each app start
-  and each error the app did not handle, with its stack trace (#1822).
+- Nothing is saved or copied until step 4. **Close** leaves without doing either.
+- After a save a snack bar reads **App logs saved**; canceling the save dialog shows nothing. After a copy it reads
+  **App logs copied**.
+- With nothing logged yet, the preview reads **There is nothing in the app logs yet.** and Save and Copy are off.
+- The text is the app's own log from this device, oldest entry first: a timestamped line for each app start, how
+  long startup took, and each error the app did not handle, with its stack trace (#1822).
 - The log is still there after the app crashes or is closed, and whether or not the Quark can be reached: it is kept
   on this device's own disk, never on the Quark.
 
 **Notes:**
 
 - The log is capped at about 1 MiB: one file of 512 KiB, plus the one rotated out before it.
-- Anything shaped like a credential (a token, a password, an `Authorization` header) is replaced with `[redacted]`
-  before it is written.
-- The web app keeps no log and shows no **Copy app logs** button; the browser console has what was printed.
-- Nothing is sent anywhere. Sending logs to support from inside the app is not built yet (#1822).
+- Before an entry is written, and again before it is saved or copied, `redactLogText` replaces anything shaped like a
+  credential (a token, a password, an `Authorization` header) with `[redacted]`, quoted text with `"[text]"`, a
+  folder path with `[path]`, a URL's path after `/api/v0/<area>` with `/[path]`, and a file name with a known
+  extension with `[file]`. A secret with no label, quotes or extension cannot be recognized.
+- The web app keeps no log and shows no **View app logs** button; the browser console has what was printed.
+- Nothing is sent anywhere. Sending logs to support from inside the app is #4927.
 
 ---
 
