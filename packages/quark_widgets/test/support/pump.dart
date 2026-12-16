@@ -81,6 +81,52 @@ void testLargeText(
   }
 }
 
+/// The text scales a layout is held to: a step up that many phones run at,
+/// and [largeTextScale], the ceiling, above which the platform's own zoom
+/// takes over (#4869).
+const List<double> largeTextScales = [1.3, largeTextScale];
+
+/// Runs [body] at each of [largeTextScales] through [testBothViewports].
+///
+/// Like [testLargeText], the scale goes through the platform dispatcher, so
+/// everything [pumpAt] builds, dialogs and sheets included, picks it up.
+void testTextScales(
+  String description,
+  Future<void> Function(WidgetTester tester, Size size) body,
+) {
+  for (final scale in largeTextScales) {
+    testBothViewports('$description at ${(scale * 100).round()}% text', (
+      tester,
+      size,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await body(tester, size);
+    });
+  }
+}
+
+/// Expects what is on screen to hold together at a large text size: nothing
+/// overflowed, no text squeezed shorter than its lines ([expectNoClippedText])
+/// or narrower than a glyph, and, on [narrowViewport], every tappable part a
+/// labeled 48dp target ([expectTapTargetGuidelines], #2939).
+Future<void> expectHoldsTogether(WidgetTester tester, Size size) async {
+  expect(tester.takeException(), isNull);
+  expectNoClippedText(tester);
+  for (final paragraph
+      in tester.allRenderObjects.whereType<RenderParagraph>()) {
+    final text = paragraph.text.toPlainText().trim();
+    if (text.isEmpty) continue;
+    final fontSize = paragraph.text.style?.fontSize ?? 14;
+    expect(
+      paragraph.size.width,
+      greaterThanOrEqualTo(fontSize / 2),
+      reason: '"$text" is squeezed to ${paragraph.size.width} wide',
+    );
+  }
+  if (size == narrowViewport) await expectTapTargetGuidelines(tester);
+}
+
 /// Turns on the platform's reduce-motion flag (iOS Reduce Motion) for the
 /// rest of the test, the one reduced-motion signal `MediaQuery` does not
 /// carry (#2607).

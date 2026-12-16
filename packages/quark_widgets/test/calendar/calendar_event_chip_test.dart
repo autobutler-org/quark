@@ -120,4 +120,20 @@ void main() {
       expect(tester.getSize(key).height, CalendarEventChip.height);
     }, variant: TargetPlatformVariant.desktop());
   });
+
+  for (final dense in [false, true]) {
+    testTextScales('a ${dense ? 'dense ' : ''}chip holds together', (
+      tester,
+      size,
+    ) async {
+      await pumpAt(
+        tester,
+        Center(
+          child: _chip(_timed, dense: dense, onTap: () {}),
+        ),
+        size: size,
+      );
+      await expectHoldsTogether(tester, size);
+    });
+  }
 }

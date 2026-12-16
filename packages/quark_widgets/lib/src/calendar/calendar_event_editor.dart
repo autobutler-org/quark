@@ -27,7 +27,8 @@ import 'calendar_reminders.dart';
 /// which disables Save, and [timeError], [repeatError] and [saveError] are
 /// sentences it composed, shown under their fields. Date and time fields open the platform
 /// pickers, an all-day reminder's time of day among them. It lays itself out for its width: labels beside fields in a
-/// desktop dialog, above them in a phone's bottom sheet. It is only the form,
+/// desktop dialog, above them in a phone's bottom sheet or wherever large
+/// text leaves no room beside them. A long title wraps to two lines. It is only the form,
 /// so the caller shows it in whichever of the two fits. Its body scrolls, so
 /// give it a bounded height.
 ///
@@ -105,7 +106,8 @@ class CalendarEventEditor extends StatefulWidget {
   /// saved event, which the caller loads after the form opens.
   final Widget? photos;
 
-  /// At this width and above the labels sit beside their fields.
+  /// At this width and above, at the regular text size, the labels sit
+  /// beside their fields. It grows with the text size.
   static const double wideWidth = 440;
 
   @override
@@ -212,7 +214,13 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final wide = constraints.maxWidth >= CalendarEventEditor.wideWidth;
+        // The width that holds a label beside its field grows with the text
+        // size, so large text stacks them in a dialog too (#4869).
+        final wide =
+            constraints.maxWidth >=
+            MediaQuery.textScalerOf(
+              context,
+            ).scale(CalendarEventEditor.wideWidth);
         final gap = wide ? 10.0 : 14.0;
         final side = wide ? tokens.spacingLg : 20.0;
 
@@ -261,6 +269,12 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
                         key: const ValueKey('event_title'),
                         controller: _title,
                         autofocus: widget.isNew,
+                        // A long title wraps to a second line rather than
+                        // scroll out of sight; Enter still finishes it.
+                        minLines: 1,
+                        maxLines: 2,
+                        keyboardType: TextInputType.text,
+                        textInputAction: TextInputAction.done,
                         textCapitalization: TextCapitalization.sentences,
                         style: TextStyle(
                           fontSize: 17,

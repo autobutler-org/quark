@@ -7,7 +7,8 @@ import 'calendar_dates.dart';
 import 'calendar_labels.dart';
 
 /// A due reminder, as a slim warning-tinted bar above the calendar: "Vet
-/// starts at 4:00 PM · in 20 min", with Open and Dismiss.
+/// starts at 4:00 PM · in 20 min", with Open and Dismiss, which move under
+/// the reminder where large text leaves no room beside it.
 ///
 /// Until phone alerts arrive (#1145) the calendar has no other way to say a
 /// reminder is due while someone is looking at Month, Week or Day. Which
@@ -47,6 +48,12 @@ class CalendarReminderBanner extends StatelessWidget {
   /// Called by Dismiss. Null hides it.
   final VoidCallback? onDismiss;
 
+  /// The width, at the regular text size, below which Open and Dismiss
+  /// leave the reminder too little room beside them and move under it. It
+  /// grows with the text size, so large text stacks the bar on a phone
+  /// (#4869).
+  static const double oneLineWidth = 280;
+
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
@@ -82,46 +89,79 @@ class CalendarReminderBanner extends StatelessWidget {
       ),
       child: Semantics(
         liveRegion: true,
-        child: Row(
-          spacing: tokens.spacingSm,
-          children: [
-            Icon(
-              QuarkIcons.notifications_outlined,
-              size: 18,
-              color: tokens.warning,
-            ),
-            Expanded(
-              child: Text.rich(
-                TextSpan(
-                  children: [
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final message = Row(
+              spacing: tokens.spacingSm,
+              children: [
+                Icon(
+                  QuarkIcons.notifications_outlined,
+                  size: 18,
+                  color: tokens.warning,
+                ),
+                Expanded(
+                  child: Text.rich(
                     TextSpan(
-                      text: item.title,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
+                      children: [
+                        TextSpan(
+                          text: item.title,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        TextSpan(text: ' $when'),
+                      ],
                     ),
-                    TextSpan(text: ' $when'),
-                  ],
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 13.5, color: tokens.foreground),
+                  ),
                 ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 13.5, color: tokens.foreground),
-              ),
-            ),
-            if (onOpen != null)
-              TextButton(
-                key: ValueKey('calendar_reminder_open_${item.key}'),
-                onPressed: onOpen,
-                child: const Text('Open'),
-              ),
-            if (onDismiss != null)
-              TextButton(
-                key: ValueKey('calendar_reminder_dismiss_${item.key}'),
-                onPressed: onDismiss,
-                style: TextButton.styleFrom(
-                  foregroundColor: tokens.secondaryForeground,
+              ],
+            );
+            final buttons = [
+              if (onOpen != null)
+                TextButton(
+                  key: ValueKey('calendar_reminder_open_${item.key}'),
+                  onPressed: onOpen,
+                  child: const Text('Open'),
                 ),
-                child: const Text('Dismiss'),
-              ),
-          ],
+              if (onDismiss != null)
+                TextButton(
+                  key: ValueKey('calendar_reminder_dismiss_${item.key}'),
+                  onPressed: onDismiss,
+                  style: TextButton.styleFrom(
+                    foregroundColor: tokens.secondaryForeground,
+                  ),
+                  child: const Text('Dismiss'),
+                ),
+            ];
+            final stacked =
+                buttons.isNotEmpty &&
+                constraints.maxWidth <
+                    MediaQuery.textScalerOf(context).scale(oneLineWidth);
+            if (!stacked) {
+              return Row(
+                spacing: tokens.spacingSm,
+                children: [
+                  Expanded(child: message),
+                  ...buttons,
+                ],
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: EdgeInsets.only(top: tokens.spacingSm, right: 10),
+                  child: message,
+                ),
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: tokens.spacingSm,
+                  children: buttons,
+                ),
+              ],
+            );
+          },
         ),
       ),
     );

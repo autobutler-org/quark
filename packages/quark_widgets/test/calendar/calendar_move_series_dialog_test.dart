@@ -58,4 +58,20 @@ void main() {
     expect(find.text('This and following'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testTextScales('holds together', (tester, size) async {
+    await pumpAt(
+      tester,
+      CalendarMoveSeriesDialog(
+        title:
+            'Parent–teacher conference with Ms. Abernathy-Richardson about the field trip',
+        onThisEvent: () {},
+        onThisAndFollowing: () {},
+        onAllEvents: () {},
+        onCancel: () {},
+      ),
+      size: size,
+    );
+    await expectHoldsTogether(tester, size);
+  });
 }

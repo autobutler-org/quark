@@ -44,33 +44,47 @@ class TimeGridDayHeader extends StatelessWidget {
           child: Column(
             spacing: 2,
             children: [
-              Text(
-                CalendarLabels.weekdayShort(day.weekday),
-                maxLines: 1,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
-                  color: isToday ? tokens.primary : tokens.secondaryForeground,
+              // A column narrower than large text scales its weekday and date
+              // down to fit, rather than clip the one or squeeze the other.
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  CalendarLabels.weekdayShort(day.weekday),
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    color: isToday
+                        ? tokens.primary
+                        : tokens.secondaryForeground,
+                  ),
                 ),
               ),
-              Container(
-                width: 28,
-                height: 28,
-                alignment: Alignment.center,
-                decoration: isToday
-                    ? BoxDecoration(
-                        color: tokens.primary,
-                        shape: BoxShape.circle,
-                      )
-                    : null,
-                child: Text(
-                  '${day.day}',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: isToday ? FontWeight.w700 : FontWeight.w500,
-                    color: isToday
-                        ? tokens.primaryForeground
-                        : tokens.foreground,
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Container(
+                  constraints: const BoxConstraints(
+                    minWidth: 28,
+                    minHeight: 28,
+                  ),
+                  alignment: Alignment.center,
+                  // A circle at the regular size, a pill where large text
+                  // outgrows it.
+                  decoration: isToday
+                      ? ShapeDecoration(
+                          color: tokens.primary,
+                          shape: const StadiumBorder(),
+                        )
+                      : null,
+                  child: Text(
+                    '${day.day}',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: isToday ? FontWeight.w700 : FontWeight.w500,
+                      color: isToday
+                          ? tokens.primaryForeground
+                          : tokens.foreground,
+                    ),
                   ),
                 ),
               ),

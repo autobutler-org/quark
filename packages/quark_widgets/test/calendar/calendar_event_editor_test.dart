@@ -1,5 +1,6 @@
 import 'dart:ui' show SemanticsAction;
 
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -389,5 +390,77 @@ void main() {
     expect(start.rect.height, greaterThanOrEqualTo(48));
     handle.dispose();
     await expectTapTargetGuidelines(tester);
+  });
+
+  // The form at the width it is shown at: a phone's sheet, or a desktop's
+  // dialog, which is at most 520 wide.
+  Widget shown(Widget editor, Size size) => Center(
+    child: SizedBox(
+      width: size == narrowViewport ? size.width : 520,
+      child: editor,
+    ),
+  );
+
+  const long =
+      'Parent–teacher conference with Ms. Abernathy-Richardson about the '
+      'field trip';
+
+  testTextScales('holds together', (tester, size) async {
+    final draft = _draft.copyWith(
+      title: long,
+      repeat: CalendarRepeat.monthly,
+      repeatUntil: DateTime(2027, 9, 17),
+      reminderMinutes: 30,
+      location: 'Lincoln Elementary School, room 214',
+    );
+    await pumpAt(
+      tester,
+      shown(
+        _Harness().editor(
+          draft: draft,
+          timeError: 'The event ends before it starts.',
+          saveError: 'Couldn\'t save the event.',
+        ),
+        size,
+      ),
+      size: size,
+    );
+    // The title wraps to two lines at most, never one word per line.
+    final title = find.descendant(
+      of: find.byKey(const ValueKey('event_title')),
+      matching: find.byType(EditableText),
+    );
+    expect(tester.widget<EditableText>(title).maxLines, 2);
+    final editable = tester.state<EditableTextState>(title).renderEditable;
+    expect(
+      editable.size.height / editable.preferredLineHeight,
+      closeTo(2, 0.1),
+    );
+    await expectHoldsTogether(tester, size);
+  });
+
+  testTextScales('stacks a label over its field when they no longer fit '
+      'side by side', (tester, size) async {
+    await pumpAt(tester, shown(_Harness().editor(), size), size: size);
+    final scale = MediaQuery.textScalerOf(
+      tester.element(find.byType(CalendarEventEditor)),
+    ).scale(1);
+    for (final label in ['Starts', 'Repeat', 'Remind me', 'Location']) {
+      final text = tester.renderObject<RenderParagraph>(find.text(label));
+      expect(text.didExceedMaxLines, isFalse, reason: label);
+      expect(
+        text.size.width,
+        greaterThanOrEqualTo(text.getMaxIntrinsicWidth(double.infinity) - 0.5),
+        reason: label,
+      );
+    }
+    // At twice the size a 520-wide dialog has no room beside the labels.
+    final labelLeft = tester.getTopLeft(find.text('Location')).dx;
+    final field = tester.getTopLeft(
+      find.byKey(const ValueKey('event_location')),
+    );
+    if (scale >= largeTextScale || size == narrowViewport) {
+      expect(field.dx, lessThan(labelLeft + 24));
+    }
   });
 }
