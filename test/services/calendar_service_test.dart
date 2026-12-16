@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/models/calendar_event.dart';
 import 'package:quark/models/calendar_move.dart';
+import 'package:quark/models/ical_import_result.dart';
 import 'package:quark/services/calendar_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -301,23 +302,47 @@ void main() {
       'updated': 2,
       'unchanged': 40,
       'removed': 1,
-      'skipped': 1,
+      'skipped': 4,
+      'skippedBy': {'repeat': 2, 'cancelled': 1, 'unreadable': 1},
+      'leftOut': [
+        {
+          'reason': 'repeat',
+          'title': 'Birthday',
+          'start': '2026-10-15T00:00:00Z',
+          'allDay': true,
+        },
+        {'reason': 'unreadable', 'title': 'No start', 'allDay': false},
+        {'reason': 'from-a-newer-quark', 'title': 'Unknown'},
+      ],
     });
     final result = await CalendarService.importICal(
       Uint8List.fromList(utf8.encode('BEGIN:VCALENDAR')),
     );
-    expect(result, (
-      imported: 3,
-      updated: 2,
-      unchanged: 40,
-      removed: 1,
-      skipped: 1,
-    ));
+    expect(
+      [result.imported, result.updated, result.unchanged, result.removed],
+      [3, 2, 40, 1],
+    );
+    expect(result.skippedBy, {
+      ICalSkipReason.repeat: 2,
+      ICalSkipReason.cancelled: 1,
+      ICalSkipReason.unreadable: 1,
+    });
+    expect(result.leftOut.map((e) => (e.reason, e.title, e.start, e.allDay)), [
+      (ICalSkipReason.repeat, 'Birthday', DateTime.utc(2026, 10, 15), true),
+      (ICalSkipReason.unreadable, 'No start', null, false),
+    ]);
     final request = requests.single;
     expect(request.method, 'POST');
     expect(request.url.path, '/api/v0/calendar/ical');
     expect(request.headers['Content-Type'], startsWith('text/calendar'));
     expect(request.body, 'BEGIN:VCALENDAR');
+  });
+
+  test('reads an older Quark\'s skipped total as unreadable (#4880)', () async {
+    answer(200, {'imported': 1, 'skipped': 2});
+    final result = await CalendarService.importICal(Uint8List(0));
+    expect(result.skipped(ICalSkipReason.unreadable), 2);
+    expect(result.leftOut, isEmpty);
   });
 
   test(

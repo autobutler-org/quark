@@ -170,7 +170,7 @@ func (r *router) importICal(c *gin.Context) *serverutil.Response {
 	if result.Changed() {
 		r.publishChanged(0)
 	}
-	return serverutil.Ok().WithData(ImportICalJSON(result))
+	return serverutil.Ok().WithData(importICalJSON(result))
 }
 
 func (r *router) listEvents(c *gin.Context) *serverutil.Response {

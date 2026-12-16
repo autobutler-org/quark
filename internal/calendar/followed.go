@@ -526,7 +526,7 @@ func applyFollowedEvents(ctx context.Context, q db.Querier, calendarID int64, co
 	}
 	seen := make(map[string]bool, len(events))
 	for _, event := range events {
-		if !event.ok {
+		if event.skip != "" {
 			continue
 		}
 		input := event.input

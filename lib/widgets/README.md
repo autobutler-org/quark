@@ -27,6 +27,10 @@ lib/widgets/
     calendar_event_editor_host.dart
                                 CalendarEventEditor around a
                                 CalendarEditorController; confirms delete
+    calendar_import_summary.dart
+                                what an .ics import added and left out, and
+                                why (#4880); data in, but app-side because its
+                                sentences are the calendar's import copy
     calendar_print_dialog_host.dart
                                 CalendarPrintDialog over what is on show,
                                 then the printout (#4867); reads the

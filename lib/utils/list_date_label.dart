@@ -12,11 +12,12 @@ String listDateLabel(DateTime time, {DateTime? now}) {
   if (day == DateTime(today.year, today.month, today.day - 1)) {
     return 'Yesterday';
   }
-  final label = '${_months[local.month - 1]} ${local.day}';
+  final label = '${shortMonthNames[local.month - 1]} ${local.day}';
   return local.year == today.year ? label : '$label, ${local.year}';
 }
 
-const _months = [
+/// The months' three-letter English names, January first.
+const shortMonthNames = [
   'Jan',
   'Feb',
   'Mar',

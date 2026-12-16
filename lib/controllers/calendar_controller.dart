@@ -9,12 +9,12 @@ import 'package:quark/models/calendar_event.dart';
 import 'package:quark/models/calendar_link.dart';
 import 'package:quark/models/calendar_move.dart';
 import 'package:quark/models/calendar_view.dart';
+import 'package:quark/models/ical_import_result.dart';
 import 'package:quark/models/user_account.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/calendar_service.dart';
 import 'package:quark/services/users_service.dart';
 import 'package:quark/utils/calendar_recurrence.dart';
-import 'package:quark/utils/ical_import_summary.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 

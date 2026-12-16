@@ -447,8 +447,77 @@ type ImportICalResult struct {
 	Unchanged int
 	// Removed counts the events the file marks cancelled, deleted.
 	Removed int
-	// Skipped counts the events the calendar cannot hold.
-	Skipped int
+	// Skipped counts the events left out, by why (#4880).
+	Skipped ICalSkipped
+	// LeftOut names up to MaxLeftOut events of each reason worth a person's
+	// look, SkipRepeat and SkipUnreadable, in file order, so the important
+	// ones can be added by hand. Nothing else of a skipped event is kept.
+	LeftOut []LeftOutEvent
+}
+
+// SkipReason is why an import left an event out (#4880).
+type SkipReason string
+
+// The reasons an import leaves an event out. A client words them; the
+// Quark sends the code.
+const (
+	// SkipRepeat is a rule the repeat presets cannot express: yearly, an
+	// interval, more than the start's own weekday or day of the month.
+	SkipRepeat SkipReason = "repeat"
+	// SkipCancelled is an event the file marks cancelled that is not on the
+	// calendar to remove.
+	SkipCancelled SkipReason = "cancelled"
+	// SkipUnreadable is an event that cannot be read as one: no start, no
+	// title, an end before its start, a repeat end that is not a date.
+	SkipUnreadable SkipReason = "unreadable"
+)
+
+// MaxLeftOut is how many events of one reason ImportICalResult.LeftOut
+// names: a report, not an editor.
+const MaxLeftOut = 20
+
+// ICalSkipped counts an import's skipped events by reason.
+type ICalSkipped struct {
+	Repeat     int
+	Cancelled  int
+	Unreadable int
+}
+
+// Total is every skipped event.
+func (s ICalSkipped) Total() int {
+	return s.Repeat + s.Cancelled + s.Unreadable
+}
+
+// LeftOutEvent is a skipped event as the import reports it: why, its title,
+// and its start when one was read.
+type LeftOutEvent struct {
+	Reason SkipReason
+	Title  string
+	// Start is nil when the file gives none that can be read. An all-day
+	// start is midnight UTC on its date.
+	Start  *time.Time
+	AllDay bool
+}
+
+// skip counts event as left out for reason, naming it while its reason has
+// fewer than MaxLeftOut named.
+func (r *ImportICalResult) skip(reason SkipReason, event EventInput) {
+	count := &r.Skipped.Unreadable
+	switch reason {
+	case SkipRepeat:
+		count = &r.Skipped.Repeat
+	case SkipCancelled:
+		count = &r.Skipped.Cancelled
+	}
+	if *count++; reason == SkipCancelled || *count > MaxLeftOut {
+		return
+	}
+	left := LeftOutEvent{Reason: reason, Title: strings.TrimSpace(event.Title), AllDay: event.AllDay}
+	if !event.Start.IsZero() {
+		start := event.Start.UTC()
+		left.Start = &start
+	}
+	r.LeftOut = append(r.LeftOut, left)
 }
 
 // Changed is whether the import changed the calendar.
@@ -465,7 +534,9 @@ func (r ImportICalResult) Changed() bool {
 // imported before UIDs were kept does not duplicate; it takes the UID. A rule
 // the presets cannot express (yearly, an interval, more than the start's own
 // weekday or day of the month), a cancelled event with no match and one that
-// breaks an event rule are skipped. A modified occurrence (RECURRENCE-ID) is
+// cannot be read are skipped and counted by SkipReason (#4880). An added
+// event's first display alarm timed from its start, within what a reminder
+// allows, is its reminder. A modified occurrence (RECURRENCE-ID) is
 // stored as a one-off and skipped by its series. A body with no VCALENDAR is
 // ErrInvalidICal.
 func ImportICal(ctx context.Context, params ImportICalParams) (ImportICalResult, error) {
