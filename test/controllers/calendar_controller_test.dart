@@ -14,6 +14,7 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 import '../support/fake_followed_calendars.dart';
+import '../support/fake_new_event_reminders.dart';
 
 /// The Calendar page's state: spans, loads, upcoming days, due reminders, and
 /// the #320 regression.
@@ -78,6 +79,7 @@ class _Server {
     listPeople: () async => ['maya', 'sam'],
     canListPeople: () => admin,
     clock: () => _now,
+    newEventReminders: fakeNewEventReminders(),
     followed: noFollowedCalendars(),
   );
 }
@@ -226,6 +228,7 @@ void main() {
       },
       canListPeople: () => false,
       clock: () => _now,
+      newEventReminders: fakeNewEventReminders(),
       followed: noFollowedCalendars(),
     );
     await c.refresh();
@@ -243,6 +246,7 @@ void main() {
       downloadICalFile: () async => bytes,
       canListPeople: () => false,
       clock: () => _now,
+      newEventReminders: fakeNewEventReminders(),
       followed: noFollowedCalendars(),
     );
     expect(await c.downloadICal(), bytes);
@@ -460,6 +464,7 @@ void main() {
       deleteEvent: server.delete,
       canListPeople: () => false,
       clock: () => _now,
+      newEventReminders: fakeNewEventReminders(),
       followed: noFollowedCalendars(),
     );
 
@@ -607,6 +612,7 @@ void main() {
           },
       canListPeople: () => false,
       clock: () => _now,
+      newEventReminders: fakeNewEventReminders(),
       followed: noFollowedCalendars(),
     );
 
@@ -913,6 +919,7 @@ void main() {
       saveEvent: server.save,
       canListPeople: () => false,
       clock: () => _now,
+      newEventReminders: fakeNewEventReminders(),
       followed: FollowedCalendarsController(
         listFollowed: () async => const [
           FollowedCalendar(id: 3, name: 'School terms'),
@@ -973,6 +980,7 @@ void main() {
         listEvents: server.list,
         canListPeople: () => false,
         clock: () => _now,
+        newEventReminders: fakeNewEventReminders(),
         followed: FollowedCalendarsController(
           listFollowed: () async => const [
             FollowedCalendar(id: 3, name: 'School terms'),
@@ -986,6 +994,60 @@ void main() {
       final loads = server.ranges.length;
       await c.followed.recolor(3, 4);
       expect(server.ranges.length, loads + 2);
+    });
+  });
+
+  group('a new event starts with the account reminder (#4850)', () {
+    CalendarController withReminders(Map<String, dynamic> settings) =>
+        CalendarController(
+          listEvents: _Server([]).list,
+          canListPeople: () => false,
+          clock: () => _now,
+          newEventReminders: fakeNewEventReminders(settings),
+          followed: noFollowedCalendars(),
+        );
+
+    test('until the account chooses: an hour, and none all day', () async {
+      final c = withReminders(const {});
+      await c.refresh();
+      final timed = c.newEventAt(DateTime(2026, 10, 1, 10));
+      expect(timed.start, DateTime(2026, 10, 1, 10));
+      expect(timed.reminderMinutes, 60);
+      final allDay = c.newAllDayEventOn(DateTime(2026, 10, 1));
+      expect(allDay.allDay, isTrue);
+      expect(allDay.reminderMinutes, isNull);
+    });
+
+    test('the account choice fills in both kinds', () async {
+      final c = withReminders({
+        'newEventReminders': {'timed': 15, 'allDay': -540},
+      });
+      await c.refresh();
+      expect(c.newEventAt(DateTime(2026, 10, 1, 10)).reminderMinutes, 15);
+      expect(c.newAllDayEventOn(DateTime(2026, 10, 1)).reminderMinutes, -540);
+    });
+
+    test('none is kept as none', () async {
+      final c = withReminders({
+        'newEventReminders': {'timed': null, 'allDay': null},
+      });
+      await c.refresh();
+      expect(c.newEventAt(DateTime(2026, 10, 1, 10)).reminderMinutes, isNull);
+    });
+
+    test("the bar's button: the next hour today, 9 AM another day", () async {
+      final c = withReminders({
+        'newEventReminders': {'timed': 0, 'allDay': null},
+      });
+      await c.refresh();
+      final today = c.newEvent();
+      expect(today.start, DateTime(2026, 9, 29, 16));
+      expect(today.reminderMinutes, 0);
+
+      await c.show(CalendarView.day, DateTime(2026, 10, 3));
+      final later = c.newEvent();
+      expect(later.start, DateTime(2026, 10, 3, 9));
+      expect(later.reminderMinutes, 0);
     });
   });
 }

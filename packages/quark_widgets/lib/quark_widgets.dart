@@ -397,6 +397,7 @@ export 'src/settings/discovered_quark_list.dart';
 export 'src/settings/display_sign_in_prompt.dart';
 export 'src/settings/download_privacy_setting.dart';
 export 'src/settings/look_back_setting.dart';
+export 'src/settings/new_event_reminder_setting.dart';
 export 'src/settings/feature_flag_tile.dart';
 export 'src/settings/photo_map_setting.dart';
 export 'src/settings/pinned_apps_picker.dart';

@@ -9,6 +9,7 @@ import 'package:quark/widgets/calendar/calendar_sync_dialog.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 import '../../support/fake_followed_calendars.dart';
+import '../../support/fake_new_event_reminders.dart';
 
 /// The calendar sync dialog (#1151, #4872): the calendar link's state, making
 /// and turning it off behind a question, the download and import buttons, and
@@ -36,6 +37,7 @@ void main() {
               },
               turnOffCalendarLink: () async => calls.add('off'),
               canListPeople: () => false,
+              newEventReminders: fakeNewEventReminders(),
               followed: noFollowedCalendars(),
             ),
           ),
@@ -159,6 +161,7 @@ void main() {
                 listEvents: (_, _) async => const [],
                 loadCalendarLink: () async => const CalendarLink(),
                 canListPeople: () => false,
+                newEventReminders: fakeNewEventReminders(),
                 followed: followed,
               ),
             ),
@@ -186,6 +189,7 @@ void main() {
                 listEvents: (_, _) async => const [],
                 loadCalendarLink: () async => const CalendarLink(),
                 canListPeople: () => false,
+                newEventReminders: fakeNewEventReminders(),
                 followed: followed,
               ),
             ),

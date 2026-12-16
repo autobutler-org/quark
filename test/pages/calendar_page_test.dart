@@ -44,6 +44,9 @@ void main() {
   /// 5 (#4885).
   var followsSchool = false;
 
+  /// The account's own settings, as `GET /settings/me` answers (#4850).
+  Map<String, Object?> mySettings = const {};
+
   /// Today at [hour], in UTC as the Quark sends it.
   String todayAt(int hour) => DateTime(
     today.year,
@@ -98,6 +101,7 @@ void main() {
     plumberRepeat = 'none';
     plumberSaved = null;
     followsSchool = false;
+    mySettings = const {};
     resetSharedHttpClient();
     sharedHttpClientFactory = () => MockClient((request) async {
       requests.add(request);
@@ -142,6 +146,9 @@ void main() {
           };
         }
         return http.Response(jsonEncode(plumber()), updateStatus);
+      }
+      if (request.url.path == '/api/v0/settings/me') {
+        return http.Response(jsonEncode(mySettings), 200);
       }
       if (request.url.path == '/api/v0/calendar/followed') {
         return http.Response(
@@ -392,6 +399,9 @@ void main() {
     });
 
     testWidgets('$name: New event opens the form and saves it', (tester) async {
+      mySettings = {
+        'newEventReminders': {'timed': 15, 'allDay': null},
+      };
       final r = await pumpCalendar(
         tester,
         AppRoutes.calendarView(CalendarView.month, date: DateTime(2027, 3, 12)),
@@ -417,6 +427,8 @@ void main() {
 
       final post = requests.singleWhere((q) => q.method == 'POST');
       expect(jsonDecode(post.body)['title'], 'Dentist');
+      // #4850: a new event starts with the account's reminder.
+      expect(jsonDecode(post.body)['reminderMinutes'], 15);
       expect(find.byType(CalendarEventEditor), findsNothing);
       // #320: saving leaves the month on screen where it was.
       expect(at(r), '/calendar/month?date=2027-03-12');

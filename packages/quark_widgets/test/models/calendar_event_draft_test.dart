@@ -23,6 +23,27 @@ void main() {
     expect(draft.lastDate, DateTime(2026, 9, 17));
   });
 
+  test('a new draft starts with the reminder it is given, or none', () {
+    expect(
+      CalendarEventDraft.at(DateTime(2026, 9, 17, 16)).reminderMinutes,
+      isNull,
+    );
+    expect(
+      CalendarEventDraft.at(
+        DateTime(2026, 9, 17, 16),
+        reminderMinutes: 60,
+      ).reminderMinutes,
+      60,
+    );
+    expect(
+      CalendarEventDraft.allDayOn(
+        DateTime(2026, 9, 17),
+        reminderMinutes: -540,
+      ).reminderMinutes,
+      -540,
+    );
+  });
+
   test('moving the start date keeps the time and the length', () {
     final moved = vet.withStartDate(DateTime(2026, 10, 2));
     expect(moved.start, DateTime(2026, 10, 2, 16));

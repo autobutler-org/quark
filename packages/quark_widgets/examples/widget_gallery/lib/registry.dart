@@ -6428,6 +6428,18 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'NewEventReminderSetting',
+    group: 'Settings',
+    build: (context, log) => NewEventReminderSetting(
+      timed: 60,
+      allDay: null,
+      onTimedChanged: (minutes) =>
+          log('NewEventReminderSetting.onTimedChanged($minutes)'),
+      onAllDayChanged: (minutes) =>
+          log('NewEventReminderSetting.onAllDayChanged($minutes)'),
+    ),
+  ),
+  GalleryEntry(
     name: 'FeatureFlagTile',
     group: 'Settings',
     build: (context, log) => Column(

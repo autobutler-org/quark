@@ -263,22 +263,6 @@ class _CalendarPageState extends State<CalendarPage>
   Future<void> _create(CalendarEventDraft draft) =>
       showCalendarEventEditor(context, calendar: _calendar, draft: draft);
 
-  /// A new event from the bar's button: the next whole hour when the view is
-  /// on today, 9 AM on the date on show otherwise.
-  CalendarEventDraft _newDraft() {
-    final anchor = _calendar.anchor;
-    final now = _calendar.now;
-    if (CalendarDates.isSameDay(anchor, now) ||
-        _calendar.view == CalendarView.upcoming) {
-      return CalendarEventDraft.at(
-        DateTime(now.year, now.month, now.day, now.hour + 1),
-      );
-    }
-    return CalendarEventDraft.at(
-      DateTime(anchor.year, anchor.month, anchor.day, 9),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return CallbackShortcuts(
@@ -345,12 +329,12 @@ class _CalendarPageState extends State<CalendarPage>
                       onDayTap: (day) => _go(CalendarView.day, day),
                       onDaySelected: (day) => _go(CalendarView.month, day),
                       onCreateOn: (day) =>
-                          _create(CalendarEventDraft.allDayOn(day)),
+                          _create(_calendar.newAllDayEventOn(day)),
                       onCreateAt: (start) =>
-                          _create(CalendarEventDraft.at(start)),
+                          _create(_calendar.newEventAt(start)),
                       onEventTap: _edit,
                       onEventReschedule: _reschedule,
-                      onAddEvent: () => _create(_newDraft()),
+                      onAddEvent: () => _create(_calendar.newEvent()),
                       onDismissReminder: _calendar.dismissReminder,
                       nextEvent: _calendar.nextAfterWeek,
                       onNextEventTap: (item) =>
@@ -401,7 +385,7 @@ class _CalendarPageState extends State<CalendarPage>
                       key: const ValueKey('calendar_new_event'),
                       icon: QuarkIcons.add,
                       label: 'New event',
-                      onPressed: () => _create(_newDraft()),
+                      onPressed: () => _create(_calendar.newEvent()),
                     ),
                     QuarkBarChip(
                       key: const ValueKey('calendar_sync'),
@@ -441,7 +425,7 @@ class _CalendarPageState extends State<CalendarPage>
                       key: const ValueKey('calendar_new_event'),
                       tooltip: 'New event',
                       visible: true,
-                      onPressed: () => _create(_newDraft()),
+                      onPressed: () => _create(_calendar.newEvent()),
                     )
                   : null,
             );
