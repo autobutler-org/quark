@@ -6,8 +6,8 @@ import 'package:quark/models/job.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/error_text.dart';
 
-/// Queues a trim of a video — [FilesService.trimVideo] — and returns its job's
-/// id.
+/// Queues a trim of a video or an audio recording — [FilesService.trimVideo]
+/// — and returns its job's id.
 typedef TrimVideoFn =
     Future<int> Function(
       String relPath, {
@@ -16,8 +16,8 @@ typedef TrimVideoFn =
       required int endMs,
     });
 
-/// One clip being saved from the video viewer (#3426): queues the trim job,
-/// follows its progress, and cancels it.
+/// One clip being saved from the video viewer (#3426) or the audio player
+/// (#4930): queues the trim job, follows its progress, and cancels it.
 ///
 /// The job is read from [JobsController], which already follows every job
 /// through the `job_*` events and fetches the list again when they are
@@ -26,15 +26,21 @@ typedef TrimVideoFn =
 /// whatever page is open, since the clip goes on saving if the viewer closes.
 class TrimController extends ChangeNotifier {
   /// Creates a controller talking to the real services unless overridden.
+  ///
+  /// [refusal] turns a failed queueing into copy: [Errors.trim] for a video,
+  /// [Errors.trimRecording] for the audio player's recording (#4930).
   TrimController({
     TrimVideoFn trimVideo = FilesService.trimVideo,
     JobsController? jobs,
+    String Function(Object? error) refusal = Errors.trim,
   }) : _trimVideo = trimVideo,
+       _refusal = refusal,
        _jobs = jobs ?? JobsController.instance {
     _jobs.addListener(_onJobsChanged);
   }
 
   final TrimVideoFn _trimVideo;
+  final String Function(Object? error) _refusal;
   final JobsController _jobs;
 
   bool _starting = false;
@@ -80,7 +86,7 @@ class TrimController extends ChangeNotifier {
         endMs: endMs,
       );
     } catch (e) {
-      return Errors.trim(e);
+      return _refusal(e);
     } finally {
       _starting = false;
       _notify();

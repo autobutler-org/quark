@@ -616,6 +616,9 @@ lib/widgets/
     audio_lyrics_panel.dart     hosts MusicLyricsView over the
                                 LyricsController, at the player's position
                                 (#4767)
+    audio_trim_panel.dart       hosts TrimBar over the player's recording,
+                                at its position, seeking it to the handle
+                                dragged (#4930)
     play_queue_sheet.dart       hosts MusicQueueList in a bottom sheet over
                                 the PlayQueueController (#2983)
   file_type_search_bar.dart     the Docs, Sheets and Slides filter field, keyed

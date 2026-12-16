@@ -1,10 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/audio_bookmarks_controller.dart';
+import 'package:quark/controllers/audio_edit_controller.dart';
 import 'package:quark/controllers/lyrics_controller.dart';
 import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/controllers/video_chapters_controller.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/services/playback_position_service.dart';
+import 'package:quark/utils/file_browser_dialog_utils.dart';
+import 'package:quark/utils/file_browser_path_utils.dart';
+import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark/widgets/audio_player/play_queue_sheet.dart';
 import 'package:quark/widgets/video_viewer/chapter_sheet.dart';
@@ -14,6 +18,7 @@ import 'package:quark/widgets/audio_player/audio_bookmarks_sheet.dart';
 import 'package:quark/widgets/audio_player/audio_chapters_panel.dart';
 import 'package:quark/widgets/audio_player/audio_controls.dart';
 import 'package:quark/widgets/audio_player/audio_lyrics_panel.dart';
+import 'package:quark/widgets/audio_player/audio_trim_panel.dart';
 import 'package:quark/widgets/audio_player/error_view.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -47,6 +52,11 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// the end of the chapter, showing the time left, and bookmarks with an
 /// optional note, kept per account on the Quark. Its speed menu goes up to
 /// 3x, and the speed picked is kept on the device for every long file.
+///
+/// More options renames the file playing, keeping its extension, and plays
+/// on from the new name; and trims it, with the video viewer's trim bar
+/// under the controls and Save Clip and Cancel in the bar, into a new file
+/// beside it (#4930). Both go through an [AudioEditController].
 class AudioPlayerPage extends StatefulWidget {
   final Uri url;
   final String name;
@@ -73,6 +83,10 @@ class AudioPlayerPage extends StatefulWidget {
   final AudioBookmarksController Function(String relPath, String? serial)?
   bookmarksFor;
 
+  /// Renames and trims the file playing; one talking to the Quark when
+  /// null. A test passes its own.
+  final AudioEditController? edit;
+
   const AudioPlayerPage({
     super.key,
     required this.url,
@@ -83,6 +97,7 @@ class AudioPlayerPage extends StatefulWidget {
     this.fetchLyrics,
     this.loadChapters,
     this.bookmarksFor,
+    this.edit,
   });
 
   @override
@@ -95,6 +110,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
   late final LyricsController _lyrics = LyricsController(
     fetch: widget.fetchLyrics,
   );
+  late final AudioEditController _edit = widget.edit ?? AudioEditController();
 
   /// The chapters of the track shown, null before one is.
   VideoChaptersController? _chapters;
@@ -123,6 +139,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
     _shown = _player.track;
     _loadChapters(_shown);
     _player.addListener(_onPlayerChanged);
+    _edit.addListener(_onPlayerChanged);
     // The mini bar sits above the router, and is told once this frame is
     // built rather than in the middle of building it.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -237,6 +254,8 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
   @override
   void dispose() {
     _player.removeListener(_onPlayerChanged);
+    _edit.removeListener(_onPlayerChanged);
+    if (widget.edit == null) _edit.dispose();
     _lyrics.dispose();
     _chapters?.dispose();
     _bookmarks?.dispose();
@@ -268,6 +287,59 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
     if (mounted) setState(() => _downloading = false);
   }
 
+  /// Asks for a new name for the file playing, keeping its extension, and
+  /// renames it; the player then plays on from the new name.
+  Future<void> _rename() async {
+    final track = _player.track;
+    if (track == null || track.relPath.isEmpty) {
+      showMessage(context, Errors.recordingPathUnknown);
+      return;
+    }
+    final name = track.relPath.split('/').last;
+    final dot = name.lastIndexOf('.');
+    final extension = dot > 0 ? name.substring(dot) : '';
+    final stem = name.substring(0, name.length - extension.length);
+    final newStem = await promptForNewFileName(
+      context,
+      title: 'Rename recording',
+      hintText: 'Name',
+      confirmLabel: 'Rename',
+      initialName: stem,
+    );
+    if (newStem == null || newStem == stem || !mounted) return;
+    final serial = serialOrNull(track.serial);
+    final outcome = await _edit.rename(
+      relPath: track.relPath,
+      serial: serial,
+      newName: '$newStem$extension',
+    );
+    final refusal = outcome.refusal;
+    if (refusal != null && mounted) showMessage(context, refusal);
+    final renamed = outcome.relPath;
+    if (renamed == null) return;
+    await _player.renamed(
+      serial: track.serial,
+      relPath: track.relPath,
+      newRelPath: renamed,
+    );
+  }
+
+  /// Queues the clip picked on the trim bar.
+  Future<void> _saveTrim() async {
+    final track = _player.track;
+    final refusal = await _edit.saveTrim(
+      relPath: track?.relPath ?? '',
+      serial: track == null ? null : serialOrNull(track.serial),
+      duration: _player.player?.value.duration ?? Duration.zero,
+    );
+    if (refusal != null && mounted) showMessage(context, refusal);
+  }
+
+  Future<void> _cancelTrim() async {
+    final refusal = await _edit.trim.cancel();
+    if (refusal != null && mounted) showMessage(context, refusal);
+  }
+
   @override
   Widget build(BuildContext context) {
     final track = _player.track;
@@ -281,6 +353,45 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
       onClose: widget.onClose,
       hasDownloadAction: true,
       actions: [
+        if (_edit.trim.isBusy)
+          TrimProgress(
+            progress: _edit.trim.progress,
+            onCancel: _edit.trim.isCanceling ? null : _cancelTrim,
+          )
+        else if (_edit.trimming) ...[
+          QuarkBarChip(
+            key: const ValueKey('audio_player_trim_save'),
+            icon: QuarkIcons.check,
+            label: 'Save Clip',
+            tooltip: 'Save Clip',
+            onPressed: _saveTrim,
+          ),
+          QuarkBarChip(
+            key: const ValueKey('audio_player_trim_cancel'),
+            icon: QuarkIcons.close,
+            label: 'Cancel',
+            tooltip: 'Cancel',
+            onPressed: _edit.stopTrimming,
+          ),
+        ] else if (track != null && track.relPath.isNotEmpty)
+          QuarkBarMenuButton(
+            buttonKey: const ValueKey('audio_player_more'),
+            icon: QuarkIcons.more_vert,
+            tooltip: 'More options',
+            isBusy: _edit.renaming,
+            menuChildren: [
+              MenuItemButton(
+                key: const ValueKey('audio_player_rename'),
+                onPressed: _rename,
+                child: const Text('Rename…'),
+              ),
+              MenuItemButton(
+                key: const ValueKey('audio_player_trim'),
+                onPressed: player == null ? null : _edit.startTrimming,
+                child: const Text('Trim…'),
+              ),
+            ],
+          ),
         if (track != null)
           QuarkBarIconButton(
             key: const ValueKey('audio_player_queue'),
@@ -341,6 +452,14 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
                   onSleepOff: _player.cancelSleep,
                   onAddBookmark: _addBookmark,
                   onOpenBookmarks: _showBookmarks,
+                ),
+              if (_edit.trimming && player != null)
+                AudioTrimPanel(
+                  player: player,
+                  start: _edit.trimStart,
+                  end: _edit.trimEnd,
+                  onStartChanged: _edit.setTrimStart,
+                  onEndChanged: _edit.setTrimEnd,
                 ),
               if (hasChapters && player != null)
                 AudioChaptersPanel(

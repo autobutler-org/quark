@@ -263,6 +263,26 @@ class PlayQueueController extends ChangeNotifier {
     return track != null && track.relPath == relPath && track.serial == serial;
   }
 
+  /// Points every place the file at [relPath] on drive [serial] sits in
+  /// the queue (playing, in the context, queued by hand) at [newRelPath],
+  /// where it has been renamed to (#4930), so it plays on from there.
+  void renamed({
+    required String serial,
+    required String relPath,
+    required String newRelPath,
+  }) {
+    _checkOwner();
+    MusicTrack follow(MusicTrack track) =>
+        track.relPath == relPath && track.serial == serial
+        ? track.movedTo(newRelPath)
+        : track;
+    _context = List.unmodifiable(_context.map(follow));
+    _queued.setAll(0, _queued.map(follow).toList());
+    final current = _current;
+    if (current != null) _current = follow(current);
+    _changed(context: true);
+  }
+
   /// Plays [tracks] from [track]: they become the context, in order or,
   /// with [shuffle] on, shuffled with [track] first. A [track] that is not
   /// among them plays alone. The tracks queued by hand stay queued.

@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/utils/playback_time.dart';
-import 'package:quark/widgets/video_viewer/trim_bar.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:video_player/video_player.dart';
@@ -97,6 +96,8 @@ class PlayerControls extends StatelessWidget {
             children: [
               if (trimMode)
                 TrimBar(
+                  // Drawn over the video's dark scrim.
+                  foreground: Colors.white,
                   start: trimStart,
                   end: trimEnd,
                   position: duration > Duration.zero

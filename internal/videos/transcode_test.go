@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
@@ -364,6 +365,26 @@ func TestTrimVideo(t *testing.T) {
 			}
 		})
 	}
+
+	// A voice memo is an audio-only MP4 (#4930): it is cut the same way, and
+	// its clip keeps the .m4a name an audio player opens.
+	t.Run("a voice memo stays an m4a", func(t *testing.T) {
+		copyFixture(t, "testdata/audio-only.mp4", filepath.Join(h.filesDir, "memo.m4a"))
+		got := h.trimOK(t, "memo.m4a", 200, 700)
+		if got.RelPath != "memo_trimmed.m4a" {
+			t.Fatalf("trim landed at %q, want memo_trimmed.m4a", got.RelPath)
+		}
+		info, err := videos.Probe(context.Background(), filepath.Join(h.filesDir, got.RelPath))
+		if err != nil {
+			t.Fatalf("the clip is not readable: %v", err)
+		}
+		if info.AudioCodec != "aac" || info.VideoCodec != "" || info.Duration >= time.Second {
+			t.Errorf("clip = %+v, want a sub-second AAC with no video", info)
+		}
+		if !slices.Contains(events.uploads(), got.RelPath) {
+			t.Errorf("uploads = %v, want one of %s", events.uploads(), got.RelPath)
+		}
+	})
 
 	// The client picks endMs from its player's duration, which can land a
 	// millisecond past the server's probe of the same file (#2385): an end at

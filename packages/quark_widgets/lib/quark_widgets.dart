@@ -459,5 +459,6 @@ export 'src/video/theater_grid.dart';
 export 'src/video/theater_poster_tile.dart';
 export 'src/video/theater_season_list.dart';
 export 'src/video/transcode_dialog.dart';
+export 'src/video/trim_bar.dart';
 export 'src/video/trim_progress.dart';
 export 'src/video/up_next_card.dart';

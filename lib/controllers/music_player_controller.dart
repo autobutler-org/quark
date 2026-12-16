@@ -356,6 +356,33 @@ class MusicPlayerController extends ChangeNotifier {
     if (!identical(track, _loaded)) _play(track, url: url);
   }
 
+  /// The file at [relPath] on drive [serial] (empty for the internal one)
+  /// was renamed to [newRelPath] (#4930). The queue follows it, and when it
+  /// is the file playing it loads again from its new name, from where it
+  /// was and only playing if it was: the old name no longer serves it.
+  Future<void> renamed({
+    required String serial,
+    required String relPath,
+    required String newRelPath,
+  }) async {
+    final wasCurrent = queue.isCurrent(relPath, serial);
+    final value = _player?.value;
+    queue.renamed(serial: serial, relPath: relPath, newRelPath: newRelPath);
+    final track = queue.current;
+    if (!wasCurrent || track == null) return;
+    await _play(track);
+    final player = _player;
+    if (player == null || !identical(track, _loaded)) return;
+    try {
+      if (value != null && value.position > Duration.zero) {
+        await player.seekTo(value.position);
+      }
+      if (value != null && !value.isPlaying) await player.pause();
+    } catch (_) {
+      // A player released meanwhile has nowhere to seek.
+    }
+  }
+
   /// Opens the full player, shown over the mini bar. [closeView] undoes it.
   void openView() {
     _views++;
