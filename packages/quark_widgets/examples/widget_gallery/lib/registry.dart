@@ -8328,6 +8328,39 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'CalendarMonthView',
+    group: 'Calendar',
+    build: (context, log) => Wrap(
+      spacing: 24,
+      runSpacing: 24,
+      children: [
+        for (final (width, day) in [
+          (390.0, galleryToday),
+          (390.0, CalendarDates.addDays(galleryToday, 1)),
+          (900.0, galleryToday),
+        ])
+          FramedViewport(
+            width: width,
+            height: 620,
+            child: CalendarMonthView(
+              selectedDay: day,
+              today: galleryToday,
+              events: galleryEvents,
+              onDaySelected: (day) =>
+                  log('onDaySelected ${CalendarDates.key(day)}'),
+              onDayOpen: (day) => log('onDayOpen ${CalendarDates.key(day)}'),
+              onDayLongPress: (day) =>
+                  log('onDayLongPress ${CalendarDates.key(day)}'),
+              onAddTap: (day) => log('onAddTap ${CalendarDates.key(day)}'),
+              onEventTap: (item) => log('onEventTap ${item.key}'),
+              onAddEvent: () => log('onAddEvent'),
+              onAddOn: (day) => log('onAddOn ${CalendarDates.key(day)}'),
+            ),
+          ),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'CalendarPeriodHeader',
     group: 'Calendar',
     build: (context, log) => SizedBox(

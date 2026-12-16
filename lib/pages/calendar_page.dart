@@ -29,7 +29,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// On a phone (#4231) New event is a + button, Sync and Print (#4867) sit
 /// under More, and whose events to show moves from its own row into the view
-/// menu.
+/// menu. Month there lists the selected date's events under the grid (#4862),
+/// and that date is the route's `date`.
 class CalendarPage extends StatefulWidget {
   const CalendarPage({
     required this.view,
@@ -317,6 +318,7 @@ class _CalendarPageState extends State<CalendarPage>
                       onRetry: manualRefresh,
                       onRefresh: manualRefresh,
                       onDayTap: (day) => _go(CalendarView.day, day),
+                      onDaySelected: (day) => _go(CalendarView.month, day),
                       onCreateOn: (day) =>
                           _create(CalendarEventDraft.allDayOn(day)),
                       onCreateAt: (start) =>

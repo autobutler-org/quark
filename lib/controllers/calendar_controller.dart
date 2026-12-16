@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show Locale;
@@ -329,8 +330,16 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
     CalendarView.day => CalendarDates.addDays(_anchor, direction),
     CalendarView.week ||
     CalendarView.list => CalendarDates.addDays(_anchor, 7 * direction),
-    // The 1st, so stepping from the 31st never skips a short month.
-    CalendarView.month => DateTime(_anchor.year, _anchor.month + direction),
+    // The same day of the month, the selected date on a phone (#4862), or
+    // the month's last where it is shorter, so the 31st never skips one.
+    CalendarView.month => DateTime(
+      _anchor.year,
+      _anchor.month + direction,
+      math.min(
+        _anchor.day,
+        DateTime(_anchor.year, _anchor.month + direction + 1, 0).day,
+      ),
+    ),
     CalendarView.upcoming => _anchor,
   };
 

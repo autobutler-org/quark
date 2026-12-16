@@ -50,7 +50,14 @@ chooses another.
   nothing. Upcoming always starts today, so its title is not a button.
 - The address bar follows every step, so reloading or sharing the link shows the same view and date.
 
-**Notes:** On a phone a horizontal swipe on List, Day, Week or Month steps the same way as the arrows.
+**Phone variant (#4862):** Month is the grid with the selected date's events listed under it, each as in List:
+time, a bar in the event's color, the title on one line, and the place. Today is selected on opening. Tapping
+another date selects it and changes the list without leaving the month; tapping the selected date again, or the
+heading over its list, opens it in Day view. Tapping a listed event opens it. A date with nothing on it says
+"Nothing on this day" with **Add an event** for that date. The selected date is the address bar's date.
+
+**Notes:** On a phone a horizontal swipe on List, Day, Week or Month steps the same way as the arrows. Stepping a
+month keeps the same day of the month, or the month's last day where it is shorter.
 
 ---
 
@@ -90,6 +97,9 @@ chooses another.
 - The form opens with **All day** on and that date as start and end.
 - The event shows on its date as a filled bar, and in Week and Day in the all-day row above the timeline.
 - An all-day event spanning several dates shows on each of them.
+
+**Notes:** On a phone a long press still creates the all-day event; a tap only selects the date and lists its
+events under the month (JN-CA-002). An empty date's **Add an event** opens the same all-day form for it.
 
 ---
 

@@ -10,7 +10,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// List (#4231) is the week as a list by day under a strip of its dates, and
 /// pulls to refresh with [onRefresh], since a phone's bar has no refresh
-/// button.
+/// button. On a phone Month lists the selected date, [anchor], under its grid
+/// (#4862), and its list pulls to refresh the same way.
 ///
 /// On Day, Week, Month and List a horizontal swipe steps one span back or
 /// forward, the phone's stand-in for the arrows. The view tracks the finger and then
@@ -52,6 +53,7 @@ class CalendarBody extends StatelessWidget {
     required this.onRetry,
     required this.onRefresh,
     required this.onDayTap,
+    required this.onDaySelected,
     required this.onCreateOn,
     required this.onCreateAt,
     required this.onEventTap,
@@ -99,13 +101,18 @@ class CalendarBody extends StatelessWidget {
   final VoidCallback onNext;
   final VoidCallback onRetry;
 
-  /// Reloads from a pull on List.
+  /// Reloads from a pull on List or a phone's Month.
   final Future<void> Function() onRefresh;
 
   /// Opens a date in Day view.
   final ValueChanged<DateTime> onDayTap;
 
-  /// Creates an all-day event on a date: a month cell's long press or add.
+  /// Selects a date in a phone's Month, which lists its events under the
+  /// grid.
+  final ValueChanged<DateTime> onDaySelected;
+
+  /// Creates an all-day event on a date: a month cell's long press or add,
+  /// or a phone's empty date.
   final ValueChanged<DateTime> onCreateOn;
 
   /// Creates a timed event from an hour: an empty slot's tap.
@@ -147,18 +154,24 @@ class CalendarBody extends StatelessWidget {
     }
 
     final Widget content = switch (view) {
-      CalendarView.month => CalendarMonthGrid(
-        month: anchor,
-        today: today,
-        selectedDay: CalendarDates.isSameDay(anchor, today) ? today : null,
-        events: occurrences,
-        firstWeekday: firstWeekday,
-        isLoading: isLoading,
-        onDayTap: onDayTap,
-        onDayLongPress: onCreateOn,
-        onAddTap: onCreateOn,
-        onEventTap: onEventTap,
-        onAddEvent: onAddEvent,
+      // On a phone the anchor is the selected date, listed under the grid
+      // (#4862); pulling the list refreshes, as List's does.
+      CalendarView.month => RefreshIndicator(
+        onRefresh: onRefresh,
+        child: CalendarMonthView(
+          selectedDay: anchor,
+          today: today,
+          events: occurrences,
+          firstWeekday: firstWeekday,
+          isLoading: isLoading,
+          onDaySelected: onDaySelected,
+          onDayOpen: onDayTap,
+          onDayLongPress: onCreateOn,
+          onAddTap: onCreateOn,
+          onEventTap: onEventTap,
+          onAddEvent: onAddEvent,
+          onAddOn: onCreateOn,
+        ),
       ),
       // One timeline across steps, so a new span keeps the hours on show
       // rather than scrolling back to the morning (#2887).
