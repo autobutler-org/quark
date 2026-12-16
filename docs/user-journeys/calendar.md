@@ -5,8 +5,11 @@
 Covers the Calendar page (`/calendar`): one household calendar, Personal, that every signed-in account sees and edits
 (#1144). Views have their own URLs (`/calendar/list`, `/calendar/day`, `/calendar/week`, `/calendar/month`,
 `/calendar/upcoming`) and the date on show is the `date` query (`?date=2026-09-29`). A bare `/calendar` opens the
-view chosen in Settings; until one is chosen, List on a phone and Week on anything wider (JN-CA-011, JN-CA-016). Reminders show inside the app; a phone can also show a summary of the day each morning (JN-CA-022), and alerts for
-each reminder are #4845.
+view chosen in Settings; until one is chosen, List on a phone and Week on anything wider (JN-CA-011, JN-CA-016).
+Reminders show inside the app, and on iOS and Android the app also schedules the phone's own alert for each reminder
+in the next 14 days (#4845) and, when it is turned on, a summary of the day each morning (JN-CA-022), with no cloud
+service: they show whether or not the app is open or can reach the Quark. An event added or changed on another
+device reaches a phone's alerts only when the app next syncs, which opening it is enough for.
 
 ---
 
@@ -162,11 +165,17 @@ directly.
 
 **Expected result:**
 
-- The form notes "Shows in Upcoming. Phone alerts coming later."
+- On a phone with alerts on, the form notes "You'll get an alert on this phone." In a browser or on a computer it
+  notes "Shows in Upcoming, and as an alert on phones with the Quark app."
+- The first time a reminder is saved on a phone, the app asks **Get alerts on this phone?**; **Allow alerts** brings
+  up the phone's own question. It never asks at sign-in.
 - In Upcoming the event shows a bell with "15 min before"; once due, "Starts in 15 min" in the warning color.
 - Day, Week and Month show a reminder bar above the view, with **Open** and **Dismiss**.
 - On every page, the bell in the top bar counts the due reminder and lists it as "Dentist · starts in 15 min"
   (JN-NT-008).
+- On a phone, at the reminder's time the phone shows an alert, "Piano lesson · 4:00 PM", even with the app closed.
+  An all-day event's says the day, "Ada's recital · tomorrow". Tapping it opens the calendar's Day view on the
+  event's date.
 
 **Notes:** An all-day event's reminder is on the day or the day before, at 9 AM until you choose another time: once
 one is set, the time button under the choices opens a time picker, and the time is kept per event (#2522).
@@ -177,6 +186,17 @@ or **1 day before**, and for all-day events **None** or **On the day, 9 AM**. Un
 starts with 1 hour and an all-day event with none. The choice belongs to the account, so a phone and a browser
 agree. It fills in the form only for a new event: editing an event, copying one from a followed calendar, and
 importing an .ics file keep the reminder the event already has.
+
+Phone alerts (#4845) cover the reminders the reminder bar would show this account, due in the next 14 days, the 50
+soonest (iOS keeps 64 waiting per app, and the morning summary, JN-CA-022, takes up to 14). They go through the same
+phone alerts as the morning summary. The app hands them to the phone when it starts, comes back to the
+foreground, loads or refreshes the calendar, and hears `calendar_changed`; an event moved, deleted or without its
+reminder loses its alert then. Android may show one a few minutes late when the phone does not allow exact alarms, and
+sets them again after a restart. **Not now** on the question, or **Settings → General → Calendar alerts** off, turns them off for that phone,
+and the form then notes "Alerts are off for this phone" and how to turn them on; when the phone does not allow
+notifications, the note says to allow them in the phone's settings. Signing out cancels every one. An event someone
+else adds reaches this phone's alerts only when the app next syncs; keeping them fresh without opening the app is
+#1150.
 
 ---
 

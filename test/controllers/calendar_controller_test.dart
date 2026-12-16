@@ -125,6 +125,20 @@ void main() {
     expect(c.error, isNull);
   });
 
+  // #4845: the phone's own alerts follow every load and refresh.
+  test('a refresh brings the phone alerts in step', () async {
+    var syncs = 0;
+    final c = CalendarController(
+      listEvents: _Server([vet]).list,
+      canListPeople: () => false,
+      clock: () => _now,
+      followed: noFollowedCalendars(),
+      syncAlerts: () async => syncs++,
+    );
+    await c.refresh();
+    expect(syncs, 1);
+  });
+
   test('the weekly preset shows on the right days of the month', () async {
     final c = _Server([soccer]).controller();
     await c.show(CalendarView.month, DateTime(2026, 9));

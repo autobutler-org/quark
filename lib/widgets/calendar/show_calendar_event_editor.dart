@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/calendar_alerts_controller.dart';
 import 'package:quark/controllers/calendar_controller.dart';
 import 'package:quark/controllers/calendar_editor_controller.dart';
 import 'package:quark/controllers/taken_span_controller.dart';
 import 'package:quark/router.dart';
+import 'package:quark/widgets/calendar/ask_for_calendar_alerts.dart';
 import 'package:quark/widgets/calendar/calendar_event_editor_host.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -18,6 +20,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// taken during that occurrence (#4830), asked for once the form is open; See
 /// all closes the form and opens them in Photos. An event still to come never
 /// asks.
+///
+/// Once a save with a reminder closes the form, a phone that never asked
+/// whether it may alert asks now (#4845), through [alerts].
 Future<void> showCalendarEventEditor(
   BuildContext context, {
   required CalendarController calendar,
@@ -26,11 +31,17 @@ Future<void> showCalendarEventEditor(
   CalendarEventItem? occurrence,
   TakenSpanController Function(DateTime from, DateTime to) photosBetween =
       _photosBetween,
+  CalendarAlertsController? alerts,
 }) async {
+  final phoneAlerts = alerts ?? CalendarAlertsController.instance;
+  var savedReminder = false;
   final editor = CalendarEditorController(
     draft: draft,
     eventId: eventId,
-    save: calendar.save,
+    save: (draft, {id}) async {
+      await calendar.save(draft, id: id);
+      savedReminder = draft.reminderMinutes != null;
+    },
     delete: calendar.delete,
   );
   final span = occurrence == null
@@ -41,6 +52,7 @@ Future<void> showCalendarEventEditor(
   Widget host(BuildContext ctx) => CalendarEventEditorHost(
     editor: editor,
     photos: photos,
+    alerts: phoneAlerts,
     onSeeAllPhotos: occurrence == null
         ? null
         : () {
@@ -83,6 +95,9 @@ Future<void> showCalendarEventEditor(
   } finally {
     editor.dispose();
     span?.dispose();
+  }
+  if (savedReminder && context.mounted) {
+    await askForCalendarAlerts(context, phoneAlerts);
   }
 }
 

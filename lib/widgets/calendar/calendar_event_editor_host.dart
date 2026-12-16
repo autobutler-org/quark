@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/calendar_alerts_controller.dart';
 import 'package:quark/controllers/calendar_editor_controller.dart';
 import 'package:quark/controllers/taken_span_controller.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
@@ -16,12 +17,16 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// For a past event, [photos] holds what was taken during the occurrence
 /// opened (#4830). They show under the title once they arrive, and the form
 /// never waits for them. With none, nothing shows.
+///
+/// The line under the reminder choices says whether this phone alerts, from
+/// [alerts] (#4845).
 class CalendarEventEditorHost extends StatelessWidget {
   /// Creates the form for [editor].
   const CalendarEventEditorHost({
     required this.editor,
     this.photos,
     this.onSeeAllPhotos,
+    this.alerts,
     super.key,
   });
 
@@ -34,6 +39,10 @@ class CalendarEventEditorHost extends StatelessWidget {
 
   /// Opens every photo taken during the event.
   final VoidCallback? onSeeAllPhotos;
+
+  /// Whether this phone alerts; the app's [CalendarAlertsController] when
+  /// null.
+  final CalendarAlertsController? alerts;
 
   Future<void> _delete(BuildContext context) async {
     final title = editor.draft.title.trim();
@@ -52,9 +61,11 @@ class CalendarEventEditorHost extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final span = photos;
+    final phoneAlerts = alerts ?? CalendarAlertsController.instance;
     return ListenableBuilder(
-      listenable: Listenable.merge([editor, ?span]),
+      listenable: Listenable.merge([editor, phoneAlerts, ?span]),
       builder: (context, _) => CalendarEventEditor(
+        phoneAlerts: phoneAlerts.phoneAlerts,
         photos: span == null || span.photos.isEmpty
             ? null
             : CalendarEventPhotoStrip(

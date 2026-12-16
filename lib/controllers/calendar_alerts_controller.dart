@@ -1,0 +1,388 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
+import 'package:quark/models/calendar_event.dart';
+import 'package:quark/models/calendar_view.dart';
+import 'package:quark/router.dart' show AppRoutes;
+import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/calendar_alerts_prefs.dart';
+import 'package:quark/services/calendar_service.dart';
+import 'package:quark/services/events_service.dart';
+import 'package:quark/services/local_alerts.dart';
+import 'package:quark/utils/calendar_recurrence.dart';
+import 'package:quark_widgets/quark_widgets.dart';
+
+/// The phone's own alerts for calendar reminders, for the whole app session
+/// (#4845).
+///
+/// It schedules a [LocalAlert] for every reminder due in the next
+/// [alertDays] days, and the phone shows each at its time whether or not the
+/// app is open and whether or not it can reach the Quark. The reminders are
+/// the ones the Calendar page's reminder bar would show this account: every
+/// event's but a followed calendar's. Each sync schedules the whole list and
+/// cancels the alerts it scheduled before that are no longer on it, so an
+/// event moved, deleted or without its reminder any more loses its alert. It
+/// syncs when it starts, when the app comes back to the foreground, when the
+/// account changes, when a `calendar_changed` or `resync` event arrives, and
+/// when the Calendar page loads or refreshes ([sync]).
+///
+/// iOS keeps 64 waiting alerts per app, the soonest, and the morning summary
+/// (#4852) takes up to 14 of them, so it schedules the [maxAlerts] soonest.
+/// An event someone adds on another device reaches this phone's alerts only
+/// when the app next syncs.
+///
+/// The app asks the person whether the phone may show alerts when they first
+/// save an event with a reminder ([shouldAsk], [requestPermission]), not at
+/// sign-in. [setEnabled] turns alerts off for this device, and signing out
+/// cancels every one.
+///
+/// Service calls arrive as function parameters defaulting to the real static
+/// methods, so a test passes fakes without a mocking library.
+class CalendarAlertsController extends ChangeNotifier {
+  /// Creates a controller talking to the real services unless overridden.
+  CalendarAlertsController({
+    bool Function()? isSupported,
+    Future<List<CalendarEvent>> Function(DateTime from, DateTime to)
+        listEvents =
+        CalendarService.listEvents,
+    Future<bool> Function() areAllowed = LocalAlerts.areAllowed,
+    Future<bool> Function() askPermission = LocalAlerts.requestPermission,
+    Future<void> Function(LocalAlert alert) scheduleAlert =
+        LocalAlerts.schedule,
+    Future<void> Function(int id) cancelAlert = LocalAlerts.cancel,
+    Future<CalendarAlertsState> Function() loadState = CalendarAlertsPrefs.load,
+    Future<void> Function(CalendarAlertsState state) saveState =
+        CalendarAlertsPrefs.save,
+    Stream<FileEvent> Function() events = _appEvents,
+    ValueListenable<String?> Function() session = _appSession,
+    bool Function() use24Hour = _defaultUse24Hour,
+    DateTime Function() clock = DateTime.now,
+  }) : _isSupported = isSupported ?? (() => LocalAlerts.isSupported),
+       _listEvents = listEvents,
+       _areAllowed = areAllowed,
+       _askPermission = askPermission,
+       _scheduleAlert = scheduleAlert,
+       _cancelAlert = cancelAlert,
+       _loadState = loadState,
+       _saveState = saveState,
+       _events = events,
+       _session = session,
+       _use24Hour = use24Hour,
+       _clock = clock;
+
+  /// The app's one controller.
+  static final CalendarAlertsController instance = CalendarAlertsController();
+
+  /// How many days ahead a reminder gets an alert.
+  static const int alertDays = 14;
+
+  /// The most alerts scheduled at once, the soonest first: iOS keeps 64
+  /// waiting per app, and the morning summary takes up to 14.
+  static const int maxAlerts = 50;
+
+  /// Alert ids stay under this, the first id the morning summary uses.
+  static const int _idLimit = 1000000000;
+
+  /// The longest a reminder comes before its event, in days: a week, the
+  /// Quark's limit.
+  static const int _longestLeadDays = 7;
+
+  final bool Function() _isSupported;
+  final Future<List<CalendarEvent>> Function(DateTime from, DateTime to)
+  _listEvents;
+  final Future<bool> Function() _areAllowed;
+  final Future<bool> Function() _askPermission;
+  final Future<void> Function(LocalAlert alert) _scheduleAlert;
+  final Future<void> Function(int id) _cancelAlert;
+  final Future<CalendarAlertsState> Function() _loadState;
+  final Future<void> Function(CalendarAlertsState state) _saveState;
+  final Stream<FileEvent> Function() _events;
+  final ValueListenable<String?> Function() _session;
+  final bool Function() _use24Hour;
+  final DateTime Function() _clock;
+
+  StreamSubscription<FileEvent>? _subscription;
+  ValueListenable<String?>? _sessionToken;
+  AppLifecycleListener? _lifecycle;
+  bool _started = false;
+  bool _loaded = false;
+  bool _allowed = false;
+  CalendarAlertsState _state = CalendarAlertsPrefs.initial;
+
+  /// What was last scheduled, so the same list is not scheduled twice.
+  String? _scheduled;
+
+  Future<void>? _syncing;
+  bool _syncAgain = false;
+
+  /// Whether this device alerts at all: iOS and Android.
+  bool get isSupported => _isSupported();
+
+  /// Whether calendar alerts are on for this device. On until turned off.
+  bool get enabled => _state.enabled;
+
+  /// Whether the phone does not let the app show alerts, after asking.
+  bool get isBlocked => _loaded && !_allowed && _state.asked;
+
+  /// What the event form says under its reminder choices.
+  CalendarPhoneAlerts get phoneAlerts {
+    if (!isSupported) return CalendarPhoneAlerts.elsewhere;
+    if (!enabled) return CalendarPhoneAlerts.switchedOff;
+    if (isBlocked) return CalendarPhoneAlerts.blocked;
+    return CalendarPhoneAlerts.on;
+  }
+
+  /// Whether saving a reminder should ask the person about alerts: this
+  /// phone alerts, they are on, the phone does not allow them yet, and the
+  /// app has not asked.
+  bool get shouldAsk =>
+      isSupported && _loaded && enabled && !_allowed && !_state.asked;
+
+  bool get _signedIn => _sessionToken?.value != null;
+
+  /// Reads what this phone keeps and whether it allows alerts, subscribes to
+  /// the events stream, the session and the app's lifecycle, and syncs. Does
+  /// nothing off iOS and Android. Safe to call more than once.
+  Future<void> start() async {
+    if (_started || !isSupported) return;
+    _started = true;
+    _subscription = _events().listen(_onEvent);
+    _lifecycle = AppLifecycleListener(onResume: _onResume);
+    _sessionToken = _session()..addListener(_onSessionChanged);
+    try {
+      _state = await _loadState();
+      _allowed = await _areAllowed();
+      _loaded = true;
+    } catch (e) {
+      debugPrint('[calendar_alerts_controller.dart] Failed to read state: $e');
+    }
+    notifyListeners();
+    await sync();
+  }
+
+  void _onEvent(FileEvent event) {
+    if (event.kind == 'calendar_changed' || event.kind == 'resync') {
+      unawaited(sync());
+    }
+  }
+
+  /// Back in the foreground the person may have changed the phone's
+  /// notification setting, and others the calendar.
+  Future<void> _onResume() async {
+    try {
+      final allowed = await _areAllowed();
+      if (allowed != _allowed) {
+        _allowed = allowed;
+        notifyListeners();
+      }
+    } catch (e) {
+      debugPrint('[calendar_alerts_controller.dart] Failed to read: $e');
+    }
+    await sync();
+  }
+
+  void _onSessionChanged() {
+    _scheduled = null;
+    unawaited(sync());
+  }
+
+  /// Schedules the alerts for the next [alertDays] days, or cancels them all
+  /// when alerts are off, the phone does not allow them, or nobody is signed
+  /// in. Never throws. A failed load leaves the alerts already scheduled in
+  /// place: a late change beats a missed reminder. One sync runs at a time;
+  /// a call during one runs again after it. Does nothing before [start].
+  Future<void> sync() async {
+    if (!_started) return;
+    final running = _syncing;
+    if (running != null) {
+      _syncAgain = true;
+      return running;
+    }
+    final run = _syncing = _syncLoop();
+    try {
+      await run;
+    } finally {
+      _syncing = null;
+    }
+  }
+
+  Future<void> _syncLoop() async {
+    do {
+      _syncAgain = false;
+      try {
+        await _syncOnce();
+      } catch (e) {
+        debugPrint('[calendar_alerts_controller.dart] Failed to sync: $e');
+      }
+    } while (_syncAgain);
+  }
+
+  Future<void> _syncOnce() async {
+    if (!_signedIn || !enabled || !_allowed) {
+      await _replace(const []);
+      return;
+    }
+    final now = _clock();
+    final today = CalendarDates.dateOnly(now);
+    final events = await _listEvents(
+      today,
+      CalendarDates.addDays(today, alertDays + _longestLeadDays + 1),
+    );
+    await _replace(alertsFor(events, now, use24Hour: _use24Hour()));
+  }
+
+  /// Schedules [alerts] and cancels those scheduled before that are not
+  /// among them.
+  Future<void> _replace(List<LocalAlert> alerts) async {
+    final signature = [
+      for (final a in alerts) '${a.id}|${a.at}|${a.title}|${a.body}|${a.link}',
+    ].join('\n');
+    if (signature == _scheduled) return;
+    for (final alert in alerts) {
+      await _scheduleAlert(alert);
+    }
+    final kept = {for (final alert in alerts) alert.id};
+    for (final id in _state.ids) {
+      if (!kept.contains(id)) await _cancelAlert(id);
+    }
+    _state = (enabled: _state.enabled, asked: _state.asked, ids: [...kept]);
+    await _saveState(_state);
+    _scheduled = signature;
+  }
+
+  /// Asks the phone to let the app show alerts, then syncs. True once they
+  /// are allowed.
+  Future<bool> requestPermission() async {
+    _state = (enabled: _state.enabled, asked: true, ids: _state.ids);
+    try {
+      await _saveState(_state);
+      await _askPermission();
+      _allowed = await _areAllowed();
+    } catch (e) {
+      debugPrint('[calendar_alerts_controller.dart] Failed to ask: $e');
+    }
+    notifyListeners();
+    await sync();
+    return _allowed;
+  }
+
+  /// Turns calendar alerts on or off for this device. Turning them on asks
+  /// the phone for permission when it does not allow them yet; turning them
+  /// off cancels every alert waiting.
+  Future<void> setEnabled(bool enabled) async {
+    _state = (enabled: enabled, asked: _state.asked, ids: _state.ids);
+    notifyListeners();
+    try {
+      await _saveState(_state);
+    } catch (e) {
+      debugPrint('[calendar_alerts_controller.dart] Failed to save: $e');
+    }
+    if (enabled && !_allowed) {
+      await requestPermission();
+      return;
+    }
+    await sync();
+  }
+
+  /// The alerts for [events]' reminders due after [now] and within
+  /// [alertDays] days, the [maxAlerts] soonest, in order.
+  static List<LocalAlert> alertsFor(
+    Iterable<CalendarEvent> events,
+    DateTime now, {
+    bool use24Hour = false,
+  }) {
+    final today = CalendarDates.dateOnly(now);
+    final horizon = now.add(const Duration(days: alertDays));
+    final due = [
+      // A followed calendar's occurrences come with no reminder.
+      for (final item in expandOccurrences(
+        events,
+        today,
+        CalendarDates.addDays(today, alertDays + _longestLeadDays + 1),
+      ))
+        if (item.reminderAt case final at?
+            when at.isAfter(now) && at.isBefore(horizon))
+          (at: at, item: item),
+    ]..sort((a, b) => a.at.compareTo(b.at));
+    final ids = <int>{};
+    return [
+      for (final (:at, :item) in due.take(maxAlerts))
+        LocalAlert(
+          id: _freeId(idFor(item), ids),
+          at: at,
+          title: '${_titleOf(item)} · ${when(item, at, use24Hour: use24Hour)}',
+          body: item.location.trim(),
+          link:
+              'quark://app'
+              '${AppRoutes.calendarView(CalendarView.day, date: item.start)}',
+        ),
+    ];
+  }
+
+  /// [item]'s alert id: the same for the same occurrence on every sync, so
+  /// scheduling it again replaces it, and under the morning summary's ids.
+  static int idFor(CalendarEventItem item) =>
+      (item.eventId.abs() * 1000003 +
+          item.start.millisecondsSinceEpoch ~/ Duration.millisecondsPerMinute) %
+      _idLimit;
+
+  /// [id], or the next one [taken] does not hold, which it then holds.
+  static int _freeId(int id, Set<int> taken) {
+    var free = id;
+    while (!taken.add(free)) {
+      free = (free + 1) % _idLimit;
+    }
+    return free;
+  }
+
+  static String _titleOf(CalendarEventItem item) {
+    final title = item.title.trim();
+    return title.isEmpty ? 'Event' : title;
+  }
+
+  /// When [item] is, said from the moment its alert shows, [at]: "3:00 PM"
+  /// later that day, "tomorrow, 3:00 PM", "Fri, Dec 18, 3:00 PM" further
+  /// off; an all-day event is "today", "tomorrow" or its date.
+  static String when(
+    CalendarEventItem item,
+    DateTime at, {
+    bool use24Hour = false,
+  }) {
+    final day = CalendarDates.dateOnly(item.start);
+    final alertDay = CalendarDates.dateOnly(at);
+    final String date;
+    if (!day.isAfter(alertDay)) {
+      date = item.allDay ? 'today' : '';
+    } else if (CalendarDates.isSameDay(
+      day,
+      CalendarDates.addDays(alertDay, 1),
+    )) {
+      date = 'tomorrow';
+    } else {
+      date = CalendarLabels.dayTitleShort(day);
+    }
+    if (item.allDay) return date;
+    final time = CalendarLabels.time(item.start, use24Hour: use24Hour);
+    return date.isEmpty ? time : '$date, $time';
+  }
+
+  static bool _defaultUse24Hour() =>
+      PlatformDispatcher.instance.alwaysUse24HourFormat;
+
+  static ValueListenable<String?> _appSession() =>
+      AppSettings.instance.sessionTokenNotifier;
+
+  static Stream<FileEvent> _appEvents() {
+    EventsService.instance.start();
+    return EventsService.instance.events;
+  }
+
+  @override
+  void dispose() {
+    unawaited(_subscription?.cancel());
+    _lifecycle?.dispose();
+    _sessionToken?.removeListener(_onSessionChanged);
+    super.dispose();
+  }
+}
