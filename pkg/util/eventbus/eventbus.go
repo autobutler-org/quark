@@ -185,6 +185,13 @@ const (
 	// landing, and only says "fetch again": the fetch is access-filtered.
 	EventMusicLibraryChanged EventKind = "music_library_changed"
 
+	// EventBookLibraryChanged fires when the book library's rows on a device
+	// changed (#4884): books were indexed, moved or dropped, or a scan
+	// finished. DeviceSerial names the device; Path and Data are empty. Like
+	// music_library_changed it is debounced per device and only says "fetch
+	// again": the fetch is access-filtered.
+	EventBookLibraryChanged EventKind = "book_library_changed"
+
 	// EventMusicCommand asks the account's player to play or pause, or to
 	// move on to its next track (#4730). A photo frame showing what the
 	// account plays sends it. Data is a MusicCommand; Path is empty. It

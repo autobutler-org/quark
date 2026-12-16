@@ -82,6 +82,8 @@ type Querier interface {
 	// A disabled admin cannot sign in, so only active admins count (#1908).
 	CountActiveAdmins(ctx context.Context) (int64, error)
 	CountAlbumItems(ctx context.Context, albumID int64) (int64, error)
+	// CountBooks counts what ListBooks pages through.
+	CountBooks(ctx context.Context, arg CountBooksParams) (int64, error)
 	// CountChatBranchUnreadForUser counts, per channel, the side-conversation
 	// replies after an account's marker in their branch that someone else wrote
 	// and that are not deleted (#4349), split by whether the account is involved
@@ -215,6 +217,14 @@ type Querier interface {
 	// everything under it when the path is a folder. substr rather than LIKE, as
 	// DeletePhotoFromAllAlbums does.
 	DeleteAlbumExclusionsUnder(ctx context.Context, arg DeleteAlbumExclusionsUnderParams) error
+	// DeleteBook drops the one row for a file, nothing under it: a backfill's
+	// unseen rows.
+	DeleteBook(ctx context.Context, arg DeleteBookParams) error
+	// DeleteBooksBySerial drops a device's books when the drive goes away.
+	DeleteBooksBySerial(ctx context.Context, deviceSerial string) (int64, error)
+	// DeleteBooksUnder drops the book at rel_path, and every book under it when
+	// rel_path is a folder.
+	DeleteBooksUnder(ctx context.Context, arg DeleteBooksUnderParams) (int64, error)
 	DeleteCalendarEvent(ctx context.Context, id int64) (int64, error)
 	DeleteCalendarLinkKey(ctx context.Context, userID int64) error
 	DeleteChatAttachment(ctx context.Context, id string) error
@@ -411,6 +421,10 @@ type Querier interface {
 	GetAlbumItem(ctx context.Context, arg GetAlbumItemParams) (PhotoAlbumItem, error)
 	GetAllDeviceNames(ctx context.Context) ([]GetAllDeviceNamesRow, error)
 	GetAllDeviceRoles(ctx context.Context) ([]GetAllDeviceRolesRow, error)
+	// The unchanged-file check. A file whose size, mtime and scanner_version still
+	// match its row is not opened. Get is one path; List is every path on a
+	// device, one read for a whole backfill pass.
+	GetBookScanState(ctx context.Context, arg GetBookScanStateParams) (GetBookScanStateRow, error)
 	// Reads carry the owner's username, empty for an event with no owner (#2544),
 	// and whether the event belongs to a followed calendar, which makes it
 	// read-only (#4882).
@@ -581,6 +595,22 @@ type Querier interface {
 	// ListAutoAddAlbums is every album whose auto-add rule is on, of every
 	// account, for the sweep that fills them.
 	ListAutoAddAlbums(ctx context.Context) ([]PhotoAlbum, error)
+	// Aggregates for an admin, who can read every book. A caller who cannot
+	// aggregates in Go from the books it can read instead. "Le Guin" and
+	// "le guin" are one author; the name shown is the spelling on the lowest id,
+	// the first one indexed, so it does not flicker. cover_book_id is the lowest id with a cover, 0 when no
+	// book of the group has one.
+	ListBookAuthors(ctx context.Context) ([]ListBookAuthorsRow, error)
+	ListBookScanStates(ctx context.Context, deviceSerial string) ([]ListBookScanStatesRow, error)
+	ListBookSeries(ctx context.Context) ([]ListBookSeriesRow, error)
+	// ListBooks is a page of the library, sorted and filtered. sort is 'title',
+	// 'author' or 'added' (newest first); every sort ends on the title and then
+	// id, so a page boundary is stable. pattern is a lowercased LIKE pattern
+	// with '\' escaping (books.LikePattern), matched against the title, the
+	// authors and the series; '%' matches every book. format is '' for every
+	// format. Access is the caller's to check: a non-admin pages through this in
+	// batches and keeps the books it can read.
+	ListBooks(ctx context.Context, arg ListBooksParams) ([]BookLibrary, error)
 	// Every event of a calendar, for the iCalendar export and import (#1151).
 	ListCalendarEvents(ctx context.Context, calendarID int64) ([]ListCalendarEventsRow, error)
 	// A one-off event is listed when it overlaps [range_start, range_end). A
@@ -936,6 +966,11 @@ type Querier interface {
 	// and not NOT EXISTS: sqlc v1.30.0's SQLite engine leaves a parameter under a
 	// NOT unexpanded (sqlc-dev/sqlc#4110; v1.31.1 expands it).
 	MoveAlbumItems(ctx context.Context, arg MoveAlbumItemsParams) error
+	// MoveBooks rewrites rel_path for old_rel_path and everything under it. A
+	// cover_path beside a moved book (a Calibre sidecar) moves with it. The caller
+	// clears the destination first; a row already there fails the statement on
+	// the unique (device_serial, rel_path).
+	MoveBooks(ctx context.Context, arg MoveBooksParams) (int64, error)
 	// MoveFavorites points favorites at a moved file or folder, for every account.
 	// The count guard skips a row whose destination is already that account's favorite;
 	// DeleteFavoritesUnder on the old path clears those leftovers.
@@ -1241,6 +1276,15 @@ type Querier interface {
 	// write, so the password crosses the wire at most once. Only an account with
 	// no auth key matches, so an upgraded account's key is never overwritten.
 	UpgradeToAuthKey(ctx context.Context, arg UpgradeToAuthKeyParams) (int64, error)
+	// Book library (#4884). internal/books owns the rows; the ingestion pipeline
+	// keeps them current.
+	//
+	// A path and the books under it are matched with substr rather than LIKE, so
+	// a '%' or '_' in a name is not a wildcard. The same shape as music.sql.
+	// UpsertBook inserts a book or replaces the row already stored for that file.
+	// The id is stable across a replacement, so it orders books by when they were
+	// first added.
+	UpsertBook(ctx context.Context, arg UpsertBookParams) error
 	UpsertConnectedDevice(ctx context.Context, arg UpsertConnectedDeviceParams) (ConnectedDevice, error)
 	UpsertDeviceName(ctx context.Context, arg UpsertDeviceNameParams) error
 	UpsertDeviceRole(ctx context.Context, arg UpsertDeviceRoleParams) error

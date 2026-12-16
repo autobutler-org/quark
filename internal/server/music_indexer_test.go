@@ -578,7 +578,7 @@ func TestMusicChangesDebounces(t *testing.T) {
 	bus := eventbus.New()
 	events, unsub := bus.Subscribe("test")
 	defer unsub()
-	changes := newMusicChanges(bus, 50*time.Millisecond)
+	changes := newLibraryChanges(bus, eventbus.EventMusicLibraryChanged, 50*time.Millisecond)
 	for range 10 {
 		changes.changed("")
 		changes.changed(musicUSB)

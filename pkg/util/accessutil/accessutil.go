@@ -575,9 +575,9 @@ type FilterEventResult struct {
 //   - photos_changed passes with only the photos the account can
 //     read, and not at all when it can read none (#4175).
 //   - Otherwise an admin hears every event unchanged.
-//   - trash_changed, account_changed and music_library_changed carry no path
-//     and pass: each tells an open app to refetch something that answers for
-//     the caller already. The backup events are appliance-wide and are
+//   - trash_changed, account_changed, music_library_changed and
+//     book_library_changed carry no path and pass: each tells an open app to
+//     refetch something that answers for the caller already. The backup events are appliance-wide and are
 //     dropped.
 //   - A move between two readable paths passes. A move into a readable path
 //     from an unreadable one reads as an upload into the new path's folder, and
@@ -720,7 +720,8 @@ func FilterEvent(params FilterEventParams) FilterEventResult {
 	switch evt.Kind {
 	case eventbus.EventTrashChanged, eventbus.EventAccountChanged, eventbus.EventFeatureFlagChanged,
 		eventbus.EventPublicSettingsChanged, eventbus.EventHostnameChanged, eventbus.EventCalendarChanged,
-		eventbus.EventMusicLibraryChanged, eventbus.EventBackupChecked, eventbus.EventResync:
+		eventbus.EventMusicLibraryChanged, eventbus.EventBookLibraryChanged, eventbus.EventBackupChecked,
+		eventbus.EventResync:
 		return FilterEventResult{Event: evt, Deliver: true}
 	case eventbus.EventBackupStarted, eventbus.EventBackupProgress, eventbus.EventBackupCompleted,
 		eventbus.EventBackupFailed, eventbus.EventBackupDeleted, eventbus.EventBackupScheduleChanged,

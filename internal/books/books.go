@@ -5,7 +5,15 @@
 // [ReadMetadata] reads one book's title, authors, series, language, page
 // count and where its cover is, from a Calibre metadata.opf beside it, the
 // book's own metadata, or its file name, in that order. [ReadCover] reads
-// the cover it found. Books are untrusted input: each is read in place
+// the cover it found.
+//
+// The book library (book_library, #4884) is what ReadMetadata found for every
+// book, kept current by the server's ingestion pipeline: [IndexBook] for an
+// upload, [MovePath], [DeletePath] and [DropDevice] for the rest, and a
+// [DeviceScan] for the startup walk, which skips unchanged books and reads
+// changed ones on a small bounded pool. [ListLibrary] pages through it for one
+// caller, leaving out every book the caller cannot read. Books are untrusted
+// input: each is read in place
 // through the [vfs.File] its namespace opens, every read is bounded, and a
 // book this package cannot read falls through to its file name.
 package books
