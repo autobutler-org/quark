@@ -4,11 +4,15 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
+	"math"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -25,9 +29,6 @@ const (
 	ScannerVersion = 1
 	// FileTimeout bounds reading one book's metadata.
 	FileTimeout = 10 * time.Second
-	// DefaultLimit is the page [ListLibrary] returns when the caller names
-	// none.
-	DefaultLimit = 100
 	// MaxLimit is the largest page [ListLibrary] returns.
 	MaxLimit = 500
 
@@ -39,8 +40,16 @@ const (
 	streamBatch = 500
 )
 
-// ErrInvalidSort is a [Sort] that is not one of the named ones.
-var ErrInvalidSort = errors.New("books: invalid sort")
+// The errors of a listing a caller asked for badly.
+var (
+	// ErrInvalidSort is a [Sort] that is not one of the named ones.
+	ErrInvalidSort = errors.New("books: invalid sort")
+	// ErrInvalidStatus is a [Status] that is not one of the named ones.
+	ErrInvalidStatus = errors.New("books: invalid status")
+	// ErrInvalidCursor is a cursor this listing did not hand out, or one
+	// handed out for another sort.
+	ErrInvalidCursor = errors.New("books: invalid cursor")
+)
 
 // IsBookPath reports whether the library indexes the file at p: a PDF or an
 // EPUB outside the trash and the backup folders.
@@ -267,18 +276,20 @@ func (s *DeviceScan) deleteRow(ctx context.Context, relPath string) error {
 }
 
 // Finish waits for the readers and, when completed, drops every row the walk
-// did not reach. A walk that did not finish deletes nothing.
+// did not reach and records the device as [Backfilled]. A walk that did not
+// finish deletes nothing.
 func (s *DeviceScan) Finish(ctx context.Context, completed bool) (BackfillResult, error) {
 	close(s.work)
 	s.wg.Wait()
-	if completed {
-		for relPath := range s.unseen {
-			if err := s.deleteRow(ctx, relPath); err != nil {
-				return s.result, err
-			}
+	if !completed {
+		return s.result, nil
+	}
+	for relPath := range s.unseen {
+		if err := s.deleteRow(ctx, relPath); err != nil {
+			return s.result, err
 		}
 	}
-	return s.result, nil
+	return s.result, setBackfilled(ctx, s.db, s.serial, true)
 }
 
 // BackfillDevice brings a device's rows in step with its files by walking it
@@ -342,9 +353,15 @@ func MovePath(ctx context.Context, sqlDB *sql.DB, serial, oldPath, newPath strin
 	return moved, err
 }
 
-// DropDevice deletes every row of a device. It returns the rows dropped.
+// DropDevice deletes every row of a device and marks it not backfilled, so
+// the drive's books are found by their files until its next backfill
+// finishes. It returns the rows dropped.
 func DropDevice(ctx context.Context, sqlDB *sql.DB, serial string) (int64, error) {
-	return db.NewQueries(sqlDB).DeleteBooksBySerial(ctx, serial)
+	n, err := db.NewQueries(sqlDB).DeleteBooksBySerial(ctx, serial)
+	if err != nil {
+		return n, err
+	}
+	return n, setBackfilled(ctx, sqlDB, serial, false)
 }
 
 // Book is one book in the library.
@@ -409,89 +426,305 @@ const (
 	SortAuthor Sort = "author"
 	// SortAdded is newest first.
 	SortAdded Sort = "added"
+	// SortRecent is the caller's most recently read first, then newest
+	// added; unread books come after every book the caller has opened.
+	SortRecent Sort = "recent"
 )
+
+// Status keeps the books in one of the caller's reading states.
+type Status string
+
+// The statuses. The empty Status keeps every book.
+const (
+	// StatusUnread is a book the caller has no reading state for.
+	StatusUnread Status = "unread"
+	// StatusReading is a book the caller has opened and not finished.
+	StatusReading Status = "reading"
+	// StatusFinished is a book the caller has finished.
+	StatusFinished Status = "finished"
+)
+
+// LibraryBook is a book and the caller's own reading state for it (#4847).
+type LibraryBook struct {
+	Book
+	// Progress is 0 to 1.
+	Progress float64
+	Finished bool
+	// LastRead is when the caller last saved a place in the book; zero when
+	// the book is unread.
+	LastRead time.Time
+}
 
 // ListLibraryParams is a page of the library for one caller.
 type ListLibraryParams struct {
-	Ctx    context.Context
 	DB     *sql.DB
 	Access accessutil.Access
+	// Serials are the devices to list. A device left out is not listed.
+	Serials []string
 	// Query keeps the books whose title, authors or series contain it,
 	// without case. Empty keeps every book.
 	Query string
 	// Format keeps one format when set.
 	Format Format
+	// Status keeps one reading state when set.
+	Status Status
 	// Sort is SortTitle when empty.
-	Sort   Sort
-	Offset int
-	// Limit is DefaultLimit when zero or less and at most MaxLimit.
+	Sort Sort
+	// Cursor is the NextCursor of the page before; empty for the first.
+	Cursor string
+	// Limit is the most books on the page, at most MaxLimit. Zero or less
+	// lists every book on one page.
 	Limit int
 }
 
-// ListLibraryResult is a page and how many books the caller can see.
+// ListLibraryResult is a page of the books the caller can read.
 type ListLibraryResult struct {
-	Books []Book
-	Total int
+	Books []LibraryBook
+	// NextCursor names the next page; empty on the last one.
+	NextCursor string
 }
 
-// ListLibrary returns a sorted page of the books the caller can read. A book
-// on a path the caller's access does not reach is neither listed nor counted.
-func ListLibrary(params ListLibraryParams) (ListLibraryResult, error) {
+// libraryKey is a row's place in a sort: the key_ columns of ListBooks and
+// the id. It is the cursor, with the sort it belongs to.
+type libraryKey struct {
+	Sort   Sort   `json:"s"`
+	Author string `json:"a"`
+	First  int64  `json:"f"`
+	Second int64  `json:"n"`
+	Title  string `json:"t"`
+	ID     int64  `json:"i"`
+}
+
+// encode is the opaque cursor a client hands back.
+func (k libraryKey) encode() string {
+	data, _ := json.Marshal(k) // a struct of strings and integers always encodes
+	return base64.RawURLEncoding.EncodeToString(data)
+}
+
+// decodeCursor reads a cursor for sort. The empty cursor is the first page:
+// empty text and the lowest First sort before every row.
+func decodeCursor(cursor string, sort Sort) (libraryKey, error) {
+	if cursor == "" {
+		return libraryKey{Sort: sort, First: math.MinInt64}, nil
+	}
+	var k libraryKey
+	data, err := base64.RawURLEncoding.DecodeString(cursor)
+	if err != nil || json.Unmarshal(data, &k) != nil || k.Sort != sort {
+		return libraryKey{}, ErrInvalidCursor
+	}
+	return k, nil
+}
+
+// ListLibrary returns a sorted page of the books the caller can read, each
+// with the caller's reading state. A book on a path the caller's access does
+// not reach is not listed. The page is cut in SQL; a non-admin reads the
+// sorted matches in batches and keeps the books it can read.
+func ListLibrary(ctx context.Context, params ListLibraryParams) (ListLibraryResult, error) {
 	sort := params.Sort
 	switch sort {
 	case "":
 		sort = SortTitle
-	case SortTitle, SortAuthor, SortAdded:
+	case SortTitle, SortAuthor, SortAdded, SortRecent:
 	default:
 		return ListLibraryResult{}, ErrInvalidSort
 	}
-	limit := params.Limit
-	if limit <= 0 {
-		limit = DefaultLimit
+	switch params.Status {
+	case "", StatusUnread, StatusReading, StatusFinished:
+	default:
+		return ListLibraryResult{}, ErrInvalidStatus
 	}
-	limit, offset := min(limit, MaxLimit), max(params.Offset, 0)
-	q := db.NewQueries(params.DB)
-	list := db.ListBooksParams{Pattern: LikePattern(params.Query), Format: string(params.Format), Sort: string(sort)}
-
-	if params.Access.Principal().IsAdmin {
-		list.Limit, list.Offset = int64(limit), int64(offset)
-		rows, err := q.ListBooks(params.Ctx, list)
-		if err != nil {
-			return ListLibraryResult{}, err
-		}
-		total, err := q.CountBooks(params.Ctx, db.CountBooksParams{Pattern: list.Pattern, Format: list.Format})
-		if err != nil {
-			return ListLibraryResult{}, err
-		}
-		result := ListLibraryResult{Books: make([]Book, 0, len(rows)), Total: int(total)}
-		for _, row := range rows {
-			result.Books = append(result.Books, bookFromRow(row))
-		}
-		return result, nil
+	after, err := decodeCursor(params.Cursor, sort)
+	if err != nil {
+		return ListLibraryResult{}, err
+	}
+	limit := min(params.Limit, MaxLimit)
+	admin := params.Access.Principal().IsAdmin
+	list := db.ListBooksParams{
+		UserID:  params.Access.Principal().UserID,
+		Serials: db.MarshalStringList(params.Serials),
+		Pattern: LikePattern(params.Query),
+		Format:  string(params.Format),
+		Status:  string(params.Status),
+		Sort:    string(sort),
+		Limit:   streamBatch,
+	}
+	if admin && limit > 0 {
+		// Every row is readable: one more than the page says whether a
+		// next page exists.
+		list.Limit = int64(limit) + 1
 	}
 
-	// Walk the sorted matches in batches, counting every readable one and
-	// keeping those that fall on the requested page.
-	result := ListLibraryResult{Books: make([]Book, 0, MaxLimit)}
-	list.Limit = streamBatch
-	for list.Offset = 0; ; list.Offset += streamBatch {
-		rows, err := q.ListBooks(params.Ctx, list)
+	result := ListLibraryResult{Books: []LibraryBook{}}
+	var keys []libraryKey
+	for {
+		list.AfterAuthor, list.AfterFirst, list.AfterSecond, list.AfterTitle, list.AfterID =
+			after.Author, after.First, after.Second, after.Title, after.ID
+		rows, err := db.NewQueries(params.DB).ListBooks(ctx, list)
 		if err != nil {
 			return ListLibraryResult{}, err
 		}
 		for _, row := range rows {
-			if !params.Access.Check(row.DeviceSerial, row.RelPath, accessutil.Read).Readable {
+			after = libraryKey{Sort: sort, Author: row.KeyAuthor, First: row.KeyFirst, Second: row.KeySecond, Title: row.KeyTitle, ID: row.ID}
+			if !admin && !params.Access.Check(row.DeviceSerial, row.RelPath, accessutil.Read).Readable {
 				continue
 			}
-			if result.Total >= offset && len(result.Books) < limit {
-				result.Books = append(result.Books, bookFromRow(row))
+			if limit > 0 && len(result.Books) == limit {
+				// A readable book past the page: there is a next one.
+				result.NextCursor = keys[limit-1].encode()
+				return result, nil
 			}
-			result.Total++
+			result.Books = append(result.Books, libraryBookFromRow(row))
+			keys = append(keys, after)
 		}
-		if len(rows) < streamBatch {
+		if int64(len(rows)) < list.Limit {
 			return result, nil
 		}
 	}
+}
+
+func libraryBookFromRow(row db.ListBooksRow) LibraryBook {
+	b := LibraryBook{
+		Book: bookFromRow(db.BookLibrary{
+			ID: row.ID, DeviceSerial: row.DeviceSerial, RelPath: row.RelPath, Format: row.Format,
+			Title: row.Title, SortTitle: row.SortTitle, Authors: row.Authors, AuthorSort: row.AuthorSort,
+			Series: row.Series, SeriesIndex: row.SeriesIndex, Language: row.Language, Publisher: row.Publisher,
+			Published: row.Published, Description: row.Description, Identifiers: row.Identifiers,
+			PageCount: row.PageCount, CoverKind: row.CoverKind, CoverPath: row.CoverPath, Size: row.Size,
+			Mtime: row.Mtime, ScannerVersion: row.ScannerVersion, IndexedAt: row.IndexedAt,
+		}),
+		Progress: row.Progress,
+		Finished: row.Finished,
+	}
+	if row.LastRead.Valid {
+		b.LastRead = row.LastRead.Time.UTC()
+	}
+	return b
+}
+
+// BookRef names one book file.
+type BookRef struct {
+	DeviceSerial string
+	RelPath      string
+}
+
+// Group is an author or a series and the caller's books in it.
+type Group struct {
+	// Name is the spelling on the first book indexed.
+	Name      string
+	BookCount int
+	// Cover is the first book indexed in the group that has a cover, nil
+	// when none has.
+	Cover *BookRef
+}
+
+// GroupsParams names the caller and the devices whose books are grouped.
+type GroupsParams struct {
+	DB      *sql.DB
+	Access  accessutil.Access
+	Serials []string
+}
+
+// ListAuthors returns every author with a book the caller can read, by name
+// without case. Names that differ only in case are one author.
+func ListAuthors(ctx context.Context, params GroupsParams) ([]Group, error) {
+	if params.Access.Principal().IsAdmin {
+		rows, err := db.NewQueries(params.DB).ListBookAuthors(ctx, db.MarshalStringList(params.Serials))
+		groups := make([]Group, 0, len(rows))
+		for _, r := range rows {
+			groups = append(groups, newGroup(r.Name, r.BookCount, r.CoverDeviceSerial, r.CoverRelPath))
+		}
+		return groups, err
+	}
+	return groupReadable(ctx, params, func(b Book) []string { return b.Authors })
+}
+
+// ListSeries returns every series with a book the caller can read, by name
+// without case. Names that differ only in case are one series.
+func ListSeries(ctx context.Context, params GroupsParams) ([]Group, error) {
+	if params.Access.Principal().IsAdmin {
+		rows, err := db.NewQueries(params.DB).ListBookSeries(ctx, db.MarshalStringList(params.Serials))
+		groups := make([]Group, 0, len(rows))
+		for _, r := range rows {
+			groups = append(groups, newGroup(r.Name, r.BookCount, r.CoverDeviceSerial, r.CoverRelPath))
+		}
+		return groups, err
+	}
+	return groupReadable(ctx, params, func(b Book) []string {
+		if b.Series == "" {
+			return nil
+		}
+		return []string{b.Series}
+	})
+}
+
+func newGroup(name string, count int64, coverSerial, coverPath string) Group {
+	g := Group{Name: name, BookCount: int(count)}
+	if coverPath != "" {
+		g.Cover = &BookRef{DeviceSerial: coverSerial, RelPath: coverPath}
+	}
+	return g
+}
+
+// groupReadable groups the books the caller can read by the names each one
+// gives, in Go, as ListBookAuthors and ListBookSeries do for an admin.
+func groupReadable(ctx context.Context, params GroupsParams, names func(Book) []string) ([]Group, error) {
+	listed, err := ListLibrary(ctx, ListLibraryParams{DB: params.DB, Access: params.Access, Serials: params.Serials})
+	if err != nil {
+		return nil, err
+	}
+	type entry struct {
+		group   Group
+		firstID int64
+		coverID int64
+	}
+	byKey := map[string]*entry{}
+	for _, b := range listed.Books {
+		for _, name := range names(b.Book) {
+			key := strings.ToLower(name)
+			e, ok := byKey[key]
+			if !ok {
+				e = &entry{group: Group{Name: name}, firstID: b.ID}
+				byKey[key] = e
+			}
+			e.group.BookCount++
+			if b.ID < e.firstID {
+				e.group.Name, e.firstID = name, b.ID
+			}
+			if b.Cover.Kind != CoverNone && (e.group.Cover == nil || b.ID < e.coverID) {
+				e.group.Cover, e.coverID = &BookRef{DeviceSerial: b.DeviceSerial, RelPath: b.RelPath}, b.ID
+			}
+		}
+	}
+	groups := make([]Group, 0, len(byKey))
+	for _, key := range slices.Sorted(maps.Keys(byKey)) {
+		groups = append(groups, byKey[key].group)
+	}
+	return groups, nil
+}
+
+// backfilledKey is the settings row that records a device's finished
+// backfill.
+func backfilledKey(serial string) string { return "bookLibraryBackfilled:" + serial }
+
+// setBackfilled records whether the library holds every book on a device:
+// true after a backfill walk finished, false when the drive goes away.
+func setBackfilled(ctx context.Context, sqlDB *sql.DB, serial string, done bool) error {
+	value := "false"
+	if done {
+		value = "true"
+	}
+	return db.NewQueries(sqlDB).SetSetting(ctx, db.SetSettingParams{Key: backfilledKey(serial), Value: value})
+}
+
+// Backfilled reports whether a backfill of the device has finished, so the
+// library holds every book on it. Before that the books route finds the
+// device's books by their files.
+func Backfilled(ctx context.Context, sqlDB *sql.DB, serial string) (bool, error) {
+	value, err := db.NewQueries(sqlDB).GetSetting(ctx, backfilledKey(serial))
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return value == "true", err
 }
 
 // likeEscaper escapes LIKE's wildcards and its escape character.

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 	"image/jpeg"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -134,7 +135,7 @@ func TestUnifiedIngestion_SingleWalkDrivesAllExtractors(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		bookRows, err := database.Queries.ListBooks(ctx, db.ListBooksParams{Pattern: "%", Limit: 10})
+		bookRows, err := database.Queries.ListBooks(ctx, db.ListBooksParams{Serials: `[""]`, Pattern: "%", AfterFirst: math.MinInt64, Limit: 10})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -223,7 +224,7 @@ func TestBookExtractor_LiveEvents(t *testing.T) {
 
 	paths := func() []string {
 		t.Helper()
-		list, err := database.Queries.ListBooks(ctx, db.ListBooksParams{Pattern: "%", Sort: "title", Limit: 10})
+		list, err := database.Queries.ListBooks(ctx, db.ListBooksParams{Serials: `["", "USB-1"]`, Pattern: "%", Sort: "title", AfterFirst: math.MinInt64, Limit: 10})
 		if err != nil {
 			t.Fatal(err)
 		}

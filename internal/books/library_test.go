@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -28,21 +29,39 @@ func libraryDB(t *testing.T) *db.DatabaseSqlc {
 	return dbtest.NewDB(t)
 }
 
-// rows is every row, keyed by "serial:path".
-func rows(t *testing.T, database *db.DatabaseSqlc) map[string]db.BookLibrary {
+// testSerials are the devices the tests store books on.
+var testSerials = []string{"", "USB-1", "USB-BOOKS"}
+
+// listBooks runs ListBooks from its first page over testSerials, every book
+// unless params names a pattern.
+func listBooks(t *testing.T, q db.Querier, params db.ListBooksParams) []db.ListBooksRow {
 	t.Helper()
-	list, err := database.Queries.ListBooks(context.Background(), db.ListBooksParams{Pattern: "%", Limit: 1000})
+	params.Serials = db.MarshalStringList(testSerials)
+	params.AfterFirst = math.MinInt64
+	if params.Pattern == "" {
+		params.Pattern = "%"
+	}
+	if params.Limit == 0 {
+		params.Limit = 1000
+	}
+	list, err := q.ListBooks(context.Background(), params)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := map[string]db.BookLibrary{}
-	for _, row := range list {
+	return list
+}
+
+// rows is every row, keyed by "serial:path".
+func rows(t *testing.T, database *db.DatabaseSqlc) map[string]db.ListBooksRow {
+	t.Helper()
+	out := map[string]db.ListBooksRow{}
+	for _, row := range listBooks(t, database.Queries, db.ListBooksParams{}) {
 		out[row.DeviceSerial+":"+row.RelPath] = row
 	}
 	return out
 }
 
-func keys(m map[string]db.BookLibrary) []string {
+func keys(m map[string]db.ListBooksRow) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {
 		out = append(out, k)
@@ -276,13 +295,8 @@ func TestLibraryQueries(t *testing.T) {
 	}
 	titles := func(params db.ListBooksParams) []string {
 		t.Helper()
-		params.Limit = 10
-		list, err := q.ListBooks(ctx, params)
-		if err != nil {
-			t.Fatal(err)
-		}
 		out := []string{}
-		for _, b := range list {
+		for _, b := range listBooks(t, q, params) {
 			out = append(out, b.Title)
 		}
 		return out
@@ -291,37 +305,38 @@ func TestLibraryQueries(t *testing.T) {
 		params db.ListBooksParams
 		want   []string
 	}{
-		"title":         {db.ListBooksParams{Pattern: "%", Sort: "title"}, []string{"100% Done_", "The Hobbit", "Kindred"}},
-		"author":        {db.ListBooksParams{Pattern: "%", Sort: "author"}, []string{"Kindred", "100% Done_", "The Hobbit"}},
-		"added":         {db.ListBooksParams{Pattern: "%", Sort: "added"}, []string{"100% Done_", "Kindred", "The Hobbit"}},
+		"title":         {db.ListBooksParams{Sort: "title"}, []string{"100% Done_", "The Hobbit", "Kindred"}},
+		"author":        {db.ListBooksParams{Sort: "author"}, []string{"Kindred", "100% Done_", "The Hobbit"}},
+		"added":         {db.ListBooksParams{Sort: "added"}, []string{"100% Done_", "Kindred", "The Hobbit"}},
 		"author query":  {db.ListBooksParams{Pattern: LikePattern("TOLKIEN"), Sort: "title"}, []string{"100% Done_", "The Hobbit"}},
 		"series query":  {db.ListBooksParams{Pattern: LikePattern("standalone"), Sort: "title"}, []string{"100% Done_", "Kindred"}},
 		"literal %":     {db.ListBooksParams{Pattern: LikePattern("0% d"), Sort: "title"}, []string{"100% Done_"}},
 		"literal _":     {db.ListBooksParams{Pattern: LikePattern("e_"), Sort: "title"}, []string{"100% Done_"}},
-		"format filter": {db.ListBooksParams{Pattern: "%", Format: "pdf"}, []string{"Kindred"}},
+		"format filter": {db.ListBooksParams{Format: "pdf"}, []string{"Kindred"}},
 	} {
 		if got := titles(tc.params); !slices.Equal(got, tc.want) {
 			t.Errorf("%s = %v, want %v", name, got, tc.want)
 		}
 	}
-	if n, err := q.CountBooks(ctx, db.CountBooksParams{Pattern: LikePattern("tolkien")}); err != nil || n != 2 {
-		t.Errorf("CountBooks = %d, %v", n, err)
-	}
 
-	authors, err := q.ListBookAuthors(ctx)
+	serials := db.MarshalStringList(testSerials)
+	authors, err := q.ListBookAuthors(ctx, serials)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(authors) != 2 || authors[0].Name != "J. R. R. Tolkien" || authors[0].BookCount != 2 || authors[0].CoverBookID == 0 ||
-		authors[1].Name != "Octavia E. Butler" || authors[1].BookCount != 2 || authors[1].CoverBookID != 0 {
+	if len(authors) != 2 || authors[0].Name != "J. R. R. Tolkien" || authors[0].BookCount != 2 || authors[0].CoverRelPath != "a.epub" ||
+		authors[1].Name != "Octavia E. Butler" || authors[1].BookCount != 2 || authors[1].CoverRelPath != "" {
 		t.Errorf("authors = %+v", authors)
 	}
-	series, err := q.ListBookSeries(ctx)
+	series, err := q.ListBookSeries(ctx, serials)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(series) != 1 || series[0].BookCount != 2 || series[0].Name != "Standalone" {
 		t.Errorf("series = %+v", series)
+	}
+	if none, err := q.ListBookSeries(ctx, db.MarshalStringList([]string{"OTHER"})); err != nil || len(none) != 0 {
+		t.Errorf("series on another drive = %+v, %v", none, err)
 	}
 }
 
@@ -383,9 +398,9 @@ func TestListLibraryAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	list := func(access accessutil.Access, offset, limit int) ListLibraryResult {
+	list := func(access accessutil.Access, cursor string, limit int) ListLibraryResult {
 		t.Helper()
-		res, err := ListLibrary(ListLibraryParams{Ctx: ctx, DB: database.Db, Access: access, Offset: offset, Limit: limit})
+		res, err := ListLibrary(ctx, ListLibraryParams{DB: database.Db, Access: access, Serials: testSerials, Cursor: cursor, Limit: limit})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -398,17 +413,30 @@ func TestListLibraryAccess(t *testing.T) {
 		}
 		return out
 	}
-	if res := list(admin.Access, 0, 0); res.Total != 4 || len(res.Books) != 4 {
-		t.Errorf("admin = %d %v", res.Total, paths(res))
+	if res := list(admin.Access, "", 0); len(res.Books) != 4 || res.NextCursor != "" {
+		t.Errorf("admin = %v %q", paths(res), res.NextCursor)
 	}
-	if res := list(member.Access, 0, 0); res.Total != 2 || !slices.Equal(paths(res), []string{serial + ":shared/a.pdf", serial + ":shared/b.pdf"}) {
-		t.Errorf("member = %d %v", res.Total, paths(res))
+	if res := list(member.Access, "", 0); !slices.Equal(paths(res), []string{serial + ":shared/a.pdf", serial + ":shared/b.pdf"}) {
+		t.Errorf("member = %v", paths(res))
 	}
-	if res := list(member.Access, 1, 1); res.Total != 2 || !slices.Equal(paths(res), []string{serial + ":shared/b.pdf"}) {
-		t.Errorf("member page 2 = %d %v", res.Total, paths(res))
+	// A book the member cannot read is skipped, not counted against a page.
+	first := list(member.Access, "", 1)
+	if !slices.Equal(paths(first), []string{serial + ":shared/a.pdf"}) || first.NextCursor == "" {
+		t.Fatalf("member page 1 = %v %q", paths(first), first.NextCursor)
 	}
-	if _, err := ListLibrary(ListLibraryParams{Ctx: ctx, DB: database.Db, Access: admin.Access, Sort: "bogus"}); err != ErrInvalidSort {
-		t.Errorf("bogus sort = %v", err)
+	if second := list(member.Access, first.NextCursor, 1); !slices.Equal(paths(second), []string{serial + ":shared/b.pdf"}) || second.NextCursor != "" {
+		t.Errorf("member page 2 = %v %q", paths(second), second.NextCursor)
+	}
+	for name, params := range map[string]ListLibraryParams{
+		"sort":           {Sort: "bogus"},
+		"status":         {Status: "bogus"},
+		"cursor":         {Cursor: "!!"},
+		"cursor of sort": {Cursor: first.NextCursor, Sort: SortAdded},
+	} {
+		params.DB, params.Access, params.Serials = database.Db, admin.Access, testSerials
+		if _, err := ListLibrary(ctx, params); err == nil {
+			t.Errorf("bad %s: no error", name)
+		}
 	}
 }
 

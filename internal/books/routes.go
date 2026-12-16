@@ -1,6 +1,15 @@
 package books
 
 import (
+	"context"
+	"errors"
+	"maps"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
 	"github.com/autobutler-org/quark/internal/apiutil"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
@@ -9,8 +18,6 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
-	"maps"
-	"slices"
 )
 
 // Deps holds the dependencies required by the /api/v0/books router.
@@ -21,16 +28,48 @@ type Deps struct {
 	VFSRegistry vfs.Registry
 }
 
+// NewRouter serves /books: the library listing and its authors and series.
 func NewRouter(deps Deps) serverutil.Router {
 	return &router{deps: deps}
 }
 
+// NextCursorHeader carries the cursor of the next page of GET /books. The body
+// stays a bare array so a client that does not page keeps working.
+const NextCursorHeader = "X-Quark-Next-Cursor"
+
 var routeOps = map[string]serverutil.OperationSpec{
 	"GET /books": {
-		Summary:     "List books",
-		Description: "Finds every PDF and EPUB on every managed drive. deviceSerial is empty for the internal drive.",
+		Summary: "List books",
+		Description: "Lists the PDF and EPUB books on every managed drive that the caller can read, with each book's title, authors, series, format, " +
+			"whether it has a cover, and the caller's own reading state. deviceSerial is empty for the internal drive. " +
+			"With limit, the response carries the next page's cursor in the " + NextCursorHeader + " header, absent on the last page; " +
+			"without limit every book comes on one page. " +
+			"A drive whose library is still being built for the first time lists its books by file name on the first page, " +
+			"titled from the file name, unsorted against the rest and only when status is empty or unread.",
+		Tags: []string{"books"},
+		Params: []serverutil.ParamSpec{
+			{Name: "sort", In: "query", Enum: []string{string(SortRecent), string(SortTitle), string(SortAuthor), string(SortAdded)}, Description: "recent is last read, then newest added; added is newest first. title when absent"},
+			{Name: "q", In: "query", Description: "Keeps books whose title, authors or series contain this, without case"},
+			{Name: "status", In: "query", Enum: []string{string(StatusUnread), string(StatusReading), string(StatusFinished)}, Description: "Keeps books in this reading state for the caller"},
+			{Name: "format", In: "query", Enum: []string{string(FormatEPUB), string(FormatPDF)}, Description: "Keeps books of this format"},
+			{Name: "limit", In: "query", Type: "integer", Description: "Most books on the page, 1 to 500. Every book when absent"},
+			{Name: "cursor", In: "query", Description: "The " + NextCursorHeader + " of the page before, with the same sort"},
+		},
+		Response: []BookJSON{},
+		Errors:   []int{400, 500},
+	},
+	"GET /books/authors": {
+		Summary:     "List book authors",
+		Description: "Lists each author with a book the caller can read: the name, how many of those books are theirs, and one of them with a cover to show. Names that differ only in case are one author.",
 		Tags:        []string{"books"},
-		Response:    []BookJSON{},
+		Response:    []GroupJSON{},
+		Errors:      []int{500},
+	},
+	"GET /books/series": {
+		Summary:     "List book series",
+		Description: "Lists each series with a book the caller can read: the name, how many of those books are in it, and one of them with a cover to show. Names that differ only in case are one series.",
+		Tags:        []string{"books"},
+		Response:    []GroupJSON{},
 		Errors:      []int{500},
 	},
 }
@@ -42,9 +81,12 @@ type router struct {
 func (r *router) Routes() []*serverutil.Route {
 	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/books", r.listBooks),
+		serverutil.ApiRoute("GET", "/books/authors", r.listAuthors),
+		serverutil.ApiRoute("GET", "/books/series", r.listSeries),
 	}, routeOps)
 }
 
+// BookJSON is one book in GET /books.
 type BookJSON struct {
 	RelPath  string `json:"relPath"`
 	FileName string `json:"fileName"`
@@ -52,7 +94,36 @@ type BookJSON struct {
 	Type     string `json:"type"`
 	MTime    int64  `json:"mtime"`
 	// DeviceSerial is the drive the book is on. Empty for the internal drive.
+	DeviceSerial string   `json:"deviceSerial"`
+	Title        string   `json:"title"`
+	Authors      []string `json:"authors"`
+	Series       string   `json:"series"`
+	// SeriesIndex is the book's number in its series; 0 when it has none.
+	SeriesIndex float64 `json:"seriesIndex"`
+	// Format is epub or pdf.
+	Format   string `json:"format"`
+	HasCover bool   `json:"hasCover"`
+	// Progress is the caller's, 0 to 1.
+	Progress float64 `json:"progress"`
+	Finished bool    `json:"finished"`
+	// LastRead is when the caller last saved a place in the book, RFC 3339;
+	// absent when the book is unread.
+	LastRead string `json:"lastRead,omitempty"`
+}
+
+// BookRefJSON names one book file.
+type BookRefJSON struct {
+	RelPath string `json:"relPath"`
+	// DeviceSerial is empty for the internal drive.
 	DeviceSerial string `json:"deviceSerial"`
+}
+
+// GroupJSON is one author or series.
+type GroupJSON struct {
+	Name      string `json:"name"`
+	BookCount int    `json:"bookCount"`
+	// Cover is a book of the group that has a cover; absent when none has.
+	Cover *BookRefJSON `json:"cover,omitempty"`
 }
 
 func (r *router) listBooks(c *gin.Context) *serverutil.Response {
@@ -60,37 +131,197 @@ func (r *router) listBooks(c *gin.Context) *serverutil.Response {
 	if resp != nil {
 		return resp
 	}
-	// Every managed drive. The internal drive answers to the empty serial
-	// (#2647, #3712). A server with no internal namespace is misconfigured.
-	namespaces := vfs.FilesNamespaces(r.deps.VFSRegistry)
-	if _, ok := namespaces[""]; !ok {
-		return serverutil.InternalServerError(nil)
+	ctx := c.Request.Context()
+	params := ListLibraryParams{
+		Access: access,
+		Query:  c.Query("q"),
+		Format: Format(c.Query("format")),
+		Status: Status(c.Query("status")),
+		Sort:   Sort(c.Query("sort")),
+		Cursor: c.Query("cursor"),
+	}
+	switch params.Format {
+	case "", FormatEPUB, FormatPDF:
+	default:
+		return serverutil.BadRequest(errors.New("format must be epub or pdf"))
+	}
+	if raw := c.Query("limit"); raw != "" {
+		limit, err := strconv.Atoi(raw)
+		if err != nil || limit < 1 || limit > MaxLimit {
+			return serverutil.BadRequest(errors.New("limit must be 1 to 500"))
+		}
+		params.Limit = limit
+	}
+	d, resp := r.drives(ctx)
+	if resp != nil {
+		return resp
 	}
 
-	result := make([]BookJSON, 0)
-	for _, serial := range slices.Sorted(maps.Keys(namespaces)) {
-		found, err := FindBooks(c.Request.Context(), FindBooksParams{
-			FS:     namespaces[serial],
-			Index:  r.deps.FileIndex,
-			Serial: serial,
-		})
+	result := ListLibraryResult{Books: []LibraryBook{}}
+	if r.deps.Database != nil {
+		params.DB = r.deps.Database.Db
+		params.Serials = d.built
+		var err error
+		result, err = ListLibrary(ctx, params)
+		switch {
+		case errors.Is(err, ErrInvalidSort), errors.Is(err, ErrInvalidStatus), errors.Is(err, ErrInvalidCursor):
+			return serverutil.BadRequest(err)
+		case err != nil:
+			return serverutil.InternalServerError(err)
+		}
+	}
+	out := make([]BookJSON, 0, len(result.Books))
+	for _, b := range result.Books {
+		out = append(out, bookJSON(b))
+	}
+	if params.Cursor == "" && (params.Status == "" || params.Status == StatusUnread) {
+		found, err := r.booksByFile(ctx, access, d, params)
 		if err != nil {
 			return serverutil.InternalServerError(err)
 		}
+		out = append(out, found...)
+	}
+	if result.NextCursor != "" {
+		c.Header(NextCursorHeader, result.NextCursor)
+	}
+	return serverutil.Ok().WithData(out)
+}
+
+// drives is every managed drive, split by whether its library is built.
+type drives struct {
+	namespaces map[string]vfs.VFS
+	// built are the serials whose first backfill has finished.
+	built []string
+	// pending are the rest, every drive when there is no database.
+	pending []string
+}
+
+func (r *router) drives(ctx context.Context) (drives, *serverutil.Response) {
+	// The internal drive answers to the empty serial (#2647, #3712). A
+	// server with no internal namespace is misconfigured.
+	d := drives{namespaces: vfs.FilesNamespaces(r.deps.VFSRegistry)}
+	if _, ok := d.namespaces[""]; !ok {
+		return drives{}, serverutil.InternalServerError(nil)
+	}
+	for _, serial := range slices.Sorted(maps.Keys(d.namespaces)) {
+		done := false
+		if r.deps.Database != nil {
+			var err error
+			if done, err = Backfilled(ctx, r.deps.Database.Db, serial); err != nil {
+				return drives{}, serverutil.InternalServerError(err)
+			}
+		}
+		if done {
+			d.built = append(d.built, serial)
+		} else {
+			d.pending = append(d.pending, serial)
+		}
+	}
+	return d, nil
+}
+
+// booksByFile finds the books on the pending drives by their files,
+// titled from their file names, so Books is not empty while a drive's first
+// backfill runs. They carry no reading state.
+func (r *router) booksByFile(ctx context.Context, access accessutil.Access, d drives, params ListLibraryParams) ([]BookJSON, error) {
+	out := []BookJSON{}
+	query := strings.ToLower(params.Query)
+	for _, serial := range d.pending {
+		found, err := FindBooks(ctx, FindBooksParams{FS: d.namespaces[serial], Index: r.deps.FileIndex, Serial: serial})
+		if err != nil {
+			return nil, err
+		}
 		for _, book := range found.Books {
-			if !access.Check(serial, book.Path, accessutil.Read).Readable {
+			title := strings.TrimSuffix(book.Name, path.Ext(book.Name))
+			fileType := storageutil.DetermineFileTypeFromPath(book.Name)
+			format := FormatPDF
+			if fileType == storageutil.FileTypeEpub {
+				format = FormatEPUB
+			}
+			if !strings.Contains(strings.ToLower(title), query) || (params.Format != "" && params.Format != format) ||
+				!access.Check(serial, book.Path, accessutil.Read).Readable {
 				continue
 			}
-			result = append(result, BookJSON{
+			out = append(out, BookJSON{
 				RelPath:      book.Path,
 				FileName:     book.Name,
 				Size:         book.Size,
 				MTime:        book.ModTime.Unix(),
-				Type:         string(storageutil.DetermineFileTypeFromPath(book.Name)),
+				Type:         string(fileType),
 				DeviceSerial: serial,
+				Title:        title,
+				Authors:      []string{},
+				Format:       string(format),
 			})
 		}
 	}
+	return out, nil
+}
 
-	return serverutil.Ok().WithData(result)
+func bookJSON(b LibraryBook) BookJSON {
+	out := BookJSON{
+		RelPath:      b.RelPath,
+		FileName:     path.Base(b.RelPath),
+		Size:         b.Size,
+		Type:         string(storageutil.DetermineFileTypeFromPath(b.RelPath)),
+		MTime:        b.ModTime.Unix(),
+		DeviceSerial: b.DeviceSerial,
+		Title:        b.Title,
+		Authors:      b.Authors,
+		Series:       b.Series,
+		SeriesIndex:  b.SeriesIndex,
+		Format:       string(b.Format),
+		HasCover:     b.Cover.Kind != CoverNone,
+		Progress:     b.Progress,
+		Finished:     b.Finished,
+	}
+	if out.Authors == nil {
+		out.Authors = []string{}
+	}
+	if !b.LastRead.IsZero() {
+		out.LastRead = b.LastRead.Format(time.RFC3339)
+	}
+	return out
+}
+
+func (r *router) listAuthors(c *gin.Context) *serverutil.Response {
+	return r.listGroups(c, ListAuthors)
+}
+
+func (r *router) listSeries(c *gin.Context) *serverutil.Response {
+	return r.listGroups(c, ListSeries)
+}
+
+// listGroups answers an aggregate over the drives whose library is built. A
+// drive still on its first backfill has no authors or series yet.
+func (r *router) listGroups(c *gin.Context, list func(context.Context, GroupsParams) ([]Group, error)) *serverutil.Response {
+	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
+	}
+	ctx := c.Request.Context()
+	d, resp := r.drives(ctx)
+	if resp != nil {
+		return resp
+	}
+	out := []GroupJSON{}
+	if r.deps.Database == nil {
+		return serverutil.Ok().WithData(out)
+	}
+	groups, err := list(ctx, GroupsParams{
+		DB:      r.deps.Database.Db,
+		Access:  access,
+		Serials: d.built,
+	})
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	for _, g := range groups {
+		j := GroupJSON{Name: g.Name, BookCount: g.BookCount}
+		if g.Cover != nil {
+			j.Cover = &BookRefJSON{RelPath: g.Cover.RelPath, DeviceSerial: g.Cover.DeviceSerial}
+		}
+		out = append(out, j)
+	}
+	return serverutil.Ok().WithData(out)
 }

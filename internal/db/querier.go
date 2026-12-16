@@ -85,8 +85,6 @@ type Querier interface {
 	// A disabled admin cannot sign in, so only active admins count (#1908).
 	CountActiveAdmins(ctx context.Context) (int64, error)
 	CountAlbumItems(ctx context.Context, albumID int64) (int64, error)
-	// CountBooks counts what ListBooks pages through.
-	CountBooks(ctx context.Context, arg CountBooksParams) (int64, error)
 	// CountChatBranchUnreadForUser counts, per channel, the side-conversation
 	// replies after an account's marker in their branch that someone else wrote
 	// and that are not deleted (#4349), split by whether the account is involved
@@ -620,21 +618,32 @@ type Querier interface {
 	// account, for the sweep that fills them.
 	ListAutoAddAlbums(ctx context.Context) ([]PhotoAlbum, error)
 	// Aggregates for an admin, who can read every book. A caller who cannot
-	// aggregates in Go from the books it can read instead. "Le Guin" and
-	// "le guin" are one author; the name shown is the spelling on the lowest id,
-	// the first one indexed, so it does not flicker. cover_book_id is the lowest id with a cover, 0 when no
-	// book of the group has one.
-	ListBookAuthors(ctx context.Context) ([]ListBookAuthorsRow, error)
+	// aggregates in Go from the books it can read instead (books.ListAuthors and
+	// books.ListSeries). "Le Guin" and "le guin" are one author; the name shown
+	// is the spelling on the lowest id, the first one indexed, so it does not
+	// flicker. The cover is the lowest-id book of the group with a cover, empty
+	// when none has one. serials is a JSON array of the device serials to
+	// count.
+	ListBookAuthors(ctx context.Context, serials string) ([]ListBookAuthorsRow, error)
 	ListBookScanStates(ctx context.Context, deviceSerial string) ([]ListBookScanStatesRow, error)
-	ListBookSeries(ctx context.Context) ([]ListBookSeriesRow, error)
-	// ListBooks is a page of the library, sorted and filtered. sort is 'title',
-	// 'author' or 'added' (newest first); every sort ends on the title and then
-	// id, so a page boundary is stable. pattern is a lowercased LIKE pattern
-	// with '\' escaping (books.LikePattern), matched against the title, the
-	// authors and the series; '%' matches every book. format is '' for every
-	// format. Access is the caller's to check: a non-admin pages through this in
-	// batches and keeps the books it can read.
-	ListBooks(ctx context.Context, arg ListBooksParams) ([]BookLibrary, error)
+	ListBookSeries(ctx context.Context, serials string) ([]ListBookSeriesRow, error)
+	// ListBooks is a page of the library for one account, sorted, filtered and
+	// joined with that account's reading_state (#4847). sort is 'title',
+	// 'author', 'added' (newest first) or 'recent' (last read first, then newest
+	// added; unread books after every read one). Each row carries its sort key as
+	// (key_author, key_first, key_second, key_title, id), and a page starts after
+	// the key named by the after_ arguments, so a page boundary holds while
+	// books are added and the order never repeats a book. Empty text, the minimum
+	// bigint and zeros sort before every row: the first page.
+	//
+	// pattern is a lowercased LIKE pattern with '\' escaping (books.LikePattern),
+	// matched against the title, the authors and the series; '%' matches every
+	// book. format is '' for every format. status is '' for every book, or
+	// 'unread' (no reading_state row), 'reading' (a row, not finished) or
+	// 'finished'. serials is a JSON array of the device serials to list. Access
+	// is the caller's to check: a non-admin pages through this in batches and
+	// keeps the books it can read.
+	ListBooks(ctx context.Context, arg ListBooksParams) ([]ListBooksRow, error)
 	// Every event of a calendar, for the iCalendar export and import (#1151).
 	ListCalendarEvents(ctx context.Context, calendarID int64) ([]ListCalendarEventsRow, error)
 	// A one-off event is listed when it overlaps [range_start, range_end). A

@@ -193,3 +193,92 @@ func TestListBooks_AccessOnSecondNamespace(t *testing.T) {
 		}
 	}
 }
+
+// Once the library is built, a non-admin's listing and both aggregates count
+// only the books the account can read. An author or series with none of
+// them is not listed.
+func TestListBooks_IndexedAccess(t *testing.T) {
+	l := newLibrary(t)
+	ctx := context.Background()
+	rows := []db.UpsertBookParams{
+		{RelPath: "shared/a.epub", Title: "A", Authors: `["Shared Author"]`, Series: "Shared Series", CoverKind: "package"},
+		{RelPath: "shared/b.epub", Title: "B", Authors: `["Shared Author", "Private Author"]`},
+		{RelPath: "private/c.epub", Title: "C", Authors: `["Private Author", "Hidden Author"]`, Series: "Hidden Series", CoverKind: "package"},
+	}
+	upsert := func() {
+		t.Helper()
+		for _, row := range rows {
+			row.Format, row.SortTitle, row.Identifiers = "epub", row.Title, "[]"
+			if err := l.database.Queries.UpsertBook(ctx, row); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// The rows go in first, so the ids follow this order rather than the
+	// order the backfill's parallel readers happen to finish in.
+	upsert()
+	for _, row := range rows {
+		l.write(row.RelPath)
+	}
+	l.backfill()
+	upsert()
+	user, err := l.database.Queries.CreateUser(ctx, db.CreateUserParams{Username: "bob", PasswordHash: "h", RecoveryPhraseHash: "r"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.database.Queries.SetUserPathAccess(ctx, db.SetUserPathAccessParams{
+		RelPath: "shared", UserID: sql.NullInt64{Int64: user.ID, Valid: true}, Level: accessutil.Read.String(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	groups := func(path string) string {
+		t.Helper()
+		var out []books.GroupJSON
+		l.get(path, &out)
+		return groupsString(out)
+	}
+	if got := l.titles("/api/v0/books"); !slices.Equal(got, []string{"A", "B", "C"}) {
+		t.Errorf("admin books = %v", got)
+	}
+	if got := groups("/api/v0/books/authors"); got != `[{"name":"Hidden Author","bookCount":1,"cover":{"relPath":"private/c.epub","deviceSerial":""}},`+
+		`{"name":"Private Author","bookCount":2,"cover":{"relPath":"private/c.epub","deviceSerial":""}},`+
+		`{"name":"Shared Author","bookCount":2,"cover":{"relPath":"shared/a.epub","deviceSerial":""}}]` {
+		t.Errorf("admin authors = %s", got)
+	}
+
+	l.principal = accessutil.Principal{UserID: user.ID}
+	if got := l.titles("/api/v0/books"); !slices.Equal(got, []string{"A", "B"}) {
+		t.Errorf("member books = %v", got)
+	}
+	var page []books.BookJSON
+	cursor := l.get("/api/v0/books?limit=1&sort=added", &page)
+	if len(page) != 1 || page[0].Title != "B" || cursor == "" {
+		t.Fatalf("member page 1 = %+v %q", page, cursor)
+	}
+	if next := l.get("/api/v0/books?limit=1&sort=added&cursor="+cursor, &page); len(page) != 1 || page[0].Title != "A" || next != "" {
+		t.Errorf("member page 2 = %+v %q", page, next)
+	}
+	if got := groups("/api/v0/books/authors"); got != `[{"name":"Private Author","bookCount":1},`+
+		`{"name":"Shared Author","bookCount":2,"cover":{"relPath":"shared/a.epub","deviceSerial":""}}]` {
+		t.Errorf("member authors = %s", got)
+	}
+	if got := groups("/api/v0/books/series"); got != `[{"name":"Shared Series","bookCount":1,"cover":{"relPath":"shared/a.epub","deviceSerial":""}}]` {
+		t.Errorf("member series = %s", got)
+	}
+
+	// No grant at all: nothing listed, nothing counted.
+	other, err := l.database.Queries.CreateUser(ctx, db.CreateUserParams{Username: "eve", PasswordHash: "h", RecoveryPhraseHash: "r"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.principal = accessutil.Principal{UserID: other.ID}
+	if got := l.titles("/api/v0/books"); len(got) != 0 {
+		t.Errorf("no grant books = %v", got)
+	}
+	for _, path := range []string{"/api/v0/books/authors", "/api/v0/books/series"} {
+		if got := groups(path); got != "[]" {
+			t.Errorf("no grant %s = %s", path, got)
+		}
+	}
+}

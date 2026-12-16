@@ -7,32 +7,9 @@ package db
 
 import (
 	"context"
+	"database/sql"
+	"time"
 )
-
-const countBooks = `-- name: CountBooks :one
-SELECT CAST(COUNT(*) AS BIGINT)
-FROM book_library
-WHERE
-    (
-        LOWER(title) LIKE CAST($1 AS TEXT) ESCAPE '\'
-        OR LOWER(authors) LIKE CAST($1 AS TEXT) ESCAPE '\'
-        OR LOWER(series) LIKE CAST($1 AS TEXT) ESCAPE '\'
-    )
-    AND (CAST($2 AS TEXT) = '' OR format = CAST($2 AS TEXT))
-`
-
-type CountBooksParams struct {
-	Pattern string
-	Format  string
-}
-
-// CountBooks counts what ListBooks pages through.
-func (q *Queries) CountBooks(ctx context.Context, arg CountBooksParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countBooks, arg.Pattern, arg.Format)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
-}
 
 const deleteBook = `-- name: DeleteBook :exec
 DELETE FROM book_library
@@ -122,26 +99,31 @@ const listBookAuthors = `-- name: ListBookAuthors :many
 SELECT
     CAST((array_agg(author.name ORDER BY book_library.id))[1] AS TEXT) AS name,
     CAST(COUNT(*) AS BIGINT) AS book_count,
-    CAST(COALESCE(MIN(CASE WHEN book_library.cover_kind <> '' THEN book_library.id END), 0) AS BIGINT) AS cover_book_id
+    CAST(COALESCE((array_agg(book_library.device_serial ORDER BY book_library.id) FILTER (WHERE book_library.cover_kind <> ''))[1], '') AS TEXT) AS cover_device_serial,
+    CAST(COALESCE((array_agg(book_library.rel_path ORDER BY book_library.id) FILTER (WHERE book_library.cover_kind <> ''))[1], '') AS TEXT) AS cover_rel_path
 FROM book_library
 CROSS JOIN LATERAL jsonb_array_elements_text(CAST(book_library.authors AS JSONB)) AS author (name)
+WHERE book_library.device_serial IN (SELECT jsonb_array_elements_text(CAST(CAST($1 AS TEXT) AS JSONB)))
 GROUP BY LOWER(author.name)
 ORDER BY LOWER(author.name)
 `
 
 type ListBookAuthorsRow struct {
-	Name        string
-	BookCount   int64
-	CoverBookID int64
+	Name              string
+	BookCount         int64
+	CoverDeviceSerial string
+	CoverRelPath      string
 }
 
 // Aggregates for an admin, who can read every book. A caller who cannot
-// aggregates in Go from the books it can read instead. "Le Guin" and
-// "le guin" are one author; the name shown is the spelling on the lowest id,
-// the first one indexed, so it does not flicker. cover_book_id is the lowest id with a cover, 0 when no
-// book of the group has one.
-func (q *Queries) ListBookAuthors(ctx context.Context) ([]ListBookAuthorsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listBookAuthors)
+// aggregates in Go from the books it can read instead (books.ListAuthors and
+// books.ListSeries). "Le Guin" and "le guin" are one author; the name shown
+// is the spelling on the lowest id, the first one indexed, so it does not
+// flicker. The cover is the lowest-id book of the group with a cover, empty
+// when none has one. serials is a JSON array of the device serials to
+// count.
+func (q *Queries) ListBookAuthors(ctx context.Context, serials string) ([]ListBookAuthorsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBookAuthors, serials)
 	if err != nil {
 		return nil, err
 	}
@@ -149,7 +131,12 @@ func (q *Queries) ListBookAuthors(ctx context.Context) ([]ListBookAuthorsRow, er
 	var items []ListBookAuthorsRow
 	for rows.Next() {
 		var i ListBookAuthorsRow
-		if err := rows.Scan(&i.Name, &i.BookCount, &i.CoverBookID); err != nil {
+		if err := rows.Scan(
+			&i.Name,
+			&i.BookCount,
+			&i.CoverDeviceSerial,
+			&i.CoverRelPath,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -209,21 +196,24 @@ const listBookSeries = `-- name: ListBookSeries :many
 SELECT
     CAST((array_agg(series ORDER BY id))[1] AS TEXT) AS name,
     CAST(COUNT(*) AS BIGINT) AS book_count,
-    CAST(COALESCE(MIN(CASE WHEN cover_kind <> '' THEN id END), 0) AS BIGINT) AS cover_book_id
+    CAST(COALESCE((array_agg(device_serial ORDER BY id) FILTER (WHERE cover_kind <> ''))[1], '') AS TEXT) AS cover_device_serial,
+    CAST(COALESCE((array_agg(rel_path ORDER BY id) FILTER (WHERE cover_kind <> ''))[1], '') AS TEXT) AS cover_rel_path
 FROM book_library
 WHERE series <> ''
+    AND device_serial IN (SELECT jsonb_array_elements_text(CAST(CAST($1 AS TEXT) AS JSONB)))
 GROUP BY LOWER(series)
 ORDER BY LOWER(series)
 `
 
 type ListBookSeriesRow struct {
-	Name        string
-	BookCount   int64
-	CoverBookID int64
+	Name              string
+	BookCount         int64
+	CoverDeviceSerial string
+	CoverRelPath      string
 }
 
-func (q *Queries) ListBookSeries(ctx context.Context) ([]ListBookSeriesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listBookSeries)
+func (q *Queries) ListBookSeries(ctx context.Context, serials string) ([]ListBookSeriesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBookSeries, serials)
 	if err != nil {
 		return nil, err
 	}
@@ -231,7 +221,12 @@ func (q *Queries) ListBookSeries(ctx context.Context) ([]ListBookSeriesRow, erro
 	var items []ListBookSeriesRow
 	for rows.Next() {
 		var i ListBookSeriesRow
-		if err := rows.Scan(&i.Name, &i.BookCount, &i.CoverBookID); err != nil {
+		if err := rows.Scan(
+			&i.Name,
+			&i.BookCount,
+			&i.CoverDeviceSerial,
+			&i.CoverRelPath,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -246,56 +241,135 @@ func (q *Queries) ListBookSeries(ctx context.Context) ([]ListBookSeriesRow, erro
 }
 
 const listBooks = `-- name: ListBooks :many
-SELECT id, device_serial, rel_path, format, title, sort_title, authors, author_sort, series, series_index, language, publisher, published, description, identifiers, page_count, cover_kind, cover_path, size, mtime, scanner_version, indexed_at
-FROM book_library
+SELECT listed.id, listed.device_serial, listed.rel_path, listed.format, listed.title, listed.sort_title, listed.authors, listed.author_sort, listed.series, listed.series_index, listed.language, listed.publisher, listed.published, listed.description, listed.identifiers, listed.page_count, listed.cover_kind, listed.cover_path, listed.size, listed.mtime, listed.scanner_version, listed.indexed_at, listed.progress, listed.finished, listed.last_read, listed.key_author, listed.key_first, listed.key_second, listed.key_title
+FROM (
+    SELECT
+        book_library.id, book_library.device_serial, book_library.rel_path, book_library.format, book_library.title, book_library.sort_title, book_library.authors, book_library.author_sort, book_library.series, book_library.series_index, book_library.language, book_library.publisher, book_library.published, book_library.description, book_library.identifiers, book_library.page_count, book_library.cover_kind, book_library.cover_path, book_library.size, book_library.mtime, book_library.scanner_version, book_library.indexed_at,
+        CAST(COALESCE(reading_state.progress, 0) AS DOUBLE PRECISION) AS progress,
+        CAST(COALESCE(reading_state.finished, FALSE) AS BOOLEAN) AS finished,
+        reading_state.updated_at AS last_read,
+        CAST(CASE WHEN CAST($1 AS TEXT) = 'author' THEN LOWER(book_library.author_sort) ELSE '' END AS TEXT) AS key_author,
+        CAST(CASE CAST($1 AS TEXT)
+            WHEN 'added' THEN -book_library.id
+            WHEN 'recent' THEN -COALESCE(CAST(EXTRACT(EPOCH FROM reading_state.updated_at) * 1000000 AS BIGINT), 0)
+            ELSE 0
+        END AS BIGINT) AS key_first,
+        CAST(CASE WHEN CAST($1 AS TEXT) = 'recent' THEN -book_library.id ELSE 0 END AS BIGINT) AS key_second,
+        CAST(LOWER(book_library.sort_title) AS TEXT) AS key_title
+    FROM book_library
+    LEFT JOIN reading_state ON reading_state.user_id = CAST($2 AS BIGINT)
+        AND reading_state.device_serial = book_library.device_serial
+        AND reading_state.rel_path = book_library.rel_path
+    WHERE
+        book_library.device_serial IN (SELECT jsonb_array_elements_text(CAST(CAST($3 AS TEXT) AS JSONB)))
+        AND (
+            LOWER(book_library.title) LIKE CAST($4 AS TEXT) ESCAPE '\'
+            OR LOWER(book_library.authors) LIKE CAST($4 AS TEXT) ESCAPE '\'
+            OR LOWER(book_library.series) LIKE CAST($4 AS TEXT) ESCAPE '\'
+        )
+        AND (CAST($5 AS TEXT) = '' OR book_library.format = CAST($5 AS TEXT))
+        AND CASE CAST($6 AS TEXT)
+            WHEN 'unread' THEN reading_state.user_id IS NULL
+            WHEN 'reading' THEN reading_state.user_id IS NOT NULL AND NOT reading_state.finished
+            WHEN 'finished' THEN COALESCE(reading_state.finished, FALSE)
+            ELSE TRUE
+        END
+) AS listed
 WHERE
-    (
-        LOWER(title) LIKE CAST($1 AS TEXT) ESCAPE '\'
-        OR LOWER(authors) LIKE CAST($1 AS TEXT) ESCAPE '\'
-        OR LOWER(series) LIKE CAST($1 AS TEXT) ESCAPE '\'
+    (listed.key_author, listed.key_first, listed.key_second, listed.key_title, listed.id) > (
+        CAST($7 AS TEXT), CAST($8 AS BIGINT),
+        CAST($9 AS BIGINT), CAST($10 AS TEXT),
+        CAST($11 AS BIGINT)
     )
-    AND (CAST($2 AS TEXT) = '' OR format = CAST($2 AS TEXT))
-ORDER BY
-    CASE CAST($3 AS TEXT)
-        WHEN 'author' THEN LOWER(author_sort)
-        ELSE ''
-    END,
-    CASE WHEN CAST($3 AS TEXT) = 'added' THEN -id ELSE 0 END,
-    LOWER(sort_title),
-    id
-LIMIT CAST($5 AS BIGINT) OFFSET CAST($4 AS BIGINT)
+ORDER BY listed.key_author, listed.key_first, listed.key_second, listed.key_title, listed.id
+LIMIT CAST($12 AS BIGINT)
 `
 
 type ListBooksParams struct {
-	Pattern string
-	Format  string
-	Sort    string
-	Offset  int64
-	Limit   int64
+	Sort        string
+	UserID      int64
+	Serials     string
+	Pattern     string
+	Format      string
+	Status      string
+	AfterAuthor string
+	AfterFirst  int64
+	AfterSecond int64
+	AfterTitle  string
+	AfterID     int64
+	Limit       int64
 }
 
-// ListBooks is a page of the library, sorted and filtered. sort is 'title',
-// 'author' or 'added' (newest first); every sort ends on the title and then
-// id, so a page boundary is stable. pattern is a lowercased LIKE pattern
-// with '\' escaping (books.LikePattern), matched against the title, the
-// authors and the series; '%' matches every book. format is ” for every
-// format. Access is the caller's to check: a non-admin pages through this in
-// batches and keeps the books it can read.
-func (q *Queries) ListBooks(ctx context.Context, arg ListBooksParams) ([]BookLibrary, error) {
+type ListBooksRow struct {
+	ID             int64
+	DeviceSerial   string
+	RelPath        string
+	Format         string
+	Title          string
+	SortTitle      string
+	Authors        string
+	AuthorSort     string
+	Series         string
+	SeriesIndex    float64
+	Language       string
+	Publisher      string
+	Published      string
+	Description    string
+	Identifiers    string
+	PageCount      int64
+	CoverKind      string
+	CoverPath      string
+	Size           int64
+	Mtime          int64
+	ScannerVersion int64
+	IndexedAt      time.Time
+	Progress       float64
+	Finished       bool
+	LastRead       sql.NullTime
+	KeyAuthor      string
+	KeyFirst       int64
+	KeySecond      int64
+	KeyTitle       string
+}
+
+// ListBooks is a page of the library for one account, sorted, filtered and
+// joined with that account's reading_state (#4847). sort is 'title',
+// 'author', 'added' (newest first) or 'recent' (last read first, then newest
+// added; unread books after every read one). Each row carries its sort key as
+// (key_author, key_first, key_second, key_title, id), and a page starts after
+// the key named by the after_ arguments, so a page boundary holds while
+// books are added and the order never repeats a book. Empty text, the minimum
+// bigint and zeros sort before every row: the first page.
+//
+// pattern is a lowercased LIKE pattern with '\' escaping (books.LikePattern),
+// matched against the title, the authors and the series; '%' matches every
+// book. format is ” for every format. status is ” for every book, or
+// 'unread' (no reading_state row), 'reading' (a row, not finished) or
+// 'finished'. serials is a JSON array of the device serials to list. Access
+// is the caller's to check: a non-admin pages through this in batches and
+// keeps the books it can read.
+func (q *Queries) ListBooks(ctx context.Context, arg ListBooksParams) ([]ListBooksRow, error) {
 	rows, err := q.db.QueryContext(ctx, listBooks,
+		arg.Sort,
+		arg.UserID,
+		arg.Serials,
 		arg.Pattern,
 		arg.Format,
-		arg.Sort,
-		arg.Offset,
+		arg.Status,
+		arg.AfterAuthor,
+		arg.AfterFirst,
+		arg.AfterSecond,
+		arg.AfterTitle,
+		arg.AfterID,
 		arg.Limit,
 	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []BookLibrary
+	var items []ListBooksRow
 	for rows.Next() {
-		var i BookLibrary
+		var i ListBooksRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.DeviceSerial,
@@ -319,6 +393,13 @@ func (q *Queries) ListBooks(ctx context.Context, arg ListBooksParams) ([]BookLib
 			&i.Mtime,
 			&i.ScannerVersion,
 			&i.IndexedAt,
+			&i.Progress,
+			&i.Finished,
+			&i.LastRead,
+			&i.KeyAuthor,
+			&i.KeyFirst,
+			&i.KeySecond,
+			&i.KeyTitle,
 		); err != nil {
 			return nil, err
 		}
