@@ -1,0 +1,173 @@
+name: NixOS Build
+
+permissions:
+  contents: read
+  packages: read
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_tag:
+        description: "Quark release tag to associate with the uploaded image (for example: v1.2.3). Leave empty to use latest release"
+        required: false
+        type: string
+      upload:
+        description: "Upload built images to Azure Blob Storage"
+        required: false
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      build_tag:
+        required: false
+        type: string
+      upload:
+        required: false
+        type: boolean
+        default: true
+
+jobs:
+  nixos-build:
+    name: Build NixOS image
+    # errand: group errand, label errand-arm-large. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        board:
+          - rpi4b
+          - odroidn2
+          - odroidc4
+          - odroidm1s
+    outputs:
+      build_tag: ${{ steps.resolve-tag.outputs.build_tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+
+      - name: Resolve Quark tag
+        id: resolve-tag
+        env:
+          INPUT_TAG: ${{ inputs.build_tag }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          if [ -n "${INPUT_TAG}" ]; then
+            TAG="${INPUT_TAG#refs/tags/}"
+          else
+            TAG="$(curl -fsSL \
+              -H "Accept: application/vnd.github+json" \
+              -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+              https://api.github.com/repos/autobutler-org/quark/releases/latest | jq -r '.tag_name')"
+          fi
+
+          if [ -z "${TAG}" ] || [ "${TAG}" = "null" ]; then
+            echo "Failed to resolve Quark tag"
+            exit 1
+          fi
+
+          echo "build_tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Resolved Quark tag: ${TAG}"
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+
+      - name: Cache Nix store
+        uses: DeterminateSystems/magic-nix-cache-action@84c0677f58dcedf3b91f8223ce36a9ea5b3c84b7 # v15
+        with:
+          use-flakehub: false
+
+      - name: Build NixOS SD image
+        env:
+          BUILD_TAG: ${{ steps.resolve-tag.outputs.build_tag }}
+          BOARD: ${{ matrix.board }}
+        run: |
+          set -euo pipefail
+
+          VERSION="${BUILD_TAG#v}"
+          CHECKSUMS_URL="https://github.com/autobutler-org/quark/releases/download/${BUILD_TAG}/quark_${VERSION}_checksums.txt"
+          TARBALL_SHA256="$(
+            curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors "${CHECKSUMS_URL}" \
+              | awk '$2 == "quark_Linux_arm64.tar.gz" { print $1 }'
+          )"
+          if [ -z "${TARBALL_SHA256}" ]; then
+            echo "Failed to resolve SHA-256 for quark_Linux_arm64.tar.gz from ${CHECKSUMS_URL}" >&2
+            exit 1
+          fi
+
+          TARBALL_SRI="$(nix hash convert --hash-algo sha256 --to sri "${TARBALL_SHA256}")"
+          echo "Embedding quark v${VERSION} (${TARBALL_SRI})"
+
+          nix build --impure --out-link result --print-build-logs --expr "
+            let
+              flake = builtins.getFlake \"path:$(pwd)\";
+              board = flake.nixosConfigurations.\"${BOARD}\";
+              pkgs = board.pkgs;
+            in
+            (board.extendModules {
+              modules = [
+                {
+                  services.quark-appliance.package = pkgs.lib.mkForce (
+                    pkgs.callPackage ./nix/packages/quark-prebuilt.nix {
+                      version = \"${VERSION}\";
+                      hash = \"${TARBALL_SRI}\";
+                    }
+                  );
+                }
+              ];
+            }).config.system.build.sdImage
+          "
+
+      - name: Prepare release artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          img_zst=$(find -L result/sd-image/ -maxdepth 1 -name '*.img.zst' | head -n 1)
+          if [ -n "${img_zst}" ]; then
+            cp "${img_zst}" "out/quark-nixos-${{ matrix.board }}.img.zst"
+          else
+            img=$(find -L result/sd-image/ -maxdepth 1 -name '*.img' | head -n 1)
+            if [ -z "${img}" ]; then
+              echo "No SD image found under result/sd-image/" >&2
+              exit 1
+            fi
+            nix run nixpkgs#zstd -- -T0 -c "${img}" > "out/quark-nixos-${{ matrix.board }}.img.zst"
+          fi
+          (
+            cd out
+            sha256sum "quark-nixos-${{ matrix.board }}.img.zst" > "quark-nixos-${{ matrix.board }}.img.zst.sha256"
+          )
+
+      # Azure CLI is preinstalled on GitHub-hosted Ubuntu runners, not on bare Errand runners;
+      # install it here until the runner image has it.
+      - name: Install Azure CLI
+        if: ${{ inputs.upload }}
+        run: |
+          set -euo pipefail
+          if command -v az >/dev/null 2>&1; then
+            exit 0
+          fi
+          if ! sudo -n true; then
+            echo "az is missing and sudo without a password is not available." >&2
+            echo "Install Azure CLI on the Errand runner image, then re-run this job." >&2
+            exit 1
+          fi
+          curl -sL https://aka.ms/InstallAzureCLIDeb | sudo bash
+
+      - name: Upload images to Azure Blob Storage
+        if: ${{ inputs.upload }}
+        env:
+          AZURE_STORAGE_ACCOUNT: quarkrelease
+          AZURE_STORAGE_SAS_TOKEN: ${{ secrets.AZURE_STORAGE_SAS_TOKEN }}
+        run: |
+          az storage blob upload-batch \
+            --source out/ \
+            --destination "https://quarkrelease.blob.core.windows.net/releases" \
+            --destination-path "quark/${{ steps.resolve-tag.outputs.build_tag }}/${{ matrix.board }}" \
+            --tier Hot \
+            --sas-token "${AZURE_STORAGE_SAS_TOKEN}" \
+            --overwrite

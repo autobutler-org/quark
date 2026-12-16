@@ -1,7 +1,7 @@
 # System context
 
-Quark runs as a single process on a device in the user's home — typically an ARM board running Linux (the
-`armbian-build/` tree), or a Mac. There is no cloud component: clients talk straight to the device.
+Quark runs as a single process on a device in the user's home — typically an ARM board running NixOS (built
+from `flake.nix` and `nix/`), or a Mac. There is no cloud component: clients talk straight to the device.
 
 ```mermaid
 flowchart TB
@@ -50,15 +50,15 @@ flowchart TB
 | `quark version` | prints the build version                                                            |
 | `quark auth-key` | derives the auth key a script signs in with, from a Quark's salt and a prompted password ([auth.md](../auth.md)) |
 
-`quark install --system-only` runs as root before every service start, so its setup reaches devices already in
-the field. On a host with apt it also calls `pkg/util/aptutil`: a drop-in at
-`/etc/apt/apt.conf.d/52quark-unattended-upgrades` limits unattended-upgrades to Debian's security pocket and never
-reboots the device on its own (#2122), the package itself is installed in the background if missing, and every
-installed `linux-image-*`, `linux-dtb-*`, `linux-headers-*`, `linux-u-boot-*`, `armbian-bsp-*` and
-`armbian-firmware*` package is held with `apt-mark hold` at the version the device booted (#2124). To move a board
-to a newer kernel on purpose, run `sudo quark install --release-kernel-hold`: it unholds those packages and writes
-`/etc/quark/release-kernel-hold`, which keeps them unheld across restarts. Delete that file to hold them again on
-the next start. Without apt (macOS, a minimal container) the step is skipped with a log line.
+On NixOS appliances (`nix/modules/appliance.nix`), `quark serve` runs directly under a declarative systemd
+unit without `apt`. On legacy Debian/Ubuntu hosts with `apt`, `quark install --system-only` runs as root
+before every service start so its setup reaches devices already in the field; it also calls
+`pkg/util/aptutil`, writing `/etc/apt/apt.conf.d/52quark-unattended-upgrades` to limit unattended-upgrades to
+Debian's security pocket without auto-rebooting (#2122), installing that package in the background if missing,
+and holding installed kernel/bootloader packages with `apt-mark hold` (#2124, releasable via
+`sudo quark install --release-kernel-hold` / `/etc/quark/release-kernel-hold`). Legacy Armbian images were
+retired in favor of NixOS (`flake.nix`, `nix/`). Without `apt` (NixOS, macOS, minimal containers), the `apt`
+step is skipped with a log line.
 
 `quark serve` binds `HTTPS_PORT` (default 443) with a self-signed certificate from `tlsutil`, or `PORT` (default
 8080) in insecure dev mode. The same listener serves the API under `/api/v0`, Swagger under `/swagger`, and the

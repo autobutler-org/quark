@@ -25,10 +25,32 @@ let
 
   cfg = minimalSystem.config;
 
-  rpiCfg = self.nixosConfigurations.rpi4b.config;
-  rpi4DrvPath =
-    assert rpiCfg.services.quark-appliance.enable;
-    builtins.unsafeDiscardStringContext rpiCfg.system.build.sdImage.drvPath;
+  boards = [
+    "rpi4b"
+    "odroidn2"
+    "odroidc4"
+    "odroidm1s"
+  ];
+
+  boardDrvPaths = map (
+    board:
+    let
+      boardCfg = self.nixosConfigurations.${board}.config;
+    in
+    assert boardCfg.services.quark-appliance.enable;
+    assert boardCfg.services.quark-appliance.enforcePatentFreeClosure;
+    assert
+      boardCfg.system.forbiddenDependenciesRegexes == [
+        "ffmpeg"
+        "libheif"
+        "libde265"
+      ];
+    "${board}: ${builtins.unsafeDiscardStringContext boardCfg.system.build.sdImage.drvPath}"
+  ) boards;
+
+  n2Cfg = self.nixosConfigurations.odroidn2.config;
+  c4Cfg = self.nixosConfigurations.odroidc4.config;
+  m1sCfg = self.nixosConfigurations.odroidm1s.config;
 in
 assert cfg.networking.hostName == "";
 assert cfg.systemd.services.sshd.unitConfig.ConditionPathExists == "/var/lib/quark/ssh-enabled";
@@ -51,6 +73,17 @@ assert
   == "postgres:///quark?host=/run/postgresql";
 assert cfg.systemd.services.quark.serviceConfig.AmbientCapabilities == [ "CAP_NET_BIND_SERVICE" ];
 assert cfg.systemd.services.quark.serviceConfig.User == "quark";
+assert n2Cfg.hardware.deviceTree.name == "amlogic/meson-g12b-odroid-n2-plus.dtb";
+assert builtins.elem "simpledrm" n2Cfg.boot.blacklistedKernelModules;
+assert n2Cfg.sdImage.firmwarePartitionOffset == 16;
+assert n2Cfg.sdImage.populateFirmwareCommands == "";
+assert c4Cfg.hardware.deviceTree.name == "amlogic/meson-sm1-odroid-c4.dtb";
+assert builtins.elem "simpledrm" c4Cfg.boot.blacklistedKernelModules;
+assert m1sCfg.hardware.deviceTree.name == "rockchip/rk3566-odroid-m1s.dtb";
+assert nixpkgs.lib.hasInfix "KERNEL==\"end*\"" m1sCfg.services.udev.extraRules;
 pkgs.writeText "quark-appliance-eval-check" (
-  builtins.unsafeDiscardStringContext cfg.system.build.toplevel.drvPath + "\n" + rpi4DrvPath + "\n"
+  builtins.concatStringsSep "\n" (
+    [ (builtins.unsafeDiscardStringContext cfg.system.build.toplevel.drvPath) ] ++ boardDrvPaths
+  )
+  + "\n"
 )
