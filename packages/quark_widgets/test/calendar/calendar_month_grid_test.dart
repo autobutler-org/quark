@@ -474,4 +474,22 @@ void main() {
     // platform (#2939).
     await expectTapTargetGuidelines(tester);
   });
+
+  testTextScales('holds together', (tester, size) async {
+    await pumpAt(
+      tester,
+      _grid(onDayTap: (_) {}, onEventTap: (_) {}, onAddTap: (_) {}),
+      size: size,
+    );
+    await expectHoldsTogether(tester, size);
+  });
+
+  testTextScales('an empty month holds together', (tester, size) async {
+    await pumpAt(
+      tester,
+      _grid(events: const [], onDayTap: (_) {}, onAddEvent: () {}),
+      size: size,
+    );
+    await expectHoldsTogether(tester, size);
+  });
 }

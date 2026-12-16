@@ -60,4 +60,29 @@ void main() {
     );
     expect((opens, dismissals), (1, 1));
   });
+
+  testTextScales('holds together', (tester, size) async {
+    final long = CalendarEventItem(
+      eventId: 9,
+      title:
+          'Parent–teacher conference with Ms. Abernathy-Richardson about the field trip',
+      start: DateTime(2026, 9, 29, 16),
+      end: DateTime(2026, 9, 29, 17),
+      reminderMinutes: 30,
+    );
+    await pumpAt(
+      tester,
+      Padding(
+        padding: const EdgeInsets.all(16),
+        child: CalendarReminderBanner(
+          item: long,
+          now: _now,
+          onOpen: () {},
+          onDismiss: () {},
+        ),
+      ),
+      size: size,
+    );
+    await expectHoldsTogether(tester, size);
+  });
 }

@@ -8,10 +8,14 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// Below `QuarkAppBarBottom.collapseBreakpoint` the switch and Today fold into
 /// one chip labeled with the view on show, whose menu offers Today and the
-/// views. Titles shorten to fit a phone: "Sep 2026", "Tue, Sep 29".
+/// views. A title that does not fit, on a phone or at a large text size,
+/// shortens before it would clip: "Sep 2026", "Tue, Sep 29" (#4869).
 /// Upcoming always starts today and runs as far as it has to, so it is
 /// titled "Coming up" without arrows (#4860). List
 /// steps a week at a time under the month's name.
+///
+/// On a phone at a text size above the regular one, previous and next move
+/// from the row into the menu, so the title keeps the row (#4869).
 ///
 /// On a phone, below `QuarkAppBar.compactBreakpoint`, the menu offers only
 /// [phoneOrder] and also holds whose events to show, which a wider page keeps
@@ -23,6 +27,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// Key prefixes: `calendar_prev`, `calendar_next`, `calendar_today`,
 /// `bar_segment_<view>`, `app_bar_bottom_menu`, `calendar_menu_today`,
+/// `calendar_menu_prev`, `calendar_menu_next`,
 /// `calendar_menu_<view>`, and on a phone `calendar_filter_everyone`,
 /// `calendar_filter_mine` and `calendar_filter_person_<name>`.
 class CalendarBarBottom extends StatelessWidget implements PreferredSizeWidget {
@@ -134,28 +139,31 @@ class CalendarBarBottom extends StatelessWidget implements PreferredSizeWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
-    final compact =
-        MediaQuery.sizeOf(context).width < QuarkAppBarBottom.collapseBreakpoint;
     final phone = QuarkAppBar.isCompact(context);
+    // A phone's row at a large text size has no room for the arrows beside
+    // the title and the menu, so they join the menu (#4869).
+    final arrowsInMenu =
+        phone &&
+        view != CalendarView.upcoming &&
+        MediaQuery.textScalerOf(context).scale(1) > 1;
     final chosen = mine ? null : person;
     final onPerson = this.onPerson;
     final onEveryone = this.onEveryone;
     final onMine = this.onMine;
-    final title = switch (view) {
-      CalendarView.day =>
-        compact
-            ? CalendarLabels.dayTitleShort(anchor)
-            : CalendarLabels.dayTitle(anchor),
-      CalendarView.week => CalendarLabels.range(
-        days.first,
-        days.last,
-        short: compact,
+    final (title, shortTitle) = switch (view) {
+      CalendarView.day => (
+        CalendarLabels.dayTitle(anchor),
+        CalendarLabels.dayTitleShort(anchor),
       ),
-      CalendarView.month || CalendarView.list =>
-        compact
-            ? CalendarLabels.monthTitleShort(anchor)
-            : CalendarLabels.monthTitle(anchor),
-      CalendarView.upcoming => 'Coming up',
+      CalendarView.week => (
+        CalendarLabels.range(days.first, days.last),
+        CalendarLabels.range(days.first, days.last, short: true),
+      ),
+      CalendarView.month || CalendarView.list => (
+        CalendarLabels.monthTitle(anchor),
+        CalendarLabels.monthTitleShort(anchor),
+      ),
+      CalendarView.upcoming => ('Coming up', null),
     };
 
     return QuarkAppBarBottom(
@@ -175,11 +183,13 @@ class CalendarBarBottom extends StatelessWidget implements PreferredSizeWidget {
             )
           : CalendarPeriodHeader(
               title: title,
+              shortTitle: shortTitle,
               previousTooltip: 'Previous ${_unit(view)}',
               nextTooltip: 'Next ${_unit(view)}',
               onPrevious: onPrevious,
               onNext: onNext,
               onTitleTap: onTitleTap,
+              showArrows: !arrowsInMenu,
             ),
       actions: [
         if (view != CalendarView.upcoming)
@@ -213,6 +223,21 @@ class CalendarBarBottom extends StatelessWidget implements PreferredSizeWidget {
               label: const Text('Today'),
             ),
           ),
+        if (arrowsInMenu)
+          for (final (key, icon, text, onPressed) in [
+            (
+              'prev',
+              QuarkIcons.chevron_left,
+              'Previous ${_unit(view)}',
+              onPrevious,
+            ),
+            ('next', QuarkIcons.chevron_right, 'Next ${_unit(view)}', onNext),
+          ])
+            MenuItemButton(
+              key: ValueKey('calendar_menu_$key'),
+              onPressed: onPressed,
+              child: quarkMenuLabel(leading: Icon(icon), label: Text(text)),
+            ),
         for (final v in phone ? phoneOrder : order)
           MenuItemButton(
             key: ValueKey('calendar_menu_${v.slug}'),

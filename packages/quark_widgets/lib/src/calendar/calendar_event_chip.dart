@@ -1,8 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../models/calendar_event_item.dart';
 import '../theme/quark_tokens.dart';
 import 'calendar_labels.dart';
+import 'calendar_text_metrics.dart';
 
 /// One event on a line: how the month grid and the all-day row list events.
 ///
@@ -15,6 +18,9 @@ import 'calendar_labels.dart';
 /// [wantsTouchTargets]): the bar keeps its height and the space around it
 /// answers too (#2939). A list too tight for that, a month cell, passes no
 /// [onTap] there and takes the tap itself.
+///
+/// At a large text size the bar grows to hold its line rather than clip it
+/// ([barHeightOf]); a list that stacks chips sizes its rows by the same.
 ///
 /// Key prefixes: `calendar_event_<item.key>` on the chip, for example
 /// `calendar_event_7_2026-09-29`.
@@ -49,16 +55,27 @@ class CalendarEventChip extends StatelessWidget {
   /// The chip's height when [dense].
   static const double denseHeight = 18;
 
+  /// The chip's bar height in [context]: [height], or [denseHeight] when
+  /// [dense], grown to hold its line at a large text size (#4869).
+  static double barHeightOf(BuildContext context, {bool dense = false}) =>
+      math.max(
+        dense ? denseHeight : height,
+        calendarLineHeight(context, dense ? _denseFontSize : _fontSize) + 2,
+      );
+
+  static const double _fontSize = 12;
+  static const double _denseFontSize = 10.5;
+
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     final color = eventColor(tokens, item.colorIndex);
     final use24Hour = MediaQuery.alwaysUse24HourFormatOf(context);
-    final fontSize = dense ? 10.5 : 12.0;
+    final fontSize = dense ? _denseFontSize : _fontSize;
     final radius = BorderRadius.circular(tokens.radiusSm);
-    final barHeight = dense ? denseHeight : height;
+    final barHeight = barHeightOf(context, dense: dense);
     final margin = onTap != null && wantsTouchTargets(context)
-        ? (kMinInteractiveDimension - barHeight) / 2
+        ? math.max(0.0, (kMinInteractiveDimension - barHeight) / 2)
         : 0.0;
     final time = CalendarLabels.time(
       item.start,

@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -290,5 +291,40 @@ void main() {
     );
 
     await expectTapTargetGuidelines(tester);
+  });
+
+  testTextScales('holds together', (tester, size) async {
+    final long = CalendarEventItem(
+      eventId: 9,
+      title:
+          'Parent–teacher conference with Ms. Abernathy-Richardson about the field trip',
+      start: DateTime(2026, 9, 29, 15, 50),
+      end: DateTime(2026, 9, 29, 17),
+      location: 'Lincoln Elementary School, room 214',
+      reminderMinutes: 15,
+    );
+    await pumpAt(
+      tester,
+      _list(
+        days: [
+          CalendarDayEvents(day: _today, events: [long, _vet, _teacher]),
+          ..._days.skip(1),
+        ],
+        onEventTap: (_) {},
+      ),
+      size: size,
+    );
+    final title = tester.renderObject<RenderParagraph>(find.text(long.title));
+    expect(title.maxLines, 1);
+    await expectHoldsTogether(tester, size);
+  });
+
+  testTextScales('its empty state holds together', (tester, size) async {
+    await pumpAt(
+      tester,
+      _list(days: const [], onAddEvent: () {}),
+      size: size,
+    );
+    await expectHoldsTogether(tester, size);
   });
 }

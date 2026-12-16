@@ -54,30 +54,41 @@ class AgendaStripDay extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             spacing: 2,
             children: [
-              Text(
-                CalendarLabels.weekdayNarrow(day.weekday),
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: tokens.mutedForeground,
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  CalendarLabels.weekdayNarrow(day.weekday),
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: tokens.mutedForeground,
+                  ),
                 ),
               ),
-              Container(
-                width: 32,
-                height: 32,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: isToday ? tokens.primary : null,
-                  shape: BoxShape.circle,
-                ),
-                child: Text(
-                  '${day.day}',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: isToday ? FontWeight.w700 : FontWeight.w500,
-                    color: isToday
-                        ? tokens.primaryForeground
-                        : tokens.foreground,
+              // At least its circle, a pill where large text outgrows it,
+              // and scaled down where it outgrows the strip's column.
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Container(
+                  constraints: const BoxConstraints(
+                    minWidth: 32,
+                    minHeight: 32,
+                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  alignment: Alignment.center,
+                  decoration: ShapeDecoration(
+                    color: isToday ? tokens.primary : null,
+                    shape: const StadiumBorder(),
+                  ),
+                  child: Text(
+                    '${day.day}',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: isToday ? FontWeight.w700 : FontWeight.w500,
+                      color: isToday
+                          ? tokens.primaryForeground
+                          : tokens.foreground,
+                    ),
                   ),
                 ),
               ),

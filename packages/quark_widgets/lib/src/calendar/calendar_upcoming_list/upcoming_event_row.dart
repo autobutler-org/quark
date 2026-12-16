@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
 
@@ -7,6 +9,7 @@ import '../../theme/quark_tokens.dart';
 import '../calendar_event_chip.dart';
 import '../calendar_labels.dart';
 import '../calendar_reminders.dart';
+import '../calendar_text_metrics.dart';
 
 /// One event in `CalendarUpcomingList`: when, what, where, how it repeats and
 /// until when, and its reminder. A daily series is listed once, so its row
@@ -92,12 +95,15 @@ class UpcomingEventRow extends StatelessWidget {
             size: 13,
             color: tokens.warning,
           ),
-          Text(
-            CalendarReminders.dueLabel(item, now),
-            style: TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
-              color: tokens.foreground,
+          // Wraps rather than overflows where large text outgrows the row.
+          Flexible(
+            child: Text(
+              CalendarReminders.dueLabel(item, now),
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: tokens.foreground,
+              ),
             ),
           ),
         ],
@@ -124,83 +130,101 @@ class UpcomingEventRow extends StatelessWidget {
       child: InkWell(
         key: ValueKey('calendar_upcoming_${item.key}'),
         onTap: onTap,
-        child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: compact ? 16 : 16,
-            vertical: compact ? 10 : 12,
+        child: ConstrainedBox(
+          // A one-line row, all day with nothing under its title, is still a
+          // whole finger tall (#2939).
+          constraints: const BoxConstraints(
+            minHeight: kMinInteractiveDimension,
           ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: compact ? 10 : 14,
-            children: [
-              SizedBox(
-                width: compact ? 58 : 72,
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Text(
-                    when,
-                    style: metaStyle.copyWith(
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 16 : 16,
+              vertical: compact ? 10 : 12,
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: compact ? 10 : 14,
+              children: [
+                SizedBox(
+                  // Wide enough for "12:30 PM" on one line at any text size,
+                  // the same on every row so the dots line up.
+                  width: math.max(
+                    compact ? 58 : 72,
+                    calendarTextWidth(context, [
+                      'All day',
+                      CalendarLabels.time(
+                        DateTime(2000, 1, 1, 12, 30),
+                        use24Hour: use24Hour,
+                      ),
+                    ], metaStyle),
                   ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(top: 5),
-                child: Container(
-                  width: 10,
-                  height: 10,
-                  decoration: BoxDecoration(
-                    color: color,
-                    borderRadius: BorderRadius.circular(item.allDay ? 3 : 5),
-                  ),
-                ),
-              ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 3,
-                  children: [
-                    Text(
-                      item.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w500,
-                        color: tokens.foreground,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      when,
+                      style: metaStyle.copyWith(
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
-                    if (meta.isNotEmpty)
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 5),
+                  child: Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: color,
+                      borderRadius: BorderRadius.circular(item.allDay ? 3 : 5),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 3,
+                    children: [
                       Text(
-                        meta.join(' · '),
+                        item.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: metaStyle,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w500,
+                          color: tokens.foreground,
+                        ),
                       ),
-                    if (due && compact) duePill,
-                  ],
-                ),
-              ),
-              if (due && !compact)
-                duePill
-              else if (reminder != null && !due)
-                Tooltip(
-                  message: reminder,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: 5,
-                    children: [
-                      Icon(
-                        QuarkIcons.notifications_outlined,
-                        size: 15,
-                        color: tokens.secondaryForeground,
-                      ),
-                      if (!compact) Text(reminder, style: metaStyle),
+                      if (meta.isNotEmpty)
+                        Text(
+                          meta.join(' · '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: metaStyle,
+                        ),
+                      if (due && compact) duePill,
                     ],
                   ),
                 ),
-            ],
+                if (due && !compact)
+                  duePill
+                else if (reminder != null && !due)
+                  Tooltip(
+                    message: reminder,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 5,
+                      children: [
+                        Icon(
+                          QuarkIcons.notifications_outlined,
+                          size: 15,
+                          color: tokens.secondaryForeground,
+                        ),
+                        if (!compact) Text(reminder, style: metaStyle),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ),

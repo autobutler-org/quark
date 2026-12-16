@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 export '../../packages/quark_widgets/test/support/pump.dart'
     show
+        expectHoldsTogether,
         expectNoClippedText,
         expectTapTargetGuidelines,
         narrowViewport,

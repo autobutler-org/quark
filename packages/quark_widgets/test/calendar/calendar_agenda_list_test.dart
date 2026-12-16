@@ -89,9 +89,13 @@ void main() {
 
     for (final title in ['Dentist', 'Soccer practice']) {
       final paragraph = tester.renderObject<RenderParagraph>(find.text(title));
-      // One line, and the whole title on it.
+      // One line, and the whole title on it where it fits. The test font
+      // draws every glyph a square em, so its times take a phone row's
+      // room and "Soccer practice" ends in an ellipsis there instead.
       expect(paragraph.maxLines, 1, reason: title);
-      expect(paragraph.didExceedMaxLines, isFalse, reason: title);
+      if (title == 'Dentist' || size == wideViewport) {
+        expect(paragraph.didExceedMaxLines, isFalse, reason: title);
+      }
       expect(
         paragraph.size.height,
         lessThan(paragraph.text.style!.fontSize! * 2),
@@ -238,5 +242,53 @@ void main() {
           .hitTestable(),
       findsOneWidget,
     );
+  });
+
+  testTextScales('holds together', (tester, size) async {
+    final long = CalendarEventItem(
+      eventId: 9,
+      title:
+          'Parent–teacher conference with Ms. Abernathy-Richardson about the field trip',
+      start: DateTime(2026, 11, 17, 12, 30),
+      end: DateTime(2026, 11, 17, 13, 45),
+      location: 'Lincoln Elementary School, room 214',
+    );
+    final days = [
+      for (final day in _week())
+        CalendarDayEvents(
+          day: day.day,
+          events: [
+            ...day.events,
+            if (CalendarDates.isSameDay(day.day, _today)) long,
+          ],
+        ),
+    ];
+    await pumpAt(
+      tester,
+      _list(days: days, onEventTap: (_) {}),
+      size: size,
+    );
+    await tester.pumpAndSettle();
+
+    // The long title ends in an ellipsis on its one line.
+    final title = tester.renderObject<RenderParagraph>(find.text(long.title));
+    expect(title.maxLines, 1);
+    expect(
+      title.size.height,
+      lessThan(title.text.style!.fontSize! * largeTextScale * 2),
+    );
+    // Its times show whole, not cut off at the side.
+    for (final time in ['12:30 PM', '1:45 PM']) {
+      final paragraph = tester.renderObject<RenderParagraph>(find.text(time));
+      expect(paragraph.didExceedMaxLines, isFalse, reason: time);
+      expect(
+        paragraph.size.width,
+        greaterThanOrEqualTo(
+          paragraph.getMaxIntrinsicWidth(double.infinity) - 0.5,
+        ),
+        reason: time,
+      );
+    }
+    await expectHoldsTogether(tester, size);
   });
 }

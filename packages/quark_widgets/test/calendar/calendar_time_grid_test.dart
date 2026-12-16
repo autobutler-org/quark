@@ -1294,4 +1294,33 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+
+  for (final (name, days) in [
+    ('day', [_today]),
+    ('week', CalendarDates.weekOf(_today)),
+  ]) {
+    testTextScales('a $name holds together', (tester, size) async {
+      await pumpAt(
+        tester,
+        _grid(
+          days: days,
+          now: _now,
+          onSlotTap: (_) {},
+          onEventTap: (_) {},
+          onDayTap: (_) {},
+        ),
+        size: size,
+      );
+      await expectHoldsTogether(tester, size);
+    });
+  }
+
+  testTextScales('an empty day holds together', (tester, size) async {
+    await pumpAt(
+      tester,
+      _grid(days: [_today], events: const [], onAddEvent: () {}),
+      size: size,
+    );
+    await expectHoldsTogether(tester, size);
+  });
 }

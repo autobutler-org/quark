@@ -1,14 +1,18 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/calendar_event_item.dart';
 import '../../theme/quark_tokens.dart';
 import '../calendar_event_chip.dart';
 import '../calendar_labels.dart';
+import '../calendar_text_metrics.dart';
 
 /// One event in `CalendarAgendaList`: its times, a bar in its color, its
 /// title on one line, and where it is.
 ///
-/// The title never wraps: a long one ends in an ellipsis on its one line,
+/// The times' column widens with the text size, so a large text setting
+/// never cuts a time off (#4869). The title never wraps: a long one ends in an ellipsis on its one line,
 /// where a narrow week's columns broke titles in the middle of a word
 /// (#4231).
 ///
@@ -72,7 +76,18 @@ class AgendaEventRow extends StatelessWidget {
                 spacing: tokens.spacingSm,
                 children: [
                   SizedBox(
-                    width: 64,
+                    // Wide enough for "12:30 PM" at any text size, the same
+                    // on every row so the bars line up.
+                    width: math.max(
+                      64,
+                      calendarTextWidth(context, [
+                        'All day',
+                        CalendarLabels.time(
+                          DateTime(2000, 1, 1, 12, 30),
+                          use24Hour: use24Hour,
+                        ),
+                      ], timeStyle),
+                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       spacing: 2,

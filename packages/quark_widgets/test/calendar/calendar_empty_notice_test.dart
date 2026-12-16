@@ -60,4 +60,13 @@ void main() {
     await pumpAt(tester, _notice(onAdd: () {}), size: size);
     await expectTapTargetGuidelines(tester);
   });
+
+  testTextScales('holds together', (tester, size) async {
+    await pumpAt(
+      tester,
+      _notice(onAdd: () {}, subtext: 'Nothing scheduled'),
+      size: size,
+    );
+    await expectHoldsTogether(tester, size);
+  });
 }

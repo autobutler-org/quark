@@ -8,6 +8,7 @@ import '../../theme/quark_tokens.dart';
 import '../calendar_dates.dart';
 import '../calendar_event_chip.dart';
 import '../calendar_labels.dart';
+import '../calendar_text_metrics.dart';
 import 'month_day_dots.dart';
 
 /// One date in `CalendarMonthGrid`: its number, as many of its [events] as fit,
@@ -100,11 +101,12 @@ class _MonthDayCellState extends State<MonthDayCell> {
     final tokens = QuarkTokens.of(context);
     final key = CalendarDates.key(widget.day);
     final dense = widget.dense;
-    final chipHeight = CalendarEventChip.height + 2;
+    final chipHeight = CalendarEventChip.barHeightOf(context) + 2;
     // Dense rows are tight on a phone, under the day list (#4862): the number,
     // its dots and a selected border fit in 48dp.
     final headerHeight = dense ? 26.0 : 34.0;
-    const moreHeight = 18.0;
+    // The overflow line grows with a large text size, as the chips do.
+    final moreHeight = math.max(18.0, calendarLineHeight(context, 12));
     final count = widget.events.length;
     final onEventTap = wantsTouchTargets(context) && widget.onTap != null
         ? null
@@ -142,9 +144,13 @@ class _MonthDayCellState extends State<MonthDayCell> {
         '${count == 0 ? 'no events' : '$count ${count == 1 ? 'event' : 'events'}'}'
         '$titles';
 
+    // At least its circle, and taller where large text needs it: the header
+    // then scales it down to fit rather than squeeze the digits.
     final number = Container(
-      constraints: BoxConstraints(minWidth: widget.dense ? 24 : 28),
-      height: widget.dense ? 24 : 28,
+      constraints: BoxConstraints(
+        minWidth: widget.dense ? 24 : 28,
+        minHeight: widget.dense ? 24 : 28,
+      ),
       padding: const EdgeInsets.symmetric(horizontal: 6),
       alignment: Alignment.center,
       decoration: widget.isToday

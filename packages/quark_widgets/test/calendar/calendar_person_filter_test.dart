@@ -86,4 +86,23 @@ void main() {
     expect(active(tester, 'calendar_filter_everyone'), isFalse);
     expect(tester.takeException(), isNull);
   });
+
+  testTextScales('holds together', (tester, size) async {
+    await pumpAt(
+      tester,
+      Padding(
+        padding: const EdgeInsets.all(16),
+        child: CalendarPersonFilter(
+          mine: false,
+          person: 'maya',
+          people: const ['maya', 'sam'],
+          onEveryone: () {},
+          onMine: () {},
+          onPerson: (_) {},
+        ),
+      ),
+      size: size,
+    );
+    await expectHoldsTogether(tester, size);
+  });
 }

@@ -97,4 +97,76 @@ void main() {
       greaterThanOrEqualTo(kMinInteractiveDimension),
     );
   });
+
+  for (final button in [false, true]) {
+    final kind = button ? 'a title button' : 'a plain title';
+    testTextScales('$kind holds together and shortens before it clips', (
+      tester,
+      size,
+    ) async {
+      await pumpAt(
+        tester,
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: SizedBox(
+            width: 200,
+            child: CalendarPeriodHeader(
+              title: 'September 2026',
+              shortTitle: 'Sep 2026',
+              onPrevious: () {},
+              onNext: () {},
+              onTitleTap: button ? () {} : null,
+            ),
+          ),
+        ),
+        size: size,
+      );
+      // The full title does not fit beside the buttons, so the short one
+      // shows.
+      expect(find.text('September 2026'), findsNothing);
+      expect(find.text('Sep 2026'), findsOneWidget);
+      await expectHoldsTogether(tester, size);
+    });
+
+    testTextScales('$kind keeps the full title where it fits', (
+      tester,
+      size,
+    ) async {
+      await pumpAt(
+        tester,
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: CalendarPeriodHeader(
+            title: 'September 2026',
+            shortTitle: 'Sep 2026',
+            onPrevious: () {},
+            onNext: () {},
+            onTitleTap: button ? () {} : null,
+          ),
+        ),
+        size: size,
+      );
+      // A desktop's row has room for it at any size tested; a phone's
+      // shortens it whenever it would not fit, whatever the font.
+      if (size == wideViewport) {
+        expect(find.text('September 2026'), findsOneWidget);
+      }
+      await expectHoldsTogether(tester, size);
+    });
+  }
+
+  testWidgets('without arrows the row is the title\'s', (tester) async {
+    await pumpAt(
+      tester,
+      CalendarPeriodHeader(
+        title: 'September 2026',
+        onPrevious: () {},
+        onNext: () {},
+        showArrows: false,
+      ),
+    );
+    expect(find.byKey(const ValueKey('calendar_prev')), findsNothing);
+    expect(find.byKey(const ValueKey('calendar_next')), findsNothing);
+    expect(find.text('September 2026'), findsOneWidget);
+  });
 }
