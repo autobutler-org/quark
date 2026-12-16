@@ -196,6 +196,20 @@ var routeOps = map[string]serverutil.OperationSpec{
 		ResponseType: "application/octet-stream",
 		Errors:       []int{400, 404, 422, 500, 503},
 	},
+	"HEAD /files/download": {
+		Summary:     "Read a download's headers",
+		Description: "Answers what GET /files/download would, headers only and no body, under the same authentication: a session, the token query parameter, or a downloadToken, which a HEAD never uses up. A file reports its Content-Length, Content-Type, Accept-Ranges and Last-Modified, so a client can size it before asking for byte ranges; the PDF viewer does, in a browser (#4901). A folder, or a file converted with format=jpeg, is built only on a GET, so its HEAD carries no Content-Length and does not check that the conversion would succeed.",
+		Tags:        []string{"files"},
+		Params: []serverutil.ParamSpec{
+			{Name: "filePath", In: "query", Description: "File path to download"},
+			{Name: "serial", In: "query", Description: "Device serial number to filter by"},
+			{Name: "format", In: "query", Description: "As on GET /files/download"},
+			{Name: "stripLocation", In: "query", Type: "boolean", Description: "As on GET /files/download"},
+			{Name: "stripCamera", In: "query", Type: "boolean", Description: "As on GET /files/download"},
+			{Name: "downloadToken", In: "query", Description: "Token from POST /files/download-token. A HEAD does not use it up."},
+		},
+		Errors: []int{400, 404, 422, 500, 503},
+	},
 	"GET /files/download-archive-file": {
 		Summary:     "Download a single file from inside an archive",
 		Description: "Reads the specified entry from the archive and streams it to the client. No data is extracted to disk. With format=jpeg an image entry other than camera RAW, HEIC or HEIF is converted and served as image/jpeg; every other entry is served as it is. An archive that trips a safety limit (entry count, entry or total decompressed size, folder depth), names an entry outside itself, or needs a password is refused with 400 and a message saying which.",
@@ -481,6 +495,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("DELETE", "/files", r.deleteFiles, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("GET", "/files/download-archive-file", r.downloadArchiveFile, serverutil.WithQueryToken(), serverutil.WithDownloadToken()),
 		serverutil.ApiRoute("GET", "/files/download", r.downloadFile, serverutil.WithQueryToken(), serverutil.WithDownloadToken(), serverutil.WithDisplayAccess()),
+		serverutil.ApiRoute("HEAD", "/files/download", r.downloadFile, serverutil.WithQueryToken(), serverutil.WithDownloadToken(), serverutil.WithDisplayAccess()),
 		serverutil.ApiRoute("POST", "/files/download-selection", r.downloadSelection, serverutil.WithQueryToken(), serverutil.WithDownloadToken()),
 		serverutil.ApiRoute("GET", "/files/export/xlsx", r.exportXlsx, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/files/extract", r.extractFile, serverutil.WithQueryToken()),

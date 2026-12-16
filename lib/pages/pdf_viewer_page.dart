@@ -20,10 +20,11 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// Everywhere else, and in a browser with no PDF viewer of its own, pdfrx
 /// draws the pages in a scrolling, zoomable column with its scroll thumb,
 /// which shows the page number. pdfrx reads the download endpoint itself,
-/// authenticated by the session's `Authorization` header. Off web it asks for
-/// byte ranges, so a large PDF opens before it has all arrived. In a browser
-/// it fetches the whole file: pdfrx's range mode there starts with a `HEAD`
-/// request, which the download endpoint does not answer.
+/// authenticated by the session's `Authorization` header, and asks for byte
+/// ranges, so a large PDF opens before it has all arrived. In a browser pdfrx
+/// sizes the file from the first range's `Content-Range`, or, when it cannot
+/// read that header (a Quark on another origin does not expose it), from a
+/// `HEAD`, which the download endpoint answers (#4901).
 ///
 /// [PdfViewerPage.bytes] shows a PDF already in memory, such as a saved
 /// version of a file (#4715): pdfrx draws it on every platform, and with no
@@ -137,8 +138,7 @@ class _PdfViewerPageState extends State<PdfViewerPage> {
           : PdfViewer.uri(
               FilesService.downloadUrl(widget.filePath, serial: widget.serial),
               headers: FilesService.instance.authHeaders,
-              // Range mode in a browser needs a HEAD the Quark does not answer.
-              preferRangeAccess: !kIsWeb,
+              preferRangeAccess: true,
               controller: _controller,
               params: _params,
             ),
