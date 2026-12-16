@@ -8186,6 +8186,30 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'CalendarEventPhotoStrip',
+    group: 'Calendar',
+    build: (context, log) => Padding(
+      padding: const EdgeInsets.all(16),
+      child: CalendarEventPhotoStrip(
+        photos: const [
+          PhotoItem(id: 'stage', name: 'stage.jpg'),
+          PhotoItem(id: 'bow', name: 'bow.jpg'),
+          PhotoItem(id: 'flowers', name: 'flowers.jpg'),
+          PhotoItem(id: 'family', name: 'family.jpg'),
+        ],
+        total: 23,
+        thumbnailBuilder: (context, photo) => ColoredBox(
+          color: QuarkTokens.of(context).border,
+          child: Center(
+            child: Text(photo.name, style: const TextStyle(fontSize: 10)),
+          ),
+        ),
+        onOpen: (photo) => log('CalendarEventPhotoStrip.onOpen(${photo.id})'),
+        onSeeAll: () => log('CalendarEventPhotoStrip.onSeeAll()'),
+      ),
+    ),
+  ),
+  GalleryEntry(
     name: 'CalendarEventEditor',
     group: 'Calendar',
     build: (context, log) => Wrap(

@@ -17,7 +17,9 @@ import 'calendar_reminders.dart';
 
 /// The one form for creating and editing a calendar event: title, all day,
 /// start and end, repeat and when it stops, reminder, color, location and
-/// notes, with Save, Cancel and (for a saved event) Delete.
+/// notes, with Save, Cancel and (for a saved event) Delete. A saved event's
+/// caller may hand in [photos], shown under the title: a
+/// `CalendarEventPhotoStrip` of what was taken during it.
 ///
 /// It edits nothing itself. Every change comes back through [onChanged] as a
 /// new [CalendarEventDraft] and the caller hands the next draft in. The caller
@@ -59,6 +61,7 @@ class CalendarEventEditor extends StatefulWidget {
     this.timeError,
     this.repeatError,
     this.saveError,
+    this.photos,
     super.key,
   });
 
@@ -97,6 +100,10 @@ class CalendarEventEditor extends StatefulWidget {
 
   /// The caller's sentence about a failed save or delete, or null.
   final String? saveError;
+
+  /// Shown under the title, or nothing when null: the photos taken during a
+  /// saved event, which the caller loads after the form opens.
+  final Widget? photos;
 
   /// At this width and above the labels sit beside their fields.
   static const double wideWidth = 440;
@@ -267,6 +274,7 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
                             widget.onChanged(draft.copyWith(title: title)),
                       ),
                     ),
+                    ?widget.photos,
                     EditorFieldRow(
                       label: 'All day',
                       icon: QuarkIcons.schedule_rounded,

@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/calendar_editor_controller.dart';
+import 'package:quark/controllers/taken_span_controller.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
+import 'package:quark/widgets/photos/open_taken_span_photo.dart';
+import 'package:quark/widgets/photos/photo_thumbnail.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The event form wired to its [CalendarEditorController]: the package's
@@ -9,12 +12,28 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// Delete asks first. The form closes on a successful save or delete, and
 /// stays open with the error on a failed one.
+///
+/// For a past event, [photos] holds what was taken during the occurrence
+/// opened (#4830). They show under the title once they arrive, and the form
+/// never waits for them. With none, nothing shows.
 class CalendarEventEditorHost extends StatelessWidget {
   /// Creates the form for [editor].
-  const CalendarEventEditorHost({required this.editor, super.key});
+  const CalendarEventEditorHost({
+    required this.editor,
+    this.photos,
+    this.onSeeAllPhotos,
+    super.key,
+  });
 
   /// The open form's state.
   final CalendarEditorController editor;
+
+  /// The photos taken during the event, or null for an event never asked
+  /// about: a new one, or one still to come.
+  final TakenSpanController? photos;
+
+  /// Opens every photo taken during the event.
+  final VoidCallback? onSeeAllPhotos;
 
   Future<void> _delete(BuildContext context) async {
     final title = editor.draft.title.trim();
@@ -32,9 +51,24 @@ class CalendarEventEditorHost extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final span = photos;
     return ListenableBuilder(
-      listenable: editor,
+      listenable: Listenable.merge([editor, ?span]),
       builder: (context, _) => CalendarEventEditor(
+        photos: span == null || span.photos.isEmpty
+            ? null
+            : CalendarEventPhotoStrip(
+                photos: span.photos,
+                total: span.total,
+                thumbnailBuilder: (context, photo) => PhotoThumbnail(
+                  url: span.thumbnailUrl(photo.id),
+                  path: span.thumbnailSource(photo.id)?.path,
+                  serial: span.thumbnailSource(photo.id)?.serial,
+                ),
+                onOpen: (photo) =>
+                    openTakenSpanPhoto(context, span, span.indexOf(photo.id)),
+                onSeeAll: onSeeAllPhotos ?? () {},
+              ),
         draft: editor.draft,
         isNew: editor.isNew,
         editsSeries: editor.editsSeries,
