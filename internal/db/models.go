@@ -77,6 +77,12 @@ type CalendarEvent struct {
 	RepeatUntil     sql.NullString
 	ExcludedStarts  sql.NullString
 	ExternalUid     string
+	ForHousehold    bool
+}
+
+type CalendarEventPerson struct {
+	EventID int64
+	UserID  int64
 }
 
 type CalendarLinkKey struct {

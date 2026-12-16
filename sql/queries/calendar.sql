@@ -25,7 +25,8 @@ INSERT INTO
         repeat_until,
         created_by,
         excluded_starts,
-        external_uid
+        external_uid,
+        for_household
     )
 VALUES
     (
@@ -43,17 +44,37 @@ VALUES
         sqlc.arg(repeat_until),
         sqlc.arg(created_by),
         sqlc.arg(excluded_starts),
-        sqlc.arg(external_uid)
+        sqlc.arg(external_uid),
+        sqlc.arg(for_household)
     )
 RETURNING *;
 
 -- Reads carry the owner's username, empty for an event with no owner (#2544),
+-- the accounts the event is for as a JSON array of {id, username} (#4833),
 -- and whether the event belongs to a followed calendar, which makes it
 -- read-only (#4882).
 -- name: GetCalendarEvent :one
 SELECT
     sqlc.embed(calendar_events),
     CAST(COALESCE(users.username, '') AS TEXT) AS owner_name,
+    CAST(
+        COALESCE(
+            (
+                SELECT
+                    jsonb_agg(
+                        jsonb_build_object('id', people.id, 'username', people.username)
+                        ORDER BY
+                            people.username
+                    )
+                FROM
+                    calendar_event_people AS event_people
+                    JOIN users AS people ON people.id = event_people.user_id
+                WHERE
+                    event_people.event_id = calendar_events.id
+            ),
+            '[]'::JSONB
+        ) AS TEXT
+    ) AS people,
     CAST(calendars.url <> '' AS BOOLEAN) AS followed
 FROM
     calendar_events
@@ -68,7 +89,25 @@ LIMIT
 -- name: ListCalendarEvents :many
 SELECT
     sqlc.embed(calendar_events),
-    CAST(COALESCE(users.username, '') AS TEXT) AS owner_name
+    CAST(COALESCE(users.username, '') AS TEXT) AS owner_name,
+    CAST(
+        COALESCE(
+            (
+                SELECT
+                    jsonb_agg(
+                        jsonb_build_object('id', people.id, 'username', people.username)
+                        ORDER BY
+                            people.username
+                    )
+                FROM
+                    calendar_event_people AS event_people
+                    JOIN users AS people ON people.id = event_people.user_id
+                WHERE
+                    event_people.event_id = calendar_events.id
+            ),
+            '[]'::JSONB
+        ) AS TEXT
+    ) AS people
 FROM
     calendar_events
     LEFT JOIN users ON users.id = calendar_events.created_by
@@ -87,6 +126,24 @@ ORDER BY
 SELECT
     sqlc.embed(calendar_events),
     CAST(COALESCE(users.username, '') AS TEXT) AS owner_name,
+    CAST(
+        COALESCE(
+            (
+                SELECT
+                    jsonb_agg(
+                        jsonb_build_object('id', people.id, 'username', people.username)
+                        ORDER BY
+                            people.username
+                    )
+                FROM
+                    calendar_event_people AS event_people
+                    JOIN users AS people ON people.id = event_people.user_id
+                WHERE
+                    event_people.event_id = calendar_events.id
+            ),
+            '[]'::JSONB
+        ) AS TEXT
+    ) AS people,
     CAST(calendars.url <> '' AS BOOLEAN) AS followed
 FROM
     calendar_events
@@ -121,6 +178,7 @@ SET
     color_index = sqlc.arg(color_index),
     repeat_until = sqlc.arg(repeat_until),
     excluded_starts = sqlc.arg(excluded_starts),
+    for_household = sqlc.arg(for_household),
     updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE
     id = sqlc.arg(id)
@@ -261,3 +319,36 @@ SET
     next_fetch_at = sqlc.arg(next_fetch_at)
 WHERE
     id = sqlc.arg(id);
+
+-- The accounts a calendar event may name (#4833), found by username. A
+-- pending account is not one yet.
+-- name: ResolveCalendarPeople :many
+SELECT
+    id,
+    username
+FROM
+    users
+WHERE
+    status != 'pending'
+    AND username IN (
+        SELECT
+            jsonb_array_elements_text(CAST(CAST(sqlc.arg(usernames) AS TEXT) AS JSONB))
+    )
+ORDER BY
+    username;
+
+-- name: ClearCalendarEventPeople :exec
+DELETE FROM calendar_event_people
+WHERE
+    event_id = sqlc.arg(event_id);
+
+-- user_ids is a JSON array of account ids.
+-- name: AddCalendarEventPeople :exec
+INSERT INTO
+    calendar_event_people (event_id, user_id)
+SELECT
+    sqlc.arg(event_id),
+    CAST(ids.value AS BIGINT)
+FROM
+    jsonb_array_elements_text(CAST(CAST(sqlc.arg(user_ids) AS TEXT) AS JSONB)) AS ids (value)
+ON CONFLICT DO NOTHING;

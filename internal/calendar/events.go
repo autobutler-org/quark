@@ -50,6 +50,8 @@ const (
 	MaxListRange = 400 * 24 * time.Hour
 	// MaxExcludedStarts is how many occurrence starts one series may skip.
 	MaxExcludedStarts = 100
+	// MaxPeople is how many accounts one event may name (#4833).
+	MaxPeople = 100
 )
 
 // ErrInvalidEvent reports an event that breaks one of the rules above. It is
@@ -86,6 +88,27 @@ type EventInput struct {
 	// ExcludedStarts are occurrence starts a series skips, UTC to the second.
 	// Nil on a one-off event and on a series that skips nothing.
 	ExcludedStarts []time.Time
+	// People is who the event is for (#4833). Nil names nobody on a create
+	// and keeps the event's people on an update.
+	People *People
+}
+
+// People is who an event is for (#4833): nobody in particular, some
+// accounts, or the whole household. Naming someone is a label and a filter,
+// not a permission: every account still sees and edits every event.
+type People struct {
+	// Household is the whole household, accounts made later included. It
+	// takes the place of Usernames, which it drops.
+	Household bool
+	// Usernames are the accounts the event names. Each must be an account
+	// that is not still pending.
+	Usernames []string
+}
+
+// Person is an account an event names.
+type Person struct {
+	ID       int64
+	Username string
 }
 
 // Event is a stored event, or the first occurrence of a repeating one.
@@ -121,6 +144,31 @@ type Event struct {
 	// ICalRecurrenceID is the occurrence of the ICalUID series an imported
 	// changed occurrence replaces, or nil.
 	ICalRecurrenceID *time.Time
+	// Household says the event is for the whole household (#4833).
+	Household bool
+	// People are the accounts the event names, by username; none with
+	// Household.
+	People []Person
+}
+
+// IsFor reports whether the event is for account: the whole household's, one
+// that names it, or, naming nobody, one it created (#4833).
+func (e Event) IsFor(account int64) bool {
+	if account == 0 {
+		return false
+	}
+	if e.Household {
+		return true
+	}
+	if len(e.People) == 0 {
+		return e.OwnerID == account
+	}
+	for _, person := range e.People {
+		if person.ID == account {
+			return true
+		}
+	}
+	return false
 }
 
 // CreateEventParams adds an event to the default calendar.
@@ -142,11 +190,16 @@ func CreateEvent(ctx context.Context, params CreateEventParams) (CreateEventResu
 	if err != nil {
 		return CreateEventResult{}, err
 	}
+	household, people, err := resolvePeople(ctx, params.Queries, input.People)
+	if err != nil {
+		return CreateEventResult{}, err
+	}
 	calendar, err := params.Queries.GetDefaultCalendar(ctx)
 	if err != nil {
 		return CreateEventResult{}, err
 	}
 	insert := createParams(calendar.ID, input)
+	insert.ForHousehold = household
 	if params.CreatedBy != 0 {
 		insert.CreatedBy = sql.NullInt64{Int64: params.CreatedBy, Valid: true}
 	}
@@ -154,7 +207,11 @@ func CreateEvent(ctx context.Context, params CreateEventParams) (CreateEventResu
 	if err != nil {
 		return CreateEventResult{}, err
 	}
-	// Read it back for the owner's name, which the insert cannot return.
+	if err := setPeople(ctx, params.Queries, row.ID, people); err != nil {
+		return CreateEventResult{}, err
+	}
+	// Read it back for the owner's and people's names, which the insert
+	// cannot return.
 	got, err := GetEvent(ctx, GetEventParams{Queries: params.Queries, ID: row.ID})
 	return CreateEventResult(got), err
 }
@@ -176,7 +233,7 @@ func GetEvent(ctx context.Context, params GetEventParams) (GetEventResult, error
 	if err != nil {
 		return GetEventResult{}, err
 	}
-	event, err := fromRow(row.CalendarEvent, row.OwnerName)
+	event, err := fromRow(row.CalendarEvent, row.OwnerName, row.People)
 	event.ReadOnly = row.Followed
 	return GetEventResult{Event: event}, err
 }
@@ -221,7 +278,8 @@ func ListEvents(ctx context.Context, params ListEventsParams) (ListEventsResult,
 // UpdateEventParams replaces an event's fields. For a repeating event that is
 // the whole series, exclusions included. One occurrence moves through
 // MoveEvent, which keeps this row and stores the new time beside it. The
-// owner stays the account that created it, whoever edits it.
+// owner stays the account that created it, whoever edits it. Input.People nil
+// keeps the event's people, so an app that does not send them loses none.
 type UpdateEventParams struct {
 	Queries db.Querier
 	ID      int64
@@ -241,10 +299,26 @@ func UpdateEvent(ctx context.Context, params UpdateEventParams) (UpdateEventResu
 	if err != nil {
 		return UpdateEventResult{}, err
 	}
-	if err := requireWritable(ctx, params.Queries, params.ID); err != nil {
+	current, err := GetEvent(ctx, GetEventParams{Queries: params.Queries, ID: params.ID})
+	if err != nil {
 		return UpdateEventResult{}, err
 	}
-	if _, err := params.Queries.UpdateCalendarEvent(ctx, updateParams(params.ID, input)); err != nil {
+	if current.Event.ReadOnly {
+		return UpdateEventResult{}, ErrReadOnlyEvent
+	}
+	if input.People == nil {
+		input.People = peopleOf(current.Event)
+	}
+	household, people, err := resolvePeople(ctx, params.Queries, input.People)
+	if err != nil {
+		return UpdateEventResult{}, err
+	}
+	update := updateParams(params.ID, input)
+	update.ForHousehold = household
+	if _, err := params.Queries.UpdateCalendarEvent(ctx, update); err != nil {
+		return UpdateEventResult{}, err
+	}
+	if err := setPeople(ctx, params.Queries, params.ID, people); err != nil {
 		return UpdateEventResult{}, err
 	}
 	got, err := GetEvent(ctx, GetEventParams{Queries: params.Queries, ID: params.ID})
@@ -538,7 +612,7 @@ func listEvents(ctx context.Context, queries db.Querier, from, to time.Time) ([]
 	}
 	events := make([]Event, 0, len(rows))
 	for _, row := range rows {
-		event, err := fromRow(row.CalendarEvent, row.OwnerName)
+		event, err := fromRow(row.CalendarEvent, row.OwnerName, row.People)
 		if err != nil {
 			return nil, err
 		}
@@ -722,8 +796,9 @@ func updateParams(id int64, input EventInput) db.UpdateCalendarEventParams {
 	}
 }
 
-// fromRow reads a stored row back as an Event owned by ownerName.
-func fromRow(row db.CalendarEvent, ownerName string) (Event, error) {
+// fromRow reads a stored row back as an Event owned by ownerName, for the
+// accounts in people, the JSON array of {id, username} the reads carry.
+func fromRow(row db.CalendarEvent, ownerName, people string) (Event, error) {
 	start, err := time.Parse(storedTimeLayout, row.StartsAt)
 	if err != nil {
 		return Event{}, fmt.Errorf("event %d start: %w", row.ID, err)
@@ -750,6 +825,10 @@ func fromRow(row db.CalendarEvent, ownerName string) (Event, error) {
 	if err != nil {
 		return Event{}, fmt.Errorf("event %d: %w", row.ID, err)
 	}
+	var named []Person
+	if err := json.Unmarshal([]byte(people), &named); err != nil {
+		return Event{}, fmt.Errorf("event %d people: %w", row.ID, err)
+	}
 	return Event{
 		ID:               row.ID,
 		CalendarID:       row.CalendarID,
@@ -771,7 +850,75 @@ func fromRow(row db.CalendarEvent, ownerName string) (Event, error) {
 		ExcludedStarts:   excluded,
 		ICalUID:          uid,
 		ICalRecurrenceID: recurrenceID,
+		Household:        row.ForHousehold,
+		People:           named,
 	}, nil
+}
+
+// peopleOf is the People input that keeps who event is for.
+func peopleOf(event Event) *People {
+	people := &People{Household: event.Household}
+	for _, person := range event.People {
+		people.Usernames = append(people.Usernames, person.Username)
+	}
+	return people
+}
+
+// resolvePeople checks who an event is for and returns the household flag and
+// the ids of the accounts it names, each once. A name that is no account, or
+// only a pending one, is ErrInvalidEvent. The whole household names nobody.
+func resolvePeople(ctx context.Context, q db.Querier, people *People) (bool, []int64, error) {
+	if people == nil {
+		return false, nil, nil
+	}
+	if people.Household {
+		return true, nil, nil
+	}
+	names := make([]string, 0, len(people.Usernames))
+	seen := make(map[string]bool, len(people.Usernames))
+	for _, name := range people.Usernames {
+		if !seen[name] {
+			seen[name] = true
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return false, nil, nil
+	}
+	if len(names) > MaxPeople {
+		return false, nil, invalid(fmt.Sprintf("an event can name at most %d people", MaxPeople))
+	}
+	rows, err := q.ResolveCalendarPeople(ctx, db.MarshalStringList(names))
+	if err != nil {
+		return false, nil, err
+	}
+	found := make(map[string]bool, len(rows))
+	ids := make([]int64, 0, len(rows))
+	for _, row := range rows {
+		found[row.Username] = true
+		ids = append(ids, row.ID)
+	}
+	for _, name := range names {
+		if !found[name] {
+			return false, nil, invalid(fmt.Sprintf("%q is not an account", name))
+		}
+	}
+	return false, ids, nil
+}
+
+// setPeople replaces the accounts event id names with ids.
+func setPeople(ctx context.Context, q db.Querier, id int64, ids []int64) error {
+	if err := q.ClearCalendarEventPeople(ctx, id); err != nil {
+		return err
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	encoded, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	return q.AddCalendarEventPeople(ctx, db.AddCalendarEventPeopleParams{EventID: id, UserIds: string(encoded)})
 }
 
 // normalizeExclusions returns starts canonicalized to UTC seconds, sorted and
@@ -953,8 +1100,9 @@ func moveAll(ctx context.Context, q db.Querier, event Event, params MoveEventPar
 	return MoveEventResult{Series: updated.Event}, nil
 }
 
-// inputFrom copies the fields a move keeps. The caller replaces the ones
-// that change.
+// inputFrom copies the fields a move keeps, who the event is for included, so
+// a one-off or a new series names the same people (#4833). The caller
+// replaces the ones that change.
 func inputFrom(event Event) EventInput {
 	return EventInput{
 		Title:           event.Title,
@@ -969,6 +1117,7 @@ func inputFrom(event Event) EventInput {
 		ReminderMinutes: event.ReminderMinutes,
 		ColorIndex:      event.ColorIndex,
 		ExcludedStarts:  event.ExcludedStarts,
+		People:          peopleOf(event),
 	}
 }
 

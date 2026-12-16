@@ -61,7 +61,7 @@ func writeICal(out io.Writer, name string, rows []db.ListCalendarEventsRow) erro
 	events := make([]Event, len(rows))
 	masters := map[string]Event{}
 	for i, row := range rows {
-		event, err := fromRow(row.CalendarEvent, row.OwnerName)
+		event, err := fromRow(row.CalendarEvent, row.OwnerName, row.People)
 		if err != nil {
 			return err
 		}

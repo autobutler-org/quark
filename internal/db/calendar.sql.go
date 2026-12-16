@@ -10,6 +10,39 @@ import (
 	"database/sql"
 )
 
+const addCalendarEventPeople = `-- name: AddCalendarEventPeople :exec
+INSERT INTO
+    calendar_event_people (event_id, user_id)
+SELECT
+    $1,
+    CAST(ids.value AS BIGINT)
+FROM
+    jsonb_array_elements_text(CAST(CAST($2 AS TEXT) AS JSONB)) AS ids (value)
+ON CONFLICT DO NOTHING
+`
+
+type AddCalendarEventPeopleParams struct {
+	EventID int64
+	UserIds string
+}
+
+// user_ids is a JSON array of account ids.
+func (q *Queries) AddCalendarEventPeople(ctx context.Context, arg AddCalendarEventPeopleParams) error {
+	_, err := q.db.ExecContext(ctx, addCalendarEventPeople, arg.EventID, arg.UserIds)
+	return err
+}
+
+const clearCalendarEventPeople = `-- name: ClearCalendarEventPeople :exec
+DELETE FROM calendar_event_people
+WHERE
+    event_id = $1
+`
+
+func (q *Queries) ClearCalendarEventPeople(ctx context.Context, eventID int64) error {
+	_, err := q.db.ExecContext(ctx, clearCalendarEventPeople, eventID)
+	return err
+}
+
 const countFollowedCalendarsByUser = `-- name: CountFollowedCalendarsByUser :one
 SELECT
     COUNT(*)
@@ -46,7 +79,8 @@ INSERT INTO
         repeat_until,
         created_by,
         excluded_starts,
-        external_uid
+        external_uid,
+        for_household
     )
 VALUES
     (
@@ -64,9 +98,10 @@ VALUES
         $12,
         $13,
         $14,
-        $15
+        $15,
+        $16
     )
-RETURNING id, calendar_id, title, notes, location, starts_at, ends_at, all_day, time_zone, repeat, reminder_minutes, color_index, created_at, updated_at, created_by, repeat_until, excluded_starts, external_uid
+RETURNING id, calendar_id, title, notes, location, starts_at, ends_at, all_day, time_zone, repeat, reminder_minutes, color_index, created_at, updated_at, created_by, repeat_until, excluded_starts, external_uid, for_household
 `
 
 type CreateCalendarEventParams struct {
@@ -85,6 +120,7 @@ type CreateCalendarEventParams struct {
 	CreatedBy       sql.NullInt64
 	ExcludedStarts  sql.NullString
 	ExternalUid     string
+	ForHousehold    bool
 }
 
 func (q *Queries) CreateCalendarEvent(ctx context.Context, arg CreateCalendarEventParams) (CalendarEvent, error) {
@@ -104,6 +140,7 @@ func (q *Queries) CreateCalendarEvent(ctx context.Context, arg CreateCalendarEve
 		arg.CreatedBy,
 		arg.ExcludedStarts,
 		arg.ExternalUid,
+		arg.ForHousehold,
 	)
 	var i CalendarEvent
 	err := row.Scan(
@@ -125,6 +162,7 @@ func (q *Queries) CreateCalendarEvent(ctx context.Context, arg CreateCalendarEve
 		&i.RepeatUntil,
 		&i.ExcludedStarts,
 		&i.ExternalUid,
+		&i.ForHousehold,
 	)
 	return i, err
 }
@@ -207,8 +245,26 @@ func (q *Queries) DeleteFollowedCalendar(ctx context.Context, id int64) (int64, 
 
 const getCalendarEvent = `-- name: GetCalendarEvent :one
 SELECT
-    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid,
+    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid, calendar_events.for_household,
     CAST(COALESCE(users.username, '') AS TEXT) AS owner_name,
+    CAST(
+        COALESCE(
+            (
+                SELECT
+                    jsonb_agg(
+                        jsonb_build_object('id', people.id, 'username', people.username)
+                        ORDER BY
+                            people.username
+                    )
+                FROM
+                    calendar_event_people AS event_people
+                    JOIN users AS people ON people.id = event_people.user_id
+                WHERE
+                    event_people.event_id = calendar_events.id
+            ),
+            '[]'::JSONB
+        ) AS TEXT
+    ) AS people,
     CAST(calendars.url <> '' AS BOOLEAN) AS followed
 FROM
     calendar_events
@@ -223,10 +279,12 @@ LIMIT
 type GetCalendarEventRow struct {
 	CalendarEvent CalendarEvent
 	OwnerName     string
+	People        string
 	Followed      bool
 }
 
 // Reads carry the owner's username, empty for an event with no owner (#2544),
+// the accounts the event is for as a JSON array of {id, username} (#4833),
 // and whether the event belongs to a followed calendar, which makes it
 // read-only (#4882).
 func (q *Queries) GetCalendarEvent(ctx context.Context, id int64) (GetCalendarEventRow, error) {
@@ -251,7 +309,9 @@ func (q *Queries) GetCalendarEvent(ctx context.Context, id int64) (GetCalendarEv
 		&i.CalendarEvent.RepeatUntil,
 		&i.CalendarEvent.ExcludedStarts,
 		&i.CalendarEvent.ExternalUid,
+		&i.CalendarEvent.ForHousehold,
 		&i.OwnerName,
+		&i.People,
 		&i.Followed,
 	)
 	return i, err
@@ -332,8 +392,26 @@ func (q *Queries) GetFollowedCalendar(ctx context.Context, id int64) (GetFollowe
 
 const listCalendarEvents = `-- name: ListCalendarEvents :many
 SELECT
-    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid,
-    CAST(COALESCE(users.username, '') AS TEXT) AS owner_name
+    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid, calendar_events.for_household,
+    CAST(COALESCE(users.username, '') AS TEXT) AS owner_name,
+    CAST(
+        COALESCE(
+            (
+                SELECT
+                    jsonb_agg(
+                        jsonb_build_object('id', people.id, 'username', people.username)
+                        ORDER BY
+                            people.username
+                    )
+                FROM
+                    calendar_event_people AS event_people
+                    JOIN users AS people ON people.id = event_people.user_id
+                WHERE
+                    event_people.event_id = calendar_events.id
+            ),
+            '[]'::JSONB
+        ) AS TEXT
+    ) AS people
 FROM
     calendar_events
     LEFT JOIN users ON users.id = calendar_events.created_by
@@ -347,6 +425,7 @@ ORDER BY
 type ListCalendarEventsRow struct {
 	CalendarEvent CalendarEvent
 	OwnerName     string
+	People        string
 }
 
 // Every event of a calendar, for the iCalendar export and import (#1151).
@@ -378,7 +457,9 @@ func (q *Queries) ListCalendarEvents(ctx context.Context, calendarID int64) ([]L
 			&i.CalendarEvent.RepeatUntil,
 			&i.CalendarEvent.ExcludedStarts,
 			&i.CalendarEvent.ExternalUid,
+			&i.CalendarEvent.ForHousehold,
 			&i.OwnerName,
+			&i.People,
 		); err != nil {
 			return nil, err
 		}
@@ -395,8 +476,26 @@ func (q *Queries) ListCalendarEvents(ctx context.Context, calendarID int64) ([]L
 
 const listCalendarEventsInRange = `-- name: ListCalendarEventsInRange :many
 SELECT
-    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid,
+    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid, calendar_events.for_household,
     CAST(COALESCE(users.username, '') AS TEXT) AS owner_name,
+    CAST(
+        COALESCE(
+            (
+                SELECT
+                    jsonb_agg(
+                        jsonb_build_object('id', people.id, 'username', people.username)
+                        ORDER BY
+                            people.username
+                    )
+                FROM
+                    calendar_event_people AS event_people
+                    JOIN users AS people ON people.id = event_people.user_id
+                WHERE
+                    event_people.event_id = calendar_events.id
+            ),
+            '[]'::JSONB
+        ) AS TEXT
+    ) AS people,
     CAST(calendars.url <> '' AS BOOLEAN) AS followed
 FROM
     calendar_events
@@ -426,6 +525,7 @@ type ListCalendarEventsInRangeParams struct {
 type ListCalendarEventsInRangeRow struct {
 	CalendarEvent CalendarEvent
 	OwnerName     string
+	People        string
 	Followed      bool
 }
 
@@ -462,7 +562,9 @@ func (q *Queries) ListCalendarEventsInRange(ctx context.Context, arg ListCalenda
 			&i.CalendarEvent.RepeatUntil,
 			&i.CalendarEvent.ExcludedStarts,
 			&i.CalendarEvent.ExternalUid,
+			&i.CalendarEvent.ForHousehold,
 			&i.OwnerName,
+			&i.People,
 			&i.Followed,
 		); err != nil {
 			return nil, err
@@ -647,6 +749,52 @@ func (q *Queries) RecordFollowedCalendarSuccess(ctx context.Context, arg RecordF
 	return err
 }
 
+const resolveCalendarPeople = `-- name: ResolveCalendarPeople :many
+SELECT
+    id,
+    username
+FROM
+    users
+WHERE
+    status != 'pending'
+    AND username IN (
+        SELECT
+            jsonb_array_elements_text(CAST(CAST($1 AS TEXT) AS JSONB))
+    )
+ORDER BY
+    username
+`
+
+type ResolveCalendarPeopleRow struct {
+	ID       int64
+	Username string
+}
+
+// The accounts a calendar event may name (#4833), found by username. A
+// pending account is not one yet.
+func (q *Queries) ResolveCalendarPeople(ctx context.Context, usernames string) ([]ResolveCalendarPeopleRow, error) {
+	rows, err := q.db.QueryContext(ctx, resolveCalendarPeople, usernames)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ResolveCalendarPeopleRow
+	for rows.Next() {
+		var i ResolveCalendarPeopleRow
+		if err := rows.Scan(&i.ID, &i.Username); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setCalendarEventsColor = `-- name: SetCalendarEventsColor :exec
 UPDATE calendar_events
 SET
@@ -681,10 +829,11 @@ SET
     color_index = $10,
     repeat_until = $11,
     excluded_starts = $12,
+    for_household = $13,
     updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE
-    id = $13
-RETURNING id, calendar_id, title, notes, location, starts_at, ends_at, all_day, time_zone, repeat, reminder_minutes, color_index, created_at, updated_at, created_by, repeat_until, excluded_starts, external_uid
+    id = $14
+RETURNING id, calendar_id, title, notes, location, starts_at, ends_at, all_day, time_zone, repeat, reminder_minutes, color_index, created_at, updated_at, created_by, repeat_until, excluded_starts, external_uid, for_household
 `
 
 type UpdateCalendarEventParams struct {
@@ -700,6 +849,7 @@ type UpdateCalendarEventParams struct {
 	ColorIndex      int64
 	RepeatUntil     sql.NullString
 	ExcludedStarts  sql.NullString
+	ForHousehold    bool
 	ID              int64
 }
 
@@ -717,6 +867,7 @@ func (q *Queries) UpdateCalendarEvent(ctx context.Context, arg UpdateCalendarEve
 		arg.ColorIndex,
 		arg.RepeatUntil,
 		arg.ExcludedStarts,
+		arg.ForHousehold,
 		arg.ID,
 	)
 	var i CalendarEvent
@@ -739,6 +890,7 @@ func (q *Queries) UpdateCalendarEvent(ctx context.Context, arg UpdateCalendarEve
 		&i.RepeatUntil,
 		&i.ExcludedStarts,
 		&i.ExternalUid,
+		&i.ForHousehold,
 	)
 	return i, err
 }
