@@ -2,19 +2,24 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/calendar_controller.dart';
 import 'package:quark/controllers/calendar_link_controller.dart';
+import 'package:quark/controllers/followed_calendars_controller.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/ical_import_summary.dart';
+import 'package:quark/utils/quark_widget.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// Connects the calendar to other calendar apps (#1151): the calendar link
 /// Apple Calendar, Google Calendar or Thunderbird polls, which has a key of
 /// its own that outlives sign-out and can be replaced or turned off (#4872),
-/// shown through [CalendarLinkPanel]; a one-time download of the calendar as an .ics file for an app
-/// that cannot reach the Quark, and an import of an .ics file another app
-/// exported.
+/// shown through [CalendarLinkPanel]; a one-time download of the calendar as
+/// an .ics file for an app that cannot reach the Quark; an import of an .ics
+/// file another app exported; and the calendars the household follows from a
+/// link (#4885), each shown or hidden for this account, renamed, recolored or
+/// no longer followed, with the form that follows one more. A Quark that
+/// cannot follow calendars gets neither.
 ///
 /// App-side because it reads [calendar], the clipboard, the file picker and
 /// the platform's save dialog. Making a new link and turning it off each ask
@@ -23,7 +28,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// Keys: [CalendarLinkPanel]'s, `calendar_link_new_dialog_confirm`,
 /// `calendar_link_turn_off_dialog_confirm`, `calendar_download_ics`,
-/// `calendar_import_ics`, and `calendar_sync_close`.
+/// `calendar_import_ics`, `calendar_sync_close`, the `FollowedCalendarList`
+/// and `CalendarFollowForm` keys, and `stop_following` on the confirmation.
 class CalendarSyncDialog extends StatefulWidget {
   /// Creates the dialog over [calendar].
   const CalendarSyncDialog({required this.calendar, super.key});
@@ -73,6 +79,98 @@ class _CalendarSyncDialogState extends State<CalendarSyncDialog> {
     if (confirmed != true || !mounted) return;
     try {
       await step();
+    } catch (e) {
+      if (mounted) showMessage(context, Errors.message(e, action));
+    }
+  }
+
+  // Bumped after a follow goes through, so the form starts empty again.
+  int _followForm = 0;
+
+  FollowedCalendarsController get _followed => widget.calendar.followed;
+
+  @override
+  void initState() {
+    super.initState();
+    // A refusal from the last time the dialog was open is not news.
+    _followed.clearFollowError();
+  }
+
+  Future<void> _follow(String link, String name) async {
+    if (await _followed.follow(link, name) && mounted) {
+      setState(() => _followForm++);
+    }
+  }
+
+  Future<void> _setVisible(int id, bool visible) async {
+    try {
+      await _followed.setVisible(id, visible);
+    } catch (e) {
+      if (mounted) {
+        showMessage(
+          context,
+          Errors.message(
+            e,
+            visible ? 'show the calendar' : 'hide the calendar',
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _rename(int id) async {
+    final calendar = _followed.byId(id);
+    if (calendar == null) return;
+    final name = await QuarkWidget.showDialog<String>(
+      context,
+      builder: (ctx) => QuarkNameDialog(
+        title: 'Rename calendar',
+        label: 'Name',
+        submitLabel: 'Rename',
+        initialName: calendar.name,
+        maxLength: 200,
+        onSubmit: (name) => Navigator.of(ctx).pop(name.trim()),
+        onCancel: () => Navigator.of(ctx).pop(),
+      ),
+    );
+    if (name == null || name.isEmpty || name == calendar.name) return;
+    await _run(() => _followed.rename(id, name), 'rename the calendar');
+  }
+
+  Future<void> _recolor(int id) async {
+    final calendar = _followed.byId(id);
+    if (calendar == null) return;
+    final color = await showDialog<int>(
+      context: context,
+      builder: (ctx) => CalendarColorDialog(
+        name: calendar.name,
+        value: calendar.colorIndex,
+        onSelected: (index) => Navigator.of(ctx).pop(index),
+        onCancel: () => Navigator.of(ctx).pop(),
+      ),
+    );
+    if (color == null || color == calendar.colorIndex) return;
+    await _run(() => _followed.recolor(id, color), 'change the color');
+  }
+
+  Future<void> _stopFollowing(int id) async {
+    final calendar = _followed.byId(id);
+    if (calendar == null) return;
+    final confirmed = await confirmDestructive(
+      context,
+      title: 'Stop following ${calendar.name}?',
+      body: 'Its events are removed from the calendar for everyone.',
+      keyPrefix: 'stop_following',
+      confirmLabel: 'Stop following',
+    );
+    if (!confirmed) return;
+    await _run(() => _followed.unfollow(id), 'stop following the calendar');
+  }
+
+  /// Runs [change], and says so when the Quark would not make it.
+  Future<void> _run(Future<void> Function() change, String action) async {
+    try {
+      await change();
     } catch (e) {
       if (mounted) showMessage(context, Errors.message(e, action));
     }
@@ -223,6 +321,49 @@ class _CalendarSyncDialogState extends State<CalendarSyncDialog> {
             child: _importing
                 ? const QuarkLoader(size: 20)
                 : const Text('Import .ics file'),
+          ),
+          ListenableBuilder(
+            listenable: _followed,
+            builder: (context, _) => !_followed.isAvailable
+                ? const SizedBox.shrink()
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(height: tokens.spacingLg),
+                      Text('Calendars you follow', style: heading),
+                      SizedBox(height: tokens.spacingSm),
+                      FollowedCalendarList(
+                        calendars: _followed.items,
+                        now: widget.calendar.now,
+                        isLoading: _followed.isLoading,
+                        error: _followed.error == null
+                            ? null
+                            : Errors.message(
+                                _followed.error,
+                                'load the calendars you follow',
+                              ),
+                        onVisibleChanged: _setVisible,
+                        onRename: _rename,
+                        onChangeColor: _recolor,
+                        onStopFollowing: _stopFollowing,
+                      ),
+                      SizedBox(height: tokens.spacingLg),
+                      Text('Follow a calendar', style: heading),
+                      SizedBox(height: tokens.spacingSm),
+                      CalendarFollowForm(
+                        key: ValueKey('calendar_follow_form_$_followForm'),
+                        isSubmitting: _followed.isFollowing,
+                        error: _followed.followError == null
+                            ? null
+                            : Errors.message(
+                                _followed.followError,
+                                'follow the calendar',
+                              ),
+                        onSubmit: _follow,
+                      ),
+                    ],
+                  ),
           ),
         ],
       ),

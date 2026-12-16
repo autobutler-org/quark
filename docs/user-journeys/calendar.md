@@ -1,3 +1,5 @@
+<!-- cspell:ignore webcal -->
+
 # Calendar Journeys
 
 Covers the Calendar page (`/calendar`): one household calendar, Personal, that every signed-in account sees and edits
@@ -335,7 +337,8 @@ from the device they run on, Google Calendar from Google's servers, which needs 
 a key made only for it (#4872): it reads the calendar file and nothing else, is stored only as a hash, and works
 until it is replaced or turned off, while the account is active. Anyone holding it can read the calendar, so
 **Make a new link** is the answer to a link that leaked. Both directions are read-only; changes made in the
-other app do not come back (#1151).
+other app do not come back (#1151). The same dialog lists
+the calendars the household follows (JN-CA-018, JN-CA-019).
 
 ---
 
@@ -420,3 +423,81 @@ events row stay where they were (#4231).
 **Notes:** The page is built on the device from the events already on show, with the person filter applied, so
 nothing is sent to the Quark. Notes never print (#4867).
 
+---
+
+### JN-CA-018: Follow a calendar from its link
+
+**Preconditions:** Signed in, on the Calendar page, with the link a school, club or other calendar gives out
+(a Google Calendar private address or an iCloud public calendar link works too).
+
+**Steps:**
+
+1. Tap **Sync** in the top bar (on a phone, **More**, then **Sync**).
+2. Under **Follow a calendar**, paste the link, and give it a name or leave the name empty.
+3. Tap **Follow calendar**.
+
+**Expected result:**
+
+- The help line under the link reads "Paste the link the school, club or other calendar gives you." Nothing in
+  the dialog says iCal, ICS, feed or webcal.
+- The button shows a loader while the Quark checks the link.
+- Once followed, the calendar is a row under **Calendars you follow** with its color, its name and "Updated just
+  now", and the form is empty again. Its events show in every view in the calendar's color.
+- A refusal is said in plain words under the form: the link is not a calendar; the Quark could not reach it; it
+  points inside the home network, which Quark does not follow; it is already followed; or the account follows as
+  many calendars as it may.
+- A calendar the Quark has not been able to read since its last good read says so in the warning color, for
+  example "Couldn't be reached since Tuesday".
+
+**Notes:** The Quark keeps a followed calendar current on its own (#4882). "Follow" is the word throughout; Quark
+does not say "subscribe" for anything free (#4885).
+
+---
+
+### JN-CA-019: Show, hide, rename, recolor or stop following a calendar
+
+**Preconditions:** Signed in, following at least one calendar (JN-CA-018).
+
+**Steps:**
+
+1. Tap **Sync**.
+2. Turn a followed calendar's switch off, then on.
+3. Open its menu (⋮) and pick **Rename**, type a name and confirm.
+4. Open its menu and pick **Change color**, then a color.
+5. Open its menu and pick **Stop following**, then confirm.
+
+**Expected result:**
+
+- Turning the switch off takes its events out of every view at once; turning it on brings them back. The
+  choice is the signed-in account's own and holds on every device it signs in on; other accounts are not
+  affected.
+- Rename changes the row's name and the "From" line on its events.
+- Change color repaints the calendar's events.
+- Stop following asks first, saying its events are removed for everyone; confirming removes the row and the
+  events.
+- The filter row under the bar offers nothing new: showing and hiding lives in Sync.
+
+**Notes:** Hidden calendars are `hiddenCalendars` in the account's own settings (`PUT /settings/me`) (#4885).
+
+---
+
+### JN-CA-020: Open an event from a followed calendar
+
+**Preconditions:** Signed in, following a calendar with an event on show.
+
+**Steps:**
+
+1. Tap the event.
+2. Tap **Copy to my calendar**.
+3. On a computer, try to drag the event, or focus it and press Alt and an arrow.
+
+**Expected result:**
+
+- The event opens to read, in a sheet on a phone and a dialog on a wider screen: its title in the calendar's
+  color, when it is, how it repeats, where, its notes, and "From [calendar name]". There is no Edit or Delete.
+- **Copy to my calendar** opens the new-event form filled in from it. Saving makes a household event that can
+  be edited like any other.
+- The event does not drag or resize, and the keyboard moves do nothing on it.
+- Reminders a followed calendar carries do not ring.
+
+**Notes:** This read view stands in for the event read view (#4823) until that lands (#4885).

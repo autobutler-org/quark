@@ -1,10 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/calendar_controller.dart';
+import 'package:quark/controllers/followed_calendars_controller.dart';
 import 'package:quark/models/calendar_link.dart';
+import 'package:quark/models/followed_calendar.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/calendar/calendar_sync_dialog.dart';
 import 'package:quark_widgets/quark_widgets.dart';
+
+import '../../support/fake_followed_calendars.dart';
 
 /// The calendar sync dialog (#1151, #4872): the calendar link's state, making
 /// and turning it off behind a question, the download and import buttons, and
@@ -32,6 +36,7 @@ void main() {
               },
               turnOffCalendarLink: () async => calls.add('off'),
               canListPeople: () => false,
+              followed: noFollowedCalendars(),
             ),
           ),
         ),
@@ -112,5 +117,150 @@ void main() {
       find.text(Errors.message(error, 'load the calendar link')),
       findsOneWidget,
     );
+  });
+
+  group('calendars you follow (#4885)', () {
+    late List<FollowedCalendar> calendars;
+    late List<String> calls;
+
+    Future<FollowedCalendarsController> pumpFollowed(
+      WidgetTester tester, {
+      Object? refuse,
+    }) async {
+      calls = [];
+      calendars = [
+        const FollowedCalendar(id: 3, name: 'School terms', colorIndex: 2),
+      ];
+      final followed = FollowedCalendarsController(
+        listFollowed: () async => calendars,
+        loadMySettings: () async => const {},
+        updateMySettings: (change) async {
+          final saved = change(const {});
+          calls.add('settings $saved');
+          return saved;
+        },
+        followCalendar: (link, name, {colorIndex = 0}) async {
+          calls.add('follow $link "$name"');
+          if (refuse != null) throw refuse;
+          return const FollowedCalendar(id: 4, name: 'Swim club');
+        },
+        unfollowCalendar: (id) async => calls.add('unfollow $id'),
+      );
+      await followed.load();
+      tester.view.physicalSize = const Size(1280, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: QuarkTheme.from(QuarkTokens.dark, Brightness.dark),
+          home: Scaffold(
+            body: CalendarSyncDialog(
+              calendar: CalendarController(
+                listEvents: (_, _) async => const [],
+                loadCalendarLink: () async => const CalendarLink(),
+                canListPeople: () => false,
+                followed: followed,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      return followed;
+    }
+
+    testWidgets('a Quark that cannot follow calendars leaves them out', (
+      tester,
+    ) async {
+      final followed = FollowedCalendarsController(
+        listFollowed: () async => throw const ApiException(404),
+        loadMySettings: () async => const {},
+      );
+      await followed.load();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: QuarkTheme.from(QuarkTokens.dark, Brightness.dark),
+          home: Scaffold(
+            body: CalendarSyncDialog(
+              calendar: CalendarController(
+                listEvents: (_, _) async => const [],
+                loadCalendarLink: () async => const CalendarLink(),
+                canListPeople: () => false,
+                followed: followed,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byKey(const ValueKey('calendar_import_ics')), findsOneWidget);
+      expect(find.text('Calendars you follow'), findsNothing);
+      expect(find.byType(CalendarFollowForm), findsNothing);
+    });
+
+    testWidgets('lists them, and the switch hides one for this account', (
+      tester,
+    ) async {
+      final followed = await pumpFollowed(tester);
+      expect(find.text('Calendars you follow'), findsOneWidget);
+      expect(find.text('School terms'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('followed_calendar_visible_3')),
+      );
+      await tester.pump();
+      expect(followed.isHidden(3), isTrue);
+      expect(calls, ['settings {hiddenCalendars: [3]}']);
+    });
+
+    testWidgets('following one adds its row and empties the form', (
+      tester,
+    ) async {
+      await pumpFollowed(tester);
+      final link = find.byKey(const ValueKey('calendar_follow_link'));
+      await tester.ensureVisible(link);
+      await tester.enterText(link, 'https://club.example/swim');
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('calendar_follow_submit')));
+      await tester.pumpAndSettle();
+      expect(calls, ['follow https://club.example/swim ""']);
+      expect(find.text('Swim club'), findsOneWidget);
+      expect(tester.widget<TextField>(link).controller?.text ?? '', isEmpty);
+    });
+
+    testWidgets('a refusal is said in plain words', (tester) async {
+      await pumpFollowed(
+        tester,
+        refuse: const FollowCalendarRefused(400, FollowRefusal.homeNetwork),
+      );
+      final link = find.byKey(const ValueKey('calendar_follow_link'));
+      await tester.ensureVisible(link);
+      await tester.enterText(link, 'http://192.168.1.4/cal');
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('calendar_follow_submit')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(Errors.followRefused(FollowRefusal.homeNetwork)),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Stop following confirms that its events go', (tester) async {
+      await pumpFollowed(tester);
+      await tester.tap(find.byKey(const ValueKey('followed_calendar_menu_3')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('followed_calendar_remove_3')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Stop following School terms?'), findsOneWidget);
+      expect(
+        find.text('Its events are removed from the calendar for everyone.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('stop_following_confirm')));
+      await tester.pumpAndSettle();
+      expect(calls, ['unfollow 3']);
+      expect(find.text('School terms'), findsNothing);
+    });
   });
 }

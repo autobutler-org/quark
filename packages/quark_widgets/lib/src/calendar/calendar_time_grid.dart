@@ -44,7 +44,8 @@ import 'calendar_time_grid/time_grid_hour_gutter.dart';
 /// stays away while [isLoading], and a week says nothing: its empty columns
 /// already read as free.
 ///
-/// With [onEventReschedule] a timed event can be moved and resized (#2526).
+/// With [onEventReschedule] a timed event can be moved and resized (#2526),
+/// unless it is `CalendarEventItem.readOnly` (#4885).
 /// Dragging it moves it, through the day and across to another date on show;
 /// dragging its bottom edge moves its end alone; both go in 15-minute steps,
 /// and a preview shows where it would land until it is let go. A mouse drags

@@ -14,6 +14,7 @@ import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/widgets/calendar/calendar_bar_bottom.dart';
 import 'package:quark/widgets/calendar/calendar_body.dart';
 import 'package:quark/widgets/calendar/show_calendar_event_editor.dart';
+import 'package:quark/widgets/calendar/show_calendar_followed_event.dart';
 import 'package:quark/widgets/calendar/show_calendar_print_dialog.dart';
 import 'package:quark/widgets/calendar/show_calendar_sync_dialog.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
@@ -145,9 +146,30 @@ class _CalendarPageState extends State<CalendarPage>
     _go(view, picked);
   }
 
-  Future<void> _edit(CalendarEventItem item) {
+  /// Opens [item]: the form for an event of the household's, the read view
+  /// for one of a followed calendar, whose Copy to my calendar opens the
+  /// form on a new event made from it (#4885).
+  Future<void> _edit(CalendarEventItem item) async {
     final event = _calendar.eventById(item.eventId);
-    if (event == null) return Future.value();
+    if (event == null) return;
+    if (event.readOnly) {
+      final copy = await showCalendarFollowedEvent(
+        context,
+        item: item,
+        calendarName:
+            _calendar.followed.byId(event.calendarId)?.name ??
+            'a calendar you follow',
+        notes: event.notes,
+      );
+      if (copy && mounted) {
+        await showCalendarEventEditor(
+          context,
+          calendar: _calendar,
+          draft: event.toDraft(),
+        );
+      }
+      return;
+    }
     return showCalendarEventEditor(
       context,
       calendar: _calendar,
@@ -164,6 +186,8 @@ class _CalendarPageState extends State<CalendarPage>
     DateTime start,
     DateTime end,
   ) async {
+    // A followed calendar's events are not the household's to move.
+    if (item.readOnly) return;
     if (item.repeat != CalendarRepeat.none) {
       final scope = await showDialog<CalendarMoveScope>(
         context: context,

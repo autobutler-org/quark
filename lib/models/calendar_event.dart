@@ -26,6 +26,8 @@ class CalendarEvent {
     this.colorIndex = 0,
     this.owner = '',
     this.mine = false,
+    this.calendarId = 0,
+    this.readOnly = false,
   });
 
   factory CalendarEvent.fromJson(Map<String, dynamic> json) => CalendarEvent(
@@ -52,6 +54,8 @@ class CalendarEvent {
     colorIndex: json['colorIndex'] as int? ?? 0,
     owner: json['owner'] as String? ?? '',
     mine: json['mine'] as bool? ?? false,
+    calendarId: json['calendarId'] as int? ?? 0,
+    readOnly: json['readOnly'] as bool? ?? false,
   );
 
   final int id;
@@ -93,6 +97,14 @@ class CalendarEvent {
   /// Whether the signed-in account created it.
   final bool mine;
 
+  /// The calendar it belongs to: the household's own, or a followed one
+  /// (#4882). Zero from a Quark that does not say.
+  final int calendarId;
+
+  /// Whether it belongs to a followed calendar, which the Quark refuses to
+  /// change (#4885). It opens to be read, and is copied rather than edited.
+  final bool readOnly;
+
   /// The first occurrence's start on the local clock: midnight on its date
   /// for an all-day event, wherever the viewer is.
   DateTime get localStart =>
@@ -127,6 +139,8 @@ class CalendarEvent {
     colorIndex: colorIndex,
     owner: owner,
     mine: mine,
+    calendarId: calendarId,
+    readOnly: readOnly,
   );
 
   /// A copy with the given fields replaced. [clearRepeatUntil] drops the
@@ -152,6 +166,8 @@ class CalendarEvent {
     colorIndex: colorIndex,
     owner: owner,
     mine: mine,
+    calendarId: calendarId,
+    readOnly: readOnly,
   );
 
   /// The event as the editor opens it.

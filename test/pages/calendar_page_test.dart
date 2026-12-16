@@ -39,6 +39,10 @@ void main() {
   /// The plumber's visit as the last save left it, or null for as it began.
   Map<String, Object?>? plumberSaved;
 
+  /// Whether the household follows School terms, whose sports day is event
+  /// 5 (#4885).
+  var followsSchool = false;
+
   /// Today at [hour], in UTC as the Quark sends it.
   String todayAt(int hour) => DateTime(
     today.year,
@@ -92,6 +96,7 @@ void main() {
     updateStatus = 200;
     plumberRepeat = 'none';
     plumberSaved = null;
+    followsSchool = false;
     resetSharedHttpClient();
     sharedHttpClientFactory = () => MockClient((request) async {
       requests.add(request);
@@ -137,6 +142,17 @@ void main() {
         }
         return http.Response(jsonEncode(plumber()), updateStatus);
       }
+      if (request.url.path == '/api/v0/calendar/followed') {
+        return http.Response(
+          jsonEncode({
+            'calendars': [
+              if (followsSchool)
+                {'id': 3, 'name': 'School terms', 'colorIndex': 2},
+            ],
+          }),
+          200,
+        );
+      }
       if (request.url.path == '/api/v0/calendar/events') {
         if (request.method == 'POST') {
           return http.Response(jsonEncode(event(9, 'Dentist', 10)), 201);
@@ -146,6 +162,12 @@ void main() {
             'events': [
               plumber(),
               event(2, 'Soccer practice', 13, owner: 'sam', mine: false),
+              if (followsSchool)
+                {
+                  ...event(5, 'Sports day', 15, owner: '', mine: false),
+                  'calendarId': 3,
+                  'readOnly': true,
+                },
             ],
           }),
           200,
@@ -430,6 +452,29 @@ void main() {
       expect(find.byKey(const ValueKey('event_delete')), findsOneWidget);
     });
   }
+
+  testWidgets('a followed event opens to read, and Copy opens a new event '
+      '(#4885)', (tester) async {
+    followsSchool = true;
+    await pumpCalendar(
+      tester,
+      AppRoutes.calendarView(CalendarView.day, date: today),
+      const Size(1280, 800),
+    );
+    await tester.tap(find.byKey(ValueKey('calendar_event_5_$todayKey')));
+    await tester.pumpAndSettle();
+    expect(find.text('From School terms'), findsOneWidget);
+    expect(find.byKey(const ValueKey('event_delete')), findsNothing);
+    expect(find.text('Edit event'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('followed_event_copy')));
+    await tester.pumpAndSettle();
+    final editor = tester.widget<CalendarEventEditor>(
+      find.byType(CalendarEventEditor),
+    );
+    expect(editor.isNew, isTrue);
+    expect(editor.draft.title, 'Sports day');
+  });
 
   group('dragging an event (#2526)', () {
     final plumber = find.byKey(ValueKey('calendar_event_1_$todayKey'));

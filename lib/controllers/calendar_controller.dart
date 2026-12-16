@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show Locale;
 import 'package:material_ui/material_ui.dart' show GlobalMaterialLocalizations;
+import 'package:quark/controllers/followed_calendars_controller.dart';
 import 'package:quark/models/calendar_event.dart';
 import 'package:quark/models/calendar_link.dart';
 import 'package:quark/models/calendar_move.dart';
@@ -88,6 +89,10 @@ int firstWeekdayForLocale(Locale locale) {
 /// which an admin picks from [people]. The calendar stays shared, so this is
 /// a filter over what every account can see anyway.
 ///
+/// Events of a followed calendar come with the rest (#4885). They are
+/// read-only: [reschedule] and [move] leave them where they are, and those
+/// of a calendar the account hid in [followed] leave every view.
+///
 /// Weeks and month rows start on [firstWeekday], which the page sets from the
 /// device locale through [show]; the span it loads and the grid it draws both
 /// come from [days], so they always agree (#2539).
@@ -105,8 +110,18 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
     this.importICalFile = CalendarService.importICal,
     this.canListPeople = _isAdmin,
     this.clock = DateTime.now,
-  }) : _anchor = CalendarDates.dateOnly(clock()),
-       _now = clock();
+    FollowedCalendarsController? followed,
+  }) : followed = followed ?? FollowedCalendarsController(),
+       _anchor = CalendarDates.dateOnly(clock()),
+       _now = clock() {
+    this.followed
+      ..onEventsChanged = _reloadEvents
+      ..addListener(notifyListeners);
+  }
+
+  /// The calendars the household follows, and which the signed-in account
+  /// hides (#4885). Their events leave every view while hidden.
+  final FollowedCalendarsController followed;
 
   final ListCalendarEventsFn listEvents;
   final SaveCalendarEventFn saveEvent;
@@ -188,6 +203,7 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
 
   /// Whether [event] passes the filter.
   bool _shows(CalendarEvent event) {
+    if (event.readOnly && followed.isHidden(event.calendarId)) return false;
     if (_mineOnly) return event.mine;
     final person = _person;
     return person == null || event.owner == person;
@@ -362,7 +378,18 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
   /// Loads the view's span and the upcoming days again.
   Future<void> refresh() async {
     _now = clock();
-    await Future.wait([_loadView(), _loadUpcoming(), _loadPeople()]);
+    await Future.wait([
+      _loadView(),
+      _loadUpcoming(),
+      _loadPeople(),
+      followed.load(),
+    ]);
+  }
+
+  /// Loads the view's span and the upcoming days again, after a followed
+  /// calendar's events changed.
+  Future<void> _reloadEvents() async {
+    await Future.wait([_loadView(), _loadUpcoming()]);
   }
 
   Future<void> _loadPeople() async {
@@ -439,14 +466,15 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
   /// last one saved, and the reload after the save. Throws what the save
   /// threw, with the event back where the Quark has it. A repeating event
   /// goes through [move] instead, which asks the Quark to move one
-  /// occurrence, the ones after it, or the series.
+  /// occurrence, the ones after it, or the series. An event of a followed
+  /// calendar stays where it is (#4885).
   Future<void> reschedule(
     CalendarEventItem item,
     DateTime start,
     DateTime end,
   ) async {
     final event = _moved[item.eventId] ?? eventById(item.eventId);
-    if (event == null) return;
+    if (event == null || event.readOnly) return;
     final draft = event.toDraft();
     final moved = draft.copyWith(
       start: _carried(draft.start, item.start, start),
@@ -485,7 +513,8 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
   /// new one, and the whole series shifts. Moving the first occurrence and
   /// the ones after it is the whole series, since a series cannot end before
   /// it starts. The save follows, then the reload. Throws what the save
-  /// threw, with the event back where the Quark has it.
+  /// threw, with the event back where the Quark has it. An event of a
+  /// followed calendar stays where it is (#4885).
   Future<void> move(
     CalendarEventItem item,
     DateTime start,
@@ -493,7 +522,7 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
     CalendarMoveScope scope,
   ) async {
     final event = _moved[item.eventId] ?? eventById(item.eventId);
-    if (event == null) return;
+    if (event == null || event.readOnly) return;
     final effective =
         scope == CalendarMoveScope.following &&
             _sameMinute(item.start, event.localStart)
@@ -725,6 +754,9 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
   @override
   void dispose() {
     _ticker?.cancel();
+    followed
+      ..removeListener(notifyListeners)
+      ..dispose();
     super.dispose();
   }
 }

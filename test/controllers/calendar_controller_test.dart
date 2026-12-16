@@ -4,11 +4,15 @@ import 'dart:typed_data';
 import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/calendar_controller.dart';
+import 'package:quark/controllers/followed_calendars_controller.dart';
 import 'package:quark/models/calendar_event.dart';
 import 'package:quark/models/calendar_move.dart';
 import 'package:quark/models/calendar_view.dart';
+import 'package:quark/models/followed_calendar.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
+
+import '../support/fake_followed_calendars.dart';
 
 /// The Calendar page's state: spans, loads, upcoming days, due reminders, and
 /// the #320 regression.
@@ -73,6 +77,7 @@ class _Server {
     listPeople: () async => ['maya', 'sam'],
     canListPeople: () => admin,
     clock: () => _now,
+    followed: noFollowedCalendars(),
   );
 }
 
@@ -215,6 +220,7 @@ void main() {
       },
       canListPeople: () => false,
       clock: () => _now,
+      followed: noFollowedCalendars(),
     );
     await c.refresh();
     final loads = server.ranges.length;
@@ -237,6 +243,7 @@ void main() {
       downloadICalFile: () async => bytes,
       canListPeople: () => false,
       clock: () => _now,
+      followed: noFollowedCalendars(),
     );
     expect(await c.downloadICal(), bytes);
   });
@@ -336,6 +343,7 @@ void main() {
       deleteEvent: server.delete,
       canListPeople: () => false,
       clock: () => _now,
+      followed: noFollowedCalendars(),
     );
 
     CalendarEventItem shown(CalendarController calendar, int id) =>
@@ -482,6 +490,7 @@ void main() {
           },
       canListPeople: () => false,
       clock: () => _now,
+      followed: noFollowedCalendars(),
     );
 
     setUp(() {
@@ -763,6 +772,101 @@ void main() {
       );
       expect(server.ranges.length, loads + 1);
       expect(server.ranges.last.$1, DateTime(2026, 9, 28));
+    });
+  });
+
+  group('followed calendars (#4885)', () {
+    CalendarEvent followed(int id, int calendarId) => CalendarEvent(
+      id: id,
+      title: 'Followed $id',
+      start: DateTime(2026, 9, 29, 9).toUtc(),
+      end: DateTime(2026, 9, 29, 10).toUtc(),
+      calendarId: calendarId,
+      readOnly: true,
+      reminderMinutes: 10,
+    );
+
+    CalendarController withFollowed(
+      _Server server, {
+      List<int> hidden = const [],
+    }) => CalendarController(
+      listEvents: server.list,
+      saveEvent: server.save,
+      canListPeople: () => false,
+      clock: () => _now,
+      followed: FollowedCalendarsController(
+        listFollowed: () async => const [
+          FollowedCalendar(id: 3, name: 'School terms'),
+          FollowedCalendar(id: 4, name: 'Swim club'),
+        ],
+        loadMySettings: () async => {'hiddenCalendars': hidden},
+        updateMySettings: (change) async => change(const {}),
+      ),
+    );
+
+    test("a hidden calendar's events leave every view", () async {
+      final server = _Server([vet, followed(20, 3), followed(21, 4)]);
+      final c = withFollowed(server, hidden: [4]);
+      await c.refresh();
+      expect(c.occurrences.map((o) => o.eventId), [20, 14]);
+
+      await c.followed.setVisible(4, true);
+      expect(c.occurrences.map((o) => o.eventId), [20, 21, 14]);
+      await c.followed.setVisible(3, false);
+      expect(c.occurrences.map((o) => o.eventId), [21, 14]);
+    });
+
+    test('their occurrences are read-only and carry no reminder', () async {
+      final c = withFollowed(_Server([followed(20, 3)]));
+      await c.refresh();
+      final item = c.occurrences.single;
+      expect(item.readOnly, isTrue);
+      expect(item.reminderMinutes, isNull);
+      expect(
+        c.followed.byId(c.eventById(20)!.calendarId)?.name,
+        'School terms',
+      );
+    });
+
+    test('a drag or a key press leaves them where they are', () async {
+      final server = _Server([followed(20, 3)]);
+      final c = withFollowed(server);
+      await c.refresh();
+      final item = c.occurrences.single;
+      await c.reschedule(
+        item,
+        item.start.add(const Duration(hours: 1)),
+        item.end.add(const Duration(hours: 1)),
+      );
+      await c.move(
+        item,
+        item.start.add(const Duration(hours: 1)),
+        item.end.add(const Duration(hours: 1)),
+        CalendarMoveScope.all,
+      );
+      expect(server.saved, isEmpty);
+      expect(c.occurrences.single.start, item.start);
+    });
+
+    test('a recolor reloads the events', () async {
+      final server = _Server([followed(20, 3)]);
+      final c = CalendarController(
+        listEvents: server.list,
+        canListPeople: () => false,
+        clock: () => _now,
+        followed: FollowedCalendarsController(
+          listFollowed: () async => const [
+            FollowedCalendar(id: 3, name: 'School terms'),
+          ],
+          loadMySettings: () async => const {},
+          updateFollowed: (id, {name, colorIndex}) async =>
+              FollowedCalendar(id: id, name: 'School terms', colorIndex: 4),
+        ),
+      );
+      await c.refresh();
+      final loads = server.ranges.length;
+      await c.followed.recolor(3, 4);
+      expect(server.ranges.length, loads + 2);
     });
   });
 }

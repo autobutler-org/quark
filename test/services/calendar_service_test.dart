@@ -349,4 +349,136 @@ void main() {
       throwsA(isA<ApiException>()),
     );
   });
+
+  group('followed calendars (#4885)', () {
+    test('an event says which calendar it is from and whether it is '
+        'read-only', () {
+      final followed = CalendarEvent.fromJson({
+        ...vet,
+        'calendarId': 3,
+        'readOnly': true,
+      });
+      expect(followed.calendarId, 3);
+      expect(followed.readOnly, isTrue);
+      final own = CalendarEvent.fromJson(vet);
+      expect(own.calendarId, 1);
+      expect(own.readOnly, isFalse);
+    });
+
+    test('lists them, with when each was read and whether it failed', () async {
+      answer(200, {
+        'calendars': [
+          {
+            'id': 3,
+            'name': 'School terms',
+            'colorIndex': 2,
+            'addedBy': 'maya',
+            'mine': true,
+            'lastFetchedAt': '2026-10-08T12:00:00Z',
+            'lastError': '',
+          },
+          {
+            'id': 4,
+            'name': 'Swim club',
+            'colorIndex': 0,
+            'lastFetchedAt': null,
+            'lastError': 'could not read that calendar',
+          },
+        ],
+      });
+      final calendars = await CalendarService.listFollowed();
+      expect(requests.single.url.path, '/api/v0/calendar/followed');
+      expect(calendars.map((c) => (c.id, c.name, c.failing)), [
+        (3, 'School terms', false),
+        (4, 'Swim club', true),
+      ]);
+      expect(
+        calendars.first.lastFetchedAt,
+        DateTime.utc(2026, 10, 8, 12).toLocal(),
+      );
+      expect(calendars.last.lastFetchedAt, isNull);
+    });
+
+    test('follows with the link and the name', () async {
+      answer(201, {'id': 3, 'name': 'School terms', 'colorIndex': 0});
+      final added = await CalendarService.follow(
+        'https://school.example/terms',
+        'School terms',
+      );
+      expect(added.id, 3);
+      final request = requests.single;
+      expect(request.method, 'POST');
+      expect(request.url.path, '/api/v0/calendar/followed');
+      expect(jsonDecode(request.body), {
+        'url': 'https://school.example/terms',
+        'name': 'School terms',
+        'colorIndex': 0,
+      });
+    });
+
+    for (final (status, text, reason) in [
+      (400, 'that address is not a calendar', FollowRefusal.notACalendar),
+      (400, 'could not read that calendar', FollowRefusal.unreachable),
+      (
+        400,
+        "the calendar's server answered HTTP 404",
+        FollowRefusal.unreachable,
+      ),
+      (400, 'that address could not be resolved', FollowRefusal.unreachable),
+      (400, 'that address is not allowed', FollowRefusal.homeNetwork),
+      (
+        400,
+        'that address is not a valid http or https url',
+        FollowRefusal.notALink,
+      ),
+      (400, 'the calendar is larger than 8 MiB', FollowRefusal.tooLarge),
+      (409, 'that calendar is already followed', FollowRefusal.alreadyFollowed),
+      (409, 'you can follow at most 20 calendars', FollowRefusal.tooMany),
+    ]) {
+      test('a follow refused with "$text" is ${reason.name}', () async {
+        answer(status, {'error': text});
+        await expectLater(
+          CalendarService.follow('https://example.com/cal', ''),
+          throwsA(
+            isA<FollowCalendarRefused>().having(
+              (e) => e.reason,
+              'reason',
+              reason,
+            ),
+          ),
+        );
+      });
+    }
+
+    test('a refusal with no words of its own is the status', () async {
+      answer(400, {'error': 'something new'});
+      await expectLater(
+        CalendarService.follow('https://example.com/cal', ''),
+        throwsA(isNot(isA<FollowCalendarRefused>())),
+      );
+    });
+
+    test(
+      'renames and recolors with PATCH, sending only what changes',
+      () async {
+        answer(200, {'id': 3, 'name': 'Terms', 'colorIndex': 2});
+        await CalendarService.updateFollowed(3, name: 'Terms');
+        expect(requests.single.method, 'PATCH');
+        expect(requests.single.url.path, '/api/v0/calendar/followed/3');
+        expect(jsonDecode(requests.single.body), {'name': 'Terms'});
+
+        requests.clear();
+        answer(200, {'id': 3, 'name': 'Terms', 'colorIndex': 4});
+        await CalendarService.updateFollowed(3, colorIndex: 4);
+        expect(jsonDecode(requests.single.body), {'colorIndex': 4});
+      },
+    );
+
+    test('stops following with DELETE', () async {
+      answer(204, null);
+      await CalendarService.unfollow(3);
+      expect(requests.single.method, 'DELETE');
+      expect(requests.single.url.path, '/api/v0/calendar/followed/3');
+    });
+  });
 }

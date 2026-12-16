@@ -527,6 +527,32 @@ void main() {
     });
   });
 
+  group('Errors.followRefused (#4885)', () {
+    test('every refusal is said without calendar jargon', () {
+      for (final reason in FollowRefusal.values) {
+        final text = Errors.followRefused(reason);
+        expect(text, endsWith('.'));
+        for (final word in const ['iCal', 'ICS', 'feed', 'subscribe']) {
+          expect(text.toLowerCase(), isNot(contains(word.toLowerCase())));
+        }
+      }
+    });
+
+    test('a refused follow reaches the page through Errors.message', () {
+      expect(
+        Errors.message(
+          const FollowCalendarRefused(400, FollowRefusal.notACalendar),
+          'follow the calendar',
+        ),
+        "That link isn't a calendar. Check you copied the whole link.",
+      );
+      expect(
+        Errors.followRefused(FollowRefusal.homeNetwork),
+        contains('inside your home network'),
+      );
+    });
+  });
+
   group('throwApiError', () {
     test('prefers the Quark\'s message when it sent one', () {
       expect(

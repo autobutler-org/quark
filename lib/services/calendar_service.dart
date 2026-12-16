@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:quark/models/calendar_event.dart';
 import 'package:quark/models/calendar_link.dart';
 import 'package:quark/models/calendar_move.dart';
+import 'package:quark/models/followed_calendar.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -14,7 +15,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// Calls `/api/v0/calendar/events`: the household calendar's events, listed by
 /// range, created, updated, moved and deleted (#1144, #3215), and
 /// `/api/v0/calendar/ical`: the subscription link other calendar apps poll, the
-/// same feed as a one-time download, and the .ics import (#1151).
+/// same feed as a one-time download, and the .ics import (#1151), and
+/// `/api/v0/calendar/followed`: the calendars the household follows from a
+/// link (#4882, #4885).
 class CalendarService with AuthenticatedService {
   static final CalendarService _instance = CalendarService._();
   CalendarService._();
@@ -210,5 +213,109 @@ class CalendarService with AuthenticatedService {
       removed: data['removed'] as int? ?? 0,
       skipped: data['skipped'] as int? ?? 0,
     );
+  }
+
+  /// The calendars the household follows, by name.
+  ///
+  /// api: GET /api/v0/calendar/followed
+  static Future<List<FollowedCalendar>> listFollowed() async {
+    final response = await instance.authenticatedGet(
+      _apiUri('/calendar/followed'),
+    );
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'load followed calendars');
+    }
+    final data = json.decode(response.body) as Map<String, dynamic>;
+    return (data['calendars'] as List<dynamic>? ?? const [])
+        .map((c) => FollowedCalendar.fromJson(c as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// Follows the calendar at [link], called [name] or, when that is empty,
+  /// by its own name. The Quark reads it once first; a refusal is a
+  /// [FollowCalendarRefused] saying why.
+  ///
+  /// api: POST /api/v0/calendar/followed
+  static Future<FollowedCalendar> follow(
+    String link,
+    String name, {
+    int colorIndex = 0,
+  }) async {
+    final response = await instance.authenticatedPost(
+      _apiUri('/calendar/followed'),
+      headers: const {'Content-Type': 'application/json'},
+      body: json.encode({'url': link, 'name': name, 'colorIndex': colorIndex}),
+    );
+    if (response.statusCode != 201) {
+      final text = serverErrorText(response.body);
+      final reason = followRefusalOf(
+        response.statusCode,
+        text is String ? text : null,
+      );
+      if (reason != null) {
+        throw FollowCalendarRefused(
+          response.statusCode,
+          reason,
+          'follow a calendar',
+        );
+      }
+      throw ApiException(response.statusCode, 'follow a calendar');
+    }
+    return FollowedCalendar.fromJson(
+      json.decode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  /// Which refusal the Quark's [status] and `error` [text] for a follow
+  /// stand for, or null for one it has no words for. The Quark's sentences
+  /// come from `internal/calendar/followed.go` and `internal/feeds/feeds.go`;
+  /// a Quark that rewords one falls back to the status alone.
+  static FollowRefusal? followRefusalOf(int status, String? text) {
+    if (status == 409) {
+      return (text ?? '').contains('at most')
+          ? FollowRefusal.tooMany
+          : FollowRefusal.alreadyFollowed;
+    }
+    if (status != 400 || text == null) return null;
+    if (text.contains('not a calendar')) return FollowRefusal.notACalendar;
+    if (text.contains('not allowed')) return FollowRefusal.homeNetwork;
+    if (text.contains('not a valid')) return FollowRefusal.notALink;
+    if (text.contains('larger than')) return FollowRefusal.tooLarge;
+    if (text.contains('could not') || text.contains('server answered')) {
+      return FollowRefusal.unreachable;
+    }
+    return null;
+  }
+
+  /// Renames followed calendar [id] to [name] or recolors it to
+  /// [colorIndex]; a null one keeps its value.
+  ///
+  /// api: PATCH /api/v0/calendar/followed/{id}
+  static Future<FollowedCalendar> updateFollowed(
+    int id, {
+    String? name,
+    int? colorIndex,
+  }) async {
+    final response = await instance.authenticatedPatch(
+      _apiUri('/calendar/followed/$id'),
+      headers: const {'Content-Type': 'application/json'},
+      body: json.encode({'name': ?name, 'colorIndex': ?colorIndex}),
+    );
+    throwUnlessOk(response, 'update a followed calendar', serverText: false);
+    return FollowedCalendar.fromJson(
+      json.decode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  /// Stops following calendar [id]; the Quark removes its events.
+  ///
+  /// api: DELETE /api/v0/calendar/followed/{id}
+  static Future<void> unfollow(int id) async {
+    final response = await instance.authenticatedDelete(
+      _apiUri('/calendar/followed/$id'),
+    );
+    if (response.statusCode != 204) {
+      throw ApiException(response.statusCode, 'stop following a calendar');
+    }
   }
 }

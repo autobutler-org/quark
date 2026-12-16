@@ -145,6 +145,10 @@ type Settings struct {
 	// Subtitles is the subtitle track and look this account's video player
 	// uses (#4710). Nil means this account never chose: subtitles off.
 	Subtitles *Subtitles `json:"subtitles,omitempty"`
+	// HiddenCalendars is the followed calendars this account hid from its
+	// calendar, by id (#4885). The events stay; the app leaves them out on
+	// every device the account signs in on. Empty shows every calendar.
+	HiddenCalendars []int64 `json:"hiddenCalendars,omitempty"`
 }
 
 // MaxLookBackDismissed caps LookBackDismissed, so the settings stay well
@@ -214,8 +218,8 @@ var PhotoDownloadFormats = []string{"original", "compatible"}
 // interval outside 0 through MaxRefreshIntervalSeconds, photo folders
 // photoutil.FolderFilter.Validate refuses, a trip home off the globe or with a
 // radius outside 0 through MaxTripRadiusKm, or trip overrides
-// validateTripOverrides refuses, or subtitle choices Subtitles.validate
-// refuses.
+// validateTripOverrides refuses, subtitle choices Subtitles.validate
+// refuses, or hidden calendars validateHiddenCalendars refuses.
 func (s Settings) Validate() error {
 	if err := s.PhotoFolders.Validate(); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
@@ -239,6 +243,9 @@ func (s Settings) Validate() error {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	if err := s.Subtitles.validate(); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	if err := validateHiddenCalendars(s.HiddenCalendars); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	if err := s.NotificationQuietHours.validate(); err != nil {

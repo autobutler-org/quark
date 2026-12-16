@@ -1,4 +1,4 @@
-// cspell:ignore rewrap
+// cspell:ignore rewrap webcal
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart'
@@ -53,6 +53,7 @@ abstract final class Errors {
     if (error is KdfParamsOutOfRange) return keyCostOutOfRange;
     if (error is MessageException) return _sentence(error.message);
     if (error is DriveNotConnected) return driveNotConnected;
+    if (error is FollowCalendarRefused) return followRefused(error.reason);
     if (error is ApiException) return _forStatus(error.statusCode, action);
     // Everything above is an answer from the Quark, which a refused
     // certificate never gets as far as. The handshake failure itself reaches
@@ -113,6 +114,24 @@ abstract final class Errors {
   /// Quark has no drive by that serial, so nothing on it can be opened.
   static const String driveNotConnected =
       "This drive isn't connected to your Quark. Plug it back in, or go back.";
+
+  /// Why the Quark would not follow a calendar's link (#4885), in the words
+  /// of someone who was only ever handed "the link".
+  static String followRefused(FollowRefusal reason) => switch (reason) {
+    FollowRefusal.notACalendar =>
+      "That link isn't a calendar. Check you copied the whole link.",
+    FollowRefusal.unreachable =>
+      "Your Quark couldn't reach that link. Check it and try again later.",
+    FollowRefusal.homeNetwork =>
+      "That link points inside your home network, which Quark doesn't "
+          'follow.',
+    FollowRefusal.notALink => "That doesn't look like a web link.",
+    FollowRefusal.tooLarge => 'That calendar is too large to follow.',
+    FollowRefusal.alreadyFollowed => 'You already follow that calendar.',
+    FollowRefusal.tooMany =>
+      'You follow as many calendars as Quark allows. Stop following one '
+          'first.',
+  };
 
   /// The fallback: what the app was doing, and that it didn't work.
   static String couldNot(String action) => "Couldn't $action.";
@@ -1321,6 +1340,43 @@ class MessageException implements Exception {
 
   @override
   String toString() => message;
+}
+
+/// Why the Quark refused to follow a calendar's link (#4885).
+enum FollowRefusal {
+  /// The link answered, but not with a calendar.
+  notACalendar,
+
+  /// The link could not be read: no answer, an error status, or a name
+  /// that does not resolve.
+  unreachable,
+
+  /// The link points at a private, loopback or link-local address.
+  homeNetwork,
+
+  /// The text is not an http, https or webcal link.
+  notALink,
+
+  /// The calendar is over the Quark's size cap.
+  tooLarge,
+
+  /// The household already follows that link.
+  alreadyFollowed,
+
+  /// The account follows as many calendars as it may.
+  tooMany,
+}
+
+/// The Quark refused to follow a calendar's link, for [reason].
+/// [Errors.message] words it through [Errors.followRefused].
+class FollowCalendarRefused extends ApiException {
+  const FollowCalendarRefused(super.statusCode, this.reason, [super.context]);
+
+  /// Why it was refused.
+  final FollowRefusal reason;
+
+  @override
+  String toString() => 'FollowCalendarRefused($statusCode, ${reason.name})';
 }
 
 /// The Quark answered with a non-success status.

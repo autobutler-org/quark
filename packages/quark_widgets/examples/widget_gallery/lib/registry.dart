@@ -8263,6 +8263,135 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'CalendarFollowForm',
+    group: 'Calendar',
+    build: (context, log) => SizedBox(
+      width: 420,
+      child: Column(
+        spacing: 24,
+        children: [
+          CalendarFollowForm(
+            onSubmit: (link, name) => log('onSubmit $link "$name"'),
+          ),
+          CalendarFollowForm(
+            isSubmitting: true,
+            onSubmit: (link, name) => log('onSubmit $link "$name"'),
+          ),
+          CalendarFollowForm(
+            error:
+                "That link isn't a calendar. Check you copied the whole link.",
+            onSubmit: (link, name) => log('onSubmit $link "$name"'),
+          ),
+        ],
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'FollowedCalendarRow',
+    group: 'Calendar',
+    build: (context, log) => SizedBox(
+      width: 420,
+      child: FollowedCalendarRow(
+        calendar: FollowedCalendarItem(
+          id: 1,
+          name: 'School terms',
+          colorIndex: 2,
+          lastUpdated: galleryNow.subtract(const Duration(hours: 2)),
+        ),
+        now: galleryNow,
+        onVisibleChanged: (visible) => log('onVisibleChanged $visible'),
+        onRename: () => log('onRename'),
+        onChangeColor: () => log('onChangeColor'),
+        onStopFollowing: () => log('onStopFollowing'),
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'FollowedCalendarList',
+    group: 'Calendar',
+    build: (context, log) => SizedBox(
+      width: 420,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 24,
+        children: [
+          FollowedCalendarList(
+            calendars: [
+              FollowedCalendarItem(
+                id: 1,
+                name: 'School terms',
+                colorIndex: 2,
+                lastUpdated: galleryNow.subtract(const Duration(hours: 2)),
+              ),
+              FollowedCalendarItem(
+                id: 2,
+                name: 'Under-11 fixtures',
+                colorIndex: 1,
+                visible: false,
+                lastUpdated: galleryNow.subtract(const Duration(minutes: 20)),
+              ),
+              FollowedCalendarItem(
+                id: 3,
+                name: 'Swim club',
+                colorIndex: 4,
+                failing: true,
+                lastUpdated: galleryNow.subtract(const Duration(days: 2)),
+              ),
+            ],
+            now: galleryNow,
+            onVisibleChanged: (id, visible) =>
+                log('onVisibleChanged $id $visible'),
+            onRename: (id) => log('onRename $id'),
+            onChangeColor: (id) => log('onChangeColor $id'),
+            onStopFollowing: (id) => log('onStopFollowing $id'),
+          ),
+          FollowedCalendarList(
+            calendars: const [],
+            now: galleryNow,
+            onVisibleChanged: (id, visible) =>
+                log('onVisibleChanged $id $visible'),
+            onRename: (id) => log('onRename $id'),
+            onChangeColor: (id) => log('onChangeColor $id'),
+            onStopFollowing: (id) => log('onStopFollowing $id'),
+          ),
+        ],
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'CalendarColorDialog',
+    group: 'Calendar',
+    build: (context, log) => CalendarColorDialog(
+      name: 'School terms',
+      value: 2,
+      onSelected: (index) => log('CalendarColorDialog.onSelected $index'),
+      onCancel: () => log('CalendarColorDialog.onCancel'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'CalendarFollowedEventView',
+    group: 'Calendar',
+    build: (context, log) => SizedBox(
+      width: 420,
+      child: CalendarFollowedEventView(
+        event: CalendarEventItem(
+          eventId: 90,
+          title: 'Half term',
+          start: galleryToday,
+          end: galleryToday.add(const Duration(days: 1)),
+          allDay: true,
+          colorIndex: 2,
+          location: 'No school',
+          readOnly: true,
+        ),
+        calendarName: 'School terms',
+        notes: 'School closes at 1 PM on the Friday before.',
+        onCopy: () => log('onCopy'),
+        onClose: () => log('onClose'),
+      ),
+    ),
+  ),
+  GalleryEntry(
     name: 'CalendarMoveSeriesDialog',
     group: 'Calendar',
     build: (context, log) => CalendarMoveSeriesDialog(
