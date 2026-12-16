@@ -743,6 +743,61 @@ func (q *Queries) UpdateCalendarEvent(ctx context.Context, arg UpdateCalendarEve
 	return i, err
 }
 
+const updateCalendarEventFromICal = `-- name: UpdateCalendarEventFromICal :exec
+UPDATE calendar_events
+SET
+    title = $1,
+    notes = $2,
+    location = $3,
+    starts_at = $4,
+    ends_at = $5,
+    all_day = $6,
+    time_zone = $7,
+    repeat = $8,
+    repeat_until = $9,
+    excluded_starts = $10,
+    external_uid = $11,
+    updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
+WHERE
+    id = $12
+`
+
+type UpdateCalendarEventFromICalParams struct {
+	Title          string
+	Notes          string
+	Location       string
+	StartsAt       string
+	EndsAt         string
+	AllDay         int64
+	TimeZone       string
+	Repeat         string
+	RepeatUntil    sql.NullString
+	ExcludedStarts sql.NullString
+	ExternalUid    string
+	ID             int64
+}
+
+// A second import of an event writes the file's copy over what the file
+// carries, and names the event by its id (#4878). The reminder and color are
+// Quark's own and stay as they were.
+func (q *Queries) UpdateCalendarEventFromICal(ctx context.Context, arg UpdateCalendarEventFromICalParams) error {
+	_, err := q.db.ExecContext(ctx, updateCalendarEventFromICal,
+		arg.Title,
+		arg.Notes,
+		arg.Location,
+		arg.StartsAt,
+		arg.EndsAt,
+		arg.AllDay,
+		arg.TimeZone,
+		arg.Repeat,
+		arg.RepeatUntil,
+		arg.ExcludedStarts,
+		arg.ExternalUid,
+		arg.ID,
+	)
+	return err
+}
+
 const updateFollowedCalendar = `-- name: UpdateFollowedCalendar :one
 UPDATE calendars
 SET

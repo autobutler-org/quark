@@ -1212,6 +1212,10 @@ type Querier interface {
 	UnmarkPhotoVisibility(ctx context.Context, arg UnmarkPhotoVisibilityParams) error
 	UnsaveChatMessage(ctx context.Context, arg UnsaveChatMessageParams) (int64, error)
 	UpdateCalendarEvent(ctx context.Context, arg UpdateCalendarEventParams) (CalendarEvent, error)
+	// A second import of an event writes the file's copy over what the file
+	// carries, and names the event by its id (#4878). The reminder and color are
+	// Quark's own and stay as they were.
+	UpdateCalendarEventFromICal(ctx context.Context, arg UpdateCalendarEventFromICalParams) error
 	// UpdateChatChannel sets a channel's name, topic and slow mode, which is the
 	// seconds each member waits between two posts, 0 for off (#4434).
 	UpdateChatChannel(ctx context.Context, arg UpdateChatChannelParams) (ChatChannel, error)

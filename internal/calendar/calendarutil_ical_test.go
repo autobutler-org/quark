@@ -114,8 +114,8 @@ func TestICalRoundTrip(t *testing.T) {
 		t.Errorf("imported occurrences = %v, want %v", got, want)
 	}
 
-	if got := importICal(t, target, text); got != (calendar.ImportICalResult{Skipped: 3}) {
-		t.Errorf("second import = %+v, want every event skipped", got)
+	if got := importICal(t, target, text); got != (calendar.ImportICalResult{Unchanged: 3}) {
+		t.Errorf("second import = %+v, want every event already there", got)
 	}
 }
 
@@ -238,5 +238,180 @@ func TestImportICalRejectsOtherText(t *testing.T) {
 	})
 	if !errors.Is(err, calendar.ErrInvalidICal) {
 		t.Errorf("err = %v, want ErrInvalidICal", err)
+	}
+}
+
+// storedEvents is every row of the default calendar.
+func storedEvents(t *testing.T, q db.Querier) []db.CalendarEvent {
+	t.Helper()
+	ctx := context.Background()
+	cal, err := q.GetDefaultCalendar(ctx)
+	if err != nil {
+		t.Fatalf("GetDefaultCalendar: %v", err)
+	}
+	rows, err := q.ListCalendarEvents(ctx, cal.ID)
+	if err != nil {
+		t.Fatalf("ListCalendarEvents: %v", err)
+	}
+	events := make([]db.CalendarEvent, len(rows))
+	for i, row := range rows {
+		events[i] = row.CalendarEvent
+	}
+	return events
+}
+
+func exportICal(t *testing.T, q db.Querier) string {
+	t.Helper()
+	var out bytes.Buffer
+	if _, err := calendar.ExportICal(context.Background(), calendar.ExportICalParams{Queries: q, Writer: &out}); err != nil {
+		t.Fatalf("ExportICal: %v", err)
+	}
+	return out.String()
+}
+
+func TestImportTwiceUnchangedAddsNothing(t *testing.T) {
+	database := dbtest.NewDB(t)
+	importICal(t, database, googleExport)
+	before := storedEvents(t, database.Queries)
+	if got := importICal(t, database, googleExport); got != (calendar.ImportICalResult{Unchanged: 4, Skipped: 3}) {
+		t.Errorf("second import = %+v, want the four events already there and the same three skipped", got)
+	}
+	if after := storedEvents(t, database.Queries); !reflect.DeepEqual(after, before) {
+		t.Errorf("second import changed the calendar:\n%+v\nwant\n%+v", after, before)
+	}
+}
+
+func TestImportUpdatesByUID(t *testing.T) {
+	database := dbtest.NewDB(t)
+	importICal(t, database, googleExport)
+	// Quark's own settings on an imported event survive the file's update.
+	piano := byTitle(t, database.Queries)["Piano"]
+	reminder := 15
+	if _, err := calendar.UpdateEvent(context.Background(), calendar.UpdateEventParams{
+		Queries: database.Queries, ID: piano.ID,
+		Input: calendar.EventInput{
+			Title: "Piano lesson", Notes: piano.Notes, Location: piano.Location, Start: piano.Start, End: piano.End,
+			TimeZone: piano.TimeZone, Repeat: piano.Repeat, RepeatUntil: piano.RepeatUntil,
+			ExcludedStarts: piano.ExcludedStarts, ReminderMinutes: &reminder, ColorIndex: 3,
+		},
+	}); err != nil {
+		t.Fatalf("UpdateEvent: %v", err)
+	}
+
+	// The lesson runs half an hour longer and the moved occurrence moves
+	// a day further.
+	changed := strings.NewReplacer(
+		"DTEND;TZID=America/New_York:20261006T193000", "DTEND;TZID=America/New_York:20261006T200000",
+		"DTSTART;TZID=America/New_York:20261014T190000", "DTSTART;TZID=America/New_York:20261015T190000",
+		"DTEND;TZID=America/New_York:20261014T200000", "DTEND;TZID=America/New_York:20261015T200000",
+	).Replace(googleExport)
+	if got := importICal(t, database, changed); got != (calendar.ImportICalResult{Updated: 2, Unchanged: 2, Skipped: 3}) {
+		t.Fatalf("import of the changed file = %+v, want the series and its moved occurrence updated", got)
+	}
+	if n := len(storedEvents(t, database.Queries)); n != 4 {
+		t.Errorf("%d events stored, want the same 4", n)
+	}
+	events := byTitle(t, database.Queries)
+	got, ok := events["Piano"]
+	if !ok || got.ID != piano.ID || !got.End.Equal(at("2026-10-07T00:00:00Z")) {
+		t.Errorf("piano = %+v, want event %d renamed back and ending at 8 PM", got, piano.ID)
+	}
+	if got.ReminderMinutes == nil || *got.ReminderMinutes != 15 || got.ColorIndex != 3 {
+		t.Errorf("piano reminder %v color %d, want the 15 minutes and color 3 set in Quark", got.ReminderMinutes, got.ColorIndex)
+	}
+	if moved := events["Piano (moved)"]; !moved.Start.Equal(at("2026-10-15T23:00:00Z")) {
+		t.Errorf("moved = %+v, want it on Thursday", moved)
+	}
+	if again := importICal(t, database, changed); again != (calendar.ImportICalResult{Unchanged: 4, Skipped: 3}) {
+		t.Errorf("third import = %+v, want everything already there", again)
+	}
+
+	// The whole series moves half an hour later, its moved occurrence's
+	// RECURRENCE-ID with it: the old occurrence goes, the new one comes.
+	shifted := strings.NewReplacer(
+		"DTSTART;TZID=America/New_York:20261006T183000", "DTSTART;TZID=America/New_York:20261006T190000",
+		"RECURRENCE-ID;TZID=America/New_York:20261013T183000", "RECURRENCE-ID;TZID=America/New_York:20261013T190000",
+	).Replace(changed)
+	if got := importICal(t, database, shifted); got != (calendar.ImportICalResult{Imported: 1, Updated: 1, Removed: 1, Unchanged: 2, Skipped: 3}) {
+		t.Fatalf("import of the shifted series = %+v, want the series updated and its occurrence replaced", got)
+	}
+	if n := len(storedEvents(t, database.Queries)); n != 4 {
+		t.Errorf("%d events stored, want the same 4", n)
+	}
+	if got := byTitle(t, database.Queries)["Piano"]; !reflect.DeepEqual(got.ExcludedStarts, []time.Time{at("2026-10-13T23:00:00Z")}) {
+		t.Errorf("piano skips %v, want the moved occurrence's new start", got.ExcludedStarts)
+	}
+
+	cancelled := strings.Replace(shifted, "STATUS:CONFIRMED", "STATUS:CANCELLED", 1)
+	if got := importICal(t, database, cancelled); got != (calendar.ImportICalResult{Removed: 1, Unchanged: 3, Skipped: 3}) {
+		t.Fatalf("import with the series cancelled = %+v, want it removed and its moved occurrence kept", got)
+	}
+	if _, ok := byTitle(t, database.Queries)["Piano"]; ok {
+		t.Error("the cancelled series is still on the calendar")
+	}
+}
+
+func TestImportAdoptsAnEventImportedBeforeUIDs(t *testing.T) {
+	database := dbtest.NewDB(t)
+	// How an import before #4878 left the event: no UID.
+	old := create(t, database.Queries, calendar.EventInput{
+		Title: "Dentist", Start: at("2026-10-12T15:00:00Z"), End: at("2026-10-12T16:00:00Z"),
+	})
+	file := "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:a@example.com\r\n" +
+		"DTSTART:20261012T150000Z\r\nDTEND:20261012T160000Z\r\nSUMMARY:Dentist\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+	if got := importICal(t, database, file); got != (calendar.ImportICalResult{Unchanged: 1}) {
+		t.Fatalf("first import after the change = %+v, want the event already there", got)
+	}
+	if text := exportICal(t, database.Queries); !strings.Contains(text, "\r\nUID:a@example.com\r\n") {
+		t.Errorf("export does not carry the UID the event took:\n%s", text)
+	}
+
+	moved := strings.ReplaceAll(strings.ReplaceAll(file, "T150000Z", "T170000Z"), "T160000Z", "T180000Z")
+	if got := importICal(t, database, moved); got != (calendar.ImportICalResult{Updated: 1}) {
+		t.Fatalf("import with the time changed = %+v, want one updated", got)
+	}
+	events := storedEvents(t, database.Queries)
+	if len(events) != 1 || events[0].ID != old.ID || events[0].StartsAt != "2026-10-12T17:00:00Z" {
+		t.Errorf("stored %+v, want event %d alone, moved to 17:00", events, old.ID)
+	}
+}
+
+func TestImportExportKeepsUIDsAndOccurrences(t *testing.T) {
+	database := dbtest.NewDB(t)
+	importICal(t, database, googleExport)
+	text := exportICal(t, database.Queries)
+	for _, want := range []string{
+		"\r\nUID:piano@google.com\r\nRECURRENCE-ID;TZID=America/New_York:20261013T183000\r\n",
+		"\r\nUID:floating@google.com\r\n",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("export lacks %q:\n%s", want, text)
+		}
+	}
+	// The moved occurrence replaces its start rather than the series
+	// skipping it.
+	if strings.Contains(text, "EXDATE") {
+		t.Errorf("export skips the moved occurrence's start:\n%s", text)
+	}
+	if got := importICal(t, database, text); got != (calendar.ImportICalResult{Unchanged: 4}) {
+		t.Errorf("import of the export = %+v, want every event already there", got)
+	}
+	if got := importICal(t, dbtest.NewDB(t), text); got != (calendar.ImportICalResult{Imported: 4}) {
+		t.Errorf("import of the export elsewhere = %+v, want 4 imported", got)
+	}
+}
+
+func TestImportKeepsTheHighestSequence(t *testing.T) {
+	database := dbtest.NewDB(t)
+	event := func(sequence, title string) string {
+		return "BEGIN:VEVENT\r\nUID:a@example.com\r\nSEQUENCE:" + sequence +
+			"\r\nDTSTART:20261012T150000Z\r\nDTEND:20261012T160000Z\r\nSUMMARY:" + title + "\r\nEND:VEVENT\r\n"
+	}
+	file := "BEGIN:VCALENDAR\r\n" + event("2", "Newest") + event("1", "Older") + "END:VCALENDAR\r\n"
+	if got := importICal(t, database, file); got != (calendar.ImportICalResult{Imported: 1}) {
+		t.Fatalf("import = %+v, want the event once", got)
+	}
+	if events := storedEvents(t, database.Queries); len(events) != 1 || events[0].Title != "Newest" {
+		t.Errorf("stored %+v, want the SEQUENCE 2 copy", events)
 	}
 }

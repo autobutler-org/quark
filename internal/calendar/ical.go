@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/autobutler-org/quark/internal/db"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -31,12 +32,15 @@ type icalProperty struct {
 	value  string
 }
 
-// icalEvent is one VEVENT read as an event. ok is false for one skipped.
+// icalEvent is one VEVENT read as an event. ok is false for one skipped;
+// cancelled says the file marks it STATUS:CANCELLED.
 type icalEvent struct {
 	uid          string
 	recurrenceID *time.Time
+	sequence     int
 	input        EventInput
 	ok           bool
+	cancelled    bool
 }
 
 // icalText escapes a TEXT value (RFC 5545 §3.3.11).
@@ -54,12 +58,44 @@ func writeICal(out io.Writer, name string, rows []db.ListCalendarEventsRow) erro
 	} {
 		writeICalLine(w, line)
 	}
-	for _, row := range rows {
+	events := make([]Event, len(rows))
+	masters := map[string]Event{}
+	for i, row := range rows {
 		event, err := fromRow(row.CalendarEvent, row.OwnerName)
 		if err != nil {
 			return err
 		}
-		for _, line := range eventICalLines(event) {
+		events[i] = event
+		if event.ICalUID != "" && event.ICalRecurrenceID == nil {
+			masters[event.ICalUID] = event
+		}
+	}
+	// A changed occurrence goes back out under its series' UID with its
+	// RECURRENCE-ID, and the series lists its start as replaced rather than
+	// skipped. One whose series is gone has no series to replace a start of.
+	overridden := map[string][]time.Time{}
+	for _, event := range events {
+		if _, ok := masters[event.ICalUID]; ok && event.ICalRecurrenceID != nil {
+			overridden[event.ICalUID] = append(overridden[event.ICalUID], *event.ICalRecurrenceID)
+		}
+	}
+	for _, event := range events {
+		var lines []string
+		master, ok := masters[event.ICalUID]
+		switch {
+		case event.ICalRecurrenceID == nil:
+			event.ExcludedStarts = slices.DeleteFunc(event.ExcludedStarts, func(start time.Time) bool {
+				return slices.ContainsFunc(overridden[event.ICalUID], start.Equal)
+			})
+			lines = eventICalLines(event)
+		case ok:
+			lines = eventICalLines(event)
+			lines = slices.Insert(lines, 2, icalTime("RECURRENCE-ID", master, *event.ICalRecurrenceID))
+		default:
+			event.ICalUID = ""
+			lines = eventICalLines(event)
+		}
+		for _, line := range lines {
 			writeICalLine(w, line)
 		}
 	}
@@ -83,11 +119,17 @@ func writeICalLine(w *bufio.Writer, line string) {
 	_, _ = w.WriteString(line + "\r\n")
 }
 
-// eventICalLines is e as a VEVENT.
+// eventICalLines is e as a VEVENT, under the UID it was imported with or,
+// made in Quark, one of Quark's. The UID is the second line. An imported UID
+// is written as read: it came off a content line, so it holds no line break.
 func eventICalLines(e Event) []string {
+	uid := fmt.Sprintf("quark-event-%d@quark", e.ID)
+	if e.ICalUID != "" {
+		uid = e.ICalUID
+	}
 	lines := []string{
 		"BEGIN:VEVENT",
-		fmt.Sprintf("UID:quark-event-%d@quark", e.ID),
+		"UID:" + uid,
 		"DTSTAMP:" + e.UpdatedAt.UTC().Format(icalUTC),
 		"CREATED:" + e.CreatedAt.UTC().Format(icalUTC),
 		"LAST-MODIFIED:" + e.UpdatedAt.UTC().Format(icalUTC),
@@ -213,12 +255,28 @@ func parseICalCalendar(r io.Reader) (icalCalendar, error) {
 	if !isIANAZone(calendarZone) {
 		calendarZone = ""
 	}
-	events := make([]icalEvent, len(raws))
+	// A file can carry an event more than once, revised: the highest
+	// SEQUENCE is the current copy, and of equals the later one.
+	events := make([]icalEvent, 0, len(raws))
+	at := map[string]int{}
+	for _, raw := range raws {
+		event := toICalEvent(raw, calendarZone)
+		key, ok := event.key()
+		if i, seen := at[key]; ok && seen {
+			if event.sequence >= events[i].sequence {
+				events[i] = event
+			}
+			continue
+		}
+		if ok {
+			at[key] = len(events)
+		}
+		events = append(events, event)
+	}
 	masters := map[string]int{}
-	for i, raw := range raws {
-		events[i] = toICalEvent(raw, calendarZone)
-		if events[i].recurrenceID == nil && events[i].uid != "" {
-			masters[events[i].uid] = i
+	for i, e := range events {
+		if e.recurrenceID == nil && e.uid != "" {
+			masters[e.uid] = i
 		}
 	}
 	// A modified occurrence replaces its start in the series.
@@ -229,6 +287,31 @@ func parseICalCalendar(r io.Reader) (icalCalendar, error) {
 	}
 	parsed.events = events
 	return parsed, nil
+}
+
+// key is e's identity on its calendar, stored as external_uid in the form a
+// followed calendar's refresh uses (externalUID): its UID, plus the
+// occurrence it replaces for a changed occurrence. False when it has no UID.
+func (e icalEvent) key() (string, bool) {
+	if strings.TrimSpace(e.uid) == "" {
+		return "", false
+	}
+	return externalUID(e, EventInput{}), true
+}
+
+// splitExternalUID reads a stored external_uid back as the event's UID and,
+// for a changed occurrence, the occurrence it replaces. A hashed key, made
+// for an event with no UID or one too long to keep, is no UID.
+func splitExternalUID(key string) (string, *time.Time) {
+	if key == "" || strings.HasPrefix(key, "hash:") {
+		return "", nil
+	}
+	if i := strings.LastIndexByte(key, '|'); i > 0 {
+		if t, err := time.Parse(storedTimeLayout, key[i+1:]); err == nil {
+			return key[:i], &t
+		}
+	}
+	return key, nil
 }
 
 // parseContentLine splits NAME;PARAM=VALUE...:VALUE, where a parameter value
@@ -278,9 +361,13 @@ func toICalEvent(props map[string][]icalProperty, calendarZone string) icalEvent
 			event.recurrenceID = &t
 		}
 	}
-	dtstart, hasStart := first("DTSTART")
+	if p, ok := first("SEQUENCE"); ok {
+		event.sequence, _ = strconv.Atoi(strings.TrimSpace(p.value))
+	}
 	status, _ := first("STATUS")
-	if !hasStart || strings.EqualFold(status.value, "CANCELLED") {
+	event.cancelled = strings.EqualFold(strings.TrimSpace(status.value), "CANCELLED")
+	dtstart, hasStart := first("DTSTART")
+	if !hasStart || event.cancelled {
 		return event
 	}
 	start, allDay, err := parseICalTime(dtstart, fallback)
@@ -467,8 +554,34 @@ func truncateRunes(s string, limit int) string {
 	return s
 }
 
-// storeICalEvents stores the parsed events on the default calendar, skipping
-// the ones parseICal or validate refused and any matching an existing event.
+// icalContent is what an import writes of an event, compared to tell an
+// update from an event already as the file has it.
+type icalContent struct {
+	title, notes, location, startsAt, endsAt, timeZone, repeat string
+	allDay                                                     int64
+	repeatUntil, excludedStarts                                sql.NullString
+}
+
+// icalStored is an event already on the calendar, as an import sees it.
+type icalStored struct {
+	id      int64
+	key     string
+	content icalContent
+}
+
+// legacyKey is how an event without a UID is matched: its title, start, end
+// and all-day flag.
+type legacyKey struct {
+	title, start, end string
+	allDay            int64
+}
+
+// storeICalEvents stores the parsed events on the default calendar. An event
+// whose key is on the calendar is updated or, cancelled, deleted; one with no
+// key match that matches an event without a UID by legacyKey is that event;
+// the rest are added. The ones parseICal or validate refused are skipped. A
+// stored changed occurrence of a series in the file that the file does not
+// carry is deleted.
 func storeICalEvents(ctx context.Context, q db.Querier, events []icalEvent, createdBy int64) (ImportICalResult, error) {
 	var result ImportICalResult
 	calendar, err := q.GetDefaultCalendar(ctx)
@@ -479,34 +592,113 @@ func storeICalEvents(ctx context.Context, q db.Querier, events []icalEvent, crea
 	if err != nil {
 		return result, err
 	}
-	type key struct {
-		title, start, end string
-		allDay            int64
+	byKey := map[string]icalStored{}
+	byLegacy := map[legacyKey]icalStored{}
+	remember := func(stored icalStored) {
+		if stored.key != "" {
+			byKey[stored.key] = stored
+			return
+		}
+		c := stored.content
+		byLegacy[legacyKey{c.title, c.startsAt, c.endsAt, c.allDay}] = stored
 	}
-	existing := make(map[key]bool, len(rows))
 	for _, row := range rows {
-		existing[key{row.CalendarEvent.Title, row.CalendarEvent.StartsAt, row.CalendarEvent.EndsAt, row.CalendarEvent.AllDay}] = true
+		e := row.CalendarEvent
+		remember(icalStored{
+			id:  e.ID,
+			key: e.ExternalUid,
+			content: icalContent{
+				title: e.Title, notes: e.Notes, location: e.Location, startsAt: e.StartsAt, endsAt: e.EndsAt,
+				timeZone: e.TimeZone, repeat: e.Repeat, allDay: e.AllDay, repeatUntil: e.RepeatUntil,
+				excludedStarts: e.ExcludedStarts,
+			},
+		})
 	}
+
+	inFile := map[string]bool{}
+	series := map[string]bool{}
 	for _, event := range events {
+		key, hasKey := event.key()
+		if hasKey {
+			inFile[key] = true
+			uid := strings.TrimSpace(event.uid)
+			series[uid] = series[uid] || event.recurrenceID == nil
+		}
+		stored, found := byKey[key]
+		found = found && hasKey
+		if event.cancelled && found {
+			if _, err := q.DeleteCalendarEvent(ctx, stored.id); err != nil {
+				return result, err
+			}
+			delete(byKey, key)
+			result.Removed++
+			continue
+		}
 		input, err := validate(event.input)
 		if !event.ok || err != nil {
 			result.Skipped++
 			continue
 		}
 		insert := createParams(calendar.ID, input)
-		if existing[key{insert.Title, insert.StartsAt, insert.EndsAt, insert.AllDay}] {
-			result.Skipped++
+		insert.ExternalUid = key
+		content := icalContent{
+			title: insert.Title, notes: insert.Notes, location: insert.Location, startsAt: insert.StartsAt,
+			endsAt: insert.EndsAt, timeZone: insert.TimeZone, repeat: insert.Repeat, allDay: insert.AllDay,
+			repeatUntil: insert.RepeatUntil, excludedStarts: insert.ExcludedStarts,
+		}
+		legacy := legacyKey{insert.Title, insert.StartsAt, insert.EndsAt, insert.AllDay}
+		if !found {
+			stored, found = byLegacy[legacy]
+			if found && hasKey {
+				delete(byLegacy, legacy)
+			}
+		}
+
+		switch {
+		case !found:
+			if createdBy != 0 {
+				insert.CreatedBy = sql.NullInt64{Int64: createdBy, Valid: true}
+			}
+			created, err := q.CreateCalendarEvent(ctx, insert)
+			if err != nil {
+				return result, err
+			}
+			stored.id = created.ID
+			result.Imported++
+		case stored.key == key && stored.content == content:
+			result.Unchanged++
 			continue
-		}
-		if createdBy != 0 {
-			insert.CreatedBy = sql.NullInt64{Int64: createdBy, Valid: true}
-		}
-		if _, err := q.CreateCalendarEvent(ctx, insert); err != nil {
-			return result, err
+		default:
+			if err := q.UpdateCalendarEventFromICal(ctx, db.UpdateCalendarEventFromICalParams{
+				ID: stored.id, Title: insert.Title, Notes: insert.Notes, Location: insert.Location,
+				StartsAt: insert.StartsAt, EndsAt: insert.EndsAt, AllDay: insert.AllDay, TimeZone: insert.TimeZone,
+				Repeat: insert.Repeat, RepeatUntil: insert.RepeatUntil, ExcludedStarts: insert.ExcludedStarts,
+				ExternalUid: key,
+			}); err != nil {
+				return result, err
+			}
+			// Taking a UID alone leaves the event as it was.
+			if stored.content == content {
+				result.Unchanged++
+			} else {
+				result.Updated++
+			}
 		}
 		// A file that repeats an event stores it once too.
-		existing[key{insert.Title, insert.StartsAt, insert.EndsAt, insert.AllDay}] = true
-		result.Imported++
+		remember(icalStored{id: stored.id, key: key, content: content})
+	}
+	// A file that carries a series carries all its changed occurrences: one
+	// stored that the file no longer has, say because the series moved and
+	// its RECURRENCE-IDs with it, is gone.
+	for key, stored := range byKey {
+		uid, recurrenceID := splitExternalUID(key)
+		if recurrenceID == nil || !series[uid] || inFile[key] {
+			continue
+		}
+		if _, err := q.DeleteCalendarEvent(ctx, stored.id); err != nil {
+			return result, err
+		}
+		result.Removed++
 	}
 	return result, nil
 }
