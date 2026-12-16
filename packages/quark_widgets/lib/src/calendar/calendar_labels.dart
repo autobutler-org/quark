@@ -160,8 +160,9 @@ abstract final class CalendarLabels {
   };
 
   /// When a reminder fires, relative to its event: "15 min before",
-  /// "1 hour before", "At start". An all-day event counts back from its
-  /// midnight, so it reads as a day and a clock time: "Day before, 9 AM".
+  /// "1 hour before", "1 day before", "1 week before", "At start". An all-day
+  /// event counts back from its midnight, so it reads as a day and a clock
+  /// time: "Day before, 9 AM".
   static String reminder(
     int minutes, {
     bool allDay = false,
@@ -181,15 +182,26 @@ abstract final class CalendarLabels {
       };
     }
     if (minutes == 0) return 'At start';
+    return '${reminderChoice(minutes)} before';
+  }
+
+  /// A timed reminder as a chip reads it, without "before": "At start",
+  /// "15 min", "1 hour", "1 day", "1 week", "2 days".
+  static String reminderChoice(int minutes) {
+    if (minutes == 0) return 'At start';
+    if (minutes % (7 * 24 * 60) == 0) {
+      final weeks = minutes ~/ (7 * 24 * 60);
+      return weeks == 1 ? '1 week' : '$weeks weeks';
+    }
     if (minutes % (24 * 60) == 0) {
       final days = minutes ~/ (24 * 60);
-      return days == 1 ? '1 day before' : '$days days before';
+      return days == 1 ? '1 day' : '$days days';
     }
     if (minutes % 60 == 0) {
       final hours = minutes ~/ 60;
-      return hours == 1 ? '1 hour before' : '$hours hours before';
+      return hours == 1 ? '1 hour' : '$hours hours';
     }
-    return '$minutes min before';
+    return '$minutes min';
   }
 
   /// How long until an event starts, for a due reminder: "Starts in 20 min",
