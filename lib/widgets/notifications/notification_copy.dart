@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/models/app_notification.dart';
+import 'package:quark_widgets/quark_widgets.dart';
 
 /// The words for each [NotificationType], in the one place the notification
 /// list and the Settings switches both read them. The Quark sends a type and
@@ -12,6 +13,7 @@ extension NotificationTypeCopy on NotificationType {
     NotificationType.cameraCard => 'Camera card connected',
     NotificationType.backupCheckFailed => 'A backup failed its check',
     NotificationType.feedNewEntries => 'New feed articles',
+    NotificationType.calendarReminder => 'Calendar reminder',
   };
 
   /// The name of the type's switch in Settings.
@@ -21,6 +23,7 @@ extension NotificationTypeCopy on NotificationType {
     NotificationType.cameraCard => 'Camera card connected',
     NotificationType.backupCheckFailed => 'Backup failed its check',
     NotificationType.feedNewEntries => 'New feed articles',
+    NotificationType.calendarReminder => 'Calendar reminders',
   };
 
   /// What the type's switch in Settings turns on.
@@ -35,21 +38,33 @@ extension NotificationTypeCopy on NotificationType {
       'Tell me when the Quark finds a damaged backup.',
     NotificationType.feedNewEntries =>
       'Notify me when opted-in feeds have new articles.',
+    NotificationType.calendarReminder =>
+      'Remind me of my calendar events when their reminders are due.',
   };
 }
 
 /// The words for one [AppNotification] in the notification list.
 extension AppNotificationCopy on AppNotification {
-  /// The headline shown in the notification list.
-  String get headline => type == NotificationType.feedNewEntries && digest
-      ? 'Feed digest'
-      : type.title;
+  /// The headline shown in the notification list, written for [now]: a
+  /// calendar reminder reads "Dentist · starts in 15 min" or
+  /// "Ada's recital · today".
+  String headline(DateTime now) {
+    final startsAt = this.startsAt;
+    return switch (type) {
+      NotificationType.feedNewEntries when digest => 'Feed digest',
+      NotificationType.calendarReminder when startsAt != null =>
+        '${eventTitle.trim().isEmpty ? type.title : eventTitle.trim()} · '
+            '${calendarReminderLabel(startsAt: startsAt, allDay: allDay, now: now)}',
+      _ => type.title,
+    };
+  }
 
   /// The sentence under the headline, with dates as [localizations] writes
   /// them.
   String body(MaterialLocalizations localizations) {
     final lastBackupAt = this.lastBackupAt;
     final checkedAt = this.checkedAt;
+    final startsAt = this.startsAt;
     return switch (type) {
       NotificationType.backupDue =>
         'This Quark has never been backed up. Open Storage to start a backup.',
@@ -74,8 +89,37 @@ extension AppNotificationCopy on AppNotification {
         feedCount: feedCount,
         feedName: feedName,
       ),
+      NotificationType.calendarReminder when startsAt != null && allDay =>
+        'All day, ${localizations.formatMediumDate(startsAt)}',
+      NotificationType.calendarReminder when startsAt != null =>
+        '${localizations.formatMediumDate(startsAt)} at '
+            '${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(startsAt))}',
+      NotificationType.calendarReminder => 'Open the calendar to see it.',
     };
   }
+}
+
+/// How soon a due calendar reminder's event is, as the Calendar page's
+/// reminder bar says it ([CalendarReminders.dueLabel]) but mid-sentence:
+/// "starts in 15 min", "today", "tomorrow", or the date.
+String calendarReminderLabel({
+  required DateTime startsAt,
+  required bool allDay,
+  required DateTime now,
+}) {
+  final label = CalendarReminders.dueLabel(
+    CalendarEventItem(
+      eventId: 0,
+      title: '',
+      start: startsAt,
+      end: startsAt,
+      allDay: allDay,
+    ),
+    now,
+  );
+  // A date ("Tue, Mar 10") keeps its capital; the rest are phrases.
+  final isDate = allDay && !const {'Today', 'Tomorrow'}.contains(label);
+  return isDate ? label : '${label[0].toLowerCase()}${label.substring(1)}';
 }
 
 /// "12 new articles in 4 feeds", "3 new articles in Tech Blog": summary copy

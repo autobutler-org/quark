@@ -103,6 +103,80 @@ func ListReminders(ctx context.Context, params ListRemindersParams) ([]Reminder,
 	return reminders, nil
 }
 
+// DueRemindersParams asks which reminders UserID has due at Now.
+type DueRemindersParams struct {
+	Queries db.Querier
+	// UserID is the account asking. It gets the reminders of events it
+	// added and of events with no owner.
+	UserID int64
+	// HiddenCalendars are the followed calendars the account hid (#4885),
+	// whose reminders it does not get, as the Calendar page does not show
+	// their events.
+	HiddenCalendars []int64
+	Now             time.Time
+}
+
+// DueRemindersResult is an account's due reminders and when that changes.
+type DueRemindersResult struct {
+	// Reminders are due at Now, by when they fell due.
+	Reminders []Reminder
+	// ChangesAt is the next time the list is different: a reminder falls
+	// due or a due one stops being due. With neither within a day it is a
+	// day after Now, so a caller that waits for it still looks again.
+	ChangesAt time.Time
+}
+
+// dueLookahead is how far ahead DueReminders looks for the next reminder to
+// fall due, and so the longest ChangesAt is after Now.
+const dueLookahead = 24 * time.Hour
+
+// DueReminders lists the reminders due at Now for UserID, by the app's rule
+// (CalendarReminders.isDue in packages/quark_widgets): a reminder is due from
+// its time until a timed occurrence starts, or until an all-day one's last
+// date ends, so the bell and the Calendar page agree.
+func DueReminders(ctx context.Context, params DueRemindersParams) (DueRemindersResult, error) {
+	// The earliest a reminder still due can have fallen: a week before an
+	// all-day occurrence of the longest length, and a day of slack for an
+	// all-day date read in its own zone.
+	furthestBack := MaxReminderMinutes*time.Minute + longestOccurrence + 24*time.Hour
+	all, err := ListReminders(ctx, ListRemindersParams{
+		Queries: params.Queries,
+		From:    params.Now.Add(-furthestBack),
+		To:      params.Now.Add(dueLookahead),
+	})
+	if err != nil {
+		return DueRemindersResult{}, err
+	}
+	result := DueRemindersResult{Reminders: []Reminder{}, ChangesAt: params.Now.Add(dueLookahead)}
+	for _, r := range all {
+		if (r.Event.OwnerID != params.UserID && r.Event.OwnerID != 0) ||
+			(r.Event.ReadOnly && slices.Contains(params.HiddenCalendars, r.Event.CalendarID)) {
+			continue
+		}
+		at := *r.Occurrence.ReminderAt
+		if at.After(params.Now) {
+			result.ChangesAt = earliest(result.ChangesAt, at)
+			continue
+		}
+		until := r.Occurrence.Start
+		if r.Event.AllDay {
+			until = r.Occurrence.End
+		}
+		if until.After(params.Now) {
+			result.Reminders = append(result.Reminders, r)
+			result.ChangesAt = earliest(result.ChangesAt, until)
+		}
+	}
+	return result, nil
+}
+
+func earliest(a, b time.Time) time.Time {
+	if b.Before(a) {
+		return b
+	}
+	return a
+}
+
 // occurrences is ExpandEvent without the range rules.
 func occurrences(e Event, from, to time.Time) []Occurrence {
 	zone := eventZone(e.TimeZone)

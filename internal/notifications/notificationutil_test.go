@@ -9,10 +9,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/autobutler-org/quark/internal/calendar"
 	"github.com/autobutler-org/quark/internal/camera"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/notifications"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/backup"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/usersettingsutil"
@@ -400,5 +402,71 @@ func TestList_FeedNotifications_BatchingMuteAndQuietHours(t *testing.T) {
 	})
 	if err != nil || len(awake.Notifications) != 2 {
 		t.Fatalf("after quiet hours = %+v, %v; want 2", awake.Notifications, err)
+	}
+}
+
+// A due calendar reminder is a notification for the account that added the
+// event, carrying what the app writes the line from and a link to its day;
+// turning the type off removes it and the refresh time with it.
+func TestList_CalendarReminders(t *testing.T) {
+	ctx := context.Background()
+	database := dbtest.NewDB(t)
+	queries := database.Queries
+	ada := testkit.CreateUser(t, database, "ada").ID
+	sam := testkit.CreateUser(t, database, "sam").ID
+	now := time.Date(2026, 3, 8, 12, 0, 0, 0, time.UTC)
+	reminder := func(m int) *int { return &m }
+	add := func(input calendar.EventInput) {
+		t.Helper()
+		if _, err := calendar.CreateEvent(ctx, calendar.CreateEventParams{Queries: queries, Input: input, CreatedBy: ada}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(calendar.EventInput{
+		Title: "Dentist", Start: now.Add(15 * time.Minute), End: now.Add(time.Hour), ReminderMinutes: reminder(30),
+	})
+	add(calendar.EventInput{
+		Title: "Ada's recital", Start: time.Date(2026, 3, 8, 0, 0, 0, 0, time.UTC), End: time.Date(2026, 3, 9, 0, 0, 0, 0, time.UTC),
+		AllDay: true, TimeZone: "America/New_York", ReminderMinutes: reminder(900),
+	})
+	listFor := func(user int64, disabled ...notifications.Type) notifications.ListResult {
+		t.Helper()
+		result, err := notifications.List(ctx, notifications.ListParams{Queries: queries, UserID: user, Now: now, Disabled: disabled})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+
+	got := listFor(ada)
+	if len(got.Notifications) != 2 {
+		t.Fatalf("notifications = %+v, want the recital's and the dentist's", got.Notifications)
+	}
+	recital, dentist := got.Notifications[0], got.Notifications[1]
+	if recital.Type != notifications.TypeCalendarReminder || recital.EventTitle != "Ada's recital" || !recital.AllDay ||
+		recital.EventID == 0 || recital.Link != "/calendar?date=2026-03-08" ||
+		!recital.StartsAt.Equal(time.Date(2026, 3, 8, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("recital = %+v", recital)
+	}
+	if dentist.EventTitle != "Dentist" || dentist.AllDay || !dentist.StartsAt.Equal(now.Add(15*time.Minute)) ||
+		dentist.Link != "/calendar?date=2026-03-08" {
+		t.Errorf("dentist = %+v", dentist)
+	}
+	if got.RefreshAt == nil || !got.RefreshAt.Equal(now.Add(15*time.Minute)) {
+		t.Errorf("RefreshAt = %v, want when the dentist starts", got.RefreshAt)
+	}
+	data, err := json.Marshal(dentist)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"eventTitle":"Dentist"`) || !strings.Contains(string(data), `"startsAt":"2026-03-08T12:15:00Z"`) {
+		t.Errorf("encoded = %s", data)
+	}
+
+	if got := listFor(sam); len(got.Notifications) != 0 {
+		t.Errorf("Sam got %+v, want none of Ada's", got.Notifications)
+	}
+	if got := listFor(ada, notifications.TypeCalendarReminder); len(got.Notifications) != 0 || got.RefreshAt != nil {
+		t.Errorf("with calendar_reminder off = %+v, want none and no refresh time", got)
 	}
 }

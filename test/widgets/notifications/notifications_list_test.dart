@@ -26,7 +26,8 @@ void main() {
     Future<void> Function({int? feedId})? dismissFeedNotifications,
   }) {
     final controller = NotificationsController(
-      listNotifications: listNotifications,
+      listNotifications: () async =>
+          NotificationList(await listNotifications()),
       readDisabled: () async => {},
       saveEnabled: (_, _) async => {},
       dismissFeedNotifications: dismissFeedNotifications ?? ({feedId}) async {},
@@ -157,6 +158,43 @@ void main() {
     await controller.load();
     await pumpList(tester, controller);
     expect(find.textContaining('The last backup is getting old'), findsOne);
+  });
+
+  // #4843: a due calendar reminder, one row per occurrence.
+  testWidgets('a calendar reminder says the event and opens its day', (
+    tester,
+  ) async {
+    final opened = <AppNotification>[];
+    final soon = DateTime.now().add(const Duration(minutes: 20, seconds: 30));
+    final today = DateTime.now();
+    final controller = build(
+      () async => [
+        AppNotification(
+          type: NotificationType.calendarReminder,
+          link: '/calendar?date=2026-03-08',
+          eventId: 7,
+          eventTitle: 'Dentist',
+          startsAt: soon,
+        ),
+        AppNotification(
+          type: NotificationType.calendarReminder,
+          link: '/calendar?date=2026-03-08',
+          eventId: 8,
+          eventTitle: "Ada's recital",
+          startsAt: DateTime(today.year, today.month, today.day),
+          allDay: true,
+        ),
+      ],
+    );
+    await controller.load();
+    await pumpList(tester, controller, onOpen: opened.add);
+    expect(find.text('Dentist · starts in 20 min'), findsOneWidget);
+    expect(find.text("Ada's recital · today"), findsOneWidget);
+    final tile = ValueKey(
+      'notification_tile_calendar_reminder_7_${soon.millisecondsSinceEpoch}',
+    );
+    await tester.tap(find.byKey(tile));
+    expect(opened.single.eventId, 7);
   });
 
   // #4447: the Quark's own check found a damaged backup.

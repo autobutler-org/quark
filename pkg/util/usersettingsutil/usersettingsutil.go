@@ -48,12 +48,16 @@ const (
 	// NotificationTypeFeedNewEntries means one or more opted-in feeds received
 	// new entries during a sync run (#3717).
 	NotificationTypeFeedNewEntries NotificationType = "feed_new_entries"
+	// NotificationTypeCalendarReminder means a calendar event's reminder is
+	// due (#4843).
+	NotificationTypeCalendarReminder NotificationType = "calendar_reminder"
 )
 
 // NotificationTypes returns every notification type.
 func NotificationTypes() []NotificationType {
 	return []NotificationType{
 		NotificationTypeBackupDue, NotificationTypeBackupStale, NotificationTypeCameraCard, NotificationTypeBackupCheckFailed, NotificationTypeFeedNewEntries,
+		NotificationTypeCalendarReminder,
 	}
 }
 

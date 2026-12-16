@@ -39,9 +39,9 @@ void main() {
 
   NotificationsController notifications() {
     final controller = NotificationsController(
-      listNotifications: () async => [
-        const AppNotification(type: NotificationType.backupDue, link: '/0'),
-      ],
+      listNotifications: () async => const NotificationList([
+        AppNotification(type: NotificationType.backupDue, link: '/0'),
+      ]),
       readDisabled: () async => {},
       saveEnabled: (_, _) async => {},
       events: () => const Stream<FileEvent>.empty(),
