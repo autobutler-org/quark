@@ -10,8 +10,12 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// List (#4231) is the week as a list by day under a strip of its dates, and
 /// pulls to refresh with [onRefresh], since a phone's bar has no refresh
-/// button. On a phone Month lists the selected date, [anchor], under its grid
+/// button. An empty week names [nextEvent], and [onNextEventTap] goes there.
+/// On a phone Month lists the selected date, [anchor], under its grid
 /// (#4862), and its list pulls to refresh the same way.
+///
+/// Upcoming lists what is next however far ahead (#4860), with Show more
+/// calling [onShowMore] while [hasMoreUpcoming].
 ///
 /// On Day, Week, Month and List a horizontal swipe steps one span back or
 /// forward, the phone's stand-in for the arrows. The view tracks the finger and then
@@ -61,6 +65,11 @@ class CalendarBody extends StatelessWidget {
     this.onEventReschedule,
     this.dueReminder,
     this.onDismissReminder,
+    this.nextEvent,
+    this.onNextEventTap,
+    this.hasMoreUpcoming = false,
+    this.isLoadingMoreUpcoming = false,
+    this.onShowMore,
     this.error,
     super.key,
   });
@@ -76,7 +85,7 @@ class CalendarBody extends StatelessWidget {
   /// The occurrences in [days].
   final List<CalendarEventItem> occurrences;
 
-  /// The next seven days, for Upcoming.
+  /// What is next, for Upcoming.
   final List<CalendarDayEvents> upcoming;
 
   /// The view's dates with their events, for List.
@@ -131,6 +140,21 @@ class CalendarBody extends StatelessWidget {
 
   /// Hides [dueReminder].
   final ValueChanged<CalendarEventItem>? onDismissReminder;
+
+  /// The first event after an empty List week, or null.
+  final CalendarEventItem? nextEvent;
+
+  /// Goes to [nextEvent]'s week.
+  final ValueChanged<CalendarEventItem>? onNextEventTap;
+
+  /// Whether Upcoming has more to show.
+  final bool hasMoreUpcoming;
+
+  /// Whether Upcoming's next page is loading.
+  final bool isLoadingMoreUpcoming;
+
+  /// Shows Upcoming's next page.
+  final VoidCallback? onShowMore;
 
   @override
   Widget build(BuildContext context) {
@@ -194,17 +218,24 @@ class CalendarBody extends StatelessWidget {
           today: today,
           isLoading: isLoading,
           onEventTap: onEventTap,
+          nextEvent: nextEvent,
+          onNextEventTap: onNextEventTap,
         ),
       ),
       CalendarView.upcoming => CalendarUpcomingList(
         days: upcoming,
         today: today,
         now: now,
-        isLoading: isInitialLoad,
+        // Upcoming loads on entry, so an empty list while it does is not
+        // yet "Nothing coming up".
+        isLoading: isLoading,
         error: error,
         onEventTap: onEventTap,
         onAddEvent: onAddEvent,
         onRetry: onRetry,
+        hasMore: hasMoreUpcoming,
+        isLoadingMore: isLoadingMoreUpcoming,
+        onShowMore: onShowMore,
       ),
     };
 

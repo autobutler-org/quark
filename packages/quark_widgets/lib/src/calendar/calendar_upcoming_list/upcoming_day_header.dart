@@ -4,8 +4,9 @@ import '../../theme/quark_tokens.dart';
 import '../calendar_dates.dart';
 import '../calendar_labels.dart';
 
-/// A date's heading in `CalendarUpcomingList`: "Today", "Tomorrow" or the
-/// weekday, then the date.
+/// A date's heading in `CalendarUpcomingList`. Within the coming week it is
+/// "Today", "Tomorrow" or the weekday, then the date; after that the date,
+/// then how far off it is: "Tue, Jan 12 · in 3 weeks" (#4860).
 class UpcomingDayHeader extends StatelessWidget {
   /// Creates the heading for [day], worded relative to [today].
   const UpcomingDayHeader({required this.day, required this.today, super.key});
@@ -30,9 +31,14 @@ class UpcomingDayHeader extends StatelessWidget {
     )) {
       name = 'Tomorrow';
       date = CalendarLabels.dayTitle(day);
-    } else {
+    } else if (CalendarDates.dateOnly(
+      day,
+    ).isBefore(CalendarDates.addDays(CalendarDates.dateOnly(today), 7))) {
       name = CalendarLabels.weekday(day.weekday);
       date = '${CalendarLabels.month(day.month)} ${day.day}';
+    } else {
+      name = CalendarLabels.dayTitleShort(day);
+      date = CalendarLabels.distance(day, today);
     }
     return Semantics(
       header: true,

@@ -66,6 +66,28 @@ abstract final class CalendarLabels {
   static String dayTitleShort(DateTime d) =>
       '${weekdayShort(d.weekday)}, ${monthShort(d.month)} ${d.day}';
 
+  /// "Tue Sep 29", for a date inside a sentence.
+  static String dayShort(DateTime d) =>
+      '${weekdayShort(d.weekday)} ${monthShort(d.month)} ${d.day}';
+
+  /// How far [day] is from [today], in the largest unit that reads well:
+  /// "today", "tomorrow", "in 5 days", "in 3 weeks", "in 4 months",
+  /// "in 1 year". A date before [today] is "today".
+  static String distance(DateTime day, DateTime today) {
+    final days = DateTime.utc(
+      day.year,
+      day.month,
+      day.day,
+    ).difference(DateTime.utc(today.year, today.month, today.day)).inDays;
+    String count(int n, String unit) => 'in $n $unit${n == 1 ? '' : 's'}';
+    if (days <= 0) return 'today';
+    if (days == 1) return 'tomorrow';
+    if (days < 14) return count(days, 'day');
+    if (days < 60) return count((days / 7).round(), 'week');
+    if (days < 365) return count((days / 30.44).round(), 'month');
+    return count(days ~/ 365, 'year');
+  }
+
   /// "Tue, Sep 29, 2026", for a date field.
   static String date(DateTime d) => '${dayTitleShort(d)}, ${d.year}';
 

@@ -8615,6 +8615,8 @@ final List<GalleryEntry> registry = [
               ],
               today: galleryToday,
               now: galleryNow,
+              hasMore: !empty,
+              onShowMore: () => log('onShowMore'),
               onEventTap: (item) => log('onEventTap ${item.key}'),
               onAddEvent: () => log('onAddEvent'),
             ),
@@ -8629,10 +8631,11 @@ final List<GalleryEntry> registry = [
       spacing: 24,
       runSpacing: 24,
       children: [
-        for (final (width, loading) in const [
-          (390.0, false),
-          (390.0, true),
-          (900.0, false),
+        for (final (width, loading, empty) in const [
+          (390.0, false, false),
+          (390.0, true, false),
+          (390.0, false, true),
+          (900.0, false, false),
         ])
           FramedViewport(
             width: width,
@@ -8642,7 +8645,7 @@ final List<GalleryEntry> registry = [
                 for (final day in CalendarDates.weekOf(galleryToday))
                   CalendarDayEvents(
                     day: day,
-                    events: loading
+                    events: loading || empty
                         ? const []
                         : galleryEvents
                               .where(
@@ -8655,6 +8658,8 @@ final List<GalleryEntry> registry = [
               ],
               today: galleryToday,
               isLoading: loading,
+              nextEvent: empty ? galleryEvents.last : null,
+              onNextEventTap: (item) => log('onNextEventTap ${item.key}'),
               onEventTap: (item) => log('onEventTap ${item.key}'),
             ),
           ),

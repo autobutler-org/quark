@@ -9,7 +9,8 @@ import '../calendar_labels.dart';
 import '../calendar_reminders.dart';
 
 /// One event in `CalendarUpcomingList`: when, what, where, how it repeats and
-/// until when, and its reminder.
+/// until when, and its reminder. A daily series is listed once, so its row
+/// says "Every day" rather than "Daily" (#4860).
 ///
 /// A reminder that is due (see `CalendarReminders.isDue`) shows as a
 /// warning-tinted "Starts in 20 min", or "Today" for an all-day event, instead
@@ -63,7 +64,9 @@ class UpcomingEventRow extends StatelessWidget {
       if (item.location.isNotEmpty) item.location,
       if (item.repeat != CalendarRepeat.none)
         [
-          CalendarLabels.repeatShort(item.repeat),
+          item.repeat == CalendarRepeat.daily
+              ? CalendarLabels.repeat(item.repeat, item.start)
+              : CalendarLabels.repeatShort(item.repeat),
           if (item.repeatUntil != null)
             CalendarLabels.repeatUntil(item.repeatUntil!),
         ].join(' '),

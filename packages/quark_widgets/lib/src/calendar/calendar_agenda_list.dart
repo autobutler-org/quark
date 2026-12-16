@@ -5,6 +5,7 @@ import '../models/calendar_event_item.dart';
 import '../theme/quark_tokens.dart';
 import '../theme/reduce_motion.dart';
 import 'calendar_agenda_list/agenda_day_header.dart';
+import 'calendar_agenda_list/agenda_empty_week.dart';
 import 'calendar_agenda_list/agenda_event_row.dart';
 import 'calendar_agenda_list/agenda_week_strip.dart';
 import 'calendar_dates.dart';
@@ -19,6 +20,10 @@ import 'calendar_dates.dart';
 /// and its location. A date with nothing on it says "No events", except while
 /// [isLoading], when an empty date only means its events have not arrived.
 ///
+/// A week with no events at all says "Nothing this week" instead (#4860),
+/// and with [nextEvent] a link under it, "Next: Dentist, Tue Jan 12", that
+/// calls [onNextEventTap] so the caller can go to that week.
+///
 /// The list opens scrolled to today when [days] holds it, and again whenever
 /// [days] moves to another span; any other span opens at its first date. It
 /// always scrolls, so a `RefreshIndicator` around it can pull to refresh.
@@ -29,8 +34,9 @@ import 'calendar_dates.dart';
 ///
 /// Key prefixes: `calendar_strip_<dateKey>` on each date in the strip,
 /// `calendar_agenda_day_<dateKey>` on each heading,
-/// `calendar_agenda_empty_<dateKey>` on a date's "No events", and
-/// `calendar_agenda_<item.key>` on each event row.
+/// `calendar_agenda_empty_<dateKey>` on a date's "No events",
+/// `calendar_agenda_<item.key>` on each event row, `calendar_agenda_empty_week`
+/// on "Nothing this week" and `calendar_agenda_next` on its link.
 ///
 /// ```dart
 /// CalendarAgendaList(
@@ -47,6 +53,8 @@ class CalendarAgendaList extends StatefulWidget {
     required this.today,
     this.isLoading = false,
     this.onEventTap,
+    this.nextEvent,
+    this.onNextEventTap,
     super.key,
   });
 
@@ -62,6 +70,13 @@ class CalendarAgendaList extends StatefulWidget {
 
   /// Called with the event whose row was tapped. Null leaves rows inert.
   final ValueChanged<CalendarEventItem>? onEventTap;
+
+  /// The first event after these dates, named under an empty week's "Nothing
+  /// this week". Null leaves the link out.
+  final CalendarEventItem? nextEvent;
+
+  /// Called with [nextEvent] when its link is tapped. Null leaves it out.
+  final ValueChanged<CalendarEventItem>? onNextEventTap;
 
   /// Space left under the last date, clear of a floating + button.
   static const double bottomPadding = 88;
@@ -133,6 +148,10 @@ class _CalendarAgendaListState extends State<CalendarAgendaList> {
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     final onEventTap = widget.onEventTap;
+    final next = widget.nextEvent;
+    final onNextEventTap = widget.onNextEventTap;
+    final emptyWeek =
+        !widget.isLoading && widget.days.every((d) => d.events.isEmpty);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -151,45 +170,56 @@ class _CalendarAgendaListState extends State<CalendarAgendaList> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (final group in widget.days) ...[
-                  KeyedSubtree(
-                    key: _headings.putIfAbsent(
-                      CalendarDates.key(group.day),
-                      GlobalKey.new,
-                    ),
-                    child: AgendaDayHeader(
-                      key: ValueKey(
-                        'calendar_agenda_day_${CalendarDates.key(group.day)}',
-                      ),
-                      day: group.day,
-                      today: widget.today,
-                    ),
+                if (emptyWeek)
+                  AgendaEmptyWeek(
+                    key: const ValueKey('calendar_agenda_empty_week'),
+                    next: next,
+                    onNextTap: next == null || onNextEventTap == null
+                        ? null
+                        : () => onNextEventTap(next),
                   ),
-                  for (final item in group.events)
-                    AgendaEventRow(
-                      key: ValueKey('calendar_agenda_${item.key}'),
-                      item: item,
-                      onTap: onEventTap == null ? null : () => onEventTap(item),
+                if (!emptyWeek)
+                  for (final group in widget.days) ...[
+                    KeyedSubtree(
+                      key: _headings.putIfAbsent(
+                        CalendarDates.key(group.day),
+                        GlobalKey.new,
+                      ),
+                      child: AgendaDayHeader(
+                        key: ValueKey(
+                          'calendar_agenda_day_${CalendarDates.key(group.day)}',
+                        ),
+                        day: group.day,
+                        today: widget.today,
+                      ),
                     ),
-                  if (group.events.isEmpty && !widget.isLoading)
-                    Padding(
-                      key: ValueKey(
-                        'calendar_agenda_empty_'
-                        '${CalendarDates.key(group.day)}',
+                    for (final item in group.events)
+                      AgendaEventRow(
+                        key: ValueKey('calendar_agenda_${item.key}'),
+                        item: item,
+                        onTap: onEventTap == null
+                            ? null
+                            : () => onEventTap(item),
                       ),
-                      padding: EdgeInsets.symmetric(
-                        horizontal: tokens.spacingMd,
-                        vertical: tokens.spacingXs,
-                      ),
-                      child: Text(
-                        'No events',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: tokens.mutedForeground,
+                    if (group.events.isEmpty && !widget.isLoading)
+                      Padding(
+                        key: ValueKey(
+                          'calendar_agenda_empty_'
+                          '${CalendarDates.key(group.day)}',
+                        ),
+                        padding: EdgeInsets.symmetric(
+                          horizontal: tokens.spacingMd,
+                          vertical: tokens.spacingXs,
+                        ),
+                        child: Text(
+                          'No events',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: tokens.mutedForeground,
+                          ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
               ],
             ),
           ),

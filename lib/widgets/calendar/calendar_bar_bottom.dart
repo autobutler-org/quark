@@ -9,7 +9,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// Below `QuarkAppBarBottom.collapseBreakpoint` the switch and Today fold into
 /// one chip labeled with the view on show, whose menu offers Today and the
 /// views. Titles shorten to fit a phone: "Sep 2026", "Tue, Sep 29".
-/// Upcoming always starts today, so it shows its span without arrows. List
+/// Upcoming always starts today and runs as far as it has to, so it is
+/// titled "Coming up" without arrows (#4860). List
 /// steps a week at a time under the month's name.
 ///
 /// On a phone, below `QuarkAppBar.compactBreakpoint`, the menu offers only
@@ -50,7 +51,7 @@ class CalendarBarBottom extends StatelessWidget implements PreferredSizeWidget {
   /// The date the view is built around.
   final DateTime anchor;
 
-  /// The dates the view spans, for the week and Upcoming titles.
+  /// The dates the view spans, for the week's title.
   final List<DateTime> days;
 
   /// Steps one span back.
@@ -154,7 +155,7 @@ class CalendarBarBottom extends StatelessWidget implements PreferredSizeWidget {
         compact
             ? CalendarLabels.monthTitleShort(anchor)
             : CalendarLabels.monthTitle(anchor),
-      CalendarView.upcoming => 'Next 7 days',
+      CalendarView.upcoming => 'Coming up',
     };
 
     return QuarkAppBarBottom(
