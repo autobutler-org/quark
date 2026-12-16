@@ -212,6 +212,7 @@ type Querier interface {
 	// DeletePhotoFromAllAlbums does.
 	DeleteAlbumExclusionsUnder(ctx context.Context, arg DeleteAlbumExclusionsUnderParams) error
 	DeleteCalendarEvent(ctx context.Context, id int64) (int64, error)
+	DeleteCalendarLinkKey(ctx context.Context, userID int64) error
 	DeleteChatAttachment(ctx context.Context, id string) error
 	// DeleteChatAttachmentsByMessage drops the rows a deleted message bound.
 	// ON DELETE CASCADE does not run on that update, so the rows have to go here.
@@ -406,6 +407,13 @@ type Querier interface {
 	GetAllDeviceRoles(ctx context.Context) ([]GetAllDeviceRolesRow, error)
 	// Reads carry the owner's username, empty for an event with no owner (#2544).
 	GetCalendarEvent(ctx context.Context, id int64) (GetCalendarEventRow, error)
+	// The account's calendar link key, for Sync (#4872). No row means the account
+	// never had a link; a row with a NULL selector is one whose old link stopped
+	// working when keys arrived.
+	GetCalendarLinkKey(ctx context.Context, userID int64) (GetCalendarLinkKeyRow, error)
+	// The key a link names, and its account, when that account is active: a
+	// disabled account's link stops, and a deleted one's row is gone with it.
+	GetCalendarLinkKeyBySelector(ctx context.Context, selector string) (GetCalendarLinkKeyBySelectorRow, error)
 	GetChatAttachment(ctx context.Context, id string) (ChatAttachment, error)
 	GetChatBranchReadMarker(ctx context.Context, arg GetChatBranchReadMarkerParams) (int64, error)
 	GetChatChannel(ctx context.Context, id int64) (ChatChannel, error)
@@ -1078,6 +1086,8 @@ type Querier interface {
 	// ordinary one and is left alone, so no hand-picked album turns into a
 	// collection here.
 	SetAlbumRules(ctx context.Context, arg SetAlbumRulesParams) (PhotoAlbum, error)
+	// Makes or replaces the account's key; the old one stops at once.
+	SetCalendarLinkKey(ctx context.Context, arg SetCalendarLinkKeyParams) error
 	// SetChatBranchReadMarker moves an account's marker in a side conversation
 	// (#4349), named by its root, forward, never backward, as SetChatReadMarker
 	// does for a channel.
@@ -1179,6 +1189,9 @@ type Querier interface {
 	// TombstoneChatMessage wipes a message's ciphertext and marks it deleted,
 	// keeping the first deletion time when it is deleted twice.
 	TombstoneChatMessage(ctx context.Context, id int64) (ChatMessage, error)
+	// Records a read, for Sync's "Last read". The selector guards against a key
+	// replaced since it was checked.
+	TouchCalendarLinkKey(ctx context.Context, arg TouchCalendarLinkKeyParams) error
 	TrimAccountRequestHistory(ctx context.Context, limit int64) error
 	UnmarkPhotoVisibility(ctx context.Context, arg UnmarkPhotoVisibilityParams) error
 	UnsaveChatMessage(ctx context.Context, arg UnsaveChatMessageParams) (int64, error)

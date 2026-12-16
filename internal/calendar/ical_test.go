@@ -50,11 +50,3 @@ func TestICalImport(t *testing.T) {
 		}
 	}
 }
-
-func TestICalURL(t *testing.T) {
-	engine, _ := newCalendarEngine(t)
-	w := do(engine, http.MethodGet, "/api/v0/calendar/ical/url", "")
-	if got := decode[ICalURLJSON](t, w); w.Code != http.StatusOK || got.URL != "http://example.com/api/v0/calendar/ical?token=tok" {
-		t.Errorf("url = %d %s, want the feed link carrying the session token", w.Code, w.Body.String())
-	}
-}

@@ -63,7 +63,9 @@ func TestDisplaySessionListsOnlyItsOwnEvents(t *testing.T) {
 		{http.MethodPost, "/api/v0/calendar/events"},
 		{http.MethodDelete, "/api/v0/calendar/events/1"},
 		{http.MethodGet, "/api/v0/calendar/ical"},
-		{http.MethodGet, "/api/v0/calendar/ical/url"},
+		{http.MethodGet, "/api/v0/calendar/ical/link"},
+		{http.MethodPost, "/api/v0/calendar/ical/link"},
+		{http.MethodDelete, "/api/v0/calendar/ical/link"},
 	} {
 		if w := testkit.DoBearer(engine, r.method, r.path, display, nil); w.Code != http.StatusForbidden {
 			t.Errorf("display %s %s = %d, want 403", r.method, r.path, w.Code)

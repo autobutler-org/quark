@@ -193,6 +193,7 @@ join. `path_access.level` is `read`, `write` or `owner`, and each row names exac
 | `075_photo_edit_dates` | `taken_at`, `taken_offset_minutes` on `photo_edits`: a photo's corrected capture date and time zone (#4174) |
 | `076_photo_key_frames` | `photo_key_frames`: a Live Photo's chosen key photo, shared or one account's own (#4159) |
 | `087_photo_imports`    | `photo_imports`: the photos that reached an account by a phone backup or a Google Photos import, and when (#978) |
+| `088_calendar_link_keys` | `calendar_link_keys`: each account's calendar link key, stored hashed (#4872) |
 
 `music_tracks` (#2982) is a cache built from audio files, not a record: every column is derived, and a rescan
 rebuilds it. `music_tracks_fts` is its FTS5 mirror and exists only on SQLite, like `file_content_fts`, whose
@@ -218,6 +219,14 @@ account's own, which wins for that account, and one with no `offset_ms` keeps th
 The rendered frame lives in the row rather than the thumbnail cache so that a move, a delete and the library
 backup carry it with the choice. A thumbnail of the photo, the viewer's preview among them, is cut from it, and
 its version names the choice.
+
+`calendar_link_keys` (#4872) holds the key in the link another calendar app subscribes to, one per account.
+The key is `<selector>.<secret>`: `selector` finds the row and `secret_hash` is the SHA-256 of the secret, which
+is compared in constant time and never stored. The key opens only `GET /calendar/ical`, survives every sign-out,
+and stops when it is replaced or deleted, while the account is disabled, and with the account's row. A row with a
+NULL `selector` holds no key; migration 088 wrote one for every account that existed then, because the old
+link carried a session token and stopped working, and Sync says the link changed until a new one is made.
+`last_used_at` is the last read, written at most once a minute, for Sync's "Last read".
 
 `photo_tags` (#3567) is the words an account types onto photos, and `photo_tag_items` says which photos carry
 each one: a pointer by `(device_serial, rel_path)`, like an album item. Nothing is read from the image and the file

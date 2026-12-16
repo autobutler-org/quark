@@ -124,7 +124,9 @@ func trackDevice(database *db.DatabaseSqlc, background *sync.WaitGroup) gin.Hand
 //     crossOriginWrite (#2156)
 //  3. Query parameter (?token=, routes with serverutil.WithQueryToken())
 //  4. Download token (?downloadToken=, routes with serverutil.WithDownloadToken())
-//  5. HTTP Basic Auth (Authorization: Basic <base64>), whose password is the
+//  5. Calendar link key (?calendarKey=, routes with serverutil.WithCalendarKey()),
+//     behind the per-IP auth rate limiter (#4872)
+//  6. HTTP Basic Auth (Authorization: Basic <base64>), whose password is the
 //     account's auth key, behind the login guard: a locked-out address or
 //     account answers 429 with Retry-After (#2765). A raw password answers
 //     426 instead of 401 (#2430).
@@ -221,8 +223,6 @@ func requireAuth(cfg Config) gin.HandlerFunc {
 				// Which session this is, so the session routes can mark it
 				// current and spare it from "sign out everywhere else" (#1663).
 				c = ctxutil.With(c, "sessionID", authutil.SessionID(candidate.token))
-				// The calendar subscription link hands the caller their own token back (#1151).
-				c = ctxutil.With(c, "sessionToken", candidate.token)
 				authenticated(c, database.Queries, username, userID)
 				return
 			}
@@ -257,6 +257,22 @@ func requireAuth(cfg Config) gin.HandlerFunc {
 				authenticated(c, database.Queries, consumed.Username, consumed.UserID)
 				return
 			}
+		}
+
+		// A calendar link key opens the calendar feed for its account (#4872).
+		// Each guess costs a token from the auth rate limiter, and a wrong,
+		// turned-off or replaced key is answered as no key at all.
+		if key := c.Query("calendarKey"); key != "" && policy.CalendarKey {
+			if !cfg.AuthRateLimiter.Allow(ratelimitutil.ExtractIP(c.ClientIP())) {
+				c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{"error": "too many requests, please slow down"})
+				return
+			}
+			username, userID, err := authutil.ValidateCalendarLinkKey(ctx, database.Queries, key)
+			if err == nil {
+				authenticated(c, database.Queries, username, userID)
+				return
+			}
+			unavailable = unavailable || errors.Is(err, authutil.ErrUnavailable)
 		}
 
 		// Fall back to HTTP Basic Auth.

@@ -184,6 +184,9 @@ type RoutePolicy struct {
 	// DisplayAccess lets a view-only display session in (#3435). Every other
 	// route refuses one with 403.
 	DisplayAccess bool
+	// CalendarKey lets a calendar link key in (#4872). Every other route
+	// ignores one.
+	CalendarKey bool
 }
 
 // RouteOption configures a Route's policy or OpenAPI operation metadata.
@@ -215,6 +218,13 @@ func WithDownloadToken() RouteOption {
 // apiutil.RefuseForDisplay as well.
 func WithDisplayAccess() RouteOption {
 	return func(r *Route) { r.Policy.DisplayAccess = true }
+}
+
+// WithCalendarKey lets a calendar link key (#4872), sent as ?calendarKey=,
+// stand in for a session on this route. Only the calendar feed another
+// calendar app subscribes to carries it.
+func WithCalendarKey() RouteOption {
+	return func(r *Route) { r.Policy.CalendarKey = true }
 }
 
 // WithOperation attaches runtime OpenAPI 3.1 operation metadata and Go

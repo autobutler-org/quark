@@ -35,8 +35,9 @@ func joinRoutePath(absolutePath, relativePath string) string {
 // the session token the media, download and event-stream routes accept in
 // the URL (#1332), because a <video> tag or an EventSource cannot send a
 // header, the download token a browser download link carries (#2226), and
-// the code a screen's QR code opens the app's sign-in approval with (#3435).
-var credentialQueryParams = map[string]bool{"token": true, "downloadToken": true, "displayCode": true}
+// the code a screen's QR code opens the app's sign-in approval with (#3435),
+// and the calendar link key another calendar app subscribes with (#4872).
+var credentialQueryParams = map[string]bool{"token": true, "downloadToken": true, "displayCode": true, "calendarKey": true}
 
 // redactedValue replaces a credential in a logged URL.
 const redactedValue = "REDACTED"

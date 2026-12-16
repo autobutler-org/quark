@@ -3,7 +3,6 @@ package calendar
 import (
 	"errors"
 	"github.com/autobutler-org/quark/internal/apiutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
 	"net/http"
@@ -93,17 +92,53 @@ func (r *router) getEvent(c *gin.Context) *serverutil.Response {
 	return serverutil.Ok().WithData(toEventJSON(result.Event, apiutil.OptionalCallerID(c)))
 }
 
-func (r *router) getICalURL(c *gin.Context) *serverutil.Response {
-	token, _ := ctxutil.Get[string](c, "sessionToken")
-	if token == "" {
-		return serverutil.NotFound(errors.New("a signed-in session is needed for a subscription link"))
+func (r *router) getCalendarLink(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	caller, resp := apiutil.CallerID(c)
+	if resp != nil {
+		return resp
+	}
+	link, err := GetCalendarLink(c.Request.Context(), r.deps.Database.Queries, caller)
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(link)
+}
+
+func (r *router) makeCalendarLink(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	caller, resp := apiutil.CallerID(c)
+	if resp != nil {
+		return resp
 	}
 	scheme := "http"
 	if c.Request.TLS != nil || c.GetHeader("X-Forwarded-Proto") == "https" {
 		scheme = "https"
 	}
-	link := url.URL{Scheme: scheme, Host: c.Request.Host, Path: "/api/v0/calendar/ical", RawQuery: url.Values{"token": {token}}.Encode()}
-	return serverutil.Ok().WithData(ICalURLJSON{URL: link.String()})
+	link, err := MakeCalendarLink(c.Request.Context(), r.deps.Database.Queries, caller,
+		url.URL{Scheme: scheme, Host: c.Request.Host, Path: "/api/v0/calendar/ical"})
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithStatusCode(http.StatusCreated).WithData(link)
+}
+
+func (r *router) turnOffCalendarLink(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	caller, resp := apiutil.CallerID(c)
+	if resp != nil {
+		return resp
+	}
+	if err := r.deps.Database.Queries.DeleteCalendarLinkKey(c.Request.Context(), caller); err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
 }
 
 // maxICalBytes bounds an imported .ics file.
