@@ -36,7 +36,7 @@ func NewRouter(deps Deps) serverutil.Router {
 var routeOps = map[string]serverutil.OperationSpec{
 	"GET /calendar/events": {
 		Summary:     "List calendar events in a range",
-		Description: "Lists the one-off events of the household calendar and of every followed calendar (#4882) that overlap [from, to) and every repeating event with an occurrence there, by start. A series whose repeatUntil date ends before the range is left out; one without repeatUntil repeats forever. A repeating event is listed once, as its first occurrence and preset; the client expands the occurrences. The range is widened by a day each way so all-day events are not missed at its edges, and can span at most 400 days. A photo frame's view-only display session may call it too (#4719): it gets only the events its own account created, with notes left empty.",
+		Description: "Lists the one-off events of the household calendar and of every followed calendar (#4882) that overlap [from, to) and every repeating event with an occurrence there, by start. A series whose repeatUntil date ends before the range is left out; one without repeatUntil repeats forever. A repeating event is listed once, as its first occurrence and preset; the client expands the occurrences. The range is widened by a day each way so all-day events are not missed at its edges, and can span at most 400 days. A photo frame's view-only display session may call it too (#4719): it gets only the events its own account created or is for (#4833), with notes left empty.",
 		Tags:        []string{"calendar"},
 		Params: []serverutil.ParamSpec{
 			{Name: "from", In: "query", Required: true, Description: "Range start, RFC 3339"},
@@ -84,7 +84,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /calendar/events": {
 		Summary:         "Create a calendar event",
-		Description:     "Adds an event to the household calendar, owned by the caller, and tells every open client it changed. Times are RFC 3339; an all-day event starts and ends at midnight UTC, the end exclusive. repeat is none, daily, weekly or monthly, and a repeating event must end before it repeats. repeatUntil is a repeating event's last date, inclusive, sent as midnight UTC; it may not fall before the first occurrence's date, null or absent repeats forever, and a one-off event ignores it. reminderMinutes counts back from the start, 0 to a week; an all-day event's may be negative down to -1439 so it falls on its own day (-540 is 9 AM). colorIndex is 0 to 5. timeZone is the IANA zone the event was made in, like America/New_York, or empty when the client does not know it; any other name is a 400.",
+		Description:     "Adds an event to the household calendar, owned by the caller, and tells every open client it changed. Times are RFC 3339; an all-day event starts and ends at midnight UTC, the end exclusive. repeat is none, daily, weekly or monthly, and a repeating event must end before it repeats. repeatUntil is a repeating event's last date, inclusive, sent as midnight UTC; it may not fall before the first occurrence's date, null or absent repeats forever, and a one-off event ignores it. reminderMinutes counts back from the start, 0 to a week; an all-day event's may be negative down to -1439 so it falls on its own day (-540 is 9 AM). colorIndex is 0 to 5. timeZone is the IANA zone the event was made in, like America/New_York, or empty when the client does not know it; any other name is a 400. people names the accounts the event is for by username, at most 100, each an account that is not pending, and household true makes it the whole household's, people joining later included, in place of any names (#4833). Naming someone is a label and a filter, not a permission. An event that names nobody counts as its creator's.",
 		Tags:            []string{"calendar"},
 		Request:         eventRequest{},
 		RequestRequired: true,
@@ -115,7 +115,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"PUT /calendar/events/{id}": {
 		Summary:     "Update a calendar event",
-		Description: "Replaces every field of an event, under the same rules as a create, and tells every open client it changed. For a repeating event the change applies to the whole series. The event keeps its owner. An event of a followed calendar is read-only and is a 403.",
+		Description: "Replaces every field of an event, under the same rules as a create, and tells every open client it changed. For a repeating event the change applies to the whole series. The event keeps its owner. A body with neither people nor household keeps who the event is for, so an app that does not know them loses none; a body with either replaces both (#4833). An event of a followed calendar is read-only and is a 403.",
 		Tags:        []string{"calendar"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Event ID"},
@@ -128,7 +128,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /calendar/events/{id}/move": {
 		Summary:     "Move a calendar event's occurrence",
-		Description: "Moves one occurrence of a repeating event, that occurrence and every one after it, or the whole series. scope is one, following or all. occurrenceStart is the start of the occurrence that was moved, and start and end are where it was dropped, all RFC 3339. one records that start on the series and creates a one-off at the new time, owned by the series' owner. following ends the series the day before that occurrence and creates a new series at the new time, carrying later skipped starts shifted by the same amount; the first occurrence moves the whole series. all moves the series' own start and end as far as that occurrence moved. The series, and the created event when there is one, come back together. An event of a followed calendar is read-only and is a 403.",
+		Description: "Moves one occurrence of a repeating event, that occurrence and every one after it, or the whole series. scope is one, following or all. occurrenceStart is the start of the occurrence that was moved, and start and end are where it was dropped, all RFC 3339. one records that start on the series and creates a one-off at the new time, owned by the series' owner and for the series' people. following ends the series the day before that occurrence and creates a new series at the new time, for the same people, carrying later skipped starts shifted by the same amount; the first occurrence moves the whole series. all moves the series' own start and end as far as that occurrence moved. The series, and the created event when there is one, come back together. An event of a followed calendar is read-only and is a 403.",
 		Tags:        []string{"calendar"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Event ID"},
@@ -138,6 +138,13 @@ var routeOps = map[string]serverutil.OperationSpec{
 		RequestDesc:     "Which occurrence moved, and where",
 		Response:        MoveJSON{},
 		Errors:          []int{400, 403, 404, 500},
+	},
+	"GET /calendar/people": {
+		Summary:     "List the people an event can be for",
+		Description: "Lists the household's active accounts by username, for choosing who an event is for and for narrowing the calendar to one person (#4833). Any signed-in account may call it. Each carries its id and avatarUpdatedAt (Unix milliseconds) when it has a profile picture, the path and v parameter for /users/{id}/avatar, and nothing else: every event already shows its owner's username, so this reveals only that an account exists.",
+		Tags:        []string{"calendar"},
+		Response:    PeopleJSON{},
+		Errors:      []int{500},
 	},
 	"GET /calendar/ical": {
 		Summary:     "Export the calendar as iCalendar",
@@ -151,7 +158,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /calendar/ical": {
 		Summary:         "Import an iCalendar file",
-		Description:     "Adds the events of an .ics file, sent as the raw body in any content type, to the household calendar, owned by the caller (#1151), and tells every open client the calendar changed. Daily, weekly and monthly rules become the matching repeat, with COUNT or UNTIL as the last date and EXDATEs as skipped occurrences; a modified occurrence becomes a one-off its series skips. Each event keeps its UID (#4878): an event whose UID, and RECURRENCE-ID for a changed occurrence, is already on the calendar is updated to the file's copy and counted as updated, or as unchanged when it already matches, and one the file marks cancelled is deleted and counted as removed. With no UID match, an event whose title, start, end and all-day flag match an event without a UID is that event, so importing a file twice adds nothing. Yearly rules, intervals, extra BYDAY or BYMONTHDAY values, cancelled events with no match, and events that break a calendar rule are skipped and counted. Reminders are not imported, and a second import keeps an event's reminder and color. The body may be at most 8 MiB.",
+		Description:     "Adds the events of an .ics file, sent as the raw body in any content type, to the household calendar, owned by the caller (#1151), and tells every open client the calendar changed. Daily, weekly and monthly rules become the matching repeat, with COUNT or UNTIL as the last date and EXDATEs as skipped occurrences; a modified occurrence becomes a one-off its series skips. Each event keeps its UID (#4878): an event whose UID, and RECURRENCE-ID for a changed occurrence, is already on the calendar is updated to the file's copy and counted as updated, or as unchanged when it already matches, and one the file marks cancelled is deleted and counted as removed. With no UID match, an event whose title, start, end and all-day flag match an event without a UID is that event, so importing a file twice adds nothing. Yearly rules, intervals, extra BYDAY or BYMONTHDAY values, cancelled events with no match, and events that break a calendar rule are skipped and counted. Reminders are not imported, an imported event names nobody, so it counts as the caller's (#4833), and a second import keeps an event's reminder and color. The body may be at most 8 MiB.",
 		Tags:            []string{"calendar"},
 		Request:         "",
 		RequestRequired: true,
@@ -214,7 +221,16 @@ type EventJSON struct {
 	Mine bool `json:"mine"`
 	// ReadOnly is true for an event of a followed calendar, which update,
 	// delete and move refuse with a 403 (#4882).
-	ReadOnly  bool   `json:"readOnly"`
+	ReadOnly bool `json:"readOnly"`
+	// People are the usernames of the accounts the event is for, by name;
+	// empty when it names nobody or is the whole household's (#4833).
+	People []string `json:"people"`
+	// Household is true when the event is for the whole household, people
+	// who join later included.
+	Household bool `json:"household"`
+	// ForMe is true when the event is for the caller: the household's, one
+	// naming the caller, or, naming nobody, one the caller created.
+	ForMe     bool   `json:"forMe"`
 	CreatedAt string `json:"createdAt"`
 	UpdatedAt string `json:"updatedAt"`
 }
@@ -245,6 +261,11 @@ type eventRequest struct {
 	ExcludedStarts  []string `json:"excludedStarts,omitempty"`
 	ReminderMinutes *int     `json:"reminderMinutes"`
 	ColorIndex      int      `json:"colorIndex"`
+	// People are the usernames of the accounts the event is for (#4833).
+	// Household true is the whole household, and replaces them. A create
+	// with neither names nobody; an update with neither keeps the event's.
+	People    *[]string `json:"people,omitempty"`
+	Household *bool     `json:"household,omitempty"`
 }
 
 // moveRequest is the body of a move of one occurrence, or of the series.
@@ -317,6 +338,21 @@ type followUpdateRequest struct {
 	ColorIndex *int    `json:"colorIndex"`
 }
 
+// PersonJSON is an account an event can be for (#4833).
+type PersonJSON struct {
+	// ID is the account's id, for /users/{id}/avatar.
+	ID       int64  `json:"id"`
+	Username string `json:"username"`
+	// AvatarUpdatedAt is the profile picture's version in Unix milliseconds,
+	// absent when the account has none.
+	AvatarUpdatedAt int64 `json:"avatarUpdatedAt,omitempty"`
+}
+
+// PeopleJSON lists the accounts an event can be for, by username.
+type PeopleJSON struct {
+	People []PersonJSON `json:"people"`
+}
+
 // ImportICalJSON counts what an iCalendar import did: events added, updated
 // to the file's copy, already there as the file has them, deleted as the file
 // cancels them, and skipped because the calendar cannot hold them.
@@ -340,6 +376,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("PUT", "/calendar/events/:id", r.updateEvent),
 		serverutil.ApiRoute("POST", "/calendar/events/:id/move", r.moveEvent),
 		serverutil.ApiRoute("DELETE", "/calendar/events/:id", r.deleteEvent),
+		serverutil.ApiRoute("GET", "/calendar/people", r.listPeople),
 		serverutil.ApiRoute("GET", "/calendar/ical", r.exportICal, serverutil.WithCalendarKey()),
 		serverutil.ApiRoute("GET", "/calendar/ical/link", r.getCalendarLink),
 		serverutil.ApiRoute("POST", "/calendar/ical/link", r.makeCalendarLink),
@@ -430,7 +467,18 @@ func toInput(req eventRequest) (EventInput, error) {
 		}
 		excluded = append(excluded, start)
 	}
+	var people *People
+	if req.People != nil || req.Household != nil {
+		people = &People{}
+		if req.People != nil {
+			people.Usernames = *req.People
+		}
+		if req.Household != nil {
+			people.Household = *req.Household
+		}
+	}
 	return EventInput{
+		People:          people,
 		Title:           req.Title,
 		Notes:           req.Notes,
 		Location:        req.Location,
@@ -457,7 +505,14 @@ func toEventJSON(e Event, caller int64) EventJSON {
 	for _, start := range e.ExcludedStarts {
 		excluded = append(excluded, start.UTC().Format(time.RFC3339))
 	}
+	people := make([]string, 0, len(e.People))
+	for _, person := range e.People {
+		people = append(people, person.Username)
+	}
 	return EventJSON{
+		People:          people,
+		Household:       e.Household,
+		ForMe:           e.IsFor(caller),
 		ID:              e.ID,
 		CalendarID:      e.CalendarID,
 		Title:           e.Title,

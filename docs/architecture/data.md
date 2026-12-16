@@ -196,6 +196,7 @@ join. `path_access.level` is `read`, `write` or `owner`, and each row names exac
 | `087_photo_imports`    | `photo_imports`: the photos that reached an account by a phone backup or a Google Photos import, and when (#978) |
 | `088_calendar_link_keys` | `calendar_link_keys`: each account's calendar link key, stored hashed (#4872) |
 | `090_book_library`     | `book_library`: what Quark read from each PDF and EPUB, one row per book file (#4884) |
+| `091_calendar_event_people` | `calendar_event_people` and `for_household` on `calendar_events`: who an event is for (#4833) |
 
 `music_tracks` (#2982) is a cache built from audio files, not a record: every column is derived, and a rescan
 rebuilds it. `music_tracks_fts` is its FTS5 mirror and exists only on SQLite, like `file_content_fts`, whose
@@ -235,6 +236,12 @@ and stops when it is replaced or deleted, while the account is disabled, and wit
 NULL `selector` holds no key; migration 088 wrote one for every account that existed then, because the old
 link carried a session token and stopped working, and Sync says the link changed until a new one is made.
 `last_used_at` is the last read, written at most once a minute, for Sync's "Last read".
+
+`calendar_event_people` (#4833) names the accounts a calendar event is for, one row per event and account, and
+`for_household` on `calendar_events` makes an event the whole household's, accounts made later included; a
+household event names nobody. An event naming nobody counts as its creator's (`created_by`), so events from
+before the table keep their meaning. Both foreign keys cascade: deleting an account takes it off every event and
+leaves the events. Naming someone is a label and a filter, never a permission.
 
 `photo_tags` (#3567) is the words an account types onto photos, and `photo_tag_items` says which photos carry
 each one: a pointer by `(device_serial, rel_path)`, like an album item. Nothing is read from the image and the file

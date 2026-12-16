@@ -3,7 +3,10 @@ package calendar
 import (
 	"errors"
 	"github.com/autobutler-org/quark/internal/apiutil"
+	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/pkg/util/avatarutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/gin-gonic/gin"
 	"net/http"
 	"net/url"
@@ -23,10 +26,12 @@ func (r *router) createEvent(c *gin.Context) *serverutil.Response {
 	}
 
 	caller := apiutil.OptionalCallerID(c)
-	result, err := CreateEvent(c.Request.Context(), CreateEventParams{
-		Queries:   r.deps.Database.Queries,
-		Input:     input,
-		CreatedBy: caller,
+	var result CreateEventResult
+	// The event and the people it names are stored together.
+	err = db.InTx(c.Request.Context(), r.deps.Database.Db, func(q db.Querier) error {
+		var err error
+		result, err = CreateEvent(c.Request.Context(), CreateEventParams{Queries: q, Input: input, CreatedBy: caller})
+		return err
 	})
 	if err != nil {
 		return eventError(err)
@@ -197,8 +202,9 @@ func (r *router) listEvents(c *gin.Context) *serverutil.Response {
 		event := toEventJSON(e, caller)
 		if display {
 			// A photo frame shows one person's own events, never a housemate's, even on a shared
-			// screen (#3438), and it shows no notes, so it is not sent them (#4719).
-			if !event.Mine {
+			// screen (#3438), and it shows no notes, so it is not sent them (#4719). Its own are
+			// those it created and those it is for (#4833).
+			if !event.Mine && !event.ForMe {
 				continue
 			}
 			event.Notes = ""
@@ -206,6 +212,26 @@ func (r *router) listEvents(c *gin.Context) *serverutil.Response {
 		events = append(events, event)
 	}
 	return serverutil.Ok().WithData(EventListJSON{Events: events})
+}
+
+func (r *router) listPeople(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	rows, err := r.deps.Database.Queries.ListActiveUsers(c.Request.Context())
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	dataDir := storageutil.GetDataDir()
+	people := make([]PersonJSON, 0, len(rows))
+	for _, row := range rows {
+		person := PersonJSON{ID: row.ID, Username: row.Username}
+		if stat, err := avatarutil.Stat(avatarutil.StatParams{DataDir: dataDir, UserID: row.ID}); err == nil && stat.Exists {
+			person.AvatarUpdatedAt = stat.UpdatedAt.UnixMilli()
+		}
+		people = append(people, person)
+	}
+	return serverutil.Ok().WithData(PeopleJSON{People: people})
 }
 
 func (r *router) moveEvent(c *gin.Context) *serverutil.Response {
@@ -271,10 +297,11 @@ func (r *router) updateEvent(c *gin.Context) *serverutil.Response {
 		return serverutil.BadRequest(err)
 	}
 
-	result, err := UpdateEvent(c.Request.Context(), UpdateEventParams{
-		Queries: r.deps.Database.Queries,
-		ID:      id,
-		Input:   input,
+	var result UpdateEventResult
+	err = db.InTx(c.Request.Context(), r.deps.Database.Db, func(q db.Querier) error {
+		var err error
+		result, err = UpdateEvent(c.Request.Context(), UpdateEventParams{Queries: q, ID: id, Input: input})
+		return err
 	})
 	if err != nil {
 		return eventError(err)

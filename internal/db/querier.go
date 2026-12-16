@@ -13,6 +13,8 @@ import (
 type Querier interface {
 	AddAccountRequestDecision(ctx context.Context, arg AddAccountRequestDecisionParams) error
 	AddAlbumExclusion(ctx context.Context, arg AddAlbumExclusionParams) error
+	// user_ids is a JSON array of account ids.
+	AddCalendarEventPeople(ctx context.Context, arg AddCalendarEventPeopleParams) error
 	AddFavorite(ctx context.Context, arg AddFavoriteParams) error
 	// AddGroupMember puts an account in a group. Adding a member again changes
 	// nothing and reports no rows.
@@ -56,6 +58,7 @@ type Querier interface {
 	// is on both sides of the comparison, so instances need not agree on the
 	// time.
 	ClaimMaintenanceRun(ctx context.Context, arg ClaimMaintenanceRunParams) (int64, error)
+	ClearCalendarEventPeople(ctx context.Context, eventID int64) error
 	// ClearChatChannelPseudonymKeysForUser forgets an account's per-channel keys
 	// in every anonymous channel, once its chat identity, which they are derived
 	// from, has changed.
@@ -426,6 +429,7 @@ type Querier interface {
 	// device, one read for a whole backfill pass.
 	GetBookScanState(ctx context.Context, arg GetBookScanStateParams) (GetBookScanStateRow, error)
 	// Reads carry the owner's username, empty for an event with no owner (#2544),
+	// the accounts the event is for as a JSON array of {id, username} (#4833),
 	// and whether the event belongs to a followed calendar, which makes it
 	// read-only (#4882).
 	GetCalendarEvent(ctx context.Context, id int64) (GetCalendarEventRow, error)
@@ -1101,6 +1105,9 @@ type Querier interface {
 	// Every other running job whose owner stopped beating goes back in the queue
 	// for any instance to run.
 	RequeueStaleJobs(ctx context.Context, leaseSeconds int64) ([]Job, error)
+	// The accounts a calendar event may name (#4833), found by username. A
+	// pending account is not one yet.
+	ResolveCalendarPeople(ctx context.Context, usernames string) ([]ResolveCalendarPeopleRow, error)
 	// Resets a failed job so it runs again, in the lane its kind picked again.
 	// The status guard makes a second, racing retry match no row. created_at is
 	// left alone.
