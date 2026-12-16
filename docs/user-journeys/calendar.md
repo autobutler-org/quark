@@ -308,23 +308,34 @@ dragged.
 **Steps:**
 
 1. Tap **Sync** in the top bar (on a phone, **More**, then **Sync**).
-2. Copy the link under **Subscribe**.
+2. Under **Subscribe**, tap **Get the link**, then copy the link it shows.
 3. Paste it into Apple Calendar (File › New Calendar Subscription) or Thunderbird on a device that can reach
    the Quark, or into Google Calendar (Other calendars › From URL) when remote access is on.
-4. Or tap **Download .ics file** under **Download** and import the saved file into any calendar app.
+4. Later, tap **Make a new link** to replace it, or **Turn off the link** to stop it. Each asks first.
+5. Or tap **Download .ics file** under **Download** and import the saved file into any calendar app.
 
 **Expected result:**
 
-- The dialog shows the link once it loads, with a copy button beside it. Copying confirms with a message.
-- The subscribing app shows the household calendar's events and picks up changes the next time it polls.
+- The link is shown once, right after it is made, with a copy button beside it and a line saying it is shown
+  only this once. Copying confirms with a message.
+- Opening Sync again says the link is on and when a calendar app last read it ("Last read 2 hours ago", or
+  "Never used"), without showing the link.
+- The subscribing app shows the household calendar's events and picks up changes the next time it polls. It
+  keeps working after the person signs out, after a password change, and after the Quark restarts.
+- **Make a new link** stops the old link at once; the question says to paste the new one into the other app.
+  **Turn off the link** stops it, and Sync offers **Get the link** again.
+- An account that had a link before calendar links got their own key sees "Your calendar link changed. Copy the
+  new one." with its new link the first time it opens Sync, because the old link stopped working.
 - The download saves `quark.ics` through the browser on the web and the platform's save dialog elsewhere, and
   confirms with a message. An app that imports it shows the same events, but never later changes.
-- If the link cannot load, the dialog says so in place of the link; the download still works.
+- If the link's state cannot load, the dialog says so in its place; the download still works.
 
 **Notes:** The subscribing app polls the Quark itself, so it has to reach it: Apple Calendar and Thunderbird
-from the device they run on, Google Calendar from Google's servers, which needs remote access. The link
-carries the signed-in person's session, so anyone holding it can read the calendar until that session ends.
-Both directions are read-only; changes made in the other app do not come back (#1151).
+from the device they run on, Google Calendar from Google's servers, which needs remote access. The link carries
+a key made only for it (#4872): it reads the calendar file and nothing else, is stored only as a hash, and works
+until it is replaced or turned off, while the account is active. Anyone holding it can read the calendar, so
+**Make a new link** is the answer to a link that leaked. Both directions are read-only; changes made in the
+other app do not come back (#1151).
 
 ---
 

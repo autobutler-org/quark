@@ -37,6 +37,11 @@ func TestRedactQuery(t *testing.T) {
 			"/display-sign-in?displayCode=abcdefgh234567",
 			"/display-sign-in?displayCode=REDACTED",
 		},
+		{
+			"a calendar link key (#4872)",
+			"/api/v0/calendar/ical?calendarKey=sel.secret",
+			"/api/v0/calendar/ical?calendarKey=REDACTED",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

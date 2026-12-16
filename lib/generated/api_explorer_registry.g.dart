@@ -3218,13 +3218,13 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['calendar'],
     summary: 'Export the calendar as iCalendar',
-    description: 'Streams the household calendar as an RFC 5545 iCalendar file (#1151), one VEVENT per event with a stable UID. A repeating event carries its RRULE and the occurrences it skips as EXDATEs; reminders and colors are left out. The URL is also a subscription feed that Apple Calendar, Google Calendar and Thunderbird can poll, and it accepts ?token= in place of the Authorization header because those apps cannot send one; GET /calendar/ical/url hands out such a link.',
+    description: 'Streams the household calendar as an RFC 5545 iCalendar file (#1151), one VEVENT per event with a stable UID. A repeating event carries its RRULE and the occurrences it skips as EXDATEs; reminders and colors are left out. The URL is also a subscription feed that Apple Calendar, Google Calendar and Thunderbird can poll. Those apps cannot send an Authorization header, so it accepts the account\'s calendar link key as ?calendarKey= (#4872), which POST /calendar/ical/link makes and which opens no other route. Requests with a key are rate limited per address, and a wrong, replaced or turned-off key is answered 401 like no key at all. A session token in ?token= is not accepted here.',
     parameters: [
       ApiParameter(
-        name: 'token',
+        name: 'calendarKey',
         location: ApiParameterLocation.query,
         type: 'string',
-        description: 'Session token, for a calendar app that cannot send an Authorization header',
+        description: 'The account\'s calendar link key, for a calendar app that cannot send an Authorization header',
       ),
     ],
     responses: [
@@ -3232,6 +3232,16 @@ const List<ApiEndpoint> apiEndpoints = [
         status: '200',
         description: 'OK',
         schema: '{"contentMediaType":"application/octet-stream","format":"binary","type":"string"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '429',
+        description: 'Too Many Requests',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
       ApiResponse(
         status: '500',
@@ -3283,24 +3293,65 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/calendar/ical/url',
+    path: '/api/v0/calendar/ical/link',
     inSwagger: true,
     tags: ['calendar'],
-    summary: 'Get the calendar\'s subscription link',
-    description: 'Returns a link to GET /calendar/ical that a calendar app (Apple Calendar, Google Calendar, Thunderbird) can subscribe to (#1151). The link carries the caller\'s own session token as ?token=, which the subscribing app presents on every fetch and which stays alive as long as it is used; signing that session out ends the subscription. A request signed in some other way than a session (Basic, a download token) has no token to hand out and is a 404.',
+    summary: 'Get the state of the caller\'s calendar link',
+    description: 'Says whether the caller has a calendar link key (#4872), when it was made and when a calendar app last read the calendar with it. The key itself is never shown again after POST /calendar/ical/link made it: the Quark keeps only its hash. changed is true for an account that existed before calendar link keys and has not made one since: its old link, which carried a session, no longer works.',
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/calendar_ICalURLJSON.json"],"format":"uri","readOnly":true,"type":"string"},"url":{"type":"string"}},"required":["url"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/calendar_CalendarLinkJSON.json"],"format":"uri","readOnly":true,"type":"string"},"changed":{"type":"boolean"},"createdAt":{"type":"string"},"enabled":{"type":"boolean"},"lastUsedAt":{"type":"string"},"url":{"type":"string"}},"required":["enabled","changed"],"type":"object"}',
       ),
       ApiResponse(
-        status: '404',
-        description: 'Not Found',
+        status: '500',
+        description: 'Internal Server Error',
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
-    callers: ['CalendarService.subscriptionUrl'],
+    callers: ['CalendarService.calendarLink'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/calendar/ical/link',
+    inSwagger: true,
+    tags: ['calendar'],
+    summary: 'Make a new calendar link',
+    description: 'Makes the caller\'s calendar link key (#4872), replacing any it had, which stops working at once, and returns the link to GET /calendar/ical that carries it. The link is shown this once. It opens nothing but the calendar feed, outlives every session, and stops when it is replaced or turned off, or when the account is disabled or deleted.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/calendar_CalendarLinkJSON.json"],"format":"uri","readOnly":true,"type":"string"},"changed":{"type":"boolean"},"createdAt":{"type":"string"},"enabled":{"type":"boolean"},"lastUsedAt":{"type":"string"},"url":{"type":"string"}},"required":["enabled","changed"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['CalendarService.makeCalendarLink'],
+  ),
+  ApiEndpoint(
+    method: 'DELETE',
+    path: '/api/v0/calendar/ical/link',
+    inSwagger: true,
+    tags: ['calendar'],
+    summary: 'Turn off the calendar link',
+    description: 'Removes the caller\'s calendar link key (#4872); a calendar app using it gets 401 from then on. Turning off a link that is already off succeeds.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['CalendarService.turnOffCalendarLink'],
   ),
   ApiEndpoint(
     method: 'GET',

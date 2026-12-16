@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show Locale;
 import 'package:material_ui/material_ui.dart' show GlobalMaterialLocalizations;
 import 'package:quark/models/calendar_event.dart';
+import 'package:quark/models/calendar_link.dart';
 import 'package:quark/models/calendar_move.dart';
 import 'package:quark/models/calendar_view.dart';
 import 'package:quark/models/user_account.dart';
@@ -32,7 +33,8 @@ typedef MoveCalendarEventFn =
     });
 typedef DeleteCalendarEventFn = Future<void> Function(int id);
 typedef ListCalendarPeopleFn = Future<List<String>> Function();
-typedef CalendarSubscriptionUrlFn = Future<String> Function();
+typedef LoadCalendarLinkFn = Future<CalendarLink> Function();
+typedef TurnOffCalendarLinkFn = Future<void> Function();
 typedef DownloadICalFn = Future<Uint8List> Function();
 typedef ImportICalFn =
     Future<({int imported, int skipped})> Function(Uint8List bytes);
@@ -96,7 +98,9 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
     this.moveEvent = CalendarService.moveEvent,
     this.deleteEvent = CalendarService.deleteEvent,
     this.listPeople = listCalendarPeople,
-    this.loadSubscriptionUrl = CalendarService.subscriptionUrl,
+    this.loadCalendarLink = CalendarService.calendarLink,
+    this.makeCalendarLink = CalendarService.makeCalendarLink,
+    this.turnOffCalendarLink = CalendarService.turnOffCalendarLink,
     this.downloadICalFile = CalendarService.downloadICal,
     this.importICalFile = CalendarService.importICal,
     this.canListPeople = _isAdmin,
@@ -108,7 +112,15 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
   final SaveCalendarEventFn saveEvent;
   final MoveCalendarEventFn moveEvent;
   final DeleteCalendarEventFn deleteEvent;
-  final CalendarSubscriptionUrlFn loadSubscriptionUrl;
+
+  /// Reads the calendar link's state (#4872).
+  final LoadCalendarLinkFn loadCalendarLink;
+
+  /// Makes a new calendar link, replacing the old one.
+  final LoadCalendarLinkFn makeCalendarLink;
+
+  /// Turns the calendar link off.
+  final TurnOffCalendarLinkFn turnOffCalendarLink;
   final DownloadICalFn downloadICalFile;
   final ImportICalFn importICalFile;
 
@@ -676,9 +688,6 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
     await deleteEvent(id);
     await refresh();
   }
-
-  /// The link other calendar apps subscribe to (#1151).
-  Future<String> subscriptionUrl() => loadSubscriptionUrl();
 
   /// The calendar as an .ics file, for a one-time import elsewhere.
   Future<Uint8List> downloadICal() => downloadICalFile();

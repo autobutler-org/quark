@@ -96,13 +96,13 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /calendar/ical": {
 		Summary:     "Export the calendar as iCalendar",
-		Description: "Streams the household calendar as an RFC 5545 iCalendar file (#1151), one VEVENT per event with a stable UID. A repeating event carries its RRULE and the occurrences it skips as EXDATEs; reminders and colors are left out. The URL is also a subscription feed that Apple Calendar, Google Calendar and Thunderbird can poll, and it accepts ?token= in place of the Authorization header because those apps cannot send one; GET /calendar/ical/url hands out such a link.",
+		Description: "Streams the household calendar as an RFC 5545 iCalendar file (#1151), one VEVENT per event with a stable UID. A repeating event carries its RRULE and the occurrences it skips as EXDATEs; reminders and colors are left out. The URL is also a subscription feed that Apple Calendar, Google Calendar and Thunderbird can poll. Those apps cannot send an Authorization header, so it accepts the account's calendar link key as ?calendarKey= (#4872), which POST /calendar/ical/link makes and which opens no other route. Requests with a key are rate limited per address, and a wrong, replaced or turned-off key is answered 401 like no key at all. A session token in ?token= is not accepted here.",
 		Tags:        []string{"calendar"},
 		Params: []serverutil.ParamSpec{
-			{Name: "token", In: "query", Description: "Session token, for a calendar app that cannot send an Authorization header"},
+			{Name: "calendarKey", In: "query", Description: "The account's calendar link key, for a calendar app that cannot send an Authorization header"},
 		},
 		ResponseType: "text/calendar",
-		Errors:       []int{500},
+		Errors:       []int{401, 429, 500},
 	},
 	"POST /calendar/ical": {
 		Summary:         "Import an iCalendar file",
@@ -115,12 +115,25 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response:        ImportICalJSON{},
 		Errors:          []int{400, 413, 500},
 	},
-	"GET /calendar/ical/url": {
-		Summary:     "Get the calendar's subscription link",
-		Description: "Returns a link to GET /calendar/ical that a calendar app (Apple Calendar, Google Calendar, Thunderbird) can subscribe to (#1151). The link carries the caller's own session token as ?token=, which the subscribing app presents on every fetch and which stays alive as long as it is used; signing that session out ends the subscription. A request signed in some other way than a session (Basic, a download token) has no token to hand out and is a 404.",
+	"GET /calendar/ical/link": {
+		Summary:     "Get the state of the caller's calendar link",
+		Description: "Says whether the caller has a calendar link key (#4872), when it was made and when a calendar app last read the calendar with it. The key itself is never shown again after POST /calendar/ical/link made it: the Quark keeps only its hash. changed is true for an account that existed before calendar link keys and has not made one since: its old link, which carried a session, no longer works.",
 		Tags:        []string{"calendar"},
-		Response:    ICalURLJSON{},
-		Errors:      []int{404},
+		Response:    CalendarLinkJSON{},
+		Errors:      []int{500},
+	},
+	"POST /calendar/ical/link": {
+		Summary:     "Make a new calendar link",
+		Description: "Makes the caller's calendar link key (#4872), replacing any it had, which stops working at once, and returns the link to GET /calendar/ical that carries it. The link is shown this once. It opens nothing but the calendar feed, outlives every session, and stops when it is replaced or turned off, or when the account is disabled or deleted.",
+		Tags:        []string{"calendar"},
+		Response:    CalendarLinkJSON{},
+		Errors:      []int{500},
+	},
+	"DELETE /calendar/ical/link": {
+		Summary:     "Turn off the calendar link",
+		Description: "Removes the caller's calendar link key (#4872); a calendar app using it gets 401 from then on. Turning off a link that is already off succeeds.",
+		Tags:        []string{"calendar"},
+		Errors:      []int{500},
 	},
 }
 
@@ -202,9 +215,20 @@ type MoveJSON struct {
 	Created *EventJSON `json:"created,omitempty"`
 }
 
-// ICalURLJSON is the calendar's subscription link (#1151).
-type ICalURLJSON struct {
-	URL string `json:"url"`
+// CalendarLinkJSON is the state of an account's calendar link (#4872).
+type CalendarLinkJSON struct {
+	// Enabled says the account has a link that works.
+	Enabled bool `json:"enabled"`
+	// URL is the link itself, only in the answer to the request that made it.
+	URL string `json:"url,omitempty"`
+	// CreatedAt is when the link was made, RFC 3339, when there is one.
+	CreatedAt string `json:"createdAt,omitempty"`
+	// LastUsedAt is when a calendar app last read the calendar with the link,
+	// RFC 3339; empty when it never has.
+	LastUsedAt string `json:"lastUsedAt,omitempty"`
+	// Changed says the account's old link, which carried a session, stopped
+	// working when calendar link keys arrived and no new one has been made.
+	Changed bool `json:"changed"`
 }
 
 // ImportICalJSON counts the events an iCalendar import stored and skipped.
@@ -225,8 +249,10 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("PUT", "/calendar/events/:id", r.updateEvent),
 		serverutil.ApiRoute("POST", "/calendar/events/:id/move", r.moveEvent),
 		serverutil.ApiRoute("DELETE", "/calendar/events/:id", r.deleteEvent),
-		serverutil.ApiRoute("GET", "/calendar/ical", r.exportICal, serverutil.WithQueryToken()),
-		serverutil.ApiRoute("GET", "/calendar/ical/url", r.getICalURL, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("GET", "/calendar/ical", r.exportICal, serverutil.WithCalendarKey()),
+		serverutil.ApiRoute("GET", "/calendar/ical/link", r.getCalendarLink),
+		serverutil.ApiRoute("POST", "/calendar/ical/link", r.makeCalendarLink),
+		serverutil.ApiRoute("DELETE", "/calendar/ical/link", r.turnOffCalendarLink),
 		serverutil.ApiRoute("POST", "/calendar/ical", r.importICal),
 	}, routeOps)
 }

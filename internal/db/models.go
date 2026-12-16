@@ -44,6 +44,14 @@ type CalendarEvent struct {
 	ExcludedStarts  sql.NullString
 }
 
+type CalendarLinkKey struct {
+	UserID     int64
+	Selector   sql.NullString
+	SecretHash []byte
+	CreatedAt  time.Time
+	LastUsedAt sql.NullTime
+}
+
 type ChatAttachment struct {
 	ID         string
 	ChannelID  int64

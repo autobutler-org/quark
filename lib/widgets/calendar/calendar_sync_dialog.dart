@@ -1,23 +1,27 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/calendar_controller.dart';
+import 'package:quark/controllers/calendar_link_controller.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// Connects the calendar to other calendar apps (#1151): the subscription
-/// link Apple Calendar, Google Calendar or Thunderbird polls, with a copy
-/// button, a one-time download of the calendar as an .ics file for an app
+/// Connects the calendar to other calendar apps (#1151): the calendar link
+/// Apple Calendar, Google Calendar or Thunderbird polls, which has a key of
+/// its own that outlives sign-out and can be replaced or turned off (#4872),
+/// shown through [CalendarLinkPanel]; a one-time download of the calendar as an .ics file for an app
 /// that cannot reach the Quark, and an import of an .ics file another app
 /// exported.
 ///
 /// App-side because it reads [calendar], the clipboard, the file picker and
-/// the platform's save dialog. A successful import closes the dialog and
-/// says how many events came in.
+/// the platform's save dialog. Making a new link and turning it off each ask
+/// first. A successful import closes the dialog and says how many events came
+/// in.
 ///
-/// Keys: `calendar_subscription_copy`, `calendar_download_ics`,
+/// Keys: [CalendarLinkPanel]'s, `calendar_link_new_dialog_confirm`,
+/// `calendar_link_turn_off_dialog_confirm`, `calendar_download_ics`,
 /// `calendar_import_ics`, and `calendar_sync_close`.
 class CalendarSyncDialog extends StatefulWidget {
   /// Creates the dialog over [calendar].
@@ -31,9 +35,81 @@ class CalendarSyncDialog extends StatefulWidget {
 }
 
 class _CalendarSyncDialogState extends State<CalendarSyncDialog> {
-  late final Future<String> _url = widget.calendar.subscriptionUrl();
+  late final CalendarLinkController _link = CalendarLinkController.of(
+    widget.calendar,
+  )..load();
   bool _importing = false;
   bool _downloading = false;
+
+  @override
+  void dispose() {
+    _link.dispose();
+    super.dispose();
+  }
+
+  /// Asks with [title] and [body], then runs [step] and says if it failed.
+  Future<void> _confirmThen({
+    required String title,
+    required String body,
+    required String confirmLabel,
+    required String keyPrefix,
+    required bool destructive,
+    required Future<void> Function() step,
+    required String action,
+  }) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => ConfirmDeleteDialog(
+        title: title,
+        body: body,
+        confirmLabel: confirmLabel,
+        keyPrefix: keyPrefix,
+        destructive: destructive,
+        onConfirm: () => Navigator.of(dialogContext).pop(true),
+        onCancel: () => Navigator.of(dialogContext).pop(false),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await step();
+    } catch (e) {
+      if (mounted) showMessage(context, Errors.message(e, action));
+    }
+  }
+
+  Future<void> _getLink() async {
+    try {
+      await _link.make();
+    } catch (e) {
+      if (mounted) {
+        showMessage(context, Errors.message(e, 'make a calendar link'));
+      }
+    }
+  }
+
+  Future<void> _makeNewLink() => _confirmThen(
+    title: 'Make a new link?',
+    body:
+        'Your current link stops working right away. Afterwards, paste the '
+        'new link into every calendar app that used the old one.',
+    confirmLabel: 'Make a new link',
+    keyPrefix: 'calendar_link_new_dialog',
+    destructive: false,
+    step: _link.make,
+    action: 'make a calendar link',
+  );
+
+  Future<void> _turnOff() => _confirmThen(
+    title: 'Turn off the link?',
+    body:
+        'Calendar apps that use it stop getting your events. You can get a '
+        'new link at any time.',
+    confirmLabel: 'Turn off',
+    keyPrefix: 'calendar_link_turn_off_dialog',
+    destructive: true,
+    step: _link.turnOff,
+    action: 'turn off the calendar link',
+  );
 
   Future<void> _download() async {
     setState(() => _downloading = true);
@@ -90,36 +166,34 @@ class _CalendarSyncDialogState extends State<CalendarSyncDialog> {
           Text('Subscribe', style: heading),
           SizedBox(height: tokens.spacingSm),
           const Text(
-            'Paste this link into Apple Calendar (File › New Calendar '
-            'Subscription) or Thunderbird on a device that can reach your '
-            'Quark. Google Calendar (Other calendars › From URL) fetches it '
-            'from Google\'s servers, so it needs remote access turned on. '
-            'The link carries your sign-in, so share it with no one.',
+            'Paste your calendar link into Apple Calendar (File › New '
+            'Calendar Subscription) or Thunderbird on a device that can reach '
+            'your Quark. Google Calendar (Other calendars › From URL) fetches '
+            'it from Google\'s servers, so it needs remote access turned on. '
+            'Anyone with the link can see your calendar, so share it with no '
+            'one.',
           ),
           SizedBox(height: tokens.spacingSm),
-          FutureBuilder<String>(
-            future: _url,
-            builder: (context, snapshot) {
-              if (snapshot.hasError) {
-                return Text(
-                  Errors.message(snapshot.error!, 'load the subscription link'),
-                  style: TextStyle(color: tokens.error),
-                );
-              }
-              final url = snapshot.data;
-              if (url == null) {
-                return const Align(child: QuarkLoader(size: 20));
-              }
-              return Row(
-                children: [
-                  Expanded(child: SelectableText(url)),
-                  CopyButton(
-                    key: const ValueKey('calendar_subscription_copy'),
-                    text: url,
-                    onCopy: (text) => copyToClipboard(context, text),
-                    unavailableReason: clipboardUnavailableReason,
-                  ),
-                ],
+          ListenableBuilder(
+            listenable: _link,
+            builder: (context, _) {
+              final error = _link.error;
+              final link = _link.link;
+              return CalendarLinkPanel(
+                isLoading: _link.isLoading,
+                error: error == null
+                    ? null
+                    : Errors.message(error, 'load the calendar link'),
+                enabled: link?.enabled ?? false,
+                url: link?.url,
+                lastRead: _link.lastRead,
+                changed: _link.changed,
+                busy: _link.busy,
+                copyUnavailableReason: clipboardUnavailableReason,
+                onGetLink: _getLink,
+                onMakeNewLink: _makeNewLink,
+                onTurnOff: _turnOff,
+                onCopy: (text) => copyToClipboard(context, text),
               );
             },
           ),

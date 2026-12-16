@@ -27,6 +27,7 @@ export 'src/calendar/calendar_empty_notice.dart';
 export 'src/calendar/calendar_event_chip.dart';
 export 'src/calendar/calendar_event_editor.dart';
 export 'src/calendar/calendar_labels.dart';
+export 'src/calendar/calendar_link_panel.dart';
 export 'src/calendar/calendar_month_grid.dart';
 export 'src/calendar/calendar_move_series_dialog.dart';
 export 'src/calendar/calendar_period_header.dart';
