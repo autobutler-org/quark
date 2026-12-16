@@ -1,0 +1,333 @@
+package books
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"path"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/autobutler-org/quark/pkg/util/officezip"
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/vfs"
+)
+
+// Field bounds, so a hostile book cannot make its metadata large.
+const (
+	// maxFieldBytes bounds a title, an author, a series, a sort form.
+	maxFieldBytes = 512
+	// maxLanguageBytes bounds a language tag.
+	maxLanguageBytes = 35
+	// maxAuthors bounds the authors kept.
+	maxAuthors = 32
+	// MaxCoverBytes bounds a cover image read by [ReadCover].
+	MaxCoverBytes = 10 << 20
+	// sidecarListLimit is how many entries a folder may hold and still be
+	// read as a Calibre book folder.
+	sidecarListLimit = 64
+)
+
+// The Calibre sidecar files beside a book.
+const (
+	sidecarOPF   = "metadata.opf"
+	sidecarCover = "cover.jpg"
+)
+
+var (
+	// ErrNotABook is a path that names neither a PDF nor an EPUB.
+	ErrNotABook = errors.New("books: not a book")
+	// ErrNoCover is a [Cover] that names no cover.
+	ErrNoCover = errors.New("books: the book has no cover")
+	// ErrCoverTooLarge is a cover image past [MaxCoverBytes].
+	ErrCoverTooLarge = errors.New("books: the cover is too large")
+)
+
+// Format is a book's file format.
+type Format string
+
+// The formats [ReadMetadata] reads.
+const (
+	FormatEPUB Format = "epub"
+	FormatPDF  Format = "pdf"
+)
+
+// CoverKind says where a book's cover is.
+type CoverKind string
+
+// Where a cover can be.
+const (
+	// CoverNone is a book without a cover.
+	CoverNone CoverKind = ""
+	// CoverPackage is an image inside an EPUB; [Cover.Path] is its part name.
+	CoverPackage CoverKind = "package"
+	// CoverSidecar is Calibre's cover.jpg beside the book; [Cover.Path] is
+	// its path in the namespace.
+	CoverSidecar CoverKind = "sidecar"
+)
+
+// Cover is where a book's cover image is. [ReadCover] reads it.
+type Cover struct {
+	Kind CoverKind
+	Path string
+}
+
+// Author is one of a book's authors.
+type Author struct {
+	// Name is the name as the book gives it: "Herman Melville".
+	Name string
+	// SortName is the name to sort by: "Melville, Herman". It is the
+	// book's file-as when it gives one, and is derived from Name otherwise.
+	SortName string
+}
+
+// Metadata is what a book is called and who wrote it.
+type Metadata struct {
+	Title string
+	// SortTitle is Title with a leading "A", "An" or "The" moved to the
+	// end ("Hobbit, The"), or the book's own title sort when it gives one.
+	SortTitle string
+	Authors   []Author
+	// Series is the series the book belongs to, and SeriesIndex its place
+	// in it; 0 is no place given.
+	Series      string
+	SeriesIndex float64
+	// Language is a BCP 47 tag, "" when the book does not say.
+	Language string
+	Format   Format
+	// PageCount is a PDF's page count, 0 for an EPUB or when unknown.
+	PageCount int
+	Cover     Cover
+}
+
+// ReadMetadata reads the book at p in fsys without reading its content.
+// Sources are taken in order of trust: a Calibre metadata.opf in the book's
+// own folder when that folder holds one book (in one or more formats), then
+// the book itself (an EPUB's package document, a PDF's information
+// dictionary), then the file name. A book that is damaged, encrypted, or not
+// what its name says falls through to the next source; it is never an error.
+// The error is for a path that cannot be read at all, or that does not name a
+// PDF or an EPUB ([ErrNotABook]).
+func ReadMetadata(ctx context.Context, fsys vfs.VFS, p string) (Metadata, error) {
+	var m Metadata
+	switch storageutil.DetermineFileTypeFromPath(p) {
+	case storageutil.FileTypeEpub:
+		m.Format = FormatEPUB
+	case storageutil.FileTypePDF:
+		m.Format = FormatPDF
+	default:
+		return Metadata{}, fmt.Errorf("%w: %s", ErrNotABook, p)
+	}
+	f, err := fsys.Open(ctx, p)
+	if err != nil {
+		return Metadata{}, fmt.Errorf("opening %s: %w", p, err)
+	}
+	defer func() { _ = f.Close() }()
+	size, err := f.Seek(0, io.SeekEnd)
+	if err != nil {
+		return Metadata{}, fmt.Errorf("sizing %s: %w", p, err)
+	}
+
+	switch m.Format {
+	case FormatEPUB:
+		if opf, err := readEPUBMeta(f, size); err == nil {
+			m.apply(opf)
+			if opf.Cover != "" {
+				m.Cover = Cover{Kind: CoverPackage, Path: opf.Cover}
+			}
+		}
+	case FormatPDF:
+		if info, err := readPDFInfo(f, size); err == nil {
+			m.Title = clip(strings.TrimSpace(info.Title))
+			for _, name := range strings.Split(info.Author, ";") {
+				if name = clip(strings.TrimSpace(name)); name != "" && len(m.Authors) < maxAuthors {
+					m.Authors = append(m.Authors, Author{Name: name})
+				}
+			}
+			m.PageCount = info.PageCount
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return Metadata{}, err
+	}
+	readSidecar(ctx, fsys, p, &m)
+
+	if m.Title == "" {
+		m.Title = clip(strings.TrimSuffix(path.Base(p), path.Ext(p)))
+	}
+	if m.SortTitle == "" {
+		m.SortTitle = sortTitle(m.Title)
+	}
+	for i, a := range m.Authors {
+		if a.SortName == "" {
+			m.Authors[i].SortName = sortName(a.Name)
+		}
+	}
+	return m, nil
+}
+
+// apply lays an OPF's fields over m, each only where the OPF has one. An
+// OPF that names authors replaces the authors m had.
+func (m *Metadata) apply(o opfMeta) {
+	if o.Title != "" {
+		m.Title, m.SortTitle = o.Title, o.TitleSort
+	}
+	if len(o.Authors) > 0 {
+		m.Authors = o.Authors
+	}
+	if o.Series != "" {
+		m.Series, m.SeriesIndex = o.Series, o.SeriesIndex
+	}
+	if o.Language != "" {
+		m.Language = o.Language
+	}
+}
+
+// readSidecar lays a Calibre folder's metadata.opf and cover.jpg over m. A
+// folder is a Calibre book folder when every book in it shares p's base name
+// — Calibre keeps one book per folder, in each of its formats — and it holds
+// a metadata.opf. A sidecar that cannot be read is passed over.
+func readSidecar(ctx context.Context, fsys vfs.VFS, p string, m *Metadata) {
+	dir := path.Dir(p)
+	if dir == "." {
+		dir = ""
+	}
+	entries, err := fsys.List(ctx, dir, &vfs.ListFilter{MaxResults: sidecarListLimit + 1, SkipFolderSizes: true})
+	if err != nil || len(entries) > sidecarListLimit {
+		return
+	}
+	stem := strings.TrimSuffix(path.Base(p), path.Ext(p))
+	var opf, cover *vfs.FileInfo
+	for i, e := range entries {
+		switch {
+		case e.IsDir:
+		case e.Name == sidecarOPF:
+			opf = &entries[i]
+		case e.Name == sidecarCover:
+			cover = &entries[i]
+		case isBook(e.Name) && strings.TrimSuffix(e.Name, path.Ext(e.Name)) != stem:
+			return
+		}
+	}
+	if opf == nil || opf.Size > opfMaxBytes {
+		return
+	}
+	f, err := fsys.Open(ctx, path.Join(dir, sidecarOPF))
+	if err != nil {
+		return
+	}
+	defer func() { _ = f.Close() }()
+	o, err := readOPF(f)
+	if err != nil {
+		return
+	}
+	m.apply(o)
+	if cover != nil {
+		m.Cover = Cover{Kind: CoverSidecar, Path: path.Join(dir, sidecarCover)}
+	}
+}
+
+// ReadCover reads the cover image of the book at p, as [ReadMetadata]
+// found it, at most [MaxCoverBytes] of it.
+func ReadCover(ctx context.Context, fsys vfs.VFS, p string, cover Cover) ([]byte, error) {
+	switch cover.Kind {
+	case CoverSidecar:
+		f, err := fsys.Open(ctx, cover.Path)
+		if err != nil {
+			return nil, fmt.Errorf("opening %s: %w", cover.Path, err)
+		}
+		defer func() { _ = f.Close() }()
+		return readBounded(f)
+	case CoverPackage:
+		f, err := fsys.Open(ctx, p)
+		if err != nil {
+			return nil, fmt.Errorf("opening %s: %w", p, err)
+		}
+		defer func() { _ = f.Close() }()
+		size, err := f.Seek(0, io.SeekEnd)
+		if err != nil {
+			return nil, fmt.Errorf("sizing %s: %w", p, err)
+		}
+		pkg, err := officezip.Open(f, size, officezip.Limits{MaxEntries: epubMaxEntries, MaxPartBytes: MaxCoverBytes})
+		if err != nil {
+			return nil, fmt.Errorf("reading %s: %w", p, err)
+		}
+		part, err := pkg.PartLimited(cover.Path, MaxCoverBytes)
+		if errors.Is(err, officezip.ErrTooLarge) {
+			return nil, ErrCoverTooLarge
+		}
+		if err != nil {
+			return nil, fmt.Errorf("reading %s: %w", cover.Path, err)
+		}
+		defer func() { _ = part.Close() }()
+		return readBounded(part)
+	}
+	return nil, ErrNoCover
+}
+
+// readBounded reads r whole when it holds at most MaxCoverBytes.
+func readBounded(r io.Reader) ([]byte, error) {
+	var buf bytes.Buffer
+	n, err := buf.ReadFrom(io.LimitReader(r, MaxCoverBytes+1))
+	if n > MaxCoverBytes || errors.Is(err, officezip.ErrTooLarge) {
+		return nil, ErrCoverTooLarge
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading the cover: %w", err)
+	}
+	return buf.Bytes(), nil
+}
+
+// sortTitle moves a leading English article to the end: "The Hobbit" sorts
+// as "Hobbit, The".
+func sortTitle(title string) string {
+	for _, article := range []string{"A ", "An ", "The "} {
+		if len(title) > len(article) && strings.EqualFold(title[:len(article)], article) {
+			return clip(strings.TrimSpace(title[len(article):]) + ", " + strings.TrimSpace(title[:len(article)]))
+		}
+	}
+	return title
+}
+
+// nameSuffixes stay after the given names when a name is turned around.
+var nameSuffixes = map[string]bool{"jr": true, "jr.": true, "sr": true, "sr.": true, "ii": true, "iii": true, "iv": true}
+
+// sortName turns "Herman Melville" into "Melville, Herman". A name that
+// already has a comma, or is one word, is left as it is.
+func sortName(name string) string {
+	words := strings.Fields(name)
+	if strings.Contains(name, ",") || len(words) < 2 {
+		return name
+	}
+	suffix := ""
+	if last := words[len(words)-1]; len(words) > 2 && nameSuffixes[strings.ToLower(last)] {
+		suffix, words = ", "+last, words[:len(words)-1]
+	}
+	n := len(words) - 1
+	return clip(words[n] + ", " + strings.Join(words[:n], " ") + suffix)
+}
+
+// clip caps a field at maxFieldBytes.
+func clip(s string) string { return clipTo(s, maxFieldBytes) }
+
+// clipTo collapses runs of whitespace to one space, drops other control
+// characters and invalid UTF-8, and cuts s at n bytes on a character
+// boundary.
+func clipTo(s string, n int) string {
+	s = strings.Join(strings.Fields(strings.Map(func(r rune) rune {
+		if r == utf8.RuneError || (unicode.IsControl(r) && !unicode.IsSpace(r)) {
+			return -1
+		}
+		return r
+	}, s)), " ")
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
+}

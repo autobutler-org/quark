@@ -1,4 +1,13 @@
-// Package books serves book discovery and listing over the files namespace.
+// Package books finds the PDF and EPUB books in the files namespaces and
+// reads what each one is called.
+//
+// [FindBooks] walks a namespace, or asks the file index, for every book.
+// [ReadMetadata] reads one book's title, authors, series, language, page
+// count and where its cover is, from a Calibre metadata.opf beside it, the
+// book's own metadata, or its file name, in that order. [ReadCover] reads
+// the cover it found. Books are untrusted input: each is read in place
+// through the [vfs.File] its namespace opens, every read is bounded, and a
+// book this package cannot read falls through to its file name.
 package books
 
 import (
