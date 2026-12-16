@@ -650,13 +650,19 @@ func writeTrim(ctx context.Context, fsys vfs.VFS, p string, params TrimParams) (
 	return result, nil
 }
 
+// audioMP4Extensions are the names an audio-only MP4 goes by: a voice memo's
+// .m4a and an audiobook's .m4b (#4930). Trim writes them as MP4, the same
+// container, so a clip of one keeps its extension and stays an audio file.
+var audioMP4Extensions = []string{".m4a", ".m4b"}
+
 // trimmedName is the name TrimFile wants for a clip of the video named name:
-// "clip_trimmed.mov", or "clip_trimmed.mp4" for a container Trim does not
-// keep.
+// "clip_trimmed.mov", "memo_trimmed.m4a", or "clip_trimmed.mp4" for a
+// container Trim does not keep.
 func trimmedName(name string) string {
 	ext := filepath.Ext(name)
 	stem := strings.TrimSuffix(name, ext)
-	if format := "." + string(TrimFormat(name)); !strings.EqualFold(ext, format) {
+	keep := slices.ContainsFunc(audioMP4Extensions, func(audio string) bool { return strings.EqualFold(ext, audio) })
+	if format := "." + string(TrimFormat(name)); !keep && !strings.EqualFold(ext, format) {
 		ext = format
 	}
 	return stem + "_trimmed" + ext

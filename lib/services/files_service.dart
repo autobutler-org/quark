@@ -2462,6 +2462,7 @@ class FilesService with AuthenticatedService {
   /// Queues a trim of [relPath] to the range [startMs, endMs] into a new file
   /// beside it, and returns the job's id. The job's progress, and once it
   /// completes the clip and where it really starts, arrive as for any job.
+  /// An audio-only file, such as a voice memo, is cut the same way (#4930).
   ///
   /// api: POST /api/v0/videos/trim
   static Future<int> trimVideo(

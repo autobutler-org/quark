@@ -3,8 +3,11 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/audio_bookmarks_controller.dart';
+import 'package:quark/controllers/audio_edit_controller.dart';
+import 'package:quark/controllers/jobs_controller.dart';
 import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
+import 'package:quark/models/job.dart';
 import 'package:quark/models/music_lyrics.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/models/playback_position.dart';
@@ -883,6 +886,134 @@ void main() {
       expect(find.text('15:00'), findsOneWidget);
 
       await finish(tester, musicPlayer);
+    });
+  });
+
+  // #4930: a voice memo is renamed and trimmed from the player.
+  group('rename and trim', () {
+    final memo = Uri.http('quark.test', '/api/v0/files/download', {
+      'filePath': 'Memos/memo.m4a',
+    });
+    late StreamController<FileEvent> jobEvents;
+    late JobsController jobs;
+    late List<String> moves;
+    late List<String> trims;
+    late List<MusicTrack> changes;
+
+    setUp(() {
+      VideoPlayerPlatform.instance = FakeVideoPlayerPlatform();
+      jobEvents = StreamController<FileEvent>.broadcast();
+      jobs = JobsController(
+        listJobs: ({required kinds}) async => const <Job>[],
+        cancelJob: (id) async => throw UnimplementedError(),
+        retryJob: (_) async {},
+        events: () => jobEvents.stream,
+        session: () => ValueNotifier('token'),
+      )..start();
+      moves = [];
+      trims = [];
+      changes = [];
+    });
+
+    tearDown(() async {
+      jobs.dispose();
+      await jobEvents.close();
+    });
+
+    Future<MusicPlayerController> pumpMemo(WidgetTester tester) async {
+      final player = playerFor(tester, canAutoplay: () => false);
+      final edit = AudioEditController(
+        jobs: jobs,
+        statFile: (path, {serial}) async =>
+            throw const FilesRequestException(statusCode: 404, message: ''),
+        moveFile:
+            (oldPath, newPath, {oldDeviceSerial, newDeviceSerial}) async =>
+                moves.add('$oldPath -> $newPath'),
+        trimVideo: (relPath, {serial, required startMs, required endMs}) async {
+          trims.add('$relPath $startMs-$endMs');
+          return 7;
+        },
+      );
+      addTearDown(edit.dispose);
+      await pumpPage(
+        tester,
+        AudioPlayerPage(
+          url: memo,
+          name: 'memo.m4a',
+          player: player,
+          edit: edit,
+          onTrackChanged: changes.add,
+        ),
+      );
+      return player;
+    }
+
+    Future<void> choose(WidgetTester tester, String key) async {
+      await tester.tap(find.byKey(const ValueKey('audio_player_more')));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(find.byKey(ValueKey(key)));
+      // The menu closes first and calls the item on the frame after.
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    testWidgets('Rename keeps the extension and plays on from the new name', (
+      tester,
+    ) async {
+      final player = await pumpMemo(tester);
+
+      await choose(tester, 'audio_player_rename');
+      expect(find.text('Rename recording'), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey('name_dialog_field')),
+        'groceries',
+      );
+      await tester.tap(find.byKey(const ValueKey('name_dialog_submit')));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      expect(moves, ['/Memos/memo.m4a -> /Memos/groceries.m4a']);
+      expect(player.track?.relPath, 'Memos/groceries.m4a');
+      expect(changes.last.relPath, 'Memos/groceries.m4a');
+      expect(find.text('groceries.m4a'), findsWidgets);
+
+      await finish(tester, player);
+    });
+
+    testWidgets('Trim shows the trim bar and saves the clip picked', (
+      tester,
+    ) async {
+      final player = await pumpMemo(tester);
+      expect(find.byKey(const ValueKey('audio_player_trim_bar')), findsNothing);
+
+      await choose(tester, 'audio_player_trim');
+      expect(find.byType(TrimBar), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('audio_player_trim_save')));
+      await tester.pump();
+
+      // The fake player is a minute long, and the bar starts on all of it.
+      expect(trims, [
+        'Memos/memo.m4a 0-${player.player!.value.duration.inMilliseconds}',
+      ]);
+      expect(find.byType(TrimBar), findsNothing);
+      expect(find.byType(TrimProgress), findsOneWidget);
+
+      await finish(tester, player);
+    });
+
+    testWidgets('Cancel hides the trim bar and saves nothing', (tester) async {
+      final player = await pumpMemo(tester);
+
+      await choose(tester, 'audio_player_trim');
+      await tester.tap(find.byKey(const ValueKey('audio_player_trim_cancel')));
+      await tester.pump();
+
+      expect(find.byType(TrimBar), findsNothing);
+      expect(trims, isEmpty);
+
+      await finish(tester, player);
     });
   });
 }

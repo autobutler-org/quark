@@ -148,6 +148,58 @@ void main() {
     await tester.pump();
   });
 
+  testWidgets('a renamed file plays on from its new name (#4930)', (
+    tester,
+  ) async {
+    canAutoplay = true;
+    queue.playFrom([one, two], one);
+    player.open(media(one.relPath), 'one.mp3');
+    await settle(tester);
+    await player.player!.seekTo(const Duration(seconds: 3));
+    await player.player!.pause();
+    final pauses = platform.pauseCalls;
+
+    await player.renamed(
+      serial: '',
+      relPath: one.relPath,
+      newRelPath: 'Music/first.mp3',
+    );
+    await settle(tester);
+
+    expect(player.track?.relPath, 'Music/first.mp3');
+    // A tagged title stays; only the file moved.
+    expect(player.track?.title, 'One');
+    expect(platform.created, 2);
+    expect(player.player!.dataSource, contains('first.mp3'));
+    expect(platform.seeks.last, const Duration(seconds: 3));
+    // It was paused, so it stays paused.
+    expect(platform.pauseCalls, greaterThan(pauses));
+
+    await player.stop();
+    await tester.pump();
+  });
+
+  testWidgets('renaming a file not playing only moves it in the queue', (
+    tester,
+  ) async {
+    queue.playFrom([one, two], one);
+    player.open(media(one.relPath), 'one.mp3');
+    await settle(tester);
+
+    await player.renamed(
+      serial: '',
+      relPath: two.relPath,
+      newRelPath: 'Music/second.mp3',
+    );
+    await settle(tester);
+
+    expect(platform.created, 1);
+    expect(queue.upcoming().single.relPath, 'Music/second.mp3');
+
+    await player.stop();
+    await tester.pump();
+  });
+
   testWidgets('a change of sign-in stops it and drops the queue', (
     tester,
   ) async {

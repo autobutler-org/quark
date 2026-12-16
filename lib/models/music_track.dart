@@ -72,4 +72,35 @@ class MusicTrack {
 
   /// Whether the file has embedded or folder cover art.
   final bool hasCover;
+
+  /// This track once its file has moved to [newRelPath] on the same drive
+  /// (#4930). A title that was only the file's name, with or without its
+  /// extension, follows the new name; a tagged one stays.
+  MusicTrack movedTo(String newRelPath) {
+    String nameOf(String path) => path.split('/').last;
+    String stemOf(String name) {
+      final dot = name.lastIndexOf('.');
+      return dot > 0 ? name.substring(0, dot) : name;
+    }
+
+    final oldName = nameOf(relPath);
+    final newName = nameOf(newRelPath);
+    final newTitle = switch (title) {
+      _ when title == oldName => newName,
+      _ when title == stemOf(oldName) => stemOf(newName),
+      _ => title,
+    };
+    return MusicTrack(
+      relPath: newRelPath,
+      serial: serial,
+      title: newTitle,
+      artist: artist,
+      albumArtist: albumArtist,
+      album: album,
+      albumKey: albumKey,
+      genre: genre,
+      durationMs: durationMs,
+      hasCover: hasCover,
+    );
+  }
 }

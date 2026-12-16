@@ -7896,6 +7896,40 @@ final List<GalleryEntry> registry = [
   ),
 
   GalleryEntry(
+    name: 'TrimBar',
+    group: 'Video',
+    build: (context, log) => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 16,
+      children: [
+        // On a page, as the audio player shows it: the theme's foreground.
+        TrimBar(
+          start: 0.15,
+          end: 0.7,
+          position: 0.4,
+          duration: const Duration(minutes: 2, seconds: 48),
+          onStartChanged: (v) => log('TrimBar.onStartChanged($v)'),
+          onEndChanged: (v) => log('TrimBar.onEndChanged($v)'),
+        ),
+        // Over a video's dark scrim, as the video viewer shows it.
+        ColoredBox(
+          color: const Color(0xFF000000),
+          child: TrimBar(
+            start: 0.3,
+            end: 0.6,
+            position: 0.3,
+            duration: const Duration(hours: 1, minutes: 12),
+            foreground: const Color(0xFFFFFFFF),
+            onStartChanged: (v) => log('TrimBar.onStartChanged($v) (video)'),
+            onEndChanged: (v) => log('TrimBar.onEndChanged($v) (video)'),
+          ),
+        ),
+      ],
+    ),
+  ),
+
+  GalleryEntry(
     name: 'TrimProgress',
     group: 'Video',
     build: (context, log) => Column(

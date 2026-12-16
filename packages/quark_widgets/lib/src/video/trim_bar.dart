@@ -1,27 +1,43 @@
 import 'package:material_ui/material_ui.dart';
 
-/// A trim range bar with two draggable handles (start and end).
+import '../theme/quark_tokens.dart';
+import 'trim_bar/trim_bar_handle.dart';
+
+/// A trim range bar with two draggable handles (start and end), for cutting a
+/// clip out of a video or a recording.
 ///
 /// Renders a track with:
-/// - A semi-transparent overlay for the un-selected regions (before start, after end)
-/// - A highlighted selected region between start and end
+/// - A faint track for the parts left out (before start, after end)
+/// - A highlighted selected region between start and end, in the theme's
+///   primary color
 /// - Draggable circular handles at start and end positions
 /// - Timestamp labels above each handle
 /// - A thin playhead line at [position], drawn under the handles and deaf to
 ///   touch, so it never covers or steals a drag from a handle (#3431)
 ///
+/// The labels, playhead and track take [foreground], or the theme's
+/// foreground when it is null: a bar laid over a video passes the overlay's
+/// white, and one on a page (the audio player's, #4930) leaves it.
+///
+/// The bar holds no range of its own: [start] and [end] come in, and a drag
+/// calls [onStartChanged] or [onEndChanged] with the fraction the caller
+/// should pass back.
+///
 /// Key prefixes: `trim_bar_start_handle`, `trim_bar_end_handle` and
 /// `trim_bar_playhead`.
+///
+/// ```dart
+/// TrimBar(
+///   start: start,
+///   end: end,
+///   position: position,
+///   duration: duration,
+///   onStartChanged: (v) => setState(() => start = v),
+///   onEndChanged: (v) => setState(() => end = v),
+/// )
+/// ```
 class TrimBar extends StatelessWidget {
-  final double start; // 0.0–1.0 fraction
-  final double end; // 0.0–1.0 fraction
-
-  /// Where playback is, as a 0.0–1.0 fraction of [duration].
-  final double position;
-  final Duration duration;
-  final ValueChanged<double> onStartChanged;
-  final ValueChanged<double> onEndChanged;
-
+  /// Creates a bar selecting [start] to [end] of a clip [duration] long.
   const TrimBar({
     super.key,
     required this.start,
@@ -30,13 +46,38 @@ class TrimBar extends StatelessWidget {
     required this.duration,
     required this.onStartChanged,
     required this.onEndChanged,
+    this.foreground,
   });
 
-  static const _handleSize = 24.0;
+  /// Where the clip starts, as a 0.0–1.0 fraction of [duration].
+  final double start;
+
+  /// Where the clip ends, as a 0.0–1.0 fraction of [duration].
+  final double end;
+
+  /// Where playback is, as a 0.0–1.0 fraction of [duration].
+  final double position;
+
+  /// How long the whole recording is, which the labels are read from.
+  final Duration duration;
+
+  /// Called with the start handle's new fraction while it is dragged. It
+  /// never passes [end] less a handle's width.
+  final ValueChanged<double> onStartChanged;
+
+  /// Called with the end handle's new fraction while it is dragged. It never
+  /// comes before [start] plus a handle's width.
+  final ValueChanged<double> onEndChanged;
+
+  /// The color of the labels, the playhead and the track; the theme's
+  /// foreground when null.
+  final Color? foreground;
+
+  static const _handleSize = TrimBarHandle.size;
   static const _trackHeight = 6.0;
   // Each handle answers touches across a full Material touch target, larger
   // than the circle drawn for it.
-  static const _touchSize = kMinInteractiveDimension;
+  static const _touchSize = TrimBarHandle.touchSize;
   static const _playheadWidth = 2.0;
 
   // The label sits in a slot above the handle. Reserving the slot (rather than
@@ -44,7 +85,7 @@ class TrimBar extends StatelessWidget {
   // handle's center free to land exactly on the track. The slot is measured
   // from the labels at the current text size, so a large one grows the bar
   // instead of cutting the timestamps off (#2606).
-  static const _labelStyle = TextStyle(color: Colors.white, fontSize: 11);
+  static const _labelFontSize = 11.0;
   static const _labelPadding = 8.0;
   static const _labelGap = 2.0;
 
@@ -62,11 +103,15 @@ class TrimBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final primary = Theme.of(context).colorScheme.primary;
+    final tokens = QuarkTokens.of(context);
+    final primary = tokens.primary;
+    final foreground = this.foreground ?? tokens.foreground;
     final totalMs = duration.inMilliseconds;
     final startLabel = _formatMs((start * totalMs).round());
     final endLabel = _formatMs((end * totalMs).round());
-    final labelStyle = DefaultTextStyle.of(context).style.merge(_labelStyle);
+    final labelStyle = DefaultTextStyle.of(
+      context,
+    ).style.merge(TextStyle(color: foreground, fontSize: _labelFontSize));
     final labelSize = _measureLabels(context, labelStyle, [
       startLabel,
       endLabel,
@@ -101,7 +146,8 @@ class TrimBar extends StatelessWidget {
                   child: Container(
                     height: _trackHeight,
                     decoration: BoxDecoration(
-                      color: Colors.white24,
+                      // The parts left out: a fill, not text.
+                      color: foreground.withValues(alpha: 0.24),
                       borderRadius: BorderRadius.circular(_trackHeight / 2),
                     ),
                   ),
@@ -124,12 +170,12 @@ class TrimBar extends StatelessWidget {
                       key: const ValueKey('trim_bar_playhead'),
                       width: _playheadWidth,
                       height: _handleSize,
-                      color: Colors.white,
+                      color: foreground,
                     ),
                   ),
                 ),
-                ..._buildHandle(
-                  key: const ValueKey('trim_bar_start_handle'),
+                TrimBarHandle(
+                  handleKey: const ValueKey('trim_bar_start_handle'),
                   centerX: startX,
                   width: width,
                   centerY: centerY,
@@ -137,6 +183,7 @@ class TrimBar extends StatelessWidget {
                   labelStyle: labelStyle,
                   label: startLabel,
                   color: primary,
+                  ring: foreground,
                   onDragDelta: (dx) => onStartChanged(
                     ((startX + dx) / width).clamp(
                       0.0,
@@ -144,8 +191,8 @@ class TrimBar extends StatelessWidget {
                     ),
                   ),
                 ),
-                ..._buildHandle(
-                  key: const ValueKey('trim_bar_end_handle'),
+                TrimBarHandle(
+                  handleKey: const ValueKey('trim_bar_end_handle'),
                   centerX: endX,
                   width: width,
                   centerY: centerY,
@@ -153,6 +200,7 @@ class TrimBar extends StatelessWidget {
                   labelStyle: labelStyle,
                   label: endLabel,
                   color: primary,
+                  ring: foreground,
                   onDragDelta: (dx) => onEndChanged(
                     ((endX + dx) / width).clamp(
                       (start + minGap).clamp(0.0, 1.0),
@@ -191,70 +239,5 @@ class TrimBar extends StatelessWidget {
       painter.dispose();
     }
     return Size(size.width + _labelPadding, size.height);
-  }
-
-  /// The label and the handle are positioned separately on purpose. Nesting
-  /// them in a single Column made the Column — not the handle — the thing
-  /// being positioned, so the handle inherited the label's width and height
-  /// and drifted right and down off the track.
-  List<Widget> _buildHandle({
-    required Key key,
-    required double centerX,
-    required double width,
-    required double centerY,
-    required Size labelSize,
-    required TextStyle labelStyle,
-    required String label,
-    required Color color,
-    required ValueChanged<double> onDragDelta,
-  }) {
-    // Slot widths can exceed the bar on very narrow layouts; keep the clamp
-    // bounds ordered so they stay valid.
-    final labelLeftMax = (width - labelSize.width).clamp(0.0, double.infinity);
-    final handleLeftMax = (width - _handleSize).clamp(0.0, double.infinity);
-    final handleLeft = (centerX - _handleSize / 2).clamp(0.0, handleLeftMax);
-
-    return [
-      Positioned(
-        top: 0,
-        left: (centerX - labelSize.width / 2).clamp(0.0, labelLeftMax),
-        width: labelSize.width,
-        height: labelSize.height,
-        child: Text(
-          label,
-          textAlign: TextAlign.center,
-          maxLines: 1,
-          style: labelStyle,
-        ),
-      ),
-      Positioned(
-        top: centerY - _touchSize / 2,
-        left: handleLeft - (_touchSize - _handleSize) / 2,
-        child: GestureDetector(
-          key: key,
-          behavior: HitTestBehavior.opaque,
-          onHorizontalDragUpdate: (details) => onDragDelta(details.delta.dx),
-          child: SizedBox.square(
-            dimension: _touchSize,
-            child: Center(
-              child: Container(
-                width: _handleSize,
-                height: _handleSize,
-                decoration: BoxDecoration(
-                  color: color,
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.4),
-                      blurRadius: 4,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    ];
   }
 }

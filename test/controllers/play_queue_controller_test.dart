@@ -39,6 +39,39 @@ void main() {
     expect(queue.current, d, reason: 'the end leaves the last track');
   });
 
+  test('a renamed file moves everywhere it sits in the queue (#4930)', () {
+    queue.playFrom(tracks, b);
+    queue.addToQueue(c);
+
+    queue.renamed(serial: '', relPath: c.relPath, newRelPath: 'Music/z.mp3');
+
+    expect(queue.queued.single.relPath, 'Music/z.mp3');
+    expect(queue.upcoming().first.relPath, 'Music/z.mp3');
+    expect(queue.current, b, reason: 'the track playing was not renamed');
+
+    queue.renamed(serial: '', relPath: b.relPath, newRelPath: 'Music/y.mp3');
+
+    expect(queue.current?.relPath, 'Music/y.mp3');
+    expect(
+      queue.current?.title,
+      'y',
+      reason: "a title that was the file's name without its extension follows",
+    );
+  });
+
+  test('a title that was the file name follows the rename', () {
+    const memo = MusicTrack(relPath: 'Memos/memo.m4a', title: 'memo.m4a');
+    queue.playOne(memo);
+
+    queue.renamed(
+      serial: '',
+      relPath: memo.relPath,
+      newRelPath: 'Memos/groceries.m4a',
+    );
+
+    expect(queue.current?.title, 'groceries.m4a');
+  });
+
   test('previous goes back, and stops at the start', () {
     queue.playFrom(tracks, b);
 

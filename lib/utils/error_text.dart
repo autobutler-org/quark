@@ -878,6 +878,29 @@ abstract final class Errors {
         _ => message(error, 'trim the video'),
       };
 
+  /// A trim of a recording (#4930) the Quark refused with a 422: whatever
+  /// cause it named, the file is not one the device can cut.
+  static const String cantTrimRecording =
+      "Your Quark can't trim this recording. It may be damaged, or in a "
+      "format it can't cut.";
+
+  /// A trim of a recording that failed. A 422 gets [cantTrimRecording]; the
+  /// video sentences [trim] gives would call a voice memo a video.
+  static String trimRecording(Object? error) => switch (error) {
+    ApiException(statusCode: 422) => cantTrimRecording,
+    _ => message(error, 'trim the recording'),
+  };
+
+  /// Trim was offered in the audio player, but the player has no duration
+  /// to cut yet.
+  static const String recordingTrimUnavailable =
+      "This recording can't be trimmed until it has loaded.";
+
+  /// The audio player's media URL names no file, so a rename or a trim has
+  /// nothing to change.
+  static const String recordingPathUnknown =
+      "This recording can't be changed because its location is unknown.";
+
   /// A PowerPoint file the Quark could not read: damaged, not really a
   /// PowerPoint file, or past the import's size limits (#1171).
   static const String unreadablePowerPoint =

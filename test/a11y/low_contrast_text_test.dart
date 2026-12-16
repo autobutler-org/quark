@@ -43,9 +43,10 @@ void main() {
     'lib/widgets/image_viewer/metadata_drawer.dart': 1,
     'lib/widgets/image_viewer/section.dart': 1,
     'lib/widgets/image_viewer/shortcut_row.dart': 1,
-    // Video tracks and the trim bar's scrim.
+    // Video tracks.
     'lib/widgets/video_viewer/player_controls.dart': 1,
-    'lib/widgets/video_viewer/trim_bar.dart': 2,
+    // The trim bar's track outside the clip.
+    'packages/quark_widgets/lib/src/video/trim_bar.dart': 1,
     // The badge border, and the not-ready dot beside its LIVE label.
     'packages/quark_widgets/lib/src/photos/live_badge.dart': 2,
     // The pill's border, and the play glyph disabled while the clip loads.
