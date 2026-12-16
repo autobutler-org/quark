@@ -394,6 +394,11 @@ lib/widgets/
                                 events (#4850): hosts the package
                                 NewEventReminderSetting around
                                 NewEventRemindersController
+    morning_summary_section.dart
+                                the General tab's Morning summary section
+                                (#4852): hosts MorningSummarySetting over
+                                MorningSummaryController and opens the time
+                                picker
     offline_map_section.dart    the Updates tab's Offline map card (#4278):
                                 the installed region, the region list,
                                 Download or Update and Remove, and the

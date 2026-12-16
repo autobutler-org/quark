@@ -12,7 +12,7 @@ import 'package:tailnet_flutter/tailnet_flutter.dart';
 
 /// The General tab of Settings (#2350): backend hosts, theme, the high
 /// contrast switch (#2601), the left-handed switch (#1812), the theme color (#2740), the view Calendar opens on
-/// (#2521), the [newEventReminders] a new event starts with (#4850), the [notifications] switches (#2493), the [photoCache] (#4221), what a HEIC photo downloads as (#4188), [phoneBackup] (#4162), the [photoFolders] (#4172), the [photoMap] (#3557), the [lookBack] switch (#3497), [musicLeveling] (#4765), the auto-refresh interval and demo mode, plus a link to the
+/// (#2521) with the [morningSummary] under it (#4852), the [newEventReminders] a new event starts with (#4850), the [notifications] switches (#2493), the [photoCache] (#4221), what a HEIC photo downloads as (#4188), [phoneBackup] (#4162), the [photoFolders] (#4172), the [photoMap] (#3557), the [lookBack] switch (#3497), [musicLeveling] (#4765), the auto-refresh interval and demo mode, plus a link to the
 /// drives, and last a **This device** section with [thisPhone], this
 /// device's own remote access (#4152). Beta switches live on Quark admin's
 /// Maintenance tab (#2542).
@@ -43,6 +43,7 @@ class SettingsGeneralTab extends StatelessWidget {
     this.onPhotoDownloadFormatChanged,
     this.downloadPrivacy,
     this.phoneBackup,
+    this.morningSummary,
     this.photoFolders,
     this.photoMap,
     this.lookBack,
@@ -132,6 +133,10 @@ class SettingsGeneralTab extends StatelessWidget {
   /// The Phone backup section (#4162), shown under [photoCache]; null shows
   /// nothing, as everywhere but iOS and Android.
   final Widget? phoneBackup;
+
+  /// The morning summary's section (#4852), shown under the view Calendar
+  /// opens on; null shows nothing, as signed out and off iOS and Android.
+  final Widget? morningSummary;
 
   /// The section choosing which folders feed Photos (#4172), shown under
   /// [photoCache]; null shows nothing, as signed out.
@@ -307,6 +312,7 @@ class SettingsGeneralTab extends StatelessWidget {
           ),
         ],
         if (newEventReminders != null) ...[sectionGap, newEventReminders!],
+        if (morningSummary != null) ...[sectionGap, morningSummary!],
         if (notifications != null) ...[sectionGap, notifications!],
         if (photoCache != null) ...[sectionGap, photoCache!],
         if (onPhotoDownloadFormatChanged != null) ...[

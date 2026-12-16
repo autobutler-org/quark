@@ -1,6 +1,7 @@
 import Flutter
 import Network
 import UIKit
+import UserNotifications
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -11,7 +12,11 @@ import UIKit
     // iOS requires background tasks to be registered before launch finishes
     // (#4164).
     PhoneBackupBackground.shared.register()
-    return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+    let launched = super.application(application, didFinishLaunchingWithOptions: launchOptions)
+    // Set before launch finishes, so a tap on an alert that launched the app
+    // still opens its link (#4852).
+    LocalAlerts.shared.register()
+    return launched
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
@@ -19,6 +24,7 @@ import UIKit
     let messenger = engineBridge.applicationRegistrar.messenger()
     AppChannels.register(messenger: messenger)
     PhoneBackupBackground.shared.attach(messenger: messenger, isApp: true)
+    LocalAlerts.shared.attach(messenger: messenger)
   }
 
   /// iOS relaunched the app to deliver what phone backup's background
@@ -168,5 +174,105 @@ enum BackupExclusion {
     var values = URLResourceValues()
     values.isExcludedFromBackup = true
     try url.setResourceValues(values)
+  }
+}
+
+/// The phone's own scheduled alerts (#4852), on the
+/// `org.autobutler.quark/local_alerts` channel: `schedule`, `cancel`,
+/// `areAllowed` and `requestPermission`. No cloud service and no plugin: iOS
+/// keeps each pending alert itself, across a restart, and shows it on time.
+/// A tap opens the alert's `quark://app/...` link, which go_router routes by
+/// its path, as it does the connect QR code (#2345).
+final class LocalAlerts: NSObject, UNUserNotificationCenterDelegate {
+  static let shared = LocalAlerts()
+
+  /// Takes the taps on the app's alerts.
+  func register() {
+    UNUserNotificationCenter.current().delegate = self
+  }
+
+  /// Answers the channel on [messenger], the app's own engine.
+  func attach(messenger: FlutterBinaryMessenger) {
+    FlutterMethodChannel(
+      name: "org.autobutler.quark/local_alerts",
+      binaryMessenger: messenger
+    ).setMethodCallHandler { call, result in
+      let center = UNUserNotificationCenter.current()
+      let args = call.arguments as? [String: Any] ?? [:]
+      switch call.method {
+      case "areAllowed":
+        center.getNotificationSettings { settings in
+          let allowed = [UNAuthorizationStatus.authorized, .provisional, .ephemeral]
+            .contains(settings.authorizationStatus)
+          DispatchQueue.main.async { result(allowed) }
+        }
+      case "requestPermission":
+        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+          DispatchQueue.main.async { result(granted) }
+        }
+      case "schedule":
+        guard let id = args["id"] as? Int, let at = args["at"] as? Int else {
+          result(FlutterError(code: "bad_args", message: "id and at", details: nil))
+          return
+        }
+        let content = UNMutableNotificationContent()
+        content.title = args["title"] as? String ?? ""
+        content.body = args["body"] as? String ?? ""
+        content.sound = .default
+        content.userInfo = ["link": args["link"] as? String ?? ""]
+        // A date on the phone's calendar rather than a delay, so a change of
+        // clock or zone before then still shows it at that time.
+        let date = Date(timeIntervalSince1970: Double(at) / 1000)
+        let trigger = UNCalendarNotificationTrigger(
+          dateMatching: Calendar.current.dateComponents(
+            [.year, .month, .day, .hour, .minute, .second], from: date),
+          repeats: false)
+        center.add(
+          UNNotificationRequest(identifier: String(id), content: content, trigger: trigger)
+        ) { error in
+          DispatchQueue.main.async {
+            if let error = error {
+              result(
+                FlutterError(
+                  code: "schedule_failed", message: error.localizedDescription, details: nil))
+            } else {
+              result(nil)
+            }
+          }
+        }
+      case "cancel":
+        guard let id = args["id"] as? Int else {
+          result(FlutterError(code: "bad_args", message: "id", details: nil))
+          return
+        }
+        center.removePendingNotificationRequests(withIdentifiers: [String(id)])
+        result(nil)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  /// Shows an alert that comes due while the app is open, too.
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    willPresent notification: UNNotification,
+    withCompletionHandler completionHandler:
+      @escaping (UNNotificationPresentationOptions) -> Void
+  ) {
+    completionHandler([.banner, .list, .sound])
+  }
+
+  /// Opens the tapped alert's link in the app.
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    didReceive response: UNNotificationResponse,
+    withCompletionHandler completionHandler: @escaping () -> Void
+  ) {
+    let link = response.notification.request.content.userInfo["link"] as? String
+    if let link = link, let url = URL(string: link) {
+      DispatchQueue.main.async { UIApplication.shared.open(url) }
+    }
+    completionHandler()
   }
 }

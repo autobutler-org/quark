@@ -44,6 +44,13 @@ class MainActivity : FlutterActivity() {
         PhoneBackupBackground.attach(flutterEngine.dartExecutor.binaryMessenger, this, isApp = true) {
             requestNotifications()
         }
+        // The phone's own scheduled alerts, the morning summary's (#4852).
+        LocalAlertsChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (LocalAlertsChannel.onRequestPermissionsResult(requestCode, grantResults)) return
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 
     // A wake this engine was running never gets its answer once it is gone.

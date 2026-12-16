@@ -6440,6 +6440,28 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'MorningSummarySetting',
+    group: 'Settings',
+    build: (context, log) => Column(
+      children: [
+        MorningSummarySetting(
+          enabled: true,
+          timeLabel: '7:30 AM',
+          onChanged: (on) => log('MorningSummarySetting.onChanged($on)'),
+          onPickTime: () => log('MorningSummarySetting.onPickTime'),
+        ),
+        MorningSummarySetting(
+          enabled: false,
+          timeLabel: '7:30 AM',
+          onChanged: (on) => log('MorningSummarySetting.onChanged($on)'),
+          note:
+              "Alerts are off for Quark on this phone. To get the summary, "
+              "open the phone's Settings, find Quark, and allow notifications.",
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'FeatureFlagTile',
     group: 'Settings',
     build: (context, log) => Column(
