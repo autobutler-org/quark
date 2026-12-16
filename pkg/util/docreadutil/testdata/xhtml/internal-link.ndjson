@@ -1,0 +1,6 @@
+{"type":"meta","version":1,"format":"epub"}
+{"type":"paragraph","anchors":["top"],"characters":54,"runs":[{"text":"See "},{"text":"Loomings","locator":{"spine":1,"anchor":"loomings"}},{"text":", "},{"text":"the next chapter","locator":{"spine":2,"anchor":"carpet-bag"}},{"text":", "},{"text":"its start","locator":{"spine":2}},{"text":" and "},{"text":"the web","link":"https://example.com/whales?a=1\u0026b=2"},{"text":"."}]}
+{"type":"paragraph","characters":51,"runs":[{"text":"Not links: script, missing, an image, data, escape."}]}
+{"type":"heading","level":2,"anchors":["loomings","old-anchor","loomings-2"],"characters":8,"runs":[{"text":"Loomings"}]}
+{"type":"paragraph","anchors":["ishmael"],"characters":16,"runs":[{"text":"Call me Ishmael."}]}
+{"type":"end","truncated":false,"words":22,"characters":129,"paragraphs":4,"warnings":[]}

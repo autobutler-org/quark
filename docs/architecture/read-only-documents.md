@@ -218,6 +218,12 @@ One JSON object per line, `Content-Type: application/x-ndjson`:
   Memory). The view then says "Showing the first N pages", as the Markdown viewer does.
 - **Only the readers define what a format contributes.** The model is not a general rich-text format, and it
   grows only when a reader needs it to.
+- **Books needed a few additions** (#4837). `docreadutil.ConvertXHTML` reads an EPUB chapter into the same
+  stream, with `format: "epub"`. A block may carry `quote` (block-quote depth), `note` (the id of the note body
+  it belongs to), `anchors` (the element ids it starts at) and `characters` (its own character count, which
+  every format now writes). A heading may carry `align`. `sceneBreak` is a new block. A run may carry
+  `smallCaps`, a `locator` (`{"spine":3,"anchor":"n1"}`, a place inside the book) and `noteRef`. A link to
+  the web stays `link`. The client asks before opening one.
 
 ## Decision 3: a shared bounded reader for office zips
 

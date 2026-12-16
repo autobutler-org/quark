@@ -1,0 +1,17 @@
+<html xmlns="http://www.w3.org/1999/xhtml"><head>
+<script src="evil.js"/>
+<style>@import url("https://example.com/x.css"); body { background: url(https://example.com/bg.png) } @media screen { p { font-weight: bold } }</style>
+<link rel="stylesheet" href="https://example.com/remote.css"/>
+</head><body onload="steal()">
+<p onclick="steal()">Before <script>document.write("<p>injected</p>")</script>after.</p>
+<iframe src="https://example.com/frame"><p>fallback</p></iframe>
+<form action="https://example.com/post"><input name="q"/><button>Go</button></form>
+<video src="clip.mp4" controls="controls"><p>no video</p></video>
+<audio src="https://example.com/a.mp3"></audio>
+<object data="x.swf"><embed src="x.swf"/></object>
+<math><mi>x</mi></math>
+<canvas id="c"></canvas>
+<p>&lt;script&gt;alert(1)&lt;/script&gt; stays text, &amp; so does <b>&lt;b&gt;</b>.</p>
+<noscript><p>Shown, since scripts never run.</p></noscript>
+<p>After everything.</p>
+</body></html>

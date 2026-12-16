@@ -1,0 +1,11 @@
+{"type":"meta","version":1,"format":"epub"}
+{"type":"image","part":"OEBPS/images/whale.png","alt":"A sperm whale","width":600,"height":400,"anchors":["fig1"]}
+{"type":"paragraph","characters":4,"runs":[{"text":"Text"}]}
+{"type":"image","part":"OEBPS/images/whale.png","alt":"inline"}
+{"type":"paragraph","characters":7,"runs":[{"text":"around."}]}
+{"type":"image","external":true,"alt":"remote"}
+{"type":"image","external":true,"alt":"inline data"}
+{"type":"omitted","what":"image"}
+{"type":"image","part":"OEBPS/images/whale.png","width":10,"height":20}
+{"type":"omitted","what":"drawing"}
+{"type":"end","truncated":false,"words":2,"characters":11,"paragraphs":2,"warnings":["2 linked images not shown","1 image not shown","1 drawing not shown"]}

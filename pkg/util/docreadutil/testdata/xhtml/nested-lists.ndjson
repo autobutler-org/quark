@@ -1,0 +1,14 @@
+{"type":"meta","version":1,"format":"epub"}
+{"type":"heading","level":1,"anchors":["lists"],"characters":5,"runs":[{"text":"Lists"}]}
+{"type":"listItem","ordered":false,"level":0,"marker":"•","characters":8,"runs":[{"text":"Harpoons"}]}
+{"type":"listItem","ordered":false,"level":1,"marker":"◦","characters":4,"runs":[{"text":"Iron"}]}
+{"type":"listItem","ordered":false,"level":1,"marker":"◦","characters":6,"runs":[{"text":"Toggle"}]}
+{"type":"listItem","ordered":true,"level":2,"marker":"a.","characters":5,"runs":[{"text":"first"}]}
+{"type":"listItem","ordered":true,"level":2,"marker":"b.","characters":6,"runs":[{"text":"second"}]}
+{"type":"listItem","ordered":false,"level":0,"marker":"•","characters":6,"runs":[{"text":"Lances"}]}
+{"type":"listItem","ordered":true,"level":0,"marker":"3.","anchors":["crew"],"characters":4,"runs":[{"text":"Ahab"}]}
+{"type":"listItem","ordered":true,"level":0,"marker":"7.","characters":8,"runs":[{"text":"Starbuck"}]}
+{"type":"listItem","ordered":true,"level":0,"marker":"8.","characters":5,"runs":[{"text":"Stubb"}]}
+{"type":"listItem","ordered":true,"level":0,"marker":"II.","characters":3,"runs":[{"text":"Two"}]}
+{"type":"listItem","ordered":true,"level":0,"marker":"I.","characters":3,"runs":[{"text":"One"}]}
+{"type":"end","truncated":false,"words":12,"characters":63,"paragraphs":12,"warnings":[]}

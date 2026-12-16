@@ -1,0 +1,6 @@
+{"type":"meta","version":1,"format":"epub"}
+{"type":"paragraph","anchors":["chapter-title"],"characters":11,"runs":[{"text":"Chapter ","bold":true,"italic":true},{"text":"One","bold":true,"italic":true,"smallCaps":true}]}
+{"type":"paragraph","characters":49,"runs":[{"text":"It was not emphasized, but "},{"text":"this ","bold":true},{"text":"was, and E = mc"},{"text":"2","superscript":true},{"text":"."}]}
+{"type":"paragraph","characters":33,"runs":[{"text":"Captain ","bold":true,"smallCaps":true},{"text":"struck","strike":true},{"text":" under","underline":true},{"text":" H"},{"text":"2","subscript":true},{"text":"O "},{"text":"code ","code":true},{"text":"u","underline":true},{"text":" s","strike":true}]}
+{"type":"paragraph","characters":49,"runs":[{"text":"Colors, fonts, sizes and floats are the reader’s."}]}
+{"type":"end","truncated":false,"words":28,"characters":142,"paragraphs":4,"warnings":[]}

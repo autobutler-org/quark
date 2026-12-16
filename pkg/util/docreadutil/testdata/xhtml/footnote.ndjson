@@ -1,0 +1,6 @@
+{"type":"meta","version":1,"format":"epub"}
+{"type":"paragraph","anchors":["ref1"],"characters":40,"runs":[{"text":"The whale is a fish."},{"text":"1","locator":{"spine":1,"anchor":"fn1"},"noteRef":true},{"text":" So says Linnaeus."},{"text":"4","locator":{"spine":3,"anchor":"en4"},"noteRef":true}]}
+{"type":"paragraph","note":"fn1","anchors":["fn1"],"characters":25,"runs":[{"text":"By the old "},{"text":"statutory ","italic":true},{"text":"law."}]}
+{"type":"paragraph","characters":12,"runs":[{"text":"Further on."},{"text":"*","locator":{"spine":1,"anchor":"side"}}]}
+{"type":"paragraph","anchors":["side"],"characters":28,"runs":[{"text":"A sidebar no note points at."}]}
+{"type":"end","truncated":false,"words":21,"characters":105,"paragraphs":4,"warnings":[]}
