@@ -311,7 +311,7 @@ func TestImportUpdatesByUID(t *testing.T) {
 		Input: calendar.EventInput{
 			Title: "Piano lesson", Notes: piano.Notes, Location: piano.Location, Start: piano.Start, End: piano.End,
 			TimeZone: piano.TimeZone, Repeat: piano.Repeat, RepeatUntil: piano.RepeatUntil,
-			ExcludedStarts: piano.ExcludedStarts, ReminderMinutes: &reminder, ColorIndex: 3,
+			ExcludedStarts: piano.ExcludedStarts, ReminderMinutes: &reminder, ColorIndex: color(3),
 		},
 	}); err != nil {
 		t.Fatalf("UpdateEvent: %v", err)
@@ -335,8 +335,8 @@ func TestImportUpdatesByUID(t *testing.T) {
 	if !ok || got.ID != piano.ID || !got.End.Equal(at("2026-10-07T00:00:00Z")) {
 		t.Errorf("piano = %+v, want event %d renamed back and ending at 8 PM", got, piano.ID)
 	}
-	if got.ReminderMinutes == nil || *got.ReminderMinutes != 15 || got.ColorIndex != 3 {
-		t.Errorf("piano reminder %v color %d, want the 15 minutes and color 3 set in Quark", got.ReminderMinutes, got.ColorIndex)
+	if got.ReminderMinutes == nil || *got.ReminderMinutes != 15 || got.ColorIndex == nil || *got.ColorIndex != 3 {
+		t.Errorf("piano reminder %v color %v, want the 15 minutes and color 3 set in Quark", got.ReminderMinutes, got.ColorIndex)
 	}
 	if moved := events["Piano (moved)"]; !moved.Start.Equal(at("2026-10-15T23:00:00Z")) {
 		t.Errorf("moved = %+v, want it on Thursday", moved)

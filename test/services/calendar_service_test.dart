@@ -60,6 +60,63 @@ void main() {
     expect(event.mine, isTrue);
   });
 
+  // #4838: an Automatic event follows its people. The color it comes with
+  // is the one it is drawn in, null for the household's, and it opens on
+  // Automatic and saves as Automatic.
+  test('an Automatic event opens and saves as Automatic', () async {
+    final automatic = CalendarEvent.fromJson({
+      ...vet,
+      'colorIndex': 3,
+      'autoColor': true,
+    });
+    expect(automatic.colorIndex, 3);
+    expect(automatic.toDraft().colorIndex, isNull);
+    expect(
+      CalendarEvent.requestBody(automatic.toDraft()),
+      containsPair('colorIndex', null),
+    );
+    final shared = CalendarEvent.fromJson({
+      ...vet,
+      'colorIndex': null,
+      'autoColor': true,
+    });
+    expect(shared.colorIndex, isNull);
+    final picked = CalendarEvent.fromJson(vet);
+    expect(picked.autoColor, isFalse);
+    expect(picked.toDraft().colorIndex, 2);
+  });
+
+  test('lists the people with their calendar colors', () async {
+    answer(200, {
+      'people': [
+        {'id': 1, 'username': 'maya', 'colorIndex': 0, 'colorChosen': true},
+        {'id': 2, 'username': 'sam', 'colorIndex': 1, 'colorChosen': false},
+      ],
+    });
+    final people = await CalendarService.listPeople();
+    expect(requests.single.url.path, '/api/v0/calendar/people');
+    expect(
+      [for (final p in people) (p.username, p.colorIndex)],
+      [('maya', 0), ('sam', 1)],
+    );
+    expect(people.first.colorChosen, isTrue);
+  });
+
+  test('sets a person\'s calendar color', () async {
+    answer(200, {
+      'id': 2,
+      'username': 'sam',
+      'colorIndex': 4,
+      'colorChosen': true,
+    });
+    final sam = await CalendarService.setPersonColor('sam', 4);
+    final request = requests.single;
+    expect(request.method, 'PUT');
+    expect(request.url.path, '/api/v0/calendar/people/sam/color');
+    expect(jsonDecode(request.body), {'colorIndex': 4});
+    expect(sam.colorIndex, 4);
+  });
+
   test('an event from before owners were recorded has none', () {
     final old = CalendarEvent.fromJson(
       {...vet}

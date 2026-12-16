@@ -13,7 +13,7 @@ unknown tab lands on General too. Old links to Settings' former tabs still work:
 
 | Tab | URL | Holds |
 | --- | --- | --- |
-| **General** | `/settings/general` | Backend hosts, theme, left-handed mode, theme color, the view Calendar opens on ([JN-CA-011](calendar.md)), auto-refresh interval, demo mode, a link to the drives, and last **This device**: this device's own remote access |
+| **General** | `/settings/general` | Backend hosts, theme, left-handed mode, theme color, the view Calendar opens on ([JN-CA-011](calendar.md)), each person's calendar color ([JN-CA-023](calendar.md)), auto-refresh interval, demo mode, a link to the drives, and last **This device**: this device's own remote access |
 | **Account** | `/settings/account` | Profile picture, **Quark opens on**, Sign out, your sessions, then an **Account and data** row at the bottom that leads to Delete account |
 | **About** | `/settings/about` | The app's version, Help & Support, Terms of Service, the software bill of materials |
 

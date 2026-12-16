@@ -198,7 +198,7 @@ func TestFollowStoresReadOnlyEvents(t *testing.T) {
 		t.Fatalf("listed %d events, want the 2 followed ones", len(events))
 	}
 	for _, e := range events {
-		if !e.ReadOnly || e.CalendarID != followed.ID || e.ColorIndex != 3 || e.ReminderMinutes != nil {
+		if !e.ReadOnly || e.CalendarID != followed.ID || !colorIs(e.ColorIndex, 3) || e.ReminderMinutes != nil {
 			t.Errorf("event = %+v, want read-only on the followed calendar in its color, with no reminder", e)
 		}
 	}
@@ -426,8 +426,8 @@ func TestRenameRecolorAndUnfollow(t *testing.T) {
 	if got := decode[FollowedCalendarJSON](t, w); w.Code != http.StatusOK || got.ColorIndex != 5 || got.Name != "Fixtures" {
 		t.Errorf("recolor = %d %+v, want color 5 and the name kept", w.Code, got)
 	}
-	if events := h.listDecember(t); events[0].ColorIndex != 5 {
-		t.Errorf("event color = %d, want the recolored calendar's", events[0].ColorIndex)
+	if events := h.listDecember(t); !colorIs(events[0].ColorIndex, 5) {
+		t.Errorf("event color = %v, want the recolored calendar's", events[0].ColorIndex)
 	}
 	w = do(h.engine, http.MethodPatch, path, `{"name":"Club"}`)
 	if got := decode[FollowedCalendarJSON](t, w); got.Name != "Club" || got.ColorIndex != 5 {

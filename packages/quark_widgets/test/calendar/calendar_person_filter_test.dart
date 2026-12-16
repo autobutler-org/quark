@@ -30,6 +30,42 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  // #4838: the row is the legend. My events and each name in the person
+  // menu wear that person's calendar color; the words stay.
+  testWidgets('wears each person\'s color', (tester) async {
+    await pumpAt(
+      tester,
+      CalendarPersonFilter(
+        mine: false,
+        people: const ['maya', 'sam'],
+        colors: const {'maya': 1, 'sam': 3},
+        myColor: 1,
+        onEveryone: () {},
+        onMine: () {},
+        onPerson: (_) {},
+      ),
+    );
+    final tokens = QuarkTokens.of(
+      tester.element(find.byType(CalendarPersonFilter)),
+    );
+    final mine = tester.widget<QuarkBarChip>(
+      find.byKey(const ValueKey('calendar_filter_mine')),
+    );
+    expect(mine.iconColor, tokens.eventColors[1]);
+    expect(find.text('My events'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('calendar_filter_people')));
+    await tester.pumpAndSettle();
+    final sam = tester.widget<Icon>(
+      find.descendant(
+        of: find.byKey(const ValueKey('calendar_filter_person_sam')),
+        matching: find.byType(Icon),
+      ),
+    );
+    expect(sam.color, tokens.eventColors[3]);
+    expect(find.text('sam'), findsOneWidget);
+  });
+
   testWidgets('Everyone and My events call back', (tester) async {
     final tapped = <String>[];
     await pumpAt(

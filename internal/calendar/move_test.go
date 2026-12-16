@@ -20,7 +20,7 @@ func weeklySeries(t *testing.T, q db.Querier, owner int64) calendar.Event {
 			Title: "Practice", Notes: "Bring water.", Location: "Field",
 			Start: at("2026-09-01T15:00:00Z"), End: at("2026-09-01T16:00:00Z"),
 			TimeZone: "UTC", Repeat: calendar.RepeatWeekly, RepeatUntil: &until,
-			ReminderMinutes: minutes(15), ColorIndex: 3,
+			ReminderMinutes: minutes(15), ColorIndex: color(3),
 			ExcludedStarts: []time.Time{at("2026-09-15T15:00:00Z"), at("2026-10-20T15:00:00Z")},
 		},
 		CreatedBy: owner,
@@ -56,7 +56,7 @@ func TestMoveThisEventSkipsTheOccurrence(t *testing.T) {
 	}
 	one := moved.Created
 	if one.Repeat != calendar.RepeatNone || one.OwnerID != owner || one.Title != "Practice" ||
-		one.Notes != "Bring water." || one.Location != "Field" || one.ColorIndex != 3 ||
+		one.Notes != "Bring water." || one.Location != "Field" || one.ColorIndex == nil || *one.ColorIndex != 3 ||
 		one.ReminderMinutes == nil || *one.ReminderMinutes != 15 || one.TimeZone != "UTC" {
 		t.Errorf("one-off = %+v, want the series' fields under its owner", one)
 	}

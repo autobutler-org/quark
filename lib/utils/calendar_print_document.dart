@@ -22,7 +22,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// ("Sam's calendar", from [calendarPrintOwner]). Times follow [use24Hour].
 ///
 /// Black on white: each event is marked by a thin bar in its color, one of
-/// [eventColors] (ARGB), so the page reads from a black-and-white printer.
+/// [eventColors] (ARGB), or [householdEventColor] for an event for several
+/// people or everyone (#4838), so the page reads from a black-and-white
+/// printer.
 /// [theme] carries the fonts; without one the PDF's built-in Helvetica draws
 /// it, which tests use.
 pw.Document buildCalendarPrintDocument({
@@ -35,6 +37,7 @@ pw.Document buildCalendarPrintDocument({
   bool largePrint = false,
   bool use24Hour = false,
   List<int> eventColors = const [],
+  int householdEventColor = 0xFF000000,
   pw.ThemeData? theme,
 }) {
   final doc = pw.Document(
@@ -45,8 +48,10 @@ pw.Document buildCalendarPrintDocument({
     largePrint: largePrint,
     list: layout == CalendarPrintLayout.list,
   );
-  PdfColor color(int index) => PdfColor.fromInt(
-    index >= 0 && index < eventColors.length
+  PdfColor color(int? index) => PdfColor.fromInt(
+    index == null
+        ? householdEventColor
+        : index >= 0 && index < eventColors.length
         ? eventColors[index]
         : (eventColors.isEmpty ? 0xFF000000 : eventColors.first),
   );
@@ -321,7 +326,7 @@ pw.Widget _monthGrid(
   double rowHeight,
   _Sizes sizes,
   bool use24Hour,
-  PdfColor Function(int) color,
+  PdfColor Function(int?) color,
 ) {
   final first = plan.weeks.first.first.day;
   return pw.Table(
@@ -417,7 +422,7 @@ List<pw.Widget> _listDay(
   CalendarDayEvents day,
   _Sizes sizes,
   bool use24Hour,
-  PdfColor Function(int) color,
+  PdfColor Function(int?) color,
 ) => [
   pw.Padding(
     padding: pw.EdgeInsets.only(top: sizes.gap * 3, bottom: sizes.gap),

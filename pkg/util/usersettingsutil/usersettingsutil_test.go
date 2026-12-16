@@ -378,6 +378,8 @@ func TestAppSettings_RefusesOutOfRange(t *testing.T) {
 		{`{"photoDownloadFormat":""}`, usersettingsutil.Settings{PhotoDownloadFormat: ptr("")}},
 		{`{"refreshIntervalSeconds":-1}`, usersettingsutil.Settings{RefreshIntervalSeconds: ptr(-1)}},
 		{`{"refreshIntervalSeconds":3601}`, usersettingsutil.Settings{RefreshIntervalSeconds: ptr(3601)}},
+		{`{"calendarColor":-1}`, usersettingsutil.Settings{CalendarColor: ptr(-1)}},
+		{`{"calendarColor":6}`, usersettingsutil.Settings{CalendarColor: ptr(6)}},
 	} {
 		if got, err := usersettingsutil.Decode(strings.NewReader(tc.body)); !errors.Is(err, usersettingsutil.ErrInvalid) {
 			t.Errorf("Decode(%s) = %+v, %v; want ErrInvalid", tc.body, got, err)
@@ -424,6 +426,21 @@ func TestCopy_StartsFromTheAdmins(t *testing.T) {
 	save(t, queries, admin, usersettingsutil.Settings{ThemeMode: ptr("light")})
 	if got := load(t, queries, member); !reflect.DeepEqual(got, adminSettings) {
 		t.Errorf("the admin's later save reached the copy: %+v", got)
+	}
+}
+
+// TestCopy_LeavesOutTheCalendarColor checks a new account does not start
+// with the admin's calendar color: it takes its own from the order accounts
+// were made (#4838).
+func TestCopy_LeavesOutTheCalendarColor(t *testing.T) {
+	queries := dbtest.NewDB(t).Queries
+	admin, member := addUser(t, queries, "admin"), addUser(t, queries, "member")
+	save(t, queries, admin, usersettingsutil.Settings{ThemeMode: ptr("dark"), CalendarColor: ptr(3)})
+	if !copySettings(t, queries, admin, member) {
+		t.Fatal("Copy reported nothing copied")
+	}
+	if got, want := load(t, queries, member), (usersettingsutil.Settings{ThemeMode: ptr("dark")}); !reflect.DeepEqual(got, want) {
+		t.Errorf("copied settings = %+v, want %+v", got, want)
 	}
 }
 

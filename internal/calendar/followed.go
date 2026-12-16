@@ -234,7 +234,7 @@ func (f *Follower) UpdateFollowed(ctx context.Context, id int64, name *string, c
 		if newColor == current.ColorIndex {
 			return nil
 		}
-		return q.SetCalendarEventsColor(ctx, db.SetCalendarEventsColorParams{CalendarID: id, ColorIndex: int64(newColor)})
+		return q.SetCalendarEventsColor(ctx, db.SetCalendarEventsColorParams{CalendarID: id, ColorIndex: sql.NullInt64{Int64: int64(newColor), Valid: true}})
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return FollowedCalendar{}, ErrFollowedNotFound
@@ -531,7 +531,7 @@ func applyFollowedEvents(ctx context.Context, q db.Querier, calendarID int64, co
 		}
 		input := event.input
 		input.ReminderMinutes = nil
-		input.ColorIndex = colorIndex
+		input.ColorIndex = &colorIndex
 		input, err := validate(input)
 		if err != nil {
 			continue

@@ -127,6 +127,11 @@ final List<ColorField> colorFields = [
       read: (t) => t.eventColors[i],
       write: (t, v) => t.copyWith(eventColors: [...t.eventColors]..[i] = v),
     ),
+  (
+    name: 'householdEventColor',
+    read: (t) => t.householdEventColor,
+    write: (t, v) => t.copyWith(householdEventColor: v),
+  ),
 ];
 
 /// Every radius, spacing and focus ring token, in the order the theme panel shows them.

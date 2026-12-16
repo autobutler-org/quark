@@ -70,7 +70,7 @@ type CalendarEvent struct {
 	TimeZone        string
 	Repeat          string
 	ReminderMinutes sql.NullInt64
-	ColorIndex      int64
+	ColorIndex      sql.NullInt64
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 	CreatedBy       sql.NullInt64

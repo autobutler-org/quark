@@ -10,6 +10,8 @@ import (
 	"github.com/gin-gonic/gin"
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 )
 
 func (r *router) createEvent(c *gin.Context) *serverutil.Response {
@@ -37,7 +39,11 @@ func (r *router) createEvent(c *gin.Context) *serverutil.Response {
 		return eventError(err)
 	}
 	r.publishChanged(result.Event.ID)
-	return serverutil.Ok().WithStatusCode(http.StatusCreated).WithData(toEventJSON(result.Event, caller))
+	colors, err := r.personColors(c)
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithStatusCode(http.StatusCreated).WithData(toEventJSON(result.Event, caller, colors))
 }
 
 func (r *router) deleteEvent(c *gin.Context) *serverutil.Response {
@@ -94,7 +100,11 @@ func (r *router) getEvent(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return eventError(err)
 	}
-	return serverutil.Ok().WithData(toEventJSON(result.Event, apiutil.OptionalCallerID(c)))
+	colors, err := r.personColors(c)
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(toEventJSON(result.Event, apiutil.OptionalCallerID(c), colors))
 }
 
 func (r *router) getCalendarLink(c *gin.Context) *serverutil.Response {
@@ -195,11 +205,15 @@ func (r *router) listEvents(c *gin.Context) *serverutil.Response {
 		return eventError(err)
 	}
 
+	colors, err := r.personColors(c)
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
 	caller := apiutil.OptionalCallerID(c)
 	display := apiutil.IsDisplaySession(c)
 	events := make([]EventJSON, 0, len(result.Events))
 	for _, e := range result.Events {
-		event := toEventJSON(e, caller)
+		event := toEventJSON(e, caller, colors)
 		if display {
 			// A photo frame shows one person's own events, never a housemate's, even on a shared
 			// screen (#3438), and it shows no notes, so it is not sent them (#4719). Its own are
@@ -218,20 +232,64 @@ func (r *router) listPeople(c *gin.Context) *serverutil.Response {
 	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
 		return resp
 	}
-	rows, err := r.deps.Database.Queries.ListActiveUsers(c.Request.Context())
+	result, err := ListPersonColors(c.Request.Context(), ListPersonColorsParams{Queries: r.deps.Database.Queries})
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	dataDir := storageutil.GetDataDir()
-	people := make([]PersonJSON, 0, len(rows))
-	for _, row := range rows {
-		person := PersonJSON{ID: row.ID, Username: row.Username}
-		if stat, err := avatarutil.Stat(avatarutil.StatParams{DataDir: dataDir, UserID: row.ID}); err == nil && stat.Exists {
-			person.AvatarUpdatedAt = stat.UpdatedAt.UnixMilli()
+	people := make([]PersonJSON, 0, len(result.People))
+	for _, person := range result.People {
+		if person.Active {
+			people = append(people, toPersonJSON(person))
 		}
-		people = append(people, person)
 	}
+	slices.SortFunc(people, func(a, b PersonJSON) int { return strings.Compare(a.Username, b.Username) })
 	return serverutil.Ok().WithData(PeopleJSON{People: people})
+}
+
+func (r *router) setPersonColor(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	principal, resp := apiutil.Principal(c)
+	if resp != nil {
+		return resp
+	}
+	var req personColorRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return serverutil.BadRequest(errors.New("the body must be JSON with a colorIndex"))
+	}
+	result, err := SetPersonColor(c.Request.Context(), SetPersonColorParams{
+		Queries:       r.deps.Database.Queries,
+		Username:      c.Param("username"),
+		ColorIndex:    *req.ColorIndex,
+		CallerID:      principal.UserID,
+		CallerIsAdmin: principal.IsAdmin,
+	})
+	if err != nil {
+		return serverutil.ErrorResponse(err)
+	}
+	r.publishChanged(0)
+	return serverutil.Ok().WithData(toPersonJSON(result.Person))
+}
+
+// personColors reads every account's calendar color for the events a
+// response draws.
+func (r *router) personColors(c *gin.Context) (map[int64]int, error) {
+	result, err := ListPersonColors(c.Request.Context(), ListPersonColorsParams{Queries: r.deps.Database.Queries})
+	if err != nil {
+		return nil, err
+	}
+	return result.ByID(), nil
+}
+
+// toPersonJSON converts an account for the people list, with its profile
+// picture's version when it has one.
+func toPersonJSON(person PersonColor) PersonJSON {
+	out := PersonJSON{ID: person.ID, Username: person.Username, ColorIndex: person.ColorIndex, ColorChosen: person.Chosen}
+	if stat, err := avatarutil.Stat(avatarutil.StatParams{DataDir: storageutil.GetDataDir(), UserID: person.ID}); err == nil && stat.Exists {
+		out.AvatarUpdatedAt = stat.UpdatedAt.UnixMilli()
+	}
+	return out
 }
 
 func (r *router) moveEvent(c *gin.Context) *serverutil.Response {
@@ -271,10 +329,14 @@ func (r *router) moveEvent(c *gin.Context) *serverutil.Response {
 		return eventError(err)
 	}
 	r.publishChanged(id)
+	colors, err := r.personColors(c)
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
 	caller := apiutil.OptionalCallerID(c)
-	body := MoveJSON{Series: toEventJSON(result.Series, caller)}
+	body := MoveJSON{Series: toEventJSON(result.Series, caller, colors)}
 	if result.Created != nil {
-		created := toEventJSON(*result.Created, caller)
+		created := toEventJSON(*result.Created, caller, colors)
 		body.Created = &created
 	}
 	return serverutil.Ok().WithData(body)
@@ -307,7 +369,11 @@ func (r *router) updateEvent(c *gin.Context) *serverutil.Response {
 		return eventError(err)
 	}
 	r.publishChanged(id)
-	return serverutil.Ok().WithData(toEventJSON(result.Event, apiutil.OptionalCallerID(c)))
+	colors, err := r.personColors(c)
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(toEventJSON(result.Event, apiutil.OptionalCallerID(c), colors))
 }
 
 // errBadFollowBody answers a follow body that is not JSON or has no url.

@@ -22,7 +22,7 @@ class CalendarEventDraft {
     this.repeat = CalendarRepeat.none,
     this.repeatUntil,
     this.reminderMinutes,
-    this.colorIndex = 0,
+    this.colorIndex,
     this.location = '',
     this.notes = '',
   });
@@ -71,8 +71,10 @@ class CalendarEventDraft {
   /// Minutes before [start] its reminder is due, or null for none.
   final int? reminderMinutes;
 
-  /// Which of `QuarkTokens.eventColors` it is drawn in.
-  final int colorIndex;
+  /// Which of `QuarkTokens.eventColors` someone gave it, or null for
+  /// Automatic: the color of the people it is for (#4838). A new draft is
+  /// Automatic.
+  final int? colorIndex;
 
   /// Where it happens.
   final String location;
@@ -102,8 +104,9 @@ class CalendarEventDraft {
       repeat == CalendarRepeat.none ? null : repeatUntil;
 
   /// A copy with the given fields replaced. Pass [clearReminder] to turn the
-  /// reminder off and [clearRepeatUntil] to repeat forever, since a null
-  /// [reminderMinutes] or [repeatUntil] means "keep".
+  /// reminder off, [clearRepeatUntil] to repeat forever and [automaticColor]
+  /// to leave the color to the event's people, since a null
+  /// [reminderMinutes], [repeatUntil] or [colorIndex] means "keep".
   CalendarEventDraft copyWith({
     DateTime? start,
     DateTime? end,
@@ -115,6 +118,7 @@ class CalendarEventDraft {
     int? reminderMinutes,
     bool clearReminder = false,
     int? colorIndex,
+    bool automaticColor = false,
     String? location,
     String? notes,
   }) => CalendarEventDraft(
@@ -127,7 +131,7 @@ class CalendarEventDraft {
     reminderMinutes: clearReminder
         ? null
         : reminderMinutes ?? this.reminderMinutes,
-    colorIndex: colorIndex ?? this.colorIndex,
+    colorIndex: automaticColor ? null : colorIndex ?? this.colorIndex,
     location: location ?? this.location,
     notes: notes ?? this.notes,
   );

@@ -47,6 +47,8 @@ class CalendarBarBottom extends StatelessWidget implements PreferredSizeWidget {
     this.person,
     this.people = const [],
     this.onPerson,
+    this.colors = const {},
+    this.myColor,
     super.key,
   });
 
@@ -92,6 +94,13 @@ class CalendarBarBottom extends StatelessWidget implements PreferredSizeWidget {
 
   /// Shows only the named person's events.
   final ValueChanged<String>? onPerson;
+
+  /// Each person's calendar color by name (#4838), worn by their name in a
+  /// phone's menu so it doubles as the legend, as the wide filter row does.
+  final Map<String, int> colors;
+
+  /// The signed-in person's calendar color, worn by **My events**.
+  final int? myColor;
 
   /// The views in the order the switch shows them.
   static const List<CalendarView> order = [
@@ -249,15 +258,23 @@ class CalendarBarBottom extends StatelessWidget implements PreferredSizeWidget {
           ),
         if (phone && onEveryone != null && onMine != null) ...[
           const Divider(height: 1),
-          for (final (key, icon, text, on, onPressed) in [
+          for (final (key, icon, text, on, onPressed, color) in [
             (
               'everyone',
               QuarkIcons.group_outlined,
               'Everyone',
               !mine && chosen == null,
               onEveryone,
+              null,
             ),
-            ('mine', QuarkIcons.person_outline, 'My events', mine, onMine),
+            (
+              'mine',
+              QuarkIcons.person_outline,
+              'My events',
+              mine,
+              onMine,
+              myColor,
+            ),
             if (onPerson != null)
               for (final name in people)
                 (
@@ -266,13 +283,17 @@ class CalendarBarBottom extends StatelessWidget implements PreferredSizeWidget {
                   name,
                   name == chosen,
                   () => onPerson(name),
+                  colors[name],
                 ),
           ])
             MenuItemButton(
               key: ValueKey('calendar_filter_$key'),
               onPressed: on ? null : onPressed,
               child: quarkMenuLabel(
-                leading: Icon(on ? QuarkIcons.check : icon),
+                leading: Icon(
+                  on ? QuarkIcons.check : icon,
+                  color: color == null ? null : eventColor(tokens, color),
+                ),
                 label: Text(text),
               ),
             ),

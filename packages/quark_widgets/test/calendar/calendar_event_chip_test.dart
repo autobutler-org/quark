@@ -62,6 +62,11 @@ void main() {
       QuarkTokens.dark.eventColors.first,
     );
     expect(eventColor(QuarkTokens.dark, 3), QuarkTokens.dark.eventColors[3]);
+    // #4838: no index is the household's neutral color.
+    expect(
+      eventColor(QuarkTokens.light, null),
+      QuarkTokens.light.householdEventColor,
+    );
   });
 
   testBothViewports('can be pressed by a screen reader', (tester, size) async {

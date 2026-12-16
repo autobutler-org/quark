@@ -157,7 +157,16 @@ type Settings struct {
 	// (#4850). Nil means this account never chose: the app starts a timed
 	// event an hour ahead and an all-day event with none.
 	NewEventReminders *NewEventReminders `json:"newEventReminders,omitempty"`
+	// CalendarColor is the color, 0 to CalendarColorCount-1, the calendar
+	// draws this account's events in (#4838). Nil means this account never
+	// chose, and it takes one from the order accounts were made. It is the
+	// account's own: Copy leaves it out.
+	CalendarColor *int `json:"calendarColor,omitempty"`
 }
+
+// CalendarColorCount is how many colors CalendarColor picks from: the
+// calendar's event colors.
+const CalendarColorCount = 6
 
 // MaxLookBackDismissed caps LookBackDismissed, so the settings stay well
 // inside MaxRequestBytes: past it the oldest dismissal makes way.
@@ -227,8 +236,9 @@ var PhotoDownloadFormats = []string{"original", "compatible"}
 // photoutil.FolderFilter.Validate refuses, a trip home off the globe or with a
 // radius outside 0 through MaxTripRadiusKm, or trip overrides
 // validateTripOverrides refuses, subtitle choices Subtitles.validate
-// refuses, hidden calendars validateHiddenCalendars refuses, or new event
-// reminders NewEventReminders.validate refuses.
+// refuses, hidden calendars validateHiddenCalendars refuses, new event
+// reminders NewEventReminders.validate refuses, or a calendar color outside
+// 0 through CalendarColorCount-1.
 func (s Settings) Validate() error {
 	if err := s.PhotoFolders.Validate(); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
@@ -259,6 +269,9 @@ func (s Settings) Validate() error {
 	}
 	if err := s.NewEventReminders.validate(); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	if c := s.CalendarColor; c != nil && (*c < 0 || *c >= CalendarColorCount) {
+		return fmt.Errorf("%w: calendar color %d is outside 0 through %d", ErrInvalid, *c, CalendarColorCount-1)
 	}
 	if err := s.NotificationQuietHours.validate(); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
@@ -403,7 +416,8 @@ func Save(ctx context.Context, params SaveParams) (SaveResult, error) {
 // changes to the source do not reach the copy. A source with no row copies
 // nothing, so the target keeps following the Quark, and a target that already
 // has settings keeps them. The row goes over as stored, fields a newer build
-// wrote included.
+// wrote included, all but the calendar color, which is the source's own: the
+// new account takes its own from the order accounts were made (#4838).
 func Copy(ctx context.Context, params CopyParams) (CopyResult, error) {
 	stored, err := params.Queries.GetUserSettings(ctx, params.FromUserID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -417,7 +431,16 @@ func Copy(ctx context.Context, params CopyParams) (CopyResult, error) {
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return CopyResult{}, fmt.Errorf("read user settings: %w", err)
 	}
-	if err := params.Queries.AddUserSettings(ctx, db.AddUserSettingsParams{UserID: params.ToUserID, Settings: stored}); err != nil {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(stored), &fields); err != nil {
+		return CopyResult{}, fmt.Errorf("parse user settings: %w", err)
+	}
+	delete(fields, "calendarColor")
+	copied, err := json.Marshal(fields)
+	if err != nil {
+		return CopyResult{}, fmt.Errorf("marshal user settings: %w", err)
+	}
+	if err := params.Queries.AddUserSettings(ctx, db.AddUserSettingsParams{UserID: params.ToUserID, Settings: string(copied)}); err != nil {
 		return CopyResult{}, fmt.Errorf("copy user settings: %w", err)
 	}
 	return CopyResult{Copied: true}, nil

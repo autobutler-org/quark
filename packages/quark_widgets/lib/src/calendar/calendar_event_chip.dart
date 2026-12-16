@@ -12,7 +12,8 @@ import 'calendar_text_metrics.dart';
 /// An all-day event is a filled bar and a timed one a colored dot before its
 /// start time, so the two differ in shape as well as color. [dense] is the
 /// phone size: smaller type, and no time, which a narrow cell has no room for.
-/// The color is `QuarkTokens.eventColors[item.colorIndex]`.
+/// The color is `QuarkTokens.eventColors[item.colorIndex]`, or
+/// `QuarkTokens.householdEventColor` when the index is null.
 ///
 /// A chip that takes taps is a 48dp-tall target on a touch platform (see
 /// [wantsTouchTargets]): the bar keeps its height and the space around it
@@ -174,8 +175,11 @@ bool wantsTouchTargets(BuildContext context) =>
     };
 
 /// The color an event with [colorIndex] is drawn in: one of
-/// `QuarkTokens.eventColors`, or the first for an index the tokens lack.
-Color eventColor(QuarkTokens tokens, int colorIndex) {
+/// `QuarkTokens.eventColors`, or the first for an index the tokens lack. A
+/// null index is the household's neutral `QuarkTokens.householdEventColor`,
+/// for an event that is for several people or for everyone (#4838).
+Color eventColor(QuarkTokens tokens, int? colorIndex) {
+  if (colorIndex == null) return tokens.householdEventColor;
   final colors = tokens.eventColors;
   if (colors.isEmpty) return tokens.primary;
   return colorIndex >= 0 && colorIndex < colors.length

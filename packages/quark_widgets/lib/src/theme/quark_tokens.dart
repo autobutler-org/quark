@@ -68,6 +68,7 @@ class QuarkTokens extends ThemeExtension<QuarkTokens> {
     required this.spacingXl,
     required this.focusRingWidth,
     required this.eventColors,
+    required this.householdEventColor,
   });
 
   /// The page behind every surface, used as the scaffold background.
@@ -204,6 +205,12 @@ class QuarkTokens extends ThemeExtension<QuarkTokens> {
   /// least 3:1 on [card] (#3936).
   final List<Color> eventColors;
 
+  /// The neutral color of an event left to its people that is for several
+  /// of them or for the whole household (#4838), where [eventColors] are each
+  /// one person's. A stone gray well apart from slate in lightness, so it
+  /// does not pass for a person's color, and at least 3:1 on [card].
+  final Color householdEventColor;
+
   /// The dark token set, and Quark's default appearance.
   ///
   /// Held to WCAG AA (#2600): every text token, the status colors included,
@@ -253,6 +260,7 @@ class QuarkTokens extends ThemeExtension<QuarkTokens> {
       Color(0xFFF43F5E), // rose
       Color(0xFF94A3B8), // slate
     ],
+    householdEventColor: Color(0xFFD6D3D1), // stone, lighter than slate
   );
 
   /// The light token set, held to the same targets as [dark].
@@ -301,6 +309,7 @@ class QuarkTokens extends ThemeExtension<QuarkTokens> {
       Color(0xFFE11D48), // rose
       Color(0xFF64748B), // slate
     ],
+    householdEventColor: Color(0xFF44403C), // stone, darker than slate
   );
 
   /// The high-contrast dark set, for someone who has asked for more contrast.
@@ -351,6 +360,7 @@ class QuarkTokens extends ThemeExtension<QuarkTokens> {
       Color(0xFFF43F5E), // rose
       Color(0xFF94A3B8), // slate
     ],
+    householdEventColor: Color(0xFFD6D3D1), // stone, lighter than slate
   );
 
   /// The high-contrast light set, for someone who has asked for more
@@ -396,6 +406,7 @@ class QuarkTokens extends ThemeExtension<QuarkTokens> {
       Color(0xFFE11D48), // rose
       Color(0xFF64748B), // slate
     ],
+    householdEventColor: Color(0xFF44403C), // stone, darker than slate
   );
 
   /// The tokens attached to the nearest [Theme], falling back to [dark] when a
@@ -460,6 +471,7 @@ class QuarkTokens extends ThemeExtension<QuarkTokens> {
     double? spacingXl,
     double? focusRingWidth,
     List<Color>? eventColors,
+    Color? householdEventColor,
   }) {
     return QuarkTokens(
       background: background ?? this.background,
@@ -497,6 +509,7 @@ class QuarkTokens extends ThemeExtension<QuarkTokens> {
       spacingXl: spacingXl ?? this.spacingXl,
       focusRingWidth: focusRingWidth ?? this.focusRingWidth,
       eventColors: eventColors ?? this.eventColors,
+      householdEventColor: householdEventColor ?? this.householdEventColor,
     );
   }
 
@@ -564,6 +577,11 @@ class QuarkTokens extends ThemeExtension<QuarkTokens> {
               ? Color.lerp(eventColors[i], other.eventColors[i], t)!
               : eventColors[i],
       ],
+      householdEventColor: Color.lerp(
+        householdEventColor,
+        other.householdEventColor,
+        t,
+      )!,
     );
   }
 
@@ -603,7 +621,8 @@ class QuarkTokens extends ThemeExtension<QuarkTokens> {
         other.spacingLg == spacingLg &&
         other.spacingXl == spacingXl &&
         other.focusRingWidth == focusRingWidth &&
-        listEquals(other.eventColors, eventColors);
+        listEquals(other.eventColors, eventColors) &&
+        other.householdEventColor == householdEventColor;
   }
 
   @override
@@ -641,5 +660,6 @@ class QuarkTokens extends ThemeExtension<QuarkTokens> {
     spacingXl,
     focusRingWidth,
     Object.hashAll(eventColors),
+    householdEventColor,
   ]);
 }

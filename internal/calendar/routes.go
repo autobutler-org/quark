@@ -84,7 +84,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /calendar/events": {
 		Summary:         "Create a calendar event",
-		Description:     "Adds an event to the household calendar, owned by the caller, and tells every open client it changed. Times are RFC 3339; an all-day event starts and ends at midnight UTC, the end exclusive. repeat is none, daily, weekly or monthly, and a repeating event must end before it repeats. repeatUntil is a repeating event's last date, inclusive, sent as midnight UTC; it may not fall before the first occurrence's date, null or absent repeats forever, and a one-off event ignores it. reminderMinutes counts back from the start, 0 to a week; an all-day event's may be negative down to -1439 so it falls on its own day (-540 is 9 AM). colorIndex is 0 to 5. timeZone is the IANA zone the event was made in, like America/New_York, or empty when the client does not know it; any other name is a 400. people names the accounts the event is for by username, at most 100, each an account that is not pending, and household true makes it the whole household's, people joining later included, in place of any names (#4833). Naming someone is a label and a filter, not a permission. An event that names nobody counts as its creator's.",
+		Description:     "Adds an event to the household calendar, owned by the caller, and tells every open client it changed. Times are RFC 3339; an all-day event starts and ends at midnight UTC, the end exclusive. repeat is none, daily, weekly or monthly, and a repeating event must end before it repeats. repeatUntil is a repeating event's last date, inclusive, sent as midnight UTC; it may not fall before the first occurrence's date, null or absent repeats forever, and a one-off event ignores it. reminderMinutes counts back from the start, 0 to a week; an all-day event's may be negative down to -1439 so it falls on its own day (-540 is 9 AM). colorIndex is 0 to 5, or null or absent for Automatic (#4838): the event then takes the calendar color of the one person it is for, its creator's when it names nobody, and comes back with autoColor true and colorIndex that color, or null, the household's neutral color, when it is for several people or everyone. timeZone is the IANA zone the event was made in, like America/New_York, or empty when the client does not know it; any other name is a 400. people names the accounts the event is for by username, at most 100, each an account that is not pending, and household true makes it the whole household's, people joining later included, in place of any names (#4833). Naming someone is a label and a filter, not a permission. An event that names nobody counts as its creator's.",
 		Tags:            []string{"calendar"},
 		Request:         eventRequest{},
 		RequestRequired: true,
@@ -141,10 +141,21 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /calendar/people": {
 		Summary:     "List the people an event can be for",
-		Description: "Lists the household's active accounts by username, for choosing who an event is for and for narrowing the calendar to one person (#4833). Any signed-in account may call it. Each carries its id and avatarUpdatedAt (Unix milliseconds) when it has a profile picture, the path and v parameter for /users/{id}/avatar, and nothing else: every event already shows its owner's username, so this reveals only that an account exists.",
+		Description: "Lists the household's active accounts by username, for choosing who an event is for and for narrowing the calendar to one person (#4833). Any signed-in account may call it. Each carries its id, avatarUpdatedAt (Unix milliseconds) when it has a profile picture, the path and v parameter for /users/{id}/avatar, and its calendar color (#4838): colorIndex, 0 to 5, and colorChosen, false while the account has the color its place in the order accounts were made gives it. Nothing else: every event already shows its owner's username, so this reveals only that an account exists.",
 		Tags:        []string{"calendar"},
 		Response:    PeopleJSON{},
 		Errors:      []int{500},
+	},
+	"PUT /calendar/people/{username}/color": {
+		Summary:         "Set a person's calendar color",
+		Description:     "Sets the color, 0 to 5, the calendar draws an account's Automatic events in (#4838), stored as calendarColor in that account's settings (GET /settings/me). An account may set its own; an admin may set anyone's, and anyone else gets 403. An unknown or pending account is a 404. Tells every open client the calendar changed, since events change color with it.",
+		Tags:            []string{"calendar"},
+		Params:          []serverutil.ParamSpec{{Name: "username", In: "path", Required: true, Description: "The account's username"}},
+		Request:         personColorRequest{},
+		RequestRequired: true,
+		RequestDesc:     "The color",
+		Response:        PersonJSON{},
+		Errors:          []int{400, 401, 403, 404, 500},
 	},
 	"GET /calendar/ical": {
 		Summary:     "Export the calendar as iCalendar",
@@ -213,7 +224,14 @@ type EventJSON struct {
 	ExcludedStarts []string `json:"excludedStarts,omitempty"`
 	// ReminderMinutes counts back from Start; null is no reminder.
 	ReminderMinutes *int `json:"reminderMinutes"`
-	ColorIndex      int  `json:"colorIndex"`
+	// ColorIndex is the color the event is drawn in, 0 to 5: the one someone
+	// gave it, or with AutoColor the color of the one person it is for
+	// (#4838). Null is the household's neutral color, which an Automatic event
+	// for several people or for everyone takes.
+	ColorIndex *int `json:"colorIndex"`
+	// AutoColor is true when nobody gave the event a color, so it follows
+	// the people it is for.
+	AutoColor bool `json:"autoColor"`
 	// Owner is the username of the account that created the event, or empty
 	// for an event with no owner (#2544).
 	Owner string `json:"owner"`
@@ -260,7 +278,9 @@ type eventRequest struct {
 	// Absent skips nothing. A one-off event ignores them (#3215).
 	ExcludedStarts  []string `json:"excludedStarts,omitempty"`
 	ReminderMinutes *int     `json:"reminderMinutes"`
-	ColorIndex      int      `json:"colorIndex"`
+	// ColorIndex is 0 to 5, or null or absent for Automatic: the color of the
+	// people the event is for (#4838).
+	ColorIndex *int `json:"colorIndex"`
 	// People are the usernames of the accounts the event is for (#4833).
 	// Household true is the whole household, and replaces them. A create
 	// with neither names nobody; an update with neither keeps the event's.
@@ -346,6 +366,17 @@ type PersonJSON struct {
 	// AvatarUpdatedAt is the profile picture's version in Unix milliseconds,
 	// absent when the account has none.
 	AvatarUpdatedAt int64 `json:"avatarUpdatedAt,omitempty"`
+	// ColorIndex is the account's calendar color, 0 to 5 (#4838).
+	ColorIndex int `json:"colorIndex"`
+	// ColorChosen is true when the account picked ColorIndex itself, false
+	// while it has the one the order accounts were made gave it.
+	ColorChosen bool `json:"colorChosen"`
+}
+
+// personColorRequest is the body of a calendar color change.
+type personColorRequest struct {
+	// ColorIndex is 0 to 5.
+	ColorIndex *int `json:"colorIndex" binding:"required"`
 }
 
 // PeopleJSON lists the accounts an event can be for, by username.
@@ -416,6 +447,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("POST", "/calendar/events/:id/move", r.moveEvent),
 		serverutil.ApiRoute("DELETE", "/calendar/events/:id", r.deleteEvent),
 		serverutil.ApiRoute("GET", "/calendar/people", r.listPeople),
+		serverutil.ApiRoute("PUT", "/calendar/people/:username/color", r.setPersonColor),
 		serverutil.ApiRoute("GET", "/calendar/ical", r.exportICal, serverutil.WithCalendarKey()),
 		serverutil.ApiRoute("GET", "/calendar/ical/link", r.getCalendarLink),
 		serverutil.ApiRoute("POST", "/calendar/ical/link", r.makeCalendarLink),
@@ -533,8 +565,9 @@ func toInput(req eventRequest) (EventInput, error) {
 	}, nil
 }
 
-// toEventJSON converts a stored event for a response to account caller.
-func toEventJSON(e Event, caller int64) EventJSON {
+// toEventJSON converts a stored event for a response to account caller,
+// drawn in the colors each account chose (ListPersonColorsResult.ByID).
+func toEventJSON(e Event, caller int64, colors map[int64]int) EventJSON {
 	var until *string
 	if e.RepeatUntil != nil {
 		s := e.RepeatUntil.UTC().Format(time.RFC3339)
@@ -564,7 +597,8 @@ func toEventJSON(e Event, caller int64) EventJSON {
 		Repeat:          string(e.Repeat),
 		RepeatUntil:     until,
 		ReminderMinutes: e.ReminderMinutes,
-		ColorIndex:      e.ColorIndex,
+		ColorIndex:      e.DisplayColor(colors),
+		AutoColor:       e.ColorIndex == nil,
 		ExcludedStarts:  excluded,
 		Owner:           e.OwnerName,
 		Mine:            e.OwnerID != 0 && e.OwnerID == caller,
