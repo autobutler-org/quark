@@ -7,23 +7,45 @@
 let
   system = pkgs.stdenv.hostPlatform.system;
 
+  testManifestPubKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29c quark-ota-manifest-test";
+  testCachePubKey = "quark-ota-cache-test-1:gTl3Dqh9F19Wo1Rmw0x+zMuNipG07jeiXfYPW4/Js5Q=";
+
+  baseTestConfig = {
+    services.quark-appliance.enable = true;
+    boot.loader.grub.enable = false;
+    fileSystems."/" = {
+      device = "/dev/null";
+      fsType = "ext4";
+    };
+    system.stateVersion = "27.05";
+  };
+
   minimalSystem = nixpkgs.lib.nixosSystem {
     inherit system;
     modules = [
       self.nixosModules.quark-appliance
+      baseTestConfig
+    ];
+  };
+
+  otaSystem = nixpkgs.lib.nixosSystem {
+    inherit system;
+    modules = [
+      self.nixosModules.quark-appliance
+      baseTestConfig
       {
-        services.quark-appliance.enable = true;
-        boot.loader.grub.enable = false;
-        fileSystems."/" = {
-          device = "/dev/null";
-          fsType = "ext4";
+        services.quark-appliance.ota = {
+          enable = true;
+          board = "rpi4b";
+          manifestPublicKey = testManifestPubKey;
+          trustedPublicKeys = [ testCachePubKey ];
         };
-        system.stateVersion = "27.05";
       }
     ];
   };
 
   cfg = minimalSystem.config;
+  otaCfg = otaSystem.config;
 
   boards = [
     "rpi4b"
@@ -81,9 +103,41 @@ assert c4Cfg.hardware.deviceTree.name == "amlogic/meson-sm1-odroid-c4.dtb";
 assert builtins.elem "simpledrm" c4Cfg.boot.blacklistedKernelModules;
 assert m1sCfg.hardware.deviceTree.name == "rockchip/rk3566-odroid-m1s.dtb";
 assert nixpkgs.lib.hasInfix "KERNEL==\"end*\"" m1sCfg.services.udev.extraRules;
+assert !(cfg.services.quark-appliance.ota.enable);
+assert !(cfg.systemd.services ? quark-ota-update);
+assert !(cfg.systemd.services ? quark-ota-healthcheck);
+assert otaCfg.services.quark-appliance.ota.enable;
+assert
+  otaCfg.services.quark-appliance.ota.manifestUrl
+  == "https://quarkrelease.blob.core.windows.net/releases/nixos/boards/rpi4b/latest.json";
+assert
+  otaCfg.services.quark-appliance.ota.cacheUrl
+  == "https://quarkrelease.blob.core.windows.net/releases/nixos/cache";
+assert otaCfg.systemd.services ? quark-ota-update;
+assert otaCfg.systemd.timers ? quark-ota-update;
+assert otaCfg.systemd.services ? quark-ota-healthcheck;
+assert otaCfg.systemd.services.quark-ota-update.serviceConfig.Type == "oneshot";
+assert otaCfg.systemd.services.quark-ota-healthcheck.serviceConfig.Type == "oneshot";
+assert builtins.elem "multi-user.target" otaCfg.systemd.services.quark-ota-healthcheck.wantedBy;
+assert builtins.elem "quark.service" otaCfg.systemd.services.quark-ota-healthcheck.after;
+assert builtins.elem testCachePubKey otaCfg.nix.settings.trusted-public-keys;
+assert builtins.elem "nix-command" otaCfg.nix.settings.experimental-features;
+assert otaCfg.nix.settings.require-sigs;
+assert builtins.elem "d /var/lib/quark/ota 0750 root root -" otaCfg.systemd.tmpfiles.rules;
+assert otaCfg.services.quark-appliance.enforcePatentFreeClosure;
+assert
+  otaCfg.system.forbiddenDependenciesRegexes == [
+    "ffmpeg"
+    "libheif"
+    "libde265"
+  ];
 pkgs.writeText "quark-appliance-eval-check" (
   builtins.concatStringsSep "\n" (
-    [ (builtins.unsafeDiscardStringContext cfg.system.build.toplevel.drvPath) ] ++ boardDrvPaths
+    [
+      (builtins.unsafeDiscardStringContext cfg.system.build.toplevel.drvPath)
+      (builtins.unsafeDiscardStringContext otaCfg.system.build.toplevel.drvPath)
+    ]
+    ++ boardDrvPaths
   )
   + "\n"
 )

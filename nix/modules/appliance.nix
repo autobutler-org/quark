@@ -13,6 +13,8 @@ let
   cfg = config.services.quark-appliance;
 in
 {
+  imports = [ ./ota.nix ];
+
   options.services.quark-appliance = {
     enable = lib.mkEnableOption "the Quark personal cloud appliance";
 

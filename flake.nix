@@ -110,6 +110,11 @@
           quarkPkg = self.packages.${pkgs.stdenv.hostPlatform.system}.quark;
         };
 
+        appliance-ota-vm = import ./nix/checks/appliance-ota-vm.nix {
+          inherit self pkgs;
+          quarkPkg = self.packages.${pkgs.stdenv.hostPlatform.system}.quark;
+        };
+
         formatting =
           let
             nixSrc = nixpkgs.lib.fileset.toSource {

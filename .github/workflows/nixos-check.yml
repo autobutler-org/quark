@@ -38,7 +38,7 @@ jobs:
     if: needs.changes.outputs.nixos != 'false'
     # errand: group errand, label errand-x64-large. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -66,3 +66,7 @@ jobs:
       - name: Run NixOS appliance VM integration test
         run: |
           nix build --no-link --print-build-logs .#checks.x86_64-linux.appliance-vm
+
+      - name: Run NixOS OTA rollback VM integration test
+        run: |
+          nix build --no-link --print-build-logs .#checks.x86_64-linux.appliance-ota-vm
