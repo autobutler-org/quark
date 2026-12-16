@@ -27,7 +27,8 @@ typedef SetPlaybackWatched =
     });
 
 /// Remembers where the signed-in user left off in one video, and whether they
-/// have watched it.
+/// have watched it. The music player keeps a long audio file's place (an
+/// audiobook's) with it too (#2984).
 ///
 /// It knows nothing of the player: the page feeds it positions through
 /// [report] and seeks to what [load] returns. Loading and the periodic saves

@@ -594,6 +594,9 @@ lib/widgets/
                                 queue" change PlayQueueController and show a
                                 snack bar (#2983)
   audio_player/
+    audio_chapters_panel.dart   hosts MusicChapterBar over the
+                                VideoChaptersController, at the player's
+                                position, seeking it (#2984)
     audio_lyrics_panel.dart     hosts MusicLyricsView over the
                                 LyricsController, at the player's position
                                 (#4767)

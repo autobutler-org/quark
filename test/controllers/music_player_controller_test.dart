@@ -5,8 +5,10 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
+import 'package:quark/controllers/video_playback_controller.dart';
 import 'package:quark/models/music_gain.dart';
 import 'package:quark/models/music_track.dart';
+import 'package:quark/models/playback_position.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/media_session.dart';
 import 'package:quark/services/now_playing_reporter.dart';
@@ -38,9 +40,17 @@ void main() {
   MusicPlayerController makePlayer({
     Future<MusicGain?> Function(MusicTrack track)? gainOf,
     ValueListenable<ReplayGainMode>? replayGainMode,
+    LoadPlayback? loadPosition,
+    SavePlayback? savePosition,
   }) => MusicPlayerController(
     queue: queue,
     gainOf: gainOf,
+    loadPosition:
+        loadPosition ?? (relPath, {serial}) async => const PlaybackPosition(),
+    savePosition:
+        savePosition ??
+        (relPath, {serial, required position, required duration}) async =>
+            const PlaybackPosition(),
     replayGainMode: replayGainMode,
     canAutoplay: () => canAutoplay,
     mediaUrl: media,
@@ -252,6 +262,164 @@ void main() {
 
     await player.stop();
     await tester.pump();
+  });
+
+  group('resume position (#2984)', () {
+    const book = MusicTrack(relPath: 'Books/book.mp3', title: 'Book');
+    const shortBook = MusicTrack(relPath: 'Books/short.m4b', title: 'Short');
+    late List<String> loads;
+    late List<(String, Duration, Duration)> saves;
+    late PlaybackPosition stored;
+
+    void useLength(Duration duration) {
+      platform = FakeVideoPlayerPlatform(duration: duration);
+      VideoPlayerPlatform.instance = platform;
+    }
+
+    setUp(() {
+      player.dispose();
+      loads = [];
+      saves = [];
+      stored = const PlaybackPosition(position: Duration(minutes: 25));
+      player = makePlayer(
+        loadPosition: (relPath, {serial}) async {
+          loads.add(relPath);
+          return stored;
+        },
+        savePosition:
+            (relPath, {serial, required position, required duration}) async {
+              saves.add((relPath, position, duration));
+              return PlaybackPosition(position: position, duration: duration);
+            },
+      );
+    });
+
+    testWidgets('a long file starts where it stopped and saves on pause', (
+      tester,
+    ) async {
+      useLength(const Duration(hours: 1));
+      queue.playFrom([book], book);
+      player.open(media(book.relPath), 'book.mp3');
+      await settle(tester);
+
+      expect(loads, ['Books/book.mp3']);
+      expect(platform.seeks, [const Duration(minutes: 25)]);
+
+      player.togglePlay();
+      await settle(tester);
+      player.togglePlay();
+      await settle(tester);
+
+      expect(saves, [
+        (
+          'Books/book.mp3',
+          const Duration(minutes: 25),
+          const Duration(hours: 1),
+        ),
+      ]);
+
+      await player.stop();
+      await tester.pump();
+    });
+
+    testWidgets('moving on and closing save the long file', (tester) async {
+      useLength(const Duration(hours: 1));
+      queue.playFrom([book, one], book);
+      player.open(media(book.relPath), 'book.mp3');
+      await settle(tester);
+      player.togglePlay();
+      await settle(tester);
+
+      player.next();
+      await settle(tester);
+      expect(saves.single.$1, 'Books/book.mp3');
+
+      saves.clear();
+      queue.playFrom([book], book);
+      player.open(media(book.relPath), 'book.mp3');
+      await settle(tester);
+      player.togglePlay();
+      await settle(tester);
+      platform.position = const Duration(minutes: 30);
+      await tester.pump(const Duration(seconds: 1));
+      await player.close();
+      await tester.pump();
+
+      expect(saves.single.$1, 'Books/book.mp3');
+      expect(saves.single.$2, const Duration(minutes: 30));
+    });
+
+    testWidgets('music under twenty minutes neither resumes nor saves', (
+      tester,
+    ) async {
+      useLength(const Duration(minutes: 5));
+      queue.playFrom([one], one);
+      player.open(media(one.relPath), 'one.mp3');
+      await settle(tester);
+      player.togglePlay();
+      await settle(tester);
+      player.togglePlay();
+      await settle(tester);
+
+      expect(loads, isEmpty);
+      expect(saves, isEmpty);
+      expect(platform.seeks, isEmpty);
+
+      await player.stop();
+      await tester.pump();
+    });
+
+    testWidgets('an m4b resumes whatever its length', (tester) async {
+      useLength(const Duration(minutes: 5));
+      stored = const PlaybackPosition(position: Duration(minutes: 2));
+      queue.playFrom([shortBook], shortBook);
+      player.open(media(shortBook.relPath), 'short.m4b');
+      await settle(tester);
+
+      expect(loads, ['Books/short.m4b']);
+      expect(platform.seeks, [const Duration(minutes: 2)]);
+
+      await player.stop();
+      await tester.pump();
+    });
+
+    testWidgets('a finished file starts from the top', (tester) async {
+      useLength(const Duration(hours: 1));
+      stored = const PlaybackPosition(watched: true);
+      queue.playFrom([book], book);
+      player.open(media(book.relPath), 'book.mp3');
+      await settle(tester);
+
+      expect(loads, ['Books/book.mp3']);
+      expect(platform.seeks, isEmpty);
+
+      await player.stop();
+      await tester.pump();
+    });
+
+    testWidgets('a change of sign-in saves nothing as the next account', (
+      tester,
+    ) async {
+      useLength(const Duration(hours: 1));
+      await player.start();
+      final settings = AppSettings.instance;
+      final token = settings.sessionTokenNotifier.value;
+      addTearDown(() => settings.sessionTokenNotifier.value = token);
+      queue.playFrom([book], book);
+      player.open(media(book.relPath), 'book.mp3');
+      await settle(tester);
+      player.togglePlay();
+      await settle(tester);
+      platform.position = const Duration(minutes: 40);
+      await tester.pump(const Duration(seconds: 1));
+
+      owner = 'quark.test\nnull';
+      settings.sessionTokenNotifier.value = 'signed-out-${token ?? ''}';
+      await settle(tester);
+
+      expect(player.player, isNull);
+      expect(saves, isEmpty);
+    });
   });
 
   group('volume leveling (#4765)', () {

@@ -5,6 +5,7 @@ import (
 	"github.com/autobutler-org/quark/internal/apiutil"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/files"
+	"github.com/autobutler-org/quark/internal/music"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
@@ -27,8 +28,8 @@ func NewRouter(deps Deps) serverutil.Router {
 
 var routeOps = map[string]serverutil.OperationSpec{
 	"GET /playback": {
-		Summary:     "Get the caller's playback state for a video",
-		Description: "Returns the caller's own resume position and watched flag for the video, all zero with no updatedAt when nothing is stored. Needs read access on the video.",
+		Summary:     "Get the caller's playback state for a video or audio file",
+		Description: "Returns the caller's own resume position and watched flag for the video or audio file (an audiobook, say), all zero with no updatedAt when nothing is stored. Needs read access on the file.",
 		Tags:        []string{"playback"},
 		Params: []serverutil.ParamSpec{
 			{Name: "relPath", In: "query", Required: true, Description: "Files-relative path of the video"},
@@ -60,11 +61,11 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Errors:       []int{400, 404, 500},
 	},
 	"GET /playback/chapters": {
-		Summary:     "List a video's chapters from the chapter file beside it",
-		Description: "Returns the chapters of the chapter file beside the video, in start order: Movie.chapters.xml (Matroska chapter XML, the default edition's visible chapters), Movie.chapters.txt (OGM chapter text) or Movie.chapters.vtt (WebVTT chapters) for Movie.mkv, ignoring case, the first of those that is there. A file over 1 MiB, with more than 1000 chapters, or that cannot be read as its format gives no chapters; so does a video with no chapter file, or one the caller cannot read. Chapters inside the video file are not read. Needs read access on the video.",
+		Summary:     "List a video's or audio file's chapters",
+		Description: "Returns the chapters of the chapter file beside the video, in start order: Movie.chapters.xml (Matroska chapter XML, the default edition's visible chapters), Movie.chapters.txt (OGM chapter text) or Movie.chapters.vtt (WebVTT chapters) for Movie.mkv, ignoring case, the first of those that is there. A file over 1 MiB, with more than 1000 chapters, or that cannot be read as its format gives no chapters; so does a video with no chapter file, or one the caller cannot read. Chapters inside a video file are not read. An audio file (an audiobook, say) with no chapter file gives the chapters its own tags carry: ID3 chapter frames in an MP3, or the chapter list of an M4A or M4B. Needs read access on the file.",
 		Tags:        []string{"playback"},
 		Params: []serverutil.ParamSpec{
-			{Name: "relPath", In: "query", Required: true, Description: "Files-relative path of the video"},
+			{Name: "relPath", In: "query", Required: true, Description: "Files-relative path of the video or audio file"},
 			{Name: "deviceSerial", In: "query", Description: "Device serial number; empty for the internal drive"},
 		},
 		Response: []Chapter{},
@@ -83,7 +84,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /playback/in-progress": {
 		Summary:     "List the videos the caller has started and not finished",
-		Description: "Returns the caller's own started, unwatched videos for a Continue watching row, the most recently played first. Videos that are gone, on a device that is not attached, or that the caller can no longer read are left out.",
+		Description: "Returns the caller's own started, unfinished videos and audio files for a Continue watching row, the most recently played first. Files that are gone, on a device that is not attached, or that the caller can no longer read are left out.",
 		Tags:        []string{"playback"},
 		Params: []serverutil.ParamSpec{
 			{Name: "limit", In: "query", Description: "Most entries to return, 1 to 50; 50 when absent or out of range"},
@@ -99,7 +100,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Errors:      []int{500},
 	},
 	"PUT /playback": {
-		Summary:         "Save the caller's resume position for a video",
+		Summary:         "Save the caller's resume position for a video or audio file",
 		Description:     "Stores where the caller's player has got to. A position at or past 95% of the duration marks the video watched and resets the position to 0; an earlier one keeps the stored watched flag. Needs read access on the video.",
 		Tags:            []string{"playback"},
 		Request:         savePlaybackRequest{},
@@ -417,6 +418,9 @@ func (r *router) listChapters(c *gin.Context) *serverutil.Response {
 	name, format, ok := ChapterSidecar(path.Base(video), entries)
 	relPath := path.Join(dir, name)
 	if !ok || !t.access.Check(t.deviceSerial, relPath, accessutil.Read).Readable {
+		if music.IsAudioPath(video) {
+			return r.tagChapters(c, t, video)
+		}
 		return none
 	}
 	file, err := t.fsys.Open(ctx, relPath)
@@ -449,4 +453,27 @@ func (r *router) getNext(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 	return serverutil.Ok().WithData(UpNext{Next: next})
+}
+
+// tagChapters answers with the chapters an audio file's own tags carry (ID3
+// CHAP frames, an MP4 chapter list), none when its tags cannot be read.
+func (r *router) tagChapters(c *gin.Context, t target, relPath string) *serverutil.Response {
+	file, err := t.fsys.Open(c.Request.Context(), relPath)
+	if errors.Is(err, vfs.ErrNotFound) {
+		return serverutil.Ok().WithData([]Chapter{})
+	}
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	defer file.Close()
+	found, err := music.ReadChapters(music.ReadParams{File: file, Size: t.info.Size})
+	chapters := make([]Chapter, 0, len(found))
+	if err != nil {
+		// A file whose tags cannot be read plays all the same, without chapters.
+		return serverutil.Ok().WithData(chapters)
+	}
+	for _, chapter := range found {
+		chapters = append(chapters, Chapter{StartMs: chapter.StartMs, Title: clipTitle(chapter.Title)})
+	}
+	return serverutil.Ok().WithData(chapters)
 }

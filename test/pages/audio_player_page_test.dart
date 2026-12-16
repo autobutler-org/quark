@@ -238,6 +238,12 @@ void main() {
       name: name,
       player: musicPlayer,
       onTrackChanged: changes.add,
+      loadChapters: (relPath, {serial}) async => [
+        if (relPath == 'Music/one.mp3') ...const [
+          ChapterItem(start: Duration.zero, title: 'Prologue'),
+          ChapterItem(start: Duration(seconds: 5), title: 'Part One'),
+        ],
+      ],
       fetchLyrics: ({required relPath, serial}) async {
         lyricsAsked.add((relPath, serial));
         return MusicLyrics(
@@ -317,6 +323,46 @@ void main() {
 
       await finish(tester, musicPlayer);
     });
+
+    // #2984: a file's chapters show under the controls, the buttons move
+    // between them, and they follow the queue.
+    testWidgets(
+      'the chapter row seeks between chapters and follows the queue',
+      (tester) async {
+        queue.playFrom([one, two], one);
+        await pumpPage(tester, player());
+
+        expect(find.text('Prologue'), findsOneWidget);
+        expect(find.text('Chapter 1 of 2'), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('music_chapter_bar_next')));
+        await pumpPage(tester, player());
+        expect(platform.seeks.last, const Duration(seconds: 5));
+
+        await tester.tap(find.byKey(const ValueKey('music_chapter_bar_title')));
+        for (var i = 0; i < 10; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect(
+          find.byKey(const ValueKey('video_chapter_list')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const ValueKey('chapter_list_tile_0')));
+        for (var i = 0; i < 10; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect(platform.seeks.last, Duration.zero);
+
+        await tester.tap(find.byKey(const ValueKey('music_queue_next')));
+        await pumpPage(tester, player());
+        expect(
+          find.byKey(const ValueKey('audio_player_chapter_bar')),
+          findsNothing,
+        );
+
+        await finish(tester, musicPlayer);
+      },
+    );
 
     // A photo frame's play/pause and next (#4730), as the Quark sends them.
     FileEvent command(String action, MusicTrack track) => FileEvent(

@@ -5079,6 +5079,20 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'MusicChapterBar',
+    group: 'Music',
+    build: (context, log) => MusicChapterBar(
+      chapters: const [
+        ChapterItem(start: Duration.zero, title: 'Opening Credits'),
+        ChapterItem(start: Duration(minutes: 4), title: 'The Long Road North'),
+        ChapterItem(start: Duration(minutes: 31)),
+      ],
+      position: const Duration(minutes: 12, seconds: 40),
+      onSeek: (to) => log('MusicChapterBar.onSeek($to)'),
+      onOpenList: () => log('MusicChapterBar.onOpenList'),
+    ),
+  ),
+  GalleryEntry(
     name: 'MusicMiniPlayer',
     group: 'Music',
     build: (context, log) => Column(

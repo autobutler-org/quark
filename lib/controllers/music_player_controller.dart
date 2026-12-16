@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
+import 'package:quark/controllers/video_playback_controller.dart';
 import 'package:quark/models/music_command.dart';
 import 'package:quark/models/music_gain.dart';
 import 'package:quark/models/music_track.dart';
@@ -15,6 +16,7 @@ import 'package:quark/services/media_session.dart';
 import 'package:quark/services/music_service.dart';
 import 'package:quark/services/now_playing_reporter.dart';
 import 'package:quark/services/play_history_reporter.dart';
+import 'package:quark/services/playback_position_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/media_autoplay.dart';
 import 'package:quark/utils/replay_gain.dart';
@@ -48,10 +50,19 @@ import 'package:video_player/video_player.dart';
 /// the player's, so it holds from track to track and unmuting goes back to
 /// the leveled volume.
 ///
+/// Long audio, an audiobook or a recording of [resumeFrom] or more, or any
+/// `.m4b`, picks up where the signed-in user stopped (#2984): the position
+/// is kept per account on the Quark, beside the videos' (#2985), so it
+/// resumes on any device. It is saved every ten seconds while playing, at
+/// once on pause, and when the player moves on to another track or is
+/// closed. Played to its end, the file starts from the beginning next time.
+/// Music shorter than that always starts at the top, and stores nothing.
+///
 /// It belongs to one sign-in, as the queue does. When the app signs out,
 /// signs in as someone else or switches Quark, it stops, and the queue is
 /// dropped along with its saved copy, so nothing plays on for the next
-/// person. [start] restores the queue saved on this device; nothing plays
+/// person. The position playing then is not saved, since the save would go
+/// out as the next person. [start] restores the queue saved on this device; nothing plays
 /// until the user presses play.
 class MusicPlayerController extends ChangeNotifier {
   /// Plays [queue] (the app's own when null). [nowPlayingReporter] makes the
@@ -60,8 +71,9 @@ class MusicPlayerController extends ChangeNotifier {
   /// [canAutoplay] says whether playback may start without a press,
   /// [events] carries a photo frame's commands (the app's own stream when
   /// null), [mediaSession] is the system's now-playing session, [gainOf]
-  /// reads a track's ReplayGain values and [replayGainMode] is the leveling
-  /// Settings picked; a test passes its own of each.
+  /// reads a track's ReplayGain values, [replayGainMode] is the leveling
+  /// Settings picked, and [loadPosition] and [savePosition] read and store
+  /// a long file's resume position; a test passes its own of each.
   MusicPlayerController({
     PlayQueueController? queue,
     NowPlayingReporter Function(String? serial, String relPath)?
@@ -74,7 +86,11 @@ class MusicPlayerController extends ChangeNotifier {
     MediaSession? mediaSession,
     Future<MusicGain?> Function(MusicTrack track)? gainOf,
     ValueListenable<ReplayGainMode>? replayGainMode,
+    LoadPlayback loadPosition = PlaybackPositionService.get,
+    SavePlayback savePosition = PlaybackPositionService.save,
   }) : _events = events,
+       _loadPosition = loadPosition,
+       _savePosition = savePosition,
        _session = mediaSession ?? MediaSession(),
        _gainOf = gainOf ?? _defaultGainOf,
        _replayGainMode = replayGainMode ?? AppSettings.instance.replayGainMode,
@@ -112,6 +128,19 @@ class MusicPlayerController extends ChangeNotifier {
   /// past it, back to this track's start.
   static const restartAfter = Duration(seconds: 3);
 
+  /// How long a file has to be for its position to be remembered: past any
+  /// song, short of a chapter of an audiobook.
+  static const resumeFrom = Duration(minutes: 20);
+
+  /// How long the stored position may take to read before a long file
+  /// starts from the top instead.
+  static const resumeWait = Duration(seconds: 2);
+
+  /// Whether [track], [duration] long, picks up where it stopped: an `.m4b`
+  /// audiobook whatever its length, else anything [resumeFrom] or longer.
+  static bool remembersPosition(MusicTrack track, Duration duration) =>
+      duration >= resumeFrom || track.relPath.toLowerCase().endsWith('.m4b');
+
   /// The queue this plays.
   final PlayQueueController queue;
   final NowPlayingReporter Function(String? serial, String relPath) _reporter;
@@ -123,7 +152,12 @@ class MusicPlayerController extends ChangeNotifier {
   final MediaSession _session;
   final Future<MusicGain?> Function(MusicTrack track) _gainOf;
   final ValueListenable<ReplayGainMode> _replayGainMode;
+  final LoadPlayback _loadPosition;
+  final SavePlayback _savePosition;
   StreamSubscription<FileEvent>? _commands;
+
+  /// Keeps the loaded track's position while it is a long one.
+  VideoPlaybackController? _resume;
 
   VideoPlayerController? _player;
   LocalMediaProxy? _proxy;
@@ -335,13 +369,17 @@ class MusicPlayerController extends ChangeNotifier {
     }
   }
 
-  /// Stops playback and empties the queue, as closing the mini bar does.
+  /// Stops playback and empties the queue, as closing the mini bar does. A
+  /// long file's position is saved first.
   Future<void> close() async {
+    unawaited(_resume?.flush());
     await stop();
     queue.clear();
   }
 
-  /// Stops playback and clears the report. The queue stays.
+  /// Stops playback and clears the report. The queue stays. A long file's
+  /// position is not saved here: [stop] is also how a change of sign-in
+  /// ends playback, and the save would go out as the next account.
   Future<void> stop() async {
     _loads++;
     _releasePlayer();
@@ -358,6 +396,8 @@ class MusicPlayerController extends ChangeNotifier {
   }
 
   void _releasePlayer() {
+    _resume?.dispose();
+    _resume = null;
     // The player before is let go, not waited on.
     _player?.removeListener(_onPlayerValue);
     _player?.dispose();
@@ -383,6 +423,8 @@ class MusicPlayerController extends ChangeNotifier {
     } else {
       _playHistory = _historyReporter(serial, track.relPath);
     }
+    // Moving on from a long file keeps where it got to.
+    unawaited(_resume?.flush());
     _releasePlayer();
     _loaded = track;
     _loading = true;
@@ -437,13 +479,16 @@ class MusicPlayerController extends ChangeNotifier {
       return;
     }
 
-    // Waits for the track's leveling, so a loud track does not start loud.
-    await gainRead;
+    // Waits for the track's leveling, so a loud track does not start loud,
+    // and for where a long file stopped, so it does not start at the top.
+    final (_, resume) = await (gainRead, _resumeAt(track, player)).wait;
     if (load != _loads) {
+      resume?.dispose();
       await player.dispose();
       await proxy?.close();
       return;
     }
+    _resume = resume;
 
     _player = player;
     _proxy = proxy;
@@ -462,6 +507,33 @@ class MusicPlayerController extends ChangeNotifier {
         // A native player that refuses to start leaves the audio paused.
       }
     }
+  }
+
+  /// Reads where [track] stopped when it is long enough to remember, and
+  /// seeks [player] there; returns what keeps its position from now on, null
+  /// for a track too short. A read that fails or takes longer than
+  /// [resumeWait] starts it from the top.
+  Future<VideoPlaybackController?> _resumeAt(
+    MusicTrack track,
+    VideoPlayerController player,
+  ) async {
+    final duration = player.value.duration;
+    if (!remembersPosition(track, duration)) return null;
+    final resume = VideoPlaybackController(
+      relPath: track.relPath,
+      serial: track.serial.isEmpty ? null : track.serial,
+      load: _loadPosition,
+      save: _savePosition,
+    );
+    final at = await resume.load().timeout(resumeWait, onTimeout: () => null);
+    if (at != null && at < duration) {
+      try {
+        await player.seekTo(at);
+      } catch (_) {
+        // A player released meanwhile has nowhere to seek.
+      }
+    }
+    return resume;
   }
 
   /// Reads [track]'s ReplayGain values while leveling is on, unless they
@@ -545,6 +617,13 @@ class MusicPlayerController extends ChangeNotifier {
       duration: value.duration,
       playing: value.isPlaying,
       completed: value.isCompleted,
+    );
+    unawaited(
+      _resume?.report(
+        value.position,
+        value.duration,
+        isPlaying: value.isPlaying,
+      ),
     );
     notifyListeners();
     if (!value.isCompleted) {

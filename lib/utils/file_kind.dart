@@ -232,6 +232,7 @@ const _kindByExtension = {
   '.aac': FileKind.audio,
   '.ogg': FileKind.audio,
   '.m4a': FileKind.audio,
+  '.m4b': FileKind.audio,
   '.wma': FileKind.audio,
   '.opus': FileKind.audio,
   '.mp4': FileKind.video,

@@ -153,6 +153,9 @@ type parsed struct {
 	picture *picture
 	lyrics  embeddedLyrics
 	gain    Gain
+	// chapters is where the tags keep their chapter markers, unparsed so
+	// that a library scan does not pay for them.
+	chapters chapterSource
 }
 
 // picture is an embedded picture before it is reduced to a PictureRef.
@@ -364,7 +367,7 @@ func libraryTags(src io.ReaderAt, off, n int64, readTags func(io.ReadSeeker) (ta
 	case err != nil:
 		return parsed{}, fmt.Errorf("%w: %v", ErrMalformed, err)
 	}
-	return parsed{tags: metadataTags(m), picture: libraryPicture(m), lyrics: libraryLyrics(m), gain: libraryGain(m)}, nil
+	return parsed{tags: metadataTags(m), picture: libraryPicture(m), lyrics: libraryLyrics(m), gain: libraryGain(m), chapters: id3Chapters(m)}, nil
 }
 
 // metadataTags copies the library's metadata into Tags.

@@ -1,9 +1,10 @@
-// cspell:ignore WEBVTT ufeff matroskachapters Casse
+// cspell:ignore WEBVTT ufeff matroskachapters Casse chpl
 
 package playback_test
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -194,6 +195,10 @@ func newChapterHarness(t *testing.T) playbackHarness {
 		"Films/Private.chapters.vtt":  vttChapters,
 		"Films/Readable.mp4":          "not really a video",
 		"Films/Readable.chapters.vtt": vttChapters,
+		"Books/Tagged.m4b":            m4bWithChapters("Prologue", "Part One"),
+		"Books/Sidecar.mp3":           "not really audio",
+		"Books/Sidecar.chapters.txt":  "CHAPTER01=00:00:00.000\nCHAPTER01NAME=From the sidecar\n",
+		"Books/Garbage.mp3":           "not really audio",
 	} {
 		if err := store.Files.Write(ctx, rel, strings.NewReader(body), vfs.WriteOptions{}); err != nil {
 			t.Fatal(err)
@@ -258,5 +263,43 @@ func TestChapters_Route(t *testing.T) {
 		if w := h.do(http.MethodGet, "/api/v0/playback/chapters?relPath="+relPath, ""); w.Code != want {
 			t.Errorf("bob's chapters for %q = %d, want %d", relPath, w.Code, want)
 		}
+	}
+}
+
+// box is an MP4 box called name holding body.
+func box(name string, body ...string) string {
+	b := strings.Join(body, "")
+	return string(binary.BigEndian.AppendUint32(nil, uint32(8+len(b)))) + name + b
+}
+
+// m4bWithChapters is a minimal M4B whose Nero chapter list (version 0) holds
+// titles, a minute apart.
+func m4bWithChapters(titles ...string) string {
+	list := "\x00\x00\x00\x00" + string(rune(len(titles)))
+	for i, title := range titles {
+		start := binary.BigEndian.AppendUint64(nil, uint64(i)*60*10_000_000)
+		list += string(start) + string(rune(len(title))) + title
+	}
+	mvhd := box("mvhd", strings.Repeat("\x00", 12)+"\x00\x00\x03\xe8"+"\x00\x00\x00\x78"+strings.Repeat("\x00", 80))
+	return box("ftyp", "M4B \x00\x00\x00\x00M4B isom") + box("moov", mvhd, box("udta", box("chpl", list))) + box("mdat", strings.Repeat("\x00", 64))
+}
+
+func TestChapters_RouteAudio(t *testing.T) {
+	h := newChapterHarness(t)
+	// An audiobook with no chapter file gives the chapters in its tags.
+	if got := strings.Join(h.chapters(t, "Books/Tagged.m4b"), ","); got != "Prologue,Part One" {
+		t.Errorf("tagged chapters = %q, want Prologue,Part One", got)
+	}
+	// A chapter file beside the audio wins over its tags.
+	if got := strings.Join(h.chapters(t, "Books/Sidecar.mp3"), ","); got != "From the sidecar" {
+		t.Errorf("sidecar chapters = %q, want the sidecar's", got)
+	}
+	// Tags that cannot be read give no chapters, not an error.
+	if got := h.chapters(t, "Books/Garbage.mp3"); len(got) != 0 {
+		t.Errorf("chapters of unreadable tags = %v, want none", got)
+	}
+	*h.principal = h.user
+	if w := h.do(http.MethodGet, "/api/v0/playback/chapters?relPath=Books/Tagged.m4b", ""); w.Code != http.StatusNotFound {
+		t.Errorf("bob's chapters for an audiobook he cannot read = %d, want 404", w.Code)
 	}
 }

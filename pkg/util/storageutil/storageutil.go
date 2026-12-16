@@ -150,7 +150,7 @@ func AudioMIMETypeFromExtension(extension string) string {
 		return "audio/aac"
 	case ".ogg":
 		return "audio/ogg"
-	case ".m4a":
+	case ".m4a", ".m4b":
 		return "audio/mp4"
 	case ".wma":
 		return "audio/x-ms-wma"
@@ -211,7 +211,7 @@ func DetermineFileTypeFromPath(filePath string) FileType {
 	// gets its own type rather than reaching those paths and failing (#1806).
 	case ".svg":
 		return FileTypeSvg
-	case ".mp3", ".wav", ".flac", ".aac", ".ogg", ".m4a", ".wma", ".opus":
+	case ".mp3", ".wav", ".flac", ".aac", ".ogg", ".m4a", ".m4b", ".wma", ".opus":
 		return FileTypeAudio
 	case ".epub":
 		return FileTypeEpub

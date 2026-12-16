@@ -1,5 +1,7 @@
 package music
 
+// cspell:ignore chpl
+
 import (
 	"bytes"
 	"encoding/binary"
@@ -320,11 +322,15 @@ func readMP4(src io.ReaderAt, size int64) (parsed, error) {
 	}
 	var dur time.Duration
 	var exact bool
+	var chpl *mp4Box
 	err = walkMP4(src, moov.off+moov.hdr, moov.off+moov.n, func(b mp4Box) error {
 		switch b.name {
 		case "mvhd":
 			dur, exact = mvhdDuration(src, b)
 		case "udta":
+			if chpl == nil {
+				chpl = findMP4Box(src, b, "chpl")
+			}
 			return checkMP4Tags(src, b)
 		}
 		return nil
@@ -337,6 +343,7 @@ func readMP4(src io.ReaderAt, size int64) (parsed, error) {
 		return parsed{}, err
 	}
 	found.tags.Duration, found.tags.DurationExact = dur, exact
+	found.chapters.chpl = chpl
 	return found, nil
 }
 
