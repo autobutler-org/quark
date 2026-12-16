@@ -11,7 +11,12 @@ import '../theme/quark_tokens.dart';
 /// tooltips ("Previous month", "Next week"), because only it knows which view
 /// is on screen. A title too long for the row is clipped with an ellipsis.
 ///
-/// Key prefixes: `calendar_prev` and `calendar_next` on the buttons.
+/// With [onTitleTap] the title is a button too, with a small chevron beside it
+/// and the tooltip [titleTooltip]: the calendar opens a date picker from it
+/// (#4865). It answers taps across at least 48dp of height (#2939).
+///
+/// Key prefixes: `calendar_prev` and `calendar_next` on the buttons, and
+/// `calendar_jump_to_date` on the title when it is a button.
 ///
 /// ```dart
 /// CalendarPeriodHeader(
@@ -20,6 +25,7 @@ import '../theme/quark_tokens.dart';
 ///   nextTooltip: 'Next month',
 ///   onPrevious: controller.previous,
 ///   onNext: controller.next,
+///   onTitleTap: pickDate,
 /// );
 /// ```
 class CalendarPeriodHeader extends StatelessWidget {
@@ -30,6 +36,8 @@ class CalendarPeriodHeader extends StatelessWidget {
     required this.onNext,
     this.previousTooltip = 'Previous',
     this.nextTooltip = 'Next',
+    this.onTitleTap,
+    this.titleTooltip = 'Go to a date',
     super.key,
   });
 
@@ -48,9 +56,27 @@ class CalendarPeriodHeader extends StatelessWidget {
   /// The next button's tooltip and accessible name.
   final String nextTooltip;
 
+  /// Called when the title is tapped. Null leaves the title plain text.
+  final VoidCallback? onTitleTap;
+
+  /// The title button's tooltip, shown only with [onTitleTap].
+  final String titleTooltip;
+
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
+    final text = Text(
+      title,
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: 17,
+        fontWeight: FontWeight.w600,
+        letterSpacing: -0.1,
+        color: tokens.foreground,
+      ),
+    );
     return Row(
       spacing: tokens.spacingSm,
       children: [
@@ -67,21 +93,44 @@ class CalendarPeriodHeader extends StatelessWidget {
           onPressed: onNext,
         ),
         Flexible(
-          child: Semantics(
-            header: true,
-            child: Text(
-              title,
-              maxLines: 1,
-              softWrap: false,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w600,
-                letterSpacing: -0.1,
-                color: tokens.foreground,
-              ),
-            ),
-          ),
+          child: onTitleTap == null
+              ? Semantics(header: true, child: text)
+              : Tooltip(
+                  message: titleTooltip,
+                  child: InkWell(
+                    key: const ValueKey('calendar_jump_to_date'),
+                    onTap: onTitleTap,
+                    borderRadius: BorderRadius.circular(tokens.radiusMd),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minHeight: kMinInteractiveDimension,
+                      ),
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: tokens.spacingSm,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          spacing: tokens.spacingXs,
+                          children: [
+                            Flexible(
+                              child: Semantics(
+                                header: true,
+                                button: true,
+                                child: text,
+                              ),
+                            ),
+                            Icon(
+                              QuarkIcons.expand_more,
+                              size: 20,
+                              color: tokens.mutedForeground,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
         ),
       ],
     );

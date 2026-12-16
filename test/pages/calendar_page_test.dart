@@ -288,6 +288,28 @@ void main() {
       expect(at(r), '/calendar/day?date=2026-09-28');
     });
 
+    testWidgets('$name: the title picks a date and the URL follows', (
+      tester,
+    ) async {
+      final r = await pumpCalendar(
+        tester,
+        AppRoutes.calendarView(CalendarView.week, date: DateTime(2026, 9, 29)),
+        size,
+      );
+      await tester.tap(find.byKey(const ValueKey('calendar_jump_to_date')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(at(r), '/calendar/week?date=2026-09-29');
+
+      await tester.tap(find.byKey(const ValueKey('calendar_jump_to_date')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('17'));
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(at(r), '/calendar/week?date=2026-09-17');
+    });
+
     // #2888: the app's router asks the Quark whether the calendar is on before
     // every calendar URL, so a step waits a round trip for its route. The
     // arrows step the page at once and the URL catches up, so the heading and

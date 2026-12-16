@@ -8250,6 +8250,7 @@ final List<GalleryEntry> registry = [
         nextTooltip: 'Next week',
         onPrevious: () => log('onPrevious'),
         onNext: () => log('onNext'),
+        onTitleTap: () => log('onTitleTap'),
       ),
     ),
   ),

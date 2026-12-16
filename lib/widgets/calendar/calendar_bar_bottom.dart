@@ -17,6 +17,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// in a row of its own (#4231): Everyone, My events, and for an admin each of
 /// [people]. Without [onEveryone] and [onMine] it holds only the views.
 ///
+/// Outside Upcoming the title is a button, `calendar_jump_to_date`, that calls
+/// [onTitleTap] so the page can ask for a date to go to (#4865).
+///
 /// Key prefixes: `calendar_prev`, `calendar_next`, `calendar_today`,
 /// `bar_segment_<view>`, `app_bar_bottom_menu`, `calendar_menu_today`,
 /// `calendar_menu_<view>`, and on a phone `calendar_filter_everyone`,
@@ -31,6 +34,7 @@ class CalendarBarBottom extends StatelessWidget implements PreferredSizeWidget {
     required this.onNext,
     required this.onToday,
     required this.onViewSelected,
+    this.onTitleTap,
     this.mine = false,
     this.onEveryone,
     this.onMine,
@@ -60,6 +64,9 @@ class CalendarBarBottom extends StatelessWidget implements PreferredSizeWidget {
 
   /// Switches the view, keeping the date.
   final ValueChanged<CalendarView> onViewSelected;
+
+  /// Asks for a date to go to; the title is a button while it is set.
+  final VoidCallback? onTitleTap;
 
   /// Whether only the signed-in person's events are shown.
   final bool mine;
@@ -171,6 +178,7 @@ class CalendarBarBottom extends StatelessWidget implements PreferredSizeWidget {
               nextTooltip: 'Next ${_unit(view)}',
               onPrevious: onPrevious,
               onNext: onNext,
+              onTitleTap: onTitleTap,
             ),
       actions: [
         if (view != CalendarView.upcoming)

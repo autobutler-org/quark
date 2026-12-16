@@ -129,6 +129,20 @@ class _CalendarPageState extends State<CalendarPage>
     );
   }
 
+  /// Asks for a date with the platform picker, starting on the one on show,
+  /// and goes there in [view]. Cancel leaves the calendar where it was.
+  Future<void> _pickDate(CalendarView view) async {
+    final anchor = _calendar.anchor;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: anchor,
+      firstDate: DateTime(anchor.year - 50),
+      lastDate: DateTime(anchor.year + 50),
+    );
+    if (picked == null || !mounted) return;
+    _go(view, picked);
+  }
+
   Future<void> _edit(CalendarEventItem item) {
     final event = _calendar.eventById(item.eventId);
     if (event == null) return Future.value();
@@ -361,6 +375,7 @@ class _CalendarPageState extends State<CalendarPage>
                   onNext: () => _go(view, _calendar.nextAnchor),
                   onToday: () => _go(view, _calendar.today),
                   onViewSelected: widget.onViewSelected,
+                  onTitleTap: () => _pickDate(view),
                   mine: _calendar.mineOnly,
                   person: _calendar.person,
                   people: _calendar.people,
