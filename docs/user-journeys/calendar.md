@@ -77,6 +77,8 @@ month keeps the same day of the month, or the month's last day where it is short
 
 - A form opens: a bottom sheet on a phone, a dialog on a wider screen, with the start set to that hour and the end an
   hour later.
+- **Remind me** is already set to the reminder chosen in Settings (JN-CA-007), **1 hour** until one is chosen. It can
+  be changed or turned off before saving.
 - After saving, the form closes and the event shows at that hour, in every signed-in account's calendar.
 - The view does not move (#320): saving an event in another month leaves that month on screen.
 
@@ -97,6 +99,7 @@ month keeps the same day of the month, or the month's last day where it is short
 **Expected result:**
 
 - The form opens with **All day** on and that date as start and end.
+- **Remind me** is set to the all-day reminder chosen in Settings (JN-CA-007), off until one is chosen.
 - The event shows on its date as a filled bar, and in Week and Day in the all-day row above the timeline.
 - An all-day event spanning several dates shows on each of them.
 
@@ -166,6 +169,13 @@ directly.
 
 **Notes:** An all-day event's reminder is on the day or the day before, at 9 AM until you choose another time: once
 one is set, the time button under the choices opens a time picker, and the time is kept per event (#2522).
+
+A new event starts with a reminder already set (#4850). Settings > General > **Remind me before new events**, under
+**Calendar opens on**, chooses it: for events with a time **None**, **At start**, **15 min before**, **1 hour before**
+or **1 day before**, and for all-day events **None** or **On the day, 9 AM**. Until a choice is made a timed event
+starts with 1 hour and an all-day event with none. The choice belongs to the account, so a phone and a browser
+agree. It fills in the form only for a new event: editing an event, copying one from a followed calendar, and
+importing an .ics file keep the reminder the event already has.
 
 ---
 

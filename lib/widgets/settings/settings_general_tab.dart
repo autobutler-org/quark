@@ -12,7 +12,7 @@ import 'package:tailnet_flutter/tailnet_flutter.dart';
 
 /// The General tab of Settings (#2350): backend hosts, theme, the high
 /// contrast switch (#2601), the left-handed switch (#1812), the theme color (#2740), the view Calendar opens on
-/// (#2521), the [notifications] switches (#2493), the [photoCache] (#4221), what a HEIC photo downloads as (#4188), [phoneBackup] (#4162), the [photoFolders] (#4172), the [photoMap] (#3557), the [lookBack] switch (#3497), [musicLeveling] (#4765), the auto-refresh interval and demo mode, plus a link to the
+/// (#2521), the [newEventReminders] a new event starts with (#4850), the [notifications] switches (#2493), the [photoCache] (#4221), what a HEIC photo downloads as (#4188), [phoneBackup] (#4162), the [photoFolders] (#4172), the [photoMap] (#3557), the [lookBack] switch (#3497), [musicLeveling] (#4765), the auto-refresh interval and demo mode, plus a link to the
 /// drives, and last a **This device** section with [thisPhone], this
 /// device's own remote access (#4152). Beta switches live on Quark admin's
 /// Maintenance tab (#2542).
@@ -36,6 +36,7 @@ class SettingsGeneralTab extends StatelessWidget {
     this.onQuarkThemeColorChanged,
     this.defaultCalendarView,
     this.onDefaultCalendarViewChanged,
+    this.newEventReminders,
     this.notifications,
     this.photoCache,
     this.photoDownloadFormat = PhotoDownloadFormat.original,
@@ -102,6 +103,11 @@ class SettingsGeneralTab extends StatelessWidget {
   /// Called with the view the user picked for Calendar to open on. Null
   /// hides the section.
   final ValueChanged<CalendarView?>? onDefaultCalendarViewChanged;
+
+  /// The choice of the reminder a new calendar event starts with (#4850),
+  /// shown under the view Calendar opens on; null shows nothing, as signed
+  /// out.
+  final Widget? newEventReminders;
 
   /// The control for which notifications the account receives, shown under
   /// the calendar setting; null shows nothing.
@@ -300,6 +306,7 @@ class SettingsGeneralTab extends StatelessWidget {
             onChanged: onDefaultCalendarViewChanged,
           ),
         ],
+        if (newEventReminders != null) ...[sectionGap, newEventReminders!],
         if (notifications != null) ...[sectionGap, notifications!],
         if (photoCache != null) ...[sectionGap, photoCache!],
         if (onPhotoDownloadFormatChanged != null) ...[

@@ -153,6 +153,10 @@ type Settings struct {
 	// calendar, by id (#4885). The events stay; the app leaves them out on
 	// every device the account signs in on. Empty shows every calendar.
 	HiddenCalendars []int64 `json:"hiddenCalendars,omitempty"`
+	// NewEventReminders is the reminder a new calendar event starts with
+	// (#4850). Nil means this account never chose: the app starts a timed
+	// event an hour ahead and an all-day event with none.
+	NewEventReminders *NewEventReminders `json:"newEventReminders,omitempty"`
 }
 
 // MaxLookBackDismissed caps LookBackDismissed, so the settings stay well
@@ -223,7 +227,8 @@ var PhotoDownloadFormats = []string{"original", "compatible"}
 // photoutil.FolderFilter.Validate refuses, a trip home off the globe or with a
 // radius outside 0 through MaxTripRadiusKm, or trip overrides
 // validateTripOverrides refuses, subtitle choices Subtitles.validate
-// refuses, or hidden calendars validateHiddenCalendars refuses.
+// refuses, hidden calendars validateHiddenCalendars refuses, or new event
+// reminders NewEventReminders.validate refuses.
 func (s Settings) Validate() error {
 	if err := s.PhotoFolders.Validate(); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
@@ -250,6 +255,9 @@ func (s Settings) Validate() error {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	if err := validateHiddenCalendars(s.HiddenCalendars); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	if err := s.NewEventReminders.validate(); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	if err := s.NotificationQuietHours.validate(); err != nil {

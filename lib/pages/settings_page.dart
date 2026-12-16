@@ -31,6 +31,7 @@ import 'package:quark/widgets/settings/pinned_apps_setting.dart';
 import 'package:quark/widgets/settings/new_recovery_phrase/new_recovery_phrase_dialog.dart';
 import 'package:quark/widgets/settings/kept_albums_setting.dart';
 import 'package:quark/widgets/settings/look_back_setting_section.dart';
+import 'package:quark/widgets/settings/new_event_reminder_setting_section.dart';
 import 'package:quark/widgets/settings/photo_folders_setting.dart';
 import 'package:quark/widgets/settings/phone_backup_section.dart';
 import 'package:quark/widgets/settings/photo_cache_setting.dart';
@@ -339,6 +340,10 @@ class _SettingsPageState extends State<SettingsPage> {
                   : null,
               defaultCalendarView: settings.defaultCalendarView.value,
               onDefaultCalendarViewChanged: settings.setDefaultCalendarView,
+              // A new event's reminder belongs to the account (#4850).
+              newEventReminders: hasHost && settings.sessionToken != null
+                  ? const NewEventReminderSettingSection()
+                  : null,
               // Every signed-in account can configure feed notifications and quiet
               // hours; admin-only backup reminders stay hidden for non-admins (#3717).
               notifications: hasHost && settings.sessionToken != null

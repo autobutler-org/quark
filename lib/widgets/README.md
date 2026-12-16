@@ -389,6 +389,11 @@ lib/widgets/
     kept_albums_setting.dart    the albums kept on this phone (#4222): each
                                 one's size and download state, and Remove;
                                 listens to KeptAlbumsController
+    new_event_reminder_setting_section.dart
+                                the General tab's Remind me before new
+                                events (#4850): hosts the package
+                                NewEventReminderSetting around
+                                NewEventRemindersController
     offline_map_section.dart    the Updates tab's Offline map card (#4278):
                                 the installed region, the region list,
                                 Download or Update and Remove, and the

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show Locale;
 import 'package:material_ui/material_ui.dart' show GlobalMaterialLocalizations;
 import 'package:quark/controllers/followed_calendars_controller.dart';
+import 'package:quark/controllers/new_event_reminders_controller.dart';
 import 'package:quark/models/calendar_event.dart';
 import 'package:quark/models/calendar_link.dart';
 import 'package:quark/models/calendar_move.dart';
@@ -99,6 +100,10 @@ int firstWeekdayForLocale(Locale locale) {
 /// read-only: [reschedule] and [move] leave them where they are, and those
 /// of a calendar the account hid in [followed] leave every view.
 ///
+/// A new event starts with the reminder the account chose in Settings
+/// (#4850), read through [newEventReminders]: [newEventAt], [newAllDayEventOn]
+/// and [newEvent] build its draft. A saved event's reminder is its own.
+///
 /// Weeks and month rows start on [firstWeekday], which the page sets from the
 /// device locale through [show]; the span it loads and the grid it draws both
 /// come from [days], so they always agree (#2539).
@@ -117,7 +122,9 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
     this.canListPeople = _isAdmin,
     this.clock = DateTime.now,
     FollowedCalendarsController? followed,
+    NewEventRemindersController? newEventReminders,
   }) : followed = followed ?? FollowedCalendarsController(),
+       newEventReminders = newEventReminders ?? NewEventRemindersController(),
        _anchor = CalendarDates.dateOnly(clock()),
        _now = clock() {
     this.followed
@@ -128,6 +135,9 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
   /// The calendars the household follows, and which the signed-in account
   /// hides (#4885). Their events leave every view while hidden.
   final FollowedCalendarsController followed;
+
+  /// The reminder a new event starts with, the account's choice (#4850).
+  final NewEventRemindersController newEventReminders;
 
   final ListCalendarEventsFn listEvents;
   final SaveCalendarEventFn saveEvent;
@@ -495,7 +505,33 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
       _loadReminders(),
       _loadPeople(),
       followed.load(),
+      newEventReminders.load(),
     ]);
+  }
+
+  /// A new timed event from [start], with the account's reminder for one.
+  CalendarEventDraft newEventAt(DateTime start) => CalendarEventDraft.at(
+    start,
+    reminderMinutes: newEventReminders.value.timed,
+  );
+
+  /// A new all-day event on [day], with the account's reminder for one.
+  CalendarEventDraft newAllDayEventOn(DateTime day) =>
+      CalendarEventDraft.allDayOn(
+        day,
+        reminderMinutes: newEventReminders.value.allDay,
+      );
+
+  /// A new event from the bar's button: the next whole hour when the view
+  /// is on today or Upcoming, 9 AM on the date on show otherwise.
+  CalendarEventDraft newEvent() {
+    if (CalendarDates.isSameDay(_anchor, _now) ||
+        _view == CalendarView.upcoming) {
+      return newEventAt(
+        DateTime(_now.year, _now.month, _now.day, _now.hour + 1),
+      );
+    }
+    return newEventAt(DateTime(_anchor.year, _anchor.month, _anchor.day, 9));
   }
 
   /// Loads the view's span and the reminder bar's days again, after a followed
@@ -965,6 +1001,7 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
     followed
       ..removeListener(notifyListeners)
       ..dispose();
+    newEventReminders.dispose();
     super.dispose();
   }
 }

@@ -27,19 +27,24 @@ class CalendarEventDraft {
     this.notes = '',
   });
 
-  /// A blank timed event from [start], an hour long.
-  factory CalendarEventDraft.at(DateTime start) => CalendarEventDraft(
-    start: start,
-    end: start.add(const Duration(hours: 1)),
-  );
+  /// A blank timed event from [start], an hour long, reminded
+  /// [reminderMinutes] before it starts (none when null).
+  factory CalendarEventDraft.at(DateTime start, {int? reminderMinutes}) =>
+      CalendarEventDraft(
+        start: start,
+        end: start.add(const Duration(hours: 1)),
+        reminderMinutes: reminderMinutes,
+      );
 
-  /// A blank all-day event on [day].
-  factory CalendarEventDraft.allDayOn(DateTime day) {
+  /// A blank all-day event on [day], reminded [reminderMinutes] before its
+  /// midnight (none when null).
+  factory CalendarEventDraft.allDayOn(DateTime day, {int? reminderMinutes}) {
     final date = CalendarDates.dateOnly(day);
     return CalendarEventDraft(
       start: date,
       end: CalendarDates.addDays(date, 1),
       allDay: true,
+      reminderMinutes: reminderMinutes,
     );
   }
 
