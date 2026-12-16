@@ -260,13 +260,17 @@ void main() {
         // Upcoming leaves out timed events already over, and a 9 AM one is
         // over for most of the day.
         // A phone's month marks events with dots rather than clipped
-        // titles (#2541).
+        // titles (#2541), and lists the selected date's under it (#4862).
         if (view == CalendarView.month && name == 'narrow') {
           expect(
             find.byKey(ValueKey('calendar_dots_$todayKey')),
             findsOneWidget,
           );
-          expect(find.text('Plumber visit'), findsNothing);
+          expect(
+            find.byKey(const ValueKey('calendar_month_day_heading')),
+            findsOneWidget,
+          );
+          expect(find.text('Plumber visit'), findsOneWidget);
         } else if (view != CalendarView.upcoming) {
           expect(find.text('Plumber visit'), findsOneWidget, reason: view.slug);
         }
@@ -899,6 +903,73 @@ void main() {
       expect(at(r), '/calendar/list?date=2026-09-29');
       expect(
         find.byKey(const ValueKey('calendar_agenda_day_2026-09-29')),
+        findsOneWidget,
+      );
+    });
+
+    // #4862: Month lists the selected date under the grid, and the date is
+    // the address bar's.
+    testWidgets('Month lists the selected date under the grid', (tester) async {
+      final r = await pumpCalendar(
+        tester,
+        AppRoutes.calendarView(CalendarView.month),
+        narrowViewport,
+      );
+      // Today is selected on opening, its events on screen under the grid.
+      for (final title in ['Plumber visit', 'Soccer practice']) {
+        final row = find.text(title);
+        expect(row, findsOneWidget, reason: title);
+        expect(
+          tester.getRect(row).bottom,
+          lessThanOrEqualTo(narrowViewport.height),
+          reason: title,
+        );
+      }
+
+      // Another date changes the list and keeps the month.
+      final other = CalendarDates.addDays(today, today.day < 15 ? 1 : -1);
+      final otherKey = CalendarDates.key(other);
+      await tester.tap(find.byKey(ValueKey('calendar_day_$otherKey')));
+      await tester.pumpAndSettle();
+      expect(at(r), startsWith('/calendar/month?date=$otherKey'));
+      expect(find.text('Nothing on this day'), findsOneWidget);
+      expect(find.text('Plumber visit'), findsNothing);
+
+      // The selected date again opens it in Day.
+      await tester.tap(find.byKey(ValueKey('calendar_day_$otherKey')));
+      await tester.pumpAndSettle();
+      expect(at(r), startsWith('/calendar/day?date=$otherKey'));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the month list heading opens the day', (tester) async {
+      final r = await pumpCalendar(
+        tester,
+        AppRoutes.calendarView(CalendarView.month, date: DateTime(2026, 9, 15)),
+        narrowViewport,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('calendar_month_day_heading')),
+      );
+      await tester.pumpAndSettle();
+      expect(at(r), '/calendar/day?date=2026-09-15');
+    });
+
+    testWidgets('Month steps keep the day of the month', (tester) async {
+      final r = await pumpCalendar(
+        tester,
+        AppRoutes.calendarView(CalendarView.month, date: DateTime(2027, 1, 31)),
+        narrowViewport,
+      );
+      await tester.tap(find.byKey(const ValueKey('calendar_next')));
+      await tester.pumpAndSettle();
+      // February has no 31st, so its last date.
+      expect(at(r), '/calendar/month?date=2027-02-28');
+      await tester.tap(find.byKey(const ValueKey('calendar_prev')));
+      await tester.pumpAndSettle();
+      expect(at(r), '/calendar/month?date=2027-01-28');
+      expect(
+        find.byKey(const ValueKey('calendar_month_day_heading')),
         findsOneWidget,
       );
     });

@@ -22,7 +22,9 @@ import 'calendar_month_grid/month_day_cell.dart';
 /// A month with no events on its own dates keeps its grid and adds a
 /// [CalendarEmptyNotice] under it, "Nothing planned this month", whose
 /// "Add an event" calls [onAddEvent] (#2538). It stays away while [isLoading],
-/// so a month still on its way never reads as empty.
+/// so a month still on its way never reads as empty, and when
+/// [showEmptyNotice] is off, as it is over a phone's day list, which says so
+/// itself.
 ///
 /// Rows start on [firstWeekday]; pass the locale's, from
 /// `CalendarDates.firstWeekdayFromIndex`, and the same one the caller loaded
@@ -69,6 +71,7 @@ class CalendarMonthGrid extends StatelessWidget {
     this.onAddTap,
     this.onEventTap,
     this.onAddEvent,
+    this.showEmptyNotice = true,
     super.key,
   });
 
@@ -107,6 +110,9 @@ class CalendarMonthGrid extends StatelessWidget {
   /// Called by the empty month's "Add an event". Null hides the button.
   final VoidCallback? onAddEvent;
 
+  /// Whether a month with no events says so under the grid.
+  final bool showEmptyNotice;
+
   /// The most dots a phone-sized date draws before "+N".
   static const int maxDots = 3;
 
@@ -120,6 +126,7 @@ class CalendarMonthGrid extends StatelessWidget {
     final rows = days.length ~/ 7;
     final byDay = eventsByDay(events);
     final empty =
+        showEmptyNotice &&
         !isLoading &&
         !days.any(
           (day) =>
@@ -143,7 +150,7 @@ class CalendarMonthGrid extends StatelessWidget {
                     Expanded(
                       child: Padding(
                         padding: EdgeInsets.symmetric(
-                          vertical: dense ? 6 : 8,
+                          vertical: dense ? 3 : 8,
                           horizontal: dense ? 0 : 10,
                         ),
                         child: Text(

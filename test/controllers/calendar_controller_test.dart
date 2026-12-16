@@ -139,14 +139,18 @@ void main() {
     expect(server.ranges, hasLength(loads + 1));
   });
 
-  test('steps by the view: a day, a week, a month from the 1st', () async {
+  test('steps by the view: a day, a week, a month on the same date', () async {
     final c = _Server([]).controller();
     await c.show(CalendarView.day, DateTime(2026, 9, 29));
     expect(c.nextAnchor, DateTime(2026, 9, 30));
     await c.show(CalendarView.week, DateTime(2026, 9, 29));
     expect(c.previousAnchor, DateTime(2026, 9, 22));
+    // #4862: the selected date keeps its day, or the month's last.
     await c.show(CalendarView.month, DateTime(2026, 1, 31));
-    expect(c.nextAnchor, DateTime(2026, 2));
+    expect(c.nextAnchor, DateTime(2026, 2, 28));
+    expect(c.previousAnchor, DateTime(2025, 12, 31));
+    await c.show(CalendarView.month, DateTime(2026, 3, 15));
+    expect(c.nextAnchor, DateTime(2026, 4, 15));
   });
 
   // #4231: List is a week, stepped a week at a time, grouped by date.

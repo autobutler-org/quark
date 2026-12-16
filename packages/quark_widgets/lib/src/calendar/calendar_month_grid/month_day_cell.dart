@@ -101,7 +101,9 @@ class _MonthDayCellState extends State<MonthDayCell> {
     final key = CalendarDates.key(widget.day);
     final dense = widget.dense;
     final chipHeight = CalendarEventChip.height + 2;
-    final headerHeight = dense ? 30.0 : 34.0;
+    // Dense rows are tight on a phone, under the day list (#4862): the number,
+    // its dots and a selected border fit in 48dp.
+    final headerHeight = dense ? 26.0 : 34.0;
     const moreHeight = 18.0;
     final count = widget.events.length;
     final onEventTap = wantsTouchTargets(context) && widget.onTap != null
@@ -226,7 +228,7 @@ class _MonthDayCellState extends State<MonthDayCell> {
               decoration: BoxDecoration(border: border),
               padding: EdgeInsets.symmetric(
                 horizontal: dense ? 2 : tokens.spacingXs + 2,
-                vertical: tokens.spacingXs,
+                vertical: dense ? 2 : tokens.spacingXs,
               ),
               child: LayoutBuilder(
                 builder: (context, constraints) {

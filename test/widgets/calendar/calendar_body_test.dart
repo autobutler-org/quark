@@ -73,6 +73,7 @@ void main() {
             onRetry: () => retries++,
             onRefresh: () async => log?.add('refresh'),
             onDayTap: (_) {},
+            onDaySelected: (_) => log?.add('select'),
             onCreateOn: (_) => log?.add('create'),
             onCreateAt: (_) => log?.add('create'),
             onEventTap: (_) => log?.add('edit'),
@@ -229,20 +230,31 @@ void main() {
       );
     });
 
+    // A phone's month lists the selected date under it (#4862), so the
+    // empty date says so there and adds an event on that date.
     testWidgets('an empty month says so and offers an event at $size', (
       tester,
     ) async {
       var added = 0;
+      final log = <String>[];
       await pumpBody(
         tester,
         size,
         view: CalendarView.month,
         isInitialLoad: false,
         onAddEvent: () => added++,
+        log: log,
       );
-      expect(find.text('Nothing planned this month'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('calendar_month_add')));
-      expect(added, 1);
+      if (size == narrowViewport) {
+        expect(find.text('Nothing on this day'), findsOneWidget);
+        expect(find.text('Nothing planned this month'), findsNothing);
+        await tester.tap(find.byKey(const ValueKey('calendar_month_day_add')));
+        expect(log, ['create']);
+      } else {
+        expect(find.text('Nothing planned this month'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('calendar_month_add')));
+        expect(added, 1);
+      }
     });
 
     testWidgets('an empty day says so and offers an event at $size', (
@@ -273,6 +285,7 @@ void main() {
           isLoading: true,
         );
         expect(find.text('Nothing planned this month'), findsNothing);
+        expect(find.text('Nothing on this day'), findsNothing);
         expect(find.text('Free day'), findsNothing);
       }
     });
