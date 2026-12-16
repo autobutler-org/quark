@@ -12,6 +12,7 @@ import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/calendar_service.dart';
 import 'package:quark/services/users_service.dart';
 import 'package:quark/utils/calendar_recurrence.dart';
+import 'package:quark/utils/ical_import_summary.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -36,8 +37,7 @@ typedef ListCalendarPeopleFn = Future<List<String>> Function();
 typedef LoadCalendarLinkFn = Future<CalendarLink> Function();
 typedef TurnOffCalendarLinkFn = Future<void> Function();
 typedef DownloadICalFn = Future<Uint8List> Function();
-typedef ImportICalFn =
-    Future<({int imported, int skipped})> Function(Uint8List bytes);
+typedef ImportICalFn = Future<ICalImportResult> Function(Uint8List bytes);
 
 /// The usernames of the Quark's active accounts, alphabetically: whom an
 /// admin can narrow the calendar to. Only admins may list accounts.
@@ -693,7 +693,7 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
   Future<Uint8List> downloadICal() => downloadICalFile();
 
   /// Imports the .ics file [bytes] and reloads. Throws what the import threw.
-  Future<({int imported, int skipped})> importICal(Uint8List bytes) async {
+  Future<ICalImportResult> importICal(Uint8List bytes) async {
     final result = await importICalFile(bytes);
     await refresh();
     return result;
