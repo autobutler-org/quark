@@ -157,7 +157,22 @@ func eventICalLines(e Event) []string {
 	for _, start := range e.ExcludedStarts {
 		lines = append(lines, icalTime("EXDATE", e, start))
 	}
+	if m := e.ReminderMinutes; m != nil {
+		lines = append(lines, "BEGIN:VALARM", "ACTION:DISPLAY", icalTrigger(*m),
+			"DESCRIPTION:"+icalText.Replace(e.Title), "END:VALARM")
+	}
 	return append(lines, "END:VEVENT")
+}
+
+// icalTrigger is a TRIGGER minutes before the start (RFC 5545 §3.8.6.3). An
+// all-day event's start is midnight on its date, so a negative reminder, one
+// on the day itself, is a trigger that many minutes after it: -540 is 9 AM
+// that day in whatever zone the reading app shows the date.
+func icalTrigger(minutes int) string {
+	if minutes < 0 {
+		return fmt.Sprintf("TRIGGER:PT%dM", -minutes)
+	}
+	return fmt.Sprintf("TRIGGER:-PT%dM", minutes)
 }
 
 // icalTime is the property name for t in e's form: a date for an all-day

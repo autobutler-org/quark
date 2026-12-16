@@ -415,3 +415,70 @@ func TestImportKeepsTheHighestSequence(t *testing.T) {
 		t.Errorf("stored %+v, want the SEQUENCE 2 copy", events)
 	}
 }
+
+// exportedAlarms exports the default calendar and parses it back: each
+// VEVENT's SUMMARY maps to its VALARMs, each a map of property to value.
+func exportedAlarms(t *testing.T, q db.Querier) map[string][]map[string]string {
+	t.Helper()
+	unfolded := strings.ReplaceAll(exportICal(t, q), "\r\n ", "")
+	events := map[string][]map[string]string{}
+	var summary string
+	var alarms []map[string]string
+	var alarm map[string]string
+	for _, line := range strings.Split(strings.TrimSuffix(unfolded, "\r\n"), "\r\n") {
+		name, value, _ := strings.Cut(line, ":")
+		switch {
+		case line == "BEGIN:VEVENT":
+			summary, alarms = "", []map[string]string{}
+		case line == "END:VEVENT":
+			events[summary] = alarms
+		case line == "BEGIN:VALARM":
+			alarm = map[string]string{}
+		case line == "END:VALARM":
+			alarms, alarm = append(alarms, alarm), nil
+		case alarm != nil:
+			alarm[name] = value
+		case name == "SUMMARY":
+			summary = value
+		}
+	}
+	return events
+}
+
+func TestICalExportReminders(t *testing.T) {
+	database := dbtest.NewDB(t)
+	q := database.Queries
+	for _, input := range []calendar.EventInput{
+		{Title: "Dentist", Start: at("2026-10-06T15:00:00Z"), End: at("2026-10-06T16:00:00Z"), ReminderMinutes: minutes(30)},
+		{Title: "Fair, day one", Start: at("2026-10-10T00:00:00Z"), End: at("2026-10-11T00:00:00Z"), AllDay: true, ReminderMinutes: minutes(-540)},
+		{Title: "Trip", Start: at("2026-10-12T00:00:00Z"), End: at("2026-10-14T00:00:00Z"), AllDay: true, ReminderMinutes: minutes(15 * 60)},
+		{
+			Title: "Standup", Start: at("2026-10-06T09:00:00-07:00"), End: at("2026-10-06T09:15:00-07:00"),
+			TimeZone: "America/Los_Angeles", Repeat: calendar.RepeatWeekly, ReminderMinutes: minutes(0),
+		},
+		{Title: "Lunch", Start: at("2026-10-07T12:00:00Z"), End: at("2026-10-07T13:00:00Z")},
+	} {
+		create(t, q, input)
+	}
+
+	got := exportedAlarms(t, q)
+	want := map[string][]map[string]string{
+		// A timed reminder is that many minutes before the start.
+		"Dentist": {{"ACTION": "DISPLAY", "TRIGGER": "-PT30M", "DESCRIPTION": "Dentist"}},
+		// An all-day event starts at midnight on its date: 9 AM that day is
+		// 540 minutes after it, and 9 AM the day before 900 minutes before.
+		`Fair\, day one`: {{"ACTION": "DISPLAY", "TRIGGER": "PT540M", "DESCRIPTION": `Fair\, day one`}},
+		"Trip":           {{"ACTION": "DISPLAY", "TRIGGER": "-PT900M", "DESCRIPTION": "Trip"}},
+		// A repeating event's one alarm applies to every occurrence.
+		"Standup": {{"ACTION": "DISPLAY", "TRIGGER": "-PT0M", "DESCRIPTION": "Standup"}},
+		"Lunch":   {},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("exported alarms = %v\nwant %v", got, want)
+	}
+
+	// The alarms do not stop the feed from importing.
+	if result := importICal(t, dbtest.NewDB(t), exportICal(t, q)); result != (calendar.ImportICalResult{Imported: 5}) {
+		t.Errorf("import = %+v, want 5 imported", result)
+	}
+}

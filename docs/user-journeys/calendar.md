@@ -356,8 +356,10 @@ from the device they run on, Google Calendar from Google's servers, which needs 
 a key made only for it (#4872): it reads the calendar file and nothing else, is stored only as a hash, and works
 until it is replaced or turned off, while the account is active. Anyone holding it can read the calendar, so
 **Make a new link** is the answer to a link that leaked. Both directions are read-only; changes made in the
-other app do not come back (#1151). The same dialog lists
-the calendars the household follows (JN-CA-018, JN-CA-019).
+other app do not come back (#1151). An event's reminder comes along as an alert at the same time (#4875), an
+all-day event's at the same time of day; whether the other app shows alerts from a subscribed calendar is that
+app's choice. Colors do not come along. The same dialog lists the calendars the household follows (JN-CA-018,
+JN-CA-019).
 
 ---
 

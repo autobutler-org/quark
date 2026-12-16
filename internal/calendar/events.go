@@ -339,7 +339,8 @@ type ExportICalResult struct {
 // one VEVENT per stored event, streamed event by event. Each event's UID is
 // stable, so a subscribing app updates an event rather than adding it again.
 // A series' preset becomes its RRULE and its skipped starts EXDATEs.
-// Reminders and colors are not exported.
+// An event's reminder becomes a display VALARM at the same lead time; colors
+// are not exported.
 func ExportICal(ctx context.Context, params ExportICalParams) (ExportICalResult, error) {
 	calendar, err := params.Queries.GetDefaultCalendar(ctx)
 	if err != nil {
