@@ -254,13 +254,36 @@ void main() {
     expect(requests.single.url.path, '/api/v0/calendar/events/14');
   });
 
-  test('reads the subscription link', () async {
-    answer(200, {'url': 'https://quark.local/api/v0/calendar/ical?token=t'});
-    expect(
-      await CalendarService.subscriptionUrl(),
-      'https://quark.local/api/v0/calendar/ical?token=t',
-    );
-    expect(requests.single.url.path, '/api/v0/calendar/ical/url');
+  test('reads the calendar link without the link itself (#4872)', () async {
+    answer(200, {
+      'enabled': true,
+      'createdAt': '2026-12-14T09:00:00Z',
+      'lastUsedAt': '2026-12-15T07:00:00Z',
+      'changed': false,
+    });
+    final link = await CalendarService.calendarLink();
+    expect(link.enabled, isTrue);
+    expect(link.url, isNull);
+    expect(link.lastUsedAt, DateTime.utc(2026, 12, 15, 7));
+    expect(requests.single.method, 'GET');
+    expect(requests.single.url.path, '/api/v0/calendar/ical/link');
+  });
+
+  test('makes a calendar link and reads it the one time it is shown', () async {
+    const url = 'https://quark.local/api/v0/calendar/ical?calendarKey=a.b';
+    answer(201, {'enabled': true, 'url': url, 'changed': false});
+    final link = await CalendarService.makeCalendarLink();
+    expect(link.url, url);
+    expect(link.lastUsedAt, isNull);
+    expect(requests.single.method, 'POST');
+    expect(requests.single.url.path, '/api/v0/calendar/ical/link');
+  });
+
+  test('turns the calendar link off', () async {
+    answer(204, null);
+    await CalendarService.turnOffCalendarLink();
+    expect(requests.single.method, 'DELETE');
+    expect(requests.single.url.path, '/api/v0/calendar/ical/link');
   });
 
   test('downloads the calendar as the feed itself (#1151)', () async {

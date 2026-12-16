@@ -8201,6 +8201,39 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'CalendarLinkPanel',
+    group: 'Calendar',
+    build: (context, log) => Wrap(
+      spacing: 24,
+      runSpacing: 24,
+      children: [
+        for (final (enabled, url, changed, lastRead) in const [
+          (false, null, false, null),
+          (
+            true,
+            'https://quark.local/api/v0/calendar/ical?calendarKey=AbCdEfGh.IjKl',
+            true,
+            'Never used',
+          ),
+          (true, null, false, 'Last read 2 hours ago'),
+        ])
+          SizedBox(
+            width: 360,
+            child: CalendarLinkPanel(
+              enabled: enabled,
+              url: url,
+              changed: changed,
+              lastRead: lastRead,
+              onGetLink: () => log('CalendarLinkPanel.onGetLink'),
+              onMakeNewLink: () => log('CalendarLinkPanel.onMakeNewLink'),
+              onTurnOff: () => log('CalendarLinkPanel.onTurnOff'),
+              onCopy: (text) async => log('CalendarLinkPanel.onCopy: $text'),
+            ),
+          ),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'CalendarMoveSeriesDialog',
     group: 'Calendar',
     build: (context, log) => CalendarMoveSeriesDialog(

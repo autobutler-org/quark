@@ -30,9 +30,9 @@ lib/widgets/
     calendar_swipe_detector.dart
                                 the sideways swipe that steps a span, by
                                 distance or fling
-    calendar_sync_dialog.dart   the subscription link to copy and the .ics
-                                import (#1151); reads the controller, the
-                                clipboard and the file picker
+    calendar_sync_dialog.dart   the calendar link (CalendarLinkPanel, #4872)
+                                and the .ics import (#1151); reads the
+                                controller, the clipboard and the file picker
     show_calendar_event_editor.dart
                                 opens that form as a sheet or a dialog
     show_calendar_sync_dialog.dart

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:quark/models/calendar_event.dart';
+import 'package:quark/models/calendar_link.dart';
 import 'package:quark/models/calendar_move.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
@@ -130,19 +131,48 @@ class CalendarService with AuthenticatedService {
     }
   }
 
-  /// The link Apple Calendar, Google Calendar or Thunderbird subscribes to. It
-  /// carries the caller's session token.
+  /// The state of the link Apple Calendar, Google Calendar or Thunderbird
+  /// subscribes to (#4872). It never carries the link itself.
   ///
-  /// api: GET /api/v0/calendar/ical/url
-  static Future<String> subscriptionUrl() async {
+  /// api: GET /api/v0/calendar/ical/link
+  static Future<CalendarLink> calendarLink() async {
     final response = await instance.authenticatedGet(
-      _apiUri('/calendar/ical/url'),
+      _apiUri('/calendar/ical/link'),
     );
     if (response.statusCode != 200) {
-      throw ApiException(response.statusCode, 'load the subscription link');
+      throw ApiException(response.statusCode, 'load the calendar link');
     }
-    return (json.decode(response.body) as Map<String, dynamic>)['url']
-        as String;
+    return CalendarLink.fromJson(
+      json.decode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  /// Makes a new calendar link, which stops the old one at once, and returns
+  /// it with its [CalendarLink.url]: the only time it can be shown.
+  ///
+  /// api: POST /api/v0/calendar/ical/link
+  static Future<CalendarLink> makeCalendarLink() async {
+    final response = await instance.authenticatedPost(
+      _apiUri('/calendar/ical/link'),
+    );
+    if (response.statusCode != 201) {
+      throw ApiException(response.statusCode, 'make a calendar link');
+    }
+    return CalendarLink.fromJson(
+      json.decode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  /// Turns off the calendar link; apps that used it stop getting updates.
+  ///
+  /// api: DELETE /api/v0/calendar/ical/link
+  static Future<void> turnOffCalendarLink() async {
+    final response = await instance.authenticatedDelete(
+      _apiUri('/calendar/ical/link'),
+    );
+    if (response.statusCode != 204) {
+      throw ApiException(response.statusCode, 'turn off the calendar link');
+    }
   }
 
   /// The calendar as one .ics file, for a one-time import into an app that
