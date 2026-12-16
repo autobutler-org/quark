@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"net/http"
 	"path"
 	"slices"
 	"strconv"
@@ -13,7 +14,9 @@ import (
 	"github.com/autobutler-org/quark/internal/apiutil"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/docreadutil"
 	"github.com/autobutler-org/quark/pkg/util/indexutil"
+	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -22,8 +25,11 @@ import (
 
 // Deps holds the dependencies required by the /api/v0/books router.
 type Deps struct {
-	Database    *db.DatabaseSqlc
-	FileIndex   *indexutil.FileIndex
+	Database  *db.DatabaseSqlc
+	FileIndex *indexutil.FileIndex
+	// IOSemaphore bounds reading a book's package document and chapters;
+	// they take the Decode class, as document previews do.
+	IOSemaphore *iosemutil.Semaphore
 	Storage     *storageutil.StorageService
 	VFSRegistry vfs.Registry
 }
@@ -72,6 +78,61 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response:    []GroupJSON{},
 		Errors:      []int{500},
 	},
+	"GET /books/manifest": {
+		Summary: "Get an EPUB's manifest",
+		Description: "Answers what an EPUB says about itself and how it reads, short of its text: its metadata, table of contents, " +
+			"its spine (the reading order) with each part's uncompressed size, its layout, and its cover picture's part. " +
+			"A protected or fixed-layout book still answers, with unreadable naming why the reader cannot show its chapters: " +
+			"code protected or fixedLayout. A file that is not a readable EPUB is a 422 whose code is malformed or tooLarge. " +
+			"A drive that is not plugged in is a 404 storage device not found. Needs read access on the book.",
+		Tags:     []string{"books"},
+		Params:   bookParams,
+		Response: ManifestJSON{},
+		Responses: []serverutil.ResponseSpec{
+			{Status: http.StatusUnprocessableEntity, Description: "Not a book the reader can open", Body: RefusalJSON{}},
+		},
+		Errors: []int{400, 404, 500, 503},
+	},
+	"GET /books/chapter": {
+		Summary: "Stream an EPUB chapter",
+		Description: "Streams one chapter of an EPUB's spine as NDJSON, one document block per line, as GET /previews/document does: " +
+			"a meta line, the blocks, then an end line, always last; a stream without one was cut off. " +
+			"A picture block names its part for GET /books/part. Nothing the book holds is executed or fetched. " +
+			"A protected or fixed-layout book is a 422 whose code is protected or fixedLayout, as is a book that is not readable " +
+			"(malformed or tooLarge). An index past the spine is a 404. Needs read access on the book.",
+		Tags: []string{"books"},
+		Params: append(append([]serverutil.ParamSpec{}, bookParams...),
+			serverutil.ParamSpec{Name: "index", In: "query", Type: "integer", Required: true, Description: "The chapter's index in the manifest's spine, from 0"}),
+		ResponseDesc: "NDJSON block stream",
+		Response:     "",
+		ResponseType: docreadutil.NDJSONContentType,
+		Responses: []serverutil.ResponseSpec{
+			{Status: http.StatusUnprocessableEntity, Description: "Not a book the reader can show", Body: RefusalJSON{}},
+		},
+		Errors: []int{400, 404, 500, 503},
+	},
+	"GET /books/part": {
+		Summary: "Get a picture from inside an EPUB",
+		Description: "Streams one picture an EPUB's manifest lists as a PNG, JPEG, GIF or WebP, with that content type, nosniff, " +
+			"and a sandboxing Content-Security-Policy. Anything else the book holds, an SVG, a stylesheet, a chapter, is a 404: " +
+			"this is not a way into the zip. A picture past 32 MiB, or the pictures of a protected book, are a 422 with the code. " +
+			"Needs read access on the book.",
+		Tags: []string{"books"},
+		Params: append(append([]serverutil.ParamSpec{}, bookParams...),
+			serverutil.ParamSpec{Name: "part", In: "query", Required: true, Description: "The picture's part in the book, as the manifest's cover or a chapter's picture block names it"}),
+		ResponseDesc: "Picture content",
+		ResponseType: "image/png",
+		Responses: []serverutil.ResponseSpec{
+			{Status: http.StatusUnprocessableEntity, Description: "Not a book the reader can show", Body: RefusalJSON{}},
+		},
+		Errors: []int{400, 404, 500, 503},
+	},
+}
+
+// bookParams name the book the reader routes read.
+var bookParams = []serverutil.ParamSpec{
+	{Name: "path", In: "query", Required: true, Description: "The EPUB's files-relative path"},
+	{Name: "serial", In: "query", Description: "The drive's serial; empty for the internal drive"},
 }
 
 type router struct {
@@ -83,6 +144,9 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/books", r.listBooks),
 		serverutil.ApiRoute("GET", "/books/authors", r.listAuthors),
 		serverutil.ApiRoute("GET", "/books/series", r.listSeries),
+		serverutil.ApiRoute("GET", "/books/manifest", r.getManifest),
+		serverutil.ApiRoute("GET", "/books/chapter", r.getChapter),
+		serverutil.ApiRoute("GET", "/books/part", r.getPart),
 	}, routeOps)
 }
 

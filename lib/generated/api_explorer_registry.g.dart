@@ -3025,6 +3025,185 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/books/chapter',
+    inSwagger: true,
+    tags: ['books'],
+    summary: 'Stream an EPUB chapter',
+    description: 'Streams one chapter of an EPUB\'s spine as NDJSON, one document block per line, as GET /previews/document does: a meta line, the blocks, then an end line, always last; a stream without one was cut off. A picture block names its part for GET /books/part. Nothing the book holds is executed or fetched. A protected or fixed-layout book is a 422 whose code is protected or fixedLayout, as is a book that is not readable (malformed or tooLarge). An index past the spine is a 404. Needs read access on the book.',
+    parameters: [
+      ApiParameter(
+        name: 'path',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'The EPUB\'s files-relative path',
+      ),
+      ApiParameter(
+        name: 'serial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'The drive\'s serial; empty for the internal drive',
+      ),
+      ApiParameter(
+        name: 'index',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'integer',
+        description: 'The chapter\'s index in the manifest\'s spine, from 0',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'NDJSON block stream',
+        schema: '{"type":"string"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '422',
+        description: 'Not a book the reader can show',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_RefusalJSON.json"],"format":"uri","readOnly":true,"type":"string"},"code":{"type":"string"},"error":{"type":"string"}},"required":["error","code"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '503',
+        description: 'Service Unavailable',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/books/manifest',
+    inSwagger: true,
+    tags: ['books'],
+    summary: 'Get an EPUB\'s manifest',
+    description: 'Answers what an EPUB says about itself and how it reads, short of its text: its metadata, table of contents, its spine (the reading order) with each part\'s uncompressed size, its layout, and its cover picture\'s part. A protected or fixed-layout book still answers, with unreadable naming why the reader cannot show its chapters: code protected or fixedLayout. A file that is not a readable EPUB is a 422 whose code is malformed or tooLarge. A drive that is not plugged in is a 404 storage device not found. Needs read access on the book.',
+    parameters: [
+      ApiParameter(
+        name: 'path',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'The EPUB\'s files-relative path',
+      ),
+      ApiParameter(
+        name: 'serial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'The drive\'s serial; empty for the internal drive',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_ManifestJSON.json"],"format":"uri","readOnly":true,"type":"string"},"contents":{"items":{"additionalProperties":false,"properties":{"children":{"items":{"\$ref":"#/components/schemas/books_ContentsJSON"},"type":["array","null"]},"fragment":{"type":"string"},"spine":{"format":"int64","type":"integer"},"title":{"type":"string"}},"required":["title","spine"],"type":"object"},"type":["array","null"]},"cover":{"type":"string"},"hasCover":{"type":"boolean"},"layout":{"type":"string"},"metadata":{"additionalProperties":false,"properties":{"authors":{"items":{"additionalProperties":false,"properties":{"fileAs":{"type":"string"},"name":{"type":"string"}},"required":["name"],"type":"object"},"type":["array","null"]},"description":{"type":"string"},"identifiers":{"items":{"type":"string"},"type":["array","null"]},"language":{"type":"string"},"published":{"type":"string"},"publisher":{"type":"string"},"series":{"type":"string"},"seriesIndex":{"format":"double","type":"number"},"title":{"type":"string"},"titleSort":{"type":"string"}},"required":["title","authors","identifiers"],"type":"object"},"spine":{"items":{"additionalProperties":false,"properties":{"linear":{"type":"boolean"},"mediaType":{"type":"string"},"part":{"type":"string"},"size":{"format":"int64","type":"integer"}},"required":["part","mediaType","linear","size"],"type":"object"},"type":["array","null"]},"unreadable":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_RefusalJSON.json"],"format":"uri","readOnly":true,"type":"string"},"code":{"type":"string"},"error":{"type":"string"}},"required":["error","code"],"type":"object"}},"required":["metadata","contents","spine","layout","hasCover"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '422',
+        description: 'Not a book the reader can open',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_RefusalJSON.json"],"format":"uri","readOnly":true,"type":"string"},"code":{"type":"string"},"error":{"type":"string"}},"required":["error","code"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '503',
+        description: 'Service Unavailable',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/books/part',
+    inSwagger: true,
+    tags: ['books'],
+    summary: 'Get a picture from inside an EPUB',
+    description: 'Streams one picture an EPUB\'s manifest lists as a PNG, JPEG, GIF or WebP, with that content type, nosniff, and a sandboxing Content-Security-Policy. Anything else the book holds, an SVG, a stylesheet, a chapter, is a 404: this is not a way into the zip. A picture past 32 MiB, or the pictures of a protected book, are a 422 with the code. Needs read access on the book.',
+    parameters: [
+      ApiParameter(
+        name: 'path',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'The EPUB\'s files-relative path',
+      ),
+      ApiParameter(
+        name: 'serial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'The drive\'s serial; empty for the internal drive',
+      ),
+      ApiParameter(
+        name: 'part',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'The picture\'s part in the book, as the manifest\'s cover or a chapter\'s picture block names it',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'Picture content',
+        schema: '{"contentMediaType":"application/octet-stream","format":"binary","type":"string"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '422',
+        description: 'Not a book the reader can show',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_RefusalJSON.json"],"format":"uri","readOnly":true,"type":"string"},"code":{"type":"string"},"error":{"type":"string"}},"required":["error","code"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '503',
+        description: 'Service Unavailable',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/books/series',
     inSwagger: true,
     tags: ['books'],
