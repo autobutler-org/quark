@@ -949,7 +949,7 @@ func (r *rtfReader) place(b Block, level int) error {
 	if r.inNote {
 		return r.noteBlock(b)
 	}
-	r.e.tally(b)
+	r.e.tally(&b)
 	if err := r.toDepth(level); err != nil {
 		return err
 	}
@@ -990,7 +990,7 @@ func (r *rtfReader) noteBlock(b Block) error {
 		r.e.warnings.note(warnNotes)
 		return nil
 	}
-	r.e.tally(b)
+	r.e.tally(&b)
 	r.notes = append(r.notes, b)
 	r.noteBytes += cost
 	return nil
@@ -1049,7 +1049,7 @@ func (r *rtfReader) salvage() error {
 		p.commit()
 		if len(p.block.Runs) > 0 && p.admitted {
 			r.shape(p, r.st().para)
-			r.e.tally(p.block)
+			r.e.tally(&p.block)
 			if n := len(r.tables); n > 0 {
 				r.tables[n-1].cur = append(r.tables[n-1].cur, p.block)
 			} else if err := r.e.write(p.block); err != nil {

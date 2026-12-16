@@ -24,7 +24,7 @@ func (r *blockPlacer) addText(p *paragraph, run Run, s string) error {
 // put places a finished block: into the cell being read, or out to the
 // writer at the top level.
 func (r *blockPlacer) put(b Block) error {
-	r.e.tally(b)
+	r.e.tally(&b)
 	if r.cell != nil {
 		*r.cell = append(*r.cell, b)
 		return nil
@@ -83,7 +83,7 @@ func (r *blockPlacer) flush(p *paragraph) error {
 		}
 	}
 	b := p.block
-	p.block = Block{Type: BlockParagraph, Align: b.Align}
+	p.block = Block{Type: BlockParagraph, Align: b.Align, Quote: b.Quote, Note: b.Note}
 	p.admitted, p.placed = false, true
 	return r.put(b)
 }

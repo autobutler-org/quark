@@ -10,13 +10,14 @@ import (
 // block always has its runs, a list item its ordering, level and marker, a
 // table its rows and every cell its spans and blocks.
 func (b Block) MarshalJSON() ([]byte, error) {
+	marks := marksJSON{Quote: b.Quote, Note: b.Note, Anchors: b.Anchors}
 	switch b.Type {
 	case BlockHeading:
-		return json.Marshal(headingJSON{Type: b.Type, Level: b.Level, Runs: nonNil(b.Runs)})
+		return json.Marshal(headingJSON{Type: b.Type, Level: b.Level, Align: b.Align, marksJSON: marks, Characters: b.Characters, Runs: nonNil(b.Runs)})
 	case BlockParagraph:
-		return json.Marshal(paragraphJSON{Type: b.Type, Align: b.Align, Runs: nonNil(b.Runs)})
+		return json.Marshal(paragraphJSON{Type: b.Type, Align: b.Align, marksJSON: marks, Characters: b.Characters, Runs: nonNil(b.Runs)})
 	case BlockListItem:
-		return json.Marshal(listItemJSON{Type: b.Type, Ordered: b.Ordered, Level: b.Level, Marker: b.Marker, Align: b.Align, Runs: nonNil(b.Runs)})
+		return json.Marshal(listItemJSON{Type: b.Type, Ordered: b.Ordered, Level: b.Level, Marker: b.Marker, Align: b.Align, marksJSON: marks, Characters: b.Characters, Runs: nonNil(b.Runs)})
 	case BlockTable:
 		rows := nonNil(b.Rows)
 		for i := range rows {
@@ -25,13 +26,13 @@ func (b Block) MarshalJSON() ([]byte, error) {
 				rows[i].Cells[j].Blocks = nonNil(rows[i].Cells[j].Blocks)
 			}
 		}
-		return json.Marshal(tableJSON{Type: b.Type, Rows: rows})
+		return json.Marshal(tableJSON{Type: b.Type, marksJSON: marks, Rows: rows})
 	case BlockImage:
-		return json.Marshal(imageJSON{Type: b.Type, Part: b.Part, External: b.External, Alt: b.Alt, Width: b.Width, Height: b.Height})
+		return json.Marshal(imageJSON{Type: b.Type, Part: b.Part, External: b.External, Alt: b.Alt, Width: b.Width, Height: b.Height, marksJSON: marks})
 	case BlockOmitted:
-		return json.Marshal(omittedJSON{Type: b.Type, What: b.What})
+		return json.Marshal(omittedJSON{Type: b.Type, What: b.What, marksJSON: marks})
 	}
-	return json.Marshal(typeJSON{Type: b.Type})
+	return json.Marshal(typeJSON{Type: b.Type, marksJSON: marks})
 }
 
 // nonNil returns s, or an empty slice for nil, so it marshals as [].

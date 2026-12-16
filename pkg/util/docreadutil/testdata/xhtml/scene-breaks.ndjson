@@ -1,0 +1,17 @@
+{"type":"meta","version":1,"format":"epub"}
+{"type":"heading","level":2,"anchors":["first"],"characters":36,"runs":[{"text":"The first heading starts the chapter"}]}
+{"type":"paragraph","characters":10,"runs":[{"text":"One scene."}]}
+{"type":"sceneBreak","anchors":["break1"]}
+{"type":"paragraph","characters":14,"runs":[{"text":"Another scene."}]}
+{"type":"sceneBreak"}
+{"type":"sceneBreak"}
+{"type":"sceneBreak"}
+{"type":"paragraph","characters":37,"runs":[{"text":"A paragraph with an * is not a break."}]}
+{"type":"paragraph","quote":1,"characters":7,"runs":[{"text":"Quoted."}]}
+{"type":"paragraph","quote":2,"characters":13,"runs":[{"text":"Quoted twice."}]}
+{"type":"paragraph","characters":25,"runs":[{"text":"line one\n    indented  two","code":true}]}
+{"type":"pageBreak"}
+{"type":"heading","level":2,"characters":31,"runs":[{"text":"A later heading breaks the page"}]}
+{"type":"pageBreak"}
+{"type":"paragraph","characters":16,"runs":[{"text":"So does a class."}]}
+{"type":"end","truncated":false,"words":36,"characters":189,"paragraphs":9,"warnings":[]}

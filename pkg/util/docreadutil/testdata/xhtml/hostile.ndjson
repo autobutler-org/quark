@@ -1,0 +1,15 @@
+{"type":"meta","version":1,"format":"epub"}
+{"type":"paragraph","characters":6,"runs":[{"text":"Before"}]}
+{"type":"omitted","what":"script"}
+{"type":"paragraph","characters":6,"runs":[{"text":"after."}]}
+{"type":"omitted","what":"embedded document"}
+{"type":"omitted","what":"form"}
+{"type":"omitted","what":"video"}
+{"type":"omitted","what":"audio clip"}
+{"type":"omitted","what":"embedded object"}
+{"type":"omitted","what":"equation"}
+{"type":"omitted","what":"drawing"}
+{"type":"paragraph","characters":52,"runs":[{"text":"\u003cscript\u003ealert(1)\u003c/script\u003e stays text, \u0026 so does "},{"text":"\u003cb\u003e","bold":true},{"text":"."}]}
+{"type":"paragraph","characters":31,"runs":[{"text":"Shown, since scripts never run."}]}
+{"type":"paragraph","characters":17,"runs":[{"text":"After everything."}]}
+{"type":"end","truncated":false,"words":16,"characters":112,"paragraphs":5,"warnings":["1 script not shown","1 embedded document not shown","1 form not shown","1 video not shown","1 audio clip not shown","1 embedded object not shown","1 equation not shown","1 drawing not shown"]}

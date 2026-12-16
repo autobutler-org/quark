@@ -1,7 +1,7 @@
-// Package epubutil reads an EPUB in place and answers everything about it
-// but its chapter text: what the book is (its OPF metadata), the order it
-// reads in (the spine), its table of contents, its cover, its layout, and
-// whether it is DRM-protected.
+// Package epubutil reads an EPUB in place: what the book is (its OPF
+// metadata), the order it reads in (the spine), its table of contents, its
+// cover, its layout, and whether it is DRM-protected. [WriteChapter] streams
+// one chapter's text as docreadutil's block stream.
 //
 // An EPUB is untrusted input. [Open] reads it through [officezip], which
 // bounds the zip's entry count and directory, refuses entry names that climb

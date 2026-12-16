@@ -276,7 +276,7 @@ func (p runProps) over(o runProps) runProps {
 	return runProps{
 		bold: pick(p.bold, o.bold), italic: pick(p.italic, o.italic), underline: pick(p.underline, o.underline),
 		strike: pick(p.strike, o.strike), code: pick(p.code, o.code), sup: pick(p.sup, o.sup),
-		sub: pick(p.sub, o.sub), hidden: pick(p.hidden, o.hidden),
+		sub: pick(p.sub, o.sub), hidden: pick(p.hidden, o.hidden), smallCaps: pick(p.smallCaps, o.smallCaps),
 	}
 }
 
@@ -285,7 +285,7 @@ func (p runProps) run(text, link string) Run {
 	return Run{
 		Text: text, Bold: p.bold == optOn, Italic: p.italic == optOn, Underline: p.underline == optOn,
 		Strike: p.strike == optOn, Code: p.code == optOn, Superscript: p.sup == optOn,
-		Subscript: p.sub == optOn && p.sup != optOn, Link: link,
+		Subscript: p.sub == optOn && p.sup != optOn, SmallCaps: p.smallCaps == optOn, Link: link,
 	}
 }
 

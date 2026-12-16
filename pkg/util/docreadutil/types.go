@@ -79,15 +79,26 @@ type warnings struct {
 // The wire shapes of each block type, so each marshals to exactly the
 // fields it uses.
 type (
+	// marksJSON are the fields any drawn block may carry beside its own.
+	marksJSON struct {
+		Quote   int      `json:"quote,omitempty"`
+		Note    string   `json:"note,omitempty"`
+		Anchors []string `json:"anchors,omitempty"`
+	}
 	headingJSON struct {
 		Type  BlockType `json:"type"`
 		Level int       `json:"level"`
-		Runs  []Run     `json:"runs"`
+		Align string    `json:"align,omitempty"`
+		marksJSON
+		Characters int   `json:"characters,omitempty"`
+		Runs       []Run `json:"runs"`
 	}
 	paragraphJSON struct {
 		Type  BlockType `json:"type"`
 		Align string    `json:"align,omitempty"`
-		Runs  []Run     `json:"runs"`
+		marksJSON
+		Characters int   `json:"characters,omitempty"`
+		Runs       []Run `json:"runs"`
 	}
 	listItemJSON struct {
 		Type    BlockType `json:"type"`
@@ -95,10 +106,13 @@ type (
 		Level   int       `json:"level"`
 		Marker  string    `json:"marker"`
 		Align   string    `json:"align,omitempty"`
-		Runs    []Run     `json:"runs"`
+		marksJSON
+		Characters int   `json:"characters,omitempty"`
+		Runs       []Run `json:"runs"`
 	}
 	tableJSON struct {
-		Type BlockType  `json:"type"`
+		Type BlockType `json:"type"`
+		marksJSON
 		Rows []TableRow `json:"rows"`
 	}
 	imageJSON struct {
@@ -108,13 +122,16 @@ type (
 		Alt      string    `json:"alt,omitempty"`
 		Width    int       `json:"width,omitempty"`
 		Height   int       `json:"height,omitempty"`
+		marksJSON
 	}
 	omittedJSON struct {
 		Type BlockType `json:"type"`
 		What string    `json:"what"`
+		marksJSON
 	}
 	typeJSON struct {
 		Type BlockType `json:"type"`
+		marksJSON
 	}
 )
 
@@ -193,7 +210,7 @@ const (
 // runProps is the character formatting a run, a character style or a
 // paragraph style sets.
 type runProps struct {
-	bold, italic, underline, strike, code, sup, sub, hidden opt
+	bold, italic, underline, strike, code, sup, sub, hidden, smallCaps opt
 }
 
 // paraProps is what a paragraph's w:pPr, or a style's, sets.

@@ -86,9 +86,21 @@
 // does not know are read through and discarded, never held. Objects,
 // shapes and equations become omitted blocks; fields show only their
 // result; headers, footers and comments are left out with a warning.
+//
+// # EPUB chapters
+//
+// [ConvertXHTML] reads one chapter of a book, which epubutil opens, as
+// the NDJSON stream. It tokenizes the XHTML leniently with
+// golang.org/x/net/html, a token at a time, and maps a closed set of
+// elements to blocks: headings, paragraphs, list items, tables, images, block
+// quotes, scene breaks and notes. Everything else is text or nothing.
+// Scripts, frames, objects, forms, media and equations become omitted
+// blocks, and no markup, script or URL but an http, https or mailto link
+// reaches the stream. Its stylesheets are read for a small bounded subset
+// of what changes meaning; see [ConvertXHTML].
 package docreadutil
 
-// cspell:ignore DOCM docm clmrg clvmrg nestcell
+// cspell:ignore DOCM docm clmrg clvmrg nestcell epubutil
 
 import (
 	"context"
@@ -114,6 +126,8 @@ const (
 	FormatODT Format = "odt"
 	// FormatRTF is a Rich Text Format document.
 	FormatRTF Format = "rtf"
+	// FormatEPUB is one chapter of an EPUB, read by [ConvertXHTML].
+	FormatEPUB Format = "epub"
 )
 
 // Output chooses what [Convert] writes.
@@ -237,6 +251,9 @@ const (
 	BlockImage     BlockType = "image"
 	BlockOmitted   BlockType = "omitted"
 	BlockPageBreak BlockType = "pageBreak"
+	// BlockSceneBreak is a break between scenes: a book's <hr>, or a
+	// paragraph of nothing but asterisks or a dingbat.
+	BlockSceneBreak BlockType = "sceneBreak"
 )
 
 // Block is one block of a document. Which fields it uses depends on its
@@ -270,6 +287,17 @@ type Block struct {
 	// What names what an omitted block stands for: "embedded object",
 	// "chart", "equation".
 	What string `json:"what,omitempty"`
+	// Quote is how deeply a block sits in block quotes, 0 for none.
+	Quote int `json:"quote,omitempty"`
+	// Note is the id of the note whose body the block belongs to, "" for
+	// the main text. A run's [Run.NoteRef] points at it.
+	Note string `json:"note,omitempty"`
+	// Anchors are the element ids the block starts at, which a link or a
+	// contents entry can target.
+	Anchors []string `json:"anchors,omitempty"`
+	// Characters is the block's character count, every character of its
+	// runs but line breaks. The end line's count is the sum of them.
+	Characters int `json:"characters,omitempty"`
 }
 
 // Run is a stretch of text with one formatting.
@@ -282,8 +310,22 @@ type Run struct {
 	Code        bool   `json:"code,omitempty"`
 	Superscript bool   `json:"superscript,omitempty"`
 	Subscript   bool   `json:"subscript,omitempty"`
+	SmallCaps   bool   `json:"smallCaps,omitempty"`
 	// Link is the run's hyperlink, only ever http, https or mailto.
 	Link string `json:"link,omitempty"`
+	// Locator is the run's link to a place inside the book, when it has
+	// one rather than a Link.
+	Locator *Locator `json:"locator,omitempty"`
+	// NoteRef reports a reference to a note, whose body is the blocks
+	// whose [Block.Note] is Locator's anchor.
+	NoteRef bool `json:"noteRef,omitempty"`
+}
+
+// Locator is a place in a book a link points at: a part of its reading
+// order, and an anchor in it, "" for its start.
+type Locator struct {
+	Spine  int    `json:"spine"`
+	Anchor string `json:"anchor,omitempty"`
 }
 
 // TableRow is one row of a table.
@@ -320,7 +362,7 @@ func FormatForName(name string) (Format, bool) {
 // reported as [ConvertResult.Truncated]. An error from Out is returned as it
 // is. A failure after output has begun leaves the stream without its end, so
 // a reader of the stream can tell.
-func Convert(params ConvertParams) (result ConvertResult, err error) {
+func Convert(params ConvertParams) (ConvertResult, error) {
 	if params.Source == nil || params.Out == nil {
 		return ConvertResult{}, errors.New("docreadutil: Convert needs a Source and an Out")
 	}
@@ -337,17 +379,5 @@ func Convert(params ConvertParams) (result ConvertResult, err error) {
 		return ConvertResult{}, fmt.Errorf("%w: %q", ErrUnsupportedFormat, params.Format)
 	}
 	e := newEmitter(params)
-	defer func() {
-		// A reader bug must cost one failed document, never the server.
-		if p := recover(); p != nil {
-			result, err = ConvertResult{}, fmt.Errorf("%w: the document could not be read: %v", ErrMalformed, p)
-		}
-	}()
-	if err := read(e, params.Source, params.Size); err != nil && !errors.Is(err, errTruncated) {
-		return ConvertResult{}, err
-	}
-	if err := e.finish(); err != nil {
-		return ConvertResult{}, err
-	}
-	return e.result(), nil
+	return e.run(func() error { return read(e, params.Source, params.Size) })
 }

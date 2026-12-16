@@ -22,6 +22,11 @@ var warningNouns = map[string]string{
 	"equation":          "equations",
 	"image":             "images",
 	"linked image":      "linked images",
+	"script":            "scripts",
+	"form":              "forms",
+	"video":             "videos",
+	"audio clip":        "audio clips",
+	"drawing":           "drawings",
 }
 
 // Warnings that are not counted, said once.
@@ -103,8 +108,9 @@ func (e *emitter) charge(n int) error {
 	return nil
 }
 
-// tally counts a text block's words, characters and paragraphs.
-func (e *emitter) tally(b Block) {
+// tally counts a text block's words, characters and paragraphs, and sets
+// the block's own character count.
+func (e *emitter) tally(b *Block) {
 	if len(b.Runs) == 0 {
 		return
 	}
@@ -113,8 +119,9 @@ func (e *emitter) tally(b Block) {
 		sb.WriteString(r.Text)
 	}
 	text := sb.String()
+	b.Characters = utf8.RuneCountInString(text) - strings.Count(text, "\n")
 	e.words += len(strings.Fields(text))
-	e.chars += utf8.RuneCountInString(text) - strings.Count(text, "\n")
+	e.chars += b.Characters
 	if strings.TrimSpace(text) != "" {
 		e.paras++
 	}
@@ -127,6 +134,24 @@ func (e *emitter) write(b Block) error {
 	}
 	e.held = 0
 	return e.w.block(b)
+}
+
+// run reads a document with read and ends the stream: a limit that
+// stopped the read is a truncated result, and a reader's panic is one
+// failed document, never the server.
+func (e *emitter) run(read func() error) (result ConvertResult, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			result, err = ConvertResult{}, fmt.Errorf("%w: the document could not be read: %v", ErrMalformed, p)
+		}
+	}()
+	if err := read(); err != nil && !errors.Is(err, errTruncated) {
+		return ConvertResult{}, err
+	}
+	if err := e.finish(); err != nil {
+		return ConvertResult{}, err
+	}
+	return e.result(), nil
 }
 
 // begin starts the writer, once.
