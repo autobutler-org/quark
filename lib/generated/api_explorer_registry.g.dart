@@ -2140,6 +2140,88 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
+    path: '/api/v0/auth/connect-code',
+    inSwagger: true,
+    tags: ['auth'],
+    summary: 'Make a code that signs a phone in',
+    description: 'Called by a signed-in browser to show a QR code a phone scans to reach this Quark and sign in as the same account (#2345). Returns the code, the hosts a phone on the home network can reach this Quark at (its mDNS name first, then its private IPv4 addresses, for a phone that cannot resolve .local names), and the SHA-256 of the certificate it serves, which the app pins; certificateSha256 is left out on plain HTTP. The code is redeemed once with POST /auth/connect-code/redeem and expires after expiresIn seconds. It is tied to the session that made it: once that session ends (signed out, revoked, the password changed, or the account turned off or deleted), the code signs nobody in. Only a session may make one, for its own account: HTTP Basic is refused with 403, and so is a display session. Codes are held in memory, so a restart forgets them. Shares the sign-in rate limit; 429 when too many codes are waiting.',
+    responses: [
+      ApiResponse(
+        status: '201',
+        description: 'Created',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/auth_ConnectCodeIssued.json"],"format":"uri","readOnly":true,"type":"string"},"certificateSha256":{"type":"string"},"code":{"type":"string"},"expiresIn":{"format":"int64","type":"integer"},"hosts":{"items":{"type":"string"},"type":["array","null"]}},"required":["code","expiresIn","hosts"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '429',
+        description: 'Too Many Requests',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['SessionsService.createConnectCode'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/auth/connect-code/redeem',
+    inSwagger: true,
+    tags: ['auth'],
+    summary: 'Sign a phone in with a connect code',
+    description: 'Called by the app on a phone with the code from a QR code a signed-in browser showed (#2345). Answers 200 with a new session of the account that made the code, as a token the app sends as a Bearer token, and its username; no cookie is set. The code is used up. A code that is unknown, expired, already used, or whose session has ended is a 404, and the phone signs in with a password instead. The code travels in the body so it stays out of access logs. Needs no session and shares the sign-in rate limit.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The code from the QR code',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/auth_ConnectRedeemBody.json"],"format":"uri","readOnly":true,"type":"string"},"code":{"type":"string"}},"required":["code"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/auth_ConnectRedeemed.json"],"format":"uri","readOnly":true,"type":"string"},"token":{"type":"string"},"username":{"type":"string"}},"required":["token","username"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '429',
+        description: 'Too Many Requests',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['AuthService.redeemConnectCode'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
     path: '/api/v0/auth/display-sign-in',
     inSwagger: true,
     tags: ['auth'],

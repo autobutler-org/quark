@@ -28,6 +28,20 @@
 	<string>$(FLUTTER_BUILD_NAME)</string>
 	<key>CFBundleSignature</key>
 	<string>????</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<!-- The QR code a signed-in browser shows to connect a phone (#2345)
+		     is a quark://app/add-quark link: the camera opens it here, and
+		     go_router routes it by its path. -->
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>org.autobutler.quark.connect</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>quark</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
@@ -80,6 +94,8 @@
 			</array>
 		</dict>
 	</dict>
+	<key>FlutterDeepLinkingEnabled</key>
+	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UILaunchStoryboardName</key>

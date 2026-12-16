@@ -1322,6 +1322,10 @@ void main() {
             builder: (_, _) => const Text('display sign-in'),
           ),
           GoRoute(
+            path: AppRoutes.addQuark,
+            builder: (_, _) => const Text('connect'),
+          ),
+          GoRoute(
             path: AppRoutes.files,
             // A Scaffold like the real page: refusing an admin-only page
             // explains itself in a snack bar over Files (#2477).
@@ -1572,6 +1576,18 @@ void main() {
       await settings.setSessionToken('token');
       await tester.pumpAndSettle();
       expect(at(r), link);
+    });
+
+    // #2345: a connect QR code opens on a phone with no Quark saved and no
+    // session, since saving one and signing in is what it does, and its
+    // one-time code is never copied into a `from` parameter.
+    testWidgets('a connect code opens with no Quark and no session', (
+      tester,
+    ) async {
+      const link = '${AppRoutes.addQuark}?v=1&h=quark.local&c=secret';
+      final r = await pumpGated(tester, link);
+      expect(at(r), link);
+      expect(find.text('connect'), findsOneWidget);
     });
 
     testWidgets('a signed-out Files visit is remembered across sign-in', (

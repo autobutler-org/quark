@@ -42,6 +42,20 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- cspell:ignore deeplinking BROWSABLE -->
+            <!-- The QR code a signed-in browser shows to connect a phone
+                 (#2345) is a quark://app/add-quark link: the phone's camera
+                 opens it here, and go_router routes it by its path. -->
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="true" />
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="quark"
+                    android:host="app"
+                    android:path="/add-quark" />
+            </intent-filter>
         </activity>
         <!-- WorkManager's own foreground service, which a long background
              phone backup run (#4165) becomes, declared as dataSync. -->

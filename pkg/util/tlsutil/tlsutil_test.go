@@ -395,3 +395,26 @@ func TestCertificateGetter_ServesAndRotatesAnOperatorPair(t *testing.T) {
 }
 
 const certValidity = 365 * 24 * time.Hour
+
+// The fingerprint a connect code carries (#2345) is the hex SHA-256 of the
+// leaf's DER, the same the app pins, and nothing at all without a leaf.
+func TestCertificateSHA256(t *testing.T) {
+	cert := &tls.Certificate{Certificate: [][]byte{[]byte("abc"), []byte("issuer")}}
+	const want = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+	if got := tlsutil.CertificateSHA256(cert); got != want {
+		t.Errorf("CertificateSHA256 = %s, want %s", got, want)
+	}
+	if got := tlsutil.CertificateSHA256(nil); got != "" {
+		t.Errorf("CertificateSHA256(nil) = %q, want empty", got)
+	}
+}
+
+// Every LAN address is a dotted name or a private IPv4 address: never a
+// single-label name a phone cannot resolve, a public address, or IPv6.
+func TestLANAddresses(t *testing.T) {
+	for _, host := range tlsutil.LANAddresses() {
+		if !strings.Contains(host, ".") || strings.Contains(host, ":") {
+			t.Errorf("LANAddresses has %q", host)
+		}
+	}
+}

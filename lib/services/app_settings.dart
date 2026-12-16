@@ -1591,6 +1591,27 @@ class AppSettings {
     await _pinCertificateKey(key, pending);
   }
 
+  /// Pins [sha256] for the saved Quark at [address] before the app has
+  /// connected to it, when the user got the certificate's fingerprint from a
+  /// trusted source: the QR code a signed-in browser shows (#2345). Every
+  /// connection, the first included, must then present that certificate,
+  /// rather than the first one seen being trusted.
+  ///
+  /// A Quark that already has a pin keeps it, so a QR code cannot replace a
+  /// certificate the app has trusted; nor does one waiting after
+  /// [forgetCertificate] get pinned this way. An address that is not saved has
+  /// nothing to pin and is left alone.
+  Future<void> pinCertificate(String address, String sha256) async {
+    final key = _certificateKeyOf(address);
+    if (key == null ||
+        !_isSavedCertificateKey(key) ||
+        _certificates.value.containsKey(key) ||
+        _forgottenCertificates.value.containsKey(key)) {
+      return;
+    }
+    await _pinCertificateKey(key, sha256.toLowerCase());
+  }
+
   /// Pins [sha256] for [key] and drops anything forgotten or waiting for it.
   Future<void> _pinCertificateKey(String key, String sha256) async {
     _certificates.value = {..._certificates.value, key: sha256};
@@ -1658,10 +1679,30 @@ class AppSettings {
     _publishActiveHost();
   }
 
-  Future<void> addHost(HostEntry h) async {
-    _hosts.add(_normalizeHost(h));
+  /// Saves [h] and makes it the active Quark.
+  ///
+  /// With [certificateSha256], from a connect QR code (#2345), its
+  /// certificate is pinned before the Quark is published as active, so no
+  /// request can reach it first and pin whatever it presents. See
+  /// [pinCertificate].
+  Future<void> addHost(HostEntry h, {String? certificateSha256}) async {
+    final entry = _normalizeHost(h);
+    _hosts.add(entry);
     _activeIndex = _hosts.length - 1;
+    final key = _certificateKeyOf(entry.hostAddress);
+    final pin =
+        key != null &&
+        certificateSha256 != null &&
+        !_certificates.value.containsKey(key) &&
+        !_forgottenCertificates.value.containsKey(key);
+    if (pin) {
+      _certificates.value = {
+        ..._certificates.value,
+        key: certificateSha256.toLowerCase(),
+      };
+    }
     await _saveHosts();
+    if (pin) await _persistCertificates();
   }
 
   Future<void> updateHost(int idx, HostEntry h) async {

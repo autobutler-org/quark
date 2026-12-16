@@ -76,22 +76,35 @@ type pendingDisplaySignIn struct {
 	// unlock marks a code that unlocks a signed-in screen rather than signing
 	// one in (#4722).
 	unlock bool
+	// session is the id of the session that issued a connect code (#2345),
+	// empty for a screen's sign-in.
+	session string
 }
 
 // displaySignIns holds the screens waiting for a phone, keyed by the hash of
 // their poll token. Only hashes are kept, so nothing here is a usable secret.
+//
+// The same store, as its own instance, holds the connect codes a signed-in
+// browser shows a phone (#2345); see issue and redeem.
 type displaySignIns struct {
 	mu     sync.Mutex
 	byPoll map[string]*pendingDisplaySignIn
 	byCode map[string]string
 	now    func() time.Time
+	ttl    time.Duration
 }
 
 func newDisplaySignIns() *displaySignIns {
+	return newSignInStore(displaySignInTTL)
+}
+
+// newSignInStore returns an empty store whose entries last ttl.
+func newSignInStore(ttl time.Duration) *displaySignIns {
 	return &displaySignIns{
 		byPoll: map[string]*pendingDisplaySignIn{},
 		byCode: map[string]string{},
 		now:    time.Now,
+		ttl:    ttl,
 	}
 }
 
@@ -117,6 +130,34 @@ func (s *displaySignIns) removeLocked(poll string, pending *pendingDisplaySignIn
 // start registers a screen and returns its code and poll token. unlock asks
 // for a code that unlocks the screen instead of signing it in.
 func (s *displaySignIns) start(unlock bool) (code, pollToken string, err error) {
+	return s.begin(pendingDisplaySignIn{unlock: unlock})
+}
+
+// issue registers a sign-in that userID's live session sessionID has already
+// approved, and returns the one token that redeems it (#2345). Nothing is
+// left to approve, so the entry's code is never handed out.
+func (s *displaySignIns) issue(userID int64, sessionID string) (string, error) {
+	_, token, err := s.begin(pendingDisplaySignIn{approvedBy: userID, session: sessionID})
+	return token, err
+}
+
+// redeem returns the session that issued token and forgets it, so a token
+// redeems once.
+func (s *displaySignIns) redeem(token string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pruneLocked(s.now())
+	poll := secretHash(token)
+	pending, ok := s.byPoll[poll]
+	if !ok || pending.session == "" {
+		return "", errDisplayCodeInvalid
+	}
+	s.removeLocked(poll, pending)
+	return pending.session, nil
+}
+
+// begin stores pending under a new code and poll token.
+func (s *displaySignIns) begin(pending pendingDisplaySignIn) (code, pollToken string, err error) {
 	codeBytes := make([]byte, displayCodeBytes)
 	pollBytes := make([]byte, displayPollTokenBytes)
 	if _, err := rand.Read(codeBytes); err != nil {
@@ -135,8 +176,8 @@ func (s *displaySignIns) start(unlock bool) (code, pollToken string, err error) 
 	if len(s.byPoll) >= maxPendingDisplaySignIns {
 		return "", "", errDisplaySignInsFull
 	}
-	pending := &pendingDisplaySignIn{codeHash: secretHash(code), expires: now.Add(displaySignInTTL), unlock: unlock}
-	s.byPoll[secretHash(pollToken)] = pending
+	pending.codeHash, pending.expires = secretHash(code), now.Add(s.ttl)
+	s.byPoll[secretHash(pollToken)] = &pending
 	s.byCode[pending.codeHash] = secretHash(pollToken)
 	return code, pollToken, nil
 }
@@ -168,7 +209,8 @@ func (s *displaySignIns) claim(pollToken string) (int64, bool, error) {
 	s.pruneLocked(s.now())
 	poll := secretHash(pollToken)
 	pending, ok := s.byPoll[poll]
-	if !ok {
+	// A connect code is redeemed, never claimed as a screen's session.
+	if !ok || pending.session != "" {
 		return 0, false, errDisplayCodeInvalid
 	}
 	if pending.approvedBy == 0 {

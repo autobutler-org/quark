@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"github.com/autobutler-org/quark/internal/apiutil"
 	"github.com/autobutler-org/quark/internal/chat"
@@ -13,6 +14,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/util/tlsutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 	"log"
@@ -24,12 +26,18 @@ import (
 // Deps holds the dependencies for the /api/v0/auth router.
 type Deps struct {
 	AuthRateLimiter *ratelimitutil.Limiter
-	Database        *db.DatabaseSqlc
-	EventBus        *eventbus.Bus
-	LoginGuard      *ratelimitutil.LoginGuard
-	Settings        *settingsutil.Store
-	Storage         *storageutil.StorageService
-	VFSRegistry     vfs.Registry
+	// Certificate returns the certificate this Quark serves, whose
+	// fingerprint a connect code carries (#2345). Nil for plain HTTP.
+	Certificate func(*tls.ClientHelloInfo) (*tls.Certificate, error)
+	Database    *db.DatabaseSqlc
+	EventBus    *eventbus.Bus
+	// LANAddresses lists the hosts a phone at home can reach this Quark at,
+	// for a connect code. Nil reads tlsutil.LANAddresses.
+	LANAddresses func() []string
+	LoginGuard   *ratelimitutil.LoginGuard
+	Settings     *settingsutil.Store
+	Storage      *storageutil.StorageService
+	VFSRegistry  vfs.Registry
 }
 
 // NewRouter returns the router for /api/v0/auth.
@@ -43,7 +51,10 @@ func NewRouter(deps Deps) serverutil.Router {
 	if deps.Settings == nil && deps.Database != nil {
 		deps.Settings = settingsutil.NewStore(deps.Database.Queries)
 	}
-	return &router{deps: deps, displaySignIns: newDisplaySignIns()}
+	if deps.LANAddresses == nil {
+		deps.LANAddresses = tlsutil.LANAddresses
+	}
+	return &router{deps: deps, displaySignIns: newDisplaySignIns(), connectCodes: newSignInStore(connectCodeTTL)}
 }
 
 var routeOps = map[string]serverutil.OperationSpec{
@@ -70,6 +81,24 @@ var routeOps = map[string]serverutil.OperationSpec{
 			FilesRetained bool `json:"filesRetained"`
 		}{},
 		Errors: []int{400, 401, 403, 409, 426, 429, 500},
+	},
+	"POST /auth/connect-code": {
+		Summary:        "Make a code that signs a phone in",
+		Description:    "Called by a signed-in browser to show a QR code a phone scans to reach this Quark and sign in as the same account (#2345). Returns the code, the hosts a phone on the home network can reach this Quark at (its mDNS name first, then its private IPv4 addresses, for a phone that cannot resolve .local names), and the SHA-256 of the certificate it serves, which the app pins; certificateSha256 is left out on plain HTTP. The code is redeemed once with POST /auth/connect-code/redeem and expires after expiresIn seconds. It is tied to the session that made it: once that session ends (signed out, revoked, the password changed, or the account turned off or deleted), the code signs nobody in. Only a session may make one, for its own account: HTTP Basic is refused with 403, and so is a display session. Codes are held in memory, so a restart forgets them. Shares the sign-in rate limit; 429 when too many codes are waiting.",
+		Tags:           []string{"auth"},
+		ResponseStatus: 201,
+		Response:       connectCodeIssued{},
+		Errors:         []int{401, 403, 429, 500},
+	},
+	"POST /auth/connect-code/redeem": {
+		Summary:         "Sign a phone in with a connect code",
+		Description:     "Called by the app on a phone with the code from a QR code a signed-in browser showed (#2345). Answers 200 with a new session of the account that made the code, as a token the app sends as a Bearer token, and its username; no cookie is set. The code is used up. A code that is unknown, expired, already used, or whose session has ended is a 404, and the phone signs in with a password instead. The code travels in the body so it stays out of access logs. Needs no session and shares the sign-in rate limit.",
+		Tags:            []string{"auth"},
+		Request:         connectRedeemBody{},
+		RequestRequired: true,
+		RequestDesc:     "The code from the QR code",
+		Response:        connectRedeemed{},
+		Errors:          []int{400, 404, 429, 500},
 	},
 	"POST /auth/display-sign-in": {
 		Summary:        "Start signing in a screen from a phone",
@@ -241,6 +270,9 @@ type router struct {
 	// displaySignIns holds the screens waiting for a phone to sign them in
 	// (#3435).
 	displaySignIns *displaySignIns
+	// connectCodes holds the codes a signed-in browser shows a phone
+	// (#2345).
+	connectCodes *displaySignIns
 }
 
 func (r *router) Routes() []*serverutil.Route {
@@ -262,6 +294,9 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("POST", "/auth/display-sign-in", r.startDisplaySignIn, serverutil.WithAuthExempt(), serverutil.WithAuthRateLimit()),
 		serverutil.ApiRoute("POST", "/auth/display-sign-in/approve", r.approveDisplaySignIn, serverutil.WithAuthRateLimit()),
 		serverutil.ApiRoute("POST", "/auth/display-sign-in/claim", r.claimDisplaySignIn, serverutil.WithAuthExempt(), serverutil.WithAuthRateLimit()),
+		// Connecting a phone by QR code (#2345)
+		serverutil.ApiRoute("POST", "/auth/connect-code", r.issueConnectCode, serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("POST", "/auth/connect-code/redeem", r.redeemConnectCode, serverutil.WithAuthExempt(), serverutil.WithAuthRateLimit()),
 		// Session management
 		serverutil.ApiRoute("GET", "/auth/sessions", r.listSessions),
 		serverutil.ApiRoute("DELETE", "/auth/sessions/:id", r.revokeSession),

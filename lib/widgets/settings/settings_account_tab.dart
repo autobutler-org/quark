@@ -23,7 +23,12 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// Changing the password is for members and admins alike: it is the one
 /// change to an account its owner makes without an admin.
 ///
-/// Keys: `new_recovery_phrase_button`, `settings_account_change_password`, `settings_account_users`, `settings_account_admin_note` and
+/// With [onConnectPhone], a Connect a phone row above Change password opens
+/// the QR code a phone scans to sign in as this account (#2345). The page
+/// passes it only in a browser, which shows the code and never scans one.
+///
+/// Keys: `new_recovery_phrase_button`, `settings_account_connect_phone`,
+/// `settings_account_change_password`, `settings_account_users`, `settings_account_admin_note` and
 /// `settings_account_and_data`.
 class SettingsAccountTab extends StatelessWidget {
   /// Creates the tab.
@@ -41,6 +46,7 @@ class SettingsAccountTab extends StatelessWidget {
     this.landingApp,
     this.pinnedApps,
     this.sessions,
+    this.onConnectPhone,
     super.key,
   });
 
@@ -57,6 +63,9 @@ class SettingsAccountTab extends StatelessWidget {
 
   /// Called when the user taps Change password.
   final VoidCallback onChangePassword;
+
+  /// Called when the user taps Connect a phone; null hides the row.
+  final VoidCallback? onConnectPhone;
 
   /// Whether the account's recovery phrase is shorter than a new one, which
   /// shows a prompt to make a new one until it is (#3183).
@@ -140,6 +149,22 @@ class SettingsAccountTab extends StatelessWidget {
               ),
             ),
             sectionGap,
+          ],
+          if (onConnectPhone != null) ...[
+            Tooltip(
+              message: 'Show a code your phone scans to sign in',
+              child: SettingsRow(
+                key: const ValueKey('settings_account_connect_phone'),
+                leading: const Icon(QuarkIcons.qr_code),
+                title: const Text('Connect a phone'),
+                subtitle: const Text(
+                  'Scan a code with your phone to sign in there too',
+                ),
+                chevron: true,
+                onTap: onConnectPhone,
+              ),
+            ),
+            const Divider(height: 1),
           ],
           Tooltip(
             message: 'Change the password you sign in with',

@@ -429,6 +429,9 @@ class _SettingsPageState extends State<SettingsPage> {
               builder: (context, shortRecoveryPhrase, _) => SettingsAccountTab(
                 header: banner,
                 shortRecoveryPhrase: shortRecoveryPhrase,
+                onConnectPhone: kIsWeb
+                    ? () => context.push(AppRoutes.connectPhone)
+                    : null,
                 onNewRecoveryPhrase: _newRecoveryPhrase,
                 profile: ListenableBuilder(
                   listenable: Listenable.merge([

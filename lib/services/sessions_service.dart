@@ -6,6 +6,14 @@ import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 
+/// A code from [SessionsService.createConnectCode] and what comes with it.
+typedef ConnectCode = ({
+  String code,
+  Duration expiresIn,
+  List<String> hosts,
+  String? certificateSha256,
+});
+
 /// The session-management API: `/api/v0/auth/sessions` (#1663).
 ///
 /// The Quark's `error` on these routes is a Go error's text, not copy written
@@ -77,6 +85,26 @@ class SessionsService with AuthenticatedService {
       throw const MessageException(Errors.displayCodeExpired);
     }
     _check(response, 'approve the screen');
+  }
+
+  /// Makes a one-time code that signs a phone in as this account (#2345),
+  /// with what the phone needs to reach this Quark: the hosts it answers on
+  /// at home, best first, and the SHA-256 of its certificate, null on plain
+  /// HTTP. The code works once and lasts [ConnectCode.expiresIn].
+  ///
+  /// api: POST /api/v0/auth/connect-code
+  static Future<ConnectCode> createConnectCode() async {
+    final response = await instance.authenticatedPost(
+      apiBaseUri.resolve('/api/v0/auth/connect-code'),
+    );
+    _check(response, 'make a connect code');
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    return (
+      code: body['code'] as String,
+      expiresIn: Duration(seconds: (body['expiresIn'] as num).toInt()),
+      hosts: (body['hosts'] as List? ?? const []).whereType<String>().toList(),
+      certificateSha256: body['certificateSha256'] as String?,
+    );
   }
 
   static void _check(http.Response response, String context) =>

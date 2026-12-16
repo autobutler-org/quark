@@ -82,6 +82,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		}),
 		auth.NewRouter(auth.Deps{
 			AuthRateLimiter: deps.AuthRateLimiter,
+			Certificate:     deps.Certificate,
 			Database:        deps.Database,
 			EventBus:        deps.EventBus,
 			LoginGuard:      deps.LoginGuard,

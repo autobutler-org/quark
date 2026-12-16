@@ -1084,6 +1084,36 @@ class AuthService {
     }
   }
 
+  /// Signs this app in to the active Quark with the one-time [code] from the
+  /// QR code a signed-in browser showed (#2345), as the account that showed
+  /// it. Nothing about the account's password is known here, so the chat
+  /// keys are not unlocked, as after any sign-in that never saw it.
+  ///
+  /// A code the Quark no longer honors — run out, used, or its browser signed
+  /// out — throws [MessageException] with [Errors.connectCodeExpired].
+  ///
+  /// api: POST /api/v0/auth/connect-code/redeem
+  static Future<void> redeemConnectCode(String code) async {
+    final response = await authHttpClientFactory()
+        .post(
+          _baseUri.resolve('/api/v0/auth/connect-code/redeem'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'code': code}),
+        )
+        .timeout(kAuthRequestTimeout);
+    if (response.statusCode == 404) {
+      throw const MessageException(Errors.connectCodeExpired);
+    }
+    throwUnlessOk(response, 'Connect failed');
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    await acceptSession(
+      LoginResult(
+        sessionToken: body['token'] as String,
+        username: body['username'] as String,
+      ),
+    );
+  }
+
   /// Stores [result]'s session and username, which is what signs the app in.
   ///
   /// [login] does this itself unless the result carries a recovery phrase.

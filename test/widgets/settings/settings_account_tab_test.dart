@@ -30,6 +30,7 @@ void main() {
     bool shortRecoveryPhrase = false,
     Widget? landingApp,
     Widget? pinnedApps,
+    bool canConnectPhone = false,
     Size size = wideViewport,
   }) async {
     setViewport(tester, size);
@@ -48,6 +49,9 @@ void main() {
             onNewRecoveryPhrase: () => calls.add('new recovery phrase'),
             onOpenAccountAndData: () => calls.add('account and data'),
             onOpenUsers: () => calls.add('users'),
+            onConnectPhone: canConnectPhone
+                ? () => calls.add('connect phone')
+                : null,
           ),
         ),
       ),
@@ -207,5 +211,28 @@ void main() {
         await expectTapTargetGuidelines(tester);
       },
     );
+  }
+
+  // #2345: in a browser the tab offers a QR code a phone scans to sign in.
+  for (final size in [narrowViewport, wideViewport]) {
+    testWidgets('Connect a phone shows only when given, at $size', (
+      tester,
+    ) async {
+      final connectRow = find.byKey(
+        const ValueKey('settings_account_connect_phone'),
+      );
+      await pumpTab(tester, isAdmin: false, size: size);
+      expect(connectRow, findsNothing);
+
+      final calls = await pumpTab(
+        tester,
+        isAdmin: false,
+        canConnectPhone: true,
+        size: size,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.tap(connectRow);
+      expect(calls, ['connect phone']);
+    });
   }
 }
