@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/audio_bookmarks_controller.dart';
 import 'package:quark/controllers/lyrics_controller.dart';
 import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/controllers/video_chapters_controller.dart';
@@ -8,6 +9,8 @@ import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark/widgets/audio_player/play_queue_sheet.dart';
 import 'package:quark/widgets/video_viewer/chapter_sheet.dart';
 import 'package:quark/widgets/layout/file_viewer_chrome.dart';
+import 'package:quark/widgets/audio_player/add_bookmark_dialog.dart';
+import 'package:quark/widgets/audio_player/audio_bookmarks_sheet.dart';
 import 'package:quark/widgets/audio_player/audio_chapters_panel.dart';
 import 'package:quark/widgets/audio_player/audio_controls.dart';
 import 'package:quark/widgets/audio_player/audio_lyrics_panel.dart';
@@ -38,6 +41,12 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// (#2984). The bar gets no button of its own for them: a phone's has no
 /// room for a fourth. A long file picks up where the account stopped; the
 /// [MusicPlayerController] does that.
+///
+/// Long audio also gets an audiobook's row under the controls (#4931): skip
+/// back 15 seconds and forward 30, a sleep timer of 15 to 60 minutes or to
+/// the end of the chapter, showing the time left, and bookmarks with an
+/// optional note, kept per account on the Quark. Its speed menu goes up to
+/// 3x, and the speed picked is kept on the device for every long file.
 class AudioPlayerPage extends StatefulWidget {
   final Uri url;
   final String name;
@@ -59,6 +68,11 @@ class AudioPlayerPage extends StatefulWidget {
   /// own.
   final LoadChapters? loadChapters;
 
+  /// Makes the bookmarks of a long file; the Quark's when null. A test
+  /// passes its own.
+  final AudioBookmarksController Function(String relPath, String? serial)?
+  bookmarksFor;
+
   const AudioPlayerPage({
     super.key,
     required this.url,
@@ -68,6 +82,7 @@ class AudioPlayerPage extends StatefulWidget {
     this.onTrackChanged,
     this.fetchLyrics,
     this.loadChapters,
+    this.bookmarksFor,
   });
 
   @override
@@ -83,6 +98,9 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
 
   /// The chapters of the track shown, null before one is.
   VideoChaptersController? _chapters;
+
+  /// The bookmarks of the track shown, made the first time they are wanted.
+  AudioBookmarksController? _bookmarks;
 
   /// Whether the lyrics show under the controls.
   bool _showLyrics = false;
@@ -151,6 +169,58 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
     showChapterSheet(context, chapters, player);
   }
 
+  /// The bookmarks of the track playing, in place of the last track's.
+  AudioBookmarksController? _currentBookmarks() {
+    final track = _player.track;
+    if (track == null) return null;
+    final serial = track.serial.isEmpty ? null : track.serial;
+    final kept = _bookmarks;
+    if (kept != null &&
+        kept.relPath == track.relPath &&
+        kept.serial == serial) {
+      return kept;
+    }
+    kept?.dispose();
+    return _bookmarks =
+        widget.bookmarksFor?.call(track.relPath, serial) ??
+        AudioBookmarksController(relPath: track.relPath, serial: serial);
+  }
+
+  void _addBookmark() {
+    final bookmarks = _currentBookmarks();
+    final player = _player.player;
+    if (bookmarks == null || player == null) return;
+    showDialog<void>(
+      context: context,
+      builder: (_) => AddBookmarkDialog(
+        bookmarks: bookmarks,
+        position: player.value.position,
+      ),
+    );
+  }
+
+  void _showBookmarks() {
+    final bookmarks = _currentBookmarks();
+    if (bookmarks == null) return;
+    showAudioBookmarksSheet(
+      context,
+      bookmarks: bookmarks,
+      onSeek: _player.seekTo,
+    );
+  }
+
+  /// Sets the sleep timer for the end of the chapter playing: the next
+  /// chapter's start, or the end of the file in the last.
+  void _sleepAtChapterEnd() {
+    final chapters = _chapters?.chapters ?? const <ChapterItem>[];
+    final value = _player.player?.value;
+    if (value == null) return;
+    final next = ChapterItem.indexAt(chapters, value.position) + 1;
+    _player.sleepAt(
+      next < chapters.length ? chapters[next].start : value.duration,
+    );
+  }
+
   void _toggleLyrics() {
     setState(() => _showLyrics = !_showLyrics);
     final track = _player.track;
@@ -169,6 +239,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
     _player.removeListener(_onPlayerChanged);
     _lyrics.dispose();
     _chapters?.dispose();
+    _bookmarks?.dispose();
     if (_viewOpen) {
       final player = _player;
       // Told after the frame, as when it opened: the tree is locked now.
@@ -251,8 +322,26 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
                       controller: player,
                       muted: _player.muted,
                       onToggleMute: _player.toggleMute,
+                      speed: _player.speed,
+                      speeds: _player.speeds,
+                      onSpeed: _player.setSpeed,
+                      showSeekButtons: !_player.isLongAudio,
                     )
                   : const SizedBox.shrink(),
+              if (player != null && error == null && _player.isLongAudio)
+                MusicAudiobookControls(
+                  key: const ValueKey('audio_player_audiobook_controls'),
+                  onSkipBack: _player.skipBack,
+                  onSkipForward: _player.skipForward,
+                  skipBackBy: MusicPlayerController.skipBackBy,
+                  skipForwardBy: MusicPlayerController.skipForwardBy,
+                  sleepRemaining: _player.sleepRemaining,
+                  onSleepAfter: _player.sleepAfter,
+                  onSleepAtChapterEnd: hasChapters ? _sleepAtChapterEnd : null,
+                  onSleepOff: _player.cancelSleep,
+                  onAddBookmark: _addBookmark,
+                  onOpenBookmarks: _showBookmarks,
+                ),
               if (hasChapters && player != null)
                 AudioChaptersPanel(
                   chapters: chapters,

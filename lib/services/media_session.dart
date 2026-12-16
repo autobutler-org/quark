@@ -13,6 +13,8 @@ class MediaSessionActions {
     required this.next,
     required this.previous,
     required this.seekTo,
+    required this.seekBackward,
+    required this.seekForward,
   });
 
   /// Plays the loaded track.
@@ -29,6 +31,12 @@ class MediaSessionActions {
 
   /// Moves playback to a position in the loaded track.
   final void Function(Duration position) seekTo;
+
+  /// Skips back in a long file, an audiobook's back 15 seconds (#4931).
+  final void Function() seekBackward;
+
+  /// Skips forward in a long file, an audiobook's forward 30 seconds.
+  final void Function() seekForward;
 }
 
 /// The system's now-playing session for the music player (#4768): it shows
@@ -47,12 +55,16 @@ abstract class MediaSession {
   void bind(MediaSessionActions actions);
 
   /// Shows [track] as now playing, [playing] or paused, [position] into a
-  /// track [duration] long (zero while it is unknown).
+  /// track [duration] long (zero while it is unknown), at [speed]. [skips]
+  /// offers the system's seek-back and seek-forward controls, which only long
+  /// audio has.
   void update({
     required MusicTrack track,
     required bool playing,
     required Duration position,
     required Duration duration,
+    double speed = 1,
+    bool skips = false,
   });
 
   /// Says nothing is playing.

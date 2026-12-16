@@ -46,7 +46,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    for (final s in QuarkPlaybackSpeedMenu.speeds) {
+    for (final s in QuarkPlaybackSpeedMenu.defaultSpeeds) {
       expect(find.byKey(ValueKey('playback_speed_$s')), findsOneWidget);
     }
     expect(find.text('0.5x'), findsOneWidget);
@@ -55,6 +55,26 @@ void main() {
       find.byType(PopupMenuButton<double>),
     );
     expect(popup.initialValue, 1.5);
+  });
+
+  testWidgets('offers the speeds the caller names', (tester) async {
+    await pumpAt(
+      tester,
+      Center(
+        child: QuarkPlaybackSpeedMenu(
+          key: menuKey,
+          speed: 1.0,
+          speeds: const [1.0, 3.0],
+          onSelected: (_) {},
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(menuKey));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('playback_speed_3.0')), findsOneWidget);
+    expect(find.byKey(const ValueKey('playback_speed_0.5')), findsNothing);
   });
 
   testWidgets('reports the pick once', (tester) async {

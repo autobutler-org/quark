@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"net/http"
 	"path"
+	"strconv"
 )
 
 // Deps holds the dependencies required by the playback router.
@@ -109,6 +110,38 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response:        State{},
 		Errors:          []int{400, 404, 500},
 	},
+	"GET /playback/bookmarks": {
+		Summary:     "List the caller's bookmarks in an audio file",
+		Description: "Returns the positions the caller marked in the file (an audiobook, say), each with its note, in the order they come in the file. Another account's bookmarks are never listed. Needs read access on the file.",
+		Tags:        []string{"playback"},
+		Params: []serverutil.ParamSpec{
+			{Name: "relPath", In: "query", Required: true, Description: "Files-relative path of the audio file"},
+			{Name: "deviceSerial", In: "query", Description: "Device serial number; empty for the internal drive"},
+		},
+		Response: []Bookmark{},
+		Errors:   []int{400, 404, 500},
+	},
+	"POST /playback/bookmarks": {
+		Summary:         "Bookmark a position in an audio file for the caller",
+		Description:     "Marks a position in the file, with an optional note of up to 500 characters, trimmed. A file holds at most 500 of one account's bookmarks. Needs read access on the file.",
+		Tags:            []string{"playback"},
+		Request:         addBookmarkRequest{},
+		RequestRequired: true,
+		RequestDesc:     "File reference, position in milliseconds and note",
+		ResponseStatus:  201,
+		Response:        Bookmark{},
+		Errors:          []int{400, 404, 500},
+	},
+	"DELETE /playback/bookmarks/{id}": {
+		Summary:     "Delete one of the caller's bookmarks",
+		Description: "Removes the bookmark. Another account's bookmark, or one already gone, is 404.",
+		Tags:        []string{"playback"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Bookmark id"},
+		},
+		ResponseStatus: 204,
+		Errors:         []int{400, 404, 500},
+	},
 	"PUT /playback/watched": {
 		Summary:         "Mark a video watched or unwatched for the caller",
 		Description:     "Marking a video watched resets the caller's resume position to 0 and keeps the stored duration. Marking it unwatched forgets the caller's state for it, resume position included, and returns the zero state. Needs read access on the video.",
@@ -128,6 +161,9 @@ type router struct {
 func (r *router) Routes() []*serverutil.Route {
 	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/playback", r.getPlayback),
+		serverutil.ApiRoute("GET", "/playback/bookmarks", r.listBookmarks),
+		serverutil.ApiRoute("POST", "/playback/bookmarks", r.addBookmark),
+		serverutil.ApiRoute("DELETE", "/playback/bookmarks/:id", r.deleteBookmark),
 		serverutil.ApiRoute("GET", "/playback/chapters", r.listChapters),
 		serverutil.ApiRoute("GET", "/playback/in-progress", r.listInProgress),
 		serverutil.ApiRoute("GET", "/playback/next", r.getNext),
@@ -156,6 +192,13 @@ type savePlaybackRequest struct {
 	DeviceSerial string `json:"deviceSerial"`
 	PositionMs   int64  `json:"positionMs"`
 	DurationMs   int64  `json:"durationMs"`
+}
+
+type addBookmarkRequest struct {
+	RelPath      string `json:"relPath"`
+	DeviceSerial string `json:"deviceSerial"`
+	PositionMs   int64  `json:"positionMs"`
+	Note         string `json:"note"`
 }
 
 type setWatchedRequest struct {
@@ -476,4 +519,77 @@ func (r *router) tagChapters(c *gin.Context, t target, relPath string) *serverut
 		chapters = append(chapters, Chapter{StartMs: chapter.StartMs, Title: clipTitle(chapter.Title)})
 	}
 	return serverutil.Ok().WithData(chapters)
+}
+
+// errBookmarkNotFound is answered when the caller has no bookmark by that id.
+var errBookmarkNotFound = errors.New("bookmark not found")
+
+// errAudioNotFound is answered when the file a bookmark names is absent or
+// unreadable by the caller.
+var errAudioNotFound = errors.New("audio file not found")
+
+func (r *router) listBookmarks(c *gin.Context) *serverutil.Response {
+	t, refusal := r.resolveFile(c, c.Query("deviceSerial"), c.Query("relPath"), errAudioNotFound)
+	if refusal != nil {
+		return refusal
+	}
+	result, err := ListBookmarks(c.Request.Context(), ListBookmarksParams{
+		Queries:      t.queries,
+		UserID:       t.userID,
+		DeviceSerial: t.deviceSerial,
+		RelPath:      t.relPath,
+	})
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(result.Bookmarks)
+}
+
+func (r *router) addBookmark(c *gin.Context) *serverutil.Response {
+	var req addBookmarkRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return serverutil.BadRequest(errors.New("invalid request body"))
+	}
+	t, refusal := r.resolveFile(c, req.DeviceSerial, req.RelPath, errAudioNotFound)
+	if refusal != nil {
+		return refusal
+	}
+	result, err := AddBookmark(c.Request.Context(), AddBookmarkParams{
+		Queries:      t.queries,
+		UserID:       t.userID,
+		DeviceSerial: t.deviceSerial,
+		RelPath:      t.relPath,
+		PositionMs:   req.PositionMs,
+		Note:         req.Note,
+	})
+	if errors.Is(err, ErrInvalid) {
+		return serverutil.BadRequest(err)
+	}
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithStatusCode(http.StatusCreated).WithData(result.Bookmark)
+}
+
+func (r *router) deleteBookmark(c *gin.Context) *serverutil.Response {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		return serverutil.BadRequest(errors.New("invalid bookmark id"))
+	}
+	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
+	}
+	result, err := DeleteBookmark(c.Request.Context(), DeleteBookmarkParams{
+		Queries: r.deps.Database.Queries,
+		UserID:  access.Principal().UserID,
+		ID:      id,
+	})
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	if !result.Found {
+		return serverutil.NotFound(errBookmarkNotFound)
+	}
+	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
 }

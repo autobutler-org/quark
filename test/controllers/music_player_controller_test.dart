@@ -42,8 +42,11 @@ void main() {
     ValueListenable<ReplayGainMode>? replayGainMode,
     LoadPlayback? loadPosition,
     SavePlayback? savePosition,
+    ValueNotifier<double>? longAudioSpeed,
   }) => MusicPlayerController(
     queue: queue,
+    longAudioSpeed: longAudioSpeed ?? ValueNotifier(1.0),
+    setLongAudioSpeed: (speed) async => longAudioSpeed?.value = speed,
     gainOf: gainOf,
     loadPosition:
         loadPosition ?? (relPath, {serial}) async => const PlaybackPosition(),
@@ -422,6 +425,200 @@ void main() {
     });
   });
 
+  group('audiobook controls (#4931)', () {
+    const book = MusicTrack(relPath: 'Books/book.mp3', title: 'Book');
+    late ValueNotifier<double> speed;
+
+    setUp(() {
+      player.dispose();
+      platform = FakeVideoPlayerPlatform(duration: const Duration(hours: 1));
+      VideoPlayerPlatform.instance = platform;
+      speed = ValueNotifier(1.5);
+      player = makePlayer(longAudioSpeed: speed);
+    });
+
+    Future<void> openBook(
+      WidgetTester tester, {
+      List<MusicTrack>? queued,
+    }) async {
+      queue.playFrom(queued ?? [book], book);
+      player.open(media(book.relPath), 'book.mp3');
+      await settle(tester);
+    }
+
+    testWidgets('long audio plays at the device speed, music at its own', (
+      tester,
+    ) async {
+      await openBook(tester, queued: [book, one]);
+      expect(player.isLongAudio, isTrue);
+      expect(player.speed, 1.5);
+      expect(player.speeds.last, 3.0);
+
+      player.setSpeed(2.5);
+      await settle(tester);
+      expect(speed.value, 2.5);
+      expect(player.speed, 2.5);
+
+      platform = FakeVideoPlayerPlatform();
+      VideoPlayerPlatform.instance = platform;
+      player.next();
+      await settle(tester);
+      expect(player.isLongAudio, isFalse);
+      expect(player.speed, 1.0);
+
+      player.setSpeed(0.75);
+      await settle(tester);
+      expect(player.speed, 0.75);
+      expect(speed.value, 2.5, reason: 'music keeps no speed');
+
+      await player.stop();
+      await tester.pump();
+    });
+
+    testWidgets('skips stay inside the file, from the page or the system', (
+      tester,
+    ) async {
+      await player.start();
+      await openBook(tester);
+      expect(session.skips, isTrue);
+
+      platform.position = const Duration(seconds: 10);
+      player.skipBack();
+      await settle(tester);
+      expect(platform.seeks.last, Duration.zero);
+
+      session.actions!.seekForward();
+      await settle(tester);
+      expect(platform.seeks.last, const Duration(seconds: 30));
+
+      player.seekTo(const Duration(minutes: 59, seconds: 50));
+      await settle(tester);
+      session.actions!.seekForward();
+      await settle(tester);
+      expect(platform.seeks.last, const Duration(hours: 1));
+
+      session.actions!.seekBackward();
+      await settle(tester);
+      expect(platform.seeks.last, const Duration(minutes: 59, seconds: 45));
+
+      await player.stop();
+      await tester.pump();
+    });
+
+    testWidgets('music offers the system no skips', (tester) async {
+      platform = FakeVideoPlayerPlatform();
+      VideoPlayerPlatform.instance = platform;
+      queue.playFrom([one], one);
+      player.open(media(one.relPath), 'one.mp3');
+      await settle(tester);
+      player.seekTo(const Duration(seconds: 1));
+      await settle(tester);
+
+      expect(player.isLongAudio, isFalse);
+      expect(session.skips, isFalse);
+
+      await player.stop();
+      await tester.pump();
+    });
+
+    testWidgets('the sleep timer pauses after that long playing', (
+      tester,
+    ) async {
+      canAutoplay = true;
+      await openBook(tester);
+      expect(player.isPlaying, isTrue);
+
+      player.sleepAfter(const Duration(seconds: 3));
+      expect(player.sleepRemaining, const Duration(seconds: 3));
+      await tester.pump(const Duration(seconds: 1));
+      expect(player.sleepRemaining, const Duration(seconds: 2));
+
+      // Paused time does not count.
+      player.pause();
+      await tester.pump(const Duration(seconds: 5));
+      expect(player.sleepRemaining, const Duration(seconds: 2));
+
+      player.play();
+      await tester.pump(const Duration(seconds: 2));
+      await settle(tester);
+      expect(player.isPlaying, isFalse);
+      expect(player.sleepTimerOn, isFalse);
+      expect(player.sleepRemaining, isNull);
+
+      await player.stop();
+      await tester.pump();
+    });
+
+    testWidgets('turning the timer off keeps playing', (tester) async {
+      canAutoplay = true;
+      await openBook(tester);
+      player.sleepAfter(const Duration(seconds: 2));
+      player.cancelSleep();
+      await tester.pump(const Duration(seconds: 3));
+
+      expect(player.isPlaying, isTrue);
+      expect(player.sleepTimerOn, isFalse);
+
+      await player.stop();
+      await tester.pump();
+    });
+
+    testWidgets('the chapter-end timer pauses there', (tester) async {
+      canAutoplay = true;
+      await openBook(tester);
+      player.sleepAt(const Duration(minutes: 5));
+      platform.position = const Duration(minutes: 4);
+      await tester.pump(const Duration(seconds: 1));
+      expect(player.sleepRemaining, const Duration(minutes: 1) * (1 / 1.5));
+
+      platform.position = const Duration(minutes: 5);
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+
+      expect(player.isPlaying, isFalse);
+      expect(player.sleepTimerOn, isFalse);
+
+      await player.stop();
+      await tester.pump();
+    });
+
+    testWidgets('at the end of the last chapter it stays on the file', (
+      tester,
+    ) async {
+      canAutoplay = true;
+      await openBook(tester, queued: [book, one]);
+      player.sleepAt(const Duration(hours: 1));
+
+      platform.complete();
+      await settle(tester);
+
+      expect(player.track, book);
+      expect(player.isPlaying, isFalse);
+
+      await player.stop();
+      await tester.pump();
+    });
+
+    testWidgets('moving on drops a chapter-end timer, not a countdown', (
+      tester,
+    ) async {
+      await openBook(tester, queued: [book, two]);
+      player.sleepAt(const Duration(minutes: 5));
+      player.next();
+      await settle(tester);
+      expect(player.sleepTimerOn, isFalse);
+
+      player.sleepAfter(const Duration(minutes: 15));
+      player.previous();
+      await settle(tester);
+      expect(player.sleepTimerOn, isTrue);
+
+      await player.stop();
+      await tester.pump();
+      expect(player.sleepTimerOn, isFalse);
+    });
+  });
+
   group('volume leveling (#4765)', () {
     const gains = {
       'Music/one.mp3': MusicGain(trackGainDb: -20, albumGainDb: -6),
@@ -532,6 +729,8 @@ class FakeMediaSession implements MediaSession {
   MusicTrack? track;
   bool playing = false;
   bool cleared = false;
+  bool skips = false;
+  double speed = 1;
 
   @override
   void bind(MediaSessionActions actions) => this.actions = actions;
@@ -542,8 +741,12 @@ class FakeMediaSession implements MediaSession {
     required bool playing,
     required Duration position,
     required Duration duration,
+    double speed = 1,
+    bool skips = false,
   }) {
     this.track = track;
+    this.speed = speed;
+    this.skips = skips;
     this.playing = playing;
     cleared = false;
   }

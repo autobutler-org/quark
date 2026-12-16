@@ -33,6 +33,9 @@ class FakeVideoPlayerPlatform extends VideoPlayerPlatform {
   /// Every position the controller sought to, in order.
   final List<Duration> seeks = [];
 
+  /// Every playback speed the controller set, in order.
+  final List<double> speeds = [];
+
   /// Every volume the controller set, in order.
   final List<double> volumes = [];
 
@@ -120,7 +123,8 @@ class FakeVideoPlayerPlatform extends VideoPlayerPlatform {
       volumes.add(volume);
 
   @override
-  Future<void> setPlaybackSpeed(int playerId, double speed) async {}
+  Future<void> setPlaybackSpeed(int playerId, double speed) async =>
+      speeds.add(speed);
 
   @override
   Future<void> seekTo(int playerId, Duration position) async {

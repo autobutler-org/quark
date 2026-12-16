@@ -58,6 +58,14 @@ import 'package:video_player/video_player.dart';
 /// closed. Played to its end, the file starts from the beginning next time.
 /// Music shorter than that always starts at the top, and stores nothing.
 ///
+/// Long audio also gets an audiobook's controls (#4931): it plays at the
+/// speed this device keeps for it ([AppSettings.longAudioSpeed], 0.5x to 3x,
+/// while music plays at its own), it skips back [skipBackBy] and forward
+/// [skipForwardBy], from the page or the system's seek-back and seek-forward
+/// controls, and a sleep timer pauses it after a while of playing or at a
+/// position, the end of the chapter playing. The timer outlives the page
+/// but not the track: a timer for a position goes with the track it is in.
+///
 /// It belongs to one sign-in, as the queue does. When the app signs out,
 /// signs in as someone else or switches Quark, it stops, and the queue is
 /// dropped along with its saved copy, so nothing plays on for the next
@@ -73,7 +81,9 @@ class MusicPlayerController extends ChangeNotifier {
   /// null), [mediaSession] is the system's now-playing session, [gainOf]
   /// reads a track's ReplayGain values, [replayGainMode] is the leveling
   /// Settings picked, and [loadPosition] and [savePosition] read and store
-  /// a long file's resume position; a test passes its own of each.
+  /// a long file's resume position, and [longAudioSpeed] and
+  /// [setLongAudioSpeed] read and keep the speed long audio plays at on this
+  /// device; a test passes its own of each.
   MusicPlayerController({
     PlayQueueController? queue,
     NowPlayingReporter Function(String? serial, String relPath)?
@@ -88,7 +98,12 @@ class MusicPlayerController extends ChangeNotifier {
     ValueListenable<ReplayGainMode>? replayGainMode,
     LoadPlayback loadPosition = PlaybackPositionService.get,
     SavePlayback savePosition = PlaybackPositionService.save,
+    ValueListenable<double>? longAudioSpeed,
+    Future<void> Function(double speed)? setLongAudioSpeed,
   }) : _events = events,
+       _longAudioSpeed = longAudioSpeed ?? AppSettings.instance.longAudioSpeed,
+       _setLongAudioSpeed =
+           setLongAudioSpeed ?? AppSettings.instance.setLongAudioSpeed,
        _loadPosition = loadPosition,
        _savePosition = savePosition,
        _session = mediaSession ?? MediaSession(),
@@ -101,6 +116,7 @@ class MusicPlayerController extends ChangeNotifier {
        _canAutoplay = canAutoplay ?? canAutoplayMedia {
     this.queue.addListener(_onQueueChanged);
     _replayGainMode.addListener(_onReplayGainModeChanged);
+    _longAudioSpeed.addListener(_onLongAudioSpeedChanged);
   }
 
   /// The app's one player.
@@ -136,6 +152,26 @@ class MusicPlayerController extends ChangeNotifier {
   /// starts from the top instead.
   static const resumeWait = Duration(seconds: 2);
 
+  /// How far back and forward long audio's skip buttons go.
+  static const skipBackBy = Duration(seconds: 15);
+  static const skipForwardBy = Duration(seconds: 30);
+
+  /// The speeds long audio offers, slowest first.
+  static const longAudioSpeeds = [
+    0.5,
+    0.75,
+    1.0,
+    1.25,
+    1.5,
+    1.75,
+    2.0,
+    2.5,
+    3.0,
+  ];
+
+  /// The speeds music offers, slowest first.
+  static const musicSpeeds = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+
   /// Whether [track], [duration] long, picks up where it stopped: an `.m4b`
   /// audiobook whatever its length, else anything [resumeFrom] or longer.
   static bool remembersPosition(MusicTrack track, Duration duration) =>
@@ -154,7 +190,17 @@ class MusicPlayerController extends ChangeNotifier {
   final ValueListenable<ReplayGainMode> _replayGainMode;
   final LoadPlayback _loadPosition;
   final SavePlayback _savePosition;
+  final ValueListenable<double> _longAudioSpeed;
+  final Future<void> Function(double speed) _setLongAudioSpeed;
   StreamSubscription<FileEvent>? _commands;
+
+  /// How much playing time the sleep timer has left, while it counts down.
+  Duration? _sleepLeft;
+  Timer? _sleepTick;
+
+  /// The position in the loaded track the sleep timer pauses at, while it
+  /// waits for the end of a chapter.
+  Duration? _sleepAt;
 
   /// Keeps the loaded track's position while it is a long one.
   VideoPlaybackController? _resume;
@@ -212,6 +258,29 @@ class MusicPlayerController extends ChangeNotifier {
     return ms > 0 ? (value!.position.inMilliseconds / ms).clamp(0.0, 1.0) : 0;
   }
 
+  /// Whether [track] is long audio, an audiobook or a long recording, which
+  /// resumes, keeps its own speed and has the audiobook controls. False
+  /// until it has loaded.
+  bool get isLongAudio => _resume != null;
+
+  /// The speed [track] plays at.
+  double get speed => _player?.value.playbackSpeed ?? 1.0;
+
+  /// The speeds [track] offers.
+  List<double> get speeds => isLongAudio ? longAudioSpeeds : musicSpeeds;
+
+  /// Whether the sleep timer is set.
+  bool get sleepTimerOn => _sleepLeft != null || _sleepAt != null;
+
+  /// How long until the sleep timer pauses playback, at the speed playing;
+  /// null while it is off.
+  Duration? get sleepRemaining {
+    final at = _sleepAt;
+    if (at == null) return _sleepLeft;
+    final left = at - (_player?.value.position ?? Duration.zero);
+    return left.isNegative ? Duration.zero : left * (1 / speed);
+  }
+
   /// Whether the full player is on screen, where the mini bar would only
   /// repeat it.
   bool get isViewOpen => _views > 0;
@@ -232,6 +301,8 @@ class MusicPlayerController extends ChangeNotifier {
         next: next,
         previous: previous,
         seekTo: seekTo,
+        seekBackward: skipBack,
+        seekForward: skipForward,
       ),
     );
     await queue.restore();
@@ -327,6 +398,92 @@ class MusicPlayerController extends ChangeNotifier {
     unawaited(_player?.seekTo(position));
   }
 
+  /// Moves playback [skipBackBy] back, no further than the start.
+  void skipBack() => _seekBy(-skipBackBy);
+
+  /// Moves playback [skipForwardBy] on, no further than the end.
+  void skipForward() => _seekBy(skipForwardBy);
+
+  void _seekBy(Duration delta) {
+    final value = _player?.value;
+    if (value == null) return;
+    final target = value.position + delta;
+    seekTo(
+      target.isNegative
+          ? Duration.zero
+          : target > value.duration
+          ? value.duration
+          : target,
+    );
+  }
+
+  /// Plays [track] at [speed]. Long audio keeps it on this device for every
+  /// long file; music keeps it only until the next track.
+  void setSpeed(double speed) {
+    if (isLongAudio) {
+      unawaited(_setLongAudioSpeed(speed));
+    } else {
+      unawaited(_applySpeed(speed));
+    }
+  }
+
+  void _onLongAudioSpeedChanged() {
+    if (isLongAudio) unawaited(_applySpeed(_longAudioSpeed.value));
+  }
+
+  Future<void> _applySpeed(double speed) async {
+    final player = _player;
+    if (player == null || player.value.playbackSpeed == speed) return;
+    try {
+      await player.setPlaybackSpeed(speed);
+    } catch (_) {
+      // A player released meanwhile has no speed to set.
+    }
+    if (!_disposed) notifyListeners();
+  }
+
+  /// Pauses playback once it has played for [after], counting only while it
+  /// plays, in place of any timer set before.
+  void sleepAfter(Duration after) {
+    _cancelSleep();
+    _sleepLeft = after;
+    _sleepTick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!isPlaying) return;
+      final left = _sleepLeft! - const Duration(seconds: 1);
+      if (left > Duration.zero) {
+        _sleepLeft = left;
+        notifyListeners();
+      } else {
+        _cancelSleep();
+        pause();
+        notifyListeners();
+      }
+    });
+    notifyListeners();
+  }
+
+  /// Pauses playback when it reaches [position] in [track], the end of the
+  /// chapter playing, in place of any timer set before. Moving on to another
+  /// track turns it off.
+  void sleepAt(Duration position) {
+    _cancelSleep();
+    _sleepAt = position;
+    notifyListeners();
+  }
+
+  /// Turns the sleep timer off.
+  void cancelSleep() {
+    _cancelSleep();
+    notifyListeners();
+  }
+
+  void _cancelSleep() {
+    _sleepTick?.cancel();
+    _sleepTick = null;
+    _sleepLeft = null;
+    _sleepAt = null;
+  }
+
   /// Mutes the player, or unmutes it back to the leveled volume.
   void toggleMute() {
     _muted = !_muted;
@@ -382,6 +539,7 @@ class MusicPlayerController extends ChangeNotifier {
   /// ends playback, and the save would go out as the next account.
   Future<void> stop() async {
     _loads++;
+    _cancelSleep();
     _releasePlayer();
     _loaded = null;
     _loading = false;
@@ -430,6 +588,8 @@ class MusicPlayerController extends ChangeNotifier {
     _loading = true;
     _error = null;
     _ended = false;
+    // A chapter's end is a position in the track before.
+    _sleepAt = null;
     _session.update(
       track: track,
       playing: false,
@@ -496,6 +656,7 @@ class MusicPlayerController extends ChangeNotifier {
     notifyListeners();
     player.addListener(_onPlayerValue);
     await _applyVolume();
+    if (resume != null) await _applySpeed(_longAudioSpeed.value);
 
     // A play() the browser blocks for lack of a user gesture does not throw;
     // it leaves the controller in an error state where play does nothing
@@ -606,6 +767,8 @@ class MusicPlayerController extends ChangeNotifier {
       playing: value.isPlaying,
       position: value.position,
       duration: value.duration,
+      speed: value.playbackSpeed,
+      skips: isLongAudio,
     );
     _nowPlaying?.update(
       position: value.position,
@@ -625,6 +788,15 @@ class MusicPlayerController extends ChangeNotifier {
         isPlaying: value.isPlaying,
       ),
     );
+    final sleepAt = _sleepAt;
+    // The player says it completed before its position reaches the end.
+    if (sleepAt != null && (value.position >= sleepAt || value.isCompleted)) {
+      // The end of the chapter: pause here, and at the end of the file stay
+      // rather than move on.
+      _sleepAt = null;
+      _ended = _ended || value.isCompleted;
+      pause();
+    }
     notifyListeners();
     if (!value.isCompleted) {
       _ended = false;
@@ -640,6 +812,8 @@ class MusicPlayerController extends ChangeNotifier {
     unawaited(_commands?.cancel());
     queue.removeListener(_onQueueChanged);
     _replayGainMode.removeListener(_onReplayGainModeChanged);
+    _longAudioSpeed.removeListener(_onLongAudioSpeedChanged);
+    _cancelSleep();
     final settings = AppSettings.instance;
     settings.activeHostNotifier.removeListener(_onSignInChanged);
     settings.sessionTokenNotifier.removeListener(_onSignInChanged);

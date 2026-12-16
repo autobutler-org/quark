@@ -644,6 +644,19 @@ class QuarkIcons {
   static const IconData pause = Icons.pause;
   static const IconData forward_10 = Icons.forward_10;
   static const IconData replay_10 = Icons.replay_10;
+
+  /// A skip of any length, back, with its seconds drawn over it; mirrored
+  /// for forward, so both skips of long audio match (#4931).
+  static const IconData replay = Icons.replay;
+
+  /// The sleep timer of long audio.
+  static const IconData bedtime = Icons.bedtime_outlined;
+
+  /// Marks a position in long audio.
+  static const IconData bookmark_add = Icons.bookmark_add_outlined;
+
+  /// Lists the positions marked in long audio.
+  static const IconData bookmarks = Icons.bookmarks_outlined;
   static const IconData volume_up = Icons.volume_up;
   static const IconData volume_off = Icons.volume_off;
   static const IconData skip_next = Icons.skip_next;

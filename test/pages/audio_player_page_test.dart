@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/controllers/audio_bookmarks_controller.dart';
 import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
 import 'package:quark/models/music_lyrics.dart';
 import 'package:quark/models/music_track.dart';
+import 'package:quark/models/playback_position.dart';
 import 'package:quark/pages/audio_player_page.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/files_service.dart';
@@ -696,6 +698,191 @@ void main() {
       expect(recorded, hasLength(2));
 
       await finish(tester, player);
+    });
+  });
+
+  // #4931: long audio gets the audiobook row: skips, a sleep timer, and
+  // bookmarks kept on the Quark.
+  group('audiobook controls', () {
+    final bookUrl = Uri.http('quark.test', '/api/v0/files/download', {
+      'filePath': 'Books/book.mp3',
+    });
+    late FakeVideoPlayerPlatform platform;
+    late MusicPlayerController musicPlayer;
+    late List<MusicBookmarkItem> stored;
+    late List<(String, Duration, String)> added;
+
+    MusicPlayerController makePlayer() {
+      final player = MusicPlayerController(
+        queue: PlayQueueController(owner: () => 'ann'),
+        canAutoplay: () => false,
+        nowPlayingReporter: silentReporter,
+        playHistoryReporter: silentHistory,
+        loadPosition: (relPath, {serial}) async => const PlaybackPosition(),
+        savePosition:
+            (relPath, {serial, required position, required duration}) async =>
+                const PlaybackPosition(),
+        longAudioSpeed: ValueNotifier(1.0),
+        setLongAudioSpeed: (_) async {},
+      );
+      addTearDown(player.dispose);
+      return player;
+    }
+
+    AudioBookmarksController bookmarksFor(String relPath, String? serial) =>
+        AudioBookmarksController(
+          relPath: relPath,
+          serial: serial,
+          load: (relPath, {serial}) async => stored,
+          add: (relPath, {serial, required position, note = ''}) async {
+            added.add((relPath, position, note));
+            final bookmark = MusicBookmarkItem(
+              id: stored.length + 1,
+              position: position,
+              note: note,
+            );
+            stored = [...stored, bookmark];
+            return bookmark;
+          },
+          delete: (id) async {},
+        );
+
+    Widget page({List<ChapterItem> chapters = const []}) => AudioPlayerPage(
+      url: bookUrl,
+      name: 'book.mp3',
+      player: musicPlayer,
+      loadChapters: (relPath, {serial}) async => chapters,
+      bookmarksFor: bookmarksFor,
+    );
+
+    /// Lets a menu, dialog or sheet open or close.
+    Future<void> settle(WidgetTester tester) async {
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    Future<void> tapKey(WidgetTester tester, String key) async {
+      await tester.tap(find.byKey(ValueKey(key)));
+      await settle(tester);
+    }
+
+    setUp(() {
+      platform = FakeVideoPlayerPlatform(duration: const Duration(hours: 1));
+      VideoPlayerPlatform.instance = platform;
+      stored = [];
+      added = [];
+    });
+
+    testWidgets('long audio has the row, music keeps its ten-second skips', (
+      tester,
+    ) async {
+      musicPlayer = makePlayer();
+      await pumpPage(tester, page());
+
+      expect(
+        find.byKey(const ValueKey('audio_player_audiobook_controls')),
+        findsOneWidget,
+      );
+      expect(find.byIcon(Icons.replay_10), findsNothing);
+      await finish(tester, musicPlayer);
+
+      VideoPlayerPlatform.instance = FakeVideoPlayerPlatform();
+      musicPlayer = makePlayer();
+      await pumpPage(
+        tester,
+        AudioPlayerPage(
+          url: url,
+          name: 'song.mp3',
+          player: musicPlayer,
+          loadChapters: (relPath, {serial}) async => const [],
+        ),
+      );
+
+      expect(
+        find.byKey(const ValueKey('audio_player_audiobook_controls')),
+        findsNothing,
+      );
+      expect(find.byIcon(Icons.replay_10), findsOneWidget);
+      await finish(tester, musicPlayer);
+    });
+
+    testWidgets('a bookmark keeps its note, lists, and jumps back', (
+      tester,
+    ) async {
+      musicPlayer = makePlayer();
+      await pumpPage(tester, page());
+      musicPlayer.seekTo(const Duration(minutes: 12));
+      await settle(tester);
+
+      await tapKey(tester, 'music_audiobook_add_bookmark');
+      expect(find.text('Bookmark at 12:00'), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey('name_dialog_field')),
+        'The map',
+      );
+      await tapKey(tester, 'name_dialog_submit');
+
+      expect(added, [
+        ('Books/book.mp3', const Duration(minutes: 12), 'The map'),
+      ]);
+      expect(
+        find.byKey(const ValueKey('audio_player_bookmark_dialog')),
+        findsNothing,
+      );
+
+      musicPlayer.seekTo(const Duration(minutes: 40));
+      await settle(tester);
+      await tapKey(tester, 'music_audiobook_bookmarks');
+      expect(find.text('The map'), findsOneWidget);
+
+      await tapKey(tester, 'music_bookmark_1');
+      expect(platform.seeks.last, const Duration(minutes: 12));
+      expect(find.text('The map'), findsNothing);
+
+      await finish(tester, musicPlayer);
+    });
+
+    testWidgets('the sleep timer shows the time left', (tester) async {
+      musicPlayer = makePlayer();
+      await pumpPage(tester, page());
+
+      await tapKey(tester, 'music_audiobook_sleep');
+      await tapKey(tester, 'music_sleep_15');
+
+      expect(musicPlayer.sleepTimerOn, isTrue);
+      expect(find.text('15:00'), findsOneWidget);
+
+      await tapKey(tester, 'music_audiobook_sleep');
+      await tapKey(tester, 'music_sleep_off');
+      expect(musicPlayer.sleepTimerOn, isFalse);
+
+      await finish(tester, musicPlayer);
+    });
+
+    testWidgets('end of chapter sleeps at the next chapter\'s start', (
+      tester,
+    ) async {
+      musicPlayer = makePlayer();
+      await pumpPage(
+        tester,
+        page(
+          chapters: const [
+            ChapterItem(start: Duration.zero, title: 'One'),
+            ChapterItem(start: Duration(minutes: 20), title: 'Two'),
+          ],
+        ),
+      );
+      musicPlayer.seekTo(const Duration(minutes: 5));
+      await settle(tester);
+
+      await tapKey(tester, 'music_audiobook_sleep');
+      await tapKey(tester, 'music_sleep_chapter_end');
+
+      expect(musicPlayer.sleepRemaining, const Duration(minutes: 15));
+      expect(find.text('15:00'), findsOneWidget);
+
+      await finish(tester, musicPlayer);
     });
   });
 }

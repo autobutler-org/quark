@@ -8,7 +8,8 @@ import 'package:quark/models/up_next_episode.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
-import 'package:quark_widgets/quark_widgets.dart' show ChapterItem;
+import 'package:quark_widgets/quark_widgets.dart'
+    show ChapterItem, MusicBookmarkItem;
 
 /// The video resume API: `/api/v0/playback`, with the chapters and the next
 /// episode the player shows. Every call but [listInProgress] and [theater]
@@ -178,6 +179,76 @@ class PlaybackPositionService with AuthenticatedService {
       jsonDecode(response.body) as Map<String, dynamic>,
     );
   }
+
+  /// The signed-in user's bookmarks in the audio file at [relPath], in the
+  /// order they come in it (#4931).
+  ///
+  /// api: GET /api/v0/playback/bookmarks
+  static Future<List<MusicBookmarkItem>> bookmarks(
+    String relPath, {
+    String? serial,
+  }) async {
+    final response = await instance.authenticatedGet(
+      apiBaseUri.replace(
+        path: '$_path/bookmarks',
+        queryParameters: {'relPath': relPath, 'deviceSerial': serial ?? ''},
+      ),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, 'Failed to load bookmarks');
+    }
+    return (jsonDecode(response.body) as List<dynamic>)
+        .whereType<Map<String, dynamic>>()
+        .map(_bookmark)
+        .toList(growable: false);
+  }
+
+  /// Bookmarks [position] in the audio file at [relPath] for the signed-in
+  /// user, with [note], and returns the bookmark as stored.
+  ///
+  /// api: POST /api/v0/playback/bookmarks
+  static Future<MusicBookmarkItem> addBookmark(
+    String relPath, {
+    String? serial,
+    required Duration position,
+    String note = '',
+  }) async {
+    final response = await instance.authenticatedPost(
+      apiBaseUri.replace(path: '$_path/bookmarks'),
+      headers: _json,
+      body: jsonEncode({
+        'relPath': relPath,
+        'deviceSerial': serial ?? '',
+        'positionMs': position.inMilliseconds,
+        'note': note,
+      }),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, 'Failed to add a bookmark');
+    }
+    return _bookmark(jsonDecode(response.body) as Map<String, dynamic>);
+  }
+
+  /// Deletes the signed-in user's bookmark [id].
+  ///
+  /// api: DELETE /api/v0/playback/bookmarks/{id}
+  static Future<void> deleteBookmark(int id) async {
+    final response = await instance.authenticatedDelete(
+      apiBaseUri.replace(path: '$_path/bookmarks/$id'),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, 'Failed to delete a bookmark');
+    }
+  }
+
+  static MusicBookmarkItem _bookmark(Map<String, dynamic> json) =>
+      MusicBookmarkItem(
+        id: (json['id'] as num?)?.toInt() ?? 0,
+        position: Duration(
+          milliseconds: (json['positionMs'] as num?)?.toInt() ?? 0,
+        ),
+        note: json['note'] as String? ?? '',
+      );
 
   static PlaybackPosition _parse(http.Response response, String context) {
     if (response.statusCode < 200 || response.statusCode >= 300) {

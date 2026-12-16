@@ -73,3 +73,58 @@ FROM
     playback_state
 WHERE
     user_id = sqlc.arg(user_id);
+
+-- ListPlaybackBookmarks returns an account's bookmarks in one file, in the
+-- order they come in the file (#4931).
+-- name: ListPlaybackBookmarks :many
+SELECT
+    id,
+    user_id,
+    device_serial,
+    rel_path,
+    position_ms,
+    note,
+    created_at
+FROM
+    playback_bookmarks
+WHERE
+    user_id = sqlc.arg(user_id)
+    AND device_serial = sqlc.arg(device_serial)
+    AND rel_path = sqlc.arg(rel_path)
+ORDER BY
+    position_ms,
+    id;
+
+-- CountPlaybackBookmarks is how many bookmarks an account has in one file,
+-- which is capped.
+-- name: CountPlaybackBookmarks :one
+SELECT
+    COUNT(*)
+FROM
+    playback_bookmarks
+WHERE
+    user_id = sqlc.arg(user_id)
+    AND device_serial = sqlc.arg(device_serial)
+    AND rel_path = sqlc.arg(rel_path);
+
+-- name: CreatePlaybackBookmark :one
+INSERT INTO
+    playback_bookmarks (user_id, device_serial, rel_path, position_ms, note, created_at)
+VALUES
+    (sqlc.arg(user_id), sqlc.arg(device_serial), sqlc.arg(rel_path), sqlc.arg(position_ms), sqlc.arg(note), sqlc.arg(created_at))
+RETURNING
+    id,
+    user_id,
+    device_serial,
+    rel_path,
+    position_ms,
+    note,
+    created_at;
+
+-- DeletePlaybackBookmark removes one of an account's own bookmarks; another
+-- account's id deletes nothing.
+-- name: DeletePlaybackBookmark :execrows
+DELETE FROM playback_bookmarks
+WHERE
+    id = sqlc.arg(id)
+    AND user_id = sqlc.arg(user_id);

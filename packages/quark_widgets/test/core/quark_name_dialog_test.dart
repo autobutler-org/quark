@@ -19,6 +19,7 @@ void main() {
     String? Function(String name)? validator,
     String title = 'New group',
     Brightness brightness = Brightness.dark,
+    bool allowEmpty = false,
   }) async {
     final submitted = <String>[];
     await pumpAt(
@@ -32,6 +33,7 @@ void main() {
         isSubmitting: isSubmitting,
         error: error,
         validator: validator,
+        allowEmpty: allowEmpty,
         onSubmit: submitted.add,
         onCancel: () => events?.add('cancel'),
       ),
@@ -81,6 +83,19 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pump();
     expect(submitted, isEmpty);
+  });
+
+  testWidgets('submits an empty field when the text is optional', (
+    tester,
+  ) async {
+    final submitted = await pumpDialog(tester, allowEmpty: true);
+
+    await tester.enterText(field(), '   ');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('name_dialog_submit')));
+    await tester.pump();
+
+    expect(submitted, ['']);
   });
 
   testWidgets('starts from the name being renamed', (tester) async {

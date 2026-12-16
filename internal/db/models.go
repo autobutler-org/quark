@@ -576,6 +576,16 @@ type PhotoVisibility struct {
 	CreatedAt    time.Time
 }
 
+type PlaybackBookmark struct {
+	ID           int64
+	UserID       int64
+	DeviceSerial string
+	RelPath      string
+	PositionMs   int64
+	Note         string
+	CreatedAt    time.Time
+}
+
 type PlaybackState struct {
 	UserID       int64
 	DeviceSerial string

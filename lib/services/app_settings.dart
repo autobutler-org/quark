@@ -286,6 +286,11 @@ class AppSettings {
     ReplayGainMode.off,
   );
 
+  /// How fast long audio, an audiobook or a long recording, plays on this
+  /// device (#4931), 0.5 to 3, set with [setLongAudioSpeed]. Music plays at
+  /// its own speed whatever this is.
+  final ValueNotifier<double> longAudioSpeed = ValueNotifier(1.0);
+
   /// How many bytes of photo previews this device keeps on disk (#4221),
   /// picked in Settings from `PhotoDiskCacheConfig.previewBudgetChoices`.
   final ValueNotifier<int> photoPreviewCacheBytes = ValueNotifier(
@@ -639,6 +644,7 @@ class AppSettings {
   static const _highContrastKey = 'highContrast';
   static const _leftHandedKey = 'leftHanded';
   static const _replayGainModeKey = 'replayGainMode';
+  static const _longAudioSpeedKey = 'longAudioSpeed';
   static const _photoPreviewCacheBytesKey = 'photoPreviewCacheBytes';
   // The photo map's, landing app's, and pinned apps' fields of a [_personalSettings] slot, never device-wide.
   static const _photoMapEnabledKey = 'photoMapEnabled';
@@ -737,6 +743,9 @@ class AppSettings {
     replayGainMode.value =
         ReplayGainMode.parse(_prefs!.getString(_replayGainModeKey)) ??
         ReplayGainMode.off;
+    longAudioSpeed.value = clampLongAudioSpeed(
+      _prefs!.getDouble(_longAudioSpeedKey) ?? 1.0,
+    );
     final previewBytes = _prefs!.getInt(_photoPreviewCacheBytesKey);
     photoPreviewCacheBytes.value =
         PhotoDiskCacheConfig.previewBudgetChoices.contains(previewBytes)
@@ -1893,6 +1902,16 @@ class AppSettings {
     replayGainMode.value = mode;
     await _prefs?.setString(_replayGainModeKey, mode.name);
   }
+
+  /// Plays long audio on this device at [speed], kept within 0.5 to 3.
+  Future<void> setLongAudioSpeed(double speed) async {
+    longAudioSpeed.value = clampLongAudioSpeed(speed);
+    await _prefs?.setDouble(_longAudioSpeedKey, longAudioSpeed.value);
+  }
+
+  /// [speed] within the 0.5 to 3 long audio plays at.
+  static double clampLongAudioSpeed(double speed) =>
+      speed.isFinite ? speed.clamp(0.5, 3.0) : 1.0;
 
   /// Keeps up to [bytes] of photo previews on this device, trimming what is
   /// there now when it holds more.

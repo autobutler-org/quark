@@ -1,4 +1,4 @@
-// cspell:ignore nexttrack previoustrack seekto
+// cspell:ignore nexttrack previoustrack seekto seekbackward seekforward
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
@@ -35,27 +35,31 @@ class BrowserMediaSession implements MediaSession {
 
   MusicTrack? _track;
   bool? _playing;
+  double _speed = 1;
+  bool? _skips;
+  MediaSessionActions? _actions;
   Duration? _duration;
   Duration _position = Duration.zero;
   DateTime _positionAt = DateTime.now();
 
+  /// Sets [action]'s handler, or clears it when [handler] is null, so the
+  /// browser stops offering the control.
+  void _handle(String action, void Function(JSObject? details)? handler) {
+    try {
+      _session?.setActionHandler(action, handler?.toJS);
+    } catch (_) {
+      // A browser that does not know an action throws rather than ignore it.
+    }
+  }
+
   @override
   void bind(MediaSessionActions actions) {
-    final session = _session;
-    if (session == null) return;
-    void handle(String action, void Function(JSObject? details) handler) {
-      try {
-        session.setActionHandler(action, handler.toJS);
-      } catch (_) {
-        // A browser that does not know an action throws rather than ignore it.
-      }
-    }
-
-    handle('play', (_) => actions.play());
-    handle('pause', (_) => actions.pause());
-    handle('nexttrack', (_) => actions.next());
-    handle('previoustrack', (_) => actions.previous());
-    handle('seekto', (details) {
+    _actions = actions;
+    _handle('play', (_) => actions.play());
+    _handle('pause', (_) => actions.pause());
+    _handle('nexttrack', (_) => actions.next());
+    _handle('previoustrack', (_) => actions.previous());
+    _handle('seekto', (details) {
       final seconds = details == null
           ? null
           : SeekActionDetails(details).seekTime;
@@ -70,9 +74,17 @@ class BrowserMediaSession implements MediaSession {
     required bool playing,
     required Duration position,
     required Duration duration,
+    double speed = 1,
+    bool skips = false,
   }) {
     final session = _session;
     if (session == null) return;
+    final actions = _actions;
+    if (skips != _skips && actions != null) {
+      _skips = skips;
+      _handle('seekbackward', skips ? (_) => actions.seekBackward() : null);
+      _handle('seekforward', skips ? (_) => actions.seekForward() : null);
+    }
     final now = DateTime.now();
     var moved = false;
     if (!identical(track, _track)) {
@@ -95,8 +107,12 @@ class BrowserMediaSession implements MediaSession {
       _duration = duration;
       moved = true;
     }
+    if (speed != _speed) {
+      _speed = speed;
+      moved = true;
+    }
     final expected = playing
-        ? _position + now.difference(_positionAt)
+        ? _position + now.difference(_positionAt) * speed
         : _position;
     if ((position - expected).abs() > _drift) moved = true;
     if (!moved) return;
@@ -107,7 +123,7 @@ class BrowserMediaSession implements MediaSession {
       session.setPositionState(
         web.MediaPositionState(
           duration: duration.inMilliseconds / 1000,
-          playbackRate: 1,
+          playbackRate: speed,
           position:
               (position > duration ? duration : position).inMilliseconds / 1000,
         ),
@@ -123,6 +139,12 @@ class BrowserMediaSession implements MediaSession {
     _track = null;
     _playing = null;
     _duration = null;
+    _speed = 1;
+    if (_skips ?? false) {
+      _handle('seekbackward', null);
+      _handle('seekforward', null);
+    }
+    _skips = null;
     if (session == null) return;
     session.metadata = null;
     session.playbackState = 'none';
