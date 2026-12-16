@@ -351,13 +351,17 @@ other app do not come back (#1151).
 **Expected result:**
 
 - The button shows a loader while the import runs.
-- The dialog closes and a message says how many events came in, and how many were skipped when any were.
+- The dialog closes and a message says what the import did, like "12 added, 3 updated, 40 already here",
+  adding how many were removed or skipped when any were.
 - The imported events show on the calendar at once.
-- Importing the same file again imports nothing and counts every event as skipped.
+- Importing the same file again adds nothing and counts every event as already here.
+- Importing a newer export of the same calendar updates the events that changed in place, rather than adding
+  them a second time, and removes the ones the file marks cancelled. A reminder or color set in Quark stays.
+- Downloading the calendar writes each imported event under the id it came in with.
 - A file that is not an iCalendar, or one over 8 MiB, leaves the dialog open with a message saying so.
 
-**Notes:** Events already on the calendar and events whose repeat the calendar cannot represent are skipped
-(#1151).
+**Notes:** Events whose repeat the calendar cannot represent are skipped (#1151). Each event is known by the
+id its file gives it, so a second import updates it, and the file's copy wins (#4878).
 
 ---
 

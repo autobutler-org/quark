@@ -7,6 +7,7 @@ import 'package:quark/models/calendar_move.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/ical_import_summary.dart';
 import 'package:quark/utils/local_time_zone.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -187,13 +188,12 @@ class CalendarService with AuthenticatedService {
     return response.bodyBytes;
   }
 
-  /// Adds the events in the iCalendar file [bytes]. Events already on the
-  /// calendar and repeats it cannot represent are counted as skipped.
+  /// Imports the events in the iCalendar file [bytes]: an event already on
+  /// the calendar is updated to the file's copy, one the file cancels is
+  /// removed, and repeats the calendar cannot represent are skipped.
   ///
   /// api: POST /api/v0/calendar/ical
-  static Future<({int imported, int skipped})> importICal(
-    Uint8List bytes,
-  ) async {
+  static Future<ICalImportResult> importICal(Uint8List bytes) async {
     final response = await instance.authenticatedPost(
       _apiUri('/calendar/ical'),
       headers: const {'Content-Type': 'text/calendar'},
@@ -205,6 +205,9 @@ class CalendarService with AuthenticatedService {
     final data = json.decode(response.body) as Map<String, dynamic>;
     return (
       imported: data['imported'] as int? ?? 0,
+      updated: data['updated'] as int? ?? 0,
+      unchanged: data['unchanged'] as int? ?? 0,
+      removed: data['removed'] as int? ?? 0,
       skipped: data['skipped'] as int? ?? 0,
     );
   }

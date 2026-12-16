@@ -296,11 +296,23 @@ void main() {
   });
 
   test('imports an .ics file as its raw bytes (#1151)', () async {
-    answer(200, {'imported': 3, 'skipped': 1});
+    answer(200, {
+      'imported': 3,
+      'updated': 2,
+      'unchanged': 40,
+      'removed': 1,
+      'skipped': 1,
+    });
     final result = await CalendarService.importICal(
       Uint8List.fromList(utf8.encode('BEGIN:VCALENDAR')),
     );
-    expect(result, (imported: 3, skipped: 1));
+    expect(result, (
+      imported: 3,
+      updated: 2,
+      unchanged: 40,
+      removed: 1,
+      skipped: 1,
+    ));
     final request = requests.single;
     expect(request.method, 'POST');
     expect(request.url.path, '/api/v0/calendar/ical');

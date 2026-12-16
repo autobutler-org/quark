@@ -126,6 +126,27 @@ WHERE
     id = sqlc.arg(id)
 RETURNING *;
 
+-- A second import of an event writes the file's copy over what the file
+-- carries, and names the event by its id (#4878). The reminder and color are
+-- Quark's own and stay as they were.
+-- name: UpdateCalendarEventFromICal :exec
+UPDATE calendar_events
+SET
+    title = sqlc.arg(title),
+    notes = sqlc.arg(notes),
+    location = sqlc.arg(location),
+    starts_at = sqlc.arg(starts_at),
+    ends_at = sqlc.arg(ends_at),
+    all_day = sqlc.arg(all_day),
+    time_zone = sqlc.arg(time_zone),
+    repeat = sqlc.arg(repeat),
+    repeat_until = sqlc.arg(repeat_until),
+    excluded_starts = sqlc.arg(excluded_starts),
+    external_uid = sqlc.arg(external_uid),
+    updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
+WHERE
+    id = sqlc.arg(id);
+
 -- name: DeleteCalendarEvent :execrows
 DELETE FROM calendar_events
 WHERE

@@ -3378,7 +3378,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['calendar'],
     summary: 'Export the calendar as iCalendar',
-    description: 'Streams the household calendar as an RFC 5545 iCalendar file (#1151), one VEVENT per event with a stable UID. Followed calendars are left out: they are not Quark\'s to republish. A repeating event carries its RRULE and the occurrences it skips as EXDATEs; reminders and colors are left out. The URL is also a subscription feed that Apple Calendar, Google Calendar and Thunderbird can poll. Those apps cannot send an Authorization header, so it accepts the account\'s calendar link key as ?calendarKey= (#4872), which POST /calendar/ical/link makes and which opens no other route. Requests with a key are rate limited per address, and a wrong, replaced or turned-off key is answered 401 like no key at all. A session token in ?token= is not accepted here.',
+    description: 'Streams the household calendar as an RFC 5545 iCalendar file (#1151), one VEVENT per event with a stable UID: the one it was imported under, or one Quark makes. Followed calendars are left out: they are not Quark\'s to republish. A repeating event carries its RRULE and the occurrences it skips as EXDATEs; reminders and colors are left out. The URL is also a subscription feed that Apple Calendar, Google Calendar and Thunderbird can poll. Those apps cannot send an Authorization header, so it accepts the account\'s calendar link key as ?calendarKey= (#4872), which POST /calendar/ical/link makes and which opens no other route. Requests with a key are rate limited per address, and a wrong, replaced or turned-off key is answered 401 like no key at all. A session token in ?token= is not accepted here.',
     parameters: [
       ApiParameter(
         name: 'calendarKey',
@@ -3417,7 +3417,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['calendar'],
     summary: 'Import an iCalendar file',
-    description: 'Adds the events of an .ics file, sent as the raw body in any content type, to the household calendar, owned by the caller (#1151), and tells every open client the calendar changed. Daily, weekly and monthly rules become the matching repeat, with COUNT or UNTIL as the last date and EXDATEs as skipped occurrences; a modified occurrence becomes a one-off its series skips. Yearly rules, intervals, extra BYDAY or BYMONTHDAY values, cancelled events, events that break a calendar rule, and events whose title, start, end and all-day flag match an existing one are skipped and counted, so importing a file twice adds nothing. Reminders are not imported. The body may be at most 8 MiB.',
+    description: 'Adds the events of an .ics file, sent as the raw body in any content type, to the household calendar, owned by the caller (#1151), and tells every open client the calendar changed. Daily, weekly and monthly rules become the matching repeat, with COUNT or UNTIL as the last date and EXDATEs as skipped occurrences; a modified occurrence becomes a one-off its series skips. Each event keeps its UID (#4878): an event whose UID, and RECURRENCE-ID for a changed occurrence, is already on the calendar is updated to the file\'s copy and counted as updated, or as unchanged when it already matches, and one the file marks cancelled is deleted and counted as removed. With no UID match, an event whose title, start, end and all-day flag match an event without a UID is that event, so importing a file twice adds nothing. Yearly rules, intervals, extra BYDAY or BYMONTHDAY values, cancelled events with no match, and events that break a calendar rule are skipped and counted. Reminders are not imported, and a second import keeps an event\'s reminder and color. The body may be at most 8 MiB.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -3431,7 +3431,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/calendar_ImportICalJSON.json"],"format":"uri","readOnly":true,"type":"string"},"imported":{"format":"int64","type":"integer"},"skipped":{"format":"int64","type":"integer"}},"required":["imported","skipped"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/calendar_ImportICalJSON.json"],"format":"uri","readOnly":true,"type":"string"},"imported":{"format":"int64","type":"integer"},"removed":{"format":"int64","type":"integer"},"skipped":{"format":"int64","type":"integer"},"unchanged":{"format":"int64","type":"integer"},"updated":{"format":"int64","type":"integer"}},"required":["imported","updated","unchanged","removed","skipped"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',

@@ -6,6 +6,7 @@ import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
+import 'package:quark/utils/ical_import_summary.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// Connects the calendar to other calendar apps (#1151): the calendar link
@@ -136,12 +137,7 @@ class _CalendarSyncDialogState extends State<CalendarSyncDialog> {
     try {
       final result = await widget.calendar.importICal(await file.readAsBytes());
       if (!mounted) return;
-      final events = result.imported == 1 ? 'event' : 'events';
-      showMessage(
-        context,
-        'Imported ${result.imported} $events'
-        '${result.skipped > 0 ? ', ${result.skipped} skipped' : ''}',
-      );
+      showMessage(context, icalImportSummary(result));
       Navigator.of(context).pop();
     } catch (e) {
       if (mounted) {

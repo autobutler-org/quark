@@ -211,7 +211,7 @@ void main() {
       listEvents: server.list,
       importICalFile: (bytes) async {
         sent.add(bytes);
-        return (imported: 2, skipped: 1);
+        return (imported: 2, updated: 1, unchanged: 4, removed: 0, skipped: 1);
       },
       canListPeople: () => false,
       clock: () => _now,
@@ -219,7 +219,13 @@ void main() {
     await c.refresh();
     final loads = server.ranges.length;
     final bytes = Uint8List.fromList([1, 2, 3]);
-    expect(await c.importICal(bytes), (imported: 2, skipped: 1));
+    expect(await c.importICal(bytes), (
+      imported: 2,
+      updated: 1,
+      unchanged: 4,
+      removed: 0,
+      skipped: 1,
+    ));
     expect(sent, [bytes]);
     expect(server.ranges.length, greaterThan(loads));
   });

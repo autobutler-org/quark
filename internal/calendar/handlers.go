@@ -162,7 +162,7 @@ func (r *router) importICal(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	if result.Imported > 0 {
+	if result.Changed() {
 		r.publishChanged(0)
 	}
 	return serverutil.Ok().WithData(ImportICalJSON(result))

@@ -115,6 +115,12 @@ type Event struct {
 	ExcludedStarts []time.Time
 	// ReadOnly is true for an event of a followed calendar (#4882).
 	ReadOnly bool
+	// ICalUID is the UID the event was imported under, empty for one made
+	// in Quark (#4878).
+	ICalUID string
+	// ICalRecurrenceID is the occurrence of the ICalUID series an imported
+	// changed occurrence replaces, or nil.
+	ICalRecurrenceID *time.Time
 }
 
 // CreateEventParams adds an event to the default calendar.
@@ -354,19 +360,39 @@ type ImportICalParams struct {
 	CreatedBy int64
 }
 
-// ImportICalResult counts the events stored and the ones left out.
+// ImportICalResult counts what an import did with each event in the file.
 type ImportICalResult struct {
+	// Imported counts the events added.
 	Imported int
-	Skipped  int
+	// Updated counts the events already on the calendar that the file's
+	// copy changed.
+	Updated int
+	// Unchanged counts the events already on the calendar as the file has
+	// them.
+	Unchanged int
+	// Removed counts the events the file marks cancelled, deleted.
+	Removed int
+	// Skipped counts the events the calendar cannot hold.
+	Skipped int
+}
+
+// Changed is whether the import changed the calendar.
+func (r ImportICalResult) Changed() bool {
+	return r.Imported+r.Updated+r.Removed > 0
 }
 
 // ImportICal stores every VEVENT on Reader on the default calendar, in one
-// transaction. A rule the presets cannot express (yearly, an interval, more
-// than the start's own weekday or day of the month), a cancelled event, one
-// that breaks an event rule, and one matching an existing event's title,
-// start, end and all-day flag are skipped, so importing a file twice adds
-// nothing. A modified occurrence (RECURRENCE-ID) is stored as a one-off and
-// skipped by its series. A body with no VCALENDAR is ErrInvalidICal.
+// transaction. An event keeps its UID (#4878): one whose UID, and
+// RECURRENCE-ID for a changed occurrence, is already on the calendar is
+// updated to the file's copy, the file winning, and a cancelled one is
+// deleted. An event with no such match that has the title, start, end and
+// all-day flag of an event without a UID is that event, so a file
+// imported before UIDs were kept does not duplicate; it takes the UID. A rule
+// the presets cannot express (yearly, an interval, more than the start's own
+// weekday or day of the month), a cancelled event with no match and one that
+// breaks an event rule are skipped. A modified occurrence (RECURRENCE-ID) is
+// stored as a one-off and skipped by its series. A body with no VCALENDAR is
+// ErrInvalidICal.
 func ImportICal(ctx context.Context, params ImportICalParams) (ImportICalResult, error) {
 	if params.Database == nil || params.Database.Db == nil {
 		return ImportICalResult{}, errors.New("calendar import needs a database")
@@ -713,6 +739,7 @@ func fromRow(row db.CalendarEvent, ownerName string) (Event, error) {
 		}
 		until = &t
 	}
+	uid, recurrenceID := splitExternalUID(row.ExternalUid)
 	var reminder *int
 	if row.ReminderMinutes.Valid {
 		m := int(row.ReminderMinutes.Int64)
@@ -723,24 +750,26 @@ func fromRow(row db.CalendarEvent, ownerName string) (Event, error) {
 		return Event{}, fmt.Errorf("event %d: %w", row.ID, err)
 	}
 	return Event{
-		ID:              row.ID,
-		CalendarID:      row.CalendarID,
-		Title:           row.Title,
-		Notes:           row.Notes,
-		Location:        row.Location,
-		Start:           start,
-		End:             end,
-		AllDay:          row.AllDay == 1,
-		TimeZone:        row.TimeZone,
-		Repeat:          Repeat(row.Repeat),
-		RepeatUntil:     until,
-		ReminderMinutes: reminder,
-		ColorIndex:      int(row.ColorIndex),
-		OwnerID:         row.CreatedBy.Int64,
-		OwnerName:       ownerName,
-		CreatedAt:       row.CreatedAt,
-		UpdatedAt:       row.UpdatedAt,
-		ExcludedStarts:  excluded,
+		ID:               row.ID,
+		CalendarID:       row.CalendarID,
+		Title:            row.Title,
+		Notes:            row.Notes,
+		Location:         row.Location,
+		Start:            start,
+		End:              end,
+		AllDay:           row.AllDay == 1,
+		TimeZone:         row.TimeZone,
+		Repeat:           Repeat(row.Repeat),
+		RepeatUntil:      until,
+		ReminderMinutes:  reminder,
+		ColorIndex:       int(row.ColorIndex),
+		OwnerID:          row.CreatedBy.Int64,
+		OwnerName:        ownerName,
+		CreatedAt:        row.CreatedAt,
+		UpdatedAt:        row.UpdatedAt,
+		ExcludedStarts:   excluded,
+		ICalUID:          uid,
+		ICalRecurrenceID: recurrenceID,
 	}, nil
 }
 
