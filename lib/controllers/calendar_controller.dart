@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show Locale;
 import 'package:material_ui/material_ui.dart' show GlobalMaterialLocalizations;
+import 'package:quark/controllers/calendar_alerts_controller.dart';
 import 'package:quark/controllers/followed_calendars_controller.dart';
 import 'package:quark/controllers/new_event_reminders_controller.dart';
 import 'package:quark/models/calendar_event.dart';
@@ -126,6 +127,7 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
     this.canListPersonColors = _isSignedIn,
     this.currentUsername = _username,
     this.clock = DateTime.now,
+    this.syncAlerts = _syncAlerts,
     FollowedCalendarsController? followed,
     NewEventRemindersController? newEventReminders,
   }) : followed = followed ?? FollowedCalendarsController(),
@@ -177,9 +179,15 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
   final String? Function() currentUsername;
   final DateTime Function() clock;
 
+  /// Brings the phone's own alerts in step with the calendar (#4845), each
+  /// time it loads or refreshes.
+  final Future<void> Function() syncAlerts;
+
   static bool _isAdmin() => AppSettings.instance.isAdmin.value;
   static bool _isSignedIn() => AppSettings.instance.sessionToken != null;
   static String? _username() => AppSettings.instance.username;
+
+  static Future<void> _syncAlerts() => CalendarAlertsController.instance.sync();
 
   int _firstWeekday = CalendarDates.defaultFirstWeekday;
 
@@ -522,7 +530,8 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
     }
   }
 
-  /// Loads the view's span and the reminder bar's days again.
+  /// Loads the view's span and the reminder bar's days again, and brings the
+  /// phone's alerts in step.
   Future<void> refresh() async {
     _now = clock();
     await Future.wait([
@@ -532,6 +541,7 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
       _loadPersonColors(),
       followed.load(),
       newEventReminders.load(),
+      syncAlerts(),
     ]);
   }
 

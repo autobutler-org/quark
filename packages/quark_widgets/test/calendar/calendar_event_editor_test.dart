@@ -55,11 +55,34 @@ void main() {
     expect(find.text('4:00 PM'), findsOneWidget);
     expect(find.text('5:00 PM'), findsOneWidget);
     expect(
-      find.text('Shows in Upcoming. Phone alerts coming later.'),
+      find.text(
+        'Shows in Upcoming, and as an alert on phones with the Quark app.',
+      ),
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
   });
+
+  // #4845: the line under the reminder says whether this phone alerts.
+  for (final alerts in CalendarPhoneAlerts.values) {
+    testWidgets('notes the reminder for ${alerts.name}', (tester) async {
+      await pumpAt(
+        tester,
+        CalendarEventEditor(
+          draft: _draft,
+          phoneAlerts: alerts,
+          onChanged: (_) {},
+          onCancel: () {},
+        ),
+      );
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('event_remind_note')))
+            .data,
+        alerts.note,
+      );
+    });
+  }
 
   // #2889: the title field is named "Title" whether or not it holds one. Its
   // hint goes quiet once there is a title, which left an edit's field with

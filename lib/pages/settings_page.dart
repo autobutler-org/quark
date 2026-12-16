@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
+import 'package:quark/controllers/calendar_alerts_controller.dart';
 import 'package:quark/controllers/change_password_controller.dart';
 import 'package:quark/controllers/morning_summary_controller.dart';
 import 'package:quark/controllers/new_recovery_phrase_controller.dart';
@@ -27,6 +28,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark/widgets/notifications/notification_preferences_card.dart';
 import 'package:quark/widgets/settings/calendar_color_setting.dart';
+import 'package:quark/widgets/settings/calendar_alerts_setting_section.dart';
 import 'package:quark/widgets/settings/change_password/change_password_dialog.dart';
 import 'package:quark/widgets/settings/landing_app_setting.dart';
 import 'package:quark/widgets/settings/pinned_apps_setting.dart';
@@ -357,6 +359,14 @@ class _SettingsPageState extends State<SettingsPage> {
               // The calendar color belongs to the account (#4838).
               calendarColor: hasHost && settings.sessionToken != null
                   ? const CalendarColorSetting()
+                  : null,
+              // The phone's own calendar alerts belong to this device, and
+              // there is nothing to alert about signed out (#4845).
+              calendarAlerts:
+                  CalendarAlertsController.instance.isSupported &&
+                      hasHost &&
+                      settings.sessionToken != null
+                  ? const CalendarAlertsSettingSection()
                   : null,
               // Every signed-in account can configure feed notifications and quiet
               // hours; admin-only backup reminders stay hidden for non-admins (#3717).

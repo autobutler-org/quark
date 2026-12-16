@@ -2,12 +2,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../theme/quark_tokens.dart';
 import '../calendar_labels.dart';
+import '../calendar_phone_alerts.dart';
 import '../calendar_reminders.dart';
 import 'editor_picker_button.dart';
 import 'reminder_choice_chip.dart';
 
 /// The reminder choices as a row of chips, with a line beneath saying where a
-/// reminder shows up.
+/// reminder shows up: [phoneAlerts]' note, so a phone with alerts on says it
+/// will alert, and one with them off says how to turn them on (#4845).
 ///
 /// A timed event offers None, At start, 15 min, 1 hour, 1 day and 1 week.
 /// An all-day event counts back from its midnight, so it offers the day itself
@@ -20,7 +22,8 @@ import 'reminder_choice_chip.dart';
 ///
 /// Key prefixes: `event_remind_off`, `event_remind_<minutes>` on each
 /// choice, for example `event_remind_15` and `event_remind_900`, and
-/// `event_remind_time` on an all-day reminder's time button.
+/// `event_remind_time` on an all-day reminder's time button, and
+/// `event_remind_note` on the line beneath.
 class ReminderPicker extends StatelessWidget {
   /// Creates the picker showing [value].
   const ReminderPicker({
@@ -28,6 +31,7 @@ class ReminderPicker extends StatelessWidget {
     required this.allDay,
     required this.onChanged,
     this.onPickTime,
+    this.phoneAlerts = CalendarPhoneAlerts.elsewhere,
     super.key,
   });
 
@@ -43,6 +47,10 @@ class ReminderPicker extends StatelessWidget {
   /// Opens a picker for the time of day an all-day reminder falls at. The
   /// time button shows only for an all-day event with a reminder set.
   final VoidCallback? onPickTime;
+
+  /// Whether this device alerts when a reminder is due, which picks the line
+  /// under the choices.
+  final CalendarPhoneAlerts phoneAlerts;
 
   /// The minutes a timed event offers.
   static const List<int> timedChoices = [0, 15, 60, 1440, 10080];
@@ -115,7 +123,8 @@ class ReminderPicker extends StatelessWidget {
             onPressed: onPickTime,
           ),
         Text(
-          'Shows in Upcoming. Phone alerts coming later.',
+          phoneAlerts.note,
+          key: const ValueKey('event_remind_note'),
           style: TextStyle(fontSize: 12, color: tokens.secondaryForeground),
         ),
       ],

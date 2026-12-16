@@ -9,6 +9,7 @@ import 'calendar_event_editor/editor_field_row.dart';
 import 'calendar_event_editor/editor_picker_button.dart';
 import 'calendar_event_editor/event_color_picker.dart';
 import 'calendar_event_editor/reminder_picker.dart';
+import 'calendar_phone_alerts.dart';
 import 'calendar_event_editor/repeat_end_picker.dart';
 import 'calendar_event_editor/repeat_preset_picker.dart';
 import 'calendar_dates.dart';
@@ -30,14 +31,16 @@ import 'calendar_reminders.dart';
 /// desktop dialog, above them in a phone's bottom sheet or wherever large
 /// text leaves no room beside them. A long title wraps to two lines. It is only the form,
 /// so the caller shows it in whichever of the two fits. Its body scrolls, so
-/// give it a bounded height.
+/// give it a bounded height. The line under the reminder choices says
+/// whether this device alerts, from [phoneAlerts].
 ///
 /// Key prefixes: `event_title`, `event_all_day`, `event_start_date`,
 /// `event_start_time`, `event_end_date`, `event_end_time`,
 /// `event_repeat_<preset>`, `event_repeat_ends_never`, `event_repeat_ends_on`,
 /// `event_repeat_until`, `event_remind_<minutes|off>`, `event_remind_time`,
-/// `event_color_<index>`, `event_color_auto`, `event_location`, `event_notes`, `event_save`,
-/// `event_cancel`, `event_delete` and `event_close`.
+/// `event_remind_note`, `event_color_<index>`, `event_color_auto`,
+/// `event_location`, `event_notes`, `event_save`, `event_cancel`,
+/// `event_delete` and `event_close`.
 ///
 /// ```dart
 /// CalendarEventEditor(
@@ -63,6 +66,7 @@ class CalendarEventEditor extends StatefulWidget {
     this.repeatError,
     this.saveError,
     this.photos,
+    this.phoneAlerts = CalendarPhoneAlerts.elsewhere,
     super.key,
   });
 
@@ -105,6 +109,10 @@ class CalendarEventEditor extends StatefulWidget {
   /// Shown under the title, or nothing when null: the photos taken during a
   /// saved event, which the caller loads after the form opens.
   final Widget? photos;
+
+  /// Whether this device alerts when a reminder is due (#4845), which picks
+  /// the line under the reminder choices.
+  final CalendarPhoneAlerts phoneAlerts;
 
   /// At this width and above, at the regular text size, the labels sit
   /// beside their fields. It grows with the text size.
@@ -439,6 +447,7 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
                       child: ReminderPicker(
                         value: draft.reminderMinutes,
                         allDay: draft.allDay,
+                        phoneAlerts: widget.phoneAlerts,
                         onPickTime: draft.reminderMinutes == null
                             ? null
                             : () => _pickReminderTime(draft.reminderMinutes!),

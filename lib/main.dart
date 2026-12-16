@@ -10,6 +10,7 @@ import 'package:flutter_localizations/flutter_localizations.dart'
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/calendar_alerts_controller.dart';
 import 'package:quark/controllers/chat_channel_keys_controller.dart';
 import 'package:quark/controllers/chat_keys_controller.dart';
 import 'package:quark/controllers/connection_controller.dart';
@@ -132,6 +133,10 @@ Future<void> _startServices() async {
   // Plans the phone's morning summary of the calendar (#4852). Does nothing
   // off iOS and Android, or with the summary off.
   MorningSummaryController.instance.start();
+  // The phone's own alerts for calendar reminders (#4845), kept in step
+  // with the calendar. Does nothing off iOS and Android. Not awaited: the
+  // first sync loads events.
+  unawaited(CalendarAlertsController.instance.start());
   // Not awaited: a cached chat identity is not worth holding the first frame.
   ChatKeysController.instance.start();
   // Shares channel keys with members who are waiting for them (#2417).

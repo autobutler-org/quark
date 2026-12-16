@@ -20,6 +20,9 @@ lib/widgets/
                                 opens Settings and writes its sentence with
                                 Errors
   calendar/
+    ask_for_calendar_alerts.dart
+                                asks whether this phone should alert for
+                                reminders, then lets the phone ask (#4845)
     calendar_bar_bottom.dart    the Calendar page's second bar row: period,
                                 Today, and the view switch folding to a menu
     calendar_body.dart          picks the view to show, with the reminder bar,
@@ -366,6 +369,10 @@ lib/widgets/
                                 PhotoLocationController and words failures
                                 with Errors
   settings/
+    calendar_alerts_setting_section.dart
+                                CalendarAlertsSetting fed from
+                                CalendarAlertsController, which talks to the
+                                phone (#4845)
     calendar_color_setting.dart hosts CalendarPersonColors around
                                 CalendarColorsController (#4838): the
                                 account's calendar color, and everyone's for

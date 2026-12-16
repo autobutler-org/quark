@@ -6462,6 +6462,23 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'CalendarAlertsSetting',
+    group: 'Settings',
+    build: (context, log) => Column(
+      children: [
+        CalendarAlertsSetting(
+          enabled: true,
+          onChanged: (on) => log('CalendarAlertsSetting.onChanged($on)'),
+        ),
+        CalendarAlertsSetting(
+          enabled: true,
+          blocked: true,
+          onChanged: (on) => log('CalendarAlertsSetting.onChanged($on)'),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'FeatureFlagTile',
     group: 'Settings',
     build: (context, log) => Column(
