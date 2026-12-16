@@ -3,12 +3,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/calendar_controller.dart';
 import 'package:quark/controllers/calendar_link_controller.dart';
 import 'package:quark/controllers/followed_calendars_controller.dart';
+import 'package:quark/models/ical_import_result.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
-import 'package:quark/utils/ical_import_summary.dart';
 import 'package:quark/utils/quark_widget.dart';
+import 'package:quark/widgets/calendar/calendar_import_summary.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// Connects the calendar to other calendar apps (#1151): the calendar link
@@ -23,13 +24,14 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// App-side because it reads [calendar], the clipboard, the file picker and
 /// the platform's save dialog. Making a new link and turning it off each ask
-/// first. A successful import closes the dialog and says how many events came
-/// in.
+/// first. A successful import stays open on a [CalendarImportSummary] of what
+/// came in and what was left out, with **Done** (#4880).
 ///
 /// Keys: [CalendarLinkPanel]'s, `calendar_link_new_dialog_confirm`,
 /// `calendar_link_turn_off_dialog_confirm`, `calendar_download_ics`,
 /// `calendar_import_ics`, `calendar_sync_close`, the `FollowedCalendarList`
-/// and `CalendarFollowForm` keys, and `stop_following` on the confirmation.
+/// and `CalendarFollowForm` keys, `stop_following` on the confirmation, and,
+/// after an import, `calendar_import_done`.
 class CalendarSyncDialog extends StatefulWidget {
   /// Creates the dialog over [calendar].
   const CalendarSyncDialog({required this.calendar, super.key});
@@ -46,6 +48,7 @@ class _CalendarSyncDialogState extends State<CalendarSyncDialog> {
     widget.calendar,
   )..load();
   bool _importing = false;
+  ICalImportResult? _imported;
   bool _downloading = false;
 
   @override
@@ -234,9 +237,7 @@ class _CalendarSyncDialogState extends State<CalendarSyncDialog> {
     setState(() => _importing = true);
     try {
       final result = await widget.calendar.importICal(await file.readAsBytes());
-      if (!mounted) return;
-      showMessage(context, icalImportSummary(result));
-      Navigator.of(context).pop();
+      if (mounted) setState(() => _imported = result);
     } catch (e) {
       if (mounted) {
         showMessage(context, Errors.message(e, 'import the calendar'));
@@ -250,128 +251,137 @@ class _CalendarSyncDialogState extends State<CalendarSyncDialog> {
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     final heading = Theme.of(context).textTheme.titleSmall;
+    final imported = _imported;
     return AlertDialog(
       scrollable: true,
-      title: const Text('Sync with other calendar apps'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text('Subscribe', style: heading),
-          SizedBox(height: tokens.spacingSm),
-          const Text(
-            'Paste your calendar link into Apple Calendar (File › New '
-            'Calendar Subscription) or Thunderbird on a device that can reach '
-            'your Quark. Google Calendar (Other calendars › From URL) fetches '
-            'it from Google\'s servers, so it needs remote access turned on. '
-            'Anyone with the link can see your calendar, so share it with no '
-            'one.',
-          ),
-          SizedBox(height: tokens.spacingSm),
-          ListenableBuilder(
-            listenable: _link,
-            builder: (context, _) {
-              final error = _link.error;
-              final link = _link.link;
-              return CalendarLinkPanel(
-                isLoading: _link.isLoading,
-                error: error == null
-                    ? null
-                    : Errors.message(error, 'load the calendar link'),
-                enabled: link?.enabled ?? false,
-                url: link?.url,
-                lastRead: _link.lastRead,
-                changed: _link.changed,
-                busy: _link.busy,
-                copyUnavailableReason: clipboardUnavailableReason,
-                onGetLink: _getLink,
-                onMakeNewLink: _makeNewLink,
-                onTurnOff: _turnOff,
-                onCopy: (text) => copyToClipboard(context, text),
-              );
-            },
-          ),
-          SizedBox(height: tokens.spacingLg),
-          Text('Download', style: heading),
-          SizedBox(height: tokens.spacingSm),
-          const Text(
-            'Or save the calendar once as an .ics file and import it '
-            'anywhere, Google Calendar included. It will not pick up later '
-            'changes.',
-          ),
-          SizedBox(height: tokens.spacingSm),
-          OutlinedButton(
-            key: const ValueKey('calendar_download_ics'),
-            onPressed: _downloading ? null : _download,
-            child: _downloading
-                ? const QuarkLoader(size: 20)
-                : const Text('Download .ics file'),
-          ),
-          SizedBox(height: tokens.spacingLg),
-          Text('Import', style: heading),
-          SizedBox(height: tokens.spacingSm),
-          const Text(
-            'Add the events from an .ics file exported by another calendar '
-            'app. Events already on the calendar are left alone.',
-          ),
-          SizedBox(height: tokens.spacingSm),
-          FilledButton(
-            key: const ValueKey('calendar_import_ics'),
-            onPressed: _importing ? null : _import,
-            child: _importing
-                ? const QuarkLoader(size: 20)
-                : const Text('Import .ics file'),
-          ),
-          ListenableBuilder(
-            listenable: _followed,
-            builder: (context, _) => !_followed.isAvailable
-                ? const SizedBox.shrink()
-                : Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      SizedBox(height: tokens.spacingLg),
-                      Text('Calendars you follow', style: heading),
-                      SizedBox(height: tokens.spacingSm),
-                      FollowedCalendarList(
-                        calendars: _followed.items,
-                        now: widget.calendar.now,
-                        isLoading: _followed.isLoading,
-                        error: _followed.error == null
-                            ? null
-                            : Errors.message(
-                                _followed.error,
-                                'load the calendars you follow',
-                              ),
-                        onVisibleChanged: _setVisible,
-                        onRename: _rename,
-                        onChangeColor: _recolor,
-                        onStopFollowing: _stopFollowing,
-                      ),
-                      SizedBox(height: tokens.spacingLg),
-                      Text('Follow a calendar', style: heading),
-                      SizedBox(height: tokens.spacingSm),
-                      CalendarFollowForm(
-                        key: ValueKey('calendar_follow_form_$_followForm'),
-                        isSubmitting: _followed.isFollowing,
-                        error: _followed.followError == null
-                            ? null
-                            : Errors.message(
-                                _followed.followError,
-                                'follow the calendar',
-                              ),
-                        onSubmit: _follow,
-                      ),
-                    ],
-                  ),
-          ),
-        ],
+      title: Text(
+        imported == null ? 'Sync with other calendar apps' : 'Import finished',
       ),
+      content: imported != null
+          ? CalendarImportSummary(result: imported)
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Subscribe', style: heading),
+                SizedBox(height: tokens.spacingSm),
+                const Text(
+                  'Paste your calendar link into Apple Calendar (File › New '
+                  'Calendar Subscription) or Thunderbird on a device that can reach '
+                  'your Quark. Google Calendar (Other calendars › From URL) fetches '
+                  'it from Google\'s servers, so it needs remote access turned on. '
+                  'Anyone with the link can see your calendar, so share it with no '
+                  'one.',
+                ),
+                SizedBox(height: tokens.spacingSm),
+                ListenableBuilder(
+                  listenable: _link,
+                  builder: (context, _) {
+                    final error = _link.error;
+                    final link = _link.link;
+                    return CalendarLinkPanel(
+                      isLoading: _link.isLoading,
+                      error: error == null
+                          ? null
+                          : Errors.message(error, 'load the calendar link'),
+                      enabled: link?.enabled ?? false,
+                      url: link?.url,
+                      lastRead: _link.lastRead,
+                      changed: _link.changed,
+                      busy: _link.busy,
+                      copyUnavailableReason: clipboardUnavailableReason,
+                      onGetLink: _getLink,
+                      onMakeNewLink: _makeNewLink,
+                      onTurnOff: _turnOff,
+                      onCopy: (text) => copyToClipboard(context, text),
+                    );
+                  },
+                ),
+                SizedBox(height: tokens.spacingLg),
+                Text('Download', style: heading),
+                SizedBox(height: tokens.spacingSm),
+                const Text(
+                  'Or save the calendar once as an .ics file and import it '
+                  'anywhere, Google Calendar included. It will not pick up later '
+                  'changes.',
+                ),
+                SizedBox(height: tokens.spacingSm),
+                OutlinedButton(
+                  key: const ValueKey('calendar_download_ics'),
+                  onPressed: _downloading ? null : _download,
+                  child: _downloading
+                      ? const QuarkLoader(size: 20)
+                      : const Text('Download .ics file'),
+                ),
+                SizedBox(height: tokens.spacingLg),
+                Text('Import', style: heading),
+                SizedBox(height: tokens.spacingSm),
+                const Text(
+                  'Add the events from an .ics file exported by another calendar '
+                  'app. Events already on the calendar are left alone.',
+                ),
+                SizedBox(height: tokens.spacingSm),
+                FilledButton(
+                  key: const ValueKey('calendar_import_ics'),
+                  onPressed: _importing ? null : _import,
+                  child: _importing
+                      ? const QuarkLoader(size: 20)
+                      : const Text('Import .ics file'),
+                ),
+                ListenableBuilder(
+                  listenable: _followed,
+                  builder: (context, _) => !_followed.isAvailable
+                      ? const SizedBox.shrink()
+                      : Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            SizedBox(height: tokens.spacingLg),
+                            Text('Calendars you follow', style: heading),
+                            SizedBox(height: tokens.spacingSm),
+                            FollowedCalendarList(
+                              calendars: _followed.items,
+                              now: widget.calendar.now,
+                              isLoading: _followed.isLoading,
+                              error: _followed.error == null
+                                  ? null
+                                  : Errors.message(
+                                      _followed.error,
+                                      'load the calendars you follow',
+                                    ),
+                              onVisibleChanged: _setVisible,
+                              onRename: _rename,
+                              onChangeColor: _recolor,
+                              onStopFollowing: _stopFollowing,
+                            ),
+                            SizedBox(height: tokens.spacingLg),
+                            Text('Follow a calendar', style: heading),
+                            SizedBox(height: tokens.spacingSm),
+                            CalendarFollowForm(
+                              key: ValueKey(
+                                'calendar_follow_form_$_followForm',
+                              ),
+                              isSubmitting: _followed.isFollowing,
+                              error: _followed.followError == null
+                                  ? null
+                                  : Errors.message(
+                                      _followed.followError,
+                                      'follow the calendar',
+                                    ),
+                              onSubmit: _follow,
+                            ),
+                          ],
+                        ),
+                ),
+              ],
+            ),
       actions: [
         TextButton(
-          key: const ValueKey('calendar_sync_close'),
+          key: ValueKey(
+            imported == null ? 'calendar_sync_close' : 'calendar_import_done',
+          ),
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Close'),
+          child: Text(imported == null ? 'Close' : 'Done'),
         ),
       ],
     );

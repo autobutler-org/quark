@@ -158,7 +158,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /calendar/ical": {
 		Summary:         "Import an iCalendar file",
-		Description:     "Adds the events of an .ics file, sent as the raw body in any content type, to the household calendar, owned by the caller (#1151), and tells every open client the calendar changed. Daily, weekly and monthly rules become the matching repeat, with COUNT or UNTIL as the last date and EXDATEs as skipped occurrences; a modified occurrence becomes a one-off its series skips. Each event keeps its UID (#4878): an event whose UID, and RECURRENCE-ID for a changed occurrence, is already on the calendar is updated to the file's copy and counted as updated, or as unchanged when it already matches, and one the file marks cancelled is deleted and counted as removed. With no UID match, an event whose title, start, end and all-day flag match an event without a UID is that event, so importing a file twice adds nothing. Yearly rules, intervals, extra BYDAY or BYMONTHDAY values, cancelled events with no match, and events that break a calendar rule are skipped and counted. Reminders are not imported, an imported event names nobody, so it counts as the caller's (#4833), and a second import keeps an event's reminder and color. The body may be at most 8 MiB.",
+		Description:     "Adds the events of an .ics file, sent as the raw body in any content type, to the household calendar, owned by the caller (#1151), and tells every open client the calendar changed. Daily, weekly and monthly rules become the matching repeat, with COUNT or UNTIL as the last date and EXDATEs as skipped occurrences; a modified occurrence becomes a one-off its series skips. Each event keeps its UID (#4878): an event whose UID, and RECURRENCE-ID for a changed occurrence, is already on the calendar is updated to the file's copy and counted as updated, or as unchanged when it already matches, and one the file marks cancelled is deleted and counted as removed. With no UID match, an event whose title, start, end and all-day flag match an event without a UID is that event, so importing a file twice adds nothing. Skipped events are counted by reason in skippedBy (#4880): repeat for yearly rules, intervals and extra BYDAY or BYMONTHDAY values; cancelled for an event the file cancels that is not on the calendar; unreadable for one with no start or title, an end before its start, or anything else a calendar rule refuses. leftOut names up to 20 repeat and 20 unreadable events, with their titles and starts, and nothing else of a skipped event is kept. An added event's first DISPLAY alarm whose TRIGGER is a duration from the start becomes its reminder when a reminder can be that far out (a week before, or for an all-day event up to the end of its day); other alarms are ignored. An imported event names nobody, so it counts as the caller's (#4833), and a second import keeps an event's reminder and color. The body may be at most 8 MiB.",
 		Tags:            []string{"calendar"},
 		Request:         "",
 		RequestRequired: true,
@@ -355,13 +355,52 @@ type PeopleJSON struct {
 
 // ImportICalJSON counts what an iCalendar import did: events added, updated
 // to the file's copy, already there as the file has them, deleted as the file
-// cancels them, and skipped because the calendar cannot hold them.
+// cancels them, and skipped because the calendar cannot hold them. skipped is
+// the total; skippedBy splits it by reason, and leftOut names up to 20 of
+// each reason worth a person's look (#4880).
 type ImportICalJSON struct {
-	Imported  int `json:"imported"`
-	Updated   int `json:"updated"`
-	Unchanged int `json:"unchanged"`
-	Removed   int `json:"removed"`
-	Skipped   int `json:"skipped"`
+	Imported  int             `json:"imported"`
+	Updated   int             `json:"updated"`
+	Unchanged int             `json:"unchanged"`
+	Removed   int             `json:"removed"`
+	Skipped   int             `json:"skipped"`
+	SkippedBy ICalSkippedJSON `json:"skippedBy"`
+	LeftOut   []LeftOutJSON   `json:"leftOut"`
+}
+
+// ICalSkippedJSON counts an import's skipped events by reason: a repeat the
+// calendar cannot express, cancelled in the file with nothing to remove, or
+// not readable as an event.
+type ICalSkippedJSON struct {
+	Repeat     int `json:"repeat"`
+	Cancelled  int `json:"cancelled"`
+	Unreadable int `json:"unreadable"`
+}
+
+// LeftOutJSON is one skipped event an import names. reason is repeat or
+// unreadable; start is RFC 3339, midnight UTC on the date for an all-day
+// event, and absent when the file has none that can be read.
+type LeftOutJSON struct {
+	Reason string  `json:"reason"`
+	Title  string  `json:"title"`
+	Start  *string `json:"start,omitempty"`
+	AllDay bool    `json:"allDay"`
+}
+
+// importICalJSON is result as the API answers it.
+func importICalJSON(result ImportICalResult) ImportICalJSON {
+	leftOut := make([]LeftOutJSON, len(result.LeftOut))
+	for i, e := range result.LeftOut {
+		leftOut[i] = LeftOutJSON{Reason: string(e.Reason), Title: e.Title, AllDay: e.AllDay}
+		if e.Start != nil {
+			start := e.Start.Format(time.RFC3339)
+			leftOut[i].Start = &start
+		}
+	}
+	return ImportICalJSON{
+		Imported: result.Imported, Updated: result.Updated, Unchanged: result.Unchanged, Removed: result.Removed,
+		Skipped: result.Skipped.Total(), SkippedBy: ICalSkippedJSON(result.Skipped), LeftOut: leftOut,
+	}
 }
 
 type router struct {

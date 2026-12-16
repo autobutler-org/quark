@@ -32,16 +32,28 @@ type icalProperty struct {
 	value  string
 }
 
-// icalEvent is one VEVENT read as an event. ok is false for one skipped;
-// cancelled says the file marks it STATUS:CANCELLED.
+// icalEvent is one VEVENT read as an event. skip is why the calendar cannot
+// hold it, empty when it can; a skipped event's input still carries the
+// title and, when one was read, the start, for the import to report.
 type icalEvent struct {
 	uid          string
 	recurrenceID *time.Time
 	sequence     int
 	input        EventInput
-	ok           bool
-	cancelled    bool
+	skip         SkipReason
 }
+
+// rawEvent is one VEVENT's properties, and when its first display alarm
+// timed from the event's start rings, from that start: negative is before.
+// alarm is nil with no such alarm.
+type rawEvent struct {
+	props map[string][]icalProperty
+	alarm *time.Duration
+}
+
+// maxICalDepth is the deepest component nesting read. Quark reads nothing
+// below a VEVENT's VALARM, so a deeper BEGIN only tracks its END.
+const maxICalDepth = 8
 
 // icalText escapes a TEXT value (RFC 5545 §3.3.11).
 var icalText = strings.NewReplacer(`\`, `\\`, ";", `\;`, ",", `\,`, "\r\n", `\n`, "\n", `\n`)
@@ -201,9 +213,9 @@ type icalCalendar struct {
 	refresh time.Duration
 }
 
-// parseICal reads the VEVENTs of the iCalendar on r. Components nested in a
-// VEVENT, a VALARM say, and everything outside one but X-WR-TIMEZONE are
-// ignored.
+// parseICal reads the VEVENTs of the iCalendar on r. Of a VEVENT's nested
+// components only a VALARM's ACTION and TRIGGER are read, and of everything
+// outside a VEVENT only X-WR-TIMEZONE.
 func parseICal(r io.Reader) ([]icalEvent, error) {
 	parsed, err := parseICalCalendar(r)
 	return parsed.events, err
@@ -212,32 +224,58 @@ func parseICal(r io.Reader) ([]icalEvent, error) {
 // parseICalCalendar is parseICal plus the calendar's name and refresh
 // interval. It reads r line by line as it arrives.
 func parseICalCalendar(r io.Reader) (icalCalendar, error) {
+	// stack holds the open components up to maxICalDepth; depth counts them
+	// all.
 	var stack []string
-	var raws []map[string][]icalProperty
+	depth := 0
+	var raws []rawEvent
 	var parsed icalCalendar
 	calendarZone := ""
 	seen := false
+	// The open VALARM's first ACTION and TRIGGER.
+	var action string
+	var trigger *icalProperty
+	inAlarm := func() bool { return depth == 3 && stack[1] == "VEVENT" && stack[2] == "VALARM" }
 	handle := func(line string) {
 		name, prop, ok := parseContentLine(line)
 		switch {
 		case !ok:
 		case name == "BEGIN":
 			component := strings.ToUpper(prop.value)
-			stack = append(stack, component)
+			if depth++; depth <= maxICalDepth {
+				stack = append(stack, component)
+			}
 			seen = seen || component == "VCALENDAR"
-			if component == "VEVENT" && len(stack) == 2 {
-				raws = append(raws, map[string][]icalProperty{})
+			if component == "VEVENT" && depth == 2 {
+				raws = append(raws, rawEvent{props: map[string][]icalProperty{}})
+			}
+			if component == "VALARM" {
+				action, trigger = "", nil
 			}
 		case name == "END":
-			stack = stack[:max(len(stack)-1, 0)]
-		case len(stack) == 2 && stack[1] == "VEVENT":
-			raws[len(raws)-1][name] = append(raws[len(raws)-1][name], prop)
-		case len(stack) == 1 && name == "X-WR-TIMEZONE":
+			// A VEVENT holds the alarm, so raws has its event.
+			if inAlarm() && raws[len(raws)-1].alarm == nil && trigger != nil &&
+				strings.EqualFold(strings.TrimSpace(action), "DISPLAY") {
+				if offset, ok := triggerOffset(*trigger); ok {
+					raws[len(raws)-1].alarm = &offset
+				}
+			}
+			if depth > 0 && depth <= maxICalDepth {
+				stack = stack[:depth-1]
+			}
+			depth = max(depth-1, 0)
+		case depth == 2 && stack[1] == "VEVENT":
+			raws[len(raws)-1].props[name] = append(raws[len(raws)-1].props[name], prop)
+		case inAlarm() && name == "ACTION" && action == "":
+			action = prop.value
+		case inAlarm() && name == "TRIGGER" && trigger == nil:
+			trigger = &prop
+		case depth == 1 && name == "X-WR-TIMEZONE":
 			calendarZone = prop.value
-		case len(stack) == 1 && name == "X-WR-CALNAME":
+		case depth == 1 && name == "X-WR-CALNAME":
 			parsed.name = icalUntext.Replace(prop.value)
-		case len(stack) == 1 && (name == "REFRESH-INTERVAL" || name == "X-PUBLISHED-TTL"):
-			if d, ok := parseICalDuration(prop.value); ok {
+		case depth == 1 && (name == "REFRESH-INTERVAL" || name == "X-PUBLISHED-TTL"):
+			if d, ok := parseICalDuration(prop.value); ok && d > 0 {
 				parsed.refresh = d
 			}
 		}
@@ -355,9 +393,10 @@ func parseContentLine(line string) (string, icalProperty, bool) {
 	return "", icalProperty{}, false
 }
 
-// toICalEvent reads one VEVENT's properties. calendarZone is X-WR-TIMEZONE,
-// or empty, and places a floating time.
-func toICalEvent(props map[string][]icalProperty, calendarZone string) icalEvent {
+// toICalEvent reads one VEVENT. calendarZone is X-WR-TIMEZONE, or empty, and
+// places a floating time.
+func toICalEvent(raw rawEvent, calendarZone string) icalEvent {
+	props := raw.props
 	first := func(name string) (icalProperty, bool) {
 		if p := props[name]; len(p) > 0 {
 			return p[0], true
@@ -370,7 +409,7 @@ func toICalEvent(props map[string][]icalProperty, calendarZone string) icalEvent
 	}
 	fallback := eventZone(calendarZone)
 	uid, _ := first("UID")
-	event := icalEvent{uid: uid.value}
+	event := icalEvent{uid: uid.value, input: EventInput{Title: text("SUMMARY", MaxTitleLength)}}
 	if p, ok := first("RECURRENCE-ID"); ok {
 		if t, _, err := parseICalTime(p, fallback); err == nil {
 			event.recurrenceID = &t
@@ -379,14 +418,17 @@ func toICalEvent(props map[string][]icalProperty, calendarZone string) icalEvent
 	if p, ok := first("SEQUENCE"); ok {
 		event.sequence, _ = strconv.Atoi(strings.TrimSpace(p.value))
 	}
-	status, _ := first("STATUS")
-	event.cancelled = strings.EqualFold(strings.TrimSpace(status.value), "CANCELLED")
 	dtstart, hasStart := first("DTSTART")
-	if !hasStart || event.cancelled {
+	start, allDay, err := parseICalTime(dtstart, fallback)
+	if hasStart && err == nil {
+		event.input.Start, event.input.AllDay = start, allDay
+	}
+	if status, _ := first("STATUS"); strings.EqualFold(strings.TrimSpace(status.value), "CANCELLED") {
+		event.skip = SkipCancelled
 		return event
 	}
-	start, allDay, err := parseICalTime(dtstart, fallback)
-	if err != nil {
+	if !hasStart || err != nil {
+		event.skip = SkipUnreadable
 		return event
 	}
 	zoneName := calendarZone
@@ -405,20 +447,21 @@ func toICalEvent(props map[string][]icalProperty, calendarZone string) icalEvent
 			end = t
 		}
 	} else if p, ok := first("DURATION"); ok {
-		if d, ok := parseICalDuration(p.value); ok {
+		if d, ok := parseICalDuration(p.value); ok && d > 0 {
 			end = start.Add(d)
 		}
 	}
 
 	input := EventInput{
-		Title:    text("SUMMARY", MaxTitleLength),
-		Notes:    text("DESCRIPTION", MaxNotesLength),
-		Location: text("LOCATION", MaxLocationLength),
-		Start:    start,
-		End:      end,
-		AllDay:   allDay,
-		TimeZone: zoneName,
-		Repeat:   RepeatNone,
+		Title:           event.input.Title,
+		Notes:           text("DESCRIPTION", MaxNotesLength),
+		Location:        text("LOCATION", MaxLocationLength),
+		Start:           start,
+		End:             end,
+		AllDay:          allDay,
+		TimeZone:        zoneName,
+		Repeat:          RepeatNone,
+		ReminderMinutes: reminderMinutes(raw.alarm, allDay),
 	}
 	if p, ok := first("RRULE"); ok && event.recurrenceID == nil {
 		zone := eventZone(zoneName)
@@ -426,8 +469,9 @@ func toICalEvent(props map[string][]icalProperty, calendarZone string) icalEvent
 		if allDay {
 			firstStart = time.Date(start.Year(), start.Month(), start.Day(), 0, 0, 0, 0, zone)
 		}
-		repeat, until, ok := parseRRule(p.value, firstStart)
-		if !ok {
+		repeat, until, skip := parseRRule(p.value, firstStart)
+		if skip != "" {
+			event.skip = skip
 			return event
 		}
 		input.Repeat, input.RepeatUntil = repeat, until
@@ -439,8 +483,40 @@ func toICalEvent(props map[string][]icalProperty, calendarZone string) icalEvent
 			}
 		}
 	}
-	event.input, event.ok = input, true
+	event.input = input
 	return event
+}
+
+// triggerOffset is when an alarm's TRIGGER rings from the event's start,
+// negative before it; false for one timed from the end or at a fixed time.
+func triggerOffset(trigger icalProperty) (time.Duration, bool) {
+	if strings.EqualFold(trigger.params["VALUE"], "DATE-TIME") || strings.EqualFold(trigger.params["RELATED"], "END") {
+		return 0, false
+	}
+	value := strings.TrimSpace(trigger.value)
+	d, ok := parseICalDuration(strings.TrimPrefix(value, "-"))
+	if strings.HasPrefix(value, "-") {
+		d = -d
+	}
+	return d, ok
+}
+
+// reminderMinutes is the reminder an alarm ringing offset from the start
+// sets, in minutes before the start, or nil for no alarm or one outside what
+// a reminder allows.
+func reminderMinutes(offset *time.Duration, allDay bool) *int {
+	if offset == nil {
+		return nil
+	}
+	minutes := int(-*offset / time.Minute)
+	lowest := 0
+	if allDay {
+		lowest = MinAllDayReminderMinutes
+	}
+	if minutes < lowest || minutes > MaxReminderMinutes {
+		return nil
+	}
+	return &minutes
 }
 
 // parseICalTime reads a DATE or DATE-TIME value. A date is its midnight UTC
@@ -464,20 +540,24 @@ func parseICalTime(p icalProperty, fallback *time.Location) (time.Time, bool, er
 	return t.UTC(), false, err
 }
 
-// parseICalDuration reads a positive DURATION: P[n]W, P[n]D and T[n]H[n]M[n]S.
+// parseICalDuration reads an unsigned or "+" duration: P[n]W, P[n]D and
+// T[n]H[n]M[n]S. Zero is a duration; a number past maxDurationField is not
+// read, so a hostile file cannot overflow the sum.
 func parseICalDuration(value string) (time.Duration, bool) {
 	rest, ok := strings.CutPrefix(strings.TrimPrefix(strings.ToUpper(value), "+"), "P")
 	if !ok || rest == "" {
 		return 0, false
 	}
 	var d time.Duration
-	n, digits, inTime := 0, false, false
+	n, digits, inTime, units := 0, false, false, 0
 	for i := 0; i < len(rest); i++ {
 		c := rest[i]
 		var unit time.Duration
 		switch {
 		case c >= '0' && c <= '9':
-			n, digits = n*10+int(c-'0'), true
+			if n, digits = n*10+int(c-'0'), true; n > maxDurationField {
+				return 0, false
+			}
 			continue
 		case c == 'T':
 			inTime = true
@@ -499,15 +579,21 @@ func parseICalDuration(value string) (time.Duration, bool) {
 			return 0, false
 		}
 		d += time.Duration(n) * unit
-		n, digits = 0, false
+		n, digits, units = 0, false, units+1
 	}
-	return d, !digits && d > 0
+	return d, !digits && units > 0
 }
+
+// maxDurationField is the largest number one field of a duration may hold:
+// a million seconds is eleven days, and a million weeks, the largest unit, is
+// well inside a time.Duration.
+const maxDurationField = 1_000_000
 
 // parseRRule maps an RRULE onto a preset, and its UNTIL or COUNT onto the
 // last date, for the series whose first occurrence starts at first, in the
-// event's zone. A rule the presets cannot express is false.
-func parseRRule(rule string, first time.Time) (Repeat, *time.Time, bool) {
+// event's zone. A rule the presets cannot express is SkipRepeat, and one
+// whose UNTIL or COUNT cannot be read SkipUnreadable.
+func parseRRule(rule string, first time.Time) (Repeat, *time.Time, SkipReason) {
 	parts := map[string]string{}
 	for _, part := range strings.Split(strings.ToUpper(rule), ";") {
 		key, value, _ := strings.Cut(part, "=")
@@ -515,7 +601,7 @@ func parseRRule(rule string, first time.Time) (Repeat, *time.Time, bool) {
 	}
 	repeat := map[string]Repeat{"DAILY": RepeatDaily, "WEEKLY": RepeatWeekly, "MONTHLY": RepeatMonthly}[parts["FREQ"]]
 	if repeat == "" {
-		return "", nil, false
+		return "", nil, SkipRepeat
 	}
 	weekday := strings.ToUpper(first.Weekday().String()[:2])
 	for key, value := range parts {
@@ -525,27 +611,27 @@ func parseRRule(rule string, first time.Time) (Repeat, *time.Time, bool) {
 		case key == "BYDAY" && repeat == RepeatWeekly && value == weekday:
 		case key == "BYMONTHDAY" && repeat == RepeatMonthly && value == strconv.Itoa(first.Day()):
 		default:
-			return "", nil, false
+			return "", nil, SkipRepeat
 		}
 	}
 	zone := first.Location()
 	if value, ok := parts["UNTIL"]; ok {
 		t, isDate, err := parseICalTime(icalProperty{value: value}, zone)
 		if err != nil {
-			return "", nil, false
+			return "", nil, SkipUnreadable
 		}
 		if !isDate {
 			t = calendarDate(t, zone)
 		}
-		return repeat, &t, true
+		return repeat, &t, ""
 	}
 	if value, ok := parts["COUNT"]; ok {
 		count, err := strconv.Atoi(value)
 		if err != nil || count < 1 {
-			return "", nil, false
+			return "", nil, SkipUnreadable
 		}
 		if count > maxICalCount {
-			return repeat, nil, true
+			return repeat, nil, ""
 		}
 		// COUNT counts occurrences that exist: a monthly series skips a
 		// month without its day.
@@ -553,12 +639,12 @@ func parseRRule(rule string, first time.Time) (Repeat, *time.Time, bool) {
 			if start, exists := occurrenceStart(repeat, first, k); exists {
 				if count--; count == 0 {
 					last := calendarDate(start, zone)
-					return repeat, &last, true
+					return repeat, &last, ""
 				}
 			}
 		}
 	}
-	return repeat, nil, true
+	return repeat, nil, ""
 }
 
 // truncateRunes cuts s to at most limit runes.
@@ -594,7 +680,8 @@ type legacyKey struct {
 // storeICalEvents stores the parsed events on the default calendar. An event
 // whose key is on the calendar is updated or, cancelled, deleted; one with no
 // key match that matches an event without a UID by legacyKey is that event;
-// the rest are added. The ones parseICal or validate refused are skipped. A
+// the rest are added. The ones parseICal or validate refused are skipped,
+// counted by reason, and nothing of them is stored. A
 // stored changed occurrence of a series in the file that the file does not
 // carry is deleted.
 func storeICalEvents(ctx context.Context, q db.Querier, events []icalEvent, createdBy int64) (ImportICalResult, error) {
@@ -641,7 +728,7 @@ func storeICalEvents(ctx context.Context, q db.Querier, events []icalEvent, crea
 		}
 		stored, found := byKey[key]
 		found = found && hasKey
-		if event.cancelled && found {
+		if event.skip == SkipCancelled && found {
 			if _, err := q.DeleteCalendarEvent(ctx, stored.id); err != nil {
 				return result, err
 			}
@@ -650,8 +737,11 @@ func storeICalEvents(ctx context.Context, q db.Querier, events []icalEvent, crea
 			continue
 		}
 		input, err := validate(event.input)
-		if !event.ok || err != nil {
-			result.Skipped++
+		if event.skip == "" && err != nil {
+			event.skip = SkipUnreadable
+		}
+		if event.skip != "" {
+			result.skip(event.skip, event.input)
 			continue
 		}
 		insert := createParams(calendar.ID, input)

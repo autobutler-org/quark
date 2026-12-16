@@ -9,6 +9,7 @@ import 'package:quark/models/calendar_event.dart';
 import 'package:quark/models/calendar_move.dart';
 import 'package:quark/models/calendar_view.dart';
 import 'package:quark/models/followed_calendar.dart';
+import 'package:quark/models/ical_import_result.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -214,13 +215,14 @@ void main() {
   });
 
   test('importing an .ics file reloads and returns the counts', () async {
+    const answer = ICalImportResult(imported: 2, updated: 1, unchanged: 4);
     final server = _Server([vet]);
     final sent = <Uint8List>[];
     final c = CalendarController(
       listEvents: server.list,
       importICalFile: (bytes) async {
         sent.add(bytes);
-        return (imported: 2, updated: 1, unchanged: 4, removed: 0, skipped: 1);
+        return answer;
       },
       canListPeople: () => false,
       clock: () => _now,
@@ -229,13 +231,7 @@ void main() {
     await c.refresh();
     final loads = server.ranges.length;
     final bytes = Uint8List.fromList([1, 2, 3]);
-    expect(await c.importICal(bytes), (
-      imported: 2,
-      updated: 1,
-      unchanged: 4,
-      removed: 0,
-      skipped: 1,
-    ));
+    expect(await c.importICal(bytes), same(answer));
     expect(sent, [bytes]);
     expect(server.ranges.length, greaterThan(loads));
   });

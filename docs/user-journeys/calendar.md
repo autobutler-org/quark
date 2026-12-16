@@ -375,8 +375,18 @@ JN-CA-019).
 **Expected result:**
 
 - The button shows a loader while the import runs.
-- The dialog closes and a message says what the import did, like "12 added, 3 updated, 40 already here",
-  adding how many were removed or skipped when any were.
+- The dialog stays open on a summary of what the import did, titled **Import finished**:
+  - the counts, like "12 added, 3 updated, 40 already here.", adding how many were removed when any were;
+  - one sentence for each reason events were left out, when any were: "9 repeat in a way Quark can't show
+    yet.", "2 were cancelled in the file.", "1 couldn't be read." (no start, no title, or ending before it
+    starts);
+  - under "Repeats Quark can't show yet" and "Couldn't be read", the title and date of up to 20 of each, so the
+    important ones can be added by hand, and "…and N more" past that;
+  - **Done**, which closes the dialog.
+- Nothing of a left-out event is kept on the Quark.
+- An imported event whose first on-screen alarm rings a set time from its start gets that as its reminder, if a
+  reminder can be that far out: up to a week before, or for an all-day event from a week before to the end of
+  its day. Other alarms are ignored.
 - The imported events show on the calendar at once.
 - Importing the same file again adds nothing and counts every event as already here.
 - Importing a newer export of the same calendar updates the events that changed in place, rather than adding
@@ -384,7 +394,8 @@ JN-CA-019).
 - Downloading the calendar writes each imported event under the id it came in with.
 - A file that is not an iCalendar, or one over 8 MiB, leaves the dialog open with a message saying so.
 
-**Notes:** Events whose repeat the calendar cannot represent are skipped (#1151). Each event is known by the
+**Notes:** Events whose repeat the calendar cannot represent are skipped (#1151); the summary says why each
+was left out, and the Quark sends the reasons as codes for the app to word (#4880). Each event is known by the
 id its file gives it, so a second import updates it, and the file's copy wins (#4878).
 
 ---

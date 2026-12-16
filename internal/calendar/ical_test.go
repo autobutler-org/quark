@@ -2,6 +2,7 @@ package calendar
 
 import (
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -26,8 +27,9 @@ func TestICalExport(t *testing.T) {
 func TestICalImport(t *testing.T) {
 	engine, events := newCalendarEngine(t)
 	w := do(engine, http.MethodPost, "/api/v0/calendar/ical", smallICal)
-	if got := decode[ImportICalJSON](t, w); w.Code != http.StatusOK || got != (ImportICalJSON{Imported: 1}) {
-		t.Fatalf("import = %d %s, want 200 with one imported", w.Code, w.Body.String())
+	if got := decode[ImportICalJSON](t, w); w.Code != http.StatusOK || got.Imported != 1 || got.Skipped != 0 ||
+		!strings.Contains(w.Body.String(), `"leftOut":[]`) {
+		t.Fatalf("import = %d %s, want 200 with one imported and an empty leftOut", w.Code, w.Body.String())
 	}
 	if !heard(events, 0) {
 		t.Error("import published no calendar change")
@@ -48,5 +50,27 @@ func TestICalImport(t *testing.T) {
 		if w := do(engine, http.MethodPost, "/api/v0/calendar/ical", tc.body); w.Code != tc.want {
 			t.Errorf("%s: import = %d %s, want %d", tc.name, w.Code, w.Body.String(), tc.want)
 		}
+	}
+}
+
+func TestICalImportSaysWhatItLeftOut(t *testing.T) {
+	engine, _ := newCalendarEngine(t)
+	body := "BEGIN:VCALENDAR\r\n" +
+		"BEGIN:VEVENT\r\nUID:b@example.com\r\nDTSTART;VALUE=DATE:20261015\r\nRRULE:FREQ=YEARLY\r\nSUMMARY:Birthday\r\nEND:VEVENT\r\n" +
+		"BEGIN:VEVENT\r\nUID:c@example.com\r\nSUMMARY:No start\r\nEND:VEVENT\r\n" +
+		"BEGIN:VEVENT\r\nUID:d@example.com\r\nDTSTART:20261017T150000Z\r\nSTATUS:CANCELLED\r\nSUMMARY:Off\r\nEND:VEVENT\r\n" +
+		"END:VCALENDAR\r\n"
+	w := do(engine, http.MethodPost, "/api/v0/calendar/ical", body)
+	got := decode[ImportICalJSON](t, w)
+	birthday := "2026-10-15T00:00:00Z"
+	want := ImportICalJSON{
+		Skipped: 3, SkippedBy: ICalSkippedJSON{Repeat: 1, Cancelled: 1, Unreadable: 1},
+		LeftOut: []LeftOutJSON{
+			{Reason: "repeat", Title: "Birthday", Start: &birthday, AllDay: true},
+			{Reason: "unreadable", Title: "No start"},
+		},
+	}
+	if w.Code != http.StatusOK || !reflect.DeepEqual(got, want) {
+		t.Errorf("import = %d %+v, want %+v", w.Code, got, want)
 	}
 }
