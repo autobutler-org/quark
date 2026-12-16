@@ -12070,8 +12070,8 @@ const List<ApiEndpoint> apiEndpoints = [
     path: '/api/v0/playback',
     inSwagger: true,
     tags: ['playback'],
-    summary: 'Get the caller\'s playback state for a video',
-    description: 'Returns the caller\'s own resume position and watched flag for the video, all zero with no updatedAt when nothing is stored. Needs read access on the video.',
+    summary: 'Get the caller\'s playback state for a video or audio file',
+    description: 'Returns the caller\'s own resume position and watched flag for the video or audio file (an audiobook, say), all zero with no updatedAt when nothing is stored. Needs read access on the file.',
     parameters: [
       ApiParameter(
         name: 'relPath',
@@ -12116,7 +12116,7 @@ const List<ApiEndpoint> apiEndpoints = [
     path: '/api/v0/playback',
     inSwagger: true,
     tags: ['playback'],
-    summary: 'Save the caller\'s resume position for a video',
+    summary: 'Save the caller\'s resume position for a video or audio file',
     description: 'Stores where the caller\'s player has got to. A position at or past 95% of the duration marks the video watched and resets the position to 0; an earlier one keeps the stored watched flag. Needs read access on the video.',
     parameters: [
       ApiParameter(
@@ -12157,15 +12157,15 @@ const List<ApiEndpoint> apiEndpoints = [
     path: '/api/v0/playback/chapters',
     inSwagger: true,
     tags: ['playback'],
-    summary: 'List a video\'s chapters from the chapter file beside it',
-    description: 'Returns the chapters of the chapter file beside the video, in start order: Movie.chapters.xml (Matroska chapter XML, the default edition\'s visible chapters), Movie.chapters.txt (OGM chapter text) or Movie.chapters.vtt (WebVTT chapters) for Movie.mkv, ignoring case, the first of those that is there. A file over 1 MiB, with more than 1000 chapters, or that cannot be read as its format gives no chapters; so does a video with no chapter file, or one the caller cannot read. Chapters inside the video file are not read. Needs read access on the video.',
+    summary: 'List a video\'s or audio file\'s chapters',
+    description: 'Returns the chapters of the chapter file beside the video, in start order: Movie.chapters.xml (Matroska chapter XML, the default edition\'s visible chapters), Movie.chapters.txt (OGM chapter text) or Movie.chapters.vtt (WebVTT chapters) for Movie.mkv, ignoring case, the first of those that is there. A file over 1 MiB, with more than 1000 chapters, or that cannot be read as its format gives no chapters; so does a video with no chapter file, or one the caller cannot read. Chapters inside a video file are not read. An audio file (an audiobook, say) with no chapter file gives the chapters its own tags carry: ID3 chapter frames in an MP3, or the chapter list of an M4A or M4B. Needs read access on the file.',
     parameters: [
       ApiParameter(
         name: 'relPath',
         location: ApiParameterLocation.query,
         required: true,
         type: 'string',
-        description: 'Files-relative path of the video',
+        description: 'Files-relative path of the video or audio file',
       ),
       ApiParameter(
         name: 'deviceSerial',
@@ -12204,7 +12204,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['playback'],
     summary: 'List the videos the caller has started and not finished',
-    description: 'Returns the caller\'s own started, unwatched videos for a Continue watching row, the most recently played first. Videos that are gone, on a device that is not attached, or that the caller can no longer read are left out.',
+    description: 'Returns the caller\'s own started, unfinished videos and audio files for a Continue watching row, the most recently played first. Files that are gone, on a device that is not attached, or that the caller can no longer read are left out.',
     parameters: [
       ApiParameter(
         name: 'limit',

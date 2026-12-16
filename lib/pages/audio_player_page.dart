@@ -1,10 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/lyrics_controller.dart';
 import 'package:quark/controllers/music_player_controller.dart';
+import 'package:quark/controllers/video_chapters_controller.dart';
 import 'package:quark/models/music_track.dart';
+import 'package:quark/services/playback_position_service.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark/widgets/audio_player/play_queue_sheet.dart';
+import 'package:quark/widgets/video_viewer/chapter_sheet.dart';
 import 'package:quark/widgets/layout/file_viewer_chrome.dart';
+import 'package:quark/widgets/audio_player/audio_chapters_panel.dart';
 import 'package:quark/widgets/audio_player/audio_controls.dart';
 import 'package:quark/widgets/audio_player/audio_lyrics_panel.dart';
 import 'package:quark/widgets/audio_player/error_view.dart';
@@ -27,6 +31,13 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// The Lyrics button shows the track's lyrics under the controls (#4767),
 /// read from the Quark's own files and following playback when they are
 /// timed; they move on with the queue while shown.
+///
+/// A file with chapters, from a chapter file beside it or its own tags (an
+/// audiobook's), shows the chapter playing under the controls with buttons
+/// to the chapters either side; tapping the chapter's name lists them all
+/// (#2984). The bar gets no button of its own for them: a phone's has no
+/// room for a fourth. A long file picks up where the account stopped; the
+/// [MusicPlayerController] does that.
 class AudioPlayerPage extends StatefulWidget {
   final Uri url;
   final String name;
@@ -44,6 +55,10 @@ class AudioPlayerPage extends StatefulWidget {
   /// Fetches a track's lyrics; the Quark's when null. A test passes its own.
   final LyricsFetcher? fetchLyrics;
 
+  /// Fetches a track's chapters; the Quark's when null. A test passes its
+  /// own.
+  final LoadChapters? loadChapters;
+
   const AudioPlayerPage({
     super.key,
     required this.url,
@@ -52,6 +67,7 @@ class AudioPlayerPage extends StatefulWidget {
     this.player,
     this.onTrackChanged,
     this.fetchLyrics,
+    this.loadChapters,
   });
 
   @override
@@ -64,6 +80,9 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
   late final LyricsController _lyrics = LyricsController(
     fetch: widget.fetchLyrics,
   );
+
+  /// The chapters of the track shown, null before one is.
+  VideoChaptersController? _chapters;
 
   /// Whether the lyrics show under the controls.
   bool _showLyrics = false;
@@ -84,6 +103,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
     super.initState();
     _player.open(widget.url, widget.name);
     _shown = _player.track;
+    _loadChapters(_shown);
     _player.addListener(_onPlayerChanged);
     // The mini bar sits above the router, and is told once this frame is
     // built rather than in the middle of building it.
@@ -101,8 +121,34 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
       _moved = true;
       widget.onTrackChanged?.call(track);
       if (_showLyrics) _lyrics.load(track);
+      _loadChapters(track);
     }
     if (mounted) setState(() {});
+  }
+
+  /// Reads [track]'s chapters in place of the last track's.
+  void _loadChapters(MusicTrack? track) {
+    _chapters?.dispose();
+    _chapters = track == null
+        ? null
+        : (VideoChaptersController(
+              relPath: track.relPath,
+              serial: track.serial.isEmpty ? null : track.serial,
+              load: widget.loadChapters ?? PlaybackPositionService.chapters,
+            )
+            ..addListener(_onChaptersChanged)
+            ..load());
+  }
+
+  void _onChaptersChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _showChapters() {
+    final chapters = _chapters;
+    final player = _player.player;
+    if (chapters == null || player == null) return;
+    showChapterSheet(context, chapters, player);
   }
 
   void _toggleLyrics() {
@@ -122,6 +168,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
   void dispose() {
     _player.removeListener(_onPlayerChanged);
     _lyrics.dispose();
+    _chapters?.dispose();
     if (_viewOpen) {
       final player = _player;
       // Told after the frame, as when it opened: the tree is locked now.
@@ -156,6 +203,8 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
     final player = _player.player;
     final error = _player.error;
     final queue = _player.queue;
+    final chapters = _chapters;
+    final hasChapters = chapters != null && chapters.chapters.isNotEmpty;
     return FileViewerChrome(
       name: _moved && track != null ? track.title : widget.name,
       onClose: widget.onClose,
@@ -204,6 +253,12 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
                       onToggleMute: _player.toggleMute,
                     )
                   : const SizedBox.shrink(),
+              if (hasChapters && player != null)
+                AudioChaptersPanel(
+                  chapters: chapters,
+                  player: player,
+                  onOpenList: _showChapters,
+                ),
               if (track != null)
                 MusicQueueControls(
                   shuffle: queue.shuffle,

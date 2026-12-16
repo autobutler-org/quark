@@ -46,7 +46,7 @@ const MaxLimit = 200
 var ErrInvalidSort = errors.New("musicutil: unknown track sort")
 
 // IsAudioPath reports whether a path names a file the library indexes, by its
-// extension: mp3, aac, flac, ogg, opus, m4a, wav and wma.
+// extension: mp3, aac, flac, ogg, opus, m4a, m4b (an audiobook), wav and wma.
 func IsAudioPath(p string) bool {
 	return isAudioPath(p)
 }

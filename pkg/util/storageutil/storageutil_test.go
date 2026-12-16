@@ -571,6 +571,7 @@ func TestDetermineFileTypeFromPath(t *testing.T) {
 		{"clip.aac", FileTypeAudio},
 		{"sound.ogg", FileTypeAudio},
 		{"voice.m4a", FileTypeAudio},
+		{"book.m4b", FileTypeAudio},
 		{"IMAGE.PNG", FileTypeImage},     // Test case insensitivity
 		{"PHOTO.CR2", FileTypeImage},     // RAW case insensitivity
 		{"generic.bin", FileTypeGeneric}, // Unknown/generic type
@@ -721,6 +722,7 @@ func TestAudioMIMETypeFromExtension(t *testing.T) {
 		{extension: ".aac", expected: "audio/aac"},
 		{extension: ".ogg", expected: "audio/ogg"},
 		{extension: ".m4a", expected: "audio/mp4"},
+		{extension: ".m4b", expected: "audio/mp4"},
 		{extension: ".wma", expected: "audio/x-ms-wma"},
 		{extension: ".opus", expected: "audio/opus"},
 		{extension: "mp3", expected: "audio/mpeg"},

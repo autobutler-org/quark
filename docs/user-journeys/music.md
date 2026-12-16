@@ -375,3 +375,36 @@ other.
 values from each song's own tags (`GET /api/v0/music/gain`) and never measures loudness itself. The options are
 keyed `settings_replay_gain_<off|track|album|auto>`. Gapless playback is not part of this: it waits on the
 playback engine decision (#2997).
+
+---
+
+### JN-MU-017: Pick up an audiobook where you stopped
+
+**Preconditions:** JN-MU-010's first step passes. Files holds an audiobook: an `.m4b`, or an `.mp3` of 20 minutes or
+more, ideally with chapters in its tags (or a `Book.chapters.txt` beside `Book.mp3`). Two accounts can read it.
+
+**Steps:**
+
+1. Open the audiobook from Files and let it play for a minute, then pause it.
+2. Close the player, then open the same file again, on this device or another signed in as the same account.
+3. Tap the chapter's name under the controls, and pick a chapter. Tap the arrows either side of the name.
+4. Sign in as the other account and open the same file.
+5. Open a song shorter than 20 minutes, play a little, close it and open it again.
+
+**Expected result:**
+
+- The audiobook starts again where it was paused, give or take ten seconds when the app was closed without
+  pausing.
+- The row under the controls says which chapter is playing ("Chapter 3 of 12") and its name. Its arrows go to the
+  next chapter, and back to the start of this one (or, within three seconds of it, the one before). Tapping the
+  name lists every chapter, the one playing highlighted.
+- The other account starts the audiobook from the beginning: each account has its own place.
+- Played to the end, the audiobook starts from the beginning next time.
+- A song always starts from the top, and nothing is remembered for it.
+
+**Notes:** #2984. Positions are stored per account on the Quark in the same table as the videos' (#2985,
+`/api/v0/playback`), so a started audiobook also shows in Files' **Continue watching** row. Chapters come from a
+`.chapters.xml`, `.chapters.txt` or `.chapters.vtt` file beside the audio first, then from its tags: ID3 chapter
+frames in an MP3, or the Nero chapter list of an M4A or M4B (`GET /api/v0/playback/chapters`). An M4B's QuickTime
+chapter track alone is not read yet. The row is keyed `audio_player_chapter_bar`, its parts
+`music_chapter_bar_previous`, `music_chapter_bar_next` and `music_chapter_bar_title`.
