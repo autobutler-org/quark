@@ -108,6 +108,8 @@ nixos:
   - flake.nix
   - flake.lock
   - nix/**
+  - linux/quark.desktop
+  - linux/icons/**
   - internal/system/**
   - internal/settings/localapi.go
   - pkg/util/storageutil/udisks2*

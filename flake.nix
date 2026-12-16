@@ -7,6 +7,10 @@
       url = "github:NixOS/nixos-hardware/master";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    quark-de = {
+      url = "github:autobutler-org/quark-de/main";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
@@ -14,6 +18,7 @@
       self,
       nixpkgs,
       nixos-hardware,
+      quark-de,
     }:
     let
       systems = [
@@ -53,10 +58,11 @@
         pkgs:
         let
           quark = pkgs.callPackage ./nix/packages/quark.nix { };
+          quark-desktop = pkgs.callPackage ./nix/packages/quark-desktop.nix { };
           gxlimg = pkgs.callPackage ./nix/packages/gxlimg.nix { };
         in
         {
-          inherit quark gxlimg;
+          inherit quark quark-desktop gxlimg;
           default = quark;
         }
         // nixpkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "aarch64-linux") {
@@ -74,6 +80,7 @@
           };
           uboot-odroidm1s = pkgs.callPackage ./nix/packages/uboot-odroid-m1s.nix { };
           sd-image-rpi4b = self.nixosConfigurations.rpi4b.config.system.build.sdImage;
+          sd-image-rpi4b-desktop = self.nixosConfigurations.rpi4b-desktop.config.system.build.sdImage;
           sd-image-odroidn2 = self.nixosConfigurations.odroidn2.config.system.build.sdImage;
           sd-image-odroidc4 = self.nixosConfigurations.odroidc4.config.system.build.sdImage;
           sd-image-odroidm1s = self.nixosConfigurations.odroidm1s.config.system.build.sdImage;
@@ -82,6 +89,7 @@
 
       nixosModules = rec {
         quark-appliance = import ./nix/modules/appliance.nix self;
+        quark-desktop = import ./nix/modules/desktop.nix { inherit self quark-de; };
         default = quark-appliance;
       };
 
@@ -98,6 +106,15 @@
         odroidn2 = mkOdroidSystem ./nix/boards/odroidn2.nix;
         odroidc4 = mkOdroidSystem ./nix/boards/odroidc4.nix;
         odroidm1s = mkOdroidSystem ./nix/boards/odroidm1s.nix;
+        rpi4b-desktop = nixpkgs.lib.nixosSystem {
+          system = "aarch64-linux";
+          modules = [
+            nixos-hardware.nixosModules.raspberry-pi-4
+            "${nixpkgs}/nixos/modules/installer/sd-card/sd-image-aarch64.nix"
+            self.nixosModules.quark-desktop
+            ./nix/boards/rpi4b-desktop.nix
+          ];
+        };
       };
 
       checks = forAllSystems (pkgs: {
@@ -113,6 +130,16 @@
         appliance-ota-vm = import ./nix/checks/appliance-ota-vm.nix {
           inherit self pkgs;
           quarkPkg = self.packages.${pkgs.stdenv.hostPlatform.system}.quark;
+        };
+
+        desktop-eval = import ./nix/checks/desktop-eval.nix {
+          inherit self pkgs nixpkgs;
+        };
+
+        desktop-vm = import ./nix/checks/desktop-vm.nix {
+          inherit self pkgs;
+          quarkPkg = self.packages.${pkgs.stdenv.hostPlatform.system}.quark;
+          quarkDesktopPkg = self.packages.${pkgs.stdenv.hostPlatform.system}.quark-desktop;
         };
 
         formatting =
