@@ -1,9 +1,12 @@
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/utils/app_log.dart';
 import 'package:quark/utils/app_log_sink.dart';
 import 'package:quark/widgets/settings/help_support_card.dart';
+import 'package:quark_widgets/quark_widgets.dart';
 
 class _FakeSink implements AppLogSink {
   _FakeSink(this.contents, {this.persists = true});
@@ -21,10 +24,16 @@ class _FakeSink implements AppLogSink {
 }
 
 void main() {
-  const copyButton = ValueKey('help_copy_app_logs');
+  const logsButton = ValueKey('help_app_logs');
 
-  Future<List<String>> pumpCard(WidgetTester tester, AppLogSink sink) async {
-    final copied = <String>[];
+  late List<String> copied;
+  late List<(String, String)> saved;
+  String? savedTo;
+
+  Future<void> pumpCard(WidgetTester tester, AppLogSink sink) async {
+    copied = [];
+    saved = [];
+    savedTo = '/saved/quark-app-logs.txt';
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform,
       (call) async {
@@ -37,36 +46,89 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: HelpSupportCard(log: AppLog(sink: sink)),
+          body: HelpSupportCard(
+            log: AppLog(sink: sink),
+            saveFile: (Uint8List bytes, String name) async {
+              saved.add((utf8.decode(bytes), name));
+              return savedTo;
+            },
+          ),
         ),
       ),
     );
-    return copied;
   }
 
-  testWidgets('copies the app log to the clipboard', (tester) async {
-    final copied = await pumpCard(tester, _FakeSink('INFO App started\n'));
+  Future<void> openLogs(WidgetTester tester) async {
+    await tester.tap(find.byKey(logsButton));
+    await tester.pumpAndSettle();
+  }
 
-    await tester.tap(find.byKey(copyButton));
+  // An entry an older build wrote before file names were scrubbed.
+  const written = 'ERROR Could not open /home/ada/Photos/beach.jpg\n';
+  const scrubbed = 'ERROR Could not open [path]\n';
+
+  testWidgets('shows the preview first and saves nothing until asked', (
+    tester,
+  ) async {
+    await pumpCard(tester, _FakeSink(written));
+    await openLogs(tester);
+
+    expect(find.byType(AppLogPreviewDialog), findsOneWidget);
+    expect(saved, isEmpty);
+    expect(copied, isEmpty);
+
+    await tester.tap(find.byKey(const ValueKey('app_log_preview_close')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AppLogPreviewDialog), findsNothing);
+    expect(saved, isEmpty);
+    expect(copied, isEmpty);
+  });
+
+  testWidgets('saves the scrubbed log to a file', (tester) async {
+    await pumpCard(tester, _FakeSink(written));
+    await openLogs(tester);
+
+    await tester.tap(find.byKey(const ValueKey('app_log_preview_save')));
+    await tester.pumpAndSettle();
+
+    expect(saved, [(scrubbed, 'quark-app-logs.txt')]);
+    expect(find.text('App logs saved'), findsOneWidget);
+  });
+
+  testWidgets('says nothing when the save is canceled', (tester) async {
+    await pumpCard(tester, _FakeSink(written));
+    savedTo = null;
+    await openLogs(tester);
+
+    await tester.tap(find.byKey(const ValueKey('app_log_preview_save')));
+    await tester.pumpAndSettle();
+
+    expect(saved, hasLength(1));
+    expect(find.text('App logs saved'), findsNothing);
+  });
+
+  testWidgets('copies the scrubbed log', (tester) async {
+    await pumpCard(tester, _FakeSink(written));
+    await openLogs(tester);
+
+    await tester.tap(find.byKey(const ValueKey('copy_button')));
     await tester.pump();
 
-    expect(copied, ['INFO App started\n']);
-    expect(find.text('App logs copied'), findsOneWidget);
+    expect(copied, [scrubbed]);
   });
 
   testWidgets('says so when there is nothing logged yet', (tester) async {
     await pumpCard(tester, _FakeSink(''));
+    await openLogs(tester);
 
-    await tester.tap(find.byKey(copyButton));
-    await tester.pump();
-
-    expect(find.text('No app logs yet'), findsOneWidget);
+    expect(find.text('There is nothing in the app logs yet.'), findsOneWidget);
   });
 
-  testWidgets('offers no copy where no log is kept', (tester) async {
+  testWidgets('offers no logs where none are kept', (tester) async {
     await pumpCard(tester, _FakeSink('', persists: false));
 
-    expect(find.byKey(copyButton), findsNothing);
+    expect(find.byKey(logsButton), findsNothing);
     expect(find.text('Report an issue'), findsOneWidget);
   });
 }

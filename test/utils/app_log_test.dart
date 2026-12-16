@@ -92,13 +92,109 @@ void main() {
     // What makes the entry worth reading is still there.
     expect(
       entry,
-      contains('quark.local/api/v0/files?token=[redacted]&path=/a'),
+      contains('https://[redacted]@quark.local/api/v0/files/[path]'),
+    );
+  });
+
+  group('what never leaves the device (#1822)', () {
+    // Each case is something a user owns, inside text an error could carry.
+    // The secret must be gone; the rest says what went wrong.
+    const cases = <String, (String, String, String)>{
+      'a session token in a query': (
+        'GET https://quark.local/api/v0/photos?token=s3ss10n failed',
+        's3ss10n',
+        'GET https://quark.local/api/v0/photos/[path] failed',
+      ),
+      'a password in a JSON body': (
+        '400: {password: hunter2}',
+        'hunter2',
+        '400: {password: [redacted]}',
+      ),
+      'a bearer token': (
+        'sent Bearer eyJhbGciOi.payload.sig',
+        'eyJhbGciOi',
+        'sent Bearer [redacted]',
+      ),
+      'a file name in a URL path': (
+        'GET https://quark.local/api/v0/files/Family/Grandma.jpg: 404',
+        'Grandma',
+        'GET https://quark.local/api/v0/files/[path]: 404',
+      ),
+      'a folder path on the device': (
+        'PathNotFoundException: Cannot open file, path = /home/ada/Taxes/2026',
+        'Taxes',
+        'PathNotFoundException: Cannot open file, path = [path]',
+      ),
+      'a Windows path': (
+        r'Cannot open C:\Users\ada\Documents\will.docx',
+        'will',
+        'Cannot open [path]',
+      ),
+      'a bare file name': (
+        'Could not decode IMG_20261201_birthday.HEIC',
+        'birthday',
+        'Could not decode [file]',
+      ),
+      'a quoted file name': (
+        "Invalid argument(s): 'Letter to Sam.pdf'",
+        'Sam',
+        "Invalid argument(s): '[text]'",
+      ),
+      'chat message text': (
+        'Send failed for {"text": "Happy birthday, Sam! Love, Mom"}',
+        'birthday',
+        'Send failed for {"[text]": "[text]"}',
+      ),
+      'a file URI in a stack frame': (
+        '#3 main (file:///home/ada/notes/diary.dart:12:5)',
+        'diary',
+        '#3 main (file:///[path])',
+      ),
+    };
+    cases.forEach((name, c) {
+      final (text, secret, expected) = c;
+      test('scrubs $name', () {
+        final scrubbed = redactLogText(text);
+        expect(scrubbed, isNot(contains(secret)));
+        expect(scrubbed, expected);
+        // Scrubbing again before sharing changes nothing.
+        expect(redactLogText(scrubbed), scrubbed);
+      });
+    });
+
+    test('a FormatException keeps what went wrong, not the text it read', () {
+      log.error(
+        'Could not read a message',
+        const FormatException('Unexpected character', 'Meet me at noon', 3),
+      );
+
+      expect(sink.entries.single, isNot(contains('noon')));
+      expect(
+        sink.entries.single,
+        contains('FormatException: Unexpected character (at offset 3)'),
+      );
+    });
+
+    test(
+      'sharing scrubs entries an older build wrote before scrubbing',
+      () async {
+        sink.entries.add('INFO opened /home/ada/Photos/beach.jpg\n');
+
+        expect(await log.readForSharing(), 'INFO opened [path]\n');
+      },
     );
   });
 
   test('redaction leaves ordinary text alone', () {
-    const text = 'Couldn\'t load /Photos/2026: 404 after 3 tries';
-    expect(redactLogText(text), text);
+    for (final text in [
+      "Couldn't load your photos: 404 after 3 tries",
+      'Startup: first frame 812ms after main (settings 40ms, 1/2 done)',
+      'SocketException: Connection refused, address = 192.168.1.5, port = 80',
+      '#0 main (package:quark/main.dart:44:5)',
+      '2026-10-09T12:30:00.000Z INFO App started',
+    ]) {
+      expect(redactLogText(text), text);
+    }
   });
 
   group('guard', () {

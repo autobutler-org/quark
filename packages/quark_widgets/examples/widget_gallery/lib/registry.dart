@@ -6521,6 +6521,21 @@ final List<GalleryEntry> registry = [
     },
   ),
   GalleryEntry(
+    name: 'AppLogPreviewDialog',
+    group: 'Settings',
+    build: (context, log) => AppLogPreviewDialog(
+      text:
+          '2026-12-15T09:00:00.000Z INFO App started\n'
+          '2026-12-15T09:00:01.000Z INFO Startup: first frame 812ms after main\n'
+          '2026-12-15T09:00:02.000Z ERROR Uncaught error in quark\n'
+          'ApiException(500): load photos\n'
+          'GET https://quark.local/api/v0/photos/[path] failed\n',
+      onSave: () => log('AppLogPreviewDialog.onSave'),
+      onCopy: (text) async => log('AppLogPreviewDialog.onCopy'),
+      onClose: () => log('AppLogPreviewDialog.onClose'),
+    ),
+  ),
+  GalleryEntry(
     name: 'SupportInfoDialog',
     group: 'Settings',
     build: (context, log) => SupportInfoDialog(
