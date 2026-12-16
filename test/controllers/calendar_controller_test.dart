@@ -252,20 +252,137 @@ void main() {
     expect(await c.downloadICal(), bytes);
   });
 
-  test('upcoming lists the next seven days, dropping what is over', () async {
-    final lunch = _event(
-      13,
-      DateTime(2026, 9, 29, 12, 30),
+  // #4860: Upcoming is the next events, however far ahead, not a week.
+  group('Upcoming', () {
+    List<CalendarEventItem> items(CalendarController c) => [
+      for (final day in c.upcoming) ...day.events,
+    ];
+
+    test('lists what is next, dropping what is over and empty dates', () async {
+      final lunch = _event(
+        13,
+        DateTime(2026, 9, 29, 12, 30),
+        const Duration(hours: 1),
+      );
+      final c = _Server([vet, lunch, soccer]).controller();
+      await c.show(CalendarView.upcoming, _now);
+
+      final days = c.upcoming;
+      expect(days.first.day, DateTime(2026, 9, 29));
+      expect(days.first.events.map((e) => e.eventId), [14]);
+      expect(days[1].day, DateTime(2026, 10, 1));
+      expect(days[1].events.map((e) => e.eventId), [7]);
+      expect(days.every((d) => d.events.isNotEmpty), isTrue);
+    });
+
+    test('shows 20 occurrences, and Show more 20 more', () async {
+      final server = _Server([vet, soccer]);
+      final c = server.controller();
+      await c.show(CalendarView.upcoming, _now);
+
+      expect(items(c), hasLength(CalendarController.upcomingPageSize));
+      expect(items(c).first.eventId, 14);
+      expect(items(c).skip(1).every((i) => i.eventId == 7), isTrue);
+      expect(c.hasMoreUpcoming, isTrue);
+      // It stopped once it had a page and one over, not at the year's end.
+      expect(server.ranges.last.$2.isBefore(DateTime(2027, 9, 29)), isTrue);
+
+      await c.showMoreUpcoming();
+      expect(items(c), hasLength(2 * CalendarController.upcomingPageSize));
+      expect(c.isLoadingMoreUpcoming, isFalse);
+      expect(c.hasMoreUpcoming, isTrue);
+    });
+
+    test('a daily series shows only its next occurrence', () async {
+      final walk = _event(
+        20,
+        DateTime(2026, 9, 1, 7),
+        const Duration(minutes: 30),
+        repeat: CalendarRepeat.daily,
+      );
+      final c = _Server([walk, vet]).controller();
+      await c.show(CalendarView.upcoming, _now);
+
+      final walks = items(c).where((i) => i.eventId == 20).toList();
+      expect(walks, hasLength(1));
+      // Today's walk is over, so the next one is tomorrow's.
+      expect(walks.single.start, DateTime(2026, 9, 30, 7));
+      expect(c.hasMoreUpcoming, isFalse);
+    });
+
+    test('an empty year is looked through in chunks under 400 days', () async {
+      final server = _Server([]);
+      final c = server.controller();
+      await c.show(CalendarView.upcoming, _now);
+
+      expect(c.upcoming, isEmpty);
+      expect(c.hasMoreUpcoming, isFalse);
+      expect(c.isInitialLoad, isFalse);
+      final upcoming = server.ranges.where(
+        (r) => r.$1 != r.$2 && !r.$1.isBefore(DateTime(2026, 9, 29)),
+      );
+      expect(upcoming.first.$1, DateTime(2026, 9, 29));
+      expect(upcoming.last.$2, DateTime(2027, 9, 29));
+      for (final (from, to) in upcoming) {
+        expect(to.difference(from).inDays, lessThanOrEqualTo(400));
+      }
+      expect(upcoming.length, lessThanOrEqualTo(5));
+    });
+
+    test('an event far ahead is found', () async {
+      final party = _event(
+        30,
+        DateTime(2027, 3, 14, 18),
+        const Duration(hours: 3),
+      );
+      final c = _Server([party]).controller();
+      await c.show(CalendarView.upcoming, _now);
+      expect(c.upcoming.single.day, DateTime(2027, 3, 14));
+      expect(items(c).single.eventId, 30);
+    });
+
+    test(
+      'the reminder bar looks a week ahead whatever Upcoming loaded',
+      () async {
+        final server = _Server([vet]);
+        final c = server.controller();
+        await c.refresh();
+        expect(
+          server.ranges,
+          contains((DateTime(2026, 9, 29), DateTime(2026, 10, 6))),
+        );
+        expect(c.upcoming, isEmpty);
+        expect(c.dueReminder?.eventId, 14);
+      },
+    );
+  });
+
+  // #4860: an empty List week points at the next event.
+  group('next after an empty List week', () {
+    final dentist = _event(
+      40,
+      DateTime(2026, 11, 10, 9),
       const Duration(hours: 1),
     );
-    final c = _Server([vet, lunch, soccer]).controller();
-    await c.refresh();
 
-    final days = c.upcoming;
-    expect(days, hasLength(7));
-    expect(days.first.day, DateTime(2026, 9, 29));
-    expect(days.first.events.map((e) => e.eventId), [14]);
-    expect(days[2].events.map((e) => e.eventId), [7]);
+    test('names the first event after the week', () async {
+      final c = _Server([dentist]).controller();
+      await c.show(CalendarView.list, DateTime(2026, 10, 5));
+      await pumpEventQueue();
+      expect(c.nextAfterWeek?.eventId, 40);
+      expect(c.nextAfterWeek?.start, DateTime(2026, 11, 10, 9));
+    });
+
+    test('is null for a week with events, or nothing later', () async {
+      final c = _Server([dentist]).controller();
+      await c.show(CalendarView.list, DateTime(2026, 11, 10));
+      await pumpEventQueue();
+      expect(c.nextAfterWeek, isNull);
+
+      await c.show(CalendarView.list, DateTime(2026, 11, 20));
+      await pumpEventQueue();
+      expect(c.nextAfterWeek, isNull);
+    });
   });
 
   test('a due reminder shows until dismissed', () async {
@@ -298,7 +415,7 @@ void main() {
     expect(c.error, isA<ApiException>());
     expect(c.isInitialLoad, isFalse);
     expect(c.occurrences.map((e) => e.eventId), [14]);
-    expect(c.upcoming.first.events.map((e) => e.eventId), [14]);
+    expect(c.dueReminder?.eventId, 14);
 
     server.failWith = null;
     await c.refresh();
@@ -667,6 +784,7 @@ void main() {
       await c.show(CalendarView.week, DateTime(2026, 9, 29), mineOnly: true);
       await c.refresh();
       expect(shown(c), {14});
+      await c.show(CalendarView.upcoming, _now, mineOnly: true);
       expect(upcoming(c), {14});
       expect(c.dueReminder?.eventId, 14);
     });
@@ -676,6 +794,7 @@ void main() {
       await c.show(CalendarView.week, DateTime(2026, 9, 29), person: 'sam');
       await c.refresh();
       expect(shown(c), {15});
+      await c.show(CalendarView.upcoming, _now, person: 'sam');
       expect(upcoming(c), {15});
       // Maya's reminder is due, but Sam's calendar is on show.
       expect(c.dueReminder, isNull);

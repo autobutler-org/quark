@@ -351,6 +351,12 @@ class _CalendarPageState extends State<CalendarPage>
                       onEventReschedule: _reschedule,
                       onAddEvent: () => _create(_newDraft()),
                       onDismissReminder: _calendar.dismissReminder,
+                      nextEvent: _calendar.nextAfterWeek,
+                      onNextEventTap: (item) =>
+                          _go(CalendarView.list, item.start),
+                      hasMoreUpcoming: _calendar.hasMoreUpcoming,
+                      isLoadingMoreUpcoming: _calendar.isLoadingMoreUpcoming,
+                      onShowMore: _calendar.showMoreUpcoming,
                     ),
                   ),
                 ],

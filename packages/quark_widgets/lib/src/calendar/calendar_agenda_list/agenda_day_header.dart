@@ -21,9 +21,7 @@ class AgendaDayHeader extends StatelessWidget {
 
   /// The heading's words for [day] seen from [today].
   static String label(DateTime day, DateTime today) {
-    final date =
-        '${CalendarLabels.weekdayShort(day.weekday)} '
-        '${CalendarLabels.monthShort(day.month)} ${day.day}';
+    final date = CalendarLabels.dayShort(day);
     if (CalendarDates.isSameDay(day, today)) return 'Today · $date';
     final tomorrow = CalendarDates.addDays(CalendarDates.dateOnly(today), 1);
     if (CalendarDates.isSameDay(day, tomorrow)) return 'Tomorrow · $date';

@@ -9,17 +9,24 @@ import '../theme/quark_tokens.dart';
 import 'calendar_upcoming_list/upcoming_day_header.dart';
 import 'calendar_upcoming_list/upcoming_event_row.dart';
 
-/// The next few days as a list grouped by date: the calendar's Upcoming view,
-/// and in the MVP the one place reminders show.
+/// What is next, as a list grouped by date: the calendar's Upcoming view, and
+/// in the MVP the one place reminders show (#4860).
 ///
-/// Each date is headed "Today", "Tomorrow" or its weekday, over a card of its
+/// Only dates with events are listed. Each is headed "Today", "Tomorrow" or
+/// its weekday while it is within the coming week, and after that by its date
+/// and how far off it is, "Tue, Jan 12 · in 3 weeks", over a card of its
 /// events. An event whose reminder is due at [now] says how soon it starts.
+/// With [hasMore], a **Show more** button under the list calls [onShowMore],
+/// and shows a loader while [isLoadingMore].
+///
 /// Loading, error and empty are inputs. The spinner and the error text stand
 /// in for the list only while [days] holds nothing; with events on screen, the
-/// error sits above them. Empty offers [onAddEvent].
+/// error sits above them. Empty reads "Nothing coming up" and offers
+/// [onAddEvent].
 ///
-/// Key prefixes: `calendar_upcoming_<item.key>` on each row, and
-/// `calendar_upcoming_add` on the empty state's button.
+/// Key prefixes: `calendar_upcoming_<item.key>` on each row,
+/// `calendar_upcoming_more` on Show more, and `calendar_upcoming_add` on the
+/// empty state's button.
 ///
 /// ```dart
 /// CalendarUpcomingList(
@@ -28,6 +35,8 @@ import 'calendar_upcoming_list/upcoming_event_row.dart';
 ///   now: now,
 ///   isLoading: controller.isLoading,
 ///   error: controller.error,
+///   hasMore: controller.hasMoreUpcoming,
+///   onShowMore: controller.showMoreUpcoming,
 ///   onEventTap: (item) => edit(item.eventId),
 ///   onAddEvent: createNew,
 /// );
@@ -43,6 +52,9 @@ class CalendarUpcomingList extends StatelessWidget {
     this.onEventTap,
     this.onAddEvent,
     this.onRetry,
+    this.hasMore = false,
+    this.isLoadingMore = false,
+    this.onShowMore,
     super.key,
   });
 
@@ -70,6 +82,16 @@ class CalendarUpcomingList extends StatelessWidget {
   /// Called by the "Try again" under [error], keyed
   /// `calendar_upcoming_retry`. Null hides the button.
   final VoidCallback? onRetry;
+
+  /// Whether there are more events than [days] holds, which shows the
+  /// **Show more** button.
+  final bool hasMore;
+
+  /// Whether more events are being fetched: the button shows a loader.
+  final bool isLoadingMore;
+
+  /// Called by **Show more**. Null hides the button.
+  final VoidCallback? onShowMore;
 
   /// Below this width the list runs edge to edge in the phone layout.
   static const double compactWidth = 600;
@@ -110,7 +132,7 @@ class CalendarUpcomingList extends StatelessWidget {
       if (errorText != null) return Center(child: errorText);
       return EmptyStateWidget(
         icon: QuarkIcons.view_agenda_outlined,
-        headline: 'Nothing in the next 7 days',
+        headline: 'Nothing coming up',
         subtext:
             'Events you add show up here, along with any reminders you set.',
         action: onAddEvent == null
@@ -180,6 +202,19 @@ class CalendarUpcomingList extends StatelessWidget {
                 ),
               ),
             ],
+            if (hasMore && onShowMore != null)
+              Padding(
+                padding: EdgeInsets.all(tokens.spacingMd),
+                child: Center(
+                  child: OutlinedButton(
+                    key: const ValueKey('calendar_upcoming_more'),
+                    onPressed: isLoadingMore ? null : onShowMore,
+                    child: isLoadingMore
+                        ? const QuarkLoader(size: 20)
+                        : const Text('Show more'),
+                  ),
+                ),
+              ),
           ],
         );
       },

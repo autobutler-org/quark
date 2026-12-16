@@ -51,11 +51,15 @@ Widget _list({
   List<CalendarDayEvents>? days,
   bool isLoading = false,
   ValueChanged<CalendarEventItem>? onEventTap,
+  CalendarEventItem? nextEvent,
+  ValueChanged<CalendarEventItem>? onNextEventTap,
 }) => CalendarAgendaList(
   days: days ?? _week(),
   today: _today,
   isLoading: isLoading,
   onEventTap: onEventTap,
+  nextEvent: nextEvent,
+  onNextEventTap: onNextEventTap,
 );
 
 void main() {
@@ -113,6 +117,48 @@ void main() {
   testWidgets('while loading, an empty date says nothing', (tester) async {
     await pumpAt(tester, _list(days: _week(empty: true), isLoading: true));
     expect(find.text('No events'), findsNothing);
+    expect(find.text('Nothing this week'), findsNothing);
+  });
+
+  // #4860: an empty week says so once, and links to the next event.
+  testBothViewports('an empty week names the next event and goes to it', (
+    tester,
+    size,
+  ) async {
+    final later = CalendarEventItem(
+      eventId: 9,
+      title: 'Dentist',
+      start: DateTime(2027, 1, 12, 9),
+      end: DateTime(2027, 1, 12, 10),
+    );
+    final tapped = <CalendarEventItem>[];
+    await pumpAt(
+      tester,
+      _list(
+        days: _week(empty: true),
+        nextEvent: later,
+        onNextEventTap: tapped.add,
+      ),
+      size: size,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Nothing this week'), findsOneWidget);
+    expect(find.text('No events'), findsNothing);
+    expect(find.text('Next: Dentist, Tue Jan 12'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('calendar_agenda_next')));
+    expect(tapped, [later]);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('an empty week with nothing later has no link', (tester) async {
+    await pumpAt(
+      tester,
+      _list(days: _week(empty: true), onNextEventTap: (_) {}),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Nothing this week'), findsOneWidget);
+    expect(find.byKey(const ValueKey('calendar_agenda_next')), findsNothing);
   });
 
   testWidgets('it opens on today', (tester) async {
@@ -171,7 +217,15 @@ void main() {
           for (var i = 0; i < 7; i++)
             CalendarDayEvents(
               day: DateTime(2026, 11, 22 + i),
-              events: const [],
+              events: [
+                if (i == 6)
+                  CalendarEventItem(
+                    eventId: 4,
+                    title: 'Bake sale',
+                    start: DateTime(2026, 11, 28, 10),
+                    end: DateTime(2026, 11, 28, 12),
+                  ),
+              ],
             ),
         ],
       ),

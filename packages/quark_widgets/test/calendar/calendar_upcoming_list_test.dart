@@ -4,7 +4,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 import '../support/pump.dart';
 
-/// The next seven days, grouped by date, with due reminders.
+/// What is next, grouped by date, with due reminders and Show more (#4860).
 final _today = DateTime(2026, 9, 29);
 final _now = DateTime(2026, 9, 29, 15, 40);
 
@@ -52,6 +52,9 @@ Widget _list({
   ValueChanged<CalendarEventItem>? onEventTap,
   VoidCallback? onAddEvent,
   VoidCallback? onRetry,
+  bool hasMore = false,
+  bool isLoadingMore = false,
+  VoidCallback? onShowMore,
 }) => CalendarUpcomingList(
   days: days ?? _days,
   today: _today,
@@ -61,6 +64,9 @@ Widget _list({
   onEventTap: onEventTap,
   onAddEvent: onAddEvent,
   onRetry: onRetry,
+  hasMore: hasMore,
+  isLoadingMore: isLoadingMore,
+  onShowMore: onShowMore,
 );
 
 void main() {
@@ -184,7 +190,7 @@ void main() {
     expect(find.byKey(const ValueKey('calendar_upcoming_retry')), findsNothing);
   });
 
-  testWidgets('an empty week offers to add an event', (tester) async {
+  testWidgets('an empty year offers to add an event', (tester) async {
     var adds = 0;
     await pumpAt(
       tester,
@@ -193,9 +199,87 @@ void main() {
         onAddEvent: () => adds++,
       ),
     );
-    expect(find.text('Nothing in the next 7 days'), findsOneWidget);
+    expect(find.text('Nothing coming up'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('calendar_upcoming_add')));
     expect(adds, 1);
+  });
+
+  testBothViewports('a date past the coming week says how far off it is', (
+    tester,
+    size,
+  ) async {
+    final dentist = CalendarEventItem(
+      eventId: 21,
+      title: 'Dentist',
+      start: DateTime(2026, 10, 20, 9),
+      end: DateTime(2026, 10, 20, 10),
+    );
+    await pumpAt(
+      tester,
+      _list(
+        days: [
+          ..._days,
+          CalendarDayEvents(day: DateTime(2026, 10, 20), events: [dentist]),
+        ],
+      ),
+      size: size,
+    );
+    expect(find.textContaining('Tue, Oct 20'), findsOneWidget);
+    expect(find.textContaining('in 3 weeks'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a daily series reads Every day', (tester) async {
+    final walk = CalendarEventItem(
+      eventId: 30,
+      title: 'Walk the dog',
+      start: DateTime(2026, 9, 30, 7),
+      end: DateTime(2026, 9, 30, 7, 30),
+      repeat: CalendarRepeat.daily,
+    );
+    await pumpAt(
+      tester,
+      _list(
+        days: [
+          CalendarDayEvents(day: DateTime(2026, 9, 30), events: [walk]),
+        ],
+      ),
+    );
+    expect(find.textContaining('Every day'), findsOneWidget);
+    expect(find.textContaining('Daily'), findsNothing);
+  });
+
+  testBothViewports('Show more asks for the next page', (tester, size) async {
+    var asks = 0;
+    await pumpAt(
+      tester,
+      _list(hasMore: true, onShowMore: () => asks++),
+      size: size,
+    );
+    final more = find.byKey(const ValueKey('calendar_upcoming_more'));
+    await tester.scrollUntilVisible(more, 200);
+    await tester.tap(more);
+    expect(asks, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('no Show more without more, and a loader while it loads', (
+    tester,
+  ) async {
+    await pumpAt(tester, _list(onShowMore: () {}));
+    expect(find.byKey(const ValueKey('calendar_upcoming_more')), findsNothing);
+
+    await pumpAt(
+      tester,
+      _list(hasMore: true, isLoadingMore: true, onShowMore: () {}),
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('calendar_upcoming_more')),
+        matching: find.byType(QuarkLoader),
+      ),
+      findsOneWidget,
+    );
   });
 
   testBothViewports('meets the tap target guidelines', (tester, size) async {

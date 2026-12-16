@@ -26,6 +26,20 @@ void main() {
     );
   });
 
+  test('how far off a date is (#4860)', () {
+    final today = DateTime(2026, 9, 29);
+    String away(int days) =>
+        CalendarLabels.distance(CalendarDates.addDays(today, days), today);
+    expect(CalendarLabels.dayShort(morning), 'Tue Sep 29');
+    expect(away(-2), 'today');
+    expect(away(0), 'today');
+    expect(away(1), 'tomorrow');
+    expect(away(9), 'in 9 days');
+    expect(away(21), 'in 3 weeks');
+    expect(away(70), 'in 2 months');
+    expect(away(365), 'in 1 year');
+  });
+
   test('times in 12- and 24-hour form', () {
     expect(CalendarLabels.time(morning), '9:00 AM');
     expect(CalendarLabels.time(morning, compact: true), '9am');

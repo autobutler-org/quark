@@ -946,8 +946,30 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('calendar_menu_list')));
       await tester.pumpAndSettle();
       expect(at(r), '/calendar/list?date=2026-09-29');
+      // Every event is today, so that week is empty and says so.
       expect(
-        find.byKey(const ValueKey('calendar_agenda_day_2026-09-29')),
+        find.byKey(const ValueKey('calendar_agenda_empty_week')),
+        findsOneWidget,
+      );
+    });
+
+    // #4860: an empty week links to the next event, and the link goes there.
+    testWidgets('an empty List week goes to the next event', (tester) async {
+      final earlier = CalendarDates.addDays(today, -14);
+      final r = await pumpCalendar(
+        tester,
+        AppRoutes.calendarView(CalendarView.list, date: earlier),
+        narrowViewport,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Nothing this week'), findsOneWidget);
+      expect(find.textContaining('Next: Plumber visit'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('calendar_agenda_next')));
+      await tester.pumpAndSettle();
+      expect(at(r), '/calendar/list?date=$todayKey');
+      expect(
+        find.byKey(ValueKey('calendar_agenda_day_$todayKey')),
         findsOneWidget,
       );
     });

@@ -70,14 +70,19 @@ int firstWeekdayForLocale(Locale locale) {
 }
 
 /// State behind the Calendar page (#1144): which view and date are on show,
-/// the events in that span expanded into occurrences, the next seven days for
+/// the events in that span expanded into occurrences, what is next for
 /// Upcoming, and which reminder is due.
 ///
 /// Two ranges load independently: the one the view shows, and the next seven
-/// days from today. The second feeds both Upcoming and the reminder bar, so a
-/// due reminder shows whichever month is on screen. Saving or deleting reloads
-/// both but never moves the view (#320): an event made in November leaves
-/// November on screen.
+/// days from today for the reminder bar, so a due reminder shows whichever
+/// month is on screen. Saving or deleting reloads both but never moves the
+/// view (#320): an event made in November leaves November on screen.
+///
+/// Upcoming has no fixed span (#4860): it lists the next [upcomingPageSize]
+/// occurrences, looking as far as [lookaheadDays] ahead, and [showMoreUpcoming]
+/// adds as many again. It pages the range list in growing chunks, each well
+/// inside the Quark's 400-day limit, and stops once it has enough. An empty
+/// List week looks ahead the same way for [nextAfterWeek].
 ///
 /// A drag or a key press on the timeline goes through [reschedule] for a
 /// one-off event (#2526) and [move] for a repeating one (#3215). Both show
@@ -154,8 +159,19 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
   /// The weekday a week and a month row start on.
   int get firstWeekday => _firstWeekday;
 
-  /// How many days Upcoming covers, today included.
-  static const int upcomingDays = 7;
+  /// How many days the reminder bar looks ahead, today included.
+  static const int reminderDays = 7;
+
+  /// How many occurrences Upcoming shows at first, and how many more each
+  /// [showMoreUpcoming] adds.
+  static const int upcomingPageSize = 20;
+
+  /// How far ahead Upcoming and [nextAfterWeek] look, in days.
+  static const int lookaheadDays = 365;
+
+  /// The first chunk a look-ahead loads, in days. Each next one is twice as
+  /// long, so a year takes at most four requests.
+  static const int _firstChunkDays = 31;
 
   CalendarView _view = CalendarView.week;
   DateTime _anchor;
@@ -163,7 +179,11 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
   Timer? _ticker;
 
   List<CalendarEvent> _viewEvents = const [];
-  List<CalendarEvent> _upcomingEvents = const [];
+  List<CalendarEvent> _reminderEvents = const [];
+  _Lookahead? _upcoming;
+  int _upcomingLimit = upcomingPageSize;
+  bool _loadingMore = false;
+  _Lookahead? _next;
   bool _viewLoaded = false;
   bool _isLoading = false;
   Object? _error;
@@ -213,7 +233,7 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
   /// The events of [events] to show: those passing the filter, each where a
   /// move last put it, plus a move's one-off or new series that is not saved
   /// yet.
-  Iterable<CalendarEvent> _shown(List<CalendarEvent> events) sync* {
+  Iterable<CalendarEvent> _shown(Iterable<CalendarEvent> events) sync* {
     final seen = <int>{};
     for (final event in events) {
       if (_hidden.contains(event.id) || !_shows(event)) continue;
@@ -253,9 +273,10 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
   Object? get error => _error;
 
   /// The dates the view spans: one for Day, a week for Week and List, the
-  /// month grid's whole weeks, or the days of Upcoming.
+  /// month grid's whole weeks, or today for Upcoming, which runs on from it.
   List<DateTime> get days => switch (_view) {
-    CalendarView.day => [_anchor],
+    CalendarView.day ||
+    CalendarView.upcoming => [_view == CalendarView.day ? _anchor : today],
     CalendarView.week || CalendarView.list => CalendarDates.weekOf(
       _anchor,
       firstWeekday: firstWeekday,
@@ -264,9 +285,6 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
       _anchor,
       firstWeekday: firstWeekday,
     ),
-    CalendarView.upcoming => [
-      for (var i = 0; i < upcomingDays; i++) CalendarDates.addDays(today, i),
-    ],
   };
 
   /// The occurrences in the view's span.
@@ -279,11 +297,83 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
     );
   }
 
-  /// The next [upcomingDays] days from now, each with its occurrences.
-  /// Timed events already over today are left out.
-  List<CalendarDayEvents> get upcoming => _byDay([
-    for (var i = 0; i < upcomingDays; i++) CalendarDates.addDays(today, i),
-  ], _upcomingItems());
+  /// The next occurrences from now, at most [upcomingPageSize] of them per
+  /// page shown, under the dates they fall on; dates with nothing are left
+  /// out. Timed events already over are left out, and a daily series shows
+  /// only its next occurrence, so it cannot fill the list.
+  List<CalendarDayEvents> get upcoming {
+    final ahead = _upcoming;
+    if (ahead == null) return const [];
+    final items = _upcomingFrom(ahead).take(_upcomingLimit);
+    final groups = <DateTime, List<CalendarEventItem>>{};
+    for (final item in items) {
+      final start = CalendarDates.dateOnly(item.start);
+      groups
+          .putIfAbsent(start.isBefore(today) ? today : start, () => [])
+          .add(item);
+    }
+    return [
+      for (final MapEntry(:key, :value) in groups.entries)
+        CalendarDayEvents(day: key, events: value),
+    ];
+  }
+
+  /// Whether Upcoming holds more occurrences than it shows.
+  bool get hasMoreUpcoming {
+    final ahead = _upcoming;
+    return ahead != null && _upcomingFrom(ahead).length > _upcomingLimit;
+  }
+
+  /// Whether [showMoreUpcoming] is loading.
+  bool get isLoadingMoreUpcoming => _loadingMore;
+
+  /// [ahead]'s occurrences in Upcoming's order: by date, all-day ones first,
+  /// then by start, each daily series once.
+  List<CalendarEventItem> _upcomingFrom(_Lookahead ahead) {
+    final seenDaily = <int>{};
+    return [
+      for (final item in _sorted(
+        expandOccurrences(_shown(ahead.events.values), today, ahead.end),
+      ))
+        if ((item.allDay || item.end.isAfter(_now)) &&
+            (item.repeat != CalendarRepeat.daily ||
+                seenDaily.add(item.eventId)))
+          item,
+    ];
+  }
+
+  /// The first occurrence after the List week, when the week has none and
+  /// there is one within [lookaheadDays]; null otherwise, or while it is
+  /// still being looked for.
+  CalendarEventItem? get nextAfterWeek {
+    final ahead = _next;
+    if (_view != CalendarView.list ||
+        ahead == null ||
+        ahead.from != _afterSpan ||
+        occurrences.isNotEmpty) {
+      return null;
+    }
+    return _firstFrom(ahead);
+  }
+
+  CalendarEventItem? _firstFrom(_Lookahead ahead) => _sorted(
+    expandOccurrences(_shown(ahead.events.values), ahead.from, ahead.end),
+  ).firstOrNull;
+
+  /// The date after the view's span.
+  DateTime get _afterSpan => CalendarDates.addDays(days.last, 1);
+
+  /// [items] by date, all-day ones first on a date, then by start.
+  static List<CalendarEventItem> _sorted(List<CalendarEventItem> items) =>
+      items..sort((a, b) {
+        final byDay = CalendarDates.dateOnly(
+          a.start,
+        ).compareTo(CalendarDates.dateOnly(b.start));
+        if (byDay != 0) return byDay;
+        return a.allDay == b.allDay
+            ? a.start.compareTo(b.start)
+            : (a.allDay ? -1 : 1);
+      });
 
   /// The view's dates, each with its occurrences: what List shows (#4231).
   List<CalendarDayEvents> get agenda => _byDay(days, occurrences);
@@ -311,26 +401,30 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
   ];
 
   /// The soonest reminder that is due and not dismissed, or null.
+  /// It looks [reminderDays] ahead whatever Upcoming has loaded.
   CalendarEventItem? get dueReminder {
-    for (final item in _upcomingItems()) {
-      if (_dismissed.contains(item.key)) continue;
+    for (final item in expandOccurrences(
+      _shown(_reminderEvents),
+      today,
+      CalendarDates.addDays(today, reminderDays),
+    )) {
+      if (_dismissed.contains(item.key) ||
+          !(item.allDay || item.end.isAfter(_now))) {
+        continue;
+      }
       if (CalendarReminders.isDue(item, _now)) return item;
     }
     return null;
   }
 
-  List<CalendarEventItem> _upcomingItems() => [
-    for (final item in expandOccurrences(
-      _shown(_upcomingEvents),
-      today,
-      CalendarDates.addDays(today, upcomingDays),
-    ))
-      if (item.allDay || item.end.isAfter(_now)) item,
-  ];
-
   /// The stored event [id], from whichever range holds it.
   CalendarEvent? eventById(int id) {
-    for (final event in [..._viewEvents, ..._upcomingEvents]) {
+    for (final event in [
+      ..._viewEvents,
+      ..._reminderEvents,
+      ...?_upcoming?.events.values,
+      ...?_next?.events.values,
+    ]) {
       if (event.id == id) return event;
     }
     return null;
@@ -362,7 +456,8 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
   /// Shows [view] around [anchor], narrowed to the signed-in person's events
   /// with [mineOnly] or to [person]'s, with weeks starting on [firstWeekday]
   /// when given, loading its span when it changed. Changing only the filter
-  /// loads nothing: it narrows what is loaded.
+  /// loads nothing for the span: it narrows what is loaded, though Upcoming
+  /// and an empty List week may look further ahead for what it lets through.
   Future<void> show(
     CalendarView view,
     DateTime anchor, {
@@ -379,26 +474,52 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
     _person = person;
     final after = days;
     final sameSpan =
-        _viewLoaded && before.first == after.first && before.last == after.last;
+        _viewLoaded &&
+        before.first == after.first &&
+        before.last == after.last &&
+        (view != CalendarView.upcoming || _upcoming != null);
+    if (!sameSpan) _upcomingLimit = upcomingPageSize;
     notifyListeners();
-    if (!sameSpan) await _loadView();
+    if (!sameSpan) {
+      await _loadView();
+    } else {
+      await _lookFurther();
+    }
   }
 
-  /// Loads the view's span and the upcoming days again.
+  /// Loads the view's span and the reminder bar's days again.
   Future<void> refresh() async {
     _now = clock();
     await Future.wait([
       _loadView(),
-      _loadUpcoming(),
+      _loadReminders(),
       _loadPeople(),
       followed.load(),
     ]);
   }
 
-  /// Loads the view's span and the upcoming days again, after a followed
+  /// Loads the view's span and the reminder bar's days again, after a followed
   /// calendar's events changed.
   Future<void> _reloadEvents() async {
-    await Future.wait([_loadView(), _loadUpcoming()]);
+    await Future.wait([_loadView(), _loadReminders()]);
+  }
+
+  /// Shows [upcomingPageSize] more of Upcoming, loading further ahead when
+  /// what is loaded runs out. A failure is reported like any other load's.
+  Future<void> showMoreUpcoming() async {
+    final ahead = _upcoming;
+    if (ahead == null || _loadingMore) return;
+    _upcomingLimit += upcomingPageSize;
+    _loadingMore = true;
+    notifyListeners();
+    try {
+      await _extend(ahead, () => _upcomingFrom(ahead).length > _upcomingLimit);
+    } catch (e) {
+      _error = e;
+    } finally {
+      _loadingMore = false;
+      notifyListeners();
+    }
   }
 
   Future<void> _loadPeople() async {
@@ -422,12 +543,25 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
     _isLoading = true;
     notifyListeners();
     try {
-      final events = await listEvents(
-        span.first,
-        CalendarDates.addDays(span.last, 1),
-      );
-      if (generation != _generation) return;
-      _viewEvents = events;
+      if (_view == CalendarView.upcoming) {
+        final ahead = _Lookahead(
+          today,
+          CalendarDates.addDays(today, lookaheadDays),
+        );
+        await _extend(
+          ahead,
+          () => _upcomingFrom(ahead).length > _upcomingLimit,
+        );
+        if (generation != _generation) return;
+        _upcoming = ahead;
+      } else {
+        final events = await listEvents(
+          span.first,
+          CalendarDates.addDays(span.last, 1),
+        );
+        if (generation != _generation) return;
+        _viewEvents = events;
+      }
       _viewLoaded = true;
       _error = null;
     } catch (e) {
@@ -439,17 +573,82 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
         notifyListeners();
       }
     }
+    if (generation == _generation && _view == CalendarView.list) {
+      _next = null;
+      await _lookFurther();
+    }
   }
 
-  Future<void> _loadUpcoming() async {
+  Future<void> _loadReminders() async {
     try {
-      _upcomingEvents = await listEvents(
+      _reminderEvents = await listEvents(
         today,
-        CalendarDates.addDays(today, upcomingDays),
+        CalendarDates.addDays(today, reminderDays),
       );
       notifyListeners();
     } catch (_) {
-      // The view's own load reports the failure; Upcoming keeps what it had.
+      // The view's own load reports the failure; the bar keeps what it had.
+    }
+  }
+
+  /// Loads further ahead when the filter leaves Upcoming short of a page, or
+  /// a List week empty with no next event found yet.
+  Future<void> _lookFurther() async {
+    try {
+      final upcoming = _upcoming;
+      if (_view == CalendarView.upcoming && upcoming != null) {
+        await _extend(
+          upcoming,
+          () => _upcomingFrom(upcoming).length > _upcomingLimit,
+        );
+      }
+      if (_view != CalendarView.list ||
+          !_viewLoaded ||
+          occurrences.isNotEmpty) {
+        return;
+      }
+      final from = _afterSpan;
+      var ahead = _next;
+      if (ahead == null || ahead.from != from) {
+        ahead = _next = _Lookahead(
+          from,
+          CalendarDates.addDays(from, lookaheadDays),
+        );
+      }
+      final next = ahead;
+      await _extend(next, () => _firstFrom(next) != null);
+    } catch (_) {
+      // Upcoming keeps what it has, and an empty week goes without its link
+      // to the next event; the view's own load reports a failure.
+    }
+  }
+
+  /// Loads [ahead] chunk by chunk until [enough] is true or it reaches its
+  /// end. A call while a chunk is loading waits for it rather than asking
+  /// for the same range twice. Throws what the load threw.
+  Future<void> _extend(_Lookahead ahead, bool Function() enough) async {
+    while (!ahead.complete && !enough()) {
+      final busy = ahead.busy;
+      if (busy != null) {
+        await busy;
+        continue;
+      }
+      final from = ahead.end;
+      final chunkEnd = CalendarDates.addDays(from, ahead.chunkDays);
+      final to = chunkEnd.isBefore(ahead.until) ? chunkEnd : ahead.until;
+      final load = listEvents(from, to);
+      ahead.busy = load;
+      try {
+        // A series or a long event can come back in more than one chunk.
+        for (final event in await load) {
+          ahead.events[event.id] = event;
+        }
+        ahead.end = to;
+        ahead.chunkDays *= 2;
+      } finally {
+        ahead.busy = null;
+      }
+      notifyListeners();
     }
   }
 
@@ -768,6 +967,32 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
       ..dispose();
     super.dispose();
   }
+}
+
+/// Events loaded from [from] onward, a chunk at a time, up to [until].
+class _Lookahead {
+  _Lookahead(this.from, this.until) : end = from;
+
+  /// The first date looked at.
+  final DateTime from;
+
+  /// The date it stops before.
+  final DateTime until;
+
+  /// The date loading has reached: events before it are all in [events].
+  DateTime end;
+
+  /// How many days the next chunk covers.
+  int chunkDays = CalendarController._firstChunkDays;
+
+  /// The stored events loaded so far, by id.
+  final Map<int, CalendarEvent> events = {};
+
+  /// The chunk on its way, or null.
+  Future<List<CalendarEvent>>? busy;
+
+  /// Whether everything up to [until] is loaded.
+  bool get complete => !end.isBefore(until);
 }
 
 /// The last completed move, so one undo can put the series back and delete

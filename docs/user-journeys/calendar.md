@@ -167,19 +167,28 @@ one is set, the time button under the choices opens a time picker, and the time 
 
 ---
 
-### JN-CA-008: See the next seven days
+### JN-CA-008: See what is next
 
 **Preconditions:** On the Calendar page.
 
 **Steps:**
 
 1. Choose **Upcoming** in the view switch.
+2. Scroll to the bottom and tap **Show more**.
 
 **Expected result:**
 
-- The events from now to a week ahead are listed under **Today**, **Tomorrow** and each weekday.
+- The bar reads "Coming up". The next 20 events from now are listed, however far ahead, looking up to a year.
+  Dates with nothing on them are left out.
+- A date within the coming week is headed **Today**, **Tomorrow** or its weekday; a later one by its date and how
+  far off it is: "Tue, Jan 12 · in 3 weeks".
+- A repeating event is listed once per occurrence, except a daily one, which is listed once, at its next
+  occurrence, and reads "Every day".
 - Timed events already over today are left out.
-- With nothing coming up: "Nothing in the next 7 days" and an **Add an event** button.
+- **Show more** adds the next 20.
+- With nothing in the whole year ahead: "Nothing coming up" and an **Add an event** button.
+
+**Notes:** The reminder bar on the other views looks a week ahead on its own, whatever Upcoming has loaded (#4860).
 
 ---
 
@@ -396,6 +405,8 @@ id its file gives it, so a second import updates it, and the file's copy wins (#
   "Today · Tue Nov 17", its events with their times, a bar in their color, the title on one line and the location.
 - The list opens at today. Tapping a date in the strip scrolls the list to it.
 - A swipe or the arrows step a week; the address bar follows.
+- A week with no events says "Nothing this week" and, when there is a later event within a year, a link such as
+  "Next: Dentist, Tue Jan 12" that goes to that event's week (#4860).
 - Pulling down reloads the calendar.
 - New event is the round **+** button at the bottom. **Sync** is under **More** in the top bar. The view chip's menu
   offers **Today**, **List**, **Week** and **Month**, then **Everyone**, **My events** and, for an admin, each person.
