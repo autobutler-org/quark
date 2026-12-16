@@ -46,7 +46,7 @@ func (r *sshRouter) getSSHStatus(c *gin.Context) *serverutil.Response {
 var sshRouteOps = map[string]serverutil.OperationSpec{
 	"PUT /ssh/enabled": {
 		Summary:         "Turn SSH access on or off",
-		Description:     "Enables and starts sshd.service, or stops and disables it, over systemd D-Bus. The choice survives a reboot. Admin-only.",
+		Description:     "Starts or stops sshd.service over systemd D-Bus and persists the choice across reboots. Admin-only.",
 		Tags:            []string{"ssh"},
 		Request:         setSSHEnabledBody{},
 		RequestRequired: true,
@@ -154,6 +154,11 @@ const (
 	// it without root, whether or not the account has a home directory.
 	AuthorizedKeysPath = "/var/lib/quark/.ssh/authorized_keys"
 
+	// EnabledFlagPath persists whether SSH access should start at boot so
+	// NixOS's sshd unit can gate startup with ConditionPathExists instead of
+	// mutating read-only unit symlinks.
+	EnabledFlagPath = "/var/lib/quark/ssh-enabled"
+
 	// LoginUser is the only account SSH lets in.
 	LoginUser = "quark"
 )
@@ -190,10 +195,12 @@ type SSHSystem struct {
 	Unavailable func() Reason
 	// IsActive reports whether sshd.service is active via org.freedesktop.systemd1.
 	IsActive func(ctx context.Context) (bool, error)
-	// SetUnitEnabled enables/starts or stops/disables sshd.service via org.freedesktop.systemd1.
+	// SetUnitEnabled starts or stops sshd.service via org.freedesktop.systemd1.
 	SetUnitEnabled func(ctx context.Context, enabled bool) error
 	// AuthorizedKeysPath is the authorized_keys file to manage.
 	AuthorizedKeysPath string
+	// EnabledFlagPath persists the enabled state across reboots when non-empty.
+	EnabledFlagPath string
 }
 
 // DefaultSSHSystem is the real host.
@@ -203,6 +210,7 @@ func DefaultSSHSystem() SSHSystem {
 		IsActive:           dbusSSHIsActive,
 		SetUnitEnabled:     dbusSSHSetEnabled,
 		AuthorizedKeysPath: AuthorizedKeysPath,
+		EnabledFlagPath:    EnabledFlagPath,
 	}
 }
 
@@ -253,13 +261,38 @@ type SetEnabledParams struct {
 	Enabled bool
 }
 
-// SetEnabled enables and starts sshd.service, or stops and disables it, over
-// systemd D-Bus. Either way the choice survives a reboot.
+// SetEnabled starts or stops sshd.service over systemd D-Bus and persists
+// the choice via EnabledFlagPath so it survives reboots without mutating
+// read-only unit symlinks.
 func SetEnabled(ctx context.Context, params SetEnabledParams) error {
 	if reason := params.System.Unavailable(); reason != ReasonNone {
 		return ErrSSHUnavailable
 	}
-	return params.System.SetUnitEnabled(ctx, params.Enabled)
+	flagPath := params.System.EnabledFlagPath
+	var existed bool
+	if flagPath != "" {
+		_, statErr := os.Stat(flagPath)
+		if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
+			return fmt.Errorf("stat %s: %w", flagPath, statErr)
+		}
+		existed = statErr == nil
+		if params.Enabled {
+			if err := writeEnabledFlag(flagPath); err != nil {
+				return err
+			}
+		} else if err := removeEnabledFlag(flagPath); err != nil {
+			return err
+		}
+	}
+	err := params.System.SetUnitEnabled(ctx, params.Enabled)
+	if err != nil && flagPath != "" {
+		if params.Enabled && !existed {
+			_ = os.Remove(flagPath)
+		} else if !params.Enabled && existed {
+			_ = writeEnabledFlag(flagPath)
+		}
+	}
+	return err
 }
 
 type AddKeyParams struct {
@@ -393,31 +426,48 @@ func readLines(path string) ([]string, error) {
 	return lines, nil
 }
 
+func writeEnabledFlag(path string) error {
+	return writeFileAtomic(path, ".ssh-enabled-*", "enabled\n", 0o755, 0o644, false)
+}
+
+func removeEnabledFlag(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove %s: %w", path, err)
+	}
+	return nil
+}
+
 // writeLines replaces authorized_keys atomically: a temp file in the same
 // directory, then a rename, so sshd never reads half a file. The directory is
 // 0700 and the file 0600, which sshd's StrictModes requires.
 func writeLines(path string, lines []string) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("create %s: %w", dir, err)
-	}
-	if err := os.Chmod(dir, 0o700); err != nil {
-		return fmt.Errorf("set permissions on %s: %w", dir, err)
-	}
-	tmp, err := os.CreateTemp(dir, ".authorized_keys-*")
-	if err != nil {
-		return fmt.Errorf("create temp file in %s: %w", dir, err)
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
 	content := ""
 	if len(lines) > 0 {
 		content = strings.Join(lines, "\n") + "\n"
 	}
+	return writeFileAtomic(path, ".authorized_keys-*", content, 0o700, 0o600, true)
+}
+
+func writeFileAtomic(path, tmpPattern, content string, dirMode, fileMode os.FileMode, enforceDirMode bool) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, dirMode); err != nil {
+		return fmt.Errorf("create %s: %w", dir, err)
+	}
+	if enforceDirMode {
+		if err := os.Chmod(dir, dirMode); err != nil {
+			return fmt.Errorf("set permissions on %s: %w", dir, err)
+		}
+	}
+	tmp, err := os.CreateTemp(dir, tmpPattern)
+	if err != nil {
+		return fmt.Errorf("create temp file in %s: %w", dir, err)
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }()
 	if _, err := tmp.WriteString(content); err != nil {
 		_ = tmp.Close()
 		return fmt.Errorf("write %s: %w", tmp.Name(), err)
 	}
-	if err := tmp.Chmod(0o600); err != nil {
+	if err := tmp.Chmod(fileMode); err != nil {
 		_ = tmp.Close()
 		return fmt.Errorf("set permissions on %s: %w", tmp.Name(), err)
 	}

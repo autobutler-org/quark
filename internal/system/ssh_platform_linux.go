@@ -62,9 +62,6 @@ func dbusSSHSetEnabled(ctx context.Context, enabled bool) error {
 	defer conn.Close()
 	mgr := conn.Object("org.freedesktop.systemd1", dbus.ObjectPath("/org/freedesktop/systemd1"))
 	if enabled {
-		if err := mgr.CallWithContext(ctx, "org.freedesktop.systemd1.Manager.EnableUnitFiles", 0, []string{sshUnitName}, false, true).Err; err != nil {
-			return fmt.Errorf("systemd1 EnableUnitFiles %s: %w", sshUnitName, err)
-		}
 		if err := mgr.CallWithContext(ctx, "org.freedesktop.systemd1.Manager.StartUnit", 0, sshUnitName, "replace").Err; err != nil {
 			return fmt.Errorf("systemd1 StartUnit %s: %w", sshUnitName, err)
 		}
@@ -72,9 +69,6 @@ func dbusSSHSetEnabled(ctx context.Context, enabled bool) error {
 	}
 	if err := mgr.CallWithContext(ctx, "org.freedesktop.systemd1.Manager.StopUnit", 0, sshUnitName, "replace").Err; err != nil {
 		return fmt.Errorf("systemd1 StopUnit %s: %w", sshUnitName, err)
-	}
-	if err := mgr.CallWithContext(ctx, "org.freedesktop.systemd1.Manager.DisableUnitFiles", 0, []string{sshUnitName}, false).Err; err != nil {
-		return fmt.Errorf("systemd1 DisableUnitFiles %s: %w", sshUnitName, err)
 	}
 	return nil
 }
