@@ -9,6 +9,7 @@ import 'package:quark/controllers/new_event_reminders_controller.dart';
 import 'package:quark/models/calendar_event.dart';
 import 'package:quark/models/calendar_link.dart';
 import 'package:quark/models/calendar_move.dart';
+import 'package:quark/models/calendar_person.dart';
 import 'package:quark/models/calendar_view.dart';
 import 'package:quark/models/ical_import_result.dart';
 import 'package:quark/models/user_account.dart';
@@ -37,6 +38,7 @@ typedef MoveCalendarEventFn =
     });
 typedef DeleteCalendarEventFn = Future<void> Function(int id);
 typedef ListCalendarPeopleFn = Future<List<String>> Function();
+typedef ListCalendarPersonColorsFn = Future<List<CalendarPerson>> Function();
 typedef LoadCalendarLinkFn = Future<CalendarLink> Function();
 typedef TurnOffCalendarLinkFn = Future<void> Function();
 typedef DownloadICalFn = Future<Uint8List> Function();
@@ -120,6 +122,9 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
     this.downloadICalFile = CalendarService.downloadICal,
     this.importICalFile = CalendarService.importICal,
     this.canListPeople = _isAdmin,
+    this.listPersonColors = CalendarService.listPeople,
+    this.canListPersonColors = _isSignedIn,
+    this.currentUsername = _username,
     this.clock = DateTime.now,
     FollowedCalendarsController? followed,
     NewEventRemindersController? newEventReminders,
@@ -160,9 +165,21 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
 
   /// Whether the signed-in account may list people, which is an admin's.
   final bool Function() canListPeople;
+
+  /// Lists every account with its calendar color (#4838), for the filter's
+  /// legend.
+  final ListCalendarPersonColorsFn listPersonColors;
+
+  /// Whether there is an account signed in to list them for.
+  final bool Function() canListPersonColors;
+
+  /// The signed-in account's username, whose color **My events** wears.
+  final String? Function() currentUsername;
   final DateTime Function() clock;
 
   static bool _isAdmin() => AppSettings.instance.isAdmin.value;
+  static bool _isSignedIn() => AppSettings.instance.sessionToken != null;
+  static String? _username() => AppSettings.instance.username;
 
   int _firstWeekday = CalendarDates.defaultFirstWeekday;
 
@@ -202,6 +219,7 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
   bool _mineOnly = false;
   String? _person;
   List<String> _people = const [];
+  Map<String, int> _personColors = const {};
 
   // Events a move has changed whose save and reload have not come back,
   // by id: what the views show in place of the loaded event until they do.
@@ -231,6 +249,13 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
   /// Whom the person filter offers: the active accounts for an admin, and
   /// nobody for anyone else.
   List<String> get people => _people;
+
+  /// Each account's calendar color by username (#4838): the filter's legend.
+  /// Empty until loaded, and when it cannot be.
+  Map<String, int> get personColors => _personColors;
+
+  /// The signed-in account's calendar color, or null while unknown.
+  int? get myColor => _personColors[currentUsername()];
 
   /// Whether [event] passes the filter.
   bool _shows(CalendarEvent event) {
@@ -504,6 +529,7 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
       _loadView(),
       _loadReminders(),
       _loadPeople(),
+      _loadPersonColors(),
       followed.load(),
       newEventReminders.load(),
     ]);
@@ -570,6 +596,20 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
       // Without the list the person chip is hidden; Everyone and My events
       // still work.
       _people = const [];
+    }
+  }
+
+  Future<void> _loadPersonColors() async {
+    if (!canListPersonColors()) return;
+    try {
+      _personColors = {
+        for (final person in await listPersonColors())
+          person.username: person.colorIndex,
+      };
+      notifyListeners();
+    } catch (_) {
+      // The legend is a help, not the calendar: without it the chips keep
+      // their plain glyphs.
     }
   }
 
@@ -918,6 +958,7 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
     timeZone: event.timeZone,
     reminderMinutes: event.reminderMinutes,
     colorIndex: event.colorIndex,
+    autoColor: event.autoColor,
     owner: event.owner,
     mine: event.mine,
   );

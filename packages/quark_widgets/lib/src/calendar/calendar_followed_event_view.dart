@@ -4,6 +4,7 @@ import 'package:quark_icons/quark_icons.dart';
 import '../models/calendar_event_item.dart';
 import '../models/calendar_repeat.dart';
 import '../theme/quark_tokens.dart';
+import 'calendar_event_chip.dart';
 import 'calendar_followed_event_view/followed_event_detail_line.dart';
 import 'calendar_labels.dart';
 
@@ -55,7 +56,6 @@ class CalendarFollowedEventView extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     final text = Theme.of(context).textTheme;
-    final colors = tokens.eventColors;
     final use24Hour = MediaQuery.alwaysUse24HourFormatOf(context);
     final when = event.allDay
         ? CalendarLabels.dayTitle(event.start)
@@ -74,7 +74,7 @@ class CalendarFollowedEventView extends StatelessWidget {
                   width: 12,
                   height: 12,
                   decoration: BoxDecoration(
-                    color: colors[event.colorIndex.clamp(0, colors.length - 1)],
+                    color: eventColor(tokens, event.colorIndex),
                     shape: BoxShape.circle,
                   ),
                 ),

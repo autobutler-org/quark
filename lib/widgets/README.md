@@ -366,6 +366,10 @@ lib/widgets/
                                 PhotoLocationController and words failures
                                 with Errors
   settings/
+    calendar_color_setting.dart hosts CalendarPersonColors around
+                                CalendarColorsController (#4838): the
+                                account's calendar color, and everyone's for
+                                an admin, saved through CalendarService
     change_password/
       change_password_dialog.dart
                                 the current password and the new one twice;

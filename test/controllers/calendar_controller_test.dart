@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/calendar_controller.dart';
 import 'package:quark/controllers/followed_calendars_controller.dart';
 import 'package:quark/models/calendar_event.dart';
+import 'package:quark/models/calendar_person.dart';
 import 'package:quark/models/calendar_move.dart';
 import 'package:quark/models/calendar_view.dart';
 import 'package:quark/models/followed_calendar.dart';
@@ -832,6 +833,27 @@ void main() {
       final admin = _Server(events).controller(admin: true);
       await admin.refresh();
       expect(admin.people, ['maya', 'sam']);
+    });
+
+    // #4838: every account gets the legend's colors, an admin or not.
+    test('every account gets each person\'s color', () async {
+      final c = CalendarController(
+        listEvents: _Server(events).list,
+        canListPeople: () => false,
+        listPersonColors: () async => const [
+          CalendarPerson(id: 1, username: 'maya', colorIndex: 2),
+          CalendarPerson(id: 2, username: 'sam', colorIndex: 4),
+        ],
+        canListPersonColors: () => true,
+        currentUsername: () => 'sam',
+        clock: () => _now,
+        followed: noFollowedCalendars(),
+      );
+      expect(c.myColor, isNull);
+      await c.refresh();
+      expect(c.personColors, {'maya': 2, 'sam': 4});
+      expect(c.myColor, 4);
+      expect(c.people, isEmpty);
     });
   });
 

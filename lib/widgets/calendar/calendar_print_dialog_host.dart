@@ -126,6 +126,7 @@ class _CalendarPrintDialogHostState extends State<CalendarPrintDialogHost> {
           largePrint: large,
           use24Hour: use24Hour,
           eventColors: colors,
+          householdEventColor: QuarkTokens.light.householdEventColor.toARGB32(),
           theme: theme,
         ).save(),
         '$owner, $_span',

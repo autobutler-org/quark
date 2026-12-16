@@ -115,7 +115,7 @@ type CreateCalendarEventParams struct {
 	TimeZone        string
 	Repeat          string
 	ReminderMinutes sql.NullInt64
-	ColorIndex      int64
+	ColorIndex      sql.NullInt64
 	RepeatUntil     sql.NullString
 	CreatedBy       sql.NullInt64
 	ExcludedStarts  sql.NullString
@@ -580,6 +580,65 @@ func (q *Queries) ListCalendarEventsInRange(ctx context.Context, arg ListCalenda
 	return items, nil
 }
 
+const listCalendarPersonColors = `-- name: ListCalendarPersonColors :many
+SELECT
+    u.id,
+    u.username,
+    u.status,
+    CAST(
+        COALESCE(
+            CAST(CAST(s.settings AS JSONB) ->> 'calendarColor' AS BIGINT),
+            -1
+        ) AS BIGINT
+    ) AS calendar_color
+FROM
+    users AS u
+    LEFT JOIN user_settings AS s ON s.user_id = u.id
+WHERE
+    u.status != 'pending'
+ORDER BY
+    u.id
+`
+
+type ListCalendarPersonColorsRow struct {
+	ID            int64
+	Username      string
+	Status        string
+	CalendarColor int64
+}
+
+// Every account an event can name, with the calendar color it chose in its
+// settings (#4838), or -1 when it never chose one, in the order the accounts
+// were made: an account that never chose takes its color from its place in
+// that order. A pending account is not one yet.
+func (q *Queries) ListCalendarPersonColors(ctx context.Context) ([]ListCalendarPersonColorsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCalendarPersonColors)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListCalendarPersonColorsRow
+	for rows.Next() {
+		var i ListCalendarPersonColorsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Username,
+			&i.Status,
+			&i.CalendarColor,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDueFollowedCalendars = `-- name: ListDueFollowedCalendars :many
 SELECT
     id, name, is_default, created_at, url, added_by, color_index, etag, last_modified, last_fetched_at, next_fetch_at, last_error, consecutive_failures
@@ -804,7 +863,7 @@ WHERE
 `
 
 type SetCalendarEventsColorParams struct {
-	ColorIndex int64
+	ColorIndex sql.NullInt64
 	CalendarID int64
 }
 
@@ -846,7 +905,7 @@ type UpdateCalendarEventParams struct {
 	TimeZone        string
 	Repeat          string
 	ReminderMinutes sql.NullInt64
-	ColorIndex      int64
+	ColorIndex      sql.NullInt64
 	RepeatUntil     sql.NullString
 	ExcludedStarts  sql.NullString
 	ForHousehold    bool

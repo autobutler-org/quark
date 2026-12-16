@@ -352,3 +352,26 @@ SELECT
 FROM
     jsonb_array_elements_text(CAST(CAST(sqlc.arg(user_ids) AS TEXT) AS JSONB)) AS ids (value)
 ON CONFLICT DO NOTHING;
+
+-- Every account an event can name, with the calendar color it chose in its
+-- settings (#4838), or -1 when it never chose one, in the order the accounts
+-- were made: an account that never chose takes its color from its place in
+-- that order. A pending account is not one yet.
+-- name: ListCalendarPersonColors :many
+SELECT
+    u.id,
+    u.username,
+    u.status,
+    CAST(
+        COALESCE(
+            CAST(CAST(s.settings AS JSONB) ->> 'calendarColor' AS BIGINT),
+            -1
+        ) AS BIGINT
+    ) AS calendar_color
+FROM
+    users AS u
+    LEFT JOIN user_settings AS s ON s.user_id = u.id
+WHERE
+    u.status != 'pending'
+ORDER BY
+    u.id;

@@ -24,6 +24,7 @@ class CalendarEvent {
     this.excludedStarts = const [],
     this.reminderMinutes,
     this.colorIndex = 0,
+    this.autoColor = false,
     this.owner = '',
     this.mine = false,
     this.calendarId = 0,
@@ -51,7 +52,10 @@ class CalendarEvent {
         DateTime.parse(raw as String).toUtc(),
     ],
     reminderMinutes: json['reminderMinutes'] as int?,
-    colorIndex: json['colorIndex'] as int? ?? 0,
+    // Null is the household's neutral color (#4838); a Quark from before
+    // always sends a color.
+    colorIndex: json['colorIndex'] as int?,
+    autoColor: json['autoColor'] as bool? ?? false,
     owner: json['owner'] as String? ?? '',
     mine: json['mine'] as bool? ?? false,
     calendarId: json['calendarId'] as int? ?? 0,
@@ -87,8 +91,14 @@ class CalendarEvent {
   /// Minutes before the start its reminder is due, or null for none.
   final int? reminderMinutes;
 
-  /// Which of `QuarkTokens.eventColors` it is drawn in.
-  final int colorIndex;
+  /// Which of `QuarkTokens.eventColors` it is drawn in, or null for the
+  /// household's neutral color: the one someone gave it, or with [autoColor]
+  /// the color of the people it is for (#4838).
+  final int? colorIndex;
+
+  /// Whether nobody gave it a color, so it follows the people it is for.
+  /// The editor opens it on Automatic.
+  final bool autoColor;
 
   /// The username of the account that created it, or empty for an event
   /// with no owner (#2544).
@@ -137,6 +147,7 @@ class CalendarEvent {
     excludedStarts: excludedStarts,
     reminderMinutes: reminderMinutes,
     colorIndex: colorIndex,
+    autoColor: autoColor,
     owner: owner,
     mine: mine,
     calendarId: calendarId,
@@ -164,6 +175,7 @@ class CalendarEvent {
     excludedStarts: excludedStarts ?? this.excludedStarts,
     reminderMinutes: reminderMinutes,
     colorIndex: colorIndex,
+    autoColor: autoColor,
     owner: owner,
     mine: mine,
     calendarId: calendarId,
@@ -179,7 +191,7 @@ class CalendarEvent {
     repeat: repeat,
     repeatUntil: localRepeatUntil,
     reminderMinutes: reminderMinutes,
-    colorIndex: colorIndex,
+    colorIndex: autoColor ? null : colorIndex,
     location: location,
     notes: notes,
   );
@@ -215,6 +227,7 @@ class CalendarEvent {
           for (final start in excludedStarts) start.toUtc().toIso8601String(),
         ],
       'reminderMinutes': draft.reminderMinutes,
+      // Null leaves the color to the event's people (#4838).
       'colorIndex': draft.colorIndex,
     };
   }

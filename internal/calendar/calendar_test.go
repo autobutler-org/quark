@@ -66,7 +66,7 @@ func TestEventRoundTrip(t *testing.T) {
 	if !created.Mine || created.Owner != "member" {
 		t.Errorf("owner = %q mine = %v, want the caller's own event", created.Owner, created.Mine)
 	}
-	if created.Repeat != "weekly" || created.ReminderMinutes == nil || *created.ReminderMinutes != 30 || created.ColorIndex != 2 {
+	if created.Repeat != "weekly" || created.ReminderMinutes == nil || *created.ReminderMinutes != 30 || !colorIs(created.ColorIndex, 2) {
 		t.Errorf("created = %+v, want the request's fields", created)
 	}
 	if !heard(events, created.ID) {
@@ -317,7 +317,7 @@ func TestMoveOccurrence(t *testing.T) {
 	if one.Created == nil || one.Created.Repeat != "none" || one.Created.Start != "2026-10-14T16:00:00Z" || one.Created.End != "2026-10-14T17:30:00Z" {
 		t.Fatalf("created = %+v, want a one-off on October 14", one.Created)
 	}
-	if one.Created.Title != "Practice" || one.Created.Notes != "bring a ball" || one.Created.Location != "Park" || one.Created.Owner != "member" || !one.Created.Mine || one.Created.ColorIndex != 3 {
+	if one.Created.Title != "Practice" || one.Created.Notes != "bring a ball" || one.Created.Location != "Park" || one.Created.Owner != "member" || !one.Created.Mine || !colorIs(one.Created.ColorIndex, 3) {
 		t.Errorf("one-off = %+v, want the series' fields and its owner", one.Created)
 	}
 	if one.Created.ReminderMinutes == nil || *one.Created.ReminderMinutes != 15 {

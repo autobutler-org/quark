@@ -26,6 +26,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark/widgets/notifications/notification_preferences_card.dart';
+import 'package:quark/widgets/settings/calendar_color_setting.dart';
 import 'package:quark/widgets/settings/change_password/change_password_dialog.dart';
 import 'package:quark/widgets/settings/landing_app_setting.dart';
 import 'package:quark/widgets/settings/pinned_apps_setting.dart';
@@ -352,6 +353,10 @@ class _SettingsPageState extends State<SettingsPage> {
                       hasHost &&
                       settings.sessionToken != null
                   ? const MorningSummarySection()
+                  : null,
+              // The calendar color belongs to the account (#4838).
+              calendarColor: hasHost && settings.sessionToken != null
+                  ? const CalendarColorSetting()
                   : null,
               // Every signed-in account can configure feed notifications and quiet
               // hours; admin-only backup reminders stay hidden for non-admins (#3717).

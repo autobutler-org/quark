@@ -607,3 +607,35 @@ synced: on opening, on coming back to the screen, when the Quark says the calend
 changes. An event someone adds on another device after this phone last opened the app is not in it. The app plans
 two weeks of mornings at a time, so a phone that does not open the app for two weeks gets no summary after that. On
 Android, a phone that does not allow the app exact alarms may show it a few minutes late (#4852).
+
+---
+
+### JN-CA-023: Give each person a calendar color
+
+**Preconditions:** Signed in, on a Quark with more than one account.
+
+**Steps:**
+
+1. On Settings' General tab, under **Calendar color**, pick a swatch on your own row.
+2. Open **Calendar** and create an event, leaving **Color** on **Automatic**.
+3. Edit another event and pick a swatch under **Color**.
+4. As an admin, go back to **Calendar color** and pick another account's swatch.
+
+**Expected result:**
+
+- **Calendar color** shows your name, "(you)", and six swatches with yours ringed and checked. An admin sees every
+  active account, theirs first, each named in words.
+- Until someone picks, accounts get different colors in the order they were made; a household of more than six
+  shares them, and the names tell them apart.
+- A new event's **Color** row starts on **Automatic**. An Automatic event for one person, or for nobody in
+  particular (then its creator), is drawn in that person's color, and follows it when they change it. An Automatic
+  event for several people or for everyone is a neutral stone gray of its own.
+- An event given a swatch keeps it whoever it is for, and so do events colored before this, which keep the color
+  they had.
+- On the Calendar page, **My events** wears your color and each name in the **Person** menu wears that person's,
+  so the row doubles as the legend.
+- Every open window repaints when a color changes.
+
+**Notes:** The color is kept with the account on the Quark (`calendarColor` in its settings), so every device
+agrees, and an account made by an admin does not inherit the admin's. Colors are never the only cue: every chip
+and row says the name in words (#4838).

@@ -84,7 +84,9 @@ type EventInput struct {
 	RepeatUntil *time.Time
 	// ReminderMinutes counts back from Start; nil is no reminder.
 	ReminderMinutes *int
-	ColorIndex      int
+	// ColorIndex is the color someone gave the event, 0 to ColorCount-1, or
+	// nil for Automatic: the color of the people it is for (#4838).
+	ColorIndex *int
 	// ExcludedStarts are occurrence starts a series skips, UTC to the second.
 	// Nil on a one-off event and on a series that skips nothing.
 	ExcludedStarts []time.Time
@@ -126,7 +128,9 @@ type Event struct {
 	// RepeatUntil is the series' last date, or nil when it repeats forever.
 	RepeatUntil     *time.Time
 	ReminderMinutes *int
-	ColorIndex      int
+	// ColorIndex is the color someone gave the event, or nil for Automatic
+	// (#4838); DisplayColor says which color that is.
+	ColorIndex *int
 	// OwnerID is the account that created the event, or 0 for an event made
 	// before owners were recorded or whose account was deleted.
 	OwnerID int64
@@ -610,7 +614,7 @@ func validate(input EventInput) (EventInput, error) {
 		return input, invalid("a start and an end are required")
 	case !input.End.After(input.Start):
 		return input, invalid("the event must end after it starts")
-	case input.ColorIndex < 0 || input.ColorIndex >= ColorCount:
+	case input.ColorIndex != nil && (*input.ColorIndex < 0 || *input.ColorIndex >= ColorCount):
 		return input, invalid(fmt.Sprintf("the color must be between 0 and %d", ColorCount-1))
 	}
 
@@ -821,6 +825,23 @@ func nullTime(t *time.Time) sql.NullString {
 	return sql.NullString{String: formatTime(*t), Valid: true}
 }
 
+// nullColor is the column value for an event's color: NULL is Automatic.
+func nullColor(c *int) sql.NullInt64 {
+	if c == nil {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: int64(*c), Valid: true}
+}
+
+// colorOf reads an event's color column back: nil is Automatic.
+func colorOf(c sql.NullInt64) *int {
+	if !c.Valid {
+		return nil
+	}
+	n := int(c.Int64)
+	return &n
+}
+
 // nullMinutes is the column value for an optional reminder.
 func nullMinutes(m *int) sql.NullInt64 {
 	if m == nil {
@@ -843,7 +864,7 @@ func createParams(calendarID int64, input EventInput) db.CreateCalendarEventPara
 		Repeat:          string(input.Repeat),
 		RepeatUntil:     nullTime(input.RepeatUntil),
 		ReminderMinutes: nullMinutes(input.ReminderMinutes),
-		ColorIndex:      int64(input.ColorIndex),
+		ColorIndex:      nullColor(input.ColorIndex),
 		ExcludedStarts:  nullExclusions(input.ExcludedStarts),
 	}
 }
@@ -862,7 +883,7 @@ func updateParams(id int64, input EventInput) db.UpdateCalendarEventParams {
 		Repeat:          string(input.Repeat),
 		RepeatUntil:     nullTime(input.RepeatUntil),
 		ReminderMinutes: nullMinutes(input.ReminderMinutes),
-		ColorIndex:      int64(input.ColorIndex),
+		ColorIndex:      nullColor(input.ColorIndex),
 		ExcludedStarts:  nullExclusions(input.ExcludedStarts),
 	}
 }
@@ -913,7 +934,7 @@ func fromRow(row db.CalendarEvent, ownerName, people string) (Event, error) {
 		Repeat:           Repeat(row.Repeat),
 		RepeatUntil:      until,
 		ReminderMinutes:  reminder,
-		ColorIndex:       int(row.ColorIndex),
+		ColorIndex:       colorOf(row.ColorIndex),
 		OwnerID:          row.CreatedBy.Int64,
 		OwnerName:        ownerName,
 		CreatedAt:        row.CreatedAt,

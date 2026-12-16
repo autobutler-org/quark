@@ -41,8 +41,9 @@ class CalendarEventItem {
   /// Whether it takes whole dates rather than a time of day.
   final bool allDay;
 
-  /// Which of `QuarkTokens.eventColors` it is drawn in.
-  final int colorIndex;
+  /// Which of `QuarkTokens.eventColors` it is drawn in, or null for the
+  /// household's `QuarkTokens.householdEventColor` (#4838).
+  final int? colorIndex;
 
   /// Where it happens; empty when not given.
   final String location;

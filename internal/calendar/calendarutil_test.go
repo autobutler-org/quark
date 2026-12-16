@@ -23,6 +23,9 @@ func at(s string) time.Time {
 
 func minutes(m int) *int { return &m }
 
+// color is an event color for an EventInput.
+func color(c int) *int { return &c }
+
 func timed(title, start, end string) calendar.EventInput {
 	return calendar.EventInput{Title: title, Start: at(start), End: at(end)}
 }
@@ -48,7 +51,7 @@ func TestCreateAndGetEvent(t *testing.T) {
 		TimeZone:        "America/Los_Angeles",
 		Repeat:          calendar.RepeatWeekly,
 		ReminderMinutes: minutes(30),
-		ColorIndex:      2,
+		ColorIndex:      color(2),
 	}
 	created := create(t, q, input)
 
@@ -67,7 +70,7 @@ func TestCreateAndGetEvent(t *testing.T) {
 		t.Errorf("end = %v, want %v", e.End, input.End)
 	}
 	if e.Repeat != calendar.RepeatWeekly || e.ReminderMinutes == nil || *e.ReminderMinutes != 30 ||
-		e.ColorIndex != 2 || e.TimeZone != "America/Los_Angeles" || e.Notes != input.Notes || e.Location != input.Location {
+		e.ColorIndex == nil || *e.ColorIndex != 2 || e.TimeZone != "America/Los_Angeles" || e.Notes != input.Notes || e.Location != input.Location {
 		t.Errorf("stored event = %+v, want the input's fields", e)
 	}
 	if e.CalendarID == 0 {
@@ -116,8 +119,8 @@ func TestCreateEventRules(t *testing.T) {
 		{"ends when it starts", with(ok, func(e *calendar.EventInput) { e.End = e.Start }), false},
 		{"ends before it starts", with(ok, func(e *calendar.EventInput) { e.End = e.Start.Add(-time.Minute) }), false},
 		{"unknown repeat", with(ok, func(e *calendar.EventInput) { e.Repeat = "yearly" }), false},
-		{"color out of range", with(ok, func(e *calendar.EventInput) { e.ColorIndex = calendar.ColorCount }), false},
-		{"negative color", with(ok, func(e *calendar.EventInput) { e.ColorIndex = -1 }), false},
+		{"color out of range", with(ok, func(e *calendar.EventInput) { e.ColorIndex = color(calendar.ColorCount) }), false},
+		{"negative color", with(ok, func(e *calendar.EventInput) { e.ColorIndex = color(-1) }), false},
 		{"all day off midnight", with(allDay, func(e *calendar.EventInput) { e.Start = e.Start.Add(time.Hour) }), false},
 		{"daily longer than a day", with(ok, func(e *calendar.EventInput) {
 			e.Repeat = calendar.RepeatDaily

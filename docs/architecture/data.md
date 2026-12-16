@@ -199,6 +199,7 @@ join. `path_access.level` is `read`, `write` or `owner`, and each row names exac
 | `090_book_library`     | `book_library`: what Quark read from each PDF and EPUB, one row per book file (#4884) |
 | `091_calendar_event_people` | `calendar_event_people` and `for_household` on `calendar_events`: who an event is for (#4833) |
 | `093_reading_state`    | `reading_state`: each account's place in each book, its progress and whether it is finished (#4847) |
+| `094_calendar_event_auto_color` | `color_index` on `calendar_events` may be empty: Automatic, the color of the people an event is for (#4838) |
 
 `music_tracks` (#2982) is a cache built from audio files, not a record: every column is derived, and a rescan
 rebuilds it. `music_tracks_fts` is its FTS5 mirror and exists only on SQLite, like `file_content_fts`, whose
@@ -251,6 +252,11 @@ link carried a session token and stopped working, and Sync says the link changed
 household event names nobody. An event naming nobody counts as its creator's (`created_by`), so events from
 before the table keep their meaning. Both foreign keys cascade: deleting an account takes it off every event and
 leaves the events. Naming someone is a label and a filter, never a permission.
+
+An empty `color_index` on `calendar_events` (#4838) is Automatic: the event takes the calendar color of the one
+account it is for, its creator's when it names nobody, and the household's neutral color when it is for several
+or everyone. Each account's color is `calendarColor` in its `user_settings` JSON, not a column, and an account that
+never chose takes one from the order accounts were made. Events stored before keep the color they had.
 
 `photo_tags` (#3567) is the words an account types onto photos, and `photo_tag_items` says which photos carry
 each one: a pointer by `(device_serial, rel_path)`, like an album item. Nothing is read from the image and the file

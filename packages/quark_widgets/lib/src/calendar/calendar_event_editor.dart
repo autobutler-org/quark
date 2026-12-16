@@ -36,7 +36,7 @@ import 'calendar_reminders.dart';
 /// `event_start_time`, `event_end_date`, `event_end_time`,
 /// `event_repeat_<preset>`, `event_repeat_ends_never`, `event_repeat_ends_on`,
 /// `event_repeat_until`, `event_remind_<minutes|off>`, `event_remind_time`,
-/// `event_color_<index>`, `event_location`, `event_notes`, `event_save`,
+/// `event_color_<index>`, `event_color_auto`, `event_location`, `event_notes`, `event_save`,
 /// `event_cancel`, `event_delete` and `event_close`.
 ///
 /// ```dart
@@ -457,6 +457,9 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
                         value: draft.colorIndex,
                         onChanged: (index) =>
                             widget.onChanged(draft.copyWith(colorIndex: index)),
+                        onAutomatic: () => widget.onChanged(
+                          draft.copyWith(automaticColor: true),
+                        ),
                       ),
                     ),
                     EditorFieldRow(

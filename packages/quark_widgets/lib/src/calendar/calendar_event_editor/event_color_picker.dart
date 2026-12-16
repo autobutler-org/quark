@@ -2,25 +2,35 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
 
 import '../../theme/quark_tokens.dart';
+import 'event_color_automatic_choice.dart';
 
 /// A row of round swatches, one per `QuarkTokens.eventColors` entry, the
 /// chosen one ringed and checked, so the choice does not rest on color alone.
 /// Each swatch is a 48dp target, named for its color to a screen reader.
 ///
-/// Key prefixes: `event_color_<index>` on each swatch.
+/// With [onAutomatic], an **Automatic** choice leads the row, written out
+/// rather than a swatch, and is the one chosen while [value] is null: the
+/// event takes the color of the people it is for (#4838).
+///
+/// Key prefixes: `event_color_<index>` on each swatch, and
+/// `event_color_auto` on the Automatic choice.
 class EventColorPicker extends StatelessWidget {
   /// Creates the picker with [value] chosen.
   const EventColorPicker({
     required this.value,
     required this.onChanged,
+    this.onAutomatic,
     super.key,
   });
 
-  /// The index of the chosen color.
-  final int value;
+  /// The index of the chosen color, or null for Automatic.
+  final int? value;
 
   /// Called with the index picked.
   final ValueChanged<int> onChanged;
+
+  /// Called when Automatic is picked. Null leaves the choice out.
+  final VoidCallback? onAutomatic;
 
   /// The names read out for the six colors Quark ships.
   static const List<String> names = [
@@ -37,8 +47,16 @@ class EventColorPicker extends StatelessWidget {
     final tokens = QuarkTokens.of(context);
     // No spacing: each 28px swatch sits in its own 48dp touch target
     // (#2605), and the target's margin is the gap.
+    final onAutomatic = this.onAutomatic;
     return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
+        if (onAutomatic != null)
+          EventColorAutomaticChoice(
+            key: const ValueKey('event_color_auto'),
+            selected: value == null,
+            onTap: onAutomatic,
+          ),
         for (final (index, color) in tokens.eventColors.indexed)
           Semantics(
             label: index < names.length ? names[index] : 'Color ${index + 1}',

@@ -48,6 +48,7 @@ class QuarkBarChip extends StatelessWidget {
     this.active = false,
     this.tooltip,
     this.keepLabel = false,
+    this.iconColor,
     super.key,
   });
 
@@ -78,6 +79,11 @@ class QuarkBarChip extends StatelessWidget {
   /// below [compactBreakpoint].
   final bool keepLabel;
 
+  /// The glyph's own color, for a chip that doubles as a legend, such as the
+  /// calendar filter's (#4838). Null draws it in the label's color. The
+  /// label keeps its own color either way, so the chip still reads by word.
+  final Color? iconColor;
+
   @override
   Widget build(BuildContext context) {
     if (!keepLabel && MediaQuery.sizeOf(context).width < compactBreakpoint) {
@@ -98,7 +104,7 @@ class QuarkBarChip extends StatelessWidget {
       style:
           OutlinedButton.styleFrom(
             foregroundColor: foreground,
-            iconColor: foreground,
+            iconColor: iconColor ?? foreground,
             disabledForegroundColor: tokens.mutedForeground,
             disabledIconColor: tokens.mutedForeground,
             backgroundColor: active

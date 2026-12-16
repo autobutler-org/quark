@@ -643,6 +643,11 @@ type Querier interface {
 	// in the range; the app expands them. A series with no end never ends. Every
 	// calendar is listed: the household's own and each followed one (#4882).
 	ListCalendarEventsInRange(ctx context.Context, arg ListCalendarEventsInRangeParams) ([]ListCalendarEventsInRangeRow, error)
+	// Every account an event can name, with the calendar color it chose in its
+	// settings (#4838), or -1 when it never chose one, in the order the accounts
+	// were made: an account that never chose takes its color from its place in
+	// that order. A pending account is not one yet.
+	ListCalendarPersonColors(ctx context.Context) ([]ListCalendarPersonColorsRow, error)
 	// ListChatAttachmentIDsByChannel is every attachment in one channel, so
 	// deleting the channel can remove the files after the rows are gone.
 	ListChatAttachmentIDsByChannel(ctx context.Context, channelID int64) ([]string, error)

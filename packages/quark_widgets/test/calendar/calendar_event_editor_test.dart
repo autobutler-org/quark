@@ -3,6 +3,7 @@ import 'dart:ui' show SemanticsAction;
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 import '../support/pump.dart';
@@ -128,6 +129,32 @@ void main() {
     await tester.ensureVisible(color);
     await tester.tap(color);
     expect(h.changed?.colorIndex, 3);
+  });
+
+  // #4838: a new event's color starts on Automatic, written out and
+  // checked, and picking it again after a swatch leaves the color to the
+  // event's people.
+  testBothViewports('the color starts on Automatic', (tester, size) async {
+    final h = _Harness();
+    await pumpAt(tester, h.editor(isNew: true), size: size);
+    final automatic = find.byKey(const ValueKey('event_color_auto'));
+    await tester.ensureVisible(automatic);
+    expect(find.text('Automatic'), findsOneWidget);
+    expect(
+      find.descendant(of: automatic, matching: find.byIcon(QuarkIcons.check)),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+
+    await pumpAt(tester, h.editor(draft: _draft.copyWith(colorIndex: 2)));
+    await tester.ensureVisible(automatic);
+    expect(
+      find.descendant(of: automatic, matching: find.byIcon(QuarkIcons.check)),
+      findsNothing,
+    );
+    await tester.tap(automatic);
+    expect(h.changed, isNotNull);
+    expect(h.changed!.colorIndex, isNull);
   });
 
   testWidgets('turning a reminder off clears it', (tester) async {

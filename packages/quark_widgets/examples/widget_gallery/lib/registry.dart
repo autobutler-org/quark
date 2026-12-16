@@ -8629,6 +8629,35 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'CalendarPersonColors',
+    group: 'Calendar',
+    build: (context, log) => SizedBox(
+      width: 480,
+      child: Column(
+        spacing: 16,
+        children: [
+          CalendarPersonColors(
+            people: const [
+              CalendarPersonColorItem(
+                username: 'maya',
+                colorIndex: 0,
+                isYou: true,
+              ),
+              CalendarPersonColorItem(username: 'sam', colorIndex: 1),
+              CalendarPersonColorItem(username: 'robin', colorIndex: 4),
+            ],
+            onChanged: (name, index) => log('onChanged $name $index'),
+          ),
+          CalendarPersonColors(
+            people: const [],
+            isLoading: true,
+            onChanged: (name, index) => log('onChanged $name $index'),
+          ),
+        ],
+      ),
+    ),
+  ),
+  GalleryEntry(
     name: 'CalendarPersonFilter',
     group: 'Calendar',
     build: (context, log) => Column(
@@ -8644,6 +8673,8 @@ final List<GalleryEntry> registry = [
             mine: mine,
             person: person,
             people: people,
+            colors: const {'maya': 0, 'sam': 1, 'robin': 4},
+            myColor: 0,
             onEveryone: () => log('onEveryone'),
             onMine: () => log('onMine'),
             onPerson: (name) => log('onPerson $name'),

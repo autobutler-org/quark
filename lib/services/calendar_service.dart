@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:quark/models/calendar_event.dart';
 import 'package:quark/models/calendar_link.dart';
 import 'package:quark/models/calendar_move.dart';
+import 'package:quark/models/calendar_person.dart';
 import 'package:quark/models/followed_calendar.dart';
 import 'package:quark/models/ical_import_result.dart';
 import 'package:quark/services/app_settings.dart';
@@ -281,6 +282,42 @@ class CalendarService with AuthenticatedService {
       return FollowRefusal.unreachable;
     }
     return null;
+  }
+
+  /// The household's active accounts with each one's calendar color
+  /// (#4838), by username. Any signed-in account may list them.
+  ///
+  /// api: GET /api/v0/calendar/people
+  static Future<List<CalendarPerson>> listPeople() async {
+    final response = await instance.authenticatedGet(
+      _apiUri('/calendar/people'),
+    );
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'load calendar people');
+    }
+    final data = json.decode(response.body) as Map<String, dynamic>;
+    return (data['people'] as List<dynamic>? ?? const [])
+        .map((p) => CalendarPerson.fromJson(p as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// Sets [username]'s calendar color to [colorIndex] (#4838): the caller's
+  /// own, or, for an admin, anyone's.
+  ///
+  /// api: PUT /api/v0/calendar/people/{username}/color
+  static Future<CalendarPerson> setPersonColor(
+    String username,
+    int colorIndex,
+  ) async {
+    final response = await instance.authenticatedPut(
+      _apiUri('/calendar/people/${Uri.encodeComponent(username)}/color'),
+      headers: const {'Content-Type': 'application/json'},
+      body: json.encode({'colorIndex': colorIndex}),
+    );
+    throwUnlessOk(response, 'set a calendar color', serverText: false);
+    return CalendarPerson.fromJson(
+      json.decode(response.body) as Map<String, dynamic>,
+    );
   }
 
   /// Renames followed calendar [id] to [name] or recolors it to

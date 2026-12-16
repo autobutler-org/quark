@@ -215,6 +215,18 @@ void main() {
             reason: '$name event color $i',
           );
         }
+        // #4838: the household's color is a neutral of its own, 3:1 on
+        // the card and apart from slate, the one person color it is nearest.
+        expect(
+          contrastRatio(tokens.householdEventColor, tokens.card),
+          greaterThanOrEqualTo(3),
+          reason: '$name household event color',
+        );
+        expect(
+          contrastRatio(tokens.householdEventColor, tokens.eventColors.last),
+          greaterThanOrEqualTo(1.5),
+          reason: '$name household event color against slate',
+        );
       }
     });
 
