@@ -109,4 +109,53 @@ void main() {
     );
     expect(CalendarLabels.startsIn(const Duration(hours: 2)), 'Starts in 2 h');
   });
+
+  test('when a followed calendar was last updated', () {
+    final now = DateTime(2026, 10, 8, 15);
+    expect(
+      CalendarLabels.updated(now.subtract(const Duration(seconds: 30)), now),
+      'Updated just now',
+    );
+    expect(
+      CalendarLabels.updated(now.subtract(const Duration(minutes: 5)), now),
+      'Updated 5 minutes ago',
+    );
+    expect(
+      CalendarLabels.updated(now.subtract(const Duration(hours: 2)), now),
+      'Updated 2 hours ago',
+    );
+    expect(
+      CalendarLabels.updated(DateTime(2026, 10, 7, 9), now),
+      'Updated yesterday',
+    );
+    expect(
+      CalendarLabels.updated(DateTime(2026, 10, 5, 9), now),
+      'Updated 3 days ago',
+    );
+    expect(
+      CalendarLabels.updated(DateTime(2026, 9, 29, 9), now),
+      'Updated Sep 29',
+    );
+  });
+
+  test('since when a followed calendar has been failing', () {
+    final now = DateTime(2026, 10, 8, 15); // a Thursday
+    expect(
+      CalendarLabels.unreachableSince(DateTime(2026, 10, 8, 14, 30), now),
+      "Couldn't be reached since 2:30 PM",
+    );
+    expect(
+      CalendarLabels.unreachableSince(DateTime(2026, 10, 7, 9), now),
+      "Couldn't be reached since yesterday",
+    );
+    expect(
+      CalendarLabels.unreachableSince(DateTime(2026, 10, 6, 9), now),
+      "Couldn't be reached since Tuesday",
+    );
+    expect(
+      CalendarLabels.unreachableSince(DateTime(2026, 9, 29, 9), now),
+      "Couldn't be reached since Sep 29",
+    );
+    expect(CalendarLabels.unreachableSince(null, now), "Couldn't be reached");
+  });
 }

@@ -26,7 +26,8 @@ import 'time_grid_slot.dart';
 ///
 /// With [onEventReschedule] each block can be dragged or moved from the
 /// keyboard: see `TimeGridEventMover`. A crowded group's blocks cannot,
-/// because the Day view is where each has room. The column draws [preview],
+/// because the Day view is where each has room, and neither can a read-only
+/// one, an event of a followed calendar (#4885). The column draws [preview],
 /// a drag in flight anywhere on the grid, where it falls on [day].
 ///
 /// Key prefixes: its slots' `calendar_slot_` keys, its blocks'
@@ -226,6 +227,7 @@ class TimeGridColumn extends StatelessWidget {
                       width / placement.lanes - (placement.lanes > 1 ? 2 : 0),
                   child:
                       onEventReschedule == null ||
+                          placement.item.readOnly ||
                           crowds.containsKey(placement.group)
                       ? blocks[index]
                       : TimeGridEventMover(

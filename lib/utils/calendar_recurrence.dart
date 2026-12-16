@@ -38,7 +38,9 @@ List<CalendarEventItem> expandOccurrences(
           location: event.location,
           repeat: event.repeat,
           repeatUntil: last,
-          reminderMinutes: event.reminderMinutes,
+          // A followed calendar's reminders are not the household's.
+          reminderMinutes: event.readOnly ? null : event.reminderMinutes,
+          readOnly: event.readOnly,
         ),
       );
     }

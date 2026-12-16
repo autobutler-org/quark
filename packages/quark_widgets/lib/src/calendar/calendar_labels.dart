@@ -203,6 +203,58 @@ abstract final class CalendarLabels {
     return rest == 0 ? 'Starts in $hours h' : 'Starts in $hours h $rest min';
   }
 
+  /// When a followed calendar was last read, said from [now] (#4885):
+  /// "Updated just now", "Updated 5 minutes ago", "Updated 2 hours ago",
+  /// "Updated yesterday", "Updated 3 days ago", then "Updated Sep 29".
+  static String updated(DateTime at, DateTime now) {
+    final ago = now.difference(at);
+    if (ago.inMinutes < 1) return 'Updated just now';
+    if (ago.inMinutes < 60) {
+      return ago.inMinutes == 1
+          ? 'Updated 1 minute ago'
+          : 'Updated ${ago.inMinutes} minutes ago';
+    }
+    if (ago.inHours < 24) {
+      return ago.inHours == 1
+          ? 'Updated 1 hour ago'
+          : 'Updated ${ago.inHours} hours ago';
+    }
+    final days = _daysBetween(at, now);
+    if (days <= 1) return 'Updated yesterday';
+    if (days < 7) return 'Updated $days days ago';
+    return 'Updated ${monthShort(at.month)} ${at.day}';
+  }
+
+  /// How long a followed calendar has failed to load, said from [now]
+  /// (#4885): "Couldn't be reached since 2:30 PM" the same day, "since
+  /// yesterday", "since Tuesday" within the week, then "since Sep 29".
+  /// [since] is its last good read; null, when it never had one, says
+  /// "Couldn't be reached".
+  static String unreachableSince(
+    DateTime? since,
+    DateTime now, {
+    bool use24Hour = false,
+  }) {
+    if (since == null) return "Couldn't be reached";
+    final days = _daysBetween(since, now);
+    final when = switch (days) {
+      <= 0 => time(since, use24Hour: use24Hour),
+      1 => 'yesterday',
+      < 7 => weekday(since.weekday),
+      _ => '${monthShort(since.month)} ${since.day}',
+    };
+    return "Couldn't be reached since $when";
+  }
+
+  /// Calendar dates from [from]'s to [to]'s, rounded so a daylight saving
+  /// change between them does not drop a day.
+  static int _daysBetween(DateTime from, DateTime to) =>
+      (CalendarDates.dateOnly(
+                to,
+              ).difference(CalendarDates.dateOnly(from)).inHours /
+              24)
+          .round();
+
   static String _ordinal(int n) {
     if (n >= 11 && n <= 13) return '${n}th';
     return switch (n % 10) {

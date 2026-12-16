@@ -1258,5 +1258,40 @@ void main() {
       await tester.pump();
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets('an event of a followed calendar neither drags nor moves '
+        'from the keyboard', (tester) async {
+      final moves = <CalendarEventItem>[];
+      final followed = CalendarEventItem(
+        eventId: _vet.eventId,
+        title: _vet.title,
+        start: _vet.start,
+        end: _vet.end,
+        readOnly: true,
+      );
+      await pumpAt(
+        tester,
+        _grid(
+          days: [_today],
+          events: [followed],
+          onEventTap: (_) {},
+          onEventReschedule: (item, _, _) => moves.add(item),
+        ),
+        size: wideViewport,
+      );
+      expect(find.byType(TimeGridEventMover), findsNothing);
+      final gesture = await tester.startGesture(tester.getCenter(vet));
+      await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
+      await gesture.moveBy(const Offset(0, 64));
+      await tester.pump();
+      expect(preview, findsNothing);
+      await gesture.up();
+      await tester.pump();
+      Focus.maybeOf(tester.element(find.text('Vet')))?.requestFocus();
+      await tester.pump();
+      await altArrow(tester, LogicalKeyboardKey.arrowDown);
+      expect(moves, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
   });
 }

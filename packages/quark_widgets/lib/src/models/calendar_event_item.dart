@@ -23,6 +23,7 @@ class CalendarEventItem {
     this.repeat = CalendarRepeat.none,
     this.repeatUntil,
     this.reminderMinutes,
+    this.readOnly = false,
   });
 
   /// The stored event this is an occurrence of.
@@ -57,6 +58,10 @@ class CalendarEventItem {
   /// Negative for an all-day event whose reminder falls on its own day.
   final int? reminderMinutes;
 
+  /// Whether it belongs to a calendar someone else keeps, a followed one
+  /// (#4885): the timeline neither drags it nor moves it from the keyboard.
+  final bool readOnly;
+
   /// Unique for this occurrence: the event id and the date it starts on, for
   /// example `7_2026-09-29`. Every calendar widget builds its keys from it.
   String get key => '${eventId}_${CalendarDates.key(start)}';
@@ -75,6 +80,7 @@ class CalendarEventItem {
         repeat: repeat,
         repeatUntil: repeatUntil,
         reminderMinutes: reminderMinutes,
+        readOnly: readOnly,
       );
 
   /// When this occurrence's reminder is due, or null without one.
@@ -111,7 +117,8 @@ class CalendarEventItem {
       other.location == location &&
       other.repeat == repeat &&
       other.repeatUntil == repeatUntil &&
-      other.reminderMinutes == reminderMinutes;
+      other.reminderMinutes == reminderMinutes &&
+      other.readOnly == readOnly;
 
   @override
   int get hashCode => Object.hash(
@@ -125,5 +132,6 @@ class CalendarEventItem {
     repeat,
     repeatUntil,
     reminderMinutes,
+    readOnly,
   );
 }
