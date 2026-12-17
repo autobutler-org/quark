@@ -1,3 +1,5 @@
+// cspell:ignore Atuan Earthsea Tenar
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -5,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/books_controller.dart';
 import 'package:quark/models/book.dart';
+import 'package:quark/models/book_details.dart';
 import 'package:quark/models/book_filters.dart';
 import 'package:quark/models/book_sort.dart';
 import 'package:quark/pages/books_page.dart';
@@ -47,6 +50,7 @@ void main() {
   late List<BookSort> asked;
   late List<(String, bool)> marked;
   late List<BookFilters> searched;
+  late BookDetails? details;
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -56,6 +60,7 @@ void main() {
     asked = [];
     marked = [];
     searched = [];
+    details = null;
   });
 
   Future<GoRouter> visit(
@@ -97,6 +102,7 @@ void main() {
                 : b,
         ];
       },
+      getDetails: (_) async => details,
       listDrives: () async => const [
         StorageDevice(
           name: 'Quark',
@@ -134,6 +140,10 @@ void main() {
         GoRoute(
           path: '${AppRoutes.viewFile}/:path(.*)',
           builder: (_, state) => Text('viewer ${state.pathParameters['path']}'),
+        ),
+        GoRoute(
+          path: '${AppRoutes.files}/:path(.*)',
+          builder: (_, state) => Text('files ${state.pathParameters['path']}'),
         ),
       ],
     );
@@ -574,5 +584,94 @@ void main() {
 
     expect(marked, [('Dune.epub', false)]);
     expect(find.byKey(const ValueKey('book_cover_finished')), findsNothing);
+  });
+
+  for (final (name, size) in [
+    ('narrow', tap.narrowViewport),
+    ('wide', tap.wideViewport),
+  ]) {
+    testWidgets('About this book shows the book and goes to its folder '
+        '($name)', (tester) async {
+      tap.setViewport(tester, size);
+      listing = [
+        _node(
+          'Books/Earthsea/tombs.epub',
+          title: 'The Tombs of Atuan',
+          author: 'Ursula K. Le Guin',
+        ),
+      ];
+      details = const BookDetails(
+        publisher: 'Atheneum',
+        language: 'en',
+        description: 'Tenar is taken from her family.',
+      );
+      await visit(tester);
+
+      await tester.tap(
+        find.byKey(const ValueKey('book_menu_Books/Earthsea/tombs.epub')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('book_about_Books/Earthsea/tombs.epub')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(QuarkBookDetails), findsOneWidget);
+      expect(find.text('About this book'), findsOneWidget);
+      expect(find.text('Atheneum'), findsOneWidget);
+      expect(find.text('English'), findsOneWidget);
+      expect(find.text('Tenar is taken from her family.'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('quark_sheet_side_panel')),
+        size.width >= QuarkAppBar.compactBreakpoint
+            ? findsOneWidget
+            : findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+
+      final files = find.byKey(const ValueKey('book_details_show_in_files'));
+      await tester.ensureVisible(files);
+      await tester.tap(files);
+      await tester.pumpAndSettle();
+      expect(find.text('files Books/Earthsea'), findsOneWidget);
+    });
+  }
+
+  testWidgets('Read in About this book opens the book', (tester) async {
+    listing = [_node('Dune.epub', title: 'Dune')];
+    await visit(tester);
+
+    await tester.tap(find.byKey(const ValueKey('book_menu_Dune.epub')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('book_about_Dune.epub')));
+    await tester.pumpAndSettle();
+    // A book the Quark has not read yet still shows what the listing holds.
+    expect(find.text('EPUB book'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('book_details_read')));
+    await tester.pumpAndSettle();
+    expect(find.text('viewer Dune.epub'), findsOneWidget);
+  });
+
+  testWidgets('Mark as finished in About this book updates it in place', (
+    tester,
+  ) async {
+    listing = [_node('Dune.epub', title: 'Dune', progress: 0.3)];
+    await visit(tester);
+
+    await tester.tap(find.byKey(const ValueKey('book_menu_Dune.epub')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('book_about_Dune.epub')));
+    await tester.pumpAndSettle();
+    expect(find.text('Continue'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('book_details_mark_finished')));
+    await tester.pumpAndSettle();
+    expect(marked, [('Dune.epub', true)]);
+    expect(
+      find.byKey(const ValueKey('book_details_mark_unread')),
+      findsOneWidget,
+    );
+    expect(find.text('Read'), findsOneWidget);
   });
 }

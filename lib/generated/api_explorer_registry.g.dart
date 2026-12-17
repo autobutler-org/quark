@@ -3366,6 +3366,52 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/books/details',
+    inSwagger: true,
+    tags: ['books'],
+    summary: 'Get what a book says about itself',
+    description: 'Answers what the library index read from one book past the listing: its language, publisher, publication date, description as plain text with any markup removed and paragraphs apart by a blank line, and a PDF\'s page count; and when the caller started and finished it, RFC 3339, absent when they have not. A field the book does not give is absent. A book the index has not read yet, or the caller cannot read, is a 404. Needs read access on the book.',
+    parameters: [
+      ApiParameter(
+        name: 'path',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'The book\'s files-relative path',
+      ),
+      ApiParameter(
+        name: 'serial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'The drive\'s serial; empty for the internal drive',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_BookDetailsJSON.json"],"format":"uri","readOnly":true,"type":"string"},"description":{"type":"string"},"finishedAt":{"type":"string"},"language":{"type":"string"},"pageCount":{"format":"int64","type":"integer"},"published":{"type":"string"},"publisher":{"type":"string"},"startedAt":{"type":"string"}},"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['BooksService.details'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/books/manifest',
     inSwagger: true,
     tags: ['books'],

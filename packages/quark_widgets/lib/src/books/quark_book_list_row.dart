@@ -13,9 +13,9 @@ import 'quark_book_cover.dart';
 /// "Finished" rather than a badge and a check too small to read. The cover
 /// image comes from [coverBuilder], asked only when [BookItem.hasCover].
 ///
-/// When [onMarkFinished] or [onMarkUnread] is set, a three-dot menu ends the
-/// row, also opened by a long press, offering **Mark as finished** and
-/// **Mark as unread**.
+/// When [onMarkFinished], [onMarkUnread] or [onAbout] is set, a three-dot
+/// menu ends the row, also opened by a long press, offering **About this
+/// book**, **Mark as finished** and **Mark as unread**.
 ///
 /// Key prefixes: `book_tile_<id>` on the tappable row, `book_menu_<id>` on its
 /// menu button, and `book_mark_finished_<id>` and `book_mark_unread_<id>` on
@@ -36,6 +36,7 @@ class QuarkBookListRow extends StatelessWidget {
     this.coverBuilder,
     this.onMarkFinished,
     this.onMarkUnread,
+    this.onAbout,
     super.key,
   });
 
@@ -61,6 +62,9 @@ class QuarkBookListRow extends StatelessWidget {
   /// Called with [book] when its menu's **Mark as unread** is chosen.
   final ValueChanged<BookItem>? onMarkUnread;
 
+  /// Called with the book whose menu's **About this book** was chosen.
+  final ValueChanged<BookItem>? onAbout;
+
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
@@ -78,6 +82,7 @@ class QuarkBookListRow extends StatelessWidget {
       book,
       onMarkFinished: onMarkFinished,
       onMarkUnread: onMarkUnread,
+      onAbout: onAbout,
     );
     return Material(
       type: MaterialType.transparency,
@@ -90,6 +95,7 @@ class QuarkBookListRow extends StatelessWidget {
                 book,
                 onMarkFinished: onMarkFinished,
                 onMarkUnread: onMarkUnread,
+                onAbout: onAbout,
               )
             : null,
         child: ConstrainedBox(
@@ -154,6 +160,7 @@ class QuarkBookListRow extends StatelessWidget {
                     book: book,
                     onMarkFinished: onMarkFinished,
                     onMarkUnread: onMarkUnread,
+                    onAbout: onAbout,
                   ),
               ],
             ),

@@ -1,0 +1,95 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:quark_icons/quark_icons.dart';
+
+import '../../models/book_details_item.dart';
+import '../../theme/quark_tokens.dart';
+
+/// The buttons of `QuarkBookDetails`, wrapping onto more lines on a narrow
+/// screen: **Read** (or **Continue** for a started book), **Mark as
+/// finished** for a book not finished, **Mark as unread** for one started or
+/// finished, **Add to collection…** and **Download**. A button whose
+/// callback is null is left out.
+///
+/// Key prefixes: `book_details_read`, `book_details_mark_finished`,
+/// `book_details_mark_unread`, `book_details_add_to_collection` and
+/// `book_details_download`.
+class BookDetailsActions extends StatelessWidget {
+  /// The actions for [book].
+  const BookDetailsActions({
+    required this.book,
+    required this.onRead,
+    this.onMarkFinished,
+    this.onMarkUnread,
+    this.onAddToCollection,
+    this.onDownload,
+    super.key,
+  });
+
+  /// The book the actions are for.
+  final BookDetailsItem book;
+
+  /// Called by **Read** or **Continue**.
+  final VoidCallback onRead;
+
+  /// Called by **Mark as finished**.
+  final VoidCallback? onMarkFinished;
+
+  /// Called by **Mark as unread**.
+  final VoidCallback? onMarkUnread;
+
+  /// Called by **Add to collection…**.
+  final VoidCallback? onAddToCollection;
+
+  /// Called by **Download**.
+  final VoidCallback? onDownload;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = QuarkTokens.of(context);
+    final markFinished = onMarkFinished;
+    final markUnread = onMarkUnread;
+    final addToCollection = onAddToCollection;
+    final download = onDownload;
+    final canMarkUnread = book.finished || book.started;
+    return Wrap(
+      spacing: tokens.spacingSm,
+      runSpacing: tokens.spacingSm,
+      children: [
+        FilledButton.icon(
+          key: const ValueKey('book_details_read'),
+          onPressed: onRead,
+          icon: const Icon(QuarkIcons.menu_book_outlined),
+          label: Text(book.started ? 'Continue' : 'Read'),
+        ),
+        if (!book.finished && markFinished != null)
+          OutlinedButton.icon(
+            key: const ValueKey('book_details_mark_finished'),
+            onPressed: markFinished,
+            icon: const Icon(QuarkIcons.check_circle_outline),
+            label: const Text('Mark as finished'),
+          ),
+        if (canMarkUnread && markUnread != null)
+          OutlinedButton.icon(
+            key: const ValueKey('book_details_mark_unread'),
+            onPressed: markUnread,
+            icon: const Icon(QuarkIcons.restart),
+            label: const Text('Mark as unread'),
+          ),
+        if (addToCollection != null)
+          OutlinedButton.icon(
+            key: const ValueKey('book_details_add_to_collection'),
+            onPressed: addToCollection,
+            icon: const Icon(QuarkIcons.playlist_add),
+            label: const Text('Add to collection…'),
+          ),
+        if (download != null)
+          OutlinedButton.icon(
+            key: const ValueKey('book_details_download'),
+            onPressed: download,
+            icon: const Icon(QuarkIcons.download_outlined),
+            label: const Text('Download'),
+          ),
+      ],
+    );
+  }
+}

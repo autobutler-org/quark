@@ -12,7 +12,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// Above the books, a [QuarkBookShelfRow] of [shelf] — Continue reading —
 /// scrolls with them, and is left out when [shelf] is empty (#4891). Each
-/// book's menu offers **Mark as finished** and **Mark as unread**.
+/// book's menu offers **About this book**, **Mark as finished** and **Mark
+/// as unread**.
 ///
 /// While a search or filter is on ([filtered]), an empty listing reads "No
 /// books match", with a button that clears them (#4892).
@@ -23,8 +24,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// Key prefixes: `book_tile_<path>` on a book on the internal drive, and
 /// `book_tile_<serial>_<path>` on any other drive, where the path is the
 /// book's path under that drive's files root, in both views; the same id
-/// after `book_shelf_tile_` on the shelf, and after `book_menu_` and
-/// `book_shelf_menu_` on the menu buttons.
+/// after `book_shelf_tile_` on the shelf, after `book_menu_` and
+/// `book_shelf_menu_` on the menu buttons, and after `book_about_` on the
+/// menu's About this book.
 /// [SlidesErrorView]'s `slides_retry` is the retry button, and
 /// `books_clear_filters` the no-match state's button.
 class BooksBody extends StatelessWidget {
@@ -39,6 +41,7 @@ class BooksBody extends StatelessWidget {
     this.shelf = const [],
     this.onMarkFinished,
     this.onMarkUnread,
+    this.onAbout,
     this.coverBuilder,
     this.filtered = false,
     this.onClearFilters,
@@ -73,6 +76,9 @@ class BooksBody extends StatelessWidget {
 
   /// Called with the book whose menu's **Mark as unread** was chosen.
   final ValueChanged<BookItem>? onMarkUnread;
+
+  /// Called with the book whose menu's **About this book** was chosen.
+  final ValueChanged<BookItem>? onAbout;
 
   /// Builds a book's cover image; null draws every cover as a placeholder.
   final Widget Function(BuildContext context, BookItem book)? coverBuilder;
@@ -131,6 +137,7 @@ class BooksBody extends StatelessWidget {
             onOpen: onOpen,
             onMarkFinished: onMarkFinished,
             onMarkUnread: onMarkUnread,
+            onAbout: onAbout,
           );
     final skip = header == null ? 0 : 1;
     return switch (view) {
@@ -140,6 +147,7 @@ class BooksBody extends StatelessWidget {
         onOpen: onOpen,
         onMarkFinished: onMarkFinished,
         onMarkUnread: onMarkUnread,
+        onAbout: onAbout,
         header: header,
       ),
       BookView.list => ListView.separated(
@@ -154,6 +162,7 @@ class BooksBody extends StatelessWidget {
                 onOpen: onOpen,
                 onMarkFinished: onMarkFinished,
                 onMarkUnread: onMarkUnread,
+                onAbout: onAbout,
               ),
       ),
     };

@@ -166,8 +166,8 @@ type MetadataJSON struct {
 	Language    string  `json:"language,omitempty"`
 	Publisher   string  `json:"publisher,omitempty"`
 	Published   string  `json:"published,omitempty"`
-	// Description is plain or HTML text as the book gives it; a client
-	// shows it as text.
+	// Description is plain text, any markup the book gave it dropped;
+	// paragraphs are apart by a blank line.
 	Description string   `json:"description,omitempty"`
 	Identifiers []string `json:"identifiers"`
 }

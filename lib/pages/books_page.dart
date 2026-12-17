@@ -7,7 +7,9 @@ import 'package:quark/services/events_service.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
+import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark/widgets/books/book_cover_image.dart';
+import 'package:quark/widgets/books/book_details_sheet.dart';
 import 'package:quark/widgets/books/books_body.dart';
 import 'package:quark/widgets/books/books_sort_menu.dart';
 import 'package:quark/widgets/books/books_view_toggle.dart';
@@ -32,6 +34,12 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// books by title, author or series as the reader types, and
 /// [QuarkBookFilterBar]'s chips by reading state, kind and drive (#4892).
 /// Both are kept while the page is open and reset when it is left.
+///
+/// Each book's menu also offers **About this book** (#4896): a sheet, a side
+/// panel on a wide screen, with what the book says about itself, the file
+/// and where it is kept, and the reader's history with it. From there the
+/// reader opens the book, marks it, downloads it, or goes to its folder in
+/// Files.
 class BooksPage extends StatefulWidget {
   /// Creates the page; [controller] is for tests, which pass one with a fake
   /// service. [events] is the file-tree stream; null listens to the Quark's.
@@ -91,6 +99,48 @@ class _BooksPageState extends State<BooksPage>
         from: AppRoutes.books,
       ),
     );
+  }
+
+  /// Opens About this book for [item]; closing it drops its state.
+  Future<void> _about(BookItem item) async {
+    _controller.openAbout(item);
+    await showQuarkSheet<void>(
+      context,
+      title: 'About this book',
+      sidePanelOnWide: true,
+      builder: (sheetContext) => BookDetailsSheet(
+        controller: _controller,
+        onRead: (book) {
+          Navigator.of(sheetContext).pop();
+          _open(book);
+        },
+        onMarkFinished: _markFinished,
+        onMarkUnread: _markUnread,
+        onDownload: _download,
+        onShowInFiles: (book) {
+          Navigator.of(sheetContext).pop();
+          _showInFiles(book);
+        },
+      ),
+    );
+    _controller.closeAbout();
+  }
+
+  Future<void> _download(BookItem item) async {
+    final book = _controller.bookFor(item);
+    if (book == null) return;
+    await downloadViewedFile(
+      context,
+      path: book.path,
+      serial: book.deviceSerial,
+      name: book.fileName,
+    );
+  }
+
+  void _showInFiles(BookItem item) {
+    final book = _controller.bookFor(item);
+    if (book == null) return;
+    context.go(AppRoutes.filesPath(book.folder, serial: book.deviceSerial));
   }
 
   Future<void> _markFinished(BookItem item) async {
@@ -178,6 +228,7 @@ class _BooksPageState extends State<BooksPage>
                   shelf: _controller.shelf,
                   onMarkFinished: _markFinished,
                   onMarkUnread: _markUnread,
+                  onAbout: _about,
                   view: _controller.view,
                   onRetry: manualRefresh,
                   onOpen: _open,

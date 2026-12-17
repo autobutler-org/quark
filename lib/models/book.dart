@@ -9,6 +9,9 @@ class Book {
     this.deviceName = '',
     this.title = '',
     this.authors = const [],
+    this.series = '',
+    this.seriesIndex = 0,
+    this.size = 0,
     this.format = '',
     this.hasCover = false,
     this.progress = 0,
@@ -29,6 +32,9 @@ class Book {
       for (final a in (json['authors'] as List?) ?? const [])
         if (a.toString().isNotEmpty) a.toString(),
     ],
+    series: json['series']?.toString() ?? '',
+    seriesIndex: (json['seriesIndex'] as num?)?.toDouble() ?? 0,
+    size: (json['size'] as num?)?.toInt() ?? 0,
     format: json['format']?.toString() ?? '',
     hasCover: json['hasCover'] == true,
     progress: ((json['progress'] as num?)?.toDouble() ?? 0).clamp(0.0, 1.0),
@@ -55,6 +61,15 @@ class Book {
 
   /// Its authors, in the book's order.
   final List<String> authors;
+
+  /// The series the book belongs to; empty for none.
+  final String series;
+
+  /// Its number in [series]; 0 for none.
+  final double seriesIndex;
+
+  /// The file's size in bytes.
+  final int size;
 
   /// `epub` or `pdf`.
   final String format;
@@ -89,6 +104,13 @@ class Book {
   /// (#3712), so existing Probe scripts keep working.
   String get key => deviceSerial.isEmpty ? path : '${deviceSerial}_$path';
 
+  /// The folder the book is in under its drive's files root; empty for the
+  /// top folder.
+  String get folder {
+    final slash = path.lastIndexOf('/');
+    return slash < 0 ? '' : path.substring(0, slash);
+  }
+
   /// The drive's name in the Books filters (#4892): its serial, or
   /// `internal` for the internal drive.
   String get driveId => deviceSerial.isEmpty ? 'internal' : deviceSerial;
@@ -101,6 +123,9 @@ class Book {
     deviceName: name,
     title: title,
     authors: authors,
+    series: series,
+    seriesIndex: seriesIndex,
+    size: size,
     format: format,
     hasCover: hasCover,
     progress: progress,

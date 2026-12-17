@@ -49,7 +49,8 @@ type Metadata struct {
 	// Published is the publication date as the book writes it: "2001" or
 	// "2001-07-01".
 	Published string
-	// Description is plain or HTML text, as the book gives it.
+	// Description is plain text, any markup the book gave it dropped by
+	// [PlainDescription], paragraphs apart by a blank line.
 	Description string
 	// Identifiers are the dc:identifiers, an EPUB 2 opf:scheme prefixed
 	// in lowercase ("isbn:9780…"), at most [MaxAuthors].

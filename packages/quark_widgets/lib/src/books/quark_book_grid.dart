@@ -19,9 +19,9 @@ import 'book_grid_tile.dart';
 /// [BookItem.hasCover] is true; every other book gets `QuarkBookCover`'s
 /// placeholder.
 ///
-/// When [onMarkFinished] or [onMarkUnread] is set, each tile has a three-dot
-/// menu, also opened by a long press, offering **Mark as finished** and
-/// **Mark as unread**. [header], when set, scrolls above the first row, as
+/// When [onMarkFinished], [onMarkUnread] or [onAbout] is set, each tile has
+/// a three-dot menu, also opened by a long press, offering **About this
+/// book**, **Mark as finished** and **Mark as unread**. [header], when set, scrolls above the first row, as
 /// the Books page's Continue reading shelf does.
 ///
 /// Key prefixes: `book_tile_<id>` on each book's tile, `book_menu_<id>` on its
@@ -43,6 +43,7 @@ class QuarkBookGrid extends StatelessWidget {
     this.coverBuilder,
     this.onMarkFinished,
     this.onMarkUnread,
+    this.onAbout,
     this.header,
     super.key,
   });
@@ -68,6 +69,9 @@ class QuarkBookGrid extends StatelessWidget {
 
   /// Called with the book whose menu's **Mark as unread** was chosen.
   final ValueChanged<BookItem>? onMarkUnread;
+
+  /// Called with the book whose menu's **About this book** was chosen.
+  final ValueChanged<BookItem>? onAbout;
 
   /// Shown above the first row, scrolling with the grid; null for none.
   final Widget? header;
@@ -110,6 +114,7 @@ class QuarkBookGrid extends StatelessWidget {
                               coverBuilder: coverBuilder,
                               onMarkFinished: onMarkFinished,
                               onMarkUnread: onMarkUnread,
+                              onAbout: onAbout,
                             )
                           : const SizedBox.shrink(),
                     ),

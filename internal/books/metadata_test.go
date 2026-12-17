@@ -350,7 +350,7 @@ func TestReadMetadataPublication(t *testing.T) {
 </package>`
 	data := buildEPUB(t, "META-INF/container.xml", containerXML, "OEBPS/content.opf", opf)
 	got := read(t, put(t, map[string][]byte{"kindred.epub": data}), "kindred.epub")
-	if got.Publisher != "Doubleday" || got.Published != "1979-06" || got.Description != "<p>A time-travel novel.</p>" ||
+	if got.Publisher != "Doubleday" || got.Published != "1979-06" || got.Description != "A time-travel novel." ||
 		!reflect.DeepEqual(got.Identifiers, []string{"isbn:9780385137935", "urn:uuid:1234"}) {
 		t.Fatalf("got %+v", got)
 	}

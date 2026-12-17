@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:quark/models/book.dart';
+import 'package:quark/models/book_details.dart';
 import 'package:quark/models/book_filters.dart';
 import 'package:quark/models/book_sort.dart';
 import 'package:quark/services/app_settings.dart';
@@ -15,8 +16,9 @@ import 'package:quark_widgets/quark_widgets.dart'
 ///
 /// [Book.deviceSerial] is empty for a book on the internal drive.
 ///
-/// It also marks a book finished or unread for the signed-in reader, through
-/// the reading API (#4847, #4891).
+/// It also answers one book's details for About this book (#4896), and
+/// marks a book finished or unread for the signed-in reader, through the
+/// reading API (#4847, #4891).
 class BooksService with AuthenticatedService {
   BooksService._();
   static final BooksService instance = BooksService._();
@@ -62,6 +64,32 @@ class BooksService with AuthenticatedService {
               .whereType<Map<String, dynamic>>())
         Book.fromJson(json),
     ];
+  }
+
+  /// What the Quark knows about [book] past the listing, for About this
+  /// book (#4896): its publication, description, and when the signed-in
+  /// reader started and finished it. Null when the Quark has not read the
+  /// book yet, as while a drive's first scan runs.
+  ///
+  /// api: GET /api/v0/books/details
+  static Future<BookDetails?> details(Book book) async {
+    final response = await instance.authenticatedGet(
+      apiBaseUri.replace(
+        path: '/api/v0/books/details',
+        queryParameters: {
+          'path': book.path,
+          if (book.deviceSerial.isNotEmpty) 'serial': book.deviceSerial,
+        },
+      ),
+    );
+    if (response.statusCode == 404) return null;
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'get a book\'s details');
+    }
+    final decoded = jsonDecode(response.body);
+    return BookDetails.fromJson(
+      decoded is Map<String, dynamic> ? decoded : const {},
+    );
   }
 
   /// Marks [book] finished, or unread, for the signed-in reader. Unread

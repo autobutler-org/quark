@@ -163,4 +163,26 @@ void main() {
     expect(unread, ['p.epub']);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('the menu offers About this book for any book', (tester) async {
+    final about = <String>[];
+    await pumpAt(
+      tester,
+      Align(
+        alignment: Alignment.topCenter,
+        child: QuarkBookListRow(
+          book: const BookItem(id: 'p.epub', title: 'Pride', finished: true),
+          onOpen: (_) {},
+          onAbout: (b) => about.add(b.id),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('book_menu_p.epub')));
+    await tester.pumpAndSettle();
+    expect(find.text('About this book'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('book_about_p.epub')));
+    await tester.pumpAndSettle();
+    expect(about, ['p.epub']);
+  });
 }

@@ -1,8 +1,11 @@
+// cspell:ignore Atuan Earthsea Tenar
+
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/books_controller.dart';
 import 'package:quark/models/book.dart';
+import 'package:quark/models/book_details.dart';
 import 'package:quark/models/book_filters.dart';
 import 'package:quark/models/book_sort.dart';
 import 'package:quark/models/book_view.dart';
@@ -445,6 +448,122 @@ void main() {
 
       expect(c.filters.isActive, isFalse);
       expect(asked.last.isActive, isFalse);
+    });
+  });
+
+  group('About this book (#4896)', () {
+    const tombs = Book(
+      path: 'Books/Earthsea/tombs.epub',
+      fileName: 'tombs.epub',
+      title: 'The Tombs of Atuan',
+      authors: ['Ursula K. Le Guin'],
+      series: 'Earthsea',
+      seriesIndex: 2,
+      size: 2048,
+      progress: 0.5,
+    );
+
+    test('shows the listing at once and the details once they come', () async {
+      final answer = Completer<BookDetails?>();
+      final c = BooksController(
+        listBooks: (_, _) async => [tombs],
+        getDetails: (_) => answer.future,
+      );
+      addTearDown(c.dispose);
+      await c.refresh();
+
+      final opened = c.openAbout(c.items.single);
+      expect(c.aboutLoading, isTrue);
+      var item = c.aboutItem!;
+      expect(item.title, 'The Tombs of Atuan');
+      expect(item.seriesLabel, 'Earthsea, book 2');
+      expect(item.size, 2048);
+      expect(item.drive, BooksController.builtInName);
+      expect(item.folder, 'Books/Earthsea');
+      expect(item.description, isEmpty);
+
+      answer.complete(
+        BookDetails(
+          language: 'EN',
+          publisher: 'Atheneum',
+          description: 'Tenar.',
+          startedAt: DateTime.utc(2026, 12, 1),
+        ),
+      );
+      await opened;
+      expect(c.aboutLoading, isFalse);
+      item = c.aboutItem!;
+      expect(item.language, 'English');
+      expect(item.publisher, 'Atheneum');
+      expect(item.description, 'Tenar.');
+      expect(item.startedAt, DateTime.utc(2026, 12, 1));
+
+      expect(c.descriptionExpanded, isFalse);
+      c.toggleDescription();
+      expect(c.descriptionExpanded, isTrue);
+
+      c.closeAbout();
+      expect(c.aboutItem, isNull);
+    });
+
+    test('details that land after closing are dropped', () async {
+      final answer = Completer<BookDetails?>();
+      final c = BooksController(
+        listBooks: (_, _) async => [tombs],
+        getDetails: (_) => answer.future,
+      );
+      addTearDown(c.dispose);
+      await c.refresh();
+
+      final opened = c.openAbout(c.items.single);
+      c.closeAbout();
+      answer.complete(const BookDetails(publisher: 'Late'));
+      await opened;
+      expect(c.about, isNull);
+      expect(c.aboutLoading, isFalse);
+    });
+
+    test('a failed fetch keeps what the listing holds', () async {
+      final c = BooksController(
+        listBooks: (_, _) async => [tombs],
+        getDetails: (_) async => throw Exception('down'),
+      );
+      addTearDown(c.dispose);
+      await c.refresh();
+
+      await c.openAbout(c.items.single);
+      expect(c.aboutError, isNotNull);
+      expect(c.aboutItem!.title, 'The Tombs of Atuan');
+    });
+
+    test('marking the book from About shows the change', () async {
+      var isFinished = false;
+      var fetched = 0;
+      final c = BooksController(
+        listBooks: (_, _) async => [
+          Book(
+            path: tombs.path,
+            fileName: tombs.fileName,
+            title: tombs.title,
+            finished: isFinished,
+          ),
+        ],
+        setFinished: (_, {required finished}) async => isFinished = finished,
+        getDetails: (_) async {
+          fetched++;
+          return BookDetails(
+            finishedAt: isFinished ? DateTime.utc(2026, 12, 2) : null,
+          );
+        },
+      );
+      addTearDown(c.dispose);
+      await c.refresh();
+      await c.openAbout(c.items.single);
+
+      await c.markFinished(c.aboutBook!);
+      expect(c.aboutItem!.finished, isTrue);
+      expect(c.aboutItem!.finishedAt, DateTime.utc(2026, 12, 2));
+      expect(fetched, 2);
     });
   });
 }

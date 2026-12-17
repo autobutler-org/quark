@@ -26,7 +26,8 @@ import (
 const (
 	// ScannerVersion is stored on every row. Raise it when [ReadMetadata]
 	// improves: a backfill re-reads every row stored under an older version.
-	ScannerVersion = 1
+	// 2 strips the markup from descriptions (#4896).
+	ScannerVersion = 2
 	// FileTimeout bounds reading one book's metadata.
 	FileTimeout = 10 * time.Second
 	// MaxLimit is the largest page [ListLibrary] returns.

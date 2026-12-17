@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:quark/models/book.dart';
+import 'package:quark/models/book_details.dart';
 import 'package:quark/models/book_filters.dart';
 import 'package:quark/models/book_sort.dart';
 import 'package:quark/models/book_view.dart';
@@ -9,8 +10,9 @@ import 'package:quark/services/books_service.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/utils/books_config.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
+import 'package:quark/utils/subtitle_language.dart';
 import 'package:quark_widgets/quark_widgets.dart'
-    show BookDrive, BookItem, BookKindFilter, BookStatusFilter;
+    show BookDetailsItem, BookDrive, BookItem, BookKindFilter, BookStatusFilter;
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Fetches the books on the Quark, in the order asked for, narrowed by the
@@ -20,6 +22,10 @@ typedef ListBooksFn =
 
 /// Fetches the drives the Quark manages, to name the one a book is on.
 typedef ListDrivesFn = Future<List<StorageDevice>> Function();
+
+/// Fetches what the Quark knows about a book past the listing; null when it
+/// has not read the book yet.
+typedef BookDetailsFn = Future<BookDetails?> Function(Book book);
 
 /// Marks a book finished, or unread, for the signed-in reader.
 typedef SetBookFinishedFn =
@@ -53,6 +59,12 @@ typedef SetBookFinishedFn =
 /// which is the whole library. While any filter is on, [shelf] is empty.
 /// The filters live as long as the controller, so the page keeps them while
 /// it is open and starts afresh when it is opened again.
+///
+/// [openAbout] picks the book About this book shows (#4896), [aboutItem].
+/// What the listing holds shows at once, and the rest — publication,
+/// description, when the reader started and finished it — once
+/// [getDetails] answers; [aboutLoading] and [aboutError] say how that is
+/// going. A refresh, or marking the book, brings the sheet up to date.
 class BooksController extends ChangeNotifier with SafeNotifier {
   /// [listBooks] and [listDrives] default to the real services, so a test
   /// passes fakes.
@@ -60,6 +72,7 @@ class BooksController extends ChangeNotifier with SafeNotifier {
     this.listBooks = BooksService.list,
     this.listDrives = StorageService.listDevices,
     this.setFinished = BooksService.setFinished,
+    this.getDetails = BooksService.details,
     this.searchDebounce = BooksConfig.searchDebounce,
   }) {
     _loaded = _load();
@@ -68,6 +81,7 @@ class BooksController extends ChangeNotifier with SafeNotifier {
   final ListBooksFn listBooks;
   final ListDrivesFn listDrives;
   final SetBookFinishedFn setFinished;
+  final BookDetailsFn getDetails;
 
   /// How long typing waits before [setQuery] asks the Quark.
   final Duration searchDebounce;
@@ -101,6 +115,12 @@ class BooksController extends ChangeNotifier with SafeNotifier {
   BookSort _sort = BookSort.recent;
   BookView _view = BookView.grid;
   int _generation = 0;
+  Book? _about;
+  BookDetails? _aboutDetails;
+  bool _aboutLoading = false;
+  Object? _aboutError;
+  bool _descriptionExpanded = false;
+  int _aboutGeneration = 0;
 
   /// The books from the last good listing that match [filters], in [sort]
   /// order.
@@ -132,13 +152,63 @@ class BooksController extends ChangeNotifier with SafeNotifier {
   /// Whether the books show as a grid of covers or as a list.
   BookView get view => _view;
 
-  /// The book an item from [items] stands for, or null when a refresh has
-  /// since dropped it.
+  /// The book About this book is showing; null when it is closed.
+  Book? get about => _about;
+
+  /// [about] as the package's `QuarkBookDetails` shows it, with its details
+  /// once they have come; null when it is closed.
+  BookDetailsItem? get aboutItem {
+    final b = _about;
+    if (b == null) return null;
+    final d = _aboutDetails;
+    return BookDetailsItem(
+      id: b.key,
+      title: b.displayTitle,
+      authors: b.authors,
+      series: b.series,
+      seriesNumber: b.seriesIndex,
+      description: d?.description ?? '',
+      publisher: d?.publisher ?? '',
+      published: d?.published ?? '',
+      language: d == null || d.language.isEmpty
+          ? ''
+          : languageName(d.language.toLowerCase()),
+      pageCount: d?.pageCount ?? 0,
+      isPdf: b.isPdf,
+      size: b.size,
+      drive: b.deviceName.isNotEmpty
+          ? b.deviceName
+          : b.deviceSerial.isEmpty
+          ? builtInName
+          : unnamedDriveName,
+      folder: b.folder,
+      progress: b.progress,
+      finished: b.finished,
+      startedAt: d?.startedAt,
+      finishedAt: d?.finishedAt,
+    );
+  }
+
+  /// [about] as the grid and the menu know it, for marking it from the sheet.
+  BookItem? get aboutBook => _about == null ? null : _item(_about!);
+
+  /// Whether [about]'s details are on their way.
+  bool get aboutLoading => _aboutLoading;
+
+  /// The thrown object from fetching [about]'s details; null when they came.
+  Object? get aboutError => _aboutError;
+
+  /// Whether [about]'s long description shows whole.
+  bool get descriptionExpanded => _descriptionExpanded;
+
+  /// The book an item from [items], or [aboutBook], stands for, or null when
+  /// a refresh has since dropped it. The book About is showing stays even
+  /// when a filter hides it from [books].
   Book? bookFor(BookItem item) {
     for (final b in _books) {
       if (b.key == item.id) return b;
     }
-    return null;
+    return _about?.key == item.id ? _about : null;
   }
 
   Future<void> _load() async {
@@ -183,8 +253,14 @@ class BooksController extends ChangeNotifier with SafeNotifier {
   }
 
   /// [_listing] narrowed to [filters]' drive, and the shelf when nothing
-  /// narrows it.
+  /// narrows it. [about] takes the listing's newer copy of its book.
   void _apply() {
+    final about = _about;
+    if (about != null) {
+      for (final b in _listing) {
+        if (b.key == about.key) _about = b;
+      }
+    }
     final drive = _filters.drive;
     _books = [
       for (final b in _listing)
@@ -278,6 +354,55 @@ class BooksController extends ChangeNotifier with SafeNotifier {
     if (book == null) return;
     await setFinished(book, finished: finished);
     await refresh();
+    if (_about?.key == book.key) await _loadAbout();
+  }
+
+  /// Shows the book [item] stands for in About this book, and fetches its
+  /// details.
+  Future<void> openAbout(BookItem item) async {
+    final book = bookFor(item);
+    if (book == null) return;
+    _about = book;
+    _aboutDetails = null;
+    _descriptionExpanded = false;
+    await _loadAbout();
+  }
+
+  /// Closes About this book; details still on their way are dropped.
+  void closeAbout() {
+    _aboutGeneration++;
+    _about = null;
+    _aboutDetails = null;
+    _aboutError = null;
+    _aboutLoading = false;
+    notifyListeners();
+  }
+
+  /// Shows [about]'s long description whole, or folds it again.
+  void toggleDescription() {
+    _descriptionExpanded = !_descriptionExpanded;
+    notifyListeners();
+  }
+
+  /// Fetches [about]'s details. An answer that lands after the sheet closed
+  /// or moved to another book is dropped.
+  Future<void> _loadAbout() async {
+    final book = _about;
+    if (book == null) return;
+    final generation = ++_aboutGeneration;
+    _aboutLoading = true;
+    _aboutError = null;
+    notifyListeners();
+    try {
+      final details = await getDetails(book);
+      if (generation != _aboutGeneration) return;
+      _aboutDetails = details;
+    } catch (e) {
+      if (generation != _aboutGeneration) return;
+      _aboutError = e;
+    }
+    _aboutLoading = false;
+    notifyListeners();
   }
 
   /// Shows the books as [view] and remembers it.

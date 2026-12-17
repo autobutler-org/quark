@@ -145,4 +145,52 @@ void main() {
       throwsA(isA<ApiException>()),
     );
   });
+
+  test('reads a book\'s details for About this book (#4896)', () async {
+    answer(200, {
+      'language': 'en',
+      'publisher': 'Atheneum',
+      'published': '1971',
+      'description': 'One.\n\nTwo.',
+      'pageCount': 0,
+      'startedAt': '2026-12-01T10:00:00Z',
+    });
+    final details = await BooksService.details(
+      const Book(
+        path: 'a/Tombs.epub',
+        fileName: 'Tombs.epub',
+        deviceSerial: 'STICK',
+      ),
+    );
+
+    expect(requests.single.method, 'GET');
+    expect(requests.single.url.path, '/api/v0/books/details');
+    expect(requests.single.url.queryParameters, {
+      'path': 'a/Tombs.epub',
+      'serial': 'STICK',
+    });
+    expect(details!.language, 'en');
+    expect(details.publisher, 'Atheneum');
+    expect(details.published, '1971');
+    expect(details.description, 'One.\n\nTwo.');
+    expect(details.startedAt, DateTime.utc(2026, 12, 1, 10));
+    expect(details.finishedAt, isNull);
+  });
+
+  test('a book the Quark has not read yet has no details', () async {
+    answer(404, {'error': 'book not found'});
+    expect(
+      await BooksService.details(const Book(path: 'a.pdf', fileName: 'a.pdf')),
+      isNull,
+    );
+    expect(requests.single.url.queryParameters, {'path': 'a.pdf'});
+  });
+
+  test('a failed details answer throws the status for Errors', () async {
+    answer(500, {'error': 'boom'});
+    await expectLater(
+      BooksService.details(const Book(path: 'a.pdf', fileName: 'a.pdf')),
+      throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 500)),
+    );
+  });
 }
