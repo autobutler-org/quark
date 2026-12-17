@@ -852,3 +852,31 @@ While deleted, it is excluded from every calendar view, reminders, the iCalendar
 
 **Notes:** Privacy is per event (#4840). Moving an occurrence of a repeating private event keeps the split occurrence
 or series private. Database backups hold private calendar events in the database like everything else.
+
+---
+
+### JN-CA-030: Search the calendar
+
+**Preconditions:** Logged in, on the Calendar page, with past and upcoming events (including a repeating event).
+
+**Steps:**
+
+1. Tap the **Search** button in the top bar.
+2. Type a word from an event's title, place or notes (at least two characters).
+3. Wait briefly for the search to run.
+4. Reload the page with the query still in the address bar.
+5. Tap a matching result.
+
+**Expected result:**
+
+- The search bar opens focused under the top bar and replaces the calendar view with the search results.
+- Typing waits briefly before querying the Quark, shows a loader while searching, and displays **No events match** when
+  nothing matches.
+- Matching events are grouped under **Coming up** (soonest first) and **Earlier** (most recent first). A repeating
+  event shows its next occurrence in **Coming up** and its most recent past occurrence in **Earlier**.
+- Each row shows the event's title, date in words, time and place.
+- The search text stays in the URL (`?q=...`), so reloading keeps the search open with the same query and results.
+- Tapping a result closes search and opens that occurrence's day on the calendar.
+
+**Notes:** Search matches titles, places and notes across the household calendar and followed calendars, ignoring case,
+and returns at most 50 events (#4825). A photo frame's display session cannot call the search endpoint.

@@ -922,6 +922,27 @@ void main() {
       await tester.pumpAndSettle();
       expect(at(r), '/calendar/month?date=2026-09-29');
       expect(find.text('calendar month'), findsOneWidget);
+
+      // Search query parameter survives the bare /calendar redirect (#4825).
+      r.go('${AppRoutes.calendar}?q=boiler');
+      await tester.pumpAndSettle();
+      expect(at(r), '/calendar/month?q=boiler');
+      expect(
+        AppRoutes.calendarView(
+          CalendarView.week,
+          date: DateTime(2026, 9, 29),
+          query: 'boiler',
+        ),
+        '/calendar/week?date=2026-09-29&q=boiler',
+      );
+      expect(
+        AppRoutes.calendarView(
+          CalendarView.week,
+          date: DateTime(2026, 9, 29),
+          query: '',
+        ),
+        '/calendar/week?date=2026-09-29',
+      );
     });
 
     // #4231: with no view chosen, a phone opens on List and a wider screen

@@ -10529,6 +10529,55 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'CalendarSearchResults',
+    group: 'Calendar',
+    build: (context, log) => Wrap(
+      spacing: 24,
+      runSpacing: 24,
+      children: [
+        for (final (width, empty, loading) in const [
+          (900.0, false, false),
+          (390.0, false, false),
+          (390.0, true, false),
+          (390.0, false, true),
+        ])
+          FramedViewport(
+            width: width,
+            height: 520,
+            child: CalendarSearchResults(
+              comingUp: empty || loading
+                  ? const []
+                  : galleryEvents
+                        .where((e) => e.allDay || e.end.isAfter(galleryNow))
+                        .take(2)
+                        .toList(),
+              earlier: empty || loading
+                  ? const []
+                  : [
+                      CalendarEventItem(
+                        eventId: 91,
+                        title: 'Boiler service',
+                        start: CalendarDates.addDays(
+                          galleryToday,
+                          -18,
+                        ).add(const Duration(hours: 10)),
+                        end: CalendarDates.addDays(
+                          galleryToday,
+                          -18,
+                        ).add(const Duration(hours: 11, minutes: 30)),
+                        location: 'Basement',
+                        colorIndex: 1,
+                      ),
+                    ],
+              hasSearched: !loading,
+              isLoading: loading,
+              onEventTap: (item) => log('onEventTap ${item.key}'),
+            ),
+          ),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'CalendarUpcomingList',
     group: 'Calendar',
     build: (context, log) => Wrap(

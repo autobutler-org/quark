@@ -883,4 +883,38 @@ void main() {
       },
     );
   });
+
+  group('calendar search (#4825)', () {
+    test('sends trimmed q and parses results with repeating bounds', () async {
+      answer(200, {
+        'results': [
+          {
+            'event': vet,
+            'nextOccurrence': '2026-10-06T23:00:00Z',
+            'previousOccurrence': '2026-09-29T23:00:00Z',
+          },
+        ],
+      });
+
+      final results = await CalendarService.searchEvents('  vet  ');
+
+      expect(requests.single.method, 'GET');
+      expect(requests.single.url.path, '/api/v0/calendar/events/search');
+      expect(requests.single.url.queryParameters, {'q': 'vet'});
+      expect(results, hasLength(1));
+      expect(results.single.event.title, 'Vet');
+      expect(results.single.nextOccurrence, DateTime.utc(2026, 10, 6, 23));
+      expect(results.single.previousOccurrence, DateTime.utc(2026, 9, 29, 23));
+    });
+
+    test('throws ApiException on non-200 response', () async {
+      answer(500, {'error': 'db error'});
+      await expectLater(
+        CalendarService.searchEvents('vet'),
+        throwsA(
+          isA<ApiException>().having((e) => e.statusCode, 'statusCode', 500),
+        ),
+      );
+    });
+  });
 }

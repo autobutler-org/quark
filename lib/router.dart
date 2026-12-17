@@ -228,23 +228,30 @@ class AppRoutes {
   /// account called "me" is not mistaken for the signed-in one.
   static const calendarPersonParam = 'person';
 
+  /// The query parameter carrying the active calendar search text (#4825),
+  /// preserved across reloads.
+  static const calendarSearchParam = 'q';
+
   /// One calendar view around [date], e.g. calendarView(CalendarView.day,
   /// date: DateTime(2026, 9, 29)) → '/calendar/day?date=2026-09-29', narrowed
-  /// to the signed-in person with [mine] or to [person].
+  /// to the signed-in person with [mine] or to [person], and optionally
+  /// carrying an active search [query].
   static String calendarView(
     CalendarView view, {
     DateTime? date,
     bool mine = false,
     String? person,
+    String? query,
   }) {
-    final query = {
+    final params = {
       if (date != null) calendarDateParam: CalendarDates.key(date),
       if (mine) calendarMineParam: 'true',
       if (!mine && person != null) calendarPersonParam: person,
+      if (query != null && query.isNotEmpty) calendarSearchParam: query,
     };
     return Uri(
       path: '$calendar/${view.slug}',
-      queryParameters: query.isEmpty ? null : query,
+      queryParameters: params.isEmpty ? null : params,
     ).toString();
   }
 

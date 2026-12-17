@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/calendar_controller.dart';
+import 'package:quark/controllers/calendar_search_controller.dart';
 import 'package:quark/models/calendar_view.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/events_service.dart';
@@ -12,6 +13,7 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/widgets/calendar/calendar_bar_bottom.dart';
 import 'package:quark/widgets/calendar/calendar_body.dart';
+import 'package:quark/widgets/calendar/calendar_search_bar.dart';
 import 'package:quark/widgets/calendar/show_calendar_deleted_events.dart';
 import 'package:quark/widgets/calendar/show_calendar_event_details.dart';
 import 'package:quark/widgets/calendar/show_calendar_event_editor.dart';
@@ -53,14 +55,25 @@ class CalendarPage extends StatefulWidget {
 class _CalendarPageState extends State<CalendarPage>
     with WidgetsBindingObserver, AutoRefreshMixin {
   final CalendarController _calendar = CalendarController()..startClock();
+  final CalendarSearchController _search = CalendarSearchController();
+  final TextEditingController _searchText = TextEditingController();
+  bool _searchOpen = false;
+  bool _lastHasHousehold = false;
   StreamSubscription<FileEvent>? _events;
 
   @override
   void initState() {
     super.initState();
+    _calendar.addListener(_onCalendarChanged);
     _events = EventsService.instance.events.listen(
       (event) => _calendar.onServerEvent(event.kind),
     );
+  }
+
+  void _onCalendarChanged() {
+    if (_calendar.hasHousehold == _lastHasHousehold) return;
+    _lastHasHousehold = _calendar.hasHousehold;
+    _search.setShowPeople(_lastHasHousehold);
   }
 
   @override
@@ -77,7 +90,10 @@ class _CalendarPageState extends State<CalendarPage>
 
   @override
   void dispose() {
+    _calendar.removeListener(_onCalendarChanged);
     _events?.cancel();
+    _searchText.dispose();
+    _search.dispose();
     _calendar.dispose();
     super.dispose();
   }
@@ -108,6 +124,26 @@ class _CalendarPageState extends State<CalendarPage>
         ),
       ),
     );
+    final searchQuery = query[AppRoutes.calendarSearchParam] ?? '';
+    if (searchQuery != _search.query) {
+      if (searchQuery.isNotEmpty) {
+        _searchOpen = true;
+        _searchText.value = TextEditingValue(
+          text: searchQuery,
+          selection: TextSelection.collapsed(offset: searchQuery.length),
+        );
+        unawaited(
+          _search.searchNow(
+            searchQuery,
+            showPeople: _calendar.hasHousehold,
+            notify: false,
+          ),
+        );
+      } else {
+        _searchText.clear();
+        _search.clear(notify: false);
+      }
+    }
   }
 
   @override
@@ -301,6 +337,48 @@ class _CalendarPageState extends State<CalendarPage>
     }
   }
 
+  void _toggleSearch() {
+    if (_searchOpen) {
+      _closeSearch();
+    } else {
+      setState(() => _searchOpen = true);
+    }
+  }
+
+  void _onSearchChanged(String value) {
+    _search.setQuery(value, showPeople: _calendar.hasHousehold);
+    context.go(
+      AppRoutes.calendarView(
+        _calendar.view,
+        date: _calendar.anchor,
+        mine: _calendar.mineOnly,
+        person: _calendar.person,
+        query: value,
+      ),
+    );
+  }
+
+  void _closeSearch({bool updateUrl = true}) {
+    setState(() => _searchOpen = false);
+    _searchText.clear();
+    _search.clear();
+    if (updateUrl) {
+      context.go(
+        AppRoutes.calendarView(
+          _calendar.view,
+          date: _calendar.anchor,
+          mine: _calendar.mineOnly,
+          person: _calendar.person,
+        ),
+      );
+    }
+  }
+
+  void _openSearchResult(CalendarEventItem item) {
+    _closeSearch(updateUrl: false);
+    _go(CalendarView.day, CalendarDates.dateOnly(item.start));
+  }
+
   Future<void> _create(CalendarEventDraft draft) =>
       showCalendarEventEditor(context, calendar: _calendar, draft: draft);
 
@@ -314,10 +392,11 @@ class _CalendarPageState extends State<CalendarPage>
       child: Focus(
         autofocus: true,
         child: ListenableBuilder(
-          listenable: _calendar,
+          listenable: Listenable.merge([_calendar, _search]),
           builder: (context, _) {
             final view = _calendar.view;
             final error = _calendar.error;
+            final searchError = _search.error;
             final phone = QuarkAppBar.isCompact(context);
             void onEveryone() => _go(view, _calendar.anchor, everyone: true);
             void onMine() => _go(view, _calendar.anchor, mine: true);
@@ -329,6 +408,13 @@ class _CalendarPageState extends State<CalendarPage>
                 showCalendarSyncDialog(context, calendar: _calendar);
             void onRecentlyDeleted() =>
                 showCalendarDeletedEvents(context, calendar: _calendar);
+            final searchButton = QuarkBarIconButton(
+              key: const ValueKey('calendar_search'),
+              icon: QuarkIcons.search,
+              tooltip: 'Search',
+              selected: _searchOpen,
+              onPressed: _toggleSearch,
+            );
             return QuarkPageScaffold(
               title: 'Calendar',
               icon: QuarkIcons.calendar_month_outlined,
@@ -338,8 +424,14 @@ class _CalendarPageState extends State<CalendarPage>
               body: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (_searchOpen)
+                    CalendarSearchBar(
+                      controller: _searchText,
+                      onChanged: _onSearchChanged,
+                      onClose: _closeSearch,
+                    )
                   // With one account there is nobody to choose between.
-                  if (!phone && _calendar.hasHousehold)
+                  else if (!phone && _calendar.hasHousehold)
                     Padding(
                       padding: const EdgeInsets.all(8),
                       child: CalendarPersonFilter(
@@ -354,43 +446,63 @@ class _CalendarPageState extends State<CalendarPage>
                       ),
                     ),
                   Expanded(
-                    child: CalendarBody(
-                      view: view,
-                      anchor: _calendar.anchor,
-                      days: _calendar.days,
-                      today: _calendar.today,
-                      now: _calendar.now,
-                      occurrences: _calendar.occurrences,
-                      upcoming: _calendar.upcoming,
-                      agenda: _calendar.agenda,
-                      isInitialLoad: _calendar.isInitialLoad,
-                      isLoading: _calendar.isLoading,
-                      firstWeekday: _calendar.firstWeekday,
-                      dueReminder: _calendar.dueReminder,
-                      error: error == null
-                          ? null
-                          : Errors.message(error, 'load your calendar'),
-                      onPrevious: () => _go(view, _calendar.previousAnchor),
-                      onNext: () => _go(view, _calendar.nextAnchor),
-                      onRetry: manualRefresh,
-                      onRefresh: manualRefresh,
-                      onDayTap: (day) => _go(CalendarView.day, day),
-                      onDaySelected: (day) => _go(CalendarView.month, day),
-                      onCreateOn: (day) =>
-                          _create(_calendar.newAllDayEventOn(day)),
-                      onCreateAt: (start) =>
-                          _create(_calendar.newEventAt(start)),
-                      onEventTap: _open,
-                      onEventReschedule: _reschedule,
-                      onAddEvent: () => _create(_calendar.newEvent()),
-                      onDismissReminder: _calendar.dismissReminder,
-                      nextEvent: _calendar.nextAfterWeek,
-                      onNextEventTap: (item) =>
-                          _go(CalendarView.list, item.start),
-                      hasMoreUpcoming: _calendar.hasMoreUpcoming,
-                      isLoadingMoreUpcoming: _calendar.isLoadingMoreUpcoming,
-                      onShowMore: _calendar.showMoreUpcoming,
-                    ),
+                    child: _searchOpen
+                        ? CalendarSearchResults(
+                            comingUp: _search.comingUp,
+                            earlier: _search.earlier,
+                            hasSearched: _search.hasSearched,
+                            isLoading: _search.isLoading,
+                            error: searchError == null
+                                ? null
+                                : Errors.message(
+                                    searchError,
+                                    'search the calendar',
+                                  ),
+                            onEventTap: _openSearchResult,
+                            onRetry: () => _search.retry(
+                              showPeople: _calendar.hasHousehold,
+                            ),
+                          )
+                        : CalendarBody(
+                            view: view,
+                            anchor: _calendar.anchor,
+                            days: _calendar.days,
+                            today: _calendar.today,
+                            now: _calendar.now,
+                            occurrences: _calendar.occurrences,
+                            upcoming: _calendar.upcoming,
+                            agenda: _calendar.agenda,
+                            isInitialLoad: _calendar.isInitialLoad,
+                            isLoading: _calendar.isLoading,
+                            firstWeekday: _calendar.firstWeekday,
+                            dueReminder: _calendar.dueReminder,
+                            error: error == null
+                                ? null
+                                : Errors.message(error, 'load your calendar'),
+                            onPrevious: () =>
+                                _go(view, _calendar.previousAnchor),
+                            onNext: () => _go(view, _calendar.nextAnchor),
+                            onRetry: manualRefresh,
+                            onRefresh: manualRefresh,
+                            onDayTap: (day) => _go(CalendarView.day, day),
+                            onDaySelected: (day) =>
+                                _go(CalendarView.month, day),
+                            onCreateOn: (day) =>
+                                _create(_calendar.newAllDayEventOn(day)),
+                            onCreateAt: (start) =>
+                                _create(_calendar.newEventAt(start)),
+                            onEventTap: _open,
+                            onEventReschedule: _reschedule,
+                            onAddEvent: () => _create(_calendar.newEvent()),
+                            onDismissReminder: _calendar.dismissReminder,
+                            nextEvent: _calendar.nextAfterWeek,
+                            onNextEventTap: (item) =>
+                                _go(CalendarView.list, item.start),
+                            hasMoreUpcoming: _calendar.hasMoreUpcoming,
+                            isLoadingMoreUpcoming:
+                                _calendar.isLoadingMoreUpcoming,
+                            onShowMore: _calendar.showMoreUpcoming,
+                          ),
                   ),
                 ],
               ),
@@ -400,6 +512,7 @@ class _CalendarPageState extends State<CalendarPage>
                 onRefresh: manualRefresh,
                 isRefreshing: isRefreshing,
                 actions: [
+                  searchButton,
                   if (!phone) ...[
                     QuarkBarChip(
                       key: const ValueKey('calendar_new_event'),
@@ -455,27 +568,29 @@ class _CalendarPageState extends State<CalendarPage>
                     ],
                   ),
                 ],
-                bottom: CalendarBarBottom(
-                  view: view,
-                  anchor: _calendar.anchor,
-                  days: _calendar.days,
-                  onPrevious: () => _go(view, _calendar.previousAnchor),
-                  onNext: () => _go(view, _calendar.nextAnchor),
-                  onToday: () => _go(view, _calendar.today),
-                  onViewSelected: widget.onViewSelected,
-                  onTitleTap: () => _pickDate(view),
-                  mine: _calendar.mineOnly,
-                  person: _calendar.person,
-                  people: _calendar.people,
-                  colors: _calendar.personColors,
-                  myColor: _calendar.myColor,
-                  onEveryone: _calendar.hasHousehold ? onEveryone : null,
-                  onMine: _calendar.hasHousehold ? onMine : null,
-                  onPerson: onPerson,
-                ),
+                bottom: _searchOpen
+                    ? null
+                    : CalendarBarBottom(
+                        view: view,
+                        anchor: _calendar.anchor,
+                        days: _calendar.days,
+                        onPrevious: () => _go(view, _calendar.previousAnchor),
+                        onNext: () => _go(view, _calendar.nextAnchor),
+                        onToday: () => _go(view, _calendar.today),
+                        onViewSelected: widget.onViewSelected,
+                        onTitleTap: () => _pickDate(view),
+                        mine: _calendar.mineOnly,
+                        person: _calendar.person,
+                        people: _calendar.people,
+                        colors: _calendar.personColors,
+                        myColor: _calendar.myColor,
+                        onEveryone: _calendar.hasHousehold ? onEveryone : null,
+                        onMine: _calendar.hasHousehold ? onMine : null,
+                        onPerson: onPerson,
+                      ),
               ),
               // The same key as the wide bar's chip: one action, one key.
-              floatingActionButton: phone
+              floatingActionButton: phone && !_searchOpen
                   ? QuarkCreateFab(
                       key: const ValueKey('calendar_new_event'),
                       tooltip: 'New event',
