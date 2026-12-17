@@ -68,6 +68,8 @@ void main() {
     List<ReaderSettings?>? kept,
     List<Book> library = const [],
     ReaderSettings? stored,
+    bool tipsSeen = true,
+    void Function(bool seen)? onSaveTipsSeen,
     DateTime Function() clock = DateTime.now,
     List<bool>? wakelockEvents,
     List<QuarkDocumentBlock> Function(int index) chapter = _chapter,
@@ -126,6 +128,8 @@ void main() {
       clock: clock,
       keepScreenOn: (on) => wakelockEvents?.add(on),
       saveReaderSettings: (settings) async => kept?.add(settings),
+      loadReaderTipsSeen: () => tipsSeen,
+      saveReaderTipsSeen: (seen) async => onSaveTipsSeen?.call(seen),
       listBooks: (sort, filters) async => library,
       loadFont: (font, {regularOnly = false}) async {},
       listAnnotations:
@@ -2597,5 +2601,127 @@ void main() {
         semantics.dispose();
       },
     );
+  });
+
+  group('reading tips (#4916)', () {
+    final overlay = find.byKey(const ValueKey('reader_tips_overlay'));
+    final aa = find.byKey(const ValueKey('reader_settings'));
+    final showTips = find.byKey(const ValueKey('reader_show_tips'));
+
+    for (final (label, size) in [
+      ('a phone', const Size(360, 640)),
+      ('a desktop', const Size(1280, 800)),
+    ]) {
+      testWidgets('shown once on first open, not the second time, and shown '
+          'again from the Aa panel on $label', (tester) async {
+        var seen = false;
+        await pumpReader(
+          tester,
+          size: size,
+          tipsSeen: seen,
+          onSaveTipsSeen: (value) => seen = value,
+        );
+
+        expect(overlay, findsOneWidget);
+        expect(find.text(QuarkReaderTips.defaultBackLabel), findsOneWidget);
+        expect(find.text(QuarkReaderTips.defaultMenuLabel), findsOneWidget);
+        expect(find.text(QuarkReaderTips.defaultForwardLabel), findsOneWidget);
+        expect(
+          find.text(QuarkReaderTips.defaultAppearanceCalloutLabel),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+
+        // One tap anywhere dismisses it without hiding the top bar.
+        await tester.tap(overlay);
+        await tester.pumpAndSettle();
+        expect(overlay, findsNothing);
+        expect(seen, isTrue);
+        expect(menu, findsOneWidget);
+
+        // Reopening the reader does not show the overlay again automatically.
+        await pumpReader(
+          tester,
+          size: size,
+          tipsSeen: seen,
+          onSaveTipsSeen: (value) => seen = value,
+        );
+        expect(overlay, findsNothing);
+
+        // Show reading tips in the Aa panel closes the panel and shows it again.
+        await tester.tap(aa);
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(showTips);
+        await tester.pumpAndSettle();
+        await tester.tap(showTips);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('reader_settings_panel')),
+          findsNothing,
+        );
+        expect(overlay, findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(overlay);
+        await tester.pumpAndSettle();
+        expect(overlay, findsNothing);
+      });
+    }
+
+    testWidgets('reflects the reader\'s left-handed tap layout', (
+      tester,
+    ) async {
+      await pumpReader(
+        tester,
+        tipsSeen: false,
+        stored: const ReaderSettings(tapLayout: ReaderTapLayout.leftHanded),
+      );
+
+      expect(overlay, findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('reader_tips_area_left')),
+          matching: find.text(QuarkReaderTips.defaultForwardLabel),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('reader_tips_area_right')),
+          matching: find.text(QuarkReaderTips.defaultBackLabel),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('screen reader suppresses overlay and announces once', (
+      tester,
+    ) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(accessibleNavigation: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+
+      var seen = false;
+      await pumpReader(
+        tester,
+        tipsSeen: false,
+        onSaveTipsSeen: (value) => seen = value,
+      );
+
+      expect(overlay, findsNothing);
+      expect(seen, isTrue);
+      final tipAnnouncements = tester
+          .takeAnnouncements()
+          .where((a) => a.message == QuarkReaderTips.announcementFor())
+          .toList();
+      expect(tipAnnouncements, hasLength(1));
+
+      // Rebuilding does not announce a second time.
+      await tester.pump();
+      expect(tester.takeAnnouncements(), isEmpty);
+    });
   });
 }

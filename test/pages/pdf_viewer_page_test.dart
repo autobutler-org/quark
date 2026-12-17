@@ -12,6 +12,7 @@ import 'package:quark/models/pdf_view_settings.dart';
 import 'package:quark/models/reading_state.dart';
 import 'package:quark/pages/pdf_viewer_page.dart';
 import 'package:quark/services/authenticated_service.dart';
+import 'package:quark/utils/reader_config.dart';
 import 'package:quark/widgets/book_reader/book_resume_notice.dart';
 import 'package:quark/widgets/pdf_viewer/pdf_view_layout.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -69,13 +70,18 @@ void main() {
     await tester.pump();
   }
 
-  Future<void> pumpViewer(WidgetTester tester, {String? serial}) => pumpPage(
+  Future<void> pumpViewer(
+    WidgetTester tester, {
+    String? serial,
+    bool tipsSeen = true,
+  }) => pumpPage(
     tester,
     PdfViewerPage(
       filePath: 'papers/report.pdf',
       name: 'report.pdf',
       serial: serial,
       controller: reader(serial: serial),
+      loadTipsSeen: () => tipsSeen,
     ),
   );
 
@@ -107,6 +113,7 @@ void main() {
           filePath: 'papers/report.pdf',
           name: 'report.pdf',
           controller: reader(),
+          loadTipsSeen: () => true,
         ),
       ),
     );
@@ -142,6 +149,7 @@ void main() {
         filePath: 'papers/report.pdf',
         name: 'report.pdf',
         controller: reader(savedOn: 'Living room computer'),
+        loadTipsSeen: () => true,
       ),
     );
 
@@ -230,6 +238,7 @@ void main() {
         name: 'report.pdf',
         onClose: () => closed++,
         controller: reader(),
+        loadTipsSeen: () => true,
       ),
     );
 
@@ -253,6 +262,7 @@ void main() {
           name: '${'quarterly report ' * 6}.pdf',
           onClose: () {},
           controller: reader(savedOn: 'Living room computer'),
+          loadTipsSeen: () => true,
         ),
       );
 
@@ -489,6 +499,94 @@ void main() {
         tester.widget<PdfViewer>(find.byType(PdfViewer)).documentRef
             as PdfDocumentRefData;
     expect(ref.data, same(bytes));
+    expect(find.byKey(const ValueKey('reader_tips_overlay')), findsNothing);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  group('reading tips (#4916)', () {
+    final overlay = find.byKey(const ValueKey('reader_tips_overlay'));
+
+    testWidgets('shows PDF areas on first open without Aa callout, dismisses '
+        'on tap, and stays hidden on second open', (tester) async {
+      var seen = false;
+      Future<void> open() async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: QuarkTheme.from(QuarkTokens.dark, Brightness.dark),
+            home: PdfViewerPage(
+              filePath: 'papers/report.pdf',
+              name: 'report.pdf',
+              controller: reader(),
+              loadTipsSeen: () => seen,
+              saveTipsSeen: (value) async => seen = value,
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(QuarkReaderTips.fadeDuration);
+      }
+
+      await open();
+      expect(overlay, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('reader_tips_appearance')),
+        findsNothing,
+      );
+      for (final area in ReaderConfig.pdfTipAreas) {
+        expect(find.text(area.label), findsOneWidget);
+      }
+
+      await tester.tap(overlay);
+      await tester.pump();
+      await tester.pump(QuarkReaderTips.fadeDuration);
+      await tester.pump(QuarkReaderTips.fadeDuration);
+      await tester.pump();
+      expect(overlay, findsNothing);
+      expect(seen, isTrue);
+
+      await tester.pumpWidget(const SizedBox());
+      await open();
+      expect(overlay, findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('screen reader suppresses PDF overlay and announces once', (
+      tester,
+    ) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(accessibleNavigation: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+
+      var seen = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: QuarkTheme.from(QuarkTokens.dark, Brightness.dark),
+          home: PdfViewerPage(
+            filePath: 'papers/report.pdf',
+            name: 'report.pdf',
+            controller: reader(),
+            loadTipsSeen: () => seen,
+            saveTipsSeen: (value) async => seen = value,
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(overlay, findsNothing);
+      expect(seen, isTrue);
+      final announcements = tester.takeAnnouncements();
+      expect(announcements, hasLength(1));
+      expect(
+        announcements.single.message,
+        QuarkReaderTips.announcementFor(
+          areas: ReaderConfig.pdfTipAreas,
+          showAppearanceCallout: false,
+        ),
+      );
+      await tester.pumpWidget(const SizedBox());
+    });
   });
 }

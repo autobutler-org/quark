@@ -117,6 +117,14 @@ typedef LoadReaderSettingsFn = ReaderSettings? Function();
 /// [AppSettings.setReaderSettings] by default.
 typedef SaveReaderSettingsFn = Future<void> Function(ReaderSettings? settings);
 
+/// Reads whether the person has already seen the first-time reading tips on
+/// this device; [AppSettings.readerTipsSeen] by default.
+typedef LoadReaderTipsSeenFn = bool Function();
+
+/// Records whether the person has seen the first-time reading tips on this
+/// device; [AppSettings.setReaderTipsSeen] by default.
+typedef SaveReaderTipsSeenFn = Future<void> Function(bool seen);
+
 /// Loads a bundled book font's faces, or only its upright regular when
 /// `regularOnly`; [BookFonts.load] by default.
 typedef LoadBookFontFn =
@@ -286,6 +294,8 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     this.loadDeviceId = ReadingPlaceStore.deviceId,
     this.loadReaderSettings = _storedReaderSettings,
     this.saveReaderSettings = _storeReaderSettings,
+    this.loadReaderTipsSeen = _storedReaderTipsSeen,
+    this.saveReaderTipsSeen = _storeReaderTipsSeen,
     this.loadReaderStyles = _defaultLoadReaderStyles,
     this.saveReaderStyles = SettingsService.setMyReaderStyles,
     this.generateStyleId,
@@ -344,6 +354,11 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   static Future<void> _storeReaderSettings(ReaderSettings? settings) =>
       AppSettings.instance.setReaderSettings(settings);
 
+  static bool _storedReaderTipsSeen() => AppSettings.instance.readerTipsSeen;
+
+  static Future<void> _storeReaderTipsSeen(bool seen) =>
+      AppSettings.instance.setReaderTipsSeen(seen);
+
   static Future<List<ReaderStyle>> _defaultLoadReaderStyles() {
     if (AppSettings.instance.sessionToken == null) {
       return Future.value(const []);
@@ -372,6 +387,8 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   final LoadDeviceIdFn loadDeviceId;
   final LoadReaderSettingsFn loadReaderSettings;
   final SaveReaderSettingsFn saveReaderSettings;
+  final LoadReaderTipsSeenFn loadReaderTipsSeen;
+  final SaveReaderTipsSeenFn saveReaderTipsSeen;
   final LoadReaderStylesFn loadReaderStyles;
   final SaveReaderStylesFn saveReaderStyles;
   final String Function()? generateStyleId;
@@ -462,6 +479,8 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   String? _deviceId;
 
   late ReaderSettings? _chosen = loadReaderSettings();
+  late bool _tipsSeen = loadReaderTipsSeen();
+  bool _tipsVisible = false;
   List<ReaderStyle> _savedStyles = const [];
   String? _activeStyleId;
   bool _savingStyle = false;
@@ -590,6 +609,9 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   /// The footnote or endnote open over the page, or null when none is.
   BookNote? get openNoteData => _openNote;
 
+  /// Whether the first-time reading tips overlay is shown (#4916).
+  bool get tipsVisible => _tipsVisible;
+
   /// Whether the in-book search panel is open.
   bool get searchOpen => _panel == _Panel.search;
 
@@ -668,6 +690,27 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
 
   /// Closes the table of contents.
   void closeContents() => _close(_Panel.contents);
+
+  /// Shows the reading tips overlay again (for example from the Aa panel),
+  /// closing any open panel or note so the whole reading surface is visible
+  /// (#4916).
+  void showReadingTips() {
+    _panel = _Panel.none;
+    _openNote = null;
+    _noteRequest++;
+    _tipsVisible = true;
+    notifyListeners();
+  }
+
+  /// Dismisses the reading tips overlay and remembers on this device that they
+  /// have been seen (#4916).
+  void dismissReadingTips() {
+    final changed = _tipsVisible || !_tipsSeen;
+    _tipsVisible = false;
+    _tipsSeen = true;
+    if (changed) notifyListeners();
+    unawaited(saveReaderTipsSeen(true));
+  }
 
   /// Opens the in-book search panel, or closes it when it is open.
   void toggleSearch() => _toggle(_Panel.search);
@@ -2831,6 +2874,9 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     }
     _annotationsLoading = false;
     _isLoading = false;
+    if (_error == null && refusal == null && chapterCount > 0 && !_tipsSeen) {
+      _tipsVisible = true;
+    }
     notifyListeners();
 
     if (pushLocalNow) {

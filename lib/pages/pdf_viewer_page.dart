@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -7,9 +8,11 @@ import 'package:pdfrx/pdfrx.dart';
 import 'package:quark/controllers/pdf_reader_controller.dart';
 import 'package:quark/models/pdf_locator.dart';
 import 'package:quark/models/pdf_view_settings.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/browser_pdf_viewer.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
+import 'package:quark/utils/reader_config.dart';
 import 'package:quark/widgets/book_reader/book_reader_menu.dart';
 import 'package:quark/widgets/layout/file_viewer_chrome.dart';
 import 'package:quark/widgets/pdf_viewer/pdf_bytes_view.dart';
@@ -84,6 +87,14 @@ class PdfViewerPage extends StatefulWidget {
   /// Opens a web address in a new browser tab; a test passes a fake.
   final void Function(Uri uri) openInBrowser;
 
+  /// Reads whether PDF reading tips have already been seen on this device;
+  /// [AppSettings.pdfReaderTipsSeen] by default.
+  final bool Function()? loadTipsSeen;
+
+  /// Persists that PDF reading tips have been seen on this device;
+  /// [AppSettings.setPdfReaderTipsSeen] by default.
+  final Future<void> Function(bool seen)? saveTipsSeen;
+
   const PdfViewerPage({
     super.key,
     required this.filePath,
@@ -92,6 +103,8 @@ class PdfViewerPage extends StatefulWidget {
     this.onClose,
     this.controller,
     this.openInBrowser = _launch,
+    this.loadTipsSeen,
+    this.saveTipsSeen,
   }) : bytes = null;
 
   /// Shows the PDF [bytes], read-only, titled [name].
@@ -103,7 +116,9 @@ class PdfViewerPage extends StatefulWidget {
   }) : filePath = '',
        serial = null,
        controller = null,
-       openInBrowser = _launch;
+       openInBrowser = _launch,
+       loadTipsSeen = null,
+       saveTipsSeen = null;
 
   static void _launch(Uri uri) =>
       launchUrl(uri, mode: LaunchMode.externalApplication);
@@ -118,6 +133,9 @@ class _PdfViewerPageState extends State<PdfViewerPage>
       ? null
       : widget.controller ??
             PdfReaderController(path: widget.filePath, serial: widget.serial);
+
+  late bool _tipsVisible =
+      widget.bytes == null && !(widget.loadTipsSeen ?? _defaultLoadTipsSeen)();
 
   final _pdf = PdfViewerController();
 
@@ -136,6 +154,16 @@ class _PdfViewerPageState extends State<PdfViewerPage>
   /// Whether the pages have moved to the saved place; until then a move is
   /// pdfrx laying out, not the reader reading.
   bool _placed = false;
+
+  static bool _defaultLoadTipsSeen() => AppSettings.instance.pdfReaderTipsSeen;
+
+  static Future<void> _defaultSaveTipsSeen(bool seen) =>
+      AppSettings.instance.setPdfReaderTipsSeen(seen);
+
+  void _dismissTips() {
+    if (_tipsVisible) setState(() => _tipsVisible = false);
+    unawaited((widget.saveTipsSeen ?? _defaultSaveTipsSeen)(true));
+  }
 
   @override
   void initState() {
@@ -372,38 +400,52 @@ class _PdfViewerPageState extends State<PdfViewerPage>
           ],
           body: SafeArea(
             top: !_barsVisible,
-            child: QuarkReaderSettingsSheet(
-              title: 'View',
-              isOpen: reader.settingsOpen,
-              onClose: reader.closeSettings,
-              onReset: reader.resetView,
-              sections: [
-                QuarkReaderPdfViewControl(
-                  mode: view.mode,
-                  fit: view.fit,
-                  coverAlone: view.coverAlone,
-                  onModeChanged: reader.setViewMode,
-                  onFitChanged: reader.setPageFit,
-                  onCoverAloneChanged: reader.setCoverAlone,
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: QuarkReaderSettingsSheet(
+                    title: 'View',
+                    isOpen: reader.settingsOpen,
+                    onClose: reader.closeSettings,
+                    onReset: reader.resetView,
+                    sections: [
+                      QuarkReaderPdfViewControl(
+                        mode: view.mode,
+                        fit: view.fit,
+                        coverAlone: view.coverAlone,
+                        onModeChanged: reader.setViewMode,
+                        onFitChanged: reader.setPageFit,
+                        onCoverAloneChanged: reader.setCoverAlone,
+                      ),
+                    ],
+                    page: PdfReaderBody(
+                      reader: reader,
+                      // The panel open takes the scrubber's place.
+                      showScrubber: _barsVisible && !reader.settingsOpen,
+                      onToggleBars: _toggleBars,
+                      onGoToPage: _goToPage,
+                      viewer: PdfViewer.uri(
+                        FilesService.downloadUrl(
+                          widget.filePath,
+                          serial: widget.serial,
+                        ),
+                        headers: FilesService.instance.authHeaders,
+                        preferRangeAccess: true,
+                        controller: _pdf,
+                        params: _paramsForView(view),
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned.fill(
+                  child: QuarkReaderTips(
+                    visible: !reader.isLoading && _tipsVisible,
+                    areas: ReaderConfig.pdfTipAreas,
+                    showAppearanceCallout: false,
+                    onDismiss: _dismissTips,
+                  ),
                 ),
               ],
-              page: PdfReaderBody(
-                reader: reader,
-                // The panel open takes the scrubber's place.
-                showScrubber: _barsVisible && !reader.settingsOpen,
-                onToggleBars: _toggleBars,
-                onGoToPage: _goToPage,
-                viewer: PdfViewer.uri(
-                  FilesService.downloadUrl(
-                    widget.filePath,
-                    serial: widget.serial,
-                  ),
-                  headers: FilesService.instance.authHeaders,
-                  preferRangeAccess: true,
-                  controller: _pdf,
-                  params: _paramsForView(view),
-                ),
-              ),
             ),
           ),
         );
