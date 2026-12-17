@@ -1,9 +1,25 @@
-/// Tuning for the book reader at `/read/<path>` (#4842).
+/// Tuning for the book reader at `/read/<path>` (#4842, #4849).
 abstract final class BookReaderConfig {
   /// How long the reader rests on a place before it is saved to the Quark,
   /// so scrolling through a chapter is one save rather than dozens. Closing
-  /// the book saves at once.
+  /// the book or sending the app to the background saves at once.
   static const Duration saveDelay = Duration(seconds: 3);
+
+  /// The first wait before retrying a reading-place save that failed, such as
+  /// when the connection dropped. Each consecutive failure doubles the wait
+  /// up to [saveRetryCap].
+  static const Duration saveRetryBase = Duration(seconds: 5);
+
+  /// The longest wait between automatic retries of an unsynced reading place.
+  static const Duration saveRetryCap = Duration(minutes: 2);
+
+  /// The most UTF-8 bytes of a device name sent to `PUT /api/v0/reading`,
+  /// matching the server's `reading.MaxDeviceNameBytes`.
+  static const int maxDeviceNameBytes = 128;
+
+  /// The most books kept in the device-local reading-place cache across
+  /// accounts; unsynced places are always retained.
+  static const int maxCachedPlaces = 500;
 
   /// The most chapters kept loaded besides the ones on or next to the
   /// screen, so scrolling back a little does not fetch again while a long

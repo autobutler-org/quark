@@ -8,14 +8,16 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/reader_config.dart';
 import 'package:quark/widgets/book_reader/book_reader_picture.dart';
 import 'package:quark/widgets/book_reader/book_reader_refusal.dart';
+import 'package:quark/widgets/book_reader/book_resume_notice.dart';
 import 'package:quark/widgets/books/book_cover_image.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The book reader's surface (#4842): the disconnected state when the Quark
-/// cannot be reached, [BookReaderRefusal] for a book whose pages cannot be
-/// shown, and otherwise a [QuarkBookView] fed from [controller], opening at
+/// The book reader's surface (#4842, #4849): the disconnected state when the
+/// Quark cannot be reached, [BookReaderRefusal] for a book whose pages cannot
+/// be shown, and otherwise a [QuarkBookView] fed from [controller], opening at
 /// the reader's saved place, inside a [QuarkBookTapRegion] that shows and
-/// hides the bars.
+/// hides the bars, with a quiet [BookResumeNotice] when picked up from another
+/// device.
 ///
 /// The page is drawn in the reader's own text size (#4853), which already
 /// starts from the device's text size, so the view does not scale it again.
@@ -57,6 +59,13 @@ class BookReaderBody extends StatelessWidget {
   /// page.
   final bool dimPictures;
 
+  /// Jumps back to this device's previous place when **Go back** is tapped on
+  /// [BookResumeNotice].
+  final VoidCallback? onGoBack;
+
+  /// Dismisses [BookResumeNotice] without jumping.
+  final VoidCallback? onDismissResumeNotice;
+
   const BookReaderBody({
     required this.controller,
     required this.onToggleBars,
@@ -66,6 +75,8 @@ class BookReaderBody extends StatelessWidget {
     this.onOpenWith,
     this.onOpenNext,
     this.dimPictures = false,
+    this.onGoBack,
+    this.onDismissResumeNotice,
     super.key,
   });
 
@@ -103,6 +114,9 @@ class BookReaderBody extends StatelessWidget {
     final reading =
         !controller.isLoading && error == null && controller.chapterCount > 0;
     final backTo = controller.backChapterName;
+    final notice = controller.isLoading || error != null
+        ? null
+        : controller.resumeNotice;
     final view = QuarkBookTapRegion(
       // Only a book on screen hides the bar; back stays while it opens.
       onCenterTap: controller.isLoading || error != null ? null : onToggleBars,
@@ -164,6 +178,17 @@ class BookReaderBody extends StatelessWidget {
                       onBack: controller.goBack,
                       onDismiss: controller.forgetJumps,
                     ),
+                  ),
+                ),
+              if (notice != null &&
+                  onGoBack != null &&
+                  onDismissResumeNotice != null)
+                Align(
+                  alignment: Alignment.bottomCenter,
+                  child: BookResumeNotice(
+                    message: notice.message,
+                    onGoBack: onGoBack!,
+                    onDismiss: onDismissResumeNotice!,
                   ),
                 ),
             ],

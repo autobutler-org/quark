@@ -14,9 +14,11 @@ import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-/// The book reader at `/read/<path>` (#4842): an EPUB drawn by
+/// The book reader at `/read/<path>` (#4842, #4849): an EPUB drawn by
 /// [QuarkBookView] in one continuous scroll, opening where the reader left
-/// off, with the place saved as they read.
+/// off, with the place saved as they read, on close, and when the app goes
+/// to the background. When the book opens at a newer place from another
+/// device, a quiet notice offers **Go back** to this device's last place.
 ///
 /// The top bar holds back, the book's title, and a "More" menu with
 /// Download and, off the web, Open with…. Tapping the middle of the page
@@ -77,7 +79,8 @@ class BookReaderPage extends StatefulWidget {
   State<BookReaderPage> createState() => _BookReaderPageState();
 }
 
-class _BookReaderPageState extends State<BookReaderPage> {
+class _BookReaderPageState extends State<BookReaderPage>
+    with WidgetsBindingObserver {
   late final BookReaderController _controller =
       widget.controller ??
       BookReaderController(
@@ -91,6 +94,7 @@ class _BookReaderPageState extends State<BookReaderPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _controller.load();
   }
 
@@ -103,9 +107,20 @@ class _BookReaderPageState extends State<BookReaderPage> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _controller.onAppLifecycleStateChanged(state);
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     if (widget.controller == null) _controller.dispose();
     super.dispose();
+  }
+
+  void _goBackToPreviousPlace() {
+    final target = _controller.goBackToPreviousPlace();
+    if (target != null) _controller.view.jumpTo(target);
   }
 
   void _toggleBars() {
@@ -282,6 +297,8 @@ class _BookReaderPageState extends State<BookReaderPage> {
                     onOpenWith: kIsWeb ? null : _openWith,
                     onOpenNext: _openNext,
                     dimPictures: settings.dimPictures && darkPage,
+                    onGoBack: _goBackToPreviousPlace,
+                    onDismissResumeNotice: _controller.dismissResumeNotice,
                   ),
                 ),
               ),

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/book_reader_controller.dart';
 import 'package:quark/models/book.dart';
 import 'package:quark/models/book_manifest.dart';
+import 'package:quark/models/local_reading_place.dart';
 import 'package:quark/models/reader_settings.dart';
 import 'package:quark/models/reading_state.dart';
 import 'package:quark/pages/book_reader_page.dart';
@@ -30,8 +31,9 @@ List<QuarkDocumentBlock> _chapter(int index) => [
     ),
 ];
 
-/// The book reader page (#4842): each state it can be in, the bars that hide
-/// for reading, the menu, and closing back to where the book was opened.
+/// The book reader page (#4842, #4849): each state it can be in, the bars
+/// that hide for reading, the menu, closing back to where the book was
+/// opened, the other-device resume notice with Go back, and background saving.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -42,10 +44,12 @@ void main() {
     chapterSizes: [100, 100, 100],
   );
 
-  Future<GoRouter> pumpReader(
+  Future<({GoRouter router, BookReaderController controller})> pumpReader(
     WidgetTester tester, {
     Future<BookManifest> Function()? manifest,
     ReadingState state = const ReadingState(),
+    LocalReadingPlace? localPlace,
+    String deviceName = 'Pixel 8',
     String from = AppRoutes.books,
     Size size = const Size(1280, 800),
     bool settle = true,
@@ -55,17 +59,43 @@ void main() {
     DateTime Function() clock = DateTime.now,
     List<QuarkDocumentBlock> Function(int index) chapter = _chapter,
     void Function(Uri uri)? openExternal,
+    List<({String locator, double progress, String? deviceName})>? saved,
   }) async {
     setViewport(tester, size);
     const path = 'books/treasure-island.epub';
+    var cached = localPlace;
+    final reachable = StreamController<void>.broadcast();
+    addTearDown(reachable.close);
     final controller = BookReaderController(
       path: path,
+      onReachable: reachable.stream,
+      loadDeviceName: () async => deviceName,
+      loadDeviceId: () async => 'device-pixel-8',
+      loadLocalPlace: (relPath, {serial}) async => cached,
+      saveLocalPlace: (relPath, place, {serial}) async => cached = place,
+      deleteLocalPlace: (relPath, {serial}) async => cached = null,
       loadManifest: (path, {serial}) => manifest?.call() ?? Future.value(book),
       loadChapter: (path, index, {serial}) async => chapter(index),
       loadReadingState: (relPath, {serial}) async => state,
       saveReadingState:
-          (relPath, {serial, required locator, required progress}) async =>
-              const ReadingState(),
+          (
+            relPath, {
+            serial,
+            required locator,
+            required progress,
+            deviceName,
+          }) async {
+            saved?.add((
+              locator: locator,
+              progress: progress,
+              deviceName: deviceName,
+            ));
+            return ReadingState(
+              locator: locator,
+              progress: progress,
+              deviceName: deviceName ?? '',
+            );
+          },
       loadReaderSettings: () => stored,
       clock: clock,
       saveReaderSettings: (settings) async => kept?.add(settings),
@@ -112,7 +142,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       }
     }
-    return router;
+    return (router: router, controller: controller);
   }
 
   final menu = find.byKey(const ValueKey('book_reader_menu'));
@@ -126,7 +156,7 @@ void main() {
       series: 'Treasure',
       seriesIndex: 2,
     );
-    final router = await pumpReader(
+    final (:router, controller: _) = await pumpReader(
       tester,
       state: ReadingState(
         locator: ReadingState.encodeBookLocator(const BookLocator(chapter: 2)),
@@ -314,11 +344,147 @@ void main() {
   });
 
   testWidgets('back returns to Books', (tester) async {
-    final router = await pumpReader(tester);
+    final result = await pumpReader(tester);
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
-    expect(router.routeInformationProvider.value.uri.path, AppRoutes.books);
+    expect(
+      result.router.routeInformationProvider.value.uri.path,
+      AppRoutes.books,
+    );
     expect(find.text('books page'), findsOneWidget);
+  });
+
+  group('Resume sync and other-device notice (#4849)', () {
+    final notice = find.byKey(const ValueKey('book_resume_notice'));
+    final goBack = find.byKey(const ValueKey('book_resume_go_back'));
+    final dismiss = find.byKey(const ValueKey('book_resume_dismiss'));
+
+    for (final (label, size) in [
+      ('a phone', const Size(360, 640)),
+      ('a desktop', const Size(1280, 800)),
+    ]) {
+      testWidgets(
+        'shows quiet non-blocking notice on $label and Go back jumps to '
+        'this device\'s last place',
+        (tester) async {
+          final saved =
+              <({String locator, double progress, String? deviceName})>[];
+          await pumpReader(
+            tester,
+            size: size,
+            settle: false,
+            saved: saved,
+            localPlace: LocalReadingPlace(
+              locator: ReadingState.encodeBookLocator(
+                const BookLocator(chapter: 0),
+              ),
+              progress: 0.0,
+              updatedAt: DateTime.utc(2026, 12, 16, 9, 0),
+              deviceId: 'device-pixel-8',
+              deviceName: 'Pixel 8',
+            ),
+            state: ReadingState(
+              locator: ReadingState.encodeBookLocator(
+                const BookLocator(chapter: 2),
+              ),
+              progress: 0.66,
+              deviceName: "Dana's iPad",
+              updatedAt: DateTime.utc(2026, 12, 16, 11, 0),
+            ),
+          );
+
+          // Opened at Dana's iPad's place (Chapter 3) with a non-blocking notice.
+          expect(find.byType(AlertDialog), findsNothing);
+          expect(notice, findsOneWidget);
+          expect(
+            find.text("Picked up where you left off on Dana's iPad"),
+            findsOneWidget,
+          );
+          expect(goBack, findsOneWidget);
+          expect(tester.takeException(), isNull);
+
+          final viewTop = tester.getTopLeft(find.byType(QuarkBookView)).dy;
+          expect(
+            tester.getTopLeft(find.text('Chapter 3')).dy,
+            closeTo(viewTop, 96),
+          );
+
+          // Tapping Go back clears the notice and jumps back to Chapter 1.
+          await tester.tap(goBack);
+          for (var i = 0; i < 6; i++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+
+          expect(notice, findsNothing);
+          expect(
+            tester.getTopLeft(find.text('Chapter 1')).dy,
+            closeTo(viewTop, 96),
+          );
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
+    testWidgets(
+      'unnamed other device uses fallback copy and Dismiss keeps current place',
+      (tester) async {
+        await pumpReader(
+          tester,
+          settle: false,
+          localPlace: LocalReadingPlace(
+            locator: ReadingState.encodeBookLocator(
+              const BookLocator(chapter: 0),
+            ),
+            progress: 0.0,
+            updatedAt: DateTime.utc(2026, 12, 16, 9, 0),
+            deviceId: 'device-pixel-8',
+            deviceName: 'Pixel 8',
+          ),
+          state: ReadingState(
+            locator: ReadingState.encodeBookLocator(
+              const BookLocator(chapter: 2),
+            ),
+            progress: 0.66,
+            deviceName: '',
+            updatedAt: DateTime.utc(2026, 12, 16, 11, 0),
+          ),
+        );
+
+        expect(
+          find.text('Picked up where you left off on another device'),
+          findsOneWidget,
+        );
+
+        await tester.tap(dismiss);
+        await tester.pump();
+
+        expect(notice, findsNothing);
+        final viewTop = tester.getTopLeft(find.byType(QuarkBookView)).dy;
+        expect(
+          tester.getTopLeft(find.text('Chapter 3')).dy,
+          closeTo(viewTop, 96),
+        );
+      },
+    );
+
+    testWidgets('moving the app to the background flushes a pending reading '
+        'place immediately', (tester) async {
+      final saved = <({String locator, double progress, String? deviceName})>[];
+      final result = await pumpReader(tester, saved: saved);
+
+      result.controller.savePosition(const BookLocator(chapter: 1, block: 2));
+      expect(saved, isEmpty);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+
+      expect(saved, hasLength(1));
+      expect(
+        ReadingState(locator: saved.single.locator).bookLocator,
+        const BookLocator(chapter: 1, block: 2),
+      );
+      expect(saved.single.deviceName, 'Pixel 8');
+    });
   });
 
   group('Text and page (#4853)', () {
@@ -506,7 +672,7 @@ void main() {
     testWidgets('Match the app follows a change of the app theme', (
       tester,
     ) async {
-      final router = await pumpReader(tester);
+      final (:router, controller: _) = await pumpReader(tester);
       expect(pageOf(tester), dark.background);
 
       await tester.pumpWidget(
@@ -523,7 +689,7 @@ void main() {
     testWidgets('a chosen color stays when the app theme changes', (
       tester,
     ) async {
-      final router = await pumpReader(
+      final (:router, controller: _) = await pumpReader(
         tester,
         stored: const ReaderSettings(pageColor: 'sepia'),
       );
@@ -642,7 +808,7 @@ void main() {
 
     testWidgets('the system back returns from a jump before it closes the '
         'book', (tester) async {
-      final router = await pumpReader(
+      final (:router, controller: _) = await pumpReader(
         tester,
         manifest: () async => withContents,
         settle: false,

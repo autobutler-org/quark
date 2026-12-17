@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:quark_widgets/quark_widgets.dart' show BookLocator;
 
 /// The signed-in reader's place in one book, as `GET` and `PUT
-/// /api/v0/reading` carry it (#4847).
+/// /api/v0/reading` carry it (#4847, #4849).
 ///
 /// The Quark keeps [locator] as an opaque string. The EPUB reader spells it
 /// as JSON, `{"chapter":3,"block":12,"offset":40}`: see [bookLocator] and
@@ -16,6 +16,10 @@ class ReadingState {
     this.locator = '',
     this.progress = 0,
     this.finished = false,
+    this.deviceName = '',
+    this.startedAt,
+    this.finishedAt,
+    this.updatedAt,
   });
 
   /// Reads the body of `GET` or `PUT /api/v0/reading`.
@@ -23,7 +27,14 @@ class ReadingState {
     locator: json['locator'] as String? ?? '',
     progress: ((json['progress'] as num?)?.toDouble() ?? 0).clamp(0.0, 1.0),
     finished: json['finished'] as bool? ?? false,
+    deviceName: json['deviceName'] as String? ?? '',
+    startedAt: _parseTime(json['startedAt']),
+    finishedAt: _parseTime(json['finishedAt']),
+    updatedAt: _parseTime(json['updatedAt']),
   );
+
+  static DateTime? _parseTime(Object? raw) =>
+      raw is String && raw.isNotEmpty ? DateTime.tryParse(raw)?.toUtc() : null;
 
   /// The reader's own spelling of the place; empty when none was saved.
   final String locator;
@@ -33,6 +44,19 @@ class ReadingState {
 
   /// Whether the reader has marked the book finished.
   final bool finished;
+
+  /// The human-readable name of the device that last saved the state, empty
+  /// when none was recorded.
+  final String deviceName;
+
+  /// When the book was first opened, in UTC, or null when unread.
+  final DateTime? startedAt;
+
+  /// When the book was marked finished, in UTC, or null when unfinished.
+  final DateTime? finishedAt;
+
+  /// When the state was last saved on the Quark, in UTC, or null when unread.
+  final DateTime? updatedAt;
 
   /// The EPUB reader's place in [locator], or null when it holds none this
   /// reader can read: empty, another reader's spelling, or damaged.

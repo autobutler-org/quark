@@ -27,6 +27,8 @@ lib/widgets/
                                 /books/part with the session's headers
     book_reader_refusal.dart    a protected, fixed-layout or damaged book:
                                 Errors.bookRefusal with Download and Open with
+    book_resume_notice.dart     quiet non-blocking notice when a book opens at
+                                a newer place from another device, with Go back
   books/
     add_to_collection_sheet.dart
                                 the Add to collection sheet over the

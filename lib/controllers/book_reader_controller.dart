@@ -2,21 +2,27 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:quark/controllers/books_controller.dart';
+import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/models/book.dart';
 import 'package:quark/models/book_filters.dart';
 import 'package:material_ui/material_ui.dart' show Color, TimeOfDay;
 import 'package:quark/models/book_manifest.dart';
+import 'package:quark/models/local_reading_place.dart';
 import 'package:quark/models/reader_settings.dart';
 import 'package:quark/models/book_sort.dart';
 import 'package:quark/models/reading_state.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/book_reader_service.dart';
 import 'package:quark/services/books_service.dart';
+import 'package:quark/services/events_service.dart';
+import 'package:quark/services/reading_place_store.dart';
 import 'package:quark/services/reading_state_service.dart';
 import 'package:quark/utils/book_reader_config.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/reader_config.dart';
+import 'package:quark/utils/reading_device_name.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -44,7 +50,34 @@ typedef SaveReadingStateFn =
       String? serial,
       required String locator,
       required double progress,
+      String? deviceName,
     });
+
+/// Reads the device-local cached place for a book; [ReadingPlaceStore.read]
+/// by default.
+typedef LoadLocalReadingPlaceFn =
+    Future<LocalReadingPlace?> Function(String relPath, {String? serial});
+
+/// Writes the device-local cached place for a book; [ReadingPlaceStore.write]
+/// by default.
+typedef SaveLocalReadingPlaceFn =
+    Future<void> Function(
+      String relPath,
+      LocalReadingPlace place, {
+      String? serial,
+    });
+
+/// Deletes the device-local cached place for a book; [ReadingPlaceStore.delete]
+/// by default.
+typedef DeleteLocalReadingPlaceFn =
+    Future<void> Function(String relPath, {String? serial});
+
+/// Resolves this device's human-readable name; [readingDeviceName] by default.
+typedef LoadDeviceNameFn = Future<String> Function();
+
+/// Resolves this install's stable device id; [ReadingPlaceStore.deviceId] by
+/// default.
+typedef LoadDeviceIdFn = Future<String> Function();
 
 /// Reads the person's reader settings; [AppSettings.readerSettings] by
 /// default.
@@ -59,19 +92,52 @@ typedef SaveReaderSettingsFn = Future<void> Function(ReaderSettings? settings);
 typedef LoadBookFontFn =
     Future<void> Function(BookFont font, {bool regularOnly});
 
-/// State behind the book reader for the EPUB at [path] (#4842): the
+/// Quiet, non-blocking notice shown when a book opens at a newer place saved
+/// on a different device (#4849), with [previousLocator] for **Go back**.
+@immutable
+class ReadingResumeNotice {
+  /// Creates a resume notice for [deviceName] and [previousLocator].
+  const ReadingResumeNotice({
+    required this.deviceName,
+    required this.previousLocator,
+  });
+
+  /// Name of the device that saved the newer place; empty when unnamed.
+  final String deviceName;
+
+  /// Where this device last was in the book, for the **Go back** action.
+  final BookLocator previousLocator;
+
+  /// The plain-words notice text shown to the reader.
+  String get message {
+    final name = deviceName.trim();
+    return name.isEmpty
+        ? 'Picked up where you left off on another device'
+        : 'Picked up where you left off on $name';
+  }
+}
+
+/// State behind the book reader for the EPUB at [path] (#4842, #4849): the
 /// manifest, the chapters on or near the screen, where the reader opened,
-/// and whether it is loading or failed.
+/// whether it is loading or failed, and device-local plus Quark place sync.
 ///
-/// [load] reads the manifest and the reader's saved place together, so the
-/// first page shown is the one they left off on. Chapters are fetched when
-/// [keepChapters] says the view needs them and kept in a small cache:
-/// those on or next to the screen and up to [BookReaderConfig.keptChapters]
-/// more, the least recently needed released first.
+/// [load] reads the manifest, the Quark's saved place, and this device's
+/// cached place together before showing the first page. When both places exist
+/// the newer timestamp wins: a newer local place is pushed to the Quark, and a
+/// newer place from another device opens there with [resumeNotice] offering
+/// [goBackToPreviousPlace].
 ///
-/// [savePosition] saves the place once the reader has rested on it for
-/// [saveDelay], and [dispose] saves a place still waiting. Every service
-/// call is a parameter, so a test passes fakes.
+/// Chapters are fetched when [keepChapters] says the view needs them and kept
+/// in a small cache: those on or next to the screen and up to
+/// [BookReaderConfig.keptChapters] more, the least recently needed released
+/// first.
+///
+/// [savePosition] updates the device-local cache at once and saves to the
+/// Quark once the reader rests for [saveDelay]; [flush] saves immediately on
+/// close ([dispose]) or when the app goes to the background
+/// ([onAppLifecycleStateChanged]). A failed save keeps the unsynced place
+/// locally and retries with backoff and whenever the Quark becomes reachable.
+/// Every service call is a parameter, so a test passes fakes.
 ///
 /// The "Text and page" panel (#4853) is here too: whether it is open, and
 /// the person's [readerSettings], which turn into the page's [readerStyle].
@@ -104,6 +170,11 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     this.loadChapter = BookReaderService.chapter,
     this.loadReadingState = ReadingStateService.get,
     this.saveReadingState = ReadingStateService.save,
+    this.loadLocalPlace = _readLocalPlace,
+    this.saveLocalPlace = _writeLocalPlace,
+    this.deleteLocalPlace = _deleteLocalPlace,
+    this.loadDeviceName = readingDeviceName,
+    this.loadDeviceId = ReadingPlaceStore.deviceId,
     this.loadReaderSettings = _storedReaderSettings,
     this.saveReaderSettings = _storeReaderSettings,
     this.listBooks = BooksService.list,
@@ -111,7 +182,28 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     this.saveDelay = BookReaderConfig.saveDelay,
     this.clock = DateTime.now,
     QuarkBookViewController? view,
-  }) : view = view ?? QuarkBookViewController();
+    this.retryBase = BookReaderConfig.saveRetryBase,
+    this.retryCap = BookReaderConfig.saveRetryCap,
+    this.now = DateTime.now,
+    Stream<void>? onReachable,
+  }) : view = view ?? QuarkBookViewController(),
+       _onReachable = onReachable {
+    _listenForReachability();
+  }
+
+  static Future<LocalReadingPlace?> _readLocalPlace(
+    String relPath, {
+    String? serial,
+  }) => ReadingPlaceStore.read(relPath, serial: serial);
+
+  static Future<void> _writeLocalPlace(
+    String relPath,
+    LocalReadingPlace place, {
+    String? serial,
+  }) => ReadingPlaceStore.write(relPath, place, serial: serial);
+
+  static Future<void> _deleteLocalPlace(String relPath, {String? serial}) =>
+      ReadingPlaceStore.delete(relPath, serial: serial);
 
   static ReaderSettings? _storedReaderSettings() =>
       AppSettings.instance.readerSettings;
@@ -129,6 +221,11 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   final LoadBookChapterFn loadChapter;
   final LoadReadingStateFn loadReadingState;
   final SaveReadingStateFn saveReadingState;
+  final LoadLocalReadingPlaceFn loadLocalPlace;
+  final SaveLocalReadingPlaceFn saveLocalPlace;
+  final DeleteLocalReadingPlaceFn deleteLocalPlace;
+  final LoadDeviceNameFn loadDeviceName;
+  final LoadDeviceIdFn loadDeviceId;
   final LoadReaderSettingsFn loadReaderSettings;
   final SaveReaderSettingsFn saveReaderSettings;
   final ListBooksFn listBooks;
@@ -143,8 +240,23 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   /// Moves the book's view; the page hands it to `QuarkBookView`.
   final QuarkBookViewController view;
 
+  /// Initial backoff before retrying a failed network save.
+  final Duration retryBase;
+
+  /// Maximum backoff between automatic retries of a failed network save.
+  final Duration retryCap;
+
+  /// Clock used for local timestamps; defaults to [DateTime.now].
+  final DateTime Function() now;
+
+  final Stream<void>? _onReachable;
+  StreamSubscription<void>? _reachabilitySub;
+  bool _watchingConnection = false;
+  ConnectionMode? _lastConnectionMode;
+
   BookManifest? _manifest;
   BookLocator? _startLocator;
+  ReadingResumeNotice? _resumeNotice;
   bool _isLoading = true;
   Object? _error;
   int _generation = 0;
@@ -157,11 +269,19 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   (int, int)? _window;
 
   Timer? _saveTimer;
+  Timer? _retryTimer;
+  int _retryAttempt = 0;
+  int _saveSeq = 0;
+  bool _saving = false;
+  bool _flushAfterSave = false;
   BookLocator? _pending;
+  LocalReadingPlace? _pendingLocal;
   BookLocator? _saved;
   bool _askedNext = false;
   Book? _book;
   Book? _next;
+  String? _deviceName;
+  String? _deviceId;
 
   late ReaderSettings? _chosen = loadReaderSettings();
   Timer? _nightTimer;
@@ -343,6 +463,14 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
 
   /// Where the reader opens: their saved place, or null for the start.
   BookLocator? get startLocator => _startLocator;
+
+  /// Quiet notice when the book opened at a newer place saved on a different
+  /// device, or null otherwise.
+  ReadingResumeNotice? get resumeNotice => _resumeNotice;
+
+  /// Whether a locally recorded reading place is still waiting to sync to the
+  /// Quark.
+  bool get hasPendingSync => _pending != null;
 
   /// Whether the book is still being opened.
   bool get isLoading => _isLoading;
@@ -547,45 +675,276 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     return total;
   }
 
-  /// Opens the book: its manifest and the reader's saved place. A place that
-  /// cannot be read opens the book at its start rather than failing it.
+  void _listenForReachability() {
+    final custom = _onReachable;
+    if (custom != null) {
+      _reachabilitySub = custom.listen((_) => unawaited(retryPendingSync()));
+      return;
+    }
+    _reachabilitySub = EventsService.instance.reconnects.listen(
+      (_) => unawaited(retryPendingSync()),
+    );
+    _lastConnectionMode = ConnectionController.instance.mode;
+    ConnectionController.instance.addListener(_onConnectionChanged);
+    _watchingConnection = true;
+  }
+
+  void _onConnectionChanged() {
+    final mode = ConnectionController.instance.mode;
+    final wasReachable = _isReachableMode(_lastConnectionMode);
+    final isReachable = _isReachableMode(mode);
+    _lastConnectionMode = mode;
+    if (!wasReachable && isReachable) {
+      unawaited(retryPendingSync());
+    }
+  }
+
+  static bool _isReachableMode(ConnectionMode? mode) =>
+      mode == ConnectionMode.local || mode == ConnectionMode.remote;
+
+  Future<String> _ensureDeviceName() async {
+    final cached = _deviceName;
+    if (cached != null) return cached;
+    try {
+      final name = trimReadingDeviceName(await loadDeviceName());
+      _deviceName = name;
+      return name;
+    } catch (_) {
+      _deviceName = '';
+      return '';
+    }
+  }
+
+  Future<String> _ensureDeviceId() async {
+    final cached = _deviceId;
+    if (cached != null) return cached;
+    try {
+      final id = await loadDeviceId();
+      _deviceId = id;
+      return id;
+    } catch (_) {
+      _deviceId = '';
+      return '';
+    }
+  }
+
+  BookLocator? _validLocator(BookLocator? locator, int chapters) =>
+      locator != null && locator.chapter < chapters ? locator : null;
+
+  static bool _isSameDevice(
+    String serverDeviceName, {
+    required String localDeviceName,
+    required String currentDeviceName,
+  }) {
+    final server = serverDeviceName.trim();
+    if (server.isEmpty) return false;
+    final current = currentDeviceName.trim();
+    final local = localDeviceName.trim();
+    return (current.isNotEmpty && server == current) ||
+        (local.isNotEmpty && server == local);
+  }
+
+  /// Opens the book: its manifest, the Quark's saved place, and this device's
+  /// cached place. A place that cannot be read from the Quark falls back to
+  /// the local cache or the start of the book rather than failing open.
   Future<void> load() async {
     _scheduleNight();
     final generation = ++_generation;
+    _saveTimer?.cancel();
+    _saveTimer = null;
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    _retryAttempt = 0;
     _isLoading = true;
     _error = null;
+    _resumeNotice = null;
     _chapters.clear();
     _failed.clear();
     _fetching.clear();
     _window = null;
     _askedNext = false;
     notifyListeners();
-    // Asked for beside the manifest, not after it; a place that cannot be
-    // read is no place.
-    final place = loadReadingState(
+
+    // Fetch server state, local cache, and device identity beside the manifest
+    // so the first page shown is already reconciled.
+    final serverFuture = loadReadingState(
       path,
       serial: serial,
     ).then<ReadingState?>((state) => state, onError: (Object _) => null);
+    final localFuture = loadLocalPlace(
+      path,
+      serial: serial,
+    ).then<LocalReadingPlace?>((place) => place, onError: (Object _) => null);
+    final deviceNameFuture = _ensureDeviceName();
+    final deviceIdFuture = _ensureDeviceId();
     final font = _loadFont(readerSettings.font);
+
+    var pushLocalNow = false;
+    var scheduleLocalRetry = false;
+
     try {
       final manifest = await loadManifest(path, serial: serial);
-      final start = (await place)?.bookLocator;
+      final serverState = await serverFuture;
+      final localEntry = await localFuture;
+      final deviceName = await deviceNameFuture;
+      final deviceId = await deviceIdFuture;
       await font;
-      if (generation != _generation) return;
+      if (generation != _generation || isDisposed) return;
       _manifest = manifest;
       _chapterNames = null;
       _here = null;
       _history.clear();
       _landing = null;
-      _startLocator = start != null && start.chapter < manifest.chapterCount
-          ? start
-          : null;
-      _saved = _startLocator;
+      final serverLocator = _validLocator(
+        serverState?.bookLocator,
+        manifest.chapterCount,
+      );
+      final localLocator = _validLocator(
+        localEntry?.bookLocator,
+        manifest.chapterCount,
+      );
+
+      if (serverLocator != null && localLocator != null) {
+        final serverTime = serverState!.updatedAt?.toUtc();
+        final localTime = localEntry!.updatedAt.toUtc();
+        final bool localWins;
+        if (serverTime != null) {
+          if (localTime.isAfter(serverTime)) {
+            localWins = true;
+          } else if (serverTime.isAfter(localTime)) {
+            localWins = false;
+          } else {
+            localWins = localEntry.pendingSync;
+          }
+        } else {
+          localWins = localEntry.pendingSync;
+        }
+
+        if (localWins) {
+          _startLocator = localLocator;
+          _saved = null;
+          _saveSeq++;
+          _pending = localLocator;
+          _pendingLocal = localEntry.copyWith(pendingSync: true);
+          pushLocalNow = true;
+        } else {
+          _startLocator = serverLocator;
+          _saved = serverLocator;
+          _pending = null;
+          _pendingLocal = null;
+          final sameDevice = _isSameDevice(
+            serverState.deviceName,
+            localDeviceName: localEntry.deviceName,
+            currentDeviceName: deviceName,
+          );
+          if (!sameDevice && serverLocator != localLocator) {
+            _resumeNotice = ReadingResumeNotice(
+              deviceName: serverState.deviceName.trim(),
+              previousLocator: localLocator,
+            );
+          }
+          unawaited(
+            _safeSaveLocal(
+              LocalReadingPlace(
+                locator: serverState.locator,
+                progress: serverState.progress,
+                updatedAt: serverTime ?? now().toUtc(),
+                deviceId: sameDevice ? deviceId : '',
+                deviceName: serverState.deviceName,
+                pendingSync: false,
+              ),
+            ),
+          );
+        }
+      } else if (localLocator != null) {
+        if (serverState != null && !localEntry!.pendingSync) {
+          // The Quark answered unread and there are no unsynced local reads
+          // (for example, the book was marked unread): start at the beginning.
+          _startLocator = null;
+          _saved = null;
+          _pending = null;
+          _pendingLocal = null;
+          unawaited(_safeDeleteLocal());
+        } else {
+          _startLocator = localLocator;
+          if (localEntry!.pendingSync) {
+            _saved = null;
+            _saveSeq++;
+            _pending = localLocator;
+            _pendingLocal = localEntry;
+            if (serverState != null) {
+              pushLocalNow = true;
+            } else {
+              scheduleLocalRetry = true;
+            }
+          } else {
+            _saved = localLocator;
+            _pending = null;
+            _pendingLocal = null;
+          }
+        }
+      } else if (serverLocator != null) {
+        _startLocator = serverLocator;
+        _saved = serverLocator;
+        _pending = null;
+        _pendingLocal = null;
+        final sameDevice = _isSameDevice(
+          serverState!.deviceName,
+          localDeviceName: '',
+          currentDeviceName: deviceName,
+        );
+        unawaited(
+          _safeSaveLocal(
+            LocalReadingPlace(
+              locator: serverState.locator,
+              progress: serverState.progress,
+              updatedAt: serverState.updatedAt?.toUtc() ?? now().toUtc(),
+              deviceId: sameDevice ? deviceId : '',
+              deviceName: serverState.deviceName,
+              pendingSync: false,
+            ),
+          ),
+        );
+      } else {
+        _startLocator = null;
+        _saved = null;
+        _pending = null;
+        _pendingLocal = null;
+      }
     } catch (e) {
-      if (generation != _generation) return;
+      if (generation != _generation || isDisposed) return;
       _error = e;
     }
+
     _isLoading = false;
+    notifyListeners();
+
+    if (pushLocalNow) {
+      unawaited(flush());
+    } else if (scheduleLocalRetry) {
+      _scheduleRetry();
+    }
+  }
+
+  /// Jumps back to this device's previous place from [resumeNotice], clears
+  /// the notice, and queues saving that place as the reader's current spot.
+  /// Returns the target locator for the view to jump to, or null when no
+  /// notice is active.
+  BookLocator? goBackToPreviousPlace() {
+    final notice = _resumeNotice;
+    if (notice == null) return null;
+    final target = notice.previousLocator;
+    _resumeNotice = null;
+    _saved = null;
+    savePosition(target);
+    notifyListeners();
+    return target;
+  }
+
+  /// Dismisses [resumeNotice] without moving from the current place.
+  void dismissResumeNotice() {
+    if (_resumeNotice == null) return;
+    _resumeNotice = null;
     notifyListeners();
   }
 
@@ -679,11 +1038,13 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     return ((before + within * sizes[locator.chapter]) / total).clamp(0.0, 1.0);
   }
 
-  /// The reader is now at [locator]: saves it once they have rested there
-  /// for [saveDelay]. The place they opened on is not saved again.
+  /// The reader is now at [locator]: records it in the device-local cache at
+  /// once and saves it to the Quark once they have rested there for
+  /// [saveDelay]. The place already synced is not saved again.
   ///
   /// Reading on far enough from where a jump landed forgets the way back.
   void savePosition(BookLocator locator) {
+    if (isDisposed) return;
     _here = locator;
     final landing = _landing;
     final read = landing == null ? null : _charactersBetween(landing, locator);
@@ -694,35 +1055,188 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     }
     // The contents mark and the scrubber follow the place.
     notifyListeners();
+    if (locator == _saved && _pending == null) return;
+    if (locator == _pending &&
+        (_saveTimer?.isActive == true ||
+            _retryTimer?.isActive == true ||
+            _saving)) {
+      return;
+    }
+
+    _saveSeq++;
     _saveTimer?.cancel();
-    _pending = locator == _saved ? null : locator;
-    if (_pending != null) {
-      _saveTimer = Timer(saveDelay, () => unawaited(flush()));
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    _retryAttempt = 0;
+
+    final entry = LocalReadingPlace(
+      locator: ReadingState.encodeBookLocator(locator),
+      progress: progressAt(locator),
+      updatedAt: now().toUtc(),
+      deviceId: _deviceId ?? '',
+      deviceName: _deviceName ?? '',
+      pendingSync: true,
+    );
+    _pending = locator;
+    _pendingLocal = entry;
+    unawaited(_persistLocalPending(entry, _saveSeq));
+    _saveTimer = Timer(saveDelay, () => unawaited(flush()));
+  }
+
+  Future<void> _persistLocalPending(LocalReadingPlace entry, int seq) async {
+    if (_deviceName != null && _deviceId != null) {
+      await _safeSaveLocal(entry);
+      return;
+    }
+    final deviceName = await _ensureDeviceName();
+    final deviceId = await _ensureDeviceId();
+    if (_saveSeq != seq) return;
+    final resolved = entry.copyWith(deviceId: deviceId, deviceName: deviceName);
+    _pendingLocal = resolved;
+    await _safeSaveLocal(resolved);
+  }
+
+  /// Responds to app lifecycle transitions: saves immediately when leaving the
+  /// foreground and retries any unsynced place when returning.
+  void onAppLifecycleStateChanged(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.paused:
+      case AppLifecycleState.detached:
+        unawaited(flush());
+      case AppLifecycleState.resumed:
+        unawaited(retryPendingSync());
     }
   }
 
-  /// Saves a place still waiting for [saveDelay] now. A save that fails is
-  /// dropped; the next move saves again.
+  /// Immediately retries an unsynced place waiting on backoff (for example,
+  /// once the Quark becomes reachable again). Does not cut short an active
+  /// page-turn debounce.
+  Future<void> retryPendingSync() async {
+    if (isDisposed || _pending == null || _saveTimer?.isActive == true) return;
+    await flush();
+  }
+
+  /// Saves a pending place to the Quark right now. When the save fails, the
+  /// unsynced place is kept in the local cache and retried automatically.
   Future<void> flush() async {
     _saveTimer?.cancel();
+    _saveTimer = null;
+    _retryTimer?.cancel();
+    _retryTimer = null;
+
     final locator = _pending;
-    _pending = null;
     if (locator == null) return;
+    if (_saving) {
+      _flushAfterSave = true;
+      return;
+    }
+
+    _saving = true;
+    _flushAfterSave = false;
+    var succeeded = false;
     try {
-      await saveReadingState(
+      final seq = _saveSeq;
+      final deviceName = _deviceName ?? await _ensureDeviceName();
+      final deviceId = _deviceId ?? await _ensureDeviceId();
+      final entry =
+          (_pendingLocal ??
+                  LocalReadingPlace(
+                    locator: ReadingState.encodeBookLocator(locator),
+                    progress: progressAt(locator),
+                    updatedAt: now().toUtc(),
+                    deviceId: deviceId,
+                    deviceName: deviceName,
+                    pendingSync: true,
+                  ))
+              .copyWith(
+                deviceId: deviceId,
+                deviceName: deviceName,
+                pendingSync: true,
+              );
+      await _safeSaveLocal(entry);
+
+      final stored = await saveReadingState(
         path,
         serial: serial,
-        locator: ReadingState.encodeBookLocator(locator),
-        progress: progressAt(locator),
+        locator: entry.locator,
+        progress: entry.progress,
+        deviceName: deviceName,
       );
-      _saved = locator;
+      succeeded = true;
+      _retryAttempt = 0;
+      if (_saveSeq == seq) {
+        _pending = null;
+        _pendingLocal = null;
+        _saved = locator;
+        await _safeSaveLocal(
+          entry.copyWith(
+            updatedAt: stored.updatedAt?.toUtc() ?? entry.updatedAt,
+            pendingSync: false,
+          ),
+        );
+      }
     } catch (e) {
       debugPrint('Saving the reading place failed: $e');
+      if (!isDisposed && _pending != null) {
+        _scheduleRetry();
+      }
+    } finally {
+      _saving = false;
+      if (_flushAfterSave && _pending != null && (succeeded || isDisposed)) {
+        _flushAfterSave = false;
+        unawaited(flush());
+      }
+    }
+  }
+
+  void _scheduleRetry() {
+    if (isDisposed || _pending == null) return;
+    _retryTimer?.cancel();
+    _retryTimer = Timer(_nextRetryDelay(), () => unawaited(flush()));
+  }
+
+  Duration _nextRetryDelay() {
+    final baseMs = retryBase.inMilliseconds;
+    final capMs = retryCap.inMilliseconds;
+    if (baseMs <= 0 || capMs <= 0) return Duration.zero;
+    var delayMs = baseMs;
+    for (var i = 0; i < _retryAttempt && delayMs < capMs; i++) {
+      delayMs = math.min(delayMs * 2, capMs);
+    }
+    _retryAttempt++;
+    return Duration(milliseconds: math.min(delayMs, capMs));
+  }
+
+  Future<void> _safeSaveLocal(LocalReadingPlace place) async {
+    try {
+      await saveLocalPlace(path, place, serial: serial);
+    } catch (e) {
+      debugPrint('Caching the reading place locally failed: $e');
+    }
+  }
+
+  Future<void> _safeDeleteLocal() async {
+    try {
+      await deleteLocalPlace(path, serial: serial);
+    } catch (e) {
+      debugPrint('Clearing the cached reading place failed: $e');
     }
   }
 
   @override
   void dispose() {
+    _saveTimer?.cancel();
+    _saveTimer = null;
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    unawaited(_reachabilitySub?.cancel());
+    _reachabilitySub = null;
+    if (_watchingConnection) {
+      ConnectionController.instance.removeListener(_onConnectionChanged);
+      _watchingConnection = false;
+    }
     // Closing the book saves where it was left.
     unawaited(flush());
     _nightTimer?.cancel();

@@ -5,10 +5,11 @@ import 'package:quark/models/reading_state.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/reading_device_name.dart';
 
-/// The reading API, `/api/v0/reading` (#4847): the signed-in reader's place
-/// in one book, kept per account on the Quark so every device opens it in
-/// the same place.
+/// The reading API, `/api/v0/reading` (#4847, #4849): the signed-in reader's
+/// place in one book, kept per account on the Quark so every device opens it
+/// in the same place.
 ///
 /// Every call names the book by its files-relative [relPath] and its drive's
 /// serial, null or empty for the internal drive. A refusal throws an
@@ -33,8 +34,9 @@ class ReadingStateService with AuthenticatedService {
     return _parse(response, 'load the reading place');
   }
 
-  /// Saves [locator], [progress] (0 to 1) through the book, as the reader's
-  /// place in the book at [relPath], and returns the state as stored.
+  /// Saves [locator], [progress] (0 to 1) through the book, and [deviceName]
+  /// (resolving this device's name when omitted) as the reader's place in the
+  /// book at [relPath], and returns the state as stored.
   ///
   /// api: PUT /api/v0/reading
   static Future<ReadingState> save(
@@ -42,7 +44,11 @@ class ReadingStateService with AuthenticatedService {
     String? serial,
     required String locator,
     required double progress,
+    String? deviceName,
   }) async {
+    final resolvedDeviceName = trimReadingDeviceName(
+      deviceName ?? await readingDeviceName(),
+    );
     final response = await instance.authenticatedPut(
       apiBaseUri.replace(path: _path),
       headers: const {'Content-Type': 'application/json'},
@@ -51,6 +57,7 @@ class ReadingStateService with AuthenticatedService {
         'deviceSerial': serial ?? '',
         'locator': locator,
         'progress': progress,
+        'deviceName': resolvedDeviceName,
       }),
     );
     return _parse(response, 'save the reading place');
