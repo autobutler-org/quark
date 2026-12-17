@@ -9,12 +9,15 @@ test "app launches through terms into the sign-in form without a backend"
   wait until #terms_host_intro appears
   see #terms_agree
   tap #terms_agree
-  wait until #login_submit appears
-  see #login_username
-  see #login_password
-  see #login_set_up_quark
+  wait until #login_username appears
+  see #login_change_host
   tap #login_change_host
   wait until #host_row_0 appears
   tap #login_change_host
-  type "smoke" into #login_username
+  scroll down
+  see #login_password
   see #login_submit
+  see #login_set_up_quark
+  scroll up
+  type "smoke" into #login_username
+  see #login_username

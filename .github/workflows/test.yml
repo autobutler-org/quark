@@ -516,12 +516,10 @@ jobs:
           api-level: 34
           arch: x86_64
           target: google_apis
+          profile: pixel_6
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
-          script: |
-            make test/probe/smoke \
-              PROBE_APK=build/app/outputs/flutter-apk/app-debug.apk \
-              PROBE_REPORT_DIR=test-results/probe
+          script: make test/probe/smoke PROBE_APK=build/app/outputs/flutter-apk/app-debug.apk PROBE_REPORT_DIR=test-results/probe
       - name: Upload Probe artifacts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
