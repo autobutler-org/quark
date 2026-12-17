@@ -29,23 +29,6 @@ func newUser(t *testing.T, q db.Querier, username string) int64 {
 	return user.ID
 }
 
-// TestEnsureFavoritesAlbum_CreatesOnFirstCall verifies that the Favorites
-// system album is created when it doesn't yet exist.
-func TestEnsureFavoritesAlbum_CreatesOnFirstCall(t *testing.T) {
-	q := newTestDB(t)
-	owner := newUser(t, q, "founder")
-	album, err := favorites.EnsureFavoritesAlbum(context.Background(), q, owner)
-	if err != nil {
-		t.Fatalf("EnsureFavoritesAlbum: %v", err)
-	}
-	if album.ID == 0 {
-		t.Error("expected non-zero album ID")
-	}
-	if album.Name == "" {
-		t.Error("expected non-empty album name")
-	}
-}
-
 // TestEnsureFavoritesAlbum_Idempotent verifies that calling EnsureFavoritesAlbum
 // twice returns the same album, not a duplicate.
 func TestEnsureFavoritesAlbum_Idempotent(t *testing.T) {
@@ -110,8 +93,9 @@ func TestEnsureFavoritesAlbum_NestedNameDoesNotBlock(t *testing.T) {
 	}
 }
 
-// TestToggleFavorite_AddsThenRemoves verifies the basic toggle cycle:
-// unfavorited → favorited → unfavorited.
+// TestToggleFavorite_AddsThenRemoves verifies the full toggle cycle
+// (unfavorited → favorited → unfavorited) and that the Favorites album stays
+// in sync on both add and remove.
 func TestToggleFavorite_AddsThenRemoves(t *testing.T) {
 	q := newTestDB(t)
 	owner := newUser(t, q, "founder")
@@ -119,7 +103,12 @@ func TestToggleFavorite_AddsThenRemoves(t *testing.T) {
 	serial := "SN001"
 	path := "photos/test.jpg"
 
-	// First toggle: should add to favorites.
+	album, err := favorites.EnsureFavoritesAlbum(ctx, q, owner)
+	if err != nil {
+		t.Fatalf("EnsureFavoritesAlbum: %v", err)
+	}
+
+	// First toggle: should add to favorites and sync the Favorites album.
 	isFav, err := favorites.ToggleFavorite(ctx, q, owner, serial, path)
 	if err != nil {
 		t.Fatalf("first toggle: %v", err)
@@ -127,8 +116,15 @@ func TestToggleFavorite_AddsThenRemoves(t *testing.T) {
 	if !isFav {
 		t.Error("expected isFav=true after first toggle")
 	}
+	items, err := q.ListAlbumItems(ctx, album.ID)
+	if err != nil {
+		t.Fatalf("ListAlbumItems after add: %v", err)
+	}
+	if len(items) != 1 || items[0].RelPath != path {
+		t.Fatalf("album items after add = %+v, want [%s]", items, path)
+	}
 
-	// Second toggle: should remove from favorites.
+	// Second toggle: should remove from favorites and empty the Favorites album.
 	isFav, err = favorites.ToggleFavorite(ctx, q, owner, serial, path)
 	if err != nil {
 		t.Fatalf("second toggle: %v", err)
@@ -136,71 +132,9 @@ func TestToggleFavorite_AddsThenRemoves(t *testing.T) {
 	if isFav {
 		t.Error("expected isFav=false after second toggle")
 	}
-}
-
-// TestToggleFavorite_SyncsAlbum verifies that toggling a favorite also
-// adds the photo to the Favorites smart album.
-func TestToggleFavorite_SyncsAlbum(t *testing.T) {
-	q := newTestDB(t)
-	owner := newUser(t, q, "founder")
-	ctx := context.Background()
-	serial := ""
-	path := "docs/note.txt"
-
-	// Ensure the album exists first.
-	album, err := favorites.EnsureFavoritesAlbum(ctx, q, owner)
+	items, err = q.ListAlbumItems(ctx, album.ID)
 	if err != nil {
-		t.Fatalf("EnsureFavoritesAlbum: %v", err)
-	}
-
-	// Toggle to favorite.
-	if _, err := favorites.ToggleFavorite(ctx, q, owner, serial, path); err != nil {
-		t.Fatalf("ToggleFavorite: %v", err)
-	}
-
-	// The photo should now be in the album.
-	items, err := q.ListAlbumItems(ctx, album.ID)
-	if err != nil {
-		t.Fatalf("ListAlbumItems: %v", err)
-	}
-	found := false
-	for _, item := range items {
-		if item.RelPath == path {
-			found = true
-			break
-		}
-	}
-	if !found {
-		t.Errorf("expected %q in Favorites album after toggle, items: %v", path, items)
-	}
-}
-
-// TestToggleFavorite_RemovesSyncsAlbum verifies that un-favoriting also
-// removes the photo from the Favorites album.
-func TestToggleFavorite_RemovesSyncsAlbum(t *testing.T) {
-	q := newTestDB(t)
-	owner := newUser(t, q, "founder")
-	ctx := context.Background()
-	serial := "SN002"
-	path := "pics/sunset.jpg"
-
-	album, err := favorites.EnsureFavoritesAlbum(ctx, q, owner)
-	if err != nil {
-		t.Fatalf("EnsureFavoritesAlbum: %v", err)
-	}
-
-	// Add then remove.
-	if _, err := favorites.ToggleFavorite(ctx, q, owner, serial, path); err != nil {
-		t.Fatalf("first toggle (add): %v", err)
-	}
-	if _, err := favorites.ToggleFavorite(ctx, q, owner, serial, path); err != nil {
-		t.Fatalf("second toggle (remove): %v", err)
-	}
-
-	// Album should be empty now.
-	items, err := q.ListAlbumItems(ctx, album.ID)
-	if err != nil {
-		t.Fatalf("ListAlbumItems: %v", err)
+		t.Fatalf("ListAlbumItems after remove: %v", err)
 	}
 	if len(items) != 0 {
 		t.Errorf("expected empty album after un-favorite, got %d items", len(items))

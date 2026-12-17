@@ -99,8 +99,8 @@ func TestMetadata_Errors(t *testing.T) {
 	}
 }
 
-// TestListPhotos_MarksLivePhotos: the Live Photo flag came only from the disk
-// walk the VFS listing replaced, so a listing through the VFS never set it.
+// TestListPhotos_MarksLivePhotos checks that a VFS listing marks Live Photos
+// when a companion video sits beside the image in the same folder.
 func TestListPhotos_MarksLivePhotos(t *testing.T) {
 	registry := twoDevices(t,
 		map[string]string{"a.HEIC": "x", "a.mov": "v", "b.jpg": "x", "c.png": "x", "c.mov": "v", "d/e.jpg": "x"},
@@ -194,9 +194,8 @@ func TestExistsIn(t *testing.T) {
 	}
 }
 
-// TestBackfillHashes_ThroughTheVFS: the backfill used to resolve each photo to
-// a disk path and open it there; a namespace with no disk behind it now
-// hashes the same.
+// TestBackfillHashes_ThroughTheVFS checks that a namespace with no disk path
+// behind it still hashes every photo.
 func TestBackfillHashes_ThroughTheVFS(t *testing.T) {
 	registry := twoDevices(t, nil, map[string]string{"a.jpg": string(photoJPEG(t, 1))})
 	database := dbtest.NewDB(t)

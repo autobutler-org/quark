@@ -32,8 +32,8 @@ func videoFixtures(t *testing.T) vfs.VFS {
 	return fsys
 }
 
-// TestGenerateRendersAV1AndVP8Video: a video thumbnail used to need ffmpeg
-// whatever the codec. These two the device decodes itself (#2865).
+// TestGenerateRendersAV1AndVP8Video decodes AV1 and VP8 video thumbnails
+// in-process without external tools (#2865).
 func TestGenerateRendersAV1AndVP8Video(t *testing.T) {
 	// Nothing on PATH, so no external process can have rendered it.
 	t.Setenv("PATH", t.TempDir())
@@ -182,9 +182,8 @@ func photoRow(t *testing.T, q db.Querier) db.ListNearDuplicatesRow {
 	return rows[0]
 }
 
-// TestGenerateFromReaderStoresPhotoHashes: the VFS path, which internal-drive
-// photos take, used to store no hash at all, so duplicate detection found
-// nothing (#1666).
+// TestGenerateFromReaderStoresPhotoHashes stores both content and perceptual
+// hashes on the VFS reader path for duplicate detection (#1666).
 func TestGenerateFromReaderStoresPhotoHashes(t *testing.T) {
 	data := sourceJPEG(t)
 	source := filepath.Join(t.TempDir(), "a.jpg")
@@ -219,8 +218,8 @@ func TestGenerateFromReaderStoresPhotoHashes(t *testing.T) {
 	}
 }
 
-// TestGenerateStoresTheSameHashesAtEveryTier: the dHash used to come from the
-// cropped thumbnail of whichever tier rendered last.
+// TestGenerateStoresTheSameHashesAtEveryTier hashes the source image rather
+// than the cropped thumbnail, so every tier writes identical hashes.
 func TestGenerateStoresTheSameHashesAtEveryTier(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	fsys := memFS(t, map[string][]byte{"a.jpg": sourceJPEG(t)})
@@ -283,10 +282,8 @@ func memFS(t *testing.T, files map[string][]byte) vfs.VFS {
 	return fsys
 }
 
-// TestGenerateReadsThroughTheNamespace: Generate used to take a disk path, so
-// only a file the caller had resolved to the host could get a thumbnail. An
-// image now renders from any namespace, and a RAW or video with no host path
-// behind it is not found rather than read off the internal drive.
+// TestGenerateReadsThroughTheNamespace renders images from any namespace, and
+// returns vfs.ErrNotFound for RAW or video files without a host path.
 func TestGenerateReadsThroughTheNamespace(t *testing.T) {
 	fsys := memFS(t, map[string][]byte{"a.jpg": sourceJPEG(t), "b.cr2": []byte("raw"), "c.mp4": []byte("video")})
 	database := dbtest.NewDB(t)

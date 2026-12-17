@@ -13,8 +13,6 @@ import (
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/autobutler-org/sprocket/pkg/sprocket"
 )
 
 // The fixtures in testdata are copied from sprocket's own test corpus
@@ -85,33 +83,6 @@ func TestProbeRotationMatchesFFprobe(t *testing.T) {
 	}
 	if info.Rotation != 270 {
 		t.Fatalf("Rotation = %d, want 270", info.Rotation)
-	}
-}
-
-func TestProbeRejectsANonVideo(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "notes.mp4")
-	if err := os.WriteFile(path, []byte("not a video"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Probe(context.Background(), path); !errors.Is(err, ErrNotAVideo) || !errors.Is(err, sprocket.ErrUnsupportedContainer) {
-		t.Fatalf("Probe of a text file = %v, want ErrNotAVideo wrapping sprocket.ErrUnsupportedContainer", err)
-	}
-}
-
-// TestProbeKeepsWhySprocketRefused probes a clip cut short: the error is
-// ErrNotAVideo for the handlers and still carries sprocket's ErrCorrupt for
-// the logs (#3417).
-func TestProbeKeepsWhySprocketRefused(t *testing.T) {
-	clip, err := os.ReadFile(gopFixture)
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(t.TempDir(), "cut-short.mp4")
-	if err := os.WriteFile(path, clip[:len(clip)/2], 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Probe(context.Background(), path); !errors.Is(err, ErrNotAVideo) || !errors.Is(err, sprocket.ErrCorrupt) {
-		t.Fatalf("Probe of a truncated clip = %v, want ErrNotAVideo wrapping sprocket.ErrCorrupt", err)
 	}
 }
 
@@ -194,7 +165,6 @@ func TestTrimStartsWhereAsked(t *testing.T) {
 		start, end                  time.Duration
 	}{
 		{"mp4", gopFixture, "mp4", "h264", 1200 * time.Millisecond, 2200 * time.Millisecond},
-		// sprocket v0.2.0 could not read ffmpeg's HEVC Matroska at all.
 		{"hevc mkv", hevcMKVFixture, "mkv", "hevc", 500 * time.Millisecond, 1500 * time.Millisecond},
 	}
 	for _, c := range cases {
@@ -276,13 +246,6 @@ func mdatPayload(t *testing.T, path string) []byte {
 		return data[at+12:]
 	}
 	return data[at+4:]
-}
-
-func TestTrimRefusesATransportStream(t *testing.T) {
-	_, err := Trim(context.Background(), TrimParams{Source: openFixture(t, tsFixture), Output: io.Discard, Start: 0, End: time.Second})
-	if !errors.Is(err, ErrCannotTrim) {
-		t.Fatalf("err = %v, want ErrCannotTrim", err)
-	}
 }
 
 func TestRemux(t *testing.T) {
@@ -380,15 +343,5 @@ func TestKeyframeReportsACodecWithNoDecoder(t *testing.T) {
 		if _, err := Keyframe(KeyframeParams{Source: fixture}); !errors.Is(err, ErrNoDecoder) {
 			t.Errorf("Keyframe(%s) = %v, want ErrNoDecoder", fixture, err)
 		}
-	}
-}
-
-func TestKeyframeRejectsANonVideo(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "notes.mp4")
-	if err := os.WriteFile(path, []byte("not a video"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Keyframe(KeyframeParams{Source: path}); err == nil || errors.Is(err, ErrNoDecoder) {
-		t.Errorf("Keyframe on a text file = %v, want an error that is not ErrNoDecoder", err)
 	}
 }

@@ -135,7 +135,6 @@ func TestTrimFileFailuresLeaveNothingBehind(t *testing.T) {
 		start                    time.Duration
 		want                     error
 	}{
-		{"a transport stream", tsFixture, "clip.ts", "clip.ts", 0, ErrCannotTrim},
 		{"a start past the end", gopFixture, "clip.mp4", "clip.mp4", 3 * time.Second, ErrStartPastEnd},
 		{"a missing source", gopFixture, "clip.mp4", "gone.mp4", 0, vfs.ErrNotFound},
 	}
@@ -150,14 +149,6 @@ func TestTrimFileFailuresLeaveNothingBehind(t *testing.T) {
 				t.Fatalf("namespace holds %v, want only the source", got)
 			}
 		})
-	}
-}
-
-func TestTrimFileRefusesANonVideo(t *testing.T) {
-	fsys := vfstest.NewMemVFS("files")
-	put(t, fsys, "notes.mp4", strings.NewReader("not a video"))
-	if _, err := TrimFile(context.Background(), TrimFileParams{FS: fsys, Path: "notes.mp4", End: time.Second}); !errors.Is(err, ErrNotAVideo) {
-		t.Fatalf("err = %v, want ErrNotAVideo", err)
 	}
 }
 

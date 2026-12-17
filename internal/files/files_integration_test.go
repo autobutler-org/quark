@@ -19,8 +19,9 @@ import (
 	"github.com/autobutler-org/quark/internal/files"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
-
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 	"github.com/gin-gonic/gin"
 )
 
@@ -41,6 +42,30 @@ func (f *fakeDetector) DetectDevices() ([]storageutil.Device, error) {
 			IsInternal: true,
 		},
 	}, f.extra...), nil
+}
+
+// newVFSTestEngine builds a test engine whose download handler is backed by a
+// LocalVFS, for tests that exercise VFS-backed downloads directly.
+func newVFSTestEngine(t *testing.T) (*gin.Engine, string) {
+	t.Helper()
+
+	dir := t.TempDir()
+	localVFS, err := vfstest.NewLocalVFS(dir, "files")
+	if err != nil {
+		t.Fatalf("NewLocalVFS: %v", err)
+	}
+	reg := vfs.NewRegistry()
+	if err := reg.Register(vfs.Namespace{ID: "files"}, localVFS); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+
+	store := testkit.NewTempStorage(t)
+	deps := files.Deps{
+		EventBus:    eventbus.New(),
+		Storage:     store.Service,
+		VFSRegistry: reg,
+	}
+	return newEngineForDeps(deps), dir
 }
 
 // newTestEngine creates a gin engine with the files routes registered over a
@@ -129,29 +154,7 @@ func TestUploadAndList(t *testing.T) {
 	// An upload needs the files namespace it lands in (#2643).
 	engine, _ := newStorageVFSTestEngine(t)
 
-	w := uploadFile(t, engine, "/api/v0/files/upload", "hello.txt", "hello world")
-	if w.Code != http.StatusOK {
-		t.Fatalf("upload returned %d: %s", w.Code, w.Body.String())
-	}
-
-	files := listFiles(t, engine, "")
-	if len(files) != 1 {
-		t.Fatalf("expected 1 file, got %d: %v", len(files), fileNames(files))
-	}
-	name := strings.TrimRight(fmt.Sprintf("%v", files[0]["name"]), "/")
-	if name != "hello.txt" {
-		t.Errorf("expected name 'hello.txt', got %q", name)
-	}
-	if files[0]["isDir"] != false {
-		t.Errorf("expected isDir=false, got %v", files[0]["isDir"])
-	}
-}
-
-func TestUploadMultipleFiles(t *testing.T) {
-	// An upload needs the files namespace it lands in (#2643).
-	engine, _ := newStorageVFSTestEngine(t)
-
-	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
+	for _, name := range []string{"hello.txt", "second.txt", "third.txt"} {
 		w := uploadFile(t, engine, "/api/v0/files/upload", name, "content of "+name)
 		if w.Code != http.StatusOK {
 			t.Fatalf("upload %s returned %d: %s", name, w.Code, w.Body.String())
@@ -160,7 +163,16 @@ func TestUploadMultipleFiles(t *testing.T) {
 
 	files := listFiles(t, engine, "")
 	if len(files) != 3 {
-		t.Errorf("expected 3 files, got %d: %v", len(files), fileNames(files))
+		t.Fatalf("expected 3 files, got %d: %v", len(files), fileNames(files))
+	}
+	names := fileNames(files)
+	for _, want := range []string{"hello.txt", "second.txt", "third.txt"} {
+		if !contains(names, want) {
+			t.Errorf("expected %q in listing, got: %v", want, names)
+		}
+	}
+	if files[0]["isDir"] != false {
+		t.Errorf("expected isDir=false, got %v", files[0]["isDir"])
 	}
 }
 
@@ -256,43 +268,23 @@ func TestDownloadNonExistentFile(t *testing.T) {
 func TestDeleteFile(t *testing.T) {
 	engine, filesDir := newTestEngine(t)
 
-	if err := os.WriteFile(filepath.Join(filesDir, "todelete.txt"), []byte("bye"), 0644); err != nil {
-		t.Fatalf("failed to write test file: %v", err)
-	}
-
-	w := doRequest(engine, http.MethodDelete, "/api/v0/files?filePaths=todelete.txt", nil, "")
-	if w.Code != http.StatusOK {
-		t.Fatalf("delete returned %d: %s", w.Code, w.Body.String())
-	}
-
-	files := listFiles(t, engine, "")
-	if contains(fileNames(files), "todelete.txt") {
-		t.Error("file still present after deletion")
-	}
-}
-
-func TestDeleteFile_BatchMovedToTrash(t *testing.T) {
-	engine, filesDir := newTestEngine(t)
-
-	// Write three files that will be batch-deleted.
-	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
+	for _, name := range []string{"todelete.txt", "a.txt", "b.txt"} {
 		if err := os.WriteFile(filepath.Join(filesDir, name), []byte(name), 0644); err != nil {
 			t.Fatalf("failed to write %s: %v", name, err)
 		}
 	}
 
-	// Delete all three in one request (no serial → falls back to DeleteFiles sync path).
-	w := doRequest(engine, http.MethodDelete,
-		"/api/v0/files?filePaths=a.txt&filePaths=b.txt&filePaths=c.txt", nil, "")
-	if w.Code != http.StatusOK {
-		t.Fatalf("delete returned %d: %s", w.Code, w.Body.String())
+	if w := doRequest(engine, http.MethodDelete, "/api/v0/files?filePaths=todelete.txt", nil, ""); w.Code != http.StatusOK {
+		t.Fatalf("single delete returned %d: %s", w.Code, w.Body.String())
+	}
+	if w := doRequest(engine, http.MethodDelete, "/api/v0/files?filePaths=a.txt&filePaths=b.txt", nil, ""); w.Code != http.StatusOK {
+		t.Fatalf("batch delete returned %d: %s", w.Code, w.Body.String())
 	}
 
-	files := listFiles(t, engine, "")
-	names := fileNames(files)
-	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
+	names := fileNames(listFiles(t, engine, ""))
+	for _, name := range []string{"todelete.txt", "a.txt", "b.txt"} {
 		if contains(names, name) {
-			t.Errorf("file %s still visible after batch delete", name)
+			t.Errorf("file %s still present after deletion", name)
 		}
 	}
 }

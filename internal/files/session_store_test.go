@@ -153,6 +153,9 @@ func TestCommitReportsWhetherTheFileIsNew(t *testing.T) {
 		if !result.Complete || result.Path != tc.name || result.Created != tc.created {
 			t.Errorf("commit %s = %+v, want path %q created=%v", tc.name, result, tc.name, tc.created)
 		}
+		if got, err := os.ReadFile(filepath.Join(root, tc.name)); err != nil || string(got) != string(content) {
+			t.Errorf("committed %s = %q (%v), want %q", tc.name, got, err, content)
+		}
 	}
 }
 
@@ -364,7 +367,7 @@ func TestCreateSessionNeedsAWritableDestination(t *testing.T) {
 }
 
 // Session ids are the only thing keeping one caller from appending to another
-// caller's upload, so they have to be unguessable rather than merely unique.
+// caller's upload, so they must carry real random entropy across 128 bits.
 func TestSessionIDsAreRandom(t *testing.T) {
 	t.Parallel()
 
@@ -373,6 +376,7 @@ func TestSessionIDsAreRandom(t *testing.T) {
 
 	const sessions = 32
 	seen := make(map[string]bool, sessions)
+	prefixes := make(map[string]bool, sessions)
 	for range sessions {
 		id := openStoreSession(t, store, dest, "clip.mp4", 1024)
 		if seen[id] {
@@ -381,7 +385,16 @@ func TestSessionIDsAreRandom(t *testing.T) {
 		if len(id) != 32 {
 			t.Fatalf("session id %q is %d characters, want 32 hex characters", id, len(id))
 		}
+		for _, c := range id {
+			if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+				t.Fatalf("session id %q contains non-hex char %q", id, c)
+			}
+		}
 		seen[id] = true
+		prefixes[id[:8]] = true
+	}
+	if len(prefixes) < sessions/2 {
+		t.Fatalf("only %d distinct 32-bit prefixes across %d ids; ids look sequential rather than random", len(prefixes), sessions)
 	}
 }
 
@@ -1024,24 +1037,6 @@ func TestCloseRemovesEveryStagedFile(t *testing.T) {
 	}
 }
 
-func TestCommitWithOverwriteReplacesTheFile(t *testing.T) {
-	t.Parallel()
-
-	store := newTestStore(t)
-	dest, root := newLocalDestination(t)
-	existing := filepath.Join(root, "taken.txt")
-	if err := os.WriteFile(existing, []byte("original"), 0o644); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
-
-	if _, err := commitWhole(t, store, dest, "taken.txt", true, []byte("replacement")); err != nil {
-		t.Fatalf("commit: %v", err)
-	}
-	if got, _ := os.ReadFile(existing); string(got) != "replacement" {
-		t.Errorf("file reads %q, want the replacement", got)
-	}
-}
-
 func openAs(store *files.SessionStore, dest files.Destination, userID int64, name string) (string, error) {
 	result, err := store.CreateSession(files.CreateSessionParams{
 		Destination: dest,
@@ -1052,10 +1047,8 @@ func openAs(store *files.SessionStore, dest files.Destination, userID int64, nam
 	return result.SessionID, err
 }
 
-// Every session holds an open file and a staged temp file for up to the TTL,
-// and nothing capped how many one client could open (#2756). Past the
-// per-user cap a new session is refused before anything is staged, without
-// touching anyone else's.
+// Past the per-user cap (#2756), a new session is refused before anything is
+// staged, without affecting other users.
 func TestCreateSessionCapsSessionsPerUser(t *testing.T) {
 	t.Parallel()
 

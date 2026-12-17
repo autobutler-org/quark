@@ -17,9 +17,8 @@ import (
 )
 
 // Every upload, to any device, lands through the device's files namespace
-// (#2643). These pin what the StorageService writer it replaced guaranteed,
-// against a USB drive's namespace: refusal of a taken name, keepBoth's
-// numbered names, Created on an overwrite, and the sidecar hand-off.
+// (#2643): refusal of a taken name, keepBoth's numbered names, Created on an
+// overwrite, and the sidecar hand-off.
 
 const deviceSerial = "USB-UPLOAD"
 

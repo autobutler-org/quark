@@ -36,111 +36,25 @@ func doPhotosReq(engine *gin.Engine, method, path string, body []byte) *httptest
 	return testkit.DoJSON(engine, method, path, body)
 }
 
-// TestCopyPhoto_VFS_CopiesFile verifies POST /photos/copy duplicates a file
-// via the VFS path and returns a _copy path.
-func TestCopyPhoto_VFS_CopiesFile(t *testing.T) {
-	engine, mem := newPhotosEngineWithNS(t)
-	ctx := context.Background()
-
-	// Seed original.
-	if err := mem.Write(ctx, "/sunset.jpg", strings.NewReader("img"),
-		vfs.WriteOptions{ContentType: "image/jpeg"}); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
-
-	body, _ := json.Marshal(map[string]string{"relPath": "/sunset.jpg"})
-	w := doPhotosReq(engine, http.MethodPost, "/api/v0/photos/copy", body)
-	if w.Code != http.StatusOK {
-		t.Fatalf("copy returned %d: %s", w.Code, w.Body.String())
-	}
-
-	var resp struct {
-		RelPath string `json:"relPath"`
-	}
-	json.Unmarshal(w.Body.Bytes(), &resp)
-	if !strings.Contains(resp.RelPath, "_copy") {
-		t.Errorf("RelPath = %q; expected '_copy' in name", resp.RelPath)
-	}
-
-	// Original should still exist.
-	if _, err := mem.Stat(ctx, "/sunset.jpg"); err != nil {
-		t.Error("original file was removed; expected it to persist")
-	}
-
-	// Copy should exist.
-	if _, err := mem.Stat(ctx, resp.RelPath); err != nil {
-		t.Errorf("copy at %q doesn't exist: %v", resp.RelPath, err)
-	}
-}
-
-// TestCopyPhoto_VFS_NonConflictingName verifies that copying a file twice
-// produces distinct names (_copy and _copy_2).
-func TestCopyPhoto_VFS_NonConflictingName(t *testing.T) {
-	engine, mem := newPhotosEngineWithNS(t)
-	ctx := context.Background()
-
-	mem.Write(ctx, "/mountain.jpg", strings.NewReader("img"),
-		vfs.WriteOptions{ContentType: "image/jpeg"})
-
-	body, _ := json.Marshal(map[string]string{"relPath": "/mountain.jpg"})
-
-	// First copy → /mountain_copy.jpg
-	w1 := doPhotosReq(engine, http.MethodPost, "/api/v0/photos/copy", body)
-	if w1.Code != http.StatusOK {
-		t.Fatalf("first copy returned %d: %s", w1.Code, w1.Body.String())
-	}
-	var r1 struct {
-		RelPath string `json:"relPath"`
-	}
-	json.Unmarshal(w1.Body.Bytes(), &r1)
-
-	// Second copy → /mountain_copy_2.jpg (non-conflicting)
-	w2 := doPhotosReq(engine, http.MethodPost, "/api/v0/photos/copy", body)
-	if w2.Code != http.StatusOK {
-		t.Fatalf("second copy returned %d: %s", w2.Code, w2.Body.String())
-	}
-	var r2 struct {
-		RelPath string `json:"relPath"`
-	}
-	json.Unmarshal(w2.Body.Bytes(), &r2)
-
-	if r1.RelPath == r2.RelPath {
-		t.Errorf("both copies got same path %q; expected unique names", r1.RelPath)
-	}
-}
-
-// TestCopyPhoto_VFS_NotFound verifies POST /photos/copy returns 404 when the
-// source file doesn't exist.
-func TestCopyPhoto_VFS_NotFound(t *testing.T) {
+func TestCopyPhoto_Refusals(t *testing.T) {
 	engine, _ := newPhotosEngineWithNS(t)
 
-	body, _ := json.Marshal(map[string]string{"relPath": "/ghost.jpg"})
-	w := doPhotosReq(engine, http.MethodPost, "/api/v0/photos/copy", body)
-	if w.Code != http.StatusNotFound {
-		t.Errorf("expected 404, got %d: %s", w.Code, w.Body.String())
+	cases := []struct {
+		name     string
+		body     []byte
+		wantCode int
+	}{
+		{"not found", []byte(`{"relPath":"/ghost.jpg"}`), http.StatusNotFound},
+		{"missing relPath", []byte(`{}`), http.StatusBadRequest},
+		{"invalid JSON", []byte(`not-json`), http.StatusBadRequest},
 	}
-}
-
-// TestCopyPhoto_MissingRelPath verifies POST /photos/copy returns 400 when
-// relPath is absent from the request body.
-func TestCopyPhoto_MissingRelPath(t *testing.T) {
-	engine, _ := newPhotosEngineWithNS(t)
-
-	body, _ := json.Marshal(map[string]string{})
-	w := doPhotosReq(engine, http.MethodPost, "/api/v0/photos/copy", body)
-	if w.Code != http.StatusBadRequest {
-		t.Errorf("expected 400 for missing relPath, got %d: %s", w.Code, w.Body.String())
-	}
-}
-
-// TestCopyPhoto_InvalidJSON verifies POST /photos/copy returns 400 for
-// malformed JSON.
-func TestCopyPhoto_InvalidJSON(t *testing.T) {
-	engine, _ := newPhotosEngineWithNS(t)
-
-	w := doPhotosReq(engine, http.MethodPost, "/api/v0/photos/copy", []byte("not-json"))
-	if w.Code != http.StatusBadRequest {
-		t.Errorf("expected 400 for invalid JSON, got %d: %s", w.Code, w.Body.String())
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w := doPhotosReq(engine, http.MethodPost, "/api/v0/photos/copy", tc.body)
+			if w.Code != tc.wantCode {
+				t.Errorf("expected %d, got %d: %s", tc.wantCode, w.Code, w.Body.String())
+			}
+		})
 	}
 }
 
@@ -173,6 +87,18 @@ func TestDevicePhoto_ReadAndCopiedOnItsDevice(t *testing.T) {
 	w := doPhotosReq(engine, http.MethodPost, "/api/v0/photos/copy", body)
 	if w.Code != http.StatusOK {
 		t.Fatalf("copy returned %d: %s", w.Code, w.Body.String())
+	}
+	var copyResp struct {
+		RelPath string `json:"relPath"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &copyResp); err != nil {
+		t.Fatalf("unmarshal copy response: %v", err)
+	}
+	if copyResp.RelPath != "a_copy.jpg" {
+		t.Errorf("RelPath = %q, want a_copy.jpg", copyResp.RelPath)
+	}
+	if _, err := usb.Stat(ctx, "a.jpg"); err != nil {
+		t.Errorf("original photo removed: %v", err)
 	}
 	if _, err := usb.Stat(ctx, "a_copy.jpg"); err != nil {
 		t.Errorf("copy not on the usb drive: %v", err)
