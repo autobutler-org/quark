@@ -59,6 +59,11 @@ type ChapterParams struct {
 	Spine int
 	// Out receives the NDJSON block stream.
 	Out io.Writer
+	// Limits bounds the conversion; zero is docreadutil's defaults. A
+	// caller that wants only the opening of a chapter lowers
+	// MaxOutputBytes, which also bounds the text held for a paragraph not
+	// yet written.
+	Limits docreadutil.Limits
 }
 
 // WriteChapter streams one chapter of the reading order as docreadutil's
@@ -103,6 +108,7 @@ func WriteChapter(params ChapterParams) (docreadutil.ConvertResult, error) {
 		Package: chapterPackage{pkg: pkg, part: item.Part, spine: spine},
 		Spine:   params.Spine,
 		Out:     params.Out,
+		Limits:  params.Limits,
 	})
 }
 
