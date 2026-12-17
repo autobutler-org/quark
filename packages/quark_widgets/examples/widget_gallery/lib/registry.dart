@@ -2380,6 +2380,40 @@ final List<GalleryEntry> registry = [
   ),
 
   GalleryEntry(
+    name: 'VoiceMemoRecorderPanel',
+    group: 'Files',
+    build: (context, log) => Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final status in VoiceMemoRecorderStatus.values)
+          VoiceMemoRecorderPanel(
+            status: status,
+            elapsed: const Duration(minutes: 1, seconds: 5),
+            message: status == VoiceMemoRecorderStatus.blocked
+                ? "Quark can't hear you yet. To record, open your phone's "
+                      'Settings, find Quark, turn on Microphone, then come '
+                      'back and try again.'
+                : null,
+            onStop: () => log('VoiceMemoRecorderPanel.onStop'),
+            onCancel: () => log('VoiceMemoRecorderPanel.onCancel'),
+            onRetry: () => log('VoiceMemoRecorderPanel.onRetry'),
+          ),
+        // Reduced motion: the loader pulses instead of spinning.
+        MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: VoiceMemoRecorderPanel(
+            status: VoiceMemoRecorderStatus.starting,
+            elapsed: Duration.zero,
+            onStop: () => log('VoiceMemoRecorderPanel.onStop'),
+            onCancel: () => log('VoiceMemoRecorderPanel.onCancel'),
+            onRetry: () => log('VoiceMemoRecorderPanel.onRetry'),
+          ),
+        ),
+      ],
+    ),
+  ),
+
+  GalleryEntry(
     name: 'QuarkFileTree',
     group: 'Files',
     build: (context, log) {

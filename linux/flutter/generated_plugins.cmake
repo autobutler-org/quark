@@ -10,6 +10,7 @@ list(APPEND FLUTTER_PLUGIN_LIST
   media_kit_libs_linux
   open_file_linux
   printing
+  record_linux
   url_launcher_linux
   media_kit_video
 )

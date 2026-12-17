@@ -47,6 +47,7 @@ class FileTopBarPathRow extends StatelessWidget implements PreferredSizeWidget {
     required this.onUploadPressed,
     required this.onCreateFolderPressed,
     required this.onNewFilePressed,
+    this.onRecordPressed,
     required this.onOpenSearch,
     this.onPathSelected,
     this.onUploadPhotosPressed,
@@ -81,6 +82,10 @@ class FileTopBarPathRow extends StatelessWidget implements PreferredSizeWidget {
   final DeviceWriteCallback onCreateFolderPressed;
   final VoidCallback onNewFilePressed;
 
+  /// Records a voice memo into this folder (#4930). Null leaves Record out,
+  /// on a platform that does not record.
+  final VoidCallback? onRecordPressed;
+
   /// Swaps this row for the search field.
   final VoidCallback onOpenSearch;
   final ValueChanged<String>? onPathSelected;
@@ -107,14 +112,22 @@ class FileTopBarPathRow extends StatelessWidget implements PreferredSizeWidget {
   /// button shows below it too.
   static const double collapseBreakpoint = 1240;
 
+  /// How much wider the create chips are with Record among them (#4930),
+  /// measured with its gap in the widget test font.
+  static const double recordChipWidth = 152;
+
   /// [collapseBreakpoint] for a bar listing [devices]: with more than one,
   /// Upload's and New folder's choose-device segments need room of their own
-  /// (#3194).
-  static double collapseBreakpointFor(List<StorageDevice>? devices) =>
+  /// (#3194), and with [canRecord] so does Record.
+  static double collapseBreakpointFor(
+    List<StorageDevice>? devices, {
+    bool canRecord = false,
+  }) =>
       collapseBreakpoint +
       (devices != null && devices.length > 1
           ? 2 * QuarkBarIconButton.tapTargetSize
-          : 0);
+          : 0) +
+      (canRecord ? recordChipWidth : 0);
 
   @override
   Size get preferredSize => const Size.fromHeight(QuarkAppBarBottom.height);
@@ -138,7 +151,10 @@ class FileTopBarPathRow extends StatelessWidget implements PreferredSizeWidget {
         ? null
         : this.onColumnToggled;
     return QuarkAppBarBottom(
-      collapseBelow: collapseBreakpointFor(devices),
+      collapseBelow: collapseBreakpointFor(
+        devices,
+        canRecord: onRecordPressed != null,
+      ),
       // At the root the breadcrumb is only the home icon: let the pill shrink
       // to it rather than stretch across the row.
       lead: currentPath.isEmpty
@@ -169,6 +185,7 @@ class FileTopBarPathRow extends StatelessWidget implements PreferredSizeWidget {
           onUploadPressed: onUploadPressed,
           onCreateFolderPressed: onCreateFolderPressed,
           onNewFilePressed: onNewFilePressed,
+          onRecordPressed: onRecordPressed,
           onUploadPhotosPressed: onUploadPhotosPressed,
           onUploadFolderPressed: onUploadFolderPressed,
           onCancelUploadPressed: onCancelUploadPressed,

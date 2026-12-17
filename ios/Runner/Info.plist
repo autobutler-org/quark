@@ -55,6 +55,8 @@
 	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Quark can take a photo with the camera when you pick a file to upload to your Quark server.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Quark records your voice memo and saves it on your Quark. Nothing leaves your Quark.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_quark._tcp</string>

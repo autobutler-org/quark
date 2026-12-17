@@ -386,6 +386,25 @@ func TestTrimVideo(t *testing.T) {
 		}
 	})
 
+	// The web app records voice memos as WAV (#4930), which the same trim job
+	// cuts by its samples into a WAV beside it.
+	t.Run("a web voice memo stays a wav", func(t *testing.T) {
+		if err := os.WriteFile(filepath.Join(h.filesDir, "memo.wav"), wavBytes(voiceMemo), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		got := h.trimOK(t, "memo.wav", 500, 1500)
+		if got.RelPath != "memo_trimmed.wav" || got.ActualStartMs != 500 {
+			t.Fatalf("trim = %+v, want memo_trimmed.wav from 500ms", got)
+		}
+		info, err := videos.Probe(context.Background(), filepath.Join(h.filesDir, got.RelPath))
+		if err != nil || info.Duration != time.Second || info.AudioCodec != "pcm_s16le" {
+			t.Fatalf("clip = %+v, %v, want a second of 16-bit PCM", info, err)
+		}
+		if !slices.Contains(events.uploads(), got.RelPath) {
+			t.Errorf("uploads = %v, want one of %s", events.uploads(), got.RelPath)
+		}
+	})
+
 	// The client picks endMs from its player's duration, which can land a
 	// millisecond past the server's probe of the same file (#2385): an end at
 	// or past the end of the video means "to the end". The fixture is 3s long.

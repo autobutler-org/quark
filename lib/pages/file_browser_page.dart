@@ -30,6 +30,7 @@ import 'package:quark/services/health_service.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/services/upload_chunk_source.dart';
+import 'package:quark/services/voice_memo_recorder.dart';
 import 'package:quark/services/client_thumbnails.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/connection_error.dart';
@@ -43,6 +44,7 @@ import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark/utils/upload_destination.dart';
 import 'package:quark/utils/upload_tree_utils.dart';
 import 'package:quark/widgets/device_upload_picker.dart';
+import 'package:quark/widgets/file_browser/voice_memo_sheet.dart';
 import 'package:quark/widgets/file_browser/archive_text_preview.dart';
 import 'package:quark/widgets/file_browser/file_browser_view.dart';
 import 'package:quark/widgets/file_browser/file_tree/file_browser_split_view.dart';
@@ -1413,6 +1415,15 @@ class _FileBrowserPageState extends State<FileBrowserPage>
     }
   }
 
+  /// Records a voice memo into the folder being viewed (#4930). The upload
+  /// event refreshes every open listing; this one refreshes now.
+  Future<void> _handleRecordPressed() async {
+    final saved = await showVoiceMemoSheet(context, folder: _currentPath);
+    if (saved == null || !mounted) return;
+    showMessage(context, 'Saved ${saved.split('/').last}');
+    _refreshFileState();
+  }
+
   Future<void> _handleNewFilePressed() async {
     final fileName = await showNewFileDialog(context);
     if (fileName == null || !mounted) return;
@@ -2357,6 +2368,17 @@ class _FileBrowserPageState extends State<FileBrowserPage>
                 _handleNewFilePressed();
               },
             ),
+            if (VoiceMemoRecorder.isSupported)
+              ListTile(
+                key: const ValueKey('files_create_record'),
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(QuarkIcons.mic),
+                title: const Text('Record a voice memo'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _handleRecordPressed();
+                },
+              ),
           ],
         );
       },
@@ -2472,6 +2494,9 @@ class _FileBrowserPageState extends State<FileBrowserPage>
                   context.go(AppRoutes.adminTab(AdminTab.jobs)),
               onCreateFolderPressed: _handleCreateFolderPressed,
               onNewFilePressed: _handleNewFilePressed,
+              onRecordPressed: VoiceMemoRecorder.isSupported
+                  ? _handleRecordPressed
+                  : null,
               uploadTotal: _uploadTotal,
               uploadCompleted: _uploadCompleted,
               // Inside an archive there is nothing to select: the entries
@@ -2886,6 +2911,7 @@ class _FileBrowserPageState extends State<FileBrowserPage>
                         if (MediaQuery.of(context).size.width <
                             FileTopBarPathRow.collapseBreakpointFor(
                               _allDevices,
+                              canRecord: VoiceMemoRecorder.isSupported,
                             ))
                           Positioned(
                             left: leftHanded ? 16 : null,

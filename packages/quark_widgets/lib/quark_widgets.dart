@@ -140,6 +140,7 @@ export 'src/file_versions/version_history_button.dart';
 export 'src/file_versions/version_retention_panel.dart';
 export 'src/files/quark_file_tree.dart';
 export 'src/files/quark_folder_picker.dart';
+export 'src/files/voice_memo_recorder_panel.dart';
 export 'src/gcode_viewer/quark_gcode_parser.dart';
 export 'src/gcode_viewer/quark_gcode_toolpath.dart';
 export 'src/gcode_viewer/quark_gcode_viewer.dart';
