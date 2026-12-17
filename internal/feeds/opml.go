@@ -533,7 +533,9 @@ func newCachedLookup(base IPLookup) IPLookup {
 		cache[key] = entry
 		mu.Unlock()
 
-		entry.ips, entry.err = base(ctx, host)
+		// Resolve the key, not the caller's spelling: every spelling shares
+		// this entry, so the answer must not depend on which one came first.
+		entry.ips, entry.err = base(ctx, key)
 		close(entry.done)
 		return entry.ips, entry.err
 	}
