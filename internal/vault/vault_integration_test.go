@@ -63,11 +63,21 @@ func newHarness(t *testing.T) harness {
 // want, and decodes the answer into out when out is not nil.
 func (h harness) expect(t *testing.T, want int, method, path, as, body string, out any) {
 	t.Helper()
+	h.expectHeaders(t, want, method, path, as, body, nil, out)
+}
+
+// expectHeaders sends body with extra request headers, checks the status code,
+// decodes JSON into out when non-nil, and returns the response headers.
+func (h harness) expectHeaders(t *testing.T, want int, method, path, as, body string, headers map[string]string, out any) http.Header {
+	t.Helper()
 	req, err := http.NewRequest(method, h.srv.URL+"/api/v0"+path+"?as="+as, strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -82,6 +92,7 @@ func (h harness) expect(t *testing.T, want int, method, path, as, body string, o
 			t.Fatalf("%s %s: %v in %s", method, path, err, raw)
 		}
 	}
+	return res.Header
 }
 
 // heard drains the vault events published so far.
@@ -329,4 +340,74 @@ func TestVault_SetupChecksRecoveryKey(t *testing.T) {
 	}
 	// Omitting recoveryKey still succeeds.
 	h.expect(t, http.StatusCreated, http.MethodPut, "/vault/key", "bob", keyBody("bob", 3), nil)
+}
+
+// TestVault_ItemETagAndIfMatch checks ETag issuance on POST/GET/PUT and
+// optional If-Match compare-and-set on PUT /vault/items/{id} (#3206).
+func TestVault_ItemETagAndIfMatch(t *testing.T) {
+	h := newHarness(t)
+	h.expect(t, http.StatusCreated, http.MethodPut, "/vault/key", "bob", keyBody("bob", 1), nil)
+	h.heard()
+
+	var created vault.Item
+	postHeaders := h.expectHeaders(t, http.StatusCreated, http.MethodPost, "/vault/items", "bob", itemBody(1), nil, &created)
+	etag1 := postHeaders.Get("ETag")
+	if etag1 == "" || !strings.HasPrefix(etag1, `"`) || !strings.HasSuffix(etag1, `"`) {
+		t.Fatalf("POST /vault/items ETag = %q, want strong quoted ETag", etag1)
+	}
+	id := strconv.FormatInt(created.ID, 10)
+
+	var got vault.Item
+	getHeaders := h.expectHeaders(t, http.StatusOK, http.MethodGet, "/vault/items/"+id, "bob", "", nil, &got)
+	if gotETag := getHeaders.Get("ETag"); gotETag != etag1 {
+		t.Fatalf("GET /vault/items/%s ETag = %q, want %q", id, gotETag, etag1)
+	}
+	h.heard()
+
+	// Matching If-Match succeeds and returns a new ETag.
+	var updated vault.Item
+	putHeaders := h.expectHeaders(t, http.StatusOK, http.MethodPut, "/vault/items/"+id, "bob", itemBody(2), map[string]string{"If-Match": etag1}, &updated)
+	etag2 := putHeaders.Get("ETag")
+	if etag2 == "" || etag2 == etag1 {
+		t.Fatalf("PUT ETag = %q, want new ETag different from %q", etag2, etag1)
+	}
+	if !bytes.Equal(updated.Ciphertext, bytes.Repeat([]byte{2}, 48)) {
+		t.Fatalf("PUT ciphertext did not update")
+	}
+	if heard := h.heard(); len(heard) != 1 {
+		t.Fatalf("matching PUT published %d events, want 1", len(heard))
+	}
+
+	// Stale If-Match returns 412 without modifying ciphertext or publishing events.
+	h.expectHeaders(t, http.StatusPreconditionFailed, http.MethodPut, "/vault/items/"+id, "bob", itemBody(3), map[string]string{"If-Match": etag1}, nil)
+	// Weak ETag also fails RFC 9110 strong comparison.
+	h.expectHeaders(t, http.StatusPreconditionFailed, http.MethodPut, "/vault/items/"+id, "bob", itemBody(3), map[string]string{"If-Match": "W/" + etag2}, nil)
+	if heard := h.heard(); len(heard) != 0 {
+		t.Fatalf("refused 412 PUT published %v", heard)
+	}
+	h.expect(t, http.StatusOK, http.MethodGet, "/vault/items/"+id, "bob", "", &got)
+	if !bytes.Equal(got.Ciphertext, bytes.Repeat([]byte{2}, 48)) {
+		t.Fatal("stale If-Match modified stored ciphertext")
+	}
+
+	// Omitting If-Match remains backward-compatible and updates unconditionally.
+	putHeaders3 := h.expectHeaders(t, http.StatusOK, http.MethodPut, "/vault/items/"+id, "bob", itemBody(4), nil, &updated)
+	etag3 := putHeaders3.Get("ETag")
+	if etag3 == "" || etag3 == etag2 {
+		t.Fatalf("unconditional PUT ETag = %q, want new ETag different from %q", etag3, etag2)
+	}
+	if !bytes.Equal(updated.Ciphertext, bytes.Repeat([]byte{4}, 48)) {
+		t.Fatal("unconditional PUT did not update ciphertext")
+	}
+	h.heard()
+
+	// Cross-account isolation: another member and admin get 404 (never 412),
+	// even when supplying the real or stale ETag.
+	for _, as := range []string{"carol", "admin"} {
+		h.expectHeaders(t, http.StatusNotFound, http.MethodPut, "/vault/items/"+id, as, itemBody(5), map[string]string{"If-Match": etag3}, nil)
+		h.expectHeaders(t, http.StatusNotFound, http.MethodPut, "/vault/items/"+id, as, itemBody(5), map[string]string{"If-Match": `"wrong"`}, nil)
+	}
+	if heard := h.heard(); len(heard) != 0 {
+		t.Fatalf("cross-account PUT attempts published %v", heard)
+	}
 }

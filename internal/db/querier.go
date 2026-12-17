@@ -609,6 +609,10 @@ type Querier interface {
 	// GetVaultItem returns one of an account's items. Another account's id finds
 	// nothing.
 	GetVaultItem(ctx context.Context, arg GetVaultItemParams) (VaultItem, error)
+	// GetVaultItemForUpdate locks one of an account's items for the enclosing
+	// transaction so an If-Match check and its update run atomically without
+	// racing a concurrent writer (#3206). Another account's id finds nothing.
+	GetVaultItemForUpdate(ctx context.Context, arg GetVaultItemForUpdateParams) (VaultItem, error)
 	// The per-account vault (#3458). Every query below takes the account's
 	// user_id, so no call can reach another account's rows.
 	// GetVaultKey returns an account's wrapped vault key. Only the account itself
