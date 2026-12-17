@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:quark/services/music_engine.dart';
 
@@ -46,6 +48,27 @@ class FakeMusicEngine extends ValueNotifier<MusicEngineState>
   /// Whether dispose() was called.
   bool disposed = false;
 
+  /// The track queued to play next, as setNext() last left it.
+  Uri? next;
+
+  /// Every source setNext() was given, in order.
+  final List<Uri?> nextCalls = [];
+
+  final _advanced = StreamController<void>.broadcast(sync: true);
+
+  @override
+  Stream<void> get advanced => _advanced.stream;
+
+  /// Moves on to the queued track at the end of the loaded one, playing,
+  /// as a gapless engine does.
+  void advance() {
+    final source = next;
+    if (source == null) throw StateError('nothing queued');
+    next = null;
+    _advanced.add(null);
+    value = MusicEngineState(duration: duration, playing: true);
+  }
+
   /// Moves the loaded track to [position], as playback would.
   set position(Duration position) => value = _with(position: position);
 
@@ -69,6 +92,7 @@ class FakeMusicEngine extends ValueNotifier<MusicEngineState>
   @override
   Future<void> load(Uri source) async {
     loads.add(source);
+    next = null;
     value = const MusicEngineState();
     if (failLoad) throw const MusicLoadException();
     value = MusicEngineState(duration: duration);
@@ -77,7 +101,14 @@ class FakeMusicEngine extends ValueNotifier<MusicEngineState>
   @override
   Future<void> unload() async {
     unloads++;
+    next = null;
     value = const MusicEngineState();
+  }
+
+  @override
+  Future<void> setNext(Uri? source) async {
+    nextCalls.add(source);
+    next = source;
   }
 
   @override
@@ -111,6 +142,7 @@ class FakeMusicEngine extends ValueNotifier<MusicEngineState>
   @override
   void dispose() {
     disposed = true;
+    unawaited(_advanced.close());
     super.dispose();
   }
 }

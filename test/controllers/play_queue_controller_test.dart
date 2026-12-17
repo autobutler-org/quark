@@ -146,6 +146,30 @@ void main() {
     expect(queue.repeat, MusicRepeatMode.off);
   });
 
+  test('upNext is what a track ending moves on to, without moving (#4804)', () {
+    expect(queue.upNext, isNull, reason: 'nothing queued');
+    queue.playFrom(tracks, c);
+    expect(queue.upNext, d);
+    expect(queue.current, c);
+
+    queue.playNext(a);
+    expect(queue.upNext, a, reason: 'a track queued by hand comes first');
+    expect(queue.next(ended: true), a);
+    expect(queue.upNext, d, reason: 'then the context goes on');
+    queue.next(ended: true);
+    expect(queue.upNext, isNull, reason: 'the end of the context');
+
+    queue.cycleRepeat();
+    expect(queue.repeat, MusicRepeatMode.all);
+    expect(queue.upNext, a, reason: 'repeat all wraps round');
+    expect(queue.next(ended: true), a);
+
+    queue.cycleRepeat();
+    expect(queue.repeat, MusicRepeatMode.one);
+    expect(queue.upNext, a, reason: 'repeat one plays it again');
+    expect(queue.next(ended: true), a);
+  });
+
   test('shuffle keeps the track playing first and plays every track once', () {
     final many = [
       for (var i = 0; i < 20; i++)

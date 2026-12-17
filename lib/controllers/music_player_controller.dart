@@ -68,7 +68,12 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// The sound comes from a [MusicEngine], the music player's own audio
 /// engine (#4766), which it creates the first time it plays and loads each
-/// track into.
+/// track into. Once a track is ready it gives the engine the queue's next
+/// track as well (#4804), and when the engine moves on to it by itself the
+/// queue follows without loading it again: gapless on native builds, a
+/// track buffered ahead on the web. Its leveling is read ahead too, and
+/// applies as the engine reports the move, a moment after the boundary
+/// rather than on it.
 ///
 /// It belongs to one sign-in, as the queue does. When the app signs out,
 /// signs in as someone else or switches Quark, it stops, and the queue is
@@ -215,6 +220,7 @@ class MusicPlayerController extends ChangeNotifier {
 
   /// The engine, made the first time a track plays.
   MusicEngine? _engine;
+  StreamSubscription<void>? _advances;
 
   /// Whether [_engine] holds [_loaded], ready to play.
   bool _ready = false;
@@ -223,6 +229,12 @@ class MusicPlayerController extends ChangeNotifier {
 
   /// The track [_engine] is for, while one is loading, loaded or failed.
   MusicTrack? _loaded;
+
+  /// The track [_engine] was given to play straight after [_loaded].
+  MusicTrack? _next;
+
+  /// The read of [_next]'s ReplayGain values, started early.
+  (MusicTrack, Future<MusicGain?>)? _nextGain;
   bool _loading = false;
   String? _error;
 
@@ -351,6 +363,8 @@ class MusicPlayerController extends ChangeNotifier {
     // A shuffle, or a track queued after this one, changes whether it plays
     // as part of its album, and with it automatic leveling.
     unawaited(_applyVolume());
+    // A track queued, removed or reordered can change what plays next.
+    _queueNext();
     notifyListeners();
   }
 
@@ -499,6 +513,7 @@ class MusicPlayerController extends ChangeNotifier {
         notifyListeners();
       }
     });
+    _queueNext();
     notifyListeners();
   }
 
@@ -508,12 +523,14 @@ class MusicPlayerController extends ChangeNotifier {
   void sleepAt(Duration position) {
     _cancelSleep();
     _sleepAt = position;
+    _queueNext();
     notifyListeners();
   }
 
   /// Turns the sleep timer off.
   void cancelSleep() {
     _cancelSleep();
+    _queueNext();
     notifyListeners();
   }
 
@@ -585,6 +602,8 @@ class MusicPlayerController extends ChangeNotifier {
     _releasePlayer();
     unawaited(_engine?.unload());
     _loaded = null;
+    _next = null;
+    _nextGain = null;
     _loading = false;
     _error = null;
     _playHistory?.stop();
@@ -608,40 +627,17 @@ class MusicPlayerController extends ChangeNotifier {
   /// track before.
   Future<void> _play(MusicTrack track, {Uri? url}) async {
     final load = ++_loads;
-    final serial = track.serial.isEmpty ? null : track.serial;
-    final switched = _nowPlaying != null;
-    if (switched) {
-      _nowPlaying!.switchTo(serial: serial, relPath: track.relPath);
-    } else {
-      _nowPlaying = _reporter(serial, track.relPath);
-    }
-    final history = _playHistory;
-    if (history != null) {
-      history.switchTo(serial: serial, relPath: track.relPath);
-    } else {
-      _playHistory = _historyReporter(serial, track.relPath);
-    }
-    // Moving on from a long file keeps where it got to.
-    unawaited(_resume?.flush());
-    _releasePlayer();
-    _loaded = track;
+    final switched = _switchTo(track);
+    // Loading drops whatever the engine had queued.
+    _next = null;
+    _ready = false;
     _loading = true;
-    _error = null;
-    _ended = false;
-    // A chapter's end is a position in the track before.
-    _sleepAt = null;
-    _session.update(
-      track: track,
-      playing: false,
-      position: Duration.zero,
-      duration: Duration.zero,
-    );
     notifyListeners();
     final gainRead = _readGain(track);
 
-    final engine = _engine ??= _newEngine()..addListener(_onEngineValue);
+    final engine = _engine ??= _makeEngine();
     try {
-      await engine.load(url ?? _mediaUrl(track.relPath, serial: serial));
+      await engine.load(url ?? _urlOf(track));
     } catch (e) {
       if (load != _loads) return;
       // A track the queue moved on to is what is playing now, even though it
@@ -663,26 +659,125 @@ class MusicPlayerController extends ChangeNotifier {
       return;
     }
     if (load != _loads) return;
-
-    // Waits for the track's leveling, so a loud track does not start loud,
-    // and for where a long file stopped, so it does not start at the top.
-    final (_, resume) = await (gainRead, _resumeAt(track, engine)).wait;
-    if (load != _loads) {
-      resume?.dispose();
-      return;
-    }
-    _resume = resume;
-
-    _ready = true;
-    _loading = false;
-    notifyListeners();
-    await _applyVolume();
-    if (resume != null) await _applySpeed(_longAudioSpeed.value);
+    if (!await _settle(track, engine, load, gainRead: gainRead)) return;
 
     // A play() the browser blocks for lack of a user gesture leaves the
     // track paused (#2002). Start playback only when the browser will allow
     // it.
     if (_canAutoplay()) await _start(engine);
+  }
+
+  MusicEngine _makeEngine() {
+    final engine = _newEngine()..addListener(_onEngineValue);
+    _advances = engine.advanced.listen((_) => _onAdvanced());
+    return engine;
+  }
+
+  /// The engine moved on by itself to the track it was given to play next
+  /// (#4804), already playing: the queue moves on with it, without loading
+  /// it again. Should the queue have changed so that the track is no longer
+  /// what comes next, the queue's track is loaded instead.
+  void _onAdvanced() {
+    final track = _next;
+    final engine = _engine;
+    _next = null;
+    if (track == null || engine == null || !_ready) return;
+    final moved = queue.next(ended: true);
+    if (!identical(moved, track)) {
+      if (moved != null) _play(moved);
+      return;
+    }
+    final load = ++_loads;
+    _switchTo(track);
+    notifyListeners();
+    unawaited(_settle(track, engine, load));
+  }
+
+  /// The URL [track] plays from.
+  Uri _urlOf(MusicTrack track) => _mediaUrl(
+    track.relPath,
+    serial: track.serial.isEmpty ? null : track.serial,
+  );
+
+  /// Points the reports, the system session and the track's own state at
+  /// [track], in place of the track before; true when there was one.
+  bool _switchTo(MusicTrack track) {
+    final serial = track.serial.isEmpty ? null : track.serial;
+    final switched = _nowPlaying != null;
+    if (switched) {
+      _nowPlaying!.switchTo(serial: serial, relPath: track.relPath);
+    } else {
+      _nowPlaying = _reporter(serial, track.relPath);
+    }
+    final history = _playHistory;
+    if (history != null) {
+      history.switchTo(serial: serial, relPath: track.relPath);
+    } else {
+      _playHistory = _historyReporter(serial, track.relPath);
+    }
+    // Moving on from a long file keeps where it got to.
+    unawaited(_resume?.flush());
+    _resume?.dispose();
+    _resume = null;
+    _loaded = track;
+    _error = null;
+    _ended = false;
+    // A chapter's end is a position in the track before.
+    _sleepAt = null;
+    _session.update(
+      track: track,
+      playing: false,
+      position: Duration.zero,
+      duration: Duration.zero,
+    );
+    return switched;
+  }
+
+  /// Gets [track], loaded in [engine], ready: waits for its leveling, so a
+  /// loud track does not start loud, and for where a long file stopped, so
+  /// it does not start at the top, then queues the track after it. False
+  /// when load [load] was overtaken meanwhile. [gainRead] is the read of
+  /// its leveling already under way, if one is.
+  Future<bool> _settle(
+    MusicTrack track,
+    MusicEngine engine,
+    int load, {
+    Future<void>? gainRead,
+  }) async {
+    final (_, resume) = await (
+      gainRead ?? _readGain(track),
+      _resumeAt(track, engine),
+    ).wait;
+    if (load != _loads) {
+      resume?.dispose();
+      return false;
+    }
+    _resume = resume;
+    _ready = true;
+    _loading = false;
+    notifyListeners();
+    await _applyVolume();
+    if (resume != null) await _applySpeed(_longAudioSpeed.value);
+    _queueNext();
+    return true;
+  }
+
+  /// Gives the engine the track to play straight after this one, without a
+  /// gap where the platform can (#4804): the queue's next, unless the sleep
+  /// timer waits for a chapter's end, where playback stops instead. Its
+  /// ReplayGain values are read now, so they are there when it starts.
+  void _queueNext() {
+    final engine = _engine;
+    if (!_ready || engine == null || _disposed) return;
+    final next = _sleepAt == null ? queue.upNext : null;
+    if (identical(next, _next)) return;
+    _next = next;
+    if (next != null &&
+        _replayGainMode.value != ReplayGainMode.off &&
+        !identical(_nextGain?.$1, next)) {
+      _nextGain = (next, _fetchGain(next));
+    }
+    unawaited(engine.setNext(next == null ? null : _urlOf(next)));
   }
 
   /// Plays [engine]'s track; one the platform refuses to start stays
@@ -731,13 +826,10 @@ class MusicPlayerController extends ChangeNotifier {
         identical(_gainTrack, track)) {
       return;
     }
-    final read = _gainOf(track).then<MusicGain?>(
-      (gain) => gain,
-      onError: (Object e) {
-        debugPrint('[music_player_controller.dart] gain read error: $e');
-        return null;
-      },
-    );
+    final early = _nextGain;
+    final read = early != null && identical(early.$1, track)
+        ? early.$2
+        : _fetchGain(track);
     final gain = await read.timeout(
       gainWait,
       onTimeout: () {
@@ -747,6 +839,16 @@ class MusicPlayerController extends ChangeNotifier {
     );
     _gotGain(track, gain);
   }
+
+  /// Reads [track]'s ReplayGain values; null when the read fails.
+  Future<MusicGain?> _fetchGain(MusicTrack track) =>
+      _gainOf(track).then<MusicGain?>(
+        (gain) => gain,
+        onError: (Object e) {
+          debugPrint('[music_player_controller.dart] gain read error: $e');
+          return null;
+        },
+      );
 
   void _gotGain(MusicTrack track, MusicGain? gain) {
     if (!identical(track, _loaded) || _disposed) return;
@@ -813,6 +915,7 @@ class MusicPlayerController extends ChangeNotifier {
       _sleepAt = null;
       _ended = _ended || value.completed;
       pause();
+      _queueNext();
     }
     notifyListeners();
     if (!value.completed) {
@@ -837,6 +940,7 @@ class MusicPlayerController extends ChangeNotifier {
     _loads++;
     _releasePlayer();
     _engine?.removeListener(_onEngineValue);
+    unawaited(_advances?.cancel());
     _engine?.dispose();
     _playHistory?.stop();
     unawaited(_nowPlaying?.stop());

@@ -306,7 +306,8 @@ resume position (#2984) is a separate mechanism and does not share this key.
   `music_track_<path>`, `music_album_<albumKey>`, `music_artist_<name>`, `music_genre_<name>`. Each ships with
   its test (narrow and wide) and its gallery entry.
 - **Playing:** tapping a track opens the existing `AudioPlayerPage`. The queue, shuffle and gapless playback are
-  #2983. The player posts `/music/plays` when the play threshold is crossed.
+  #2983; gapless is `MusicEngine.setNext` (#4804), libmpv's playlist on native and a buffered second audio
+  element on the web, which still leaves a short gap. The player posts `/music/plays` when the play threshold is crossed.
 - **Settings:** an admin "Rescan music library" action that queues the job.
 - **Journeys:** a new `docs/user-journeys/music.md` with `JN-MU-*` entries once the page ships.
 

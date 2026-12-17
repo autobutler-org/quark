@@ -668,6 +668,128 @@ void main() {
     });
   });
 
+  group('gapless (#4804)', () {
+    const three = MusicTrack(relPath: 'Music/three.mp3', title: 'Three');
+
+    testWidgets('the engine is given the next track and moves on by itself', (
+      tester,
+    ) async {
+      canAutoplay = true;
+      queue.playFrom([one, two, three], one);
+      player.open(media(one.relPath), 'one.mp3');
+      await settle(tester);
+      expect(engine.next, media(two.relPath));
+
+      engine.advance();
+      await settle(tester);
+
+      expect(player.track, two);
+      expect(player.player, same(engine));
+      expect(player.isPlaying, isTrue);
+      expect(session.track, two);
+      expect(engine.loads, [
+        media(one.relPath),
+      ], reason: 'the track it moved on to is not loaded again');
+      expect(engine.next, media(three.relPath));
+
+      engine.advance();
+      await settle(tester);
+      expect(player.track, three);
+      expect(engine.next, isNull, reason: 'the end of the queue');
+
+      await player.stop();
+      await tester.pump();
+    });
+
+    testWidgets('changing the queue changes the track queued', (tester) async {
+      queue.playFrom([one, two], one);
+      player.open(media(one.relPath), 'one.mp3');
+      await settle(tester);
+
+      queue.playNext(three);
+      await tester.pump();
+      expect(engine.next, media(three.relPath));
+
+      queue.cycleRepeat(); // all
+      queue.cycleRepeat(); // one
+      await tester.pump();
+      expect(queue.repeat, MusicRepeatMode.one);
+      expect(
+        engine.next,
+        media(one.relPath),
+        reason: 'repeat one plays it again',
+      );
+
+      await player.stop();
+      await tester.pump();
+    });
+
+    testWidgets('a chapter-end timer queues nothing until it is off', (
+      tester,
+    ) async {
+      queue.playFrom([one, two], one);
+      player.open(media(one.relPath), 'one.mp3');
+      await settle(tester);
+
+      player.sleepAt(const Duration(seconds: 5));
+      expect(engine.next, isNull);
+
+      player.cancelSleep();
+      expect(engine.next, media(two.relPath));
+
+      await player.stop();
+      await tester.pump();
+    });
+
+    testWidgets('a track the engine could not move on to loads as before', (
+      tester,
+    ) async {
+      queue.playFrom([one, two], one);
+      player.open(media(one.relPath), 'one.mp3');
+      await settle(tester);
+
+      // An engine drops a queued track that cannot start and ends the one
+      // before, as if nothing had been queued.
+      engine.complete();
+      await settle(tester);
+
+      expect(player.track, two);
+      expect(engine.loads, [media(one.relPath), media(two.relPath)]);
+
+      await player.stop();
+      await tester.pump();
+    });
+
+    testWidgets('the next track\'s leveling is read ahead and applied', (
+      tester,
+    ) async {
+      final reads = <String>[];
+      player.dispose();
+      player = makePlayer(
+        replayGainMode: ValueNotifier(ReplayGainMode.track),
+        gainOf: (track) async {
+          reads.add(track.relPath);
+          return track == two ? const MusicGain(trackGainDb: -20) : null;
+        },
+      );
+      canAutoplay = true;
+      queue.playFrom([one, two], one);
+      player.open(media(one.relPath), 'one.mp3');
+      await settle(tester);
+      expect(reads, [one.relPath, two.relPath]);
+      expect(engine.volumes.last, 1);
+
+      engine.advance();
+      await settle(tester);
+
+      expect(engine.volumes.last, closeTo(0.1, 1e-9));
+      expect(reads, [one.relPath, two.relPath], reason: 'read once');
+
+      await player.stop();
+      await tester.pump();
+    });
+  });
+
   // #4766: the music engine is the player's own, made once and kept.
   testWidgets('every track plays in the one engine, let go with the player', (
     tester,
