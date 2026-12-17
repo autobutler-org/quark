@@ -1,0 +1,93 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/book_reader_controller.dart';
+import 'package:quark/services/app_settings.dart';
+import 'package:quark/utils/connection_error.dart';
+import 'package:quark/utils/error_text.dart';
+import 'package:quark/widgets/book_reader/book_reader_picture.dart';
+import 'package:quark/widgets/book_reader/book_reader_refusal.dart';
+import 'package:quark_widgets/quark_widgets.dart';
+
+/// The book reader's surface (#4842): the disconnected state when the Quark
+/// cannot be reached, [BookReaderRefusal] for a book whose pages cannot be
+/// shown, and otherwise a [QuarkBookView] fed from [controller], opening at
+/// the reader's saved place, inside a [QuarkBookTapRegion] that shows and
+/// hides the bars.
+class BookReaderBody extends StatelessWidget {
+  /// The reader's state; the caller rebuilds this widget when it changes.
+  final BookReaderController controller;
+
+  /// Moves the view, for the actions later tickets add to the bar.
+  final QuarkBookViewController? viewController;
+
+  /// Called when the middle of the page is tapped.
+  final VoidCallback onToggleBars;
+
+  /// Saves the book to this device.
+  final VoidCallback onDownload;
+
+  /// Opens the book in another app; null where this device cannot.
+  final VoidCallback? onOpenWith;
+
+  const BookReaderBody({
+    required this.controller,
+    required this.onToggleBars,
+    required this.onDownload,
+    this.onOpenWith,
+    this.viewController,
+    super.key,
+  });
+
+  BookChapter _chapter(int index) {
+    final blocks = controller.blocksOf(index);
+    if (blocks != null) return BookChapterLoaded(blocks);
+    final error = controller.chapterError(index);
+    return error == null
+        ? const BookChapterLoading()
+        : BookChapterFailed(
+            Errors.message(error, 'load this part of the book'),
+          );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final error = controller.error;
+    final refusal = controller.refusal;
+    if (error != null && isQuarkUnreachableError(error)) {
+      return QuarkDisconnectedView(
+        hostAddress: AppSettings.instance.activeHost,
+        onRetry: controller.load,
+      );
+    }
+    if (refusal != null) {
+      return BookReaderRefusal(
+        code: refusal,
+        onDownload: onDownload,
+        onOpenWith: onOpenWith,
+      );
+    }
+    return QuarkBookTapRegion(
+      // Only a book on screen hides the bar; back stays while it opens.
+      onCenterTap: controller.isLoading || error != null ? null : onToggleBars,
+      child: QuarkBookView(
+        // The view reads where it opens only when it is made, so each book
+        // the controller opens gets a view of its own.
+        key: ObjectKey(controller.manifest),
+        chapterCount: controller.chapterCount,
+        chapterBuilder: _chapter,
+        isLoading: controller.isLoading,
+        error: error == null ? null : Errors.message(error, 'open the book'),
+        onRetry: controller.load,
+        controller: viewController,
+        initialLocator: controller.startLocator,
+        onLocatorChanged: controller.savePosition,
+        onChaptersNeeded: controller.keepChapters,
+        onRetryChapter: controller.retryChapter,
+        imageBuilder: (context, image) => BookReaderPicture(
+          image: image,
+          filePath: controller.path,
+          serial: controller.serial,
+        ),
+      ),
+    );
+  }
+}

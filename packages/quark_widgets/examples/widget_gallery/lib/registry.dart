@@ -2100,6 +2100,34 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'QuarkBookTapRegion',
+    group: 'Books',
+    // Tap the middle third of the page to log a center tap; the sides and
+    // the text's own selection are left alone.
+    build: (context, log) => SizedBox(
+      height: 220,
+      child: QuarkBookTapRegion(
+        onCenterTap: () => log('QuarkBookTapRegion.onCenterTap'),
+        child: QuarkBookView(
+          chapterCount: 1,
+          chapterBuilder: (_) => const BookChapterLoaded([
+            QuarkDocumentParagraph(
+              runs: [
+                QuarkDocumentRun(
+                  text:
+                      'Tap the middle of this page to show or hide the '
+                      'bars. The left and right thirds are kept for '
+                      'turning pages.',
+                ),
+              ],
+              characters: 100,
+            ),
+          ]),
+        ),
+      ),
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkDocumentLayout',
     group: 'Documents',
     build: (context, log) {

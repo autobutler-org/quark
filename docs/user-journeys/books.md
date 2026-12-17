@@ -1,7 +1,8 @@
 # Books Journeys
 
 Covers the Books page (`/books`): every PDF and EPUB the Quark holds, as a grid of covers or a list, in the order
-the reader picks, each opening in the file viewer Files uses (#1678, #4889).
+the reader picks, each opening in the file viewer Files uses (#1678, #4889), and the book reader at `/read/<path>`,
+where an EPUB is read (#4842).
 
 ---
 
@@ -48,12 +49,14 @@ internal drive is `book_tile_<path>`, and one on another drive `book_tile_<seria
 
 **Expected result:**
 
-- The book opens at its `/view/<path>` URL (JN-FB-043), on the drive it is on, from the grid or the list: a `.pdf` in the PDF viewer
-  (JN-FB-045), an `.epub` in the generic viewer (JN-FB-019), which offers **Download** and, off web, **Open with…**.
-- Closing the viewer returns to `/books`, not to the book's folder in Files.
+- The book opens on the drive it is on, from the grid or the list: an `.epub` in the book reader at its
+  `/read/<path>` URL (JN-BK-015), a `.pdf` in the PDF viewer at its `/view/<path>` URL (JN-FB-043, JN-FB-045).
+- Closing the book returns to `/books`, not to the book's folder in Files.
 
-**Notes:** The viewer's URL carries `?from=/books`, and `?serial=` when the book is on an attached drive. Opened
-without `from` — from Files, a pasted link — the viewer closes into the book's folder as before.
+**Notes:** Books opens `/view/<path>?from=/books`, which sends an EPUB on to `/read/<path>` with `from` kept, so
+Books, Files, search results and pasted links all reach the reader the same way. The URL carries `?serial=` when
+the book is on an attached drive. Opened without `from` (from a pasted link) the book closes into its folder in
+Files; opened from Files, it closes back to that folder.
 
 ---
 
@@ -321,3 +324,115 @@ reads them.
 **Notes:** The Quark's listing has no drive filter; the page narrows the whole library it already fetched. The
 entries are `book_filter_drive_all`, `book_filter_drive_internal` for the internal drive and
 `book_filter_drive_<serial>` for another.
+
+---
+
+### JN-BK-015: Read a book
+
+**Preconditions:** JN-BK-001 passes, with an `.epub` such as `books/treasure-island.epub`.
+
+**Steps:**
+
+1. Open the book from Books, from Files, from a search result, or by pasting its `/read/<path>` URL.
+2. Scroll down through a chapter and into the next.
+3. Reload the page, or copy the address and open it on another device.
+
+**Expected result:**
+
+- A loader shows while the book opens, then the first chapter, in large, well-spaced text that grows with the
+  device's text size setting.
+- The top bar shows a back button, the book's own title (its file name when it has none), and a **More** menu
+  holding **Download** and, off web, **Open with…**.
+- The chapters follow one another in one long scroll; each loads as it comes near, with a loader in its place
+  meanwhile. Pictures in the book show in the text.
+- A chapter that fails to load says so in its place, with a **Retry** button for that chapter.
+- After step 3 the same book opens again, at the place the user left it.
+- If the book cannot be opened, the page says so in plain words, such as "This drive isn't connected to your
+  Quark.", with a **Retry** button, never the Quark's raw error. With the Quark unreachable, the disconnected view
+  shows instead.
+
+**Notes:** The page is `/read/<path>`, with `?serial=` for a book on an attached drive. It reads
+`GET /api/v0/books/manifest`, then each chapter from `GET /api/v0/books/chapter` as it scrolls near, and keeps a
+few chapters loaded besides the ones on screen. Pictures come from `GET /api/v0/books/part`. The menu button is
+`book_reader_menu`, its entries `book_reader_download` and `book_reader_open_with`. An account with Books and not
+Files can read the books Books lists.
+
+---
+
+### JN-BK-016: Pick up where you left off
+
+**Preconditions:** JN-BK-015 passes.
+
+**Steps:**
+
+1. Read a book some way in, and stay on one place for a few seconds.
+2. Close the book, and open it again, on this device or another one signed in to the same account.
+
+**Expected result:**
+
+- The book opens at the paragraph where the user stopped, not at its start.
+- On Books, the book is on the Continue reading shelf (JN-BK-008) with how far along it is.
+- A book never opened, or marked unread (JN-BK-010), opens at its start.
+
+**Notes:** The place is saved through `PUT /api/v0/reading` a few seconds after the user stops scrolling
+(`BookReaderConfig.saveDelay`), and at once when the book is closed; never on every scroll. The locator is the
+reader's own, `{"chapter":3,"block":12,"offset":40}`; progress is measured in the chapters' sizes. Saving when the
+app goes to the background and keeping the place on the device through a weak connection come with #4849.
+
+---
+
+### JN-BK-017: Hide the bars to read
+
+**Preconditions:** JN-BK-015 passes.
+
+**Steps:**
+
+1. With a book open, tap the middle of the page.
+2. Tap the middle of the page again.
+
+**Expected result:**
+
+- After step 1 the top bar goes away and the book fills the screen. The text stays where it was.
+- After step 2 the bar comes back, with every action in it.
+- Tapping the left or right side of the page, selecting text, or scrolling does not hide or show the bar.
+- With a screen reader on, the bar stays: tapping the middle does nothing, so no action is ever out of reach.
+
+---
+
+### JN-BK-018: A book locked by its store
+
+**Preconditions:** A protected (DRM) `.epub`, such as one bought from an online store, is in Files.
+
+**Steps:**
+
+1. Open the book.
+2. Tap **Download**.
+
+**Expected result:**
+
+- In place of pages the reader reads "This book is locked by the store it came from, so Quark can't open it." under
+  a lock.
+- A **Download** button saves the file to the device, so it can be read in the store's own app.
+- The top bar's menu still offers **Download** and, off web, **Open with…**.
+
+**Notes:** The manifest answers with `unreadable.code` `protected`. The button is `book_refusal_download`.
+
+---
+
+### JN-BK-019: A book with a fixed page design
+
+**Preconditions:** A fixed-layout `.epub`, such as a picture book or a comic, is in Files.
+
+**Steps:**
+
+1. Open the book.
+2. Tap **Download**, or off web **Open with…**.
+
+**Expected result:**
+
+- In place of pages the reader reads "This book has a fixed page design that Quark can't show yet."
+- **Download** saves the file; **Open with…** hands it to another app on the device.
+
+**Notes:** The manifest answers with `unreadable.code` `fixedLayout`. The buttons are `book_refusal_download` and
+`book_refusal_open_with`. A damaged book reads "This book's file is damaged, so Quark can't open it." and one
+too large to read "This book is too large for Quark to open.", each with **Download** only.

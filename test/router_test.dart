@@ -1688,11 +1688,27 @@ void main() {
         'movies/clip.mp4',
         'music/song.mp3',
         'papers/report.pdf',
-        'books/novel.epub',
         'misc/blob.bin',
       ]) {
         expect(viewFileRedirect(path, null), isNull, reason: path);
       }
+    });
+
+    // #4842: Books, Files, search and a pasted link all reach the reader
+    // through /view, and Books' `from` still closes the book back to Books.
+    test('a /view link to an EPUB opens the book reader', () {
+      expect(
+        viewFileRedirect('books/novel.epub', null),
+        '/read/books/novel.epub',
+      );
+      expect(
+        viewFileRedirect('my books/novel.EPUB', 's1', from: AppRoutes.books),
+        '/read/my%20books/novel.EPUB?serial=s1&from=/books',
+      );
+      expect(
+        AppRoutes.bookReaderPath('a b/novel.epub', serial: 's1'),
+        '/read/a%20b/novel.epub?serial=s1',
+      );
     });
 
     test('sends a kind with an editor to the editor, serial kept', () {
@@ -2068,6 +2084,10 @@ void main() {
 
     test('requiredAppsForRoute maps apps, sub-paths, and viewers (#4114)', () {
       expect(requiredAppsForRoute('/files/a/b'), {AppId.files});
+      expect(requiredAppsForRoute('/read/books/novel.epub'), {
+        AppId.files,
+        AppId.books,
+      });
       expect(requiredAppsForRoute('/trash/item'), {AppId.files});
       expect(requiredAppsForRoute('/music/albums/k'), {AppId.files});
       expect(requiredAppsForRoute('/photos/trips'), {AppId.photos});
@@ -2160,17 +2180,15 @@ void main() {
           isNull,
         );
 
-        // Books (.pdf, .epub) remain on /view regardless of books grant.
+        // An EPUB opens in the reader whichever grant reached it (#4842);
+        // a PDF stays on /view.
         expect(
           viewerRouteFor('books/novel.epub', grantedApps: {AppId.files}),
-          isNull,
+          '/read/books/novel.epub',
         );
         expect(
-          viewerRouteFor(
-            'books/novel.epub',
-            grantedApps: {AppId.files, AppId.books},
-          ),
-          isNull,
+          viewerRouteFor('books/novel.epub', grantedApps: {AppId.books}),
+          '/read/books/novel.epub',
         );
         expect(
           viewerRouteFor('papers/report.pdf', grantedApps: {AppId.files}),

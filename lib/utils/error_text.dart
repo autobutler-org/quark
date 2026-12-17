@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 import 'package:quark/models/account_keys.dart';
+import 'package:quark/models/book_manifest.dart';
 import 'package:quark/models/phone_backup.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_secret.dart';
@@ -54,6 +55,7 @@ abstract final class Errors {
     if (error is MessageException) return _sentence(error.message);
     if (error is DriveNotConnected) return driveNotConnected;
     if (error is FollowCalendarRefused) return followRefused(error.reason);
+    if (error is BookRefusal) return bookRefusal(error.code);
     if (error is ApiException) return _forStatus(error.statusCode, action);
     // Everything above is an answer from the Quark, which a refused
     // certificate never gets as far as. The handshake failure itself reaches
@@ -315,6 +317,21 @@ abstract final class Errors {
 
   static const String _locationNotRemoved =
       'Location could not be removed from this file type.';
+
+  /// Why the book reader cannot show a book's pages (#4842), in words for
+  /// someone who has never heard of DRM or EPUB layouts. Each says what is
+  /// wrong with the book, not the app, so the reader knows Download is the
+  /// way on.
+  static String bookRefusal(BookRefusalCode code) => switch (code) {
+    BookRefusalCode.protected =>
+      "This book is locked by the store it came from, so Quark can't "
+          'open it.',
+    BookRefusalCode.fixedLayout =>
+      "This book has a fixed page design that Quark can't show yet.",
+    BookRefusalCode.malformed =>
+      "This book's file is damaged, so Quark can't open it.",
+    BookRefusalCode.tooLarge => 'This book is too large for Quark to open.',
+  };
 
   static String unsupportedVideoFormat(String extension) =>
       "This video format ($extension) isn't supported for in-browser "
@@ -1491,6 +1508,39 @@ Never throwVideoApiError(int statusCode, String body, String context) {
     reason is String && reason.isNotEmpty ? reason : null,
     context,
   );
+}
+
+/// A 422 the Quark sent about a book the reader cannot show, with the code
+/// it named (#4839). [Errors.message] words it through [Errors.bookRefusal].
+class BookRefusal extends ApiException {
+  /// Why the book cannot be shown.
+  final BookRefusalCode code;
+
+  const BookRefusal(this.code, [String? context]) : super(422, context);
+
+  @override
+  String toString() =>
+      'BookRefusal(${code.name})${context == null ? '' : ': $context'}';
+}
+
+/// Throws for a refused request about a book: a [BookRefusal] for a 422
+/// carrying a refusal `code` in its [body], and otherwise what
+/// [throwFileApiError] throws.
+Never throwBookApiError(int statusCode, String body, String context) {
+  if (statusCode == 422) {
+    Object? code;
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map) code = decoded['code'];
+    } on FormatException {
+      code = null;
+    }
+    throw BookRefusal(
+      BookRefusalCode.parse(code) ?? BookRefusalCode.malformed,
+      context,
+    );
+  }
+  throwFileApiError(statusCode, body, context);
 }
 
 /// Throws the right exception for a response the Quark refused: its own

@@ -15,6 +15,16 @@ the package when its page is decoupled.
 
 ```text
 lib/widgets/
+  book_reader/
+    book_reader_body.dart       the reader's surface (#4842): QuarkBookView
+                                fed from BookReaderController inside a
+                                QuarkBookTapRegion, the disconnected view, or
+                                the refusal; writes its sentences with Errors
+    book_reader_menu.dart       the bar's More menu: Download, Open with…
+    book_reader_picture.dart    a picture inside a book, fetched from
+                                /books/part with the session's headers
+    book_reader_refusal.dart    a protected, fixed-layout or damaged book:
+                                Errors.bookRefusal with Download and Open with
   books/
     book_cover_image.dart       a book's cover from the thumbnail cache, for
                                 QuarkBookCover's coverBuilder

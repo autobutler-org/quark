@@ -1,0 +1,274 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+import 'package:quark/models/book_manifest.dart';
+import 'package:quark/models/reading_state.dart';
+import 'package:quark/services/book_reader_service.dart';
+import 'package:quark/services/reading_state_service.dart';
+import 'package:quark/utils/book_reader_config.dart';
+import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/safe_set_state_mixin.dart';
+import 'package:quark_widgets/quark_widgets.dart';
+
+/// Reads a book's manifest; [BookReaderService.manifest] by default.
+typedef LoadBookManifestFn =
+    Future<BookManifest> Function(String path, {String? serial});
+
+/// Reads one chapter's blocks; [BookReaderService.chapter] by default.
+typedef LoadBookChapterFn =
+    Future<List<QuarkDocumentBlock>> Function(
+      String path,
+      int index, {
+      String? serial,
+    });
+
+/// Reads the reader's place in a book; [ReadingStateService.get] by default.
+typedef LoadReadingStateFn =
+    Future<ReadingState> Function(String relPath, {String? serial});
+
+/// Saves the reader's place in a book; [ReadingStateService.save] by
+/// default.
+typedef SaveReadingStateFn =
+    Future<ReadingState> Function(
+      String relPath, {
+      String? serial,
+      required String locator,
+      required double progress,
+    });
+
+/// State behind the book reader for the EPUB at [path] (#4842): the
+/// manifest, the chapters on or near the screen, where the reader opened,
+/// and whether it is loading or failed.
+///
+/// [load] reads the manifest and the reader's saved place together, so the
+/// first page shown is the one they left off on. Chapters are fetched when
+/// [keepChapters] says the view needs them and kept in a small cache:
+/// those on or next to the screen and up to [BookReaderConfig.keptChapters]
+/// more, the least recently needed released first.
+///
+/// [savePosition] saves the place once the reader has rested on it for
+/// [saveDelay], and [dispose] saves a place still waiting. Every service
+/// call is a parameter, so a test passes fakes.
+class BookReaderController extends ChangeNotifier with SafeNotifier {
+  BookReaderController({
+    required this.path,
+    this.serial,
+    this.loadManifest = BookReaderService.manifest,
+    this.loadChapter = BookReaderService.chapter,
+    this.loadReadingState = ReadingStateService.get,
+    this.saveReadingState = ReadingStateService.save,
+    this.saveDelay = BookReaderConfig.saveDelay,
+  });
+
+  /// The book's files-relative path.
+  final String path;
+
+  /// The drive the book is on, null for the internal drive.
+  final String? serial;
+
+  final LoadBookManifestFn loadManifest;
+  final LoadBookChapterFn loadChapter;
+  final LoadReadingStateFn loadReadingState;
+  final SaveReadingStateFn saveReadingState;
+
+  /// How long the reader rests on a place before it is saved.
+  final Duration saveDelay;
+
+  BookManifest? _manifest;
+  BookLocator? _startLocator;
+  bool _isLoading = true;
+  Object? _error;
+  int _generation = 0;
+
+  // Loaded chapters, least recently needed first.
+  // A map literal is a LinkedHashMap, so its keys run in insertion order.
+  final _chapters = <int, List<QuarkDocumentBlock>>{};
+  final _failed = <int, Object>{};
+  final _fetching = <int>{};
+  (int, int)? _window;
+
+  Timer? _saveTimer;
+  BookLocator? _pending;
+  BookLocator? _saved;
+
+  /// The book's manifest, once read.
+  BookManifest? get manifest => _manifest;
+
+  /// The title to show: the book's own, or its file name without the
+  /// extension when it names none.
+  String get title {
+    final own = _manifest?.title ?? '';
+    if (own.isNotEmpty) return own;
+    final name = path.split('/').last;
+    final dot = name.lastIndexOf('.');
+    return dot > 0 ? name.substring(0, dot) : name;
+  }
+
+  /// Why the book's pages cannot be shown, or null when they can: what the
+  /// manifest says, or a book the Quark would not open at all, such as a
+  /// damaged one.
+  BookRefusalCode? get refusal => switch (_error) {
+    final BookRefusal refused => refused.code,
+    _ => _manifest?.unreadable,
+  };
+
+  /// Where the reader opens: their saved place, or null for the start.
+  BookLocator? get startLocator => _startLocator;
+
+  /// Whether the book is still being opened.
+  bool get isLoading => _isLoading;
+
+  /// What opening the book failed with, null once it has worked. The page
+  /// turns it into a sentence.
+  Object? get error => _error;
+
+  /// The number of chapters in reading order; 0 until the manifest is read.
+  int get chapterCount => _manifest?.chapterCount ?? 0;
+
+  /// The blocks of the chapter at [index], or null while it is not loaded.
+  List<QuarkDocumentBlock>? blocksOf(int index) => _chapters[index];
+
+  /// What loading the chapter at [index] failed with, or null.
+  Object? chapterError(int index) => _failed[index];
+
+  /// Opens the book: its manifest and the reader's saved place. A place that
+  /// cannot be read opens the book at its start rather than failing it.
+  Future<void> load() async {
+    final generation = ++_generation;
+    _isLoading = true;
+    _error = null;
+    _chapters.clear();
+    _failed.clear();
+    _fetching.clear();
+    _window = null;
+    notifyListeners();
+    // Asked for beside the manifest, not after it; a place that cannot be
+    // read is no place.
+    final place = loadReadingState(
+      path,
+      serial: serial,
+    ).then<ReadingState?>((state) => state, onError: (Object _) => null);
+    try {
+      final manifest = await loadManifest(path, serial: serial);
+      final start = (await place)?.bookLocator;
+      if (generation != _generation) return;
+      _manifest = manifest;
+      _startLocator = start != null && start.chapter < manifest.chapterCount
+          ? start
+          : null;
+      _saved = _startLocator;
+    } catch (e) {
+      if (generation != _generation) return;
+      _error = e;
+    }
+    _isLoading = false;
+    notifyListeners();
+  }
+
+  /// The view needs chapters [first] to [last], inclusive: fetches those not
+  /// loaded and releases the least recently needed beyond the cache.
+  void keepChapters(int first, int last) {
+    _window = (first, last);
+    for (var index = first; index <= last; index++) {
+      final blocks = _chapters.remove(index);
+      if (blocks != null) {
+        _chapters[index] = blocks;
+      } else if (!_failed.containsKey(index)) {
+        unawaited(_fetch(index));
+      }
+    }
+    if (_release()) notifyListeners();
+  }
+
+  /// Fetches the chapter at [index] again after it failed.
+  void retryChapter(int index) {
+    _failed.remove(index);
+    notifyListeners();
+    unawaited(_fetch(index));
+  }
+
+  Future<void> _fetch(int index) async {
+    if (_chapters.containsKey(index) || !_fetching.add(index)) return;
+    final generation = _generation;
+    try {
+      final blocks = await loadChapter(path, index, serial: serial);
+      if (generation != _generation) return;
+      _chapters[index] = blocks;
+      _release();
+    } catch (e) {
+      if (generation != _generation) return;
+      _failed[index] = e;
+    } finally {
+      if (generation == _generation) _fetching.remove(index);
+    }
+    notifyListeners();
+  }
+
+  /// Drops the least recently needed chapters outside the view's window
+  /// past [BookReaderConfig.keptChapters]; whether any went.
+  bool _release() {
+    final window = _window;
+    final outside = [
+      for (final index in _chapters.keys)
+        if (window == null || index < window.$1 || index > window.$2) index,
+    ];
+    final excess = outside.length - BookReaderConfig.keptChapters;
+    outside.take(math.max(0, excess)).forEach(_chapters.remove);
+    return excess > 0;
+  }
+
+  /// How far through the book [locator] is, from 0 to 1, measured in the
+  /// chapters' sizes: whole chapters before it, and its share of its own
+  /// chapter's blocks.
+  double progressAt(BookLocator locator) {
+    final sizes = _manifest?.chapterSizes ?? const <int>[];
+    if (sizes.isEmpty || locator.chapter >= sizes.length) return 0;
+    final total = sizes.fold<int>(0, (sum, size) => sum + size);
+    final blocks = _chapters[locator.chapter]?.length ?? 0;
+    final within = blocks > 0 ? locator.block / blocks : 0.0;
+    if (total <= 0) return (locator.chapter + within) / sizes.length;
+    final before = sizes
+        .take(locator.chapter)
+        .fold<int>(0, (sum, size) => sum + size);
+    return ((before + within * sizes[locator.chapter]) / total).clamp(0.0, 1.0);
+  }
+
+  /// The reader is now at [locator]: saves it once they have rested there
+  /// for [saveDelay]. The place they opened on is not saved again.
+  void savePosition(BookLocator locator) {
+    _saveTimer?.cancel();
+    _pending = locator == _saved ? null : locator;
+    if (_pending != null) {
+      _saveTimer = Timer(saveDelay, () => unawaited(flush()));
+    }
+  }
+
+  /// Saves a place still waiting for [saveDelay] now. A save that fails is
+  /// dropped; the next move saves again.
+  Future<void> flush() async {
+    _saveTimer?.cancel();
+    final locator = _pending;
+    _pending = null;
+    if (locator == null) return;
+    try {
+      await saveReadingState(
+        path,
+        serial: serial,
+        locator: ReadingState.encodeBookLocator(locator),
+        progress: progressAt(locator),
+      );
+      _saved = locator;
+    } catch (e) {
+      debugPrint('Saving the reading place failed: $e');
+    }
+  }
+
+  @override
+  void dispose() {
+    // Closing the book saves where it was left.
+    unawaited(flush());
+    _generation++;
+    super.dispose();
+  }
+}
