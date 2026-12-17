@@ -16,6 +16,7 @@ import 'widgets/collection_rules_form_demo.dart';
 import 'widgets/chat_demo_data.dart';
 import 'widgets/chat_layout_demo.dart';
 import 'widgets/cleanup_review_list_demo.dart';
+import 'widgets/cloud_import_wizard_demo.dart';
 import 'widgets/duplicate_group_list_demo.dart';
 import 'widgets/framed_viewport.dart';
 import 'widgets/gcode_viewer_demo.dart';
@@ -8105,6 +8106,11 @@ final List<GalleryEntry> registry = [
         ),
       ],
     ),
+  ),
+  GalleryEntry(
+    name: 'QuarkCloudImportWizard',
+    group: 'Settings',
+    build: (context, log) => CloudImportWizardDemo(log: log),
   ),
 
   GalleryEntry(

@@ -17,6 +17,7 @@ import 'package:quark/pages/book_reader_page.dart';
 import 'package:quark/pages/books_page.dart';
 import 'package:quark/pages/calendar_page.dart';
 import 'package:quark/pages/chat_page.dart';
+import 'package:quark/pages/cloud_import_page.dart';
 import 'package:quark/pages/code_viewer_page.dart';
 import 'package:quark/pages/connect_page.dart';
 import 'package:quark/pages/connect_phone_page.dart';
@@ -358,6 +359,10 @@ class AppRoutes {
   /// A drill-down from Settings' Account tab and the new owner's welcome on
   /// Files, reached with `context.push`.
   static const connectPhone = '/settings/connect-phone';
+
+  /// Guided cloud provider data import wizard (#904). A drill-down from
+  /// Settings' General tab and Account and data, reached with `context.push`.
+  static const cloudImport = '/settings/import';
 
   /// Where a connect QR code opens in the app on a phone (#2345): its
   /// `quark://app/add-quark?...` link, routed by path. Open with no session
@@ -1309,6 +1314,10 @@ final router = GoRouter(
     GoRoute(
       path: AppRoutes.connectPhone,
       builder: (context, state) => const ConnectPhonePage(),
+    ),
+    GoRoute(
+      path: AppRoutes.cloudImport,
+      builder: (context, state) => const CloudImportPage(),
     ),
     ...tabbedRoutes(
       path: AppRoutes.settings,

@@ -34,6 +34,7 @@ class PendingUpload {
     required this.relativeDir,
     required this.name,
     required this.build,
+    this.sizeBytes,
     this.openChunkSource,
     this.renderThumbnail,
     this.renderPreview,
@@ -45,6 +46,9 @@ class PendingUpload {
 
   /// File name, for progress and error messages.
   final String name;
+
+  /// File size in bytes when known up front, or null when unknown until opened.
+  final int? sizeBytes;
 
   final Future<http.MultipartFile?> Function() build;
 

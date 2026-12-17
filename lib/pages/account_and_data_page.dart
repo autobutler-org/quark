@@ -1,4 +1,6 @@
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/router.dart';
 import 'package:quark/widgets/layout/chrome_app_bar.dart';
 import 'package:quark/controllers/account_actions_controller.dart';
 import 'package:quark/utils/leave_after_account_action.dart';
@@ -20,7 +22,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// Updates' Maintenance group (#4151). Deleting asks for the account's
 /// password before anything is sent.
 ///
-/// Key prefixes: `account_and_data_page` and `settings_delete_account`.
+/// Key prefixes: `account_and_data_page`, `account_and_data_import_cloud`, and
+/// `settings_delete_account`.
 class AccountAndDataPage extends StatefulWidget {
   /// Creates the page.
   const AccountAndDataPage({super.key});
@@ -50,6 +53,20 @@ class _AccountAndDataPageState extends State<AccountAndDataPage> {
           builder: (context, _) => ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              QuarkSection(
+                title: 'Data',
+                child: SettingsRow(
+                  key: const ValueKey('account_and_data_import_cloud'),
+                  leading: const Icon(QuarkIcons.cloud_sync_outlined),
+                  title: const Text('Import from cloud provider'),
+                  subtitle: const Text(
+                    'Guided import from Google, iCloud, OneDrive, and more',
+                  ),
+                  chevron: true,
+                  onTap: () => context.push(AppRoutes.cloudImport),
+                ),
+              ),
+              SizedBox(height: QuarkTokens.of(context).spacingLg),
               QuarkSection(
                 title: 'Account',
                 child: SettingsRow(

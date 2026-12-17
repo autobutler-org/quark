@@ -166,6 +166,7 @@ List<PendingUpload> _pendingUploadsFromPicker(List<PlatformFile> result) {
       PendingUpload(
         relativeDir: '',
         name: name,
+        sizeBytes: _fileSizeOrNull(path),
         build: () async {
           try {
             return await http.MultipartFile.fromPath(
@@ -187,4 +188,13 @@ List<PendingUpload> _pendingUploadsFromPicker(List<PlatformFile> result) {
   }
 
   return uploads;
+}
+
+int? _fileSizeOrNull(String path) {
+  try {
+    final stat = File(path).statSync();
+    return stat.type == FileSystemEntityType.notFound ? null : stat.size;
+  } catch (_) {
+    return null;
+  }
 }

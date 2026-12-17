@@ -56,6 +56,7 @@ class SettingsGeneralTab extends StatelessWidget {
     required this.demoMode,
     required this.onDemoModeChanged,
     required this.onHostsChanged,
+    this.onImportCloud,
     this.onOpenStorage,
     this.thisPhone,
     this.header,
@@ -183,6 +184,10 @@ class SettingsGeneralTab extends StatelessWidget {
 
   /// Called after a host is added, removed or switched.
   final VoidCallback onHostsChanged;
+
+  /// Opens the guided cloud provider import wizard (#904). Null hides the row,
+  /// as when signed out or no Quark is configured.
+  final VoidCallback? onImportCloud;
 
   /// Opens the drives page. Null hides the link, as when no Quark is set.
   final VoidCallback? onOpenStorage;
@@ -375,10 +380,28 @@ class SettingsGeneralTab extends StatelessWidget {
           onChanged: onDemoModeChanged,
         ),
         if (photoMap != null) ...[sectionGap, photoMap!],
+        if (onImportCloud != null) ...[
+          if (photoMap != null) sectionGap else const Divider(height: 1),
+          SettingsRow(
+            key: const ValueKey('settings_import_cloud'),
+            leading: const Icon(QuarkIcons.cloud_sync_outlined),
+            title: const Text('Import from cloud provider'),
+            subtitle: const Text(
+              'Guided import from Google, iCloud, OneDrive, and more',
+            ),
+            chevron: true,
+            onTap: onImportCloud,
+          ),
+        ],
         // Drives are viewed, mounted and renamed on their own page; Settings
         // kept a second copy of that list until #2350.
         if (onOpenStorage != null) ...[
-          if (photoMap != null) sectionGap else const Divider(height: 1),
+          if (onImportCloud != null)
+            const Divider(height: 1)
+          else if (photoMap != null)
+            sectionGap
+          else
+            const Divider(height: 1),
           SettingsRow(
             key: const ValueKey('settings_open_storage'),
             leading: const Icon(QuarkIcons.storage),
