@@ -147,6 +147,7 @@ erDiagram
     music_tracks { string serial  string rel_path  string title  string album_key }
     book_library { string device_serial  string rel_path  string title  string authors  string series }
     reading_state { int user_id  string device_serial  string rel_path  string locator  real progress  bool finished }
+    reading_days { int id  int user_id  string day  string device_serial  string rel_path  string title  int seconds  bool deleted }
     book_annotations { string id  int user_id  string device_serial  string rel_path  string kind  string note }
     book_collections { int id  int user_id  string name  datetime created_at }
     book_collection_items { int collection_id  string device_serial  string rel_path  datetime added_at }
@@ -206,6 +207,7 @@ join. `path_access.level` is `read`, `write` or `owner`, and each row names exac
 | `094_calendar_event_auto_color` | `color_index` on `calendar_events` may be empty: Automatic, the color of the people an event is for (#4838) |
 | `095_book_annotations` | `book_annotations`: each account's bookmarks and highlights in each book, a note optionally on either (#4868) |
 | `096_book_collections` | `book_collections` and `book_collection_items`: shelves each account makes for its books (#4894) |
+| `097_reading_days`     | `reading_days`: each account's daily reading seconds per book, preserving deleted books under their last known title (#4917) |
 
 `music_tracks` (#2982) is a cache built from audio files, not a record: every column is derived, and a rescan
 rebuilds it. `music_tracks_fts` is its FTS5 mirror and exists only on SQLite, like `file_content_fts`, whose
@@ -225,6 +227,17 @@ lists that drive's books from their files, titled from their names (#4886).
 each reader's own spelling of a place, at most 512 bytes. It lives in the database rather than beside the book
 because it is per account and the drive may be read-only or shared. Rows follow a moved file and go with a
 deleted one, like `photo_favorites`, and go with a deleted account.
+
+`reading_days` (#4917) is a record beside it: each account's daily reading seconds per book, where `day` is the
+reader's local `YYYY-MM-DD` date sent by the client so late-night sessions count for the day the reader expects.
+Active rows (`deleted = FALSE`) are uniquely keyed by `(user_id, day, device_serial, rel_path)` through a partial
+unique index, so one call clamps to 600 seconds (10 minutes) and each day's total across all books clamps to
+86,400 seconds (24 hours). Active rows follow a moved or renamed file (archiving any overwritten destination rows
+first). On delete, active rows are archived in place with `deleted = TRUE`, empty `device_serial` and `rel_path`,
+and the book's last known title preserved in `title`, so past daily and per-book totals never shrink while a new
+file later placed at the same path starts fresh without inheriting old deleted stats. Recording respects each
+account's `readingHistoryEnabled` setting (on by default), `DELETE /reading/history` clears only that account's
+rows, and every row goes with a deleted account.
 
 `book_annotations` (#4868) is a record beside it: each account's bookmarks and highlights, one row per mark,
 keyed by a UUID the client makes so a mark made offline keeps its id when it syncs. A note is a column on either

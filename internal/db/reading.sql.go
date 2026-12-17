@@ -7,8 +7,110 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"time"
 )
+
+const addReadingDaySeconds = `-- name: AddReadingDaySeconds :one
+INSERT INTO reading_days (user_id, day, device_serial, rel_path, title, seconds)
+VALUES (
+    $1,
+    $2,
+    $3,
+    $4,
+    COALESCE(NULLIF(CAST($5 AS TEXT), ''), CAST($6 AS TEXT)),
+    $7
+)
+ON CONFLICT (user_id, day, device_serial, rel_path) WHERE NOT deleted DO UPDATE SET
+    seconds = reading_days.seconds + excluded.seconds,
+    title = CASE
+        WHEN CAST($5 AS TEXT) <> '' THEN CAST($5 AS TEXT)
+        WHEN reading_days.title <> '' THEN reading_days.title
+        ELSE CAST($6 AS TEXT)
+    END
+RETURNING id, user_id, day, device_serial, rel_path, title, seconds, deleted
+`
+
+type AddReadingDaySecondsParams struct {
+	UserID        int64
+	Day           string
+	DeviceSerial  string
+	RelPath       string
+	Title         string
+	FallbackTitle string
+	Seconds       int64
+}
+
+// AddReadingDaySeconds adds clamped seconds to an account's active row for a
+// book on a local day, keeping an explicit or library title over a filename
+// fallback.
+func (q *Queries) AddReadingDaySeconds(ctx context.Context, arg AddReadingDaySecondsParams) (ReadingDay, error) {
+	row := q.db.QueryRowContext(ctx, addReadingDaySeconds,
+		arg.UserID,
+		arg.Day,
+		arg.DeviceSerial,
+		arg.RelPath,
+		arg.Title,
+		arg.FallbackTitle,
+		arg.Seconds,
+	)
+	var i ReadingDay
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Day,
+		&i.DeviceSerial,
+		&i.RelPath,
+		&i.Title,
+		&i.Seconds,
+		&i.Deleted,
+	)
+	return i, err
+}
+
+const archiveReadingDaysUnder = `-- name: ArchiveReadingDaysUnder :exec
+UPDATE reading_days
+SET
+    title = COALESCE(
+        NULLIF(
+            (
+                SELECT bl.title
+                FROM book_library AS bl
+                WHERE bl.device_serial = reading_days.device_serial
+                  AND bl.rel_path = reading_days.rel_path
+            ),
+            ''
+        ),
+        NULLIF(reading_days.title, ''),
+        NULLIF(regexp_replace(regexp_replace(reading_days.rel_path, '^.*/', ''), '\.[^./]+$', ''), ''),
+        regexp_replace(reading_days.rel_path, '^.*/', '')
+    ),
+    device_serial = '',
+    rel_path = '',
+    deleted = TRUE
+WHERE
+    NOT reading_days.deleted
+    AND reading_days.device_serial = $1
+    AND (
+        reading_days.rel_path = $2
+        OR substr(reading_days.rel_path, 1, length($2) + 1) = $2 || '/'
+    )
+`
+
+type ArchiveReadingDaysUnderParams struct {
+	DeviceSerial string
+	RelPath      string
+}
+
+// ArchiveReadingDaysUnder keeps every account's past reading seconds for a
+// deleted book, or every book under a deleted folder, under the book's last
+// known title so past totals never shrink and a new file placed at the same
+// path starts fresh. Matched with substr rather than LIKE, so '%' or '_' in a
+// name is not a wildcard.
+func (q *Queries) ArchiveReadingDaysUnder(ctx context.Context, arg ArchiveReadingDaysUnderParams) error {
+	_, err := q.db.ExecContext(ctx, archiveReadingDaysUnder, arg.DeviceSerial, arg.RelPath)
+	return err
+}
 
 const countBookAnnotations = `-- name: CountBookAnnotations :one
 SELECT
@@ -120,6 +222,58 @@ func (q *Queries) DeleteReadingStateUnder(ctx context.Context, arg DeleteReading
 	return err
 }
 
+const deleteUserReadingDays = `-- name: DeleteUserReadingDays :exec
+DELETE FROM reading_days
+WHERE user_id = $1
+`
+
+// DeleteUserReadingDays clears all reading time rows for one account.
+func (q *Queries) DeleteUserReadingDays(ctx context.Context, userID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteUserReadingDays, userID)
+	return err
+}
+
+const getActiveReadingDayBook = `-- name: GetActiveReadingDayBook :one
+SELECT id, user_id, day, device_serial, rel_path, title, seconds, deleted
+FROM reading_days
+WHERE
+    user_id = $1
+    AND day = $2
+    AND device_serial = $3
+    AND rel_path = $4
+    AND NOT deleted
+`
+
+type GetActiveReadingDayBookParams struct {
+	UserID       int64
+	Day          string
+	DeviceSerial string
+	RelPath      string
+}
+
+// GetActiveReadingDayBook returns an account's active row for a book on one
+// local day.
+func (q *Queries) GetActiveReadingDayBook(ctx context.Context, arg GetActiveReadingDayBookParams) (ReadingDay, error) {
+	row := q.db.QueryRowContext(ctx, getActiveReadingDayBook,
+		arg.UserID,
+		arg.Day,
+		arg.DeviceSerial,
+		arg.RelPath,
+	)
+	var i ReadingDay
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Day,
+		&i.DeviceSerial,
+		&i.RelPath,
+		&i.Title,
+		&i.Seconds,
+		&i.Deleted,
+	)
+	return i, err
+}
+
 const getBookAnnotationOwner = `-- name: GetBookAnnotationOwner :one
 SELECT
     user_id,
@@ -144,6 +298,49 @@ func (q *Queries) GetBookAnnotationOwner(ctx context.Context, id string) (GetBoo
 	var i GetBookAnnotationOwnerRow
 	err := row.Scan(&i.UserID, &i.DeviceSerial, &i.RelPath)
 	return i, err
+}
+
+const getBookTitleForReading = `-- name: GetBookTitleForReading :one
+SELECT title
+FROM book_library
+WHERE
+    device_serial = $1
+    AND rel_path = $2
+`
+
+type GetBookTitleForReadingParams struct {
+	DeviceSerial string
+	RelPath      string
+}
+
+// GetBookTitleForReading reads the indexed book title when book_library has one.
+func (q *Queries) GetBookTitleForReading(ctx context.Context, arg GetBookTitleForReadingParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, getBookTitleForReading, arg.DeviceSerial, arg.RelPath)
+	var title string
+	err := row.Scan(&title)
+	return title, err
+}
+
+const getReadingDayTotal = `-- name: GetReadingDayTotal :one
+SELECT CAST(COALESCE(SUM(seconds), 0) AS BIGINT) AS seconds
+FROM reading_days
+WHERE
+    user_id = $1
+    AND day = $2
+`
+
+type GetReadingDayTotalParams struct {
+	UserID int64
+	Day    string
+}
+
+// GetReadingDayTotal returns the account's total seconds across all books
+// (active and deleted) on one local day.
+func (q *Queries) GetReadingDayTotal(ctx context.Context, arg GetReadingDayTotalParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, getReadingDayTotal, arg.UserID, arg.Day)
+	var seconds int64
+	err := row.Scan(&seconds)
+	return seconds, err
 }
 
 const getReadingState = `-- name: GetReadingState :one
@@ -186,6 +383,40 @@ func (q *Queries) GetReadingState(ctx context.Context, arg GetReadingStateParams
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const listAllReadingDays = `-- name: ListAllReadingDays :many
+SELECT day
+FROM reading_days
+WHERE user_id = $1
+GROUP BY day
+HAVING SUM(seconds) > 0
+ORDER BY day ASC
+`
+
+// ListAllReadingDays returns every local YYYY-MM-DD day on which an account
+// recorded any positive reading time, ascending, for streak calculations.
+func (q *Queries) ListAllReadingDays(ctx context.Context, userID int64) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listAllReadingDays, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var day string
+		if err := rows.Scan(&day); err != nil {
+			return nil, err
+		}
+		items = append(items, day)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listBookAnnotations = `-- name: ListBookAnnotations :many
@@ -237,6 +468,208 @@ func (q *Queries) ListBookAnnotations(ctx context.Context, arg ListBookAnnotatio
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFinishedBooksInRange = `-- name: ListFinishedBooksInRange :many
+SELECT
+    rs.device_serial,
+    rs.rel_path,
+    rs.finished_at,
+    CAST(COALESCE(bl.title, '') AS TEXT) AS title
+FROM reading_state AS rs
+LEFT JOIN book_library AS bl
+    ON bl.device_serial = rs.device_serial
+    AND bl.rel_path = rs.rel_path
+WHERE
+    rs.user_id = $1
+    AND rs.finished
+    AND rs.finished_at IS NOT NULL
+    AND rs.finished_at >= $2
+    AND rs.finished_at < $3
+ORDER BY
+    rs.finished_at DESC,
+    rs.device_serial ASC,
+    rs.rel_path ASC
+`
+
+type ListFinishedBooksInRangeParams struct {
+	UserID          int64
+	FromTime        sql.NullTime
+	ToTimeExclusive sql.NullTime
+}
+
+type ListFinishedBooksInRangeRow struct {
+	DeviceSerial string
+	RelPath      string
+	FinishedAt   sql.NullTime
+	Title        string
+}
+
+// ListFinishedBooksInRange returns the books an account finished within
+// [from_time, to_time_exclusive), most recently finished first.
+func (q *Queries) ListFinishedBooksInRange(ctx context.Context, arg ListFinishedBooksInRangeParams) ([]ListFinishedBooksInRangeRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFinishedBooksInRange, arg.UserID, arg.FromTime, arg.ToTimeExclusive)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListFinishedBooksInRangeRow
+	for rows.Next() {
+		var i ListFinishedBooksInRangeRow
+		if err := rows.Scan(
+			&i.DeviceSerial,
+			&i.RelPath,
+			&i.FinishedAt,
+			&i.Title,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReadingBookTotals = `-- name: ListReadingBookTotals :many
+WITH grouped AS (
+    SELECT
+        rd.deleted,
+        rd.device_serial,
+        rd.rel_path,
+        CASE WHEN rd.deleted THEN rd.title ELSE '' END AS deleted_title,
+        CAST(COALESCE(NULLIF(MAX(bl.title), ''), NULLIF(MAX(rd.title), ''), '') AS TEXT) AS live_title,
+        CAST(SUM(rd.seconds) AS BIGINT) AS seconds
+    FROM reading_days AS rd
+    LEFT JOIN book_library AS bl
+        ON NOT rd.deleted
+        AND bl.device_serial = rd.device_serial
+        AND bl.rel_path = rd.rel_path
+    WHERE
+        rd.user_id = $1
+        AND rd.day >= $2
+        AND rd.day <= $3
+        AND rd.seconds > 0
+    GROUP BY
+        rd.deleted,
+        rd.device_serial,
+        rd.rel_path,
+        CASE WHEN rd.deleted THEN rd.title ELSE '' END
+)
+SELECT
+    deleted,
+    device_serial,
+    rel_path,
+    CAST(CASE WHEN deleted THEN deleted_title ELSE live_title END AS TEXT) AS title,
+    seconds
+FROM grouped
+ORDER BY
+    seconds DESC,
+    LOWER(CASE WHEN deleted THEN deleted_title ELSE live_title END) ASC,
+    deleted ASC,
+    device_serial ASC,
+    rel_path ASC
+`
+
+type ListReadingBookTotalsParams struct {
+	UserID  int64
+	FromDay string
+	ToDay   string
+}
+
+type ListReadingBookTotalsRow struct {
+	Deleted      bool
+	DeviceSerial string
+	RelPath      string
+	Title        string
+	Seconds      int64
+}
+
+// ListReadingBookTotals returns an account's total seconds per book within an
+// inclusive YYYY-MM-DD range. Active rows group by (device_serial, rel_path)
+// and prefer book_library.title when available; deleted rows group by their
+// preserved title with empty device_serial and rel_path.
+func (q *Queries) ListReadingBookTotals(ctx context.Context, arg ListReadingBookTotalsParams) ([]ListReadingBookTotalsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listReadingBookTotals, arg.UserID, arg.FromDay, arg.ToDay)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListReadingBookTotalsRow
+	for rows.Next() {
+		var i ListReadingBookTotalsRow
+		if err := rows.Scan(
+			&i.Deleted,
+			&i.DeviceSerial,
+			&i.RelPath,
+			&i.Title,
+			&i.Seconds,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReadingDayTotals = `-- name: ListReadingDayTotals :many
+SELECT
+    day,
+    CAST(SUM(seconds) AS BIGINT) AS seconds
+FROM reading_days
+WHERE
+    user_id = $1
+    AND day >= $2
+    AND day <= $3
+    AND seconds > 0
+GROUP BY day
+ORDER BY day ASC
+`
+
+type ListReadingDayTotalsParams struct {
+	UserID  int64
+	FromDay string
+	ToDay   string
+}
+
+type ListReadingDayTotalsRow struct {
+	Day     string
+	Seconds int64
+}
+
+// ListReadingDayTotals returns an account's total seconds per local day within
+// an inclusive YYYY-MM-DD range, including seconds from deleted books.
+func (q *Queries) ListReadingDayTotals(ctx context.Context, arg ListReadingDayTotalsParams) ([]ListReadingDayTotalsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listReadingDayTotals, arg.UserID, arg.FromDay, arg.ToDay)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListReadingDayTotalsRow
+	for rows.Next() {
+		var i ListReadingDayTotalsRow
+		if err := rows.Scan(&i.Day, &i.Seconds); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -304,6 +737,29 @@ func (q *Queries) ListRecentReading(ctx context.Context, arg ListRecentReadingPa
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockReadingDay = `-- name: LockReadingDay :exec
+
+SELECT pg_advisory_xact_lock(
+    hashtext('reading_days:' || CAST(CAST($1 AS BIGINT) AS TEXT)),
+    hashtext(CAST($2 AS TEXT))
+)
+`
+
+type LockReadingDayParams struct {
+	UserID int64
+	Day    string
+}
+
+// Reading days (#4917): each account's daily reading seconds per book. Every
+// query except move and archive-under names the account, so no account sees or
+// changes another's history.
+// LockReadingDay serializes concurrent increments for one account's day so the
+// per-day 24-hour cap cannot be exceeded by racing requests.
+func (q *Queries) LockReadingDay(ctx context.Context, arg LockReadingDayParams) error {
+	_, err := q.db.ExecContext(ctx, lockReadingDay, arg.UserID, arg.Day)
+	return err
 }
 
 const markReadingFinished = `-- name: MarkReadingFinished :one
@@ -378,6 +834,89 @@ type MoveBookAnnotationsParams struct {
 // folder. Marks are keyed by id, so none collides at the destination.
 func (q *Queries) MoveBookAnnotations(ctx context.Context, arg MoveBookAnnotationsParams) error {
 	_, err := q.db.ExecContext(ctx, moveBookAnnotations,
+		arg.NewDeviceSerial,
+		arg.NewRelPath,
+		arg.OldRelPath,
+		arg.OldDeviceSerial,
+	)
+	return err
+}
+
+const moveReadingDays = `-- name: MoveReadingDays :exec
+UPDATE reading_days
+SET
+    device_serial = $1,
+    rel_path = CAST($2 AS TEXT) || substr(reading_days.rel_path, length(CAST($3 AS TEXT)) + 1),
+    title = COALESCE(
+        NULLIF(
+            (
+                SELECT bl.title
+                FROM book_library AS bl
+                WHERE bl.device_serial = $1
+                  AND bl.rel_path = CAST($2 AS TEXT) || substr(reading_days.rel_path, length(CAST($3 AS TEXT)) + 1)
+            ),
+            ''
+        ),
+        NULLIF(
+            (
+                SELECT bl.title
+                FROM book_library AS bl
+                WHERE bl.device_serial = reading_days.device_serial
+                  AND bl.rel_path = reading_days.rel_path
+            ),
+            ''
+        ),
+        CASE
+            WHEN reading_days.title = ''
+                OR reading_days.title = COALESCE(
+                    NULLIF(regexp_replace(regexp_replace(reading_days.rel_path, '^.*/', ''), '\.[^./]+$', ''), ''),
+                    regexp_replace(reading_days.rel_path, '^.*/', '')
+                )
+            THEN COALESCE(
+                NULLIF(
+                    regexp_replace(
+                        regexp_replace(
+                            CAST($2 AS TEXT) || substr(reading_days.rel_path, length(CAST($3 AS TEXT)) + 1),
+                            '^.*/',
+                            ''
+                        ),
+                        '\.[^./]+$',
+                        ''
+                    ),
+                    ''
+                ),
+                regexp_replace(
+                    CAST($2 AS TEXT) || substr(reading_days.rel_path, length(CAST($3 AS TEXT)) + 1),
+                    '^.*/',
+                    ''
+                )
+            )
+            ELSE reading_days.title
+        END
+    )
+WHERE
+    NOT reading_days.deleted
+    AND reading_days.device_serial = $4
+    AND (
+        reading_days.rel_path = CAST($3 AS TEXT)
+        OR substr(reading_days.rel_path, 1, length(CAST($3 AS TEXT)) + 1) = CAST($3 AS TEXT) || '/'
+    )
+`
+
+type MoveReadingDaysParams struct {
+	NewDeviceSerial string
+	NewRelPath      string
+	OldRelPath      string
+	OldDeviceSerial string
+}
+
+// MoveReadingDays points every account's active reading days at a moved book
+// or folder, updating title from book_library or the new file name when the
+// stored title came from the old file name. Callers archive any active rows at
+// the destination first so overwriting a book never collides on the active
+// unique index.
+func (q *Queries) MoveReadingDays(ctx context.Context, arg MoveReadingDaysParams) error {
+	_, err := q.db.ExecContext(ctx, moveReadingDays,
 		arg.NewDeviceSerial,
 		arg.NewRelPath,
 		arg.OldRelPath,
