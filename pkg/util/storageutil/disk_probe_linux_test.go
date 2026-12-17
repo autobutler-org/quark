@@ -3,7 +3,6 @@ package storageutil
 import (
 	"io"
 	"os"
-	"path/filepath"
 	"syscall"
 	"testing"
 	"unsafe"
@@ -58,8 +57,8 @@ func TestOpenProbeFile_ReadsAreNotServedFromThePageCache(t *testing.T) {
 		t.Skip("the test directory is on a tmpfs")
 	}
 
-	path := filepath.Join(dir, "probe")
-	if err := writeProbeFile(path); err != nil {
+	path, err := writeProbeFile(dir)
+	if err != nil {
 		t.Fatalf("writeProbeFile: %v", err)
 	}
 	// A full read puts every page in the cache, as the sequential pass does

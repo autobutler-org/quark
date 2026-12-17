@@ -30,7 +30,7 @@ func TestStagingDirSitsBesideTheDevicesFiles(t *testing.T) {
 		if err != nil {
 			t.Fatalf("StagingDir: %v", err)
 		}
-		if want := filepath.Join(filepath.Dir(tc.filesDir), "tmp", "upload-sessions"); dir != want {
+		if want := filepath.Join(storageutil.TmpRoot(tc.filesDir), "upload-sessions"); dir != want {
 			t.Errorf("StagingDir = %s, want %s", dir, want)
 		}
 		if info, err := os.Stat(dir); err != nil || !info.IsDir() {

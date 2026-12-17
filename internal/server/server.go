@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"os/signal"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -586,6 +587,19 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 		runPeriodically(ctx, deps.Database.Queries, "calendar-deleted-purge", time.Hour, purge)
 	})
 
+	// Reap orphaned .vfs-write-* (and .quark-probe-*) temp files older than
+	// 24h across the shared files root and attached devices, and reap stale
+	// sibling tmp/<other> directories, coordinated via maintenance_runs so one
+	// instance runs the sweep per interval (#2968).
+	rt.goLoop(func() {
+		reap := func() {
+			taskCtx, taskCancel := context.WithTimeout(ctx, 15*time.Minute)
+			defer taskCancel()
+			reapStaleFileTemps(taskCtx, deps.StorageService)
+		}
+		runPeriodically(ctx, deps.Database.Queries, "stale-write-temp-reap", time.Hour, reap)
+	})
+
 	return rt, nil
 }
 
@@ -664,16 +678,85 @@ func tagAnonymousPollAnswers(ctx context.Context, deps *Deps) {
 	}
 }
 
-// clearDataTmp empties <DataDir>/tmp and logs what it freed, so an orphan
-// left by a crash shows up in the logs rather than only in disk usage.
+// clearDataTmp cleans this instance's own <DataDir>/tmp/<instanceID> subtree
+// and, on startup, reaps stale sibling/legacy entries older than 24h, logging
+// what was freed (#2968).
 func clearDataTmp(when string) {
-	result, err := storageutil.ClearTmpDir(storageutil.ClearTmpDirParams{DataDir: storageutil.GetDataDir()})
+	params := storageutil.ClearTmpDirParams{DataDir: storageutil.GetDataDir()}
+	if when == "shutdown" {
+		params.StaleTTL = -1
+	}
+	result, err := storageutil.ClearTmpDir(params)
 	if err != nil {
 		log.Printf("[tmp] %s: failed to clear the data dir's tmp: %v", when, err)
 	}
 	if result.Removed > 0 {
 		log.Printf("[tmp] %s: removed %d item(s), %d bytes (%.1f MB), from the data dir's tmp",
 			when, result.Removed, result.Bytes, storageutil.BytesToMB(uint64(result.Bytes)))
+	}
+}
+
+// reapStaleFileTemps removes orphaned .vfs-write-* temps older than 24h from
+// every mounted files root and reaps stale sibling tmp/<other> directories from
+// their data dirs (#2968).
+func reapStaleFileTemps(ctx context.Context, storage *storageutil.StorageService) {
+	dataDir := storageutil.GetDataDir()
+	filesRoots := []string{storageutil.ConstructFilesDir(dataDir)}
+	dataRoots := []string{dataDir}
+	if storage != nil {
+		if devices, err := storage.GetManagedRoots(); err == nil {
+			for _, dev := range devices {
+				if dev.FilesDir != "" {
+					filesRoots = append(filesRoots, dev.FilesDir)
+				}
+				if dev.DataDir != "" {
+					dataRoots = append(dataRoots, dev.DataDir)
+				}
+			}
+		}
+	}
+
+	seenFiles := make(map[string]bool, len(filesRoots))
+	for _, root := range filesRoots {
+		key := filepath.Clean(root)
+		if resolved, err := filepath.EvalSymlinks(key); err == nil {
+			key = resolved
+		}
+		if seenFiles[key] {
+			continue
+		}
+		seenFiles[key] = true
+		res, err := storageutil.ReapStaleWriteTemps(ctx, storageutil.ReapStaleWriteTempsParams{Root: root})
+		if err != nil && ctx.Err() == nil {
+			log.Printf("[tmp] stale write-temp reap under %s failed: %v", root, err)
+		}
+		if res.Removed > 0 {
+			log.Printf("[tmp] reaped %d stale temp(s), %d bytes (%.1f MB), under %s",
+				res.Removed, res.Bytes, storageutil.BytesToMB(uint64(res.Bytes)), root)
+		}
+	}
+
+	seenData := make(map[string]bool, len(dataRoots))
+	for _, dir := range dataRoots {
+		key := filepath.Clean(dir)
+		if resolved, err := filepath.EvalSymlinks(key); err == nil {
+			key = resolved
+		}
+		if seenData[key] {
+			continue
+		}
+		seenData[key] = true
+		res, err := storageutil.ClearTmpDir(storageutil.ClearTmpDirParams{
+			DataDir:  dir,
+			KeepSelf: true,
+		})
+		if err != nil && ctx.Err() == nil {
+			log.Printf("[tmp] stale sibling tmp reap under %s failed: %v", dir, err)
+		}
+		if res.Removed > 0 {
+			log.Printf("[tmp] reaped %d stale sibling tmp item(s), %d bytes (%.1f MB), under %s",
+				res.Removed, res.Bytes, storageutil.BytesToMB(uint64(res.Bytes)), dir)
+		}
 	}
 }
 

@@ -422,13 +422,14 @@ func stagingDataDir(storage *storageutil.StorageService, serial string) string {
 	return storageutil.GetDataDir()
 }
 
-// prepareStaging returns the staging directory under dataDir's tmp area,
-// emptied of outputs an earlier process left behind. Two jobs run at the same
-// time, so only files older than this process are removed: anything
-// newer may be another job's output still being written. Clearing here rather
-// than at startup covers every device without enumerating them.
+// prepareStaging returns this instance's staging directory under dataDir's
+// instance-scoped tmp area (<dataDir>/tmp/<instanceID>/transcode-jobs), emptied
+// of outputs an earlier run of this same instance left behind (#2968). Because
+// each instance stages under its own instance ID, another instance's live
+// transcode output is never touched. Two jobs on this instance can run at the
+// same time, so only files older than this process are removed.
 func prepareStaging(dataDir string) (string, error) {
-	dir := filepath.Join(dataDir, "tmp", stagingDirName)
+	dir := filepath.Join(storageutil.InstanceTmpDir(dataDir), stagingDirName)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", fmt.Errorf("create staging dir: %w", err)
 	}

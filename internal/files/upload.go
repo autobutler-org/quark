@@ -399,7 +399,7 @@ func NewSessionStore(params NewSessionStoreParams) *SessionStore {
 		if params.Database != nil && params.Database.Db != nil {
 			stagingDir = filepath.Join(storageutil.ConstructFilesDir(storageutil.GetDataDir()), storageutil.UploadStagingDirName)
 		} else {
-			stagingDir = filepath.Join(storageutil.GetDataDir(), "tmp", stagingDirName)
+			stagingDir = filepath.Join(storageutil.InstanceTmpDir(storageutil.GetDataDir()), stagingDirName)
 		}
 	}
 	ttl := params.TTL

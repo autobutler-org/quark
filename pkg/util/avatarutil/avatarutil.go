@@ -1,9 +1,11 @@
 // Package avatarutil stores, serves and removes profile pictures. An upload is
 // spooled to disk under a size cap, decoded, center-cropped and resized to
 // [Size]x[Size], and re-encoded; only that re-encoded file is kept, so nothing
-// the uploader embedded (EXIF, GPS) survives. Pictures live in the Quark's
-// data directory as avatars/<user id>.jpg or .png, outside every user's home,
-// and the file's modification time is the version clients cache against.
+// the uploader embedded (EXIF, GPS) survives. Pictures live in the hidden
+// shared directory <dataDir>/files/.quark-avatars/<user id>.jpg or .png,
+// outside every user's home and visible to every instance sharing the files
+// mount (#2968), with transparent read fallback to legacy <dataDir>/avatars.
+// The file's modification time is the version clients cache against.
 package avatarutil
 
 import (
@@ -15,6 +17,7 @@ import (
 	"time"
 
 	"github.com/autobutler-org/quark/internal/photos"
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
 )
 
 // MaxUploadBytes caps an upload before it is decoded.
@@ -95,8 +98,14 @@ type RemoveAllParams struct {
 	DataDir string
 }
 
-// Dir returns the directory pictures are stored in.
+// Dir returns the shared directory pictures are stored in, inside the shared
+// files root so every instance sees the same profile pictures (#2968).
 func Dir(dataDir string) string {
+	return filepath.Join(storageutil.ConstructFilesDir(dataDir), storageutil.AvatarsDirName)
+}
+
+// legacyDir returns the pre-#2968 per-instance avatars directory under dataDir.
+func legacyDir(dataDir string) string {
 	return filepath.Join(dataDir, "avatars")
 }
 
@@ -109,8 +118,9 @@ func Save(params SaveParams) (SaveResult, error) {
 		return SaveResult{}, fmt.Errorf("create avatars directory: %w", err)
 	}
 
-	// Spooled to the data directory, not /tmp, which is RAM on some devices.
-	spool, err := os.CreateTemp(dir, ".upload-*")
+	// Spooled inside the hidden avatars directory, not /tmp (which is RAM on
+	// some devices), using WriteTempPrefix so any crash leftover is reaped.
+	spool, err := os.CreateTemp(dir, storageutil.WriteTempPrefix+"avatar-*")
 	if err != nil {
 		return SaveResult{}, fmt.Errorf("create upload spool: %w", err)
 	}
@@ -151,6 +161,10 @@ func Save(params SaveParams) (SaveResult, error) {
 	if err := os.Remove(filepath.Join(dir, fmt.Sprintf("%d%s", params.UserID, drop))); err != nil && !os.IsNotExist(err) {
 		return SaveResult{}, fmt.Errorf("remove previous picture: %w", err)
 	}
+	// Clean up any pre-#2968 legacy picture so stale copies do not linger.
+	for _, legacyExt := range []string{".jpg", ".png"} {
+		_ = os.Remove(filepath.Join(legacyDir(params.DataDir), fmt.Sprintf("%d%s", params.UserID, legacyExt)))
+	}
 	return SaveResult{UpdatedAt: generated.CachedModTime}, nil
 }
 
@@ -186,15 +200,18 @@ func Open(params OpenParams) (OpenResult, error) {
 	}, nil
 }
 
-// Remove deletes a user's picture. A user with none is not an error.
+// Remove deletes a user's picture from both the shared avatars directory and
+// the legacy pre-#2968 location. A user with none is not an error.
 func Remove(params RemoveParams) (RemoveResult, error) {
 	var result RemoveResult
-	for _, ext := range []string{".jpg", ".png"} {
-		err := os.Remove(filepath.Join(Dir(params.DataDir), fmt.Sprintf("%d%s", params.UserID, ext)))
-		if err == nil {
-			result.Removed = true
-		} else if !os.IsNotExist(err) {
-			return result, fmt.Errorf("remove picture: %w", err)
+	for _, dir := range []string{Dir(params.DataDir), legacyDir(params.DataDir)} {
+		for _, ext := range []string{".jpg", ".png"} {
+			err := os.Remove(filepath.Join(dir, fmt.Sprintf("%d%s", params.UserID, ext)))
+			if err == nil {
+				result.Removed = true
+			} else if !os.IsNotExist(err) {
+				return result, fmt.Errorf("remove picture: %w", err)
+			}
 		}
 	}
 	return result, nil
@@ -203,8 +220,10 @@ func Remove(params RemoveParams) (RemoveResult, error) {
 // RemoveAll deletes every stored picture, for a Quark whose accounts are
 // reset and whose ids will be handed out again.
 func RemoveAll(params RemoveAllParams) error {
-	if err := os.RemoveAll(Dir(params.DataDir)); err != nil {
-		return fmt.Errorf("remove pictures: %w", err)
+	for _, dir := range []string{Dir(params.DataDir), legacyDir(params.DataDir)} {
+		if err := os.RemoveAll(dir); err != nil {
+			return fmt.Errorf("remove pictures: %w", err)
+		}
 	}
 	return nil
 }

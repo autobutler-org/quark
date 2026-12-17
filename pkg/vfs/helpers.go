@@ -6,14 +6,15 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
@@ -38,9 +39,13 @@ func copyFile(ctx context.Context, src VFS, srcPath string, dst VFS, dstPath str
 	return dst.Write(ctx, dstPath, f, WriteOptions{ContentType: info.MimeType, IfNoneMatch: opts.IfNoneMatch})
 }
 
+// renameForMove is os.Rename; tests swap it to exercise the cross-device
+// fallback in [hostMove].
+var renameForMove = os.Rename
+
 // hostMove renames src to dst under filesDir, creating dst's folder first.
-// Across filesystems, where a rename cannot go, it copies and then removes
-// the source.
+// Across filesystems, where a rename cannot go, it copies atomically and then
+// removes the source.
 func hostMove(filesDir, src, dst string) error {
 	oldFullPath, err := storageutil.SafeJoin(filesDir, src)
 	if err != nil {
@@ -55,8 +60,8 @@ func hostMove(filesDir, src, dst string) error {
 		return fmt.Errorf("failed to create directory: %w", err) // coverage: ignore - requires filesystem permission errors
 	}
 
-	err = os.Rename(oldFullPath, newFullPath)
-	if linkErr, ok := err.(*os.LinkError); ok && linkErr.Err.Error() == "invalid cross-device link" { // coverage: ignore - requires a cross-device move
+	err = renameForMove(oldFullPath, newFullPath)
+	if errors.Is(err, syscall.EXDEV) {
 		return moveAcrossDevices(oldFullPath, newFullPath)
 	}
 	if err != nil {
@@ -65,23 +70,19 @@ func hostMove(filesDir, src, dst string) error {
 	return nil
 }
 
-// moveAcrossDevices copies the file at oldFullPath to newFullPath and removes
-// the original, for a move a rename cannot make.
+// moveAcrossDevices copies the file at oldFullPath to newFullPath through an
+// atomic temp-file + fsync + rename and removes the original only after the
+// destination commits, so a reader on another instance never sees a
+// half-written file (#2968).
 func moveAcrossDevices(oldFullPath, newFullPath string) error {
 	srcFile, err := os.Open(oldFullPath)
 	if err != nil {
 		return fmt.Errorf("failed to open source file for cross-device move: %w", err)
 	}
-	defer srcFile.Close()
-
-	dstFile, err := os.Create(newFullPath)
-	if err != nil {
-		return fmt.Errorf("failed to create destination file for cross-device move: %w", err)
-	}
-	defer dstFile.Close()
-
-	if _, err := io.Copy(dstFile, srcFile); err != nil {
-		return fmt.Errorf("failed to copy file for cross-device move: %w", err)
+	writeErr := storageutil.WriteFileAtomic(newFullPath, srcFile)
+	_ = srcFile.Close()
+	if writeErr != nil {
+		return fmt.Errorf("failed to copy file for cross-device move: %w", writeErr)
 	}
 	if err := os.Remove(oldFullPath); err != nil {
 		return fmt.Errorf("failed to remove source file after cross-device move: %w", err)

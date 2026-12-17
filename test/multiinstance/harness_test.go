@@ -79,7 +79,7 @@ type instance struct {
 
 func (in *instance) url() string { return "http://127.0.0.1:" + strconv.Itoa(in.port) }
 
-func (in *instance) logPath() string { return filepath.Join(in.home, "server.log") }
+func (in *instance) logPath() string { return filepath.Join(in.home, in.name+"-server.log") }
 
 // stop signals the process and waits for it to exit, killing it after 30 s.
 func (in *instance) stop(sig os.Signal) {
@@ -132,21 +132,32 @@ func newCluster(t *testing.T, n int, bin string) *cluster {
 	return c
 }
 
+func dataDirForHome(home string) string {
+	if runtime.GOOS == "darwin" {
+		return filepath.Join(home, "Library", "Application Support", "Quark", "data")
+	}
+	return filepath.Join(home, "quark", "data")
+}
+
 // add starts a new instance and puts it behind the balancer.
 func (c *cluster) add(name, bin string) *instance {
 	c.t.Helper()
 	home := c.t.TempDir()
 	// storageutil.GetDataDirForDevice's choice for a user that is not quark.
-	dataDir := filepath.Join(home, "quark", "data")
-	if runtime.GOOS == "darwin" {
-		dataDir = filepath.Join(home, "Library", "Application Support", "Quark", "data")
-	}
+	dataDir := dataDirForHome(home)
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
 		c.t.Fatal(err)
 	}
 	if err := os.Symlink(c.shared, filepath.Join(dataDir, "files")); err != nil {
 		c.t.Fatal(err)
 	}
+	return c.addWithHome(name, bin, home)
+}
+
+// addWithHome starts a new instance sharing home (and its dataDir/tmp root)
+// with another instance, with its own QUARK_INSTANCE_ID.
+func (c *cluster) addWithHome(name, bin, home string) *instance {
+	c.t.Helper()
 	in := &instance{name: name, home: home, port: freePort(c.t)}
 	c.instances = append(c.instances, in)
 	c.start(in, bin)
@@ -167,6 +178,7 @@ func (c *cluster) start(in *instance, bin string) {
 		"PORT="+strconv.Itoa(in.port),
 		"HTTPS_PORT=",
 		"QUARK_INSECURE=true",
+		"QUARK_INSTANCE_ID="+in.name,
 		"GIN_MODE=release",
 		"QUARK_DB_BACKEND=postgres",
 		"QUARK_DATABASE_URL="+c.dbURL,

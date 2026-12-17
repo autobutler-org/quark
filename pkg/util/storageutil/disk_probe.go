@@ -3,7 +3,6 @@ package storageutil
 import (
 	"math/rand/v2"
 	"os"
-	"path/filepath"
 	"time"
 )
 
@@ -59,11 +58,11 @@ const (
 func ProbeDisk(dir string) DiskProbeResult {
 	result := DiskProbeResult{SpeedClass: DiskSpeedUnknown}
 
-	tmpPath := filepath.Join(dir, ".quark-probe-tmp")
-	defer os.Remove(tmpPath)
-	if err := writeProbeFile(tmpPath); err != nil {
+	tmpPath, err := writeProbeFile(dir)
+	if err != nil {
 		return result
 	}
+	defer os.Remove(tmpPath)
 
 	// --- Sequential read ---
 	buf := make([]byte, probeSizeBytes)
@@ -129,26 +128,35 @@ func readFull(f *os.File, buf []byte) (int, error) {
 	return total, nil
 }
 
-// writeProbeFile writes the probe's test file and flushes it to the device.
-// Only pages that are already on the device can be dropped from the cache.
-func writeProbeFile(path string) error {
+// writeProbeFile creates a unique temporary probe file in dir, writes the
+// probe's test data, and flushes it to the device. Only pages that are already
+// on the device can be dropped from the cache. Using a unique name keeps
+// concurrent probes across instances on a shared mount from colliding (#2968).
+func writeProbeFile(dir string) (string, error) {
+	f, err := os.CreateTemp(dir, ProbeTempPrefix+"*")
+	if err != nil {
+		return "", err
+	}
+	tmpPath := f.Name()
 	data := make([]byte, probeSizeBytes)
 	for i := range data {
 		data[i] = byte(i & 0xff)
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0600)
-	if err != nil {
-		return err
-	}
 	if _, err := f.Write(data); err != nil {
 		f.Close()
-		return err
+		os.Remove(tmpPath)
+		return "", err
 	}
 	if err := f.Sync(); err != nil {
 		f.Close()
-		return err
+		os.Remove(tmpPath)
+		return "", err
 	}
-	return f.Close()
+	if err := f.Close(); err != nil {
+		os.Remove(tmpPath)
+		return "", err
+	}
+	return tmpPath, nil
 }
 
 // openProbeFile opens the probe's test file with none of it in the page

@@ -26,6 +26,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
 )
 
 // These tests follow a Convert from the formats list to a finished, canceled,
@@ -193,7 +194,7 @@ func (h harness) exists(rel string) bool {
 // staged is what a conversion has left in the disk's staging dir.
 func (h harness) staged(t *testing.T) []string {
 	t.Helper()
-	left, err := filepath.Glob(filepath.Join(h.dataDir, "tmp", "transcode-jobs", "transcode-*"))
+	left, err := filepath.Glob(filepath.Join(storageutil.InstanceTmpDir(h.dataDir), "transcode-jobs", "transcode-*"))
 	if err != nil {
 		t.Fatal(err)
 	}

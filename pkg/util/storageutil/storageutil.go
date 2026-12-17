@@ -297,6 +297,20 @@ func GetFolderSize(dir string) (int64, error) {
 // directory so the rename is atomic, which is why listings must skip it (#1828).
 const WriteTempPrefix = ".vfs-write-"
 
+// ProbeTempPrefix starts the name of temporary files created by [ProbeDisk]
+// (#2968). Each probe uses a unique name so concurrent probes on a shared
+// mount never collide, and listings skip them.
+const ProbeTempPrefix = ".quark-probe-"
+
+// AvatarsDirName is the hidden directory at the root of the shared files
+// directory that holds durable user profile pictures (#2968).
+const AvatarsDirName = ".quark-avatars"
+
+// ClientThumbnailsDirName is the hidden directory at the root of the shared
+// files directory that holds client-rendered thumbnails and previews that the
+// server cannot regenerate (#2968).
+const ClientThumbnailsDirName = ".quark-client-thumbnails"
+
 // VersionsDirName is the hidden directory beside a versioned file that holds
 // its earlier copies, one store per file name (#1173). See
 // docs/architecture/versions.md.
@@ -335,20 +349,36 @@ const UploadStagingDirName = ".quark-uploads"
 
 // IsBackedUpInternalName reports whether an internal directory holds files a
 // backup must copy even though every listing hides it: a kept original is the
-// only copy of the camera's bytes (#4163). A version store is not: it is
-// history that retention prunes anyway.
+// only copy of the camera's bytes (#4163), and avatars and client-rendered
+// thumbnails cannot be regenerated from the user's files alone (#2968). A
+// version store is not: it is history that retention prunes anyway.
 func IsBackedUpInternalName(name string) bool {
-	return name == OriginalsDirName
+	return name == OriginalsDirName || name == AvatarsDirName || name == ClientThumbnailsDirName
 }
 
 // IsInternalName reports whether a directory entry is Quark's own bookkeeping
 // rather than user content: the old hidden trash, a file's version store or
-// a folder's version retention, an edited photo's kept original, an account's photo presets or saved signature, a Google Drive import checkpoint, the shared upload staging directory, or a write still in flight. The trash itself sits beside FilesDir now (#2173),
-// but trashed items are still addressed as `.trash/...`, so the name stays
-// reserved, and an old trash is hidden until its first use moves it out. Every
-// other dotfile is the user's — a `.env` they uploaded must stay visible.
+// a folder's version retention, an edited photo's kept original, durable avatars
+// or client-rendered thumbnails, an account's photo presets or saved signature, a
+// Google Drive import checkpoint, the shared upload staging directory, a disk
+// probe temp, or a write still in flight. The trash itself sits beside FilesDir
+// now (#2173), but trashed items are still addressed as `.trash/...`, so the
+// name stays reserved, and an old trash is hidden until its first use moves it
+// out. Every other dotfile is the user's — a `.env` they uploaded must stay
+// visible.
 func IsInternalName(name string) bool {
-	return name == TrashPathPrefix || name == VersionsDirName || name == VersionPolicyFileName || name == OriginalsDirName || name == PhotoPresetsFileName || name == PhotoSignatureFileName || name == GDriveCheckpointFileName || name == UploadStagingDirName || strings.HasPrefix(name, WriteTempPrefix)
+	return name == TrashPathPrefix ||
+		name == VersionsDirName ||
+		name == VersionPolicyFileName ||
+		name == OriginalsDirName ||
+		name == AvatarsDirName ||
+		name == ClientThumbnailsDirName ||
+		name == PhotoPresetsFileName ||
+		name == PhotoSignatureFileName ||
+		name == GDriveCheckpointFileName ||
+		name == UploadStagingDirName ||
+		strings.HasPrefix(name, WriteTempPrefix) ||
+		strings.HasPrefix(name, ProbeTempPrefix)
 }
 
 // NumberedName is fileName with _(n) before its extension: NumberedName("a.txt",
