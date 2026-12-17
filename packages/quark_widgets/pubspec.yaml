@@ -12,6 +12,7 @@ resolution: workspace
 dependencies:
   flutter:
     sdk: flutter
+  flutter_svg: ^2.3.0
   markdown: ^7.1.0
   material_ui: ^1.2.0
   quark_icons:
@@ -31,6 +32,8 @@ flutter:
     # these load the first time a book needs them (BookFonts.load). Each
     # family's OFL text sits beside its files.
     - fonts/
+    # The chat sticker pack (#4410), drawn for Quark; see its LICENSE.
+    - assets/stickers/quark/
   fonts:
     # Static cuts of the variable fonts. Flutter selects a family member by
     # fontWeight and does not drive a variable font's weight axis from it.

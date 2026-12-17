@@ -57,7 +57,10 @@ import 'quark_message_list/chat_system_line.dart';
 /// holds [ChatPermission.deleteMessages]. "Edit" is on the user's own text
 /// messages alone, since editing is authorship and no permission grants it
 /// (#2426), and never on one that didn't open. An edited message says
-/// "(edited)" under its body.
+/// "(edited)" under its body. A sticker message ([ChatMessageItem.sticker],
+/// #4410) has no text to copy or edit and is not forwarded, so it offers
+/// neither "Copy text", "Edit" nor "Forward"; reply, react, save and delete
+/// work as on any message.
 ///
 /// A message with a side conversation (#3561), [ChatMessageItem.branch],
 /// draws a chip under its body reading its reply count and last reply, and a
@@ -772,7 +775,9 @@ class _QuarkMessageListState extends State<QuarkMessageList> {
                     avatarSize: QuarkMessageList.avatarSize,
                     touchMenu: !selectable,
                     onCopy:
-                        onCopy == null || message.kind != ChatMessageKind.text
+                        onCopy == null ||
+                            message.kind != ChatMessageKind.text ||
+                            message.sticker != null
                         ? null
                         : () => onCopy(message.id),
                     onReply:
@@ -784,7 +789,8 @@ class _QuarkMessageListState extends State<QuarkMessageList> {
                     onForward:
                         widget.onForward == null ||
                             message.kind != ChatMessageKind.text ||
-                            message.isUnverified
+                            message.isUnverified ||
+                            message.sticker != null
                         ? null
                         : () => widget.onForward!(message.id),
                     onToggleSaved:
@@ -811,6 +817,7 @@ class _QuarkMessageListState extends State<QuarkMessageList> {
                         onEdit == null ||
                             message.kind != ChatMessageKind.text ||
                             message.isUnverified ||
+                            message.sticker != null ||
                             message.authorId != widget.currentUserId
                         ? null
                         : () => onEdit(message.id),

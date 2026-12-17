@@ -8,6 +8,7 @@ import 'package:quark/services/chat_attachment_message.dart';
 import 'package:quark/services/chat_crypto.dart';
 import 'package:quark/services/chat_messages_service.dart';
 import 'package:quark/utils/chat_config.dart';
+import 'package:quark_widgets/quark_widgets.dart';
 import 'package:sodium/sodium.dart';
 
 /// Real libsodium, same as [chat_attachment_crypto_test.dart].
@@ -349,6 +350,109 @@ void main() {
         )!;
         expect(decoded.text, 'hello', reason: '$bad');
         expect(decoded.preview, isNull, reason: '$bad');
+      }
+    });
+  });
+
+  // #4410: a sticker is a reference in the same JSON, never an image.
+  group('sticker', () {
+    const cat = ChatStickerItem(
+      pack: 'quark',
+      id: 'waving-cat',
+      name: 'waving cat',
+    );
+    Uint8List json(Map<String, Object?> map) =>
+        Uint8List.fromList(utf8.encode(jsonEncode(map)));
+
+    test('travels as pack, id and name beside a fallback caption', () {
+      final plain = encodeAttachmentMessage(
+        '[Sticker: waving cat]',
+        const [],
+        sticker: cat,
+      );
+      expect(jsonDecode(utf8.decode(plain)), {
+        'v': 1,
+        'text': '[Sticker: waving cat]',
+        'attachments': <Object>[],
+        'sticker': {'pack': 'quark', 'id': 'waving-cat', 'name': 'waving cat'},
+      });
+      // A reference costs a few bytes, not a picture.
+      expect(plain.length, lessThan(160));
+
+      final decoded = decodeAttachmentMessage(plain)!;
+      expect(decoded.sticker, cat);
+      expect(decoded.text, '[Sticker: waving cat]');
+      expect(decoded.attachments, isEmpty);
+    });
+
+    test('keeps a sticker id this app does not have, for its placeholder', () {
+      final decoded = decodeAttachmentMessage(
+        json({
+          'v': 1,
+          'text': '[Sticker: dancing llama]',
+          'attachments': <Object>[],
+          'sticker': {
+            'pack': 'quark',
+            'id': 'dancing-llama',
+            'name': 'dancing llama',
+          },
+        }),
+      )!;
+      expect(decoded.sticker?.id, 'dancing-llama');
+      expect(decoded.sticker?.name, 'dancing llama');
+      expect(ChatStickers.find('quark', 'dancing-llama'), isNull);
+    });
+
+    test('carries a reply with it', () {
+      final decoded = decodeAttachmentMessage(
+        encodeAttachmentMessage(
+          '[Sticker: waving cat]',
+          const [],
+          replyTo: 41,
+          sticker: cat,
+        ),
+      )!;
+      expect(decoded.replyTo, 41);
+      expect(decoded.sticker, cat);
+    });
+
+    test('an app that predates stickers reads only the caption', () {
+      // What such an app reads: `text` and `attachments`, nothing else.
+      final map =
+          jsonDecode(
+                utf8.decode(
+                  encodeAttachmentMessage(
+                    '[Sticker: waving cat]',
+                    const [],
+                    sticker: cat,
+                  ),
+                ),
+              )
+              as Map<String, dynamic>;
+      expect(map['text'], '[Sticker: waving cat]');
+      expect(map['attachments'], isEmpty);
+    });
+
+    test('a sticker that does not read costs the sticker, not the message', () {
+      for (final bad in <Object?>[
+        'waving-cat',
+        {'pack': 'quark', 'id': 'waving-cat'},
+        {'pack': 'quark', 'id': 'Waving Cat', 'name': 'x'},
+        {'pack': '../etc', 'id': 'waving-cat', 'name': 'x'},
+        {'pack': 'quark', 'id': 'waving-cat', 'name': '  '},
+        {'pack': 'quark', 'id': 'waving-cat', 'name': 'x' * 101},
+        {'pack': 'quark', 'id': 7, 'name': 'x'},
+      ]) {
+        final decoded = decodeAttachmentMessage(
+          json({
+            'v': 1,
+            'text': '[Sticker: waving cat]',
+            'attachments': <Object>[],
+            'sticker': bad,
+          }),
+        )!;
+        expect(decoded.sticker, isNull, reason: '$bad');
+        expect(decoded.text, '[Sticker: waving cat]', reason: '$bad');
       }
     });
   });

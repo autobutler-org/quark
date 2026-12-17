@@ -330,6 +330,17 @@ source opens it, no whole file is held in memory, and the Quark never sees the s
 Forwarding needs `send_messages` on the destination, and `attach_files` for a message with files. The
 destination's slow mode applies. The copy is its own message: editing or deleting the original leaves it alone.
 
+### Stickers
+
+A sticker (#4410) is a message that names a picture bundled with the app, never the picture itself:
+`{"v":1,"text":"[Sticker: waving cat]","attachments":[],"sticker":{"pack":"quark","id":"waving-cat","name":"waving cat"}}`,
+the shape of an attachment message with no files, so an app from before stickers shows the text. The art ships
+inside the app, so drawing a sticker fetches nothing from the Quark or anywhere else, and nobody learns that one was
+sent but the channel's members. A reader that lacks the sticker draws a placeholder with its name. A `sticker` that
+does not read (a pack or id that is not lowercase words joined by `-`, or a field past 100 characters) is dropped and
+the message opens as its text. There is no endpoint, table or event for stickers, and the Quark can't tell one from
+any other message.
+
 ### Side conversations
 
 A side conversation (#4345) is a set of replies to one channel message, its root. Unlike a quote-reply, a branch

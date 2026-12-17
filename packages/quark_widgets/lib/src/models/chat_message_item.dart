@@ -6,6 +6,7 @@ import 'chat_link_preview_item.dart';
 import 'chat_poll_item.dart';
 import 'chat_quote_item.dart';
 import 'chat_reaction_item.dart';
+import 'chat_sticker_item.dart';
 
 /// What a [ChatMessageItem] is, which decides how a message list draws it.
 enum ChatMessageKind {
@@ -57,6 +58,7 @@ class ChatMessageItem {
     this.linkPreview,
     this.isForwarded = false,
     this.isSaved = false,
+    this.sticker,
   });
 
   /// The message's id on the Quark, and what keys and callbacks carry.
@@ -126,6 +128,11 @@ class ChatMessageItem {
   /// which turns its menu's "Save" into "Remove from saved".
   final bool isSaved;
 
+  /// The sticker a [ChatMessageKind.text] message is (#4410), drawn as the
+  /// picture itself, about 140dp square, in place of its [body], which holds
+  /// the caption an older app shows instead. Null for any other message.
+  final ChatStickerItem? sticker;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -146,7 +153,8 @@ class ChatMessageItem {
           other.branch == branch &&
           other.linkPreview == linkPreview &&
           other.isForwarded == isForwarded &&
-          other.isSaved == isSaved;
+          other.isSaved == isSaved &&
+          other.sticker == sticker;
 
   @override
   int get hashCode => Object.hash(
@@ -167,5 +175,6 @@ class ChatMessageItem {
     linkPreview,
     isForwarded,
     isSaved,
+    sticker,
   );
 }

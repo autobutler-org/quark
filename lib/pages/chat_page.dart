@@ -1399,6 +1399,12 @@ class _ChatPageState extends State<ChatPage>
                                           : c.composerLinkPreview,
                                       onRemoveLinkPreview:
                                           c.removeComposerLinkPreview,
+                                      // A sticker is a post of its own (#4410),
+                                      // never an edit.
+                                      onSendSticker:
+                                          channel == null || editing != null
+                                          ? null
+                                          : c.sendSticker,
                                       // An edit is not a post (#4434).
                                       slowModeUntil: editing != null
                                           ? null

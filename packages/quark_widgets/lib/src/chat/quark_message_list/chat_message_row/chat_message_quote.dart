@@ -3,11 +3,13 @@ import 'package:material_ui/material_ui.dart';
 import '../../../models/chat_quote_item.dart';
 import '../../../theme/quark_tokens.dart';
 import '../../chat_markdown.dart';
+import '../../chat_sticker_image.dart';
 
 /// The message a reply quotes, above the reply's body (#2426): its author
 /// and one line of its text behind a bar in the primary color. The text is
 /// shown without its Markdown (see [ChatMarkdown.oneLine]), so a quote of
-/// `**lunch?**` reads `lunch?`.
+/// `**lunch?**` reads `lunch?`. A quoted sticker (#4410) shows a small
+/// picture of it beside its name.
 ///
 /// A quote with no text, one that was deleted, is waiting for its key or
 /// isn't loaded, reads [unavailableText] instead, so nothing of it leaks
@@ -43,6 +45,7 @@ class ChatMessageQuote extends StatelessWidget {
     final tokens = QuarkTokens.of(context);
     final text = quote.text;
     final author = quote.authorName;
+    final sticker = text == null ? null : quote.sticker;
     return Semantics(
       button: onTap != null,
       label: 'Quoted message',
@@ -61,29 +64,42 @@ class ChatMessageQuote extends StatelessWidget {
                 start: BorderSide(color: tokens.primary, width: 3),
               ),
             ),
-            child: Column(
+            child: Row(
               mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (author != null)
-                  Text(
-                    author,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: tokens.foreground,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 12,
-                    ),
-                  ),
-                Text(
-                  text == null ? unavailableText : ChatMarkdown.oneLine(text),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: tokens.mutedForeground,
-                    fontStyle: text == null ? FontStyle.italic : null,
+                if (sticker != null) ...[
+                  ChatStickerImage(sticker: sticker, size: 36),
+                  SizedBox(width: tokens.spacingSm),
+                ],
+                Flexible(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (author != null)
+                        Text(
+                          author,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: tokens.foreground,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 12,
+                          ),
+                        ),
+                      Text(
+                        text == null
+                            ? unavailableText
+                            : ChatMarkdown.oneLine(text),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: tokens.mutedForeground,
+                          fontStyle: text == null ? FontStyle.italic : null,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],

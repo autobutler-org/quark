@@ -6655,7 +6655,33 @@ final List<GalleryEntry> registry = [
       messageId: 'gallery',
       title: 'Emoji',
       onPick: (emoji) => log('ChatEmojiPicker.onPick($emoji)'),
+      onPickSticker: (sticker) =>
+          log('ChatEmojiPicker.onPickSticker(${sticker.id})'),
       onClose: () => log('ChatEmojiPicker.onClose'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'ChatStickerImage',
+    group: 'Chat',
+    build: (context, log) => Wrap(
+      spacing: 16,
+      runSpacing: 16,
+      children: [
+        for (final id in ['waving-cat', 'thumbs-up-dog', 'birthday-cake'])
+          ChatStickerImage(sticker: ChatStickers.find('quark', id)!),
+        // A sticker a newer app sent that this one lacks.
+        const ChatStickerImage(
+          sticker: ChatStickerItem(
+            pack: 'quark',
+            id: 'dancing-llama',
+            name: 'dancing llama',
+          ),
+        ),
+        ChatStickerImage(
+          sticker: ChatStickers.find('quark', 'good-night')!,
+          size: 36,
+        ),
+      ],
     ),
   ),
   GalleryEntry(
