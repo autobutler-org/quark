@@ -241,23 +241,25 @@ class CalendarEvent {
     forMe: forMe,
   );
 
-  /// The event as the editor opens it.
-  CalendarEventDraft toDraft() => CalendarEventDraft(
-    title: title,
-    start: localStart,
-    end: localEnd,
-    allDay: allDay,
-    repeat: repeat,
-    repeatUntil: localRepeatUntil,
-    reminderMinutes: reminderMinutes,
-    colorIndex: autoColor ? null : colorIndex,
-    location: location,
-    notes: notes,
-    // Saved back, an event that named nobody names its creator: the same
-    // thing, said out loud.
-    people: whose,
-    household: household,
-  );
+  /// The event as the editor opens it, or at [occurrence]'s local dates and
+  /// times when editing a specific occurrence of a repeating event (#4818).
+  CalendarEventDraft toDraft({CalendarEventItem? occurrence}) =>
+      CalendarEventDraft(
+        title: title,
+        start: occurrence?.start ?? localStart,
+        end: occurrence?.end ?? localEnd,
+        allDay: allDay,
+        repeat: repeat,
+        repeatUntil: localRepeatUntil,
+        reminderMinutes: reminderMinutes,
+        colorIndex: autoColor ? null : colorIndex,
+        location: location,
+        notes: notes,
+        // Saved back, an event that named nobody names its creator: the same
+        // thing, said out loud.
+        people: whose,
+        household: household,
+      );
 
   /// Reads the wire name of a repeat preset; an unknown one is none.
   static CalendarRepeat repeatFromWire(String? name) => CalendarRepeat.values

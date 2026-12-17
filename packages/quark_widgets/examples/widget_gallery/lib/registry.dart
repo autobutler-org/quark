@@ -9543,15 +9543,17 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
-    name: 'CalendarMoveSeriesDialog',
+    name: 'CalendarSeriesScopeDialog',
     group: 'Calendar',
-    build: (context, log) => CalendarMoveSeriesDialog(
+    build: (context, log) => CalendarSeriesScopeDialog(
       title: 'Soccer practice',
-      onThisEvent: () => log('CalendarMoveSeriesDialog.onThisEvent'),
+      action: CalendarSeriesAction.edit,
+      initialFocus: CalendarSeriesScope.one,
+      onThisEvent: () => log('CalendarSeriesScopeDialog.onThisEvent'),
       onThisAndFollowing: () =>
-          log('CalendarMoveSeriesDialog.onThisAndFollowing'),
-      onAllEvents: () => log('CalendarMoveSeriesDialog.onAllEvents'),
-      onCancel: () => log('CalendarMoveSeriesDialog.onCancel'),
+          log('CalendarSeriesScopeDialog.onThisAndFollowing'),
+      onAllEvents: () => log('CalendarSeriesScopeDialog.onAllEvents'),
+      onCancel: () => log('CalendarSeriesScopeDialog.onCancel'),
     ),
   ),
   GalleryEntry(

@@ -3,7 +3,8 @@ import 'package:quark/controllers/calendar_editor_controller.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The open event form: its checks, its saves and deletes, and their errors.
+/// The open event form: its checks, its scope decisions for repeating events
+/// (#4818), its saves and deletes, and their errors.
 void main() {
   final draft = CalendarEventDraft.at(DateTime(2026, 9, 17, 16));
 
@@ -11,23 +12,23 @@ void main() {
     int? eventId,
     CalendarEventDraft? start,
     Object? failWith,
-    List<(CalendarEventDraft, int?)>? saved,
-    List<int>? deleted,
+    List<(CalendarEventDraft, int?, CalendarSeriesScope?)>? saved,
+    List<(int, CalendarSeriesScope?)>? deleted,
   }) => CalendarEditorController(
     draft: start ?? draft,
     eventId: eventId,
-    save: (d, {id}) async {
+    save: (d, {id, scope}) async {
       if (failWith != null) throw failWith;
-      saved?.add((d, id));
+      saved?.add((d, id, scope));
     },
-    delete: (id) async {
+    delete: (id, {scope}) async {
       if (failWith != null) throw failWith;
-      deleted?.add(id);
+      deleted?.add((id, scope));
     },
   );
 
   test('Save waits for a title and an end after the start', () async {
-    final saved = <(CalendarEventDraft, int?)>[];
+    final saved = <(CalendarEventDraft, int?, CalendarSeriesScope?)>[];
     final e = editor(saved: saved);
     expect(e.canSave, isFalse);
     expect(await e.submit(), isFalse);
@@ -65,7 +66,7 @@ void main() {
   });
 
   test('saves a new event, then an edit over its id', () async {
-    final saved = <(CalendarEventDraft, int?)>[];
+    final saved = <(CalendarEventDraft, int?, CalendarSeriesScope?)>[];
     final created = editor(saved: saved)
       ..update(draft.copyWith(title: 'Piano'));
     expect(await created.submit(), isTrue);
@@ -89,10 +90,10 @@ void main() {
   });
 
   test('deletes only a saved event', () async {
-    final deleted = <int>[];
+    final deleted = <(int, CalendarSeriesScope?)>[];
     expect(await editor(deleted: deleted).remove(), isFalse);
     expect(await editor(eventId: 7, deleted: deleted).remove(), isTrue);
-    expect(deleted, [7]);
+    expect(deleted, [(7, null)]);
     final failing = editor(eventId: 7, failWith: Exception('delete failed'));
     expect(await failing.remove(), isFalse);
     expect(failing.saveError, "Couldn't delete the event.");
@@ -103,5 +104,94 @@ void main() {
     expect(editor(eventId: 7, start: weekly).editsSeries, isTrue);
     expect(editor(start: weekly).editsSeries, isFalse);
     expect(editor(eventId: 7).editsSeries, isFalse);
+  });
+
+  group('repeating event scope decisions (#4818)', () {
+    final weekly = draft.copyWith(
+      title: 'Soccer practice',
+      repeat: CalendarRepeat.weekly,
+    );
+
+    test(
+      'asks no scope when nothing changed and closes without saving',
+      () async {
+        final saved = <(CalendarEventDraft, int?, CalendarSeriesScope?)>[];
+        final e = editor(eventId: 7, start: weekly, saved: saved);
+        expect(e.hasChanges, isFalse);
+        expect(e.needsSaveScope, isFalse);
+        expect(await e.submit(), isTrue);
+        expect(saved, isEmpty);
+
+        // Whitespace-only title change counts as unchanged.
+        e.update(weekly.copyWith(title: '  Soccer practice  '));
+        expect(e.hasChanges, isFalse);
+        expect(e.needsSaveScope, isFalse);
+      },
+    );
+
+    test('focuses "This event" when only date or times changed', () {
+      final e = editor(eventId: 7, start: weekly);
+      e.update(weekly.withStartTime(17, 0));
+      expect(e.needsSaveScope, isTrue);
+      expect(e.offersThisEventOnSave, isTrue);
+      expect(e.defaultSaveScope, CalendarSeriesScope.one);
+
+      e.update(weekly.withEndTime(18, 0));
+      expect(e.defaultSaveScope, CalendarSeriesScope.one);
+
+      e.update(weekly.withStartDate(DateTime(2026, 9, 18)));
+      expect(e.defaultSaveScope, CalendarSeriesScope.one);
+    });
+
+    test('focuses "This and following" when other fields changed', () {
+      final e = editor(eventId: 7, start: weekly);
+      e.update(weekly.copyWith(title: 'Indoor practice'));
+      expect(e.needsSaveScope, isTrue);
+      expect(e.offersThisEventOnSave, isTrue);
+      expect(e.defaultSaveScope, CalendarSeriesScope.following);
+
+      // Even when combined with a time change.
+      e.update(weekly.withStartTime(17, 0).copyWith(location: 'Community gym'));
+      expect(e.offersThisEventOnSave, isTrue);
+      expect(e.defaultSaveScope, CalendarSeriesScope.following);
+    });
+
+    test('omits "This event" when the repeat rule itself changed', () {
+      final e = editor(eventId: 7, start: weekly);
+
+      // Preset changed to daily.
+      e.update(weekly.copyWith(repeat: CalendarRepeat.daily));
+      expect(e.needsSaveScope, isTrue);
+      expect(e.repeatRuleChanged, isTrue);
+      expect(e.offersThisEventOnSave, isFalse);
+      expect(e.defaultSaveScope, CalendarSeriesScope.following);
+
+      // Preset turned off.
+      e.update(weekly.copyWith(repeat: CalendarRepeat.none));
+      expect(e.offersThisEventOnSave, isFalse);
+
+      // Repeat end date added.
+      e.update(weekly.copyWith(repeatUntil: DateTime(2026, 12, 31)));
+      expect(e.repeatRuleChanged, isTrue);
+      expect(e.offersThisEventOnSave, isFalse);
+      expect(e.defaultSaveScope, CalendarSeriesScope.following);
+    });
+
+    test('forwards scope to save and delete', () async {
+      final saved = <(CalendarEventDraft, int?, CalendarSeriesScope?)>[];
+      final deleted = <(int, CalendarSeriesScope?)>[];
+      final e = editor(
+        eventId: 7,
+        start: weekly,
+        saved: saved,
+        deleted: deleted,
+      )..update(weekly.copyWith(title: 'Updated practice'));
+
+      expect(await e.submit(scope: CalendarSeriesScope.one), isTrue);
+      expect(saved.single.$3, CalendarSeriesScope.one);
+
+      expect(await e.remove(scope: CalendarSeriesScope.following), isTrue);
+      expect(deleted.single, (7, CalendarSeriesScope.following));
+    });
   });
 }

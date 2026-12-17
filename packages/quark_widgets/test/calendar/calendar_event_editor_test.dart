@@ -26,7 +26,6 @@ class _Harness {
     CalendarEventDraft? draft,
     bool isNew = false,
     bool withDelete = true,
-    bool editsSeries = false,
     bool isSaving = false,
     bool canSave = true,
     String? timeError,
@@ -37,7 +36,6 @@ class _Harness {
     draft: draft ?? _draft,
     people: people,
     isNew: isNew,
-    editsSeries: editsSeries,
     isSaving: isSaving,
     timeError: timeError,
     repeatError: repeatError,
@@ -333,18 +331,15 @@ void main() {
     expect(h.changed?.reminderMinutes, 180);
   });
 
-  testWidgets('says a repeating edit reaches every repeat', (tester) async {
+  testWidgets('describes a repeating series without the old all-repeats note', (
+    tester,
+  ) async {
     await pumpAt(
       tester,
-      _Harness().editor(
-        draft: _draft.copyWith(repeat: CalendarRepeat.weekly),
-        editsSeries: true,
-      ),
+      _Harness().editor(draft: _draft.copyWith(repeat: CalendarRepeat.weekly)),
     );
-    expect(
-      find.text('Every week on Thursday. Changes apply to every repeat.'),
-      findsOneWidget,
-    );
+    expect(find.text('Every week on Thursday.'), findsOneWidget);
+    expect(find.textContaining('Changes apply to every repeat'), findsNothing);
   });
 
   testWidgets('shows the errors the caller composed', (tester) async {

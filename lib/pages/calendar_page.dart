@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/calendar_controller.dart';
-import 'package:quark/models/calendar_move.dart';
 import 'package:quark/models/calendar_view.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/events_service.dart';
@@ -185,7 +184,7 @@ class _CalendarPageState extends State<CalendarPage>
         await showCalendarEventEditor(
           context,
           calendar: _calendar,
-          draft: event.toDraft(),
+          draft: event.toDraft(occurrence: item),
           eventId: event.id,
           occurrence: item,
         );
@@ -209,14 +208,15 @@ class _CalendarPageState extends State<CalendarPage>
     // A followed calendar's events are not the household's to move.
     if (item.readOnly) return;
     if (item.repeat != CalendarRepeat.none) {
-      final scope = await showDialog<CalendarMoveScope>(
+      final scope = await showDialog<CalendarSeriesScope>(
         context: context,
-        builder: (ctx) => CalendarMoveSeriesDialog(
+        builder: (ctx) => CalendarSeriesScopeDialog(
           title: item.title,
-          onThisEvent: () => Navigator.of(ctx).pop(CalendarMoveScope.one),
+          action: CalendarSeriesAction.move,
+          onThisEvent: () => Navigator.of(ctx).pop(CalendarSeriesScope.one),
           onThisAndFollowing: () =>
-              Navigator.of(ctx).pop(CalendarMoveScope.following),
-          onAllEvents: () => Navigator.of(ctx).pop(CalendarMoveScope.all),
+              Navigator.of(ctx).pop(CalendarSeriesScope.following),
+          onAllEvents: () => Navigator.of(ctx).pop(CalendarSeriesScope.all),
           onCancel: () => Navigator.of(ctx).pop(),
         ),
       );

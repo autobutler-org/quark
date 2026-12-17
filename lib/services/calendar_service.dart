@@ -136,6 +136,103 @@ class CalendarService with AuthenticatedService {
     }
   }
 
+  /// Formats [occurrenceStart] for the `occurrenceStart` query parameter:
+  /// midnight UTC for an all-day series, UTC to the second for a timed one.
+  static String _occurrenceStartWire(
+    DateTime occurrenceStart, {
+    required bool allDay,
+  }) {
+    if (allDay) {
+      return DateTime.utc(
+        occurrenceStart.year,
+        occurrenceStart.month,
+        occurrenceStart.day,
+      ).toIso8601String();
+    }
+    final utc = occurrenceStart.toUtc();
+    return DateTime.utc(
+      utc.year,
+      utc.month,
+      utc.day,
+      utc.hour,
+      utc.minute,
+      utc.second,
+    ).toIso8601String();
+  }
+
+  /// Updates event [id] with recurrence [scope] at [occurrenceStart] (#4816).
+  ///
+  /// [occurrenceAllDay] is whether the stored series is all-day, which decides
+  /// how [occurrenceStart] is encoded even when [draft] switches all-day on or
+  /// off.
+  ///
+  /// api: PUT /api/v0/calendar/events/{id}/occurrence
+  static Future<CalendarOccurrenceChange> updateEventOccurrence({
+    required int id,
+    required CalendarSeriesScope scope,
+    required DateTime occurrenceStart,
+    required CalendarEventDraft draft,
+    bool occurrenceAllDay = false,
+    List<DateTime> excludedStarts = const [],
+  }) async {
+    final uri = _apiUri('/calendar/events/$id/occurrence').replace(
+      queryParameters: {
+        'scope': scope.name,
+        'occurrenceStart': _occurrenceStartWire(
+          occurrenceStart,
+          allDay: occurrenceAllDay,
+        ),
+      },
+    );
+    final body = json.encode(
+      CalendarEvent.requestBody(
+        draft,
+        timeZone: await localTimeZoneName(),
+        excludedStarts: excludedStarts,
+      ),
+    );
+    final response = await instance.authenticatedPut(
+      uri,
+      headers: const {'Content-Type': 'application/json'},
+      body: body,
+    );
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'save calendar event');
+    }
+    return CalendarOccurrenceChange.fromJson(
+      json.decode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  /// Deletes event [id] with recurrence [scope] at [occurrenceStart] (#4816).
+  ///
+  /// [occurrenceAllDay] is whether the stored series is all-day.
+  ///
+  /// api: DELETE /api/v0/calendar/events/{id}/occurrence
+  static Future<CalendarOccurrenceChange> deleteEventOccurrence({
+    required int id,
+    required CalendarSeriesScope scope,
+    required DateTime occurrenceStart,
+    bool occurrenceAllDay = false,
+  }) async {
+    final uri = _apiUri('/calendar/events/$id/occurrence').replace(
+      queryParameters: {
+        'scope': scope.name,
+        'occurrenceStart': _occurrenceStartWire(
+          occurrenceStart,
+          allDay: occurrenceAllDay,
+        ),
+      },
+    );
+    final response = await instance.authenticatedDelete(uri);
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'delete calendar event');
+    }
+    return CalendarOccurrenceChange.fromJson(
+      json.decode(response.body) as Map<String, dynamic>,
+    );
+  }
+
   /// The state of the link Apple Calendar, Google Calendar or Thunderbird
   /// subscribes to (#4872). It never carries the link itself.
   ///

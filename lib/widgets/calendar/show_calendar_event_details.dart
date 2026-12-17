@@ -61,6 +61,7 @@ Future<CalendarEventDetailsAction?> showCalendarEventDetails(
     occurrence: occurrence,
     today: calendar.today,
     delete: calendar.delete,
+    deleteOccurrence: calendar.deleteOccurrence,
     people: calendar.household,
     showPeople: calendar.hasHousehold,
     photos: photos,
