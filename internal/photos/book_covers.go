@@ -27,10 +27,11 @@ func IsPDF(name string) bool {
 	return storageutil.DetermineFileTypeFromPath(name) == storageutil.FileTypePDF
 }
 
-// IsBook reports whether a file is a book whose thumbnail is its cover: a PDF
-// or an EPUB.
+// IsBook reports whether a file is a book whose thumbnail is its cover: a PDF,
+// an EPUB, or a CBZ comic.
 func IsBook(name string) bool {
-	return IsPDF(name) || storageutil.DetermineFileTypeFromPath(name) == storageutil.FileTypeEpub
+	ft := storageutil.DetermineFileTypeFromPath(name)
+	return ft == storageutil.FileTypePDF || ft == storageutil.FileTypeEpub || ft == storageutil.FileTypeCBZ
 }
 
 // PrepareBookCoverParams names a book's cover thumbnail.

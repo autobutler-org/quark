@@ -109,8 +109,8 @@ func findBooks(ctx context.Context, params FindBooksParams) (FindBooksResult, er
 	return result, nil
 }
 
-// isBook reports whether name is a PDF or an EPUB.
+// isBook reports whether name is a PDF, an EPUB, or a CBZ comic.
 func isBook(name string) bool {
 	fileType := storageutil.DetermineFileTypeFromPath(name)
-	return fileType == storageutil.FileTypePDF || fileType == storageutil.FileTypeEpub
+	return fileType == storageutil.FileTypePDF || fileType == storageutil.FileTypeEpub || fileType == storageutil.FileTypeCBZ
 }

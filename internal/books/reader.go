@@ -1,6 +1,6 @@
 package books
 
-// cspell:ignore epubutil reflowable
+// cspell:ignore cbzutil epubutil reflowable
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/autobutler-org/quark/pkg/util/cbzutil"
 	"github.com/autobutler-org/quark/pkg/util/epubutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
@@ -106,24 +107,9 @@ type OpenEPUBResult struct {
 // [ErrNoDevice], a path with no file [ErrNoBook], and a file that is not a
 // readable EPUB a [*Refusal]. On success the caller closes the result.
 func OpenEPUB(params OpenEPUBParams) (OpenEPUBResult, error) {
-	fsys, err := vfs.FilesFS(params.Registry, params.Serial)
-	if errors.Is(err, vfs.ErrNotFound) {
-		return OpenEPUBResult{}, ErrNoDevice
-	}
+	f, size, err := openBookFile(params.Ctx, params.Registry, params.Serial, params.Path)
 	if err != nil {
 		return OpenEPUBResult{}, err
-	}
-	f, err := fsys.Open(params.Ctx, params.Path)
-	if errors.Is(err, vfs.ErrNotFound) || errors.Is(err, vfs.ErrIsDirectory) || errors.Is(err, vfs.ErrPermissionDenied) {
-		return OpenEPUBResult{}, ErrNoBook
-	}
-	if err != nil {
-		return OpenEPUBResult{}, fmt.Errorf("opening %s: %w", params.Path, err)
-	}
-	size, err := f.Seek(0, io.SeekEnd)
-	if err != nil {
-		_ = f.Close()
-		return OpenEPUBResult{}, fmt.Errorf("sizing %s: %w", params.Path, err)
 	}
 	book, err := epubutil.Open(f, size)
 	if err != nil {
@@ -134,6 +120,68 @@ func OpenEPUB(params OpenEPUBParams) (OpenEPUBResult, error) {
 		return OpenEPUBResult{}, fmt.Errorf("reading %s: %w", params.Path, err)
 	}
 	return OpenEPUBResult{Book: book, Source: f, Size: size, Close: f.Close}, nil
+}
+
+// OpenComicParams names one CBZ comic on one drive.
+type OpenComicParams struct {
+	Ctx      context.Context
+	Registry vfs.Registry
+	// Serial is the drive, empty for the internal one.
+	Serial string
+	// Path is the comic's files-relative path.
+	Path string
+}
+
+// OpenComicResult is an opened CBZ comic, read in place.
+type OpenComicResult struct {
+	Comic *cbzutil.Comic
+	// Source and Size are the file the comic was read from, for
+	// [cbzutil.OpenPage].
+	Source io.ReaderAt
+	Size   int64
+	// Close closes the file.
+	Close func() error
+}
+
+// OpenComic opens the CBZ at Path on the drive Serial and reads its directory
+// and optional ComicInfo.xml in place without buffering the archive.
+func OpenComic(params OpenComicParams) (OpenComicResult, error) {
+	f, size, err := openBookFile(params.Ctx, params.Registry, params.Serial, params.Path)
+	if err != nil {
+		return OpenComicResult{}, err
+	}
+	comic, err := cbzutil.Open(f, size)
+	if err != nil {
+		_ = f.Close()
+		if refusal := refusalFor(err); refusal != nil {
+			return OpenComicResult{}, refusal
+		}
+		return OpenComicResult{}, fmt.Errorf("reading %s: %w", params.Path, err)
+	}
+	return OpenComicResult{Comic: comic, Source: f, Size: size, Close: f.Close}, nil
+}
+
+func openBookFile(ctx context.Context, registry vfs.Registry, serial, relPath string) (vfs.File, int64, error) {
+	fsys, err := vfs.FilesFS(registry, serial)
+	if errors.Is(err, vfs.ErrNotFound) {
+		return nil, 0, ErrNoDevice
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	f, err := fsys.Open(ctx, relPath)
+	if errors.Is(err, vfs.ErrNotFound) || errors.Is(err, vfs.ErrIsDirectory) || errors.Is(err, vfs.ErrPermissionDenied) {
+		return nil, 0, ErrNoBook
+	}
+	if err != nil {
+		return nil, 0, fmt.Errorf("opening %s: %w", relPath, err)
+	}
+	size, err := f.Seek(0, io.SeekEnd)
+	if err != nil {
+		_ = f.Close()
+		return nil, 0, fmt.Errorf("sizing %s: %w", relPath, err)
+	}
+	return f, size, nil
 }
 
 // ManifestJSON is what GET /books/manifest answers: what an EPUB says about
@@ -243,4 +291,67 @@ func contentsJSON(entries []epubutil.ContentsEntry) []ContentsJSON {
 		out = append(out, entry)
 	}
 	return out
+}
+
+// ComicManifestJSON is what GET /books/comic answers: a CBZ comic's
+// ComicInfo.xml metadata, natural-ordered image pages, and reading direction.
+type ComicManifestJSON struct {
+	Metadata ComicMetadataJSON `json:"metadata"`
+	Pages    []ComicPageJSON   `json:"pages"`
+	// RightToLeft is true when ComicInfo.xml declares Manga reading order.
+	RightToLeft bool `json:"rightToLeft"`
+	// MaxPageBytes is the server's per-page byte limit for GET /books/comic/page.
+	MaxPageBytes int64 `json:"maxPageBytes"`
+}
+
+// ComicMetadataJSON is a CBZ comic's ComicInfo.xml metadata.
+type ComicMetadataJSON struct {
+	Title       string   `json:"title"`
+	Authors     []string `json:"authors"`
+	Series      string   `json:"series,omitempty"`
+	SeriesIndex float64  `json:"seriesIndex,omitempty"`
+	Language    string   `json:"language,omitempty"`
+	Publisher   string   `json:"publisher,omitempty"`
+	Published   string   `json:"published,omitempty"`
+	Description string   `json:"description,omitempty"`
+}
+
+// ComicPageJSON is one image page in natural order.
+type ComicPageJSON struct {
+	Index     int    `json:"index"`
+	Name      string `json:"name"`
+	MediaType string `json:"mediaType"`
+	// Size is the uncompressed size the zip directory declares.
+	Size int64 `json:"size"`
+}
+
+// ComicManifest maps what [cbzutil.Open] read into the comic manifest JSON.
+func ComicManifest(comic *cbzutil.Comic) ComicManifestJSON {
+	m := comic.Metadata
+	authors := make([]string, len(m.Authors))
+	copy(authors, m.Authors)
+	pages := make([]ComicPageJSON, 0, len(comic.Pages))
+	for _, p := range comic.Pages {
+		pages = append(pages, ComicPageJSON{
+			Index:     p.Index,
+			Name:      p.Name,
+			MediaType: p.MediaType,
+			Size:      p.Size,
+		})
+	}
+	return ComicManifestJSON{
+		Metadata: ComicMetadataJSON{
+			Title:       m.Title,
+			Authors:     authors,
+			Series:      m.Series,
+			SeriesIndex: m.SeriesIndex,
+			Language:    m.Language,
+			Publisher:   m.Publisher,
+			Published:   m.Published,
+			Description: m.Description,
+		},
+		Pages:        pages,
+		RightToLeft:  comic.RightToLeft,
+		MaxPageBytes: cbzutil.MaxPageBytes,
+	}
 }

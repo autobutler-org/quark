@@ -551,7 +551,7 @@ func TestDetermineFileTypeFromPath(t *testing.T) {
 		{"archive.zip", FileTypeArchive},
 		{"backup.tar.zst", FileTypeArchive},
 		{"logs.txz", FileTypeArchive},
-		{"comic.cbz", FileTypeArchive},
+		{"comic.cbz", FileTypeCBZ},
 		{"comic.cb7", FileTypeArchive},
 		{"app.apk", FileTypeArchive},
 		{"lib.jar", FileTypeArchive},

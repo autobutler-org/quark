@@ -1,6 +1,6 @@
 package books
 
-// cspell:ignore epubutil
+// cspell:ignore cbzutil epubutil
 
 import (
 	"context"
@@ -14,6 +14,7 @@ import (
 
 	"github.com/autobutler-org/quark/internal/apiutil"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/cbzutil"
 	"github.com/autobutler-org/quark/pkg/util/docreadutil"
 	"github.com/autobutler-org/quark/pkg/util/epubutil"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
@@ -172,56 +173,124 @@ func (r *router) getPart(c *gin.Context) *serverutil.Response {
 	return nil
 }
 
-// openBook checks that the caller may read the EPUB the request's path and
-// serial name, takes a Decode slot while the book's package document is
-// read, and opens it. A response is returned when the request is refused.
-// The Decode slot is held until closeBook.
-func (r *router) openBook(c *gin.Context) (openedBook, *serverutil.Response) {
-	relPath, serial := c.Query("path"), c.Query("serial")
+func (r *router) getComic(c *gin.Context) *serverutil.Response {
+	opened, resp := r.openComic(c)
+	if resp != nil {
+		return resp
+	}
+	defer r.closeComic(c, opened)
+	return serverutil.Ok().WithData(ComicManifest(opened.Comic))
+}
+
+func (r *router) getComicPage(c *gin.Context) *serverutil.Response {
+	index, err := strconv.Atoi(c.Query("index"))
+	if err != nil || index < 0 {
+		return serverutil.BadRequest(errors.New("index must be a page's place in the comic, from 0"))
+	}
+	opened, resp := r.openComic(c)
+	if resp != nil {
+		return resp
+	}
+	defer r.closeComic(c, opened)
+	page, err := cbzutil.OpenPage(cbzutil.PageParams{
+		Source: opened.Source,
+		Size:   opened.Size,
+		Comic:  opened.Comic,
+		Index:  index,
+	})
+	if errors.Is(err, cbzutil.ErrNoPage) {
+		return serverutil.NotFound(errors.New("the comic has no such page"))
+	}
+	if refusal := refusalFor(err); refusal != nil {
+		return refusalResponse(refusal)
+	}
+	if err != nil {
+		slog.Error("books: opening a comic page failed", "path", c.Query("path"), "index", index, "err", err)
+		return serverutil.InternalServerError(err)
+	}
+	defer func() { _ = page.Reader.Close() }()
+	// The decoding is done; sending the page holds no Decode slot.
+	opened.release()
+	c.DataFromReader(http.StatusOK, -1, page.Page.MediaType, page.Reader, partSecurityHeaders)
+	return nil
+}
+
+// authorizeReaderAccess validates path, file type, app grants, and path read
+// access, then acquires a Decode slot before opening a book or comic.
+func (r *router) authorizeReaderAccess(c *gin.Context, expected storageutil.FileType, wrongTypeErr string) (relPath, serial string, release func(), refusal *serverutil.Response) {
+	relPath, serial = c.Query("path"), c.Query("serial")
 	if relPath == "" {
-		return openedBook{}, serverutil.BadRequest(errors.New("path query parameter is required"))
+		return "", "", nil, serverutil.BadRequest(errors.New("path query parameter is required"))
 	}
 	fileType := storageutil.DetermineFileTypeFromPath(relPath)
-	if fileType != storageutil.FileTypeEpub {
-		return openedBook{}, serverutil.BadRequest(errors.New("only an EPUB can be opened in the reader"))
+	if fileType != expected {
+		return "", "", nil, serverutil.BadRequest(errors.New(wrongTypeErr))
 	}
 	// An account granted Books but not Files reaches the books Books
 	// opens, and nothing else (#4121).
 	apps, unrestricted, resp := apiutil.CallerApps(c, r.deps.Database)
 	if resp != nil {
-		return openedBook{}, resp
+		return "", "", nil, resp
 	}
 	if !unrestricted && !slices.ContainsFunc(apiutil.FileTypeReadApps(fileType), func(app string) bool {
 		return slices.Contains(apps, app)
 	}) {
-		return openedBook{}, serverutil.NotFound(ErrNoBook)
+		return "", "", nil, serverutil.NotFound(ErrNoBook)
 	}
 	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {
-		return openedBook{}, resp
+		return "", "", nil, resp
 	}
 	if resp := apiutil.CheckAccess(access, serial, relPath, accessutil.Read, ErrNoBook); resp != nil {
-		return openedBook{}, resp
+		return "", "", nil, resp
 	}
-
 	release, busy := r.acquireDecode(c)
 	if busy != nil {
-		return openedBook{}, busy
+		return "", "", nil, busy
+	}
+	return relPath, serial, release, nil
+}
+
+func openErrorResponse(relPath string, err error) *serverutil.Response {
+	var refusal *Refusal
+	switch {
+	case errors.Is(err, ErrNoDevice), errors.Is(err, ErrNoBook):
+		return serverutil.NotFound(err)
+	case errors.As(err, &refusal):
+		return refusalResponse(refusal)
+	}
+	slog.Error("books: opening a book failed", "path", relPath, "err", err)
+	return serverutil.InternalServerError(err)
+}
+
+// openBook checks that the caller may read the EPUB the request's path and
+// serial name, takes a Decode slot while the book's package document is
+// read, and opens it. A response is returned when the request is refused.
+// The Decode slot is held until closeBook.
+func (r *router) openBook(c *gin.Context) (openedBook, *serverutil.Response) {
+	relPath, serial, release, resp := r.authorizeReaderAccess(c, storageutil.FileTypeEpub, "only an EPUB can be opened in the reader")
+	if resp != nil {
+		return openedBook{}, resp
 	}
 	opened, err := OpenEPUB(OpenEPUBParams{Ctx: c.Request.Context(), Registry: r.deps.VFSRegistry, Serial: serial, Path: relPath})
 	if err == nil {
 		return openedBook{OpenEPUBResult: opened, release: sync.OnceFunc(release)}, nil
 	}
 	release()
-	var refusal *Refusal
-	switch {
-	case errors.Is(err, ErrNoDevice), errors.Is(err, ErrNoBook):
-		return openedBook{}, serverutil.NotFound(err)
-	case errors.As(err, &refusal):
-		return openedBook{}, refusalResponse(refusal)
+	return openedBook{}, openErrorResponse(relPath, err)
+}
+
+func (r *router) openComic(c *gin.Context) (openedComic, *serverutil.Response) {
+	relPath, serial, release, resp := r.authorizeReaderAccess(c, storageutil.FileTypeCBZ, "only a CBZ can be opened in the comic reader")
+	if resp != nil {
+		return openedComic{}, resp
 	}
-	slog.Error("books: opening a book failed", "path", relPath, "err", err)
-	return openedBook{}, serverutil.InternalServerError(err)
+	opened, err := OpenComic(OpenComicParams{Ctx: c.Request.Context(), Registry: r.deps.VFSRegistry, Serial: serial, Path: relPath})
+	if err == nil {
+		return openedComic{OpenComicResult: opened, release: sync.OnceFunc(release)}, nil
+	}
+	release()
+	return openedComic{}, openErrorResponse(relPath, err)
 }
 
 // openedBook is a book a request opened and the Decode slot it holds.
@@ -235,6 +304,19 @@ func (r *router) closeBook(c *gin.Context, b openedBook) {
 	b.release()
 	if err := b.Close(); err != nil {
 		slog.Warn("books: closing a book failed", "path", c.Query("path"), "err", err)
+	}
+}
+
+// openedComic is a CBZ comic a request opened and the Decode slot it holds.
+type openedComic struct {
+	OpenComicResult
+	release func()
+}
+
+func (r *router) closeComic(c *gin.Context, cm openedComic) {
+	cm.release()
+	if err := cm.Close(); err != nil {
+		slog.Warn("books: closing a comic failed", "path", c.Query("path"), "err", err)
 	}
 }
 
