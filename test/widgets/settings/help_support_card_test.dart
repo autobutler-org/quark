@@ -4,7 +4,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/utils/app_log.dart';
+import 'package:quark/utils/app_log_config.dart';
 import 'package:quark/utils/app_log_sink.dart';
+import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/settings/help_support_card.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -28,12 +30,20 @@ void main() {
 
   late List<String> copied;
   late List<(String, String)> saved;
+  late List<(String, Rect)> shared;
   String? savedTo;
+  Object? shareError;
 
-  Future<void> pumpCard(WidgetTester tester, AppLogSink sink) async {
+  Future<void> pumpCard(
+    WidgetTester tester,
+    AppLogSink sink, {
+    bool? canShareLogs = true,
+  }) async {
     copied = [];
     saved = [];
+    shared = [];
     savedTo = '/saved/quark-app-logs.txt';
+    shareError = null;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform,
       (call) async {
@@ -48,9 +58,14 @@ void main() {
         home: Scaffold(
           body: HelpSupportCard(
             log: AppLog(sink: sink),
+            canShareLogs: canShareLogs,
             saveFile: (Uint8List bytes, String name) async {
               saved.add((utf8.decode(bytes), name));
               return savedTo;
+            },
+            shareLogs: (String text, Rect origin) async {
+              if (shareError != null) throw shareError!;
+              shared.add((text, origin));
             },
           ),
         ),
@@ -63,26 +78,74 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  // An entry an older build wrote before file names were scrubbed.
-  const written = 'ERROR Could not open /home/ada/Photos/beach.jpg\n';
-  const scrubbed = 'ERROR Could not open [path]\n';
+  // An entry an older build wrote before file names and keys were scrubbed.
+  const written =
+      'ERROR Could not open /home/ada/Photos/beach.jpg with api_key=secret123\n';
+  const scrubbed = 'ERROR Could not open [path] with api_key=[redacted]\n';
 
-  testWidgets('shows the preview first and saves nothing until asked', (
+  testWidgets(
+    'shows the preview first and sends or saves nothing until asked',
+    (tester) async {
+      await pumpCard(tester, _FakeSink(written));
+      await openLogs(tester);
+
+      expect(find.byType(AppLogPreviewDialog), findsOneWidget);
+      expect(find.textContaining(AppLogConfig.supportEmail), findsOneWidget);
+      expect(saved, isEmpty);
+      expect(copied, isEmpty);
+      expect(shared, isEmpty);
+
+      await tester.tap(find.byKey(const ValueKey('app_log_preview_close')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AppLogPreviewDialog), findsNothing);
+      expect(saved, isEmpty);
+      expect(copied, isEmpty);
+      expect(shared, isEmpty);
+    },
+  );
+
+  testWidgets('sends only the scrubbed log through the share menu', (
     tester,
   ) async {
     await pumpCard(tester, _FakeSink(written));
     await openLogs(tester);
 
-    expect(find.byType(AppLogPreviewDialog), findsOneWidget);
-    expect(saved, isEmpty);
-    expect(copied, isEmpty);
-
-    await tester.tap(find.byKey(const ValueKey('app_log_preview_close')));
+    await tester.tap(find.byKey(const ValueKey('app_log_preview_send')));
     await tester.pumpAndSettle();
 
-    expect(find.byType(AppLogPreviewDialog), findsNothing);
+    expect(shared, hasLength(1));
+    expect(shared.single.$1, scrubbed);
+    expect(shared.single.$2.isEmpty, isFalse);
     expect(saved, isEmpty);
-    expect(copied, isEmpty);
+  });
+
+  testWidgets('reports a send failure through Errors.message', (tester) async {
+    await pumpCard(tester, _FakeSink(written));
+    shareError = StateError('share failed');
+    await openLogs(tester);
+
+    await tester.tap(find.byKey(const ValueKey('app_log_preview_send')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(Errors.message(shareError, 'send the app logs')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('hides Send to support where file sharing is unavailable', (
+    tester,
+  ) async {
+    await pumpCard(tester, _FakeSink(written), canShareLogs: false);
+    await openLogs(tester);
+
+    expect(find.byKey(const ValueKey('app_log_preview_send')), findsNothing);
+    expect(find.byKey(const ValueKey('app_log_preview_save')), findsOneWidget);
+    expect(
+      find.textContaining('Use Save to a file or Copy below'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('saves the scrubbed log to a file', (tester) async {

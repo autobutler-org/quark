@@ -7636,6 +7636,8 @@ final List<GalleryEntry> registry = [
           '2026-12-15T09:00:02.000Z ERROR Uncaught error in quark\n'
           'ApiException(500): load photos\n'
           'GET https://quark.local/api/v0/photos/[path] failed\n',
+      supportAddress: 'support@autobutler.org',
+      onSend: (_) => log('AppLogPreviewDialog.onSend'),
       onSave: () => log('AppLogPreviewDialog.onSave'),
       onCopy: (text) async => log('AppLogPreviewDialog.onCopy'),
       onClose: () => log('AppLogPreviewDialog.onClose'),
