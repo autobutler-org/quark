@@ -4,22 +4,30 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 )
 
-// runNode runs script with node in a fixed time zone, so dates and wall-clock times do not depend on the machine,
+// runNode runs script with node in America/Los_Angeles, so dates and wall-clock times do not depend on the machine,
 // and decodes what it writes into got.
 func runNode(t *testing.T, script string, got any) {
+	t.Helper()
+	runNodeInZone(t, "America/Los_Angeles", script, got)
+}
+
+// runNodeInZone runs script with node in the given IANA time zone and decodes what it writes into got.
+func runNodeInZone(t *testing.T, tz, script string, got any) {
 	t.Helper()
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("node is not installed")
 	}
 	cmd := exec.Command(node, "-e", script)
-	cmd.Env = append(os.Environ(), "TZ=America/Los_Angeles")
+	cmd.Env = append(os.Environ(), "TZ="+tz)
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("node failed: %v\n%s", err, out)
@@ -155,5 +163,105 @@ func TestCalendarModeReplacesThePhotos(t *testing.T) {
 	}
 	if night := calendarScreen(t, 23); night.Class != "night agenda" || night.Agenda || !night.Clock {
 		t.Errorf("at night: class %q, agenda %v, clock %v; want dark with only the clock", night.Class, night.Agenda, night.Clock)
+	}
+}
+
+type sharedRecurrenceFixture struct {
+	Cases []sharedRecurrenceCase `json:"cases"`
+}
+
+type sharedRecurrenceCase struct {
+	Name           string              `json:"name"`
+	Suites         []string            `json:"suites"`
+	Event          sharedRecurrenceEvt `json:"event"`
+	Range          sharedRecurrenceRng `json:"range"`
+	ExpectedStarts []string            `json:"expectedStarts"`
+}
+
+type sharedRecurrenceEvt struct {
+	Start          string   `json:"start"`
+	End            string   `json:"end"`
+	AllDay         bool     `json:"allDay"`
+	Repeat         string   `json:"repeat"`
+	RepeatUntil    *string  `json:"repeatUntil"`
+	ExcludedStarts []string `json:"excludedStarts"`
+	TimeZone       string   `json:"timeZone"`
+}
+
+type sharedRecurrenceRng struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// TestAgendaSharedRecurrenceCases verifies agenda.js against the shared recurrence fixture read by Go and Dart.
+func TestAgendaSharedRecurrenceCases(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "calendar", "testdata", "recurrence_cases.json"))
+	if err != nil {
+		t.Fatalf("read recurrence fixture: %v", err)
+	}
+	var fixture sharedRecurrenceFixture
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatalf("parse recurrence fixture: %v", err)
+	}
+
+	seen := map[string]bool{}
+	byZone := map[string][]sharedRecurrenceCase{}
+	var zones []string
+	for _, tc := range fixture.Cases {
+		if tc.Name == "" || seen[tc.Name] {
+			t.Fatalf("duplicate or empty case name %q", tc.Name)
+		}
+		seen[tc.Name] = true
+		for _, suite := range tc.Suites {
+			if suite != "go" && suite != "dart" && suite != "frame" {
+				t.Fatalf("case %q names unknown suite %q", tc.Name, suite)
+			}
+		}
+		if !slices.Contains(tc.Suites, "frame") {
+			continue
+		}
+		tz := tc.Event.TimeZone
+		if tz == "" {
+			tz = "UTC"
+		}
+		if _, ok := byZone[tz]; !ok {
+			zones = append(zones, tz)
+		}
+		byZone[tz] = append(byZone[tz], tc)
+	}
+	if len(zones) == 0 {
+		t.Fatal("no shared recurrence cases ran for frame")
+	}
+
+	for _, tz := range zones {
+		cases := byZone[tz]
+		encoded, err := json.Marshal(cases)
+		if err != nil {
+			t.Fatalf("marshal cases for %s: %v", tz, err)
+		}
+		var got map[string][]string
+		script := `
+const agenda = require('./assets/agenda.js');
+const cases = ` + string(encoded) + `;
+const results = {};
+for (const c of cases) {
+  const ev = Object.assign({ id: 1, title: c.name }, c.event);
+  const out = agenda.occurrences([ev], new Date(c.range.from), new Date(c.range.to));
+  results[c.name] = out.map((o) => o.start.toISOString().replace(/\.000Z$/, 'Z'));
+}
+process.stdout.write(JSON.stringify(results));`
+		runNodeInZone(t, tz, script, &got)
+
+		for _, tc := range cases {
+			t.Run(tc.Name, func(t *testing.T) {
+				want := tc.ExpectedStarts
+				if want == nil {
+					want = []string{}
+				}
+				if !reflect.DeepEqual(got[tc.Name], want) {
+					t.Errorf("starts = %v, want %v", got[tc.Name], want)
+				}
+			})
+		}
 	}
 }

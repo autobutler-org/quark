@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/calendar_event.dart';
 import 'package:quark/utils/calendar_recurrence.dart';
@@ -226,4 +229,108 @@ void main() {
       DateTime(2026, 9, 15, 9),
     );
   });
+
+  group('shared recurrence cases', () {
+    final raw = File(
+      'internal/calendar/testdata/recurrence_cases.json',
+    ).readAsStringSync();
+    final fixture = json.decode(raw) as Map<String, dynamic>;
+    final cases = (fixture['cases'] as List<dynamic>)
+        .cast<Map<String, dynamic>>();
+    const validSuites = {'go', 'dart', 'frame'};
+    final seenNames = <String>{};
+    var dartCaseCount = 0;
+
+    for (final c in cases) {
+      final name = c['name'] as String;
+      final suites = (c['suites'] as List<dynamic>).cast<String>();
+
+      if (name.isEmpty || !seenNames.add(name)) {
+        fail('duplicate or empty case name "$name"');
+      }
+      for (final suite in suites) {
+        if (!validSuites.contains(suite)) {
+          fail('case "$name" names unknown suite "$suite"');
+        }
+      }
+      if (!suites.contains('dart')) continue;
+      dartCaseCount++;
+
+      test(name, () {
+        final rawEvent = c['event'] as Map<String, dynamic>;
+        final timeZone = rawEvent['timeZone'] as String? ?? '';
+        expect(
+          timeZone == '' || timeZone == 'UTC',
+          isTrue,
+          reason:
+              'Dart expands in the host process zone and cannot pin "$timeZone"',
+        );
+        final allDay = rawEvent['allDay'] as bool;
+        final rawUntil = rawEvent['repeatUntil'] as String?;
+        final rawExcluded =
+            (rawEvent['excludedStarts'] as List<dynamic>? ?? const [])
+                .cast<String>();
+        final event = CalendarEvent(
+          id: 1,
+          title: name,
+          start: allDay
+              ? DateTime.parse(rawEvent['start'] as String).toUtc()
+              : _wallLocal(rawEvent['start'] as String).toUtc(),
+          end: allDay
+              ? DateTime.parse(rawEvent['end'] as String).toUtc()
+              : _wallLocal(rawEvent['end'] as String).toUtc(),
+          allDay: allDay,
+          timeZone: timeZone,
+          repeat: CalendarEvent.repeatFromWire(rawEvent['repeat'] as String?),
+          repeatUntil: rawUntil == null
+              ? null
+              : DateTime.parse(rawUntil).toUtc(),
+          excludedStarts: [
+            for (final s in rawExcluded)
+              allDay ? DateTime.parse(s).toUtc() : _wallLocal(s).toUtc(),
+          ],
+        );
+        final range = c['range'] as Map<String, dynamic>;
+        final items = expandOccurrences(
+          [event],
+          _wallLocal(range['from'] as String),
+          _wallLocal(range['to'] as String),
+        );
+        final got = [for (final item in items) _formatWallUtc(item.start)];
+        final want = (c['expectedStarts'] as List<dynamic>).cast<String>();
+        expect(got, want);
+      });
+    }
+
+    test('fixture defines cases for dart', () {
+      expect(dartCaseCount, greaterThan(0));
+    });
+  });
+}
+
+/// Reads a UTC ISO-8601 wall-clock timestamp as the same date and time in the
+/// host process's local zone so zone-neutral fixture cases do not depend on TZ.
+DateTime _wallLocal(String iso) {
+  final utc = DateTime.parse(iso).toUtc();
+  return DateTime(
+    utc.year,
+    utc.month,
+    utc.day,
+    utc.hour,
+    utc.minute,
+    utc.second,
+  );
+}
+
+/// Formats a local wall-clock [DateTime] back to RFC 3339 UTC.
+String _formatWallUtc(DateTime local) {
+  final utc = DateTime.utc(
+    local.year,
+    local.month,
+    local.day,
+    local.hour,
+    local.minute,
+    local.second,
+  );
+  return utc.toIso8601String().replaceFirst('.000Z', 'Z');
 }
