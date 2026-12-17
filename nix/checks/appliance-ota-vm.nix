@@ -323,7 +323,8 @@ pkgs.testers.runNixOSTest {
       assert last_good["toplevel"] == v2_good, last_good
       assert last_good["version"] == "v2-good", last_good
       appliance.wait_until_succeeds(
-          "curl -skf https://127.0.0.1/api/v0/health | grep -q '\"healthy\":true'",
+          f"curl -skf -H 'Authorization: Bearer {admin_token}' "
+          "https://127.0.0.1/api/v0/health | grep -q '\"healthy\":true'",
           timeout=wait_timeout,
       )
       post_boot_status = api_json("GET", "/api/v0/updates/status")
@@ -354,7 +355,8 @@ pkgs.testers.runNixOSTest {
       appliance.succeed(f"test \"$(runuser -u quark -- cat /var/lib/quark/ota/failed-toplevel | tr -d '\\n')\" = '{v2_bad}'")
       appliance.succeed("test ! -e /var/lib/quark/ota/pending.json")
       appliance.wait_until_succeeds(
-          "curl -skf https://127.0.0.1/api/v0/health | grep -q '\"healthy\":true'",
+          f"curl -skf -H 'Authorization: Bearer {admin_token}' "
+          "https://127.0.0.1/api/v0/health | grep -q '\"healthy\":true'",
           timeout=wait_timeout,
       )
       rolled_back_status = api_json("GET", "/api/v0/updates/status")

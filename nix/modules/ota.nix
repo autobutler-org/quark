@@ -136,8 +136,10 @@ let
     deadline=$(( $(date +%s) + ${toString otaCfg.healthTimeoutSeconds} ))
     while true; do
       if systemctl is-active --quiet quark.service; then
-        health_json="$(curl -skf --max-time 5 "https://127.0.0.1:${toString cfg.httpsPort}/api/v0/health" || true)"
-        if printf '%s' "$health_json" | grep -q '"healthy":true'; then
+        # /api/v0/auth/status is auth-exempt and queries PostgreSQL, so it
+        # verifies both HTTPS serving and database health on configured devices.
+        status_json="$(curl -skf --max-time 5 "https://127.0.0.1:${toString cfg.httpsPort}/api/v0/auth/status" || true)"
+        if printf '%s' "$status_json" | grep -q '"setup":'; then
           healthy=1
           break
         fi
@@ -256,7 +258,7 @@ in
     healthTimeoutSeconds = lib.mkOption {
       type = lib.types.int;
       default = 120;
-      description = "Seconds after boot to wait for quark.service and /api/v0/health before rolling back.";
+      description = "Seconds after boot to wait for quark.service and /api/v0/auth/status before rolling back.";
     };
 
     rollbackAction = lib.mkOption {

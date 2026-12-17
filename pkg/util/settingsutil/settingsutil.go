@@ -97,11 +97,13 @@ type Settings struct {
 	// without a trailing dot. Empty when unset.
 	CustomDomain string `json:"customDomain,omitempty"`
 	// AutoUpdate is what an admin chose for automatic Quark updates (#3113).
+	// Stored under "automaticUpdates" rather than the retired boolean
+	// "autoUpdate" key (#2792) so legacy rows never collide or opt devices in.
 	// Nil means off with the default quiet hour.
-	AutoUpdate *AutoUpdateSettings `json:"autoUpdate,omitempty"`
+	AutoUpdate *AutoUpdateSettings `json:"automaticUpdates,omitempty"`
 	// AutoUpdateState holds the persisted outcome and backoff state of
 	// automatic update runs (#3113).
-	AutoUpdateState *AutoUpdateState `json:"autoUpdateState,omitempty"`
+	AutoUpdateState *AutoUpdateState `json:"automaticUpdatesState,omitempty"`
 }
 
 // DefaultAutoUpdateQuietHour is the default local hour (3:00 AM) when
@@ -172,7 +174,7 @@ func (s *Store) SetAutoUpdate(cfg AutoUpdateSettings) error {
 	if err := ValidateQuietHour(cfg.QuietHour); err != nil {
 		return err
 	}
-	return s.set("autoUpdate", cfg)
+	return s.set("automaticUpdates", cfg)
 }
 
 // GetAutoUpdateState returns the persisted automatic update run state, or the
@@ -188,7 +190,7 @@ func (s *Store) GetAutoUpdateState() AutoUpdateState {
 // SetAutoUpdateState persists the automatic update run state atomically in one
 // settings row.
 func (s *Store) SetAutoUpdateState(state AutoUpdateState) error {
-	return s.set("autoUpdateState", state)
+	return s.set("automaticUpdatesState", state)
 }
 
 // PhotoMapDefaults is what an admin decided about the photo map for the whole
