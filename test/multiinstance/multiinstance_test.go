@@ -271,7 +271,9 @@ func TestEventsCrossInstances(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	knownBroken(t, 2965, eventsCrossInstances(c, a, b, memberID, memberToken))
+	if err := eventsCrossInstances(c, a, b, memberID, memberToken); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func eventsCrossInstances(c *cluster, a, b string, memberID int64, memberToken string) error {

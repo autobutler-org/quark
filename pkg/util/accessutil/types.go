@@ -11,8 +11,9 @@ type cacheEntry struct {
 
 // cacheFlight is a load in progress that callers wait on together.
 type cacheFlight struct {
-	seq    uint64
-	done   chan struct{}
-	result CacheGetResult
-	err    error
+	seq        uint64
+	generation uint64
+	done       chan struct{}
+	result     CacheGetResult
+	err        error
 }

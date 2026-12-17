@@ -69,15 +69,7 @@ type BackupJob struct {
 	CurrentSource string `json:"currentSource,omitempty"`
 }
 
-type BackupProgressData struct {
-	JobID       string  `json:"jobId"`
-	Progress    float64 `json:"progress"`
-	FilesCopied int     `json:"filesCopied"`
-	TotalFiles  int     `json:"totalFiles"`
-	BytesCopied int64   `json:"bytesCopied"`
-	TotalBytes  int64   `json:"totalBytes"`
-	CurrentFile string  `json:"currentFile,omitempty"`
-}
+type BackupProgressData = eventbus.BackupProgressData
 
 // ManifestDrive describes one source drive included in a snapshot run.
 type ManifestDrive struct {

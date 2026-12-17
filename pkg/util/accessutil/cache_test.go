@@ -3,6 +3,7 @@ package accessutil_test
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"sync"
 	"testing"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/jobutil"
 )
 
 // get asks the cache for the fixture's account as of seq.
@@ -191,5 +193,143 @@ func TestCacheRefillCoversEventsAlreadyOnTheBus(t *testing.T) {
 	f.get(t, cache, bus, f.userID, bus.Seq())
 	if got := cache.Refills(); got != 1 {
 		t.Fatalf("Refills() = %d, want 1: the first load already saw every event", got)
+	}
+}
+
+// TestCacheInvalidateDropsCachedSnapshots verifies that Invalidate forces a
+// fresh database reload even when the caller asks for the same sequence number
+// (#2965).
+func TestCacheInvalidateDropsCachedSnapshots(t *testing.T) {
+	f := newFixture(t)
+	f.grant(t, f.userID, "", "shared", accessutil.Read)
+	bus := eventbus.New()
+	cache := accessutil.NewCache(accessutil.CacheParams{})
+	bus.Publish(eventbus.Event{Kind: eventbus.EventAccessChanged})
+	seq := bus.Seq()
+
+	if !f.get(t, cache, bus, f.userID, seq).Access.Check("", "shared", accessutil.Read).Readable {
+		t.Fatal("bob cannot read shared before revoke")
+	}
+	if _, err := f.database.Queries.DeleteUserPathAccess(context.Background(), db.DeleteUserPathAccessParams{
+		UserID: sql.NullInt64{Int64: f.userID, Valid: true}, RelPath: "shared",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	cache.Invalidate()
+	if f.get(t, cache, bus, f.userID, seq).Access.Check("", "shared", accessutil.Read).Readable {
+		t.Fatal("bob can still read shared after Cache.Invalidate()")
+	}
+	if got := cache.Refills(); got != 2 {
+		t.Fatalf("Refills() = %d, want 2 after Invalidate", got)
+	}
+}
+
+// TestFilterEventAfterRelayRoundTrip proves audit E3: private Audience,
+// Direct, and UserID fields survive the PostgreSQL NOTIFY wire envelope so
+// FilterEvent scopes relayed chat, job, vault, and feed events identically on
+// peer instances (#2965).
+func TestFilterEventAfterRelayRoundTrip(t *testing.T) {
+	f := newFixture(t)
+	otherID := createUser(t, f.database, "carol")
+	adminID := createUser(t, f.database, "admin-u")
+	f.grant(t, f.userID, "", "shared/clip.mkv", accessutil.Read)
+
+	bob := f.load(t, accessutil.Principal{UserID: f.userID})
+	carol := f.load(t, accessutil.Principal{UserID: otherID})
+	admin := f.load(t, accessutil.Principal{UserID: adminID, IsAdmin: true})
+
+	roundTrip := func(evt eventbus.Event) eventbus.Event {
+		t.Helper()
+		raw, err := eventbus.EncodeRelayPayload("origin-a", "public", evt)
+		if err != nil {
+			t.Fatalf("EncodeRelayPayload(%s): %v", evt.Kind, err)
+		}
+		_, decoded, err := eventbus.DecodeRelayPayload(raw)
+		if err != nil {
+			t.Fatalf("DecodeRelayPayload(%s): %v", evt.Kind, err)
+		}
+		return decoded
+	}
+
+	chatMsg := roundTrip(eventbus.Event{
+		Kind: eventbus.EventChatMessageCreated,
+		Data: eventbus.ChatMessageChanged{ChannelID: 5, MessageID: 9, Audience: []int64{f.userID}},
+	})
+	if !accessutil.FilterEvent(accessutil.FilterEventParams{Access: bob, Event: chatMsg}).Deliver {
+		t.Fatal("relayed chat_message_created did not reach audience member bob")
+	}
+	if accessutil.FilterEvent(accessutil.FilterEventParams{Access: carol, Event: chatMsg}).Deliver {
+		t.Fatal("relayed chat_message_created leaked to non-member carol")
+	}
+	if accessutil.FilterEvent(accessutil.FilterEventParams{Access: admin, Event: chatMsg}).Deliver {
+		t.Fatal("relayed chat_message_created leaked to non-member admin")
+	}
+
+	directChan := roundTrip(eventbus.Event{
+		Kind: eventbus.EventChatChannelChanged,
+		Data: eventbus.ChatChannelChanged{ChannelID: 6, Audience: []int64{f.userID}, Direct: true},
+	})
+	if !accessutil.FilterEvent(accessutil.FilterEventParams{Access: bob, Event: directChan}).Deliver {
+		t.Fatal("relayed direct chat_channel_changed did not reach bob")
+	}
+	if accessutil.FilterEvent(accessutil.FilterEventParams{Access: admin, Event: directChan}).Deliver {
+		t.Fatal("relayed direct chat_channel_changed leaked to non-member admin")
+	}
+
+	jobEvt := roundTrip(eventbus.Event{
+		Kind: eventbus.EventJobCompleted,
+		Data: jobutil.Job{
+			ID:     11,
+			Kind:   "video_transcode",
+			Status: jobutil.StatusCompleted,
+			Params: json.RawMessage(`{"serial":"","relPath":"shared/clip.mkv"}`),
+			Error:  "host diagnostic",
+			UserID: f.userID,
+		},
+	})
+	bobJob := accessutil.FilterEvent(accessutil.FilterEventParams{Access: bob, Event: jobEvt})
+	if !bobJob.Deliver {
+		t.Fatal("relayed job_completed did not reach its creator bob")
+	}
+	if got, ok := bobJob.Event.Data.(jobutil.Job); !ok || got.Error != "" {
+		t.Fatalf("bob got %#v, want jobutil.Job with redacted error", bobJob.Event.Data)
+	}
+	if accessutil.FilterEvent(accessutil.FilterEventParams{Access: carol, Event: jobEvt}).Deliver {
+		t.Fatal("relayed job_completed leaked to carol")
+	}
+	adminJob := accessutil.FilterEvent(accessutil.FilterEventParams{Access: admin, Event: jobEvt})
+	if !adminJob.Deliver || adminJob.Event.Data.(jobutil.Job).Error != "host diagnostic" {
+		t.Fatalf("admin got %+v, want job with full error", adminJob)
+	}
+
+	feedSynced := roundTrip(eventbus.Event{
+		Kind: eventbus.EventFeedSynced,
+		Data: eventbus.FeedSynced{
+			FeedsPolled: 2,
+			NewEntries:  5,
+			Feeds: []eventbus.FeedSyncResult{
+				{FeedID: 1, UserID: f.userID, NewEntries: 2},
+				{FeedID: 2, UserID: otherID, NewEntries: 3},
+			},
+		},
+	})
+	bobFeed := accessutil.FilterEvent(accessutil.FilterEventParams{Access: bob, Event: feedSynced})
+	if !bobFeed.Deliver {
+		t.Fatal("relayed feed_synced did not reach bob")
+	}
+	if synced := bobFeed.Event.Data.(eventbus.FeedSynced); len(synced.Feeds) != 1 || synced.Feeds[0].FeedID != 1 || synced.NewEntries != 2 {
+		t.Fatalf("bob got %+v, want only feed 1 with 2 new entries", synced)
+	}
+
+	vaultEvt := roundTrip(eventbus.Event{
+		Kind: eventbus.EventVaultChanged,
+		Data: eventbus.VaultChanged{ItemID: 4, UserID: f.userID},
+	})
+	if !accessutil.FilterEvent(accessutil.FilterEventParams{Access: bob, Event: vaultEvt}).Deliver {
+		t.Fatal("relayed vault_changed did not reach bob")
+	}
+	if accessutil.FilterEvent(accessutil.FilterEventParams{Access: admin, Event: vaultEvt}).Deliver {
+		t.Fatal("relayed vault_changed leaked to admin")
 	}
 }

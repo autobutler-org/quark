@@ -1332,12 +1332,13 @@ const CacheCapacity = 1024
 // So a revoked grant is gone from the answer for the event that announced it,
 // and from everything the stream filters after it.
 type Cache struct {
-	mu      sync.Mutex
-	limit   int
-	entries map[int64]*list.Element // of *cacheEntry
-	order   *list.List              // front is most recently used
-	flights map[int64]*cacheFlight
-	refills atomic.Uint64
+	mu         sync.Mutex
+	limit      int
+	generation uint64
+	entries    map[int64]*list.Element // of *cacheEntry
+	order      *list.List              // front is most recently used
+	flights    map[int64]*cacheFlight
+	refills    atomic.Uint64
 }
 
 // CacheParams configures a Cache. A zero field takes its default.
@@ -1408,7 +1409,7 @@ func (c *Cache) Get(params CacheGetParams) (CacheGetResult, error) {
 		if params.Bus != nil {
 			seq = max(seq, params.Bus.Seq())
 		}
-		flight = &cacheFlight{seq: seq, done: make(chan struct{})}
+		flight = &cacheFlight{seq: seq, generation: c.generation, done: make(chan struct{})}
 		c.flights[params.UserID] = flight
 		go c.refill(params, flight)
 	}
@@ -1420,6 +1421,20 @@ func (c *Cache) Get(params CacheGetParams) (CacheGetResult, error) {
 	case <-params.Ctx.Done():
 		return CacheGetResult{}, params.Ctx.Err()
 	}
+}
+
+// Invalidate drops every cached account snapshot and detaches in-flight
+// refills so the next Get reloads fresh state from the database (#2965).
+func (c *Cache) Invalidate() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.generation++
+	clear(c.entries)
+	c.order.Init()
+	clear(c.flights)
+	c.mu.Unlock()
 }
 
 // Refills is how many times the cache has gone to the database.
