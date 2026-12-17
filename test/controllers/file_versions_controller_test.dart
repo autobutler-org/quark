@@ -6,6 +6,8 @@ import 'package:quark/controllers/file_versions_controller.dart';
 import 'package:quark/models/file_version.dart';
 import 'package:quark/models/path_grant.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/file_kind.dart';
+import 'package:quark_widgets/quark_widgets.dart';
 
 /// The version history sheet's state (#2992): the listing and its error, who
 /// each version is credited to, and a restore that reloads the list.
@@ -33,6 +35,7 @@ void main() {
     CreateNamedVersionFn? createNamedVersion,
     DeleteFileVersionFn? deleteVersion,
     CurrentContentFn? loadCurrent,
+    LoadDocumentPreviewFn? loadDocumentPreview,
     int? selfUserId = 1,
   }) {
     final controller = FileVersionsController(
@@ -45,6 +48,10 @@ void main() {
       createNamedVersion: createNamedVersion ?? (_, _) async => byAlice,
       deleteVersion: deleteVersion ?? (_, _) async {},
       loadCurrent: loadCurrent ?? (_) async => Uint8List.fromList([3]),
+      loadDocumentPreview:
+          loadDocumentPreview ??
+          (_, {serial, version}) async =>
+              throw StateError('no document preview expected'),
     );
     addTearDown(controller.dispose);
     return controller;
@@ -269,6 +276,60 @@ void main() {
       throwsA(isA<ApiException>()),
     );
     expect(failing.busyId, isNull);
+  });
+
+  test('compareContent with againstId fetches two saved versions', () async {
+    final loaded = <String>[];
+    var currentLoaded = 0;
+    final pending = Completer<Uint8List>();
+    final controller = build(
+      loadContent: (_, id) {
+        loaded.add(id);
+        return id == 'v1'
+            ? pending.future
+            : Future.value(Uint8List.fromList([4, 5]));
+      },
+      loadCurrent: (_) async {
+        currentLoaded++;
+        return Uint8List(0);
+      },
+    );
+
+    final future = controller.compareContent('v1', againstId: 'v2');
+    expect(controller.busyId, FileVersionsController.comparingId);
+    pending.complete(Uint8List.fromList([1, 2]));
+    final (before, after) = await future;
+
+    expect(loaded, ['v1', 'v2']);
+    expect(currentLoaded, 0);
+    expect(before, [1, 2]);
+    expect(after, [4, 5]);
+    expect(controller.busyId, isNull);
+  });
+
+  test('compareText with againstId reads two saved office versions', () async {
+    final asked = <String?>[];
+    final controller = build(
+      loadDocumentPreview: (_, {serial, version}) async {
+        asked.add(version);
+        return QuarkDocument.parse(
+          '{"type":"meta","version":1,"format":"docx"}\n'
+          '{"type":"paragraph","runs":[{"text":"Body $version"}]}\n'
+          '{"type":"end","truncated":false,"words":2,"characters":8,"paragraphs":1}\n',
+        );
+      },
+    );
+
+    final (before, after) = await controller.compareText(
+      'v1',
+      FileKind.docx,
+      againstId: 'v2',
+    );
+
+    expect(asked, ['v1', 'v2']);
+    expect(before, 'Body v1');
+    expect(after, 'Body v2');
+    expect(controller.busyId, isNull);
   });
 
   test('versionFor finds a version by id', () async {

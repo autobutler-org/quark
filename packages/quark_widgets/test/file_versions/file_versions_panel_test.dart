@@ -40,9 +40,13 @@ void main() {
     String? error,
     String? notice,
     String? busyId,
+    Set<String>? compareSelectedIds,
     ValueChanged<String>? onPreview,
     ValueChanged<String>? onRestore,
     ValueChanged<String>? onCompare,
+    VoidCallback? onToggleCompareMode,
+    ValueChanged<String>? onToggleCompareVersion,
+    VoidCallback? onCompareSelected,
     ValueChanged<String>? onDelete,
     VoidCallback? onSaveNamed,
     VoidCallback? onRefresh,
@@ -54,9 +58,13 @@ void main() {
       error: error,
       notice: notice,
       busyId: busyId,
+      compareSelectedIds: compareSelectedIds,
       onPreview: onPreview,
       onRestore: onRestore,
       onCompare: onCompare,
+      onToggleCompareMode: onToggleCompareMode,
+      onToggleCompareVersion: onToggleCompareVersion,
+      onCompareSelected: onCompareSelected,
       onDelete: onDelete,
       onSaveNamed: onSaveNamed,
       onRefresh: onRefresh,
@@ -432,6 +440,154 @@ void main() {
       button(tester, 'file_version_delete_v2').tooltip,
       startsWith('Delete Final draft, '),
     );
+    expect(tester.takeException(), isNull);
+  });
+
+  testBothViewports(
+    'offers Compare two versions only when at least two versions exist',
+    (tester, size) async {
+      await pumpPanel(
+        tester,
+        size: size,
+        onSaveNamed: () {},
+        onToggleCompareMode: () {},
+      );
+      expect(
+        find.byKey(const ValueKey('file_versions_compare_two')),
+        findsOneWidget,
+      );
+      expect(find.text('Compare two versions'), findsOneWidget);
+
+      await pumpPanel(
+        tester,
+        size: size,
+        items: [versions.first],
+        onSaveNamed: () {},
+        onToggleCompareMode: () {},
+      );
+      expect(
+        find.byKey(const ValueKey('file_versions_compare_two')),
+        findsNothing,
+        reason: 'one saved version cannot be compared with another',
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testBothViewports('renders compare-two selection mode without overflow', (
+    tester,
+    size,
+  ) async {
+    final events = <String>[];
+    await pumpPanel(
+      tester,
+      size: size,
+      compareSelectedIds: const {'v1', 'v2'},
+      onToggleCompareMode: () => events.add('cancel'),
+      onToggleCompareVersion: (id) => events.add('toggle $id'),
+      onCompareSelected: () => events.add('compare'),
+      onPreview: (_) {},
+      onRestore: (_) {},
+    );
+
+    expect(find.byKey(const ValueKey('version_compare_bar')), findsOneWidget);
+    expect(
+      find.text('Ready to compare. The earlier version is shown first.'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('file_version_preview_v1')), findsNothing);
+    expect(
+      tester
+          .widget<Checkbox>(
+            find.byKey(const ValueKey('file_version_select_v1')),
+          )
+          .value,
+      isTrue,
+    );
+    expect(
+      tester
+          .widget<Checkbox>(
+            find.byKey(const ValueKey('file_version_select_v3')),
+          )
+          .onChanged,
+      isNull,
+      reason: 'a third version cannot be added while two are picked',
+    );
+
+    await tester.tap(find.byKey(const ValueKey('file_version_select_v2')));
+    await tester.tap(
+      find.byKey(const ValueKey('file_versions_compare_confirm')),
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('file_versions_compare_cancel')),
+    );
+    await tester.pump();
+
+    expect(events, ['toggle v2', 'compare', 'cancel']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'disables Compare until two versions are picked, and while busy',
+    (tester) async {
+      await pumpPanel(
+        tester,
+        compareSelectedIds: const {'v1'},
+        onToggleCompareMode: () {},
+        onToggleCompareVersion: (_) {},
+        onCompareSelected: () {},
+      );
+      expect(find.text('Choose one more version to compare.'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.byKey(const ValueKey('file_versions_compare_confirm')),
+            )
+            .onPressed,
+        isNull,
+      );
+
+      await pumpPanel(
+        tester,
+        compareSelectedIds: const {'v1', 'v2'},
+        busyId: 'comparing',
+        onToggleCompareMode: () {},
+        onToggleCompareVersion: (_) {},
+        onCompareSelected: () {},
+      );
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.byKey(const ValueKey('file_versions_compare_confirm')),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<TextButton>(
+              find.byKey(const ValueKey('file_versions_compare_cancel')),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(find.byType(QuarkLoader), findsOneWidget);
+    },
+  );
+
+  testLargeText('compare-two mode lays out without clipping', (
+    tester,
+    size,
+  ) async {
+    await pumpPanel(
+      tester,
+      size: size,
+      compareSelectedIds: const {'v1', 'v2'},
+      onToggleCompareMode: () {},
+      onToggleCompareVersion: (_) {},
+      onCompareSelected: () {},
+    );
+
     expect(tester.takeException(), isNull);
   });
 }

@@ -10,6 +10,10 @@ import '../format_version_time.dart';
 /// called, its size and who saved it, with Preview, Compare and Restore
 /// buttons, and a Delete button on a named version.
 ///
+/// When [isSelected] is non-null, the row is in two-version compare selection
+/// mode: a checkbox replaces the action buttons and tapping anywhere on the
+/// row calls [onToggleSelect].
+///
 /// Each button's tooltip, which is also its accessible name, names the
 /// version — "Restore Draft 3, 7:09 AM" — so a screen reader can tell the
 /// rows apart.
@@ -21,12 +25,15 @@ import '../format_version_time.dart';
 ///
 /// Key prefixes: `file_version_tile_<id>` on the row,
 /// `file_version_preview_<id>`, `file_version_compare_<id>`,
-/// `file_version_restore_<id>` and `file_version_delete_<id>` on its buttons.
+/// `file_version_restore_<id>`, `file_version_delete_<id>` and
+/// `file_version_select_<id>` on its controls.
 class FileVersionTile extends StatelessWidget {
   /// Creates the row for [version].
   const FileVersionTile({
     required this.version,
     this.isBusy = false,
+    this.isSelected,
+    this.onToggleSelect,
     this.onPreview,
     this.onCompare,
     this.onRestore,
@@ -39,6 +46,14 @@ class FileVersionTile extends StatelessWidget {
 
   /// Whether this version is being restored or fetched for a preview.
   final bool isBusy;
+
+  /// Non-null while picking two versions to compare: true when this version is
+  /// one of them. Null renders the normal action buttons.
+  final bool? isSelected;
+
+  /// Called when the row or its checkbox is tapped while [isSelected] is set.
+  /// Null dims the checkbox and ignores taps.
+  final VoidCallback? onToggleSelect;
 
   /// Called when Preview is tapped. Null dims the button.
   final VoidCallback? onPreview;
@@ -56,6 +71,8 @@ class FileVersionTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     final theme = Theme.of(context);
+    final selected = isSelected;
+    final onToggleSelect = this.onToggleSelect;
     final detail = [
       if (version.label.isNotEmpty)
         version.label
@@ -69,9 +86,11 @@ class FileVersionTile extends StatelessWidget {
         ? '${version.label}, $time'
         : 'version from $time';
 
-    return Padding(
-      key: ValueKey('file_version_tile_${version.id}'),
-      padding: EdgeInsets.symmetric(vertical: tokens.spacingXs),
+    final row = Padding(
+      padding: EdgeInsets.symmetric(
+        vertical: tokens.spacingXs,
+        horizontal: selected == null ? 0 : tokens.spacingXs,
+      ),
       child: Row(
         children: [
           Icon(
@@ -102,7 +121,16 @@ class FileVersionTile extends StatelessWidget {
               ],
             ),
           ),
-          if (isBusy)
+          if (selected != null)
+            Checkbox(
+              key: ValueKey('file_version_select_${version.id}'),
+              value: selected,
+              semanticLabel: 'Select $name',
+              onChanged: onToggleSelect == null
+                  ? null
+                  : (_) => onToggleSelect(),
+            )
+          else if (isBusy)
             Padding(
               padding: EdgeInsets.all(tokens.spacingSm),
               child: const QuarkLoader(size: 20),
@@ -135,6 +163,26 @@ class FileVersionTile extends StatelessWidget {
               ),
           ],
         ],
+      ),
+    );
+
+    if (selected == null) {
+      return KeyedSubtree(
+        key: ValueKey('file_version_tile_${version.id}'),
+        child: row,
+      );
+    }
+
+    return Material(
+      key: ValueKey('file_version_tile_${version.id}'),
+      color: selected
+          ? tokens.primary.withValues(alpha: 0.12)
+          : Colors.transparent,
+      borderRadius: BorderRadius.circular(tokens.radiusSm),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(tokens.radiusSm),
+        onTap: onToggleSelect,
+        child: row,
       ),
     );
   }

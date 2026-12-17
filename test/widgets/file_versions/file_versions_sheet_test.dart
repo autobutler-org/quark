@@ -976,6 +976,207 @@ void main() {
     expect(find.byType(FileVersionComparePage), findsNothing);
   });
 
+  group('comparing two saved versions (#3155)', () {
+    testWidgets(
+      'diffs two saved text versions with the earlier one first, never touching the live file',
+      (tester) async {
+        var currentLoaded = 0;
+        await pumpSheet(
+          tester,
+          initial: [backup, named, old],
+          loadContent: (_, id) async => utf8Bytes(switch (id) {
+            'v1' => 'first draft',
+            'v4' => 'final draft',
+            _ => 'unexpected',
+          }),
+          loadCurrent: (_) async {
+            currentLoaded++;
+            return utf8Bytes('live file');
+          },
+        );
+
+        await tester.tap(
+          find.byKey(const ValueKey('file_versions_compare_two')),
+        );
+        await tester.pumpAndSettle();
+
+        // Pick the newer one first to verify chronological ordering.
+        await tester.tap(find.byKey(const ValueKey('file_version_select_v4')));
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('file_version_select_v1')));
+        await tester.pump();
+        await tester.tap(
+          find.byKey(const ValueKey('file_versions_compare_confirm')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(currentLoaded, 0);
+        expect(find.byType(FileVersionComparePage), findsOneWidget);
+        expect(find.byType(TextDiffView), findsOneWidget);
+        expect(find.text('− first draft'), findsOneWidget);
+        expect(find.text('+ final draft'), findsOneWidget);
+        expect(find.text('+ ${FileVersionComparePage.nowLabel}'), findsNothing);
+        final page = tester.widget<FileVersionComparePage>(
+          find.byType(FileVersionComparePage),
+        );
+        expect(page.afterLabel, startsWith('Final draft · '));
+      },
+    );
+
+    testWidgets('compares two saved images side by side with both labels', (
+      tester,
+    ) async {
+      var currentLoaded = 0;
+      await pumpSheet(
+        tester,
+        name: 'logo.png',
+        initial: [named, old],
+        loadCurrent: (_) async {
+          currentLoaded++;
+          return Uint8List(0);
+        },
+      );
+
+      await tester.tap(find.byKey(const ValueKey('file_versions_compare_two')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('file_version_select_v1')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('file_version_select_v4')));
+      await tester.pump();
+      await tester.tap(
+        find.byKey(const ValueKey('file_versions_compare_confirm')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(currentLoaded, 0);
+      expect(find.byType(SideBySideCompare), findsOneWidget);
+      expect(find.text(FileVersionComparePage.nowLabel), findsNothing);
+      expect(find.textContaining('Final draft · '), findsOneWidget);
+    });
+
+    testWidgets('compares two saved .docx versions through the preview API', (
+      tester,
+    ) async {
+      final asked = <String?>[];
+      await pumpSheet(
+        tester,
+        name: 'plan.docx',
+        initial: [named, old],
+        loadDocumentPreview: (_, {serial, version}) async {
+          asked.add(version);
+          return docx(version == 'v1' ? 'Draft one' : 'Draft two');
+        },
+      );
+
+      await tester.tap(find.byKey(const ValueKey('file_versions_compare_two')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('file_version_select_v1')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('file_version_select_v4')));
+      await tester.pump();
+      await tester.tap(
+        find.byKey(const ValueKey('file_versions_compare_confirm')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(asked, ['v1', 'v4']);
+      final page = tester.widget<FileVersionComparePage>(
+        find.byType(FileVersionComparePage),
+      );
+      expect(
+        page.lines!.map((l) => l.text),
+        containsAll(['Draft one', 'Draft two']),
+      );
+    });
+
+    testWidgets(
+      'enforces the size cap on both saved versions without fetching',
+      (tester) async {
+        var fetched = 0;
+        await pumpSheet(
+          tester,
+          initial: [
+            FileVersion(
+              id: 'v2',
+              createdAt: DateTime(2026, 10, 10),
+              size: FileVersionsSheet.maxCompareBytes + 1,
+            ),
+            old,
+          ],
+          loadContent: (_, _) async {
+            fetched++;
+            return Uint8List(0);
+          },
+        );
+
+        await tester.tap(
+          find.byKey(const ValueKey('file_versions_compare_two')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('file_version_select_v1')));
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('file_version_select_v2')));
+        await tester.pump();
+        await tester.tap(
+          find.byKey(const ValueKey('file_versions_compare_confirm')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text(FileVersionsSheet.compareTooLarge), findsOneWidget);
+        expect(fetched, 0);
+      },
+    );
+
+    testWidgets('reads a failed two-version compare as a sentence', (
+      tester,
+    ) async {
+      await pumpSheet(
+        tester,
+        initial: [named, old],
+        loadContent: (_, id) async =>
+            id == 'v4' ? throw const ApiException(500) : utf8Bytes('old'),
+      );
+
+      await tester.tap(find.byKey(const ValueKey('file_versions_compare_two')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('file_version_select_v1')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('file_version_select_v4')));
+      await tester.pump();
+      await tester.tap(
+        find.byKey(const ValueKey('file_versions_compare_confirm')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(
+          Errors.message(const ApiException(500), 'compare those versions'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(FileVersionComparePage), findsNothing);
+    });
+
+    testWidgets('Cancel returns to the normal row actions', (tester) async {
+      await pumpSheet(tester, initial: [named, old]);
+
+      await tester.tap(find.byKey(const ValueKey('file_versions_compare_two')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('version_compare_bar')), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey('file_versions_compare_cancel')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('version_compare_bar')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('file_version_restore_v1')),
+        findsOneWidget,
+      );
+    });
+  });
+
   group('the file menu entry', () {
     FileNode node({bool isDir = false, String serial = ''}) => FileNode(
       name: isDir ? 'Docs' : 'notes.md',

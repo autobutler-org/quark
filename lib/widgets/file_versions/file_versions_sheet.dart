@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/file_versions_controller.dart';
+import 'package:quark/models/file_version.dart';
 import 'package:quark/pages/file_version_compare_page.dart';
 import 'package:quark/pages/file_version_preview_page.dart';
 import 'package:quark/pages/image_viewer_page.dart';
@@ -70,12 +71,13 @@ Future<void> showFileVersionsSheet(
 /// other version over [maxPreviewBytes] the app would have to hold, says a
 /// preview is not available.
 ///
-/// Compare opens a [FileVersionComparePage] on the version and the file as
-/// it is now: a line diff for text, code and CSV, for the text of a Quark
-/// document ([quarkDocumentText]) and of an office document the Quark read;
-/// the two side by side for images, SVG and PDF. It downloads both, so either
-/// over [maxCompareBytes] says the comparison is not available, unless the
-/// Quark reads them.
+/// Compare opens a [FileVersionComparePage] on a version and the file as
+/// it is now, or on any two saved versions picked in compare-two mode (#3155):
+/// a line diff for text, code and CSV, for the text of a Quark document
+/// ([quarkDocumentText]) and of an office document the Quark read; the two
+/// side by side for images, SVG and PDF. It downloads both, so either over
+/// [maxCompareBytes] says the comparison is not available, unless the Quark
+/// reads them.
 ///
 /// Files and the slide editor open this same sheet (#4714), so a version, its
 /// name, the restore confirmation and the "Before restore" backup are one
@@ -163,6 +165,7 @@ class _FileVersionsSheetState extends State<FileVersionsSheet>
       );
   String? _error;
   String? _notice;
+  Set<String>? _compareSelectedIds;
 
   @override
   Future<void> refresh() => _controller.load();
@@ -245,9 +248,43 @@ class _FileVersionsSheetState extends State<FileVersionsSheet>
     );
   }
 
-  Future<void> _compare(String id) async {
-    final version = _controller.versionFor(id);
-    if (version == null) return;
+  void _toggleCompareMode() => setState(() {
+    _compareSelectedIds = _compareSelectedIds == null ? <String>{} : null;
+    _error = null;
+    _notice = null;
+  });
+
+  void _toggleCompareVersion(String id) {
+    final selected = _compareSelectedIds;
+    if (selected == null) return;
+    setState(() {
+      if (!selected.remove(id) && selected.length < 2) {
+        selected.add(id);
+      }
+      _error = null;
+    });
+  }
+
+  Future<void> _compareSelected() async {
+    final selected = _compareSelectedIds;
+    if (selected == null) return;
+    final picked = [
+      for (final item in _controller.items)
+        if (selected.contains(item.id)) _controller.versionFor(item.id),
+    ].whereType<FileVersion>().toList(growable: false);
+    if (picked.length != 2) return;
+    // The list is newest first, so picked[1] is earlier unless timestamps
+    // say otherwise.
+    final (before, after) = picked[0].createdAt.isBefore(picked[1].createdAt)
+        ? (picked[0], picked[1])
+        : (picked[1], picked[0]);
+    await _compare(before.id, againstId: after.id);
+  }
+
+  Future<void> _compare(String id, {String? againstId}) async {
+    final before = _controller.versionFor(id);
+    final after = againstId == null ? null : _controller.versionFor(againstId);
+    if (before == null || (againstId != null && after == null)) return;
     final name = widget.name;
     final kind = fileKindForName(name);
     final isSideBySide =
@@ -267,10 +304,11 @@ class _FileVersionsSheetState extends State<FileVersionsSheet>
     // An office document is read by the Quark, which streams it, so only
     // its text reaches the app and its size does not bound the comparison.
     final isOffice = FileVersionsSheet.isReadByQuark(name);
+    final afterSize = after?.size ?? widget.size;
     final fits =
         isOffice ||
-        (version.size <= FileVersionsSheet.maxCompareBytes &&
-            widget.size <= FileVersionsSheet.maxCompareBytes);
+        (before.size <= FileVersionsSheet.maxCompareBytes &&
+            afterSize <= FileVersionsSheet.maxCompareBytes);
     if (!(isSideBySide || isText || isOffice) || !fits) {
       _say(
         error: isSideBySide || isText
@@ -287,38 +325,57 @@ class _FileVersionsSheetState extends State<FileVersionsSheet>
       Widget side(Uint8List bytes) => kind == FileKind.pdf
           ? PdfBytesView(bytes: bytes, name: name)
           : VersionCompareImage(bytes: bytes, isSvg: kind == FileKind.svg);
-      // The version and the file now: as bytes, unless the Quark reads them.
-      final bytes = isOffice ? null : await _controller.compareContent(id);
+      // The two sides: as bytes, unless the Quark reads them.
+      final bytes = isOffice
+          ? null
+          : await _controller.compareContent(before.id, againstId: after?.id);
       // Their text, for every kind compared by a diff.
       final texts = isOffice
-          ? await _controller.compareText(id, kind)
+          ? await _controller.compareText(before.id, kind, againstId: after?.id)
           : isText
           ? (text(bytes!.$1), text(bytes.$2))
           : null;
       if (!mounted) return;
-      final time = formatVersionTime(context, version.createdAt);
-      final versionLabel = version.label.isEmpty
-          ? time
-          : '${version.label} · $time';
+      String labelFor(FileVersion version) {
+        final time = formatVersionTime(context, version.createdAt);
+        return version.label.isEmpty ? time : '${version.label} · $time';
+      }
+
+      final beforeLabel = labelFor(before);
+      final afterLabel = after == null
+          ? FileVersionComparePage.nowLabel
+          : labelFor(after);
       // Built before the push, so a document that does not parse is said in
       // the sheet rather than thrown from a route's build.
       final page = texts != null
           ? FileVersionComparePage.text(
               name: name,
-              versionLabel: versionLabel,
+              versionLabel: beforeLabel,
+              afterLabel: afterLabel,
               lines: lineDiff(texts.$1, texts.$2),
             )
           : FileVersionComparePage.sideBySide(
               name: name,
-              versionLabel: versionLabel,
+              versionLabel: beforeLabel,
+              afterLabel: afterLabel,
               before: side(bytes!.$1),
               after: side(bytes.$2),
             );
+      if (after != null) {
+        setState(() => _compareSelectedIds = null);
+      }
       await Navigator.of(
         context,
       ).push(MaterialPageRoute<void>(builder: (_) => page));
     } catch (e) {
-      if (mounted) _say(error: Errors.message(e, 'compare that version'));
+      if (mounted) {
+        _say(
+          error: Errors.message(
+            e,
+            after == null ? 'compare that version' : 'compare those versions',
+          ),
+        );
+      }
     }
   }
 
@@ -435,8 +492,16 @@ class _FileVersionsSheetState extends State<FileVersionsSheet>
       listenable: _controller,
       builder: (context, _) {
         final loadError = _controller.error;
+        final items = _controller.items;
+        final selected = _compareSelectedIds;
+        final compareSelectedIds = selected == null || items.length < 2
+            ? null
+            : {
+                for (final item in items)
+                  if (selected.contains(item.id)) item.id,
+              };
         return FileVersionsPanel(
-          versions: _controller.items,
+          versions: items,
           usageLabel: _controller.usageLabel,
           isLoading: isInitialLoad,
           error:
@@ -446,8 +511,12 @@ class _FileVersionsSheetState extends State<FileVersionsSheet>
                   : Errors.message(loadError, 'load the version history')),
           notice: _notice,
           busyId: _controller.busyId,
+          compareSelectedIds: compareSelectedIds,
           onPreview: _preview,
           onCompare: _compare,
+          onToggleCompareMode: _toggleCompareMode,
+          onToggleCompareVersion: _toggleCompareVersion,
+          onCompareSelected: _compareSelected,
           onRestore: _restore,
           onDelete: _delete,
           onSaveNamed: _saveNamed,

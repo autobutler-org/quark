@@ -84,6 +84,10 @@ class FileVersionsController extends ChangeNotifier with SafeNotifier {
   /// The id [saveNamed] uses while it runs, since the version has none yet.
   static const String savingId = '';
 
+  /// The busy id used while fetching two saved versions to compare against
+  /// each other (#3155).
+  static const String comparingId = 'comparing';
+
   /// The file's files-relative path on the internal drive.
   final String path;
 
@@ -196,13 +200,19 @@ class FileVersionsController extends ChangeNotifier with SafeNotifier {
   Future<Object?> delete(String id) =>
       _mutate(id, () => deleteVersion(path, id));
 
-  /// The bytes of version [id] and of the live file, in that order, for a
-  /// comparison. Throws what either fetch threw.
-  Future<(Uint8List, Uint8List)> compareContent(String id) =>
-      _busy(id, () async {
-        final version = await loadContent(path, id);
-        return (version, await loadCurrent(path));
-      });
+  /// The bytes of version [id] and of [againstId] (or the live file when
+  /// [againstId] is null), in that order, for a comparison. Throws what
+  /// either fetch threw.
+  Future<(Uint8List, Uint8List)> compareContent(
+    String id, {
+    String? againstId,
+  }) => _busy(againstId == null ? id : comparingId, () async {
+    final before = await loadContent(path, id);
+    final after = againstId == null
+        ? await loadCurrent(path)
+        : await loadContent(path, againstId);
+    return (before, after);
+  });
 
   /// The bytes of version [id], for a preview. Throws what the fetch threw.
   Future<Uint8List> content(String id) =>
@@ -223,27 +233,29 @@ class FileVersionsController extends ChangeNotifier with SafeNotifier {
   Future<Uint8List> sheet(String id) =>
       _busy(id, () => loadSheetPreview(path, version: id));
 
-  /// The text of version [id] and of the live file, in that order, for a
-  /// comparison of an office document of [kind]: a word-processing document
-  /// ([FileKind.docx]), a PowerPoint file ([FileKind.slideshow]) or an Excel
-  /// workbook ([FileKind.xlsx]), read by the Quark (#4738, #4745). Throws
-  /// what either fetch threw.
-  Future<(String, String)> compareText(String id, FileKind kind) => _busy(
-    id,
-    () async {
-      Future<String> read(String? version) async => switch (kind) {
-        FileKind.docx => documentText(
-          await loadDocumentPreview(path, version: version),
-        ),
-        FileKind.xlsx => quarkDocumentText(
-          FileKind.qsheet,
-          await loadSheetPreview(path, version: version),
-        )!,
-        _ => presentationText(await loadSlidesPreview(path, version: version)),
-      };
-      return (await read(id), await read(null));
-    },
-  );
+  /// The text of version [id] and of [againstId] (or the live file when
+  /// [againstId] is null), in that order, for a comparison of an office
+  /// document of [kind]: a word-processing document ([FileKind.docx]), a
+  /// PowerPoint file ([FileKind.slideshow]) or an Excel workbook
+  /// ([FileKind.xlsx]), read by the Quark (#4738, #4745, #3155). Throws what
+  /// either fetch threw.
+  Future<(String, String)> compareText(
+    String id,
+    FileKind kind, {
+    String? againstId,
+  }) => _busy(againstId == null ? id : comparingId, () async {
+    Future<String> read(String? version) async => switch (kind) {
+      FileKind.docx => documentText(
+        await loadDocumentPreview(path, version: version),
+      ),
+      FileKind.xlsx => quarkDocumentText(
+        FileKind.qsheet,
+        await loadSheetPreview(path, version: version),
+      )!,
+      _ => presentationText(await loadSlidesPreview(path, version: version)),
+    };
+    return (await read(id), await read(againstId));
+  });
 
   /// Runs [fetch] with version [id] marked busy.
   Future<T> _busy<T>(String id, Future<T> Function() fetch) async {

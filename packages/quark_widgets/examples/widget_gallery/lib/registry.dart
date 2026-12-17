@@ -2839,9 +2839,52 @@ final List<GalleryEntry> registry = [
               notice: 'Restored the version from Oct 9, 2026, 8:00 AM.',
               onPreview: (id) => log('FileVersionsPanel.onPreview($id)'),
               onCompare: (id) => log('FileVersionsPanel.onCompare($id)'),
+              onToggleCompareMode: () =>
+                  log('FileVersionsPanel.onToggleCompareMode'),
               onRestore: (id) => log('FileVersionsPanel.onRestore($id)'),
               onDelete: (id) => log('FileVersionsPanel.onDelete($id)'),
               onSaveNamed: () => log('FileVersionsPanel.onSaveNamed'),
+              onRefresh: () => log('FileVersionsPanel.onRefresh'),
+            ),
+          ),
+        ),
+        SizedBox(
+          width: 420,
+          child: QuarkSheet(
+            title: 'Version history · compare two',
+            onClose: () => log('QuarkSheet.onClose'),
+            child: FileVersionsPanel(
+              usageLabel: '4.4 KB',
+              compareSelectedIds: const {'v1', 'v2'},
+              versions: [
+                FileVersionItem(
+                  id: 'v3',
+                  createdAt: DateTime(2026, 10, 11, 15, 4),
+                  sizeLabel: '2.0 KB',
+                  author: 'You',
+                  label: 'Before restore',
+                ),
+                FileVersionItem(
+                  id: 'v2',
+                  createdAt: DateTime(2026, 10, 10, 9, 30),
+                  sizeLabel: '1.5 KB',
+                  author: 'alice',
+                  label: 'Final draft',
+                  isNamed: true,
+                ),
+                FileVersionItem(
+                  id: 'v1',
+                  createdAt: DateTime(2026, 10, 9, 8),
+                  sizeLabel: '900 B',
+                  author: 'System',
+                ),
+              ],
+              onToggleCompareMode: () =>
+                  log('FileVersionsPanel.onToggleCompareMode'),
+              onToggleCompareVersion: (id) =>
+                  log('FileVersionsPanel.onToggleCompareVersion($id)'),
+              onCompareSelected: () =>
+                  log('FileVersionsPanel.onCompareSelected'),
               onRefresh: () => log('FileVersionsPanel.onRefresh'),
             ),
           ),
