@@ -58,7 +58,7 @@ class ChatStickerImage extends StatelessWidget {
               : DecoratedBox(
                   key: ValueKey('chat_sticker_missing_${sticker.id}'),
                   decoration: BoxDecoration(
-                    color: tokens.mutedForeground.withValues(alpha: 0.16),
+                    color: tokens.input,
                     borderRadius: BorderRadius.circular(tokens.radiusLg),
                   ),
                   child: Padding(
