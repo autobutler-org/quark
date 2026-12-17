@@ -207,8 +207,11 @@ const _kindByExtension = {
   '.docm': FileKind.docx,
   '.odt': FileKind.docx,
   '.rtf': FileKind.docx,
+  // The formats the presentation viewer reads (#3268). Legacy binary .ppt has
+  // no reader and stays generic.
   '.pptx': FileKind.slideshow,
-  '.ppt': FileKind.slideshow,
+  '.pptm': FileKind.slideshow,
+  '.ppsx': FileKind.slideshow,
   '.epub': FileKind.epub,
   // .xlsm is .xlsx with macros attached. The legacy binary .xls is not OOXML
   // and has no reader, so it stays generic (#1741).

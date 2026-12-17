@@ -15,6 +15,9 @@ void main() {
       'papers/letter.rtf': '/document/papers/letter.rtf',
       'finances/budget.xlsx': '/workbook/finances/budget.xlsx',
       'finances/macros.xlsm': '/workbook/finances/macros.xlsm',
+      'talks/deck.pptx': '/presentation/talks/deck.pptx',
+      'talks/macros.pptm': '/presentation/talks/macros.pptm',
+      'talks/show.ppsx': '/presentation/talks/show.ppsx',
       'a/plan.qdoc': '/docs/a/plan.qdoc',
       'a/budget.qsheet': '/sheets/a/budget.qsheet',
       'a/talk.qslide': '/slides/a/talk.qslide',
@@ -30,6 +33,7 @@ void main() {
       'a/clip.mp4',
       'a/paper.pdf',
       'a/x.zip',
+      'talks/legacy.ppt',
     ]) {
       expect(viewerRouteFor(path), isNull, reason: path);
     }

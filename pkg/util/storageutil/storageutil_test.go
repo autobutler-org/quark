@@ -392,7 +392,10 @@ func TestDetermineFileTypeFromPath(t *testing.T) {
 	}{
 		{"document.pdf", FileTypePDF},
 		{"presentation.pptx", FileTypeSlideshow},
-		{"presentation.ppt", FileTypeSlideshow},
+		{"macros.pptm", FileTypeSlideshow},
+		{"show.ppsx", FileTypeSlideshow},
+		// Legacy binary .ppt has no reader and stays generic (#3268).
+		{"presentation.ppt", FileTypeGeneric},
 		{"photo.png", FileTypeImage},
 		// SVG is XML, not a raster codec — it must not land in the image
 		// bucket that feeds thumbnails and JPEG conversion (#1806).

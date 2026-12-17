@@ -1868,8 +1868,37 @@ void main() {
         viewFileRedirect('my papers/cv.docx', 's1'),
         '/document/my%20papers/cv.docx?serial=s1',
       );
-      // Still the generic viewer: a presentation has no viewer yet.
-      expect(viewFileRedirect('talks/deck.pptx', null), isNull);
+    });
+
+    test('a /view link to a PowerPoint opens the presentation viewer', () {
+      for (final name in ['deck.pptx', 'deck.PPTM', 'show.ppsx']) {
+        expect(
+          viewFileRedirect('talks/$name', null),
+          '/presentation/talks/$name',
+          reason: name,
+        );
+      }
+      expect(
+        viewFileRedirect('my talks/deck.pptx', 's1'),
+        '/presentation/my%20talks/deck.pptx?serial=s1',
+      );
+      // Legacy binary .ppt has no reader and stays on the generic viewer.
+      expect(viewFileRedirect('talks/legacy.ppt', null), isNull);
+      expect(
+        AppRoutes.presentationViewerPath(
+          'talks/deck.pptx',
+          serial: 's1',
+          slide: 3,
+        ),
+        '/presentation/talks/deck.pptx?serial=s1&slide=3',
+      );
+      expect(requiredAppsForRoute('/presentation/talks/deck.pptx'), {
+        AppId.files,
+      });
+      expect(requiredAppsForRoute('/slides/talks/deck.pptx/present'), {
+        AppId.files,
+        AppId.slides,
+      });
     });
 
     test('a /view link to an Excel workbook opens the workbook viewer', () {
@@ -1938,6 +1967,18 @@ void main() {
           'finances/macros.xlsm',
           'usb 1',
           '/workbook/finances/macros.xlsm?serial=usb+1',
+        ),
+        (
+          AppRoutes.presentationViewerPath,
+          '/my talks/q1 review.pptx',
+          null,
+          '/presentation/my%20talks/q1%20review.pptx',
+        ),
+        (
+          AppRoutes.presentationViewerPath,
+          'talks/deck.pptm',
+          'usb 1',
+          '/presentation/talks/deck.pptm?serial=usb+1',
         ),
         (
           AppRoutes.modelViewerPath,

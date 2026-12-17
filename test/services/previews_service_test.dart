@@ -224,6 +224,58 @@ void main() {
     });
   });
 
+  group('slidesPreview', () {
+    final encoded = QslideCodec.encode(
+      Presentation(
+        title: 'Talk',
+        slides: [
+          Slide(id: 's1'),
+          Slide(id: 's2'),
+        ],
+      ),
+    );
+
+    test('reads the presentation and X-Quark-Import-Warnings header', () async {
+      respondWith(
+        (_) => http.StreamedResponse(
+          Stream.value(utf8.encode(encoded)),
+          200,
+          headers: const {'X-Quark-Import-Warnings': '3'},
+        ),
+      );
+
+      final result = await PreviewsService.slidesPreview(
+        'talks/deck.pptx',
+        serial: 'usb1',
+      );
+
+      final url = requests.single.url;
+      expect(url.path, '/api/v0/previews/slides');
+      expect(url.queryParameters['filePath'], 'talks/deck.pptx');
+      expect(url.queryParameters['serial'], 'usb1');
+      expect(result.presentation.slides, hasLength(2));
+      expect(result.warningCount, 3);
+    });
+
+    test('treats a missing or non-numeric warning header as zero', () async {
+      for (final headers in [
+        const <String, String>{},
+        const {'X-Quark-Import-Warnings': 'not-a-number'},
+        const {'X-Quark-Import-Warnings': '-2'},
+      ]) {
+        respondWith(
+          (_) => http.StreamedResponse(
+            Stream.value(utf8.encode(encoded)),
+            200,
+            headers: headers,
+          ),
+        );
+        final result = await PreviewsService.slidesPreview('talk.pptm');
+        expect(result.warningCount, 0);
+      }
+    });
+  });
+
   group('convertDocumentToQdoc', () {
     test('posts the document and reads where the copy landed', () async {
       respondWith(

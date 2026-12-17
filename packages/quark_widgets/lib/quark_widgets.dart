@@ -148,6 +148,7 @@ export 'src/document_view/document_properties.dart';
 export 'src/document_view/quark_document.dart';
 export 'src/document_view/quark_document_properties.dart';
 export 'src/document_view/quark_document_view.dart';
+export 'src/presentation_view/quark_presentation_view.dart';
 export 'src/file_browser/file_breadcrumb_bar.dart';
 export 'src/file_browser/file_browser_header.dart';
 export 'src/file_browser/file_name_text.dart';

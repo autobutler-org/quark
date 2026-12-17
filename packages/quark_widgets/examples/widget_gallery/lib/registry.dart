@@ -2049,6 +2049,70 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'QuarkPresentationView',
+    group: 'Documents',
+    build: (context, log) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 16,
+      children: [
+        SizedBox(
+          height: 520,
+          child: QuarkPresentationView(
+            slideCount: 3,
+            currentIndex: 0,
+            speakerNotes: 'Introduce the team and share the plan for the year.',
+            notesOpen: true,
+            warningCount: 2,
+            onDismissWarnings: () =>
+                log('QuarkPresentationView.onDismissWarnings'),
+            onToggleNotes: () => log('QuarkPresentationView.onToggleNotes'),
+            onSelectSlide: (i) =>
+                log('QuarkPresentationView.onSelectSlide($i)'),
+            slideBuilder: (context, index) => ColoredBox(
+              color: QuarkTokens.of(context).card,
+              child: Center(
+                child: Text(
+                  'Slide ${index + 1}',
+                  style: Theme.of(context).textTheme.headlineMedium,
+                ),
+              ),
+            ),
+          ),
+        ),
+        const Text('Loading'),
+        SizedBox(
+          height: 160,
+          child: QuarkPresentationView(
+            slideCount: 0,
+            currentIndex: 0,
+            isLoading: true,
+            slideBuilder: (_, _) => const SizedBox.shrink(),
+          ),
+        ),
+        const Text('Failed to load'),
+        SizedBox(
+          height: 260,
+          child: QuarkPresentationView(
+            slideCount: 0,
+            currentIndex: 0,
+            error: "Couldn't open the presentation.",
+            onRetry: () => log('QuarkPresentationView.onRetry'),
+            slideBuilder: (_, _) => const SizedBox.shrink(),
+          ),
+        ),
+        const Text('Empty'),
+        SizedBox(
+          height: 220,
+          child: QuarkPresentationView(
+            slideCount: 0,
+            currentIndex: 0,
+            slideBuilder: (_, _) => const SizedBox.shrink(),
+          ),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkBookView',
     group: 'Books',
     // Three fake chapters that load as the view asks for them, with knobs
