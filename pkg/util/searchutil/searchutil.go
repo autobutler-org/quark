@@ -6,13 +6,25 @@
 //     (.qslide): the prose is pulled out of the JSON envelope so the index
 //     holds readable text rather than markup (see extractDelta, extractSheet
 //     and extractSlides)
+//   - Books (.epub): the title and authors, then the chapter text in reading
+//     order, streamed a chapter at a time through epubutil (see
+//     extractEPUB). Like every file, a book is indexed up to MaxExtractBytes
+//     of text, so a long novel is indexed for its opening chapters: enough
+//     to find it by its title, author, characters and setting, but not by a
+//     line from its last chapter. A DRM-protected book is indexed by its
+//     title and authors only.
 //   - Plaintext files (.txt, .md, .csv, .log, .yaml, .yml, .toml, .json, .xml,
 //     .html, .htm, .ini, .cfg, .conf, .sh, .py, .go, .js, .ts, .css, .sql)
 //   - All other files: content is not indexed (empty string returned)
 //
-// EPUB and PDF extraction is not yet implemented — tracked in #1339. Adding
-// them only requires extending ExtractText without any schema changes.
+// PDF text is not extracted: it needs a pure-Go PDF text extractor, which is
+// a decision of its own. Adding a format only requires extending ExtractText
+// without any schema changes; the ingestion pipeline's device scan
+// re-extracts every indexable file, so files already on disk are indexed in
+// the new format on the next scan.
 package searchutil
+
+// cspell:ignore epubutil
 
 import (
 	"context"

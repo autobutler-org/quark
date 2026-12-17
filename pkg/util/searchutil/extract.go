@@ -1,6 +1,7 @@
 package searchutil
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"path/filepath"
@@ -18,6 +19,10 @@ var extractableExtensions = map[string]bool{
 	".qdoc":   true,
 	".qsheet": true,
 	".qslide": true,
+
+	// Books. An EPUB is a zip, read in place for its title, authors and
+	// chapter text (see extractEPUB).
+	".epub": true,
 
 	".txt":  true,
 	".md":   true,
@@ -46,13 +51,35 @@ var extractableExtensions = map[string]bool{
 
 // ExtractText reads the contents of the file called name from r and returns
 // them as a UTF-8 string suitable for FTS5 indexing. name decides whether the
-// file is indexable and how its contents are read; r is never read past
-// MaxExtractBytes, however large the file. A file that is not indexable, or
+// file is indexable and how its contents are read; at most MaxExtractBytes of
+// text is returned, however large the file. A file that is not indexable, or
 // whose contents are not valid UTF-8, returns an empty string (no error —
 // non-indexable files are silently skipped to keep the indexer simple).
+//
+// An EPUB is read in place, so r must also be an io.ReaderAt and an
+// io.Seeker (a vfs.File is both); any other reader gives "" for one.
 func ExtractText(name string, r io.Reader) string {
+	return extractText(context.Background(), name, r)
+}
+
+// extractText is ExtractText under ctx, which stops a book's chapters early.
+func extractText(ctx context.Context, name string, r io.Reader) string {
 	if !IsIndexable(name) {
 		return ""
+	}
+	if strings.EqualFold(filepath.Ext(name), ".epub") {
+		src, ok := r.(interface {
+			io.ReaderAt
+			io.Seeker
+		})
+		if !ok {
+			return ""
+		}
+		size, err := src.Seek(0, io.SeekEnd)
+		if err != nil {
+			return ""
+		}
+		return extractEPUB(ctx, src, size)
 	}
 	raw := extractReader(r)
 	if raw == "" {

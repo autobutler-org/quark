@@ -62,5 +62,5 @@ func extractFile(ctx context.Context, fsys vfs.VFS, relPath string) (string, err
 		return "", err
 	}
 	defer func() { _ = f.Close() }()
-	return ExtractText(relPath, f), nil
+	return extractText(ctx, relPath, f), nil
 }
