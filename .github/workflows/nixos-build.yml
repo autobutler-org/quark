@@ -30,7 +30,7 @@ jobs:
   nixos-build:
     name: Build NixOS image
     # errand: group errand, label errand-arm-large. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 60
     strategy:
       fail-fast: false
