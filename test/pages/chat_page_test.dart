@@ -2543,6 +2543,140 @@ void main() {
       },
     );
   });
+
+  group('side-conversation suggestion (#4435)', () {
+    ChatTimelineMessage entry(
+      int id,
+      String text, {
+      int author = 8,
+      int? replyTo,
+    }) => ChatTimelineMessage(
+      message: ChatMessage(
+        id: id,
+        channelId: 1,
+        authorId: author,
+        keyVersion: 1,
+        ciphertext: null,
+        createdAt: DateTime.utc(2026, 12, 1, 10, id),
+      ),
+      state: ChatMessageState.ready,
+      text: text,
+      replyTo: replyTo,
+    );
+
+    FakeChat withQuoteChain({int replies = 3}) {
+      final root = entry(5, 'The sink is leaking', author: 7);
+      final chat = FakeChat(
+        members: [
+          ChatMember(userId: 7, name: 'ada', permissions: ownerSet),
+          ChatMember(userId: 8, name: 'bob', permissions: memberSet),
+        ],
+      );
+      chat.entries[1] = [
+        root,
+        for (var i = 1; i <= replies; i++)
+          entry(5 + i, 'Reply $i', author: i.isOdd ? 8 : 7, replyTo: 5 + i - 1),
+      ];
+      chat.roots[5] = root;
+      return chat;
+    }
+
+    for (final (label, size) in [('narrow', narrow), ('wide', wide)]) {
+      testWidgets(
+        'suggests starting a side conversation on repeated quote-replies, '
+        'opens it on accept, and hides on dismiss ($label)',
+        (tester) async {
+          final (r, _) = await pumpChat(
+            tester,
+            size,
+            chat: withQuoteChain(replies: 3),
+          );
+
+          expect(
+            find.byKey(const ValueKey('branch_suggestion_5')),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+
+          await tester.tap(
+            find.byKey(const ValueKey('branch_suggestion_accept_5')),
+          );
+          await tester.pumpAndSettle();
+
+          expect(at(r), '/chat/1?branch=5');
+          expect(find.byKey(const ValueKey('chat_layout_branch')), findsOne);
+          expect(
+            find.byKey(const ValueKey('branch_suggestion_5')),
+            findsNothing,
+          );
+          expect(tester.takeException(), isNull);
+        },
+      );
+
+      testWidgets('dismissing hides the suggestion card ($label)', (
+        tester,
+      ) async {
+        await pumpChat(tester, size, chat: withQuoteChain(replies: 3));
+
+        expect(
+          find.byKey(const ValueKey('branch_suggestion_5')),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('branch_suggestion_dismiss_5')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('branch_suggestion_5')), findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets(
+        'accepting while composing a quote-reply carries the draft into the '
+        'side conversation ($label)',
+        (tester) async {
+          final (r, chat) = await pumpChat(
+            tester,
+            size,
+            chat: withQuoteChain(replies: 2),
+          );
+
+          // Below threshold before starting a reply.
+          expect(
+            find.byKey(const ValueKey('branch_suggestion_5')),
+            findsNothing,
+          );
+
+          chat.controller.startReply('7');
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(const ValueKey('branch_suggestion_5')),
+            findsOneWidget,
+          );
+
+          await tester.enterText(find.byKey(field), 'I will call the plumber');
+          await tester.pump();
+
+          await tester.tap(
+            find.byKey(const ValueKey('branch_suggestion_accept_5')),
+          );
+          await tester.pumpAndSettle();
+
+          expect(at(r), '/chat/1?branch=5');
+          final branchField = find.descendant(
+            of: find.byKey(const ValueKey('chat_layout_branch')),
+            matching: find.byKey(field),
+          );
+          expect(
+            tester.widget<TextField>(branchField).controller!.text,
+            'I will call the plumber',
+          );
+          expect(chat.controller.replyingTo, isNull);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  });
 }
 
 /// A file picker whose every pick is canceled, recording the type asked for.

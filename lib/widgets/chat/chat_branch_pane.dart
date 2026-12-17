@@ -10,8 +10,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// [chat]: its parent, its replies as a `QuarkMessageList` that offers no
 /// further branch, and a composer that replies with
 /// [ChatController.sendInBranch], with "Also send to channel" from
-/// [ChatController.branchAlsoToChannel] (#4350), or edits a reply after
-/// [ChatController.startEdit] put one there.
+/// [ChatController.branchAlsoToChannel] (#4350), any draft carried over from
+/// a quote-reply suggestion via [ChatController.branchDraft] (#4435), or edits
+/// a reply after [ChatController.startEdit] put one there.
 ///
 /// Replies that haven't sent wait above the composer with their own retry
 /// and discard, as the channel's do. A reply picked from the saved list
@@ -148,7 +149,7 @@ class ChatBranchPane extends StatelessWidget {
                 'chat_branch_composer_${rootId}_${editing ?? ''}_'
                 '$composerEpoch',
               ),
-              initialText: editing != null ? c.editingText : '',
+              initialText: editing != null ? c.editingText : c.branchDraft,
               hintText: editing != null ? 'Edit message' : 'Reply',
               // Editing is authorship, not send_messages (#2426).
               permissions: editing != null

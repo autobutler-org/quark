@@ -388,6 +388,10 @@ reply names its root in the clear: `root_id` on the stored row, `rootId` on the 
   summary also carries, for the caller, `unreadCount` and `involved`: whether they wrote the root or have a live
   reply there. Unread replies count toward the channel's badge only in a branch the caller is involved in, or one
   that mentions them, which only their device can tell (see [Read markers](#read-markers)).
+- **Repeated quote-replies are noticed on the device** (#4435). Quote-reply links (`replyTo`) live inside each
+  message's ciphertext, so the Quark never sees them. The app walks those links across the channel's loaded,
+  decrypted messages in memory to offer opening a side conversation on the original message; dismissing or
+  accepting makes no server request until the user actually posts a reply in the side conversation.
 
 ### Editing
 

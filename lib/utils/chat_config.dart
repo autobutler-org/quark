@@ -40,6 +40,15 @@ abstract final class ChatConfig {
   /// the channel's list of them (#4351). Folding only hides it there.
   static const Duration quietBranchAfter = Duration(days: 7);
 
+  /// How many decrypted quote-replies tracing back to the same channel message
+  /// before the app suggests continuing in a side conversation (#4435).
+  static const int branchSuggestionMinReplies = 3;
+
+  /// How near the newest loaded message the latest quote-reply in a chain has
+  /// to sit for the channel-wide side-conversation suggestion to appear
+  /// (#4435), so older chains fade away once the channel moves on.
+  static const int branchSuggestionRecentMessages = 15;
+
   /// How long the composer's first web address has to stay put before the
   /// sender's device fetches its preview (#4637), so typing an address one
   /// letter at a time fetches once, not for every letter.
