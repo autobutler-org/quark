@@ -37,19 +37,17 @@ bool hasSupportedFilesEditorForType(FileKind kind) =>
 /// types are included deliberately: without them a `.pptx` ends up worse off
 /// than an unclassified file, which reaches that page as `generic` (#1184).
 /// A PDF is not one of them: it has `PdfViewerPage`. Nor is a `.docx`, which
-/// has the document viewer (#3265).
+/// has the document viewer (#3265), nor an Excel workbook (`.xlsx`, `.xlsm`),
+/// which has the read-only workbook viewer (#3272).
 ///
-/// `xlsx` is here for the same reason, and only as a fallback: the file
-/// browser offers to convert a workbook to a `.qsheet` before reaching this,
-/// so a raw workbook lands here when it is opened by URL rather than tapped
-/// (#1741). Sheets reads `.qsheet`, never `.xlsx` itself. `csv` is the same
-/// deep-link fallback, for the same reason (#1019).
+/// `csv` is here as a deep-link fallback: the file browser offers to convert a
+/// CSV to a `.qsheet` before reaching this, so a raw CSV lands here when it is
+/// opened by URL rather than tapped (#1019).
 bool usesGenericFileViewer(FileKind kind) => const {
   FileKind.generic,
   FileKind.csv,
   FileKind.slideshow,
   FileKind.epub,
-  FileKind.xlsx,
 }.contains(kind);
 
 /// The last path segment with [extension] removed, when it carries it.

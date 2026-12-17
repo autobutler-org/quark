@@ -74,6 +74,11 @@ import 'view/linked_scroll_controllers.dart';
 /// another click or drag straight after replaces it. Each reference's text
 /// and the outline of its cells share a color.
 ///
+/// With [readOnly] the grid still scrolls, selects, navigates, copies, resizes
+/// and filters, while blocking every cell edit, paste, cut, delete, fill,
+/// undo/redo, row/column insert or delete, and formula-bar input, and never
+/// calling [beforeCellValueChanged] or [afterCellValueChanged].
+///
 /// With [phoneLayout] the grid is laid out for a phone: rows draw at least
 /// [kPhoneMinRowHeight] tall whatever height they were saved with, cell text
 /// is 15 px on one line and a number with no alignment of its own sits on the
@@ -132,6 +137,11 @@ class DataSheet extends StatelessWidget {
   /// `false`.
   final bool phoneLayout;
 
+  /// Whether to block all cell edits, mutating shortcuts, and formula-bar
+  /// input while keeping selection, navigation, and copy working. Defaults to
+  /// `false`.
+  final bool readOnly;
+
   const DataSheet({
     super.key,
     required this.table,
@@ -144,9 +154,10 @@ class DataSheet extends StatelessWidget {
     this.showFormulaBar = true,
     this.clipboard,
     this.phoneLayout = false,
+    this.readOnly = false,
   });
 
-  DataSheet.unnamed({super.key})
+  DataSheet.unnamed({super.key, this.readOnly = false})
     : table = DataTable([]),
       beforeCellValueChanged = null,
       afterCellValueChanged = null,
@@ -171,6 +182,7 @@ class DataSheet extends StatelessWidget {
       showFormulaBar: showFormulaBar,
       clipboard: clipboard,
       phoneLayout: phoneLayout,
+      readOnly: readOnly,
     );
   }
 }
@@ -186,6 +198,7 @@ class _DataSheetView extends StatefulWidget {
   final bool showFormulaBar;
   final DataSheetClipboard? clipboard;
   final bool phoneLayout;
+  final bool readOnly;
 
   const _DataSheetView({
     required this.table,
@@ -198,6 +211,7 @@ class _DataSheetView extends StatefulWidget {
     this.showFormulaBar = true,
     this.clipboard,
     this.phoneLayout = false,
+    this.readOnly = false,
   });
 
   @override
@@ -343,11 +357,11 @@ class _DataSheetViewState extends State<_DataSheetView> {
         // Modifier shortcuts are checked first (most specific) to prevent
         // them from falling through to plain-key handlers.
         if (m(scheme.undo)) {
-          controller.undo();
+          if (!widget.readOnly) controller.undo();
           return KeyEventResult.handled;
         }
         if (m(scheme.redo)) {
-          controller.redo();
+          if (!widget.readOnly) controller.redo();
           return KeyEventResult.handled;
         }
         if (m(scheme.copy)) {
@@ -355,19 +369,19 @@ class _DataSheetViewState extends State<_DataSheetView> {
           return KeyEventResult.handled;
         }
         if (m(scheme.cut)) {
-          _clipboard.cutSelection(controller);
+          if (!widget.readOnly) _clipboard.cutSelection(controller);
           return KeyEventResult.handled;
         }
         if (m(scheme.paste)) {
-          _clipboard.pasteIntoSelection(controller);
+          if (!widget.readOnly) _clipboard.pasteIntoSelection(controller);
           return KeyEventResult.handled;
         }
         if (m(scheme.fillDown)) {
-          _fillDown();
+          if (!widget.readOnly) _fillDown();
           return KeyEventResult.handled;
         }
         if (m(scheme.fillRight)) {
-          _fillRight();
+          if (!widget.readOnly) _fillRight();
           return KeyEventResult.handled;
         }
         if (m(scheme.jumpToFirst)) {
@@ -379,19 +393,19 @@ class _DataSheetViewState extends State<_DataSheetView> {
           return KeyEventResult.handled;
         }
         if (m(scheme.insertRow)) {
-          _insertRow();
+          if (!widget.readOnly) _insertRow();
           return KeyEventResult.handled;
         }
         if (m(scheme.deleteRow)) {
-          _deleteRow();
+          if (!widget.readOnly) _deleteRow();
           return KeyEventResult.handled;
         }
         if (m(scheme.insertColumn)) {
-          _insertColumn();
+          if (!widget.readOnly) _insertColumn();
           return KeyEventResult.handled;
         }
         if (m(scheme.deleteColumn)) {
-          _deleteColumn();
+          if (!widget.readOnly) _deleteColumn();
           return KeyEventResult.handled;
         }
 
@@ -464,6 +478,7 @@ class _DataSheetViewState extends State<_DataSheetView> {
           return KeyEventResult.handled;
         }
         if (m(scheme.confirmEdit)) {
+          if (widget.readOnly) return KeyEventResult.handled;
           if (highlightedRow >= 0 && highlightedCol >= 0) {
             _activateCell(
               controller.cellAt(highlightedRow, highlightedCol),
@@ -483,7 +498,7 @@ class _DataSheetViewState extends State<_DataSheetView> {
           return KeyEventResult.handled;
         }
         if (m(scheme.enterEditMode)) {
-          if (highlightedRow >= 0 && highlightedCol >= 0) {
+          if (!widget.readOnly && highlightedRow >= 0 && highlightedCol >= 0) {
             _activateCell(
               controller.cellAt(highlightedRow, highlightedCol),
               highlightedRow,
@@ -506,8 +521,10 @@ class _DataSheetViewState extends State<_DataSheetView> {
           return KeyEventResult.handled;
         }
         if (m(scheme.clearCell)) {
-          final range = controller.selection.range;
-          if (range != null) controller.clearRange(range);
+          if (!widget.readOnly) {
+            final range = controller.selection.range;
+            if (range != null) controller.clearRange(range);
+          }
           return KeyEventResult.handled;
         }
         if (m(scheme.jumpRowStart)) {
@@ -546,7 +563,7 @@ class _DataSheetViewState extends State<_DataSheetView> {
         if (modifierKeys.contains(event.logicalKey)) {
           return KeyEventResult.ignored;
         }
-        if (highlightedRow < 0 || highlightedCol < 0) {
+        if (widget.readOnly || highlightedRow < 0 || highlightedCol < 0) {
           return KeyEventResult.ignored;
         }
         _activateCell(
@@ -580,6 +597,7 @@ class _DataSheetViewState extends State<_DataSheetView> {
                   controller: controller,
                   focusNode: _formulaFocus,
                   phoneLayout: widget.phoneLayout,
+                  readOnly: widget.readOnly,
                 ),
               Expanded(
                 child: LayoutBuilder(
@@ -1025,7 +1043,11 @@ class _DataSheetViewState extends State<_DataSheetView> {
                         keyboardFocus.requestFocus();
                       } else {
                         if (highlightedRow == r && highlightedCol == c) {
-                          _activateCell(rowCells[c], r, c);
+                          if (!widget.readOnly) {
+                            _activateCell(rowCells[c], r, c);
+                          } else {
+                            keyboardFocus.requestFocus();
+                          }
                         } else {
                           controller.selection.setHighlighted(r, c);
                           keyboardFocus.requestFocus();
@@ -1045,6 +1067,7 @@ class _DataSheetViewState extends State<_DataSheetView> {
     int highlightRow = -1,
     int highlightCol = -1,
   }) {
+    if (widget.readOnly) return;
     final changedRow = activeRow;
     final changedCol = activeCol;
     if (changedRow < 0 || changedCol < 0) return;
@@ -1070,6 +1093,7 @@ class _DataSheetViewState extends State<_DataSheetView> {
   }
 
   void _activateCell(DataCell cell, int row, int col) {
+    if (widget.readOnly) return;
     _pickedRef = null;
     _priorCellValue = cell.value.toString();
     controller.activeCellEditingController.text = _priorCellValue;

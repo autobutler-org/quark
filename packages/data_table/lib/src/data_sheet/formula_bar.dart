@@ -35,6 +35,10 @@ import 'formula/formula_text_editing_controller.dart';
 ///   active cell editor stays in sync.
 /// - Pressing Enter (or losing focus) commits the value.
 ///
+/// With [readOnly] the bar still displays the selected cell's address and
+/// contents (allowing text selection and copy) without accepting edits or
+/// activating cell edit mode.
+///
 /// With [phoneLayout] the bar is at least 48 tall and its address and text
 /// are 15 px, for a phone where the bar, not the cell, is the editor.
 class DataSheetFormulaBar extends StatefulWidget {
@@ -47,11 +51,15 @@ class DataSheetFormulaBar extends StatefulWidget {
   /// Whether the bar is laid out for a phone.
   final bool phoneLayout;
 
+  /// Whether the bar displays cell contents without accepting edits.
+  final bool readOnly;
+
   const DataSheetFormulaBar({
     super.key,
     required this.controller,
     this.focusNode,
     this.phoneLayout = false,
+    this.readOnly = false,
   });
 
   @override
@@ -125,7 +133,7 @@ class _DataSheetFormulaBarState extends State<DataSheetFormulaBar> {
   /// Shift+Enter inserts a newline. The function autocomplete inside sees
   /// these keys first while its list is open.
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent || !_focusNode.hasFocus) {
+    if (widget.readOnly || event is! KeyDownEvent || !_focusNode.hasFocus) {
       return KeyEventResult.ignored;
     }
     if (event.logicalKey == LogicalKeyboardKey.enter &&
@@ -155,7 +163,7 @@ class _DataSheetFormulaBarState extends State<DataSheetFormulaBar> {
 
   void _onControllerChanged() {
     // Don't overwrite the bar while the user is actively typing in it.
-    if (_focusNode.hasFocus) return;
+    if (!widget.readOnly && _focusNode.hasFocus) return;
     _syncBarFromController();
   }
 
@@ -182,7 +190,7 @@ class _DataSheetFormulaBarState extends State<DataSheetFormulaBar> {
   /// while the bar is the editor, so the cell editor shows what is typed and
   /// a reference picked from the grid goes at the bar's caret.
   void _onBarValueChanged() {
-    if (_syncing || !_focusNode.hasFocus) return;
+    if (widget.readOnly || _syncing || !_focusNode.hasFocus) return;
     if (!_controller.selection.hasActiveCell) return;
     _syncing = true;
     _controller.activeCellEditingController.value = _barCtrl.value;
@@ -209,6 +217,7 @@ class _DataSheetFormulaBarState extends State<DataSheetFormulaBar> {
   }
 
   void _onFocusChanged() {
+    if (widget.readOnly) return;
     if (_focusNode.hasFocus) {
       // When the bar gains focus, put the highlighted cell into edit mode so
       // that keystrokes in the bar are reflected in the grid cell.
@@ -271,6 +280,7 @@ class _DataSheetFormulaBarState extends State<DataSheetFormulaBar> {
   /// Commit the current bar text to the active cell (same semantics as
   /// pressing Enter in the grid cell editor).
   void _commitIfActive() {
+    if (widget.readOnly) return;
     final sel = _controller.selection;
     final r = sel.activeRow;
     final c = sel.activeCol;
@@ -399,30 +409,7 @@ class _DataSheetFormulaBarState extends State<DataSheetFormulaBar> {
                           canRequestFocus: false,
                           skipTraversal: true,
                           onKeyEvent: _onKey,
-                          child: FormulaAutocomplete(
-                            controller: _barCtrl,
-                            child: Semantics(
-                              label: 'Cell contents',
-                              child: TextField(
-                                key: const ValueKey('data_sheet_formula_field'),
-                                controller: _barCtrl,
-                                focusNode: _focusNode,
-                                enabled: hasSelection,
-                                maxLines: null,
-                                textInputAction: TextInputAction.done,
-                                decoration: InputDecoration(
-                                  border: InputBorder.none,
-                                  isDense: true,
-                                  // Centers one line in a phone's taller bar.
-                                  contentPadding: EdgeInsets.symmetric(
-                                    horizontal: 4,
-                                    vertical: widget.phoneLayout ? 13 : 6,
-                                  ),
-                                ),
-                                style: _fieldStyle(context),
-                              ),
-                            ),
-                          ),
+                          child: _buildFormulaField(context, hasSelection),
                         ),
                       ),
                     ),
@@ -471,5 +458,32 @@ class _DataSheetFormulaBarState extends State<DataSheetFormulaBar> {
         );
       },
     );
+  }
+
+  Widget _buildFormulaField(BuildContext context, bool hasSelection) {
+    final field = Semantics(
+      label: 'Cell contents',
+      child: TextField(
+        key: const ValueKey('data_sheet_formula_field'),
+        controller: _barCtrl,
+        focusNode: _focusNode,
+        enabled: hasSelection,
+        readOnly: widget.readOnly,
+        maxLines: null,
+        textInputAction: TextInputAction.done,
+        decoration: InputDecoration(
+          border: InputBorder.none,
+          isDense: true,
+          // Centers one line in a phone's taller bar.
+          contentPadding: EdgeInsets.symmetric(
+            horizontal: 4,
+            vertical: widget.phoneLayout ? 13 : 6,
+          ),
+        ),
+        style: _fieldStyle(context),
+      ),
+    );
+    if (widget.readOnly) return field;
+    return FormulaAutocomplete(controller: _barCtrl, child: field);
   }
 }

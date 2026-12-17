@@ -320,6 +320,16 @@ lib/widgets/
     document_converted_dialog.dart
                                 lists what the converted .qdoc left out and
                                 offers to open it; pops a route
+  workbook_viewer/
+    workbook_viewer_body.dart   QuarkWorkbookView fed from a
+                                WorkbookViewerController, drawing the active
+                                sheet in a read-only DataSheet; reads
+                                AppSettings for the disconnected state and
+                                writes its sentences with Errors
+    workbook_convert_conflict_dialog.dart
+                                asks whether to open or replace the .qsheet
+                                that "Open as Quark sheet" found already
+                                there; pops a route
   markdown_viewer/
     markdown_viewer_body.dart   QuarkMarkdownView fed from a
                                 MarkdownViewerController; reads AppSettings

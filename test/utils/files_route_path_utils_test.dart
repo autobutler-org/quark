@@ -62,16 +62,15 @@ void main() {
       expect(usesGenericFileViewer(FileKind.epub), isTrue);
     });
 
-    test('leaves out a document, which has its own viewer', () {
-      // The read-only document viewer opens these (#3265).
+    test('leaves out documents and Excel workbooks, which have viewers', () {
+      // The read-only document (#3265) and workbook (#3272) viewers open these.
       expect(usesGenericFileViewer(FileKind.docx), isFalse);
+      expect(usesGenericFileViewer(FileKind.xlsx), isFalse);
     });
 
-    test('covers a raw workbook opened by URL', () {
-      // The file browser offers to convert a workbook before it gets here, so
-      // this is the deep-link fallback: download and "Open with", not the
-      // dead end an unnamed type used to reach (#1741).
-      expect(usesGenericFileViewer(FileKind.xlsx), isTrue);
+    test('covers a raw CSV opened by URL', () {
+      // The file browser offers to convert a CSV before it gets here, so this
+      // is the deep-link fallback: download and "Open with" (#1019).
       expect(usesGenericFileViewer(FileKind.csv), isTrue);
     });
 

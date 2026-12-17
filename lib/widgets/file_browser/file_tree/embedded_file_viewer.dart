@@ -12,6 +12,7 @@ import 'package:quark/pages/model_viewer_page.dart';
 import 'package:quark/pages/plaintext_editor_page.dart';
 import 'package:quark/pages/slide_editor_page.dart';
 import 'package:quark/pages/spreadsheet_editor_page.dart';
+import 'package:quark/pages/workbook_viewer_page.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/utils/code_viewer_files.dart';
 import 'package:quark/utils/document_viewer_files.dart';
@@ -21,6 +22,7 @@ import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark/utils/gcode_viewer_files.dart';
 import 'package:quark/utils/markdown_viewer_files.dart';
 import 'package:quark/utils/model_viewer_files.dart';
+import 'package:quark/utils/workbook_viewer_files.dart';
 import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
 import 'package:quark/widgets/layout/embedded_file_viewer_header.dart';
 import 'package:quark_icons/quark_icons.dart';
@@ -65,7 +67,7 @@ class EmbeddedFileViewer extends StatefulWidget {
   /// Opens an archive file in the browser's archive view.
   final ValueChanged<FileNode>? onBrowseArchive;
 
-  /// Offers CSV or XLSX conversion to `.qsheet` when Sheets is granted.
+  /// Offers CSV conversion to `.qsheet` when Sheets is granted.
   final ValueChanged<FileNode>? onConvertSpreadsheet;
 
   /// Selects another file path inside the right pane (for in-document links
@@ -136,7 +138,7 @@ class _EmbeddedFileViewerState extends State<EmbeddedFileViewer> {
               label: 'Browse contents',
               onPressed: () => widget.onBrowseArchive!(file),
             )
-          else if ((kind == FileKind.csv || kind == FileKind.xlsx) &&
+          else if (kind == FileKind.csv &&
               apps.contains(AppId.sheets) &&
               widget.onConvertSpreadsheet != null)
             QuarkBarChip(
@@ -185,6 +187,12 @@ class _EmbeddedFileViewerState extends State<EmbeddedFileViewer> {
           );
         } else if (opensInDocumentViewer(file.name)) {
           viewer = DocumentViewerPage(
+            key: viewerKey,
+            filePath: file.apiPath,
+            deviceSerial: file.deviceSerial,
+          );
+        } else if (opensInWorkbookViewer(file.name)) {
+          viewer = WorkbookViewerPage(
             key: viewerKey,
             filePath: file.apiPath,
             deviceSerial: file.deviceSerial,

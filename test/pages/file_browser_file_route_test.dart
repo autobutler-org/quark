@@ -221,6 +221,10 @@ void main() {
           builder: (_, _) => const Text('slide editor'),
         ),
         GoRoute(
+          path: '${AppRoutes.workbookViewer}/:path(.*)',
+          builder: (_, _) => const Text('workbook viewer'),
+        ),
+        GoRoute(
           path: '/files',
           builder: (_, _) => const FileBrowserPage(),
           routes: [
@@ -750,38 +754,58 @@ void main() {
       });
     }
 
-    for (final name in ['table.csv', 'book.xlsx']) {
-      testWidgets('opens $name in generic viewer without sheets grant', (
-        tester,
-      ) async {
-        AppSettings.instance.setApps([AppId.files]);
-        await HttpOverrides.runZoned(() async {
-          final router = await clickFile(tester, '/files/work', name);
-          await tester.pump(const Duration(milliseconds: 500));
+    testWidgets('opens table.csv in generic viewer without sheets grant', (
+      tester,
+    ) async {
+      AppSettings.instance.setApps([AppId.files]);
+      await HttpOverrides.runZoned(() async {
+        final router = await clickFile(tester, '/files/work', 'table.csv');
+        await tester.pump(const Duration(milliseconds: 500));
 
-          expect(router.state.uri.path, '/view/work/$name');
-          expect(find.byType(GenericFileViewerPage), findsOneWidget);
-          expect(find.text('Convert to .qsheet?'), findsNothing);
-          await tester.pump(const Duration(seconds: 1));
-          await tester.pumpWidget(const SizedBox());
-        }, createHttpClient: overrides.createHttpClient);
-      });
+        expect(router.state.uri.path, '/view/work/table.csv');
+        expect(find.byType(GenericFileViewerPage), findsOneWidget);
+        expect(find.text('Convert to .qsheet?'), findsNothing);
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pumpWidget(const SizedBox());
+      }, createHttpClient: overrides.createHttpClient);
+    });
 
-      testWidgets('offers conversion for $name when sheets is granted', (
-        tester,
-      ) async {
-        AppSettings.instance.setApps([AppId.files, AppId.sheets]);
-        await HttpOverrides.runZoned(() async {
-          await clickFile(tester, '/files/work', name);
-          await tester.pumpAndSettle();
+    testWidgets('offers conversion for table.csv when sheets is granted', (
+      tester,
+    ) async {
+      AppSettings.instance.setApps([AppId.files, AppId.sheets]);
+      await HttpOverrides.runZoned(() async {
+        await clickFile(tester, '/files/work', 'table.csv');
+        await tester.pumpAndSettle();
 
-          expect(find.text('Convert to .qsheet?'), findsOneWidget);
-          await tester.tap(find.text('Cancel'));
-          await tester.pumpAndSettle();
-          await tester.pump(const Duration(seconds: 1));
-          await tester.pumpWidget(const SizedBox());
-        }, createHttpClient: overrides.createHttpClient);
-      });
+        expect(find.text('Convert to .qsheet?'), findsOneWidget);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pumpWidget(const SizedBox());
+      }, createHttpClient: overrides.createHttpClient);
+    });
+
+    for (final apps in [
+      [AppId.files],
+      [AppId.files, AppId.sheets],
+    ]) {
+      testWidgets(
+        'opens book.xlsx in the read-only workbook viewer with apps $apps',
+        (tester) async {
+          AppSettings.instance.setApps(apps);
+          await HttpOverrides.runZoned(() async {
+            final router = await clickFile(tester, '/files/work', 'book.xlsx');
+            await tester.pump(const Duration(milliseconds: 500));
+
+            expect(router.state.uri.path, '/workbook/work/book.xlsx');
+            expect(find.text('workbook viewer'), findsOneWidget);
+            expect(find.text('Convert to .qsheet?'), findsNothing);
+            await tester.pump(const Duration(seconds: 1));
+            await tester.pumpWidget(const SizedBox());
+          }, createHttpClient: overrides.createHttpClient);
+        },
+      );
     }
   });
 }

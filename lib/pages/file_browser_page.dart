@@ -1572,23 +1572,21 @@ class _FileBrowserPageState extends State<FileBrowserPage>
 
   // CSV → .qsheet conversion (#1019).
 
-  /// Asks before converting [node] to a .qsheet beside it. [original] names
-  /// what is left alone: "CSV file" or "workbook".
-  Future<bool?> _confirmConvert(FileNode node, String original) =>
-      confirmAction(
-        context,
-        title: 'Convert to .qsheet?',
-        message:
-            'Would you like to convert "${node.name}" to a Quark '
-            'spreadsheet (.qsheet)?\n\nThe original $original will not be '
-            'modified or deleted.',
-        confirmLabel: 'Convert',
-      );
+  /// Asks before converting [node] to a .qsheet beside it.
+  Future<bool?> _confirmConvertCsv(FileNode node) => confirmAction(
+    context,
+    title: 'Convert to .qsheet?',
+    message:
+        'Would you like to convert "${node.name}" to a Quark '
+        'spreadsheet (.qsheet)?\n\nThe original CSV file will not be '
+        'modified or deleted.',
+    confirmLabel: 'Convert',
+  );
 
   Future<void> _handleCsvOpen(FileNode node) async {
     if (!mounted) return;
 
-    final confirm = await _confirmConvert(node, 'CSV file');
+    final confirm = await _confirmConvertCsv(node);
 
     if (confirm != true || !mounted) return;
 
@@ -1662,124 +1660,6 @@ class _FileBrowserPageState extends State<FileBrowserPage>
     }
   }
 
-  // .xlsx → .qsheet conversion (#1741).
-
-  /// The name the workbook at [node] converts to.
-  static String _qsheetNameFor(FileNode node) {
-    final stem = node.name.replaceAll(
-      RegExp(r'\.xls[xm]$', caseSensitive: false),
-      '',
-    );
-    return '$stem.qsheet';
-  }
-
-  Future<void> _handleXlsxOpen(FileNode node) async {
-    if (!mounted) return;
-
-    final confirm = await _confirmConvert(node, 'workbook');
-
-    if (confirm != true || !mounted) return;
-    await _convertXlsx(node, overwrite: false);
-  }
-
-  /// Converts the workbook on the Quark, which reads it in place rather than
-  /// downloading it here: a workbook is as large as the user made it, and the
-  /// browser has no reason to hold one.
-  Future<void> _convertXlsx(FileNode node, {required bool overwrite}) async {
-    try {
-      final qsheetPath = await FilesService.convertXlsxToQsheet(
-        node.apiPath,
-        serial: serialOrNull(node.deviceSerial),
-        overwrite: overwrite,
-      );
-      if (!mounted) return;
-
-      // Refresh the file list so the new .qsheet appears, then open it through
-      // the canonical files route or the embedded split pane.
-      _refreshFileState();
-      if (!FileBrowserView.isCompactWidth(context) &&
-          _viewMode == FileBrowserViewMode.tree) {
-        _selectTreeFilePath(qsheetPath, node.deviceSerial);
-      } else {
-        _openResolvedFile(
-          qsheetPath,
-          FileKind.qsheet,
-          serial: serialOrNull(node.deviceSerial),
-        );
-      }
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      if (e.statusCode == 409 && !overwrite) {
-        await _handleXlsxConflict(node);
-        return;
-      }
-      showMessage(context, Errors.message(e, 'convert the file'));
-    } catch (e) {
-      if (!mounted) return;
-      showMessage(context, Errors.message(e, 'convert the file'));
-    }
-  }
-
-  /// A .qsheet of that name is already there. Converting again would throw
-  /// away whatever the user has done to it, so they choose.
-  Future<void> _handleXlsxConflict(FileNode node) async {
-    if (!mounted) return;
-    final qsheetName = _qsheetNameFor(node);
-
-    final choice = await showDialog<_XlsxConflictChoice>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Spreadsheet already exists'),
-        content: Text(
-          '"$qsheetName" is already here. Open it, or replace it with a '
-          'fresh conversion of "${node.name}"?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(_XlsxConflictChoice.cancel),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(_XlsxConflictChoice.replace),
-            child: const Text('Replace'),
-          ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.of(ctx).pop(_XlsxConflictChoice.openExisting),
-            child: const Text('Open existing'),
-          ),
-        ],
-      ),
-    );
-
-    if (!mounted) return;
-    switch (choice) {
-      case _XlsxConflictChoice.replace:
-        await _convertXlsx(node, overwrite: true);
-      case _XlsxConflictChoice.openExisting:
-        _openSiblingQsheet(node, qsheetName);
-      case _XlsxConflictChoice.cancel:
-      case null:
-        break;
-    }
-  }
-
-  /// Opens the .qsheet sitting beside [node]'s workbook.
-  void _openSiblingQsheet(FileNode node, String qsheetName) {
-    final folder = parentPath(node.apiPath);
-    final qsheetPath = folder.isEmpty ? qsheetName : '$folder/$qsheetName';
-    if (!FileBrowserView.isCompactWidth(context) &&
-        _viewMode == FileBrowserViewMode.tree) {
-      _selectTreeFilePath(qsheetPath, node.deviceSerial);
-      return;
-    }
-    _openResolvedFile(
-      qsheetPath,
-      FileKind.qsheet,
-      serial: serialOrNull(node.deviceSerial),
-    );
-  }
-
   Future<void> _handleOpenNode(FileNode node) async {
     // A deep link is still resolving over the parent listing; its viewer is
     // about to land, and a second open would race it.
@@ -1809,10 +1689,6 @@ class _FileBrowserPageState extends State<FileBrowserPage>
       // CSV — offer to convert to .qsheet when Sheets is granted (#1019, #4119).
       case FileKind.csv when AppSettings.instance.hasApp(AppId.sheets):
         return _handleCsvOpen(node);
-      // Excel workbooks — offer to convert to .qsheet when Sheets is granted
-      // (#1741, #4119).
-      case FileKind.xlsx when AppSettings.instance.hasApp(AppId.sheets):
-        return _handleXlsxOpen(node);
       default:
         break;
     }
@@ -2799,10 +2675,7 @@ class _FileBrowserPageState extends State<FileBrowserPage>
                                 serial: serialOrNull(file.deviceSerial),
                               ),
                               onBrowseArchive: _openArchive,
-                              onConvertSpreadsheet: (file) =>
-                                  fileKindForName(file.name) == FileKind.csv
-                                  ? _handleCsvOpen(file)
-                                  : _handleXlsxOpen(file),
+                              onConvertSpreadsheet: _handleCsvOpen,
                               onSelectFilePath: _selectTreeFilePath,
                               onFileDeleted: () {
                                 _fileTree.clearSelection();
@@ -2942,10 +2815,6 @@ class _FileBrowserPageState extends State<FileBrowserPage>
     );
   }
 }
-
-/// What the user chose when a conversion would have replaced a .qsheet that
-/// was already there (#1741).
-enum _XlsxConflictChoice { cancel, replace, openExisting }
 
 class _FilesRouteFailure {
   const _FilesRouteFailure({

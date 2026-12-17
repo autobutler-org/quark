@@ -58,7 +58,7 @@ class _VersionQsheetViewState extends State<VersionQsheetView> {
             key: ObjectKey(tab),
             controller: tab.controller,
             table: tab.table,
-            beforeCellValueChanged: (_, _, _) => false,
+            readOnly: true,
             showFormulaBar: false,
             phoneLayout: QuarkAppBar.isCompact(context),
           ),

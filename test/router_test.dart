@@ -1872,6 +1872,23 @@ void main() {
       expect(viewFileRedirect('talks/deck.pptx', null), isNull);
     });
 
+    test('a /view link to an Excel workbook opens the workbook viewer', () {
+      for (final name in ['budget.xlsx', 'BUDGET.XLSM']) {
+        expect(
+          viewFileRedirect('finances/$name', null),
+          '/workbook/finances/$name',
+          reason: name,
+        );
+      }
+      expect(
+        viewFileRedirect('my finances/q1 budget.xlsx', 's1'),
+        '/workbook/my%20finances/q1%20budget.xlsx?serial=s1',
+      );
+      expect(requiredAppsForRoute('/workbook/finances/budget.xlsx'), {
+        AppId.files,
+      });
+    });
+
     test('the viewer paths encode the path and carry the serial', () {
       for (final (build, path, serial, want) in [
         (
@@ -1909,6 +1926,18 @@ void main() {
           'papers/cv.odt',
           'usb 1',
           '/document/papers/cv.odt?serial=usb+1',
+        ),
+        (
+          AppRoutes.workbookViewerPath,
+          '/my finances/q1 budget.xlsx',
+          null,
+          '/workbook/my%20finances/q1%20budget.xlsx',
+        ),
+        (
+          AppRoutes.workbookViewerPath,
+          'finances/macros.xlsm',
+          'usb 1',
+          '/workbook/finances/macros.xlsm?serial=usb+1',
         ),
         (
           AppRoutes.modelViewerPath,

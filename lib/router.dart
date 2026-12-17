@@ -64,6 +64,7 @@ import 'package:quark/pages/trash_page.dart';
 import 'package:quark/pages/vault_page.dart';
 import 'package:quark/pages/videos_page.dart';
 import 'package:quark/pages/videos_show_page.dart';
+import 'package:quark/pages/workbook_viewer_page.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/utils/code_viewer_files.dart';
@@ -75,6 +76,7 @@ import 'package:quark/utils/files_route_path_utils.dart';
 import 'package:quark/utils/markdown_viewer_files.dart';
 import 'package:quark/utils/gcode_viewer_files.dart';
 import 'package:quark/utils/model_viewer_files.dart';
+import 'package:quark/utils/workbook_viewer_files.dart';
 import 'package:quark_slides/quark_slides.dart' show Presentation;
 import 'package:quark_widgets/quark_widgets.dart'
     show CalendarDates, QuarkAppBar, QuarkChatLayout;
@@ -426,6 +428,9 @@ class AppRoutes {
   /// The read-only document viewer, `/document/<path>` (#3265).
   static const documentViewer = '/document';
 
+  /// The read-only workbook viewer, `/workbook/<path>` (#3272).
+  static const workbookViewer = '/workbook';
+
   /// The book reader, `/read/<path>`, for an EPUB (#4842).
   static const bookReader = '/read';
 
@@ -502,6 +507,12 @@ class AppRoutes {
   /// Device serial is passed as a query param when non-empty.
   static String documentViewerPath(String path, {String? serial}) =>
       _withSerial('$documentViewer/${encodeFilePath(path)}', serial);
+
+  /// Build a URL for the read-only workbook viewer.
+  /// e.g. workbookViewerPath('finances/budget.xlsx') → '/workbook/finances/budget.xlsx'
+  /// Device serial is passed as a query param when non-empty.
+  static String workbookViewerPath(String path, {String? serial}) =>
+      _withSerial('$workbookViewer/${encodeFilePath(path)}', serial);
 
   /// Build a URL for an EPUB in the book reader.
   /// e.g. bookReaderPath('books/treasure-island.epub') → '/read/books/treasure-island.epub'
@@ -1399,6 +1410,16 @@ final router = GoRouter(
         deviceSerial: state.uri.queryParameters['serial'] ?? '',
       ),
     ),
+    GoRoute(
+      // Matches /workbook/<anything including slashes> — the read-only
+      // workbook viewer.
+      path: '${AppRoutes.workbookViewer}/:path(.*)',
+      builder: (context, state) => WorkbookViewerPage(
+        key: ValueKey(state.uri.toString()),
+        filePath: state.pathParameters['path'] ?? '',
+        deviceSerial: state.uri.queryParameters['serial'] ?? '',
+      ),
+    ),
   ],
   errorBuilder: (context, state) =>
       Scaffold(body: Center(child: Text('Page not found: ${state.uri}'))),
@@ -1464,6 +1485,9 @@ String? viewerRouteFor(
   }
   if (opensInDocumentViewer(name)) {
     return AppRoutes.documentViewerPath(path, serial: serial);
+  }
+  if (opensInWorkbookViewer(name)) {
+    return AppRoutes.workbookViewerPath(path, serial: serial);
   }
   return switch (fileKindForName(name)) {
     FileKind.epub => AppRoutes.bookReaderPath(path, serial: serial, from: from),
@@ -1570,6 +1594,7 @@ const _routeAppRules = <(Set<String>, Set<String>)>[
       AppRoutes.modelViewer,
       AppRoutes.gcodeViewer,
       AppRoutes.documentViewer,
+      AppRoutes.workbookViewer,
     },
     {AppId.files},
   ),
