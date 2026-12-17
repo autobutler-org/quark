@@ -22,6 +22,7 @@ import 'package:quark/services/events_service.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/link_preview_fetch.dart' as link_preview;
 import 'package:quark/services/sharing_service.dart';
+import 'package:quark/utils/chat_branch_suggestion.dart';
 import 'package:quark/utils/chat_config.dart';
 import 'package:quark/utils/chat_poll_export.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
@@ -1302,6 +1303,95 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   bool get branchAlsoToChannel => _branchAlsoToChannel;
   bool _branchAlsoToChannel = false;
 
+  /// Root ids whose side-conversation suggestion this user dismissed in each
+  /// channel for this session (#4435).
+  final Map<int, Set<int>> _dismissedBranchSuggestions = {};
+
+  /// Draft text carried over from an active quote-reply when the user accepts
+  /// a side-conversation suggestion (#4435), scoped to [_branchDraftRootId].
+  String _branchDraft = '';
+  int? _branchDraftRootId;
+
+  /// Initial text for the open side conversation's composer, carried over when
+  /// moving an in-progress quote-reply into it (#4435); empty otherwise.
+  String get branchDraft =>
+      _branch?.rootId != null && _branch?.rootId == _branchDraftRootId
+      ? _branchDraft
+      : '';
+
+  /// A suggestion to continue repeated quote-replies in a side conversation
+  /// (#4435), computed on this device from decrypted messages, or null when
+  /// none applies.
+  ChatBranchSuggestionItem? get branchSuggestion {
+    final channel = _selected;
+    final messages = _messages;
+    if (channel == null ||
+        messages == null ||
+        isLocked ||
+        isWaitingForKey ||
+        _isSearching ||
+        !selectedPermissions.contains(ChatPermission.sendMessages) ||
+        (_editing != null && !_editingInBranch)) {
+      return null;
+    }
+    final match = findBranchSuggestion(
+      messages.entries,
+      replyingToId: int.tryParse(_replyingTo?.id ?? ''),
+      dismissedRootIds: _dismissedBranchSuggestions[channel.id] ?? const {},
+      openBranchRootId: _branch?.rootId,
+    );
+    if (match == null) return null;
+    final root = match.root;
+    final sticker = root.sticker;
+    final preview = sticker != null
+        ? 'Sticker: ${sticker.name}'
+        : (root.text ?? '').isNotEmpty
+        ? root.text!
+        : root.attachments.firstOrNull?.name ?? '';
+    return ChatBranchSuggestionItem(
+      rootMessageId: '${root.message.id}',
+      rootAuthorName: nameOf(root.message.authorId),
+      replyCount: match.replyCount,
+      rootPreview: preview,
+      isFromActiveReply: match.isFromActiveReply,
+    );
+  }
+
+  /// Hides the side-conversation suggestion for [rootMessageId] in the open
+  /// channel for this session (#4435).
+  void dismissBranchSuggestion(String rootMessageId) {
+    final channelId = _selected?.id;
+    final rootId = int.tryParse(rootMessageId);
+    if (channelId == null || rootId == null) return;
+    (_dismissedBranchSuggestions[channelId] ??= {}).add(rootId);
+    notifyListeners();
+  }
+
+  /// Accepts the current [branchSuggestion] and returns the root message id to
+  /// open as a side conversation (#4435), or null when none is showing.
+  ///
+  /// When the user was composing a quote-reply in that chain, cancels the
+  /// quote-reply and carries any unsent channel draft into [branchDraft] so
+  /// nothing they typed is lost.
+  String? acceptBranchSuggestion() {
+    final suggestion = branchSuggestion;
+    final channel = _selected;
+    if (suggestion == null || channel == null) return null;
+    final rootId = int.tryParse(suggestion.rootMessageId);
+    if (rootId == null) return null;
+    if (suggestion.isFromActiveReply) {
+      final draft = draftFor(channel.id);
+      if (draft.isNotEmpty) {
+        _branchDraft = draft;
+        _branchDraftRootId = rootId;
+        setDraft(channel.id, '');
+      }
+      _replyingTo = null;
+      notifyListeners();
+    }
+    return suggestion.rootMessageId;
+  }
+
   /// Ticks or clears [branchAlsoToChannel].
   void setBranchAlsoToChannel(bool value) {
     _branchAlsoToChannel = value;
@@ -1324,6 +1414,8 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     final alsoToChannel =
         _branchAlsoToChannel && !(_selected?.slowModeApplies ?? false);
     _branchAlsoToChannel = false;
+    _branchDraft = '';
+    _branchDraftRootId = null;
     await _queue(
       channel.id,
       text,
@@ -2480,6 +2572,10 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     _isLoadingOlderInBranch = false;
     _isBranchAtBottom = false;
     _branchAlsoToChannel = false;
+    if (_branchDraftRootId != _requestedBranch) {
+      _branchDraft = '';
+      _branchDraftRootId = null;
+    }
     if (_editingInBranch) _editing = null;
     _editingInBranch = false;
   }
@@ -2567,6 +2663,8 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     _isAtBottom = false;
     _editing = null;
     _replyingTo = null;
+    _branchDraft = '';
+    _branchDraftRootId = null;
     _resetLinkPreview();
     _closeSearch();
   }

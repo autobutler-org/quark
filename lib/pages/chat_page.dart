@@ -286,6 +286,17 @@ class _ChatPageState extends State<ChatPage>
     context.go(AppRoutes.chatChannel('${channel.id}'));
   }
 
+  /// Opens the side conversation suggested for repeated quote-replies (#4435),
+  /// remounting the channel composer when an active quote-reply draft moved
+  /// over to the side conversation.
+  void _acceptBranchSuggestion() {
+    final movedReply = _controller.branchSuggestion?.isFromActiveReply ?? false;
+    final rootId = _controller.acceptBranchSuggestion();
+    if (rootId == null) return;
+    if (movedReply) setState(() => _composerEpoch++);
+    _openBranch(rootId);
+  }
+
   /// Puts message [id] on this account's saved list, or takes it off.
   Future<void> _toggleSaved(String id) async {
     final error = await _controller.toggleSaved(id);
@@ -1037,6 +1048,7 @@ class _ChatPageState extends State<ChatPage>
         // A reply being edited is in the side conversation's composer.
         final editing = c.isEditingInBranch ? null : c.editingMessageId;
         final replying = c.replyingTo;
+        final branchSuggestion = c.branchSuggestion;
         // ponytail: a reply is text; attaching while replying waits until
         // the attachment format carries the quote too.
         final canAttach =
@@ -1310,6 +1322,14 @@ class _ChatPageState extends State<ChatPage>
                                 onDiscard: () => c.discard(send.id),
                               ),
                             QuarkTypingIndicator(names: c.typingNames),
+                            if (branchSuggestion != null)
+                              QuarkBranchSuggestionBar(
+                                suggestion: branchSuggestion,
+                                onAccept: _acceptBranchSuggestion,
+                                onDismiss: () => c.dismissBranchSuggestion(
+                                  branchSuggestion.rootMessageId,
+                                ),
+                              ),
                             if (editing != null)
                               QuarkComposerContextBar(
                                 icon: QuarkIcons.edit_outlined,

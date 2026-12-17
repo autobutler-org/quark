@@ -6144,6 +6144,37 @@ final List<GalleryEntry> registry = [
     },
   ),
   GalleryEntry(
+    name: 'QuarkBranchSuggestionBar',
+    group: 'Chat',
+    build: (context, log) => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        QuarkBranchSuggestionBar(
+          suggestion: const ChatBranchSuggestionItem(
+            rootMessageId: '12',
+            rootAuthorName: 'Ada',
+            replyCount: 3,
+            rootPreview: 'The sink is leaking',
+          ),
+          onAccept: () => log('QuarkBranchSuggestionBar.onAccept(12)'),
+          onDismiss: () => log('QuarkBranchSuggestionBar.onDismiss(12)'),
+        ),
+        QuarkBranchSuggestionBar(
+          suggestion: const ChatBranchSuggestionItem(
+            rootMessageId: '19',
+            rootAuthorName: 'Bob',
+            replyCount: 2,
+            rootPreview: 'Dinner at 7?',
+            isFromActiveReply: true,
+          ),
+          onAccept: () => log('QuarkBranchSuggestionBar.onAccept(19)'),
+          onDismiss: () => log('QuarkBranchSuggestionBar.onDismiss(19)'),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkChannelList',
     group: 'Chat',
     build: (context, log) => Wrap(
