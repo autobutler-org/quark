@@ -1,5 +1,7 @@
 package books
 
+// cspell:ignore sandboxing
+
 import (
 	"context"
 	"errors"
@@ -17,6 +19,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/docreadutil"
 	"github.com/autobutler-org/quark/pkg/util/indexutil"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
+	"github.com/autobutler-org/quark/pkg/util/ratelimitutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -30,12 +33,19 @@ type Deps struct {
 	// IOSemaphore bounds reading a book's package document and chapters;
 	// they take the Decode class, as document previews do.
 	IOSemaphore *iosemutil.Semaphore
-	Storage     *storageutil.StorageService
-	VFSRegistry vfs.Registry
+	// SearchRateLimiter bounds how often each caller searches inside a
+	// book; NewRouter makes one when it is nil.
+	SearchRateLimiter *ratelimitutil.Limiter
+	Storage           *storageutil.StorageService
+	VFSRegistry       vfs.Registry
 }
 
-// NewRouter serves /books: the library listing and its authors and series.
+// NewRouter serves /books: the library listing and its authors and series,
+// and the reader's routes into one book.
 func NewRouter(deps Deps) serverutil.Router {
+	if deps.SearchRateLimiter == nil {
+		deps.SearchRateLimiter = ratelimitutil.NewWithRate(searchRate, searchBurst)
+	}
 	return &router{deps: deps}
 }
 
@@ -127,6 +137,26 @@ var routeOps = map[string]serverutil.OperationSpec{
 		},
 		Errors: []int{400, 404, 500, 503},
 	},
+	"GET /books/search": {
+		Summary: "Search inside an EPUB",
+		Description: "Finds every place a phrase occurs in an EPUB's chapters, in reading order, ignoring case, accents and how white space is spelled. " +
+			"It reads the chapters as GET /books/chapter streams them, so it finds what the reader shows; table cells and picture captions are not searched. " +
+			"Each hit carries its locator (spine index, block of that chapter's stream counted from 0 without the meta and end lines, " +
+			"and offset into the block's runs' text), its length, the title of the chapter it falls under, and a snippet with the match's offsets inside it. " +
+			"Offsets and lengths count Unicode code points. A page holds at most 200 hits; nextCursor continues it, and is absent once the whole book is searched. " +
+			"A page can hold fewer than 200 hits and still carry a cursor, when the request's bound on what it reads ran out first. " +
+			"A query is 2 to 100 characters. Searching too often is a 429 with Retry-After. " +
+			"A protected or fixed-layout book is a 422 with the code, as for GET /books/chapter. Needs read access on the book.",
+		Tags: []string{"books"},
+		Params: append(append([]serverutil.ParamSpec{}, bookParams...),
+			serverutil.ParamSpec{Name: "q", In: "query", Required: true, Description: "The phrase to find, 2 to 100 characters"},
+			serverutil.ParamSpec{Name: "cursor", In: "query", Description: "The nextCursor of the page before"}),
+		Response: SearchResult{},
+		Responses: []serverutil.ResponseSpec{
+			{Status: http.StatusUnprocessableEntity, Description: "Not a book the reader can show", Body: RefusalJSON{}},
+		},
+		Errors: []int{400, 404, 429, 500, 503},
+	},
 }
 
 // bookParams name the book the reader routes read.
@@ -147,6 +177,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/books/manifest", r.getManifest),
 		serverutil.ApiRoute("GET", "/books/chapter", r.getChapter),
 		serverutil.ApiRoute("GET", "/books/part", r.getPart),
+		serverutil.ApiRoute("GET", "/books/search", r.searchBook),
 	}, routeOps)
 }
 

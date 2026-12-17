@@ -3204,6 +3204,79 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/books/search',
+    inSwagger: true,
+    tags: ['books'],
+    summary: 'Search inside an EPUB',
+    description: 'Finds every place a phrase occurs in an EPUB\'s chapters, in reading order, ignoring case, accents and how white space is spelled. It reads the chapters as GET /books/chapter streams them, so it finds what the reader shows; table cells and picture captions are not searched. Each hit carries its locator (spine index, block of that chapter\'s stream counted from 0 without the meta and end lines, and offset into the block\'s runs\' text), its length, the title of the chapter it falls under, and a snippet with the match\'s offsets inside it. Offsets and lengths count Unicode code points. A page holds at most 200 hits; nextCursor continues it, and is absent once the whole book is searched. A page can hold fewer than 200 hits and still carry a cursor, when the request\'s bound on what it reads ran out first. A query is 2 to 100 characters. Searching too often is a 429 with Retry-After. A protected or fixed-layout book is a 422 with the code, as for GET /books/chapter. Needs read access on the book.',
+    parameters: [
+      ApiParameter(
+        name: 'path',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'The EPUB\'s files-relative path',
+      ),
+      ApiParameter(
+        name: 'serial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'The drive\'s serial; empty for the internal drive',
+      ),
+      ApiParameter(
+        name: 'q',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'The phrase to find, 2 to 100 characters',
+      ),
+      ApiParameter(
+        name: 'cursor',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'The nextCursor of the page before',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_SearchResult.json"],"format":"uri","readOnly":true,"type":"string"},"hits":{"items":{"additionalProperties":false,"properties":{"chapter":{"type":"string"},"length":{"format":"int64","type":"integer"},"locator":{"additionalProperties":false,"properties":{"block":{"format":"int64","type":"integer"},"offset":{"format":"int64","type":"integer"},"spine":{"format":"int64","type":"integer"}},"required":["spine","block","offset"],"type":"object"},"matchEnd":{"format":"int64","type":"integer"},"matchStart":{"format":"int64","type":"integer"},"snippet":{"type":"string"}},"required":["locator","length","chapter","snippet","matchStart","matchEnd"],"type":"object"},"type":["array","null"]},"nextCursor":{"type":"string"}},"required":["hits"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '422',
+        description: 'Not a book the reader can show',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_RefusalJSON.json"],"format":"uri","readOnly":true,"type":"string"},"code":{"type":"string"},"error":{"type":"string"}},"required":["error","code"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '429',
+        description: 'Too Many Requests',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '503',
+        description: 'Service Unavailable',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/books/series',
     inSwagger: true,
     tags: ['books'],
