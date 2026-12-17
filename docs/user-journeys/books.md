@@ -1081,3 +1081,48 @@ Cross-chapter endnotes fetch their chapter on demand without scrolling the page.
 **Notes:** Stored in the account's personal slot of `AppSettings` alongside text size and boldness; never sent to the
 Quark. The keys are `reader_line_spacing_<n>`, `reader_margin_<n>`, `reader_paragraph_gap`, `reader_paragraph_indent`,
 `reader_align_left`, `reader_align_justify`, `reader_letter_spacing_<n>`, and `reader_word_spacing_<n>`.
+
+---
+
+### JN-BK-042: Switch reading styles with one tap, and use a saved style on another device
+
+**Preconditions:** JN-BK-041 passes. The user is signed in to the same account on two devices (for example a phone and a
+computer).
+
+**Steps:**
+
+1. On the first device, open an EPUB and tap the **Aa** button in the reader's top bar.
+2. Under **Styles** at the top of the panel, tap **Large print**, **High contrast**, **Compact**, **Night**, and
+   **Standard** in turn.
+3. Adjust font, size, line spacing, margins and page color to a preferred combination, then tap **Save this as a style…**.
+4. Type `Evening` and tap **Save**.
+5. Change one control (for example bump text size up one step).
+6. Tap **Update style**.
+7. Open the three-dot menu on **Evening**, choose **Rename**, change it to `Bedtime`, and tap **Rename**.
+8. On the second device, open an EPUB and tap **Aa**.
+9. Check the page before tapping any style, then tap **Bedtime**.
+10. Open the three-dot menu on **Bedtime**, choose **Delete**, and confirm **Delete**.
+
+**Expected result:**
+
+- **Styles** sits at the top of the **Aa** panel with five built-in choices (**Standard**, **Large print**,
+  **High contrast**, **Compact**, and **Night**), each with a miniature preview swatch.
+- Each built-in style applies its full set of text, layout and color choices in one tap while keeping the reader's place:
+  **Large print** uses much larger Atkinson Hyperlegible text with wider line spacing and one step bolder weight;
+  **High contrast** uses bold black on white in light mode or bold white on black in dark mode; **Compact** packs more
+  words per page with smaller text, tighter line spacing, narrower margins and indented paragraphs; **Night** uses warm
+  dim text on a pure black page; **Standard** restores the defaults.
+- After step 4, **Evening** appears in the **Styles** row as the selected style.
+- After step 5, **Evening** shows an **Edited** label and an **Update style** button appears.
+- After step 6, the updated settings replace **Evening** on the account and the **Edited** label clears.
+- After step 7, the style chip reads **Bedtime**.
+- On the second device in step 8–9, the book still opens with that device's own local reading settings (unchanged by the
+  first device), while **Bedtime** appears in the **Styles** row and applies the saved choices in one tap.
+- After step 10, **Bedtime** is removed from the account on every device, while the second device's current reading
+  settings stay as they are.
+
+**Notes:** Saved styles travel with the account in `readerStyles` on `GET` / `PUT /api/v0/settings/me` (at most 20
+styles, unique non-empty names up to 100 bytes), while each device's currently active `ReaderSettings` stays local in
+`AppSettings`. The keys are `reader_style_<id>`, `reader_style_menu_<id>`, `reader_style_rename_<id>`,
+`reader_style_delete_<id>`, `reader_style_edited`, `reader_style_update`, `reader_style_save`, and
+`reader_style_delete_dialog_confirm` / `reader_style_delete_dialog_cancel`.

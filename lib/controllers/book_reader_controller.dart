@@ -7,10 +7,11 @@ import 'package:quark/controllers/books_controller.dart';
 import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/models/book.dart';
 import 'package:quark/models/book_filters.dart';
-import 'package:material_ui/material_ui.dart' show Color, TimeOfDay;
+import 'package:material_ui/material_ui.dart' show Brightness, Color, TimeOfDay;
 import 'package:quark/models/book_manifest.dart';
 import 'package:quark/models/local_reading_place.dart';
 import 'package:quark/models/reader_settings.dart';
+import 'package:quark/models/reader_style.dart';
 import 'package:quark/models/book_sort.dart';
 import 'package:quark/models/reading_state.dart';
 import 'package:quark/services/app_settings.dart';
@@ -19,6 +20,7 @@ import 'package:quark/services/books_service.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/reading_place_store.dart';
 import 'package:quark/services/reading_state_service.dart';
+import 'package:quark/services/settings_service.dart';
 import 'package:quark/utils/book_reader_config.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/reader_config.dart';
@@ -91,6 +93,15 @@ typedef SaveReaderSettingsFn = Future<void> Function(ReaderSettings? settings);
 /// `regularOnly`; [BookFonts.load] by default.
 typedef LoadBookFontFn =
     Future<void> Function(BookFont font, {bool regularOnly});
+
+/// Reads the signed-in account's saved reading styles (#4863);
+/// [SettingsService.getMyReaderStyles] by default when signed in.
+typedef LoadReaderStylesFn = Future<List<ReaderStyle>> Function();
+
+/// Replaces the signed-in account's saved reading styles (#4863);
+/// [SettingsService.setMyReaderStyles] by default.
+typedef SaveReaderStylesFn =
+    Future<List<ReaderStyle>> Function(List<ReaderStyle> styles);
 
 /// Quiet, non-blocking notice shown when a book opens at a newer place saved
 /// on a different device (#4849), with [previousLocator] for **Go back**.
@@ -196,6 +207,9 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     this.loadDeviceId = ReadingPlaceStore.deviceId,
     this.loadReaderSettings = _storedReaderSettings,
     this.saveReaderSettings = _storeReaderSettings,
+    this.loadReaderStyles = _defaultLoadReaderStyles,
+    this.saveReaderStyles = SettingsService.setMyReaderStyles,
+    this.generateStyleId,
     this.listBooks = BooksService.list,
     this.loadFont = BookFonts.load,
     this.saveDelay = BookReaderConfig.saveDelay,
@@ -230,6 +244,13 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   static Future<void> _storeReaderSettings(ReaderSettings? settings) =>
       AppSettings.instance.setReaderSettings(settings);
 
+  static Future<List<ReaderStyle>> _defaultLoadReaderStyles() {
+    if (AppSettings.instance.sessionToken == null) {
+      return Future.value(const []);
+    }
+    return SettingsService.getMyReaderStyles();
+  }
+
   /// The book's files-relative path.
   final String path;
 
@@ -247,6 +268,9 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   final LoadDeviceIdFn loadDeviceId;
   final LoadReaderSettingsFn loadReaderSettings;
   final SaveReaderSettingsFn saveReaderSettings;
+  final LoadReaderStylesFn loadReaderStyles;
+  final SaveReaderStylesFn saveReaderStyles;
+  final String Function()? generateStyleId;
   final ListBooksFn listBooks;
   final LoadBookFontFn loadFont;
 
@@ -303,6 +327,10 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   String? _deviceId;
 
   late ReaderSettings? _chosen = loadReaderSettings();
+  List<ReaderStyle> _savedStyles = const [];
+  String? _activeStyleId;
+  bool _savingStyle = false;
+  Object? _styleError;
   Timer? _nightTimer;
   _Panel _panel = _Panel.none;
 
@@ -322,6 +350,62 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   /// page keeps it current; it sets where the text size starts until the
   /// person picks one.
   double systemTextScale = 1;
+
+  /// The app's brightness, used to resolve High contrast's black-on-white or
+  /// white-on-black page colors. The page keeps it current.
+  Brightness appBrightness = Brightness.dark;
+
+  /// The five shipped reading styles for [appBrightness].
+  List<ReaderStyle> get builtInStyles =>
+      ReaderStyle.builtIns(brightness: appBrightness);
+
+  /// The account's saved reading styles (#4863).
+  List<ReaderStyle> get savedStyles => List.unmodifiable(_savedStyles);
+
+  /// Built-in reading styles followed by the account's saved styles.
+  List<ReaderStyle> get allStyles => [...builtInStyles, ..._savedStyles];
+
+  /// Whether another style can be saved under [ReaderStyle.maxSavedStyles].
+  bool get canSaveMoreStyles =>
+      _savedStyles.length < ReaderStyle.maxSavedStyles;
+
+  /// Whether a style save, update, rename, or delete is currently in flight.
+  bool get isSavingStyle => _savingStyle;
+
+  /// The last error from updating or deleting a saved style, or null.
+  Object? get styleError => _styleError;
+
+  /// The picked style (even if edited), or a style that currently matches
+  /// [readerSettings], or null when none does.
+  ReaderStyle? get activeStyle {
+    final styles = allStyles;
+    final picked = _activeStyleId;
+    if (picked != null) {
+      for (final style in styles) {
+        if (style.id == picked) return style;
+      }
+    }
+    final current = readerSettings;
+    for (final style in styles) {
+      if (style.matches(current)) return style;
+    }
+    return null;
+  }
+
+  /// The id of [activeStyle], or null.
+  String? get selectedStyleId => activeStyle?.id;
+
+  /// Whether a control was changed since picking [activeStyle].
+  bool get isActiveStyleEdited {
+    final active = activeStyle;
+    return active != null && !active.matches(readerSettings);
+  }
+
+  /// Whether [activeStyle] is a saved style with unsaved edits.
+  bool get canUpdateActiveStyle {
+    final active = activeStyle;
+    return active != null && !active.isBuiltIn && isActiveStyleEdited;
+  }
 
   /// Whether the "Text and page" panel is open.
   bool get settingsOpen => _panel == _Panel.settings;
@@ -346,13 +430,15 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
       readerSettings.paletteAt(clock(), palettes);
 
   /// Opens the "Text and page" panel, or closes it when it is open. Opening
-  /// it loads every font's regular face for the Font section.
+  /// it loads every font's regular face for the Font section and refreshes
+  /// the account's saved reading styles.
   void toggleSettings() {
     _toggle(_Panel.settings);
     if (!settingsOpen) return;
     for (final font in ReaderConfig.fonts) {
       unawaited(_loadFont(font, regularOnly: true));
     }
+    unawaited(_fetchReaderStyles());
   }
 
   /// Closes the "Text and page" panel.
@@ -477,11 +563,188 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     ),
   );
 
+  /// Applies the built-in or saved style with [id] to this device's local
+  /// [readerSettings].
+  void applyStyle(String id) {
+    final style = allStyles.where((s) => s.id == id).firstOrNull;
+    if (style == null) return;
+    _activeStyleId = style.id;
+    _styleError = null;
+    final next = style.applyTo(readerSettings);
+    if (_chosen == next) {
+      notifyListeners();
+      return;
+    }
+    _choose(next);
+  }
+
+  /// Saves this device's current [readerSettings] as a new style on the
+  /// account under [name]. Throws on duplicate name, limit reached, or save
+  /// failure so the name dialog can show the message.
+  Future<void> saveCurrentAsStyle(String name) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) {
+      throw const MessageException('Give this style a name.');
+    }
+    if (!canSaveMoreStyles) {
+      throw const MessageException(
+        'You can keep up to ${ReaderStyle.maxSavedStyles} saved styles.',
+      );
+    }
+    if (_hasSavedStyleNamed(trimmed)) {
+      throw const MessageException('A style with that name already exists.');
+    }
+    final created = ReaderStyle.fromSettings(
+      id: _nextStyleId(),
+      name: trimmed,
+      settings: readerSettings,
+    );
+    _savingStyle = true;
+    _styleError = null;
+    notifyListeners();
+    try {
+      final saved = await saveReaderStyles([..._savedStyles, created]);
+      if (isDisposed) return;
+      _savedStyles = saved;
+      _activeStyleId = created.id;
+      _savingStyle = false;
+      notifyListeners();
+    } catch (_) {
+      if (!isDisposed) {
+        _savingStyle = false;
+        notifyListeners();
+      }
+      rethrow;
+    }
+  }
+
+  /// Updates the currently selected saved style on the account with this
+  /// device's current [readerSettings].
+  Future<void> updateActiveStyle() async {
+    final active = activeStyle;
+    if (active == null || active.isBuiltIn || !isActiveStyleEdited) return;
+    final updated = ReaderStyle.fromSettings(
+      id: active.id,
+      name: active.name,
+      settings: readerSettings,
+    );
+    final next = [
+      for (final style in _savedStyles) style.id == active.id ? updated : style,
+    ];
+    _savingStyle = true;
+    _styleError = null;
+    notifyListeners();
+    try {
+      final saved = await saveReaderStyles(next);
+      if (isDisposed) return;
+      _savedStyles = saved;
+      _savingStyle = false;
+      notifyListeners();
+    } catch (e) {
+      if (isDisposed) return;
+      _styleError = e;
+      _savingStyle = false;
+      notifyListeners();
+    }
+  }
+
+  /// Renames the saved style [id] to [name] on the account. Throws on
+  /// duplicate name or save failure so the name dialog can show the message.
+  Future<void> renameStyle(String id, String name) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) {
+      throw const MessageException('Give this style a name.');
+    }
+    final existing = _savedStyles.where((s) => s.id == id).firstOrNull;
+    if (existing == null || existing.name == trimmed) return;
+    if (_hasSavedStyleNamed(trimmed, excludingId: id)) {
+      throw const MessageException('A style with that name already exists.');
+    }
+    final next = [
+      for (final style in _savedStyles)
+        style.id == id ? style.renamed(trimmed) : style,
+    ];
+    _savingStyle = true;
+    _styleError = null;
+    notifyListeners();
+    try {
+      final saved = await saveReaderStyles(next);
+      if (isDisposed) return;
+      _savedStyles = saved;
+      _savingStyle = false;
+      notifyListeners();
+    } catch (_) {
+      if (!isDisposed) {
+        _savingStyle = false;
+        notifyListeners();
+      }
+      rethrow;
+    }
+  }
+
+  /// Deletes the saved style [id] from the account, leaving this device's
+  /// active [readerSettings] unchanged.
+  Future<void> deleteStyle(String id) async {
+    if (!_savedStyles.any((s) => s.id == id)) return;
+    final next = [
+      for (final style in _savedStyles)
+        if (style.id != id) style,
+    ];
+    _savingStyle = true;
+    _styleError = null;
+    notifyListeners();
+    try {
+      final saved = await saveReaderStyles(next);
+      if (isDisposed) return;
+      _savedStyles = saved;
+      if (_activeStyleId == id) _activeStyleId = null;
+      _savingStyle = false;
+      notifyListeners();
+    } catch (e) {
+      if (isDisposed) return;
+      _styleError = e;
+      _savingStyle = false;
+      notifyListeners();
+    }
+  }
+
+  bool _hasSavedStyleNamed(String trimmed, {String? excludingId}) {
+    final target = trimmed.toLowerCase();
+    return _savedStyles.any(
+      (s) => s.id != excludingId && s.name.trim().toLowerCase() == target,
+    );
+  }
+
+  String _nextStyleId() {
+    final custom = generateStyleId?.call();
+    if (custom != null && custom.isNotEmpty) return custom;
+    var candidate = 'style-${clock().microsecondsSinceEpoch}';
+    var suffix = 1;
+    final used = {for (final s in allStyles) s.id};
+    while (used.contains(candidate)) {
+      candidate = 'style-${clock().microsecondsSinceEpoch}-${suffix++}';
+    }
+    return candidate;
+  }
+
+  Future<void> _fetchReaderStyles() async {
+    try {
+      final styles = await loadReaderStyles();
+      if (isDisposed) return;
+      _savedStyles = styles;
+      notifyListeners();
+    } catch (e) {
+      debugPrint('Loading saved reading styles failed: $e');
+    }
+  }
+
   /// Forgets what the person picked, so the page looks as it did the first
   /// time: the default font and boldness, and the text size of
   /// [systemTextScale].
   void resetReaderSettings() {
     _chosen = null;
+    _activeStyleId = null;
+    _styleError = null;
     _scheduleNight();
     notifyListeners();
     unawaited(saveReaderSettings(null));
@@ -906,10 +1169,10 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     final deviceNameFuture = _ensureDeviceName();
     final deviceIdFuture = _ensureDeviceId();
     final font = _loadFont(readerSettings.font);
+    unawaited(_fetchReaderStyles());
 
     var pushLocalNow = false;
     var scheduleLocalRetry = false;
-
     try {
       final manifest = await loadManifest(path, serial: serial);
       final serverState = await serverFuture;
