@@ -90,6 +90,9 @@ jobs:
       - name: Lint
         run: |
           make check/lint/flutter
+      - name: Check Android FOSS dependencies
+        run: |
+          make check/frontend/android/foss
       - name: Check for uncommitted changes
         run: |
           if ! git diff --exit-code; then

@@ -1,0 +1,546 @@
+#! /usr/bin/env bash
+
+# Automated tests for Android direct-distribution scripts (#1602):
+#   - scripts/android-play-auth.bash (via android-download-play-apk.bash)
+#   - scripts/android-download-play-apk.bash (polling, download, cert check, checksum)
+#   - scripts/check-android-foss.bash (real repo + synthetic positive/negative fixtures)
+#
+# Uses a local Python mock Play Developer API + OAuth2 token server and real
+# keytool/jarsigner-signed ZIP fixtures, so nothing touches the network.
+# cspell:words digestalg genrsa gson jarsigner noprompt rawfile rfile sigalg testpass urllib urlparse urlsafe wfile writestr
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+DOWNLOAD_SCRIPT="${REPO_ROOT}/scripts/android-download-play-apk.bash"
+PUBLISH_SCRIPT="${REPO_ROOT}/scripts/android-publish.bash"
+FOSS_SCRIPT="${REPO_ROOT}/scripts/check-android-foss.bash"
+
+for cmd in openssl curl jq python3 keytool jarsigner; do
+    command -v "${cmd}" >/dev/null 2>&1 || {
+        echo "test-android-distribution: '${cmd}' is required but not installed." >&2
+        exit 1
+    }
+done
+
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/test-android-dist.XXXXXX")"
+SERVER_PID=""
+cleanup() {
+    if [[ -n "${SERVER_PID}" ]]; then
+        kill "${SERVER_PID}" 2>/dev/null || true
+        wait "${SERVER_PID}" 2>/dev/null || true
+    fi
+    rm -rf "${WORK_DIR}"
+}
+trap cleanup EXIT
+
+failures=0
+pass() {
+    echo "ok $1"
+}
+fail() {
+    echo "FAIL $1: $2" >&2
+    failures=$((failures + 1))
+}
+
+# 1. Generate synthetic service account RSA key + JSON.
+openssl genrsa -out "${WORK_DIR}/sa.pem" 2048 >/dev/null 2>&1
+SA_JSON="$(jq -cn \
+    --arg email "release-test@quark-test.iam.gserviceaccount.com" \
+    --rawfile key "${WORK_DIR}/sa.pem" \
+    '{type:"service_account", client_email:$email, private_key:$key}')"
+
+# 2. Generate two real keystores and sign sample APKs with jarsigner.
+keytool -genkeypair -noprompt \
+    -keystore "${WORK_DIR}/good.jks" \
+    -storepass testpass -keypass testpass \
+    -alias good -keyalg RSA -keysize 2048 -validity 365 \
+    -dname "CN=Quark Play Deployment Test, O=Autobutler, C=US" >/dev/null 2>&1
+
+keytool -genkeypair -noprompt \
+    -keystore "${WORK_DIR}/wrong.jks" \
+    -storepass testpass -keypass testpass \
+    -alias wrong -keyalg RSA -keysize 2048 -validity 365 \
+    -dname "CN=Quark Upload Key Test, O=Autobutler, C=US" >/dev/null 2>&1
+
+GOOD_FP="$(keytool -list -v -keystore "${WORK_DIR}/good.jks" -storepass testpass -alias good 2>/dev/null \
+    | sed -nE 's/^[[:space:]]*SHA256:[[:space:]]*([0-9A-Fa-f:]+).*/\1/p' | head -1)"
+[[ -n "${GOOD_FP}" ]] || { echo "Failed to read good.jks SHA-256 fingerprint" >&2; exit 1; }
+
+python3 - "${WORK_DIR}/unsigned.apk" <<'PY'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as zf:
+    zf.writestr("AndroidManifest.xml", b"dummy-manifest")
+    zf.writestr("classes.dex", b"dummy-dex")
+PY
+
+cp "${WORK_DIR}/unsigned.apk" "${WORK_DIR}/good.apk"
+cp "${WORK_DIR}/unsigned.apk" "${WORK_DIR}/wrong.apk"
+
+jarsigner -keystore "${WORK_DIR}/good.jks" -storepass testpass -keypass testpass \
+    -sigalg SHA256withRSA -digestalg SHA-256 "${WORK_DIR}/good.apk" good >/dev/null 2>&1
+jarsigner -keystore "${WORK_DIR}/wrong.jks" -storepass testpass -keypass testpass \
+    -sigalg SHA256withRSA -digestalg SHA-256 "${WORK_DIR}/wrong.apk" wrong >/dev/null 2>&1
+
+# 3. Start local mock OAuth2 + Play Developer API v3 HTTP server.
+PORT_FILE="${WORK_DIR}/server.port"
+python3 - "${PORT_FILE}" "${WORK_DIR}/good.apk" "${WORK_DIR}/wrong.apk" "${WORK_DIR}/unsigned.apk" "${GOOD_FP}" <<'PY' &
+import base64
+import http.server
+import json
+import sys
+import urllib.parse
+
+port_file, good_apk, wrong_apk, unsigned_apk, good_fp = sys.argv[1:6]
+
+state = {"poll_attempts_3600": 0}
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, format, *args):
+        pass
+
+    def _send_json(self, code, payload):
+        body = json.dumps(payload).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_file(self, path):
+        with open(path, "rb") as f:
+            data = f.read()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/vnd.android.package-archive")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self):
+        if self.path == "/token":
+            length = int(self.headers.get("Content-Length", "0"))
+            body = self.rfile.read(length).decode("utf-8")
+            params = urllib.parse.parse_qs(body)
+            if params.get("grant_type") != ["urn:ietf:params:oauth:grant-type:jwt-bearer"]:
+                self._send_json(400, {"error": "unsupported_grant_type"})
+                return
+            assertion = params.get("assertion", [""])[0]
+            parts = assertion.split(".")
+            if len(parts) != 3 or not all(parts):
+                self._send_json(400, {"error": "invalid_grant", "error_description": "malformed JWT"})
+                return
+            padded = parts[1] + "=" * ((4 - len(parts[1]) % 4) % 4)
+            claims = json.loads(base64.urlsafe_b64decode(padded))
+            if claims.get("iss") != "release-test@quark-test.iam.gserviceaccount.com":
+                self._send_json(401, {"error": "invalid_client"})
+                return
+            if claims.get("scope") != "https://www.googleapis.com/auth/androidpublisher":
+                self._send_json(400, {"error": "invalid_scope"})
+                return
+            self._send_json(200, {"access_token": "mock-play-token", "token_type": "Bearer"})
+            return
+
+        if self.headers.get("Authorization") != "Bearer mock-play-token":
+            self._send_json(401, {"error": {"message": "missing or invalid token"}})
+            return
+
+        length = int(self.headers.get("Content-Length", "0"))
+        if length > 0:
+            self.rfile.read(length)
+
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path == "/androidpublisher/v3/applications/org.autobutler.quark/edits":
+            self._send_json(200, {"id": "edit-1"})
+            return
+        if parsed.path == "/upload/androidpublisher/v3/applications/org.autobutler.quark/edits/edit-1/bundles":
+            self._send_json(200, {"versionCode": 3600})
+            return
+
+        self._send_json(404, {"error": {"message": f"unexpected POST path: {self.path}"}})
+
+    def do_PUT(self):
+        if self.headers.get("Authorization") != "Bearer mock-play-token":
+            self._send_json(401, {"error": {"message": "missing or invalid token"}})
+            return
+        length = int(self.headers.get("Content-Length", "0"))
+        if length > 0:
+            self.rfile.read(length)
+        if self.path == "/androidpublisher/v3/applications/org.autobutler.quark/edits/edit-1/tracks/internal":
+            self._send_json(200, {"track": "internal"})
+            return
+        self._send_json(404, {"error": {"message": f"unexpected PUT path: {self.path}"}})
+
+    def do_DELETE(self):
+        if self.headers.get("Authorization") != "Bearer mock-play-token":
+            self._send_json(401, {"error": {"message": "missing or invalid token"}})
+            return
+        if self.path == "/androidpublisher/v3/applications/org.autobutler.quark/edits/edit-1":
+            self.send_response(204)
+            self.end_headers()
+            return
+        self._send_json(404, {"error": {"message": f"unexpected DELETE path: {self.path}"}})
+
+    def do_GET(self):
+        if self.headers.get("Authorization") != "Bearer mock-play-token":
+            self._send_json(401, {"error": {"message": "missing or invalid token"}})
+            return
+
+        parsed = urllib.parse.urlparse(self.path)
+        p = parsed.path
+
+        if p == "/androidpublisher/v3/applications/org.autobutler.quark/generatedApks/3600":
+            state["poll_attempts_3600"] += 1
+            attempt = state["poll_attempts_3600"]
+            if attempt == 1:
+                self._send_json(404, {"error": {"message": "bundle still processing"}})
+            elif attempt == 2:
+                self._send_json(200, {"generatedApks": [{"generatedSplitApks": []}]})
+            else:
+                self._send_json(200, {
+                    "generatedApks": [{
+                        "certificateSha256Fingerprint": good_fp,
+                        "generatedUniversalApk": {"downloadId": "dl-good-1"},
+                    }]
+                })
+            return
+
+        if p == "/androidpublisher/v3/applications/org.autobutler.quark/generatedApks/3601":
+            self._send_json(200, {
+                "generatedApks": [{
+                    "generatedUniversalApk": {"downloadId": "dl-wrong-1"},
+                }]
+            })
+            return
+
+        if p == "/androidpublisher/v3/applications/org.autobutler.quark/generatedApks/3602":
+            self._send_json(200, {
+                "generatedApks": [{
+                    "generatedUniversalApk": {"downloadId": "dl-unsigned-1"},
+                }]
+            })
+            return
+
+        if p == "/androidpublisher/v3/applications/org.autobutler.quark/generatedApks/3603":
+            self._send_json(200, {"generatedApks": [{"generatedSplitApks": []}]})
+            return
+
+        if p == "/androidpublisher/v3/applications/org.autobutler.quark/generatedApks/3604":
+            self._send_json(403, {"error": {"message": "Permission denied"}})
+            return
+
+        if p.endswith("/downloads/dl-good-1:download") and parsed.query == "alt=media":
+            self._send_file(good_apk)
+            return
+        if p.endswith("/downloads/dl-wrong-1:download") and parsed.query == "alt=media":
+            self._send_file(wrong_apk)
+            return
+        if p.endswith("/downloads/dl-unsigned-1:download") and parsed.query == "alt=media":
+            self._send_file(unsigned_apk)
+            return
+
+        self._send_json(404, {"error": {"message": f"unexpected path: {self.path}"}})
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+with open(port_file, "w", encoding="utf-8") as f:
+    f.write(str(server.server_address[1]))
+server.serve_forever()
+PY
+SERVER_PID=$!
+
+for _ in $(seq 1 50); do
+    [[ -s "${PORT_FILE}" ]] && break
+    sleep 0.1
+done
+[[ -s "${PORT_FILE}" ]] || { echo "Mock server did not start." >&2; exit 1; }
+PORT="$(cat "${PORT_FILE}")"
+API_BASE="http://127.0.0.1:${PORT}/androidpublisher/v3"
+UPLOAD_API_BASE="http://127.0.0.1:${PORT}/upload/androidpublisher/v3"
+TOKEN_URL="http://127.0.0.1:${PORT}/token"
+
+# Test 0: android-publish.bash dry-run works via shared android-play-auth.bash.
+cp "${WORK_DIR}/unsigned.apk" "${WORK_DIR}/sample.aab"
+if GOOGLE_PLAY_SERVICE_ACCOUNT_JSON="${SA_JSON}" \
+   GOOGLE_PLAY_TOKEN_URL="${TOKEN_URL}" \
+   GOOGLE_PLAY_API_BASE="${API_BASE}" \
+   GOOGLE_PLAY_UPLOAD_API_BASE="${UPLOAD_API_BASE}" \
+   "${PUBLISH_SCRIPT}" \
+       --aab "${WORK_DIR}/sample.aab" \
+       --track internal \
+       --dry-run >/dev/null 2>"${WORK_DIR}/t0.err"; then
+    if grep -q "Dry run: versionCode 3600 uploaded and staged on 'internal'" "${WORK_DIR}/t0.err"; then
+        pass "android-publish dry-run authenticates and stages via shared auth helper"
+    else
+        fail "android-publish dry-run" "unexpected stderr: $(cat "${WORK_DIR}/t0.err")"
+    fi
+else
+    fail "android-publish dry-run" "$(cat "${WORK_DIR}/t0.err")"
+fi
+
+# Test 1: Poll until ready (404 -> empty list -> ready), download, verify cert, write .sha256.
+OUT1="${WORK_DIR}/out1"
+if GOOGLE_PLAY_SERVICE_ACCOUNT_JSON="${SA_JSON}" \
+   GOOGLE_PLAY_TOKEN_URL="${TOKEN_URL}" \
+   "${DOWNLOAD_SCRIPT}" \
+       --version v0.36.0 \
+       --version-code 3600 \
+       --out-dir "${OUT1}" \
+       --api-base "${API_BASE}" \
+       --expected-cert-sha256 "${GOOD_FP}" \
+       --poll-seconds 10 \
+       --poll-interval 0.1 >/dev/null 2>"${WORK_DIR}/t1.err"; then
+    if [[ -f "${OUT1}/quark-v0.36.0-universal.apk" && -f "${OUT1}/quark-v0.36.0-universal.apk.sha256" ]]; then
+        if cmp -s "${WORK_DIR}/good.apk" "${OUT1}/quark-v0.36.0-universal.apk"; then
+            if (cd "${OUT1}" && { sha256sum -c quark-v0.36.0-universal.apk.sha256 >/dev/null 2>&1 || shasum -a 256 -c quark-v0.36.0-universal.apk.sha256 >/dev/null 2>&1; }); then
+                pass "download polls until ready, verifies cert, and writes APK + valid .sha256"
+            else
+                fail "download checksum" "checksum verification failed"
+            fi
+        else
+            fail "download bytes" "downloaded APK does not match source fixture"
+        fi
+    else
+        fail "download outputs" "missing expected output files in ${OUT1}"
+    fi
+else
+    fail "download happy path" "$(cat "${WORK_DIR}/t1.err")"
+fi
+
+# Test 2: Dry run succeeds without writing files.
+OUT2="${WORK_DIR}/out2"
+if GOOGLE_PLAY_SERVICE_ACCOUNT_JSON="${SA_JSON}" \
+   GOOGLE_PLAY_TOKEN_URL="${TOKEN_URL}" \
+   "${DOWNLOAD_SCRIPT}" \
+       --version 0.36.0 \
+       --version-code 3600 \
+       --out-dir "${OUT2}" \
+       --api-base "${API_BASE}" \
+       --expected-cert-sha256 "${GOOD_FP}" \
+       --poll-seconds 5 \
+       --poll-interval 0.1 \
+       --dry-run >/dev/null 2>"${WORK_DIR}/t2.err"; then
+    if [[ ! -d "${OUT2}" ]]; then
+        pass "dry-run checks Play API without writing output files"
+    else
+        fail "dry-run" "unexpectedly created output directory ${OUT2}"
+    fi
+else
+    fail "dry-run" "$(cat "${WORK_DIR}/t2.err")"
+fi
+
+# Test 3: apksigner code path verifies matching cert and rejects mismatched cert.
+SHIM_BIN="${WORK_DIR}/shim-bin"
+mkdir -p "${SHIM_BIN}"
+cat > "${SHIM_BIN}/apksigner" <<'SHIM'
+#! /usr/bin/env bash
+set -euo pipefail
+# Emulates `apksigner verify --print-certs <apk>` using keytool for test coverage.
+apk="${@: -1}"
+fp="$(keytool -printcert -jarfile "${apk}" | sed -nE 's/^[[:space:]]*SHA256:[[:space:]]*([0-9A-Fa-f:]+).*/\1/p' | head -1 | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+echo "Signer #1 certificate SHA-256 digest: ${fp}"
+SHIM
+chmod +x "${SHIM_BIN}/apksigner"
+
+OUT3="${WORK_DIR}/out3"
+if PATH="${SHIM_BIN}:${PATH}" \
+   GOOGLE_PLAY_SERVICE_ACCOUNT_JSON="${SA_JSON}" \
+   GOOGLE_PLAY_TOKEN_URL="${TOKEN_URL}" \
+   "${DOWNLOAD_SCRIPT}" \
+       --version 0.36.0 \
+       --version-code 3600 \
+       --out-dir "${OUT3}" \
+       --api-base "${API_BASE}" \
+       --expected-cert-sha256 "${GOOD_FP}" \
+       --poll-seconds 5 \
+       --poll-interval 0.1 >/dev/null 2>"${WORK_DIR}/t3.err"; then
+    if grep -q "Verified APK signing certificate via apksigner" "${WORK_DIR}/t3.err"; then
+        pass "apksigner verification path succeeds on matching certificate"
+    else
+        fail "apksigner path" "expected apksigner log line, got: $(cat "${WORK_DIR}/t3.err")"
+    fi
+else
+    fail "apksigner path" "$(cat "${WORK_DIR}/t3.err")"
+fi
+
+# Test 4: Mismatched signing certificate fails and writes no files.
+OUT4="${WORK_DIR}/out4"
+if GOOGLE_PLAY_SERVICE_ACCOUNT_JSON="${SA_JSON}" \
+   GOOGLE_PLAY_TOKEN_URL="${TOKEN_URL}" \
+   "${DOWNLOAD_SCRIPT}" \
+       --version 0.36.1 \
+       --version-code 3601 \
+       --out-dir "${OUT4}" \
+       --api-base "${API_BASE}" \
+       --expected-cert-sha256 "${GOOD_FP}" \
+       --poll-seconds 2 \
+       --poll-interval 0.1 >/dev/null 2>"${WORK_DIR}/t4.err"; then
+    fail "bad cert rejection" "expected failure on mismatched signing certificate"
+else
+    if grep -q "does not match expected Play deployment certificate" "${WORK_DIR}/t4.err" && [[ ! -e "${OUT4}" ]]; then
+        pass "mismatched signing certificate is rejected before writing output"
+    else
+        fail "bad cert rejection" "unexpected error or output written: $(cat "${WORK_DIR}/t4.err")"
+    fi
+fi
+
+# Test 5: Unsigned APK fails and writes no files.
+OUT5="${WORK_DIR}/out5"
+if GOOGLE_PLAY_SERVICE_ACCOUNT_JSON="${SA_JSON}" \
+   GOOGLE_PLAY_TOKEN_URL="${TOKEN_URL}" \
+   "${DOWNLOAD_SCRIPT}" \
+       --version 0.36.2 \
+       --version-code 3602 \
+       --out-dir "${OUT5}" \
+       --api-base "${API_BASE}" \
+       --expected-cert-sha256 "${GOOD_FP}" \
+       --poll-seconds 2 \
+       --poll-interval 0.1 >/dev/null 2>"${WORK_DIR}/t5.err"; then
+    fail "unsigned APK rejection" "expected failure on unsigned APK"
+else
+    if [[ ! -e "${OUT5}" ]]; then
+        pass "unsigned APK is rejected before writing output"
+    else
+        fail "unsigned APK rejection" "unexpected output directory created"
+    fi
+fi
+
+# Test 6: Missing universal APK fails after polling timeout.
+OUT6="${WORK_DIR}/out6"
+if GOOGLE_PLAY_SERVICE_ACCOUNT_JSON="${SA_JSON}" \
+   GOOGLE_PLAY_TOKEN_URL="${TOKEN_URL}" \
+   "${DOWNLOAD_SCRIPT}" \
+       --version 0.36.3 \
+       --version-code 3603 \
+       --out-dir "${OUT6}" \
+       --api-base "${API_BASE}" \
+       --expected-cert-sha256 "${GOOD_FP}" \
+       --poll-seconds 1 \
+       --poll-interval 0.2 >/dev/null 2>"${WORK_DIR}/t6.err"; then
+    fail "missing universal APK" "expected timeout failure when universal APK never appears"
+else
+    if grep -q "timed out" "${WORK_DIR}/t6.err" && [[ ! -e "${OUT6}" ]]; then
+        pass "missing universal APK times out cleanly"
+    else
+        fail "missing universal APK" "unexpected stderr: $(cat "${WORK_DIR}/t6.err")"
+    fi
+fi
+
+# Test 7: Fatal HTTP 403 fails immediately without waiting out poll timeout.
+t7_start="$(date +%s)"
+if GOOGLE_PLAY_SERVICE_ACCOUNT_JSON="${SA_JSON}" \
+   GOOGLE_PLAY_TOKEN_URL="${TOKEN_URL}" \
+   "${DOWNLOAD_SCRIPT}" \
+       --version 0.36.4 \
+       --version-code 3604 \
+       --out-dir "${WORK_DIR}/out7" \
+       --api-base "${API_BASE}" \
+       --expected-cert-sha256 "${GOOD_FP}" \
+       --poll-seconds 30 \
+       --poll-interval 5 >/dev/null 2>"${WORK_DIR}/t7.err"; then
+    fail "403 fast failure" "expected failure on HTTP 403"
+else
+    t7_elapsed=$(( $(date +%s) - t7_start ))
+    if [[ "${t7_elapsed}" -lt 5 ]] && grep -q "HTTP 403" "${WORK_DIR}/t7.err"; then
+        pass "HTTP 403 fails immediately without polling (${t7_elapsed}s)"
+    else
+        fail "403 fast failure" "took ${t7_elapsed}s, stderr: $(cat "${WORK_DIR}/t7.err")"
+    fi
+fi
+
+# Test 8: check-android-foss.bash passes on the real repository.
+if "${FOSS_SCRIPT}" "${REPO_ROOT}" >/dev/null 2>"${WORK_DIR}/t8.err"; then
+    pass "check-android-foss passes on repo"
+else
+    fail "check-android-foss repo" "$(cat "${WORK_DIR}/t8.err")"
+fi
+
+make_clean_fixture() {
+    local dir="$1"
+    rm -rf "${dir}"
+    mkdir -p "${dir}/android/app"
+    cat > "${dir}/pubspec.yaml" <<'YAML'
+name: quark_fixture
+dependencies:
+  # No firebase_core or play-services here.
+  flutter:
+    sdk: flutter
+YAML
+    cat > "${dir}/pubspec.lock" <<'YAML'
+packages:
+  http:
+    dependency: "direct main"
+    version: "1.5.0"
+YAML
+    cat > "${dir}/android/app/build.gradle.kts" <<'KTS'
+// Keeps com.google.gms out of the Android build.
+plugins {
+    id("com.android.application")
+}
+KTS
+    cat > "${dir}/android/app/gradle.lockfile" <<'LOCK'
+# Valid open-source Google libraries are allowed.
+com.google.code.gson:gson:2.13.2=releaseRuntimeClasspath
+com.google.guava:guava:33.3.1-android=releaseRuntimeClasspath
+LOCK
+}
+
+# Test 9: Clean fixture with OSS Google libraries and comments passes.
+FIXTURE="${WORK_DIR}/foss-fixture"
+make_clean_fixture "${FIXTURE}"
+if "${FOSS_SCRIPT}" "${FIXTURE}" >/dev/null 2>"${WORK_DIR}/t9.err"; then
+    pass "check-android-foss allows comments and OSS Google libraries"
+else
+    fail "check-android-foss clean fixture" "$(cat "${WORK_DIR}/t9.err")"
+fi
+
+# Test 10: Synthetic firebase_core in pubspec.yaml fails.
+make_clean_fixture "${FIXTURE}"
+printf '  firebase_core: ^3.0.0\n' >> "${FIXTURE}/pubspec.yaml"
+if "${FOSS_SCRIPT}" "${FIXTURE}" >/dev/null 2>"${WORK_DIR}/t10.err"; then
+    fail "check-android-foss firebase_core" "expected failure on firebase_core in pubspec.yaml"
+else
+    pass "check-android-foss rejects firebase_core in pubspec.yaml"
+fi
+
+# Test 11: Synthetic firebase_messaging in pubspec.lock fails.
+make_clean_fixture "${FIXTURE}"
+printf '  firebase_messaging:\n    version: "15.0.0"\n' >> "${FIXTURE}/pubspec.lock"
+if "${FOSS_SCRIPT}" "${FIXTURE}" >/dev/null 2>"${WORK_DIR}/t11.err"; then
+    fail "check-android-foss pubspec.lock" "expected failure on firebase_messaging in pubspec.lock"
+else
+    pass "check-android-foss rejects firebase_messaging in pubspec.lock"
+fi
+
+# Test 12: Synthetic com.google.gms in android/app/build.gradle.kts fails.
+make_clean_fixture "${FIXTURE}"
+printf 'apply(plugin = "com.google.gms.google-services")\n' >> "${FIXTURE}/android/app/build.gradle.kts"
+if "${FOSS_SCRIPT}" "${FIXTURE}" >/dev/null 2>"${WORK_DIR}/t12.err"; then
+    fail "check-android-foss com.google.gms" "expected failure on com.google.gms in build.gradle.kts"
+else
+    pass "check-android-foss rejects com.google.gms in android/app/build.gradle.kts"
+fi
+
+# Test 13: Synthetic play-services in android/app/gradle.lockfile fails.
+make_clean_fixture "${FIXTURE}"
+printf 'com.google.android.gms:play-services-base:18.5.0=releaseRuntimeClasspath\n' >> "${FIXTURE}/android/app/gradle.lockfile"
+if "${FOSS_SCRIPT}" "${FIXTURE}" >/dev/null 2>"${WORK_DIR}/t13.err"; then
+    fail "check-android-foss play-services" "expected failure on play-services in gradle.lockfile"
+else
+    pass "check-android-foss rejects play-services in android/app/gradle.lockfile"
+fi
+
+# Test 14: Synthetic android/app/google-services.json fails.
+make_clean_fixture "${FIXTURE}"
+printf '{}\n' > "${FIXTURE}/android/app/google-services.json"
+if "${FOSS_SCRIPT}" "${FIXTURE}" >/dev/null 2>"${WORK_DIR}/t14.err"; then
+    fail "check-android-foss google-services.json" "expected failure on google-services.json"
+else
+    pass "check-android-foss rejects android/app/google-services.json"
+fi
+
+if [[ "${failures}" -ne 0 ]]; then
+    echo "test-android-distribution: ${failures} failed" >&2
+    exit 1
+fi
+
+echo "test-android-distribution: all passed"

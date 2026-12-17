@@ -71,6 +71,7 @@ web:
 android:
   - *flutter
   - android/**
+  - scripts/check-android-foss.bash
 linux:
   - *flutter
   - linux/**

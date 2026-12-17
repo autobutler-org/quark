@@ -6,10 +6,12 @@ For *development* setup (running on a device or emulator), see
 [Dev Onboarding](./dev-onboarding.md) and `make emulate/android`. This document is only
 about shipping to Play.
 
-This pipeline produces two workflow artifacts: an AAB for the Play Console, and an APK for
-local testing. Neither is published to a GitHub Release. Direct distribution — Obtainium,
-F-Droid, published checksums — is tracked separately, and the APK it needs is not the one
-built here; see [The APK built here is not distributable](#the-apk-built-here-is-not-distributable).
+This pipeline builds an AAB for Google Play and a local-testing APK as workflow
+artifacts. On tagged releases, after Google Play processes the uploaded AAB, CI
+automatically downloads Play's generated universal APK, verifies its deployment
+certificate fingerprint, computes its SHA-256 checksum, and attaches both files to the
+GitHub Release for Obtainium and direct installs. Never publish the locally built APK
+directly; see [The APK built here is not distributable](#the-apk-built-here-is-not-distributable).
 
 ## Identifiers
 
@@ -107,8 +109,10 @@ The APK for direct distribution has to come *from* Play, after it processes the 
 - the Play Developer API, `generatedapks.list` and `generatedapks.download`.
 
 That APK carries the app signing key's signature, so a Play install and a sideloaded
-install remain the same app and users can move between them. Automating that pull is
-tracked with the rest of the non-Google distribution work and is not wired up yet.
+install remain the same app and users can move between them. `make download/frontend/android/play-apk`
+(`scripts/android-download-play-apk.bash`) automates pulling this APK, verifying its
+signing certificate matches Play's deployment certificate, and writing its `.sha256`
+checksum file — see [Direct distribution (Obtainium, checksums, and F-Droid)](#direct-distribution-obtainium-checksums-and-f-droid).
 
 ### `android/key.properties`
 
@@ -195,7 +199,8 @@ make publish/frontend/android ANDROID_PUBLISH_DRY_RUN=1  # prove it works, publi
 ```
 
 `scripts/android-publish.bash` uploads the newest AAB in `build/android-release/` to a Play
-track. It talks to the Play Developer API v3 directly with `curl` and `openssl` — no
+track. It talks to the Play Developer API v3 directly with `curl` and `openssl` via the
+shared service-account OAuth2 JWT helper in `scripts/android-play-auth.bash` — no
 fastlane, no `gcloud`, matching how the iOS scripts authenticate.
 
 The API works in *edits*: open one, upload into it, point a track at the uploaded
@@ -233,13 +238,20 @@ builds are Linux-native, so unlike iOS this costs no macOS runner minutes. It ru
 automatically as a job in `release.yml` on any `v*.*.*` tag push, after the GoReleaser job
 succeeds, and can also be triggered by hand from the Actions tab.
 
-Every run produces both artifacts as workflow artifacts, and a tag run then publishes the
+Every run produces both build artifacts as workflow artifacts, and a tag run publishes the
 AAB to the internal track. A manual run can clear the **upload** checkbox to build and
 verify without publishing, which is how to exercise the pipeline without consuming a
 versionCode. Either way, download `android-aab` from the run if you need the file itself.
 
-No run touches a GitHub Release. The APK is a test artifact, not a download — see
-[The APK built here is not distributable](#the-apk-built-here-is-not-distributable).
+When `release_tag` is set (automatically passed as `github.ref_name` by `release.yml` on
+`v*.*.*` tag releases) and `upload` is true, a separate `attach-android-apk` job runs
+after `release-android` finishes publishing. That job keeps `contents: write` isolated
+from the main build job (which stays at `contents: read`), runs
+`make download/frontend/android/play-apk` to pull Play's generated universal APK,
+verifies its signing certificate against Play's deployment certificate, generates the
+`.sha256` checksum, and uploads both files to the GitHub Release via
+`gh release upload --clobber`. The upload-key APK built by `make build/frontend/android/apk`
+remains a workflow artifact only and is never attached to a GitHub Release.
 
 CI runs the same `make` targets as a local build, so the two cannot drift. The only
 difference is where the keystore comes from: locally `android/key.properties` is a file you
@@ -333,6 +345,66 @@ In `android/app/src/main/AndroidManifest.xml`:
 
 - `usesCleartextTraffic="true"` with a `networkSecurityConfig`, because the app talks to a
   self-hosted server over plain HTTP on the LAN.
+
+## Direct distribution (Obtainium, checksums, and F-Droid)
+
+### Automated Play-generated universal APK flow
+
+```bash
+make download/frontend/android/play-apk                                   # latest tag
+make download/frontend/android/play-apk BUILD_NAME=0.36.0                 # explicit version
+make download/frontend/android/play-apk ANDROID_PUBLISH_DRY_RUN=1         # poll Play only
+```
+
+`scripts/android-download-play-apk.bash` authenticates with the same service-account JWT
+helper (`scripts/android-play-auth.bash`) as `scripts/android-publish.bash`:
+
+1. Polls `GET /applications/{packageName}/generatedApks/{versionCode}` until Google Play
+   finishes processing the uploaded AAB and exposes `generatedUniversalApk.downloadId`
+   (bounded by `--poll-seconds`, default 300s).
+2. Downloads the universal APK via
+   `GET /applications/{packageName}/generatedApks/{versionCode}/downloads/{downloadId}:download?alt=media`.
+3. Verifies the downloaded APK's signing certificate fingerprint (via `apksigner` when
+   installed, falling back to `keytool`) against Play's deployment certificate SHA-256:
+   ```text
+   5B:5C:4F:37:61:62:3C:DF:D8:2E:74:A2:2B:80:7C:1E:D1:FB:CB:A6:A7:7C:AD:05:5B:AF:9D:DD:51:AB:37:4E
+   ```
+   A mismatch aborts before writing output, so an upload-key or tampered APK can never be
+   attached to a GitHub Release.
+4. Writes both release assets into `build/android-play-release/` (kept separate from
+   `build/android-release/` where the upload-key test APK lives):
+   - `quark-v<version>-universal.apk` — stable filename matched by Obtainium's regex
+     `quark-v.*-universal\.apk$`
+   - `quark-v<version>-universal.apk.sha256` — portable `<sha256>  <filename>` checksum
+     verified with `sha256sum -c` (Linux) or `shasum -a 256 -c` (macOS)
+
+### FOSS / no-Google-Services guard
+
+```bash
+make check/frontend/android/foss
+```
+
+`scripts/check-android-foss.bash` runs in `make check/frontend` and in CI (`check.yml`)
+to assert that `pubspec.yaml`, `pubspec.lock`, and `android/` contain zero Firebase,
+`com.google.gms`, `play-services`, or `google-services` dependencies. This keeps Quark
+running cleanly on degoogled Android (GrapheneOS, LineageOS without GApps) and preserves
+future F-Droid eligibility.
+
+### F-Droid signing-lineage decision
+
+- **Obtainium via GitHub Releases (primary non-Google channel — shipped):** Pulls the
+  Play-generated universal APK directly from GitHub Releases with zero extra server
+  infrastructure. Because it carries Google Play's app signing key, users can move freely
+  between Obtainium and Google Play without uninstalling or losing local app data.
+- **Official F-Droid repository (deferred):** F-Droid builds from source on its own
+  infrastructure and signs every APK with F-Droid's own key. That introduces a **third
+  signing lineage** incompatible with both Google Play and Obtainium — switching to or
+  from official F-Droid would always require uninstalling the app first. Keeping the FOSS
+  CI guard in place ensures we do not accidentally block F-Droid (or IzzyOnDroid) if we
+  decide to support a separate F-Droid lineage later.
+- **Self-hosted F-Droid repository (optional future channel):** Publishing a self-hosted
+  F-Droid repo index serving the same Play-signed universal APKs would allow F-Droid
+  client discovery while preserving the single Play/Obtainium signing lineage.
 
 ## Troubleshooting
 

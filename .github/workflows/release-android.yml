@@ -25,6 +25,11 @@ on:
         required: false
         type: boolean
         default: true
+      release_tag:
+        description: "GitHub Release tag (e.g. v0.36.0) to attach Play's universal APK and SHA-256 to. Leave empty to skip."
+        required: false
+        type: string
+        default: ""
   workflow_call:
     inputs:
       build_number:
@@ -38,6 +43,10 @@ on:
         required: false
         type: boolean
         default: true
+      release_tag:
+        required: false
+        type: string
+        default: ""
     secrets:
       ANDROID_KEYSTORE_BASE64:
         required: true
@@ -62,6 +71,9 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
+    outputs:
+      version: ${{ steps.android-version.outputs.version }}
+      version_code: ${{ steps.android-version.outputs.version_code }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -102,6 +114,25 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: ./scripts/android-ci-signing.bash
 
+      # Resolve version and versionCode once so the build job and the downstream
+      # attach-android-apk job query Play for the exact versionCode just uploaded.
+      - name: Resolve version and versionCode
+        id: android-version
+        env:
+          INPUT_BUILD_NUMBER: ${{ inputs.build_number }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          version="${INPUT_RELEASE_TAG#v}"
+          if [[ -z "${version}" ]]; then
+            version="$(git describe --tags --abbrev=0 | sed -E 's/^v//')"
+          fi
+          version_code="${INPUT_BUILD_NUMBER}"
+          if [[ -z "${version_code}" ]]; then
+            version_code="$(printf '%s' "${version}" | awk -F. '{printf "%d", ($1*10000)+($2*100)+$3}')"
+          fi
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+          echo "version_code=${version_code}" >> "${GITHUB_OUTPUT}"
+
       # No versionCode is passed by default: the Makefile derives it from the tag, which
       # is monotonic by construction. github.run_number cannot be used -- it is a
       # per-workflow counter, so a tag release and a standalone dispatch draw from
@@ -109,19 +140,14 @@ jobs:
       #
       # Both artifacts are built from the same checkout so they carry the same version
       # and versionCode: the AAB is what gets uploaded to Play, the APK is what a user
-      # installs directly.
+      # installs directly for local testing.
       - name: Build signed AAB and APK
         env:
-          INPUT_BUILD_NUMBER: ${{ inputs.build_number }}
+          RESOLVED_VERSION: ${{ steps.android-version.outputs.version }}
+          RESOLVED_VERSION_CODE: ${{ steps.android-version.outputs.version_code }}
         run: |
-          args=()
-          # Only override when explicitly asked. An empty ANDROID_BUILD_NUMBER would
-          # still count as "set" to make and suppress the derived value.
-          if [[ -n "${INPUT_BUILD_NUMBER}" ]]; then
-            args+=("ANDROID_BUILD_NUMBER=${INPUT_BUILD_NUMBER}")
-          fi
-          make build/frontend/android/aab "${args[@]}"
-          make build/frontend/android/apk "${args[@]}"
+          make build/frontend/android/aab BUILD_NAME="${RESOLVED_VERSION}" ANDROID_BUILD_NUMBER="${RESOLVED_VERSION_CODE}"
+          make build/frontend/android/apk BUILD_NAME="${RESOLVED_VERSION}" ANDROID_BUILD_NUMBER="${RESOLVED_VERSION_CODE}"
 
       # The file the maintainer uploads to the Play Console. Nothing here is published to
       # a GitHub Release -- both artifacts stay attached to the workflow run.
@@ -160,3 +186,51 @@ jobs:
         run: |
           rm -f android/key.properties
           rm -f android/quark-release.jks
+
+  # Pulls Play's generated universal APK (signed with Google's app signing key, not
+  # the upload key above), verifies its deployment certificate fingerprint, and
+  # attaches the APK plus its .sha256 to the GitHub Release for Obtainium and direct
+  # installs (#1602). Runs on ubuntu-latest because it needs none of the project
+  # toolchains, and isolates `contents: write` away from the build job.
+  attach-android-apk:
+    needs: release-android
+    if: ${{ inputs.upload && inputs.release_tag != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download Play-signed universal APK
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          RESOLVED_VERSION: ${{ needs.release-android.outputs.version }}
+          RESOLVED_VERSION_CODE: ${{ needs.release-android.outputs.version_code }}
+        run: |
+          make download/frontend/android/play-apk \
+            BUILD_NAME="${RESOLVED_VERSION}" \
+            ANDROID_BUILD_NUMBER="${RESOLVED_VERSION_CODE}"
+
+      # Uploaded before gh release upload so a transient GitHub Release failure still
+      # leaves the verified Play-signed universal APK downloadable from the run.
+      - name: Upload Play-signed APK artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-play-universal-apk
+          path: |
+            build/android-play-release/quark-v*-universal.apk
+            build/android-play-release/quark-v*-universal.apk.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Attach Play-signed APK to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          gh release upload "${RELEASE_TAG}" \
+            build/android-play-release/quark-v*-universal.apk \
+            build/android-play-release/quark-v*-universal.apk.sha256 \
+            --clobber
