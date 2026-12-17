@@ -3,9 +3,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/book_reader_controller.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
+import 'package:quark/utils/reader_config.dart';
 import 'package:quark/widgets/book_reader/book_reader_body.dart';
 import 'package:quark/widgets/book_reader/book_reader_menu.dart';
 import 'package:quark/widgets/layout/file_route_chrome.dart';
+import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The book reader at `/read/<path>` (#4842): an EPUB drawn by
@@ -18,6 +20,11 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// it back; with a screen reader on, the bar stays. A protected or
 /// fixed-layout book says why it cannot be shown and offers the same ways
 /// on.
+///
+/// The Aa button in the bar opens the "Text and page" panel (#4853): a
+/// [QuarkReaderSettingsSheet] under the page on a phone and beside it on a
+/// wide screen, so the page re-lays out as a setting moves and keeps its
+/// place. Reset to defaults asks first.
 ///
 /// Closing the book returns to where it was opened from: Books, the folder
 /// in Files, or for a pasted link the folder that holds it.
@@ -61,6 +68,14 @@ class _BookReaderPageState extends State<BookReaderPage> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Read here, not in build, so a change of device text size rebuilds the
+    // page with the new starting size.
+    _controller.systemTextScale = MediaQuery.textScalerOf(context).scale(1);
+  }
+
+  @override
   void dispose() {
     if (widget.controller == null) _controller.dispose();
     super.dispose();
@@ -86,6 +101,24 @@ class _BookReaderPageState extends State<BookReaderPage> {
     name: _name,
   );
 
+  Future<void> _confirmReset() async {
+    final reset = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => ConfirmDeleteDialog(
+        title: 'Reset text and page?',
+        body:
+            'Text size and boldness go back to how they were the first time '
+            'you opened a book.',
+        keyPrefix: 'reader_reset',
+        confirmLabel: 'Reset',
+        destructive: false,
+        onConfirm: () => Navigator.of(dialogContext).pop(true),
+        onCancel: () => Navigator.of(dialogContext).pop(false),
+      ),
+    );
+    if (reset == true) _controller.resetReaderSettings();
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -97,6 +130,14 @@ class _BookReaderPageState extends State<BookReaderPage> {
         showBar: _barsVisible,
         hasDownloadAction: true,
         actions: [
+          if (_controller.refusal == null && _controller.error == null)
+            QuarkBarIconButton(
+              key: const ValueKey('reader_settings'),
+              icon: QuarkIcons.reader_text_settings,
+              tooltip: 'Text and page',
+              selected: _controller.settingsOpen,
+              onPressed: _controller.toggleSettings,
+            ),
           BookReaderMenu(
             onDownload: _download,
             onOpenWith: kIsWeb ? null : _openWith,
@@ -104,12 +145,29 @@ class _BookReaderPageState extends State<BookReaderPage> {
         ],
         body: SafeArea(
           top: !_barsVisible,
-          child: BookReaderBody(
-            controller: _controller,
-            viewController: _viewController,
-            onToggleBars: _toggleBars,
-            onDownload: _download,
-            onOpenWith: kIsWeb ? null : _openWith,
+          child: QuarkReaderSettingsSheet(
+            isOpen: _controller.settingsOpen,
+            onClose: _controller.closeSettings,
+            onReset: _confirmReset,
+            sections: [
+              QuarkReaderTextSizeControl(
+                step: _controller.readerSettings.textSizeStep,
+                stepCount: ReaderConfig.textSizes.length,
+                onChanged: _controller.setTextSizeStep,
+              ),
+              QuarkReaderBoldnessControl(
+                weights: ReaderConfig.weights,
+                selected: _controller.readerSettings.weightStep,
+                onChanged: _controller.setWeightStep,
+              ),
+            ],
+            page: BookReaderBody(
+              controller: _controller,
+              viewController: _viewController,
+              onToggleBars: _toggleBars,
+              onDownload: _download,
+              onOpenWith: kIsWeb ? null : _openWith,
+            ),
           ),
         ),
       ),

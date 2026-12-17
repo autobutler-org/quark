@@ -1,0 +1,73 @@
+import 'dart:convert';
+
+import 'package:flutter/painting.dart' show FontWeight;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/models/reader_settings.dart';
+import 'package:quark/services/app_settings.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../support/secure_storage.dart';
+
+/// #4853: the book reader's "Text and page" settings are kept on this
+/// device for each person, survive a restart, and are forgotten by a reset.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(mockSecureStorage);
+
+  final settings = AppSettings.instance;
+  const large = ReaderSettings(textSize: 34, weight: FontWeight.w600);
+
+  Future<void> load({String? user}) async {
+    SharedPreferences.setMockInitialValues({
+      'hosts': jsonEncode([
+        {'name': 'One', 'hostAddress': 'http://one.local'},
+      ]),
+      if (user != null) 'usernames': jsonEncode({'http://one.local': user}),
+    });
+    await settings.load();
+  }
+
+  test('none until something is picked', () async {
+    await load(user: 'alice');
+    expect(settings.readerSettings, isNull);
+  });
+
+  test("each person on the device keeps their own", () async {
+    await load(user: 'alice');
+    await settings.setReaderSettings(large);
+    expect(settings.readerSettings, large);
+
+    await settings.setUsername('bob');
+    expect(settings.readerSettings, isNull, reason: "bob has not picked any");
+
+    await settings.setUsername('alice');
+    expect(settings.readerSettings, large);
+  });
+
+  test('survive a restart', () async {
+    await load(user: 'alice');
+    await settings.setReaderSettings(large);
+    final prefs = await SharedPreferences.getInstance();
+    final stored = {for (final key in prefs.getKeys()) key: prefs.get(key)!};
+
+    SharedPreferences.setMockInitialValues(stored);
+    await settings.load();
+    expect(settings.readerSettings, large);
+  });
+
+  test('a reset forgets them', () async {
+    await load(user: 'alice');
+    await settings.setReaderSettings(large);
+    await settings.setReaderSettings(null);
+    expect(settings.readerSettings, isNull);
+  });
+
+  test('without an account they are the device\'s', () async {
+    await load();
+    await settings.setReaderSettings(large);
+    expect(settings.readerSettings, large);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('readerSettings'), isNotNull);
+  });
+}

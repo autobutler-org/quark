@@ -12,6 +12,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// shown, and otherwise a [QuarkBookView] fed from [controller], opening at
 /// the reader's saved place, inside a [QuarkBookTapRegion] that shows and
 /// hides the bars.
+///
+/// The page is drawn in the reader's own text size (#4853), which already
+/// starts from the device's text size, so the view does not scale it again.
 class BookReaderBody extends StatelessWidget {
   /// The reader's state; the caller rebuilds this widget when it changes.
   final BookReaderController controller;
@@ -68,24 +71,27 @@ class BookReaderBody extends StatelessWidget {
     return QuarkBookTapRegion(
       // Only a book on screen hides the bar; back stays while it opens.
       onCenterTap: controller.isLoading || error != null ? null : onToggleBars,
-      child: QuarkBookView(
-        // The view reads where it opens only when it is made, so each book
-        // the controller opens gets a view of its own.
-        key: ObjectKey(controller.manifest),
-        chapterCount: controller.chapterCount,
-        chapterBuilder: _chapter,
-        isLoading: controller.isLoading,
-        error: error == null ? null : Errors.message(error, 'open the book'),
-        onRetry: controller.load,
-        controller: viewController,
-        initialLocator: controller.startLocator,
-        onLocatorChanged: controller.savePosition,
-        onChaptersNeeded: controller.keepChapters,
-        onRetryChapter: controller.retryChapter,
-        imageBuilder: (context, image) => BookReaderPicture(
-          image: image,
-          filePath: controller.path,
-          serial: controller.serial,
+      child: MediaQuery.withNoTextScaling(
+        child: QuarkBookView(
+          // The view reads where it opens only when it is made, so each book
+          // the controller opens gets a view of its own.
+          key: ObjectKey(controller.manifest),
+          chapterCount: controller.chapterCount,
+          chapterBuilder: _chapter,
+          style: controller.readerStyle,
+          isLoading: controller.isLoading,
+          error: error == null ? null : Errors.message(error, 'open the book'),
+          onRetry: controller.load,
+          controller: viewController,
+          initialLocator: controller.startLocator,
+          onLocatorChanged: controller.savePosition,
+          onChaptersNeeded: controller.keepChapters,
+          onRetryChapter: controller.retryChapter,
+          imageBuilder: (context, image) => BookReaderPicture(
+            image: image,
+            filePath: controller.path,
+            serial: controller.serial,
+          ),
         ),
       ),
     );

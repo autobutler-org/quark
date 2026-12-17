@@ -180,6 +180,10 @@ class QuarkIcons {
   /// The phone menu that holds every formatting action.
   static const IconData format_menu = Icons.text_format;
 
+  // ── Book reading ─────────────────────────────────────────────────────────────────
+  /// Open a book reader's "Text and page" panel: the Aa of text size.
+  static const IconData reader_text_settings = Icons.format_size;
+
   // ── Slide editing ────────────────────────────────────────────────────────────────
   /// The pointer tool that selects, moves and resizes slide elements.
   static const IconData select_tool = Icons.near_me_outlined;

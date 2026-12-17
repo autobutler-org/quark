@@ -16,6 +16,7 @@ import 'package:quark/models/file_list_column.dart';
 import 'package:quark/models/download_strip.dart';
 import 'package:quark/models/photo_download_format.dart';
 import 'package:quark/models/photo_sort.dart';
+import 'package:quark/models/reader_settings.dart';
 import 'package:quark/services/local_trust.dart';
 import 'package:quark/services/photo_disk_cache.dart';
 import 'package:quark/utils/emulator_loopback.dart';
@@ -645,6 +646,11 @@ class AppSettings {
   static const _leftHandedKey = 'leftHanded';
   static const _replayGainModeKey = 'replayGainMode';
   static const _longAudioSpeedKey = 'longAudioSpeed';
+
+  /// Holds [readerSettings]: a JSON object in a [_personalSettings] slot, or
+  /// the same object as a JSON string device-wide when no account is signed
+  /// in.
+  static const _readerSettingsKey = 'readerSettings';
   static const _photoPreviewCacheBytesKey = 'photoPreviewCacheBytes';
   // The photo map's, landing app's, and pinned apps' fields of a [_personalSettings] slot, never device-wide.
   static const _photoMapEnabledKey = 'photoMapEnabled';
@@ -1907,6 +1913,46 @@ class AppSettings {
   Future<void> setLongAudioSpeed(double speed) async {
     longAudioSpeed.value = clampLongAudioSpeed(speed);
     await _prefs?.setDouble(_longAudioSpeedKey, longAudioSpeed.value);
+  }
+
+  /// How the current Quark and account like their books to look (#4853), or
+  /// null before they have picked anything, when a book follows the device's
+  /// text size. Kept on this device in the account's personal slot, so each
+  /// person on a shared device has their own, and never sent to the Quark.
+  /// Without a signed-in account they are this device's.
+  ReaderSettings? get readerSettings {
+    final host = activeHost;
+    final user = username;
+    final stored = host == null || user == null
+        ? _prefs?.getString(_readerSettingsKey)
+        : _personalSettings[_hostKey(host)]?[user]?[_readerSettingsKey];
+    try {
+      final json = stored is String ? jsonDecode(stored) : stored;
+      return json is Map ? ReaderSettings.fromJson(json.cast()) : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  /// Keeps [settings] as [readerSettings]; null forgets them, so books follow
+  /// the device's text size again.
+  Future<void> setReaderSettings(ReaderSettings? settings) async {
+    final json = settings?.toJson();
+    final host = activeHost;
+    final user = username;
+    if (host == null || user == null) {
+      await (json == null
+          ? _prefs?.remove(_readerSettingsKey)
+          : _prefs?.setString(_readerSettingsKey, jsonEncode(json)));
+      return;
+    }
+    final slot = (_personalSettings[_hostKey(host)] ??= {})[user] ??= {};
+    if (json == null) {
+      if (slot.remove(_readerSettingsKey) == null) return;
+    } else {
+      slot[_readerSettingsKey] = json;
+    }
+    await _persistPersonalSettings();
   }
 
   /// [speed] within the 0.5 to 3 long audio plays at.

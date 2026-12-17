@@ -1,9 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/book_reader_controller.dart';
+import 'package:flutter/painting.dart' show FontWeight;
 import 'package:quark/models/book_manifest.dart';
+import 'package:quark/models/reader_settings.dart';
 import 'package:quark/models/reading_state.dart';
 import 'package:quark/utils/book_reader_config.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/reader_config.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 List<QuarkDocumentBlock> _blocks(int count) => [
@@ -237,5 +240,85 @@ void main() {
     reader.dispose();
     await pumpEventQueue();
     expect(saved, hasLength(1));
+  });
+
+  group('text and page settings (#4853)', () {
+    late ReaderSettings? stored;
+    late List<ReaderSettings?> kept;
+
+    setUp(() {
+      stored = null;
+      kept = [];
+    });
+
+    BookReaderController open() {
+      final reader = BookReaderController(
+        path: 'books/treasure-island.epub',
+        loadManifest: (path, {serial}) async => manifest,
+        loadChapter: (path, index, {serial}) async => _blocks(10),
+        loadReadingState: (relPath, {serial}) async => const ReadingState(),
+        saveReadingState:
+            (relPath, {serial, required locator, required progress}) async =>
+                const ReadingState(),
+        loadReaderSettings: () => stored,
+        saveReaderSettings: (settings) async => kept.add(settings),
+      );
+      addTearDown(reader.dispose);
+      return reader;
+    }
+
+    test('until something is picked, the size follows the device', () {
+      final reader = open()..systemTextScale = 1.5;
+      expect(reader.readerSettings, ReaderSettings.startingAt(1.5));
+      expect(reader.readerStyle.fontSize, 30);
+      expect(kept, isEmpty, reason: 'nothing is kept before a pick');
+    });
+
+    test('opens with what the person picked before', () {
+      stored = const ReaderSettings(textSize: 43, weight: FontWeight.w700);
+      final reader = open()..systemTextScale = 1.5;
+      expect(reader.readerSettings, stored);
+      expect(reader.readerStyle.fontWeight, FontWeight.w700);
+    });
+
+    test('each change is kept, and stays inside the tables', () {
+      final reader = open();
+      var notified = 0;
+      reader.addListener(() => notified++);
+
+      reader.setTextSizeStep(5);
+      reader.setWeightStep(2);
+      reader.setTextSizeStep(99);
+      reader.setWeightStep(-1);
+
+      expect(notified, 4);
+      expect(kept.last, ReaderSettings(textSize: ReaderConfig.textSizes.last));
+      expect(
+        kept[1],
+        ReaderSettings(
+          textSize: ReaderConfig.textSizes[5],
+          weight: FontWeight.w600,
+        ),
+      );
+    });
+
+    test('reset forgets the picks and follows the device again', () {
+      stored = const ReaderSettings(textSize: 54, weight: FontWeight.w700);
+      final reader = open()..systemTextScale = 1.0;
+
+      reader.resetReaderSettings();
+
+      expect(kept, [null]);
+      expect(reader.readerSettings, const ReaderSettings());
+    });
+
+    test('the panel opens and closes', () {
+      final reader = open();
+      expect(reader.settingsOpen, isFalse);
+      reader.toggleSettings();
+      expect(reader.settingsOpen, isTrue);
+      reader.closeSettings();
+      expect(reader.settingsOpen, isFalse);
+    });
   });
 }

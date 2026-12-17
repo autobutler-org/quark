@@ -3,11 +3,14 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:quark/models/book_manifest.dart';
+import 'package:quark/models/reader_settings.dart';
 import 'package:quark/models/reading_state.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/book_reader_service.dart';
 import 'package:quark/services/reading_state_service.dart';
 import 'package:quark/utils/book_reader_config.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/reader_config.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -37,6 +40,14 @@ typedef SaveReadingStateFn =
       required double progress,
     });
 
+/// Reads the person's reader settings; [AppSettings.readerSettings] by
+/// default.
+typedef LoadReaderSettingsFn = ReaderSettings? Function();
+
+/// Keeps the person's reader settings, null to forget them;
+/// [AppSettings.setReaderSettings] by default.
+typedef SaveReaderSettingsFn = Future<void> Function(ReaderSettings? settings);
+
 /// State behind the book reader for the EPUB at [path] (#4842): the
 /// manifest, the chapters on or near the screen, where the reader opened,
 /// and whether it is loading or failed.
@@ -50,6 +61,10 @@ typedef SaveReadingStateFn =
 /// [savePosition] saves the place once the reader has rested on it for
 /// [saveDelay], and [dispose] saves a place still waiting. Every service
 /// call is a parameter, so a test passes fakes.
+///
+/// The "Text and page" panel (#4853) is here too: whether it is open, and
+/// the person's [readerSettings], which turn into the page's [readerStyle].
+/// Until they pick something, the text size follows [systemTextScale].
 class BookReaderController extends ChangeNotifier with SafeNotifier {
   BookReaderController({
     required this.path,
@@ -58,8 +73,16 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     this.loadChapter = BookReaderService.chapter,
     this.loadReadingState = ReadingStateService.get,
     this.saveReadingState = ReadingStateService.save,
+    this.loadReaderSettings = _storedReaderSettings,
+    this.saveReaderSettings = _storeReaderSettings,
     this.saveDelay = BookReaderConfig.saveDelay,
   });
+
+  static ReaderSettings? _storedReaderSettings() =>
+      AppSettings.instance.readerSettings;
+
+  static Future<void> _storeReaderSettings(ReaderSettings? settings) =>
+      AppSettings.instance.setReaderSettings(settings);
 
   /// The book's files-relative path.
   final String path;
@@ -71,6 +94,8 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   final LoadBookChapterFn loadChapter;
   final LoadReadingStateFn loadReadingState;
   final SaveReadingStateFn saveReadingState;
+  final LoadReaderSettingsFn loadReaderSettings;
+  final SaveReaderSettingsFn saveReaderSettings;
 
   /// How long the reader rests on a place before it is saved.
   final Duration saveDelay;
@@ -91,6 +116,69 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   Timer? _saveTimer;
   BookLocator? _pending;
   BookLocator? _saved;
+
+  late ReaderSettings? _chosen = loadReaderSettings();
+  bool _settingsOpen = false;
+
+  /// The device's own text size, as a multiple of the standard size. The
+  /// page keeps it current; it sets where the text size starts until the
+  /// person picks one.
+  double systemTextScale = 1;
+
+  /// Whether the "Text and page" panel is open.
+  bool get settingsOpen => _settingsOpen;
+
+  /// How the person likes their books to look: what they picked, or the
+  /// starting settings for [systemTextScale].
+  ReaderSettings get readerSettings =>
+      _chosen ?? ReaderSettings.startingAt(systemTextScale);
+
+  /// The page style for [readerSettings].
+  BookReaderStyle get readerStyle => bookReaderStyleFor(readerSettings);
+
+  /// Opens the "Text and page" panel, or closes it when it is open.
+  void toggleSettings() {
+    _settingsOpen = !_settingsOpen;
+    notifyListeners();
+  }
+
+  /// Closes the "Text and page" panel.
+  void closeSettings() {
+    if (!_settingsOpen) return;
+    _settingsOpen = false;
+    notifyListeners();
+  }
+
+  /// Sets the text size to step [step] of [ReaderConfig.textSizes].
+  void setTextSizeStep(int step) => _choose(
+    readerSettings.copyWith(
+      textSize: ReaderConfig
+          .textSizes[step.clamp(0, ReaderConfig.textSizes.length - 1)],
+    ),
+  );
+
+  /// Sets the boldness to step [step] of [ReaderConfig.weights].
+  void setWeightStep(int step) => _choose(
+    readerSettings.copyWith(
+      weight:
+          ReaderConfig.weights[step.clamp(0, ReaderConfig.weights.length - 1)],
+    ),
+  );
+
+  /// Forgets what the person picked, so the page looks as it did the first
+  /// time: the default boldness, and the text size of [systemTextScale].
+  void resetReaderSettings() {
+    _chosen = null;
+    notifyListeners();
+    unawaited(saveReaderSettings(null));
+  }
+
+  void _choose(ReaderSettings settings) {
+    if (_chosen == settings) return;
+    _chosen = settings;
+    notifyListeners();
+    unawaited(saveReaderSettings(settings));
+  }
 
   /// The book's manifest, once read.
   BookManifest? get manifest => _manifest;
