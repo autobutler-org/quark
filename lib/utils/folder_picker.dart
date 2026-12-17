@@ -33,8 +33,12 @@ Future<List<PendingUpload>> pickFolderUploads() {
 /// platform can hand back differs, and on the web the difference decides
 /// whether a large file fits in the tab at all (#1629). Supported everywhere,
 /// unlike folder selection.
-Future<List<PendingUpload>> pickFileUploads() {
-  return platform.pickFileUploadsPlatform();
+///
+/// With [extensions] (lowercase, no dot), the picker offers only files that
+/// end in one of them, as Books does (#4900). The platform may still hand
+/// back another file, so a caller that cares checks the names too.
+Future<List<PendingUpload>> pickFileUploads({List<String>? extensions}) {
+  return platform.pickFileUploadsPlatform(extensions: extensions);
 }
 
 /// Prompts for photos and videos from the device library.

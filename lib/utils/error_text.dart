@@ -10,6 +10,7 @@ import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_secret.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/photo_index_service.dart';
+import 'package:quark/utils/books_config.dart';
 import 'package:quark/utils/connection_error.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -486,6 +487,33 @@ abstract final class Errors {
   static String notPhotos(int count) => count == 1
       ? "1 file isn't a photo, so it wasn't uploaded."
       : "$count files aren't photos, so they weren't uploaded.";
+
+  /// Files chosen or dropped on the Books page in a format the Quark does not
+  /// list as a book. The page leaves them out (#4900), and says which
+  /// formats it takes, from [BooksConfig.extensions].
+  static String notBooks(int count) {
+    final formats = BooksConfig.extensions
+        .map((e) => e.toUpperCase())
+        .join(' or ');
+    return count == 1
+        ? "1 file isn't a book, so it wasn't added. Books are $formats files."
+        : "$count files aren't books, so they weren't added. Books are "
+              '$formats files.';
+  }
+
+  /// [failed] of the [total] books added from the Books page did not reach
+  /// the Quark (#4900). [reason] is the upload's own sentence for the first
+  /// one, already written for a user, when it has one.
+  static String booksNotAdded({
+    required int failed,
+    required int total,
+    String? reason,
+  }) {
+    final head = failed >= total
+        ? "Couldn't add ${total == 1 ? 'the book' : 'the books'}."
+        : "Couldn't add $failed of $total books.";
+    return reason == null || reason.isEmpty ? head : '$head $reason';
+  }
 
   /// Why the photo library index could not read a photo (#3556), one plain
   /// reason per class the Quark reports, for the list of failed files.

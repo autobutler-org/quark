@@ -17,7 +17,10 @@ import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/storage_service.dart';
+import 'package:quark/services/upload_manager.dart';
 import 'package:quark/utils/books_config.dart';
+import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/upload_tree_utils.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -57,8 +60,19 @@ void main() {
   // The reader's collections on the fake Quark: names, and each one's books.
   late Map<int, String> collectionNames;
   late Map<int, List<Book>> collectionBooks;
+  // Add books (#4900): what the picker hands back, the folders made, the
+  // files sent as `folder/name`, and the queue's reports.
+  late List<String> picked;
+  late List<String> folders;
+  late List<String> sent;
+  late StreamController<UploadBatchResult> uploadResults;
 
   setUp(() {
+    picked = [];
+    folders = [];
+    sent = [];
+    uploadResults = StreamController<UploadBatchResult>.broadcast();
+    addTearDown(uploadResults.close);
     collectionNames = {};
     collectionBooks = {};
     SharedPreferences.setMockInitialValues({});
@@ -140,6 +154,27 @@ void main() {
         ];
       },
       getDetails: (_) async => details,
+      pickBooks: () async => [
+        for (final name in picked)
+          PendingUpload(relativeDir: '', name: name, build: () async => null),
+      ],
+      createFolder: (path, name, {serial}) async => folders.add(name),
+      enqueueUploads: ({required uploads, required uploadPath, serial, note}) =>
+          sent.addAll([for (final u in uploads) '$uploadPath/${u.name}']),
+      uploadResults: uploadResults.stream,
+      listUploadDrives: () async => const [
+        StorageDevice(
+          name: 'Quark',
+          devicePath: '',
+          mountPoint: '/',
+          fileSystem: '',
+          totalBytes: 0,
+          usedBytes: 0,
+          availableBytes: 0,
+          isInternal: true,
+          isEnabled: true,
+        ),
+      ],
       listDrives: () async => const [
         StorageDevice(
           name: 'Quark',
@@ -218,6 +253,61 @@ void main() {
       expect(find.byType(QuarkLoader), findsNothing);
       expect(tester.takeException(), isNull);
       await tap.expectTapTargetGuidelines(tester);
+    });
+
+    testWidgets('the empty library adds books from its button ($name)', (
+      tester,
+    ) async {
+      tap.setViewport(tester, size);
+      picked = ['Dune.epub'];
+      await visit(tester);
+      expect(
+        find.text(
+          'Add PDF and EPUB books from this device. Books you put in Files '
+          'show up here too.',
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('books_add_empty')));
+      await tester.pumpAndSettle();
+      expect(folders, ['Books']);
+      expect(sent, ['Books/Dune.epub']);
+      expect(
+        find.text('Adding 1 book. It shows up here when it is ready.'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Add books sits in the bar, or floats on a phone ($name)', (
+      tester,
+    ) async {
+      tap.setViewport(tester, size);
+      listing = [_node('Manual.pdf')];
+      picked = ['Dune.epub', 'Manual.pdf', 'holiday.jpg'];
+      await visit(tester);
+      final add = find.byKey(const ValueKey('books_add'));
+      expect(add, findsOneWidget);
+      expect(
+        tester.widget(add),
+        size == tap.narrowViewport
+            ? isA<QuarkCreateFab>()
+            : isA<QuarkBarChip>(),
+      );
+      await tap.expectTapTargetGuidelines(tester);
+
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      expect(sent, ['Books/Dune.epub', 'Books/Manual.pdf']);
+      expect(
+        find.text(
+          'Adding 2 books. They show up here as they are ready. '
+          '${Errors.notBooks(1)}',
+        ),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('shows a grid of covers and opens one in the viewer ($name)', (
@@ -941,5 +1031,38 @@ void main() {
         expect(add, findsNothing);
       });
     }
+  });
+
+  testWidgets('a failed add says so in plain words', (tester) async {
+    tap.setViewport(tester, tap.wideViewport);
+    picked = ['Dune.epub', 'Manual.pdf'];
+    await visit(tester);
+    await tester.tap(find.byKey(const ValueKey('books_add')));
+    await tester.pumpAndSettle();
+    ScaffoldMessenger.of(
+      tester.element(find.byType(BooksPage)),
+    ).removeCurrentSnackBar();
+
+    uploadResults.add(
+      const UploadBatchResult(total: 2, completed: 2, failed: 2),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text("Couldn't add the books."), findsOneWidget);
+  });
+
+  testWidgets('only other files adds nothing and says why', (tester) async {
+    tap.setViewport(tester, tap.wideViewport);
+    picked = ['holiday.jpg'];
+    await visit(tester);
+    await tester.tap(find.byKey(const ValueKey('books_add')));
+    await tester.pumpAndSettle();
+    expect(folders, isEmpty);
+    expect(sent, isEmpty);
+    expect(
+      find.text(
+        "1 file isn't a book, so it wasn't added. Books are EPUB or PDF files.",
+      ),
+      findsOneWidget,
+    );
   });
 }

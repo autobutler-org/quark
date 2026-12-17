@@ -1,14 +1,20 @@
+import 'dart:async';
+
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/book_collections_controller.dart';
 import 'package:quark/controllers/books_controller.dart';
 import 'package:quark/controllers/file_browser_events_controller.dart';
+import 'package:quark/models/upload_conflict.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/events_service.dart';
+import 'package:quark/services/upload_manager.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
+import 'package:quark/utils/upload_tree_utils.dart';
 import 'package:quark/widgets/books/add_to_collection_sheet.dart';
 import 'package:quark/widgets/books/book_collection_name_dialog.dart';
 import 'package:quark/widgets/books/book_collections_body.dart';
@@ -17,8 +23,11 @@ import 'package:quark/widgets/books/book_details_sheet.dart';
 import 'package:quark/widgets/books/books_body.dart';
 import 'package:quark/widgets/books/books_sort_menu.dart';
 import 'package:quark/widgets/books/books_view_toggle.dart';
+import 'package:quark/widgets/device_upload_picker.dart';
+import 'package:quark/widgets/file_browser/upload_conflict_prompt.dart';
 import 'package:quark/widgets/file_type_search_bar.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
+import 'package:quark/widgets/upload_drop_zone.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -53,8 +62,16 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// reader opens the book, marks it, adds it to a collection, downloads it,
 /// or goes to its folder in Files.
 ///
+/// **Add books** (#4900), a chip in the Library's bar or, on a phone, the
+/// button floating over it, and a button in the empty library, opens the
+/// device's file picker on PDF and EPUB files. Dropping files on the
+/// Library does the same on the web. [BooksController.addBooks] sends them
+/// to the Books folder through the upload queue Files uses, and the list
+/// fills in as they land.
+///
 /// Key prefixes: `books_select` on the bar's Select, `books_new_collection`
-/// on New collection, and `books_selection_add_to_collection` on the
+/// on New collection, `books_add` on Add books, `books_add_empty` on the
+/// empty library's, and `books_selection_add_to_collection` on the
 /// selection bar's Add to collection.
 class BooksPage extends StatefulWidget {
   /// Creates the page on [tab]; [controller] and [collections] are for
@@ -97,6 +114,7 @@ class _BooksPageState extends State<BooksPage>
       widget.collections ?? BookCollectionsController();
   late final FileBrowserEventsController _events;
   final _search = TextEditingController();
+  late final StreamSubscription<String> _addReports;
 
   @override
   void initState() {
@@ -112,6 +130,24 @@ class _BooksPageState extends State<BooksPage>
       onRefresh: manualRefresh,
     );
     _search.addListener(() => _controller.setQuery(_search.text));
+    _addReports = _controller.addReports.listen((report) {
+      if (mounted) showMessage(context, report);
+    });
+    // Adding a book whose name the Books folder already has asks, as Files
+    // does; the queue outlives the page, so whichever is open answers.
+    UploadManager.instance.conflictResolver = _askAboutNameClash;
+  }
+
+  Future<UploadConflictAnswer> _askAboutNameClash(
+    String fileName, {
+    required bool offerApplyToAll,
+  }) async {
+    if (!mounted) return const UploadConflictAnswer(choice: null);
+    return showUploadConflictDialog(
+      context,
+      fileName,
+      offerApplyToAll: offerApplyToAll,
+    );
   }
 
   @override
@@ -125,6 +161,10 @@ class _BooksPageState extends State<BooksPage>
 
   @override
   void dispose() {
+    if (UploadManager.instance.conflictResolver == _askAboutNameClash) {
+      UploadManager.instance.conflictResolver = null;
+    }
+    unawaited(_addReports.cancel());
     _events.dispose();
     _search.dispose();
     if (widget.controller == null) _controller.dispose();
@@ -135,6 +175,56 @@ class _BooksPageState extends State<BooksPage>
   @override
   Future<void> refresh() async {
     await Future.wait([_controller.refresh(), _collections.refresh()]);
+  }
+
+  Future<void> _pickBooks() async => _addBooks(await _controller.pickBooks());
+
+  Future<void> _dropBooks(List<DropItem> items) async {
+    final List<PendingUpload> files;
+    try {
+      files = _controller.filesFromDrop(items);
+    } catch (e) {
+      if (mounted) {
+        showMessage(context, Errors.message(e, 'read the dropped files'));
+      }
+      return;
+    }
+    await _addBooks(files);
+  }
+
+  /// Adds the books among [files] and says what happened: how many are on
+  /// their way, and how many were not books.
+  Future<void> _addBooks(List<PendingUpload> files) async {
+    if (files.isEmpty || !mounted) return;
+    final AddBooksOutcome? outcome;
+    try {
+      outcome = await _controller.addBooks(
+        files,
+        chooseDrive: (targets, initial, notice) async => mounted
+            ? showDeviceUploadPicker(
+                context,
+                targets,
+                initial: initial,
+                notice: notice,
+              )
+            : null,
+      );
+    } catch (e) {
+      if (mounted) showMessage(context, Errors.message(e, 'add your books'));
+      return;
+    }
+    if (outcome == null || !mounted) return;
+    final (:added, :refused) = outcome;
+    showMessage(
+      context,
+      [
+        if (added > 0)
+          added == 1
+              ? 'Adding 1 book. It shows up here when it is ready.'
+              : 'Adding $added books. They show up here as they are ready.',
+        if (refused > 0) Errors.notBooks(refused),
+      ].join(' '),
+    );
   }
 
   void _open(BookItem item) {
@@ -290,6 +380,8 @@ class _BooksPageState extends State<BooksPage>
       listenable: Listenable.merge([_controller, _collections]),
       builder: (context, _) {
         final selectedIds = _controller.selectedIds;
+        final phone = QuarkAppBar.isCompact(context);
+        final library = widget.tab == BooksTab.library;
         return QuarkPageScaffold(
           title: 'Books',
           icon: QuarkIcons.menu_book_outlined,
@@ -319,8 +411,17 @@ class _BooksPageState extends State<BooksPage>
                 ),
           actions: switch (widget.tab) {
             BooksTab.library => [
-              if (!QuarkAppBar.isCompact(context) &&
-                  _controller.items.isNotEmpty)
+              // A phone's bar has room for two actions; Add books floats
+              // over the list there instead.
+              if (!phone)
+                QuarkBarChip(
+                  key: const ValueKey('books_add'),
+                  icon: QuarkIcons.add,
+                  label: 'Add books',
+                  tooltip: 'Add books from this device',
+                  onPressed: _pickBooks,
+                ),
+              if (!phone && _controller.items.isNotEmpty)
                 QuarkBarIconButton(
                   key: const ValueKey('books_select'),
                   icon: QuarkIcons.check_circle_outline,
@@ -346,6 +447,15 @@ class _BooksPageState extends State<BooksPage>
               ),
             ],
           },
+          // The same key as the wide bar's chip: one action, one key.
+          floatingActionButton: phone && library && selectedIds == null
+              ? QuarkCreateFab(
+                  key: const ValueKey('books_add'),
+                  tooltip: 'Add books',
+                  visible: true,
+                  onPressed: _pickBooks,
+                )
+              : null,
           body: QuarkTabView(
             selectedIndex: widget.tab.index,
             onTabSelected: (i) =>
@@ -353,48 +463,53 @@ class _BooksPageState extends State<BooksPage>
             tabs: [
               QuarkTab(
                 label: 'Library',
-                child: Column(
-                  children: [
-                    FileTypeSearchBar(
-                      controller: _search,
-                      hintText: 'Search by title, author or series',
-                      keyPrefix: 'books',
-                    ),
-                    QuarkBookFilterBar(
-                      status: _controller.filters.status,
-                      kind: _controller.filters.kind,
-                      drives: _controller.drives,
-                      drive: _controller.filters.drive,
-                      onStatus: _controller.setStatus,
-                      onKind: _controller.setKind,
-                      onDrive: _controller.setDrive,
-                    ),
-                    // A phone's bar has no refresh button, so the books pull
-                    // to refresh (#4150).
-                    Expanded(
-                      child: RefreshIndicator(
-                        onRefresh: manualRefresh,
-                        child: BooksBody(
-                          loading: isInitialLoad && _controller.books.isEmpty,
-                          error: _controller.error,
-                          books: _controller.items,
-                          shelf: _controller.shelf,
-                          onMarkFinished: _markFinished,
-                          onMarkUnread: _markUnread,
-                          onAbout: _about,
-                          onAddToCollection: _addToCollection,
-                          onSelect: _controller.startSelecting,
-                          selectedIds: selectedIds,
-                          view: _controller.view,
-                          onRetry: manualRefresh,
-                          onOpen: _open,
-                          coverBuilder: _cover,
-                          filtered: _controller.filters.isActive,
-                          onClearFilters: _clearFilters,
+                child: UploadDropZone(
+                  enabled: library,
+                  onDrop: _dropBooks,
+                  child: Column(
+                    children: [
+                      FileTypeSearchBar(
+                        controller: _search,
+                        hintText: 'Search by title, author or series',
+                        keyPrefix: 'books',
+                      ),
+                      QuarkBookFilterBar(
+                        status: _controller.filters.status,
+                        kind: _controller.filters.kind,
+                        drives: _controller.drives,
+                        drive: _controller.filters.drive,
+                        onStatus: _controller.setStatus,
+                        onKind: _controller.setKind,
+                        onDrive: _controller.setDrive,
+                      ),
+                      // A phone's bar has no refresh button, so the books pull
+                      // to refresh (#4150).
+                      Expanded(
+                        child: RefreshIndicator(
+                          onRefresh: manualRefresh,
+                          child: BooksBody(
+                            loading: isInitialLoad && _controller.books.isEmpty,
+                            error: _controller.error,
+                            books: _controller.items,
+                            shelf: _controller.shelf,
+                            onMarkFinished: _markFinished,
+                            onMarkUnread: _markUnread,
+                            onAbout: _about,
+                            onAddToCollection: _addToCollection,
+                            onSelect: _controller.startSelecting,
+                            selectedIds: selectedIds,
+                            view: _controller.view,
+                            onRetry: manualRefresh,
+                            onOpen: _open,
+                            coverBuilder: _cover,
+                            filtered: _controller.filters.isActive,
+                            onClearFilters: _clearFilters,
+                            onAddBooks: _pickBooks,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
               QuarkTab(

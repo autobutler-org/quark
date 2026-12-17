@@ -113,8 +113,17 @@ String _basename(String relativePath) {
 /// Nothing here reads a file at pick time: every native picker hands back a
 /// real path, and pulling the bytes as well would put the whole file in memory
 /// for nothing — the same waste #1629 removed from the web side.
-Future<List<PendingUpload>> pickFileUploadsPlatform() async {
-  return _pendingUploadsFromPicker(await FilePicker.pickFiles());
+///
+/// [extensions] narrows the picker to those file types.
+Future<List<PendingUpload>> pickFileUploadsPlatform({
+  List<String>? extensions,
+}) async {
+  return _pendingUploadsFromPicker(
+    await FilePicker.pickFiles(
+      type: extensions == null ? FileType.any : FileType.custom,
+      allowedExtensions: extensions,
+    ),
+  );
 }
 
 /// Photos and videos from the device library.

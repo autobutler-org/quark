@@ -1,8 +1,26 @@
-/// Tuning values for the Books page (#4892).
+/// Tuning values for the Books page (#4892), and what it adds as a book
+/// (#4900).
 class BooksConfig {
   const BooksConfig._();
 
   /// How long typing has to pause before the search goes to the Quark, so a
   /// word typed quickly is one request rather than one per letter.
   static const Duration searchDebounce = Duration(milliseconds: 300);
+
+  /// The folder, at the top of a drive, that books added from the Books page
+  /// go into. Made the first time a book is added there.
+  static const String folderName = 'Books';
+
+  /// The file extensions the Quark lists as books, lowercase and without the
+  /// dot: the formats `internal/books` reads, and the `format` the listing
+  /// filters on. The file picker offers only these, and Add books turns away
+  /// any other file.
+  static const List<String> extensions = ['epub', 'pdf'];
+
+  /// Whether [fileName] ends in one of [extensions], in any case.
+  static bool isBook(String fileName) {
+    final dot = fileName.lastIndexOf('.');
+    return dot >= 0 &&
+        extensions.contains(fileName.substring(dot + 1).toLowerCase());
+  }
 }

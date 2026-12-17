@@ -45,10 +45,17 @@ Future<List<PendingUpload>> pickFolderUploadsPlatform() {
 /// themselves, and a `File` is a `Blob`: sliceable, and read only when
 /// something consumes the slice.
 ///
-/// No `accept` on purpose: on iOS a missing accept (with `multiple`) is what
-/// opens the Files app. Photos is a separate entry point (#1797).
-Future<List<PendingUpload>> pickFileUploadsPlatform() {
-  return _pickUploads(directory: false);
+/// No `accept` unless [extensions] asks for one: on iOS a missing accept
+/// (with `multiple`) is what opens the Files app, and so does a list of
+/// document extensions, such as Books' (#4900). Photos is a separate entry
+/// point (#1797).
+Future<List<PendingUpload>> pickFileUploadsPlatform({
+  List<String>? extensions,
+}) {
+  return _pickUploads(
+    directory: false,
+    accept: extensions?.map((e) => '.$e').join(','),
+  );
 }
 
 /// Photos library selection.

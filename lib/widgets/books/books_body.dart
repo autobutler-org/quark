@@ -24,6 +24,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// (#4895). A collection's page passes its own [emptyHeadline] and
 /// [emptySubtext].
 ///
+/// With [onAddBooks], the empty library has an **Add books** button that
+/// opens the file picker (#4900).
+///
 /// Every state scrolls, so a phone, whose bar has no refresh button, can
 /// pull it to refresh (#4150).
 ///
@@ -34,7 +37,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// `book_shelf_menu_` on the menu buttons, and after `book_about_` on the
 /// menu's About this book.
 /// [SlidesErrorView]'s `slides_retry` is the retry button, and
-/// `books_clear_filters` the no-match state's button.
+/// `books_clear_filters` the no-match state's button, and `books_add_empty`
+/// the empty library's Add books.
 class BooksBody extends StatelessWidget {
   /// Shows [books], or the state standing in for them.
   const BooksBody({
@@ -53,10 +57,13 @@ class BooksBody extends StatelessWidget {
     this.onSelect,
     this.selectedIds,
     this.emptyHeadline = 'No books yet',
-    this.emptySubtext = 'PDF and EPUB files you add to Files show up here.',
+    this.emptySubtext =
+        'Add PDF and EPUB books from this device. Books you put in Files '
+        'show up here too.',
     this.coverBuilder,
     this.filtered = false,
     this.onClearFilters,
+    this.onAddBooks,
     super.key,
   });
 
@@ -121,6 +128,10 @@ class BooksBody extends StatelessWidget {
   /// filters.
   final VoidCallback? onClearFilters;
 
+  /// Called by the empty library's **Add books**; null leaves the button
+  /// out.
+  final VoidCallback? onAddBooks;
+
   @override
   Widget build(BuildContext context) {
     if (loading) return const Center(child: QuarkLoader());
@@ -153,6 +164,14 @@ class BooksBody extends StatelessWidget {
                     icon: QuarkIcons.menu_book_outlined,
                     headline: emptyHeadline,
                     subtext: emptySubtext,
+                    action: onAddBooks == null
+                        ? null
+                        : FilledButton.icon(
+                            key: const ValueKey('books_add_empty'),
+                            onPressed: onAddBooks,
+                            icon: const Icon(QuarkIcons.add),
+                            label: const Text('Add books'),
+                          ),
                   ),
           ),
         ],

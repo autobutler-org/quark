@@ -73,7 +73,9 @@ Files; opened from Files, it closes back to that folder.
 
 **Expected result:**
 
-- An empty state reads "No books yet", with "PDF and EPUB files you add to Files show up here." under it.
+- An empty state reads "No books yet", with "Add PDF and EPUB books from this device. Books you put in Files show up
+  here too." under it, and an **Add books** button below that (JN-BK-026).
+- On a wide screen the bar also has an **Add books** chip; on a phone an **Add books** button floats over the page.
 
 ---
 
@@ -632,3 +634,58 @@ name holds 1 to 100 characters.
 **Notes:** The settings are kept on the device in the account's personal slot of `AppSettings` and are not sent
 to the Quark. The keys are `reader_settings` on the bar button, `reader_size_down`, `reader_size_up`,
 `reader_size_slider`, `reader_bold_<n>`, `reader_reset`, `reader_reset_confirm` and `reader_settings_close`.
+
+---
+
+### JN-BK-026: Add books from the Books page
+
+**Preconditions:** User is logged in. The device holds `Dune.epub`, `Manual.pdf` and a photo, `holiday.jpg`.
+
+**Steps:**
+
+1. Navigate to `/books` and tap **Add books**: the chip in the bar on a wide screen, the floating button on a phone,
+   or the button in the empty library (JN-BK-003).
+2. In the device's file picker, choose `Dune.epub` and `Manual.pdf`, and confirm.
+3. Tap **Add books** again and choose `holiday.jpg`, where the picker lets it be chosen.
+4. With a USB drive enabled as well as built-in storage, tap **Add books** again and choose `Dune.epub`.
+
+**Expected result:**
+
+- The picker offers PDF and EPUB files only; where the platform cannot narrow it, any other file chosen is turned
+  away in step 3.
+- After step 2 a message reads "Adding 2 books. They show up here as they are ready." The files upload into a
+  **Books** folder at the top of built-in storage, made the first time, through the same upload queue Files uses;
+  the jobs badge counts any large one while it goes. Each book shows up in the library as it lands, without a
+  refresh.
+- When the queue drains, a message reads "Added 2 books." If any failed, it reads "Couldn't add 1 of 2 books.",
+  followed by the reason, such as "There's already a file with that name here."; a name already in the Books folder
+  asks first whether to keep both or replace it.
+- Step 3 adds nothing and reads "1 file isn't a book, so it wasn't added. Books are EPUB or PDF files."
+- Step 4 opens the **Upload to device** sheet with **Built-in storage** picked. Choosing the USB drive puts the book
+  in a **Books** folder there; closing the sheet adds nothing.
+
+**Notes:** The books go through `POST /api/v0/files/folder/` and the upload routes Files uses; the Quark reads each
+book once it lands, so the app does not open them. The keys are `books_add` (the chip, or the phone's floating
+button) and `books_add_empty`.
+
+---
+
+### JN-BK-027: Drop books onto the Books page
+
+**Preconditions:** User is logged in in a web browser on a computer. A folder on the computer holds `Dune.epub`,
+`Manual.pdf` and `notes.txt`.
+
+**Steps:**
+
+1. Navigate to `/books` on the **Library** tab.
+2. Drag `Dune.epub`, `Manual.pdf` and `notes.txt` from the computer onto the page and let go.
+
+**Expected result:**
+
+- While the files are over the page, it shows an outline.
+- On letting go, a message reads "Adding 2 books. They show up here as they are ready. 1 file isn't a book, so it
+  wasn't added. Books are EPUB or PDF files."
+- The two books upload into the **Books** folder as in JN-BK-026 and show up in the library as they land.
+- A dropped folder's books keep the folders they were in, under **Books**.
+
+**Notes:** Dropping is taken on the web, as on Files and Photos; the desktop apps do not take drops yet.
