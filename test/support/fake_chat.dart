@@ -66,6 +66,9 @@ class FakeChatMessages extends ChatMessagesController {
   /// The link preview each [send] carried, in step with [sent].
   final List<ChatLinkPreview?> sentPreviews = [];
 
+  /// The sticker each [send] was, in step with [sent].
+  final List<ChatStickerItem?> sentStickers = [];
+
   /// Every `messageId text` [edit] was called with.
   final List<String> edited = [];
 
@@ -153,11 +156,13 @@ class FakeChatMessages extends ChatMessagesController {
     String? clientMessageId,
     int? replyTo,
     ChatLinkPreview? preview,
+    ChatStickerItem? sticker,
   }) async {
     sent.add(text);
     sentClientIds.add(clientMessageId);
     sentReplyTo.add(replyTo);
     sentPreviews.add(preview);
+    sentStickers.add(sticker);
     await onSend?.call(text);
   }
 

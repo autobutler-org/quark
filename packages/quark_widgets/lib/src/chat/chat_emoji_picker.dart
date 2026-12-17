@@ -4,9 +4,13 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
 
+import '../models/chat_sticker_item.dart';
 import '../theme/quark_tokens.dart';
 import 'chat_emoji.dart';
 import 'chat_emoji_picker/chat_emoji_grid.dart';
+import 'chat_emoji_picker/chat_picker_tabs.dart';
+import 'chat_emoji_picker/chat_sticker_grid.dart';
+import 'chat_stickers.dart';
 
 /// Opens the full emoji picker, or [pickMore] when the caller has its own,
 /// and fires [onPick] with what was chosen. Dismissing fires nothing.
@@ -63,14 +67,24 @@ Future<String?> showChatEmojiPicker(
 /// on macOS, Windows and Linux; on a touch screen it waits for a tap, so the
 /// keyboard does not cover the grid. Nothing here animates.
 ///
-/// It does not close itself: [onPick] and [onClose] fire, and the caller
-/// that pushed the dialog pops it (or leaves it open so multiple emoji can
-/// be inserted in a row). [showChatEmojiPicker] closes after one pick and
-/// returns the emoji, or null when the dialog is dismissed without one.
+/// With [onPickSticker] set, as the composer sets it, the picker has two
+/// tabs, Emoji and Stickers (#4410), and opens on Emoji. The Stickers tab
+/// lists [ChatStickers.catalog] under its groups, with its own search field
+/// that matches each sticker's name and tags, and a tap on a sticker fires
+/// [onPickSticker]. Each tab keeps its own search text while the dialog is
+/// open. Without [onPickSticker] there are no tabs, as for a reaction.
 ///
-/// Key prefixes: `message_emoji_search_<messageId>` on the search field,
-/// `message_emoji_close_<messageId>` on the close button, and
-/// `message_react_<messageId>_<emoji>` on each emoji.
+/// It does not close itself: [onPick], [onPickSticker] and [onClose] fire,
+/// and the caller that pushed the dialog pops it (or leaves it open so
+/// multiple emoji can be inserted in a row). [showChatEmojiPicker] closes
+/// after one pick and returns the emoji, or null when the dialog is
+/// dismissed without one.
+///
+/// Key prefixes: `message_emoji_search_<messageId>` on the emoji search
+/// field, `message_emoji_close_<messageId>` on the close button,
+/// `message_react_<messageId>_<emoji>` on each emoji, `emoji_tab` and
+/// `sticker_tab` on the tabs, `sticker_search` on the sticker search field,
+/// and `sticker_<id>` on each sticker.
 ///
 /// ```dart
 /// final emoji = await showChatEmojiPicker(context, messageId: id);
@@ -83,6 +97,7 @@ class ChatEmojiPicker extends StatefulWidget {
     required this.onPick,
     required this.onClose,
     this.title = 'Add reaction',
+    this.onPickSticker,
     super.key,
   });
 
@@ -98,26 +113,45 @@ class ChatEmojiPicker extends StatefulWidget {
   /// Called when the close button is tapped.
   final VoidCallback onClose;
 
+  /// Called with the sticker that was tapped. Null leaves out the tabs and
+  /// the stickers.
+  final ValueChanged<ChatStickerItem>? onPickSticker;
+
   @override
   State<ChatEmojiPicker> createState() => _ChatEmojiPickerState();
 }
 
-/// The search text is the field's own, thrown away when the dialog closes.
+/// The search text and the open tab are the dialog's own, thrown away when
+/// it closes.
 class _ChatEmojiPickerState extends State<ChatEmojiPicker> {
   final _search = TextEditingController();
+  final _stickerSearch = TextEditingController();
+  bool _showStickers = false;
 
   @override
   void dispose() {
     _search.dispose();
+    _stickerSearch.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
-    final matches = ChatEmojis.searchCatalog(_search.text);
     final height = MediaQuery.sizeOf(context).height;
     final messageId = widget.messageId;
+    final onPickSticker = widget.onPickSticker;
+    final stickers = onPickSticker != null && _showStickers;
+    // On a touch screen the keyboard would rise over the grid before anyone
+    // asked to search (#4073).
+    final autofocus = switch (Theme.of(context).platform) {
+      TargetPlatform.macOS ||
+      TargetPlatform.windows ||
+      TargetPlatform.linux => true,
+      TargetPlatform.android ||
+      TargetPlatform.iOS ||
+      TargetPlatform.fuchsia => false,
+    };
 
     return Dialog(
       insetPadding: EdgeInsets.all(tokens.spacingMd),
@@ -155,21 +189,23 @@ class _ChatEmojiPickerState extends State<ChatEmojiPicker> {
                     ),
                   ],
                 ),
+                if (onPickSticker != null) ...[
+                  ChatPickerTabs(
+                    showStickers: _showStickers,
+                    onChanged: (value) => setState(() => _showStickers = value),
+                  ),
+                  SizedBox(height: tokens.spacingSm),
+                ],
                 TextField(
-                  key: ValueKey('message_emoji_search_$messageId'),
-                  controller: _search,
-                  // On a touch screen the keyboard would rise over the grid
-                  // before anyone asked to search (#4073).
-                  autofocus: switch (Theme.of(context).platform) {
-                    TargetPlatform.macOS ||
-                    TargetPlatform.windows ||
-                    TargetPlatform.linux => true,
-                    TargetPlatform.android ||
-                    TargetPlatform.iOS ||
-                    TargetPlatform.fuchsia => false,
-                  },
+                  key: ValueKey(
+                    stickers
+                        ? 'sticker_search'
+                        : 'message_emoji_search_$messageId',
+                  ),
+                  controller: stickers ? _stickerSearch : _search,
+                  autofocus: autofocus,
                   decoration: InputDecoration(
-                    hintText: 'Search emoji',
+                    hintText: stickers ? 'Search stickers' : 'Search emoji',
                     prefixIcon: const Icon(QuarkIcons.search),
                     isDense: true,
                     border: const OutlineInputBorder(),
@@ -178,11 +214,16 @@ class _ChatEmojiPickerState extends State<ChatEmojiPicker> {
                 ),
                 SizedBox(height: tokens.spacingSm),
                 Expanded(
-                  child: ChatEmojiGrid(
-                    messageId: messageId,
-                    emoji: matches,
-                    onPick: widget.onPick,
-                  ),
+                  child: onPickSticker != null && _showStickers
+                      ? ChatStickerGrid(
+                          stickers: ChatStickers.search(_stickerSearch.text),
+                          onPick: onPickSticker,
+                        )
+                      : ChatEmojiGrid(
+                          messageId: messageId,
+                          emoji: ChatEmojis.searchCatalog(_search.text),
+                          onPick: widget.onPick,
+                        ),
                 ),
               ],
             ),

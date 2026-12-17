@@ -1303,4 +1303,79 @@ void main() {
       },
     );
   });
+
+  group('stickers (#4410)', () {
+    const emojiButton = ValueKey('message_composer_emoji');
+    const stickerTab = ValueKey('sticker_tab');
+
+    testBothViewports('a tapped sticker is sent at once and the draft stays', (
+      tester,
+      size,
+    ) async {
+      final stickers = <ChatStickerItem>[];
+      final sent = <String>[];
+      await pumpAt(
+        tester,
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: QuarkMessageComposer(
+            onSend: sent.add,
+            onSendSticker: stickers.add,
+          ),
+        ),
+        size: size,
+      );
+      await tester.enterText(find.byKey(field), 'half written');
+      await tester.tap(find.byKey(emojiButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(stickerTab));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('sticker_good-morning')));
+      await tester.pumpAndSettle();
+
+      expect(stickers, [ChatStickers.find('quark', 'good-morning')]);
+      expect(sent, isEmpty);
+      expect(find.byType(ChatEmojiPicker), findsNothing);
+      expect(find.text('half written'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('without onSendSticker the picker has no Stickers tab', (
+      tester,
+    ) async {
+      await pumpAt(
+        tester,
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: QuarkMessageComposer(onSend: (_) {}),
+        ),
+      );
+      await tester.tap(find.byKey(emojiButton));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ChatEmojiPicker), findsOneWidget);
+      expect(find.byKey(stickerTab), findsNothing);
+    });
+
+    testWidgets('slow mode leaves the Stickers tab out', (tester) async {
+      final clock = DateTime.utc(2026, 1, 1, 12);
+      await pumpAt(
+        tester,
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: QuarkMessageComposer(
+            onSend: (_) {},
+            onSendSticker: (_) {},
+            slowModeUntil: clock.add(const Duration(seconds: 30)),
+            now: () => clock,
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(emojiButton));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ChatEmojiPicker), findsOneWidget);
+      expect(find.byKey(stickerTab), findsNothing);
+    });
+  });
 }

@@ -604,14 +604,17 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
   /// inside the ciphertext, and each reader quotes it from their own copy.
   /// [preview], made on this device for the first web address in [text]
   /// (#4637), travels inside it the same way, and gives way, its picture
-  /// first, when the message would pass the cap.
+  /// first, when the message would pass the cap. With [sticker] the message
+  /// is that bundled sticker (#4410): its pack, id and name travel inside the
+  /// ciphertext beside [text], the caption an older app shows instead.
   Future<void> send(
     String text, {
     String? clientMessageId,
     int? replyTo,
     ChatLinkPreview? preview,
+    ChatStickerItem? sticker,
   }) => _post(
-    _plaintext(text, replyTo: replyTo, preview: preview),
+    _plaintext(text, replyTo: replyTo, preview: preview, sticker: sticker),
     clientMessageId: clientMessageId,
     tooLong: Errors.chatMessageTooLong,
   );
@@ -1063,6 +1066,7 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
         replyTo: held.replyTo,
         preview: previewFor(text, held.linkPreview),
         forwarded: held.forwarded,
+        sticker: held.sticker,
       ),
       Errors.chatMessageTooLong,
       rootId: held.message.rootId,
@@ -1080,17 +1084,23 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
   }
 
   /// [text] as a message's plaintext: the text alone, or, with
-  /// [attachments], [replyTo], a link [preview] or the [forwarded] mark, the
-  /// JSON of an attachment message, which a client that knows nothing of
-  /// replies, previews or forwards still shows as its text (#2426, #4637,
-  /// #4638).
+  /// [attachments], [replyTo], a link [preview], the [forwarded] mark or a
+  /// [sticker], the JSON of an attachment message, which a client that knows
+  /// nothing of replies, previews, forwards or stickers still shows as its
+  /// text (#2426, #4637, #4638, #4410).
   static Uint8List _plaintext(
     String text, {
     List<ChatOpenAttachment> attachments = const [],
     int? replyTo,
     ChatLinkPreview? preview,
     bool forwarded = false,
-  }) => attachments.isEmpty && replyTo == null && preview == null && !forwarded
+    ChatStickerItem? sticker,
+  }) =>
+      attachments.isEmpty &&
+          replyTo == null &&
+          preview == null &&
+          !forwarded &&
+          sticker == null
       ? Uint8List.fromList(utf8.encode(text))
       : encodeAttachmentMessage(
           text,
@@ -1109,6 +1119,7 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
           replyTo: replyTo,
           preview: preview,
           forwarded: forwarded,
+          sticker: sticker,
         );
 
   /// [plaintext] encrypted under the channel's current key, with that key's
@@ -1318,6 +1329,7 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
         replyTo: held.replyTo,
         linkPreview: held.linkPreview,
         forwarded: held.forwarded,
+        sticker: held.sticker,
       );
 
   /// [message] in the timeline as [state], with [text], its [attachments],
@@ -1332,6 +1344,7 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
     int? replyTo,
     ChatLinkPreview? linkPreview,
     bool forwarded = false,
+    ChatStickerItem? sticker,
   }) {
     final poll = message.poll;
     final question = poll == null || text == null
@@ -1346,6 +1359,7 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
       replyTo: replyTo,
       linkPreview: linkPreview,
       forwarded: forwarded,
+      sticker: sticker,
       question: question,
       pollAnswers: poll == null || question == null
           ? const []
@@ -1527,6 +1541,7 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
           text: decoded.text,
           replyTo: decoded.replyTo,
           forwarded: decoded.forwarded,
+          sticker: decoded.sticker,
           linkPreview: previewFor(decoded.text, decoded.preview),
           attachments: [
             for (final file in decoded.attachments)

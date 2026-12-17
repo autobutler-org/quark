@@ -11,6 +11,7 @@ import '../../models/quark_menu_entry.dart';
 import '../../theme/quark_tokens.dart';
 import '../chat_attachment_tile.dart';
 import '../chat_mentions.dart';
+import '../chat_sticker_image.dart';
 import '../quark_link_preview_card.dart';
 import '../quark_poll_card.dart';
 import '../chat_emoji_picker.dart';
@@ -29,7 +30,9 @@ import 'chat_message_row/chat_reaction_picker.dart';
 /// for key" placeholder, or a deleted message's tombstone, according to
 /// [ChatMessageItem.kind]. A text message's [ChatMessageItem.attachments]
 /// are `ChatAttachmentTile`s under the body. An empty body with attachments
-/// shows only those. A text message's [ChatMessageItem.linkPreview] is a
+/// shows only those. A sticker message ([ChatMessageItem.sticker], #4410)
+/// is a `ChatStickerImage`, the picture alone with no bubble or buttons,
+/// in place of its body. A text message's [ChatMessageItem.linkPreview] is a
 /// `QuarkLinkPreviewCard` under the body, whose tap opens its address through
 /// [onOpenLink] like the link in the text; it draws only the bytes the
 /// message carries and fetches nothing. Save actions on a tile call [onSaveAttachmentToDevice]
@@ -97,7 +100,8 @@ import 'chat_message_row/chat_reaction_picker.dart';
 /// `message_start_branch_<id>`, `message_menu_react_<id>`, `message_edit_<id>`
 /// and `message_delete_<id>` on the menu's entries, those of `ChatMessageQuote`
 /// and `ChatBranchChip`, `message_forwarded_<id>` on the "Forwarded" mark,
-/// `message_edited_<id>` on the "(edited)" marker
+/// `message_edited_<id>` on the "(edited)" marker, `message_sticker_<id>` on
+/// a sticker message's picture
 /// (the touch menu has no `message_menu_react_<id>`: its bar replaces it),
 /// `message_menu_react_<id>_<emoji>` on each emoji "Add reaction" or the
 /// touch menu's bar offers, `message_menu_react_<id>_more` on their "More
@@ -524,6 +528,13 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
                   onExport: widget.onExportPoll,
                 ),
               ),
+      ChatMessageKind.text when message.sticker != null => Padding(
+        padding: EdgeInsets.only(top: tokens.spacingXs),
+        child: ChatStickerImage(
+          key: ValueKey('message_sticker_${message.id}'),
+          sticker: message.sticker!,
+        ),
+      ),
       ChatMessageKind.text || ChatMessageKind.system => ChatMessageBody(
         key: ValueKey('message_body_${message.id}'),
         text: message.body,

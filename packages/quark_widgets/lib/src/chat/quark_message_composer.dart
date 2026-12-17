@@ -13,6 +13,7 @@ import '../models/chat_permission.dart';
 import '../theme/quark_tokens.dart';
 import 'chat_emoji.dart';
 import 'chat_emoji_picker.dart';
+import '../models/chat_sticker_item.dart';
 import 'chat_links.dart';
 import 'chat_mentions.dart';
 import 'quark_emoji_suggestions.dart';
@@ -70,6 +71,12 @@ import 'quark_mention_suggestions.dart';
 /// arrow-key, Tab, Enter, tap, and Escape handling, and completing a known
 /// `:name:` converts it into the emoji on the spot. Shortcodes inside inline
 /// code spans or fenced code blocks are left untouched.
+///
+/// With [onSendSticker], that picker also has a Stickers tab (#4410). A tap
+/// on a sticker closes the picker and hands the sticker to [onSendSticker]
+/// straight away, as a message of its own; what is in the field stays
+/// there. While slow mode holds the user back the picker has no Stickers
+/// tab, since the send would be refused.
 ///
 /// With [alsoToChannel] and [onAlsoToChannelChanged] both set, a checkbox
 /// under the field reads "Also send to channel" (#4350). It is the caller's
@@ -148,6 +155,7 @@ class QuarkMessageComposer extends StatefulWidget {
     this.onLinkChanged,
     this.linkPreview,
     this.onRemoveLinkPreview,
+    this.onSendSticker,
     super.key,
   });
 
@@ -250,6 +258,10 @@ class QuarkMessageComposer extends StatefulWidget {
   /// Called when the x on [linkPreview]'s card is pressed. Null leaves the x
   /// out.
   final VoidCallback? onRemoveLinkPreview;
+
+  /// Called with a sticker picked from the emoji picker's Stickers tab, to
+  /// send it as a message of its own. Null leaves the tab out.
+  final ValueChanged<ChatStickerItem>? onSendSticker;
 
   /// The countdown under the field and the send button's tooltip while slow
   /// mode holds the user back for [remaining], such as "Slow mode is on. You
@@ -504,6 +516,9 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
       TargetPlatform.iOS ||
       TargetPlatform.fuchsia => false,
     };
+    final onSendSticker = _slowModeLeft > Duration.zero
+        ? null
+        : widget.onSendSticker;
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => ChatEmojiPicker(
@@ -513,6 +528,12 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
           _insertEmoji(emoji);
           if (!stayOpen) Navigator.of(dialogContext).pop();
         },
+        onPickSticker: onSendSticker == null
+            ? null
+            : (sticker) {
+                Navigator.of(dialogContext).pop();
+                onSendSticker(sticker);
+              },
         onClose: () => Navigator.of(dialogContext).pop(),
       ),
     );

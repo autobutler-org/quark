@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import 'chat_sticker_item.dart';
+
 /// The message a quote-reply quotes (#2426), as the reply draws it above its
 /// body.
 ///
@@ -10,7 +12,12 @@ import 'package:flutter/foundation.dart';
 @immutable
 class ChatQuoteItem {
   /// Creates a quote of message [messageId].
-  const ChatQuoteItem({required this.messageId, this.authorName, this.text});
+  const ChatQuoteItem({
+    required this.messageId,
+    this.authorName,
+    this.text,
+    this.sticker,
+  });
 
   /// The quoted message's id, which a tap on the quote goes to.
   final String messageId;
@@ -21,14 +28,19 @@ class ChatQuoteItem {
   /// The quoted message's text, or null when it can't be shown.
   final String? text;
 
+  /// The sticker the quoted message is (#4410), drawn as a small picture
+  /// beside [text], which is then its name; null for any other message.
+  final ChatStickerItem? sticker;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is ChatQuoteItem &&
           other.messageId == messageId &&
           other.authorName == authorName &&
-          other.text == text;
+          other.text == text &&
+          other.sticker == sticker;
 
   @override
-  int get hashCode => Object.hash(messageId, authorName, text);
+  int get hashCode => Object.hash(messageId, authorName, text, sticker);
 }

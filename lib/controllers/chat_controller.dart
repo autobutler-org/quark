@@ -89,6 +89,7 @@ class ChatPendingSend {
     this.rootId,
     this.alsoToChannel = false,
     this.preview,
+    this.sticker,
     this.error,
   });
 
@@ -124,6 +125,10 @@ class ChatPendingSend {
   /// (#4637), or null. A retry sends the same one.
   final ChatLinkPreview? preview;
 
+  /// The bundled sticker it is (#4410), with [text] its fallback caption;
+  /// null for a message that was written.
+  final ChatStickerItem? sticker;
+
   /// Why the last attempt failed, for `Errors.message`; null while sending.
   final Object? error;
 
@@ -141,6 +146,7 @@ class ChatPendingSend {
     rootId: rootId,
     alsoToChannel: alsoToChannel,
     preview: preview,
+    sticker: sticker,
     error: error,
   );
 }
@@ -786,7 +792,8 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// The loaded messages whose decrypted text contains the [search] query,
   /// whatever the case or accent, oldest first, matched against the text as
   /// a reader sees it, without its Markdown (#4408), so `lunch` finds
-  /// `**lunch**`; null when there is no query. A message
+  /// `**lunch**`; null when there is no query. A sticker matches by its name
+  /// (#4410), so `cat` finds the waving cat. A message
   /// waiting for its key, one that won't open, a deleted one and a system
   /// line have no text to match.
   // ponytail: scans the loaded window on each read; keep an index if a long
@@ -798,12 +805,17 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       for (final entry in _messages?.entries ?? const <ChatTimelineEntry>[])
         if (entry is ChatTimelineMessage &&
             entry.state == ChatMessageState.ready &&
-            foldForSearch(
-              entry.question?.prompt ??
-                  ChatMarkdown.plainText(entry.text ?? ''),
-            ).contains(needle))
+            foldForSearch(_searchTextOf(entry)).contains(needle))
           entry,
     ];
+  }
+
+  /// What search matches [entry] against: a sticker's name, a poll's
+  /// question, or the text without its Markdown.
+  static String _searchTextOf(ChatTimelineMessage entry) {
+    final sticker = entry.sticker;
+    if (sticker != null) return ChatStickers.fallbackText(sticker);
+    return entry.question?.prompt ?? ChatMarkdown.plainText(entry.text ?? '');
   }
 
   /// Whether this account reads the open channel but has no grant of its
@@ -1266,6 +1278,24 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     await _queue(channel.id, text, replyTo: replyTo, preview: preview);
   }
 
+  /// Sends bundled [sticker] to the open channel as a message of its own
+  /// (#4410), through the same pending sends as [send]. Only its pack, id and
+  /// name go, inside the ciphertext, with `[Sticker: <name>]` as the text an
+  /// older app shows; nothing is uploaded. A reply begun with [startReply]
+  /// quotes its message and ends here. The draft and its link preview stay.
+  Future<void> sendSticker(ChatStickerItem sticker) async {
+    final channel = _selected;
+    if (channel == null) return;
+    final replyTo = int.tryParse(_replyingTo?.id ?? '');
+    _replyingTo = null;
+    await _queue(
+      channel.id,
+      ChatStickers.fallbackText(sticker),
+      replyTo: replyTo,
+      sticker: sticker,
+    );
+  }
+
   /// Whether the open side conversation's next reply also goes to the
   /// channel (#4350). Off by default, and off again after each reply and
   /// whenever the side conversation closes.
@@ -1310,6 +1340,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     int? rootId,
     bool alsoToChannel = false,
     ChatLinkPreview? preview,
+    ChatStickerItem? sticker,
   }) async {
     final pending = ChatPendingSend(
       id: 'pending_${_nextPending++}',
@@ -1321,6 +1352,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       rootId: rootId,
       alsoToChannel: alsoToChannel,
       preview: preview,
+      sticker: sticker,
     );
     _pending = [..._pending, pending];
     notifyListeners();
@@ -1500,7 +1532,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
 
   /// Message [messageId] in the open channel or side conversation, with the
   /// timeline that holds it, when it is one that can be forwarded: a text
-  /// message that opened.
+  /// message that opened and is not a sticker (#4410).
   (ChatMessagesController, ChatTimelineMessage)? _toForward(String messageId) {
     for (final timeline in [?_messages, ?_branch]) {
       for (final entry in timeline.entries) {
@@ -1508,6 +1540,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
             '${entry.message.id}' == messageId &&
             entry.state == ChatMessageState.ready &&
             entry.question == null &&
+            entry.sticker == null &&
             entry.message.poll == null) {
           return (timeline, entry);
         }
@@ -1602,16 +1635,17 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   }
 
   /// The message the next send quotes as a reply (#2426), as its quote
-  /// draws, or null.
+  /// draws, or null. A sticker is quoted by its name (#4410).
   ChatQuoteItem? get replyingTo {
     final replying = _replyingTo;
-    return replying == null
-        ? null
-        : ChatQuoteItem(
-            messageId: replying.id,
-            authorName: replying.authorName,
-            text: replying.body,
-          );
+    if (replying == null) return null;
+    final sticker = replying.sticker;
+    return ChatQuoteItem(
+      messageId: replying.id,
+      authorName: replying.authorName,
+      text: sticker == null ? replying.body : 'Sticker: ${sticker.name}',
+      sticker: sticker,
+    );
   }
 
   ChatMessageItem? _replyingTo;
@@ -2112,6 +2146,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       :final attachments,
       :final replyTo,
       :final linkPreview,
+      :final sticker,
     ) =>
       ChatMessageItem(
         id: '${message.id}',
@@ -2160,6 +2195,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
           mentionsMe: mentionsMeIn?.call(message.id) ?? false,
         ),
         isSaved: isSaved?.call(message.id) ?? false,
+        sticker: state == ChatMessageState.ready ? sticker : null,
       ),
     ChatTimelineSystem(:final event, :final isUnverified) => ChatMessageItem(
       id: 'event_${event.id}',
@@ -2190,7 +2226,8 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   }
 
   /// The quote of message [id], [found] in the timeline or not: its author
-  /// and its text, a poll's question, or a caption-less file's name. A
+  /// and its text, a poll's question, a caption-less file's name, or a
+  /// sticker with its name (#4410). A
   /// message that is deleted or didn't open has no text, and one not found
   /// has no author either.
   static ChatQuoteItem quoteFor(
@@ -2199,15 +2236,18 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     String Function(int userId) nameOf,
   ) {
     if (found == null) return ChatQuoteItem(messageId: '$id');
-    final text = found.question?.prompt ?? found.text ?? '';
+    final ready = found.state == ChatMessageState.ready;
+    final sticker = ready ? found.sticker : null;
+    final text = sticker?.name ?? found.question?.prompt ?? found.text ?? '';
     return ChatQuoteItem(
       messageId: '$id',
       authorName: nameOf(found.message.authorId),
-      text: found.state != ChatMessageState.ready
+      text: !ready
           ? null
           : text.isNotEmpty
           ? text
           : found.attachments.firstOrNull?.name,
+      sticker: sticker,
     );
   }
 
@@ -2574,6 +2614,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
         clientMessageId: pending.clientMessageId,
         replyTo: pending.replyTo,
         preview: pending.preview,
+        sticker: pending.sticker,
       );
     } catch (e) {
       if (isDisposed) {
@@ -2592,8 +2633,11 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   }
 
   /// Puts unsent [pending] back at the front of its channel's draft, for
-  /// when nothing is left on screen to retry it from.
+  /// when nothing is left on screen to retry it from. A sticker is not
+  /// something typed, so one is let go rather than put in the draft as its
+  /// caption.
   void _keepAsDraft(ChatPendingSend pending) {
+    if (pending.sticker != null) return;
     final draft = draftFor(pending.channelId);
     setDraft(
       pending.channelId,

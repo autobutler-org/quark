@@ -140,4 +140,137 @@ void main() {
     expect(result, isNull);
     expect(find.byType(ChatEmojiPicker), findsNothing);
   });
+
+  group('stickers (#4410)', () {
+    const stickerTab = ValueKey('sticker_tab');
+    const emojiTab = ValueKey('emoji_tab');
+    const stickerSearch = ValueKey('sticker_search');
+    const wavingCat = ValueKey('sticker_waving-cat');
+
+    testWidgets('a picker with no sticker callback has no tabs', (
+      tester,
+    ) async {
+      await pumpAt(
+        tester,
+        ChatEmojiPicker(messageId: 'm1', onPick: (_) {}, onClose: () {}),
+      );
+
+      expect(find.byKey(stickerTab), findsNothing);
+      expect(find.byKey(emojiTab), findsNothing);
+    });
+
+    testBothViewports('opens on Emoji and lists the stickers by group', (
+      tester,
+      size,
+    ) async {
+      await pumpAt(
+        tester,
+        ChatEmojiPicker(
+          messageId: 'composer',
+          title: 'Emoji',
+          onPick: (_) {},
+          onPickSticker: (_) {},
+          onClose: () {},
+        ),
+        size: size,
+      );
+
+      expect(find.byKey(emojiTab), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('message_emoji_search_composer')),
+        findsOneWidget,
+      );
+      expect(find.byKey(wavingCat), findsNothing);
+
+      await tester.tap(find.byKey(stickerTab));
+      await tester.pump();
+
+      expect(find.byKey(stickerSearch), findsOneWidget);
+      expect(find.text('Search stickers'), findsOneWidget);
+      expect(find.text('Greetings'), findsOneWidget);
+      expect(find.byKey(wavingCat), findsOneWidget);
+      expect(
+        tester.getSize(find.byKey(wavingCat)).width,
+        greaterThanOrEqualTo(kMinInteractiveDimension),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testBothViewports('search matches a sticker by name and by tag', (
+      tester,
+      size,
+    ) async {
+      await pumpAt(
+        tester,
+        ChatEmojiPicker(
+          messageId: 'composer',
+          onPick: (_) {},
+          onPickSticker: (_) {},
+          onClose: () {},
+        ),
+        size: size,
+      );
+      await tester.tap(find.byKey(stickerTab));
+      await tester.pump();
+
+      await tester.enterText(find.byKey(stickerSearch), 'Birthday');
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('sticker_birthday-cake')),
+        findsOneWidget,
+      );
+      // A tag: the gift is for birthdays too.
+      expect(find.byKey(const ValueKey('sticker_gift')), findsOneWidget);
+      expect(find.byKey(wavingCat), findsNothing);
+
+      await tester.enterText(find.byKey(stickerSearch), 'zebra');
+      await tester.pump();
+      expect(find.text('No stickers match'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a tap on a sticker hands it over', (tester) async {
+      ChatStickerItem? picked;
+      String? emoji;
+      await pumpAt(
+        tester,
+        ChatEmojiPicker(
+          messageId: 'composer',
+          onPick: (e) => emoji = e,
+          onPickSticker: (sticker) => picked = sticker,
+          onClose: () {},
+        ),
+      );
+      await tester.tap(find.byKey(stickerTab));
+      await tester.pump();
+      await tester.tap(find.byKey(wavingCat));
+
+      expect(picked, ChatStickers.find('quark', 'waving-cat'));
+      expect(emoji, isNull);
+    });
+
+    testWidgets('each tab keeps its own search', (tester) async {
+      await pumpAt(
+        tester,
+        ChatEmojiPicker(
+          messageId: 'composer',
+          onPick: (_) {},
+          onPickSticker: (_) {},
+          onClose: () {},
+        ),
+      );
+      const emojiSearch = ValueKey('message_emoji_search_composer');
+      await tester.enterText(find.byKey(emojiSearch), 'tada');
+      await tester.tap(find.byKey(stickerTab));
+      await tester.pump();
+      await tester.enterText(find.byKey(stickerSearch), 'cat');
+      await tester.tap(find.byKey(emojiTab));
+      await tester.pump();
+
+      expect(find.text('tada'), findsOneWidget);
+      await tester.tap(find.byKey(stickerTab));
+      await tester.pump();
+      expect(find.text('cat'), findsOneWidget);
+    });
+  });
 }

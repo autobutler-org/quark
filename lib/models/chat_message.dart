@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:quark/models/chat_channel_keys.dart';
 import 'package:quark/models/chat_link_preview.dart';
 import 'package:quark/models/chat_poll.dart';
+import 'package:quark_widgets/quark_widgets.dart';
 
 /// One chat message as the Quark stores it (#2418): who sent it, when, under
 /// which channel key version, and ciphertext the Quark can't open.
@@ -376,6 +377,7 @@ final class ChatTimelineMessage extends ChatTimelineEntry {
     this.pollAnswers = const [],
     this.linkPreview,
     this.forwarded = false,
+    this.sticker,
   });
 
   /// The stored message.
@@ -414,6 +416,11 @@ final class ChatTimelineMessage extends ChatTimelineEntry {
   /// Whether the message is a copy its author forwarded (#4638), read from
   /// inside the ciphertext.
   final bool forwarded;
+
+  /// The bundled sticker the message is (#4410), read from inside the
+  /// ciphertext; null for any other message. [text] is then its fallback
+  /// caption.
+  final ChatStickerItem? sticker;
 
   @override
   DateTime get createdAt => message.createdAt;

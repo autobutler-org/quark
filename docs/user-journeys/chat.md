@@ -7,7 +7,7 @@ for a channel key, and creating, sharing, renaming, leaving and deleting
 channels (#2422), reacting to messages (#2426), a message's menu (#2631),
 searching a channel on the device (#2429), mentioning a member (#2623) or everyone (#4293), polls (#3894),
 attaching a file and saving it (#2425), resizing or hiding the channel and member panes (#4294), anonymous
-channels (#2949), side conversations branched from one message (#3561), slow mode (#4434), hiding a channel's earlier messages from new members (#4426), seeing who is online (#4636), link previews (#4637), formatting a message with Markdown (#4408), deleting messages automatically after a chosen number of days (#4361), putting emoji in messages (#4409), and saving messages to a private list (#3562).
+channels (#2949), side conversations branched from one message (#3561), slow mode (#4434), hiding a channel's earlier messages from new members (#4426), seeing who is online (#4636), link previews (#4637), formatting a message with Markdown (#4408), deleting messages automatically after a chosen number of days (#4361), putting emoji in messages (#4409), saving messages to a private list (#3562), and sending stickers from a pack bundled with the app (#4410).
 
 ---
 
@@ -1592,3 +1592,46 @@ loads first.
   hold yet reads `Waiting for the key to this message`.
 - Saving is not a pin: nobody else in the channel sees it. A reply in a side conversation can be saved too, and
   choosing it opens its side conversation and goes to it there.
+
+---
+
+### JN-CHAT-057: Send a sticker
+
+**Preconditions:** `carol` and `dave` are **Members** of `family`. `dave` has posted `Good morning!`.
+
+**Steps:**
+
+1. As `carol`, type `On my way` into the composer without sending it, then tap the **Emoji** button.
+2. Tap the **Stickers** tab.
+3. Type `cat` into **Search stickers**, then clear it.
+4. Tap the waving cat.
+5. As `dave`, open the menu on the sticker and choose **Reply**, then send `Morning!`. Add a 👍 reaction to the sticker.
+6. As `carol`, search the channel for `waving`.
+7. As `carol`, delete the sticker for everyone.
+8. Open `family` on a device with no network beyond the Quark (or with the Quark on a network that blocks the
+   internet) and look at an older sticker.
+
+**Expected result:**
+
+- In step 2 the picker has two tabs, **Emoji** and **Stickers**. The Stickers tab shows large pictures under
+  **Greetings**, **Reactions**, **Family**, **Food** and **Pets**, each with its name as a tooltip.
+- In step 3 only the cats show, found by name or by a word they are tagged with; clearing the search shows them all.
+- In step 4 the picker closes and the sticker is sent at once as its own message, with no caption. Everyone sees the
+  picture itself, about the size of a large thumbnail, with no bubble and no download or save buttons. `On my way`
+  is still in `carol`'s composer, unsent.
+- In step 5 the reply quotes a small picture of the sticker and its name, `waving cat`, and the reaction sits under
+  the sticker like any other. The sticker's menu has no **Copy text**, **Edit** or **Forward**.
+- In step 6 the sticker is found by its name.
+- In step 7 it becomes **This message was deleted** for everyone.
+- In step 8 the sticker draws the same as before: the pictures are part of the app on the web, iOS and Android, and
+  showing one makes no network request.
+
+**Notes:**
+
+- A sticker is sent the way a message is, encrypted: the message names the pack and the sticker (`quark`,
+  `waving-cat`) and nothing is uploaded. The Quark stores it like any other message.
+- An app that does not have the sticker, such as an older one after a newer app sent a new sticker, draws a gray
+  square with the sticker's name. An app from before stickers shows the text `[Sticker: waving cat]`.
+- The stickers were drawn for Quark and ship under the repository's license (MIT No Attribution), listed in the
+  app's software bill of materials. Animated stickers, stickers made from your own photos, and downloading more packs
+  are not part of this.

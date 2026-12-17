@@ -2688,4 +2688,144 @@ void main() {
       expect(jumped, 1);
     });
   });
+
+  group('stickers (#4410)', () {
+    Finder key(String value) => find.byKey(ValueKey(value));
+    final pointer = QuarkTheme.from(
+      QuarkThemeColor.classic.tokensFor(Brightness.dark),
+      Brightness.dark,
+    ).copyWith(platform: TargetPlatform.macOS);
+    final cat = ChatStickers.find('quark', 'waving-cat')!;
+    final stickerMessage = ChatMessageItem(
+      id: 's1',
+      authorId: 'ada',
+      authorName: 'Ada',
+      sentAt: day2,
+      body: '[Sticker: waving cat]',
+      sticker: cat,
+      reactions: const [ChatReactionItem(emoji: '👍', count: 1)],
+    );
+
+    testBothViewports('a sticker is drawn as the picture, not its caption', (
+      tester,
+      size,
+    ) async {
+      await pumpAt(
+        tester,
+        QuarkMessageList(messages: [stickerMessage, msg('m1', day1)]),
+        size: size,
+      );
+
+      expect(key('message_sticker_s1'), findsOneWidget);
+      expect(
+        tester.getSize(key('message_sticker_s1')),
+        const Size.square(ChatStickerImage.messageSize),
+      );
+      expect(key('message_body_s1'), findsNothing);
+      expect(find.text('[Sticker: waving cat]'), findsNothing);
+      // Reactions still sit under it.
+      expect(key('message_reaction_s1_👍'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testBothViewports('an unknown sticker is a placeholder with its name', (
+      tester,
+      size,
+    ) async {
+      await pumpAt(
+        tester,
+        QuarkMessageList(
+          messages: [
+            ChatMessageItem(
+              id: 's2',
+              authorId: 'bob',
+              authorName: 'Bob',
+              sentAt: day2,
+              body: '[Sticker: dancing llama]',
+              sticker: const ChatStickerItem(
+                pack: 'quark',
+                id: 'dancing-llama',
+                name: 'dancing llama',
+              ),
+            ),
+          ],
+        ),
+        size: size,
+      );
+
+      expect(key('chat_sticker_missing_dancing-llama'), findsOneWidget);
+      expect(find.text('dancing llama'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('its menu replies, reacts and deletes but has no text to copy, '
+        'edit or forward', (tester) async {
+      await pumpAt(
+        tester,
+        theme: pointer,
+        QuarkMessageList(
+          messages: [stickerMessage],
+          currentUserId: 'ada',
+          onCopy: (_) {},
+          onReply: (_) {},
+          onForward: (_) {},
+          onEdit: (_) {},
+          onDelete: (_) {},
+          onReact: (_, _) {},
+        ),
+      );
+
+      await tester.tap(key('message_menu_s1'));
+      await tester.pumpAndSettle();
+
+      expect(key('message_reply_s1'), findsOneWidget);
+      expect(key('message_delete_s1'), findsOneWidget);
+      expect(key('message_menu_react_s1'), findsOneWidget);
+      expect(key('message_copy_s1'), findsNothing);
+      expect(key('message_edit_s1'), findsNothing);
+      expect(key('message_forward_s1'), findsNothing);
+    });
+
+    testBothViewports('a reply to a sticker quotes a small picture and name', (
+      tester,
+      size,
+    ) async {
+      await pumpAt(
+        tester,
+        QuarkMessageList(
+          messages: [
+            ChatMessageItem(
+              id: 'r1',
+              authorId: 'bob',
+              authorName: 'Bob',
+              sentAt: day2.add(const Duration(minutes: 1)),
+              body: 'so cute',
+              quote: ChatQuoteItem(
+                messageId: 's1',
+                authorName: 'Ada',
+                text: 'waving cat',
+                sticker: cat,
+              ),
+            ),
+            stickerMessage,
+          ],
+        ),
+        size: size,
+      );
+
+      final quote = key('message_quote_r1');
+      expect(quote, findsOneWidget);
+      expect(
+        find.descendant(of: quote, matching: find.text('waving cat')),
+        findsOneWidget,
+      );
+      final thumbnail = find.descendant(
+        of: quote,
+        matching: find.byType(ChatStickerImage),
+      );
+      expect(thumbnail, findsOneWidget);
+      expect(tester.getSize(thumbnail), const Size.square(36));
+      expect(tester.takeException(), isNull);
+    });
+  });
 }

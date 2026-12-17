@@ -72,6 +72,7 @@ void main() async {
   }
 
   packages.addAll(_webFonts());
+  packages.addAll(_stickerPacks());
   packages.sort((a, b) => (a['name'] as String).compareTo(b['name'] as String));
 
   final outputDir = Directory('assets');
@@ -127,6 +128,38 @@ List<Map<String, dynamic>> _webFonts() {
         'url': 'https://fonts.google.com/',
       });
     }
+  }
+  return entries;
+}
+
+/// One entry per chat sticker pack in
+/// `packages/quark_widgets/assets/stickers/<pack>/` (#4410), each with the
+/// license its `LICENSE.txt` names. A pack with no row here fails the build,
+/// so none ships unlisted.
+const _stickerPackLicenses = <String, String>{'quark': 'MIT-0'};
+
+List<Map<String, dynamic>> _stickerPacks() {
+  final packsDir = Directory('packages/quark_widgets/assets/stickers');
+  if (!packsDir.existsSync()) return const [];
+  final entries = <Map<String, dynamic>>[];
+  for (final pack in packsDir.listSync().whereType<Directory>()) {
+    final dir = pack.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
+    final license = _stickerPackLicenses[dir];
+    if (license == null) {
+      stderr.writeln(
+        'stickers/$dir has no license in _stickerPackLicenses '
+        '(scripts/generate_flutter_sbom.dart).',
+      );
+      exit(1);
+    }
+    entries.add({
+      'name': '$dir sticker pack (bundled art, $license)',
+      'version': '1',
+      'source': 'bundled',
+      'url':
+          'https://github.com/autobutler-org/quark/tree/main/'
+          'packages/quark_widgets/assets/stickers/$dir',
+    });
   }
   return entries;
 }

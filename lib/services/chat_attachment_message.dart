@@ -5,6 +5,7 @@ import 'package:quark/models/chat_link_preview.dart';
 import 'package:quark/services/chat_crypto.dart';
 import 'package:quark/services/chat_messages_service.dart';
 import 'package:quark/utils/chat_config.dart';
+import 'package:quark_widgets/quark_widgets.dart';
 import 'package:sodium/sodium_sumo.dart';
 
 /// The most bytes an attachment message's JSON may be before encryption.
@@ -21,6 +22,13 @@ const int chatAttachmentPlaintextMaxBytes =
 const int _chunkTagBytes = 16;
 
 final RegExp _attachmentIdPattern = RegExp(r'^[0-9a-f]{64}$');
+
+/// A sticker's pack or id (#4410): lowercase words joined by `-`.
+final RegExp _stickerIdPattern = RegExp(r'^[a-z0-9]+(-[a-z0-9]+)*$');
+
+/// The longest sticker pack, id or name a message may carry, in UTF-16 code
+/// units. A sticker reference is a few bytes; anything longer is not one.
+const int _stickerFieldMaxLength = 100;
 
 /// One file to seal into a chat message (#2425).
 ///
@@ -116,6 +124,7 @@ class DecodedAttachmentMessage {
     this.replyTo,
     this.preview,
     this.forwarded = false,
+    this.sticker,
   });
 
   /// Caption. Empty when the JSON had no `text` field.
@@ -134,6 +143,10 @@ class DecodedAttachmentMessage {
   /// Whether the sender forwarded this as a copy of another message
   /// (#4638). Nothing says who wrote that one or where.
   final bool forwarded;
+
+  /// The bundled sticker the message is (#4410), by pack, id and name, or
+  /// null. [text] then holds the caption an older app shows in its place.
+  final ChatStickerItem? sticker;
 }
 
 /// One opened file: the descriptor from the message and its plaintext.
@@ -338,7 +351,10 @@ Future<OpenedAttachmentMessage> openAttachmentMessage({
 /// read is dropped, and the message still opens. A client that knows nothing
 /// of previews ignores the field and shows the text. A forwarded copy
 /// (#4638) carries `"forwarded": true`, which an older client ignores the
-/// same way.
+/// same way. A sticker (#4410) carries `"sticker"` with its `pack`, `id` and
+/// `name`, no files, and `[Sticker: <name>]` as its text, which is what an
+/// older client shows; one that does not read is dropped, like a preview,
+/// and the message opens as that text.
 DecodedAttachmentMessage? decodeAttachmentMessage(Uint8List plaintext) {
   final text = utf8.decode(plaintext);
   final Object? parsed;
@@ -375,7 +391,28 @@ DecodedAttachmentMessage _readMessage(Map<String, dynamic> json) {
     replyTo: replyTo as int?,
     preview: ChatLinkPreview.fromJson(json['preview']),
     forwarded: forwarded == true,
+    sticker: _readSticker(json['sticker']),
   );
+}
+
+/// The sticker [json] names, or null when it is missing or does not read.
+ChatStickerItem? _readSticker(Object? json) {
+  if (json is! Map<String, dynamic>) return null;
+  final pack = json['pack'];
+  final id = json['id'];
+  final name = json['name'];
+  if (pack is! String ||
+      id is! String ||
+      name is! String ||
+      pack.length > _stickerFieldMaxLength ||
+      id.length > _stickerFieldMaxLength ||
+      name.length > _stickerFieldMaxLength ||
+      name.trim().isEmpty ||
+      !_stickerIdPattern.hasMatch(pack) ||
+      !_stickerIdPattern.hasMatch(id)) {
+    return null;
+  }
+  return ChatStickerItem(pack: pack, id: id, name: name.trim());
 }
 
 AttachmentDescriptor _readAttachment(Object? item) {
@@ -584,7 +621,8 @@ Map<String, Object> _messageMap(
 /// files and their keys stay with the message (#2426). [replyTo] names the
 /// message it quotes; a reply with no file is this shape with no files, and
 /// so is a text message with a link [preview] (#4637). [forwarded] marks a
-/// copy forwarded from another message (#4638).
+/// copy forwarded from another message (#4638). [sticker] names the bundled
+/// sticker the message is (#4410), with [text] its fallback caption.
 ///
 /// The preview gives way first when the JSON would pass
 /// [chatAttachmentPlaintextMaxBytes]: its picture, then the rest of it. The
@@ -596,6 +634,7 @@ Uint8List encodeAttachmentMessage(
   int? replyTo,
   ChatLinkPreview? preview,
   bool forwarded = false,
+  ChatStickerItem? sticker,
 }) {
   final image = preview?.image;
   final tries = [
@@ -613,6 +652,7 @@ Uint8List encodeAttachmentMessage(
           replyTo: replyTo,
           preview: attempt,
           forwarded: forwarded,
+          sticker: sticker,
         ),
       ),
     );
@@ -631,6 +671,7 @@ Map<String, Object> _describedMap(
   int? replyTo,
   ChatLinkPreview? preview,
   bool forwarded = false,
+  ChatStickerItem? sticker,
 }) => {
   'v': 1,
   if (text.isNotEmpty) 'text': text,
@@ -638,6 +679,8 @@ Map<String, Object> _describedMap(
   'replyTo': ?replyTo,
   'preview': ?preview?.toJson(),
   if (forwarded) 'forwarded': true,
+  if (sticker != null)
+    'sticker': {'pack': sticker.pack, 'id': sticker.id, 'name': sticker.name},
 };
 
 Map<String, Object> _attachmentMap(AttachmentDescriptor file) {
