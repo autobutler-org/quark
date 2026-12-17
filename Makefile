@@ -1652,6 +1652,84 @@ test/integration: test/integration/backend ## Run integration tests
 test/integration/backend: check/db internal/server/public/stub.txt ## Run backend integration tests (requires real filesystem, spins up gin engine)
 	$(GO) test -v ./internal/server/...
 
+# Real-engine 10,000-photo scroll integration tests (#4670). Shared harness in
+# test/support/photos_scale_scroll_harness.dart; budgets default to
+# FrameTimingBudget.headlessCi (50 ms build / 50 ms raster / 90 ms total p95)
+# and can be tightened with PHOTOS_SCALE_*_P95_BUDGET_MS.
+PHOTOS_SCALE_COUNT ?= 10000
+PHOTOS_SCALE_ROUNDS ?= 3
+PHOTOS_SCALE_BUILD_P95_BUDGET_MS ?=
+PHOTOS_SCALE_RASTER_P95_BUDGET_MS ?=
+PHOTOS_SCALE_TOTAL_P95_BUDGET_MS ?=
+PHOTOS_SCALE_REPORT_DIR ?= test-results/photos-scale
+PHOTOS_SCALE_DRIVER_PORT ?= 4444
+PHOTOS_SCALE_HEADLESS ?= 1
+PHOTOS_SCALE_IOS_DEVICE ?=
+PHOTOS_SCALE_DEFINES = \
+	--dart-define=PHOTOS_SCALE_COUNT=$(PHOTOS_SCALE_COUNT) \
+	--dart-define=PHOTOS_SCALE_ROUNDS=$(PHOTOS_SCALE_ROUNDS) \
+	$(if $(PHOTOS_SCALE_BUILD_P95_BUDGET_MS),--dart-define=PHOTOS_SCALE_BUILD_P95_BUDGET_MS=$(PHOTOS_SCALE_BUILD_P95_BUDGET_MS),) \
+	$(if $(PHOTOS_SCALE_RASTER_P95_BUDGET_MS),--dart-define=PHOTOS_SCALE_RASTER_P95_BUDGET_MS=$(PHOTOS_SCALE_RASTER_P95_BUDGET_MS),) \
+	$(if $(PHOTOS_SCALE_TOTAL_P95_BUDGET_MS),--dart-define=PHOTOS_SCALE_TOTAL_P95_BUDGET_MS=$(PHOTOS_SCALE_TOTAL_P95_BUDGET_MS),)
+
+.PHONY: test/integration/photos-scale/chrome
+test/integration/photos-scale/chrome: generate/frontend/sbom ## Run the 10k-photo scroll integration test on Chrome with frame timings
+	if ! command -v chromedriver >/dev/null 2>&1; then
+		echo "Error: chromedriver is not on PATH." >&2
+		echo "  Fix: install Chrome and matching chromedriver, then retry." >&2
+		exit 1
+	fi
+	mkdir -p "$(PHOTOS_SCALE_REPORT_DIR)"
+	chromedriver --port=$(PHOTOS_SCALE_DRIVER_PORT) > "$(PHOTOS_SCALE_REPORT_DIR)/chromedriver.log" 2>&1 &
+	DRIVER_PID=$$!
+	trap 'kill $$DRIVER_PID 2>/dev/null || true; wait $$DRIVER_PID 2>/dev/null || true' EXIT
+	for _ in $$(seq 1 30); do
+		curl -sSf "http://127.0.0.1:$(PHOTOS_SCALE_DRIVER_PORT)/status" >/dev/null 2>&1 && break
+		sleep 0.5
+	done
+	if ! curl -sSf "http://127.0.0.1:$(PHOTOS_SCALE_DRIVER_PORT)/status" >/dev/null 2>&1; then
+		echo "Error: chromedriver did not answer on port $(PHOTOS_SCALE_DRIVER_PORT)." >&2
+		tail -n 40 "$(PHOTOS_SCALE_REPORT_DIR)/chromedriver.log" >&2 || true
+		exit 1
+	fi
+	PHOTOS_SCALE_REPORT_PATH="$(PHOTOS_SCALE_REPORT_DIR)/chrome.json" \
+		flutter drive \
+			--driver=test_driver/integration_test.dart \
+			--target=integration_test/photos_scale_scroll_test.dart \
+			--driver-port=$(PHOTOS_SCALE_DRIVER_PORT) \
+			-d web-server \
+			--browser-name=chrome \
+			--browser-dimension=1440x900 \
+			--profile \
+			--no-web-resources-cdn \
+			$(if $(filter 0 false,$(PHOTOS_SCALE_HEADLESS)),--no-headless,--headless) \
+			$(PHOTOS_SCALE_DEFINES)
+
+.PHONY: test/integration/photos-scale/ios
+test/integration/photos-scale/ios: generate/frontend/sbom ## Run the 10k-photo scroll integration test on a booted iOS Simulator with frame timings
+	if [ "$(UNAME_S)" != "Darwin" ]; then
+		echo "Error: iOS Simulator integration tests require macOS (found $(UNAME_S))." >&2
+		exit 1
+	fi
+	device="$(PHOTOS_SCALE_IOS_DEVICE)"
+	if [ -z "$$device" ]; then
+		device="$$(xcrun simctl list devices booted -j | python3 -c 'import json, sys; devs = [d["udid"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d.get("state") == "Booted"]; print(devs[0] if devs else "")')"
+	fi
+	if [ -z "$$device" ]; then
+		echo "Error: no booted iOS Simulator found." >&2
+		echo "  Fix: boot one with 'make emulate/ios' or 'xcrun simctl boot <UDID>', or pass PHOTOS_SCALE_IOS_DEVICE=<UDID>." >&2
+		exit 1
+	fi
+	mkdir -p "$(PHOTOS_SCALE_REPORT_DIR)"
+	# iOS Simulators run debug mode only (Flutter restricts --profile/--release
+	# to physical iOS devices).
+	PHOTOS_SCALE_REPORT_PATH="$(PHOTOS_SCALE_REPORT_DIR)/ios.json" \
+		flutter drive \
+			--driver=test_driver/integration_test.dart \
+			--target=integration_test/photos_scale_scroll_test.dart \
+			-d "$$device" \
+			$(PHOTOS_SCALE_DEFINES)
+
 # Packages test/mutation/backend mutates: pure business logic with fast tests (#2855).
 # Run one with MUTATION_PACKAGES=./pkg/util/authutil (a trailing /... is accepted).
 MUTATION_PACKAGES ?= ./pkg/util/authutil ./pkg/util/accessutil ./internal/admin \

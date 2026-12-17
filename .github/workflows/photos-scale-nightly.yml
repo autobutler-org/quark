@@ -1,0 +1,186 @@
+name: Photos 10k Scale Scroll (Nightly)
+
+on:
+  schedule:
+    # Nightly at 08:00 UTC, staggered one hour after performance.yml.
+    - cron: "0 8 * * *"
+  workflow_dispatch:
+    inputs:
+      photo_count:
+        description: "Number of synthetic photos to scroll through"
+        required: false
+        default: "10000"
+      rounds:
+        description: "Number of bottom-and-back fling rounds"
+        required: false
+        default: "3"
+      build_p95_budget_ms:
+        description: "Optional override for UI-thread build p95 budget (ms)"
+        required: false
+        default: ""
+      raster_p95_budget_ms:
+        description: "Optional override for raster-thread p95 budget (ms)"
+        required: false
+        default: ""
+      total_p95_budget_ms:
+        description: "Optional override for combined build+raster p95 budget (ms)"
+        required: false
+        default: ""
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  PHOTOS_SCALE_COUNT: ${{ inputs.photo_count || '10000' }}
+  PHOTOS_SCALE_ROUNDS: ${{ inputs.rounds || '3' }}
+  PHOTOS_SCALE_BUILD_P95_BUDGET_MS: ${{ inputs.build_p95_budget_ms || '' }}
+  PHOTOS_SCALE_RASTER_P95_BUDGET_MS: ${{ inputs.raster_p95_budget_ms || '' }}
+  PHOTOS_SCALE_TOTAL_P95_BUDGET_MS: ${{ inputs.total_p95_budget_ms || '' }}
+
+jobs:
+  # Exercises the 10,000-photo scroll journey on Chrome's real CanvasKit /
+  # WebGL engine (where #3366's texImage2D black tiles appeared) and reports
+  # frame-timing percentiles against the configured p95 budget (#4670).
+  photos-scale-chrome:
+    # errand: group errand, label errand-x64-quark-frontend. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # errand: remove on errand-x64-quark-frontend; ci-frontend carries Flutter.
+      - name: Setup Flutter
+        uses: ./.github/actions/setup-flutter
+
+      - name: Verify Chrome and chromedriver
+        run: |
+          if [[ -n "${CHROMEWEBDRIVER:-}" && -x "${CHROMEWEBDRIVER}/chromedriver" ]]; then
+            echo "${CHROMEWEBDRIVER}" >> "${GITHUB_PATH}"
+            export PATH="${CHROMEWEBDRIVER}:${PATH}"
+          fi
+          google-chrome --version
+          chromedriver --version
+
+      - name: Tidy
+        run: |
+          make tidy/flutter
+
+      - name: Run 10k-photo scroll integration test on Chrome
+        run: |
+          make test/integration/photos-scale/chrome
+
+      - name: Publish Chrome frame-timing summary
+        if: always()
+        run: |
+          python3 scripts/photos-scale-summary.py \
+            "Photos 10k Scale Scroll — Chrome" \
+            test-results/photos-scale/chrome.json >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Upload Chrome frame-timing report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: photos-scale-chrome-report
+          path: test-results/photos-scale/
+          if-no-files-found: warn
+          retention-days: 14
+
+  # Exercises the same 10,000-photo scroll journey on a booted iOS Simulator
+  # (real Impeller/Metal rendering and BouncingScrollPhysics) and reports
+  # frame-timing percentiles against the configured p95 budget (#4670).
+  photos-scale-ios:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Flutter
+        uses: ./.github/actions/setup-flutter
+
+      - name: Setup GNU make
+        uses: ./.github/actions/setup-gnu-make
+
+      # packages/tailnet_flutter/hook/build.dart compiles the Go tailnet bridge
+      # during iOS builds and fails closed when go is absent from PATH.
+      - name: Setup go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Boot iOS Simulator
+        id: simulator
+        run: |
+          udid="$(python3 - <<'PY'
+          import json, subprocess, sys
+
+          data = json.loads(
+              subprocess.check_output(
+                  ["xcrun", "simctl", "list", "devices", "available", "-j"],
+                  text=True,
+              )
+          )
+          # Prefer the newest iOS runtime and a standard iPhone device.
+          ios_runtimes = sorted(
+              (k for k in data.get("devices", {}) if "iOS" in k),
+              reverse=True,
+          )
+          for runtime in ios_runtimes:
+              devices = [
+                  d for d in data["devices"][runtime]
+                  if d.get("isAvailable") and "iPhone" in d.get("name", "")
+              ]
+              if devices:
+                  # Pick a non-SE iPhone when available for realistic viewport size.
+                  chosen = next(
+                      (d for d in devices if "SE" not in d.get("name", "")),
+                      devices[0],
+                  )
+                  print(chosen["udid"])
+                  sys.exit(0)
+          sys.exit(1)
+          PY
+          )"
+          echo "Booting iOS Simulator ${udid}"
+          xcrun simctl boot "${udid}" || true
+          xcrun simctl bootstatus "${udid}" -b
+          echo "udid=${udid}" >> "${GITHUB_OUTPUT}"
+
+      - name: Tidy
+        run: |
+          make tidy/flutter
+
+      - name: Run 10k-photo scroll integration test on iOS Simulator
+        run: |
+          make test/integration/photos-scale/ios \
+            PHOTOS_SCALE_IOS_DEVICE="${{ steps.simulator.outputs.udid }}"
+
+      - name: Publish iOS frame-timing summary
+        if: always()
+        run: |
+          python3 scripts/photos-scale-summary.py \
+            "Photos 10k Scale Scroll — iOS Simulator" \
+            test-results/photos-scale/ios.json >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Upload iOS frame-timing report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: photos-scale-ios-report
+          path: test-results/photos-scale/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Shut down iOS Simulator
+        if: always() && steps.simulator.outputs.udid != ''
+        run: |
+          xcrun simctl shutdown "${{ steps.simulator.outputs.udid }}" || true

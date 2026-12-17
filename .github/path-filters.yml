@@ -86,6 +86,8 @@ ios:
 frontend:
   - *flutter
   - test/**
+  - integration_test/**
+  - test_driver/**
   # test/web_index_html_test.dart reads web/index.html.
   - web/**
   # test/utils/calendar_recurrence_test.dart reads the shared recurrence fixture.
