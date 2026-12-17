@@ -5297,6 +5297,38 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'QuarkBookFilterBar',
+    group: 'Books',
+    build: (context, log) {
+      var status = BookStatusFilter.all;
+      var kind = BookKindFilter.all;
+      String? drive;
+      return StatefulBuilder(
+        builder: (context, setState) => QuarkBookFilterBar(
+          status: status,
+          kind: kind,
+          drives: const [
+            BookDrive(id: 'internal', name: 'Built-in storage'),
+            BookDrive(id: 'SN1', name: 'Photos drive'),
+          ],
+          drive: drive,
+          onStatus: (s) {
+            log('QuarkBookFilterBar.onStatus(${s.name})');
+            setState(() => status = s);
+          },
+          onKind: (k) {
+            log('QuarkBookFilterBar.onKind(${k.name})');
+            setState(() => kind = k);
+          },
+          onDrive: (d) {
+            log('QuarkBookFilterBar.onDrive($d)');
+            setState(() => drive = d);
+          },
+        ),
+      );
+    },
+  ),
+  GalleryEntry(
     name: 'QuarkBookShelfRow',
     group: 'Books',
     build: (context, log) {

@@ -89,6 +89,10 @@ class Book {
   /// (#3712), so existing Probe scripts keep working.
   String get key => deviceSerial.isEmpty ? path : '${deviceSerial}_$path';
 
+  /// The drive's name in the Books filters (#4892): its serial, or
+  /// `internal` for the internal drive.
+  String get driveId => deviceSerial.isEmpty ? 'internal' : deviceSerial;
+
   /// This book, said to be on the drive called [name].
   Book onDrive(String name) => Book(
     path: path,

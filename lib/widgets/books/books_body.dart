@@ -14,6 +14,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// scrolls with them, and is left out when [shelf] is empty (#4891). Each
 /// book's menu offers **Mark as finished** and **Mark as unread**.
 ///
+/// While a search or filter is on ([filtered]), an empty listing reads "No
+/// books match", with a button that clears them (#4892).
+///
 /// Every state scrolls, so a phone, whose bar has no refresh button, can
 /// pull it to refresh (#4150).
 ///
@@ -22,7 +25,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// book's path under that drive's files root, in both views; the same id
 /// after `book_shelf_tile_` on the shelf, and after `book_menu_` and
 /// `book_shelf_menu_` on the menu buttons.
-/// [SlidesErrorView]'s `slides_retry` is the retry button.
+/// [SlidesErrorView]'s `slides_retry` is the retry button, and
+/// `books_clear_filters` the no-match state's button.
 class BooksBody extends StatelessWidget {
   /// Shows [books], or the state standing in for them.
   const BooksBody({
@@ -36,6 +40,8 @@ class BooksBody extends StatelessWidget {
     this.onMarkFinished,
     this.onMarkUnread,
     this.coverBuilder,
+    this.filtered = false,
+    this.onClearFilters,
     super.key,
   });
 
@@ -71,6 +77,14 @@ class BooksBody extends StatelessWidget {
   /// Builds a book's cover image; null draws every cover as a placeholder.
   final Widget Function(BuildContext context, BookItem book)? coverBuilder;
 
+  /// Whether a search or filter narrows [books], which makes an empty list
+  /// "No books match" rather than "No books yet".
+  final bool filtered;
+
+  /// Called by the no-match state's button, which clears the search and
+  /// filters.
+  final VoidCallback? onClearFilters;
+
   @override
   Widget build(BuildContext context) {
     if (loading) return const Center(child: QuarkLoader());
@@ -83,16 +97,28 @@ class BooksBody extends StatelessWidget {
       );
     }
     if (books.isEmpty) {
-      return const CustomScrollView(
-        physics: AlwaysScrollableScrollPhysics(),
+      return CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           SliverFillRemaining(
             hasScrollBody: false,
-            child: EmptyStateWidget(
-              icon: QuarkIcons.menu_book_outlined,
-              headline: 'No books yet',
-              subtext: 'PDF and EPUB files you add to Files show up here.',
-            ),
+            child: filtered
+                ? EmptyStateWidget(
+                    icon: QuarkIcons.menu_book_outlined,
+                    headline: 'No books match',
+                    subtext: 'Try other words, or show every book.',
+                    action: FilledButton(
+                      key: const ValueKey('books_clear_filters'),
+                      onPressed: onClearFilters,
+                      child: const Text('Clear search and filters'),
+                    ),
+                  )
+                : const EmptyStateWidget(
+                    icon: QuarkIcons.menu_book_outlined,
+                    headline: 'No books yet',
+                    subtext:
+                        'PDF and EPUB files you add to Files show up here.',
+                  ),
           ),
         ],
       );

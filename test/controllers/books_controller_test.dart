@@ -3,8 +3,11 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/books_controller.dart';
 import 'package:quark/models/book.dart';
+import 'package:quark/models/book_filters.dart';
 import 'package:quark/models/book_sort.dart';
 import 'package:quark/models/book_view.dart';
+import 'package:quark_widgets/quark_widgets.dart'
+    show BookDrive, BookKindFilter, BookStatusFilter;
 import 'package:shared_preferences/shared_preferences.dart';
 
 Book _book(String path, {String serial = '', String title = ''}) => Book(
@@ -22,7 +25,7 @@ void main() {
   test('lists the books in the order the Quark sends them', () async {
     final asked = <BookSort>[];
     final c = BooksController(
-      listBooks: (sort) async {
+      listBooks: (sort, _) async {
         asked.add(sort);
         return [_book('z/Apple.epub', title: 'Apple'), _book('a/zebra.pdf')];
       },
@@ -44,7 +47,7 @@ void main() {
   test('a new order fetches the books again and is remembered', () async {
     final asked = <BookSort>[];
     final c = BooksController(
-      listBooks: (sort) async {
+      listBooks: (sort, _) async {
         asked.add(sort);
         return const [];
       },
@@ -65,7 +68,7 @@ void main() {
   });
 
   test('the view is remembered', () async {
-    final c = BooksController(listBooks: (_) async => const []);
+    final c = BooksController(listBooks: (_, _) async => const []);
     addTearDown(c.dispose);
     expect(c.view, BookView.grid);
 
@@ -82,7 +85,7 @@ void main() {
     });
     final asked = <BookSort>[];
     final c = BooksController(
-      listBooks: (sort) async {
+      listBooks: (sort, _) async {
         asked.add(sort);
         return const [];
       },
@@ -102,7 +105,7 @@ void main() {
       BooksController.sortPrefKey: 'shelf',
       BooksController.viewPrefKey: 'carousel',
     });
-    final c = BooksController(listBooks: (_) async => const []);
+    final c = BooksController(listBooks: (_, _) async => const []);
     addTearDown(c.dispose);
     await c.refresh();
 
@@ -113,7 +116,7 @@ void main() {
   test('a slow fetch for an old order does not replace a newer one', () async {
     final slow = Completer<List<Book>>();
     final c = BooksController(
-      listBooks: (sort) => sort == BookSort.recent
+      listBooks: (sort, _) => sort == BookSort.recent
           ? slow.future
           : Future.value([_book('by-title.epub')]),
     );
@@ -129,7 +132,10 @@ void main() {
 
   test('names the drive of each book when they span more than one', () async {
     final c = BooksController(
-      listBooks: (_) async => [_book('a.pdf'), _book('b.pdf', serial: 'GONE')],
+      listBooks: (_, _) async => [
+        _book('a.pdf'),
+        _book('b.pdf', serial: 'GONE'),
+      ],
       listDrives: () async => throw Exception('down'),
     );
     addTearDown(c.dispose);
@@ -146,7 +152,7 @@ void main() {
     () async {
       Object? failure;
       final c = BooksController(
-        listBooks: (_) async {
+        listBooks: (_, _) async {
           final f = failure;
           if (f != null) throw f;
           return [_book('a.pdf')];
@@ -167,7 +173,7 @@ void main() {
   );
 
   test('a refresh that lands after dispose notifies nobody', () async {
-    final c = BooksController(listBooks: (_) async => [_book('a.pdf')]);
+    final c = BooksController(listBooks: (_, _) async => [_book('a.pdf')]);
     final pending = c.refresh();
     c.dispose();
     await pending;
@@ -185,7 +191,7 @@ void main() {
     test('the shelf is the books in progress, last read first', () async {
       final c = BooksController(
         // Sorted by title, which the shelf ignores.
-        listBooks: (_) async => [
+        listBooks: (_, _) async => [
           read('a.epub', 3),
           _book('b.epub'),
           read('c.epub', 9),
@@ -203,7 +209,7 @@ void main() {
 
     test('the shelf holds at most ten', () async {
       final c = BooksController(
-        listBooks: (_) async => [
+        listBooks: (_, _) async => [
           for (var day = 1; day <= 14; day++) read('$day.epub', day),
         ],
       );
@@ -218,7 +224,7 @@ void main() {
       var finished = false;
       final calls = <(String, bool)>[];
       final c = BooksController(
-        listBooks: (_) async => [read('a.epub', 3, finished: finished)],
+        listBooks: (_, _) async => [read('a.epub', 3, finished: finished)],
         setFinished: (book, {required finished}) async {
           calls.add((book.path, finished));
         },
@@ -239,7 +245,7 @@ void main() {
       var unread = false;
       final calls = <(String, bool)>[];
       final c = BooksController(
-        listBooks: (_) async => [
+        listBooks: (_, _) async => [
           unread
               ? const Book(path: 'a.epub', fileName: 'a.epub')
               : read('a.epub', 3, finished: true),
@@ -263,7 +269,7 @@ void main() {
     test('a refused mark throws and changes nothing', () async {
       var fetches = 0;
       final c = BooksController(
-        listBooks: (_) async {
+        listBooks: (_, _) async {
           fetches++;
           return [read('a.epub', 3)];
         },
@@ -276,6 +282,169 @@ void main() {
       await expectLater(c.markFinished(c.shelf.single), throwsException);
       expect(fetches, 1);
       expect(c.shelf, hasLength(1));
+    });
+  });
+  group('search and filters (#4892)', () {
+    const wait = Duration(milliseconds: 40);
+
+    test('typing asks once, after the pause', () async {
+      final asked = <String>[];
+      final c = BooksController(
+        searchDebounce: wait,
+        listBooks: (_, f) async {
+          asked.add(f.query);
+          return const [];
+        },
+      );
+      addTearDown(c.dispose);
+      await c.refresh();
+
+      c.setQuery('d');
+      c.setQuery('du');
+      c.setQuery('dun ');
+      await Future<void>.delayed(wait ~/ 2);
+      expect(asked, ['']);
+      await Future<void>.delayed(wait * 2);
+
+      expect(asked, ['', 'dun']);
+      expect(c.filters.query, 'dun');
+
+      // The same words again, spaces aside, are not a new search.
+      c.setQuery(' dun');
+      await Future<void>.delayed(wait * 2);
+      expect(asked, hasLength(2));
+    });
+
+    test('a newer search wins over an older one still on its way', () async {
+      final slow = Completer<List<Book>>();
+      final c = BooksController(
+        searchDebounce: Duration.zero,
+        listBooks: (_, f) => switch (f.query) {
+          'old' => slow.future,
+          _ => Future.value([_book('${f.query}.epub')]),
+        },
+      );
+      addTearDown(c.dispose);
+
+      c.setQuery('old');
+      await Future<void>.delayed(wait);
+      c.setQuery('new');
+      await Future<void>.delayed(wait);
+      slow.complete([_book('old.epub')]);
+      await Future<void>.delayed(wait);
+
+      expect(c.items.map((b) => b.id), ['new.epub']);
+    });
+
+    test('filters combine with the search and the order', () async {
+      final asked = <(BookSort, BookFilters)>[];
+      final c = BooksController(
+        searchDebounce: const Duration(hours: 1),
+        listBooks: (sort, f) async {
+          asked.add((sort, f));
+          return const [];
+        },
+      );
+      addTearDown(c.dispose);
+      await c.setSort(BookSort.author);
+
+      // A chip takes the search still waiting with it.
+      c.setQuery('herbert');
+      await c.setStatus(BookStatusFilter.reading);
+      await c.setKind(BookKindFilter.epub);
+
+      final (sort, f) = asked.last;
+      expect(sort, BookSort.author);
+      expect(f.query, 'herbert');
+      expect(f.status, BookStatusFilter.reading);
+      expect(f.kind, BookKindFilter.epub);
+
+      await c.setSort(BookSort.title);
+      expect(asked.last.$1, BookSort.title);
+      expect(asked.last.$2.query, 'herbert');
+      expect(asked.last.$2.status, BookStatusFilter.reading);
+    });
+
+    test('the drive narrows the listing without asking again', () async {
+      var fetches = 0;
+      final c = BooksController(
+        listBooks: (_, _) async {
+          fetches++;
+          return [_book('a.pdf'), _book('b.pdf', serial: 'STICK')];
+        },
+        listDrives: () async => const [],
+      );
+      addTearDown(c.dispose);
+      await c.refresh();
+      expect(c.drives, const [
+        BookDrive(id: 'internal', name: BooksController.builtInName),
+        BookDrive(id: 'STICK', name: BooksController.unnamedDriveName),
+      ]);
+
+      c.setDrive('STICK');
+      expect(c.items.map((b) => b.id), ['STICK_b.pdf']);
+      c.setDrive('internal');
+      expect(c.items.map((b) => b.id), ['a.pdf']);
+      expect(fetches, 1);
+    });
+
+    test('a narrowed listing keeps the drive choice', () async {
+      final c = BooksController(
+        listBooks: (_, f) async => [
+          _book('a.pdf'),
+          if (f.kind == BookKindFilter.all) _book('b.epub', serial: 'STICK'),
+        ],
+        listDrives: () async => const [],
+      );
+      addTearDown(c.dispose);
+      await c.refresh();
+
+      await c.setKind(BookKindFilter.pdf);
+      expect(c.items, hasLength(1));
+      expect(c.drives, hasLength(2));
+    });
+
+    test('the shelf hides while a filter is on', () async {
+      final c = BooksController(
+        listBooks: (_, _) async => [
+          Book(
+            path: 'a.epub',
+            fileName: 'a.epub',
+            progress: 0.5,
+            lastRead: DateTime.utc(2026, 12, 1),
+          ),
+        ],
+      );
+      addTearDown(c.dispose);
+      await c.refresh();
+      expect(c.shelf, hasLength(1));
+
+      await c.setStatus(BookStatusFilter.reading);
+      expect(c.shelf, isEmpty);
+      expect(c.items, hasLength(1));
+
+      await c.clearFilters();
+      expect(c.shelf, hasLength(1));
+    });
+
+    test('clearing drops a search still waiting', () async {
+      final asked = <BookFilters>[];
+      final c = BooksController(
+        searchDebounce: wait,
+        listBooks: (_, f) async {
+          asked.add(f);
+          return const [];
+        },
+      );
+      addTearDown(c.dispose);
+      await c.setStatus(BookStatusFilter.finished);
+
+      c.setQuery('dune');
+      await c.clearFilters();
+      await Future<void>.delayed(wait * 2);
+
+      expect(c.filters.isActive, isFalse);
+      expect(asked.last.isActive, isFalse);
     });
   });
 }

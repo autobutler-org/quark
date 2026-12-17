@@ -5,12 +5,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/books_controller.dart';
 import 'package:quark/models/book.dart';
+import 'package:quark/models/book_filters.dart';
 import 'package:quark/models/book_sort.dart';
 import 'package:quark/pages/books_page.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/storage_service.dart';
+import 'package:quark/utils/books_config.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -44,6 +46,7 @@ void main() {
   late Object? failure;
   late List<BookSort> asked;
   late List<(String, bool)> marked;
+  late List<BookFilters> searched;
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -52,6 +55,7 @@ void main() {
     failure = null;
     asked = [];
     marked = [];
+    searched = [];
   });
 
   Future<GoRouter> visit(
@@ -59,11 +63,24 @@ void main() {
     Stream<FileEvent>? events,
   }) async {
     final controller = BooksController(
-      listBooks: (sort) async {
+      listBooks: (sort, filters) async {
         asked.add(sort);
+        searched.add(filters);
         final f = failure;
         if (f != null) throw f;
-        return listing;
+        // The Quark's search and filters, as far as these tests need them.
+        final q = filters.query.toLowerCase();
+        return [
+          for (final b in listing)
+            if (b.displayTitle.toLowerCase().contains(q) &&
+                switch (filters.status) {
+                  BookStatusFilter.all => true,
+                  BookStatusFilter.unread => b.lastRead == null,
+                  BookStatusFilter.reading => b.inProgress,
+                  BookStatusFilter.finished => b.finished,
+                })
+              b,
+        ];
       },
       setFinished: (book, {required finished}) async {
         marked.add((book.path, finished));
@@ -229,6 +246,93 @@ void main() {
         router.routerDelegate.currentConfiguration.uri.toString(),
         '/view/New.epub?from=/books',
       );
+    });
+
+    testWidgets('searches and filters the books, then clears them ($name)', (
+      tester,
+    ) async {
+      tap.setViewport(tester, size);
+      listing = [
+        _node(
+          'Dune.epub',
+          title: 'Dune',
+          progress: 0.3,
+          lastRead: DateTime(2026, 12, 1),
+        ),
+        _node('Emma.epub', title: 'Emma'),
+      ];
+      await visit(tester);
+      expect(find.byType(QuarkBookShelfRow), findsOneWidget);
+      for (final chip in ['all', 'unread', 'reading', 'finished', 'more']) {
+        final rect = tester.getRect(find.byKey(ValueKey('book_filter_$chip')));
+        expect(rect.right, lessThanOrEqualTo(size.width));
+      }
+
+      await tester.enterText(
+        find.byKey(const ValueKey('books_search')),
+        'DUNE',
+      );
+      // Nothing is asked until typing pauses.
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(searched.last.query, isEmpty);
+      await tester.pump(BooksConfig.searchDebounce);
+      await tester.pumpAndSettle();
+      expect(searched.last.query, 'DUNE');
+      expect(find.byKey(const ValueKey('book_tile_Dune.epub')), findsOneWidget);
+      expect(find.byKey(const ValueKey('book_tile_Emma.epub')), findsNothing);
+      // The shelf steps aside while searching.
+      expect(find.byType(QuarkBookShelfRow), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('book_filter_finished')));
+      await tester.pumpAndSettle();
+      expect(searched.last.status, BookStatusFilter.finished);
+      expect(searched.last.query, 'DUNE');
+      expect(find.text('No books match'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tap.expectTapTargetGuidelines(tester);
+
+      await tester.tap(find.byKey(const ValueKey('books_clear_filters')));
+      await tester.pumpAndSettle();
+      expect(searched.last.isActive, isFalse);
+      expect(
+        tester
+            .widget<TextField>(
+              find.descendant(
+                of: find.byKey(const ValueKey('books_search')),
+                matching: find.byType(TextField),
+              ),
+            )
+            .controller!
+            .text,
+        isEmpty,
+      );
+      expect(find.byKey(const ValueKey('book_tile_Emma.epub')), findsOneWidget);
+      expect(find.byType(QuarkBookShelfRow), findsOneWidget);
+    });
+
+    testWidgets('More filters picks a drive ($name)', (tester) async {
+      tap.setViewport(tester, size);
+      listing = [
+        _node('Home.epub', title: 'Home'),
+        _node('Trip.epub', title: 'Trip', serial: 'LAB-USB-STICK'),
+      ];
+      await visit(tester);
+
+      await tester.tap(find.byKey(const ValueKey('book_filter_more')));
+      await tester.pumpAndSettle();
+      expect(find.text('Holiday stick'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('book_filter_drive_LAB-USB-STICK')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('More filters (1)'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('book_tile_LAB-USB-STICK_Trip.epub')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('book_tile_Home.epub')), findsNothing);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('no book in progress, no shelf ($name)', (tester) async {

@@ -11,6 +11,7 @@ import 'package:quark/widgets/books/book_cover_image.dart';
 import 'package:quark/widgets/books/books_body.dart';
 import 'package:quark/widgets/books/books_sort_menu.dart';
 import 'package:quark/widgets/books/books_view_toggle.dart';
+import 'package:quark/widgets/file_type_search_bar.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -26,6 +27,11 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// Above the books, the Continue reading shelf holds the ones in progress
 /// (#4891). Each book's menu marks it finished, or unread after asking,
 /// since unread forgets where the reader stopped.
+///
+/// Under the bar, the search field Docs, Sheets and Slides share narrows the
+/// books by title, author or series as the reader types, and
+/// [QuarkBookFilterBar]'s chips by reading state, kind and drive (#4892).
+/// Both are kept while the page is open and reset when it is left.
 class BooksPage extends StatefulWidget {
   /// Creates the page; [controller] is for tests, which pass one with a fake
   /// service. [events] is the file-tree stream; null listens to the Quark's.
@@ -46,6 +52,7 @@ class _BooksPageState extends State<BooksPage>
   late final BooksController _controller =
       widget.controller ?? BooksController();
   late final FileBrowserEventsController _events;
+  final _search = TextEditingController();
 
   @override
   void initState() {
@@ -60,11 +67,13 @@ class _BooksPageState extends State<BooksPage>
       isBusy: () => false,
       onRefresh: manualRefresh,
     );
+    _search.addListener(() => _controller.setQuery(_search.text));
   }
 
   @override
   void dispose() {
     _events.dispose();
+    _search.dispose();
     if (widget.controller == null) _controller.dispose();
     super.dispose();
   }
@@ -117,6 +126,11 @@ class _BooksPageState extends State<BooksPage>
     }
   }
 
+  void _clearFilters() {
+    _controller.clearFilters();
+    _search.clear();
+  }
+
   Widget _cover(BuildContext context, BookItem item) {
     final book = _controller.bookFor(item);
     return book == null ? const SizedBox.shrink() : BookCoverImage(book: book);
@@ -136,22 +150,44 @@ class _BooksPageState extends State<BooksPage>
           BooksViewToggle(view: _controller.view, onView: _controller.setView),
           BooksSortMenu(sort: _controller.sort, onSort: _controller.setSort),
         ],
-        // A phone's bar has no refresh button, so the books pull to refresh
-        // (#4150).
-        body: RefreshIndicator(
-          onRefresh: manualRefresh,
-          child: BooksBody(
-            loading: isInitialLoad && _controller.books.isEmpty,
-            error: _controller.error,
-            books: _controller.items,
-            shelf: _controller.shelf,
-            onMarkFinished: _markFinished,
-            onMarkUnread: _markUnread,
-            view: _controller.view,
-            onRetry: manualRefresh,
-            onOpen: _open,
-            coverBuilder: _cover,
-          ),
+        body: Column(
+          children: [
+            FileTypeSearchBar(
+              controller: _search,
+              hintText: 'Search by title, author or series',
+              keyPrefix: 'books',
+            ),
+            QuarkBookFilterBar(
+              status: _controller.filters.status,
+              kind: _controller.filters.kind,
+              drives: _controller.drives,
+              drive: _controller.filters.drive,
+              onStatus: _controller.setStatus,
+              onKind: _controller.setKind,
+              onDrive: _controller.setDrive,
+            ),
+            // A phone's bar has no refresh button, so the books pull to
+            // refresh (#4150).
+            Expanded(
+              child: RefreshIndicator(
+                onRefresh: manualRefresh,
+                child: BooksBody(
+                  loading: isInitialLoad && _controller.books.isEmpty,
+                  error: _controller.error,
+                  books: _controller.items,
+                  shelf: _controller.shelf,
+                  onMarkFinished: _markFinished,
+                  onMarkUnread: _markUnread,
+                  view: _controller.view,
+                  onRetry: manualRefresh,
+                  onOpen: _open,
+                  coverBuilder: _cover,
+                  filtered: _controller.filters.isActive,
+                  onClearFilters: _clearFilters,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
