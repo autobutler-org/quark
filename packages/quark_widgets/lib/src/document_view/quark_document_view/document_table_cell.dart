@@ -4,14 +4,14 @@ import '../../theme/quark_tokens.dart';
 import '../quark_document.dart';
 import '../quark_document_view.dart';
 import 'document_block.dart';
+import 'document_text_style.dart';
 
 /// One bordered cell in a document table.
 class DocumentTableCellView extends StatelessWidget {
   /// Creates a table cell.
   const DocumentTableCellView({
     required this.cell,
-    required this.style,
-    this.onLinkTap,
+    required this.text,
     this.imageBuilder,
     super.key,
   });
@@ -19,11 +19,8 @@ class DocumentTableCellView extends StatelessWidget {
   /// The cell and its nested blocks.
   final QuarkDocumentTableCell cell;
 
-  /// The document body style.
-  final TextStyle style;
-
-  /// Called with a link target when it is tapped.
-  final ValueChanged<String>? onLinkTap;
+  /// The view's text style and link handling.
+  final DocumentTextStyle text;
 
   /// Builds embedded images in this cell.
   final QuarkDocumentImageBuilder? imageBuilder;
@@ -43,8 +40,7 @@ class DocumentTableCellView extends StatelessWidget {
             for (final block in cell.blocks)
               DocumentBlockView(
                 block: block,
-                style: style,
-                onLinkTap: onLinkTap,
+                text: text,
                 imageBuilder: imageBuilder,
               ),
           ],

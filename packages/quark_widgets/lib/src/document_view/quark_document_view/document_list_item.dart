@@ -3,25 +3,18 @@ import 'package:material_ui/material_ui.dart';
 import '../../theme/quark_tokens.dart';
 import '../quark_document.dart';
 import 'document_run_text.dart';
+import 'document_text_style.dart';
 
 /// One indented ordered or unordered document list item.
 class DocumentListItem extends StatelessWidget {
   /// Creates a list item.
-  const DocumentListItem({
-    required this.item,
-    required this.style,
-    this.onLinkTap,
-    super.key,
-  });
+  const DocumentListItem({required this.item, required this.text, super.key});
 
   /// The item to render.
   final QuarkDocumentListItem item;
 
-  /// The body text style.
-  final TextStyle style;
-
-  /// Called with a link target when it is tapped.
-  final ValueChanged<String>? onLinkTap;
+  /// The view's text style and link handling.
+  final DocumentTextStyle text;
 
   @override
   Widget build(BuildContext context) {
@@ -31,20 +24,20 @@ class DocumentListItem extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            width: tokens.spacingLg,
+          ConstrainedBox(
+            constraints: BoxConstraints(minWidth: tokens.spacingLg),
             child: Text(
               item.marker,
               textAlign: TextAlign.end,
-              style: style.copyWith(color: tokens.secondaryForeground),
+              style: text.body.copyWith(color: text.mutedColor),
             ),
           ),
           SizedBox(width: tokens.spacingSm),
           Expanded(
             child: DocumentRunText(
               runs: item.runs,
-              style: style,
-              onLinkTap: onLinkTap,
+              text: text,
+              textAlign: text.alignFor(item.alignment),
             ),
           ),
         ],

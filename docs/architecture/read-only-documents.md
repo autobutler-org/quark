@@ -223,7 +223,9 @@ One JSON object per line, `Content-Type: application/x-ndjson`:
   it belongs to), `anchors` (the element ids it starts at) and `characters` (its own character count, which
   every format now writes). A heading may carry `align`. `sceneBreak` is a new block. A run may carry
   `smallCaps`, a `locator` (`{"spine":3,"anchor":"n1"}`, a place inside the book) and `noteRef`. A link to
-  the web stays `link`. The client asks before opening one.
+  the web stays `link`. The client asks before opening one. The package's `QuarkDocument` model parses all of
+  them, and `QuarkBookView` (#4841) draws a book's chapters in one scroll with the same block parts as
+  `QuarkDocumentView`.
 
 ## Decision 3: a shared bounded reader for office zips
 

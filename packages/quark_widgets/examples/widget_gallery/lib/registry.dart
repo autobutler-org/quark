@@ -10,6 +10,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 import 'calendar_demo_data.dart';
 import 'widgets/album_sidebar_demo.dart';
 import 'widgets/album_tree_demo.dart';
+import 'widgets/book_view_demo.dart';
 import 'widgets/calendar_event_editor_demo.dart';
 import 'widgets/collection_rules_form_demo.dart';
 import 'widgets/chat_demo_data.dart';
@@ -2043,6 +2044,57 @@ final List<GalleryEntry> registry = [
         const SizedBox(
           height: 220,
           child: QuarkDocumentView(document: QuarkDocument.empty()),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkBookView',
+    group: 'Books',
+    // Three fake chapters that load as the view asks for them, with knobs
+    // for the reader's style. Locators and taps go to the event panel.
+    build: (context, log) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 16,
+      children: [
+        BookViewDemo(log: log),
+        const Text('A chapter that failed to load'),
+        SizedBox(
+          height: 260,
+          child: QuarkBookView(
+            chapterCount: 1,
+            chapterBuilder: (_) =>
+                const BookChapterFailed("Couldn't load this chapter."),
+            onRetryChapter: (chapter) =>
+                log('QuarkBookView.onRetryChapter($chapter)'),
+          ),
+        ),
+        const Text('Loading'),
+        SizedBox(
+          height: 160,
+          child: QuarkBookView(
+            chapterCount: 0,
+            chapterBuilder: (_) => const BookChapterLoading(),
+            isLoading: true,
+          ),
+        ),
+        const Text('Failed to open'),
+        SizedBox(
+          height: 260,
+          child: QuarkBookView(
+            chapterCount: 0,
+            chapterBuilder: (_) => const BookChapterLoading(),
+            error: "Couldn't open the book.",
+            onRetry: () => log('QuarkBookView.onRetry'),
+          ),
+        ),
+        const Text('Empty'),
+        SizedBox(
+          height: 220,
+          child: QuarkBookView(
+            chapterCount: 0,
+            chapterBuilder: (_) => const BookChapterLoading(),
+          ),
         ),
       ],
     ),

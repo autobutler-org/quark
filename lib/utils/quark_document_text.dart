@@ -15,6 +15,7 @@ import 'package:quark_widgets/quark_widgets.dart'
         QuarkDocumentPageBreak,
         QuarkDocumentParagraph,
         QuarkDocumentRun,
+        QuarkDocumentSceneBreak,
         QuarkDocumentTable;
 
 /// The words of a Quark document as lines a text diff can compare (#4715),
@@ -131,7 +132,7 @@ void _blockLines(QuarkDocumentBlock block, List<String> lines) {
       lines.add(alt.isEmpty ? '[Image]' : '[Image: $alt]');
     case QuarkDocumentOmitted(:final what):
       lines.add('[$what not shown]');
-    case QuarkDocumentPageBreak():
+    case QuarkDocumentPageBreak() || QuarkDocumentSceneBreak():
       break;
   }
 }

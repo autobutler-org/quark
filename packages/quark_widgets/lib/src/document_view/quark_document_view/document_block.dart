@@ -6,16 +6,20 @@ import '../quark_document_view.dart';
 import 'document_image_slot.dart';
 import 'document_list_item.dart';
 import 'document_omitted_marker.dart';
+import 'document_quote.dart';
 import 'document_run_text.dart';
+import 'document_scene_break.dart';
 import 'document_table.dart';
+import 'document_text_style.dart';
 
-/// One block in a `QuarkDocumentView`.
+/// One block in a `QuarkDocumentView` or a `QuarkBookView`.
+///
+/// A block inside block quotes is indented behind one rule per quote level.
 class DocumentBlockView extends StatelessWidget {
   /// Creates a view for [block].
   const DocumentBlockView({
     required this.block,
-    required this.style,
-    this.onLinkTap,
+    required this.text,
     this.imageBuilder,
     super.key,
   });
@@ -23,11 +27,8 @@ class DocumentBlockView extends StatelessWidget {
   /// The block to render.
   final QuarkDocumentBlock block;
 
-  /// The document body style.
-  final TextStyle style;
-
-  /// Called with a link target when it is tapped.
-  final ValueChanged<String>? onLinkTap;
+  /// The view's text style and link handling.
+  final DocumentTextStyle text;
 
   /// Builds an embedded image without letting the view load it itself.
   final QuarkDocumentImageBuilder? imageBuilder;
@@ -37,17 +38,16 @@ class DocumentBlockView extends StatelessWidget {
     final tokens = QuarkTokens.of(context);
     final textTheme = Theme.of(context).textTheme;
     final block = this.block;
-    return switch (block) {
+    final child = switch (block) {
       QuarkDocumentParagraph() => DocumentRunText(
         runs: block.runs,
-        style: style,
-        textAlign: switch (block.alignment) {
-          QuarkDocumentAlignment.left => TextAlign.left,
-          QuarkDocumentAlignment.center => TextAlign.center,
-          QuarkDocumentAlignment.right => TextAlign.right,
-          QuarkDocumentAlignment.justify => TextAlign.justify,
-        },
-        onLinkTap: onLinkTap,
+        text: text,
+        textAlign: text.alignFor(block.alignment),
+        firstLineIndent:
+            block.alignment == QuarkDocumentAlignment.center ||
+                block.alignment == QuarkDocumentAlignment.right
+            ? 0
+            : text.firstLineIndent,
       ),
       QuarkDocumentHeading() => Padding(
         padding: EdgeInsets.only(top: tokens.spacingSm),
@@ -55,33 +55,16 @@ class DocumentBlockView extends StatelessWidget {
           header: true,
           child: DocumentRunText(
             runs: block.runs,
-            style:
-                switch (block.level) {
-                  1 => textTheme.headlineMedium,
-                  2 => textTheme.headlineSmall,
-                  3 => textTheme.titleLarge,
-                  4 => textTheme.titleMedium,
-                  _ => textTheme.titleSmall,
-                }?.copyWith(
-                  color: block.level == 6
-                      ? tokens.mutedForeground
-                      : tokens.foreground,
-                  fontWeight: FontWeight.w600,
-                ) ??
-                style,
-            onLinkTap: onLinkTap,
+            text: text,
+            style: text.headings[block.level - 1],
+            textAlign: text.alignFor(block.alignment),
           ),
         ),
       ),
-      QuarkDocumentListItem() => DocumentListItem(
-        item: block,
-        style: style,
-        onLinkTap: onLinkTap,
-      ),
+      QuarkDocumentListItem() => DocumentListItem(item: block, text: text),
       QuarkDocumentTable() => DocumentTableView(
         table: block,
-        style: style,
-        onLinkTap: onLinkTap,
+        text: text,
         imageBuilder: imageBuilder,
       ),
       QuarkDocumentImage() => DocumentImageSlot(
@@ -89,6 +72,9 @@ class DocumentBlockView extends StatelessWidget {
         imageBuilder: imageBuilder,
       ),
       QuarkDocumentOmitted() => DocumentOmittedMarker(what: block.what),
+      QuarkDocumentSceneBreak() => DocumentSceneBreak(
+        style: text.body.copyWith(color: text.mutedColor),
+      ),
       QuarkDocumentPageBreak() => Row(
         children: [
           Expanded(child: Divider(color: tokens.border)),
@@ -105,5 +91,11 @@ class DocumentBlockView extends StatelessWidget {
         ],
       ),
     };
+    if (block.quote == 0) return child;
+    return DocumentQuote(
+      depth: block.quote,
+      color: text.mutedColor,
+      child: child,
+    );
   }
 }

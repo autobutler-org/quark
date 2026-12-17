@@ -7,14 +7,14 @@ import '../quark_document_view.dart';
 import 'document_table_cell.dart';
 import 'document_table_grid.dart';
 import 'document_table_grid_cell.dart';
+import 'document_text_style.dart';
 
 /// A horizontally scrollable document table with row and column spans.
 class DocumentTableView extends StatelessWidget {
   /// Creates a table.
   const DocumentTableView({
     required this.table,
-    required this.style,
-    this.onLinkTap,
+    required this.text,
     this.imageBuilder,
     super.key,
   });
@@ -22,11 +22,8 @@ class DocumentTableView extends StatelessWidget {
   /// The table to render.
   final QuarkDocumentTable table;
 
-  /// The document body style.
-  final TextStyle style;
-
-  /// Called with a link target when it is tapped.
-  final ValueChanged<String>? onLinkTap;
+  /// The view's text style and link handling.
+  final DocumentTextStyle text;
 
   /// Builds embedded images in table cells.
   final QuarkDocumentImageBuilder? imageBuilder;
@@ -104,8 +101,7 @@ class DocumentTableView extends StatelessWidget {
                       colSpan: placed.cell.colSpan,
                       child: DocumentTableCellView(
                         cell: placed.cell,
-                        style: style,
-                        onLinkTap: onLinkTap,
+                        text: text,
                         imageBuilder: imageBuilder,
                       ),
                     ),
