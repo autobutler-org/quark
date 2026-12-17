@@ -15,6 +15,7 @@ import '../../models/book_highlight.dart';
 import '../../models/book_highlight_color.dart';
 import '../../models/book_locator.dart';
 import '../../models/book_locator_range.dart';
+import '../../models/book_page_metrics.dart';
 import '../../models/book_reader_style.dart';
 import '../../models/book_selection.dart';
 import '../../models/book_selection_action.dart';
@@ -116,6 +117,7 @@ class BookPagedView extends StatefulWidget {
     this.initialLocator,
     this.onLocatorChanged,
     this.onVisibleRangeChanged,
+    this.onPageMetricsChanged,
     this.onChaptersNeeded,
     this.onRetryChapter,
     this.onRunTap,
@@ -177,6 +179,10 @@ class BookPagedView extends StatefulWidget {
 
   /// Called with the visible spread's locator range whenever it changes.
   final ValueChanged<BookLocatorRange>? onVisibleRangeChanged;
+
+  /// Called when the current page index or paginated chapter page counts
+  /// change for the active layout.
+  final ValueChanged<BookPageMetrics>? onPageMetricsChanged;
 
   /// Called with the chapter window `[first, last]` on or next to the screen.
   final void Function(int first, int last)? onChaptersNeeded;
@@ -247,9 +253,12 @@ class _BookPagedViewState extends State<BookPagedView>
   BookLocatorRange? _reportedVisibleRange;
   BookLocatorRange? _pendingVisibleRange;
   bool _visibleRangeNotifyScheduled = false;
+  BookPageMetrics? _reportedMetrics;
+  BookPageMetrics? _pendingMetrics;
   (int, int)? _needed;
   bool _chunkScheduled = false;
   bool _chaptersNotifyScheduled = false;
+  bool _metricsNotifyScheduled = false;
 
   _SpreadSnapshot? _outgoingSpread;
   int _slideDirection = 0;
@@ -427,6 +436,49 @@ class _BookPagedViewState extends State<BookPagedView>
     });
   }
 
+  void _schedulePageMetrics(
+    BookChapterPaginator? paginator,
+    _PageMetrics metrics,
+    BookPageLayoutKey? key,
+  ) {
+    if (widget.onPageMetricsChanged == null ||
+        paginator == null ||
+        key == null) {
+      return;
+    }
+    final known = <int, int>{};
+    for (final entry in _cache.entries) {
+      if (entry.key.sameLayoutAs(key) && entry.value.isComplete) {
+        known[entry.key.chapter] = math.max(1, entry.value.pages.length);
+      }
+    }
+    final next = BookPageMetrics(
+      chapter: _chapter,
+      pageInChapter: _pageIndex,
+      chapterPageCount: math.max(1, paginator.pages.length),
+      chapterComplete: paginator.isComplete,
+      spreadSize: metrics.spreadSize,
+      knownChapterPages: Map.unmodifiable(known),
+    );
+    if (next == _reportedMetrics) {
+      _pendingMetrics = null;
+      return;
+    }
+    _pendingMetrics = next;
+    if (_metricsNotifyScheduled) return;
+    _metricsNotifyScheduled = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _metricsNotifyScheduled = false;
+      if (!mounted) return;
+      final pending = _pendingMetrics;
+      _pendingMetrics = null;
+      if (pending == null || pending == _reportedMetrics) return;
+      _reportedMetrics = pending;
+      widget.onPageMetricsChanged?.call(pending);
+    });
+    SchedulerBinding.instance.ensureVisualUpdate();
+  }
+
   BookPageLayoutKey _layoutKey(
     int chapter,
     List<QuarkDocumentBlock> blocks,
@@ -526,6 +578,7 @@ class _BookPagedViewState extends State<BookPagedView>
       final paginator = _activeLayouts[chapter];
       if (paginator == null || paginator.isComplete) continue;
       final beforeCount = paginator.pages.length;
+      final wasComplete = paginator.isComplete;
       paginator.paginateChunk();
       // Only rebuild if cutting additional pages could affect the visible
       // right-hand page or the enabled state of the Next button.
@@ -533,6 +586,10 @@ class _BookPagedViewState extends State<BookPagedView>
           beforeCount <= _pageIndex + metrics.spreadSize &&
           paginator.pages.length > beforeCount) {
         setState(() {});
+      }
+      if (paginator.pages.length > beforeCount ||
+          paginator.isComplete != wasComplete) {
+        _schedulePageMetrics(_activeLayouts[_chapter], metrics, _resolvedKey);
       }
       break;
     }
@@ -1270,6 +1327,7 @@ class _BookPagedViewState extends State<BookPagedView>
                 BookLocatorRange(start: leftPage.startLocator, end: spreadEnd),
               );
               showFooter = _shouldShowFooter(metrics, paginator);
+              _schedulePageMetrics(paginator, metrics, key);
               _scheduleBackgroundChunk();
             } else {
               _resolvedKey = null;

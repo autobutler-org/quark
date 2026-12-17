@@ -2223,6 +2223,281 @@ void main() {
       },
     );
   });
+
+  group('progress footer (#4851)', () {
+    test('cycles and persists progressDisplay locally on device', () async {
+      final kept = <ReaderSettings?>[];
+      final reader = BookReaderController(
+        path: 'books/treasure-island.epub',
+        onReachable: const Stream<void>.empty(),
+        loadLocalPlace: (relPath, {serial}) async => null,
+        saveLocalPlace: (relPath, place, {serial}) async {},
+        deleteLocalPlace: (relPath, {serial}) async {},
+        loadDeviceName: () async => 'Test Device',
+        loadDeviceId: () async => 'device-test',
+        loadManifest: (path, {serial}) async => manifest,
+        loadChapter: (path, index, {serial}) async => _blocks(10),
+        loadReadingState: (relPath, {serial}) async => const ReadingState(),
+        saveReadingState:
+            (
+              relPath, {
+              serial,
+              required locator,
+              required progress,
+              deviceName,
+            }) async => const ReadingState(),
+        loadReaderSettings: () => null,
+        saveReaderSettings: (settings) async => kept.add(settings),
+        listBooks: (sort, filters) async => const [],
+        loadFont: (font, {regularOnly = false}) async {},
+      );
+      addTearDown(reader.dispose);
+      expect(
+        reader.readerSettings.progressDisplay,
+        ReaderConfig.defaultProgressDisplay,
+      );
+
+      final seen = <BookProgressDisplay>[];
+      for (var i = 0; i < BookProgressDisplay.values.length; i++) {
+        reader.cycleProgressDisplay();
+        seen.add(reader.readerSettings.progressDisplay);
+      }
+      expect(seen, [
+        BookProgressDisplay.percent,
+        BookProgressDisplay.chapterTimeLeft,
+        BookProgressDisplay.bookTimeLeft,
+        BookProgressDisplay.clock,
+        BookProgressDisplay.none,
+        BookProgressDisplay.page,
+      ]);
+      expect(kept, hasLength(BookProgressDisplay.values.length));
+
+      reader.setProgressDisplay(BookProgressDisplay.clock);
+      expect(reader.readerSettings.progressDisplay, BookProgressDisplay.clock);
+      expect(kept.last?.progressDisplay, BookProgressDisplay.clock);
+    });
+
+    test(
+      'paged mode uses real page metrics and updates with layout changes',
+      () async {
+        const threeChapters = BookManifest(
+          title: 'Treasure Island',
+          chapterSizes: [10000, 10000, 10000],
+        );
+        final reader = controller(book: threeChapters);
+        addTearDown(reader.dispose);
+        await reader.load();
+
+        // Chapter 0 paginated into 10 pages -> chapters 1 and 2 estimate 10 each.
+        reader.updatePageMetrics(
+          const BookPageMetrics(
+            chapter: 0,
+            pageInChapter: 2,
+            chapterPageCount: 10,
+            chapterComplete: true,
+            knownChapterPages: {0: 10},
+          ),
+        );
+        expect(reader.pageNumbers, (current: 3, total: 30));
+
+        // Larger text size re-paginates chapter 0 into 20 pages -> total doubles.
+        reader.updatePageMetrics(
+          const BookPageMetrics(
+            chapter: 0,
+            pageInChapter: 5,
+            chapterPageCount: 20,
+            chapterComplete: true,
+            knownChapterPages: {0: 20},
+          ),
+        );
+        expect(reader.pageNumbers, (current: 6, total: 60));
+
+        // Exact page counts for all chapters use the exact sum.
+        reader.updatePageMetrics(
+          const BookPageMetrics(
+            chapter: 1,
+            pageInChapter: 4,
+            chapterPageCount: 15,
+            chapterComplete: true,
+            knownChapterPages: {0: 20, 1: 15, 2: 12},
+          ),
+        );
+        expect(reader.pageNumbers, (current: 25, total: 47));
+      },
+    );
+
+    test('scrolling mode uses fixed characters per page and does not jump as '
+        'chapters load', () async {
+      const scrollBook = BookManifest(
+        title: 'Long Scroll',
+        chapterSizes: [15000, 15000, 15000],
+      );
+      final reader = BookReaderController(
+        path: 'books/long-scroll.epub',
+        readingMode: BookReadingMode.scrolling,
+        onReachable: const Stream<void>.empty(),
+        loadLocalPlace: (relPath, {serial}) async => null,
+        saveLocalPlace: (relPath, place, {serial}) async {},
+        deleteLocalPlace: (relPath, {serial}) async {},
+        loadDeviceName: () async => 'Test Device',
+        loadDeviceId: () async => 'device-test',
+        loadManifest: (path, {serial}) async => scrollBook,
+        loadChapter: (path, index, {serial}) async => [
+          for (var i = 0; i < 10; i++)
+            QuarkDocumentParagraph(
+              runs: [QuarkDocumentRun(text: 'Ch $index block $i')],
+              characters: 500 + index * 300,
+            ),
+        ],
+        loadReadingState: (relPath, {serial}) async => const ReadingState(),
+        saveReadingState:
+            (
+              relPath, {
+              serial,
+              required locator,
+              required progress,
+              deviceName,
+            }) async => const ReadingState(),
+        loadReaderSettings: () => null,
+        saveReaderSettings: (settings) async {},
+        listBooks: (sort, filters) async => const [],
+        loadFont: (font, {regularOnly = false}) async {},
+      );
+      addTearDown(reader.dispose);
+      await reader.load();
+
+      const expectedTotal = 45000 ~/ BookReaderConfig.charactersPerScrollPage;
+      expect(reader.pageNumbers, (current: 1, total: expectedTotal));
+
+      // Loading chapters with varying actual character densities must not make
+      // the scrolling total page count jump.
+      reader.keepChapters(0, 0);
+      await pumpEventQueue();
+      expect(reader.pageNumbers?.total, expectedTotal);
+
+      reader.keepChapters(1, 2);
+      await pumpEventQueue();
+      reader.savePosition(const BookLocator(chapter: 1, block: 0));
+      expect(reader.pageNumbers, (current: 11, total: expectedTotal));
+
+      reader.savePosition(const BookLocator(chapter: 2, block: 5));
+      expect(reader.pageNumbers?.total, expectedTotal);
+      expect(reader.pageNumbers!.current, greaterThan(20));
+    });
+
+    test(
+      'time left falls as pages turn and adapts while ignoring idle pauses',
+      () async {
+        var now = DateTime(2026, 12, 17, 20, 0);
+        const book = BookManifest(
+          title: 'Pace Test',
+          chapterSizes: [6000, 6000],
+        );
+        final reader = BookReaderController(
+          path: 'books/pace.epub',
+          clock: () => now,
+          onReachable: const Stream<void>.empty(),
+          loadLocalPlace: (relPath, {serial}) async => null,
+          saveLocalPlace: (relPath, place, {serial}) async {},
+          deleteLocalPlace: (relPath, {serial}) async {},
+          loadDeviceName: () async => 'Test Device',
+          loadDeviceId: () async => 'device-test',
+          loadManifest: (path, {serial}) async => book,
+          loadChapter: (path, index, {serial}) async => [
+            for (var i = 0; i < 6; i++)
+              QuarkDocumentParagraph(
+                runs: [QuarkDocumentRun(text: 'Block $i')],
+                characters: 1000,
+              ),
+          ],
+          loadReadingState: (relPath, {serial}) async => const ReadingState(),
+          saveReadingState:
+              (
+                relPath, {
+                serial,
+                required locator,
+                required progress,
+                deviceName,
+              }) async => const ReadingState(),
+          loadReaderSettings: () => null,
+          saveReaderSettings: (settings) async {},
+          listBooks: (sort, filters) async => const [],
+          loadFont: (font, {regularOnly = false}) async {},
+        );
+        addTearDown(reader.dispose);
+        await reader.load();
+        reader.keepChapters(0, 1);
+        await pumpEventQueue();
+
+        // Default pace (1500 cpm): 6000 chars in chapter -> 4 min, 12000 in book -> 8 min.
+        expect(reader.chapterTimeLeft, const Duration(minutes: 4));
+        expect(reader.bookTimeLeft, const Duration(minutes: 8));
+
+        // Turn 3 blocks of 1000 chars each at 1 min/block (1000 cpm).
+        for (var b = 1; b <= 3; b++) {
+          now = now.add(const Duration(minutes: 1));
+          reader.savePosition(BookLocator(chapter: 0, block: b));
+        }
+        // Pace is now 1000 cpm, with 3000 chars left in chapter (3 min) and 9000 in book (9 min).
+        expect(reader.paceEstimator.hasEnoughData, isTrue);
+        expect(reader.paceEstimator.charactersPerMinute, closeTo(1000, 0.1));
+        expect(reader.chapterTimeLeft, const Duration(minutes: 3));
+        expect(reader.bookTimeLeft, const Duration(minutes: 9));
+
+        // Idle pause > 3 min (10 min) before next block turn is ignored.
+        now = now.add(const Duration(minutes: 10));
+        reader.savePosition(const BookLocator(chapter: 0, block: 4));
+        expect(reader.paceEstimator.charactersPerMinute, closeTo(1000, 0.1));
+        expect(reader.chapterTimeLeft, const Duration(minutes: 2));
+        expect(reader.bookTimeLeft, const Duration(minutes: 8));
+      },
+    );
+
+    testWidgets('clock mode schedules minute updates using clock', (
+      tester,
+    ) async {
+      var now = DateTime(2026, 12, 17, 21, 42, 40);
+      final reader = BookReaderController(
+        path: 'books/clock.epub',
+        clock: () => now,
+        onReachable: const Stream<void>.empty(),
+        loadLocalPlace: (relPath, {serial}) async => null,
+        saveLocalPlace: (relPath, place, {serial}) async {},
+        deleteLocalPlace: (relPath, {serial}) async {},
+        loadDeviceName: () async => 'Test Device',
+        loadDeviceId: () async => 'device-test',
+        loadManifest: (path, {serial}) async => manifest,
+        loadChapter: (path, index, {serial}) async => _blocks(4),
+        loadReadingState: (relPath, {serial}) async => const ReadingState(),
+        saveReadingState:
+            (
+              relPath, {
+              serial,
+              required locator,
+              required progress,
+              deviceName,
+            }) async => const ReadingState(),
+        loadReaderSettings: () =>
+            const ReaderSettings(progressDisplay: BookProgressDisplay.clock),
+        saveReaderSettings: (settings) async {},
+        listBooks: (sort, filters) async => const [],
+        loadFont: (font, {regularOnly = false}) async {},
+      );
+      addTearDown(reader.dispose);
+      await reader.load();
+
+      var notifications = 0;
+      reader.addListener(() => notifications++);
+
+      now = DateTime(2026, 12, 17, 21, 43, 0);
+      await tester.pump(const Duration(seconds: 20));
+      expect(notifications, 1);
+
+      now = DateTime(2026, 12, 17, 21, 44, 0);
+      await tester.pump(const Duration(minutes: 1));
+      expect(notifications, 2);
+    });
+  });
 }
 
 /// Records the jumps the controller asks of the view.

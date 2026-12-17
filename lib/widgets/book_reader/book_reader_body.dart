@@ -158,6 +158,7 @@ class BookReaderBody extends StatelessWidget {
         ? null
         : controller.resumeNotice;
     final openNote = controller.openNoteData;
+    final pages = controller.pageNumbers;
     Widget buildInlinePicture(BuildContext context, QuarkDocumentImage image) =>
         Opacity(
           opacity: dimPictures ? ReaderConfig.dimmedPictureOpacity : 1,
@@ -183,6 +184,7 @@ class BookReaderBody extends StatelessWidget {
           key: ObjectKey(controller.manifest),
           chapterCount: controller.chapterCount,
           chapterBuilder: _chapter,
+          mode: controller.readingMode,
           showPageControls: barsVisible,
           style: controller.readerStyle,
           isLoading: controller.isLoading,
@@ -192,6 +194,7 @@ class BookReaderBody extends StatelessWidget {
           initialLocator: controller.startLocator,
           onLocatorChanged: controller.savePosition,
           onVisibleRangeChanged: controller.setVisibleRange,
+          onPageMetricsChanged: controller.updatePageMetrics,
           onChaptersNeeded: controller.keepChapters,
           onRetryChapter: controller.retryChapter,
           onLocatorTap: controller.followLink,
@@ -304,6 +307,17 @@ class BookReaderBody extends StatelessWidget {
                 onChapterSelected: controller.goToChapter,
               ),
             ),
+          ),
+        if (reading)
+          QuarkBookFooter(
+            display: controller.readerSettings.progressDisplay,
+            currentPage: pages?.current,
+            totalPages: pages?.total,
+            progress: controller.currentProgress,
+            chapterTimeLeft: controller.chapterTimeLeft,
+            bookTimeLeft: controller.bookTimeLeft,
+            now: controller.clock(),
+            onTap: controller.cycleProgressDisplay,
           ),
       ],
     );

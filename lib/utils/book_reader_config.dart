@@ -55,4 +55,34 @@ abstract final class BookReaderConfig {
   /// How many automatic retries run after a failed annotation save or delete
   /// before rolling back and telling the reader.
   static const int annotationRetryAttempts = 2;
+
+  /// Fixed character count treated as one page in scrolling mode, so the total
+  /// page count stays steady as the reader scrolls (#4851).
+  static const int charactersPerScrollPage = 1500;
+
+  /// Average adult reading pace in characters per minute (~250 words per
+  /// minute), used until enough active reading turns have been observed on
+  /// this device (#4851).
+  static const double defaultCharactersPerMinute = 1500;
+
+  /// Pauses longer than this between page turns are treated as idle time and
+  /// ignored by the reading pace estimator (#4851).
+  static const Duration paceIdleCutoff = Duration(minutes: 3);
+
+  /// Minimum active reading intervals before the reader's own pace replaces
+  /// [defaultCharactersPerMinute] (#4851).
+  static const int paceMinSamples = 3;
+
+  /// Most recent active reading intervals kept in the rolling pace window
+  /// (#4851).
+  static const int paceWindowSamples = 20;
+
+  /// Lower clamp for estimated reading pace in characters per minute so very
+  /// slow skims do not yield implausible estimates (#4851).
+  static const double minCharactersPerMinute = 200;
+
+  /// Upper bound for a plausible active reading interval in characters per
+  /// minute; faster advances (such as jumping via search or rapid flipping)
+  /// are ignored rather than skewing the pace (#4851).
+  static const double maxCharactersPerMinute = 6000;
 }

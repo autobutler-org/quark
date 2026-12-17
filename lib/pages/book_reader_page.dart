@@ -190,8 +190,8 @@ class _BookReaderPageState extends State<BookReaderPage>
       builder: (dialogContext) => ConfirmDeleteDialog(
         title: 'Reset text and page?',
         body:
-            'Text size, boldness, page color, font and layout go back to how '
-            'they were the first time you opened a book.',
+            'Text size, boldness, page color, font, layout and progress go '
+            'back to how they were the first time you opened a book.',
         keyPrefix: 'reader_reset',
         confirmLabel: 'Reset',
         destructive: false,
@@ -520,6 +520,10 @@ class _BookReaderPageState extends State<BookReaderPage>
                       onEnabledChanged: _controller.setDarkAtNight,
                       onStartChanged: _controller.setNightStart,
                       onEndChanged: _controller.setNightEnd,
+                    ),
+                    QuarkReaderProgressControl(
+                      selected: settings.progressDisplay,
+                      onChanged: _controller.setProgressDisplay,
                     ),
                   ],
                   page: QuarkBookContents(

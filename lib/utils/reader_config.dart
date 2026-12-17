@@ -1,6 +1,6 @@
 import 'package:flutter/painting.dart' show FontWeight;
 import 'package:quark_widgets/quark_widgets.dart'
-    show BookFont, BookParagraphStyle, BookTextAlign;
+    show BookFont, BookParagraphStyle, BookProgressDisplay, BookTextAlign;
 
 /// The book reader's "Text and page" choices (#4853, #4856, #4859): each setting's
 /// steps and where it starts. `ReaderSettings` holds a reader's picks; this
@@ -104,4 +104,9 @@ abstract final class ReaderConfig {
 
   /// The word spacing a book opens at.
   static const double defaultWordSpacing = 0;
+
+  /// What the reading progress footer shows until the reader picks another
+  /// choice (#4851).
+  static const BookProgressDisplay defaultProgressDisplay =
+      BookProgressDisplay.page;
 }
