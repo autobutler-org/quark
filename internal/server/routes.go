@@ -102,6 +102,9 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			Presence:    deps.ChatPresence,
 			Storage:     deps.StorageService,
 		}),
+		system.NewDoctorRouter(system.DoctorDeps{
+			Doctor: deps.Doctor,
+		}),
 		system.NewHealthRouter(system.HealthDeps{
 			Collector: systemCollector,
 			Database:  deps.Database,

@@ -119,6 +119,15 @@ func newUDisksClient(transport udisksTransport) *udisksClient {
 // platform transport. Tests may swap it temporarily.
 var defaultUDisks = newUDisksClient(newDefaultUDisksTransport())
 
+// ProbeUDisks checks whether the host's UDisks2 D-Bus service is reachable.
+func ProbeUDisks(ctx context.Context) error {
+	if defaultUDisks == nil || defaultUDisks.transport == nil {
+		return ErrUDisksUnavailable
+	}
+	_, err := defaultUDisks.transport.GetManagedObjects(ctx)
+	return err
+}
+
 // ListUsbDevices lists USB storage devices discovered through udisks2 over
 // D-Bus on Linux. On non-Linux hosts or when udisks2/D-Bus is unavailable, it
 // returns an empty slice and no error.

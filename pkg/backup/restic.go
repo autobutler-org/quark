@@ -205,6 +205,11 @@ func (r *ExecResticRunner) binaryName() string {
 	return "restic"
 }
 
+// FindRestic locates the restic binary on PATH.
+func FindRestic() (string, error) {
+	return (&ExecResticRunner{}).findBinary()
+}
+
 func (r *ExecResticRunner) findBinary() (string, error) {
 	lp := r.lookPath
 	if lp == nil {
