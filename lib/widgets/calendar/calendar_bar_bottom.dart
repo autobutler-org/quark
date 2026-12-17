@@ -19,8 +19,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// On a phone, below `QuarkAppBar.compactBreakpoint`, the menu offers only
 /// [phoneOrder] and also holds whose events to show, which a wider page keeps
-/// in a row of its own (#4231): Everyone, My events, and for an admin each of
-/// [people]. Without [onEveryone] and [onMine] it holds only the views.
+/// in a row of its own (#4231): Everyone, My events, and each of [people]
+/// (#4835). Without [onEveryone] and [onMine], as with one account on the
+/// Quark, it holds only the views.
 ///
 /// Outside Upcoming the title is a button, `calendar_jump_to_date`, that calls
 /// [onTitleTap] so the page can ask for a date to go to (#4865).
@@ -82,7 +83,7 @@ class CalendarBarBottom extends StatelessWidget implements PreferredSizeWidget {
   /// The one person whose events are shown, or null. Ignored while [mine].
   final String? person;
 
-  /// The people an admin can narrow the calendar to; empty for anyone else.
+  /// The household's usernames, whom the calendar can be narrowed to.
   final List<String> people;
 
   /// Shows everyone's events. With [onMine], puts the filter in a phone's

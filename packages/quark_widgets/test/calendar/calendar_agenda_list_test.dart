@@ -291,4 +291,45 @@ void main() {
     }
     await expectHoldsTogether(tester, size);
   });
+
+  // #4835: whose each event is, and none for everyone.
+  testBothViewports('a row shows whose the event is', (tester, size) async {
+    final shared = CalendarEventItem(
+      eventId: 4,
+      title: 'Family dinner',
+      start: DateTime(2026, 11, 17, 18),
+      end: DateTime(2026, 11, 17, 19),
+      household: true,
+    );
+    final days = [
+      CalendarDayEvents(
+        day: _today,
+        events: [
+          CalendarEventItem(
+            eventId: _dentist.eventId,
+            title: _dentist.title,
+            start: _dentist.start,
+            end: _dentist.end,
+            people: const ['ada', 'sam', 'lee', 'jo', 'max'],
+          ),
+          shared,
+        ],
+      ),
+    ];
+    final semantics = tester.ensureSemantics();
+    await pumpAt(tester, _list(days: days), size: size);
+    await tester.pumpAndSettle();
+    expect(find.byType(CalendarEventPeople), findsOneWidget);
+    expect(find.text('+2'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel(RegExp('Family dinner.*For everyone')),
+      findsOneWidget,
+    );
+    expect(
+      find.bySemanticsLabel(RegExp('Dentist.*For ada, sam, lee, jo and max')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    semantics.dispose();
+  });
 }

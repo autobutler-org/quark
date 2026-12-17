@@ -229,26 +229,33 @@ else adds reaches this phone's alerts only when the app next syncs; keeping them
 
 ### JN-CA-009: See only my events, or one person's
 
-**Preconditions:** On the Calendar page. Events exist that were created by more than one account.
+**Preconditions:** On the Calendar page. The Quark has more than one account, and events are for different
+people.
 
 **Steps:**
 
-1. Tap **My events** in the row above the calendar.
+1. Tap **My events** in the row above the calendar (on a phone, in the view menu).
 2. Switch view, and step forward a span.
-3. As an admin, tap **Person** and choose another account.
+3. Tap **Person** and choose another account.
 4. Tap **Everyone**.
 
 **Expected result:**
 
-- **My events** shows only events this account created, in every view, in Upcoming and in the reminder bar. The
-  address bar gains `mine=true`, which survives the step, the view switch, and a reload.
-- An admin's person chip lists the Quark's active accounts; choosing one shows only that account's events and names
-  them on the chip (`person=<name>` in the address bar).
+- **My events** shows the events that are for this account: those that name it, those for everyone, and those it
+  added that name nobody, in every view, in Upcoming and in the reminder bar. An event this account added for
+  someone else is not among them. The address bar gains `mine=true`, which survives the step, the view switch, and
+  a reload.
+- Every account gets the person chip (#4835). It lists the household's active accounts; choosing one shows the
+  events for that person in the same way and names them on the chip (`person=<name>` in the address bar, which
+  also survives a view switch and a reload).
 - **Everyone** shows every event again.
+- Rows in List and Upcoming, and Day and Week blocks with room, show whose each event is: up to three avatars,
+  then "+2". An event for everyone shows none.
+- With one account on the Quark the filter is not shown, and events show no avatars: there is nobody to choose
+  between.
 
-**Notes:** This is a filter, not privacy: every account still sees and edits every event (#2544). Only admins get
-the person chip, since only admins can list accounts. Events created before owners were recorded belong to nobody
-and show only under **Everyone**.
+**Notes:** This is a filter, not privacy: every account still sees and edits every event (#2544; privacy is #4840).
+Events created before owners were recorded belong to nobody and show only under **Everyone**.
 
 ---
 
@@ -661,3 +668,28 @@ Android, a phone that does not allow the app exact alarms may show it a few minu
 **Notes:** The color is kept with the account on the Quark (`calendarColor` in its settings), so every device
 agrees, and an account made by an admin does not inherit the admin's. Colors are never the only cue: every chip
 and row says the name in words (#4838).
+
+---
+
+### JN-CA-024: Choose who an event is for
+
+**Preconditions:** The Quark has more than one account. Creating or editing an event.
+
+**Steps:**
+
+1. Look at the **Who** row near the top of the form.
+2. Tap another person's chip, then tap **Everyone**.
+3. Tap one person's chip, and save.
+
+**Expected result:**
+
+- A new event starts out for the person making it: their chip is chosen.
+- More than one person can be chosen. **Everyone** makes it the whole household's, people who join later included,
+  and clears the names; tapping a person after that makes it theirs alone. The last chosen person cannot be taken
+  off, so an event always says whose it is.
+- The chips wrap onto more lines on a phone rather than scroll sideways, and still fit at twice the text size.
+- With one account on the Quark the row is not shown.
+- After saving, the event shows under that person's **Person** filter and their **My events** (JN-CA-009).
+
+**Notes:** It names who an event is for; it does not ask them anything (#4835). Moving an event by dragging keeps who
+it is for.

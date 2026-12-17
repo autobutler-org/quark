@@ -30,6 +30,7 @@ export 'src/calendar/calendar_dates.dart';
 export 'src/calendar/calendar_empty_notice.dart';
 export 'src/calendar/calendar_event_chip.dart';
 export 'src/calendar/calendar_event_editor.dart';
+export 'src/calendar/calendar_event_people.dart';
 export 'src/calendar/calendar_event_photo_strip.dart';
 export 'src/calendar/calendar_follow_form.dart';
 export 'src/calendar/calendar_followed_event_view.dart';

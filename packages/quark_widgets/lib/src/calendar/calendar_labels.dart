@@ -289,6 +289,18 @@ abstract final class CalendarLabels {
               24)
           .round();
 
+  /// Whom an event is for, in words (#4835): "For everyone" for the
+  /// [household], "For Ada", "For Ada and Sam" or "For Ada, Sam and Lee",
+  /// or empty when it names nobody.
+  static String forPeople(List<String> people, {bool household = false}) {
+    if (household) return 'For everyone';
+    return switch (people) {
+      [] => '',
+      [final one] => 'For $one',
+      [...final rest, final last] => 'For ${rest.join(', ')} and $last',
+    };
+  }
+
   static String _ordinal(int n) {
     if (n >= 11 && n <= 13) return '${n}th';
     return switch (n % 10) {

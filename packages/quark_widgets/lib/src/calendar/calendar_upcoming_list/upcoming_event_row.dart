@@ -7,12 +7,13 @@ import '../../models/calendar_event_item.dart';
 import '../../models/calendar_repeat.dart';
 import '../../theme/quark_tokens.dart';
 import '../calendar_event_chip.dart';
+import '../calendar_event_people.dart';
 import '../calendar_labels.dart';
 import '../calendar_reminders.dart';
 import '../calendar_text_metrics.dart';
 
 /// One event in `CalendarUpcomingList`: when, what, where, how it repeats and
-/// until when, and its reminder. A daily series is listed once, so its row
+/// until when, whose it is as avatars (#4835), and its reminder. A daily series is listed once, so its row
 /// says "Every day" rather than "Daily" (#4860).
 ///
 /// A reminder that is due (see `CalendarReminders.isDue`) shows as a
@@ -74,6 +75,10 @@ class UpcomingEventRow extends StatelessWidget {
             CalendarLabels.repeatUntil(item.repeatUntil!),
         ].join(' '),
     ];
+    final forWhom = CalendarLabels.forPeople(
+      item.people,
+      household: item.household,
+    );
     final metaStyle = TextStyle(
       fontSize: 12.5,
       color: tokens.secondaryForeground,
@@ -118,6 +123,7 @@ class UpcomingEventRow extends StatelessWidget {
         if (item.location.isNotEmpty) item.location,
         if (item.repeat != CalendarRepeat.none)
           CalendarLabels.repeat(item.repeat, item.start),
+        if (forWhom.isNotEmpty) forWhom,
         if (due)
           CalendarReminders.dueLabel(item, now)
         else if (reminder != null)
@@ -205,6 +211,8 @@ class UpcomingEventRow extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (item.people.isNotEmpty)
+                  CalendarEventPeople(people: item.people),
                 if (due && !compact)
                   duePill
                 else if (reminder != null && !due)

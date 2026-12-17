@@ -25,6 +25,8 @@ class CalendarEventDraft {
     this.colorIndex,
     this.location = '',
     this.notes = '',
+    this.people = const [],
+    this.household = false,
   });
 
   /// A blank timed event from [start], an hour long, reminded
@@ -82,6 +84,15 @@ class CalendarEventDraft {
   /// Free text.
   final String notes;
 
+  /// The usernames of the people it is for (#4835), in the order they were
+  /// picked. Empty while [household] is set, and for an event that names
+  /// nobody, which counts as its creator's.
+  final List<String> people;
+
+  /// Whether it is for the whole household, people who join later
+  /// included, in place of any names.
+  final bool household;
+
   /// The last date an all-day draft covers, or [end] for a timed one.
   DateTime get lastDate => allDay ? CalendarDates.addDays(end, -1) : end;
 
@@ -121,6 +132,8 @@ class CalendarEventDraft {
     bool automaticColor = false,
     String? location,
     String? notes,
+    List<String>? people,
+    bool? household,
   }) => CalendarEventDraft(
     start: start ?? this.start,
     end: end ?? this.end,
@@ -134,7 +147,28 @@ class CalendarEventDraft {
     colorIndex: automaticColor ? null : colorIndex ?? this.colorIndex,
     location: location ?? this.location,
     notes: notes ?? this.notes,
+    people: people ?? this.people,
+    household: household ?? this.household,
   );
+
+  /// Makes it the whole household's, in place of any names.
+  CalendarEventDraft forEveryone() =>
+      copyWith(household: true, people: const []);
+
+  /// Adds [name] to the people it is for, or takes them off when already
+  /// there. From the whole household it becomes [name]'s alone. The last
+  /// name stays, so the event always says whose it is.
+  CalendarEventDraft withPersonToggled(String name) {
+    if (household) return copyWith(household: false, people: [name]);
+    if (!people.contains(name)) return copyWith(people: [...people, name]);
+    if (people.length == 1) return this;
+    return copyWith(
+      people: [
+        for (final p in people)
+          if (p != name) p,
+      ],
+    );
+  }
 
   /// Switches all day on or off. On, the draft covers the dates its times
   /// touched; off, it becomes 9 to 10 AM on its first date. A reminder is
@@ -228,7 +262,9 @@ class CalendarEventDraft {
       other.reminderMinutes == reminderMinutes &&
       other.colorIndex == colorIndex &&
       other.location == location &&
-      other.notes == notes;
+      other.notes == notes &&
+      listEquals(other.people, people) &&
+      other.household == household;
 
   @override
   int get hashCode => Object.hash(
@@ -242,5 +278,7 @@ class CalendarEventDraft {
     colorIndex,
     location,
     notes,
+    Object.hashAll(people),
+    household,
   );
 }

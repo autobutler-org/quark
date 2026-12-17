@@ -327,4 +327,28 @@ void main() {
     );
     await expectHoldsTogether(tester, size);
   });
+
+  // #4835: whose each event is.
+  testBothViewports('a row shows whose the event is', (tester, size) async {
+    final days = [
+      CalendarDayEvents(
+        day: _today,
+        events: [
+          CalendarEventItem(
+            eventId: _teacher.eventId,
+            title: _teacher.title,
+            start: _teacher.start,
+            end: _teacher.end,
+            location: _teacher.location,
+            people: const ['ada', 'sam'],
+          ),
+        ],
+      ),
+    ];
+    await pumpAt(tester, _list(days: days), size: size);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('avatar_ada')), findsOneWidget);
+    expect(find.byKey(const ValueKey('avatar_sam')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

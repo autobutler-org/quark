@@ -2,9 +2,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/calendar_alerts_controller.dart';
 import 'package:quark/controllers/calendar_editor_controller.dart';
 import 'package:quark/controllers/taken_span_controller.dart';
+import 'package:quark/models/calendar_person.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/widgets/photos/open_taken_span_photo.dart';
 import 'package:quark/widgets/photos/photo_thumbnail.dart';
+import 'package:quark/widgets/users/user_avatar.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The event form wired to its [CalendarEditorController]: the package's
@@ -20,6 +22,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// The line under the reminder choices says whether this phone alerts, from
 /// [alerts] (#4845).
+///
+/// The **Who** row offers [people], the household, each with their profile
+/// picture (#4835).
 class CalendarEventEditorHost extends StatelessWidget {
   /// Creates the form for [editor].
   const CalendarEventEditorHost({
@@ -27,6 +32,7 @@ class CalendarEventEditorHost extends StatelessWidget {
     this.photos,
     this.onSeeAllPhotos,
     this.alerts,
+    this.people = const [],
     super.key,
   });
 
@@ -43,6 +49,9 @@ class CalendarEventEditorHost extends StatelessWidget {
   /// Whether this phone alerts; the app's [CalendarAlertsController] when
   /// null.
   final CalendarAlertsController? alerts;
+
+  /// The household, whom the event can be for.
+  final List<CalendarPerson> people;
 
   Future<void> _delete(BuildContext context) async {
     final title = editor.draft.title.trim();
@@ -80,6 +89,16 @@ class CalendarEventEditorHost extends StatelessWidget {
                     openTakenSpanPhoto(context, span, span.indexOf(photo.id)),
                 onSeeAll: onSeeAllPhotos ?? () {},
               ),
+        people: [for (final person in people) person.username],
+        avatarBuilder: (context, name, size) {
+          final person = people.firstWhere((p) => p.username == name);
+          return UserAvatar(
+            userId: person.id,
+            name: name,
+            version: person.avatarUpdatedAt,
+            size: size,
+          );
+        },
         draft: editor.draft,
         isNew: editor.isNew,
         editsSeries: editor.editsSeries,

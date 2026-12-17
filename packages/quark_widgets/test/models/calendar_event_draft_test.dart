@@ -127,4 +127,24 @@ void main() {
     expect(weekly.copyWith(clearRepeatUntil: true).repeatUntil, isNull);
     expect(weekly.copyWith(title: 'x').repeatUntil, DateTime(2026, 10, 31));
   });
+
+  // #4835: who it is for.
+  test('people are added and taken off, never down to nobody', () {
+    final forAda = vet.copyWith(people: ['ada']);
+    final both = forAda.withPersonToggled('sam');
+    expect(both.people, ['ada', 'sam']);
+    expect(both.withPersonToggled('ada').people, ['sam']);
+    expect(forAda.withPersonToggled('ada'), forAda);
+    expect(both, isNot(forAda));
+    expect(both, vet.copyWith(people: ['ada', 'sam']));
+  });
+
+  test('everyone takes the place of names, and a name takes it back', () {
+    final everyone = vet.copyWith(people: ['ada', 'sam']).forEveryone();
+    expect(everyone.household, isTrue);
+    expect(everyone.people, isEmpty);
+    final sam = everyone.withPersonToggled('sam');
+    expect(sam.household, isFalse);
+    expect(sam.people, ['sam']);
+  });
 }

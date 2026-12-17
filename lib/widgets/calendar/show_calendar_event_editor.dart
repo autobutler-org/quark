@@ -53,6 +53,7 @@ Future<void> showCalendarEventEditor(
     editor: editor,
     photos: photos,
     alerts: phoneAlerts,
+    people: calendar.household,
     onSeeAllPhotos: occurrence == null
         ? null
         : () {

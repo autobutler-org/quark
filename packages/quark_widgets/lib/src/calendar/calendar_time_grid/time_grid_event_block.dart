@@ -6,6 +6,7 @@ import 'package:quark_icons/quark_icons.dart';
 import '../../models/calendar_event_item.dart';
 import '../../theme/quark_tokens.dart';
 import '../calendar_event_chip.dart';
+import '../calendar_event_people.dart';
 import '../calendar_labels.dart';
 import 'time_grid_event_semantics.dart';
 
@@ -13,7 +14,8 @@ import 'time_grid_event_semantics.dart';
 ///
 /// What it shows depends on the room it has: a short block is one line (title
 /// and time side by side), a tall one adds the location, and a [narrow] one
-/// (a week column on a phone) has room for its title alone. The accessible
+/// (a week column on a phone) has room for its title alone. A block with room
+/// for a third line shows whose the event is as avatars (#4835). The accessible
 /// label always carries the title, the times, and the location.
 ///
 /// A [preview] block is the one a drag in flight draws where the event would
@@ -66,6 +68,11 @@ class TimeGridEventBlock extends StatelessWidget {
     final radius = BorderRadius.circular(tokens.radiusMd);
     final oneLine = height < 40 && !narrow;
     final showLocation = !narrow && item.location.isNotEmpty && height >= 64;
+    final showPeople = !narrow && item.people.isNotEmpty && height >= 56;
+    final forWhom = CalendarLabels.forPeople(
+      item.people,
+      household: item.household,
+    );
     final showReminder = !narrow && oneLine && item.reminderMinutes != null;
 
     final reader = TimeGridEventSemantics.maybeOf(context);
@@ -88,6 +95,7 @@ class TimeGridEventBlock extends StatelessWidget {
         item.title,
         range,
         if (item.location.isNotEmpty) item.location,
+        if (forWhom.isNotEmpty) forWhom,
       ].join(', '),
       hint: reader?.hint,
       customSemanticsActions: reader?.actions,
@@ -176,6 +184,14 @@ class TimeGridEventBlock extends StatelessWidget {
                                 ),
                               ),
                             ],
+                          ),
+                        if (showPeople)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: CalendarEventPeople(
+                              people: item.people,
+                              size: 18,
+                            ),
                           ),
                       ],
                     ),

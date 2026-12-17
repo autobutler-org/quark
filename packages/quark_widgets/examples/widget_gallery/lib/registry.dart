@@ -8405,6 +8405,7 @@ final List<GalleryEntry> registry = [
                 colorIndex: 2,
                 location: 'Riverside Vet Clinic',
                 notes: 'Bring the vaccination card.',
+                people: const ['maya', 'sam'],
               ),
               log: log,
             ),
@@ -8420,6 +8421,7 @@ final List<GalleryEntry> registry = [
                     title: 'Piano lesson',
                     repeat: CalendarRepeat.weekly,
                     reminderMinutes: 15,
+                    people: const ['robin'],
                   ),
               isNew: true,
               log: log,
@@ -8702,6 +8704,20 @@ final List<GalleryEntry> registry = [
         onNext: () => log('onNext'),
         onTitleTap: () => log('onTitleTap'),
       ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'CalendarEventPeople',
+    group: 'Calendar',
+    build: (context, log) => const Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 16,
+      children: [
+        CalendarEventPeople(people: ['maya']),
+        CalendarEventPeople(people: ['maya', 'sam']),
+        CalendarEventPeople(people: ['maya', 'sam', 'robin', 'jo', 'lee']),
+        CalendarEventPeople(people: ['maya', 'sam'], size: 28),
+      ],
     ),
   ),
   GalleryEntry(

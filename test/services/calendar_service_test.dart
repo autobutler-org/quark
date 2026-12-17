@@ -86,10 +86,54 @@ void main() {
     expect(picked.toDraft().colorIndex, 2);
   });
 
+  // #4835: who an event is for comes in, opens in the form and goes back.
+  test('reads and saves who an event is for', () {
+    final practice = CalendarEvent.fromJson({
+      ...vet,
+      'people': ['sam', 'lee'],
+      'household': false,
+      'forMe': false,
+    });
+    expect(practice.people, ['sam', 'lee']);
+    expect(practice.forMe, isFalse);
+    expect(practice.whose, ['sam', 'lee']);
+    expect(practice.isFor('lee'), isTrue);
+    expect(practice.isFor('maya'), isFalse);
+    final body = CalendarEvent.requestBody(practice.toDraft());
+    expect(body['people'], ['sam', 'lee']);
+    expect(body['household'], isFalse);
+
+    final dinner = CalendarEvent.fromJson({
+      ...vet,
+      'people': <String>[],
+      'household': true,
+      'forMe': true,
+    });
+    expect(dinner.whose, isEmpty);
+    expect(dinner.isFor('anyone'), isTrue);
+    expect(CalendarEvent.requestBody(dinner.toDraft()), {
+      ...CalendarEvent.requestBody(dinner.toDraft()),
+      'people': <String>[],
+      'household': true,
+    });
+
+    // Naming nobody, it is its creator's, and says so when saved back.
+    final mine = CalendarEvent.fromJson(vet);
+    expect(mine.whose, ['maya']);
+    expect(mine.forMe, isTrue);
+    expect(mine.toDraft().people, ['maya']);
+  });
+
   test('lists the people with their calendar colors', () async {
     answer(200, {
       'people': [
-        {'id': 1, 'username': 'maya', 'colorIndex': 0, 'colorChosen': true},
+        {
+          'id': 1,
+          'username': 'maya',
+          'colorIndex': 0,
+          'colorChosen': true,
+          'avatarUpdatedAt': 1700000000000,
+        },
         {'id': 2, 'username': 'sam', 'colorIndex': 1, 'colorChosen': false},
       ],
     });
@@ -100,6 +144,8 @@ void main() {
       [('maya', 0), ('sam', 1)],
     );
     expect(people.first.colorChosen, isTrue);
+    expect(people.first.avatarUpdatedAt, 1700000000000);
+    expect(people.last.avatarUpdatedAt, isNull);
   });
 
   test('sets a person\'s calendar color', () async {
