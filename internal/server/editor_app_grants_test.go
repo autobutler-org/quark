@@ -455,6 +455,10 @@ func TestEditorAppGrants_BooksAndFilesFallback(t *testing.T) {
 	if len(listed) != 2 {
 		t.Fatalf("GET /books got %d items, want 2: %+v", len(listed), listed)
 	}
+	for _, target := range []string{"/api/v0/books/authors", "/api/v0/books/series"} {
+		assertStatus200(t, "books-only "+target, h.doJSON(http.MethodGet, target, booksUser.token, nil))
+		assertAppRefused(t, "files-only "+target, h.doJSON(http.MethodGet, target, filesOnly.token, nil))
+	}
 	for _, bookPath := range []string{"shared/manual.pdf", "shared/novel.epub"} {
 		assertStatus200(t, "stat "+bookPath, h.doJSON(http.MethodGet, "/api/v0/files/stat?filePath="+url.QueryEscape(bookPath), booksUser.token, nil))
 		assertStatus200(t, "download "+bookPath, h.doJSON(http.MethodGet, "/api/v0/files/download?filePath="+url.QueryEscape(bookPath), booksUser.token, nil))

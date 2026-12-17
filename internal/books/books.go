@@ -12,7 +12,14 @@
 // upload, [MovePath], [DeletePath] and [DropDevice] for the rest, and a
 // [DeviceScan] for the startup walk, which skips unchanged books and reads
 // changed ones on a small bounded pool. [ListLibrary] pages through it for one
-// caller, leaving out every book the caller cannot read. Books are untrusted
+// caller with a cursor, joined with the caller's own reading_state (#4847),
+// leaving out every book the caller cannot read; [ListAuthors] and
+// [ListSeries] group what the caller can read.
+//
+// It serves /api/v0/books: GET /books lists the library, sorted, searched and
+// filtered, and GET /books/authors and GET /books/series list its authors and
+// series. A drive whose first backfill has not finished ([Backfilled]) is
+// listed from its files instead. Books are untrusted
 // input: each is read in place
 // through the [vfs.File] its namespace opens, every read is bounded, and a
 // book this package cannot read falls through to its file name.

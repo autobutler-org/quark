@@ -99,58 +99,83 @@ WHERE
 DELETE FROM book_library
 WHERE device_serial = sqlc.arg(device_serial);
 
--- ListBooks is a page of the library, sorted and filtered. sort is 'title',
--- 'author' or 'added' (newest first); every sort ends on the title and then
--- id, so a page boundary is stable. pattern is a lowercased LIKE pattern
--- with '\' escaping (books.LikePattern), matched against the title, the
--- authors and the series; '%' matches every book. format is '' for every
--- format. Access is the caller's to check: a non-admin pages through this in
--- batches and keeps the books it can read.
+-- ListBooks is a page of the library for one account, sorted, filtered and
+-- joined with that account's reading_state (#4847). sort is 'title',
+-- 'author', 'added' (newest first) or 'recent' (last read first, then newest
+-- added; unread books after every read one). Each row carries its sort key as
+-- (key_author, key_first, key_second, key_title, id), and a page starts after
+-- the key named by the after_ arguments, so a page boundary holds while
+-- books are added and the order never repeats a book. Empty text, the minimum
+-- bigint and zeros sort before every row: the first page.
+--
+-- pattern is a lowercased LIKE pattern with '\' escaping (books.LikePattern),
+-- matched against the title, the authors and the series; '%' matches every
+-- book. format is '' for every format. status is '' for every book, or
+-- 'unread' (no reading_state row), 'reading' (a row, not finished) or
+-- 'finished'. serials is a JSON array of the device serials to list. Access
+-- is the caller's to check: a non-admin pages through this in batches and
+-- keeps the books it can read.
 -- name: ListBooks :many
-SELECT *
-FROM book_library
+SELECT listed.*
+FROM (
+    SELECT
+        book_library.*,
+        CAST(COALESCE(reading_state.progress, 0) AS DOUBLE PRECISION) AS progress,
+        CAST(COALESCE(reading_state.finished, FALSE) AS BOOLEAN) AS finished,
+        reading_state.updated_at AS last_read,
+        CAST(CASE WHEN CAST(sqlc.arg(sort) AS TEXT) = 'author' THEN LOWER(book_library.author_sort) ELSE '' END AS TEXT) AS key_author,
+        CAST(CASE CAST(sqlc.arg(sort) AS TEXT)
+            WHEN 'added' THEN -book_library.id
+            WHEN 'recent' THEN -COALESCE(CAST(EXTRACT(EPOCH FROM reading_state.updated_at) * 1000000 AS BIGINT), 0)
+            ELSE 0
+        END AS BIGINT) AS key_first,
+        CAST(CASE WHEN CAST(sqlc.arg(sort) AS TEXT) = 'recent' THEN -book_library.id ELSE 0 END AS BIGINT) AS key_second,
+        CAST(LOWER(book_library.sort_title) AS TEXT) AS key_title
+    FROM book_library
+    LEFT JOIN reading_state ON reading_state.user_id = CAST(sqlc.arg(user_id) AS BIGINT)
+        AND reading_state.device_serial = book_library.device_serial
+        AND reading_state.rel_path = book_library.rel_path
+    WHERE
+        book_library.device_serial IN (SELECT jsonb_array_elements_text(CAST(CAST(sqlc.arg(serials) AS TEXT) AS JSONB)))
+        AND (
+            LOWER(book_library.title) LIKE CAST(sqlc.arg(pattern) AS TEXT) ESCAPE '\'
+            OR LOWER(book_library.authors) LIKE CAST(sqlc.arg(pattern) AS TEXT) ESCAPE '\'
+            OR LOWER(book_library.series) LIKE CAST(sqlc.arg(pattern) AS TEXT) ESCAPE '\'
+        )
+        AND (CAST(sqlc.arg(format) AS TEXT) = '' OR book_library.format = CAST(sqlc.arg(format) AS TEXT))
+        AND CASE CAST(sqlc.arg(status) AS TEXT)
+            WHEN 'unread' THEN reading_state.user_id IS NULL
+            WHEN 'reading' THEN reading_state.user_id IS NOT NULL AND NOT reading_state.finished
+            WHEN 'finished' THEN COALESCE(reading_state.finished, FALSE)
+            ELSE TRUE
+        END
+) AS listed
 WHERE
-    (
-        LOWER(title) LIKE CAST(sqlc.arg(pattern) AS TEXT) ESCAPE '\'
-        OR LOWER(authors) LIKE CAST(sqlc.arg(pattern) AS TEXT) ESCAPE '\'
-        OR LOWER(series) LIKE CAST(sqlc.arg(pattern) AS TEXT) ESCAPE '\'
+    (listed.key_author, listed.key_first, listed.key_second, listed.key_title, listed.id) > (
+        CAST(sqlc.arg(after_author) AS TEXT), CAST(sqlc.arg(after_first) AS BIGINT),
+        CAST(sqlc.arg(after_second) AS BIGINT), CAST(sqlc.arg(after_title) AS TEXT),
+        CAST(sqlc.arg(after_id) AS BIGINT)
     )
-    AND (CAST(sqlc.arg(format) AS TEXT) = '' OR format = CAST(sqlc.arg(format) AS TEXT))
-ORDER BY
-    CASE CAST(sqlc.arg(sort) AS TEXT)
-        WHEN 'author' THEN LOWER(author_sort)
-        ELSE ''
-    END,
-    CASE WHEN CAST(sqlc.arg(sort) AS TEXT) = 'added' THEN -id ELSE 0 END,
-    LOWER(sort_title),
-    id
-LIMIT CAST(sqlc.arg('limit') AS BIGINT) OFFSET CAST(sqlc.arg('offset') AS BIGINT);
-
--- CountBooks counts what ListBooks pages through.
--- name: CountBooks :one
-SELECT CAST(COUNT(*) AS BIGINT)
-FROM book_library
-WHERE
-    (
-        LOWER(title) LIKE CAST(sqlc.arg(pattern) AS TEXT) ESCAPE '\'
-        OR LOWER(authors) LIKE CAST(sqlc.arg(pattern) AS TEXT) ESCAPE '\'
-        OR LOWER(series) LIKE CAST(sqlc.arg(pattern) AS TEXT) ESCAPE '\'
-    )
-    AND (CAST(sqlc.arg(format) AS TEXT) = '' OR format = CAST(sqlc.arg(format) AS TEXT));
+ORDER BY listed.key_author, listed.key_first, listed.key_second, listed.key_title, listed.id
+LIMIT CAST(sqlc.arg('limit') AS BIGINT);
 
 -- Aggregates for an admin, who can read every book. A caller who cannot
--- aggregates in Go from the books it can read instead. "Le Guin" and
--- "le guin" are one author; the name shown is the spelling on the lowest id,
--- the first one indexed, so it does not flicker. cover_book_id is the lowest id with a cover, 0 when no
--- book of the group has one.
+-- aggregates in Go from the books it can read instead (books.ListAuthors and
+-- books.ListSeries). "Le Guin" and "le guin" are one author; the name shown
+-- is the spelling on the lowest id, the first one indexed, so it does not
+-- flicker. The cover is the lowest-id book of the group with a cover, empty
+-- when none has one. serials is a JSON array of the device serials to
+-- count.
 
 -- name: ListBookAuthors :many
 SELECT
     CAST((array_agg(author.name ORDER BY book_library.id))[1] AS TEXT) AS name,
     CAST(COUNT(*) AS BIGINT) AS book_count,
-    CAST(COALESCE(MIN(CASE WHEN book_library.cover_kind <> '' THEN book_library.id END), 0) AS BIGINT) AS cover_book_id
+    CAST(COALESCE((array_agg(book_library.device_serial ORDER BY book_library.id) FILTER (WHERE book_library.cover_kind <> ''))[1], '') AS TEXT) AS cover_device_serial,
+    CAST(COALESCE((array_agg(book_library.rel_path ORDER BY book_library.id) FILTER (WHERE book_library.cover_kind <> ''))[1], '') AS TEXT) AS cover_rel_path
 FROM book_library
 CROSS JOIN LATERAL jsonb_array_elements_text(CAST(book_library.authors AS JSONB)) AS author (name)
+WHERE book_library.device_serial IN (SELECT jsonb_array_elements_text(CAST(CAST(sqlc.arg(serials) AS TEXT) AS JSONB)))
 GROUP BY LOWER(author.name)
 ORDER BY LOWER(author.name);
 
@@ -158,8 +183,10 @@ ORDER BY LOWER(author.name);
 SELECT
     CAST((array_agg(series ORDER BY id))[1] AS TEXT) AS name,
     CAST(COUNT(*) AS BIGINT) AS book_count,
-    CAST(COALESCE(MIN(CASE WHEN cover_kind <> '' THEN id END), 0) AS BIGINT) AS cover_book_id
+    CAST(COALESCE((array_agg(device_serial ORDER BY id) FILTER (WHERE cover_kind <> ''))[1], '') AS TEXT) AS cover_device_serial,
+    CAST(COALESCE((array_agg(rel_path ORDER BY id) FILTER (WHERE cover_kind <> ''))[1], '') AS TEXT) AS cover_rel_path
 FROM book_library
 WHERE series <> ''
+    AND device_serial IN (SELECT jsonb_array_elements_text(CAST(CAST(sqlc.arg(serials) AS TEXT) AS JSONB)))
 GROUP BY LOWER(series)
 ORDER BY LOWER(series);

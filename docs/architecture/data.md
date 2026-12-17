@@ -209,7 +209,9 @@ PostgreSQL counterpart is the `search_vector` column of `041_content_search`.
 holding what `internal/books` read from the book, its Calibre sidecar or its file name. Dropping it loses
 nothing; the ingestion pipeline's startup walk rebuilds it, skipping a book whose size, mtime and scanner
 version match its row, and file events keep it current. Finding a book by title, author or series is a `LIKE`,
-not a full-text index: a library is thousands of rows.
+not a full-text index: a library is thousands of rows. A drive whose backfill has finished is recorded in
+`settings` as `bookLibraryBackfilled:<serial>`, cleared when the drive goes away. Until then `GET /books`
+lists that drive's books from their files, titled from their names (#4886).
 
 `reading_state` (#4847) is a record, not a cache: one row per account and book, keyed by
 `(user_id, device_serial, rel_path)` so it joins `book_library` on the file. No row is an unread book, a row with

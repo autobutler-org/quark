@@ -2945,12 +2945,55 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['books'],
     summary: 'List books',
-    description: 'Finds every PDF and EPUB on every managed drive. deviceSerial is empty for the internal drive.',
+    description: 'Lists the PDF and EPUB books on every managed drive that the caller can read, with each book\'s title, authors, series, format, whether it has a cover, and the caller\'s own reading state. deviceSerial is empty for the internal drive. With limit, the response carries the next page\'s cursor in the X-Quark-Next-Cursor header, absent on the last page; without limit every book comes on one page. A drive whose library is still being built for the first time lists its books by file name on the first page, titled from the file name, unsorted against the rest and only when status is empty or unread.',
+    parameters: [
+      ApiParameter(
+        name: 'sort',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'recent is last read, then newest added; added is newest first. title when absent',
+      ),
+      ApiParameter(
+        name: 'q',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Keeps books whose title, authors or series contain this, without case',
+      ),
+      ApiParameter(
+        name: 'status',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Keeps books in this reading state for the caller',
+      ),
+      ApiParameter(
+        name: 'format',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Keeps books of this format',
+      ),
+      ApiParameter(
+        name: 'limit',
+        location: ApiParameterLocation.query,
+        type: 'integer',
+        description: 'Most books on the page, 1 to 500. Every book when absent',
+      ),
+      ApiParameter(
+        name: 'cursor',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'The X-Quark-Next-Cursor of the page before, with the same sort',
+      ),
+    ],
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"items":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"fileName":{"type":"string"},"mtime":{"format":"int64","type":"integer"},"relPath":{"type":"string"},"size":{"format":"int64","type":"integer"},"type":{"type":"string"}},"required":["relPath","fileName","size","type","mtime","deviceSerial"],"type":"object"},"type":["array","null"]}',
+        schema: '{"items":{"additionalProperties":false,"properties":{"authors":{"items":{"type":"string"},"type":["array","null"]},"deviceSerial":{"type":"string"},"fileName":{"type":"string"},"finished":{"type":"boolean"},"format":{"type":"string"},"hasCover":{"type":"boolean"},"lastRead":{"type":"string"},"mtime":{"format":"int64","type":"integer"},"progress":{"format":"double","type":"number"},"relPath":{"type":"string"},"series":{"type":"string"},"seriesIndex":{"format":"double","type":"number"},"size":{"format":"int64","type":"integer"},"title":{"type":"string"},"type":{"type":"string"}},"required":["relPath","fileName","size","type","mtime","deviceSerial","title","authors","series","seriesIndex","format","hasCover","progress","finished"],"type":"object"},"type":["array","null"]}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
       ApiResponse(
         status: '500',
@@ -2959,6 +3002,46 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['BooksService.list'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/books/authors',
+    inSwagger: true,
+    tags: ['books'],
+    summary: 'List book authors',
+    description: 'Lists each author with a book the caller can read: the name, how many of those books are theirs, and one of them with a cover to show. Names that differ only in case are one author.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"items":{"additionalProperties":false,"properties":{"bookCount":{"format":"int64","type":"integer"},"cover":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["relPath","deviceSerial"],"type":"object"},"name":{"type":"string"}},"required":["name","bookCount"],"type":"object"},"type":["array","null"]}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/books/series',
+    inSwagger: true,
+    tags: ['books'],
+    summary: 'List book series',
+    description: 'Lists each series with a book the caller can read: the name, how many of those books are in it, and one of them with a cover to show. Names that differ only in case are one series.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"items":{"additionalProperties":false,"properties":{"bookCount":{"format":"int64","type":"integer"},"cover":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["relPath","deviceSerial"],"type":"object"},"name":{"type":"string"}},"required":["name","bookCount"],"type":"object"},"type":["array","null"]}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
   ),
   ApiEndpoint(
     method: 'GET',
