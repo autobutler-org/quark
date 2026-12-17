@@ -2,6 +2,7 @@ package reading
 
 import (
 	"errors"
+	"net/http"
 	"slices"
 
 	"github.com/autobutler-org/quark/internal/apiutil"
@@ -71,6 +72,40 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response:        State{},
 		Errors:          []int{400, 404, 500},
 	},
+	"GET /reading/annotations": {
+		Summary:     "List the caller's bookmarks and highlights in a book",
+		Description: "Returns the caller's own bookmarks and highlights in the book, with their notes, in reading order: by where each starts, then by when it was made. Another account's marks are never listed. Needs read access on the book.",
+		Tags:        []string{"reading"},
+		Params: []serverutil.ParamSpec{
+			{Name: "relPath", In: "query", Required: true, Description: "Files-relative path of the book"},
+			{Name: "deviceSerial", In: "query", Description: "Device serial number; empty for the internal drive"},
+		},
+		Response: []Annotation{},
+		Errors:   []int{400, 404, 500},
+	},
+	"PUT /reading/annotations/{id}": {
+		Summary:     "Create or replace one of the caller's bookmarks or highlights",
+		Description: "Stores a mark under the UUID the client made for it, so a mark made with no connection keeps its id. A bookmark needs a start locator and a highlight a start and an end; both are the reader's own spelling, up to 512 bytes each. The excerpt holds at most 1,000 characters and the note 10,000. The color is yellow, green, blue or pink, yellow when absent. An id already used by another account, or for a mark in another book, is a 409, as is a new mark in a book already holding 10,000 of the caller's. Needs read access on the book.",
+		Tags:        []string{"reading"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Required: true, Description: "The mark's UUID, made by the client"},
+		},
+		Request:         annotationRequest{},
+		RequestRequired: true,
+		RequestDesc:     "Book reference and the mark's kind, locators, progress, excerpt, note and color",
+		Response:        Annotation{},
+		Errors:          []int{400, 404, 409, 500},
+	},
+	"DELETE /reading/annotations/{id}": {
+		Summary:     "Delete one of the caller's bookmarks or highlights",
+		Description: "Deletes the mark and its note. An id the caller holds no mark under, another account's mark included, is a 404.",
+		Tags:        []string{"reading"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Required: true, Description: "The mark's UUID"},
+		},
+		ResponseStatus: 204,
+		Errors:         []int{404, 500},
+	},
 }
 
 type router struct {
@@ -83,6 +118,9 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/reading/recent", r.listRecent),
 		serverutil.ApiRoute("PUT", "/reading", r.saveState),
 		serverutil.ApiRoute("PUT", "/reading/finished", r.setFinished),
+		serverutil.ApiRoute("GET", "/reading/annotations", r.listAnnotations),
+		serverutil.ApiRoute("PUT", "/reading/annotations/:id", r.upsertAnnotation),
+		serverutil.ApiRoute("DELETE", "/reading/annotations/:id", r.deleteAnnotation),
 	}, routeOps)
 }
 
@@ -99,6 +137,18 @@ type setFinishedRequest struct {
 	DeviceSerial string `json:"deviceSerial"`
 	Finished     bool   `json:"finished"`
 	DeviceName   string `json:"deviceName"`
+}
+
+type annotationRequest struct {
+	RelPath      string  `json:"relPath"`
+	DeviceSerial string  `json:"deviceSerial"`
+	Kind         string  `json:"kind"`
+	StartLocator string  `json:"startLocator"`
+	EndLocator   string  `json:"endLocator"`
+	Progress     float64 `json:"progress"`
+	Excerpt      string  `json:"excerpt"`
+	Note         string  `json:"note"`
+	Color        string  `json:"color"`
 }
 
 // caller is who a request is for and what decides which books it may name.
@@ -265,4 +315,71 @@ func (r *router) listRecent(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 	return serverutil.Ok().WithData(result.Books)
+}
+
+func (r *router) listAnnotations(c *gin.Context) *serverutil.Response {
+	deviceSerial, relPath := c.Query("deviceSerial"), c.Query("relPath")
+	userID, refusal := r.resolveBook(c, deviceSerial, relPath)
+	if refusal != nil {
+		return refusal
+	}
+	result, err := ListAnnotations(c.Request.Context(), ListAnnotationsParams{
+		Queries:      r.deps.Database.Queries,
+		UserID:       userID,
+		DeviceSerial: deviceSerial,
+		RelPath:      relPath,
+	})
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(result.Annotations)
+}
+
+func (r *router) upsertAnnotation(c *gin.Context) *serverutil.Response {
+	var req annotationRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return serverutil.BadRequest(errors.New("invalid request body"))
+	}
+	userID, refusal := r.resolveBook(c, req.DeviceSerial, req.RelPath)
+	if refusal != nil {
+		return refusal
+	}
+	result, err := UpsertAnnotation(c.Request.Context(), UpsertAnnotationParams{
+		Queries:      r.deps.Database.Queries,
+		UserID:       userID,
+		ID:           c.Param("id"),
+		DeviceSerial: req.DeviceSerial,
+		RelPath:      req.RelPath,
+		Kind:         req.Kind,
+		StartLocator: req.StartLocator,
+		EndLocator:   req.EndLocator,
+		Progress:     req.Progress,
+		Excerpt:      req.Excerpt,
+		Note:         req.Note,
+		Color:        req.Color,
+	})
+	switch {
+	case errors.Is(err, ErrInvalid):
+		return serverutil.BadRequest(err)
+	case errors.Is(err, ErrAnnotationIDInUse), errors.Is(err, ErrTooManyAnnotations):
+		return serverutil.Conflict(err)
+	case err != nil:
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(result.Annotation)
+}
+
+func (r *router) deleteAnnotation(c *gin.Context) *serverutil.Response {
+	who, resp := r.loadCaller(c)
+	if resp != nil {
+		return resp
+	}
+	err := DeleteAnnotation(c.Request.Context(), r.deps.Database.Queries, who.userID, c.Param("id"))
+	switch {
+	case errors.Is(err, ErrAnnotationNotFound):
+		return serverutil.NotFound(err)
+	case err != nil:
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
 }

@@ -10,6 +10,73 @@ import (
 	"time"
 )
 
+const countBookAnnotations = `-- name: CountBookAnnotations :one
+SELECT
+    COUNT(*)
+FROM
+    book_annotations
+WHERE
+    user_id = $1
+    AND device_serial = $2
+    AND rel_path = $3
+`
+
+type CountBookAnnotationsParams struct {
+	UserID       int64
+	DeviceSerial string
+	RelPath      string
+}
+
+func (q *Queries) CountBookAnnotations(ctx context.Context, arg CountBookAnnotationsParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countBookAnnotations, arg.UserID, arg.DeviceSerial, arg.RelPath)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const deleteBookAnnotation = `-- name: DeleteBookAnnotation :execrows
+DELETE FROM book_annotations
+WHERE
+    id = $1
+    AND user_id = $2
+`
+
+type DeleteBookAnnotationParams struct {
+	ID     string
+	UserID int64
+}
+
+func (q *Queries) DeleteBookAnnotation(ctx context.Context, arg DeleteBookAnnotationParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteBookAnnotation, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteBookAnnotationsUnder = `-- name: DeleteBookAnnotationsUnder :exec
+DELETE FROM book_annotations
+WHERE
+    device_serial = $1
+    AND (
+        rel_path = $2
+        OR substr(rel_path, 1, length($2) + 1) = $2 || '/'
+    )
+`
+
+type DeleteBookAnnotationsUnderParams struct {
+	DeviceSerial string
+	RelPath      string
+}
+
+// DeleteBookAnnotationsUnder drops every account's marks in a deleted book,
+// and in every book under a deleted folder, matched like
+// DeleteReadingStateUnder.
+func (q *Queries) DeleteBookAnnotationsUnder(ctx context.Context, arg DeleteBookAnnotationsUnderParams) error {
+	_, err := q.db.ExecContext(ctx, deleteBookAnnotationsUnder, arg.DeviceSerial, arg.RelPath)
+	return err
+}
+
 const deleteReadingState = `-- name: DeleteReadingState :exec
 DELETE FROM reading_state
 WHERE
@@ -53,6 +120,32 @@ func (q *Queries) DeleteReadingStateUnder(ctx context.Context, arg DeleteReading
 	return err
 }
 
+const getBookAnnotationOwner = `-- name: GetBookAnnotationOwner :one
+SELECT
+    user_id,
+    device_serial,
+    rel_path
+FROM
+    book_annotations
+WHERE
+    id = $1
+`
+
+type GetBookAnnotationOwnerRow struct {
+	UserID       int64
+	DeviceSerial string
+	RelPath      string
+}
+
+// GetBookAnnotationOwner reads who holds an id and on which book, whatever
+// the account, so an upsert can tell a new id from one already in use.
+func (q *Queries) GetBookAnnotationOwner(ctx context.Context, id string) (GetBookAnnotationOwnerRow, error) {
+	row := q.db.QueryRowContext(ctx, getBookAnnotationOwner, id)
+	var i GetBookAnnotationOwnerRow
+	err := row.Scan(&i.UserID, &i.DeviceSerial, &i.RelPath)
+	return i, err
+}
+
 const getReadingState = `-- name: GetReadingState :one
 
 SELECT
@@ -93,6 +186,68 @@ func (q *Queries) GetReadingState(ctx context.Context, arg GetReadingStateParams
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const listBookAnnotations = `-- name: ListBookAnnotations :many
+
+SELECT
+    id, user_id, device_serial, rel_path, kind, start_locator, end_locator, progress, excerpt, note, color, created_at, updated_at
+FROM
+    book_annotations
+WHERE
+    user_id = $1
+    AND device_serial = $2
+    AND rel_path = $3
+ORDER BY
+    progress,
+    created_at,
+    id
+`
+
+type ListBookAnnotationsParams struct {
+	UserID       int64
+	DeviceSerial string
+	RelPath      string
+}
+
+// Book annotations (#4868): each account's bookmarks and highlights, a note
+// optionally on either. Every query but the move and delete-under names the
+// account, so no account reads or writes another's marks.
+func (q *Queries) ListBookAnnotations(ctx context.Context, arg ListBookAnnotationsParams) ([]BookAnnotation, error) {
+	rows, err := q.db.QueryContext(ctx, listBookAnnotations, arg.UserID, arg.DeviceSerial, arg.RelPath)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BookAnnotation
+	for rows.Next() {
+		var i BookAnnotation
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.DeviceSerial,
+			&i.RelPath,
+			&i.Kind,
+			&i.StartLocator,
+			&i.EndLocator,
+			&i.Progress,
+			&i.Excerpt,
+			&i.Note,
+			&i.Color,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listRecentReading = `-- name: ListRecentReading :many
@@ -199,6 +354,38 @@ func (q *Queries) MarkReadingFinished(ctx context.Context, arg MarkReadingFinish
 	return i, err
 }
 
+const moveBookAnnotations = `-- name: MoveBookAnnotations :exec
+UPDATE book_annotations
+SET
+    device_serial = $1,
+    rel_path = $2 || substr(book_annotations.rel_path, length(CAST($3 AS TEXT)) + 1)
+WHERE
+    book_annotations.device_serial = $4
+    AND (
+        book_annotations.rel_path = $3
+        OR substr(book_annotations.rel_path, 1, length($3) + 1) = $3 || '/'
+    )
+`
+
+type MoveBookAnnotationsParams struct {
+	NewDeviceSerial string
+	NewRelPath      string
+	OldRelPath      string
+	OldDeviceSerial string
+}
+
+// MoveBookAnnotations points every account's marks at a moved book or
+// folder. Marks are keyed by id, so none collides at the destination.
+func (q *Queries) MoveBookAnnotations(ctx context.Context, arg MoveBookAnnotationsParams) error {
+	_, err := q.db.ExecContext(ctx, moveBookAnnotations,
+		arg.NewDeviceSerial,
+		arg.NewRelPath,
+		arg.OldRelPath,
+		arg.OldDeviceSerial,
+	)
+	return err
+}
+
 const moveReadingState = `-- name: MoveReadingState :exec
 UPDATE reading_state
 SET
@@ -299,6 +486,87 @@ func (q *Queries) SaveReadingPlace(ctx context.Context, arg SaveReadingPlacePara
 		&i.DeviceName,
 		&i.StartedAt,
 		&i.FinishedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const upsertBookAnnotation = `-- name: UpsertBookAnnotation :one
+INSERT INTO
+    book_annotations (
+        id, user_id, device_serial, rel_path, kind, start_locator, end_locator, progress, excerpt, note, color,
+        created_at, updated_at
+    )
+VALUES
+    (
+        $1, $2, $3, $4, $5,
+        $6, $7, $8, $9, $10,
+        $11, $12, $12
+    )
+ON CONFLICT (id) DO UPDATE SET
+    kind = excluded.kind,
+    start_locator = excluded.start_locator,
+    end_locator = excluded.end_locator,
+    progress = excluded.progress,
+    excerpt = excluded.excerpt,
+    note = excluded.note,
+    color = excluded.color,
+    updated_at = excluded.updated_at
+WHERE
+    book_annotations.user_id = excluded.user_id
+    AND book_annotations.device_serial = excluded.device_serial
+    AND book_annotations.rel_path = excluded.rel_path
+RETURNING
+    id, user_id, device_serial, rel_path, kind, start_locator, end_locator, progress, excerpt, note, color, created_at, updated_at
+`
+
+type UpsertBookAnnotationParams struct {
+	ID           string
+	UserID       int64
+	DeviceSerial string
+	RelPath      string
+	Kind         string
+	StartLocator string
+	EndLocator   string
+	Progress     float64
+	Excerpt      string
+	Note         string
+	Color        string
+	Now          time.Time
+}
+
+// UpsertBookAnnotation creates a mark or replaces one of the same account's
+// on the same book. An id held by another account or on another book is left
+// alone and returns no row.
+func (q *Queries) UpsertBookAnnotation(ctx context.Context, arg UpsertBookAnnotationParams) (BookAnnotation, error) {
+	row := q.db.QueryRowContext(ctx, upsertBookAnnotation,
+		arg.ID,
+		arg.UserID,
+		arg.DeviceSerial,
+		arg.RelPath,
+		arg.Kind,
+		arg.StartLocator,
+		arg.EndLocator,
+		arg.Progress,
+		arg.Excerpt,
+		arg.Note,
+		arg.Color,
+		arg.Now,
+	)
+	var i BookAnnotation
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.DeviceSerial,
+		&i.RelPath,
+		&i.Kind,
+		&i.StartLocator,
+		&i.EndLocator,
+		&i.Progress,
+		&i.Excerpt,
+		&i.Note,
+		&i.Color,
+		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
 	return i, err

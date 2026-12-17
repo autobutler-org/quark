@@ -85,6 +85,7 @@ type Querier interface {
 	// A disabled admin cannot sign in, so only active admins count (#1908).
 	CountActiveAdmins(ctx context.Context) (int64, error)
 	CountAlbumItems(ctx context.Context, albumID int64) (int64, error)
+	CountBookAnnotations(ctx context.Context, arg CountBookAnnotationsParams) (int64, error)
 	// CountChatBranchUnreadForUser counts, per channel, the side-conversation
 	// replies after an account's marker in their branch that someone else wrote
 	// and that are not deleted (#4349), split by whether the account is involved
@@ -225,6 +226,11 @@ type Querier interface {
 	// DeleteBook drops the one row for a file, nothing under it: a backfill's
 	// unseen rows.
 	DeleteBook(ctx context.Context, arg DeleteBookParams) error
+	DeleteBookAnnotation(ctx context.Context, arg DeleteBookAnnotationParams) (int64, error)
+	// DeleteBookAnnotationsUnder drops every account's marks in a deleted book,
+	// and in every book under a deleted folder, matched like
+	// DeleteReadingStateUnder.
+	DeleteBookAnnotationsUnder(ctx context.Context, arg DeleteBookAnnotationsUnderParams) error
 	// DeleteBooksBySerial drops a device's books when the drive goes away.
 	DeleteBooksBySerial(ctx context.Context, deviceSerial string) (int64, error)
 	// DeleteBooksUnder drops the book at rel_path, and every book under it when
@@ -435,6 +441,9 @@ type Querier interface {
 	GetAlbumItem(ctx context.Context, arg GetAlbumItemParams) (PhotoAlbumItem, error)
 	GetAllDeviceNames(ctx context.Context) ([]GetAllDeviceNamesRow, error)
 	GetAllDeviceRoles(ctx context.Context) ([]GetAllDeviceRolesRow, error)
+	// GetBookAnnotationOwner reads who holds an id and on which book, whatever
+	// the account, so an upsert can tell a new id from one already in use.
+	GetBookAnnotationOwner(ctx context.Context, id string) (GetBookAnnotationOwnerRow, error)
 	// The unchanged-file check. A file whose size, mtime and scanner_version still
 	// match its row is not opened. Get is one path; List is every path on a
 	// device, one read for a whole backfill pass.
@@ -617,6 +626,10 @@ type Querier interface {
 	// ListAutoAddAlbums is every album whose auto-add rule is on, of every
 	// account, for the sweep that fills them.
 	ListAutoAddAlbums(ctx context.Context) ([]PhotoAlbum, error)
+	// Book annotations (#4868): each account's bookmarks and highlights, a note
+	// optionally on either. Every query but the move and delete-under names the
+	// account, so no account reads or writes another's marks.
+	ListBookAnnotations(ctx context.Context, arg ListBookAnnotationsParams) ([]BookAnnotation, error)
 	// Aggregates for an admin, who can read every book. A caller who cannot
 	// aggregates in Go from the books it can read instead (books.ListAuthors and
 	// books.ListSeries). "Le Guin" and "le guin" are one author; the name shown
@@ -1012,6 +1025,9 @@ type Querier interface {
 	// and not NOT EXISTS: sqlc v1.30.0's SQLite engine leaves a parameter under a
 	// NOT unexpanded (sqlc-dev/sqlc#4110; v1.31.1 expands it).
 	MoveAlbumItems(ctx context.Context, arg MoveAlbumItemsParams) error
+	// MoveBookAnnotations points every account's marks at a moved book or
+	// folder. Marks are keyed by id, so none collides at the destination.
+	MoveBookAnnotations(ctx context.Context, arg MoveBookAnnotationsParams) error
 	// MoveBooks rewrites rel_path for old_rel_path and everything under it. A
 	// cover_path beside a moved book (a Calibre sidecar) moves with it. The caller
 	// clears the destination first; a row already there fails the statement on
@@ -1346,6 +1362,10 @@ type Querier interface {
 	// The id is stable across a replacement, so it orders books by when they were
 	// first added.
 	UpsertBook(ctx context.Context, arg UpsertBookParams) error
+	// UpsertBookAnnotation creates a mark or replaces one of the same account's
+	// on the same book. An id held by another account or on another book is left
+	// alone and returns no row.
+	UpsertBookAnnotation(ctx context.Context, arg UpsertBookAnnotationParams) (BookAnnotation, error)
 	UpsertConnectedDevice(ctx context.Context, arg UpsertConnectedDeviceParams) (ConnectedDevice, error)
 	UpsertDeviceName(ctx context.Context, arg UpsertDeviceNameParams) error
 	UpsertDeviceRole(ctx context.Context, arg UpsertDeviceRoleParams) error

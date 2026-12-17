@@ -89,7 +89,7 @@ func FinishDelete(params FinishDeleteParams) error {
 				log.Printf("quark: delete cleanup: remove favorites for %q (serial=%q): %v", p, serial, err)
 			}
 			if err := reading.DeleteUnder(ctx, database.Queries, serial, key); err != nil {
-				log.Printf("quark: delete cleanup: remove reading state for %q (serial=%q): %v", p, serial, err)
+				log.Printf("quark: delete cleanup: remove reading state and book marks for %q (serial=%q): %v", p, serial, err)
 			}
 			if err := database.Queries.DeletePhotoBackupUploadsUnder(ctx, db.DeletePhotoBackupUploadsUnderParams{
 				DeviceSerial: serial,

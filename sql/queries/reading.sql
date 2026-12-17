@@ -113,3 +113,106 @@ WHERE
             AND held.device_serial = sqlc.arg(new_device_serial)
             AND held.rel_path = sqlc.arg(new_rel_path) || substr(reading_state.rel_path, length(CAST(sqlc.arg(old_rel_path) AS TEXT)) + 1)
     );
+
+-- Book annotations (#4868): each account's bookmarks and highlights, a note
+-- optionally on either. Every query but the move and delete-under names the
+-- account, so no account reads or writes another's marks.
+
+-- name: ListBookAnnotations :many
+SELECT
+    *
+FROM
+    book_annotations
+WHERE
+    user_id = sqlc.arg(user_id)
+    AND device_serial = sqlc.arg(device_serial)
+    AND rel_path = sqlc.arg(rel_path)
+ORDER BY
+    progress,
+    created_at,
+    id;
+
+-- GetBookAnnotationOwner reads who holds an id and on which book, whatever
+-- the account, so an upsert can tell a new id from one already in use.
+-- name: GetBookAnnotationOwner :one
+SELECT
+    user_id,
+    device_serial,
+    rel_path
+FROM
+    book_annotations
+WHERE
+    id = sqlc.arg(id);
+
+-- name: CountBookAnnotations :one
+SELECT
+    COUNT(*)
+FROM
+    book_annotations
+WHERE
+    user_id = sqlc.arg(user_id)
+    AND device_serial = sqlc.arg(device_serial)
+    AND rel_path = sqlc.arg(rel_path);
+
+-- UpsertBookAnnotation creates a mark or replaces one of the same account's
+-- on the same book. An id held by another account or on another book is left
+-- alone and returns no row.
+-- name: UpsertBookAnnotation :one
+INSERT INTO
+    book_annotations (
+        id, user_id, device_serial, rel_path, kind, start_locator, end_locator, progress, excerpt, note, color,
+        created_at, updated_at
+    )
+VALUES
+    (
+        sqlc.arg(id), sqlc.arg(user_id), sqlc.arg(device_serial), sqlc.arg(rel_path), sqlc.arg(kind),
+        sqlc.arg(start_locator), sqlc.arg(end_locator), sqlc.arg(progress), sqlc.arg(excerpt), sqlc.arg(note),
+        sqlc.arg(color), sqlc.arg(now), sqlc.arg(now)
+    )
+ON CONFLICT (id) DO UPDATE SET
+    kind = excluded.kind,
+    start_locator = excluded.start_locator,
+    end_locator = excluded.end_locator,
+    progress = excluded.progress,
+    excerpt = excluded.excerpt,
+    note = excluded.note,
+    color = excluded.color,
+    updated_at = excluded.updated_at
+WHERE
+    book_annotations.user_id = excluded.user_id
+    AND book_annotations.device_serial = excluded.device_serial
+    AND book_annotations.rel_path = excluded.rel_path
+RETURNING
+    *;
+
+-- name: DeleteBookAnnotation :execrows
+DELETE FROM book_annotations
+WHERE
+    id = sqlc.arg(id)
+    AND user_id = sqlc.arg(user_id);
+
+-- DeleteBookAnnotationsUnder drops every account's marks in a deleted book,
+-- and in every book under a deleted folder, matched like
+-- DeleteReadingStateUnder.
+-- name: DeleteBookAnnotationsUnder :exec
+DELETE FROM book_annotations
+WHERE
+    device_serial = sqlc.arg(device_serial)
+    AND (
+        rel_path = sqlc.arg(rel_path)
+        OR substr(rel_path, 1, length(sqlc.arg(rel_path)) + 1) = sqlc.arg(rel_path) || '/'
+    );
+
+-- MoveBookAnnotations points every account's marks at a moved book or
+-- folder. Marks are keyed by id, so none collides at the destination.
+-- name: MoveBookAnnotations :exec
+UPDATE book_annotations
+SET
+    device_serial = sqlc.arg(new_device_serial),
+    rel_path = sqlc.arg(new_rel_path) || substr(book_annotations.rel_path, length(CAST(sqlc.arg(old_rel_path) AS TEXT)) + 1)
+WHERE
+    book_annotations.device_serial = sqlc.arg(old_device_serial)
+    AND (
+        book_annotations.rel_path = sqlc.arg(old_rel_path)
+        OR substr(book_annotations.rel_path, 1, length(sqlc.arg(old_rel_path)) + 1) = sqlc.arg(old_rel_path) || '/'
+    );

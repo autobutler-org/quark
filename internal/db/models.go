@@ -17,6 +17,22 @@ type AccountRequestHistory struct {
 	DecidedAt time.Time
 }
 
+type BookAnnotation struct {
+	ID           string
+	UserID       int64
+	DeviceSerial string
+	RelPath      string
+	Kind         string
+	StartLocator string
+	EndLocator   string
+	Progress     float64
+	Excerpt      string
+	Note         string
+	Color        string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
 type BookLibrary struct {
 	ID             int64
 	DeviceSerial   string
