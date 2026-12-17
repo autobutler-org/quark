@@ -26,15 +26,23 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// Its colors come from the theme the page builds from the reader's palette
 /// (#4859); with [dimPictures], pictures are drawn a little faded into a
 /// dark page, never inverted.
+///
+/// Moving around (#4846): while [showScrubber] is true a
+/// [QuarkBookScrubber] runs along the bottom, and after a jump a
+/// [QuarkBookBackChip] floats over the page with the way back. A link to
+/// another place in the book jumps there; a web link goes to [onOpenLink].
 class BookReaderBody extends StatelessWidget {
   /// The reader's state; the caller rebuilds this widget when it changes.
   final BookReaderController controller;
 
-  /// Moves the view, for the actions later tickets add to the bar.
-  final QuarkBookViewController? viewController;
-
   /// Called when the middle of the page is tapped.
   final VoidCallback onToggleBars;
+
+  /// Whether the scrubber shows; it goes with the bars.
+  final bool showScrubber;
+
+  /// Called with a web address the reader tapped in the book.
+  final ValueChanged<String> onOpenLink;
 
   /// Saves the book to this device.
   final VoidCallback onDownload;
@@ -52,10 +60,11 @@ class BookReaderBody extends StatelessWidget {
   const BookReaderBody({
     required this.controller,
     required this.onToggleBars,
+    required this.onOpenLink,
     required this.onDownload,
+    this.showScrubber = true,
     this.onOpenWith,
     this.onOpenNext,
-    this.viewController,
     this.dimPictures = false,
     super.key,
   });
@@ -90,7 +99,11 @@ class BookReaderBody extends StatelessWidget {
         onOpenWith: onOpenWith,
       );
     }
-    return QuarkBookTapRegion(
+    final tokens = QuarkTokens.of(context);
+    final reading =
+        !controller.isLoading && error == null && controller.chapterCount > 0;
+    final backTo = controller.backChapterName;
+    final view = QuarkBookTapRegion(
       // Only a book on screen hides the bar; back stays while it opens.
       onCenterTap: controller.isLoading || error != null ? null : onToggleBars,
       child: MediaQuery.withNoTextScaling(
@@ -104,11 +117,13 @@ class BookReaderBody extends StatelessWidget {
           isLoading: controller.isLoading,
           error: error == null ? null : Errors.message(error, 'open the book'),
           onRetry: controller.load,
-          controller: viewController,
+          controller: controller.view,
           initialLocator: controller.startLocator,
           onLocatorChanged: controller.savePosition,
           onChaptersNeeded: controller.keepChapters,
           onRetryChapter: controller.retryChapter,
+          onLocatorTap: controller.followLink,
+          onLinkTap: onOpenLink,
           imageBuilder: (context, image) => Opacity(
             opacity: dimPictures ? ReaderConfig.dimmedPictureOpacity : 1,
             child: BookReaderPicture(
@@ -130,6 +145,48 @@ class BookReaderBody extends StatelessWidget {
                 ),
         ),
       ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: Stack(
+            children: [
+              Positioned.fill(child: view),
+              if (reading && backTo != null)
+                Positioned(
+                  left: tokens.spacingMd,
+                  right: tokens.spacingMd,
+                  bottom: tokens.spacingMd,
+                  child: Center(
+                    child: QuarkBookBackChip(
+                      label: 'Back to $backTo',
+                      onBack: controller.goBack,
+                      onDismiss: controller.forgetJumps,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (reading && showScrubber)
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: tokens.card,
+              border: Border(top: BorderSide(color: tokens.border)),
+            ),
+            child: Padding(
+              padding: EdgeInsets.symmetric(vertical: tokens.spacingSm),
+              child: QuarkBookScrubber(
+                progress: controller.progress,
+                chapterStarts: controller.chapterStarts,
+                chapterNames: controller.chapterNames,
+                onSeek: controller.goToFraction,
+                onChapterSelected: controller.goToChapter,
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

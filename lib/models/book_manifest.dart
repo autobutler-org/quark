@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:quark_widgets/quark_widgets.dart';
 
 /// Why the reader cannot show a book's pages, as `GET /api/v0/books/manifest`
 /// names it in `unreadable.code` and a refused chapter in its 422's `code`.
@@ -27,14 +28,15 @@ enum BookRefusalCode {
 }
 
 /// What the reader needs to know about an EPUB before its first page: its
-/// title, the size of each chapter in reading order, and whether it can be
-/// shown at all (#4839, #4842).
+/// title, the size of each chapter in reading order, its table of contents,
+/// and whether it can be shown at all (#4839, #4842, #4846).
 @immutable
 class BookManifest {
   /// Creates a manifest; [chapterSizes] has one entry per spine item.
   const BookManifest({
     required this.title,
     required this.chapterSizes,
+    this.contents = const [],
     this.unreadable,
   });
 
@@ -43,6 +45,7 @@ class BookManifest {
     final metadata = json['metadata'];
     final spine = json['spine'];
     final unreadable = json['unreadable'];
+    final contents = json['contents'];
     return BookManifest(
       title: metadata is Map<String, dynamic>
           ? (metadata['title'] as String? ?? '').trim()
@@ -52,6 +55,7 @@ class BookManifest {
           if (item is Map<String, dynamic>)
             math.max(0, (item['size'] as num?)?.toInt() ?? 0),
       ],
+      contents: _contents(contents),
       unreadable: unreadable is Map<String, dynamic>
           // An unknown code still means the pages cannot be shown.
           ? BookRefusalCode.parse(unreadable['code']) ??
@@ -67,9 +71,25 @@ class BookManifest {
   /// reader's progress through the book is measured in these.
   final List<int> chapterSizes;
 
+  /// The book's table of contents; empty when it has none.
+  final List<BookContentsEntry> contents;
+
   /// Why the pages cannot be shown, or null when they can.
   final BookRefusalCode? unreadable;
 
   /// The number of chapters in reading order.
   int get chapterCount => chapterSizes.length;
+
+  /// Reads the manifest's `contents`: each entry's title, the spine index it
+  /// points at (-1 for none), the fragment inside it, and its children.
+  static List<BookContentsEntry> _contents(Object? json) => [
+    for (final item in json is List ? json : const <Object?>[])
+      if (item is Map<String, dynamic>)
+        BookContentsEntry(
+          title: (item['title'] as String? ?? '').trim(),
+          chapter: (item['spine'] as num?)?.toInt() ?? -1,
+          anchor: item['fragment'] as String? ?? '',
+          children: _contents(item['children']),
+        ),
+  ];
 }

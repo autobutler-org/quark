@@ -79,6 +79,13 @@ typedef SaveReaderSettingsFn = Future<void> Function(ReaderSettings? settings);
 ///
 /// The page color (#4859) is [readerPalette]. With Dark at night on, a timer
 /// wakes the page when the night starts or ends by [clock].
+///
+/// Moving around the book (#4846) goes through [view]: the table of
+/// [contents], the scrubber's [goToFraction] and [goToChapter], and a link
+/// inside the book. Each jump remembers where the reader was, so [goBack]
+/// returns there. The way back is forgotten when it is dismissed or once the
+/// reader reads on [BookReaderConfig.readOnCharacters] from where they
+/// landed.
 class BookReaderController extends ChangeNotifier with SafeNotifier {
   BookReaderController({
     required this.path,
@@ -92,7 +99,8 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     this.listBooks = BooksService.list,
     this.saveDelay = BookReaderConfig.saveDelay,
     this.clock = DateTime.now,
-  });
+    QuarkBookViewController? view,
+  }) : view = view ?? QuarkBookViewController();
 
   static ReaderSettings? _storedReaderSettings() =>
       AppSettings.instance.readerSettings;
@@ -120,6 +128,9 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   /// The device's clock, which Dark at night follows; a test passes its own.
   final DateTime Function() clock;
 
+  /// Moves the book's view; the page hands it to `QuarkBookView`.
+  final QuarkBookViewController view;
+
   BookManifest? _manifest;
   BookLocator? _startLocator;
   bool _isLoading = true;
@@ -141,8 +152,15 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   Book? _next;
 
   late ReaderSettings? _chosen = loadReaderSettings();
-  bool _settingsOpen = false;
   Timer? _nightTimer;
+  _Panel _panel = _Panel.none;
+
+  // Where the reader is, as the view last said or a jump put them.
+  BookLocator? _here;
+  // Where each jump left from, the latest last, and where the latest landed.
+  final _history = <BookLocator>[];
+  BookLocator? _landing;
+  List<String>? _chapterNames;
 
   /// The device's own text size, as a multiple of the standard size. The
   /// page keeps it current; it sets where the text size starts until the
@@ -150,7 +168,10 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   double systemTextScale = 1;
 
   /// Whether the "Text and page" panel is open.
-  bool get settingsOpen => _settingsOpen;
+  bool get settingsOpen => _panel == _Panel.settings;
+
+  /// Whether the table of contents is open.
+  bool get contentsOpen => _panel == _Panel.contents;
 
   /// How the person likes their books to look: what they picked, or the
   /// starting settings for [systemTextScale].
@@ -166,15 +187,26 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
       readerSettings.paletteAt(clock(), palettes);
 
   /// Opens the "Text and page" panel, or closes it when it is open.
-  void toggleSettings() {
-    _settingsOpen = !_settingsOpen;
+  void toggleSettings() => _toggle(_Panel.settings);
+
+  /// Closes the "Text and page" panel.
+  void closeSettings() => _close(_Panel.settings);
+
+  /// Opens the table of contents, or closes it when it is open.
+  void toggleContents() => _toggle(_Panel.contents);
+
+  /// Closes the table of contents.
+  void closeContents() => _close(_Panel.contents);
+
+  // One panel at a time: opening one closes the other.
+  void _toggle(_Panel panel) {
+    _panel = _panel == panel ? _Panel.none : panel;
     notifyListeners();
   }
 
-  /// Closes the "Text and page" panel.
-  void closeSettings() {
-    if (!_settingsOpen) return;
-    _settingsOpen = false;
+  void _close(_Panel panel) {
+    if (_panel != panel) return;
+    _panel = _Panel.none;
     notifyListeners();
   }
 
@@ -305,6 +337,185 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   /// What loading the chapter at [index] failed with, or null.
   Object? chapterError(int index) => _failed[index];
 
+  /// The book's table of contents; empty when it has none.
+  List<BookContentsEntry> get contents => _manifest?.contents ?? const [];
+
+  /// The chapter the reader is in.
+  int get currentChapter => (_here ?? _startLocator)?.chapter ?? 0;
+
+  /// How far through the book the reader is, from 0 to 1.
+  double get progress => progressAt(_here ?? _startLocator ?? _bookStart);
+
+  static const _bookStart = BookLocator(chapter: 0);
+
+  /// Where each chapter starts, from 0 to 1, measured in the chapters'
+  /// sizes; evenly spaced when the book gives no sizes.
+  List<double> get chapterStarts {
+    final sizes = _manifest?.chapterSizes ?? const <int>[];
+    final total = sizes.fold<int>(0, (sum, size) => sum + size);
+    final starts = <double>[];
+    var before = 0;
+    for (final (index, size) in sizes.indexed) {
+      starts.add(total <= 0 ? index / sizes.length : before / total);
+      before += size;
+    }
+    return starts;
+  }
+
+  /// A name for each chapter, for the scrubber and the way back: the title
+  /// of the contents entry it falls under, "Beginning" before the first
+  /// entry, and "Chapter n" in a book without contents.
+  List<String> get chapterNames => _chapterNames ??= () {
+    final flat = BookContentsEntry.flatten(contents);
+    return [
+      for (var chapter = 0; chapter < chapterCount; chapter++)
+        switch (BookContentsEntry.currentIn(flat, chapter)) {
+          final index? when flat[index].entry.title.isNotEmpty =>
+            flat[index].entry.title,
+          null when flat.isNotEmpty => 'Beginning',
+          _ => 'Chapter ${chapter + 1}',
+        },
+    ];
+  }();
+
+  /// The name of the chapter a jump would return to, or null when there is
+  /// no way back.
+  String? get backChapterName {
+    final back = _history.lastOrNull;
+    if (back == null) return null;
+    final names = chapterNames;
+    return back.chapter < names.length ? names[back.chapter] : null;
+  }
+
+  /// Whether a jump can be undone with [goBack].
+  bool get canGoBack => _history.isNotEmpty;
+
+  /// Goes to [entry] of the table of contents and closes it.
+  Future<void> goToEntry(BookContentsEntry entry) async {
+    _close(_Panel.contents);
+    if (entry.chapter < 0 || entry.chapter >= chapterCount) return;
+    await _jump(() => _locate(entry.chapter, entry.anchor));
+  }
+
+  /// Follows a link inside the book to the place it points at.
+  Future<void> followLink(QuarkDocumentLocator target) async {
+    if (target.spine < 0 || target.spine >= chapterCount) return;
+    await _jump(() => _locate(target.spine, target.anchor));
+  }
+
+  /// Goes to the start of the chapter at [index].
+  Future<void> goToChapter(int index) async {
+    if (index < 0 || index >= chapterCount) return;
+    await _jump(() async => BookLocator(chapter: index));
+  }
+
+  /// Goes to [fraction] of the way through the book, from 0 to 1: the
+  /// chapter it falls in, and the block that far into that chapter.
+  Future<void> goToFraction(double fraction) async {
+    final starts = chapterStarts;
+    if (starts.isEmpty) return;
+    final at = fraction.clamp(0.0, 1.0);
+    var chapter = 0;
+    for (final (index, start) in starts.indexed) {
+      if (start <= at) chapter = index;
+    }
+    final end = chapter + 1 < starts.length ? starts[chapter + 1] : 1.0;
+    final share = end > starts[chapter]
+        ? (at - starts[chapter]) / (end - starts[chapter])
+        : 0.0;
+    await _jump(() async {
+      final blocks = await _blocksFor(chapter);
+      final count = blocks?.length ?? 0;
+      return BookLocator(
+        chapter: chapter,
+        block: math.max(0, math.min(count - 1, (share * count).floor())),
+      );
+    });
+  }
+
+  /// Returns to where the reader was before the latest jump.
+  void goBack() {
+    if (_history.isEmpty) return;
+    final back = _history.removeLast();
+    _landing = _history.isEmpty ? null : back;
+    _here = back;
+    view.jumpTo(back);
+    notifyListeners();
+  }
+
+  /// Forgets every jump, so there is no way back to offer.
+  void forgetJumps() {
+    if (_history.isEmpty) return;
+    _history.clear();
+    _landing = null;
+    notifyListeners();
+  }
+
+  /// Moves the view to where [target] resolves, remembering where the reader
+  /// was so [goBack] can return there.
+  Future<void> _jump(Future<BookLocator> Function() target) async {
+    final generation = _generation;
+    final from = _here ?? _startLocator ?? _bookStart;
+    final to = await target();
+    if (generation != _generation) return;
+    _history.add(from);
+    if (_history.length > BookReaderConfig.keptJumps) _history.removeAt(0);
+    _landing = to;
+    _here = to;
+    view.jumpTo(to);
+    notifyListeners();
+  }
+
+  /// The block of [chapter] holding the element [anchor], or the chapter's
+  /// start when there is no anchor or it cannot be found.
+  Future<BookLocator> _locate(int chapter, String anchor) async {
+    if (anchor.isEmpty) return BookLocator(chapter: chapter);
+    final blocks = await _blocksFor(chapter) ?? const <QuarkDocumentBlock>[];
+    final block = blocks.indexWhere((b) => b.anchors.contains(anchor));
+    return BookLocator(chapter: chapter, block: math.max(0, block));
+  }
+
+  /// The blocks of [chapter], fetched if they are not loaded; null when
+  /// fetching fails.
+  Future<List<QuarkDocumentBlock>?> _blocksFor(int chapter) async {
+    final loaded = _chapters[chapter];
+    if (loaded != null) return loaded;
+    final generation = _generation;
+    try {
+      final blocks = await loadChapter(path, chapter, serial: serial);
+      // Kept, so the view finds the chapter it is about to show loaded.
+      if (generation == _generation) {
+        _chapters[chapter] = blocks;
+        _release();
+      }
+      return blocks;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// How many characters lie between [a] and [b], or null when a chapter
+  /// between them is not loaded.
+  int? _charactersBetween(BookLocator a, BookLocator b) {
+    final (
+      from,
+      to,
+    ) = a.chapter < b.chapter || (a.chapter == b.chapter && a.block <= b.block)
+        ? (a, b)
+        : (b, a);
+    var total = 0;
+    for (var chapter = from.chapter; chapter <= to.chapter; chapter++) {
+      final blocks = _chapters[chapter];
+      if (blocks == null) return null;
+      final first = chapter == from.chapter ? from.block : 0;
+      final last = chapter == to.chapter ? to.block : blocks.length;
+      for (var block = first; block < last && block < blocks.length; block++) {
+        total += blocks[block].characters;
+      }
+    }
+    return total;
+  }
+
   /// Opens the book: its manifest and the reader's saved place. A place that
   /// cannot be read opens the book at its start rather than failing it.
   Future<void> load() async {
@@ -329,6 +540,10 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
       final start = (await place)?.bookLocator;
       if (generation != _generation) return;
       _manifest = manifest;
+      _chapterNames = null;
+      _here = null;
+      _history.clear();
+      _landing = null;
       _startLocator = start != null && start.chapter < manifest.chapterCount
           ? start
           : null;
@@ -433,7 +648,19 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
 
   /// The reader is now at [locator]: saves it once they have rested there
   /// for [saveDelay]. The place they opened on is not saved again.
+  ///
+  /// Reading on far enough from where a jump landed forgets the way back.
   void savePosition(BookLocator locator) {
+    _here = locator;
+    final landing = _landing;
+    final read = landing == null ? null : _charactersBetween(landing, locator);
+    if (landing != null &&
+        (read == null || read >= BookReaderConfig.readOnCharacters)) {
+      _history.clear();
+      _landing = null;
+    }
+    // The contents mark and the scrubber follow the place.
+    notifyListeners();
     _saveTimer?.cancel();
     _pending = locator == _saved ? null : locator;
     if (_pending != null) {
@@ -470,3 +697,6 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     super.dispose();
   }
 }
+
+/// The panel open beside the page.
+enum _Panel { none, settings, contents }

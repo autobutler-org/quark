@@ -14,4 +14,12 @@ abstract final class BookReaderConfig {
   /// Quark stops a chapter at 16 MiB, so anything past this is not that
   /// stream and is refused rather than held.
   static const int maxChapterBytes = 17 * 1024 * 1024;
+
+  /// How far, in characters, the reader reads on from where a jump landed
+  /// before the way back is forgotten: about three pages of a paperback.
+  static const int readOnCharacters = 5000;
+
+  /// The most jumps remembered for going back, so a long session of
+  /// following links does not grow without bound.
+  static const int keptJumps = 20;
 }
