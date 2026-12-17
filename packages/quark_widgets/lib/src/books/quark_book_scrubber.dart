@@ -19,6 +19,10 @@ import 'quark_book_scrubber/book_scrubber_painter.dart';
 /// screen reader's increase and decrease do the same. Nothing animates, so
 /// it needs nothing for reduced motion.
 ///
+/// A PDF passes each page as a "chapter" (#4902): [stepNoun] `'page'` makes
+/// the buttons Previous page and Next page, and [showTicks] false leaves out
+/// a tick per page, which on a long PDF would be a solid bar.
+///
 /// It holds only the drag in progress. [progress] is the reader's place, and
 /// [chapterStarts] where each chapter starts, both from 0 to 1, in reading
 /// order; [chapterNames] has one name per start.
@@ -44,6 +48,8 @@ class QuarkBookScrubber extends StatefulWidget {
     required this.chapterNames,
     required this.onSeek,
     required this.onChapterSelected,
+    this.stepNoun = 'chapter',
+    this.showTicks = true,
     super.key,
   }) : assert(
          chapterStarts.length == chapterNames.length,
@@ -69,6 +75,13 @@ class QuarkBookScrubber extends StatefulWidget {
 
   /// Called with the index of the chapter to go to.
   final ValueChanged<int> onChapterSelected;
+
+  /// What one step is called in the buttons' tooltips, lowercase: "Previous
+  /// chapter", or "Previous page" for `'page'`.
+  final String stepNoun;
+
+  /// Whether a tick marks each start in [chapterStarts].
+  final bool showTicks;
 
   @override
   State<QuarkBookScrubber> createState() => _QuarkBookScrubberState();
@@ -139,7 +152,7 @@ class _QuarkBookScrubberState extends State<QuarkBookScrubber> {
           children: [
             IconButton(
               key: const ValueKey('book_scrubber_previous'),
-              tooltip: 'Previous chapter',
+              tooltip: 'Previous ${widget.stepNoun}',
               icon: const Icon(QuarkIcons.skip_previous),
               iconSize: 28,
               style: buttonStyle,
@@ -199,7 +212,9 @@ class _QuarkBookScrubberState extends State<QuarkBookScrubber> {
                       child: CustomPaint(
                         painter: BookScrubberPainter(
                           value: shown,
-                          ticks: widget.chapterStarts,
+                          ticks: widget.showTicks
+                              ? widget.chapterStarts
+                              : const [],
                           trackColor: tokens.border,
                           fillColor: tokens.primary,
                           tickColor: tokens.mutedForeground,
@@ -214,7 +229,7 @@ class _QuarkBookScrubberState extends State<QuarkBookScrubber> {
             ),
             IconButton(
               key: const ValueKey('book_scrubber_next'),
-              tooltip: 'Next chapter',
+              tooltip: 'Next ${widget.stepNoun}',
               icon: const Icon(QuarkIcons.skip_next),
               iconSize: 28,
               style: buttonStyle,

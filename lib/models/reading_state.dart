@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:quark/models/pdf_locator.dart';
 import 'package:quark_widgets/quark_widgets.dart' show BookLocator;
 
 /// The signed-in reader's place in one book, as `GET` and `PUT
@@ -8,7 +9,8 @@ import 'package:quark_widgets/quark_widgets.dart' show BookLocator;
 ///
 /// The Quark keeps [locator] as an opaque string. The EPUB reader spells it
 /// as JSON, `{"chapter":3,"block":12,"offset":40}`: see [bookLocator] and
-/// [encodeBookLocator].
+/// [encodeBookLocator]. The PDF reader spells it `{"page":12,"y":0.4}`: see
+/// [pdfLocator] and [PdfLocator.encode].
 @immutable
 class ReadingState {
   /// Creates a state; the defaults are a book never opened.
@@ -75,6 +77,10 @@ class ReadingState {
       return null;
     }
   }
+
+  /// The PDF reader's place in [locator], or null when it holds none this
+  /// reader can read.
+  PdfLocator? get pdfLocator => PdfLocator.parse(locator);
 
   /// [locator] spelled as [bookLocator] reads it.
   static String encodeBookLocator(BookLocator locator) => jsonEncode({

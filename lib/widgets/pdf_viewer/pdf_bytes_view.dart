@@ -10,22 +10,28 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// [controller]: a full-step mouse wheel, a scroll thumb that shows the page
 /// number, a [QuarkLoader] while it opens, and a sentence when it cannot.
 ///
+/// [onViewerReady] runs once the pages are laid out: the PDF reader moves to
+/// the reader's saved place there (#4902).
+///
 /// Build it once per viewer: pdfrx compares its builders by identity, so
 /// fresh closures on every rebuild would read as changed parameters.
-PdfViewerParams pdfViewerParams(PdfViewerController controller) =>
-    PdfViewerParams(
-      // pdfrx's default moves a fifth of what the wheel asked for, which reads
-      // as a stuck page next to any other scrolling surface.
-      scrollByMouseWheel: 1,
-      viewerOverlayBuilder: (_, _, _) => [
-        PdfViewerScrollThumb(controller: controller),
-      ],
-      loadingBannerBuilder: (_, _, _) => const Center(child: QuarkLoader()),
-      errorBannerBuilder: (_, error, _, _) => EmptyStateWidget(
-        icon: QuarkIcons.broken_image,
-        headline: Errors.message(error, 'open the file'),
-      ),
-    );
+PdfViewerParams pdfViewerParams(
+  PdfViewerController controller, {
+  PdfViewerReadyCallback? onViewerReady,
+}) => PdfViewerParams(
+  onViewerReady: onViewerReady,
+  // pdfrx's default moves a fifth of what the wheel asked for, which reads
+  // as a stuck page next to any other scrolling surface.
+  scrollByMouseWheel: 1,
+  viewerOverlayBuilder: (_, _, _) => [
+    PdfViewerScrollThumb(controller: controller),
+  ],
+  loadingBannerBuilder: (_, _, _) => const Center(child: QuarkLoader()),
+  errorBannerBuilder: (_, error, _, _) => EmptyStateWidget(
+    icon: QuarkIcons.broken_image,
+    headline: Errors.message(error, 'open the file'),
+  ),
+);
 
 /// A PDF already in memory, drawn by pdfrx on every platform with the app's
 /// [pdfViewerParams] (#4715): a saved version in its preview, or either side

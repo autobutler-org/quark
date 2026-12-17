@@ -11,6 +11,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// With [onClose] the back button calls it; without, the app bar's own back
 /// button pops the route the viewer was pushed on.
+///
+/// A false [showBar] leaves the bar out, so [body] fills the screen; the PDF
+/// reader hides it while the reader reads (#4902).
 class FileViewerChrome extends StatelessWidget {
   /// Creates the chrome around [body] for the file called [name].
   const FileViewerChrome({
@@ -19,6 +22,7 @@ class FileViewerChrome extends StatelessWidget {
     this.onClose,
     this.actions = const [],
     this.hasDownloadAction = false,
+    this.showBar = true,
     super.key,
   });
 
@@ -34,6 +38,9 @@ class FileViewerChrome extends StatelessWidget {
   /// Whether [actions] or [body] already provides a download control.
   final bool hasDownloadAction;
 
+  /// Whether the bar shows.
+  final bool showBar;
+
   /// The page's content.
   final Widget body;
 
@@ -43,12 +50,13 @@ class FileViewerChrome extends StatelessWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          EmbeddedFileViewerHeader(
-            title: name,
-            fileNameForIcon: name,
-            actions: actions,
-            hasDownloadAction: hasDownloadAction,
-          ),
+          if (showBar)
+            EmbeddedFileViewerHeader(
+              title: name,
+              fileNameForIcon: name,
+              actions: actions,
+              hasDownloadAction: hasDownloadAction,
+            ),
           Expanded(child: body),
         ],
       );
@@ -56,17 +64,19 @@ class FileViewerChrome extends StatelessWidget {
 
     final onClose = this.onClose;
     return Scaffold(
-      appBar: ChromeAppBar(
-        leading: onClose == null ? null : BackButton(onPressed: onClose),
-        title: Text(name),
-        actions: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: QuarkTokens.of(context).spacingSm,
-            children: actions,
-          ),
-        ],
-      ),
+      appBar: !showBar
+          ? null
+          : ChromeAppBar(
+              leading: onClose == null ? null : BackButton(onPressed: onClose),
+              title: Text(name),
+              actions: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: QuarkTokens.of(context).spacingSm,
+                  children: actions,
+                ),
+              ],
+            ),
       body: body,
     );
   }
