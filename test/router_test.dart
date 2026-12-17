@@ -1093,10 +1093,38 @@ void main() {
       );
       expect(
         paths,
-        containsAll([AppRoutes.books, '/books/:tab', '/books/collections/:id']),
+        containsAll([
+          AppRoutes.books,
+          '/books/:tab',
+          '/books/collections/:id',
+          '/books/authors/:name',
+          '/books/series/:name',
+        ]),
       );
       expect(AppRoutes.booksTab(BooksTab.collections), '/books/collections');
       expect(AppRoutes.bookCollection(3), '/books/collections/3');
+    });
+
+    // #4893: Authors and Series come after the Library.
+    test('are Library, Authors, Series and Collections', () {
+      expect(BooksTab.values.map(AppRoutes.booksTab), [
+        '/books/library',
+        '/books/authors',
+        '/books/series',
+        '/books/collections',
+      ]);
+    });
+
+    test('an author and a series have links of their own', () {
+      expect(
+        AppRoutes.bookAuthor('Jane Austen'),
+        '/books/authors/Jane%20Austen',
+      );
+      expect(AppRoutes.bookAuthor(''), '/books/authors/-');
+      expect(
+        AppRoutes.bookSeries('Tom & Jerry'),
+        '/books/series/Tom%20%26%20Jerry',
+      );
     });
 
     Future<GoRouter> pumpBooks(WidgetTester tester, String location) async {
@@ -1116,6 +1144,13 @@ void main() {
               textDirection: TextDirection.ltr,
             ),
           ),
+          GoRoute(
+            path: '/books/series/:name',
+            builder: (_, state) => Text(
+              'series ${state.pathParameters['name']}',
+              textDirection: TextDirection.ltr,
+            ),
+          ),
         ],
       );
       addTearDown(r.dispose);
@@ -1131,6 +1166,37 @@ void main() {
         '/books/library',
       );
       expect(find.text('books library'), findsOneWidget);
+    });
+
+    testWidgets('the bare path keeps its query', (tester) async {
+      final r = await pumpBooks(tester, '${AppRoutes.books}?q=dune');
+      expect(
+        r.routerDelegate.currentConfiguration.uri.toString(),
+        '/books/library?q=dune',
+      );
+    });
+
+    testWidgets('an unknown tab opens the Library with the query kept', (
+      tester,
+    ) async {
+      final r = await pumpBooks(tester, '/books/shelves?q=dune');
+      expect(
+        r.routerDelegate.currentConfiguration.uri.toString(),
+        '/books/library?q=dune',
+      );
+      expect(find.text('books library'), findsOneWidget);
+    });
+
+    testWidgets('the Authors and Series tabs open', (tester) async {
+      await pumpBooks(tester, AppRoutes.booksTab(BooksTab.authors));
+      expect(find.text('books authors'), findsOneWidget);
+      await pumpBooks(tester, AppRoutes.booksTab(BooksTab.series));
+      expect(find.text('books series'), findsOneWidget);
+    });
+
+    testWidgets('a series link opens the series by its name', (tester) async {
+      await pumpBooks(tester, AppRoutes.bookSeries('Tom & Jerry'));
+      expect(find.text('series Tom & Jerry'), findsOneWidget);
     });
 
     testWidgets('a collection link opens the collection', (tester) async {

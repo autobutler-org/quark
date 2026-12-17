@@ -1,10 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/book_reader_controller.dart';
+import 'package:quark/controllers/books_controller.dart';
+import 'package:quark/models/book.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/utils/connection_error.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/book_reader/book_reader_picture.dart';
 import 'package:quark/widgets/book_reader/book_reader_refusal.dart';
+import 'package:quark/widgets/books/book_cover_image.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The book reader's surface (#4842): the disconnected state when the Quark
@@ -15,6 +18,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// The page is drawn in the reader's own text size (#4853), which already
 /// starts from the device's text size, so the view does not scale it again.
+///
+/// After the last page of a book with a next one in its series, a
+/// [QuarkBookNextUp] offers it (#4893); [onOpenNext] opens it.
 class BookReaderBody extends StatelessWidget {
   /// The reader's state; the caller rebuilds this widget when it changes.
   final BookReaderController controller;
@@ -31,11 +37,15 @@ class BookReaderBody extends StatelessWidget {
   /// Opens the book in another app; null where this device cannot.
   final VoidCallback? onOpenWith;
 
+  /// Opens the next book in the series; null leaves it unoffered.
+  final ValueChanged<Book>? onOpenNext;
+
   const BookReaderBody({
     required this.controller,
     required this.onToggleBars,
     required this.onDownload,
     this.onOpenWith,
+    this.onOpenNext,
     this.viewController,
     super.key,
   });
@@ -55,6 +65,8 @@ class BookReaderBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final error = controller.error;
     final refusal = controller.refusal;
+    final next = controller.next;
+    final onOpenNext = this.onOpenNext;
     if (error != null && isQuarkUnreachableError(error)) {
       return QuarkDisconnectedView(
         hostAddress: AppSettings.instance.activeHost,
@@ -92,6 +104,17 @@ class BookReaderBody extends StatelessWidget {
             filePath: controller.path,
             serial: controller.serial,
           ),
+          footer: next == null || onOpenNext == null
+              ? null
+              : QuarkBookNextUp(
+                  next: BooksController.itemFor(next),
+                  series: next.series,
+                  onOpen: (_) => onOpenNext(next),
+                  coverBuilder: (context, _) => BookCoverImage(
+                    path: next.path,
+                    serial: next.deviceSerial,
+                  ),
+                ),
         ),
       ),
     );

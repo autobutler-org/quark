@@ -6,6 +6,7 @@ import 'package:quark/models/book.dart';
 import 'package:quark/models/book_collection.dart';
 import 'package:quark/models/book_details.dart';
 import 'package:quark/models/book_filters.dart';
+import 'package:quark/models/book_group.dart';
 import 'package:quark/models/book_sort.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
@@ -21,8 +22,8 @@ import 'package:quark_widgets/quark_widgets.dart'
 ///
 /// It also answers one book's details for About this book (#4896), marks
 /// a book finished or unread for the signed-in reader, through the reading
-/// API (#4847, #4891), and keeps the reader's own collections and the
-/// books in them (#4885, #4895).
+/// API (#4847, #4891), lists the library's authors and series (#4893), and
+/// keeps the reader's own collections and the books in them (#4885, #4895).
 class BooksService with AuthenticatedService {
   BooksService._();
   static final BooksService instance = BooksService._();
@@ -113,6 +114,37 @@ class BooksService with AuthenticatedService {
     if (response.statusCode != 200) {
       throw ApiException(response.statusCode, 'set a book finished');
     }
+  }
+
+  /// Lists every author with a book the signed-in reader can read, by name
+  /// without case (#4886). Books that name no author are not in it.
+  ///
+  /// api: GET /api/v0/books/authors
+  static Future<List<BookGroup>> listAuthors() => _listGroups('authors');
+
+  /// Lists every series with a book the signed-in reader can read, by name
+  /// without case (#4886).
+  ///
+  /// api: GET /api/v0/books/series
+  static Future<List<BookGroup>> listSeries() => _listGroups('series');
+
+  /// Lists `/books/<kind>`, the authors or the series.
+  ///
+  /// api: none
+  static Future<List<BookGroup>> _listGroups(String kind) async {
+    final response = await instance.authenticatedGet(
+      apiBaseUri.replace(path: '/api/v0/books/$kind'),
+    );
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'list book $kind');
+    }
+    final decoded = jsonDecode(response.body);
+    return [
+      for (final json
+          in (decoded is List ? decoded : const <Object?>[])
+              .whereType<Map<String, dynamic>>())
+        BookGroup.fromJson(json),
+    ];
   }
 
   /// Lists the signed-in reader's collections, by name.

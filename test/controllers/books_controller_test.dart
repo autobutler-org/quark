@@ -7,6 +7,7 @@ import 'package:quark/controllers/books_controller.dart';
 import 'package:quark/models/book.dart';
 import 'package:quark/models/book_details.dart';
 import 'package:quark/models/book_filters.dart';
+import 'package:quark/models/book_group.dart';
 import 'package:quark/models/book_sort.dart';
 import 'package:quark/models/book_view.dart';
 import 'package:quark/services/storage_service.dart';
@@ -800,6 +801,168 @@ void main() {
         reports.single,
         "Couldn't add 1 of 2 books. There's already a file with that name "
         'here.',
+      );
+    });
+  });
+
+  // #4893: the Authors and Series tabs, and the next book in a series.
+  group('authors and series', () {
+    test('lists both, and the books that name no author last', () async {
+      final c = BooksController(
+        listBooks: (_, _) async => [
+          const Book(
+            path: 'a.epub',
+            fileName: 'a.epub',
+            authors: ['Jane Austen'],
+          ),
+          const Book(path: 'anon.epub', fileName: 'anon.epub', hasCover: true),
+          const Book(path: 'anon2.pdf', fileName: 'anon2.pdf'),
+        ],
+        listAuthors: () async => const [
+          BookGroup(name: 'Jane Austen', bookCount: 1, coverPath: 'a.epub'),
+        ],
+        listSeries: () async => const [
+          BookGroup(name: 'Little House', bookCount: 41),
+        ],
+      );
+      addTearDown(c.dispose);
+      expect(c.groupsLoaded, isFalse);
+
+      await c.refresh();
+      await c.refreshGroups();
+
+      expect(c.groupsLoaded, isTrue);
+      expect(c.authors.map((a) => a.name), ['Jane Austen', 'Unknown author']);
+      expect(c.authors.map((a) => a.id), [
+        'jane austen',
+        BooksController.unknownAuthorId,
+      ]);
+      expect(c.authors.last.bookCount, 2);
+      expect(c.authors.last.hasCover, isTrue);
+      expect(c.series.single.name, 'Little House');
+      expect(c.series.single.countLabel, '41 books');
+
+      expect(
+        c.groupFor(BookGroupKind.author, c.authors.first)?.coverPath,
+        'a.epub',
+      );
+      final unknown = c.groupFor(BookGroupKind.author, c.authors.last)!;
+      expect(unknown.name, isEmpty);
+      expect(unknown.coverPath, 'anon.epub');
+      expect(
+        c.groupFor(BookGroupKind.series, c.series.single)?.name,
+        'Little House',
+      );
+      // An author's item is not a series.
+      expect(c.groupFor(BookGroupKind.series, c.authors.first), isNull);
+    });
+
+    test(
+      'a search keeps "Unknown author" as the whole library had it',
+      () async {
+        var query = '';
+        final c = BooksController(
+          searchDebounce: Duration.zero,
+          listBooks: (_, filters) async {
+            query = filters.query;
+            return [
+              if (query.isEmpty)
+                const Book(path: 'anon.epub', fileName: 'anon.epub'),
+            ];
+          },
+          listAuthors: () async => const [],
+          listSeries: () async => const [],
+        );
+        addTearDown(c.dispose);
+        await c.refresh();
+        await c.refreshGroups();
+        expect(c.authors.single.name, 'Unknown author');
+
+        await c.setStatus(BookStatusFilter.finished);
+        expect(c.authors.single.name, 'Unknown author');
+      },
+    );
+
+    test('a failure keeps the lists and is reported', () async {
+      var fail = false;
+      final c = BooksController(
+        listBooks: (_, _) async => const [],
+        listAuthors: () async {
+          if (fail) throw StateError('down');
+          return const [BookGroup(name: 'Jane Austen', bookCount: 1)];
+        },
+        listSeries: () async => const [],
+      );
+      addTearDown(c.dispose);
+      await c.refreshGroups();
+      fail = true;
+      await c.refreshGroups();
+
+      expect(c.groupsError, isA<StateError>());
+      expect(c.authors.single.name, 'Jane Austen');
+
+      fail = false;
+      await c.refreshGroups();
+      expect(c.groupsError, isNull);
+    });
+  });
+
+  group('next in the series', () {
+    Book entry(String path, double index, {String series = 'Earthsea'}) =>
+        Book(path: path, fileName: path, series: series, seriesIndex: index);
+
+    test('is the next number up', () {
+      final one = entry('1.epub', 1);
+      expect(
+        BooksController.nextInSeries(one, [
+          entry('3.epub', 3),
+          one,
+          entry('2.epub', 2),
+        ])?.path,
+        '2.epub',
+      );
+    });
+
+    test('skips a number the library lacks', () {
+      final two = entry('2.epub', 2);
+      expect(
+        BooksController.nextInSeries(two, [
+          entry('1.epub', 1),
+          two,
+          entry('5.epub', 5),
+          entry('4.epub', 4),
+        ])?.path,
+        '4.epub',
+      );
+    });
+
+    test('matches the series without case, and no other series', () {
+      final one = entry('1.epub', 1);
+      expect(
+        BooksController.nextInSeries(one, [
+          one,
+          entry('other.epub', 2, series: 'Little House'),
+          entry('2.epub', 2, series: 'EARTHSEA'),
+        ])?.path,
+        '2.epub',
+      );
+    });
+
+    test('is none after the last, or without a series or number', () {
+      final last = entry('3.epub', 3);
+      expect(
+        BooksController.nextInSeries(last, [entry('1.epub', 1), last]),
+        isNull,
+      );
+      expect(
+        BooksController.nextInSeries(entry('x.epub', 0), [entry('1.epub', 1)]),
+        isNull,
+      );
+      expect(
+        BooksController.nextInSeries(entry('y.epub', 1, series: ''), [
+          entry('2.epub', 2, series: ''),
+        ]),
+        isNull,
       );
     });
   });

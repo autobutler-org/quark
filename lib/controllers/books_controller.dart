@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:quark/models/book.dart';
 import 'package:quark/models/book_details.dart';
 import 'package:quark/models/book_filters.dart';
+import 'package:quark/models/book_group.dart';
 import 'package:quark/models/book_sort.dart';
 import 'package:quark/models/book_view.dart';
 import 'package:quark/services/books_service.dart';
@@ -26,6 +27,7 @@ import 'package:quark_widgets/quark_widgets.dart'
     show
         BookDetailsItem,
         BookDrive,
+        BookGroupItem,
         BookItem,
         BookKindFilter,
         BookStatusFilter,
@@ -43,6 +45,9 @@ typedef ListDrivesFn = Future<List<StorageDevice>> Function();
 /// Fetches what the Quark knows about a book past the listing; null when it
 /// has not read the book yet.
 typedef BookDetailsFn = Future<BookDetails?> Function(Book book);
+
+/// Fetches the library's authors or its series.
+typedef ListBookGroupsFn = Future<List<BookGroup>> Function();
 
 /// Marks a book finished, or unread, for the signed-in reader.
 typedef SetBookFinishedFn =
@@ -123,6 +128,13 @@ Future<List<PendingUpload>> _pickBookFiles() =>
 /// [getDetails] answers; [aboutLoading] and [aboutError] say how that is
 /// going. A refresh, or marking the book, brings the sheet up to date.
 ///
+/// The Authors and Series tabs (#4893) list [authors] and [series], which
+/// [refreshGroups] fetches from the Quark apart from the books, so typing a
+/// search does not ask for them again. The Quark leaves out books that name
+/// no author, so [authors] ends with "Unknown author" when the last listing
+/// no filter narrowed had any. [nextInSeries] picks the book after one in
+/// its series, for the reader.
+///
 /// While books are being selected (#4895), [selectedIds] holds the ones
 /// picked, for **Add to collection**; it is null otherwise. A refresh keeps
 /// the selection, and [selectedBooks] leaves out any book it dropped.
@@ -142,6 +154,8 @@ class BooksController extends ChangeNotifier with SafeNotifier {
     this.listDrives = StorageService.listDevices,
     this.setFinished = BooksService.setFinished,
     this.getDetails = BooksService.details,
+    this.listAuthors = BooksService.listAuthors,
+    this.listSeries = BooksService.listSeries,
     this.searchDebounce = BooksConfig.searchDebounce,
     this.pickBooks = _pickBookFiles,
     this.createFolder = FilesService.createFolder,
@@ -157,6 +171,8 @@ class BooksController extends ChangeNotifier with SafeNotifier {
   final ListDrivesFn listDrives;
   final SetBookFinishedFn setFinished;
   final BookDetailsFn getDetails;
+  final ListBookGroupsFn listAuthors;
+  final ListBookGroupsFn listSeries;
 
   /// Opens the file picker for Add books.
   final PickBooksFn pickBooks;
@@ -187,6 +203,12 @@ class BooksController extends ChangeNotifier with SafeNotifier {
   /// What a book says it is on when its USB drive has no name the Quark gave.
   static const unnamedDriveName = 'USB drive';
 
+  /// What the books that name no author are listed under.
+  static const unknownAuthorName = 'Unknown author';
+
+  /// [unknownAuthorName]'s [BookGroupItem.id]: a name no author writes.
+  static const unknownAuthorId = '-';
+
   /// Where the device keeps the chosen order.
   static const sortPrefKey = 'books_sort';
 
@@ -214,6 +236,12 @@ class BooksController extends ChangeNotifier with SafeNotifier {
   bool _descriptionExpanded = false;
   int _aboutGeneration = 0;
   Set<String>? _selected;
+  List<BookGroup> _authors = const [];
+  List<BookGroup> _series = const [];
+  List<Book> _noAuthor = const [];
+  bool _groupsLoaded = false;
+  Object? _groupsError;
+  int _groupsGeneration = 0;
 
   /// The books from the last good listing that match [filters], in [sort]
   /// order.
@@ -251,6 +279,87 @@ class BooksController extends ChangeNotifier with SafeNotifier {
 
   /// Whether books are being selected.
   bool get selecting => _selected != null;
+
+  /// The library's authors by name, then [unknownAuthorName] when some
+  /// books name none.
+  List<BookGroupItem> get authors => [
+    for (final a in _authors) _groupItem(a),
+    if (_noAuthor.isNotEmpty)
+      BookGroupItem(
+        id: unknownAuthorId,
+        name: unknownAuthorName,
+        bookCount: _noAuthor.length,
+        hasCover: _noAuthor.any((b) => b.hasCover),
+      ),
+  ];
+
+  /// The library's series by name.
+  List<BookGroupItem> get series => [for (final s in _series) _groupItem(s)];
+
+  /// Whether the first authors and series have come, or failed.
+  bool get groupsLoaded => _groupsLoaded;
+
+  /// The thrown object from the last failed [refreshGroups]; null after a
+  /// good one.
+  Object? get groupsError => _groupsError;
+
+  static BookGroupItem _groupItem(BookGroup g) => BookGroupItem(
+    id: g.name.toLowerCase(),
+    name: g.name,
+    bookCount: g.bookCount,
+    hasCover: g.hasCover,
+  );
+
+  /// The author an item from [authors], or the series one from [series],
+  /// stands for, as [kind] says; "Unknown author" is a group with an empty
+  /// name and the cover of one of its books. Null when a refresh has since
+  /// dropped it.
+  BookGroup? groupFor(BookGroupKind kind, BookGroupItem item) {
+    if (kind == BookGroupKind.author && item.id == unknownAuthorId) {
+      final cover = _noAuthor.where((b) => b.hasCover).firstOrNull;
+      return BookGroup(
+        name: '',
+        bookCount: _noAuthor.length,
+        coverPath: cover?.path ?? '',
+        coverSerial: cover?.deviceSerial ?? '',
+      );
+    }
+    final groups = kind == BookGroupKind.author ? _authors : _series;
+    return groups.where((g) => _groupItem(g).id == item.id).firstOrNull;
+  }
+
+  /// Fetches the authors and the series. A failure keeps the lists it had
+  /// and sets [groupsError]; answers that land after a newer ask are dropped.
+  Future<void> refreshGroups() async {
+    final generation = ++_groupsGeneration;
+    try {
+      final lists = await Future.wait([listAuthors(), listSeries()]);
+      if (generation != _groupsGeneration) return;
+      _authors = lists[0];
+      _series = lists[1];
+      _groupsError = null;
+    } catch (e) {
+      if (generation != _groupsGeneration) return;
+      _groupsError = e;
+    }
+    _groupsLoaded = true;
+    notifyListeners();
+  }
+
+  /// The book after [book] in its series among [library]: the one with the
+  /// next number up, past any number the library lacks. Null when [book]
+  /// has no series or number, or is the last one here.
+  static Book? nextInSeries(Book book, Iterable<Book> library) {
+    if (book.series.isEmpty || book.seriesIndex <= 0) return null;
+    final series = book.series.toLowerCase();
+    Book? next;
+    for (final b in library) {
+      if (b.series.toLowerCase() != series) continue;
+      if (b.seriesIndex <= book.seriesIndex) continue;
+      if (next == null || b.seriesIndex < next.seriesIndex) next = b;
+    }
+    return next;
+  }
 
   /// The books picked, in [books] order.
   List<Book> get selectedBooks => [
@@ -375,6 +484,10 @@ class BooksController extends ChangeNotifier with SafeNotifier {
       if (generation != _generation) return;
       _listing = books;
       if (!filters.narrowsListing) {
+        _noAuthor = [
+          for (final b in books)
+            if (b.authors.isEmpty) b,
+        ];
         final names = {for (final b in books) b.driveId: b.deviceName};
         _drives = names.length < 2
             ? const []

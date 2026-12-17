@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/book_reader_controller.dart';
 import 'package:flutter/painting.dart' show FontWeight;
+import 'package:quark/models/book.dart';
 import 'package:quark/models/book_manifest.dart';
 import 'package:quark/models/reader_settings.dart';
 import 'package:quark/models/reading_state.dart';
@@ -31,8 +32,12 @@ void main() {
   late Object? manifestError;
   late Object? stateError;
   late ReadingState state;
+  late List<Book> library;
+  late int listed;
 
   setUp(() {
+    library = [];
+    listed = 0;
     fetched = [];
     saved = [];
     manifestError = null;
@@ -60,6 +65,10 @@ void main() {
               saved.add((locator: locator, progress: progress));
               return ReadingState(locator: locator, progress: progress);
             },
+        listBooks: (sort, filters) async {
+          listed++;
+          return library;
+        },
       );
 
   test('opens at the saved place, with the book\'s title', () async {
@@ -319,6 +328,55 @@ void main() {
       expect(reader.settingsOpen, isTrue);
       reader.closeSettings();
       expect(reader.settingsOpen, isFalse);
+    });
+  });
+
+  // #4893: the end of the book offers the next in its series.
+  group('next in the series', () {
+    Book entry(String path, double index, {String series = 'Pirates'}) => Book(
+      path: path,
+      fileName: path,
+      title: path,
+      series: series,
+      seriesIndex: index,
+    );
+
+    test('is asked for once the last chapter is needed', () async {
+      library = [
+        entry('books/treasure-island.epub', 1),
+        entry('books/three.epub', 3),
+        entry('books/two.epub', 2),
+        entry('books/other.epub', 2, series: 'Other'),
+      ];
+      final reader = controller();
+      addTearDown(reader.dispose);
+      await reader.load();
+
+      reader.keepChapters(0, 1);
+      await pumpEventQueue();
+      expect(listed, 0);
+      expect(reader.next, isNull);
+
+      reader.keepChapters(10, 11);
+      await pumpEventQueue();
+      reader.keepChapters(10, 11);
+      await pumpEventQueue();
+      expect(listed, 1);
+      expect(reader.book?.path, 'books/treasure-island.epub');
+      expect(reader.next?.path, 'books/two.epub');
+    });
+
+    test('is none for a book in no series, or one the library lacks', () async {
+      library = [
+        entry('books/treasure-island.epub', 0, series: ''),
+        entry('books/two.epub', 2, series: ''),
+      ];
+      final reader = controller();
+      addTearDown(reader.dispose);
+      await reader.load();
+      reader.keepChapters(10, 11);
+      await pumpEventQueue();
+      expect(reader.next, isNull);
     });
   });
 }

@@ -43,6 +43,7 @@ Future<void> _pumpBook(
   ValueChanged<QuarkDocumentLocator>? onNoteTap,
   ValueChanged<QuarkDocumentImage>? onImageTap,
   QuarkDocumentImageBuilder? imageBuilder,
+  Widget? footer,
 }) => pumpAt(
   tester,
   QuarkBookView(
@@ -59,6 +60,7 @@ Future<void> _pumpBook(
     onNoteTap: onNoteTap,
     onImageTap: onImageTap,
     imageBuilder: imageBuilder,
+    footer: footer,
   ),
   size: size,
 );
@@ -278,6 +280,31 @@ void main() {
     await tester.pump();
 
     expect(_topBlock(tester), (1, 7));
+  });
+
+  testBothViewports('the footer follows the last chapter', (
+    tester,
+    size,
+  ) async {
+    await _pumpBook(
+      tester,
+      size,
+      chapterCount: 2,
+      chapterBuilder: _allLoaded(count: 3),
+      initialLocator: const BookLocator(chapter: 1, block: 2),
+      footer: const Text('What comes next', key: ValueKey('footer')),
+    );
+    await tester.pump();
+
+    final footer = find.byKey(const ValueKey('footer'));
+    expect(footer, findsOneWidget);
+    expect(
+      tester.getTopLeft(footer).dy,
+      greaterThanOrEqualTo(
+        tester.getBottomLeft(find.byKey(const ValueKey('book_block_1_2'))).dy,
+      ),
+    );
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('asks for the chapters on and next to the screen', (
