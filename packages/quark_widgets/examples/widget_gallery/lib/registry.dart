@@ -6634,6 +6634,34 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'MusicEqualizerSetting',
+    group: 'Settings',
+    build: (context, log) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // A native build: more bass, no limiter, quieter to make room.
+        MusicEqualizerSetting(
+          settings: EqualizerSettings(
+            enabled: true,
+            gainsDb: EqualizerPreset.moreBass.gainsDb,
+          ),
+          onChanged: (eq) => log('MusicEqualizerSetting.onChanged($eq)'),
+        ),
+        // The web, with its limiter.
+        MusicEqualizerSetting(
+          settings: EqualizerSettings(enabled: true, preampDb: -3),
+          hasLimiter: true,
+          onChanged: (eq) => log('MusicEqualizerSetting.onChanged($eq)'),
+        ),
+        // Off: only the switch.
+        MusicEqualizerSetting(
+          settings: EqualizerSettings.off,
+          onChanged: (eq) => log('MusicEqualizerSetting.onChanged($eq)'),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'PhotoMapSetting',
     group: 'Settings',
     build: (context, log) => Column(
