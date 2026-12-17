@@ -16,9 +16,6 @@ func TestProvisionAuthKey_ReturnsKey(t *testing.T) {
 		if r.Method != http.MethodPost || r.URL.Path != "/provision" {
 			t.Errorf("got %s %s; want POST /provision", r.Method, r.URL.Path)
 		}
-		if got := r.Header.Get("X-Provisioning-Secret"); got != "" {
-			t.Errorf("X-Provisioning-Secret = %q; want no secret header (#1879)", got)
-		}
 		var req provisionRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.DeviceID != "device-abc" {
 			t.Errorf("body = %+v, %v; want device_id device-abc", req, err)

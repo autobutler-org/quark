@@ -14,36 +14,25 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 )
 
-// TestControlURL_DefaultWhenEnvUnset verifies the default Headscale URL is
-// returned when the env var is not set.
-func TestControlURL_DefaultWhenEnvUnset(t *testing.T) {
-	t.Setenv("QUARK_HEADSCALE_URL", "")
-	got := controlURL()
-	if got != defaultControlURL {
-		t.Errorf("controlURL() = %q; want %q", got, defaultControlURL)
+// TestControlURL verifies default Headscale URL resolution and
+// QUARK_HEADSCALE_URL overrides (both HTTPS and HTTP).
+func TestControlURL(t *testing.T) {
+	cases := []struct {
+		name string
+		env  string
+		want string
+	}{
+		{"default when unset", "", defaultControlURL},
+		{"https override", "https://my-headscale.example.com", "https://my-headscale.example.com"},
+		{"http override", "http://headscale.internal:8080", "http://headscale.internal:8080"},
 	}
-}
-
-// TestControlURL_OverriddenByEnv verifies that QUARK_HEADSCALE_URL
-// overrides the built-in default.
-func TestControlURL_OverriddenByEnv(t *testing.T) {
-	custom := "https://my-headscale.example.com"
-	t.Setenv("QUARK_HEADSCALE_URL", custom)
-	got := controlURL()
-	if got != custom {
-		t.Errorf("controlURL() = %q; want %q", got, custom)
-	}
-}
-
-// TestControlURL_HTTPWarningDoesNotPanic verifies that an HTTP (non-TLS)
-// control URL is accepted without panicking (it logs a warning but returns
-// the value unchanged).
-func TestControlURL_HTTPWarningDoesNotPanic(t *testing.T) {
-	insecure := "http://headscale.internal:8080"
-	t.Setenv("QUARK_HEADSCALE_URL", insecure)
-	got := controlURL()
-	if got != insecure {
-		t.Errorf("controlURL() = %q; want %q", got, insecure)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("QUARK_HEADSCALE_URL", tc.env)
+			if got := controlURL(); got != tc.want {
+				t.Errorf("controlURL() = %q; want %q", got, tc.want)
+			}
+		})
 	}
 }
 

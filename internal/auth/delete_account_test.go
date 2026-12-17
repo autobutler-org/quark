@@ -252,25 +252,24 @@ func TestDeleteAccount_RateLimited(t *testing.T) {
 	}
 }
 
-// TestDeleteAccount_RejectsNonBoolean verifies an unparseable aspect is a 400
-// rather than a silent false.
-func TestDeleteAccount_RejectsNonBoolean(t *testing.T) {
+// TestDeleteAccount_Refusals verifies unparseable boolean aspects return 400
+// rather than falling through as false.
+func TestDeleteAccount_Refusals(t *testing.T) {
 	engine, _, _ := newDeleteAccountEngine(t)
 
-	w := deleteAccountRequest(engine, "files=not-a-bool")
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
-	}
-}
-
-// TestDeleteAccount_RejectsNonBooleanDevices verifies the new aspect is
-// validated like the other two rather than falling through as false.
-func TestDeleteAccount_RejectsNonBooleanDevices(t *testing.T) {
-	engine, _, _ := newDeleteAccountEngine(t)
-
-	w := deleteAccountRequest(engine, "devices=sure")
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
+	for _, tc := range []struct {
+		name  string
+		query string
+	}{
+		{"non-boolean files", "files=not-a-bool"},
+		{"non-boolean devices", "devices=sure"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := deleteAccountRequest(engine, tc.query)
+			if w.Code != http.StatusBadRequest {
+				t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
+			}
+		})
 	}
 }
 

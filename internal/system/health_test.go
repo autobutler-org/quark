@@ -29,25 +29,20 @@ func newHealthEngine(t *testing.T, database *db.DatabaseSqlc) *gin.Engine {
 	})))
 }
 
-// TestGetHealth_Returns200 verifies that GET /health returns 200 with a valid JSON body.
-func TestGetHealth_Returns200(t *testing.T) {
+// TestGetHealth_ResponseShape verifies GET /health returns 200 with all
+// required fields, non-null arrays for alerts and cpuCorePercents, a matching
+// cpuCoreCount, and a non-empty hostname.
+func TestGetHealth_ResponseShape(t *testing.T) {
 	engine := newHealthEngine(t, nil)
 	w := testkit.DoGet(engine, "/api/v0/health")
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
 	}
-}
 
-// TestGetHealth_BodyShape verifies the response contains the expected top-level fields.
-func TestGetHealth_BodyShape(t *testing.T) {
-	engine := newHealthEngine(t, nil)
-	w := testkit.DoGet(engine, "/api/v0/health")
-
-	var body map[string]any
-	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+	var raw map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &raw); err != nil {
 		t.Fatalf("failed to parse JSON body: %v", err)
 	}
-
 	requiredFields := []string{
 		"healthy", "alerts", "cpuPercent", "cpuCorePercents",
 		"cpuCoreCount", "memPercent", "memUsedBytes", "memTotalBytes",
@@ -55,40 +50,22 @@ func TestGetHealth_BodyShape(t *testing.T) {
 		"temperatureCelsius", "hostname",
 	}
 	for _, field := range requiredFields {
-		if _, ok := body[field]; !ok {
+		if _, ok := raw[field]; !ok {
 			t.Errorf("missing field %q in health response", field)
 		}
 	}
-}
-
-// TestGetHealth_AlertsIsArray verifies that the alerts field is always a JSON array,
-// never null — important for Flutter client parsing.
-func TestGetHealth_AlertsIsArray(t *testing.T) {
-	engine := newHealthEngine(t, nil)
-	w := testkit.DoGet(engine, "/api/v0/health")
 
 	var body struct {
-		Alerts []any `json:"alerts"`
+		Alerts          []any     `json:"alerts"`
+		CPUCorePercents []float64 `json:"cpuCorePercents"`
+		CPUCoreCount    int       `json:"cpuCoreCount"`
+		Hostname        string    `json:"hostname"`
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
-		t.Fatalf("failed to parse JSON body: %v", err)
+		t.Fatalf("failed to decode typed body: %v", err)
 	}
 	if body.Alerts == nil {
 		t.Error("alerts must be a JSON array (not null) — Flutter client expects []")
-	}
-}
-
-// TestGetHealth_CPUCorePercentsIsArray verifies cpuCorePercents is always a JSON array.
-func TestGetHealth_CPUCorePercentsIsArray(t *testing.T) {
-	engine := newHealthEngine(t, nil)
-	w := testkit.DoGet(engine, "/api/v0/health")
-
-	var body struct {
-		CPUCorePercents []float64 `json:"cpuCorePercents"`
-		CPUCoreCount    int       `json:"cpuCoreCount"`
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
-		t.Fatalf("failed to parse JSON body: %v", err)
 	}
 	if body.CPUCorePercents == nil {
 		t.Error("cpuCorePercents must be a JSON array (not null)")
@@ -96,19 +73,6 @@ func TestGetHealth_CPUCorePercentsIsArray(t *testing.T) {
 	if len(body.CPUCorePercents) != body.CPUCoreCount {
 		t.Errorf("cpuCoreCount=%d does not match len(cpuCorePercents)=%d",
 			body.CPUCoreCount, len(body.CPUCorePercents))
-	}
-}
-
-// TestGetHealth_HostnamePresent verifies that hostname is a non-empty string.
-func TestGetHealth_HostnamePresent(t *testing.T) {
-	engine := newHealthEngine(t, nil)
-	w := testkit.DoGet(engine, "/api/v0/health")
-
-	var body struct {
-		Hostname string `json:"hostname"`
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
-		t.Fatalf("failed to parse JSON body: %v", err)
 	}
 	if body.Hostname == "" {
 		t.Error("expected non-empty hostname")

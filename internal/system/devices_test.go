@@ -181,3 +181,41 @@ func TestListDevices_MarksCallersRowCurrent(t *testing.T) {
 		}
 	}
 }
+
+// TestListDevices_DistinctIPAndUA verifies that two rows are kept whenever
+// either the IP address or the User-Agent differs.
+func TestListDevices_DistinctIPAndUA(t *testing.T) {
+	cases := []struct {
+		name  string
+		first [2]string
+		other [2]string
+	}{
+		{"same IP different UA", [2]string{"10.0.0.2", "Chrome/100"}, [2]string{"10.0.0.2", "Firefox/99"}},
+		{"same UA different IP", [2]string{"192.168.0.1", "curl/7.0"}, [2]string{"192.168.0.2", "curl/7.0"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			engine, queries := newDevicesEngine(t)
+			ctx := context.Background()
+			for _, pair := range [][2]string{tc.first, tc.other} {
+				if _, err := queries.UpsertConnectedDevice(ctx, db.UpsertConnectedDeviceParams{
+					IpAddress: pair[0],
+					UserAgent: pair[1],
+				}); err != nil {
+					t.Fatalf("UpsertConnectedDevice(%v): %v", pair, err)
+				}
+			}
+			w := testkit.DoGet(engine, "/api/v0/devices")
+			if w.Code != http.StatusOK {
+				t.Fatalf("GET /devices = %d: %s", w.Code, w.Body.String())
+			}
+			var devices []system.ConnectedDeviceJSON
+			if err := json.Unmarshal(w.Body.Bytes(), &devices); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			if len(devices) != 2 {
+				t.Errorf("expected 2 distinct devices, got %d", len(devices))
+			}
+		})
+	}
+}

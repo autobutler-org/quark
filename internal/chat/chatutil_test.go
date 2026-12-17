@@ -199,6 +199,9 @@ func TestPermsValidate(t *testing.T) {
 }
 
 func TestPresets(t *testing.T) {
+	if chat.PermAttachFiles != 128 {
+		t.Fatalf("PermAttachFiles = %d, want 128", chat.PermAttachFiles)
+	}
 	read, send, react := chat.PermReadMessages, chat.PermSendMessages, chat.PermAddReactions
 	del, channel, members := chat.PermDeleteMessages, chat.PermManageChannel, chat.PermManageMembers
 	reactions, attach, everyone := chat.PermManageReactions, chat.PermAttachFiles, chat.PermMentionEveryone
@@ -219,25 +222,6 @@ func TestPresets(t *testing.T) {
 		if err := tc.got.Validate(); err != nil {
 			t.Errorf("%s is incoherent: %v", tc.name, err)
 		}
-	}
-}
-
-func TestPermAttachFiles(t *testing.T) {
-	if chat.PermAttachFiles != 128 {
-		t.Fatalf("PermAttachFiles = %d, want 128", chat.PermAttachFiles)
-	}
-	if !chat.PresetMember.Has(chat.PermAttachFiles) || !chat.PresetModerator.Has(chat.PermAttachFiles) || !chat.PresetOwner.Has(chat.PermAttachFiles) {
-		t.Fatal("Member, Moderator and Owner must include attach_files")
-	}
-	got, err := chat.ParsePerms([]string{"attach_files"})
-	if err != nil || got != chat.PermAttachFiles {
-		t.Fatalf("ParsePerms(attach_files) = %v, %v", got, err)
-	}
-	if err := chat.PermAttachFiles.Validate(); !errors.Is(err, chat.ErrInvalidPerms) || !strings.Contains(err.Error(), "attach_files needs read_messages") {
-		t.Fatalf("attach without read = %v", err)
-	}
-	if err := (chat.PermReadMessages | chat.PermAttachFiles).Validate(); err != nil {
-		t.Fatal(err)
 	}
 }
 

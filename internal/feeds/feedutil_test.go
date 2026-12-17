@@ -269,9 +269,7 @@ func TestListOrdersByFolderThenLabel(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// The untitled row's title is empty, so give it one through the row the
-	// sort reads. Name is empty and title is empty for every direct add, so
-	// the empty folder still sorts first and the rest follow the label.
+	// Feeds with an empty folder sort first; the rest sort by folder then label.
 	listed, err := List(ListParams{Ctx: ctx, Queries: database.Queries, UserID: bob})
 	if err != nil {
 		t.Fatal(err)
