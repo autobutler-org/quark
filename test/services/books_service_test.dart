@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/book.dart';
+import 'package:quark/models/book_collection.dart';
 import 'package:quark/models/book_filters.dart';
 import 'package:quark/models/book_sort.dart';
 import 'package:quark/services/books_service.dart';
@@ -192,5 +193,120 @@ void main() {
       BooksService.details(const Book(path: 'a.pdf', fileName: 'a.pdf')),
       throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 500)),
     );
+  });
+
+  group('collections (#4895)', () {
+    const dune = Book(path: 'library/Dune.epub', fileName: 'Dune.epub');
+    const emma = Book(
+      path: 'Emma.epub',
+      fileName: 'Emma.epub',
+      deviceSerial: 'STICK',
+    );
+    const clubJson = {
+      'id': 3,
+      'name': 'Book club',
+      'createdAt': '2026-12-01T10:00:00Z',
+      'bookCount': 2,
+      'cover': {'relPath': 'Emma.epub', 'deviceSerial': 'STICK'},
+    };
+
+    test('lists them, each with its count and cover', () async {
+      answer(200, [
+        clubJson,
+        {
+          'id': 4,
+          'name': 'Empty',
+          'createdAt': '2026-12-01T10:00:00Z',
+          'bookCount': 0,
+        },
+      ]);
+
+      final list = await BooksService.listCollections();
+
+      expect(requests.single.method, 'GET');
+      expect(requests.single.url.path, '/api/v0/books/collections');
+      expect(list.map((c) => c.name), ['Book club', 'Empty']);
+      expect(list.first.id, 3);
+      expect(list.first.bookCount, 2);
+      expect(list.first.coverPath, 'Emma.epub');
+      expect(list.first.coverSerial, 'STICK');
+      expect(list.first.hasCover, isTrue);
+      expect(list.last.hasCover, isFalse);
+    });
+
+    test('creates, renames and deletes one', () async {
+      answer(201, clubJson);
+      final made = await BooksService.createCollection('Book club');
+      expect(requests.last.method, 'POST');
+      expect(requests.last.url.path, '/api/v0/books/collections');
+      expect(jsonDecode(requests.last.body), {'name': 'Book club'});
+      expect(made.name, 'Book club');
+
+      answer(200, clubJson);
+      await BooksService.renameCollection(3, 'Reading group');
+      expect(requests.last.method, 'PATCH');
+      expect(requests.last.url.path, '/api/v0/books/collections/3');
+      expect(jsonDecode(requests.last.body), {'name': 'Reading group'});
+
+      answer(204, null);
+      await BooksService.deleteCollection(3);
+      expect(requests.last.method, 'DELETE');
+      expect(requests.last.url.path, '/api/v0/books/collections/3');
+    });
+
+    test('a name already taken carries the Quark\'s sentence', () async {
+      answer(409, {'error': 'a collection with that name already exists'});
+
+      await expectLater(
+        BooksService.createCollection('Book club'),
+        throwsA(
+          isA<MessageException>().having(
+            (e) => Errors.message(e, 'make the collection'),
+            'message',
+            'A collection with that name already exists.',
+          ),
+        ),
+      );
+    });
+
+    test('lists, adds and removes a collection\'s books', () async {
+      answer(200, [
+        {'relPath': 'library/Dune.epub', 'fileName': 'Dune.epub'},
+      ]);
+      final books = await BooksService.listCollectionBooks(3);
+      expect(requests.last.url.path, '/api/v0/books/collections/3/books');
+      expect(books.single.path, 'library/Dune.epub');
+
+      answer(200, clubJson);
+      final after = await BooksService.addToCollection(3, [dune, emma]);
+      expect(requests.last.method, 'POST');
+      expect(requests.last.url.path, '/api/v0/books/collections/3/books');
+      expect(jsonDecode(requests.last.body), {
+        'books': [
+          {'relPath': 'library/Dune.epub', 'deviceSerial': ''},
+          {'relPath': 'Emma.epub', 'deviceSerial': 'STICK'},
+        ],
+      });
+      expect(after, isA<BookCollection>());
+      expect(after.bookCount, 2);
+
+      answer(200, clubJson);
+      await BooksService.removeFromCollection(3, [emma]);
+      expect(requests.last.method, 'DELETE');
+      expect(jsonDecode(requests.last.body), {
+        'books': [
+          {'relPath': 'Emma.epub', 'deviceSerial': 'STICK'},
+        ],
+      });
+    });
+
+    test('a missing collection is a 404', () async {
+      answer(404, {'error': 'collection not found'});
+
+      await expectLater(
+        BooksService.listCollectionBooks(9),
+        throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 404)),
+      );
+    });
   });
 }

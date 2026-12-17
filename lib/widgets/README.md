@@ -26,6 +26,17 @@ lib/widgets/
     book_reader_refusal.dart    a protected, fixed-layout or damaged book:
                                 Errors.bookRefusal with Download and Open with
   books/
+    add_to_collection_sheet.dart
+                                the Add to collection sheet over the
+                                collections controller; shows a message when
+                                the Quark refuses a change
+    book_collection_header.dart a collection's count, Rename and Delete
+                                collection, above its books
+    book_collection_name_dialog.dart
+                                names a new collection or renames one; writes
+                                its failure with Errors
+    book_collections_body.dart  the Collections tab's grid, empty and error
+                                states: reuses SlidesErrorView
     book_cover_image.dart       a book's cover from the thumbnail cache, for
                                 QuarkBookCover's coverBuilder
     book_details_sheet.dart     About this book: QuarkBookDetails over the

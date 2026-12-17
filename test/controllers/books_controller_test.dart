@@ -566,4 +566,35 @@ void main() {
       expect(fetched, 2);
     });
   });
+
+  test('selecting picks books, and the picked ones are the books', () async {
+    final c = BooksController(
+      listBooks: (_, _) async => [_book('a.epub'), _book('b.epub')],
+    );
+    addTearDown(c.dispose);
+    await c.refresh();
+    expect(c.selecting, isFalse);
+    expect(c.selectedIds, isNull);
+
+    c.startSelecting(c.items.last);
+    expect(c.selecting, isTrue);
+    expect(c.selectedIds, {'b.epub'});
+
+    c.toggleSelected(c.items.first);
+    expect(c.selectedBooks.map((b) => b.path), ['a.epub', 'b.epub']);
+    c.toggleSelected(c.items.last);
+    expect(c.selectedIds, {'a.epub'});
+
+    c.deselectAll();
+    expect(c.selectedIds, isEmpty);
+    expect(c.selecting, isTrue);
+    c.selectAll();
+    expect(c.selectedIds, {'a.epub', 'b.epub'});
+
+    c.stopSelecting();
+    expect(c.selectedIds, isNull);
+    // Toggling outside selecting starts nothing.
+    c.toggleSelected(c.items.first);
+    expect(c.selecting, isFalse);
+  });
 }

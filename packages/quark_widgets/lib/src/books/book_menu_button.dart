@@ -4,16 +4,18 @@ import 'package:quark_icons/quark_icons.dart';
 import '../core/quark_menu_label.dart';
 import '../models/book_item.dart';
 
-/// A book's three-dot button: opens the menu [showBookMenu] builds, with
-/// **About this book**, **Mark as finished** and **Mark as unread**, under
-/// the button.
+/// A book's three-dot button: opens the menu [showBookMenu] builds under the
+/// button: **About this book**, **Mark as finished**, **Mark as unread**, **Add to collection…**,
+/// **Remove from collection** and **Select**, each when its callback is set.
 ///
 /// Shared by the grid tile, `QuarkBookListRow` and `QuarkBookShelfRow`,
 /// which also open the same menu on a long press.
 ///
 /// Key prefix: `<keyPrefix>_menu_<id>` on the button, `book_menu_<id>` by
 /// default; the menu's entries are `book_about_<id>`,
-/// `book_mark_finished_<id>` and `book_mark_unread_<id>`.
+/// `book_mark_finished_<id>`,
+/// `book_mark_unread_<id>`, `book_add_to_collection_<id>`,
+/// `book_remove_from_collection_<id>` and `book_select_<id>`.
 class BookMenuButton extends StatelessWidget {
   /// The menu button for [book].
   const BookMenuButton({
@@ -21,6 +23,9 @@ class BookMenuButton extends StatelessWidget {
     this.onMarkFinished,
     this.onMarkUnread,
     this.onAbout,
+    this.onAddToCollection,
+    this.onRemoveFromCollection,
+    this.onSelect,
     this.keyPrefix = 'book',
     super.key,
   });
@@ -34,8 +39,17 @@ class BookMenuButton extends StatelessWidget {
   /// Called with [book] when **Mark as unread** is chosen.
   final ValueChanged<BookItem>? onMarkUnread;
 
-  /// Called with the book whose menu's **About this book** was chosen.
+  /// Called with [book] when **About this book** is chosen.
   final ValueChanged<BookItem>? onAbout;
+
+  /// Called with [book] when **Add to collection…** is chosen.
+  final ValueChanged<BookItem>? onAddToCollection;
+
+  /// Called with [book] when **Remove from collection** is chosen.
+  final ValueChanged<BookItem>? onRemoveFromCollection;
+
+  /// Called with [book] when **Select** is chosen.
+  final ValueChanged<BookItem>? onSelect;
 
   /// Starts the button's key, so two lists showing one book key it apart.
   final String keyPrefix;
@@ -51,28 +65,40 @@ class BookMenuButton extends StatelessWidget {
       onMarkFinished: onMarkFinished,
       onMarkUnread: onMarkUnread,
       onAbout: onAbout,
+      onAddToCollection: onAddToCollection,
+      onRemoveFromCollection: onRemoveFromCollection,
+      onSelect: onSelect,
     ),
   );
 }
 
 /// Whether [showBookMenu] has anything to offer for [book]: About this book
-/// for any book, and a finished book can be marked unread, a started one
-/// either way, and an unread one finished.
+/// for any book; a finished book
+/// can be marked unread, a started one either way, and an unread one
+/// finished; and any book can be added to or removed from a collection, or
+/// selected, when those callbacks are set.
 bool bookMenuHasEntries(
   BookItem book, {
   ValueChanged<BookItem>? onMarkFinished,
   ValueChanged<BookItem>? onMarkUnread,
   ValueChanged<BookItem>? onAbout,
+  ValueChanged<BookItem>? onAddToCollection,
+  ValueChanged<BookItem>? onRemoveFromCollection,
+  ValueChanged<BookItem>? onSelect,
 }) =>
     onAbout != null ||
     (!book.finished && onMarkFinished != null) ||
-    (_canMarkUnread(book) && onMarkUnread != null);
+    (_canMarkUnread(book) && onMarkUnread != null) ||
+    onAddToCollection != null ||
+    onRemoveFromCollection != null ||
+    onSelect != null;
 
 bool _canMarkUnread(BookItem book) => book.finished || book.progress > 0;
 
 /// Opens [book]'s menu over [anchor], the widget whose context is given:
-/// **About this book**, **Mark as finished** unless the book is finished, and **Mark as unread**
-/// when it is finished or started. Each entry shows only when its callback is
+/// **About this book**, **Mark as finished** unless the book is finished, **Mark as unread** when
+/// it is finished or started, then **Add to collection…**, **Remove from
+/// collection** and **Select**. Each entry shows only when its callback is
 /// set, and the chosen one is called with [book].
 Future<void> showBookMenu(
   BuildContext anchor,
@@ -80,35 +106,57 @@ Future<void> showBookMenu(
   ValueChanged<BookItem>? onMarkFinished,
   ValueChanged<BookItem>? onMarkUnread,
   ValueChanged<BookItem>? onAbout,
+  ValueChanged<BookItem>? onAddToCollection,
+  ValueChanged<BookItem>? onRemoveFromCollection,
+  ValueChanged<BookItem>? onSelect,
 }) async {
+  PopupMenuItem<ValueChanged<BookItem>> entry(
+    String key,
+    ValueChanged<BookItem> action,
+    IconData icon,
+    String label,
+  ) => PopupMenuItem(
+    key: ValueKey('${key}_${book.id}'),
+    value: action,
+    // The words wrap rather than run past a narrow menu at a large text size.
+    child: quarkMenuLabel(
+      leading: Icon(icon),
+      label: Flexible(child: Text(label)),
+    ),
+  );
   final items = <PopupMenuEntry<ValueChanged<BookItem>>>[
     if (onAbout != null)
-      PopupMenuItem(
-        key: ValueKey('book_about_${book.id}'),
-        value: onAbout,
-        child: quarkMenuLabel(
-          leading: const Icon(QuarkIcons.info_outline),
-          label: const Text('About this book'),
-        ),
-      ),
+      entry('book_about', onAbout, QuarkIcons.info_outline, 'About this book'),
     if (!book.finished && onMarkFinished != null)
-      PopupMenuItem(
-        key: ValueKey('book_mark_finished_${book.id}'),
-        value: onMarkFinished,
-        child: quarkMenuLabel(
-          leading: const Icon(QuarkIcons.check_circle_outline),
-          label: const Text('Mark as finished'),
-        ),
+      entry(
+        'book_mark_finished',
+        onMarkFinished,
+        QuarkIcons.check,
+        'Mark as finished',
       ),
     if (_canMarkUnread(book) && onMarkUnread != null)
-      PopupMenuItem(
-        key: ValueKey('book_mark_unread_${book.id}'),
-        value: onMarkUnread,
-        child: quarkMenuLabel(
-          leading: const Icon(QuarkIcons.restart),
-          label: const Text('Mark as unread'),
-        ),
+      entry(
+        'book_mark_unread',
+        onMarkUnread,
+        QuarkIcons.restart,
+        'Mark as unread',
       ),
+    if (onAddToCollection != null)
+      entry(
+        'book_add_to_collection',
+        onAddToCollection,
+        QuarkIcons.playlist_add,
+        'Add to collection…',
+      ),
+    if (onRemoveFromCollection != null)
+      entry(
+        'book_remove_from_collection',
+        onRemoveFromCollection,
+        QuarkIcons.remove_circle_outline,
+        'Remove from collection',
+      ),
+    if (onSelect != null)
+      entry('book_select', onSelect, QuarkIcons.check_circle_outline, 'Select'),
   ];
   if (items.isEmpty) return;
   final box = anchor.findRenderObject()! as RenderBox;

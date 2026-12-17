@@ -13,7 +13,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// closed About.
 ///
 /// Authors and the series are plain text until they have pages of their own
-/// (#4893), and **Add to collection…** waits for collections (#4895).
+/// (#4893). **Add to collection…** opens the collections sheet (#4895).
 class BookDetailsSheet extends StatelessWidget {
   /// About the book [controller] is showing.
   const BookDetailsSheet({
@@ -23,6 +23,7 @@ class BookDetailsSheet extends StatelessWidget {
     required this.onMarkUnread,
     required this.onDownload,
     required this.onShowInFiles,
+    required this.onAddToCollection,
     super.key,
   });
 
@@ -44,6 +45,9 @@ class BookDetailsSheet extends StatelessWidget {
   /// Called by Show in Files with the book.
   final ValueChanged<BookItem> onShowInFiles;
 
+  /// Called by Add to collection… with the book.
+  final ValueChanged<BookItem> onAddToCollection;
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: controller,
@@ -57,7 +61,9 @@ class BookDetailsSheet extends StatelessWidget {
       final error = controller.aboutError;
       return QuarkBookDetails(
         book: details,
-        coverBuilder: book.hasCover ? (_) => BookCoverImage(book: book) : null,
+        coverBuilder: book.hasCover
+            ? (_) => BookCoverImage(path: book.path, serial: book.deviceSerial)
+            : null,
         loading: controller.aboutLoading,
         error: error == null
             ? null
@@ -69,6 +75,7 @@ class BookDetailsSheet extends StatelessWidget {
         onMarkUnread: () => onMarkUnread(item),
         onDownload: () => onDownload(item),
         onShowInFiles: () => onShowInFiles(item),
+        onAddToCollection: () => onAddToCollection(item),
       );
     },
   );
