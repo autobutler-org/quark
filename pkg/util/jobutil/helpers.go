@@ -230,11 +230,7 @@ func (q *Queue) startNext(ctx context.Context, jobs *sync.WaitGroup) bool {
 		if busy[lane] >= limit {
 			continue
 		}
-		row, err := q.database.Queries.ClaimJob(ctx, db.ClaimJobParams{
-			Owner:     q.instance,
-			ID:        candidate.ID,
-			LaneLimit: int64(limit),
-		})
+		row, err := q.claim(ctx, candidate, limit)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue // canceled or claimed since the scan, or another instance fills the lane
 		}
@@ -256,6 +252,27 @@ func (q *Queue) startNext(ctx context.Context, jobs *sync.WaitGroup) bool {
 		return true
 	}
 	return false
+}
+
+// claim marks candidate running under this instance if its lane has fewer
+// than limit running jobs on every instance, and returns sql.ErrNoRows if not.
+// The lane lock makes a claim on another instance wait until this one commits,
+// so its count includes this job.
+func (q *Queue) claim(ctx context.Context, candidate db.ListPendingJobsRow, limit int) (db.Job, error) {
+	var row db.Job
+	err := db.InTx(ctx, q.database.Db, func(tx db.Querier) error {
+		if err := tx.LockJobLane(ctx, db.LockJobLaneParams{Kind: candidate.Kind, Lane: candidate.Lane}); err != nil {
+			return err
+		}
+		var err error
+		row, err = tx.ClaimJob(ctx, db.ClaimJobParams{
+			Owner:     q.instance,
+			ID:        candidate.ID,
+			LaneLimit: int64(limit),
+		})
+		return err
+	})
+	return row, err
 }
 
 // runJob runs one claimed job to its end, records how it ended, and wakes the

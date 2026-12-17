@@ -53,7 +53,8 @@ type Querier interface {
 	ChatAliasIsUsername(ctx context.Context, alias string) (int64, error)
 	// Claims a pending job for an instance (#2966). Uses PostgreSQL's
 	// FOR UPDATE SKIP LOCKED so concurrent instances do not block on or double-claim
-	// the same pending row, and enforces the lane's running limit.
+	// the same pending row, and enforces the lane's running limit. Run it after
+	// LockJobLane in the same transaction, or the limit only holds per instance.
 	ClaimJob(ctx context.Context, arg ClaimJobParams) (Job, error)
 	// Takes a periodic task's turn (#2966): the row is written only when the task
 	// last started at least interval_seconds ago, so of the instances ticking on
@@ -1036,6 +1037,11 @@ type Querier interface {
 	// user. On SQLite the transaction already holds the write lock (BEGIN
 	// IMMEDIATE), and this changes nothing.
 	LockInstall(ctx context.Context) error
+	// Serializes claims in one kind's lane until the transaction ends. ClaimJob
+	// counts the lane's running jobs, and two instances claiming different rows at
+	// once would each count without the other's claim and both start; taking this
+	// first gives the claim a snapshot that holds every earlier committed claim.
+	LockJobLane(ctx context.Context, arg LockJobLaneParams) error
 	// MarkAllFeedEntriesRead marks matching unread entries read in a single
 	// statement while preserving existing starred flags and read_at timestamps.
 	MarkAllFeedEntriesRead(ctx context.Context, arg MarkAllFeedEntriesReadParams) (int64, error)
