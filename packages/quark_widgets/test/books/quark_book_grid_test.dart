@@ -165,4 +165,63 @@ void main() {
 
     expect(find.byKey(const ValueKey('book_menu_pride.epub')), findsNothing);
   });
+
+  testWidgets('the menu adds to a collection, removes, and selects', (
+    tester,
+  ) async {
+    final calls = <String>[];
+    await pumpAt(
+      tester,
+      QuarkBookGrid(
+        books: _books,
+        onOpen: (_) {},
+        onAddToCollection: (b) => calls.add('add ${b.id}'),
+        onRemoveFromCollection: (b) => calls.add('remove ${b.id}'),
+        onSelect: (b) => calls.add('select ${b.id}'),
+      ),
+    );
+
+    for (final (key, call) in [
+      ('book_add_to_collection', 'add'),
+      ('book_remove_from_collection', 'remove'),
+      ('book_select', 'select'),
+    ]) {
+      await tester.tap(find.byKey(const ValueKey('book_menu_pride.epub')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey('${key}_pride.epub')));
+      await tester.pumpAndSettle();
+      expect(calls.last, '$call pride.epub');
+    }
+  });
+
+  testBothViewports('while selecting, covers wear checks and menus hide', (
+    tester,
+    size,
+  ) async {
+    final opened = <String>[];
+    final semantics = tester.ensureSemantics();
+    await pumpAt(
+      tester,
+      QuarkBookGrid(
+        books: _books,
+        onOpen: (b) => opened.add(b.id),
+        onSelect: (_) {},
+        selectedIds: const {'farm.epub'},
+      ),
+      size: size,
+    );
+
+    expect(find.byKey(const ValueKey('book_check_pride.epub')), findsOneWidget);
+    expect(find.byKey(const ValueKey('book_check_farm.epub')), findsOneWidget);
+    expect(find.byKey(const ValueKey('book_menu_pride.epub')), findsNothing);
+    expect(
+      tester.getSemantics(find.byKey(const ValueKey('book_tile_farm.epub'))),
+      isSemantics(isSelected: true),
+    );
+    // A tap still reaches the caller, which toggles the book.
+    await tester.tap(find.byKey(const ValueKey('book_tile_pride.epub')));
+    expect(opened, ['pride.epub']);
+    expect(tester.takeException(), isNull);
+    semantics.dispose();
+  });
 }

@@ -185,4 +185,62 @@ void main() {
     await tester.pumpAndSettle();
     expect(about, ['p.epub']);
   });
+
+  testBothViewports('while selecting, a check starts the row', (
+    tester,
+    size,
+  ) async {
+    final opened = <String>[];
+    await pumpAt(
+      tester,
+      Column(
+        children: [
+          QuarkBookListRow(
+            book: const BookItem(id: 'a.epub', title: 'A'),
+            selected: true,
+            onOpen: (b) => opened.add(b.id),
+            onSelect: (_) {},
+          ),
+          QuarkBookListRow(
+            book: const BookItem(id: 'b.epub', title: 'B'),
+            selected: false,
+            onOpen: (b) => opened.add(b.id),
+            onSelect: (_) {},
+          ),
+        ],
+      ),
+      size: size,
+    );
+
+    expect(find.byKey(const ValueKey('book_check_a.epub')), findsOneWidget);
+    expect(find.byKey(const ValueKey('book_check_b.epub')), findsOneWidget);
+    expect(find.byKey(const ValueKey('book_menu_a.epub')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('book_tile_b.epub')));
+    expect(opened, ['b.epub']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the menu offers adding to and removing from a collection', (
+    tester,
+  ) async {
+    final calls = <String>[];
+    await pumpAt(
+      tester,
+      QuarkBookListRow(
+        book: const BookItem(id: 'a.epub', title: 'A'),
+        onOpen: (_) {},
+        onAddToCollection: (b) => calls.add('add ${b.id}'),
+        onRemoveFromCollection: (b) => calls.add('remove ${b.id}'),
+      ),
+    );
+
+    await tester.longPress(find.byKey(const ValueKey('book_tile_a.epub')));
+    await tester.pumpAndSettle();
+    expect(find.text('Add to collection…'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('book_remove_from_collection_a.epub')),
+    );
+    await tester.pumpAndSettle();
+    expect(calls, ['remove a.epub']);
+  });
 }

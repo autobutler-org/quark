@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
+import 'package:quark/controllers/book_collections_controller.dart';
 import 'package:quark/controllers/books_controller.dart';
 import 'package:quark/controllers/file_browser_events_controller.dart';
 import 'package:quark/router.dart';
@@ -8,6 +9,9 @@ import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
+import 'package:quark/widgets/books/add_to_collection_sheet.dart';
+import 'package:quark/widgets/books/book_collection_name_dialog.dart';
+import 'package:quark/widgets/books/book_collections_body.dart';
 import 'package:quark/widgets/books/book_cover_image.dart';
 import 'package:quark/widgets/books/book_details_sheet.dart';
 import 'package:quark/widgets/books/books_body.dart';
@@ -22,13 +26,21 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// list, in the order the reader picks, each opening in the file viewer Files
 /// uses, on the drive the book is on (#1678, #3712, #4889).
 ///
-/// The bar holds the grid/list switch ([BooksViewToggle]) and the sort menu
-/// ([BooksSortMenu]); both choices are remembered on the device by
-/// [BooksController].
+/// It has two tabs with their own URLs (#4895): Library, every book, and
+/// Collections, the shelves the reader made, each a card that opens its own
+/// page. **New collection** in the Collections tab's bar makes one.
+///
+/// In the Library, the bar holds the grid/list switch ([BooksViewToggle])
+/// and the sort menu ([BooksSortMenu]); both choices are remembered on the
+/// device by [BooksController]. A wide bar also has **Select**; on a phone,
+/// whose bar has room for two actions, each book's menu offers it. While
+/// selecting, the bar becomes a [FileSelectionBar] with **Add to
+/// collection** for the books picked.
 ///
 /// Above the books, the Continue reading shelf holds the ones in progress
 /// (#4891). Each book's menu marks it finished, or unread after asking,
-/// since unread forgets where the reader stopped.
+/// since unread forgets where the reader stopped, and adds it to a
+/// collection.
 ///
 /// Under the bar, the search field Docs, Sheets and Slides share narrows the
 /// books by title, author or series as the reader types, and
@@ -38,15 +50,37 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// Each book's menu also offers **About this book** (#4896): a sheet, a side
 /// panel on a wide screen, with what the book says about itself, the file
 /// and where it is kept, and the reader's history with it. From there the
-/// reader opens the book, marks it, downloads it, or goes to its folder in
-/// Files.
+/// reader opens the book, marks it, adds it to a collection, downloads it,
+/// or goes to its folder in Files.
+///
+/// Key prefixes: `books_select` on the bar's Select, `books_new_collection`
+/// on New collection, and `books_selection_add_to_collection` on the
+/// selection bar's Add to collection.
 class BooksPage extends StatefulWidget {
-  /// Creates the page; [controller] is for tests, which pass one with a fake
-  /// service. [events] is the file-tree stream; null listens to the Quark's.
-  const BooksPage({this.controller, this.events, super.key});
+  /// Creates the page on [tab]; [controller] and [collections] are for
+  /// tests, which pass ones with fake services. [events] is the file-tree
+  /// stream; null listens to the Quark's.
+  const BooksPage({
+    this.tab = BooksTab.library,
+    this.onTabSelected,
+    this.controller,
+    this.collections,
+    this.events,
+    super.key,
+  });
 
-  /// The page's state; the real service when null.
+  /// The tab to show.
+  final BooksTab tab;
+
+  /// Called with the tab the reader picked. Null keeps the choice in the
+  /// view.
+  final ValueChanged<BooksTab>? onTabSelected;
+
+  /// The library's state; the real service when null.
   final BooksController? controller;
+
+  /// The collections' state; the real service when null.
+  final BookCollectionsController? collections;
 
   /// File-tree events that refresh the list. Null follows [EventsService].
   final Stream<FileEvent>? events;
@@ -59,6 +93,8 @@ class _BooksPageState extends State<BooksPage>
     with WidgetsBindingObserver, AutoRefreshMixin {
   late final BooksController _controller =
       widget.controller ?? BooksController();
+  late final BookCollectionsController _collections =
+      widget.collections ?? BookCollectionsController();
   late final FileBrowserEventsController _events;
   final _search = TextEditingController();
 
@@ -79,17 +115,33 @@ class _BooksPageState extends State<BooksPage>
   }
 
   @override
+  void didUpdateWidget(BooksPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Selecting belongs to the Library; leaving it ends the selection.
+    if (widget.tab != BooksTab.library && _controller.selecting) {
+      _controller.stopSelecting();
+    }
+  }
+
+  @override
   void dispose() {
     _events.dispose();
     _search.dispose();
     if (widget.controller == null) _controller.dispose();
+    if (widget.collections == null) _collections.dispose();
     super.dispose();
   }
 
   @override
-  Future<void> refresh() => _controller.refresh();
+  Future<void> refresh() async {
+    await Future.wait([_controller.refresh(), _collections.refresh()]);
+  }
 
   void _open(BookItem item) {
+    if (_controller.selecting) {
+      _controller.toggleSelected(item);
+      return;
+    }
     final book = _controller.bookFor(item);
     if (book == null) return;
     context.go(
@@ -121,6 +173,7 @@ class _BooksPageState extends State<BooksPage>
           Navigator.of(sheetContext).pop();
           _showInFiles(book);
         },
+        onAddToCollection: _addToCollection,
       ),
     );
     _controller.closeAbout();
@@ -176,6 +229,39 @@ class _BooksPageState extends State<BooksPage>
     }
   }
 
+  void _addToCollection(BookItem item) {
+    final book = _controller.bookFor(item);
+    if (book == null) return;
+    AddToCollectionSheet.show(context, _collections, [book]);
+  }
+
+  Future<void> _addSelectedToCollection() async {
+    await AddToCollectionSheet.show(
+      context,
+      _collections,
+      _controller.selectedBooks,
+    );
+    _controller.stopSelecting();
+  }
+
+  Future<void> _newCollection() async {
+    var made = 0;
+    await BookCollectionNameDialog.show(
+      context,
+      title: 'New collection',
+      submitLabel: 'Create',
+      action: 'make the collection',
+      onSave: (name) async => made = (await _collections.create(name)).id,
+    );
+    if (made != 0 && mounted) context.go(AppRoutes.bookCollection(made));
+  }
+
+  void _openCollection(BookCollectionItem item) {
+    final collection = _collections.collectionFor(item);
+    if (collection == null) return;
+    context.go(AppRoutes.bookCollection(collection.id));
+  }
+
   void _clearFilters() {
     _controller.clearFilters();
     _search.clear();
@@ -183,64 +269,153 @@ class _BooksPageState extends State<BooksPage>
 
   Widget _cover(BuildContext context, BookItem item) {
     final book = _controller.bookFor(item);
-    return book == null ? const SizedBox.shrink() : BookCoverImage(book: book);
+    return book == null
+        ? const SizedBox.shrink()
+        : BookCoverImage(path: book.path, serial: book.deviceSerial);
+  }
+
+  Widget _collectionCover(BuildContext context, BookCollectionItem item) {
+    final collection = _collections.collectionFor(item);
+    return collection == null
+        ? const SizedBox.shrink()
+        : BookCoverImage(
+            path: collection.coverPath,
+            serial: collection.coverSerial,
+          );
   }
 
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: _controller,
-      builder: (context, _) => QuarkPageScaffold(
-        title: 'Books',
-        icon: QuarkIcons.menu_book_outlined,
-        onRefresh: manualRefresh,
-        isRefreshing: isRefreshing,
-        drawer: const AppDrawer(activeSection: QuarkDrawerSection.books),
-        actions: [
-          BooksViewToggle(view: _controller.view, onView: _controller.setView),
-          BooksSortMenu(sort: _controller.sort, onSort: _controller.setSort),
-        ],
-        body: Column(
-          children: [
-            FileTypeSearchBar(
-              controller: _search,
-              hintText: 'Search by title, author or series',
-              keyPrefix: 'books',
-            ),
-            QuarkBookFilterBar(
-              status: _controller.filters.status,
-              kind: _controller.filters.kind,
-              drives: _controller.drives,
-              drive: _controller.filters.drive,
-              onStatus: _controller.setStatus,
-              onKind: _controller.setKind,
-              onDrive: _controller.setDrive,
-            ),
-            // A phone's bar has no refresh button, so the books pull to
-            // refresh (#4150).
-            Expanded(
-              child: RefreshIndicator(
-                onRefresh: manualRefresh,
-                child: BooksBody(
-                  loading: isInitialLoad && _controller.books.isEmpty,
-                  error: _controller.error,
-                  books: _controller.items,
-                  shelf: _controller.shelf,
-                  onMarkFinished: _markFinished,
-                  onMarkUnread: _markUnread,
-                  onAbout: _about,
-                  view: _controller.view,
-                  onRetry: manualRefresh,
-                  onOpen: _open,
-                  coverBuilder: _cover,
-                  filtered: _controller.filters.isActive,
-                  onClearFilters: _clearFilters,
+      listenable: Listenable.merge([_controller, _collections]),
+      builder: (context, _) {
+        final selectedIds = _controller.selectedIds;
+        return QuarkPageScaffold(
+          title: 'Books',
+          icon: QuarkIcons.menu_book_outlined,
+          onRefresh: manualRefresh,
+          isRefreshing: isRefreshing,
+          drawer: const AppDrawer(activeSection: QuarkDrawerSection.books),
+          appBar: selectedIds == null
+              ? null
+              : FileSelectionBar(
+                  selectedCount: selectedIds.length,
+                  totalCount: _controller.items.length,
+                  onSelectAll: _controller.selectAll,
+                  onDeselectAll: _controller.deselectAll,
+                  onCancel: _controller.stopSelecting,
+                  showDelete: false,
+                  actions: [
+                    QuarkBarChip(
+                      key: const ValueKey('books_selection_add_to_collection'),
+                      icon: QuarkIcons.playlist_add,
+                      label: 'Add to collection',
+                      tooltip: 'Add the selected books to a collection',
+                      onPressed: selectedIds.isEmpty
+                          ? null
+                          : _addSelectedToCollection,
+                    ),
+                  ],
+                ),
+          actions: switch (widget.tab) {
+            BooksTab.library => [
+              if (!QuarkAppBar.isCompact(context) &&
+                  _controller.items.isNotEmpty)
+                QuarkBarIconButton(
+                  key: const ValueKey('books_select'),
+                  icon: QuarkIcons.check_circle_outline,
+                  tooltip: 'Select',
+                  onPressed: _controller.startSelecting,
+                ),
+              BooksViewToggle(
+                view: _controller.view,
+                onView: _controller.setView,
+              ),
+              BooksSortMenu(
+                sort: _controller.sort,
+                onSort: _controller.setSort,
+              ),
+            ],
+            BooksTab.collections => [
+              QuarkBarChip(
+                key: const ValueKey('books_new_collection'),
+                icon: QuarkIcons.add,
+                label: 'New collection',
+                tooltip: 'Make a new collection',
+                onPressed: _newCollection,
+              ),
+            ],
+          },
+          body: QuarkTabView(
+            selectedIndex: widget.tab.index,
+            onTabSelected: (i) =>
+                widget.onTabSelected?.call(BooksTab.values[i]),
+            tabs: [
+              QuarkTab(
+                label: 'Library',
+                child: Column(
+                  children: [
+                    FileTypeSearchBar(
+                      controller: _search,
+                      hintText: 'Search by title, author or series',
+                      keyPrefix: 'books',
+                    ),
+                    QuarkBookFilterBar(
+                      status: _controller.filters.status,
+                      kind: _controller.filters.kind,
+                      drives: _controller.drives,
+                      drive: _controller.filters.drive,
+                      onStatus: _controller.setStatus,
+                      onKind: _controller.setKind,
+                      onDrive: _controller.setDrive,
+                    ),
+                    // A phone's bar has no refresh button, so the books pull
+                    // to refresh (#4150).
+                    Expanded(
+                      child: RefreshIndicator(
+                        onRefresh: manualRefresh,
+                        child: BooksBody(
+                          loading: isInitialLoad && _controller.books.isEmpty,
+                          error: _controller.error,
+                          books: _controller.items,
+                          shelf: _controller.shelf,
+                          onMarkFinished: _markFinished,
+                          onMarkUnread: _markUnread,
+                          onAbout: _about,
+                          onAddToCollection: _addToCollection,
+                          onSelect: _controller.startSelecting,
+                          selectedIds: selectedIds,
+                          view: _controller.view,
+                          onRetry: manualRefresh,
+                          onOpen: _open,
+                          coverBuilder: _cover,
+                          filtered: _controller.filters.isActive,
+                          onClearFilters: _clearFilters,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ),
-          ],
-        ),
-      ),
+              QuarkTab(
+                label: 'Collections',
+                child: RefreshIndicator(
+                  onRefresh: manualRefresh,
+                  child: BookCollectionsBody(
+                    loading: !_collections.loaded,
+                    error: _collections.error,
+                    collections: _collections.items,
+                    onRetry: manualRefresh,
+                    onOpen: _openCollection,
+                    onNewCollection: _newCollection,
+                    coverBuilder: _collectionCover,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

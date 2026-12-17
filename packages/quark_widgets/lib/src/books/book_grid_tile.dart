@@ -3,19 +3,24 @@ import 'package:material_ui/material_ui.dart';
 import '../models/book_item.dart';
 import '../theme/quark_tokens.dart';
 import 'book_menu_button.dart';
+import 'book_select_check.dart';
 import 'quark_book_cover.dart';
 
 /// One book in a `QuarkBookGrid` or a `QuarkBookShelfRow`: its cover, and its
 /// title and author under it. The tile is one tap target, read by screen
 /// readers as the title, the author and how far along the book is.
 ///
-/// When [onMarkFinished], [onMarkUnread] or [onAbout] is set, a three-dot
-/// [BookMenuButton] sits beside the author and a long press on the tile opens
-/// the same menu.
+/// When any of the menu's callbacks is set, a three-dot [BookMenuButton]
+/// sits beside the author and a long press on the tile opens the same menu.
 ///
-/// Key prefixes: `<keyPrefix>_tile_<id>` on the tappable tile and
-/// `<keyPrefix>_menu_<id>` on the menu button, with [keyPrefix] `book` by
-/// default.
+/// While books are being selected, [selected] is true or false rather than
+/// null: the cover wears a [BookSelectCheck] in its corner, the menu steps
+/// aside, and a tap still calls [onOpen], which the caller reads as toggling
+/// the book.
+///
+/// Key prefixes: `<keyPrefix>_tile_<id>` on the tappable tile,
+/// `<keyPrefix>_menu_<id>` on the menu button and `book_check_<id>` on the
+/// check, with [keyPrefix] `book` by default.
 class BookGridTile extends StatelessWidget {
   /// Shows [book], calling [onOpen] with it when tapped.
   const BookGridTile({
@@ -25,6 +30,10 @@ class BookGridTile extends StatelessWidget {
     this.onMarkFinished,
     this.onMarkUnread,
     this.onAbout,
+    this.onAddToCollection,
+    this.onRemoveFromCollection,
+    this.onSelect,
+    this.selected,
     this.showProgressLabel = false,
     this.keyPrefix = 'book',
     super.key,
@@ -45,8 +54,22 @@ class BookGridTile extends StatelessWidget {
   /// Called with [book] when **Mark as unread** is chosen from its menu.
   final ValueChanged<BookItem>? onMarkUnread;
 
-  /// Called with the book whose menu's **About this book** was chosen.
+  /// Called with the book whose menu\'s **About this book** was chosen.
   final ValueChanged<BookItem>? onAbout;
+
+  /// Called with [book] when **Add to collection…** is chosen from its menu.
+  final ValueChanged<BookItem>? onAddToCollection;
+
+  /// Called with [book] when **Remove from collection** is chosen from its
+  /// menu.
+  final ValueChanged<BookItem>? onRemoveFromCollection;
+
+  /// Called with [book] when **Select** is chosen from its menu.
+  final ValueChanged<BookItem>? onSelect;
+
+  /// Whether [book] is selected while books are being selected; null when
+  /// they are not, which draws no check.
+  final bool? selected;
 
   /// Whether to write how far along the book is ("45% read") under the
   /// author, as the shelf does.
@@ -61,18 +84,27 @@ class BookGridTile extends StatelessWidget {
     final book = this.book;
     final coverBuilder = this.coverBuilder;
     final radius = BorderRadius.circular(tokens.radiusMd);
-    final hasMenu = bookMenuHasEntries(
-      book,
-      onMarkFinished: onMarkFinished,
-      onMarkUnread: onMarkUnread,
-      onAbout: onAbout,
-    );
+    final selected = this.selected;
+    final hasMenu =
+        selected == null &&
+        bookMenuHasEntries(
+          book,
+          onMarkFinished: onMarkFinished,
+          onMarkUnread: onMarkUnread,
+          onAbout: onAbout,
+          onAddToCollection: onAddToCollection,
+          onRemoveFromCollection: onRemoveFromCollection,
+          onSelect: onSelect,
+        );
     void openMenu() => showBookMenu(
       context,
       book,
       onMarkFinished: onMarkFinished,
       onMarkUnread: onMarkUnread,
       onAbout: onAbout,
+      onAddToCollection: onAddToCollection,
+      onRemoveFromCollection: onRemoveFromCollection,
+      onSelect: onSelect,
     );
     final muted = TextStyle(color: tokens.mutedForeground);
     return Stack(
@@ -88,6 +120,7 @@ class BookGridTile extends StatelessWidget {
           // The words below are folded into the label, so the tap is given
           // here rather than left on the excluded InkWell.
           excludeSemantics: true,
+          selected: selected,
           onTap: () => onOpen(book),
           onLongPress: hasMenu ? openMenu : null,
           child: Material(
@@ -162,6 +195,17 @@ class BookGridTile extends StatelessWidget {
             ),
           ),
         ),
+        if (selected != null)
+          Positioned(
+            left: tokens.spacingSm,
+            top: tokens.spacingSm,
+            child: IgnorePointer(
+              child: BookSelectCheck(
+                key: ValueKey('book_check_${book.id}'),
+                selected: selected,
+              ),
+            ),
+          ),
         if (hasMenu)
           Positioned(
             right: 0,
@@ -171,6 +215,9 @@ class BookGridTile extends StatelessWidget {
               onMarkFinished: onMarkFinished,
               onMarkUnread: onMarkUnread,
               onAbout: onAbout,
+              onAddToCollection: onAddToCollection,
+              onRemoveFromCollection: onRemoveFromCollection,
+              onSelect: onSelect,
               keyPrefix: keyPrefix,
             ),
           ),

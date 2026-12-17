@@ -18,6 +18,12 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// While a search or filter is on ([filtered]), an empty listing reads "No
 /// books match", with a button that clears them (#4892).
 ///
+/// Each book's menu also offers **Add to collection…**, **Remove from
+/// collection** and **Select**, each when its callback is set, and while
+/// books are being selected [selectedIds] puts a check on every cover
+/// (#4895). A collection's page passes its own [emptyHeadline] and
+/// [emptySubtext].
+///
 /// Every state scrolls, so a phone, whose bar has no refresh button, can
 /// pull it to refresh (#4150).
 ///
@@ -42,6 +48,12 @@ class BooksBody extends StatelessWidget {
     this.onMarkFinished,
     this.onMarkUnread,
     this.onAbout,
+    this.onAddToCollection,
+    this.onRemoveFromCollection,
+    this.onSelect,
+    this.selectedIds,
+    this.emptyHeadline = 'No books yet',
+    this.emptySubtext = 'PDF and EPUB files you add to Files show up here.',
     this.coverBuilder,
     this.filtered = false,
     this.onClearFilters,
@@ -79,6 +91,24 @@ class BooksBody extends StatelessWidget {
 
   /// Called with the book whose menu's **About this book** was chosen.
   final ValueChanged<BookItem>? onAbout;
+
+  /// Called with the book whose menu's **Add to collection…** was chosen.
+  final ValueChanged<BookItem>? onAddToCollection;
+
+  /// Called with the book whose menu's **Remove from collection** was chosen.
+  final ValueChanged<BookItem>? onRemoveFromCollection;
+
+  /// Called with the book whose menu's **Select** was chosen.
+  final ValueChanged<BookItem>? onSelect;
+
+  /// The ids of the books picked while selecting; null when not selecting.
+  final Set<String>? selectedIds;
+
+  /// The empty state's headline when nothing is filtered.
+  final String emptyHeadline;
+
+  /// The empty state's line under [emptyHeadline].
+  final String emptySubtext;
 
   /// Builds a book's cover image; null draws every cover as a placeholder.
   final Widget Function(BuildContext context, BookItem book)? coverBuilder;
@@ -119,17 +149,18 @@ class BooksBody extends StatelessWidget {
                       child: const Text('Clear search and filters'),
                     ),
                   )
-                : const EmptyStateWidget(
+                : EmptyStateWidget(
                     icon: QuarkIcons.menu_book_outlined,
-                    headline: 'No books yet',
-                    subtext:
-                        'PDF and EPUB files you add to Files show up here.',
+                    headline: emptyHeadline,
+                    subtext: emptySubtext,
                   ),
           ),
         ],
       );
     }
-    final header = shelf.isEmpty
+    // The shelf steps aside while selecting, so a book is never on screen
+    // twice with one check.
+    final header = shelf.isEmpty || selectedIds != null
         ? null
         : QuarkBookShelfRow(
             books: shelf,
@@ -138,6 +169,7 @@ class BooksBody extends StatelessWidget {
             onMarkFinished: onMarkFinished,
             onMarkUnread: onMarkUnread,
             onAbout: onAbout,
+            onAddToCollection: onAddToCollection,
           );
     final skip = header == null ? 0 : 1;
     return switch (view) {
@@ -148,6 +180,10 @@ class BooksBody extends StatelessWidget {
         onMarkFinished: onMarkFinished,
         onMarkUnread: onMarkUnread,
         onAbout: onAbout,
+        onAddToCollection: onAddToCollection,
+        onRemoveFromCollection: onRemoveFromCollection,
+        onSelect: onSelect,
+        selectedIds: selectedIds,
         header: header,
       ),
       BookView.list => ListView.separated(
@@ -163,6 +199,10 @@ class BooksBody extends StatelessWidget {
                 onMarkFinished: onMarkFinished,
                 onMarkUnread: onMarkUnread,
                 onAbout: onAbout,
+                onAddToCollection: onAddToCollection,
+                onRemoveFromCollection: onRemoveFromCollection,
+                onSelect: onSelect,
+                selected: selectedIds?.contains(books[i - skip].id),
               ),
       ),
     };

@@ -17,9 +17,9 @@ import 'book_grid_tile.dart';
 /// each is disabled at its end. Under reduced motion they jump rather than
 /// glide. On a phone the row is swiped.
 ///
-/// When [onMarkFinished], [onMarkUnread] or [onAbout] is set, each book has
-/// a three-dot menu, also opened by a long press, offering **About this
-/// book**, **Mark as finished** and **Mark as unread**. Empty [books] draws nothing; a caller leaves the shelf
+/// When [onMarkFinished], [onMarkUnread], [onAbout] or [onAddToCollection] is set, each
+/// book has a three-dot menu, also opened by a long press, offering **Mark as
+/// finished**, **Mark as unread** and **Add to collection…**. Empty [books] draws nothing; a caller leaves the shelf
 /// out instead.
 ///
 /// The row lays every book out at once, so it suits a short list: the
@@ -27,8 +27,9 @@ import 'book_grid_tile.dart';
 ///
 /// Key prefixes: `book_shelf` on the shelf, `book_shelf_back` and
 /// `book_shelf_forward` on the arrows, `book_shelf_tile_<id>` on each book and
-/// `book_shelf_menu_<id>` on its menu button, and `book_mark_finished_<id>`
-/// and `book_mark_unread_<id>` on the menu's entries. The shelf's keys differ
+/// `book_shelf_menu_<id>` on its menu button, and `book_about_<id>`, `book_mark_finished_<id>`,
+/// `book_mark_unread_<id>` and `book_add_to_collection_<id>` on the menu's
+/// entries. The shelf's keys differ
 /// from the grid's, so a book on both is reached on either.
 ///
 /// ```dart
@@ -50,6 +51,7 @@ class QuarkBookShelfRow extends StatefulWidget {
     this.onMarkFinished,
     this.onMarkUnread,
     this.onAbout,
+    this.onAddToCollection,
     super.key,
   });
 
@@ -78,8 +80,11 @@ class QuarkBookShelfRow extends StatefulWidget {
   /// Called with the book whose menu's **Mark as unread** was chosen.
   final ValueChanged<BookItem>? onMarkUnread;
 
-  /// Called with the book whose menu's **About this book** was chosen.
+  /// Called with the book whose menu\'s **About this book** was chosen.
   final ValueChanged<BookItem>? onAbout;
+
+  /// Called with the book whose menu's **Add to collection…** was chosen.
+  final ValueChanged<BookItem>? onAddToCollection;
 
   @override
   State<QuarkBookShelfRow> createState() => _QuarkBookShelfRowState();
@@ -204,6 +209,7 @@ class _QuarkBookShelfRowState extends State<QuarkBookShelfRow> {
                           onMarkFinished: widget.onMarkFinished,
                           onMarkUnread: widget.onMarkUnread,
                           onAbout: widget.onAbout,
+                          onAddToCollection: widget.onAddToCollection,
                           showProgressLabel: true,
                           keyPrefix: 'book_shelf',
                         ),

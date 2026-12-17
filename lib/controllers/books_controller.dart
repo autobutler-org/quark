@@ -65,6 +65,10 @@ typedef SetBookFinishedFn =
 /// description, when the reader started and finished it — once
 /// [getDetails] answers; [aboutLoading] and [aboutError] say how that is
 /// going. A refresh, or marking the book, brings the sheet up to date.
+///
+/// While books are being selected (#4895), [selectedIds] holds the ones
+/// picked, for **Add to collection**; it is null otherwise. A refresh keeps
+/// the selection, and [selectedBooks] leaves out any book it dropped.
 class BooksController extends ChangeNotifier with SafeNotifier {
   /// [listBooks] and [listDrives] default to the real services, so a test
   /// passes fakes.
@@ -121,6 +125,7 @@ class BooksController extends ChangeNotifier with SafeNotifier {
   Object? _aboutError;
   bool _descriptionExpanded = false;
   int _aboutGeneration = 0;
+  Set<String>? _selected;
 
   /// The books from the last good listing that match [filters], in [sort]
   /// order.
@@ -151,6 +156,53 @@ class BooksController extends ChangeNotifier with SafeNotifier {
 
   /// Whether the books show as a grid of covers or as a list.
   BookView get view => _view;
+
+  /// The [BookItem.id]s of the books picked while selecting; null when
+  /// books are not being selected.
+  Set<String>? get selectedIds => _selected;
+
+  /// Whether books are being selected.
+  bool get selecting => _selected != null;
+
+  /// The books picked, in [books] order.
+  List<Book> get selectedBooks => [
+    for (final b in _books)
+      if (_selected?.contains(b.key) ?? false) b,
+  ];
+
+  /// Starts selecting, with [first] picked when given.
+  void startSelecting([BookItem? first]) {
+    _selected = {?first?.id};
+    notifyListeners();
+  }
+
+  /// Picks [item], or unpicks it when it is picked.
+  void toggleSelected(BookItem item) {
+    final selected = _selected;
+    if (selected == null) return;
+    if (!selected.remove(item.id)) selected.add(item.id);
+    notifyListeners();
+  }
+
+  /// Picks every book showing.
+  void selectAll() {
+    if (_selected == null) return;
+    _selected = {for (final i in _items) i.id};
+    notifyListeners();
+  }
+
+  /// Unpicks every book but keeps selecting.
+  void deselectAll() {
+    if (_selected == null) return;
+    _selected = {};
+    notifyListeners();
+  }
+
+  /// Stops selecting.
+  void stopSelecting() {
+    _selected = null;
+    notifyListeners();
+  }
 
   /// The book About this book is showing; null when it is closed.
   Book? get about => _about;
@@ -190,7 +242,7 @@ class BooksController extends ChangeNotifier with SafeNotifier {
   }
 
   /// [about] as the grid and the menu know it, for marking it from the sheet.
-  BookItem? get aboutBook => _about == null ? null : _item(_about!);
+  BookItem? get aboutBook => _about == null ? null : itemFor(_about!);
 
   /// Whether [about]'s details are on their way.
   bool get aboutLoading => _aboutLoading;
@@ -266,7 +318,7 @@ class BooksController extends ChangeNotifier with SafeNotifier {
       for (final b in _listing)
         if (drive == null || b.driveId == drive) b,
     ];
-    _items = [for (final b in _books) _item(b)];
+    _items = [for (final b in _books) itemFor(b)];
     if (_filters.isActive) {
       _shelf = const [];
       return;
@@ -275,7 +327,7 @@ class BooksController extends ChangeNotifier with SafeNotifier {
       for (final b in _books)
         if (b.inProgress) b,
     ]..sort((a, b) => b.lastRead!.compareTo(a.lastRead!));
-    _shelf = [for (final b in reading.take(maxShelf)) _item(b)];
+    _shelf = [for (final b in reading.take(maxShelf)) itemFor(b)];
   }
 
   /// Searches for [text] once typing has paused for [searchDebounce]; each
@@ -414,7 +466,8 @@ class BooksController extends ChangeNotifier with SafeNotifier {
     await _prefs?.setString(viewPrefKey, view.id);
   }
 
-  static BookItem _item(Book b) => BookItem(
+  /// [b] as the package's grid and list draw it.
+  static BookItem itemFor(Book b) => BookItem(
     id: b.key,
     title: b.displayTitle,
     author: b.authors.join(', '),

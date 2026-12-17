@@ -5355,6 +5355,9 @@ final List<GalleryEntry> registry = [
         onMarkFinished: (book) =>
             log('QuarkBookGrid.onMarkFinished(${book.id})'),
         onMarkUnread: (book) => log('QuarkBookGrid.onMarkUnread(${book.id})'),
+        onAddToCollection: (book) =>
+            log('QuarkBookGrid.onAddToCollection(${book.id})'),
+        onSelect: (book) => log('QuarkBookGrid.onSelect(${book.id})'),
       ),
     ),
   ),
@@ -5443,6 +5446,17 @@ final List<GalleryEntry> registry = [
             onMarkUnread: (book) =>
                 log('QuarkBookListRow.onMarkUnread(${book.id})'),
             onAbout: (book) => log('QuarkBookListRow.onAbout(${book.id})'),
+            onAddToCollection: (book) =>
+                log('QuarkBookListRow.onAddToCollection(${book.id})'),
+            onSelect: (book) => log('QuarkBookListRow.onSelect(${book.id})'),
+          ),
+        const SizedBox(height: 24),
+        const Text('Selecting: the first book is selected'),
+        for (final book in _galleryBooks)
+          QuarkBookListRow(
+            book: book,
+            selected: book == _galleryBooks.first,
+            onOpen: (book) => log('QuarkBookListRow.onOpen(${book.id})'),
           ),
       ],
     ),
@@ -5500,6 +5514,62 @@ final List<GalleryEntry> registry = [
         ),
       ],
     ),
+  ),
+  GalleryEntry(
+    name: 'QuarkBookCollectionCard',
+    group: 'Books',
+    build: (context, log) => Wrap(
+      spacing: 16,
+      runSpacing: 16,
+      children: [
+        for (final collection in _galleryCollections)
+          SizedBox(
+            width: 160,
+            child: QuarkBookCollectionCard(
+              collection: collection,
+              onOpen: (c) => log('QuarkBookCollectionCard.onOpen(${c.id})'),
+            ),
+          ),
+      ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkBookCollectionGrid',
+    group: 'Books',
+    build: (context, log) => SizedBox(
+      height: 520,
+      child: QuarkBookCollectionGrid(
+        collections: _galleryCollections,
+        onOpen: (c) => log('QuarkBookCollectionGrid.onOpen(${c.id})'),
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkBookCollectionSheet',
+    group: 'Books',
+    build: (context, log) {
+      final checked = <String>{'1'};
+      return StatefulBuilder(
+        builder: (context, setState) => QuarkBookCollectionSheet(
+          collections: _galleryCollections,
+          checkedIds: checked,
+          busyIds: const {'3'},
+          onToggle: (collection, isChecked) {
+            log(
+              'QuarkBookCollectionSheet.onToggle(${collection.id}, $isChecked)',
+            );
+            setState(
+              () => isChecked
+                  ? checked.add(collection.id)
+                  : checked.remove(collection.id),
+            );
+          },
+          onNewCollection: () =>
+              log('QuarkBookCollectionSheet.onNewCollection()'),
+          onDone: () => log('QuarkBookCollectionSheet.onDone()'),
+        ),
+      );
+    },
   ),
   GalleryEntry(
     name: 'AlbumGridTile',
@@ -9739,6 +9809,13 @@ final _galleryPresets = [
 
 /// The books the Books gallery entries show: one started, one finished, a
 /// PDF, one on a USB drive, and a title too long for one line.
+const _galleryCollections = [
+  BookCollectionItem(id: '1', name: 'Book club', bookCount: 4),
+  BookCollectionItem(id: '2', name: 'To read on holiday', bookCount: 1),
+  BookCollectionItem(id: '3', name: 'For the grandchildren', bookCount: 12),
+  BookCollectionItem(id: '4', name: 'Empty for now'),
+];
+
 const _galleryBooks = [
   BookItem(
     id: 'austen/pride.epub',

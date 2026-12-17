@@ -1,6 +1,9 @@
 import 'dart:convert';
 
+import 'package:http/http.dart' as http;
+
 import 'package:quark/models/book.dart';
+import 'package:quark/models/book_collection.dart';
 import 'package:quark/models/book_details.dart';
 import 'package:quark/models/book_filters.dart';
 import 'package:quark/models/book_sort.dart';
@@ -16,9 +19,10 @@ import 'package:quark_widgets/quark_widgets.dart'
 ///
 /// [Book.deviceSerial] is empty for a book on the internal drive.
 ///
-/// It also answers one book's details for About this book (#4896), and
-/// marks a book finished or unread for the signed-in reader, through the
-/// reading API (#4847, #4891).
+/// It also answers one book's details for About this book (#4896), marks
+/// a book finished or unread for the signed-in reader, through the reading
+/// API (#4847, #4891), and keeps the reader's own collections and the
+/// books in them (#4885, #4895).
 class BooksService with AuthenticatedService {
   BooksService._();
   static final BooksService instance = BooksService._();
@@ -109,5 +113,137 @@ class BooksService with AuthenticatedService {
     if (response.statusCode != 200) {
       throw ApiException(response.statusCode, 'set a book finished');
     }
+  }
+
+  /// Lists the signed-in reader's collections, by name.
+  ///
+  /// api: GET /api/v0/books/collections
+  static Future<List<BookCollection>> listCollections() async {
+    final response = await instance.authenticatedGet(
+      apiBaseUri.replace(path: '/api/v0/books/collections'),
+    );
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'list book collections');
+    }
+    final decoded = jsonDecode(response.body);
+    return [
+      for (final json
+          in (decoded is List ? decoded : const <Object?>[])
+              .whereType<Map<String, dynamic>>())
+        BookCollection.fromJson(json),
+    ];
+  }
+
+  /// Makes an empty collection called [name].
+  ///
+  /// api: POST /api/v0/books/collections
+  static Future<BookCollection> createCollection(String name) async {
+    final response = await instance.authenticatedPost(
+      apiBaseUri.replace(path: '/api/v0/books/collections'),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({'name': name}),
+    );
+    return _collection(response, 201, 'create a book collection');
+  }
+
+  /// Renames the collection [id] to [name].
+  ///
+  /// api: PATCH /api/v0/books/collections/{id}
+  static Future<BookCollection> renameCollection(int id, String name) async {
+    final response = await instance.authenticatedPatch(
+      apiBaseUri.replace(path: '/api/v0/books/collections/$id'),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({'name': name}),
+    );
+    return _collection(response, 200, 'rename a book collection');
+  }
+
+  /// Deletes the collection [id]. Its books stay where they are.
+  ///
+  /// api: DELETE /api/v0/books/collections/{id}
+  static Future<void> deleteCollection(int id) async {
+    final response = await instance.authenticatedDelete(
+      apiBaseUri.replace(path: '/api/v0/books/collections/$id'),
+    );
+    if (response.statusCode != 204 && response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'delete a book collection');
+    }
+  }
+
+  /// Lists the books in the collection [id], the oldest added first.
+  ///
+  /// api: GET /api/v0/books/collections/{id}/books
+  static Future<List<Book>> listCollectionBooks(int id) async {
+    final response = await instance.authenticatedGet(
+      apiBaseUri.replace(path: '/api/v0/books/collections/$id/books'),
+    );
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, "list a collection's books");
+    }
+    final decoded = jsonDecode(response.body);
+    return [
+      for (final json
+          in (decoded is List ? decoded : const <Object?>[])
+              .whereType<Map<String, dynamic>>())
+        Book.fromJson(json),
+    ];
+  }
+
+  /// Puts [books] in the collection [id]; a book already in it stays where
+  /// it is. Answers the collection with its new count.
+  ///
+  /// api: POST /api/v0/books/collections/{id}/books
+  static Future<BookCollection> addToCollection(
+    int id,
+    List<Book> books,
+  ) async {
+    final response = await instance.authenticatedPost(
+      apiBaseUri.replace(path: '/api/v0/books/collections/$id/books'),
+      headers: const {'Content-Type': 'application/json'},
+      body: _bookRefs(books),
+    );
+    return _collection(response, 200, 'add books to a collection');
+  }
+
+  /// Takes [books] out of the collection [id], leaving the files alone.
+  /// Answers the collection with its new count.
+  ///
+  /// api: DELETE /api/v0/books/collections/{id}/books
+  static Future<BookCollection> removeFromCollection(
+    int id,
+    List<Book> books,
+  ) async {
+    final response = await instance.authenticatedDelete(
+      apiBaseUri.replace(path: '/api/v0/books/collections/$id/books'),
+      headers: const {'Content-Type': 'application/json'},
+      body: _bookRefs(books),
+    );
+    return _collection(response, 200, 'remove books from a collection');
+  }
+
+  static String _bookRefs(List<Book> books) => jsonEncode({
+    'books': [
+      for (final b in books)
+        {'relPath': b.path, 'deviceSerial': b.deviceSerial},
+    ],
+  });
+
+  /// The collection a change answered with. A 409 carries the Quark's own
+  /// sentence — a name already taken, or a limit reached — which is written
+  /// for the reader; any other refusal is its status.
+  static BookCollection _collection(
+    http.Response response,
+    int ok,
+    String context,
+  ) {
+    if (response.statusCode == 409) {
+      throwApiError(409, serverErrorText(response.body), context);
+    }
+    if (response.statusCode != ok) {
+      throw ApiException(response.statusCode, context);
+    }
+    return BookCollection.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
   }
 }

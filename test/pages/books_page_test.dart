@@ -5,9 +5,11 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:quark/controllers/book_collections_controller.dart';
 import 'package:quark/controllers/books_controller.dart';
 import 'package:quark/models/book.dart';
 import 'package:quark/models/book_details.dart';
+import 'package:quark/models/book_collection.dart';
 import 'package:quark/models/book_filters.dart';
 import 'package:quark/models/book_sort.dart';
 import 'package:quark/pages/books_page.dart';
@@ -16,6 +18,7 @@ import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/utils/books_config.dart';
+import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -51,8 +54,13 @@ void main() {
   late List<(String, bool)> marked;
   late List<BookFilters> searched;
   late BookDetails? details;
+  // The reader's collections on the fake Quark: names, and each one's books.
+  late Map<int, String> collectionNames;
+  late Map<int, List<Book>> collectionBooks;
 
   setUp(() {
+    collectionNames = {};
+    collectionBooks = {};
     SharedPreferences.setMockInitialValues({});
     AppSettings.instance.refreshInterval.value = 15;
     listing = [];
@@ -63,10 +71,39 @@ void main() {
     details = null;
   });
 
+  BookCollection collectionAnswer(int id) => BookCollection(
+    id: id,
+    name: collectionNames[id]!,
+    bookCount: collectionBooks[id]!.length,
+  );
+
   Future<GoRouter> visit(
     WidgetTester tester, {
     Stream<FileEvent>? events,
+    String initialLocation = AppRoutes.books,
   }) async {
+    final collections = BookCollectionsController(
+      listCollections: () async => [
+        for (final id in collectionNames.keys) collectionAnswer(id),
+      ],
+      createCollection: (name) async {
+        final id = collectionNames.length + 1;
+        collectionNames[id] = name;
+        collectionBooks[id] = [];
+        return collectionAnswer(id);
+      },
+      listCollectionBooks: (id) async => collectionBooks[id]!,
+      addToCollection: (id, books) async {
+        collectionBooks[id]!.addAll(books);
+        return collectionAnswer(id);
+      },
+      removeFromCollection: (id, books) async {
+        final keys = {for (final b in books) b.key};
+        collectionBooks[id]!.removeWhere((b) => keys.contains(b.key));
+        return collectionAnswer(id);
+      },
+    );
+    addTearDown(collections.dispose);
     final controller = BooksController(
       listBooks: (sort, filters) async {
         asked.add(sort);
@@ -131,11 +168,23 @@ void main() {
     );
     addTearDown(controller.dispose);
     final router = GoRouter(
-      initialLocation: AppRoutes.books,
+      initialLocation: initialLocation,
       routes: [
-        GoRoute(
+        ...tabbedRoutes(
           path: AppRoutes.books,
-          builder: (_, _) => BooksPage(controller: controller, events: events),
+          tabs: BooksTab.values,
+          builder: (tab, onTabSelected) => BooksPage(
+            tab: tab,
+            onTabSelected: onTabSelected,
+            controller: controller,
+            collections: collections,
+            events: events,
+          ),
+        ),
+        GoRoute(
+          path: '${AppRoutes.booksTab(BooksTab.collections)}/:id',
+          builder: (_, state) =>
+              Text('collection ${state.pathParameters['id']}'),
         ),
         GoRoute(
           path: '${AppRoutes.viewFile}/:path(.*)',
@@ -673,5 +722,224 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Read'), findsOneWidget);
+  });
+
+  group('collections (#4895)', () {
+    for (final (name, size) in [
+      ('narrow', tap.narrowViewport),
+      ('wide', tap.wideViewport),
+    ]) {
+      testWidgets('the Collections tab shows a card for each ($name)', (
+        tester,
+      ) async {
+        tap.setViewport(tester, size);
+        collectionNames = {1: 'Book club', 2: 'Holiday'};
+        collectionBooks = {
+          1: [_node('Dune.epub'), _node('Emma.epub')],
+          2: [],
+        };
+        await visit(
+          tester,
+          initialLocation: AppRoutes.booksTab(BooksTab.collections),
+        );
+
+        expect(find.byKey(const ValueKey('book_collection_1')), findsOneWidget);
+        expect(find.text('2 books'), findsOneWidget);
+        expect(find.text('No books'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('books_new_collection')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+        await tap.expectTapTargetGuidelines(tester);
+      });
+    }
+
+    testWidgets('make a collection from the bar, and land in it', (
+      tester,
+    ) async {
+      tap.setViewport(tester, tap.narrowViewport);
+      final router = await visit(tester);
+      await tester.tap(find.text('Collections'));
+      await tester.pumpAndSettle();
+      expect(find.text('No collections yet'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('books_new_collection')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('name_dialog_field')),
+        'Book club',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('name_dialog_submit')));
+      await tester.pumpAndSettle();
+
+      expect(collectionNames, {1: 'Book club'});
+      expect(
+        router.routerDelegate.currentConfiguration.uri.toString(),
+        '/books/collections/1',
+      );
+    });
+
+    testWidgets('add a book from its menu, with a check where it is', (
+      tester,
+    ) async {
+      tap.setViewport(tester, tap.narrowViewport);
+      listing = [_node('Dune.epub', title: 'Dune')];
+      collectionNames = {1: 'Book club', 2: 'Holiday'};
+      collectionBooks = {
+        1: [_node('Dune.epub')],
+        2: [],
+      };
+      await visit(tester);
+
+      await tester.tap(find.byKey(const ValueKey('book_menu_Dune.epub')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('book_add_to_collection_Dune.epub')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Add "Dune" to a collection'), findsOneWidget);
+      Finder check(int id) => find.descendant(
+        of: find.byKey(ValueKey('book_collection_sheet_$id')),
+        matching: find.byIcon(QuarkIcons.check_circle_outline),
+      );
+      expect(check(1), findsOneWidget);
+      expect(check(2), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('book_collection_sheet_2')));
+      await tester.pumpAndSettle();
+      expect(collectionBooks[2]!.map((b) => b.path), ['Dune.epub']);
+      expect(check(2), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('book_collection_sheet_1')));
+      await tester.pumpAndSettle();
+      expect(collectionBooks[1], isEmpty);
+
+      await tester.tap(
+        find.byKey(const ValueKey('book_collection_sheet_done')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(QuarkBookCollectionSheet), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('About this book adds the book to a collection', (
+      tester,
+    ) async {
+      tap.setViewport(tester, tap.narrowViewport);
+      listing = [_node('Dune.epub', title: 'Dune')];
+      collectionNames = {1: 'Book club'};
+      collectionBooks = {1: []};
+      await visit(tester);
+
+      await tester.tap(find.byKey(const ValueKey('book_menu_Dune.epub')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('book_about_Dune.epub')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('book_details_add_to_collection')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('book_details_add_to_collection')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('book_collection_sheet_1')));
+      await tester.pumpAndSettle();
+
+      expect(collectionBooks[1]!.map((b) => b.path), ['Dune.epub']);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a new collection from the sheet holds the book', (
+      tester,
+    ) async {
+      tap.setViewport(tester, tap.narrowViewport);
+      listing = [_node('Dune.epub', title: 'Dune')];
+      await visit(tester);
+
+      await tester.longPress(find.byKey(const ValueKey('book_tile_Dune.epub')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('book_add_to_collection_Dune.epub')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('no collections yet'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('book_collection_sheet_new')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('name_dialog_field')),
+        'To read',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('name_dialog_submit')));
+      await tester.pumpAndSettle();
+
+      expect(collectionNames, {1: 'To read'});
+      expect(collectionBooks[1]!.map((b) => b.path), ['Dune.epub']);
+      expect(find.text('To read'), findsOneWidget);
+    });
+
+    for (final (name, size) in [
+      ('narrow', tap.narrowViewport),
+      ('wide', tap.wideViewport),
+    ]) {
+      testWidgets('add several books at once ($name)', (tester) async {
+        tap.setViewport(tester, size);
+        listing = [
+          _node('Dune.epub', title: 'Dune'),
+          _node('Emma.epub', title: 'Emma'),
+          _node('Beloved.epub', title: 'Beloved'),
+        ];
+        collectionNames = {1: 'Book club'};
+        collectionBooks = {1: []};
+        await visit(tester);
+
+        if (size == tap.wideViewport) {
+          await tester.tap(find.byKey(const ValueKey('books_select')));
+        } else {
+          // A phone's bar has no room for Select; each book's menu has it.
+          expect(find.byKey(const ValueKey('books_select')), findsNothing);
+          await tester.tap(find.byKey(const ValueKey('book_menu_Dune.epub')));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const ValueKey('book_select_Dune.epub')));
+        }
+        await tester.pumpAndSettle();
+        final add = find.byKey(
+          const ValueKey('books_selection_add_to_collection'),
+        );
+        expect(add, findsOneWidget);
+
+        if (size == tap.wideViewport) {
+          await tester.tap(find.byKey(const ValueKey('book_tile_Dune.epub')));
+        }
+        await tester.tap(find.byKey(const ValueKey('book_tile_Emma.epub')));
+        await tester.pumpAndSettle();
+        // Tapping a book while selecting picks it rather than opening it.
+        expect(find.textContaining('viewer'), findsNothing);
+        expect(find.text('2 selected'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tap.expectTapTargetGuidelines(tester);
+
+        await tester.tap(add);
+        await tester.pumpAndSettle();
+        expect(find.text('Add 2 books to a collection'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('book_collection_sheet_1')));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('book_collection_sheet_done')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(collectionBooks[1]!.map((b) => b.path), [
+          'Dune.epub',
+          'Emma.epub',
+        ]);
+        // Done with the sheet is done selecting.
+        expect(add, findsNothing);
+      });
+    }
   });
 }

@@ -1,8 +1,11 @@
 # Books Journeys
 
 Covers the Books page (`/books`): every PDF and EPUB the Quark holds, as a grid of covers or a list, in the order
-the reader picks, each opening in the file viewer Files uses (#1678, #4889), and the book reader at `/read/<path>`,
-where an EPUB is read (#4842).
+the reader picks, each opening in the file viewer Files uses (#1678, #4889), the book reader at `/read/<path>`,
+where an EPUB is read (#4842), and the collections the reader makes to keep books together (#4895).
+
+The page has two tabs with their own URLs: **Library** (`/books/library`), which `/books` opens, and
+**Collections** (`/books/collections`). Each collection has a page of its own at `/books/collections/<id>`.
 
 ---
 
@@ -477,5 +480,125 @@ which the user has started reading, kept in a folder.
 markup from a book's description before storing it (#4884), and the app never shows it as a web page. A book the
 Quark has not indexed yet shows what the listing holds. The menu entry is `book_about_<id>`; the sheet's parts are
 `book_details_read`, `book_details_mark_finished`, `book_details_mark_unread`, `book_details_download`,
-`book_details_show_in_files` and `book_details_more`, and the wide panel `quark_sheet_side_panel`. Tapping an
-author or the series waits for #4893, and **Add to collection…** for #4895.
+`book_details_show_in_files`, `book_details_add_to_collection` and `book_details_more`, and the wide panel
+`quark_sheet_side_panel`. **Add to collection…** opens the sheet JN-BK-022 describes. Tapping an author or the
+series waits for #4893.
+
+---
+
+### JN-BK-021: Make a collection
+
+**Preconditions:** JN-BK-001 passes.
+
+**Steps:**
+
+1. On `/books`, tap the **Collections** tab.
+2. Tap **New collection** in the bar (on a phone, the button with the plus; its tooltip reads "Make a new
+   collection"). With no collections yet, the button in the middle of the page does the same.
+3. Type `Book club` and tap **Create**.
+4. Tap the way back in the bar, then make another called `book club`.
+
+**Expected result:**
+
+- With no collections, the tab says **No collections yet** and that the books stay where they are.
+- After step 3 the collection's own page opens at `/books/collections/<id>`, titled **Book club**, reading
+  **No books** with **Rename** and **Delete collection** above an empty list that says how to add a book.
+- Back on the tab, **Book club** is a card with a drawn cover, its name, and **No books**. Cards are in name order,
+  two to a row on a phone.
+- In step 4 the dialog stays open and says a collection with that name already exists. Names are compared without
+  case.
+
+**Notes:** `POST /api/v0/books/collections`. The bar's chip is `books_new_collection`, the empty state's button
+`book_collections_new_first`, and each card `book_collection_<id>`. A person keeps at most 200 collections, and a
+name holds 1 to 100 characters.
+
+---
+
+### JN-BK-022: Add a book to a collection from its menu
+
+**Preconditions:** JN-BK-021 passes, so **Book club** exists.
+
+**Steps:**
+
+1. On `/books/library`, open a book's menu (its three dots, or a long press on it) and choose **Add to
+   collection…**.
+2. Tap **Book club**, then tap **Done**.
+3. Open the same book's menu and **Add to collection…** again. Tap **Book club** once more, then **Done**.
+4. Open the **Collections** tab.
+
+**Expected result:**
+
+- The sheet is titled with the book's name and lists every collection with how many books it holds, with
+  **New collection** at the bottom.
+- After step 2, **Book club** has a check, and its count goes up by one. The sheet stays open until **Done**.
+- In step 3 the sheet opens with **Book club** already checked; tapping it takes the book out again and clears the
+  check.
+- **New collection** asks for a name and makes a collection that holds the book, already checked.
+- In step 4 the card's count matches.
+- The book itself does not move: it stays in its folder in Files.
+
+**Notes:** `POST` and `DELETE /api/v0/books/collections/{id}/books`. The checks come from
+`GET /api/v0/books/collections/{id}/books` for each collection that is not empty. The menu entry is
+`book_add_to_collection_<id>`; the sheet's rows are `book_collection_sheet_<id>`, then
+`book_collection_sheet_new` and `book_collection_sheet_done`. The Continue reading shelf's menus offer it too.
+
+---
+
+### JN-BK-023: Add several books to a collection at once
+
+**Preconditions:** JN-BK-021 passes, with at least three books in the library.
+
+**Steps:**
+
+1. On `/books/library` on a wide screen, tap **Select** in the bar. On a phone, open a book's menu and choose
+   **Select**.
+2. Tap two books (on a wide screen; a phone's first book is already picked, so tap one more).
+3. Tap **Add to collection** in the bar, tap **Book club**, then **Done**.
+
+**Expected result:**
+
+- While selecting, every cover has a round check, the books' menus are gone, and tapping a book picks it rather
+  than opening it. The bar reads how many are selected, with **Select all**, a close button, and **Add to
+  collection**, which does nothing until a book is picked.
+- The sheet is titled **Add 2 books to a collection**. A collection is checked only when it already holds every
+  picked book.
+- After **Done**, both books are in **Book club** and selecting ends.
+- The close button in the bar ends selecting without adding anything. Switching to the Collections tab ends it too.
+
+**Notes:** One `POST /api/v0/books/collections/{id}/books` carries every picked book. The bar's Select is
+`books_select`, each book's menu entry `book_select_<id>`, each check `book_check_<id>`, and the bar's action
+`books_selection_add_to_collection`.
+
+---
+
+### JN-BK-024: Inside a collection, and deleting it
+
+**Preconditions:** JN-BK-022 passes, so **Book club** holds at least two books.
+
+**Steps:**
+
+1. On the **Collections** tab, tap **Book club**.
+2. Change the order and switch between covers and the list (JN-BK-006, JN-BK-007).
+3. Open a book's menu and choose **Remove from collection**.
+4. Tap **Rename**, type `Reading group`, and tap **Rename**.
+5. Tap **Delete collection**, read the question, and tap **Delete collection**.
+
+**Expected result:**
+
+- The page shows the collection's books in the order and view the library uses; changing either here changes it
+  in the library too. **Recently added** means added to this collection. A phone's bar has room for the order but
+  not the view switch, so a phone shows the view the library chose.
+- Tapping a book opens it in the viewer; closing the viewer comes back to the collection.
+- Step 3 takes the book out of the collection at once and lowers the count. The file stays in Files and in the
+  library.
+- After step 4 the title in the bar reads **Reading group**.
+- Step 5 asks **Delete "Reading group"?** and says plainly that only the collection is deleted, and the books in it
+  stay in the library and in Files. **Cancel** changes nothing. Confirming deletes it and goes back to the
+  Collections tab, where its card is gone.
+- A collection deleted on another device says **This collection is gone**, with a button back to the Collections
+  tab.
+
+**Notes:** `GET /api/v0/books/collections/{id}/books` sends the books oldest added first; the page sorts them.
+`PATCH` and `DELETE /api/v0/books/collections/{id}` rename and delete. The keys are `book_collection_back`,
+`book_collection_rename`, `book_collection_delete`, `book_collection_delete_confirm`,
+`book_collection_delete_cancel`, `book_remove_from_collection_<id>`, and `book_collection_missing_back`.

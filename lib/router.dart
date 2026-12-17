@@ -10,6 +10,7 @@ import 'package:quark/models/connect_link.dart';
 import 'package:quark/models/trash_item.dart';
 import 'package:quark/pages/account_and_data_page.dart';
 import 'package:quark/pages/api_explorer_page.dart';
+import 'package:quark/pages/book_collection_page.dart';
 import 'package:quark/pages/book_reader_page.dart';
 import 'package:quark/pages/books_page.dart';
 import 'package:quark/pages/calendar_page.dart';
@@ -255,8 +256,20 @@ class AppRoutes {
   static const sheets = '/sheets';
   static const slides = '/slides';
 
-  /// The Books page: every PDF and EPUB on the Quark (#1678).
+  /// The Books page: every PDF and EPUB on the Quark (#1678). Its tabs have
+  /// their own URLs, see [booksTab]; this bare path redirects to the first
+  /// one.
   static const books = '/books';
+
+  /// One tab of the Books page, e.g. booksTab(BooksTab.collections) →
+  /// '/books/collections'.
+  static String booksTab(BooksTab tab) => '$books/${tab.slug}';
+
+  /// One of the reader's book collections by its id, e.g. '/books/collections/3'
+  /// (#4895). A drill-down from the Collections tab, reached with
+  /// `context.go`, so it deep-links.
+  static String bookCollection(int id) =>
+      '${booksTab(BooksTab.collections)}/$id';
 
   /// The Feeds page: subscribed RSS/Atom reader (#3716).
   static const feeds = '/feeds';
@@ -669,6 +682,18 @@ enum MusicTab implements RouteTab {
   genres('genres');
 
   const MusicTab(this.slug);
+
+  @override
+  final String slug;
+}
+
+/// The Books page's tabs (#4895): every book, then the reader's own
+/// collections.
+enum BooksTab implements RouteTab {
+  library('library'),
+  collections('collections');
+
+  const BooksTab(this.slug);
 
   @override
   final String slug;
@@ -1133,9 +1158,21 @@ final router = GoRouter(
       path: AppRoutes.slides,
       builder: (context, state) => const SlidesPage(),
     ),
-    GoRoute(
+    ...tabbedRoutes(
       path: AppRoutes.books,
-      builder: (context, state) => const BooksPage(),
+      tabs: BooksTab.values,
+      builder: (tab, onTabSelected) =>
+          BooksPage(tab: tab, onTabSelected: onTabSelected),
+    ),
+    // Three segments, so it is never taken for a tab.
+    GoRoute(
+      path: '${AppRoutes.booksTab(BooksTab.collections)}/:id',
+      redirect: (context, state) =>
+          int.tryParse(state.pathParameters['id'] ?? '') == null
+          ? AppRoutes.booksTab(BooksTab.collections)
+          : null,
+      builder: (context, state) =>
+          BookCollectionPage(id: int.parse(state.pathParameters['id']!)),
     ),
     GoRoute(
       path: AppRoutes.feeds,

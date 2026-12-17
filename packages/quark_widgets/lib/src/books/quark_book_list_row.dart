@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/book_item.dart';
 import '../theme/quark_tokens.dart';
 import 'book_menu_button.dart';
+import 'book_select_check.dart';
 import 'quark_book_cover.dart';
 
 /// One book as a list row: a small cover, the title, the author (and the
@@ -13,13 +14,20 @@ import 'quark_book_cover.dart';
 /// "Finished" rather than a badge and a check too small to read. The cover
 /// image comes from [coverBuilder], asked only when [BookItem.hasCover].
 ///
-/// When [onMarkFinished], [onMarkUnread] or [onAbout] is set, a three-dot
-/// menu ends the row, also opened by a long press, offering **About this
-/// book**, **Mark as finished** and **Mark as unread**.
+/// When any of the menu's callbacks is set, a three-dot menu ends the row,
+/// also opened by a long press, offering **About this book**, **Mark as finished**, **Mark as
+/// unread**, **Add to collection…**, **Remove from collection** and
+/// **Select**, each when its callback is set.
+///
+/// While books are being selected, [selected] is true or false rather than
+/// null: a check starts the row, the menu steps aside, and a tap still calls
+/// [onOpen], for the caller to toggle the book.
 ///
 /// Key prefixes: `book_tile_<id>` on the tappable row, `book_menu_<id>` on its
-/// menu button, and `book_mark_finished_<id>` and `book_mark_unread_<id>` on
-/// the menu's entries.
+/// menu button, `book_check_<id>` on its check while selecting, and
+/// `book_about_<id>`, `book_mark_finished_<id>`, `book_mark_unread_<id>`,
+/// `book_add_to_collection_<id>`, `book_remove_from_collection_<id>` and
+/// `book_select_<id>` on the menu's entries.
 ///
 /// ```dart
 /// QuarkBookListRow(
@@ -37,6 +45,10 @@ class QuarkBookListRow extends StatelessWidget {
     this.onMarkFinished,
     this.onMarkUnread,
     this.onAbout,
+    this.onAddToCollection,
+    this.onRemoveFromCollection,
+    this.onSelect,
+    this.selected,
     super.key,
   });
 
@@ -62,8 +74,21 @@ class QuarkBookListRow extends StatelessWidget {
   /// Called with [book] when its menu's **Mark as unread** is chosen.
   final ValueChanged<BookItem>? onMarkUnread;
 
-  /// Called with the book whose menu's **About this book** was chosen.
+  /// Called with the book whose menu\'s **About this book** was chosen.
   final ValueChanged<BookItem>? onAbout;
+
+  /// Called with [book] when its menu's **Add to collection…** is chosen.
+  final ValueChanged<BookItem>? onAddToCollection;
+
+  /// Called with [book] when its menu's **Remove from collection** is chosen.
+  final ValueChanged<BookItem>? onRemoveFromCollection;
+
+  /// Called with [book] when its menu's **Select** is chosen.
+  final ValueChanged<BookItem>? onSelect;
+
+  /// Whether [book] is selected while books are being selected; null when
+  /// they are not, which draws no check.
+  final bool? selected;
 
   @override
   Widget build(BuildContext context) {
@@ -78,91 +103,111 @@ class QuarkBookListRow extends StatelessWidget {
       if (book.isPdf) 'PDF',
       book.progressLabel,
     ].where((part) => part.isNotEmpty).join(' · ');
-    final hasMenu = bookMenuHasEntries(
-      book,
-      onMarkFinished: onMarkFinished,
-      onMarkUnread: onMarkUnread,
-      onAbout: onAbout,
-    );
+    final selected = this.selected;
+    final hasMenu =
+        selected == null &&
+        bookMenuHasEntries(
+          book,
+          onMarkFinished: onMarkFinished,
+          onMarkUnread: onMarkUnread,
+          onAbout: onAbout,
+          onAddToCollection: onAddToCollection,
+          onRemoveFromCollection: onRemoveFromCollection,
+          onSelect: onSelect,
+        );
     return Material(
       type: MaterialType.transparency,
-      child: InkWell(
-        key: ValueKey('book_tile_${book.id}'),
-        onTap: () => onOpen(book),
-        onLongPress: hasMenu
-            ? () => showBookMenu(
-                context,
-                book,
-                onMarkFinished: onMarkFinished,
-                onMarkUnread: onMarkUnread,
-                onAbout: onAbout,
-              )
-            : null,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: minHeight),
-          child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: tokens.spacingMd,
-              vertical: tokens.spacingSm,
-            ),
-            child: Row(
-              spacing: tokens.spacingMd,
-              children: [
-                SizedBox(
-                  width: coverWidth,
-                  child: QuarkBookCover(
-                    title: book.title,
-                    author: book.author,
-                    progress: book.progress,
-                    finished: book.finished,
-                    isPdf: book.isPdf,
-                    coverBuilder: book.hasCover && coverBuilder != null
-                        ? (context) => coverBuilder(context, book)
-                        : null,
+      child: Semantics(
+        selected: selected,
+        child: InkWell(
+          key: ValueKey('book_tile_${book.id}'),
+          onTap: () => onOpen(book),
+          onLongPress: hasMenu
+              ? () => showBookMenu(
+                  context,
+                  book,
+                  onMarkFinished: onMarkFinished,
+                  onMarkUnread: onMarkUnread,
+                  onAbout: onAbout,
+                  onAddToCollection: onAddToCollection,
+                  onRemoveFromCollection: onRemoveFromCollection,
+                  onSelect: onSelect,
+                )
+              : null,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: minHeight),
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: tokens.spacingMd,
+                vertical: tokens.spacingSm,
+              ),
+              child: Row(
+                spacing: tokens.spacingMd,
+                children: [
+                  if (selected != null)
+                    BookSelectCheck(
+                      key: ValueKey('book_check_${book.id}'),
+                      selected: selected,
+                    ),
+                  SizedBox(
+                    width: coverWidth,
+                    child: QuarkBookCover(
+                      title: book.title,
+                      author: book.author,
+                      progress: book.progress,
+                      finished: book.finished,
+                      isPdf: book.isPdf,
+                      coverBuilder: book.hasCover && coverBuilder != null
+                          ? (context) => coverBuilder(context, book)
+                          : null,
+                    ),
                   ),
-                ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        book.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: tokens.foreground,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      if (byline.isNotEmpty)
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
                         Text(
-                          byline,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: tokens.mutedForeground),
-                        ),
-                      if (status.isNotEmpty)
-                        Text(
-                          status,
-                          maxLines: 1,
+                          book.title,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: tokens.mutedForeground,
-                            fontSize: 13,
+                            color: tokens.foreground,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
-                    ],
+                        if (byline.isNotEmpty)
+                          Text(
+                            byline,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: tokens.mutedForeground),
+                          ),
+                        if (status.isNotEmpty)
+                          Text(
+                            status,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: tokens.mutedForeground,
+                              fontSize: 13,
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-                if (hasMenu)
-                  BookMenuButton(
-                    book: book,
-                    onMarkFinished: onMarkFinished,
-                    onMarkUnread: onMarkUnread,
-                    onAbout: onAbout,
-                  ),
-              ],
+                  if (hasMenu)
+                    BookMenuButton(
+                      book: book,
+                      onMarkFinished: onMarkFinished,
+                      onMarkUnread: onMarkUnread,
+                      onAbout: onAbout,
+                      onAddToCollection: onAddToCollection,
+                      onRemoveFromCollection: onRemoveFromCollection,
+                      onSelect: onSelect,
+                    ),
+                ],
+              ),
             ),
           ),
         ),

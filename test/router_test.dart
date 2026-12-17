@@ -1084,6 +1084,61 @@ void main() {
     });
   });
 
+  // #4895: Books has a Library and a Collections tab, and each collection a
+  // page of its own under the Collections tab's URL.
+  group('Books tabs', () {
+    test('the app mounts the tabs and the collection page', () {
+      final paths = router.configuration.routes.whereType<GoRoute>().map(
+        (route) => route.path,
+      );
+      expect(
+        paths,
+        containsAll([AppRoutes.books, '/books/:tab', '/books/collections/:id']),
+      );
+      expect(AppRoutes.booksTab(BooksTab.collections), '/books/collections');
+      expect(AppRoutes.bookCollection(3), '/books/collections/3');
+    });
+
+    Future<GoRouter> pumpBooks(WidgetTester tester, String location) async {
+      final r = GoRouter(
+        initialLocation: location,
+        routes: [
+          ...tabbedRoutes(
+            path: AppRoutes.books,
+            tabs: BooksTab.values,
+            builder: (tab, _) =>
+                Text('books ${tab.slug}', textDirection: TextDirection.ltr),
+          ),
+          GoRoute(
+            path: '/books/collections/:id',
+            builder: (_, state) => Text(
+              'collection ${state.pathParameters['id']}',
+              textDirection: TextDirection.ltr,
+            ),
+          ),
+        ],
+      );
+      addTearDown(r.dispose);
+      await tester.pumpWidget(MaterialApp.router(routerConfig: r));
+      await tester.pumpAndSettle();
+      return r;
+    }
+
+    testWidgets('/books opens the Library', (tester) async {
+      final r = await pumpBooks(tester, AppRoutes.books);
+      expect(
+        r.routerDelegate.currentConfiguration.uri.toString(),
+        '/books/library',
+      );
+      expect(find.text('books library'), findsOneWidget);
+    });
+
+    testWidgets('a collection link opens the collection', (tester) async {
+      await pumpBooks(tester, AppRoutes.bookCollection(7));
+      expect(find.text('collection 7'), findsOneWidget);
+    });
+  });
+
   // #2350: Settings' tabs each have a URL, and General comes first.
   group('Settings tabs', () {
     test('the app mounts every Settings tab under one route', () {

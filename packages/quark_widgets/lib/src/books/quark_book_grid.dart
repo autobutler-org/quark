@@ -19,14 +19,21 @@ import 'book_grid_tile.dart';
 /// [BookItem.hasCover] is true; every other book gets `QuarkBookCover`'s
 /// placeholder.
 ///
-/// When [onMarkFinished], [onMarkUnread] or [onAbout] is set, each tile has
-/// a three-dot menu, also opened by a long press, offering **About this
-/// book**, **Mark as finished** and **Mark as unread**. [header], when set, scrolls above the first row, as
-/// the Books page's Continue reading shelf does.
+/// When any of the menu's callbacks is set, each tile has a three-dot menu,
+/// also opened by a long press, offering **About this book**, **Mark as finished**, **Mark as
+/// unread**, **Add to collection…**, **Remove from collection** and
+/// **Select**, each when its callback is set. [header], when set, scrolls
+/// above the first row, as the Books page's Continue reading shelf does.
+///
+/// While books are being selected, [selectedIds] is set: every cover wears a
+/// check, ticked for the ids in it, the menus step aside, and a tap still
+/// calls [onOpen], for the caller to toggle the book.
 ///
 /// Key prefixes: `book_tile_<id>` on each book's tile, `book_menu_<id>` on its
-/// menu button, and `book_mark_finished_<id>` and `book_mark_unread_<id>` on
-/// the menu's entries.
+/// menu button, `book_check_<id>` on its check while selecting, and
+/// `book_about_<id>`, `book_mark_finished_<id>`, `book_mark_unread_<id>`,
+/// `book_add_to_collection_<id>`, `book_remove_from_collection_<id>` and
+/// `book_select_<id>` on the menu's entries.
 ///
 /// ```dart
 /// QuarkBookGrid(
@@ -44,6 +51,10 @@ class QuarkBookGrid extends StatelessWidget {
     this.onMarkFinished,
     this.onMarkUnread,
     this.onAbout,
+    this.onAddToCollection,
+    this.onRemoveFromCollection,
+    this.onSelect,
+    this.selectedIds,
     this.header,
     super.key,
   });
@@ -70,8 +81,21 @@ class QuarkBookGrid extends StatelessWidget {
   /// Called with the book whose menu's **Mark as unread** was chosen.
   final ValueChanged<BookItem>? onMarkUnread;
 
-  /// Called with the book whose menu's **About this book** was chosen.
+  /// Called with the book whose menu\'s **About this book** was chosen.
   final ValueChanged<BookItem>? onAbout;
+
+  /// Called with the book whose menu's **Add to collection…** was chosen.
+  final ValueChanged<BookItem>? onAddToCollection;
+
+  /// Called with the book whose menu's **Remove from collection** was chosen.
+  final ValueChanged<BookItem>? onRemoveFromCollection;
+
+  /// Called with the book whose menu's **Select** was chosen.
+  final ValueChanged<BookItem>? onSelect;
+
+  /// The ids of the books selected, while books are being selected; null
+  /// when they are not.
+  final Set<String>? selectedIds;
 
   /// Shown above the first row, scrolling with the grid; null for none.
   final Widget? header;
@@ -91,6 +115,7 @@ class QuarkBookGrid extends StatelessWidget {
         );
         final rows = (books.length + columns - 1) ~/ columns;
         final header = this.header;
+        final selectedIds = this.selectedIds;
         final skip = header == null ? 0 : 1;
         return ListView.builder(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -115,6 +140,12 @@ class QuarkBookGrid extends StatelessWidget {
                               onMarkFinished: onMarkFinished,
                               onMarkUnread: onMarkUnread,
                               onAbout: onAbout,
+                              onAddToCollection: onAddToCollection,
+                              onRemoveFromCollection: onRemoveFromCollection,
+                              onSelect: onSelect,
+                              selected: selectedIds?.contains(
+                                books[row * columns + c].id,
+                              ),
                             )
                           : const SizedBox.shrink(),
                     ),
