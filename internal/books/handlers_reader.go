@@ -26,6 +26,21 @@ import (
 // failed request rather than a parser that runs until the client gives up.
 const readDeadline = 30 * time.Second
 
+// searchDeadline bounds one page of a search. A scan that reaches it
+// answers what it found with a cursor to go on from, so a slow drive
+// costs more pages rather than a failed search.
+const searchDeadline = 10 * time.Second
+
+// Searching a book is the reader's most expensive request, so each caller
+// may start searchRate a second, in bursts of searchBurst: enough to page
+// through a common word as fast as a list scrolls.
+const (
+	searchRate  = 2
+	searchBurst = 20
+)
+
+var errSearchTooOften = errors.New("you're searching too quickly; wait a moment and try again")
+
 // partSecurityHeaders keep a picture served out of a book a picture: the
 // browser takes the content type as given and runs nothing the bytes hold.
 var partSecurityHeaders = map[string]string{
@@ -80,6 +95,49 @@ func (r *router) getChapter(c *gin.Context) *serverutil.Response {
 		return refusalResponse(refusal)
 	}
 	slog.Error("books: reading a chapter failed", "path", c.Query("path"), "index", index, "err", err)
+	return serverutil.InternalServerError(err)
+}
+
+func (r *router) searchBook(c *gin.Context) *serverutil.Response {
+	if _, err := FoldSearchQuery(c.Query("q")); err != nil {
+		return serverutil.BadRequest(err)
+	}
+	key := c.ClientIP()
+	if id := apiutil.OptionalCallerID(c); id != 0 {
+		key = strconv.FormatInt(id, 10)
+	}
+	if !r.deps.SearchRateLimiter.Allow(key) {
+		c.Header("Retry-After", "1")
+		return serverutil.NewResponse().WithStatusCode(http.StatusTooManyRequests).WithError(errSearchTooOften)
+	}
+	opened, resp := r.openBook(c)
+	if resp != nil {
+		return resp
+	}
+	defer r.closeBook(c, opened)
+	if refusal := Unreadable(opened.Book); refusal != nil {
+		return refusalResponse(refusal)
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), searchDeadline)
+	defer cancel()
+	result, err := SearchBook(SearchParams{
+		Ctx: ctx, Source: opened.Source, Size: opened.Size, Book: opened.Book,
+		Query: c.Query("q"), Cursor: c.Query("cursor"),
+	})
+	switch {
+	case err == nil:
+		return serverutil.Ok().WithData(result)
+	case errors.Is(err, ErrSearchCursor):
+		return serverutil.BadRequest(err)
+	case c.Request.Context().Err() != nil:
+		// The caller has gone; nobody reads an answer.
+		return nil
+	case errors.Is(err, context.DeadlineExceeded):
+		c.Header("Retry-After", "5")
+		return serverutil.ServiceUnavailable(errors.New("the search took too long, please retry"))
+	}
+	slog.Error("books: searching a book failed", "path", c.Query("path"), "err", err)
 	return serverutil.InternalServerError(err)
 }
 
