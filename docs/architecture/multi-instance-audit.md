@@ -6,20 +6,18 @@ one database and one file store). It is the multi-instance counterpart of [capac
 
 The question asked of every row: **if a different instance served the next request, what would go wrong?**
 
-**Short version.** Quark assumes it is the only process in two places that destroy data, and those come
-before anything else. Two more are fixed: startup used to reset the database when the recorded schema version was
-dirty or unknown to the binary (D1, D2), and since #3127 it refuses to start instead; and a vault password change
-used to re-key every entry and re-unlock only the instance that served it (S4), which went with the server-side
-vault crypto in #3456.
+**Short version.** Quark assumes it is the only process in one remaining place that destroys data: startup and
+shutdown empty `<data dir>/tmp` (F1), which holds every instance's in-flight transcodes. Three earlier ones are
+fixed: startup used to reset the database when the recorded schema version was dirty or unknown to the binary
+(D1, D2), and since #3127 it refuses to start instead; a vault password change used to re-key every entry and
+re-unlock only the instance that served it (S4), which went with the server-side vault crypto in #3456; and file
+version history now layers a PostgreSQL advisory lock behind its in-process mutexes (S5, #2967).
 
-1. Startup and shutdown empty `<data dir>/tmp` (F1), which holds every instance's in-flight uploads and
-   transcodes.
-2. File version history serializes its index rewrite with in-process mutexes (S5). Two instances saving one file
-   delete each other's snapshot as a stray.
+1. Startup and shutdown empty `<data dir>/tmp` (F1), which holds every instance's in-flight transcodes.
 
-After those, the largest group is state that is simply invisible to the other instance: the event bus and every
-cache hanging off it, upload sessions, download tokens, the settings cache, and job cancel.
-Sessions, job claiming, and most row-level work are already safe because they are single guarded SQL statements.
+After that, the largest remaining group is the event bus and every cache hanging off it; upload sessions, download
+tokens, login lockouts, display sign-in codes and phone connect codes now live in PostgreSQL (#2967), and
+sessions, job claiming, settings and most row-level work are already safe in the database.
 
 ## Method
 
@@ -118,14 +116,14 @@ or lease column, which was the cause of J1 through J3; #2966 added `owner` and `
 
 | ID | Where | What it holds or does | With two instances | Bad | Issue | Direction |
 | --- | --- | --- | --- | --- | --- | --- |
-| S1 | `pkg/util/uploadutil/uploadutil.go:253-263`; `pkg/util/uploadutil/session_store.go:29`, `:90` | `SessionStore.sessions`: id, owner, offset and an open file per resumable upload, staged at `<data dir>/tmp/upload-sessions/upload-*.part` on the device the upload is bound for (#3970) | A chunk on another instance gets 404. The client restarts the file from zero, at most 3 times (`lib/services/upload_manager.dart`), so a multi-chunk upload almost never completes without affinity | failed request | #2967 | Session rows in the database, staged bytes on the share, a per-session lock for the append |
-| S2 | `pkg/util/uploadutil/uploadutil.go:38`, `:42`; `session_store.go:331` | 32 sessions per account and 256 overall, counted over the local map | Both caps, and the staged-disk bound, multiply by N | security | #2967 (unnamed) | Count in the database |
-| S3 | `pkg/util/downloadutil/downloadutil.go:45-50`; `internal/server/middleware/middleware.go:279-301` | `TokenStore.tokens`: 60 s unused, then a 10 minute idle window for range resumes | The browser's GET lands on B and gets a JSON 401 saved as the file; the app never sees an error because the download is a plain link | failed request | #2967 | A signed token (a keyed hash over user, path, serial, expiry) or a table |
+| S1 | `internal/files/upload.go` (`SessionStore`); `sql/queries/upload_sessions.sql` | Resumable upload sessions and group reservations. Fixed in #2967: metadata and committed offsets live in `upload_sessions` and `upload_group_reservations`, chunks update offsets under `FOR UPDATE` row locks, and internal-drive `.part` files stage under `<filesDir>/.quark-uploads/` by relative name (hidden via `storageutil.IsInternalName`) | Any instance accepts chunks and completes a session opened on another, and an instance stop leaves live sessions intact | safe | #2967 | None needed |
+| S2 | `internal/files/upload.go` (`admitDB`); `sql/queries/upload_sessions.sql` | Per-user (32) and overall (256) session caps. Fixed in #2967: admission expires overdue sessions and checks both counts in one PostgreSQL transaction under an advisory lock | Both caps hold across all instances | safe | #2967 | None needed |
+| S3 | `pkg/util/downloadutil/token_store.go`; `sql/queries/download_tokens.sql` | Download tokens. Fixed in #2967: SHA-256 token digests live in `download_tokens` (never raw tokens), preserving the 60 s unused TTL, 10 m idle window once started, `in_flight` guard, and immediate revocation on path/serial mismatch | Any instance honors, resumes and releases a token issued by another | safe | #2967 | None needed |
 | S4 | `pkg/util/vaultutil/vaultutil.go`; `lib/controllers/vault_controller.dart` | Vault unlock state. Fixed in #3456: the Quark holds none. `VaultSession` is gone; the app opens the account's vault key and keeps it in memory, and a password change re-wraps that one key rather than re-keying the items | Every instance serves the same wrapped key and ciphertext rows, and locking or unlocking is the app's own state | safe | #3456 | None needed |
-| S5 | `pkg/util/fileversionutil/fileversionutil.go:94-101`; `pkg/util/fileversionutil/helpers.go:310-343` | 64 striped mutexes around read index, copy snapshot, `commit`. `commit` writes the index, then deletes every file in the store the index does not list | Two instances snapshot one file: both read the old index, and the second `commit` deletes the first's snapshot as a stray | data loss | #2967 | A cross-instance lock per store path, or the index in the database |
+| S5 | `pkg/util/sidecarutil/sidecarutil.go` (`Manager.Lock`); `internal/versions/store.go` | File version history locking. Fixed in #2967: `sidecarutil.Manager.Lock` layers a schema-scoped PostgreSQL session advisory lock on a pinned connection behind its 64 striped mutexes when a database is configured | Concurrent snapshots or restores on different instances serialize per store path and never delete each other's snapshot as a stray | safe | #2967 | None needed |
 | S6 | `pkg/util/fileversionutil/fileversionutil.go:97-100` | `pending`: folders a file was trashed from since startup, swept on a local `trash_changed` | Delete on A, empty trash on B: no sweep, orphaned `.quark-versions` stores stay on disk. Already true across a restart | wasted work | #2965 (unnamed) | Relay, or a periodic sweep under a lock |
-| S7 | `pkg/util/ratelimitutil/ratelimitutil.go:27-32`; `pkg/util/deputil/deputil.go` | Two `Limiter`s: a per-IP token bucket for auth, per-account for chat. The vault unlock limiter is gone with #3456: a wrong vault password fails in the app and sends nothing, so there is no unlock route left to bound | Each limit is N times looser | security | #2967 | Shared counters for auth. The vault half is resolved by #3456 |
-| S8 | `pkg/util/ratelimitutil/ratelimitutil.go:139-146`; `pkg/util/deputil/deputil.go:147` | `LoginGuard`: failure counts, lockouts, and the addresses each account has signed in from. In memory on purpose (#1861) | Thresholds multiply by N, a lockout on A does not hold on B, and a rollout clears them all | security | #2967 | A table keyed on a hash; household boxes keep the in-memory guard |
+| S7 | `pkg/util/ratelimitutil/ratelimitutil.go:27-32`; `internal/server/deps.go` | Two `Limiter`s: a per-IP token bucket for auth, per-account for chat. The vault unlock limiter is gone with #3456: a wrong vault password fails in the app and sends nothing, so there is no unlock route left to bound | Each limit is N times looser | security | #2967 | Shared counters for auth. The vault half is resolved by #3456 |
+| S8 | `pkg/util/ratelimitutil/ratelimitutil.go` (`LoginGuard`); `sql/queries/login_guard.sql` | `LoginGuard`: failure counts, exponential lockouts, and 30-day known sign-in addresses. Fixed in #2967: stored in `login_guard_records` and `login_guard_known` keyed solely on SHA-256 digests of normalized username, IP and pair (never plaintext PII), with in-memory fallback when no database is passed | Thresholds, lockouts and known-address exemptions hold identically across every instance and survive restarts | safe | #2967 | None needed |
 | S9 | `pkg/util/settingsutil/settingsutil.go` (`Load`, `Bind`); `sql/queries/settings.sql` | The Quark's settings. Fixed in #3083: one row per setting in the `settings` table, read by a query on every use with no cache, and each setter writes its own row. `settings.json` is imported on the first start and set aside | Every instance reads the same rows, and a change to one setting cannot revert another | safe | #3083 | None needed |
 | S10 | `pkg/util/settingsutil/settingsutil.go` (`AuthSaltSecret`) | The 32 random bytes keying the deterministic salt for unknown usernames. Fixed in #3083: an instance that finds none offers its own with insert-or-ignore and reads back what the database kept | Two instances on a fresh install end up with the same secret | safe | #3083 | None needed |
 | S11 | `pkg/util/requestlogutil/requestlogutil.go` | The account-request history. Fixed in #3083: an insert into `account_request_history` and a trim to the newest `MaxEntries`, with no process-local lock and no temp file | Two admins deciding on different instances both land | safe | #3083 | None needed |
@@ -133,8 +131,8 @@ or lease column, which was the cause of J1 through J3; #2966 added `owner` and `
 | S13 | `internal/db/migrations/037_per_account_vault.up.sql` | The vault's database. Fixed in #3456: there is no `vaultDB` handle and no vault location; `vault_keys` and `vault_items` are ordinary tables in the main database | Every instance reads the same rows | safe | #3456 | None needed |
 | S14 | `pkg/util/iosemutil/iosemutil.go:74-93`; `pkg/util/downloadutil/downloadutil.go:145` | IO semaphores and zip slots sized from `runtime.NumCPU()`; the copy class is 2 because of the one disk | CPU classes are right per host. The copy class, bound by the shared disk, becomes 2N | safe | none needed | Keep per instance; note it in [capacity](capacity.md) |
 | S15 | `pkg/util/healthutil/healthutil.go:39-52` | `Collector`: a 5 s sample of this host, and the "CPU high since" marker | `/health` reports whichever host answered; the hostname and numbers alternate per poll | wrong data | #2970 (unnamed) | Label with the instance id |
-| S16 | `internal/auth/display_signin.go` (`displaySignIns`) | Screens waiting for a phone to sign them in (#3435): hashes of each screen's code and poll token, the account that approved, 5 minutes each, 64 at most | The screen starts on A and the phone approves on B: B answers the code as expired, and the screen shows a new one that may land on B. The display sessions themselves are ordinary `sessions` rows | failed request | #2967 (unnamed) | A table, or affinity on the screen's address |
-| S17 | `internal/auth/connect_code.go` (`connectCodes`) | Connect codes a signed-in browser shows a phone (#2345): the hash of each code, the session that made it, 2 minutes each, 64 at most | The browser makes the code on A and the phone redeems it on B: B answers it as expired, and the phone signs in with a password. The sessions it makes are ordinary `sessions` rows | failed request | #2967 (unnamed) | A table, or affinity on the client's address |
+| S16 | `internal/auth/display_signin.go` (`displaySignIns`); `sql/queries/auth_pending_codes.sql` | Screens waiting for a phone to sign them in or unlock them (#3435, #4722). Fixed in #2967: SHA-256 hashes of codes and poll tokens live in `auth_pending_codes` (`kind = 'display'`), capped at 64 in PostgreSQL | A screen started on A can be approved on B and claimed on either instance | safe | #2967 | None needed |
+| S17 | `internal/auth/connect_code.go` (`connectCodes`); `sql/queries/auth_pending_codes.sql` | Connect codes a signed-in browser shows a phone (#2345). Fixed in #2967: SHA-256 hashes live in `auth_pending_codes` (`kind = 'connect'`), capped at 64 and atomically redeemed once in PostgreSQL | A code issued on A redeems once on B | safe | #2967 | None needed |
 
 Confirmed safe: sessions. Tokens are random, only their SHA-256 is stored, and every request validates against
 the `sessions` table (`pkg/util/authutil/authutil.go:1001-1012`, `internal/server/middleware/middleware.go:262-272`).
@@ -230,8 +228,9 @@ issue's shape:
   shutdown should release jobs to `pending` (J6). Done for J1 to J4 and J6 to J9. The backfills (J10, J11, D11)
   are still open: skipping one on a lone device that restarts would leave files out of the
   index until its next boot.
-- **#2967**: the vault password change and unlock state (S4, C6) are resolved by #3456. The upload caps
-  multiply (S2).
+- **#2967**: done for S1, S2, S3, S5, S8, S16, and S17 (upload sessions and caps, download tokens, version locks,
+  login lockouts, display sign-in codes, and connect codes); S4 and C6 were already resolved by #3456. Only S7
+  (shared per-IP token-bucket rate limiters) remains per-instance.
 - **#2968**: the tmp wipe (F1) and the transcode staging reaper (F2) delete other instances' live files, which
   is worse than "orphaned staging". Client thumbnails and avatars are durable data in directories that look like
   caches (F7, F8).

@@ -17,6 +17,16 @@ type AccountRequestHistory struct {
 	DecidedAt time.Time
 }
 
+type AuthPendingCode struct {
+	PollHash   string
+	Kind       string
+	CodeHash   string
+	ApprovedBy int64
+	Unlock     bool
+	SessionID  string
+	ExpiresAt  time.Time
+}
+
 type BookAnnotation struct {
 	ID           string
 	UserID       int64
@@ -291,6 +301,20 @@ type DeviceRole struct {
 	UpdatedAt    time.Time
 }
 
+type DownloadToken struct {
+	TokenHash       string
+	UserID          int64
+	Username        string
+	FilePath        string
+	Serial          string
+	PrivateUnlocked bool
+	CreatedAt       time.Time
+	LastSeen        time.Time
+	Started         bool
+	InFlight        int64
+	ExpiresAt       time.Time
+}
+
 type Feed struct {
 	ID                  int64
 	UserID              int64
@@ -407,6 +431,19 @@ type Job struct {
 	Detail      string
 	Owner       string
 	HeartbeatAt sql.NullTime
+}
+
+type LoginGuardKnown struct {
+	PairHash  string
+	LastSeen  time.Time
+	ExpiresAt time.Time
+}
+
+type LoginGuardRecord struct {
+	KeyHash     string
+	Failures    int64
+	LastFailure time.Time
+	LockedUntil time.Time
 }
 
 type MaintenanceRun struct {
@@ -661,6 +698,38 @@ type Session struct {
 type Setting struct {
 	Key   string
 	Value string
+}
+
+type UploadGroupReservation struct {
+	UserID         int64
+	Serial         string
+	RootDir        string
+	GroupID        string
+	ReservedNumber int64
+	MembersJson    string
+	ExpiresAt      time.Time
+}
+
+type UploadSession struct {
+	ID              string
+	UserID          int64
+	Serial          string
+	RootDir         string
+	FileName        string
+	StagedName      string
+	TotalSize       int64
+	CommittedOffset int64
+	Overwrite       bool
+	KeepBoth        bool
+	MinNumber       int64
+	Sha256          string
+	State           string
+	ErrorText       string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	ExpiresAt       time.Time
+	LastProgressAt  time.Time
+	FinishedSeq     int64
 }
 
 type User struct {

@@ -327,7 +327,9 @@ func eventsCrossInstances(c *cluster, a, b string, memberID int64, memberToken s
 // upload whose chunks land on alternating instances completes.
 func TestChunkedUploadSplitAcrossInstances(t *testing.T) {
 	c := newCluster(t, 2, binary(t))
-	knownBroken(t, 2967, chunkedUploadSplit(c, c.instances[0].url(), c.instances[1].url()))
+	if err := chunkedUploadSplit(c, c.instances[0].url(), c.instances[1].url()); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func chunkedUploadSplit(c *cluster, a, b string) error {
@@ -374,10 +376,12 @@ func TestDownloadTokenAcrossInstances(t *testing.T) {
 		t.Fatalf("issue a download token on %s: %v %d %s", a, err, r.status, r.body)
 	}
 	got, err := download(b, "", home+"/token.txt", "&downloadToken="+url.QueryEscape(issued.Token))
-	if err == nil && (got.status != http.StatusOK || !bytes.Equal(got.body, content)) {
-		err = fmt.Errorf("a token issued by %s, used on %s: %d %s", a, b, got.status, got.body)
+	if err != nil {
+		t.Fatal(err)
 	}
-	knownBroken(t, 2967, err)
+	if got.status != http.StatusOK || !bytes.Equal(got.body, content) {
+		t.Fatalf("a token issued by %s, used on %s: %d %s", a, b, got.status, got.body)
+	}
 }
 
 // TestLoginLockoutAcrossInstances (#2967's done-when): failures spread over
@@ -399,10 +403,12 @@ func TestLoginLockoutAcrossInstances(t *testing.T) {
 		time.Sleep(300 * time.Millisecond)
 	}
 	r, _, err := login(b, "carol", key)
-	if err == nil && r.status != http.StatusTooManyRequests {
-		err = fmt.Errorf("the right key after %d failures split over two instances: %d, want 429 as on one", threshold, r.status)
+	if err != nil {
+		t.Fatal(err)
 	}
-	knownBroken(t, 2967, err)
+	if r.status != http.StatusTooManyRequests {
+		t.Fatalf("the right key after %d failures split over two instances: %d, want 429 as on one", threshold, r.status)
+	}
 }
 
 // TestRollingUpgrade (#2970's done-when): replacing each instance in turn,

@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/autobutler-org/quark/internal/db"
@@ -320,12 +322,18 @@ func (e *OffsetMismatchError) GetHeaders() http.Header {
 	return http.Header{"X-Upload-Offset": []string{strconv.FormatInt(e.Offset, 10)}}
 }
 
-// SessionStore holds the in-flight resumable uploads. Sessions live in memory
-// only: a restart drops them, the client sees a 404 on its next chunk and
-// starts the file over. Persisting them would mean reconciling the map with
-// the staged files on disk on every boot, for a case that costs one restarted
-// upload.
+// SessionStore holds the in-flight resumable uploads. When backed by Database,
+// session metadata and group reservations live in PostgreSQL and partial files
+// for the internal drive stage under <filesDir>/.quark-uploads/, so chunks can
+// alternate across instances and survive a single instance restart (#2967).
+// When Database is nil, sessions stay in memory for unit tests.
 type SessionStore struct {
+	// db, when non-nil, stores sessions and group reservations in PostgreSQL.
+	db *db.DatabaseSqlc
+	// registry resolves the staging directory on calls without a Destination
+	// (DeleteSession, Sweep).
+	registry vfs.Registry
+
 	// mu guards sessions. It is never held while a session's own lock is taken
 	// — Sweep and Close collect first and clean up after releasing it — so a
 	// long chunk write cannot block session lookups on unrelated uploads.
@@ -348,21 +356,30 @@ type SessionStore struct {
 
 	// stagingDir is the internal drive's. A USB drive's sessions stage on the
 	// drive itself, beside its files (#3970).
-	stagingDir string
-	ttl        time.Duration
-	now        func() time.Time
+	stagingDir         string
+	stagingDirExplicit bool
+	ttl                time.Duration
+	now                func() time.Time
 
 	// inFlightUploads counts direct multipart uploads running outside a
 	// resumable session, so automatic updates defer while any upload is active (#3113).
 	inFlightUploads atomic.Int64
 }
 
-// NewSessionStoreParams configures a store. Both fields have production
-// defaults so tests can pin a temp dir and a short TTL without the rest of the
-// codebase caring.
+// NewSessionStoreParams configures a store. All fields have production defaults
+// so tests can pin a temp dir and a short TTL without the rest of the codebase
+// caring.
 type NewSessionStoreParams struct {
+	// Database, when set, persists upload sessions and group reservations in
+	// PostgreSQL so multiple instances share them (#2967). Nil keeps sessions
+	// in memory.
+	Database *db.DatabaseSqlc
+	// Registry, when set alongside Database, resolves device staging paths
+	// during DeleteSession and Sweep.
+	Registry vfs.Registry
 	// StagingDir is where partial uploads to the internal drive are staged.
-	// Empty means the data dir's tmp area. An upload to a USB drive stages on
+	// Empty means <filesDir>/.quark-uploads when Database is set, or the data
+	// dir's tmp area in memory-only mode. An upload to a USB drive stages on
 	// that drive whatever this says.
 	StagingDir string
 	// TTL overrides DefaultSessionTTL. Zero means the default.
@@ -376,9 +393,14 @@ type NewSessionStoreParams struct {
 // the ones in tests that never upload anything. Call StartSweeper once, from
 // server startup, to give it a heartbeat.
 func NewSessionStore(params NewSessionStoreParams) *SessionStore {
+	stagingDirExplicit := params.StagingDir != ""
 	stagingDir := params.StagingDir
 	if stagingDir == "" {
-		stagingDir = filepath.Join(storageutil.GetDataDir(), "tmp", stagingDirName)
+		if params.Database != nil && params.Database.Db != nil {
+			stagingDir = filepath.Join(storageutil.ConstructFilesDir(storageutil.GetDataDir()), storageutil.UploadStagingDirName)
+		} else {
+			stagingDir = filepath.Join(storageutil.GetDataDir(), "tmp", stagingDirName)
+		}
 	}
 	ttl := params.TTL
 	if ttl <= 0 {
@@ -388,14 +410,21 @@ func NewSessionStore(params NewSessionStoreParams) *SessionStore {
 	if now == nil {
 		now = time.Now
 	}
+	var database *db.DatabaseSqlc
+	if params.Database != nil && params.Database.Db != nil {
+		database = params.Database
+	}
 	return &SessionStore{
-		sessions:   make(map[string]*session),
-		finished:   make(map[int64][]SessionSummary),
-		groups:     make(map[string]*groupReservation),
-		prepared:   make(map[string]bool),
-		stagingDir: stagingDir,
-		ttl:        ttl,
-		now:        now,
+		db:                 database,
+		registry:           params.Registry,
+		sessions:           make(map[string]*session),
+		finished:           make(map[int64][]SessionSummary),
+		groups:             make(map[string]*groupReservation),
+		prepared:           make(map[string]bool),
+		stagingDir:         stagingDir,
+		stagingDirExplicit: stagingDirExplicit,
+		ttl:                ttl,
+		now:                now,
 	}
 }
 
@@ -1089,7 +1118,43 @@ func (s *SessionStore) CreateSession(params CreateSessionParams) (CreateSessionR
 	}
 
 	const createdOffset = 0
-	now := s.now()
+	now := s.now().UTC()
+	expiresAt := now.Add(s.ttl)
+	if s.db != nil {
+		stagedName := filepath.Base(file.Name())
+		tempPath := file.Name()
+		if err := file.Close(); err != nil {
+			_ = os.Remove(tempPath)
+			return CreateSessionResult{}, fmt.Errorf("failed to stage upload: %w", err)
+		}
+		if err := s.admitDB(orBackground(params.Ctx), params.Destination, db.InsertUploadSessionParams{
+			ID:              id,
+			UserID:          params.UserID,
+			Serial:          params.Serial,
+			RootDir:         rootDir,
+			FileName:        fileName,
+			StagedName:      stagedName,
+			TotalSize:       params.TotalSize,
+			CommittedOffset: createdOffset,
+			Overwrite:       params.Overwrite,
+			KeepBoth:        params.KeepBoth,
+			MinNumber:       int64(named.minNumber),
+			Sha256:          params.SHA256,
+			CreatedAt:       now,
+			UpdatedAt:       now,
+			ExpiresAt:       expiresAt,
+			LastProgressAt:  now,
+		}); err != nil {
+			_ = os.Remove(tempPath)
+			return CreateSessionResult{}, err
+		}
+		return CreateSessionResult{
+			SessionID: id,
+			Offset:    createdOffset,
+			ExpiresAt: expiresAt,
+		}, nil
+	}
+
 	sess := &session{
 		id:        id,
 		rootDir:   rootDir,
@@ -1103,7 +1168,7 @@ func (s *SessionStore) CreateSession(params CreateSessionParams) (CreateSessionR
 		userID:    params.UserID,
 		tempPath:  file.Name(),
 		createdAt: now,
-		expiresAt: now.Add(s.ttl),
+		expiresAt: expiresAt,
 		file:      file,
 		offset:    createdOffset,
 		// The first progress hint comes ProgressInterval after the start,
@@ -1129,6 +1194,9 @@ func (s *SessionStore) CreateSession(params CreateSessionParams) (CreateSessionR
 // exactly at the committed offset is refused with that offset attached, so the
 // client resyncs rather than punching a hole in the file.
 func (s *SessionStore) WriteChunk(params WriteChunkParams) (WriteChunkResult, error) {
+	if s.db != nil {
+		return s.writeChunkDB(params)
+	}
 	sess, err := s.lookup(params.SessionID, params.UserID)
 	if err != nil {
 		return WriteChunkResult{}, err
@@ -1191,6 +1259,9 @@ func (s *SessionStore) WriteChunk(params WriteChunkParams) (WriteChunkResult, er
 // DescribeSession is the resync path: after a dropped connection the client
 // asks what landed instead of guessing.
 func (s *SessionStore) DescribeSession(params DescribeSessionParams) (DescribeSessionResult, error) {
+	if s.db != nil {
+		return s.describeSessionDB(params)
+	}
 	sess, err := s.lookup(params.SessionID, params.UserID)
 	if err != nil {
 		return DescribeSessionResult{}, err
@@ -1213,6 +1284,9 @@ func (s *SessionStore) DescribeSession(params DescribeSessionParams) (DescribeSe
 // DeleteSession drops a session and its staged bytes. Clients fire this when
 // the user cancels, so the disk comes back immediately instead of at the TTL.
 func (s *SessionStore) DeleteSession(params DeleteSessionParams) error {
+	if s.db != nil {
+		return s.deleteSessionDB(params)
+	}
 	s.mu.Lock()
 	sess, ok := s.sessions[params.SessionID]
 	// Someone else's session is left alone and reported as missing, the same
@@ -1239,6 +1313,9 @@ func (s *SessionStore) DeleteSession(params DeleteSessionParams) error {
 // It takes the clock rather than reading it so a test can force expiry outright
 // instead of sleeping through a TTL.
 func (s *SessionStore) Sweep(now time.Time) SweepResult {
+	if s.db != nil {
+		return s.sweepDB(now)
+	}
 	s.mu.Lock()
 	expired := make([]*session, 0, len(s.sessions))
 	for id, sess := range s.sessions {
@@ -1287,6 +1364,12 @@ func (s *SessionStore) StartSweeper(ctx context.Context, interval time.Duration)
 // Close drops every session and its staged bytes. Sessions do not survive a
 // restart, so leaving the files behind would only strand them.
 func (s *SessionStore) Close() error {
+	if s.db != nil {
+		// Shared sessions live in PostgreSQL and stage on the shared mount so
+		// stopping one instance does not abort another instance's in-flight
+		// uploads or uploads resuming after a restart (#2967).
+		return nil
+	}
 	s.mu.Lock()
 	remaining := make([]*session, 0, len(s.sessions))
 	for id, sess := range s.sessions {
@@ -1305,6 +1388,9 @@ func (s *SessionStore) Close() error {
 // the ones that ended in the last FinishedSessionMaxAge. It reads only what a
 // session keeps in atomics, so a chunk write or a slow commit never holds it up.
 func (s *SessionStore) ListSessions(params ListSessionsParams) ListSessionsResult {
+	if s.db != nil {
+		return s.listSessionsDB(params)
+	}
 	now := s.now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1350,9 +1436,18 @@ func (s *SessionStore) ActiveCount() int {
 	if s == nil {
 		return 0
 	}
-	s.mu.Lock()
-	sessions := len(s.sessions)
-	s.mu.Unlock()
+	var sessions int
+	if s.db != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if counts, err := s.db.Queries.CountActiveUploadSessions(ctx, 0); err == nil {
+			sessions = int(counts.Total)
+		}
+	} else {
+		s.mu.Lock()
+		sessions = len(s.sessions)
+		s.mu.Unlock()
+	}
 	return sessions + int(s.inFlightUploads.Load())
 }
 
@@ -1383,13 +1478,37 @@ func (s *SessionStore) StagingDir() string {
 // internal drive, and a namespace that cannot take a file by rename, use the
 // store's own dir. A drive that is gone is ErrNoDestination.
 func (s *SessionStore) stagingDirFor(ctx context.Context, dest Destination, serial string) (string, error) {
+	return s.stagingDirForRegistry(ctx, dest.Registry, serial, true)
+}
+
+func (s *SessionStore) stagingDirForRegistry(ctx context.Context, registry vfs.Registry, serial string, create bool) (string, error) {
 	dir := s.stagingDir
 	var err error
-	fsys, fsErr := vfs.FilesFS(dest.Registry, serial)
-	if mover, ok := fsys.(vfs.FileMover); fsErr == nil && ok && serial != "" {
-		dir, err = mover.StagingDir(ctx, stagingDirName)
-	} else {
-		err = os.MkdirAll(dir, 0o755)
+	var fsys vfs.VFS
+	var fsErr error
+	if registry != nil {
+		fsys, fsErr = vfs.FilesFS(registry, serial)
+	}
+	switch {
+	case fsErr == nil && serial != "" && fsys != nil:
+		if mover, ok := fsys.(vfs.FileMover); ok {
+			dir, err = mover.StagingDir(ctx, stagingDirName)
+		} else if create {
+			err = os.MkdirAll(dir, 0o755)
+		}
+	case s.db != nil && !s.stagingDirExplicit && fsErr == nil && fsys != nil:
+		if hp, ok := fsys.(vfs.HostPather); ok {
+			if filesDir, hpErr := hp.HostPath(ctx, ""); hpErr == nil && filesDir != "" {
+				dir = filepath.Join(filesDir, storageutil.UploadStagingDirName)
+			}
+		}
+		if create {
+			err = os.MkdirAll(dir, 0o755)
+		}
+	default:
+		if create {
+			err = os.MkdirAll(dir, 0o755)
+		}
 	}
 	if errors.Is(err, vfs.ErrNotFound) {
 		return "", fmt.Errorf("%w: device %q: %w", ErrNoDestination, serial, err)
@@ -1397,7 +1516,9 @@ func (s *SessionStore) stagingDirFor(ctx context.Context, dest Destination, seri
 	if err != nil {
 		return "", fmt.Errorf("failed to create upload staging directory: %w", err)
 	}
-	s.clearStranded(dir)
+	if create && s.db == nil {
+		s.clearStranded(dir)
+	}
 	return dir, nil
 }
 
@@ -1642,7 +1763,7 @@ func (s *SessionStore) nameSession(ctx context.Context, params CreateSessionPara
 	key := fmt.Sprintf("%d\x00%s\x00%s", params.UserID, dir, params.Group)
 	minNumber := -1
 	if len(group) > 0 {
-		minNumber = s.reservedNumber(key)
+		minNumber = s.reservedNumber(ctx, params.UserID, params.Serial, rootDir, params.Group, key)
 	}
 
 	if params.SHA256 != "" {
@@ -1661,7 +1782,7 @@ func (s *SessionStore) nameSession(ctx context.Context, params CreateSessionPara
 				continue
 			}
 			if len(group) > 0 {
-				s.reserve(key, dir, group, taken, n)
+				s.reserve(ctx, params.UserID, params.Serial, rootDir, params.Group, key, dir, group, taken, n)
 			}
 			return sessionName{existing: other.Path}, nil
 		}
@@ -1672,11 +1793,24 @@ func (s *SessionStore) nameSession(ctx context.Context, params CreateSessionPara
 	if len(group) == 0 {
 		return sessionName{}, nil
 	}
-	return sessionName{minNumber: s.reserve(key, dir, group, taken, -1)}, nil
+	return sessionName{minNumber: s.reserve(ctx, params.UserID, params.Serial, rootDir, params.Group, key, dir, group, taken, -1)}, nil
 }
 
 // reservedNumber is the number the group under key holds, or -1.
-func (s *SessionStore) reservedNumber(key string) int {
+func (s *SessionStore) reservedNumber(ctx context.Context, userID int64, serial, rootDir, groupID, key string) int {
+	if s.db != nil {
+		res, err := s.db.Queries.GetUploadGroupReservation(ctx, db.GetUploadGroupReservationParams{
+			UserID:  userID,
+			Serial:  serial,
+			RootDir: rootDir,
+			GroupID: groupID,
+			Now:     s.now().UTC(),
+		})
+		if err == nil {
+			return int(res.ReservedNumber)
+		}
+		return -1
+	}
 	s.groupsMu.Lock()
 	defer s.groupsMu.Unlock()
 	if res, ok := s.groups[key]; ok && !s.now().After(res.expiresAt) {
@@ -1689,7 +1823,10 @@ func (s *SessionStore) reservedNumber(key string) int {
 // holds none: number when it is not negative, else the lowest free for every
 // member in taken and in what other groups in the directory reserved. Every
 // call keeps the reservation for another session TTL.
-func (s *SessionStore) reserve(key, dir string, group nameGroup, taken map[string]vfs.FileInfo, number int) int {
+func (s *SessionStore) reserve(ctx context.Context, userID int64, serial, rootDir, groupID, key, dir string, group nameGroup, taken map[string]vfs.FileInfo, number int) int {
+	if s.db != nil {
+		return s.reserveDB(ctx, userID, serial, rootDir, groupID, dir, group, taken, number)
+	}
 	s.groupsMu.Lock()
 	defer s.groupsMu.Unlock()
 	now := s.now()
@@ -1749,19 +1886,32 @@ func commitCannotSucceed(err error) bool {
 // append writes one chunk at the committed offset. Called with the session's
 // lock held.
 func (sess *session) append(chunk ContentRange, body io.Reader) error {
-	if _, err := sess.file.Seek(sess.offset, io.SeekStart); err != nil {
-		return fmt.Errorf("failed to seek staged upload: %w", err)
+	got, err := appendChunkToFile(sess.file, sess.offset, chunk, body, sess.id)
+	if err != nil {
+		return err
+	}
+	sess.offset += got
+	return nil
+}
+
+// appendChunkToFile appends chunk from body at offset in f, cutting f back to
+// offset if the body is shorter or longer than declared.
+func appendChunkToFile(f *os.File, offset int64, chunk ContentRange, body io.Reader, sessionID string) (int64, error) {
+	if _, err := f.Seek(offset, io.SeekStart); err != nil {
+		return 0, fmt.Errorf("failed to seek staged upload: %w", err)
 	}
 
 	want := chunk.Length()
-	got, err := io.CopyN(sess.file, body, want)
+	got, err := io.CopyN(f, body, want)
 	if err != nil || got != want {
 		// Either the client lied about the length or the connection died
 		// mid-chunk. Both mean the staged file now ends somewhere the client
 		// does not expect, so it is cut back to the last committed byte and the
 		// chunk is refused; the client resends from an offset that is still true.
-		sess.rollback()
-		return fmt.Errorf("%w: chunk body carried %d of the declared %d bytes", ErrInvalidRange, got, want)
+		if truncErr := f.Truncate(offset); truncErr != nil {
+			log.Printf("[upload] failed to roll back session %s to offset %d: %v", sessionID, offset, truncErr)
+		}
+		return 0, fmt.Errorf("%w: chunk body carried %d of the declared %d bytes", ErrInvalidRange, got, want)
 	}
 
 	// A body longer than its declared range means the two sides disagree about
@@ -1769,35 +1919,31 @@ func (sess *session) append(chunk ContentRange, body io.Reader) error {
 	// disagreement in the file.
 	var probe [1]byte
 	if extra, _ := body.Read(probe[:]); extra > 0 {
-		sess.rollback()
-		return fmt.Errorf("%w: chunk body is longer than the declared %d bytes", ErrInvalidRange, want)
+		if truncErr := f.Truncate(offset); truncErr != nil {
+			log.Printf("[upload] failed to roll back session %s to offset %d: %v", sessionID, offset, truncErr)
+		}
+		return 0, fmt.Errorf("%w: chunk body is longer than the declared %d bytes", ErrInvalidRange, want)
 	}
 
-	sess.offset += got
-	return nil
+	return got, nil
 }
 
 // stagedSHA256 hashes the staged file from its first byte, streaming it so a
 // multi-gigabyte upload costs one copy buffer. Called with the session's lock
 // held, once every byte is staged.
 func (sess *session) stagedSHA256() (string, error) {
-	if _, err := sess.file.Seek(0, io.SeekStart); err != nil {
+	return hashStagedFile(sess.file)
+}
+
+func hashStagedFile(f *os.File) (string, error) {
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return "", fmt.Errorf("failed to rewind staged upload: %w", err)
 	}
 	digest := sha256.New()
-	if _, err := io.Copy(digest, sess.file); err != nil {
+	if _, err := io.Copy(digest, f); err != nil {
 		return "", fmt.Errorf("failed to hash staged upload: %w", err)
 	}
 	return hex.EncodeToString(digest.Sum(nil)), nil
-}
-
-// rollback cuts the staged file back to the committed offset after a failed
-// chunk. Best effort: if the truncate itself fails there is nothing better to
-// try, and the mismatch surfaces on the next chunk as a 409 the client can act on.
-func (sess *session) rollback() {
-	if err := sess.file.Truncate(sess.offset); err != nil {
-		log.Printf("[upload] failed to roll back session %s to offset %d: %v", sess.id, sess.offset, err)
-	}
 }
 
 // liveState is what a session in the store is doing right now.
@@ -1976,4 +2122,612 @@ func (s Sidecars) store(part *multipart.Part, relPath string, info vfs.FileInfo)
 		SkipHash:      storageutil.DetermineFileTypeFromPath(relPath) != storageutil.FileTypeImage,
 	})
 	return err
+}
+
+// --- PostgreSQL-backed SessionStore methods (#2967, S1, S2) ---
+
+func (s *SessionStore) safeStagedPath(ctx context.Context, registry vfs.Registry, serial, stagedName string, create bool) (string, error) {
+	if stagedName == "" || stagedName == "." || stagedName == ".." || filepath.Base(stagedName) != stagedName || strings.ContainsAny(stagedName, `/\`) {
+		return "", fmt.Errorf("invalid staged upload filename %q", stagedName)
+	}
+	if registry == nil {
+		registry = s.registry
+	}
+	dir, err := s.stagingDirForRegistry(ctx, registry, serial, create)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, stagedName), nil
+}
+
+func (s *SessionStore) removeStagedFile(ctx context.Context, dest Destination, serial, stagedName string) {
+	if stagedName == "" {
+		return
+	}
+	stagedPath, err := s.safeStagedPath(ctx, dest.Registry, serial, stagedName, false)
+	if err != nil {
+		return
+	}
+	if err := os.Remove(stagedPath); err != nil && !os.IsNotExist(err) {
+		log.Printf("[upload] failed to remove staged upload %s: %v", stagedPath, err)
+	}
+}
+
+func (s *SessionStore) admitDB(ctx context.Context, dest Destination, row db.InsertUploadSessionParams) error {
+	var expired []db.ExpireUploadSessionsRow
+	var full bool
+	err := db.InTx(ctx, s.db.Db, func(q db.Querier) error {
+		if err := q.LockUploadSessionsAdmit(ctx); err != nil {
+			return err
+		}
+		var err error
+		expired, err = q.ExpireUploadSessions(ctx, row.CreatedAt)
+		if err != nil {
+			return err
+		}
+		counts, err := q.CountActiveUploadSessions(ctx, row.UserID)
+		if err != nil {
+			return err
+		}
+		if counts.Owned >= MaxSessionsPerUser || counts.Total >= MaxSessions {
+			full = true
+			return nil
+		}
+		return q.InsertUploadSession(ctx, row)
+	})
+	for _, exp := range expired {
+		s.removeStagedFile(ctx, dest, exp.Serial, exp.StagedName)
+	}
+	if err != nil {
+		return fmt.Errorf("failed to admit upload session: %w", err)
+	}
+	if full {
+		return ErrTooManySessions
+	}
+	return nil
+}
+
+func (s *SessionStore) writeChunkDB(params WriteChunkParams) (WriteChunkResult, error) {
+	ctx := orBackground(params.Ctx)
+	var (
+		result        WriteChunkResult
+		shouldCommit  bool
+		commitRow     db.GetActiveUploadSessionForUpdateRow
+		expiredStaged *db.GetActiveUploadSessionForUpdateRow
+		goneStaged    *db.GetActiveUploadSessionForUpdateRow
+		goneErr       error
+	)
+
+	err := db.InTx(ctx, s.db.Db, func(q db.Querier) error {
+		row, err := q.GetActiveUploadSessionForUpdate(ctx, db.GetActiveUploadSessionForUpdateParams{
+			ID:     params.SessionID,
+			UserID: params.UserID,
+		})
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("%w: %q", ErrSessionNotFound, params.SessionID)
+		}
+		if err != nil {
+			return err
+		}
+
+		now := s.now().UTC()
+		if now.After(row.ExpiresAt) {
+			if err := s.finishSessionTx(ctx, q, row.ID, row.UserID, SessionExpired, "", now); err != nil {
+				return err
+			}
+			r := row
+			expiredStaged = &r
+			return nil
+		}
+		if params.Range.Total != row.TotalSize {
+			return fmt.Errorf(
+				"%w: range declares a %d byte file but the session was opened for %d",
+				ErrInvalidRange, params.Range.Total, row.TotalSize)
+		}
+		if row.Serial != "" && params.Destination.gone(ctx, row.Serial) {
+			goneErr = fmt.Errorf("%w: device %q: %w", ErrNoDestination, row.Serial, vfs.ErrNotFound)
+			if err := s.finishSessionTx(ctx, q, row.ID, row.UserID, SessionFailed, goneErr.Error(), now); err != nil {
+				return err
+			}
+			r := row
+			goneStaged = &r
+			return nil
+		}
+		if row.State == string(SessionCommitting) {
+			return &OffsetMismatchError{Start: params.Range.Start, Offset: row.CommittedOffset}
+		}
+
+		newOffset := row.CommittedOffset
+		switch {
+		case params.Range.End < row.CommittedOffset:
+			// Already committed; skip writing and report current offset or retry commit.
+		case params.Range.Start != row.CommittedOffset:
+			return &OffsetMismatchError{Start: params.Range.Start, Offset: row.CommittedOffset}
+		default:
+			stagedPath, err := s.safeStagedPath(ctx, params.Destination.Registry, row.Serial, row.StagedName, false)
+			if err != nil {
+				return err
+			}
+			f, err := os.OpenFile(stagedPath, os.O_RDWR, 0o600)
+			if err != nil {
+				return fmt.Errorf("failed to open staged upload: %w", err)
+			}
+			got, appendErr := appendChunkToFile(f, row.CommittedOffset, params.Range, params.Body, row.ID)
+			closeErr := f.Close()
+			if appendErr != nil {
+				return appendErr
+			}
+			if closeErr != nil {
+				return fmt.Errorf("failed to close staged upload: %w", closeErr)
+			}
+			newOffset += got
+		}
+
+		now = s.now().UTC()
+		if newOffset < row.TotalSize {
+			lastProgress := row.LastProgressAt
+			due := now.Sub(lastProgress) >= ProgressInterval
+			if due {
+				lastProgress = now
+			}
+			if newOffset != row.CommittedOffset || due {
+				if err := q.UpdateUploadSessionOffset(ctx, db.UpdateUploadSessionOffsetParams{
+					CommittedOffset: newOffset,
+					UpdatedAt:       now,
+					LastProgressAt:  lastProgress,
+					ID:              row.ID,
+				}); err != nil {
+					return err
+				}
+			}
+			result = WriteChunkResult{SessionID: row.ID, Offset: newOffset, ProgressDue: due}
+			return nil
+		}
+
+		if newOffset != row.CommittedOffset {
+			if err := q.UpdateUploadSessionOffset(ctx, db.UpdateUploadSessionOffsetParams{
+				CommittedOffset: newOffset,
+				UpdatedAt:       now,
+				LastProgressAt:  row.LastProgressAt,
+				ID:              row.ID,
+			}); err != nil {
+				return err
+			}
+		}
+		if err := q.SetUploadSessionState(ctx, db.SetUploadSessionStateParams{
+			State:     string(SessionCommitting),
+			UpdatedAt: now,
+			ID:        row.ID,
+		}); err != nil {
+			return err
+		}
+		row.CommittedOffset = newOffset
+		commitRow = row
+		shouldCommit = true
+		return nil
+	})
+	if err != nil {
+		return WriteChunkResult{}, err
+	}
+	if expiredStaged != nil {
+		s.removeStagedFile(ctx, params.Destination, expiredStaged.Serial, expiredStaged.StagedName)
+		return WriteChunkResult{}, fmt.Errorf("%w: %q has expired", ErrSessionNotFound, params.SessionID)
+	}
+	if goneStaged != nil {
+		s.removeStagedFile(ctx, params.Destination, goneStaged.Serial, goneStaged.StagedName)
+		return WriteChunkResult{}, goneErr
+	}
+	if !shouldCommit {
+		return result, nil
+	}
+	return s.commitDB(ctx, commitRow, params)
+}
+
+func (s *SessionStore) commitDB(ctx context.Context, row db.GetActiveUploadSessionForUpdateRow, params WriteChunkParams) (WriteChunkResult, error) {
+	stagedPath, err := s.safeStagedPath(ctx, params.Destination.Registry, row.Serial, row.StagedName, false)
+	if err != nil {
+		s.revertToUploadingDB(ctx, row.ID)
+		return WriteChunkResult{}, err
+	}
+	f, err := os.OpenFile(stagedPath, os.O_RDWR, 0o600)
+	if err != nil {
+		s.revertToUploadingDB(ctx, row.ID)
+		return WriteChunkResult{}, fmt.Errorf("failed to open staged upload for commit: %w", err)
+	}
+	defer func() {
+		if f != nil {
+			_ = f.Close()
+		}
+	}()
+
+	if err := f.Sync(); err != nil {
+		s.revertToUploadingDB(ctx, row.ID)
+		return WriteChunkResult{}, fmt.Errorf("failed to flush staged upload: %w", err)
+	}
+	if row.Sha256 != "" {
+		sum, err := hashStagedFile(f)
+		if err != nil {
+			s.revertToUploadingDB(ctx, row.ID)
+			return WriteChunkResult{}, err
+		}
+		if sum != row.Sha256 {
+			_ = f.Close()
+			f = nil
+			s.finishSessionDB(ctx, row.ID, row.UserID, SessionFailed, ErrChecksumMismatch.Error())
+			_ = os.Remove(stagedPath)
+			return WriteChunkResult{}, ErrChecksumMismatch
+		}
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		s.revertToUploadingDB(ctx, row.ID)
+		return WriteChunkResult{}, fmt.Errorf("failed to rewind staged upload: %w", err)
+	}
+
+	beforeOverwrite := params.BeforeOverwrite
+	if row.Serial != "" {
+		beforeOverwrite = nil
+	}
+	var stagedSum string
+	written, err := params.Destination.WriteFile(WriteFileParams{
+		Ctx:        ctx,
+		Reader:     f,
+		SourcePath: stagedPath,
+		RootDir:    row.RootDir,
+		FileName:   row.FileName,
+		Serial:     row.Serial,
+		Overwrite:  row.Overwrite,
+		KeepBoth:   row.KeepBoth,
+		MinNumber:  int(row.MinNumber),
+		Size:       row.TotalSize,
+		SHA256: func() (string, error) {
+			if stagedSum == "" && row.Sha256 != "" {
+				stagedSum = row.Sha256
+			}
+			if stagedSum != "" {
+				return stagedSum, nil
+			}
+			sum, hashErr := hashStagedFile(f)
+			if hashErr != nil {
+				return "", hashErr
+			}
+			if _, seekErr := f.Seek(0, io.SeekStart); seekErr != nil {
+				return "", fmt.Errorf("failed to rewind staged upload: %w", seekErr)
+			}
+			stagedSum = sum
+			return sum, nil
+		},
+		BeforeOverwrite: beforeOverwrite,
+	})
+	if err != nil {
+		if commitCannotSucceed(err) {
+			_ = f.Close()
+			f = nil
+			s.finishSessionDB(ctx, row.ID, row.UserID, SessionFailed, err.Error())
+			_ = os.Remove(stagedPath)
+		} else {
+			s.revertToUploadingDB(ctx, row.ID)
+		}
+		return WriteChunkResult{}, err
+	}
+
+	contentSHA256 := row.Sha256
+	if contentSHA256 == "" {
+		contentSHA256 = stagedSum
+	}
+	if contentSHA256 == "" && isMediaPath(written.Path) {
+		if sum, hashErr := hashStagedFile(f); hashErr == nil {
+			contentSHA256 = sum
+		}
+	}
+	_ = f.Close()
+	f = nil
+	s.finishSessionDB(ctx, row.ID, row.UserID, SessionCompleted, "")
+	_ = os.Remove(stagedPath)
+
+	return WriteChunkResult{
+		SessionID:     row.ID,
+		Offset:        row.CommittedOffset,
+		Complete:      true,
+		Path:          written.Path,
+		Serial:        row.Serial,
+		Created:       written.Created,
+		Existing:      written.Existing,
+		SHA256:        row.Sha256,
+		ContentSHA256: contentSHA256,
+	}, nil
+}
+
+func (s *SessionStore) revertToUploadingDB(ctx context.Context, id string) {
+	if err := s.db.Queries.SetUploadSessionState(context.WithoutCancel(ctx), db.SetUploadSessionStateParams{
+		State:     string(SessionUploading),
+		UpdatedAt: s.now().UTC(),
+		ID:        id,
+	}); err != nil {
+		slog.Warn("upload: failed to reset committing session back to uploading", "session", id, "err", err)
+	}
+}
+
+func (s *SessionStore) finishSessionTx(ctx context.Context, q db.Querier, id string, userID int64, state SessionState, errText string, now time.Time) error {
+	if err := q.FinishUploadSession(ctx, db.FinishUploadSessionParams{
+		State:     string(state),
+		ErrorText: errText,
+		UpdatedAt: now,
+		ID:        id,
+	}); err != nil {
+		return err
+	}
+	return q.PruneFinishedUploadSessionsForUser(ctx, db.PruneFinishedUploadSessionsForUserParams{
+		UserID: userID,
+		Cutoff: now.Add(-FinishedSessionMaxAge),
+		Limit:  MaxFinishedSessionsPerUser,
+	})
+}
+
+func (s *SessionStore) finishSessionDB(ctx context.Context, id string, userID int64, state SessionState, errText string) {
+	now := s.now().UTC()
+	if err := db.InTx(context.WithoutCancel(ctx), s.db.Db, func(q db.Querier) error {
+		return s.finishSessionTx(context.WithoutCancel(ctx), q, id, userID, state, errText, now)
+	}); err != nil {
+		slog.Warn("upload: failed to record finished session state", "session", id, "state", state, "err", err)
+	}
+}
+
+func (s *SessionStore) describeSessionDB(params DescribeSessionParams) (DescribeSessionResult, error) {
+	ctx := context.Background()
+	var (
+		res           DescribeSessionResult
+		expiredStaged *db.GetActiveUploadSessionForUpdateRow
+	)
+	err := db.InTx(ctx, s.db.Db, func(q db.Querier) error {
+		row, err := q.GetActiveUploadSessionForUpdate(ctx, db.GetActiveUploadSessionForUpdateParams{
+			ID:     params.SessionID,
+			UserID: params.UserID,
+		})
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("%w: %q", ErrSessionNotFound, params.SessionID)
+		}
+		if err != nil {
+			return err
+		}
+		now := s.now().UTC()
+		if now.After(row.ExpiresAt) {
+			if err := s.finishSessionTx(ctx, q, row.ID, row.UserID, SessionExpired, "", now); err != nil {
+				return err
+			}
+			r := row
+			expiredStaged = &r
+			return nil
+		}
+		res = DescribeSessionResult{
+			SessionID: row.ID,
+			Offset:    row.CommittedOffset,
+			TotalSize: row.TotalSize,
+			FileName:  row.FileName,
+			RootDir:   row.RootDir,
+			ExpiresAt: row.ExpiresAt,
+		}
+		return nil
+	})
+	if err != nil {
+		return DescribeSessionResult{}, err
+	}
+	if expiredStaged != nil {
+		s.removeStagedFile(ctx, Destination{}, expiredStaged.Serial, expiredStaged.StagedName)
+		return DescribeSessionResult{}, fmt.Errorf("%w: %q has expired", ErrSessionNotFound, params.SessionID)
+	}
+	return res, nil
+}
+
+func (s *SessionStore) deleteSessionDB(params DeleteSessionParams) error {
+	ctx := context.Background()
+	var canceled db.GetActiveUploadSessionForUpdateRow
+	err := db.InTx(ctx, s.db.Db, func(q db.Querier) error {
+		row, err := q.GetActiveUploadSessionForUpdate(ctx, db.GetActiveUploadSessionForUpdateParams{
+			ID:     params.SessionID,
+			UserID: params.UserID,
+		})
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("%w: %q", ErrSessionNotFound, params.SessionID)
+		}
+		if err != nil {
+			return err
+		}
+		canceled = row
+		return s.finishSessionTx(ctx, q, row.ID, row.UserID, SessionCanceled, "", s.now().UTC())
+	})
+	if err != nil {
+		return err
+	}
+	s.removeStagedFile(ctx, Destination{}, canceled.Serial, canceled.StagedName)
+	return nil
+}
+
+func (s *SessionStore) sweepDB(now time.Time) SweepResult {
+	ctx := context.Background()
+	now = now.UTC()
+	expired, err := s.db.Queries.ExpireUploadSessions(ctx, now)
+	if err != nil {
+		slog.Warn("upload: failed to sweep expired sessions", "err", err)
+		return SweepResult{}
+	}
+	for _, exp := range expired {
+		s.removeStagedFile(ctx, Destination{}, exp.Serial, exp.StagedName)
+	}
+	if err := s.db.Queries.PruneExpiredFinishedUploadSessions(ctx, now.Add(-FinishedSessionMaxAge)); err != nil {
+		slog.Warn("upload: failed to prune finished sessions", "err", err)
+	}
+	if err := s.db.Queries.DeleteExpiredUploadGroupReservations(ctx, now); err != nil {
+		slog.Warn("upload: failed to prune expired group reservations", "err", err)
+	}
+	s.reapOrphanedPartFiles(ctx, now)
+	return SweepResult{Expired: len(expired)}
+}
+
+// reapOrphanedPartFiles removes staged .part files in the internal staging
+// directory that are older than the session TTL and not referenced by any
+// active session in PostgreSQL. Live uploads owned by other instances are
+// untouched.
+func (s *SessionStore) reapOrphanedPartFiles(ctx context.Context, now time.Time) {
+	dir, err := s.stagingDirForRegistry(ctx, s.registry, "", false)
+	if err != nil {
+		return
+	}
+	matches, _ := filepath.Glob(filepath.Join(dir, stagingPattern))
+	if len(matches) == 0 {
+		return
+	}
+	activeNames, err := s.db.Queries.ListActiveStagedNamesForSerial(ctx, "")
+	if err != nil {
+		slog.Warn("upload: failed to list active staged names during orphan reap", "err", err)
+		return
+	}
+	active := make(map[string]struct{}, len(activeNames))
+	for _, name := range activeNames {
+		active[name] = struct{}{}
+	}
+	cutoff := now.Add(-s.ttl)
+	for _, fullPath := range matches {
+		base := filepath.Base(fullPath)
+		if _, ok := active[base]; ok {
+			continue
+		}
+		info, statErr := os.Stat(fullPath)
+		if statErr != nil || !info.ModTime().Before(cutoff) {
+			continue
+		}
+		if rmErr := os.Remove(fullPath); rmErr != nil && !os.IsNotExist(rmErr) {
+			log.Printf("[upload] failed to remove orphaned upload %s: %v", fullPath, rmErr)
+		}
+	}
+}
+
+func (s *SessionStore) listSessionsDB(params ListSessionsParams) ListSessionsResult {
+	ctx := context.Background()
+	now := s.now().UTC()
+	var result ListSessionsResult
+
+	active, err := s.db.Queries.ListActiveUploadSessionsForUser(ctx, params.UserID)
+	if err != nil {
+		slog.Warn("upload: failed to list active sessions", "user", params.UserID, "err", err)
+	} else {
+		result.Active = make([]SessionSummary, 0, len(active))
+		for _, row := range active {
+			result.Active = append(result.Active, SessionSummary{
+				SessionID: row.ID,
+				FileName:  row.FileName,
+				RootDir:   row.RootDir,
+				Serial:    row.Serial,
+				TotalSize: row.TotalSize,
+				Offset:    row.CommittedOffset,
+				State:     SessionState(row.State),
+				CreatedAt: row.CreatedAt,
+				UpdatedAt: row.UpdatedAt,
+				Error:     row.ErrorText,
+			})
+		}
+	}
+
+	finished, err := s.db.Queries.ListFinishedUploadSessionsForUser(ctx, db.ListFinishedUploadSessionsForUserParams{
+		UserID: params.UserID,
+		Cutoff: now.Add(-FinishedSessionMaxAge),
+		Limit:  MaxFinishedSessionsPerUser,
+	})
+	if err != nil {
+		slog.Warn("upload: failed to list finished sessions", "user", params.UserID, "err", err)
+	} else {
+		result.Finished = make([]SessionSummary, 0, len(finished))
+		for _, row := range finished {
+			result.Finished = append(result.Finished, SessionSummary{
+				SessionID: row.ID,
+				FileName:  row.FileName,
+				RootDir:   row.RootDir,
+				Serial:    row.Serial,
+				TotalSize: row.TotalSize,
+				Offset:    row.CommittedOffset,
+				State:     SessionState(row.State),
+				CreatedAt: row.CreatedAt,
+				UpdatedAt: row.UpdatedAt,
+				Error:     row.ErrorText,
+			})
+		}
+	}
+	return result
+}
+
+func (s *SessionStore) reserveDB(ctx context.Context, userID int64, serial, rootDir, groupID, dirKey string, group nameGroup, taken map[string]vfs.FileInfo, number int) int {
+	now := s.now().UTC()
+	expiresAt := now.Add(s.ttl)
+	members := make([]string, 0, len(group))
+	for _, member := range group {
+		members = append(members, member)
+	}
+	slices.Sort(members)
+	membersBytes, _ := json.Marshal(members)
+	membersJSON := string(membersBytes)
+
+	chosen := max(number, 0)
+	err := db.InTx(ctx, s.db.Db, func(q db.Querier) error {
+		if err := q.LockUploadGroups(ctx, dirKey); err != nil {
+			return err
+		}
+		existing, err := q.GetUploadGroupReservation(ctx, db.GetUploadGroupReservationParams{
+			UserID:  userID,
+			Serial:  serial,
+			RootDir: rootDir,
+			GroupID: groupID,
+			Now:     now,
+		})
+		if err == nil {
+			chosen = int(existing.ReservedNumber)
+			return q.UpsertUploadGroupReservation(ctx, db.UpsertUploadGroupReservationParams{
+				UserID:         userID,
+				Serial:         serial,
+				RootDir:        rootDir,
+				GroupID:        groupID,
+				ReservedNumber: existing.ReservedNumber,
+				MembersJson:    existing.MembersJson,
+				ExpiresAt:      expiresAt,
+			})
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if number < 0 {
+			others, err := q.ListActiveUploadGroupReservationsInDir(ctx, db.ListActiveUploadGroupReservationsInDirParams{
+				Serial:  serial,
+				RootDir: rootDir,
+				Now:     now,
+			})
+			if err != nil {
+				return err
+			}
+			reserved := map[string]bool{}
+			for _, other := range others {
+				if other.UserID == userID && other.GroupID == groupID {
+					continue
+				}
+				var otherMembers []string
+				_ = json.Unmarshal([]byte(other.MembersJson), &otherMembers)
+				for _, member := range otherMembers {
+					reserved[storageutil.FoldName(storageutil.NumberedName(member, int(other.ReservedNumber)))] = true
+				}
+			}
+			chosen = group.number(taken, reserved)
+		} else {
+			chosen = number
+		}
+		return q.UpsertUploadGroupReservation(ctx, db.UpsertUploadGroupReservationParams{
+			UserID:         userID,
+			Serial:         serial,
+			RootDir:        rootDir,
+			GroupID:        groupID,
+			ReservedNumber: int64(chosen),
+			MembersJson:    membersJSON,
+			ExpiresAt:      expiresAt,
+		})
+	})
+	if err != nil {
+		slog.Warn("upload: failed to reserve group number in database", "group", groupID, "err", err)
+	}
+	return chosen
 }

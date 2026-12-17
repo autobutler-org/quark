@@ -1,6 +1,8 @@
 package ratelimitutil
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"net"
 	"slices"
 	"strings"
@@ -57,6 +59,18 @@ func addressKey(ip string) string {
 // pairKey keys one account at one address.
 func pairKey(account, ip string) string {
 	return "pair\x00" + account + "\x00" + ip
+}
+
+// guardDigest hashes a normalized login-guard key to 64 lowercase hex digits
+// so PostgreSQL never stores plaintext usernames or IP addresses.
+func guardDigest(key string) string {
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:])
+}
+
+// knownPairHash returns the digest keying an account's known sign-in address.
+func knownPairHash(account, ip string) string {
+	return guardDigest("known\x00" + account + "\x00" + ip)
 }
 
 // evict makes room in a full failure table by dropping a tenth of it, so the

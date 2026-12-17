@@ -1,12 +1,20 @@
 package downloadutil
 
 import (
+	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
+	"encoding/hex"
+	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
+
+	"github.com/autobutler-org/quark/internal/db"
 )
 
 // token is one issued download. Until its first request it expires ttl after
@@ -30,7 +38,32 @@ func (s *TokenStore) IssueToken(params IssueTokenParams) (IssueTokenResult, erro
 	if err != nil {
 		return IssueTokenResult{}, err
 	}
-	now := s.now()
+	now := s.now().UTC()
+	expiresAt := now.Add(s.ttl)
+
+	if s.db != nil {
+		ctx := context.Background()
+		if err := s.db.Queries.SweepDownloadTokens(ctx, db.SweepDownloadTokensParams{
+			Now:        now,
+			IdleCutoff: now.Add(-DefaultIdleWindow),
+		}); err != nil {
+			slog.Warn("download: failed to sweep expired download tokens", "err", err)
+		}
+		if err := s.db.Queries.InsertDownloadToken(ctx, db.InsertDownloadTokenParams{
+			TokenHash:       hashToken(id),
+			UserID:          params.UserID,
+			Username:        params.Username,
+			FilePath:        params.FilePath,
+			Serial:          params.Serial,
+			PrivateUnlocked: params.PrivateUnlocked,
+			CreatedAt:       now,
+			LastSeen:        now,
+			ExpiresAt:       expiresAt,
+		}); err != nil {
+			return IssueTokenResult{}, fmt.Errorf("failed to persist download token: %w", err)
+		}
+		return IssueTokenResult{Token: id, ExpiresAt: expiresAt}, nil
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -44,7 +77,7 @@ func (s *TokenStore) IssueToken(params IssueTokenParams) (IssueTokenResult, erro
 		createdAt: now,
 		lastSeen:  now,
 	}
-	return IssueTokenResult{Token: id, ExpiresAt: now.Add(s.ttl)}, nil
+	return IssueTokenResult{Token: id, ExpiresAt: expiresAt}, nil
 }
 
 // ConsumeToken admits one request of a download. The first request starts
@@ -53,6 +86,9 @@ func (s *TokenStore) IssueToken(params IssueTokenParams) (IssueTokenResult, erro
 // the token was issued for. A refused request ends the token, so a leaked
 // token cannot be probed against other paths. Every success must be followed by ReleaseToken.
 func (s *TokenStore) ConsumeToken(params ConsumeTokenParams) (ConsumeTokenResult, error) {
+	if s.db != nil {
+		return s.consumeTokenDB(params)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, ok := s.tokens[params.Token]
@@ -77,6 +113,10 @@ func (s *TokenStore) ConsumeToken(params ConsumeTokenParams) (ConsumeTokenResult
 // as with a zipped folder, an archive entry, a converted image, or an error.
 // Otherwise the idle window starts now.
 func (s *TokenStore) ReleaseToken(params ReleaseTokenParams) {
+	if s.db != nil {
+		s.releaseTokenDB(params)
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, ok := s.tokens[params.Token]
@@ -91,6 +131,81 @@ func (s *TokenStore) ReleaseToken(params ReleaseTokenParams) {
 	t.inFlight--
 	t.lastSeen = s.now()
 	s.tokens[params.Token] = t
+}
+
+func (s *TokenStore) consumeTokenDB(params ConsumeTokenParams) (ConsumeTokenResult, error) {
+	ctx := context.Background()
+	hash := hashToken(params.Token)
+	now := s.now().UTC()
+	var (
+		invalid bool
+		result  ConsumeTokenResult
+	)
+	err := db.InTx(ctx, s.db.Db, func(q db.Querier) error {
+		row, err := q.GetDownloadTokenForUpdate(ctx, hash)
+		if errors.Is(err, sql.ErrNoRows) {
+			invalid = true
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		expired := (!row.Started && now.After(row.ExpiresAt)) ||
+			(row.Started && row.InFlight == 0 && now.Sub(row.LastSeen) > DefaultIdleWindow)
+		if expired || row.FilePath != params.FilePath || row.Serial != params.Serial {
+			if err := q.DeleteDownloadToken(ctx, hash); err != nil {
+				return err
+			}
+			invalid = true
+			return nil
+		}
+		if err := q.MarkDownloadTokenConsumed(ctx, db.MarkDownloadTokenConsumedParams{
+			Now:       now,
+			ExpiresAt: now.Add(DefaultIdleWindow),
+			TokenHash: hash,
+		}); err != nil {
+			return err
+		}
+		result = ConsumeTokenResult{
+			Username:        row.Username,
+			UserID:          row.UserID,
+			PrivateUnlocked: row.PrivateUnlocked,
+		}
+		return nil
+	})
+	if err != nil {
+		slog.Warn("download: failed to consume download token", "err", err)
+		return ConsumeTokenResult{}, ErrInvalidToken
+	}
+	if invalid {
+		return ConsumeTokenResult{}, ErrInvalidToken
+	}
+	return result, nil
+}
+
+func (s *TokenStore) releaseTokenDB(params ReleaseTokenParams) {
+	ctx := context.Background()
+	hash := hashToken(params.Token)
+	resumable := params.Header.Get("Accept-Ranges") == "bytes"
+	if (!resumable && !params.Interrupted) || reachedEnd(params) {
+		if err := s.db.Queries.DeleteDownloadToken(ctx, hash); err != nil {
+			slog.Warn("download: failed to delete completed download token", "err", err)
+		}
+		return
+	}
+	now := s.now().UTC()
+	if err := s.db.Queries.ReleaseDownloadToken(ctx, db.ReleaseDownloadTokenParams{
+		Now:       now,
+		ExpiresAt: now.Add(DefaultIdleWindow),
+		TokenHash: hash,
+	}); err != nil {
+		slog.Warn("download: failed to release download token", "err", err)
+	}
+}
+
+func hashToken(raw string) string {
+	sum := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(sum[:])
 }
 
 // reachedEnd reports whether a response delivered the file through its last

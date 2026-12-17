@@ -6,13 +6,16 @@ package sidecarutil
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"hash/fnv"
+	"log/slog"
 	"path"
 	"slices"
 	"strings"
 	"sync"
 
+	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -45,6 +48,10 @@ type ManagerConfig struct {
 	// the destination. When nil, the existing destination sidecar is deleted
 	// before moving the source into its place.
 	OnConflict func(ctx context.Context, fsys vfs.VFS, from, into string) error
+	// Database, when set, layers a PostgreSQL session advisory lock behind the
+	// in-process striped mutexes so concurrent instances sharing a files mount
+	// serialize mutations on the same sidecar path (#2967, S5).
+	Database *db.DatabaseSqlc
 }
 
 // Manager serializes per-file sidecar mutations and tracks folders whose
@@ -123,13 +130,17 @@ func (m *Manager) Path(p string) string {
 	return SidecarPath(m.cfg.DirName, p)
 }
 
-// Lock acquires the mutex stripes corresponding to paths in sorted order and
-// returns an unlock function that releases them in reverse order.
+// Lock acquires the mutex stripes corresponding to paths in sorted order — and
+// a PostgreSQL session advisory lock on a pinned connection when Database is
+// configured — returning an unlock function that releases them in reverse order.
 func (m *Manager) Lock(paths ...string) func() {
 	stripes := make([]int, 0, len(paths))
+	names := make([]string, 0, len(paths))
 	for _, p := range paths {
+		sidecarPath := m.Path(p)
+		names = append(names, sidecarPath)
 		h := fnv.New32a()
-		_, _ = h.Write([]byte(m.Path(p)))
+		_, _ = h.Write([]byte(sidecarPath))
 		stripes = append(stripes, int(h.Sum32()%lockStripes))
 	}
 	slices.Sort(stripes)
@@ -137,11 +148,61 @@ func (m *Manager) Lock(paths ...string) func() {
 	for _, i := range stripes {
 		m.locks[i].Lock()
 	}
+
+	var (
+		conn     *sql.Conn
+		acquired []string
+	)
+	if m.cfg.Database != nil && m.cfg.Database.Db != nil && len(names) > 0 {
+		slices.Sort(names)
+		names = slices.Compact(names)
+		conn, acquired = m.acquireAdvisoryLocks(names)
+	}
+
 	return func() {
+		if conn != nil {
+			for _, name := range slices.Backward(acquired) {
+				if _, err := conn.ExecContext(context.Background(),
+					`SELECT pg_advisory_unlock(hashtextextended(current_schema() || ':sidecar:' || $1, 0))`,
+					name,
+				); err != nil {
+					slog.Warn(m.cfg.LogPrefix+": failed to release sidecar advisory lock", "path", name, "err", err)
+				}
+			}
+			_ = conn.Close()
+		}
 		for _, i := range slices.Backward(stripes) {
 			m.locks[i].Unlock()
 		}
 	}
+}
+
+func (m *Manager) acquireAdvisoryLocks(names []string) (*sql.Conn, []string) {
+	ctx := context.Background()
+	conn, err := m.cfg.Database.Db.Conn(ctx)
+	if err != nil {
+		slog.Warn(m.cfg.LogPrefix+": failed to acquire connection for sidecar advisory lock", "err", err)
+		return nil, nil
+	}
+	acquired := make([]string, 0, len(names))
+	for _, name := range names {
+		if _, err := conn.ExecContext(ctx,
+			`SELECT pg_advisory_lock(hashtextextended(current_schema() || ':sidecar:' || $1, 0))`,
+			name,
+		); err != nil {
+			slog.Warn(m.cfg.LogPrefix+": failed to acquire sidecar advisory lock", "path", name, "err", err)
+			for _, held := range slices.Backward(acquired) {
+				_, _ = conn.ExecContext(ctx,
+					`SELECT pg_advisory_unlock(hashtextextended(current_schema() || ':sidecar:' || $1, 0))`,
+					held,
+				)
+			}
+			_ = conn.Close()
+			return nil, nil
+		}
+		acquired = append(acquired, name)
+	}
+	return conn, acquired
 }
 
 // FollowParams carries a sidecar along with a moved file.

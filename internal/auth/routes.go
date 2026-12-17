@@ -56,7 +56,11 @@ func NewRouter(deps Deps) serverutil.Router {
 	if deps.LANAddresses == nil {
 		deps.LANAddresses = tlsutil.LANAddresses
 	}
-	return &router{deps: deps, displaySignIns: newDisplaySignIns(), connectCodes: newSignInStore(connectCodeTTL)}
+	return &router{
+		deps:           deps,
+		displaySignIns: newDBSignInStore(displaySignInTTL, pendingKindDisplay, deps.Database),
+		connectCodes:   newDBSignInStore(connectCodeTTL, pendingKindConnect, deps.Database),
+	}
 }
 
 var routeOps = map[string]serverutil.OperationSpec{

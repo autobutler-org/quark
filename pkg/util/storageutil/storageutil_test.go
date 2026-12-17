@@ -885,3 +885,12 @@ func TestGDriveCheckpointIsInternalAndNotBackedUp(t *testing.T) {
 		t.Fatalf("IsBackedUpInternalName(%q) = true, want false", GDriveCheckpointFileName)
 	}
 }
+
+func TestUploadStagingDirIsInternalAndNotBackedUp(t *testing.T) {
+	if !IsInternalName(UploadStagingDirName) {
+		t.Errorf("IsInternalName(%q) = false, want true", UploadStagingDirName)
+	}
+	if IsBackedUpInternalName(UploadStagingDirName) {
+		t.Errorf("IsBackedUpInternalName(%q) = true, want false", UploadStagingDirName)
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/sidecarutil"
@@ -107,6 +108,10 @@ type Store struct {
 
 // NewStoreParams builds a Store.
 type NewStoreParams struct {
+	// Database, when set, layers PostgreSQL advisory locks behind the local
+	// striped mutexes so concurrent instances serialize snapshots on one file
+	// (#2967, S5).
+	Database *db.DatabaseSqlc
 	// Now is the clock. Nil is time.Now.
 	Now func() time.Time
 }
@@ -125,6 +130,7 @@ func NewStore(params NewStoreParams) *Store {
 			LogPrefix:    "versions",
 			InternalOnly: true,
 			OnConflict:   mergeStore,
+			Database:     params.Database,
 		}),
 	}
 }

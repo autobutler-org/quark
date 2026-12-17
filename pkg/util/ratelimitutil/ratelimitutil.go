@@ -5,10 +5,17 @@
 package ratelimitutil
 
 import (
+	"context"
+	"database/sql"
+	"errors"
+	"log/slog"
 	"net"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/autobutler-org/quark/internal/db"
 	"golang.org/x/time/rate"
 )
 
@@ -119,6 +126,9 @@ const (
 	// DefaultFailureReset is how long after its last failure, with no lockout
 	// running, a count is forgotten.
 	DefaultFailureReset = time.Hour
+	// DefaultKnownAddressTTL is how long an account remembers an address it
+	// successfully signed in from when backed by PostgreSQL (#2967).
+	DefaultKnownAddressTTL = 30 * 24 * time.Hour
 	// maxGuardRecords bounds the failure table. An attacker picks the
 	// usernames and, on IPv6, a lot of addresses, so a spray can reach the
 	// bound; a full table makes room rather than stop counting (#2833).
@@ -129,14 +139,16 @@ const (
 // per account, and locks a key out with exponential backoff once its count
 // crosses a threshold. Every lockout expires.
 //
-// Its state is in memory and dies with the process, by design: nothing is
-// written to the database or to a drive, so a drive moved to another Quark
-// carries no lockout with it and a restart clears a lockout that went wrong.
+// When backed by Database, failure counts, lockouts and known sign-in addresses
+// are stored in PostgreSQL keyed only by SHA-256 digests so lockout thresholds
+// hold identically across instances without persisting plaintext usernames or
+// IP addresses (#2967). When Database is nil, state stays in memory.
 // Accounts are keyed by the username as typed, whether or not one exists, so
 // a lockout says nothing about which usernames are real.
 //
 // A nil *LoginGuard checks nothing and records nothing.
 type LoginGuard struct {
+	db        *db.DatabaseSqlc
 	mu        sync.Mutex
 	now       func() time.Time
 	policy    LoginGuardParams
@@ -147,6 +159,10 @@ type LoginGuard struct {
 
 // LoginGuardParams configures a LoginGuard. A zero field takes its default.
 type LoginGuardParams struct {
+	// Database, when set, persists hashed lockout state in PostgreSQL so
+	// multiple instances enforce shared lockout thresholds (#2967). Nil keeps
+	// state in memory.
+	Database *db.DatabaseSqlc
 	// Now is the clock; nil means time.Now.
 	Now              func() time.Time
 	PairThreshold    int
@@ -178,7 +194,12 @@ func NewLoginGuard(params LoginGuardParams) *LoginGuard {
 	if now == nil {
 		now = time.Now
 	}
+	var database *db.DatabaseSqlc
+	if params.Database != nil && params.Database.Db != nil {
+		database = params.Database
+	}
 	return &LoginGuard{
+		db:      database,
 		now:     now,
 		policy:  withDefaults(params),
 		records: make(map[string]*guardRecord),
@@ -192,6 +213,9 @@ func NewLoginGuard(params LoginGuardParams) *LoginGuard {
 func (g *LoginGuard) Check(a LoginAttempt) LoginCheckResult {
 	if g == nil {
 		return LoginCheckResult{}
+	}
+	if g.db != nil {
+		return g.checkDB(a)
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -211,6 +235,10 @@ func (g *LoginGuard) Check(a LoginAttempt) LoginCheckResult {
 // threshold.
 func (g *LoginGuard) RecordFailure(a LoginAttempt) {
 	if g == nil {
+		return
+	}
+	if g.db != nil {
+		g.recordFailureDB(a)
 		return
 	}
 	g.mu.Lock()
@@ -248,6 +276,10 @@ func (g *LoginGuard) RecordSuccess(a LoginAttempt) {
 	if g == nil {
 		return
 	}
+	if g.db != nil {
+		g.recordSuccessDB(a)
+		return
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	account, ip := accountKey(a.Account), addressKey(a.IP)
@@ -278,6 +310,151 @@ func (g *LoginGuard) sweep(now time.Time) {
 	for key, r := range g.records {
 		if r.stale(now, g.policy.FailureReset) {
 			delete(g.records, key)
+		}
+	}
+}
+
+func (g *LoginGuard) checkDB(a LoginAttempt) LoginCheckResult {
+	ctx := context.Background()
+	now := g.now().UTC()
+	account, ip := accountKey(a.Account), addressKey(a.IP)
+	pairHash := guardDigest(pairKey(account, ip))
+	ipHash := guardDigest("ip\x00" + ip)
+	accountHash := guardDigest("account\x00" + account)
+
+	known, err := g.db.Queries.IsLoginGuardKnown(ctx, db.IsLoginGuardKnownParams{
+		PairHash: knownPairHash(account, ip),
+		Now:      now,
+	})
+	if err != nil {
+		slog.Warn("auth: failed to check known login address", "err", err)
+	}
+	rows, err := g.db.Queries.GetLoginGuardRecords(ctx, db.GetLoginGuardRecordsParams{
+		PairHash:    pairHash,
+		IpHash:      ipHash,
+		AccountHash: accountHash,
+	})
+	if err != nil {
+		slog.Warn("auth: failed to read login lockout records", "err", err)
+		return LoginCheckResult{}
+	}
+	var wait time.Duration
+	for _, row := range rows {
+		if known && row.KeyHash == accountHash {
+			continue
+		}
+		wait = max(wait, row.LockedUntil.Sub(now))
+	}
+	return LoginCheckResult{RetryAfter: wait}
+}
+
+func (g *LoginGuard) recordFailureDB(a LoginAttempt) {
+	ctx := context.Background()
+	now := g.now().UTC()
+	account, ip := accountKey(a.Account), addressKey(a.IP)
+
+	type target struct {
+		hash      string
+		threshold int
+	}
+	targets := []target{
+		{hash: guardDigest(pairKey(account, ip)), threshold: g.policy.PairThreshold},
+		{hash: guardDigest("ip\x00" + ip), threshold: g.policy.IPThreshold},
+		{hash: guardDigest("account\x00" + account), threshold: g.policy.AccountThreshold},
+	}
+	slices.SortFunc(targets, func(x, y target) int { return strings.Compare(x.hash, y.hash) })
+
+	unlockedEpoch := time.Unix(0, 0).UTC()
+	if err := db.InTx(ctx, g.db.Db, func(q db.Querier) error {
+		for _, t := range targets {
+			rec, err := q.GetLoginGuardRecordForUpdate(ctx, t.hash)
+			var failures int64
+			lockedUntil := unlockedEpoch
+			switch {
+			case err == nil:
+				r := guardRecord{
+					failures:    int(rec.Failures),
+					lastFailure: rec.LastFailure,
+					lockedUntil: rec.LockedUntil,
+				}
+				if !r.stale(now, g.policy.FailureReset) {
+					failures = rec.Failures
+					lockedUntil = rec.LockedUntil
+				}
+			case !errors.Is(err, sql.ErrNoRows):
+				return err
+			}
+			failures++
+			if over := int(failures) - t.threshold; over >= 0 {
+				lockedUntil = now.Add(backoff(g.policy.BaseLockout, g.policy.MaxLockout, over))
+			}
+			if err := q.UpsertLoginGuardRecord(ctx, db.UpsertLoginGuardRecordParams{
+				KeyHash:     t.hash,
+				Failures:    failures,
+				LastFailure: now,
+				LockedUntil: lockedUntil,
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		slog.Warn("auth: failed to record login failure", "err", err)
+	}
+
+	g.maybeSweepDB(ctx, now)
+}
+
+func (g *LoginGuard) recordSuccessDB(a LoginAttempt) {
+	ctx := context.Background()
+	now := g.now().UTC()
+	account, ip := accountKey(a.Account), addressKey(a.IP)
+	pairHash := guardDigest(pairKey(account, ip))
+	knownHash := knownPairHash(account, ip)
+
+	if err := db.InTx(ctx, g.db.Db, func(q db.Querier) error {
+		if err := q.DeleteLoginGuardRecord(ctx, pairHash); err != nil {
+			return err
+		}
+		return q.UpsertLoginGuardKnown(ctx, db.UpsertLoginGuardKnownParams{
+			PairHash:  knownHash,
+			LastSeen:  now,
+			ExpiresAt: now.Add(DefaultKnownAddressTTL),
+		})
+	}); err != nil {
+		slog.Warn("auth: failed to record login success", "err", err)
+	}
+}
+
+func (g *LoginGuard) maybeSweepDB(ctx context.Context, now time.Time) {
+	g.mu.Lock()
+	due := now.Sub(g.lastSweep) >= time.Minute
+	if due {
+		g.lastSweep = now
+	}
+	g.mu.Unlock()
+	if !due {
+		return
+	}
+	if err := g.db.Queries.SweepLoginGuardRecords(ctx, db.SweepLoginGuardRecordsParams{
+		Now:    now,
+		Cutoff: now.Add(-g.policy.FailureReset),
+	}); err != nil {
+		slog.Warn("auth: failed to sweep login lockout records", "err", err)
+	}
+	if err := g.db.Queries.SweepLoginGuardKnown(ctx, now); err != nil {
+		slog.Warn("auth: failed to sweep known login addresses", "err", err)
+	}
+	count, err := g.db.Queries.CountLoginGuardRecords(ctx)
+	if err != nil {
+		return
+	}
+	if excess := count - (maxGuardRecords - maxGuardRecords/10); count > maxGuardRecords && excess > 0 {
+		if err := g.db.Queries.EvictLoginGuardRecords(ctx, db.EvictLoginGuardRecordsParams{
+			Now:   now,
+			Limit: int32(excess),
+		}); err != nil {
+			slog.Warn("auth: failed to evict excess login lockout records", "err", err)
 		}
 	}
 }

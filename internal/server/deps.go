@@ -174,6 +174,19 @@ func DefaultDeps() (*Deps, error) {
 	svc.OnDevicesChanged(syncDevices)
 	syncDevices()
 	deps.VFSRegistry = registry
+	deps.UploadSessions = files.NewSessionStore(files.NewSessionStoreParams{
+		Database: database,
+		Registry: registry,
+	})
+	deps.DownloadTokens = downloadutil.NewTokenStore(downloadutil.NewTokenStoreParams{
+		Database: database,
+	})
+	deps.LoginGuard = ratelimitutil.NewLoginGuard(ratelimitutil.LoginGuardParams{
+		Database: database,
+	})
+	deps.FileVersions = versions.NewStore(versions.NewStoreParams{
+		Database: database,
+	})
 	deps.EventBus = eventbus.New()
 	deps.FeedSync = feeds.NewSyncEngine(feeds.DefaultSyncConfig(database, deps.EventBus))
 	deps.JobQueue = jobutil.NewQueue(jobutil.NewQueueParams{
