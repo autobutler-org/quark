@@ -25,6 +25,7 @@ repository root; everything here expands on it. Diagrams are Mermaid, so GitHub 
 | [PostgreSQL for development](postgres-dev.md) | the local instance and the `DB_BACKEND` switch         |
 | [Moving to PostgreSQL](postgres-move.md) | `quark move-to-postgres`: copying an install's SQLite data into PostgreSQL in place |
 | [Moving a whole Quark](bundle.md)     | `quark bundle`: a new install on either backend from one on either backend |
+| [NixOS OTA updates](nixos-ota.md)     | signed Nix closure pulls, boot staging, health checks, and rollback |
 
 These pages describe structure, which changes slowly. For what Quark does feature by feature, the inventory is
 [`docs/user-journeys/`](../user-journeys/README.md); for where files go and what the checks enforce, it is

@@ -1,0 +1,207 @@
+name: NixOS OTA Publish
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: "Release version label (for example: v1.2.3). Defaults to tag or commit SHA"
+        required: false
+        type: string
+      board:
+        description: "NixOS appliance board configuration to build and publish"
+        required: false
+        type: string
+        default: rpi4b
+      dry_run:
+        description: "Build and sign with ephemeral keys without uploading to Azure Blob Storage"
+        required: false
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      release_version:
+        required: false
+        type: string
+      board:
+        required: false
+        type: string
+        default: rpi4b
+      dry_run:
+        required: false
+        type: boolean
+        default: false
+    secrets:
+      NIX_OTA_CACHE_SIGNING_KEY:
+        required: false
+      NIX_OTA_MANIFEST_SIGNING_KEY:
+        required: false
+      AZURE_STORAGE_SAS_TOKEN:
+        required: false
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.board || 'rpi4b' }}
+  cancel-in-progress: false
+
+jobs:
+  publish-ota:
+    name: Build and publish signed NixOS OTA closure
+    # errand: group errand, label errand-arm-large. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+
+      - name: Cache Nix store
+        uses: DeterminateSystems/magic-nix-cache-action@84c0677f58dcedf3b91f8223ce36a9ea5b3c84b7 # v15
+        with:
+          use-flakehub: false
+
+      - name: Resolve version and validate board
+        id: meta
+        env:
+          INPUT_VERSION: ${{ inputs.release_version }}
+          INPUT_BOARD: ${{ inputs.board }}
+        run: |
+          set -euo pipefail
+
+          BOARD="${INPUT_BOARD:-rpi4b}"
+          if [[ ! "${BOARD}" =~ ^[a-z0-9-]+$ ]]; then
+            echo "Invalid board name: ${BOARD}" >&2
+            exit 1
+          fi
+
+          if [ -n "${INPUT_VERSION}" ]; then
+            VERSION="${INPUT_VERSION#refs/tags/}"
+          elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            VERSION="${GITHUB_REF_NAME}"
+          else
+            VERSION="dev-${GITHUB_SHA::12}"
+          fi
+
+          echo "board=${BOARD}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Resolved board=${BOARD} version=${VERSION}"
+
+      - name: Build NixOS appliance toplevel
+        id: build
+        run: |
+          set -euo pipefail
+          TOPLEVEL="$(nix build --no-link --print-out-paths ".#nixosConfigurations.${{ steps.meta.outputs.board }}.config.system.build.toplevel")"
+          if [[ ! "${TOPLEVEL}" =~ ^/nix/store/[a-z0-9]{32}-nixos-system- ]]; then
+            echo "Unexpected toplevel path: ${TOPLEVEL}" >&2
+            exit 1
+          fi
+          echo "toplevel=${TOPLEVEL}" >> "$GITHUB_OUTPUT"
+          echo "Built toplevel: ${TOPLEVEL}"
+
+      - name: Sign binary cache and board manifest
+        env:
+          BOARD: ${{ steps.meta.outputs.board }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          TOPLEVEL: ${{ steps.build.outputs.toplevel }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          NIX_OTA_CACHE_SIGNING_KEY: ${{ secrets.NIX_OTA_CACHE_SIGNING_KEY }}
+          NIX_OTA_MANIFEST_SIGNING_KEY: ${{ secrets.NIX_OTA_MANIFEST_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          umask 0077
+
+          KEY_DIR="$(mktemp -d "${RUNNER_TEMP}/ota-keys.XXXXXX")"
+          STAGE_DIR="${RUNNER_TEMP}/ota-stage"
+          rm -rf "${STAGE_DIR}"
+          mkdir -p "${STAGE_DIR}/cache" "${STAGE_DIR}/boards/${BOARD}"
+
+          cleanup() {
+            rm -rf "${KEY_DIR}"
+          }
+          trap cleanup EXIT
+
+          CACHE_KEY_FILE="${KEY_DIR}/nix-cache.sec"
+          MANIFEST_KEY_FILE="${KEY_DIR}/manifest_ed25519"
+
+          if [ "${DRY_RUN}" = "true" ] && { [ -z "${NIX_OTA_CACHE_SIGNING_KEY}" ] || [ -z "${NIX_OTA_MANIFEST_SIGNING_KEY}" ]; }; then
+            echo "Dry run without signing secrets: generating ephemeral keys for verification."
+            nix --extra-experimental-features nix-command key generate-secret --key-name quark-ota-dry-run-1 > "${CACHE_KEY_FILE}"
+            ssh-keygen -q -t ed25519 -N "" -C "quark-ota-dry-run" -f "${MANIFEST_KEY_FILE}"
+          else
+            if [ -z "${NIX_OTA_CACHE_SIGNING_KEY}" ] || [ -z "${NIX_OTA_MANIFEST_SIGNING_KEY}" ]; then
+              echo "NIX_OTA_CACHE_SIGNING_KEY and NIX_OTA_MANIFEST_SIGNING_KEY are required." >&2
+              exit 1
+            fi
+            printf '%s\n' "${NIX_OTA_CACHE_SIGNING_KEY}" > "${CACHE_KEY_FILE}"
+            printf '%s\n' "${NIX_OTA_MANIFEST_SIGNING_KEY}" > "${MANIFEST_KEY_FILE}"
+          fi
+
+          chmod 0600 "${CACHE_KEY_FILE}" "${MANIFEST_KEY_FILE}"
+
+          nix --extra-experimental-features nix-command copy \
+            --to "file://${STAGE_DIR}/cache?compression=zstd&secret-key=${CACHE_KEY_FILE}" \
+            "${TOPLEVEL}"
+
+          PUBLISHED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          jq -n \
+            --arg version "${VERSION}" \
+            --arg board "${BOARD}" \
+            --arg toplevel "${TOPLEVEL}" \
+            --arg published_at "${PUBLISHED_AT}" \
+            '{
+              version: $version,
+              board: $board,
+              toplevel: $toplevel,
+              published_at: $published_at
+            }' > "${STAGE_DIR}/boards/${BOARD}/latest.json"
+
+          ssh-keygen -Y sign -f "${MANIFEST_KEY_FILE}" -n quark-ota "${STAGE_DIR}/boards/${BOARD}/latest.json"
+
+          MANIFEST_PUB="$(ssh-keygen -y -f "${MANIFEST_KEY_FILE}")"
+          printf 'quark-release %s\n' "${MANIFEST_PUB}" > "${KEY_DIR}/allowed_signers"
+          ssh-keygen -Y verify \
+            -f "${KEY_DIR}/allowed_signers" \
+            -I quark-release \
+            -n quark-ota \
+            -s "${STAGE_DIR}/boards/${BOARD}/latest.json.sig" \
+            < "${STAGE_DIR}/boards/${BOARD}/latest.json"
+
+      - name: Upload signed cache and manifest to Azure Blob Storage
+        if: inputs.dry_run != true
+        env:
+          BOARD: ${{ steps.meta.outputs.board }}
+          AZURE_STORAGE_ACCOUNT: quarkrelease
+          AZURE_STORAGE_SAS_TOKEN: ${{ secrets.AZURE_STORAGE_SAS_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${AZURE_STORAGE_SAS_TOKEN}" ]; then
+            echo "AZURE_STORAGE_SAS_TOKEN is required for non-dry-run publishing." >&2
+            exit 1
+          fi
+
+          if ! command -v az >/dev/null 2>&1; then
+            curl -fsSL https://aka.ms/InstallAzureCLIDeb | sudo bash
+          fi
+
+          STAGE_DIR="${RUNNER_TEMP}/ota-stage"
+
+          # Upload store paths and narinfos before updating latest.json so devices never observe a dangling manifest.
+          az storage blob upload-batch \
+            --source "${STAGE_DIR}/cache" \
+            --destination "https://quarkrelease.blob.core.windows.net/releases" \
+            --destination-path "nixos/cache" \
+            --tier Hot \
+            --sas-token "${AZURE_STORAGE_SAS_TOKEN}" \
+            --overwrite
+
+          az storage blob upload-batch \
+            --source "${STAGE_DIR}/boards/${BOARD}" \
+            --destination "https://quarkrelease.blob.core.windows.net/releases" \
+            --destination-path "nixos/boards/${BOARD}" \
+            --tier Hot \
+            --sas-token "${AZURE_STORAGE_SAS_TOKEN}" \
+            --overwrite
