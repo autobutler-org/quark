@@ -40,7 +40,7 @@ const (
 )
 
 // Status is where a Job is in its lifecycle.
-type Status string
+type Status = eventbus.JobStatus
 
 const (
 	StatusPending   Status = "pending"
@@ -53,52 +53,7 @@ const (
 // Job is a background job as clients see it. A retry reuses the same job, so
 // StartedAt and FinishedAt describe its latest run. Elapsed time is derived
 // from them rather than stored.
-type Job struct {
-	ID   int64  `json:"id"`
-	Kind string `json:"kind"`
-	// Lane is the concurrency lane within Kind the job runs in, such as "copy"
-	// for a transcode that only copies streams. It is "" for a kind with one
-	// lane.
-	Lane string `json:"lane"`
-	// Name is display text, such as "Convert vacation.mkv to MOV".
-	Name string `json:"name"`
-	// Params is the kind-specific JSON object the job was enqueued with, so a
-	// client can build its own label from Kind and Params.
-	Params json.RawMessage `json:"params"`
-	// Detail is the kind-specific JSON object the handler last saved with
-	// UpdateJobDetail, "{}" before it saves one: a backup's file counts while
-	// it runs, or a trim's clip once it lands.
-	Detail   json.RawMessage `json:"detail"`
-	Status   Status          `json:"status" enum:"pending,running,completed,failed,canceled"`
-	Progress float64         `json:"progress"`
-	// Attempts is how many times the job has started running: 0 before its
-	// first run. A retry leaves it alone; the next run bumps it.
-	Attempts int64 `json:"attempts"`
-	// CreatedAt is when the job was queued.
-	CreatedAt time.Time `json:"createdAt"`
-	// StartedAt is null until the job starts running.
-	StartedAt *time.Time `json:"startedAt"`
-	// FinishedAt is null until the job completes, fails, or is canceled.
-	FinishedAt *time.Time `json:"finishedAt"`
-	// Error is diagnostic text for a failed job, not copy for a user.
-	Error string `json:"error"`
-	// UserID is the account that queued the job, whose access it runs with. It
-	// is 0 for a job queued by the system or before jobs recorded who queued
-	// them, which only admins see (#1979).
-	UserID int64 `json:"-"`
-}
-
-// Source is the file a job works on, read from the serial and relPath its
-// params carry. It is empty for a job whose params name no file.
-func (j Job) Source() (serial, relPath string) {
-	var source struct {
-		Serial  string `json:"serial"`
-		RelPath string `json:"relPath"`
-	}
-	// Params the job could not have been queued with decode to no source.
-	_ = json.Unmarshal(j.Params, &source)
-	return source.Serial, source.RelPath
-}
+type Job = eventbus.Job
 
 // WithUserID returns ctx carrying the account a job runs as. The queue sets it
 // before calling a Handler.

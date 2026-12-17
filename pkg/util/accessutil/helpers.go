@@ -275,7 +275,7 @@ func (c *Cache) refill(params CacheGetParams, flight *cacheFlight) {
 	if c.flights[params.UserID] == flight {
 		delete(c.flights, params.UserID)
 	}
-	if flight.err == nil {
+	if flight.err == nil && flight.generation == c.generation {
 		c.store(params.UserID, flight.seq, flight.result)
 	}
 	c.mu.Unlock()

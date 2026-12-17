@@ -232,6 +232,27 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 		deps:      deps,
 	}
 
+	// Relay eventbus events and cache invalidations across instances over
+	// PostgreSQL LISTEN/NOTIFY (#2965). Wait briefly for LISTEN before HTTP
+	// starts serving so early cross-instance traffic is not missed.
+	if deps.Database != nil && deps.Database.Db != nil && deps.EventBus != nil {
+		var onResync func()
+		if deps.AccessCache != nil {
+			onResync = deps.AccessCache.Invalidate
+		}
+		relay := eventbus.NewPostgresRelay(eventbus.PostgresRelayConfig{
+			Bus:      deps.EventBus,
+			DB:       deps.Database.Db,
+			OnResync: onResync,
+		})
+		rt.goLoop(func() { relay.Run(ctx) })
+		readyCtx, readyCancel := context.WithTimeout(ctx, 2*time.Second)
+		if err := relay.WaitReady(readyCtx); err != nil && ctx.Err() == nil {
+			log.Printf("[events] cross-instance relay not ready yet (will keep reconnecting): %v", err)
+		}
+		readyCancel()
+	}
+
 	rt.goLoop(func() { jobs.Run(ctx) })
 	ingestion.start(ctx, rt.goLoop)
 

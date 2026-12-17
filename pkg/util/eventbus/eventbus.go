@@ -3,6 +3,7 @@
 package eventbus
 
 import (
+	"encoding/json"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -374,6 +375,72 @@ type ChatPresenceChanged struct {
 	Audience []int64 `json:"-"`
 }
 
+// BackupProgressData is the data of backup_started, backup_progress,
+// backup_completed and backup_failed events.
+type BackupProgressData struct {
+	JobID       string  `json:"jobId"`
+	Progress    float64 `json:"progress"`
+	FilesCopied int     `json:"filesCopied"`
+	TotalFiles  int     `json:"totalFiles"`
+	BytesCopied int64   `json:"bytesCopied"`
+	TotalBytes  int64   `json:"totalBytes"`
+	CurrentFile string  `json:"currentFile,omitempty"`
+}
+
+// JobStatus is where a background Job is in its lifecycle.
+type JobStatus string
+
+// Job is a background job as clients see it, carried as the Data of job_*
+// events. It lives here (aliased by jobutil.Job) so the cross-instance event
+// relay can encode and decode its concrete type, including UserID (json:"-"),
+// without a circular import (#2965).
+type Job struct {
+	ID   int64  `json:"id"`
+	Kind string `json:"kind"`
+	// Lane is the concurrency lane within Kind the job runs in, such as "copy"
+	// for a transcode that only copies streams. It is "" for a kind with one
+	// lane.
+	Lane string `json:"lane"`
+	// Name is display text, such as "Convert vacation.mkv to MOV".
+	Name string `json:"name"`
+	// Params is the kind-specific JSON object the job was enqueued with, so a
+	// client can build its own label from Kind and Params.
+	Params json.RawMessage `json:"params"`
+	// Detail is the kind-specific JSON object the handler last saved with
+	// UpdateJobDetail, "{}" before it saves one: a backup's file counts while
+	// it runs, or a trim's clip once it lands.
+	Detail   json.RawMessage `json:"detail"`
+	Status   JobStatus       `json:"status" enum:"pending,running,completed,failed,canceled"`
+	Progress float64         `json:"progress"`
+	// Attempts is how many times the job has started running: 0 before its
+	// first run. A retry leaves it alone; the next run bumps it.
+	Attempts int64 `json:"attempts"`
+	// CreatedAt is when the job was queued.
+	CreatedAt time.Time `json:"createdAt"`
+	// StartedAt is null until the job starts running.
+	StartedAt *time.Time `json:"startedAt"`
+	// FinishedAt is null until the job completes, fails, or is canceled.
+	FinishedAt *time.Time `json:"finishedAt"`
+	// Error is diagnostic text for a failed job, not copy for a user.
+	Error string `json:"error"`
+	// UserID is the account that queued the job, whose access it runs with. It
+	// is 0 for a job queued by the system or before jobs recorded who queued
+	// them, which only admins see (#1979).
+	UserID int64 `json:"-"`
+}
+
+// Source is the file a job works on, read from the serial and relPath its
+// params carry. It is empty for a job whose params name no file.
+func (j Job) Source() (serial, relPath string) {
+	var source struct {
+		Serial  string `json:"serial"`
+		RelPath string `json:"relPath"`
+	}
+	// Params the job could not have been queued with decode to no source.
+	_ = json.Unmarshal(j.Params, &source)
+	return source.Serial, source.RelPath
+}
+
 // BackupDeleted is the data of a backup_deleted event.
 type BackupDeleted struct {
 	// DeviceSerial is the backup drive the run was on, "" for built-in
@@ -530,6 +597,12 @@ type Resync struct {
 	Dropped int `json:"dropped"`
 }
 
+// Relay forwards locally published events to peer instances (#2965).
+// Implementations must never block Enqueue.
+type Relay interface {
+	Enqueue(Event)
+}
+
 // Bus fans every published Event out to its subscribers. Publish never
 // blocks; what happens to a subscriber that falls behind depends on how it
 // subscribed.
@@ -541,6 +614,24 @@ type Bus struct {
 	seq        atomic.Uint64
 	// waiting holds PublishOnceAfter timers by the caller's key.
 	waiting map[string]*time.Timer
+	relay   Relay
+}
+
+// SetRelay attaches a cross-instance relay that receives every locally
+// published event. Passing nil detaches any active relay.
+func (b *Bus) SetRelay(r Relay) {
+	b.mu.Lock()
+	b.relay = r
+	b.mu.Unlock()
+}
+
+// clearRelay detaches r only if it is still the active relay.
+func (b *Bus) clearRelay(r Relay) {
+	b.mu.Lock()
+	if b.relay == r {
+		b.relay = nil
+	}
+	b.mu.Unlock()
 }
 
 // Seq is the sequence number of the newest event published. A publisher
@@ -571,14 +662,32 @@ func (b *Bus) SubscribeLossy(id string) (<-chan Event, func()) {
 	return b.add(id, newLossySubscriber())
 }
 
-// Publish stamps an event with the next sequence number and hands it to every
-// subscriber. It never blocks.
-func (b *Bus) Publish(e Event) {
+// PublishLocal stamps an event with this bus's next sequence number and hands
+// it to every local subscriber without forwarding it to the cross-instance
+// relay. Remote events arriving from a relay enter here so Bus.Seq stays
+// monotonic per instance (multi-instance audit E2). It never blocks.
+func (b *Bus) PublishLocal(e Event) {
 	e.Seq = b.seq.Add(1)
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	for _, s := range b.subscribers {
 		s.deliver(e)
+	}
+}
+
+// Publish stamps an event with the next sequence number, hands it to every
+// local subscriber, and forwards it to the cross-instance relay when one is
+// attached. It never blocks.
+func (b *Bus) Publish(e Event) {
+	e.Seq = b.seq.Add(1)
+	b.mu.RLock()
+	relay := b.relay
+	for _, s := range b.subscribers {
+		s.deliver(e)
+	}
+	b.mu.RUnlock()
+	if relay != nil {
+		relay.Enqueue(e)
 	}
 }
 
