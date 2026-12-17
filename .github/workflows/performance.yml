@@ -49,6 +49,25 @@ jobs:
     runs-on: ubuntu-latest
     # Room for run_gated.sh to rerun a scenario once.
     timeout-minutes: 15
+    # quark serve needs PostgreSQL since SQLite support was dropped (#4609);
+    # without it the server exits at startup and the gate never gets a
+    # number. The same database test.yml's backend jobs get.
+    services:
+      postgres:
+        image: postgres:19
+        env:
+          POSTGRES_USER: quark
+          POSTGRES_PASSWORD: quark
+          POSTGRES_DB: quark
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U quark -d quark"
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 30
+    env:
+      QUARK_DATABASE_URL: postgres://quark:quark@127.0.0.1:5432/quark?sslmode=disable
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -90,6 +109,25 @@ jobs:
     runs-on: ubuntu-latest
     # Room for run_gated.sh to rerun a scenario once.
     timeout-minutes: 15
+    # quark serve needs PostgreSQL since SQLite support was dropped (#4609);
+    # without it the server exits at startup and the gate never gets a
+    # number. The same database test.yml's backend jobs get.
+    services:
+      postgres:
+        image: postgres:19
+        env:
+          POSTGRES_USER: quark
+          POSTGRES_PASSWORD: quark
+          POSTGRES_DB: quark
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U quark -d quark"
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 30
+    env:
+      QUARK_DATABASE_URL: postgres://quark:quark@127.0.0.1:5432/quark?sslmode=disable
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
