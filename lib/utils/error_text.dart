@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart'
 import 'package:quark/models/account_keys.dart';
 import 'package:quark/models/book_manifest.dart';
 import 'package:quark/models/phone_backup.dart';
+import 'package:quark/models/server_identity.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_secret.dart';
 import 'package:quark/services/authenticated_service.dart';
@@ -48,6 +49,19 @@ abstract final class Errors {
   static String message(Object? error, String action) {
     if (error == null) return couldNot(action);
     if (error is UnauthorizedException) return sessionExpired;
+    if (error is ServerIdentityMismatchException) {
+      return quarkIdMismatch(
+        expectedId: error.expectedId,
+        presentedId: error.presentedId,
+      );
+    }
+    if (error is ServerIdentityUnconfirmedException) {
+      return quarkIdUnconfirmed(presentedId: error.presentedId);
+    }
+    if (error is ServerIdentityVerificationException) {
+      return quarkIdVerificationFailed;
+    }
+    if (error is SignInRedirectException) return signInRedirected;
     if (error is UnexpectedLegacyClaimException) {
       return unexpectedLegacyClaim(error);
     }
@@ -100,6 +114,126 @@ abstract final class Errors {
       'This Quark presented a new security certificate. Choose Review '
       'certificate from its menu under Backend hosts, check the fingerprint '
       'matches the one your Quark shows, then trust it and try again.';
+
+  /// A pinned Quark answered a sign-in challenge with a different Quark ID
+  /// than the one saved for it (#4873). Names both IDs in plain words and
+  /// points to Forget Quark ID under Backend hosts with no "continue anyway".
+  static String quarkIdMismatch({
+    required String expectedId,
+    required String presentedId,
+  }) =>
+      "This server's Quark ID ($presentedId) doesn't match the Quark ID "
+      'saved for your Quark ($expectedId), so sign-in was blocked. If you '
+      'reset or reinstalled your Quark, choose Forget Quark ID from its menu '
+      'under Backend hosts, then review and trust the new Quark ID. If you '
+      "didn't, don't sign in here — you may be on a network that is "
+      'impersonating your Quark.';
+
+  /// Inline notice under a saved Quark row in Backend hosts after it failed
+  /// its Quark ID check (#4873).
+  static String quarkIdChanged({
+    required String expectedId,
+    String? presentedId,
+  }) => presentedId == null || presentedId.isEmpty
+      ? "This server couldn't prove Quark ID $expectedId, so sign-in is "
+            'blocked. If you reset or reinstalled your Quark, choose Forget '
+            'Quark ID from its menu.'
+      : 'This server answered with Quark ID $presentedId instead of '
+            '$expectedId, so sign-in is blocked. If you reset or reinstalled '
+            'your Quark, choose Forget Quark ID from its menu.';
+
+  /// After Forget Quark ID, the Quark presented a new Quark ID that the app
+  /// holds back until the user compares it and trusts it (#4873).
+  static String quarkIdUnconfirmed({String? presentedId}) =>
+      presentedId == null || presentedId.isEmpty
+      ? 'This Quark has a new Quark ID waiting for review. Choose Review '
+            'Quark ID from its menu under Backend hosts, check that it '
+            'matches the one your Quark shows, then trust it and try again.'
+      : 'This Quark presented a new Quark ID ($presentedId). Choose Review '
+            'Quark ID from its menu under Backend hosts, check that it '
+            'matches the one your Quark shows, then trust it and try again.';
+
+  /// A server failed to prove its Quark ID when one was required (#4873).
+  static const String quarkIdVerificationFailed =
+      "This server couldn't prove its Quark ID, so sign-in was blocked. "
+      'Check that you are on the right network and try again.';
+
+  /// Pairing link verification failed because the Quark at that address
+  /// presented a different Quark ID than the link named (#4873).
+  static String pairingQuarkIdMismatch({
+    required String expectedId,
+    required String presentedId,
+  }) =>
+      'The Quark at this address answered with Quark ID $presentedId, not '
+      '$expectedId from the pairing link. Nothing was saved. Check the link '
+      'and your network, then try again.';
+
+  /// Pairing failed because the server could not prove its Quark ID (#4873).
+  static const String pairingQuarkIdFailed =
+      "Couldn't verify this Quark's Quark ID, so nothing was saved. Make sure "
+      'your Quark is up to date and on this network, then try again.';
+
+  /// A pasted or opened `/connect` pairing link is missing or has an invalid
+  /// Quark ID (#4873).
+  static const String pairingLinkInvalid =
+      "That isn't a valid Quark pairing link. Copy the link from Quark admin "
+      'under Network, then try again.';
+
+  /// A pairing link points at an address that is already saved with a
+  /// different Quark ID (#4873). Accepting a new Quark ID requires explicit
+  /// re-pairing.
+  static String pairingAlreadyPinned({
+    required String expectedId,
+    required String presentedId,
+  }) =>
+      'This address is already saved with Quark ID $expectedId, not '
+      '$presentedId. If you reset or reinstalled your Quark, choose Forget '
+      'Quark ID from its menu under Backend hosts first.';
+
+  /// A sign-in request received an HTTP redirect, which the app refuses to
+  /// follow (#4873).
+  static const String signInRedirected =
+      'This server tried to send your sign-in to another address, so sign-in '
+      'was blocked. Check your network and the saved address for your Quark.';
+
+  /// Confirmation copy when choosing Forget Quark ID for a saved Quark (#4873).
+  static const String forgetQuarkIdPrompt =
+      'Only do this if you reset or reinstalled your Quark. The app will '
+      'show you the new Quark ID so you can compare it with Quark admin '
+      'before trusting it.';
+
+  /// Prompt copy in the Review Quark ID dialog (#4873).
+  static const String reviewQuarkIdPrompt =
+      'Trust this Quark ID only if it matches the one your Quark shows under '
+      "Connect a device. If it doesn't, you may be on a network that is "
+      'impersonating your Quark.';
+
+  /// Notice when Review Quark ID discovers the Quark still has its previous
+  /// Quark ID (#4873).
+  static const String reviewQuarkIdUnchanged =
+      'This Quark answered with the same Quark ID it had before, so it is '
+      'trusted again.';
+
+  /// Explanatory copy when explicitly changing a saved Quark's address (#4873).
+  static const String changeAddressPrompt =
+      "Changing a saved Quark's address will replace where the app connects. "
+      'Enter the new address or paste a pairing link from your Quark.';
+
+  /// Notice in Edit Quark explaining why a saved Quark's address is locked
+  /// behind Change address (#4873).
+  static const String changeAddressFromMenuHint =
+      "To change this Quark's address, choose Change address from its menu "
+      'under Backend hosts.';
+
+  /// Warning when changing a saved Quark's address to an older Quark that
+  /// does not provide a Quark ID (#4873).
+  static const String changeAddressUnpinnedPrompt =
+      'The Quark at this new address did not provide a Quark ID. Only '
+      'continue if you moved this Quark to an older version.';
+
+  /// Validation copy when the connect form is submitted empty (#4873).
+  static const String enterQuarkAddress =
+      'Please enter your Quark address or pairing link.';
 
   /// The Quark writes its own copy in lowercase fragments — "server busy,
   /// please retry". Reshape it so it reads like the rest of the app's text.

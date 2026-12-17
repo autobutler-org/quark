@@ -209,10 +209,17 @@ lib/widgets/
                                 for the disconnected state and writes its
                                 sentences with Errors
   hosts/
+    change_host_address_dialog.dart explicit re-pairing dialog for changing a
+                                saved Quark's address and confirming any new
+                                Quark ID (#4873); calls IdentityService and
+                                AuthService probes
     emulator_loopback_hint.dart the line under an Add Quark address field
                                 suggesting 10.0.2.2 for localhost; reads
                                 AppSettings.normalizeHostAddress and
                                 utils/emulator_loopback
+    review_quark_id_dialog.dart ConfirmDeleteDialog comparing a forgotten
+                                Quark's new Quark ID beside its previous ID
+                                (#4873); reads Errors copy
   jobs/
     job_finish_announcer.dart   shows a snack bar for every job JobsController
                                 announces finished, and navigates its action

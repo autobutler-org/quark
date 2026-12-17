@@ -52,6 +52,9 @@ class _FakeQuark {
 
   late final http.Client client = MockClient((request) async {
     final path = request.url.path;
+    if (path == '/api/v0/identity') {
+      return http.Response('{"error":"not found"}', 404);
+    }
     if (path == '/api/v0/auth/salt') {
       requests.add(request);
       final body =

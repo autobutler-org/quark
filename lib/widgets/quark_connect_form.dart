@@ -1,8 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark_widgets/quark_widgets.dart';
+import 'package:quark/models/pairing_link.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
+import 'package:quark/services/identity_service.dart';
 import 'package:quark/services/quark_discovery.dart';
+import 'package:quark/utils/connection_error.dart';
 import 'package:quark/widgets/hosts/emulator_loopback_hint.dart';
 import 'package:quark/widgets/nearby_quarks.dart';
 import 'package:quark_icons/quark_icons.dart';
@@ -54,7 +57,41 @@ class _QuarkConnectFormState extends State<QuarkConnectForm> {
   Future<void> _connect() async {
     final raw = _controller.text.trim();
     if (raw.isEmpty) {
-      setState(() => _error = 'Please enter your Quark address.');
+      setState(() => _error = Errors.enterQuarkAddress);
+      return;
+    }
+
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+
+    // A pasted pairing link (<home address>/connect?id=<Quark ID>, #4873)
+    // verifies /identity against `id` before saving the address and pinning
+    // the key. A mismatch or invalid link saves nothing.
+    if (PairingLink.looksLikePairingLink(raw)) {
+      final link = PairingLink.tryParse(raw);
+      if (link == null) {
+        setState(() {
+          _saving = false;
+          _error = Errors.pairingLinkInvalid;
+        });
+        return;
+      }
+      try {
+        final identity = await pairingLinkVerifier(link);
+        await IdentityService.savePairedQuarkHost(link, identity);
+        if (mounted) widget.onConnected();
+      } catch (e) {
+        if (mounted) {
+          setState(() {
+            _saving = false;
+            _error = isQuarkUnreachableError(e)
+                ? Errors.couldNotConnect
+                : Errors.message(e, 'connect to your Quark');
+          });
+        }
+      }
       return;
     }
 
@@ -62,11 +99,6 @@ class _QuarkConnectFormState extends State<QuarkConnectForm> {
     // addHost normalizes too — doing it here keeps the value we show and the
     // value we store identical.
     final address = normalizeHostAddress(raw);
-
-    setState(() {
-      _saving = true;
-      _error = null;
-    });
 
     try {
       // Checked before it is saved (#2032). This form's whole job is the
@@ -144,9 +176,9 @@ class _QuarkConnectFormState extends State<QuarkConnectForm> {
           textInputAction: TextInputAction.done,
           onSubmitted: (_) => _connect(),
           decoration: InputDecoration(
-            labelText: 'Quark address',
+            labelText: 'Quark address or pairing link',
             hintText: 'https://quark.local',
-            helperText: 'Usually https://quark.local or https://192.168.x.x',
+            helperText: 'Usually https://quark.local or a pairing link',
             errorText: _error,
             border: const OutlineInputBorder(),
             prefixIcon: const Icon(QuarkIcons.link),

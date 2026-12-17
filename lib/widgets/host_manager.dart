@@ -1,11 +1,16 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/models/pairing_link.dart';
+import 'package:quark/models/server_identity.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/identity_service.dart';
 import 'package:quark/services/local_trust.dart';
 import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/quark_widget.dart';
 import 'package:quark/widgets/host_dialog.dart';
+import 'package:quark/widgets/hosts/change_host_address_dialog.dart';
+import 'package:quark/widgets/hosts/review_quark_id_dialog.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -19,15 +24,19 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// is pinned only once the user has compared its fingerprint, beside the old
 /// one, and trusted it (#3182).
 ///
-/// Keys: `host_row_<index>`, `host_menu_<index>`, `host_action_edit_<index>`,
+/// Keys: `host_row_<index>`, `host_menu_<index>`, `host_quark_id_<index>`,
+/// `host_action_edit_<index>`, `host_action_change_address_<index>`,
+/// `host_action_forget_identity_<index>`, `host_action_review_identity_<index>`,
 /// `host_action_remove_<index>`, `host_action_forget_certificate_<index>`,
 /// `host_action_review_certificate_<index>`,
 /// `host_action_support_info_<index>` (keys of `SupportInfoDialog` inside),
+/// `host_identity_changed_<index>`, `host_identity_unconfirmed_<index>`,
 /// `host_certificate_changed_<index>` (the mismatch notice),
 /// `host_certificate_unconfirmed_<index>` (the waiting-certificate notice),
-/// and the dialog buttons `forget_certificate_cancel`,
-/// `forget_certificate_confirm`, `review_certificate_cancel` and
-/// `review_certificate_trust`.
+/// and the dialog buttons `forget_identity_cancel`, `forget_identity_confirm`,
+/// `review_identity_cancel`, `review_identity_confirm`,
+/// `forget_certificate_cancel`, `forget_certificate_confirm`,
+/// `review_certificate_cancel` and `review_certificate_trust`.
 ///
 /// Shared by Settings and the login page so a user pointed at a Quark they
 /// can't reach can still change hosts without getting past the auth gate
@@ -54,6 +63,7 @@ class _HostManagerState extends State<HostManager> {
     super.initState();
     AppSettings.instance.activeHostNotifier.addListener(_onActiveHostChanged);
     AppSettings.instance.certificatesChanged.addListener(_onActiveHostChanged);
+    AppSettings.instance.identitiesChanged.addListener(_onActiveHostChanged);
   }
 
   @override
@@ -64,6 +74,7 @@ class _HostManagerState extends State<HostManager> {
     AppSettings.instance.certificatesChanged.removeListener(
       _onActiveHostChanged,
     );
+    AppSettings.instance.identitiesChanged.removeListener(_onActiveHostChanged);
     super.dispose();
   }
 
@@ -105,6 +116,16 @@ class _HostManagerState extends State<HostManager> {
     // inherited-element errors.
     if (isEdit) {
       await AppSettings.instance.updateHost(index, entry);
+    } else if (entry.identityPublicKey != null && entry.quarkId != null) {
+      await IdentityService.savePairedQuarkHost(
+        PairingLink(address: entry.hostAddress, quarkId: entry.quarkId!),
+        ServerIdentity(
+          name: entry.name,
+          publicKey: entry.identityPublicKey!,
+          quarkId: entry.quarkId!,
+        ),
+        customName: entry.name,
+      );
     } else {
       await AppSettings.instance.addHost(entry);
     }
@@ -113,40 +134,67 @@ class _HostManagerState extends State<HostManager> {
   }
 
   /// The actions on the Quark at [index], for its menu.
-  List<QuarkMenuEntry> _hostMenu(int index) => [
-    QuarkMenuEntry(
-      key: ValueKey('host_action_edit_$index'),
-      label: 'Edit',
-      onSelected: () => _addOrEdit(index: index),
-    ),
-    // Only a Quark with a pin, or one refused for not matching it, has
-    // anything to forget.
-    if (_hasCertificate(index))
+  List<QuarkMenuEntry> _hostMenu(int index) {
+    final settings = AppSettings.instance;
+    final address = _address(index);
+    final hasIdentity = _hasIdentity(index);
+    final hasForgottenIdentity = settings.forgottenIdentityFor(address) != null;
+    final hasPendingIdentity = settings.pendingIdentityFor(address) != null;
+    return [
       QuarkMenuEntry(
-        key: ValueKey('host_action_forget_certificate_$index'),
-        label: 'Forget certificate',
-        onSelected: () => _forgetCertificate(index),
+        key: ValueKey('host_action_edit_$index'),
+        label: 'Edit',
+        onSelected: () => _addOrEdit(index: index),
       ),
-    if (AppSettings.instance.pendingCertificateFor(_address(index)) != null)
+      if (hasIdentity || hasForgottenIdentity)
+        QuarkMenuEntry(
+          key: ValueKey('host_action_change_address_$index'),
+          label: 'Change address',
+          onSelected: () => _changeAddress(index),
+        ),
+      // Only a Quark with a pinned ID, or one refused for not matching it, has
+      // an ID to forget (#4873).
+      if (hasIdentity)
+        QuarkMenuEntry(
+          key: ValueKey('host_action_forget_identity_$index'),
+          label: 'Forget Quark ID',
+          onSelected: () => _forgetIdentity(index),
+        ),
+      if (hasPendingIdentity || hasForgottenIdentity)
+        QuarkMenuEntry(
+          key: ValueKey('host_action_review_identity_$index'),
+          label: 'Review Quark ID',
+          onSelected: () => _reviewIdentity(index),
+        ),
+      // Only a Quark with a pin, or one refused for not matching it, has
+      // anything to forget.
+      if (_hasCertificate(index))
+        QuarkMenuEntry(
+          key: ValueKey('host_action_forget_certificate_$index'),
+          label: 'Forget certificate',
+          onSelected: () => _forgetCertificate(index),
+        ),
+      if (settings.pendingCertificateFor(address) != null)
+        QuarkMenuEntry(
+          key: ValueKey('host_action_review_certificate_$index'),
+          label: 'Review certificate',
+          onSelected: () => _reviewCertificate(index),
+        ),
+      // Read from the device, so it opens with the Quark unreachable.
+      if (settings.hosts[index].hasSupportInfo)
+        QuarkMenuEntry(
+          key: ValueKey('host_action_support_info_$index'),
+          label: 'Support info',
+          onSelected: () => _showSupportInfo(index),
+        ),
       QuarkMenuEntry(
-        key: ValueKey('host_action_review_certificate_$index'),
-        label: 'Review certificate',
-        onSelected: () => _reviewCertificate(index),
+        key: ValueKey('host_action_remove_$index'),
+        label: 'Remove',
+        destructive: true,
+        onSelected: () => _remove(index),
       ),
-    // Read from the device, so it opens with the Quark unreachable.
-    if (AppSettings.instance.hosts[index].hasSupportInfo)
-      QuarkMenuEntry(
-        key: ValueKey('host_action_support_info_$index'),
-        label: 'Support info',
-        onSelected: () => _showSupportInfo(index),
-      ),
-    QuarkMenuEntry(
-      key: ValueKey('host_action_remove_$index'),
-      label: 'Remove',
-      destructive: true,
-      onSelected: () => _remove(index),
-    ),
-  ];
+    ];
+  }
 
   /// Shows what this device cached about the Quark at [index] for support.
   Future<void> _showSupportInfo(int index) {
@@ -168,10 +216,85 @@ class _HostManagerState extends State<HostManager> {
 
   String _address(int index) => AppSettings.instance.hosts[index].hostAddress;
 
+  bool _hasIdentity(int index) {
+    final address = _address(index);
+    return AppSettings.instance.hasIdentityFor(address) ||
+        AppSettings.instance.identityChangedFor(address);
+  }
+
   bool _hasCertificate(int index) {
     final address = _address(index);
     return AppSettings.instance.hasCertificateFor(address) ||
         AppSettings.instance.certificateChangedFor(address);
+  }
+
+  Future<void> _changeAddress(int index) async {
+    final host = AppSettings.instance.hosts[index];
+    final previousId =
+        host.quarkId ??
+        AppSettings.instance.forgottenQuarkIdFor(host.hostAddress);
+    final result = await QuarkWidget.showDialog<ChangeHostAddressResult>(
+      context,
+      builder: (context) =>
+          ChangeHostAddressDialog(initial: host, previousQuarkId: previousId),
+    );
+    if (result == null) return;
+    await AppSettings.instance.changeHostAddress(
+      index,
+      hostAddress: result.hostAddress,
+      identityPublicKey: result.identityPublicKey,
+    );
+    _published();
+  }
+
+  Future<void> _forgetIdentity(int index) async {
+    final confirm = await confirmAction(
+      context,
+      title: 'Forget Quark ID',
+      message: Errors.forgetQuarkIdPrompt,
+      confirmLabel: 'Forget',
+      keyPrefix: 'forget_identity',
+    );
+    if (confirm != true) return;
+    await AppSettings.instance.forgetIdentity(_address(index));
+  }
+
+  /// Shows the new Quark ID presented by the forgotten Quark at [index] beside
+  /// its previous Quark ID, and pins it only if the user trusts it (#4873).
+  Future<void> _reviewIdentity(int index) async {
+    final settings = AppSettings.instance;
+    final address = _address(index);
+    var presentedId = settings.pendingQuarkIdFor(address);
+    if (presentedId == null) {
+      try {
+        final fetched = await IdentityService.fetchPendingIdentityForReview(
+          address,
+        );
+        if (!mounted) return;
+        if (fetched.unchanged) {
+          showMessage(context, Errors.reviewQuarkIdUnchanged);
+          return;
+        }
+        presentedId = fetched.identity.quarkId;
+      } catch (e) {
+        if (!mounted) return;
+        showMessage(context, Errors.message(e, 'check the Quark ID'));
+        return;
+      }
+    }
+    if (!mounted) return;
+    final previousId = settings.forgottenQuarkIdFor(address);
+    final confirm = await QuarkWidget.showDialog<bool>(
+      context,
+      builder: (dialogContext) => ReviewQuarkIdDialog(
+        presentedQuarkId: presentedId!,
+        previousQuarkId: previousId,
+        onTrust: () => Navigator.of(dialogContext).pop(true),
+        onCancel: () => Navigator.of(dialogContext).pop(false),
+      ),
+    );
+    if (confirm != true) return;
+    await settings.confirmIdentity(address);
   }
 
   Future<void> _forgetCertificate(int index) async {
@@ -267,20 +390,47 @@ class _HostManagerState extends State<HostManager> {
             children: hosts.asMap().entries.expand((e) {
               final idx = e.key;
               final host = e.value;
+              final settings = AppSettings.instance;
+              final quarkId = host.quarkId;
               final (
-                notice,
-                noticeKey,
-              ) = AppSettings.instance.certificateChangedFor(host.hostAddress)
-                  ? (Errors.certificateChanged, 'host_certificate_changed_$idx')
-                  : AppSettings.instance.pendingCertificateFor(
+                identityNotice,
+                identityNoticeKey,
+              ) = settings.identityChangedFor(host.hostAddress)
+                  ? (
+                      Errors.quarkIdChanged(
+                        expectedId: quarkId ?? '',
+                        presentedId: settings.identityMismatchIdFor(
                           host.hostAddress,
-                        ) !=
-                        null
+                        ),
+                      ),
+                      'host_identity_changed_$idx',
+                    )
+                  : settings.pendingIdentityFor(host.hostAddress) != null ||
+                        settings.forgottenIdentityFor(host.hostAddress) != null
+                  ? (
+                      Errors.quarkIdUnconfirmed(
+                        presentedId: settings.pendingQuarkIdFor(
+                          host.hostAddress,
+                        ),
+                      ),
+                      'host_identity_unconfirmed_$idx',
+                    )
+                  : (null, null);
+              final (
+                certNotice,
+                certNoticeKey,
+              ) = settings.certificateChangedFor(host.hostAddress)
+                  ? (Errors.certificateChanged, 'host_certificate_changed_$idx')
+                  : settings.pendingCertificateFor(host.hostAddress) != null
                   ? (
                       Errors.certificateUnconfirmed,
                       'host_certificate_unconfirmed_$idx',
                     )
                   : (null, null);
+              final hasExtraSubtitle =
+                  quarkId != null ||
+                  identityNotice != null ||
+                  certNotice != null;
               // A right-click on the row opens the same menu as its button
               // (#2276).
               return [
@@ -313,7 +463,7 @@ class _HostManagerState extends State<HostManager> {
                           fontWeight: FontWeight.w500,
                         ),
                       ),
-                      subtitle: notice != null
+                      subtitle: hasExtraSubtitle
                           ? Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -323,13 +473,30 @@ class _HostManagerState extends State<HostManager> {
                                     color: tokens.mutedForeground,
                                   ),
                                 ),
-                                Text(
-                                  notice,
-                                  key: ValueKey(noticeKey!),
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: theme.colorScheme.error,
+                                if (quarkId != null)
+                                  Text(
+                                    'Quark ID: $quarkId',
+                                    key: ValueKey('host_quark_id_$idx'),
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: tokens.mutedForeground,
+                                    ),
                                   ),
-                                ),
+                                if (identityNotice != null)
+                                  Text(
+                                    identityNotice,
+                                    key: ValueKey(identityNoticeKey!),
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: theme.colorScheme.error,
+                                    ),
+                                  ),
+                                if (certNotice != null)
+                                  Text(
+                                    certNotice,
+                                    key: ValueKey(certNoticeKey!),
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: theme.colorScheme.error,
+                                    ),
+                                  ),
                               ],
                             )
                           : Text(
