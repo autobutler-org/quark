@@ -2,8 +2,8 @@
 
 Covers the Books page (`/books`): every PDF and EPUB the Quark holds, as a grid of covers or a list, in the order
 the reader picks, each opening in the file viewer Files uses (#1678, #4889), the book reader at `/read/<path>`,
-where an EPUB is read (#4842), the books by author and by series (#4893), and the collections the reader makes to
-keep books together (#4895).
+where an EPUB is read (#4842) and moved around in (#4846), the books by author and by series (#4893), and the
+collections the reader makes to keep books together (#4895).
 
 The page has four tabs with their own URLs: **Library** (`/books/library`), which `/books` opens, **Authors**
 (`/books/authors`), **Series** (`/books/series`) and **Collections** (`/books/collections`). An unknown tab opens
@@ -801,3 +801,86 @@ back `book_group_back`.
 (4.5 to 1) for text and links. The keys are `reader_color_match`, `reader_color_<id>`, `reader_color_custom`,
 `reader_custom_text_<n>`, `reader_custom_page_<n>`, `reader_contrast_note`, `reader_dim_pictures`,
 `reader_night`, `reader_night_start` and `reader_night_end`.
+
+---
+
+### JN-BK-032: Find a chapter in the table of contents
+
+**Preconditions:** JN-BK-015 passes, with a book that has a table of contents, such as one in parts and chapters.
+
+**Steps:**
+
+1. Tap **Contents** in the reader's top bar.
+2. Look for the chapter being read.
+3. Tap another chapter.
+
+**Expected result:**
+
+- On a phone the contents rise from the bottom; on a wider screen they open at the side, with the page beside them.
+- Every entry shows, the ones inside a part indented under it. Each is a large target.
+- The chapter being read is marked, in bold with a bar beside it, and is already scrolled into view. A screen reader
+  reads it as "where you are now".
+- Tapping a chapter closes the contents and shows that chapter at the top of the page. A **Back to …** chip appears
+  (JN-BK-034).
+- A book without a table of contents says so in the panel.
+
+**Notes:** The contents come from `contents` in `GET /api/v0/books/manifest`. An entry that points inside a chapter
+opens at the paragraph it names. The keys are `reader_contents` on the bar button, `book_contents_panel`,
+`book_contents_entry_<n>` (numbered in reading order, nested entries counted), `book_contents_empty` and
+`book_contents_close`.
+
+---
+
+### JN-BK-033: Move far through a book with the scrubber
+
+**Preconditions:** JN-BK-015 passes.
+
+**Steps:**
+
+1. With the bars showing, find the bar along the bottom of the page.
+2. Drag its round thumb, and watch the words above it before letting go.
+3. Let go.
+4. Tap somewhere on the bar, then tap **Previous chapter** or **Next chapter** at its ends.
+
+**Expected result:**
+
+- The bar spans the whole book, with a small tick where each chapter starts. The thumb sits at the reader's place.
+- Above the thumb a label names the chapter and how far through the book it is, such as "Black Dog · 43%". While
+  dragging, the label follows the thumb and the page does not move.
+- Letting go, or tapping the bar, shows that place in the book. **Previous chapter** and **Next chapter** go to the
+  start of the chapter before or after, so the bar works without dragging at all. Each move offers the way back
+  (JN-BK-034).
+- Hiding the bars (JN-BK-017) hides the scrubber too, and it makes way while **Contents** or **Aa** is open.
+- With a screen reader, the bar is a slider whose up and down move a chapter at a time.
+
+**Notes:** The place is measured in the chapters' sizes, as the saved progress is. The keys are `book_scrubber`,
+`book_scrubber_label`, `book_scrubber_previous` and `book_scrubber_next`.
+
+---
+
+### JN-BK-034: Go back after a jump
+
+**Preconditions:** JN-BK-015 passes.
+
+**Steps:**
+
+1. Jump somewhere: a chapter from **Contents**, a place on the scrubber, or a link in the text to another part of
+   the book.
+2. Tap the **Back to …** chip at the bottom of the page.
+3. Jump again, then press the phone's back button. Press it once more.
+4. Jump again, and read on a few pages.
+5. Tap a link in the text that goes to a website.
+
+**Expected result:**
+
+- After a jump a chip reads **Back to** and the name of the chapter the reader came from. Tapping it returns to the
+  paragraph they were on, so looking ahead is safe.
+- The cross on the chip dismisses it and leaves the reader where they are.
+- The phone's back button returns from the jump first; only the next back closes the book.
+- Reading on about three pages from where the jump landed forgets the way back, and the chip goes.
+- A link to a website asks **Open this link?**, showing the address. **Open** opens it in the web browser;
+  **Cancel** stays in the book.
+
+**Notes:** The jumps are remembered while the book is open (`BookReaderController`), up to
+`BookReaderConfig.keptJumps`; reading on is measured in characters (`BookReaderConfig.readOnCharacters`). The keys
+are `book_back`, `book_back_dismiss`, and `book_link_open_confirm` and `book_link_open_cancel` on the question.

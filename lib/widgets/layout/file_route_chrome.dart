@@ -19,6 +19,10 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// A false [showBar] leaves the bar out, so [body] fills the screen; the book
 /// reader hides it while the reader reads (#4842).
+///
+/// A non-null [backStep] takes a system back in the page's place: the book
+/// reader's return from a jump (#4846). The page sets it to null once there
+/// is nothing to step back from, and back leaves as usual.
 class FileRouteChrome extends StatelessWidget {
   /// Creates the chrome around [body] for the file at [filePath].
   const FileRouteChrome({
@@ -30,6 +34,7 @@ class FileRouteChrome extends StatelessWidget {
     this.hasDownloadAction = false,
     this.title,
     this.showBar = true,
+    this.backStep,
     super.key,
   });
 
@@ -38,6 +43,9 @@ class FileRouteChrome extends StatelessWidget {
 
   /// Whether the bar shows.
   final bool showBar;
+
+  /// Called on a system back instead of leaving; null leaves.
+  final VoidCallback? backStep;
 
   /// The file's files-relative path; its last segment is the title.
   final String filePath;
@@ -82,24 +90,22 @@ class FileRouteChrome extends StatelessWidget {
       AppRoutes.leaveFile(context, filePath, serial: deviceSerial),
     );
 
-    return LeavePopScope(
-      onLeave: leave,
-      child: Scaffold(
-        appBar: showBar
-            ? ChromeAppBar(
-                title: Text(dirty ? '$shown •' : shown),
-                leading: BackButton(onPressed: canPop ? context.pop : leave),
-                actions: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: QuarkTokens.of(context).spacingSm,
-                    children: actions,
-                  ),
-                ],
-              )
-            : null,
-        body: body,
-      ),
+    final scaffold = Scaffold(
+      appBar: showBar
+          ? ChromeAppBar(
+              title: Text(dirty ? '$shown •' : shown),
+              leading: BackButton(onPressed: canPop ? context.pop : leave),
+              actions: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: QuarkTokens.of(context).spacingSm,
+                  children: actions,
+                ),
+              ],
+            )
+          : null,
+      body: body,
     );
+    return LeavePopScope(onLeave: leave, backStep: backStep, child: scaffold);
   }
 }

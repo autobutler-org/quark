@@ -10,12 +10,17 @@ import 'package:material_ui/material_ui.dart';
 /// a shared link all open an editor or viewer that way (#2078). [onLeave]
 /// usually goes to `AppRoutes.leaveFile`; the page's own back button calls
 /// the same thing, and asks [mayLeave] itself.
+///
+/// A non-null [backStep] takes the back before any of that: the book
+/// reader's return from a jump (#4846). It is a parameter rather than a
+/// second scope, so setting it keeps the page's widgets where they are.
 class LeavePopScope extends StatelessWidget {
   const LeavePopScope({
     super.key,
     required this.onLeave,
     this.dirty = false,
     this.mayLeave,
+    this.backStep,
     required this.child,
   });
 
@@ -29,6 +34,9 @@ class LeavePopScope extends StatelessWidget {
   /// dirty page pops as a clean one does.
   final Future<bool> Function()? mayLeave;
 
+  /// Called on a back in the page's place; null lets the back through.
+  final VoidCallback? backStep;
+
   /// The page.
   final Widget child;
 
@@ -36,10 +44,12 @@ class LeavePopScope extends StatelessWidget {
   Widget build(BuildContext context) {
     final canPop = Navigator.of(context).canPop();
     final ask = dirty ? mayLeave : null;
+    final backStep = this.backStep;
     return PopScope(
-      canPop: canPop && ask == null,
+      canPop: canPop && ask == null && backStep == null,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
+        if (backStep != null) return backStep();
         if (!canPop) return onLeave();
         if (await ask!() && context.mounted) Navigator.of(context).pop();
       },

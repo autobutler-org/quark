@@ -1,13 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../layout/quark_app_bar.dart';
-import '../theme/quark_tokens.dart';
+import 'quark_reader_panel.dart';
 import 'quark_reader_settings_sheet/reader_settings_panel.dart';
 
 /// A book reader's "Text and page" panel beside the page it changes: a
-/// bottom sheet on a phone and a side panel on a wide screen, both drawn in
-/// the page's layout rather than over it, so the page re-lays out live as a
-/// setting moves.
+/// [QuarkReaderPanel], a bottom sheet on a phone and a side panel on a wide
+/// screen, both drawn in the page's layout rather than over it, so the page
+/// re-lays out live as a setting moves.
 ///
 /// Below [QuarkAppBar.compactBreakpoint] wide the panel sits under [page]
 /// and takes at most [maxHeightFactor] of the height, so the top half of
@@ -52,7 +52,7 @@ class QuarkReaderSettingsSheet extends StatelessWidget {
   static const double maxHeightFactor = 0.5;
 
   /// The panel's width on a wide screen.
-  static const double sideWidth = 360;
+  static const double sideWidth = QuarkReaderPanel.sideWidth;
 
   /// Whether the panel shows.
   final bool isOpen;
@@ -73,65 +73,13 @@ class QuarkReaderSettingsSheet extends StatelessWidget {
   final String title;
 
   @override
-  Widget build(BuildContext context) {
-    if (!isOpen) return page;
-    final tokens = QuarkTokens.of(context);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final compact = constraints.maxWidth < QuarkAppBar.compactBreakpoint;
-        // Its own Material, over the colored box, so a switch or swatch in a
-        // section shows its ink.
-        final panel = Material(
-          type: MaterialType.transparency,
-          child: ReaderSettingsPanel(
-            title: title,
-            sections: sections,
-            onReset: onReset,
-            onClose: onClose,
-            compact: compact,
-          ),
-        );
-        final divider = BorderSide(color: tokens.border);
-        if (compact) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(child: page),
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: constraints.maxHeight * maxHeightFactor,
-                ),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: tokens.card,
-                    border: Border(top: divider),
-                    borderRadius: BorderRadius.vertical(
-                      top: Radius.circular(tokens.radiusLg),
-                    ),
-                  ),
-                  child: panel,
-                ),
-              ),
-            ],
-          );
-        }
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(child: page),
-            SizedBox(
-              width: sideWidth,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: tokens.card,
-                  border: BorderDirectional(start: divider),
-                ),
-                child: panel,
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
+  Widget build(BuildContext context) => QuarkReaderPanel(
+    isOpen: isOpen,
+    page: page,
+    title: title,
+    onClose: onClose,
+    keyPrefix: 'reader_settings',
+    maxHeightFactor: maxHeightFactor,
+    child: ReaderSettingsPanel(sections: sections, onReset: onReset),
+  );
 }

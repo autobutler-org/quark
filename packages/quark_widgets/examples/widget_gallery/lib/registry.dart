@@ -2171,6 +2171,94 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'QuarkReaderPanel',
+    group: 'Books',
+    // The layout under both reader panels: a side panel at this width, a
+    // bottom sheet under 600 wide.
+    build: (context, log) => SizedBox(
+      height: 420,
+      child: QuarkReaderPanel(
+        isOpen: true,
+        page: const Center(child: Text('The page of the book')),
+        title: 'A reader panel',
+        onClose: () => log('QuarkReaderPanel.onClose'),
+        child: const Padding(
+          padding: EdgeInsets.all(16),
+          child: Text('Whatever the panel holds goes here.'),
+        ),
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkBookContents',
+    group: 'Books',
+    // The reader is in chapter 3, so "Black Dog" is marked. Narrow the
+    // window under 600 to see the phone's bottom sheet.
+    build: (context, log) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 16,
+      children: [
+        SizedBox(
+          height: 480,
+          child: QuarkBookContents(
+            isOpen: true,
+            page: const Center(child: Text('The page of the book')),
+            entries: _galleryContents,
+            currentChapter: 3,
+            onSelect: (entry) =>
+                log('QuarkBookContents.onSelect ${entry.title}'),
+            onClose: () => log('QuarkBookContents.onClose'),
+          ),
+        ),
+        const Text('A book without contents'),
+        SizedBox(
+          height: 200,
+          child: QuarkBookContents(
+            isOpen: true,
+            page: const Center(child: Text('The page of the book')),
+            entries: const [],
+            currentChapter: 0,
+            onSelect: (entry) => log('QuarkBookContents.onSelect'),
+            onClose: () => log('QuarkBookContents.onClose'),
+          ),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkBookScrubber',
+    group: 'Books',
+    // Drag the thumb to see the label follow; letting go, a tap on the
+    // track, and the chapter buttons go to the event panel.
+    build: (context, log) => QuarkBookScrubber(
+      progress: 0.43,
+      chapterStarts: const [0, 0.1, 0.3, 0.45, 0.7, 0.85],
+      chapterNames: const [
+        'Beginning',
+        'The Old Sea-dog',
+        'Black Dog',
+        'The Black Spot',
+        'The Sea-chest',
+        'The Last of the Blind Man',
+      ],
+      onSeek: (fraction) =>
+          log('QuarkBookScrubber.onSeek ${fraction.toStringAsFixed(2)}'),
+      onChapterSelected: (chapter) =>
+          log('QuarkBookScrubber.onChapterSelected $chapter'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkBookBackChip',
+    group: 'Books',
+    build: (context, log) => Center(
+      child: QuarkBookBackChip(
+        label: 'Back to The Old Sea-dog',
+        onBack: () => log('QuarkBookBackChip.onBack'),
+        onDismiss: () => log('QuarkBookBackChip.onDismiss'),
+      ),
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkReaderTextSizeControl',
     group: 'Books',
     build: (context, log) => QuarkReaderTextSizeControl(
@@ -10030,5 +10118,27 @@ const _galleryBooks = [
         'Reader',
     author: 'An Author With A Long Name, And A Second Author',
     progress: 0.05,
+  ),
+];
+
+/// The nested table of contents the `QuarkBookContents` entry shows.
+const _galleryContents = [
+  BookContentsEntry(title: 'Cover', chapter: 0),
+  BookContentsEntry(
+    title: 'Part One: The Old Buccaneer',
+    chapter: 1,
+    children: [
+      BookContentsEntry(title: 'The Old Sea-dog', chapter: 1),
+      BookContentsEntry(title: 'Black Dog', chapter: 3),
+      BookContentsEntry(title: 'The Black Spot', chapter: 5),
+    ],
+  ),
+  BookContentsEntry(
+    title: 'Part Two: The Sea-cook',
+    chapter: 7,
+    children: [
+      BookContentsEntry(title: 'I Go to Bristol', chapter: 7),
+      BookContentsEntry(title: 'At the Sign of the Spy-glass', chapter: 8),
+    ],
   ),
 ];

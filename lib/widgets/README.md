@@ -19,7 +19,9 @@ lib/widgets/
     book_reader_body.dart       the reader's surface (#4842): QuarkBookView
                                 fed from BookReaderController inside a
                                 QuarkBookTapRegion, the disconnected view, or
-                                the refusal; writes its sentences with Errors
+                                the refusal; writes its sentences with Errors;
+                                the QuarkBookScrubber and the "Back to"
+                                QuarkBookBackChip (#4846)
     book_reader_menu.dart       the bar's More menu: Download, Open with…
     book_reader_picture.dart    a picture inside a book, fetched from
                                 /books/part with the session's headers

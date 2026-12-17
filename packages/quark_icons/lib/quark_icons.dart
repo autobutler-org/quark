@@ -184,6 +184,9 @@ class QuarkIcons {
   /// Open a book reader's "Text and page" panel: the Aa of text size.
   static const IconData reader_text_settings = Icons.format_size;
 
+  /// Open a book's table of contents.
+  static const IconData reader_contents = Icons.toc;
+
   // ── Slide editing ────────────────────────────────────────────────────────────────
   /// The pointer tool that selects, moves and resizes slide elements.
   static const IconData select_tool = Icons.near_me_outlined;

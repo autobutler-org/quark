@@ -53,13 +53,15 @@ void main() {
     List<Book> library = const [],
     ReaderSettings? stored,
     DateTime Function() clock = DateTime.now,
+    List<QuarkDocumentBlock> Function(int index) chapter = _chapter,
+    void Function(Uri uri)? openExternal,
   }) async {
     setViewport(tester, size);
     const path = 'books/treasure-island.epub';
     final controller = BookReaderController(
       path: path,
       loadManifest: (path, {serial}) => manifest?.call() ?? Future.value(book),
-      loadChapter: (path, index, {serial}) async => _chapter(index),
+      loadChapter: (path, index, {serial}) async => chapter(index),
       loadReadingState: (relPath, {serial}) async => state,
       saveReadingState:
           (relPath, {serial, required locator, required progress}) async =>
@@ -86,6 +88,7 @@ void main() {
           builder: (_, state) => BookReaderPage(
             filePath: state.pathParameters['path'] ?? '',
             controller: controller,
+            openExternal: openExternal ?? (_) {},
           ),
         ),
       ],
@@ -147,6 +150,9 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('Next: Back to Treasure Island'), findsOneWidget);
+    // Fully inside the book's view, clear of the scrubber under it (#4846).
+    await tester.ensureVisible(button);
+    await tester.pump();
 
     await tester.tap(button);
     await tester.pump();
@@ -544,6 +550,173 @@ void main() {
       // A readable text color takes the note away.
       await tapInPanel(tester, 'reader_custom_text_0');
       expect(note, findsNothing);
+    });
+  });
+  group('moving around (#4846)', () {
+    const withContents = BookManifest(
+      title: 'Treasure Island',
+      chapterSizes: [100, 100, 100],
+      contents: [
+        BookContentsEntry(title: 'The Old Sea-dog', chapter: 0),
+        BookContentsEntry(title: 'Black Dog', chapter: 1),
+        BookContentsEntry(title: 'The Black Spot', chapter: 2),
+      ],
+    );
+    final contentsButton = find.byKey(const ValueKey('reader_contents'));
+    final contentsPanel = find.byKey(const ValueKey('book_contents_panel'));
+    final back = find.byKey(const ValueKey('book_back'));
+    final view = find.byType(QuarkBookView);
+
+    double topOf(WidgetTester tester, String text) =>
+        tester.getTopLeft(find.text(text)).dy - tester.getTopLeft(view).dy;
+
+    for (final (label, size) in [
+      ('a phone', const Size(360, 640)),
+      ('a desktop', const Size(1280, 800)),
+    ]) {
+      testWidgets('contents jumps to a chapter, and the chip comes back, on '
+          '$label', (tester) async {
+        await pumpReader(
+          tester,
+          size: size,
+          manifest: () async => withContents,
+          settle: false,
+        );
+        await tester.tap(contentsButton);
+        await tester.pump();
+        expect(contentsPanel, findsOneWidget);
+        expect(
+          find.bySemanticsLabel('The Old Sea-dog, where you are now'),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.byKey(const ValueKey('book_contents_entry_2')));
+        for (var i = 0; i < 5; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(contentsPanel, findsNothing);
+        expect(topOf(tester, 'Chapter 3'), closeTo(0, 96));
+        expect(find.text('Back to The Old Sea-dog'), findsOneWidget);
+
+        await tester.tap(back);
+        for (var i = 0; i < 5; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(topOf(tester, 'Chapter 1'), closeTo(0, 96));
+        expect(back, findsNothing);
+      });
+    }
+
+    testWidgets('the system back returns from a jump before it closes the '
+        'book', (tester) async {
+      final router = await pumpReader(
+        tester,
+        manifest: () async => withContents,
+        settle: false,
+      );
+      await tester.tap(find.byKey(const ValueKey('book_scrubber_next')));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(back, findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byType(BookReaderPage), findsOneWidget);
+      expect(back, findsNothing);
+      expect(topOf(tester, 'Chapter 1'), closeTo(0, 96));
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(router.routeInformationProvider.value.uri.path, AppRoutes.books);
+    });
+
+    testWidgets('dismissing the chip keeps the reader where they are', (
+      tester,
+    ) async {
+      await pumpReader(
+        tester,
+        manifest: () async => withContents,
+        settle: false,
+      );
+      await tester.tap(find.byKey(const ValueKey('book_scrubber_next')));
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(find.byKey(const ValueKey('book_back_dismiss')));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(back, findsNothing);
+      expect(topOf(tester, 'Chapter 2'), closeTo(0, 96));
+    });
+
+    testWidgets('the scrubber goes with the bars', (tester) async {
+      await pumpReader(tester, manifest: () async => withContents);
+      final scrubber = find.byType(QuarkBookScrubber);
+      expect(scrubber, findsOneWidget);
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('book_scrubber_label')))
+            .data,
+        'The Old Sea-dog · 0%',
+      );
+
+      await tester.tapAt(tester.getCenter(view));
+      await tester.pumpAndSettle();
+      expect(scrubber, findsNothing);
+    });
+
+    testWidgets('a link in the book jumps there; a web link asks first', (
+      tester,
+    ) async {
+      final opened = <Uri>[];
+      await pumpReader(
+        tester,
+        manifest: () async => withContents,
+        openExternal: opened.add,
+        settle: false,
+        chapter: (index) => [
+          ..._chapter(index),
+          if (index == 0)
+            const QuarkDocumentParagraph(
+              runs: [
+                QuarkDocumentRun(
+                  text: 'See the map.',
+                  locator: QuarkDocumentLocator(spine: 2),
+                  linkIndex: 0,
+                ),
+                QuarkDocumentRun(
+                  text: ' Visit the museum.',
+                  link: 'https://example.com/museum',
+                  linkIndex: 1,
+                ),
+              ],
+              characters: 29,
+            ),
+        ],
+      );
+      final inBook = find.byKey(const ValueKey('book_link_0_0'));
+      final web = find.byKey(const ValueKey('book_link_0_1'));
+
+      await tester.tap(web);
+      await tester.pump();
+      expect(find.text('Open this link?'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('book_link_open_cancel')));
+      await tester.pump();
+      expect(opened, isEmpty);
+
+      await tester.tap(web);
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('book_link_open_confirm')));
+      await tester.pump();
+      expect(opened, [Uri.parse('https://example.com/museum')]);
+
+      await tester.tap(inBook);
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(topOf(tester, 'Chapter 3'), closeTo(0, 96));
+      expect(back, findsOneWidget);
     });
   });
 }

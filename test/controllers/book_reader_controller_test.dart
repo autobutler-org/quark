@@ -418,4 +418,198 @@ void main() {
       expect(reader.next, isNull);
     });
   });
+  group('moving around (#4846)', () {
+    // Five chapters of ten blocks, 1000 characters each; block 7 of
+    // chapter 3 is where the element `dog` starts.
+    List<QuarkDocumentBlock> chapterBlocks(int index) => [
+      for (var i = 0; i < 10; i++)
+        QuarkDocumentParagraph(
+          runs: [QuarkDocumentRun(text: 'Chapter $index, part $i')],
+          characters: 1000,
+          anchors: index == 3 && i == 7 ? const ['dog'] : const [],
+        ),
+    ];
+
+    const book = BookManifest(
+      title: 'Treasure Island',
+      chapterSizes: [100, 100, 100, 100, 100],
+      contents: [
+        BookContentsEntry(title: 'Cover', chapter: 0),
+        BookContentsEntry(
+          title: 'Part One',
+          chapter: 1,
+          children: [
+            BookContentsEntry(title: 'The Old Sea-dog', chapter: 1),
+            BookContentsEntry(title: 'Black Dog', chapter: 3, anchor: 'dog'),
+          ],
+        ),
+      ],
+    );
+
+    late _FakeView view;
+
+    Future<BookReaderController> open({BookManifest manifest = book}) async {
+      view = _FakeView();
+      final reader = BookReaderController(
+        path: 'books/treasure-island.epub',
+        loadManifest: (path, {serial}) async => manifest,
+        loadChapter: (path, index, {serial}) async {
+          fetched.add(index);
+          return chapterBlocks(index);
+        },
+        loadReadingState: (relPath, {serial}) async => const ReadingState(),
+        saveReadingState:
+            (relPath, {serial, required locator, required progress}) async =>
+                const ReadingState(),
+        loadReaderSettings: () => null,
+        saveReaderSettings: (settings) async {},
+        listBooks: (sort, filters) async => const [],
+        view: view,
+      );
+      addTearDown(reader.dispose);
+      await reader.load();
+      return reader;
+    }
+
+    test('reads the table of contents from the manifest', () {
+      final manifest = BookManifest.fromJson({
+        'metadata': {'title': 'Treasure Island'},
+        'spine': [
+          {'size': 10},
+          {'size': 20},
+        ],
+        'contents': [
+          {
+            'title': ' Part One ',
+            'spine': -1,
+            'children': [
+              {'title': 'Black Dog', 'spine': 1, 'fragment': 'dog'},
+            ],
+          },
+          'not an entry',
+        ],
+      });
+      expect(manifest.contents, const [
+        BookContentsEntry(
+          title: 'Part One',
+          chapter: -1,
+          children: [
+            BookContentsEntry(title: 'Black Dog', chapter: 1, anchor: 'dog'),
+          ],
+        ),
+      ]);
+      expect(BookManifest.fromJson(const {}).contents, isEmpty);
+    });
+
+    test('a contents entry goes to the block its anchor starts at, and '
+        'closes the contents', () async {
+      final reader = await open();
+      reader.toggleContents();
+      expect(reader.contentsOpen, isTrue);
+
+      await reader.goToEntry(book.contents[1].children[1]);
+
+      expect(view.jumps, [const BookLocator(chapter: 3, block: 7)]);
+      expect(reader.contentsOpen, isFalse);
+      expect(reader.currentChapter, 3);
+      expect(reader.canGoBack, isTrue);
+      expect(reader.backChapterName, 'Cover');
+    });
+
+    test('only one panel is open at a time', () async {
+      final reader = await open();
+      reader.toggleContents();
+      reader.toggleSettings();
+      expect(reader.settingsOpen, isTrue);
+      expect(reader.contentsOpen, isFalse);
+      reader.toggleContents();
+      expect(reader.contentsOpen, isTrue);
+      expect(reader.settingsOpen, isFalse);
+    });
+
+    test('back returns to where the reader was, one jump at a time', () async {
+      final reader = await open();
+      reader.savePosition(const BookLocator(chapter: 1, block: 2));
+      await reader.goToChapter(3);
+      await reader.followLink(const QuarkDocumentLocator(spine: 4));
+
+      expect(reader.backChapterName, 'Black Dog');
+      reader.goBack();
+      expect(view.jumps.last, const BookLocator(chapter: 3));
+      expect(reader.backChapterName, 'The Old Sea-dog');
+      reader.goBack();
+      expect(view.jumps.last, const BookLocator(chapter: 1, block: 2));
+      expect(reader.canGoBack, isFalse);
+      expect(reader.currentChapter, 1);
+    });
+
+    test('dismissing forgets the way back', () async {
+      final reader = await open();
+      await reader.goToChapter(2);
+      reader.forgetJumps();
+      expect(reader.canGoBack, isFalse);
+      expect(reader.backChapterName, isNull);
+    });
+
+    test('reading on a few pages from where a jump landed forgets the way '
+        'back, a little does not', () async {
+      final reader = await open();
+      reader.keepChapters(2, 4);
+      await pumpEventQueue();
+      await reader.goToChapter(3);
+
+      reader.savePosition(const BookLocator(chapter: 3, block: 2));
+      expect(reader.canGoBack, isTrue, reason: '2000 characters is not far');
+
+      reader.savePosition(const BookLocator(chapter: 3, block: 6));
+      expect(reader.canGoBack, isFalse, reason: '6000 characters is');
+    });
+
+    test(
+      'the scrubber goes to the chapter and block that far through',
+      () async {
+        final reader = await open();
+        expect(reader.chapterStarts, [0, 0.2, 0.4, 0.6, 0.8]);
+
+        await reader.goToFraction(0.5);
+        expect(view.jumps.last, const BookLocator(chapter: 2, block: 5));
+        await reader.goToFraction(1);
+        expect(view.jumps.last, const BookLocator(chapter: 4, block: 9));
+        await reader.goToFraction(0);
+        expect(view.jumps.last, const BookLocator(chapter: 0));
+        expect(reader.canGoBack, isTrue);
+      },
+    );
+
+    test('names each chapter by the contents entry it falls under', () async {
+      final reader = await open();
+      expect(reader.chapterNames, [
+        'Cover',
+        'The Old Sea-dog',
+        'The Old Sea-dog',
+        'Black Dog',
+        'Black Dog',
+      ]);
+
+      final plain = await open(
+        manifest: const BookManifest(title: '', chapterSizes: [1, 1]),
+      );
+      expect(plain.chapterNames, ['Chapter 1', 'Chapter 2']);
+    });
+
+    test('a link outside the book\'s chapters goes nowhere', () async {
+      final reader = await open();
+      await reader.followLink(const QuarkDocumentLocator(spine: 9));
+      expect(view.jumps, isEmpty);
+      expect(reader.canGoBack, isFalse);
+    });
+  });
+}
+
+/// Records the jumps the controller asks of the view.
+class _FakeView implements QuarkBookViewController {
+  final jumps = <BookLocator>[];
+
+  @override
+  void jumpTo(BookLocator locator) => jumps.add(locator);
 }

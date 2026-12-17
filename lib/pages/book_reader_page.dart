@@ -12,6 +12,7 @@ import 'package:quark/widgets/book_reader/book_reader_menu.dart';
 import 'package:quark/widgets/layout/file_route_chrome.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 /// The book reader at `/read/<path>` (#4842): an EPUB drawn by
 /// [QuarkBookView] in one continuous scroll, opening where the reader left
@@ -35,6 +36,14 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// the app keeps the app's own theme. The theme is always there, so changing
 /// color keeps the reader's place.
 ///
+/// The Contents button beside it opens the book's table of contents
+/// (#4846) the same way, as a [QuarkBookContents]. With the bars showing, a
+/// [QuarkBookScrubber] along the bottom moves through the whole book. After
+/// any jump, from the contents, the scrubber or a link in the book, a
+/// "Back to …" chip returns to where the reader was, and so does the system
+/// back before it closes the book. A link to the web asks before opening
+/// the browser.
+///
 /// Closing the book returns to where it was opened from: Books, the folder
 /// in Files, or for a pasted link the folder that holds it. At the end of a
 /// book with a next one in its series, **Next: <title>** opens that one in
@@ -49,12 +58,19 @@ class BookReaderPage extends StatefulWidget {
   /// The reader's state; a test passes one with fake services.
   final BookReaderController? controller;
 
+  /// Opens a web address outside the app; a test passes a fake.
+  final void Function(Uri uri) openExternal;
+
   const BookReaderPage({
     required this.filePath,
     this.deviceSerial = '',
     this.controller,
+    this.openExternal = _launchExternal,
     super.key,
   });
+
+  static void _launchExternal(Uri uri) =>
+      launchUrl(uri, mode: LaunchMode.externalApplication);
 
   @override
   State<BookReaderPage> createState() => _BookReaderPageState();
@@ -67,7 +83,6 @@ class _BookReaderPageState extends State<BookReaderPage> {
         path: widget.filePath,
         serial: serialOrNull(widget.deviceSerial),
       );
-  final _viewController = QuarkBookViewController();
   bool _barsVisible = true;
 
   String get _name => widget.filePath.split('/').last;
@@ -138,6 +153,29 @@ class _BookReaderPageState extends State<BookReaderPage> {
     ),
   );
 
+  Future<void> _openLink(String href) async {
+    final uri = Uri.tryParse(href);
+    if (uri == null ||
+        !const {'http', 'https', 'mailto'}.contains(uri.scheme)) {
+      return;
+    }
+    final open = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => ConfirmDeleteDialog(
+        title: 'Open this link?',
+        body:
+            'It opens in your web browser, outside the book:\n\n'
+            '${uri.toString()}',
+        keyPrefix: 'book_link_open',
+        confirmLabel: 'Open',
+        destructive: false,
+        onConfirm: () => Navigator.of(dialogContext).pop(true),
+        onCancel: () => Navigator.of(dialogContext).pop(false),
+      ),
+    );
+    if (open == true) widget.openExternal(uri);
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -157,7 +195,16 @@ class _BookReaderPageState extends State<BookReaderPage> {
             title: _controller.title,
             showBar: _barsVisible,
             hasDownloadAction: true,
+            backStep: _controller.canGoBack ? _controller.goBack : null,
             actions: [
+              if (_controller.refusal == null && _controller.error == null)
+                QuarkBarIconButton(
+                  key: const ValueKey('reader_contents'),
+                  icon: QuarkIcons.reader_contents,
+                  tooltip: 'Contents',
+                  selected: _controller.contentsOpen,
+                  onPressed: _controller.toggleContents,
+                ),
               if (_controller.refusal == null && _controller.error == null)
                 QuarkBarIconButton(
                   key: const ValueKey('reader_settings'),
@@ -209,14 +256,27 @@ class _BookReaderPageState extends State<BookReaderPage> {
                     onEndChanged: _controller.setNightEnd,
                   ),
                 ],
-                page: BookReaderBody(
-                  controller: _controller,
-                  viewController: _viewController,
-                  onToggleBars: _toggleBars,
-                  onDownload: _download,
-                  onOpenWith: kIsWeb ? null : _openWith,
-                  onOpenNext: _openNext,
-                  dimPictures: settings.dimPictures && darkPage,
+                page: QuarkBookContents(
+                  isOpen: _controller.contentsOpen,
+                  entries: _controller.contents,
+                  currentChapter: _controller.currentChapter,
+                  onSelect: _controller.goToEntry,
+                  onClose: _controller.closeContents,
+                  page: BookReaderBody(
+                    controller: _controller,
+                    onToggleBars: _toggleBars,
+                    // A panel open beside the page takes the scrubber's
+                    // place.
+                    showScrubber:
+                        _barsVisible &&
+                        !_controller.settingsOpen &&
+                        !_controller.contentsOpen,
+                    onOpenLink: _openLink,
+                    onDownload: _download,
+                    onOpenWith: kIsWeb ? null : _openWith,
+                    onOpenNext: _openNext,
+                    dimPictures: settings.dimPictures && darkPage,
+                  ),
                 ),
               ),
             ),
