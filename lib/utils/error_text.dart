@@ -901,6 +901,21 @@ abstract final class Errors {
   static const String recordingPathUnknown =
       "This recording can't be changed because its location is unknown.";
 
+  /// Recording a voice memo (#4930) was refused the microphone: the user
+  /// said no to the prompt now or before. A browser asks again from the
+  /// address bar; a phone only from its Settings, which never prompt again
+  /// on their own. Either way, Try again picks it up from there.
+  static String microphoneDenied({required bool web}) => web
+      ? "Quark can't hear you yet. To record, allow the microphone for this "
+            'page: click the microphone or lock symbol next to the web '
+            'address, choose Allow, then try again.'
+      : "Quark can't hear you yet. To record, open your phone's Settings, "
+            'find Quark, turn on Microphone, then come back and try again.';
+
+  /// A voice memo stopped with nothing in it, so there is nothing to save.
+  static const String voiceMemoEmpty =
+      'Nothing was recorded, so there is nothing to save. Try again.';
+
   /// A PowerPoint file the Quark could not read: damaged, not really a
   /// PowerPoint file, or past the import's size limits (#1171).
   static const String unreadablePowerPoint =

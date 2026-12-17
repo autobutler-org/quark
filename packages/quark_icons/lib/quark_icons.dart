@@ -642,6 +642,12 @@ class QuarkIcons {
   /// Play. Sharp. Playback does not use the rounded play glyph.
   static const IconData play_arrow = Icons.play_arrow;
   static const IconData pause = Icons.pause;
+
+  /// Records a voice memo from the microphone (#4930). Outlined, an object.
+  static const IconData mic = Icons.mic_none_outlined;
+
+  /// Stops a recording and keeps it. Sharp, like the playback glyphs.
+  static const IconData stop = Icons.stop;
   static const IconData forward_10 = Icons.forward_10;
   static const IconData replay_10 = Icons.replay_10;
 

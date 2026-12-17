@@ -20,6 +20,9 @@
          clears every alarm. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Voice memos (#4930): Files' Record action records from the
+         microphone and saves the memo on the user's Quark. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <application
         android:label="Quark"
         android:name="${applicationName}"

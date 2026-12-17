@@ -150,6 +150,9 @@ lib/widgets/
     new_file_dialog.dart        one-line wrapper that pops NewFileDialog
     upload_conflict_prompt.dart pops UploadConflictDialog and holds the
                                 "do the same for the rest" tick while it is open
+    voice_memo_sheet.dart       opens VoiceMemoRecorderPanel in a sheet around
+                                a VoiceMemoController, which records from the
+                                microphone and uploads into the folder (#4930)
   file_versions/
     file_versions_sheet.dart    opens FileVersionsPanel around a
                                 FileVersionsController for one file (#2992);

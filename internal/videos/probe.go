@@ -191,8 +191,12 @@ func Probe(ctx context.Context, filePath string) (*VideoInfo, error) {
 // ProbeSource reports the duration, dimensions, codecs, bitrate, framerate,
 // and rotation of src. It reads headers only. ctx is accepted for the callers'
 // sake; a probe costs a few reads and cannot be interrupted. A file that does
-// not parse as a video is ErrNotAVideo.
+// not parse as a video is ErrNotAVideo. A WAV recording, which sprocket does
+// not read, reports its duration, sample format and bitrate (#4930).
 func ProbeSource(_ context.Context, src Source) (*VideoInfo, error) {
+	if isWAV(src.Name) {
+		return probeWAV(src)
+	}
 	info, err := probe(src)
 	if err != nil {
 		return nil, err
@@ -276,10 +280,14 @@ type TrimResult struct {
 // Trim copies [Start, End) of Source into Output, in TrimFormat of its name,
 // without re-encoding. It stops with ctx's error when ctx is done. The result
 // reports where the output is shown from. A source it cannot cut returns
-// ErrCannotTrim, and a fragmented one ErrFragmented as well.
+// ErrCannotTrim, and a fragmented one ErrFragmented as well. A WAV recording
+// is cut by its samples into a WAV clip, with trimWAV (#4930).
 func Trim(ctx context.Context, params TrimParams) (TrimResult, error) {
 	src := params.Source
 	w := &progressWriter{ctx: ctx, w: params.Output, total: src.Size, onProgress: params.OnProgress}
+	if isWAV(src.Name) {
+		return trimWAV(src, w, params.Start, params.End)
+	}
 	start, err := sprocket.Trim(src.File, src.Size, w, sprocket.Container(TrimFormat(src.Name)), params.Start, params.End)
 	if errors.Is(err, sprocket.ErrUnsupportedContainer) && isFragmented(src) {
 		return TrimResult{}, fmt.Errorf("%w: %w: %w", ErrCannotTrim, ErrFragmented, err)
@@ -650,18 +658,19 @@ func writeTrim(ctx context.Context, fsys vfs.VFS, p string, params TrimParams) (
 	return result, nil
 }
 
-// audioMP4Extensions are the names an audio-only MP4 goes by: a voice memo's
-// .m4a and an audiobook's .m4b (#4930). Trim writes them as MP4, the same
-// container, so a clip of one keeps its extension and stays an audio file.
-var audioMP4Extensions = []string{".m4a", ".m4b"}
+// audioExtensions are the audio files a clip keeps the extension of (#4930):
+// an audio-only MP4's .m4a or .m4b, which Trim writes as MP4, the same
+// container, and a .wav, which Trim cuts into a WAV. Each stays an audio
+// file.
+var audioExtensions = []string{".m4a", ".m4b", ".wav"}
 
 // trimmedName is the name TrimFile wants for a clip of the video named name:
-// "clip_trimmed.mov", "memo_trimmed.m4a", or "clip_trimmed.mp4" for a
-// container Trim does not keep.
+// "clip_trimmed.mov", "memo_trimmed.m4a", "memo_trimmed.wav", or
+// "clip_trimmed.mp4" for a container Trim does not keep.
 func trimmedName(name string) string {
 	ext := filepath.Ext(name)
 	stem := strings.TrimSuffix(name, ext)
-	keep := slices.ContainsFunc(audioMP4Extensions, func(audio string) bool { return strings.EqualFold(ext, audio) })
+	keep := slices.ContainsFunc(audioExtensions, func(audio string) bool { return strings.EqualFold(ext, audio) })
 	if format := "." + string(TrimFormat(name)); !keep && !strings.EqualFold(ext, format) {
 		ext = format
 	}

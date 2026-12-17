@@ -58,6 +58,7 @@ class FileTopBar extends StatefulWidget implements PreferredSizeWidget {
     this.onShowUploadProgressPressed,
     required this.onCreateFolderPressed,
     required this.onNewFilePressed,
+    this.onRecordPressed,
     this.onStartSelection,
     this.devices,
     this.activeDevicePaths,
@@ -137,6 +138,10 @@ class FileTopBar extends StatefulWidget implements PreferredSizeWidget {
   final VoidCallback? onShowUploadProgressPressed;
   final DeviceWriteCallback onCreateFolderPressed;
   final VoidCallback onNewFilePressed;
+
+  /// Records a voice memo into this folder (#4930). Null leaves Record out,
+  /// on a platform that does not record.
+  final VoidCallback? onRecordPressed;
   final List<StorageDevice>? devices;
   final Set<String>? activeDevicePaths;
   final ValueChanged<String>? onDeviceToggled;
@@ -303,6 +308,7 @@ class _FileTopBarState extends State<FileTopBar> {
               onUploadPressed: widget.onUploadPressed,
               onCreateFolderPressed: widget.onCreateFolderPressed,
               onNewFilePressed: widget.onNewFilePressed,
+              onRecordPressed: widget.onRecordPressed,
               onPathSelected: widget.onPathSelected,
               onUploadPhotosPressed: widget.onUploadPhotosPressed,
               onUploadFolderPressed: widget.onUploadFolderPressed,
