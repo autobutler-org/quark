@@ -57,11 +57,20 @@ Uri _previewUri(
       );
 }
 
+/// A presentation the Quark converted for read-only viewing (#3268): the
+/// decoded [presentation] and [warningCount], the number of features left out
+/// or simplified as reported in `X-Quark-Import-Warnings`.
+typedef SlidesPreview = ({Presentation presentation, int warningCount});
+
 /// Reads the converted forms the Quark serves for files it parses itself
 /// (docs/architecture/read-only-documents.md): the app draws what comes
 /// back and never opens the office file.
 class PreviewsService {
   PreviewsService._();
+
+  /// The response header counting what a slides preview left out or
+  /// simplified.
+  static const importWarningsHeader = 'x-quark-import-warnings';
 
   /// Reads the `.docx`, `.docm`, `.odt` or `.rtf` document at [path] as the
   /// block stream the document viewer draws. With a [version] id it reads that
@@ -80,8 +89,33 @@ class PreviewsService {
     String? version,
   }) async => compute(
     _parseDocument,
-    await _read('/api/v0/previews/document', path, serial, version),
+    (await _read('/api/v0/previews/document', path, serial, version)).bytes,
   );
+
+  /// Reads the PowerPoint file at [path] as the presentation the slide
+  /// viewer draws, along with the warning count from
+  /// `X-Quark-Import-Warnings` (#3268). With a [version] id it reads that
+  /// version from the file's history (#4738).
+  ///
+  /// Read and refused as [document] is.
+  ///
+  /// api: GET /api/v0/previews/slides
+  static Future<SlidesPreview> slidesPreview(
+    String path, {
+    String? serial,
+    String? version,
+  }) async {
+    final response = await _read(
+      '/api/v0/previews/slides',
+      path,
+      serial,
+      version,
+    );
+    final presentation = await compute(_parseSlides, response.bytes);
+    final raw = response.headers[importWarningsHeader];
+    final parsed = raw == null ? 0 : (int.tryParse(raw.trim()) ?? 0);
+    return (presentation: presentation, warningCount: parsed < 0 ? 0 : parsed);
+  }
 
   /// Reads the PowerPoint file at [path] as the presentation the slide
   /// viewer draws: what "Open as Quark slides" would write, stored nowhere.
@@ -95,10 +129,11 @@ class PreviewsService {
     String path, {
     String? serial,
     String? version,
-  }) async => compute(
-    _parseSlides,
-    await _read('/api/v0/previews/slides', path, serial, version),
-  );
+  }) async => (await slidesPreview(
+    path,
+    serial: serial,
+    version: version,
+  )).presentation;
 
   /// Reads the Excel workbook (`.xlsx`, `.xlsm`) at [path] as the `.qsheet`
   /// JSON the sheet grid draws: what "Open as Quark sheet" would write,
@@ -117,14 +152,14 @@ class PreviewsService {
     String? version,
   }) async => compute(
     _checkSheet,
-    await _read('/api/v0/previews/sheet', path, serial, version),
+    (await _read('/api/v0/previews/sheet', path, serial, version)).bytes,
   );
 
-  /// The body [endpoint] answers for [path], whole, up to
-  /// [DocumentViewerConfig.maxPreviewBytes].
+  /// The body and lowercased headers [endpoint] answers for [path], whole, up
+  /// to [DocumentViewerConfig.maxPreviewBytes].
   ///
   /// api: none
-  static Future<Uint8List> _read(
+  static Future<({Uint8List bytes, Map<String, String> headers})> _read(
     String endpoint,
     String path,
     String? serial,
@@ -148,7 +183,11 @@ class PreviewsService {
         throw Exception('Document preview is larger than the viewer reads');
       }
     }
-    return bytes.takeBytes();
+    final headers = {
+      for (final entry in response.headers.entries)
+        entry.key.toLowerCase(): entry.value,
+    };
+    return (bytes: bytes.takeBytes(), headers: headers);
   }
 }
 

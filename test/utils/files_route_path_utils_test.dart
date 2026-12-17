@@ -58,13 +58,15 @@ void main() {
   group('usesGenericFileViewer', () {
     test('covers the document types that had no viewer', () {
       // These reached the "No supported editor" dead end before #1184.
-      expect(usesGenericFileViewer(FileKind.slideshow), isTrue);
       expect(usesGenericFileViewer(FileKind.epub), isTrue);
     });
 
-    test('leaves out documents and Excel workbooks, which have viewers', () {
-      // The read-only document (#3265) and workbook (#3272) viewers open these.
+    test('leaves out documents, presentations and Excel workbooks, which have '
+        'viewers', () {
+      // The read-only document (#3265), presentation (#3268), and workbook
+      // (#3272) viewers open these.
       expect(usesGenericFileViewer(FileKind.docx), isFalse);
+      expect(usesGenericFileViewer(FileKind.slideshow), isFalse);
       expect(usesGenericFileViewer(FileKind.xlsx), isFalse);
     });
 

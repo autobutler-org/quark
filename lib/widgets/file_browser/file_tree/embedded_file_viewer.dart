@@ -10,6 +10,7 @@ import 'package:quark/pages/generic_file_viewer_page.dart';
 import 'package:quark/pages/markdown_viewer_page.dart';
 import 'package:quark/pages/model_viewer_page.dart';
 import 'package:quark/pages/plaintext_editor_page.dart';
+import 'package:quark/pages/presentation_viewer_page.dart';
 import 'package:quark/pages/slide_editor_page.dart';
 import 'package:quark/pages/spreadsheet_editor_page.dart';
 import 'package:quark/pages/workbook_viewer_page.dart';
@@ -22,6 +23,7 @@ import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark/utils/gcode_viewer_files.dart';
 import 'package:quark/utils/markdown_viewer_files.dart';
 import 'package:quark/utils/model_viewer_files.dart';
+import 'package:quark/utils/presentation_viewer_files.dart';
 import 'package:quark/utils/workbook_viewer_files.dart';
 import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
 import 'package:quark/widgets/layout/embedded_file_viewer_header.dart';
@@ -193,6 +195,12 @@ class _EmbeddedFileViewerState extends State<EmbeddedFileViewer> {
           );
         } else if (opensInWorkbookViewer(file.name)) {
           viewer = WorkbookViewerPage(
+            key: viewerKey,
+            filePath: file.apiPath,
+            deviceSerial: file.deviceSerial,
+          );
+        } else if (opensInPresentationViewer(file.name)) {
+          viewer = PresentationViewerPage(
             key: viewerKey,
             filePath: file.apiPath,
             deviceSerial: file.deviceSerial,

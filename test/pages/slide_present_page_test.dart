@@ -480,4 +480,48 @@ void main() {
     expect(tester.takeException(), isNull);
     await finish(tester, c);
   });
+
+  testWidgets('exiting a .pptx show returns to the presentation viewer', (
+    tester,
+  ) async {
+    tap.setViewport(tester, tap.wideViewport);
+    final controller = SlidePresentController(
+      filePath: 'talks/Deck.pptx',
+      startIndex: 1,
+      initial: deck(3),
+      fullscreen: screen,
+    );
+    router = GoRouter(
+      initialLocation: AppRoutes.slidePresent('talks/Deck.pptx', slide: 2),
+      routes: [
+        slidePresentRoute(
+          builder: (filePath, serial, startIndex, initial) => SlidePresentPage(
+            filePath: filePath,
+            deviceSerial: serial,
+            controller: controller,
+          ),
+        ),
+        GoRoute(
+          path: '${AppRoutes.presentationViewer}/:path(.*)',
+          builder: (_, state) => Text(
+            'viewer:${state.pathParameters['path']}@'
+            '${state.uri.queryParameters['slide']}',
+          ),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      MaterialApp.router(
+        theme: QuarkTheme.light(themeColor: QuarkThemeColor.classic),
+        routerConfig: router,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await press(tester, LogicalKeyboardKey.escape);
+
+    expect(find.text('viewer:talks/Deck.pptx@2'), findsOneWidget);
+    await finish(tester, controller);
+  });
 }

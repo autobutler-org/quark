@@ -5,6 +5,9 @@ import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/slide_present_controller.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/previews_service.dart';
+import 'package:quark/services/slides_service.dart';
+import 'package:quark/utils/presentation_viewer_files.dart';
 import 'package:quark/widgets/slides/present/slide_present_body.dart';
 import 'package:quark/widgets/slides/present/slide_present_shortcuts.dart';
 import 'package:quark_slides/quark_slides.dart';
@@ -62,6 +65,9 @@ class _SlidePresentPageState extends State<SlidePresentPage> {
         deviceSerial: widget.deviceSerial,
         startIndex: widget.startIndex,
         initial: widget.initial,
+        loadPresentation: opensInPresentationViewer(widget.filePath)
+            ? PreviewsService.slides
+            : SlidesService.load,
       );
 
   @override
@@ -81,12 +87,18 @@ class _SlidePresentPageState extends State<SlidePresentPage> {
     await _controller.leaveFullscreen();
     if (!mounted) return;
     context.go(
-      AppRoutes.slideFile(
-        widget.filePath,
-        serial: widget.deviceSerial,
-        slide: _controller.index + 1,
-        from: AppRoutes.editorOrigin(context),
-      ),
+      opensInPresentationViewer(widget.filePath)
+          ? AppRoutes.presentationViewerPath(
+              widget.filePath,
+              serial: widget.deviceSerial,
+              slide: _controller.index + 1,
+            )
+          : AppRoutes.slideFile(
+              widget.filePath,
+              serial: widget.deviceSerial,
+              slide: _controller.index + 1,
+              from: AppRoutes.editorOrigin(context),
+            ),
     );
   }
 

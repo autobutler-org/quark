@@ -49,6 +49,7 @@ import 'package:quark/models/photo_visibility.dart';
 import 'package:quark/pages/photo_locations_page.dart';
 import 'package:quark/pages/photos_page.dart';
 import 'package:quark/pages/plaintext_editor_page.dart';
+import 'package:quark/pages/presentation_viewer_page.dart';
 import 'package:quark/pages/recover_page.dart';
 import 'package:quark/pages/request_account_page.dart';
 import 'package:quark/pages/settings_page.dart';
@@ -76,6 +77,7 @@ import 'package:quark/utils/files_route_path_utils.dart';
 import 'package:quark/utils/markdown_viewer_files.dart';
 import 'package:quark/utils/gcode_viewer_files.dart';
 import 'package:quark/utils/model_viewer_files.dart';
+import 'package:quark/utils/presentation_viewer_files.dart';
 import 'package:quark/utils/workbook_viewer_files.dart';
 import 'package:quark_slides/quark_slides.dart' show Presentation;
 import 'package:quark_widgets/quark_widgets.dart'
@@ -431,6 +433,9 @@ class AppRoutes {
   /// The read-only workbook viewer, `/workbook/<path>` (#3272).
   static const workbookViewer = '/workbook';
 
+  /// The read-only presentation viewer, `/presentation/<path>` (#3268).
+  static const presentationViewer = '/presentation';
+
   /// The book reader, `/read/<path>`, for an EPUB (#4842).
   static const bookReader = '/read';
 
@@ -513,6 +518,20 @@ class AppRoutes {
   /// Device serial is passed as a query param when non-empty.
   static String workbookViewerPath(String path, {String? serial}) =>
       _withSerial('$workbookViewer/${encodeFilePath(path)}', serial);
+
+  /// Build a URL for the read-only presentation viewer (#3268), open at the
+  /// [slide]th slide counting from 1 when given.
+  /// e.g. presentationViewerPath('talks/q1.pptx') → '/presentation/talks/q1.pptx'
+  /// Device serial is passed as a query param when non-empty.
+  static String presentationViewerPath(
+    String path, {
+    String? serial,
+    int? slide,
+  }) => _editorUrl(
+    '$presentationViewer/${encodeFilePath(path)}',
+    serial: serial,
+    slide: slide,
+  );
 
   /// Build a URL for an EPUB in the book reader.
   /// e.g. bookReaderPath('books/treasure-island.epub') → '/read/books/treasure-island.epub'
@@ -1420,6 +1439,17 @@ final router = GoRouter(
         deviceSerial: state.uri.queryParameters['serial'] ?? '',
       ),
     ),
+    GoRoute(
+      // Matches /presentation/<anything including slashes> — the read-only
+      // presentation viewer.
+      path: '${AppRoutes.presentationViewer}/:path(.*)',
+      builder: (context, state) => PresentationViewerPage(
+        key: ValueKey(state.uri.toString()),
+        filePath: state.pathParameters['path'] ?? '',
+        deviceSerial: state.uri.queryParameters['serial'] ?? '',
+        startIndex: _slideIndex(state),
+      ),
+    ),
   ],
   errorBuilder: (context, state) =>
       Scaffold(body: Center(child: Text('Page not found: ${state.uri}'))),
@@ -1488,6 +1518,9 @@ String? viewerRouteFor(
   }
   if (opensInWorkbookViewer(name)) {
     return AppRoutes.workbookViewerPath(path, serial: serial);
+  }
+  if (opensInPresentationViewer(name)) {
+    return AppRoutes.presentationViewerPath(path, serial: serial);
   }
   return switch (fileKindForName(name)) {
     FileKind.epub => AppRoutes.bookReaderPath(path, serial: serial, from: from),
@@ -1595,6 +1628,7 @@ const _routeAppRules = <(Set<String>, Set<String>)>[
       AppRoutes.gcodeViewer,
       AppRoutes.documentViewer,
       AppRoutes.workbookViewer,
+      AppRoutes.presentationViewer,
     },
     {AppId.files},
   ),
@@ -1633,6 +1667,17 @@ String landingRouteFor(Iterable<String> apps, {String? landingApp}) {
 /// [location], or null when any signed-in account may open it (#4114).
 Set<String>? requiredAppsForRoute(String location) {
   final path = Uri.tryParse(location)?.path ?? location;
+  const slidesPrefix = '${AppRoutes.slides}/';
+  const presentSuffix = '/present';
+  if (path.startsWith(slidesPrefix) && path.endsWith(presentSuffix)) {
+    final target = path.substring(
+      slidesPrefix.length,
+      path.length - presentSuffix.length,
+    );
+    if (opensInPresentationViewer(target)) {
+      return const {AppId.files, AppId.slides};
+    }
+  }
   for (final (prefixes, apps) in _routeAppRules) {
     if (_isUnderAny(prefixes, path)) return apps;
   }

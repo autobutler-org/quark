@@ -333,6 +333,16 @@ lib/widgets/
     document_converted_dialog.dart
                                 lists what the converted .qdoc left out and
                                 offers to open it; pops a route
+  presentation_viewer/
+    presentation_viewer_body.dart
+                                QuarkPresentationView fed from a
+                                PresentationViewerController; draws slides on
+                                SlideCanvas.readOnly with SlideImage, reads
+                                AppSettings for the disconnected state, and
+                                writes sentences with Errors
+    presentation_imported_dialog.dart
+                                lists what "Open as Quark slides" left out and
+                                offers to open the .qslide; pops a route
   workbook_viewer/
     workbook_viewer_body.dart   QuarkWorkbookView fed from a
                                 WorkbookViewerController, drawing the active
