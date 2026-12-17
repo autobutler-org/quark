@@ -213,9 +213,10 @@ func TestWarmerYieldsTheDecodeSlotToRequests(t *testing.T) {
 		decode.Release()
 	}
 	waitUntil(t, "the lg tier once requests are done", func() bool { return gridTierFresh(t, fsys, queries, "a.jpg") })
-	if decode.Available() != decode.Cap() {
-		t.Errorf("%d of %d decode slots free after warming, want all", decode.Available(), decode.Cap())
-	}
+	// The tier is written before warm's deferred release runs, so the slot
+	// comes back a moment after the tier is fresh; a slot that never does is
+	// a leak.
+	waitUntil(t, "every decode slot free after warming", func() bool { return decode.Available() == decode.Cap() })
 }
 
 // TestWarmerWatchWarmsAnUploadedFolder: an upload event names the folder the
