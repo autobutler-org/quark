@@ -90,7 +90,7 @@ So the viewer hands an HDR photo to the platform's own image view, laid over Flu
 | -------- | --------- | --------------- |
 | Web | Yes, on an HDR screen (`(dynamic-range: high)`) in a browser that renders gain maps, such as Chrome | An `<img>` of the original's bytes through `HtmlElementView`. A HEIC is shown from its JPEG preview, which has no gain map, so it stays SDR. |
 | iOS | Yes, on an HDR screen (`potentialEDRHeadroom > 1`) on iOS 17+ | A `UIImageView` with `preferredImageDynamicRange = .high` as a `UiKitView` platform view. Ultra HDR JPEGs and HDR HEIC originals are decoded natively with their gain map (#4502). |
-| Android | No (#4503) | Needs an `ImageView` platform view and the window's color mode set to HDR (Android 14+). |
+| Android | Yes, on an HDR screen (`Display.isHdrSdrRatioAvailable`) on Android 14+ | An `ImageView` decoded with `ImageDecoder` via hybrid composition (`PlatformViewLink` / `AndroidViewSurface`) while the activity window's color mode is set to `ActivityInfo.COLOR_MODE_HDR` (#4503). |
 | Linux, macOS, Windows desktop | No | No platform view for images; waits on engine support. |
 
 Where HDR cannot be shown, the badge only marks the photo and Flutter's SDR image is what the user sees, as before.

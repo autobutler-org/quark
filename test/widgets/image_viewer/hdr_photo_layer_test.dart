@@ -5,9 +5,10 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/widgets/image_viewer/hdr_photo_layer_io.dart';
 
-/// #4502: on iOS 17+, `HdrPhotoLayer` queries the native display capability
-/// over `org.autobutler.quark/hdr_photo` and embeds a non-interactive
-/// `UIImageView` via `UiKitView`.
+/// #4502 / #4503: on iOS 17+ and Android 14+, `HdrPhotoLayer` queries native
+/// display capability over `org.autobutler.quark/hdr_photo` and embeds a
+/// non-interactive native image view (`UiKitView` on iOS, hybrid-composition
+/// `AndroidViewSurface` plus HDR window mode on Android).
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -77,6 +78,32 @@ void main() {
 
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
       expect(supportsHdrHeic(), isTrue);
+
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      expect(supportsHdrHeic(), isFalse);
+    },
+  );
+
+  test(
+    'refreshScreenShowsHdr queries Android channel and caches the answer',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      final calls = <String>[];
+      var response = true;
+      messenger.setMockMethodCallHandler(hdrPhotoChannel, (call) async {
+        calls.add(call.method);
+        return response;
+      });
+
+      expect(screenShowsHdr(), isFalse);
+      expect(await refreshScreenShowsHdr(), isTrue);
+      expect(screenShowsHdr(), isTrue);
+      expect(calls, ['screenShowsHdr']);
+
+      response = false;
+      expect(await refreshScreenShowsHdr(), isFalse);
+      expect(screenShowsHdr(), isFalse);
+      expect(calls, ['screenShowsHdr', 'screenShowsHdr']);
     },
   );
 
@@ -108,7 +135,92 @@ void main() {
   );
 
   testWidgets(
-    'renders empty on non-iOS IO platforms',
+    'uses hybrid composition and toggles window HDR mode on Android',
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+    (tester) async {
+      final hdrModeCalls = <bool>[];
+      final platformViewCreates = <Map<Object?, Object?>>[];
+      messenger.setMockMethodCallHandler(hdrPhotoChannel, (call) async {
+        if (call.method == 'setHdrMode') {
+          final args = call.arguments as Map<Object?, Object?>;
+          hdrModeCalls.add(args['enabled'] as bool);
+        }
+        return null;
+      });
+      messenger.setMockMethodCallHandler(SystemChannels.platform_views, (
+        call,
+      ) async {
+        if (call.method == 'create') {
+          platformViewCreates.add(
+            Map<Object?, Object?>.from(call.arguments as Map<Object?, Object?>),
+          );
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(
+          SystemChannels.platform_views,
+          null,
+        ),
+      );
+
+      final bytes = Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE1]);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: SizedBox(
+            width: 200,
+            height: 200,
+            child: HdrPhotoLayer(bytes: bytes),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final link = tester.widget<PlatformViewLink>(
+        find.byType(PlatformViewLink),
+      );
+      expect(link.key, ObjectKey(bytes));
+      expect(link.viewType, hdrPhotoViewType);
+
+      final surface = tester.widget<AndroidViewSurface>(
+        find.byType(AndroidViewSurface),
+      );
+      expect(surface.hitTestBehavior, PlatformViewHitTestBehavior.transparent);
+      expect(surface.gestureRecognizers, isEmpty);
+      expect(hdrModeCalls, [true]);
+      expect(platformViewCreates, hasLength(1));
+      expect(platformViewCreates.single['viewType'], hdrPhotoViewType);
+      expect(platformViewCreates.single['hybrid'], isTrue);
+
+      // Toggling HDR off unmounts the layer and restores window color mode.
+      await tester.pumpWidget(
+        const Directionality(
+          textDirection: TextDirection.ltr,
+          child: SizedBox.shrink(),
+        ),
+      );
+      await tester.pump();
+      expect(hdrModeCalls, [true, false]);
+
+      // Toggling HDR back on re-enables window HDR mode.
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: SizedBox(
+            width: 200,
+            height: 200,
+            child: HdrPhotoLayer(bytes: bytes),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(hdrModeCalls, [true, false, true]);
+    },
+  );
+
+  testWidgets(
+    'renders empty on non-mobile IO platforms',
     variant: TargetPlatformVariant.only(TargetPlatform.linux),
     (tester) async {
       final bytes = Uint8List.fromList([1, 2, 3]);
@@ -121,6 +233,7 @@ void main() {
       );
 
       expect(find.byType(UiKitView), findsNothing);
+      expect(find.byType(PlatformViewLink), findsNothing);
       expect(find.byType(SizedBox), findsOneWidget);
     },
   );

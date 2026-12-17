@@ -51,6 +51,8 @@ class MainActivity : AudioServiceActivity() {
         flutterEngine.addEngineLifecycleListener(EngineGone)
         // The phone's own scheduled alerts, the morning summary's (#4852).
         LocalAlertsChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
+        // Native ImageView platform view and window HDR mode for HDR photos (#4503).
+        HdrPhotoChannel.register(flutterEngine, this)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -67,6 +69,7 @@ class MainActivity : AudioServiceActivity() {
 
         override fun onEngineWillDestroy() {
             PhoneBackupBackground.detachApp()
+            HdrPhotoChannel.detach()
         }
     }
 
