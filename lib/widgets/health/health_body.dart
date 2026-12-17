@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/models/doctor_report.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/health_service.dart';
 import 'package:quark/services/storage_service.dart';
@@ -18,6 +19,13 @@ class HealthBody extends StatelessWidget {
     required this.isInitialLoad,
     required this.onRetry,
     required this.onManageHosts,
+    this.doctorReport,
+    this.isRecheckingFeatures = false,
+    this.workingFeaturesExpanded = false,
+    this.onRecheckFeatures,
+    this.onToggleWorkingFeatures,
+    this.onCopyFixCommand,
+    this.clipboardUnavailableReason,
     super.key,
   });
 
@@ -29,6 +37,28 @@ class HealthBody extends StatelessWidget {
   final bool isInitialLoad;
   final VoidCallback onRetry;
   final VoidCallback onManageHosts;
+
+  /// Optional capability report from `GET /api/v0/doctor`. When null (such as
+  /// on an older backend that returns 404), the Features section is hidden.
+  final DoctorReport? doctorReport;
+
+  /// Whether a manual Re-check of host capabilities is currently in flight.
+  final bool isRecheckingFeatures;
+
+  /// Whether the working features list inside Features is expanded.
+  final bool workingFeaturesExpanded;
+
+  /// Triggered when the user taps **Re-check** in the Features section.
+  final VoidCallback? onRecheckFeatures;
+
+  /// Triggered when the user expands or collapses working features.
+  final VoidCallback? onToggleWorkingFeatures;
+
+  /// Triggered when the user copies a remediation command.
+  final Future<void> Function(String command)? onCopyFixCommand;
+
+  /// Reason clipboard copying is unavailable, forwarded to the copy button.
+  final String? clipboardUnavailableReason;
 
   @override
   Widget build(BuildContext context) {
@@ -134,6 +164,20 @@ class HealthBody extends StatelessWidget {
             ],
           ),
         ),
+        if (doctorReport case final report?) ...[
+          const SizedBox(height: 24),
+          QuarkFeaturesSection(
+            features: report.toFeatureItems(),
+            checks: report.toCheckItems(),
+            checkedAt: report.checkedAt,
+            isRechecking: isRecheckingFeatures,
+            onRecheck: onRecheckFeatures,
+            onCopyCommand: onCopyFixCommand,
+            clipboardUnavailableReason: clipboardUnavailableReason,
+            workingExpanded: workingFeaturesExpanded,
+            onToggleWorking: onToggleWorkingFeatures,
+          ),
+        ],
       ],
     );
   }
