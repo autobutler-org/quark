@@ -24,6 +24,7 @@ var ErrPathNotFound = errors.New("path not found")
 
 const (
 	FileTypeAudio     FileType = "audio"
+	FileTypeCBZ       FileType = "cbz"
 	FileTypeDocx      FileType = "docx"
 	FileTypeEpub      FileType = "epub"
 	FileTypeFolder    FileType = "folder"
@@ -215,6 +216,8 @@ func DetermineFileTypeFromPath(filePath string) FileType {
 		return FileTypeAudio
 	case ".epub":
 		return FileTypeEpub
+	case ".cbz":
+		return FileTypeCBZ
 	case ".qdoc":
 		return FileTypeQdoc
 	case ".qsheet":
@@ -231,7 +234,7 @@ func DetermineFileTypeFromPath(filePath string) FileType {
 		return FileTypeXlsx
 	case ".zip", ".rar", ".tar", ".gz", ".tgz", ".7z",
 		".bz2", ".tbz2", ".tbz", ".xz", ".txz", ".zst", ".tzst",
-		".cbz", ".cb7", ".jar", ".apk", ".whl":
+		".cb7", ".jar", ".apk", ".whl":
 		return FileTypeArchive
 	case ".txt", ".md", ".markdown", ".rst", ".log", ".env":
 		return FileTypeText

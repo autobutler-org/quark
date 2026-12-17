@@ -2945,7 +2945,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['books'],
     summary: 'List books',
-    description: 'Lists the PDF and EPUB books on every managed drive that the caller can read, with each book\'s title, authors, series, format, whether it has a cover, and the caller\'s own reading state. deviceSerial is empty for the internal drive. With limit, the response carries the next page\'s cursor in the X-Quark-Next-Cursor header, absent on the last page; without limit every book comes on one page. A drive whose library is still being built for the first time lists its books by file name on the first page, titled from the file name, unsorted against the rest and only when status is empty or unread.',
+    description: 'Lists the PDF, EPUB, and CBZ books on every managed drive that the caller can read, with each book\'s title, authors, series, format, whether it has a cover, and the caller\'s own reading state. deviceSerial is empty for the internal drive. With limit, the response carries the next page\'s cursor in the X-Quark-Next-Cursor header, absent on the last page; without limit every book comes on one page. A drive whose library is still being built for the first time lists its books by file name on the first page, titled from the file name, unsorted against the rest and only when status is empty or unread.',
     parameters: [
       ApiParameter(
         name: 'sort',
@@ -3371,6 +3371,123 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['BooksService.removeFromCollection'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/books/comic',
+    inSwagger: true,
+    tags: ['books'],
+    summary: 'Get a CBZ comic\'s manifest',
+    description: 'Answers a CBZ comic\'s ComicInfo.xml metadata, its natural-ordered raster image pages (skipping non-image entries), and whether it reads right to left (Manga). A file that is not a readable CBZ or trips archive safety limits is a 422 whose code is malformed or tooLarge. A drive that is not plugged in is a 404 storage device not found. Needs read access on the comic.',
+    parameters: [
+      ApiParameter(
+        name: 'path',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'The CBZ comic\'s files-relative path',
+      ),
+      ApiParameter(
+        name: 'serial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'The drive\'s serial; empty for the internal drive',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_ComicManifestJSON.json"],"format":"uri","readOnly":true,"type":"string"},"maxPageBytes":{"format":"int64","type":"integer"},"metadata":{"additionalProperties":false,"properties":{"authors":{"items":{"type":"string"},"type":["array","null"]},"description":{"type":"string"},"language":{"type":"string"},"published":{"type":"string"},"publisher":{"type":"string"},"series":{"type":"string"},"seriesIndex":{"format":"double","type":"number"},"title":{"type":"string"}},"required":["title","authors"],"type":"object"},"pages":{"items":{"additionalProperties":false,"properties":{"index":{"format":"int64","type":"integer"},"mediaType":{"type":"string"},"name":{"type":"string"},"size":{"format":"int64","type":"integer"}},"required":["index","name","mediaType","size"],"type":"object"},"type":["array","null"]},"rightToLeft":{"type":"boolean"}},"required":["metadata","pages","rightToLeft","maxPageBytes"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '422',
+        description: 'Not a comic the reader can open',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_RefusalJSON.json"],"format":"uri","readOnly":true,"type":"string"},"code":{"type":"string"},"error":{"type":"string"}},"required":["error","code"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '503',
+        description: 'Service Unavailable',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/books/comic/page',
+    inSwagger: true,
+    tags: ['books'],
+    summary: 'Stream a page image from a CBZ comic',
+    description: 'Streams one raster image page (JPEG, PNG, GIF or WebP) of a CBZ comic by its 0-based natural-order index, with that content type, nosniff, and a sandboxing Content-Security-Policy. Never buffers the archive or image whole, and refuses entries past the archive safety limits with 422. An index past the page list is a 404. Needs read access on the comic.',
+    parameters: [
+      ApiParameter(
+        name: 'path',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'The CBZ comic\'s files-relative path',
+      ),
+      ApiParameter(
+        name: 'serial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'The drive\'s serial; empty for the internal drive',
+      ),
+      ApiParameter(
+        name: 'index',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'integer',
+        description: 'The page\'s 0-based index in the comic\'s natural page order',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'Comic page image content',
+        schema: '{"contentMediaType":"application/octet-stream","format":"binary","type":"string"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '422',
+        description: 'Not a comic page the reader can serve',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_RefusalJSON.json"],"format":"uri","readOnly":true,"type":"string"},"code":{"type":"string"},"error":{"type":"string"}},"required":["error","code"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '503',
+        description: 'Service Unavailable',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
   ),
   ApiEndpoint(
     method: 'GET',
@@ -15816,7 +15933,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['thumbnails'],
     summary: 'Get thumbnail for an image',
-    description: 'Returns a thumbnail for the specified photo, video, 3D model (STL, OBJ, PLY), music track or book (PDF, EPUB). A book\'s thumbnail is its cover: the image the books library found in the EPUB or in a Calibre cover.jpg beside the book, always re-encoded as a JPEG; a PDF with neither has the first page a client rendered and uploaded, and without one the 404 carries "clientRender": true; any other book with no cover is a 404. A 3D model\'s thumbnail is only ever one a client uploaded; without one the 404 carries "clientRender": true. A track\'s thumbnail is its cover art, embedded or from its folder as the music library recorded it, and a track with none is a 404. A photo frame\'s display session gets no track\'s cover but the one its account is playing (GET /music/now-playing). A Live Photo given a key photo the caller sees (PUT /photos/key-frame) shows that frame in every size, the preview included. Otherwise a photo or video\'s is resized from the thumbnail a client uploaded for it when there is a fresh one, generated from the file otherwise. When the device cannot render a video or HEIC itself, the 404 body carries "clientRender": true, telling a client that may write the file to render a thumbnail (JPEG, long edge 400) and PUT it to this path. For a video, its "reason" says why the device could not: "unsupported" for a codec it has no decoder for, "unreadable" for a file that does not parse as a video.',
+    description: 'Returns a thumbnail for the specified photo, video, 3D model (STL, OBJ, PLY), music track or book (PDF, EPUB, CBZ). A book\'s thumbnail is its cover: the image the books library found in the EPUB, the first page of a CBZ comic, or a Calibre cover.jpg beside the book, always re-encoded as a JPEG; a PDF with neither has the first page a client rendered and uploaded, and without one the 404 carries "clientRender": true; any other book with no cover is a 404. A 3D model\'s thumbnail is only ever one a client uploaded; without one the 404 carries "clientRender": true. A track\'s thumbnail is its cover art, embedded or from its folder as the music library recorded it, and a track with none is a 404. A photo frame\'s display session gets no track\'s cover but the one its account is playing (GET /music/now-playing). A Live Photo given a key photo the caller sees (PUT /photos/key-frame) shows that frame in every size, the preview included. Otherwise a photo or video\'s is resized from the thumbnail a client uploaded for it when there is a fresh one, generated from the file otherwise. When the device cannot render a video or HEIC itself, the 404 body carries "clientRender": true, telling a client that may write the file to render a thumbnail (JPEG, long edge 400) and PUT it to this path. For a video, its "reason" says why the device could not: "unsupported" for a codec it has no decoder for, "unreadable" for a file that does not parse as a video.',
     parameters: [
       ApiParameter(
         name: 'filePath',

@@ -1,6 +1,6 @@
 package books
 
-// cspell:ignore epubutil
+// cspell:ignore cbzutil epubutil
 
 import (
 	"bytes"
@@ -11,6 +11,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/autobutler-org/quark/pkg/util/cbzutil"
 	"github.com/autobutler-org/quark/pkg/util/epubutil"
 	"github.com/autobutler-org/quark/pkg/util/officezip"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
@@ -53,6 +54,7 @@ type Format string
 const (
 	FormatEPUB Format = "epub"
 	FormatPDF  Format = "pdf"
+	FormatCBZ  Format = "cbz"
 )
 
 // CoverKind says where a book's cover is.
@@ -126,6 +128,8 @@ func ReadMetadata(ctx context.Context, fsys vfs.VFS, p string) (Metadata, error)
 		m.Format = FormatEPUB
 	case storageutil.FileTypePDF:
 		m.Format = FormatPDF
+	case storageutil.FileTypeCBZ:
+		m.Format = FormatCBZ
 	default:
 		return Metadata{}, fmt.Errorf("%w: %s", ErrNotABook, p)
 	}
@@ -156,6 +160,10 @@ func ReadMetadata(ctx context.Context, fsys vfs.VFS, p string) (Metadata, error)
 				}
 			}
 			m.PageCount = info.PageCount
+		}
+	case FormatCBZ:
+		if comic, err := cbzutil.Open(f, size); err == nil {
+			m.applyComic(comic)
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -206,6 +214,43 @@ func (m *Metadata) apply(o epubutil.Metadata) {
 	}
 	if len(o.Identifiers) > 0 {
 		m.Identifiers = o.Identifiers
+	}
+}
+
+// applyComic lays a CBZ archive's ComicInfo.xml metadata, page count, and
+// first natural-order image cover onto m.
+func (m *Metadata) applyComic(comic *cbzutil.Comic) {
+	c := comic.Metadata
+	if c.Title != "" {
+		m.Title = clip(c.Title)
+	}
+	if len(c.Authors) > 0 {
+		m.Authors = make([]Author, 0, min(len(c.Authors), maxAuthors))
+		for _, name := range c.Authors {
+			if len(m.Authors) >= maxAuthors {
+				break
+			}
+			m.Authors = append(m.Authors, Author{Name: clip(name)})
+		}
+	}
+	if c.Series != "" {
+		m.Series, m.SeriesIndex = clip(c.Series), c.SeriesIndex
+	}
+	if c.Language != "" {
+		m.Language = c.Language
+	}
+	if c.Publisher != "" {
+		m.Publisher = clip(c.Publisher)
+	}
+	if c.Published != "" {
+		m.Published = c.Published
+	}
+	if c.Description != "" {
+		m.Description = c.Description
+	}
+	m.PageCount = len(comic.Pages)
+	if len(comic.Pages) > 0 {
+		m.Cover = Cover{Kind: CoverPackage, Path: comic.Pages[0].Part}
 	}
 }
 
@@ -274,7 +319,11 @@ func ReadCover(ctx context.Context, fsys vfs.VFS, p string, cover Cover) ([]byte
 		if err != nil {
 			return nil, fmt.Errorf("sizing %s: %w", p, err)
 		}
-		pkg, err := officezip.Open(f, size, officezip.Limits{MaxEntries: epubutil.MaxEntries, MaxPartBytes: MaxCoverBytes})
+		pkg, err := officezip.Open(f, size, officezip.Limits{
+			MaxEntries:   epubutil.MaxEntries,
+			MaxPartBytes: MaxCoverBytes,
+			MaxRatio:     epubutil.MaxRatio,
+		})
 		if err != nil {
 			return nil, fmt.Errorf("reading %s: %w", p, err)
 		}

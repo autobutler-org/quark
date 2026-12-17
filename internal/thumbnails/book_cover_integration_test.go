@@ -129,6 +129,40 @@ func TestGetThumbnail_EPUBCover(t *testing.T) {
 	}
 }
 
+// TestGetThumbnail_CBZCover: a CBZ comic's thumbnail is its first image page
+// in natural order, served as a JPEG with nosniff.
+func TestGetThumbnail_CBZCover(t *testing.T) {
+	h := newThumbnailHarness(t)
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for _, part := range []struct {
+		name string
+		data []byte
+	}{
+		{"ComicInfo.xml", []byte("<ComicInfo><Title>Space Adventures</Title></ComicInfo>")},
+		{"page10.jpg", coverOf(t, 200, 300, color.Black)},
+		{"page2.jpg", coverOf(t, 300, 450, color.White)},
+	} {
+		w, err := zw.Create(part.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write(part.data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	h.writeBooks(t, map[string][]byte{"Comics/space.cbz": buf.Bytes()})
+
+	w := h.do("/api/v0/thumbnails/Comics/space.cbz?size=md")
+	expectJPEG(t, w, 240, 240)
+	if got := w.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Errorf("X-Content-Type-Options = %q, want nosniff", got)
+	}
+}
+
 // TestGetThumbnail_SidecarCover: a book in a Calibre folder has the folder's
 // cover.jpg, a PDF as well as an EPUB, and the device never asks a client to
 // render that PDF.

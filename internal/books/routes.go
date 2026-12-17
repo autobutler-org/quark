@@ -58,7 +58,7 @@ const NextCursorHeader = "X-Quark-Next-Cursor"
 var routeOps = map[string]serverutil.OperationSpec{
 	"GET /books": {
 		Summary: "List books",
-		Description: "Lists the PDF and EPUB books on every managed drive that the caller can read, with each book's title, authors, series, format, " +
+		Description: "Lists the PDF, EPUB, and CBZ books on every managed drive that the caller can read, with each book's title, authors, series, format, " +
 			"whether it has a cover, and the caller's own reading state. deviceSerial is empty for the internal drive. " +
 			"With limit, the response carries the next page's cursor in the " + NextCursorHeader + " header, absent on the last page; " +
 			"without limit every book comes on one page. " +
@@ -69,7 +69,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 			{Name: "sort", In: "query", Enum: []string{string(SortRecent), string(SortTitle), string(SortAuthor), string(SortAdded)}, Description: "recent is last read, then newest added; added is newest first. title when absent"},
 			{Name: "q", In: "query", Description: "Keeps books whose title, authors or series contain this, without case"},
 			{Name: "status", In: "query", Enum: []string{string(StatusUnread), string(StatusReading), string(StatusFinished)}, Description: "Keeps books in this reading state for the caller"},
-			{Name: "format", In: "query", Enum: []string{string(FormatEPUB), string(FormatPDF)}, Description: "Keeps books of this format"},
+			{Name: "format", In: "query", Enum: []string{string(FormatEPUB), string(FormatPDF), string(FormatCBZ)}, Description: "Keeps books of this format"},
 			{Name: "limit", In: "query", Type: "integer", Description: "Most books on the page, 1 to 500. Every book when absent"},
 			{Name: "cursor", In: "query", Description: "The " + NextCursorHeader + " of the page before, with the same sort"},
 		},
@@ -174,11 +174,45 @@ var routeOps = map[string]serverutil.OperationSpec{
 		},
 		Errors: []int{400, 404, 429, 500, 503},
 	},
+	"GET /books/comic": {
+		Summary: "Get a CBZ comic's manifest",
+		Description: "Answers a CBZ comic's ComicInfo.xml metadata, its natural-ordered raster image pages (skipping non-image entries), " +
+			"and whether it reads right to left (Manga). A file that is not a readable CBZ or trips archive safety limits is a 422 whose code " +
+			"is malformed or tooLarge. A drive that is not plugged in is a 404 storage device not found. Needs read access on the comic.",
+		Tags:     []string{"books"},
+		Params:   comicParams,
+		Response: ComicManifestJSON{},
+		Responses: []serverutil.ResponseSpec{
+			{Status: http.StatusUnprocessableEntity, Description: "Not a comic the reader can open", Body: RefusalJSON{}},
+		},
+		Errors: []int{400, 404, 500, 503},
+	},
+	"GET /books/comic/page": {
+		Summary: "Stream a page image from a CBZ comic",
+		Description: "Streams one raster image page (JPEG, PNG, GIF or WebP) of a CBZ comic by its 0-based natural-order index, with that content type, " +
+			"nosniff, and a sandboxing Content-Security-Policy. Never buffers the archive or image whole, and refuses entries past the archive safety limits " +
+			"with 422. An index past the page list is a 404. Needs read access on the comic.",
+		Tags: []string{"books"},
+		Params: append(append([]serverutil.ParamSpec{}, comicParams...),
+			serverutil.ParamSpec{Name: "index", In: "query", Type: "integer", Required: true, Description: "The page's 0-based index in the comic's natural page order"}),
+		ResponseDesc: "Comic page image content",
+		ResponseType: "image/jpeg",
+		Responses: []serverutil.ResponseSpec{
+			{Status: http.StatusUnprocessableEntity, Description: "Not a comic page the reader can serve", Body: RefusalJSON{}},
+		},
+		Errors: []int{400, 404, 500, 503},
+	},
 }
 
 // bookParams name the book the reader routes read.
 var bookParams = []serverutil.ParamSpec{
 	{Name: "path", In: "query", Required: true, Description: "The EPUB's files-relative path"},
+	{Name: "serial", In: "query", Description: "The drive's serial; empty for the internal drive"},
+}
+
+// comicParams name the CBZ comic the comic reader routes read.
+var comicParams = []serverutil.ParamSpec{
+	{Name: "path", In: "query", Required: true, Description: "The CBZ comic's files-relative path"},
 	{Name: "serial", In: "query", Description: "The drive's serial; empty for the internal drive"},
 }
 
@@ -196,6 +230,8 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/books/chapter", r.getChapter),
 		serverutil.ApiRoute("GET", "/books/part", r.getPart),
 		serverutil.ApiRoute("GET", "/books/search", r.searchBook),
+		serverutil.ApiRoute("GET", "/books/comic", r.getComic),
+		serverutil.ApiRoute("GET", "/books/comic/page", r.getComicPage),
 	}, routeOps), r.collectionRoutes()...)
 }
 
@@ -213,7 +249,7 @@ type BookJSON struct {
 	Series       string   `json:"series"`
 	// SeriesIndex is the book's number in its series; 0 when it has none.
 	SeriesIndex float64 `json:"seriesIndex"`
-	// Format is epub or pdf.
+	// Format is epub, pdf, or cbz.
 	Format   string `json:"format"`
 	HasCover bool   `json:"hasCover"`
 	// Progress is the caller's, 0 to 1.
@@ -272,9 +308,9 @@ func (r *router) listBooks(c *gin.Context) *serverutil.Response {
 		Cursor: c.Query("cursor"),
 	}
 	switch params.Format {
-	case "", FormatEPUB, FormatPDF:
+	case "", FormatEPUB, FormatPDF, FormatCBZ:
 	default:
-		return serverutil.BadRequest(errors.New("format must be epub or pdf"))
+		return serverutil.BadRequest(errors.New("format must be epub, pdf or cbz"))
 	}
 	if raw := c.Query("limit"); raw != "" {
 		limit, err := strconv.Atoi(raw)
@@ -366,8 +402,11 @@ func (r *router) booksByFile(ctx context.Context, access accessutil.Access, d dr
 			title := strings.TrimSuffix(book.Name, path.Ext(book.Name))
 			fileType := storageutil.DetermineFileTypeFromPath(book.Name)
 			format := FormatPDF
-			if fileType == storageutil.FileTypeEpub {
+			switch fileType {
+			case storageutil.FileTypeEpub:
 				format = FormatEPUB
+			case storageutil.FileTypeCBZ:
+				format = FormatCBZ
 			}
 			if !strings.Contains(strings.ToLower(title), query) || (params.Format != "" && params.Format != format) ||
 				!access.Check(serial, book.Path, accessutil.Read).Readable {
