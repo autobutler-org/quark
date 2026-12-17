@@ -79,6 +79,7 @@ func TestConnectionFromStatus(t *testing.T) {
 		{"needs interactive login", &localStatus{BackendState: stateNeedsLogin, AuthURL: "https://control/register/x", TailscaleIPs: ip}, StatusResult{Error: errKeyRejected}},
 		{"running without an IP yet", &localStatus{BackendState: stateRunning}, StatusResult{Connected: true}},
 		{"running", &localStatus{BackendState: stateRunning, TailscaleIPs: ip}, StatusResult{Connected: true, RemoteURL: "http://100.64.0.7:80"}},
+		{"running with MagicDNS name", &localStatus{BackendState: stateRunning, TailscaleIPs: ip, Self: &localPeerStatus{DNSName: "Quark-Abcd1234.Tailnet.TS.NET."}}, StatusResult{Connected: true, RemoteURL: "http://100.64.0.7:80", DNSName: "quark-abcd1234.tailnet.ts.net"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

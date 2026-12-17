@@ -53,6 +53,7 @@ type localStatus struct {
 // localPeerStatus is the subset of a peer entry from /localapi/v0/status.
 type localPeerStatus struct {
 	HostName      string       `json:"HostName"`
+	DNSName       string       `json:"DNSName"`
 	OS            string       `json:"OS"`
 	TailscaleIPs  []netip.Addr `json:"TailscaleIPs"`
 	CurAddr       string       `json:"CurAddr"`

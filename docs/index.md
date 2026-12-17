@@ -23,6 +23,7 @@ Looking for setup instructions? Start with the [README](../README.md).
 - [Taking over a smart frame or tablet](./guides/frame-owner-safety.md) — the risks you take on: warranty, bricking, backups, privacy, updates and your home network
 - [Authentication](./auth.md) — local auth setup, login, recovery
 - [Chat Security](./chat-security.md) — end-to-end encrypted chat: identity keys and the threat model
+- [Custom Domain for Remote Access](./custom-domain.md) — pointing a subdomain at your Quark's Tailscale MagicDNS name via CNAME
 - [Mobile Setup](./mobile-setup.md) — running the app on a physical Android or iOS device
 
 ## Reference

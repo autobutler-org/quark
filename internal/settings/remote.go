@@ -250,6 +250,9 @@ type StatusResult struct {
 	Connected bool
 	// RemoteURL is the node's tailnet URL, set only when Connected.
 	RemoteURL string
+	// DNSName is the node's MagicDNS hostname (lowercase, without trailing
+	// dot), set when Connected and reported by tailscaled (#1558).
+	DNSName string
 	// Error is the last start or connection failure, or "" if there was none.
 	Error string
 	// State is the node's state in our own words (#3613).
@@ -415,7 +418,7 @@ func (m *Manager) Status() StatusResult {
 	} else {
 		backend = st.BackendState
 		conn := connectionFromStatus(st)
-		result.Connected, result.RemoteURL = conn.Connected, conn.RemoteURL
+		result.Connected, result.RemoteURL, result.DNSName = conn.Connected, conn.RemoteURL, conn.DNSName
 		if result.Error == "" && conn.Error != "" {
 			result.Error = conn.Error
 			result.Problem = ProblemKeyRejected
@@ -1172,10 +1175,14 @@ func connectionFromStatus(st *localStatus) StatusResult {
 	}
 	switch st.BackendState {
 	case stateRunning:
-		if len(st.TailscaleIPs) == 0 {
-			return StatusResult{Connected: true}
+		dnsName := ""
+		if st.Self != nil {
+			dnsName = normalizeHostname(st.Self.DNSName)
 		}
-		return StatusResult{Connected: true, RemoteURL: fmt.Sprintf("http://%s:80", st.TailscaleIPs[0])}
+		if len(st.TailscaleIPs) == 0 {
+			return StatusResult{Connected: true, DNSName: dnsName}
+		}
+		return StatusResult{Connected: true, RemoteURL: fmt.Sprintf("http://%s:80", st.TailscaleIPs[0]), DNSName: dnsName}
 	case stateNeedsLogin:
 		// A fresh pre-auth key also sits in NeedsLogin until its first network
 		// map; only an auth URL means control wants a human.

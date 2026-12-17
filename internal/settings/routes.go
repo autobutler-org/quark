@@ -11,6 +11,7 @@ import (
 
 // Deps holds the dependencies required by the settings routers.
 type Deps struct {
+	CNAMEResolver         CNAMEResolver
 	Database              *db.DatabaseSqlc
 	EventBus              *eventbus.Bus
 	PairDeviceRateLimiter *ratelimitutil.Limiter
@@ -48,6 +49,30 @@ var routeOps = map[string]serverutil.OperationSpec{
 		RequestRequired: true,
 		RequestDesc:     "Whether several people may share one screen",
 		Response:        sharedScreensSetting{},
+		Errors:          []int{400, 401, 403, 500},
+	},
+	"DELETE /settings/custom-domain": {
+		Summary:     "Clear custom domain for remote access",
+		Description: "Clears the configured tailnet-only custom subdomain and returns the updated custom domain status. Admin-only.",
+		Tags:        []string{"settings"},
+		Response:    CustomDomainResponse{},
+		Errors:      []int{401, 403, 500},
+	},
+	"GET /settings/custom-domain": {
+		Summary:     "Get custom domain status and verify DNS CNAME",
+		Description: "Returns the configured custom subdomain for Tailscale remote access, the Quark's MagicDNS CNAME target when connected, exact CNAME record instructions, and live on-demand DNS CNAME verification status. Admin-only.",
+		Tags:        []string{"settings"},
+		Response:    CustomDomainResponse{},
+		Errors:      []int{401, 403, 500},
+	},
+	"PUT /settings/custom-domain": {
+		Summary:         "Set custom domain for remote access",
+		Description:     "Validates and saves a custom subdomain (such as home.example.com) for tailnet-only CNAME remote access, then checks live DNS CNAME propagation and returns the exact CNAME record instructions. Rejects bare apex domains, single-label hostnames, IP addresses, localhost, .local, .ts.net, schemes, ports, paths, and invalid DNS labels. Admin-only.",
+		Tags:            []string{"settings"},
+		Request:         customDomainSetting{},
+		RequestRequired: true,
+		RequestDesc:     "The custom subdomain hostname",
+		Response:        CustomDomainResponse{},
 		Errors:          []int{400, 401, 403, 500},
 	},
 	"GET /settings/features": {
@@ -119,7 +144,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /settings/remote-access": {
 		Summary:     "Get remote access status",
-		Description: "Returns whether remote access is on, which requires that setup enrolled this Quark, whether setup is still required, whether the Tailscale node has actually joined the tailnet, its remote URL once it has, the last start failure, and, once the Quark has enrolled, its household and node name for support. The household token is never returned",
+		Description: "Returns whether remote access is on, which requires that setup enrolled this Quark, whether setup is still required, whether the Tailscale node has actually joined the tailnet, its remote URL and MagicDNS hostname once it has, any configured custom domain, the last start failure, and, once the Quark has enrolled, its household and node name for support. The household token is never returned",
 		Tags:        []string{"settings"},
 		Response:    RemoteAccessResponse{},
 	},
@@ -192,6 +217,12 @@ type RemoteAccessResponse struct {
 	Connected bool `json:"connected"`
 	// RemoteURL is set only when Connected.
 	RemoteURL string `json:"remoteUrl,omitempty"`
+	// DNSName is this Quark's MagicDNS hostname on the tailnet (without a
+	// trailing dot), set when Connected and reported by tailscaled (#1558).
+	DNSName string `json:"dnsName,omitempty"`
+	// CustomDomain is the configured vanity subdomain for remote access, or
+	// empty when none is set (#1558).
+	CustomDomain string `json:"customDomain,omitempty"`
 	// Error is the last start failure, a diagnostic for the log reader rather
 	// than copy for a user.
 	Error string `json:"error,omitempty"`
@@ -264,6 +295,9 @@ func (r *adminRouter) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("PUT", "/settings/features/:key", r.updateFeature),
 		serverutil.ApiRoute("PUT", "/settings/theme-color", r.updateThemeColor),
 		serverutil.ApiRoute("PUT", "/settings/photo-map", r.updatePhotoMapDefaults),
+		serverutil.ApiRoute("GET", "/settings/custom-domain", r.getCustomDomain),
+		serverutil.ApiRoute("PUT", "/settings/custom-domain", r.updateCustomDomain),
+		serverutil.ApiRoute("DELETE", "/settings/custom-domain", r.deleteCustomDomain),
 	}, routeOps)
 }
 
@@ -292,6 +326,12 @@ type themeColorSetting struct {
 	ThemeColor *string `json:"themeColor" binding:"required"`
 }
 
+// customDomainSetting is the Quark's custom remote-access subdomain (#1558). A
+// pointer, so a body that leaves it out is refused rather than read as empty.
+type customDomainSetting struct {
+	Domain *string `json:"domain" binding:"required"`
+}
+
 // photoMapDefaultsSetting is the photo map's admin defaults. Pointers, so a
 // body that leaves one out is refused rather than read as off.
 type photoMapDefaultsSetting struct {
@@ -304,19 +344,21 @@ type photoMapDefaultsSetting struct {
 // On requires enrollment. A stored flag without it is needsSetup, and the
 // node status is left out so a stale node cannot read as connected (#3611).
 // The support identity is there whenever the Quark has enrolled (#4543).
-func remoteAccessResponse(remote *Manager, enabled bool) RemoteAccessResponse {
+func remoteAccessResponse(remote *Manager, enabled bool, customDomain string) RemoteAccessResponse {
 	view := DeriveAccessState(enabled, remote.Enrolled())
 	identity := remote.Identity()
 	response := RemoteAccessResponse{
-		NeedsSetup: view.NeedsSetup,
-		Household:  identity.Household,
-		NodeName:   identity.NodeName,
+		NeedsSetup:   view.NeedsSetup,
+		CustomDomain: customDomain,
+		Household:    identity.Household,
+		NodeName:     identity.NodeName,
 	}
 	if view.On {
 		status := remote.Status()
 		response.Enabled = true
 		response.Connected = status.Connected
 		response.RemoteURL = status.RemoteURL
+		response.DNSName = status.DNSName
 		response.Error = status.Error
 	}
 	return response

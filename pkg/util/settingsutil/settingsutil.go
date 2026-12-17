@@ -91,6 +91,10 @@ type Settings struct {
 	// a photo frame, at once (#3438). Off until an admin turns it on: a screen
 	// then holds one person, and signing in someone else signs the first out.
 	SharedScreens bool `json:"sharedScreens,omitempty"`
+	// CustomDomain is the vanity subdomain an admin points at this Quark's
+	// Tailscale MagicDNS name via a DNS CNAME record (#1558). Stored lowercase
+	// without a trailing dot. Empty when unset.
+	CustomDomain string `json:"customDomain,omitempty"`
 }
 
 // PhotoMapDefaults is what an admin decided about the photo map for the whole
@@ -250,6 +254,34 @@ func (s *Store) SetThemeColor(themeColor string) error {
 		return err
 	}
 	return s.set("themeColor", themeColor)
+}
+
+// GetCustomDomain returns the configured custom domain, or the empty string
+// when none is set or settings cannot be read (#1558).
+func (s *Store) GetCustomDomain() string {
+	loaded, err := s.Load()
+	if err != nil {
+		return ""
+	}
+	return loaded.CustomDomain
+}
+
+// SetCustomDomain validates, normalizes, and persists the custom domain,
+// returning the stored lowercase hostname without a trailing dot (#1558).
+func (s *Store) SetCustomDomain(domain string) (string, error) {
+	normalized, err := ValidateCustomDomain(domain)
+	if err != nil {
+		return "", err
+	}
+	if err := s.set("customDomain", normalized); err != nil {
+		return "", err
+	}
+	return normalized, nil
+}
+
+// ClearCustomDomain removes any configured custom domain (#1558).
+func (s *Store) ClearCustomDomain() error {
+	return s.set("customDomain", "")
 }
 
 // GetDeviceID returns the persisted device ID, or empty string if not set.

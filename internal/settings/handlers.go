@@ -23,7 +23,7 @@ func (r *adminRouter) disableRemoteAccess(c *gin.Context) *serverutil.Response {
 	if err := r.deps.Settings.SetRemoteAccess(false); err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	return serverutil.Ok().WithData(remoteAccessResponse(r.deps.Remote, false))
+	return serverutil.Ok().WithData(remoteAccessResponse(r.deps.Remote, false, r.deps.Settings.GetCustomDomain()))
 }
 
 // errRemoteAccessStart is what the client reads when the node fails to start.
@@ -51,7 +51,7 @@ func (r *adminRouter) enableRemoteAccess(c *gin.Context) *serverutil.Response {
 	if err := r.deps.Settings.SetRemoteAccess(true); err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	return serverutil.Ok().WithData(remoteAccessResponse(r.deps.Remote, true))
+	return serverutil.Ok().WithData(remoteAccessResponse(r.deps.Remote, true, r.deps.Settings.GetCustomDomain()))
 }
 
 func (r *router) getMySettings(c *gin.Context) *serverutil.Response {
@@ -98,7 +98,11 @@ func (r *router) getPublicSettings(_ *gin.Context) *serverutil.Response {
 }
 
 func (r *router) getRemoteAccess(c *gin.Context) *serverutil.Response {
-	return serverutil.Ok().WithData(remoteAccessResponse(r.deps.Remote, r.deps.Settings.GetRemoteAccess()))
+	return serverutil.Ok().WithData(remoteAccessResponse(
+		r.deps.Remote,
+		r.deps.Settings.GetRemoteAccess(),
+		r.deps.Settings.GetCustomDomain(),
+	))
 }
 
 func (r *adminRouter) getRemoteAccessPaths(c *gin.Context) *serverutil.Response {
@@ -241,4 +245,59 @@ func (r *adminRouter) updateThemeColor(c *gin.Context) *serverutil.Response {
 		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventPublicSettingsChanged})
 	}
 	return serverutil.Ok().WithData(PublicSettingsResponse{ThemeColor: *body.ThemeColor, SharedScreens: r.deps.Settings.GetSharedScreens()})
+}
+
+func (r *adminRouter) customDomainTarget() string {
+	view := DeriveAccessState(r.deps.Settings.GetRemoteAccess(), r.deps.Remote.Enrolled())
+	if !view.On {
+		return ""
+	}
+	status := r.deps.Remote.Status()
+	if !status.Connected {
+		return ""
+	}
+	return status.DNSName
+}
+
+func (r *adminRouter) getCustomDomain(c *gin.Context) *serverutil.Response {
+	domain := r.deps.Settings.GetCustomDomain()
+	return serverutil.Ok().WithData(InspectCustomDomain(
+		c.Request.Context(),
+		domain,
+		r.customDomainTarget(),
+		r.deps.CNAMEResolver,
+	))
+}
+
+func (r *adminRouter) updateCustomDomain(c *gin.Context) *serverutil.Response {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, usersettingsutil.MaxRequestBytes)
+	var body customDomainSetting
+	if err := c.ShouldBindJSON(&body); err != nil {
+		return serverutil.BadRequest(fmt.Errorf("invalid request body: %w", err))
+	}
+	normalized, err := r.deps.Settings.SetCustomDomain(*body.Domain)
+	if errors.Is(err, settingsutil.ErrInvalidCustomDomain) {
+		return serverutil.BadRequest(err)
+	}
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(InspectCustomDomain(
+		c.Request.Context(),
+		normalized,
+		r.customDomainTarget(),
+		r.deps.CNAMEResolver,
+	))
+}
+
+func (r *adminRouter) deleteCustomDomain(c *gin.Context) *serverutil.Response {
+	if err := r.deps.Settings.ClearCustomDomain(); err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(InspectCustomDomain(
+		c.Request.Context(),
+		"",
+		r.customDomainTarget(),
+		r.deps.CNAMEResolver,
+	))
 }
