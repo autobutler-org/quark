@@ -11,15 +11,17 @@ import 'package:quark/services/events_service.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
+import 'package:quark/widgets/music/add_to_playlist_dialog.dart';
 import 'package:quark/widgets/music/music_library_body.dart';
 import 'package:quark/widgets/music/music_tag_editor_dialog_host.dart';
+import 'package:quark/widgets/music/playlist_name_dialog.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The Music page (#3283): the Quark's music library in four tabs, Songs,
-/// Albums, Artists and Genres, each with its own URL, and a search over
-/// every tag. A song opens in the audio player; an album or an artist opens
-/// its own page. Tapping a genre filters Songs to it.
+/// The Music page (#3283, #4371): the Quark's music library in five tabs,
+/// Songs, Albums, Artists, Genres, and Playlists, each with its own URL, and a
+/// search over every tag. A song opens in the audio player; an album, artist,
+/// or playlist opens its own page. Tapping a genre filters Songs to it.
 ///
 /// It fetches again when the Quark says the library changed.
 class MusicPage extends StatefulWidget {
@@ -133,6 +135,76 @@ class _MusicPageState extends State<MusicPage>
     }
   }
 
+  Future<void> _createPlaylist() async {
+    final name = await showPlaylistNameDialog(
+      context,
+      title: 'New playlist',
+      submitLabel: 'Create',
+    );
+    if (name == null || !mounted) return;
+    final error = await _controller.createPlaylist(name);
+    if (error == null || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(Errors.playlist(error, 'create the playlist'))),
+    );
+  }
+
+  Future<void> _renamePlaylist(String name) async {
+    final nextName = await showPlaylistNameDialog(
+      context,
+      title: 'Rename playlist',
+      submitLabel: 'Rename',
+      initialName: name,
+    );
+    if (nextName == null || !mounted) return;
+    final error = await _controller.renamePlaylist(name, nextName);
+    if (error == null || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(Errors.playlist(error, 'rename the playlist'))),
+    );
+  }
+
+  Future<void> _deletePlaylist(String name) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete playlist?'),
+        content: Text('Delete "$name"? Your audio files will not be deleted.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const ValueKey('music_playlist_confirm_delete'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final error = await _controller.deletePlaylist(name);
+    if (error == null || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(Errors.playlist(error, 'delete the playlist'))),
+    );
+  }
+
+  Future<void> _addTrackToPlaylist(MusicTrack track) async {
+    final added = await showAddTrackToPlaylist(context, track);
+    if (added && mounted) await _controller.refresh();
+  }
+
+  Future<void> _addAlbumToPlaylist(MusicAlbum album) async {
+    final added = await showAddAlbumToPlaylist(
+      context,
+      albumKey: album.key,
+      albumTitle: album.title,
+    );
+    if (added && mounted) await _controller.refresh();
+  }
+
   @override
   Widget build(BuildContext context) {
     return QuarkPageScaffold(
@@ -164,6 +236,12 @@ class _MusicPageState extends State<MusicPage>
             onArtistTap: (name) => context.go(AppRoutes.musicArtist(name)),
             onGenreTap: _filterGenre,
             onClearGenre: () => _controller.filterGenre(null),
+            onPlaylistTap: (name) => context.go(AppRoutes.musicPlaylist(name)),
+            onCreatePlaylist: _createPlaylist,
+            onRenamePlaylist: _renamePlaylist,
+            onDeletePlaylist: _deletePlaylist,
+            onAddTrackToPlaylist: _addTrackToPlaylist,
+            onAddAlbumToPlaylist: _addAlbumToPlaylist,
             onScan: AppSettings.instance.isAdmin.value ? _scan : null,
           ),
         ),

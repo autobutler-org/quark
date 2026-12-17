@@ -540,3 +540,28 @@ them back with `GET /api/v0/thumbnails/{filePath}?size=peaks`, which answers 404
 who may write the file has measured it. A reading account that opens a WAV nobody measured measures it for itself and
 keeps nothing. `.m4a` and `.opus` wait for an audio decoder in the app (#2997). The waveform is keyed
 `music_waveform`.
+
+---
+
+### JN-MU-022: Build and play playlists
+
+**Preconditions:** JN-MU-001 passes.
+
+**Steps:**
+
+1. Navigate to `/music` and tap the **Playlists** tab.
+2. Tap **New playlist**, enter a name, and tap **Create**.
+3. Open **Songs**, an album, or an artist's songs. On a song's menu (⋮) or an album card's menu (⋮), tap **Add to playlist** and pick the playlist.
+4. Return to **Playlists** and tap the playlist to open `/music/playlists/<name>`.
+5. Drag a track by its handle to reorder it, remove a track with its delete button, tap **Play**, then **Rename** and **Delete** the playlist.
+6. Sign in as another account and open `/music/playlists` or visit `/music/playlists/<name>` directly.
+
+**Expected result:**
+
+- Step 2 creates `<name>.m3u8` under `users/<username>/Playlists/` on the internal drive and lists it on `/music/playlists`.
+- Step 3 appends the selected song (or album's songs in order) as relative paths in the `.m3u8` file.
+- Step 5 persists the new order and removal to disk, plays the available tracks in order through the audio player queue, renames the file and URL, and deletes only the `.m3u8` file without deleting any audio files.
+- A track whose file is later deleted or unreadable stays in the playlist greyed out ("Missing file") rather than disappearing, and can still be reordered or removed. Moving a track or album folder inside Quark rewrites its path in the `.m3u8` file.
+- Step 6 shows none of the first account's playlists and returns 404 on direct URL access.
+
+**Notes:** #4371. Playlists live per user at `users/<username>/Playlists/*.m3u8` on the internal drive (no database rows), managed through `/api/v0/music/playlists`. Keys: `music_new_playlist`, `music_playlist_<name>`, `music_playlist_play`, `music_playlist_rename`, `music_playlist_delete`, `music_playlist_track_<index>`, `music_playlist_track_drag_<index>`, `music_playlist_track_remove_<index>`, `music_track_add_to_playlist_<path>`, and `music_album_add_to_playlist_<albumKey>`.

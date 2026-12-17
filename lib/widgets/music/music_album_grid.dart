@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/models/music_album.dart';
+import 'package:quark/widgets/music/add_to_playlist_dialog.dart';
 import 'package:quark/widgets/music/music_cover.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -12,6 +13,7 @@ class MusicAlbumGrid extends StatelessWidget {
   const MusicAlbumGrid({
     required this.albums,
     required this.onTap,
+    this.onAddToPlaylist,
     this.onEditInfo,
     super.key,
   });
@@ -21,6 +23,10 @@ class MusicAlbumGrid extends StatelessWidget {
 
   /// Called with the key of the album tapped.
   final ValueChanged<String> onTap;
+
+  /// Called with the album chosen for "Add to playlist". When null, opens
+  /// [showAddAlbumToPlaylist] directly.
+  final ValueChanged<MusicAlbum>? onAddToPlaylist;
 
   /// Called with the album chosen for "Edit info" from its context menu.
   final ValueChanged<MusicAlbum>? onEditInfo;
@@ -51,6 +57,18 @@ class MusicAlbumGrid extends StatelessWidget {
           trackCount: album.trackCount,
           coverBuilder: MusicCover.builder(album.coverPath, album.coverSerial),
           onTap: onTap,
+          onAddToPlaylist: (_) {
+            final handler = onAddToPlaylist;
+            if (handler != null) {
+              handler(album);
+            } else {
+              showAddAlbumToPlaylist(
+                context,
+                albumKey: album.key,
+                albumTitle: album.title,
+              );
+            }
+          },
           onEditInfo: onEditInfo == null ? null : (_) => onEditInfo(album),
         );
       },

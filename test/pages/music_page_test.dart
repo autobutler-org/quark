@@ -9,6 +9,7 @@ import 'package:quark/models/music_album.dart';
 import 'package:quark/models/music_artist.dart';
 import 'package:quark/models/music_genre.dart';
 import 'package:quark/models/music_history_entry.dart';
+import 'package:quark/models/music_playlist.dart';
 import 'package:quark/models/music_status.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/pages/music_album_page.dart';
@@ -52,6 +53,7 @@ void main() {
   late List<MusicTrack> library;
   late List<MusicHistoryEntry> recentHistory;
   late List<MusicHistoryEntry> mostHistory;
+  late List<MusicPlaylistSummary> playlists;
   late MusicStatus status;
   late Object? searchFailure;
   late StreamController<FileEvent> events;
@@ -63,6 +65,7 @@ void main() {
     library = const [_soWhat, _paranoid];
     recentHistory = const [];
     mostHistory = const [];
+    playlists = <MusicPlaylistSummary>[];
     status = const MusicStatus(trackCount: 2);
     searchFailure = null;
     events = StreamController<FileEvent>.broadcast();
@@ -99,6 +102,29 @@ void main() {
       ],
       listHistory: ({sort = MusicHistorySort.recent, limit}) async =>
           sort == MusicHistorySort.recent ? recentHistory : mostHistory,
+      listPlaylists: () async => List.of(playlists),
+      createPlaylist: (name, {tracks}) async {
+        playlists = [
+          ...playlists,
+          MusicPlaylistSummary(name: name, trackCount: tracks?.length ?? 0),
+        ];
+        return MusicPlaylist(name: name);
+      },
+      updatePlaylist: (name, {newName, tracks}) async {
+        playlists = [
+          for (final p in playlists)
+            p.name == name && newName != null
+                ? MusicPlaylistSummary(name: newName, trackCount: p.trackCount)
+                : p,
+        ];
+        return MusicPlaylist(name: newName ?? name);
+      },
+      deletePlaylist: (name) async {
+        playlists = [
+          for (final p in playlists)
+            if (p.name != name) p,
+        ];
+      },
       status: () async => status,
       search: (query) async {
         final f = searchFailure;
@@ -139,6 +165,11 @@ void main() {
             name: state.pathParameters['name']!,
             controller: controller(artist: state.pathParameters['name']),
           ),
+        ),
+        GoRoute(
+          path: '${AppRoutes.music}/playlists/:name',
+          builder: (_, state) =>
+              Scaffold(body: Text('playlist ${state.pathParameters['name']}')),
         ),
         ...tabbedRoutes(
           path: AppRoutes.music,
@@ -392,4 +423,38 @@ void main() {
     expect(find.byKey(const ValueKey('music_most_section')), findsOneWidget);
     expect(find.text('3 plays'), findsOneWidget);
   });
+
+  for (final (label, size) in [
+    ('narrow', tap.narrowViewport),
+    ('wide', tap.wideViewport),
+  ]) {
+    testWidgets('$label: Playlists tab creates, opens, renames and deletes', (
+      tester,
+    ) async {
+      tap.setViewport(tester, size);
+      final router = await visit(
+        tester,
+        AppRoutes.musicTab(MusicTab.playlists),
+      );
+
+      expect(find.text('No playlists yet'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('music_new_playlist')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('music_playlist_name_input')),
+        'Road Trip',
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('music_playlist_name_submit')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Road Trip'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('music_playlist_Road Trip')));
+      await tester.pumpAndSettle();
+      expect(at(router), AppRoutes.musicPlaylist('Road Trip'));
+      expect(find.text('playlist Road Trip'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

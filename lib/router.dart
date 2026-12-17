@@ -34,6 +34,7 @@ import 'package:quark/pages/model_viewer_page.dart';
 import 'package:quark/pages/music_album_page.dart';
 import 'package:quark/pages/music_artist_page.dart';
 import 'package:quark/pages/music_page.dart';
+import 'package:quark/pages/music_playlist_page.dart';
 import 'package:quark/pages/pair_quark_page.dart';
 import 'package:quark/pages/phone_backup_page.dart';
 import 'package:quark/pages/phone_backup_pending_page.dart';
@@ -200,6 +201,11 @@ class AppRoutes {
   /// '/music/artists/Nina%20Simone'.
   static String musicArtist(String name) =>
       '$music/artists/${Uri.encodeComponent(name)}';
+
+  /// One user-owned playlist's detail page (#4371), e.g.
+  /// musicPlaylist('Road Trip') → '/music/playlists/Road%20Trip'.
+  static String musicPlaylist(String name) =>
+      '$music/playlists/${Uri.encodeComponent(name)}';
 
   /// The household calendar (#1144). Its views have their own URLs, see
   /// [calendarView]; this bare path redirects to the one chosen in Settings,
@@ -723,13 +729,14 @@ abstract interface class RouteTab {
   String get slug;
 }
 
-/// The Music page's tabs (#3283). Songs is the whole library, so it comes
-/// first.
+/// The Music page's tabs (#3283, #4371). Songs is the whole library, so it
+/// comes first.
 enum MusicTab implements RouteTab {
   songs('songs'),
   albums('albums'),
   artists('artists'),
-  genres('genres');
+  genres('genres'),
+  playlists('playlists');
 
   const MusicTab(this.slug);
 
@@ -1108,6 +1115,11 @@ final router = GoRouter(
       path: '${AppRoutes.music}/artists/:name',
       builder: (context, state) =>
           MusicArtistPage(name: state.pathParameters['name']!),
+    ),
+    GoRoute(
+      path: '${AppRoutes.music}/playlists/:name',
+      builder: (context, state) =>
+          MusicPlaylistPage(name: state.pathParameters['name']!),
     ),
     // Before the tabs, whose `/videos/:tab` would take "show" for a tab.
     GoRoute(

@@ -242,6 +242,8 @@ export 'src/music/music_search_results.dart';
 export 'src/music/music_tag_editor_dialog.dart';
 export 'src/music/music_track_item.dart';
 export 'src/music/music_waveform_scrubber.dart';
+export 'src/music/playlist_list_tile.dart';
+export 'src/music/playlist_track_tile.dart';
 export 'src/music/track_list_tile.dart';
 export 'src/models/access_level.dart';
 export 'src/models/account_apps_selection.dart';

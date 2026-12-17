@@ -6,6 +6,7 @@ import 'package:quark/models/music_gain.dart';
 import 'package:quark/models/music_genre.dart';
 import 'package:quark/models/music_history_entry.dart';
 import 'package:quark/models/music_lyrics.dart';
+import 'package:quark/models/music_playlist.dart';
 import 'package:quark/models/music_status.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/models/music_track_tags.dart';
@@ -286,6 +287,126 @@ class MusicService with AuthenticatedService {
     if (response.statusCode != 204 && response.statusCode != 200) {
       throw ApiException(response.statusCode, 'clear now playing');
     }
+  }
+
+  /// Lists the signed-in user's own `.m3u8` music playlists.
+  ///
+  /// api: GET /api/v0/music/playlists
+  static Future<List<MusicPlaylistSummary>> listPlaylists() async {
+    final json = await _get(
+      '/api/v0/music/playlists',
+      const {},
+      'list playlists',
+    );
+    return [
+      for (final item in _list(json['playlists']))
+        MusicPlaylistSummary.fromJson(item),
+    ];
+  }
+
+  /// Fetches one of the signed-in user's playlists and its ordered tracks.
+  ///
+  /// api: GET /api/v0/music/playlists/{name}
+  static Future<MusicPlaylist> getPlaylist(String name) async {
+    final response = await instance.authenticatedGet(_playlistUri(name));
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'load playlist');
+    }
+    return MusicPlaylist.fromJson(_decodeMap(response.body));
+  }
+
+  /// Creates a new `.m3u8` playlist owned by the signed-in user.
+  ///
+  /// api: POST /api/v0/music/playlists
+  static Future<MusicPlaylist> createPlaylist(
+    String name, {
+    List<MusicPlaylistTrackRef>? tracks,
+  }) async {
+    final response = await instance.authenticatedPost(
+      apiBaseUri.replace(path: '/api/v0/music/playlists'),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'name': name,
+        if (tracks != null)
+          'tracks': [
+            for (final t in tracks) {'serial': t.serial, 'relPath': t.relPath},
+          ],
+      }),
+    );
+    if (response.statusCode != 201 && response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'create playlist');
+    }
+    return MusicPlaylist.fromJson(_decodeMap(response.body));
+  }
+
+  /// Renames one of the signed-in user's playlists and/or replaces its ordered
+  /// tracks (used for drag-to-reorder and track removal).
+  ///
+  /// api: PUT /api/v0/music/playlists/{name}
+  static Future<MusicPlaylist> updatePlaylist(
+    String name, {
+    String? newName,
+    List<MusicPlaylistTrackRef>? tracks,
+  }) async {
+    final response = await instance.authenticatedPut(
+      _playlistUri(name),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'newName': ?newName,
+        if (tracks != null)
+          'tracks': [
+            for (final t in tracks) {'serial': t.serial, 'relPath': t.relPath},
+          ],
+      }),
+    );
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'update playlist');
+    }
+    return MusicPlaylist.fromJson(_decodeMap(response.body));
+  }
+
+  /// Appends [tracks] to the end of one of the signed-in user's playlists.
+  ///
+  /// api: POST /api/v0/music/playlists/{name}/tracks
+  static Future<MusicPlaylist> addTracksToPlaylist(
+    String name,
+    List<MusicPlaylistTrackRef> tracks,
+  ) async {
+    final response = await instance.authenticatedPost(
+      apiBaseUri.replace(
+        pathSegments: ['api', 'v0', 'music', 'playlists', name, 'tracks'],
+      ),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'tracks': [
+          for (final t in tracks) {'serial': t.serial, 'relPath': t.relPath},
+        ],
+      }),
+    );
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'add tracks to playlist');
+    }
+    return MusicPlaylist.fromJson(_decodeMap(response.body));
+  }
+
+  /// Deletes one of the signed-in user's `.m3u8` playlists without touching
+  /// any audio files.
+  ///
+  /// api: DELETE /api/v0/music/playlists/{name}
+  static Future<void> deletePlaylist(String name) async {
+    final response = await instance.authenticatedDelete(_playlistUri(name));
+    if (response.statusCode != 204 && response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'delete playlist');
+    }
+  }
+
+  static Uri _playlistUri(String name) => apiBaseUri.replace(
+    pathSegments: ['api', 'v0', 'music', 'playlists', name],
+  );
+
+  static Map<String, dynamic> _decodeMap(String body) {
+    final decoded = jsonDecode(body);
+    return decoded is Map<String, dynamic> ? decoded : const {};
   }
 
   /// GETs every page of the listing at [path], reading each page's [key]

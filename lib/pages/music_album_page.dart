@@ -8,6 +8,7 @@ import 'package:quark/router.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
+import 'package:quark/widgets/music/add_to_playlist_dialog.dart';
 import 'package:quark/widgets/music/music_load_state.dart';
 import 'package:quark/widgets/music/music_tag_editor_dialog_host.dart';
 import 'package:quark/widgets/music/music_track_list.dart';
@@ -90,8 +91,19 @@ class _MusicAlbumPageState extends State<MusicAlbumPage>
     }
   }
 
+  void _addAlbumToPlaylist() {
+    final tracks = _controller.tracks;
+    if (tracks.isEmpty) return;
+    showAddToPlaylistDialog(
+      context,
+      tracks: [for (final t in tracks) (serial: t.serial, relPath: t.relPath)],
+      label: tracks.first.album.isEmpty ? 'album' : tracks.first.album,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final phone = QuarkAppBar.isCompact(context);
     return ListenableBuilder(
       listenable: _controller,
       builder: (context, _) => QuarkPageScaffold(
@@ -101,12 +113,40 @@ class _MusicAlbumPageState extends State<MusicAlbumPage>
         isRefreshing: isRefreshing,
         actions: [
           if (_controller.tracks.isNotEmpty)
-            QuarkBarIconButton(
-              key: const ValueKey('music_album_edit_info'),
-              icon: QuarkIcons.edit_outlined,
-              tooltip: 'Edit album info',
-              onPressed: _editAlbumInfo,
-            ),
+            if (phone)
+              QuarkBarMenuButton(
+                buttonKey: const ValueKey('music_album_more'),
+                icon: QuarkIcons.more_vert,
+                tooltip: 'More options',
+                menuChildren: [
+                  MenuItemButton(
+                    key: const ValueKey('music_album_add_to_playlist'),
+                    leadingIcon: const Icon(QuarkIcons.queue_music),
+                    onPressed: _addAlbumToPlaylist,
+                    child: const Text('Add album to playlist'),
+                  ),
+                  MenuItemButton(
+                    key: const ValueKey('music_album_edit_info'),
+                    leadingIcon: const Icon(QuarkIcons.edit_outlined),
+                    onPressed: _editAlbumInfo,
+                    child: const Text('Edit album info'),
+                  ),
+                ],
+              )
+            else ...[
+              QuarkBarIconButton(
+                key: const ValueKey('music_album_add_to_playlist'),
+                icon: QuarkIcons.queue_music,
+                tooltip: 'Add album to playlist',
+                onPressed: _addAlbumToPlaylist,
+              ),
+              QuarkBarIconButton(
+                key: const ValueKey('music_album_edit_info'),
+                icon: QuarkIcons.edit_outlined,
+                tooltip: 'Edit album info',
+                onPressed: _editAlbumInfo,
+              ),
+            ],
           QuarkBarIconButton(
             key: const ValueKey('music_back'),
             icon: QuarkIcons.arrow_back,
