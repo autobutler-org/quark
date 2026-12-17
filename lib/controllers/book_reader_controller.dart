@@ -117,6 +117,20 @@ class ReadingResumeNotice {
   }
 }
 
+/// A footnote or endnote open over the page (#4877): where it lives in the
+/// book and the blocks of its body.
+@immutable
+class BookNote {
+  /// Creates an open note at [locator] with [blocks].
+  const BookNote({required this.locator, required this.blocks});
+
+  /// Where the note sits in the book, for "Go to note".
+  final QuarkDocumentLocator locator;
+
+  /// The note's body blocks, emitted with `note == locator.anchor`.
+  final List<QuarkDocumentBlock> blocks;
+}
+
 /// State behind the book reader for the EPUB at [path] (#4842, #4849): the
 /// manifest, the chapters on or near the screen, where the reader opened,
 /// whether it is loading or failed, and device-local plus Quark place sync.
@@ -162,6 +176,11 @@ class ReadingResumeNotice {
 /// first shows, so it does not open in a stand-in font, and every font's
 /// regular face when the panel opens, so the Font section can draw each name
 /// in its own face.
+///
+/// Footnotes (#4877) open through [openNote] into [openNoteData] without
+/// moving the page underneath; a missing note falls back to [followLink].
+/// [goToOpenNote] closes the sheet and jumps to the note's full place via
+/// [followLink].
 class BookReaderController extends ChangeNotifier with SafeNotifier {
   BookReaderController({
     required this.path,
@@ -294,6 +313,11 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   BookLocator? _landing;
   List<String>? _chapterNames;
 
+  // The footnote open over the page, if any, and a sequence guarding async
+  // fetches for cross-chapter notes.
+  BookNote? _openNote;
+  int _noteRequest = 0;
+
   /// The device's own text size, as a multiple of the standard size. The
   /// page keeps it current; it sets where the text size starts until the
   /// person picks one.
@@ -304,6 +328,9 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
 
   /// Whether the table of contents is open.
   bool get contentsOpen => _panel == _Panel.contents;
+
+  /// The footnote or endnote open over the page, or null when none is.
+  BookNote? get openNoteData => _openNote;
 
   /// How the person likes their books to look: what they picked, or the
   /// starting settings for [systemTextScale].
@@ -337,9 +364,13 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   /// Closes the table of contents.
   void closeContents() => _close(_Panel.contents);
 
-  // One panel at a time: opening one closes the other.
+  // One panel at a time: opening one closes the other, and any open note.
   void _toggle(_Panel panel) {
     _panel = _panel == panel ? _Panel.none : panel;
+    if (_panel != _Panel.none) {
+      _openNote = null;
+      _noteRequest++;
+    }
     notifyListeners();
   }
 
@@ -562,6 +593,54 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     await _jump(() => _locate(target.spine, target.anchor));
   }
 
+  /// Opens the footnote or endnote [target] points at in a sheet over the
+  /// page (#4877), without moving the page underneath.
+  ///
+  /// The note's body is every block in [target]'s chapter whose `note`
+  /// matches [target]'s anchor. When no such blocks exist, the anchor is
+  /// empty, or the chapter cannot be read, falls back to [followLink] so a
+  /// missing note behaves as a plain link.
+  Future<void> openNote(QuarkDocumentLocator target) async {
+    if (target.spine < 0 || target.spine >= chapterCount) return;
+    if (target.anchor.isEmpty) {
+      await followLink(target);
+      return;
+    }
+    final generation = _generation;
+    final request = ++_noteRequest;
+    final blocks = await _blocksFor(target.spine);
+    if (generation != _generation || request != _noteRequest) return;
+    final noteBlocks = blocks == null
+        ? const <QuarkDocumentBlock>[]
+        : [
+            for (final block in blocks)
+              if (block.note == target.anchor) block,
+          ];
+    if (noteBlocks.isEmpty) {
+      await followLink(target);
+      return;
+    }
+    _openNote = BookNote(locator: target, blocks: noteBlocks);
+    notifyListeners();
+  }
+
+  /// Closes the open note sheet without moving the page.
+  void closeNote() {
+    _noteRequest++;
+    if (_openNote == null) return;
+    _openNote = null;
+    notifyListeners();
+  }
+
+  /// Closes the open note sheet and navigates to the note's full place in the
+  /// book, recording a jump so [goBack] returns to where the reader was.
+  Future<void> goToOpenNote() async {
+    final note = _openNote;
+    if (note == null) return;
+    closeNote();
+    await followLink(note.locator);
+  }
+
   /// Goes to the start of the chapter at [index].
   Future<void> goToChapter(int index) async {
     if (index < 0 || index >= chapterCount) return;
@@ -595,6 +674,8 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   /// Returns to where the reader was before the latest jump.
   void goBack() {
     if (_history.isEmpty) return;
+    _openNote = null;
+    _noteRequest++;
     final back = _history.removeLast();
     _landing = _history.isEmpty ? null : back;
     _here = back;
@@ -617,6 +698,8 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     final from = _here ?? _startLocator ?? _bookStart;
     final to = await target();
     if (generation != _generation) return;
+    _openNote = null;
+    _noteRequest++;
     _history.add(from);
     if (_history.length > BookReaderConfig.keptJumps) _history.removeAt(0);
     _landing = to;
@@ -763,6 +846,8 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     _fetching.clear();
     _window = null;
     _askedNext = false;
+    _openNote = null;
+    _noteRequest++;
     notifyListeners();
 
     // Fetch server state, local cache, and device identity beside the manifest

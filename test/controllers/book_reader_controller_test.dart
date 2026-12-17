@@ -1,3 +1,5 @@
+// cspell:ignore Moby Loomings
+
 import 'dart:async';
 
 import 'package:flutter/widgets.dart' show AppLifecycleState;
@@ -941,6 +943,7 @@ void main() {
             }) async => const ReadingState(),
         loadReaderSettings: () => null,
         saveReaderSettings: (settings) async {},
+        loadFont: (font, {regularOnly = false}) async {},
         listBooks: (sort, filters) async => const [],
         view: view,
       );
@@ -1080,6 +1083,183 @@ void main() {
       await reader.followLink(const QuarkDocumentLocator(spine: 9));
       expect(view.jumps, isEmpty);
       expect(reader.canGoBack, isFalse);
+    });
+  });
+
+  group('footnotes (#4877)', () {
+    const book = BookManifest(
+      title: 'Moby-Dick',
+      chapterSizes: [100, 100, 100],
+      contents: [
+        BookContentsEntry(title: 'Loomings', chapter: 0),
+        BookContentsEntry(title: 'Cetology', chapter: 1),
+        BookContentsEntry(title: 'Notes', chapter: 2),
+      ],
+    );
+
+    late _FakeView view;
+    late bool failNotesChapter;
+
+    Future<BookReaderController> open() async {
+      view = _FakeView();
+      failNotesChapter = false;
+      final reader = BookReaderController(
+        path: 'books/moby-dick.epub',
+        loadManifest: (path, {serial}) async => book,
+        loadChapter: (path, index, {serial}) async {
+          fetched.add(index);
+          if (index == 2 && failNotesChapter) throw const ApiException(500);
+          return switch (index) {
+            0 => const [
+              QuarkDocumentParagraph(
+                runs: [QuarkDocumentRun(text: 'Body text.')],
+                characters: 10,
+              ),
+              QuarkDocumentParagraph(
+                note: 'fn1',
+                anchors: ['fn1'],
+                runs: [QuarkDocumentRun(text: 'First paragraph of note 1.')],
+                characters: 26,
+              ),
+              QuarkDocumentParagraph(
+                note: 'fn1',
+                runs: [QuarkDocumentRun(text: 'Second paragraph of note 1.')],
+                characters: 27,
+              ),
+              QuarkDocumentParagraph(
+                anchors: ['plain_anchor'],
+                runs: [QuarkDocumentRun(text: 'A plain anchor target.')],
+                characters: 22,
+              ),
+            ],
+            2 => const [
+              QuarkDocumentParagraph(
+                note: 'en4',
+                anchors: ['en4'],
+                runs: [QuarkDocumentRun(text: 'Endnote from chapter 3.')],
+                characters: 23,
+              ),
+            ],
+            _ => _blocks(3),
+          };
+        },
+        loadReadingState: (relPath, {serial}) async => const ReadingState(),
+        saveReadingState:
+            (
+              relPath, {
+              serial,
+              required locator,
+              required progress,
+              deviceName,
+            }) async => const ReadingState(),
+        loadReaderSettings: () => null,
+        saveReaderSettings: (settings) async {},
+        loadFont: (font, {regularOnly = false}) async {},
+        listBooks: (sort, filters) async => const [],
+        view: view,
+      );
+      addTearDown(reader.dispose);
+      await reader.load();
+      return reader;
+    }
+
+    test(
+      'opens a same-chapter multi-block note without moving the page',
+      () async {
+        final reader = await open();
+        reader.keepChapters(0, 0);
+        await pumpEventQueue();
+
+        await reader.openNote(
+          const QuarkDocumentLocator(spine: 0, anchor: 'fn1'),
+        );
+
+        expect(reader.openNoteData, isNotNull);
+        expect(
+          reader.openNoteData!.locator,
+          const QuarkDocumentLocator(spine: 0, anchor: 'fn1'),
+        );
+        expect(reader.openNoteData!.blocks, hasLength(2));
+        expect(view.jumps, isEmpty, reason: 'page under the sheet stays put');
+        expect(reader.canGoBack, isFalse);
+      },
+    );
+
+    test('fetches a cross-chapter endnote without moving the page', () async {
+      final reader = await open();
+
+      await reader.openNote(
+        const QuarkDocumentLocator(spine: 2, anchor: 'en4'),
+      );
+
+      expect(fetched, contains(2));
+      expect(reader.openNoteData?.blocks, hasLength(1));
+      expect(view.jumps, isEmpty);
+      expect(reader.currentChapter, 0);
+    });
+
+    test('Go to note closes the sheet and jumps with the back chip', () async {
+      final reader = await open();
+      await reader.openNote(
+        const QuarkDocumentLocator(spine: 2, anchor: 'en4'),
+      );
+      expect(reader.openNoteData, isNotNull);
+
+      await reader.goToOpenNote();
+
+      expect(reader.openNoteData, isNull);
+      expect(view.jumps, [const BookLocator(chapter: 2, block: 0)]);
+      expect(reader.canGoBack, isTrue);
+      expect(reader.backChapterName, 'Loomings');
+
+      reader.goBack();
+      expect(view.jumps.last, const BookLocator(chapter: 0));
+      expect(reader.canGoBack, isFalse);
+    });
+
+    test('a missing note falls back to behaving as a plain link', () async {
+      final reader = await open();
+      await reader.openNote(
+        const QuarkDocumentLocator(spine: 0, anchor: 'plain_anchor'),
+      );
+
+      expect(reader.openNoteData, isNull);
+      expect(view.jumps, [const BookLocator(chapter: 0, block: 3)]);
+      expect(reader.canGoBack, isTrue);
+    });
+
+    test('an empty anchor or unreadable note chapter falls back to a plain '
+        'link', () async {
+      final reader = await open();
+
+      await reader.openNote(const QuarkDocumentLocator(spine: 1));
+      expect(reader.openNoteData, isNull);
+      expect(view.jumps.last, const BookLocator(chapter: 1, block: 0));
+
+      failNotesChapter = true;
+      await reader.openNote(
+        const QuarkDocumentLocator(spine: 2, anchor: 'en4'),
+      );
+      expect(reader.openNoteData, isNull);
+      expect(view.jumps.last, const BookLocator(chapter: 2, block: 0));
+    });
+
+    test('closing or opening a panel dismisses the open note', () async {
+      final reader = await open();
+      await reader.openNote(
+        const QuarkDocumentLocator(spine: 0, anchor: 'fn1'),
+      );
+      expect(reader.openNoteData, isNotNull);
+
+      reader.closeNote();
+      expect(reader.openNoteData, isNull);
+
+      await reader.openNote(
+        const QuarkDocumentLocator(spine: 0, anchor: 'fn1'),
+      );
+      reader.toggleContents();
+      expect(reader.openNoteData, isNull);
+      expect(reader.contentsOpen, isTrue);
     });
   });
 }

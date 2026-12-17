@@ -33,6 +33,8 @@ export 'src/books/quark_book_filter_bar.dart';
 export 'src/books/quark_book_grid.dart';
 export 'src/books/quark_book_list_row.dart';
 export 'src/books/quark_book_next_up.dart';
+export 'src/books/quark_book_note_sheet.dart';
+export 'src/books/quark_book_picture_viewer.dart';
 export 'src/books/quark_book_series_card.dart';
 export 'src/books/quark_book_scrubber.dart';
 export 'src/books/quark_book_shelf_row.dart';

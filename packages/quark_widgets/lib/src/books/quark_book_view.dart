@@ -15,6 +15,7 @@ import '../models/book_chapter.dart';
 import '../models/book_locator.dart';
 import '../models/book_reader_style.dart';
 import '../theme/quark_tokens.dart';
+import 'book_document_text_style.dart';
 import 'quark_book_view/book_chapter_sliver.dart';
 
 /// Supplies what the caller has for one chapter: loading, its blocks, or an
@@ -446,50 +447,14 @@ class _QuarkBookViewState extends State<QuarkBookView> {
       );
     }
 
-    final textColor = style.textColor ?? tokens.foreground;
-    final body = (textTheme.bodyLarge ?? const TextStyle()).copyWith(
-      fontFamily: style.fontFamily,
-      fontSize: style.fontSize,
-      fontWeight: style.fontWeight,
-      height: style.lineHeight,
-      letterSpacing: style.letterSpacing,
-      wordSpacing: style.wordSpacing,
-      color: textColor,
-    );
-    final mutedColor = style.textColor == null
-        ? tokens.secondaryForeground
-        : textColor.withValues(alpha: 0.7);
-    final linkColor = style.linkColor ?? tokens.primary;
-    final headings = [
-      for (final (level, scale) in const [
-        1.6,
-        1.4,
-        1.25,
-        1.15,
-        1.05,
-        1.0,
-      ].indexed)
-        body.copyWith(
-          fontSize: style.fontSize * scale,
-          fontWeight: FontWeight.w600,
-          height: 1.3,
-          color: level == 5 ? mutedColor : textColor,
-        ),
-    ];
     final hasRunTap =
         widget.onLinkTap != null ||
         widget.onLocatorTap != null ||
         widget.onNoteTap != null;
-    DocumentTextStyle textFor(int chapter) => DocumentTextStyle(
-      body: body,
-      headings: headings,
-      linkColor: linkColor,
-      mutedColor: mutedColor,
-      align: switch (style.textAlign) {
-        BookTextAlign.left => TextAlign.left,
-        BookTextAlign.justify => TextAlign.justify,
-      },
-      firstLineIndent: style.paragraphIndent * style.fontSize,
+    DocumentTextStyle textFor(int chapter) => bookDocumentTextStyle(
+      style: style,
+      tokens: tokens,
+      textTheme: textTheme,
       linkKeyPrefix: 'book_link_${chapter}_',
       onRunTap: hasRunTap ? _onRunTap : null,
     );

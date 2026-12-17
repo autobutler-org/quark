@@ -33,6 +33,10 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// [QuarkBookScrubber] runs along the bottom, and after a jump a
 /// [QuarkBookBackChip] floats over the page with the way back. A link to
 /// another place in the book jumps there; a web link goes to [onOpenLink].
+///
+/// Footnotes and pictures (#4877): tapping a note reference opens a
+/// [QuarkBookNoteSheet] over the page without moving it, and tapping a
+/// picture calls [onOpenImage].
 class BookReaderBody extends StatelessWidget {
   /// The reader's state; the caller rebuilds this widget when it changes.
   final BookReaderController controller;
@@ -45,6 +49,12 @@ class BookReaderBody extends StatelessWidget {
 
   /// Called with a web address the reader tapped in the book.
   final ValueChanged<String> onOpenLink;
+
+  /// Called with a picture the reader tapped in the book.
+  final ValueChanged<QuarkDocumentImage> onOpenImage;
+
+  /// Builds an embedded picture; null uses [BookReaderPicture].
+  final QuarkDocumentImageBuilder? imageBuilder;
 
   /// Saves the book to this device.
   final VoidCallback onDownload;
@@ -70,7 +80,9 @@ class BookReaderBody extends StatelessWidget {
     required this.controller,
     required this.onToggleBars,
     required this.onOpenLink,
+    required this.onOpenImage,
     required this.onDownload,
+    this.imageBuilder,
     this.showScrubber = true,
     this.onOpenWith,
     this.onOpenNext,
@@ -117,6 +129,18 @@ class BookReaderBody extends StatelessWidget {
     final notice = controller.isLoading || error != null
         ? null
         : controller.resumeNotice;
+    final openNote = controller.openNoteData;
+    Widget buildInlinePicture(BuildContext context, QuarkDocumentImage image) =>
+        Opacity(
+          opacity: dimPictures ? ReaderConfig.dimmedPictureOpacity : 1,
+          child:
+              imageBuilder?.call(context, image) ??
+              BookReaderPicture(
+                image: image,
+                filePath: controller.path,
+                serial: controller.serial,
+              ),
+        );
     final view = QuarkBookTapRegion(
       // Only a book on screen hides the bar; back stays while it opens.
       onCenterTap: controller.isLoading || error != null ? null : onToggleBars,
@@ -137,15 +161,10 @@ class BookReaderBody extends StatelessWidget {
           onChaptersNeeded: controller.keepChapters,
           onRetryChapter: controller.retryChapter,
           onLocatorTap: controller.followLink,
+          onNoteTap: controller.openNote,
           onLinkTap: onOpenLink,
-          imageBuilder: (context, image) => Opacity(
-            opacity: dimPictures ? ReaderConfig.dimmedPictureOpacity : 1,
-            child: BookReaderPicture(
-              image: image,
-              filePath: controller.path,
-              serial: controller.serial,
-            ),
-          ),
+          onImageTap: onOpenImage,
+          imageBuilder: buildInlinePicture,
           footer: next == null || onOpenNext == null
               ? null
               : QuarkBookNextUp(
@@ -167,7 +186,7 @@ class BookReaderBody extends StatelessWidget {
           child: Stack(
             children: [
               Positioned.fill(child: view),
-              if (reading && backTo != null)
+              if (reading && backTo != null && openNote == null)
                 Positioned(
                   left: tokens.spacingMd,
                   right: tokens.spacingMd,
@@ -189,6 +208,36 @@ class BookReaderBody extends StatelessWidget {
                     message: notice.message,
                     onGoBack: onGoBack!,
                     onDismiss: onDismissResumeNotice!,
+                  ),
+                ),
+              if (reading && openNote != null)
+                Positioned.fill(
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: GestureDetector(
+                          key: const ValueKey('book_note_barrier'),
+                          behavior: HitTestBehavior.opaque,
+                          onTap: controller.closeNote,
+                        ),
+                      ),
+                      Align(
+                        alignment: Alignment.bottomCenter,
+                        child: MediaQuery.withNoTextScaling(
+                          child: QuarkBookNoteSheet(
+                            blocks: openNote.blocks,
+                            style: controller.readerStyle,
+                            onClose: controller.closeNote,
+                            onGoToNote: controller.goToOpenNote,
+                            onLinkTap: onOpenLink,
+                            onLocatorTap: controller.followLink,
+                            onNoteTap: controller.openNote,
+                            onImageTap: onOpenImage,
+                            imageBuilder: buildInlinePicture,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
             ],

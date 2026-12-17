@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/book_locator.dart';
+import '../quark_book_tap_region.dart';
 
 /// One block's place in a `QuarkBookView`: its margins, the gap after it, and
 /// the locator the view reads back to know what is at the top of the screen.
@@ -57,9 +58,11 @@ class BookBlockFrame extends StatelessWidget {
               padding: EdgeInsets.symmetric(horizontal: sideMargin),
               child: onTap == null
                   ? child
-                  : MouseRegion(
-                      cursor: SystemMouseCursors.click,
-                      child: GestureDetector(onTap: onTap, child: child),
+                  : QuarkBookTapRegion.ignore(
+                      child: MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        child: GestureDetector(onTap: onTap, child: child),
+                      ),
                     ),
             ),
           ),

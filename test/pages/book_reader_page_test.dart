@@ -1,3 +1,5 @@
+// cspell:ignore Moby Loomings OEBPS
+
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -60,6 +62,7 @@ void main() {
     List<QuarkDocumentBlock> Function(int index) chapter = _chapter,
     void Function(Uri uri)? openExternal,
     List<({String locator, double progress, String? deviceName})>? saved,
+    QuarkDocumentImageBuilder? imageBuilder,
   }) async {
     setViewport(tester, size);
     const path = 'books/treasure-island.epub';
@@ -120,6 +123,7 @@ void main() {
             filePath: state.pathParameters['path'] ?? '',
             controller: controller,
             openExternal: openExternal ?? (_) {},
+            imageBuilder: imageBuilder,
           ),
         ),
       ],
@@ -916,5 +920,282 @@ void main() {
       expect(topOf(tester, 'Chapter 3'), closeTo(0, 96));
       expect(back, findsOneWidget);
     });
+  });
+
+  group('footnotes and picture zoom (#4877)', () {
+    const withNotes = BookManifest(
+      title: 'Moby-Dick',
+      chapterSizes: [100, 100],
+      contents: [
+        BookContentsEntry(title: 'Loomings', chapter: 0),
+        BookContentsEntry(title: 'Notes', chapter: 1),
+      ],
+    );
+
+    List<QuarkDocumentBlock> chaptersWithNotesAndPicture(int index) =>
+        switch (index) {
+          0 => const [
+            QuarkDocumentHeading(
+              level: 1,
+              runs: [QuarkDocumentRun(text: 'Loomings')],
+              characters: 8,
+            ),
+            QuarkDocumentParagraph(
+              runs: [
+                QuarkDocumentRun(text: 'The whale is a fish.'),
+                QuarkDocumentRun(
+                  text: '1',
+                  locator: QuarkDocumentLocator(spine: 1, anchor: 'fn1'),
+                  noteRef: true,
+                  linkIndex: 0,
+                ),
+                QuarkDocumentRun(text: ' Missing.'),
+                QuarkDocumentRun(
+                  text: '2',
+                  locator: QuarkDocumentLocator(spine: 1, anchor: 'missing_fn'),
+                  noteRef: true,
+                  linkIndex: 1,
+                ),
+              ],
+              characters: 32,
+            ),
+            QuarkDocumentImage(
+              part: 'OEBPS/whale.png',
+              alt: 'An engraved sperm whale breaching at sea.',
+              width: 300,
+              height: 200,
+            ),
+            QuarkDocumentParagraph(
+              runs: [QuarkDocumentRun(text: 'After the picture.')],
+              characters: 18,
+            ),
+          ],
+          _ => [
+            const QuarkDocumentHeading(
+              level: 1,
+              runs: [QuarkDocumentRun(text: 'Notes')],
+              characters: 5,
+            ),
+            for (var i = 0; i < 12; i++)
+              QuarkDocumentParagraph(
+                note: 'fn1',
+                anchors: i == 0 ? const ['fn1'] : const [],
+                runs: [
+                  QuarkDocumentRun(
+                    text: i == 0
+                        ? 'By the old statutory law of England.'
+                        : 'More detail on paragraph $i of the note.',
+                  ),
+                ],
+                characters: 40,
+              ),
+            const QuarkDocumentParagraph(
+              anchors: ['missing_fn'],
+              runs: [QuarkDocumentRun(text: 'Plain anchor without note tag.')],
+              characters: 30,
+            ),
+          ],
+        };
+
+    final noteSheet = find.byKey(const ValueKey('book_note_sheet'));
+    final view = find.byType(QuarkBookView);
+
+    for (final (label, size) in [
+      ('a phone', const Size(360, 640)),
+      ('a desktop', const Size(1280, 800)),
+    ]) {
+      testWidgets('footnote pops up in reader font and colors without moving '
+          'the page, and Go to note jumps with Back chip on $label', (
+        tester,
+      ) async {
+        final sepia = QuarkReaderPalettes.standard.sepia;
+        await pumpReader(
+          tester,
+          size: size,
+          manifest: () async => withNotes,
+          stored: const ReaderSettings(
+            pageColor: 'sepia',
+            textSize: 24,
+            font: BookFont.literata,
+          ),
+          chapter: chaptersWithNotesAndPicture,
+          imageBuilder: (_, image) => ColoredBox(
+            key: ValueKey('img_${image.part}'),
+            color: Colors.blueGrey,
+          ),
+          settle: false,
+        );
+
+        final headingBefore = tester.getTopLeft(find.text('Loomings')).dy;
+        await tester.tap(find.byKey(const ValueKey('book_link_0_0')));
+        for (var i = 0; i < 5; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+
+        expect(noteSheet, findsOneWidget);
+        expect(
+          find.text('By the old statutory law of England.'),
+          findsOneWidget,
+        );
+        expect(
+          tester.getTopLeft(find.text('Loomings')).dy,
+          headingBefore,
+          reason: 'page underneath must not move',
+        );
+
+        // Styled in the reader's sepia palette and font size.
+        final sheetTokens = QuarkTokens.of(tester.element(noteSheet));
+        expect(sheetTokens.foreground, sepia.text);
+        final noteText = tester.widget<Text>(
+          find
+              .descendant(
+                of: find.byKey(const ValueKey('book_note_block_0')),
+                matching: find.byType(Text),
+              )
+              .first,
+        );
+        expect(
+          noteText.textSpan?.style?.fontFamily,
+          BookFont.literata.fontFamily,
+        );
+        expect(noteText.textSpan?.style?.fontSize, 24);
+        expect(noteText.textSpan?.style?.color, sepia.text);
+
+        // Never covers the whole page on a phone.
+        final sheetRect = tester.getRect(noteSheet);
+        final viewRect = tester.getRect(view);
+        expect(sheetRect.height, lessThan(viewRect.height * 0.55));
+        expect(tester.takeException(), isNull);
+
+        // "Go to note" navigates via #4846's jump/back-chip mechanism.
+        await tester.tap(find.byKey(const ValueKey('book_note_go_to')));
+        for (var i = 0; i < 5; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect(noteSheet, findsNothing);
+        expect(find.text('Back to Loomings'), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('book_back')));
+        for (var i = 0; i < 5; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect(find.byKey(const ValueKey('book_back')), findsNothing);
+        expect(find.text('Loomings'), findsOneWidget);
+      });
+    }
+
+    testWidgets('system back closes an open footnote before leaving the book', (
+      tester,
+    ) async {
+      await pumpReader(
+        tester,
+        size: const Size(360, 640),
+        manifest: () async => withNotes,
+        chapter: chaptersWithNotesAndPicture,
+        imageBuilder: (_, image) => ColoredBox(
+          key: ValueKey('img_${image.part}'),
+          color: Colors.blueGrey,
+        ),
+        settle: false,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('book_link_0_0')));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(noteSheet, findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(noteSheet, findsNothing);
+      expect(find.byType(BookReaderPage), findsOneWidget);
+    });
+
+    testWidgets('a missing note reference falls back to a plain link', (
+      tester,
+    ) async {
+      await pumpReader(
+        tester,
+        manifest: () async => withNotes,
+        chapter: chaptersWithNotesAndPicture,
+        imageBuilder: (_, image) => ColoredBox(
+          key: ValueKey('img_${image.part}'),
+          color: Colors.blueGrey,
+        ),
+        settle: false,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('book_link_0_1')));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      expect(noteSheet, findsNothing);
+      expect(find.text('Plain anchor without note tag.'), findsOneWidget);
+      expect(find.text('Back to Loomings'), findsOneWidget);
+    });
+
+    for (final (label, size) in [
+      ('a phone', const Size(360, 640)),
+      ('a desktop', const Size(1280, 800)),
+    ]) {
+      testWidgets('tapping a picture opens full-screen zoom view undimmed '
+          'with alt caption, and Close returns to the same page on $label', (
+        tester,
+      ) async {
+        await pumpReader(
+          tester,
+          size: size,
+          manifest: () async => withNotes,
+          stored: const ReaderSettings(pageColor: 'dark', dimPictures: true),
+          chapter: chaptersWithNotesAndPicture,
+          imageBuilder: (_, image) => ColoredBox(
+            key: ValueKey('img_${image.part}'),
+            color: Colors.blueGrey,
+          ),
+          settle: false,
+        );
+
+        final inlineImg = find.byKey(const ValueKey('img_OEBPS/whale.png'));
+        // Inline picture is dimmed on a dark page with dimPictures enabled.
+        final inlineOpacity = tester.widget<Opacity>(
+          find.ancestor(of: inlineImg, matching: find.byType(Opacity)).first,
+        );
+        expect(inlineOpacity.opacity, lessThan(1.0));
+
+        final headingBefore = tester.getTopLeft(find.text('Loomings')).dy;
+        await tester.tap(find.byKey(const ValueKey('book_block_0_2')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('book_picture_viewer')),
+          findsOneWidget,
+        );
+        expect(
+          find.text('An engraved sperm whale breaching at sea.'),
+          findsOneWidget,
+        );
+
+        // Inside the zoom view, the picture is undimmed (no dimming Opacity).
+        final zoomedImg = find.descendant(
+          of: find.byKey(const ValueKey('book_picture_interactive')),
+          matching: find.byKey(const ValueKey('img_OEBPS/whale.png')),
+        );
+        expect(zoomedImg, findsOneWidget);
+        final zoomOpacities = tester.widgetList<Opacity>(
+          find.ancestor(of: zoomedImg, matching: find.byType(Opacity)),
+        );
+        expect(zoomOpacities.every((o) => o.opacity == 1.0), isTrue);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.byKey(const ValueKey('book_picture_close')));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('book_picture_viewer')), findsNothing);
+        expect(tester.getTopLeft(find.text('Loomings')).dy, headingBefore);
+        // Tapping the picture did not toggle the top bar away.
+        expect(menu, findsOneWidget);
+      });
+    }
   });
 }

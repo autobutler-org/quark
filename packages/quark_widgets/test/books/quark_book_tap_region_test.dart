@@ -1,3 +1,5 @@
+// cspell:ignore OEBPS
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -79,4 +81,35 @@ void main() {
     await tester.pumpAndSettle();
     expect(taps, 1);
   });
+
+  testWidgets(
+    'tapping a link or ignored picture does not count as center tap',
+    (tester) async {
+      var imageTaps = 0;
+      const blocks = [
+        QuarkDocumentImage(
+          part: 'OEBPS/whale.png',
+          alt: 'A whale',
+          width: 400,
+          height: 300,
+        ),
+      ];
+      await pumpAt(
+        tester,
+        region(
+          child: QuarkBookView(
+            chapterCount: 1,
+            chapterBuilder: (_) => const BookChapterLoaded(blocks),
+            onImageTap: (_) => imageTaps++,
+            imageBuilder: (_, _) => const ColoredBox(color: Colors.grey),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('book_block_0_0')));
+      await tester.pumpAndSettle();
+      expect(imageTaps, 1);
+      expect(taps, 0);
+    },
+  );
 }
