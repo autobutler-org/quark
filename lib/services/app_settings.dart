@@ -14,6 +14,7 @@ import 'package:quark/models/feature_flag.dart';
 import 'package:quark/models/file_browser_view_mode.dart';
 import 'package:quark/models/file_list_column.dart';
 import 'package:quark/models/download_strip.dart';
+import 'package:quark/models/pdf_view_settings.dart';
 import 'package:quark/models/photo_download_format.dart';
 import 'package:quark/models/photo_sort.dart';
 import 'package:quark/models/reader_settings.dart';
@@ -682,6 +683,10 @@ class AppSettings {
   /// the same object as a JSON string device-wide when no account is signed
   /// in.
   static const _readerSettingsKey = 'readerSettings';
+
+  /// Holds [pdfViewSettings] device-wide: a JSON object with one entry per
+  /// orientation name, as a string.
+  static const _pdfViewSettingsKey = 'pdfViewSettings';
   static const _photoPreviewCacheBytesKey = 'photoPreviewCacheBytes';
   // The photo map's, landing app's, and pinned apps' fields of a [_personalSettings] slot, never device-wide.
   static const _photoMapEnabledKey = 'photoMapEnabled';
@@ -2299,6 +2304,36 @@ class AppSettings {
       slot[_readerSettingsKey] = json;
     }
     await _persistPersonalSettings();
+  }
+
+  /// How PDFs are laid out on this device in [orientation] (#4903): the
+  /// mode, the fit, and whether the cover stands alone. Upright and sideways
+  /// are kept apart, so a tablet can read one page held upright and two
+  /// held sideways. Before anything is picked, the defaults.
+  PdfViewSettings pdfViewSettings(Orientation orientation) {
+    final entry = _storedPdfViewSettings[orientation.name];
+    return entry is Map
+        ? PdfViewSettings.fromJson(entry.cast())
+        : const PdfViewSettings();
+  }
+
+  /// Keeps [settings] as the [pdfViewSettings] for [orientation].
+  Future<void> setPdfViewSettings(
+    Orientation orientation,
+    PdfViewSettings settings,
+  ) async {
+    final stored = _storedPdfViewSettings
+      ..[orientation.name] = settings.toJson();
+    await _prefs?.setString(_pdfViewSettingsKey, jsonEncode(stored));
+  }
+
+  Map<String, Object?> get _storedPdfViewSettings {
+    try {
+      final json = jsonDecode(_prefs?.getString(_pdfViewSettingsKey) ?? '{}');
+      return json is Map ? json.cast() : {};
+    } on FormatException {
+      return {};
+    }
   }
 
   /// [speed] within the 0.5 to 3 long audio plays at.

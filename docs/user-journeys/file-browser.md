@@ -1413,3 +1413,46 @@ Quark holds dozens of automatic versions. The account can change the folder.
 - Shift+F10 opens the same file menu as the row's menu button, so **Delete** moves the item to the trash of the drive it is on.
 - Each row shows one colored dot per drive it is on, in the same color as that drive's tag in the list and grid views; a Quark with a single drive shows no dots. A screen reader reads the row's name, whether it is expanded or selected, and "On" followed by the drive names.
 - A huge folder expands and scrolls smoothly: only the rows on screen are built.
+
+---
+
+### JN-FB-058: Read a PDF one page at a time, two side by side, or scrolling
+
+**Preconditions:** JN-FB-045 passes, with a PDF of at least five pages, opened on a tablet or a computer whose
+window can be wider than it is tall.
+
+**Steps:**
+
+1. Tap the **Aa** button (tooltip "View") in the reader's top bar.
+2. Under **View**, tap **One page**. Under **Fit**, tap **Whole page**.
+3. Tap the right third of the page, then the left third. Swipe left, then right. Press Right, Left, Page Down and
+   Space.
+4. Double-tap the page, then tap its right third. Double-tap again.
+5. Under **View**, tap **Two pages** with the window wider than it is tall. Turn **Cover on its own** off, then on.
+6. Turn the tablet upright, or make the window taller than it is wide.
+7. Under **View**, tap **Scrolling**, and under **Fit**, tap **Page width**.
+8. Close the PDF and open it again, held the same way.
+
+**Expected result:**
+
+- Step 1 opens the **View** panel under the page on a phone and beside it on a wide screen. It shows only what
+  applies to a PDF: no text size or font. The bar along the bottom hides while the panel is open.
+- Step 2 shows one whole page at a time, on the page the reader was already on.
+- Step 3 turns forward on the right third, a left swipe, Right, Page Down and Space, and back on the left third,
+  a right swipe, Left and Page Up. A tap in the middle still hides and shows the bars.
+- Step 4 zooms in where it was tapped. While zoomed in, the tap on the right third does not turn the page, so
+  moving about the page never turns it by accident. The second double-tap zooms back out. Pinching zooms freely.
+- Step 5 shows two pages side by side and turns them two at a time. With **Cover on its own** on, the first page
+  stands alone and pages 2 and 3 face each other, as a printed book opens; off, pages 1 and 2 face.
+- Step 6 shows one page at a time again, since two would be too small to read, and the panel says two pages need
+  a screen wider than it is tall. The choice made held sideways is kept apart from the one made upright.
+- Step 7 shows the pages as one column filling the width, as the reader always has.
+- After step 8 the PDF opens in the view last picked for that way of holding the device, on the page it was left.
+- **Reset to defaults** goes back to a scrolling column at page width.
+
+**Notes:** The layouts are pdfrx's own (`SequentialPagesLayout`, `FacingPagesLayout` and its page turning), so
+pages still arrive in parts as they are shown (#4901). With **Fit** at **Page width**, one page at a time lays the
+pages in a column, so a swipe up or down turns them and a tall page scrolls to its foot first; two pages always
+turn with an up or down swipe. With reduced motion on, pages and zoom jump rather than slide. The view is kept on
+the device, not on the Quark. The keys are `reader_settings` on the button, `reader_pdf_mode_<mode>`,
+`reader_pdf_fit_<fit>` and `reader_pdf_cover_alone` in the panel.
