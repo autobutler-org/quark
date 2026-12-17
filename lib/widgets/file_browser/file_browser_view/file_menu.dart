@@ -153,6 +153,19 @@ class FileMenu {
           !item.isDir &&
           fileKindForName(item.name) == FileKind.video)
         entry(FileMenuAction.convertVideo, 'Convert video'),
+      if (menuActions.contains(FileMenuAction.editMusicInfo) &&
+          !inArchive &&
+          !item.isDir &&
+          fileKindForName(item.name) == FileKind.audio)
+        if (audioTagEditDisabledReason(item.name) case final reason?)
+          QuarkMenuEntry(
+            key: const ValueKey('file_menu_editMusicInfo'),
+            label: 'Edit info',
+            tooltip: reason,
+            onSelected: null,
+          )
+        else
+          entry(FileMenuAction.editMusicInfo, 'Edit info'),
       if (menuActions.contains(FileMenuAction.openAsPresentation) &&
           !inArchive &&
           !item.isDir &&

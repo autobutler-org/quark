@@ -5346,6 +5346,70 @@ final List<GalleryEntry> registry = [
       onTap: (track) => log('TrackListTile.onTap(${track.path})'),
       onPlayNext: (track) => log('TrackListTile.onPlayNext(${track.path})'),
       onAddToQueue: (track) => log('TrackListTile.onAddToQueue(${track.path})'),
+      onEditInfo: (track) => log('TrackListTile.onEditInfo(${track.path})'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'MusicTagEditorDialog',
+    group: 'Music',
+    build: (context, log) => Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        FilledButton(
+          onPressed: () => showDialog<void>(
+            context: context,
+            builder: (ctx) => MusicTagEditorDialog(
+              subtitle: '01 So What.flac',
+              initial: const MusicTagValues(
+                title: 'So What',
+                artist: 'Miles Davis',
+                albumArtist: 'Miles Davis',
+                album: 'Kind of Blue',
+                genre: 'Jazz',
+                trackNo: 1,
+                discNo: 1,
+                year: 1959,
+              ),
+              onSave: (patch) {
+                log('MusicTagEditorDialog.onSave(${patch.toJson()})');
+                Navigator.of(ctx).pop();
+              },
+              onCancel: () {
+                log('MusicTagEditorDialog.onCancel()');
+                Navigator.of(ctx).pop();
+              },
+            ),
+          ),
+          child: const Text('Edit single track'),
+        ),
+        OutlinedButton(
+          onPressed: () => showDialog<void>(
+            context: context,
+            builder: (ctx) => MusicTagEditorDialog(
+              title: 'Edit album info',
+              subtitle: '5 tracks',
+              initial: const MusicTagValues(
+                artist: 'Miles Davis',
+                albumArtist: 'Miles Davis',
+                album: 'Kind of Blue',
+                genre: 'Jazz',
+                year: 1959,
+                mixed: {MusicTagField.title, MusicTagField.trackNo},
+              ),
+              onSave: (patch) {
+                log('MusicTagEditorDialog.onSave(${patch.toJson()})');
+                Navigator.of(ctx).pop();
+              },
+              onCancel: () {
+                log('MusicTagEditorDialog.onCancel()');
+                Navigator.of(ctx).pop();
+              },
+            ),
+          ),
+          child: const Text('Edit album (mixed)'),
+        ),
+      ],
     ),
   ),
   GalleryEntry(
@@ -5856,6 +5920,7 @@ final List<GalleryEntry> registry = [
         year: 1959,
         trackCount: 5,
         onTap: (key) => log('AlbumGridTile.onTap($key)'),
+        onEditInfo: (key) => log('AlbumGridTile.onEditInfo($key)'),
       ),
     ),
   ),

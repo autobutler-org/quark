@@ -1,7 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
 
-import '../core/quark_menu_label.dart';
+import '../core/show_quark_menu.dart';
+import '../models/quark_menu_entry.dart';
 import '../theme/quark_tokens.dart';
 import 'music_cover_art.dart';
 import 'music_track_item.dart';
@@ -12,12 +13,16 @@ import 'music_track_item.dart';
 /// [onTap]; the caller decides whether that opens a player, changes a queue,
 /// or does nothing. A null callback leaves the row inert.
 ///
-/// With [onPlayNext] or [onAddToQueue] set, the row ends in a menu offering
-/// "Play next" and "Add to queue", each only when its callback is set.
+/// With [onPlayNext], [onAddToQueue], [onEditInfo], or [editInfoDisabledReason]
+/// set, the row opens a context menu on right-click, long-press, or its
+/// trailing menu button. When [onEditInfo] is null and [editInfoDisabledReason]
+/// is set, "Edit info" appears disabled with [editInfoDisabledReason] as its
+/// tooltip.
 ///
 /// Key prefixes: `music_track_<path>` on the row, `music_track_menu_<path>`
-/// on its menu button, and `music_track_play_next_<path>` and
-/// `music_track_add_to_queue_<path>` on the menu's rows.
+/// on its menu button, and `music_track_play_next_<path>`,
+/// `music_track_add_to_queue_<path>`, and `music_track_edit_info_<path>` on
+/// the menu's rows.
 ///
 /// ```dart
 /// TrackListTile(
@@ -26,6 +31,7 @@ import 'music_track_item.dart';
 ///   onTap: openTrack,
 ///   onPlayNext: queue.playNext,
 ///   onAddToQueue: queue.addToQueue,
+///   onEditInfo: editTrackInfo,
 /// );
 /// ```
 class TrackListTile extends StatelessWidget {
@@ -36,6 +42,8 @@ class TrackListTile extends StatelessWidget {
     this.onTap,
     this.onPlayNext,
     this.onAddToQueue,
+    this.onEditInfo,
+    this.editInfoDisabledReason,
     super.key,
   });
 
@@ -56,6 +64,45 @@ class TrackListTile extends StatelessWidget {
   /// "Add to queue" out of the menu.
   final ValueChanged<MusicTrackItem>? onAddToQueue;
 
+  /// Called with [item] to open its metadata editor. Null leaves "Edit info"
+  /// out unless [editInfoDisabledReason] is provided.
+  final ValueChanged<MusicTrackItem>? onEditInfo;
+
+  /// Tooltip explaining why "Edit info" is disabled (for example, an
+  /// unsupported audio format). Ignored when [onEditInfo] is non-null.
+  final String? editInfoDisabledReason;
+
+  List<QuarkMenuEntry> _menuEntries() {
+    final onPlayNext = this.onPlayNext;
+    final onAddToQueue = this.onAddToQueue;
+    final onEditInfo = this.onEditInfo;
+    final disabledReason = editInfoDisabledReason;
+    return [
+      if (onPlayNext != null)
+        QuarkMenuEntry(
+          key: ValueKey('music_track_play_next_${item.path}'),
+          icon: QuarkIcons.queue_play_next,
+          label: 'Play next',
+          onSelected: () => onPlayNext(item),
+        ),
+      if (onAddToQueue != null)
+        QuarkMenuEntry(
+          key: ValueKey('music_track_add_to_queue_${item.path}'),
+          icon: QuarkIcons.playlist_add,
+          label: 'Add to queue',
+          onSelected: () => onAddToQueue(item),
+        ),
+      if (onEditInfo != null || disabledReason != null)
+        QuarkMenuEntry(
+          key: ValueKey('music_track_edit_info_${item.path}'),
+          icon: QuarkIcons.edit_outlined,
+          label: 'Edit info',
+          tooltip: onEditInfo == null ? disabledReason : null,
+          onSelected: onEditInfo == null ? null : () => onEditInfo(item),
+        ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -66,8 +113,8 @@ class TrackListTile extends StatelessWidget {
     ].where((part) => part.isNotEmpty).join(' · ');
     final duration = item.duration;
     final onTap = this.onTap;
-    final onPlayNext = this.onPlayNext;
-    final onAddToQueue = this.onAddToQueue;
+    final entries = _menuEntries();
+    final hasMenu = entries.isNotEmpty;
     final durationText = duration == null
         ? null
         : Text(
@@ -77,68 +124,71 @@ class TrackListTile extends StatelessWidget {
             ),
           );
 
-    return ListTile(
-      key: ValueKey('music_track_${item.path}'),
-      contentPadding: EdgeInsets.symmetric(horizontal: tokens.spacingMd),
-      minTileHeight: kMinInteractiveDimension,
-      minVerticalPadding: tokens.spacingSm,
-      horizontalTitleGap: tokens.spacingSm,
-      titleTextStyle: theme.textTheme.bodyMedium?.copyWith(
-        fontWeight: FontWeight.w500,
-      ),
-      leading: SizedBox.square(
-        dimension: 40,
-        child: MusicCoverArt(
-          semanticLabel: 'Cover for ${item.title}',
-          coverBuilder: coverBuilder,
+    return GestureDetector(
+      excludeFromSemantics: true,
+      onLongPressStart: hasMenu
+          ? (details) => showQuarkMenu(
+              context,
+              position: details.globalPosition,
+              entries: entries,
+            )
+          : null,
+      onSecondaryTapUp: hasMenu
+          ? (details) => showQuarkMenu(
+              context,
+              position: details.globalPosition,
+              entries: entries,
+            )
+          : null,
+      child: ListTile(
+        key: ValueKey('music_track_${item.path}'),
+        contentPadding: EdgeInsets.symmetric(horizontal: tokens.spacingMd),
+        minTileHeight: kMinInteractiveDimension,
+        minVerticalPadding: tokens.spacingSm,
+        horizontalTitleGap: tokens.spacingSm,
+        titleTextStyle: theme.textTheme.bodyMedium?.copyWith(
+          fontWeight: FontWeight.w500,
         ),
-      ),
-      title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: metadata.isEmpty
-          ? null
-          : Text(
-              metadata,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: tokens.mutedForeground,
-              ),
-            ),
-      trailing: onPlayNext == null && onAddToQueue == null
-          ? durationText
-          : Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ?durationText,
-                PopupMenuButton<ValueChanged<MusicTrackItem>>(
-                  key: ValueKey('music_track_menu_${item.path}'),
-                  tooltip: 'More options',
-                  icon: const Icon(QuarkIcons.more_vert),
-                  onSelected: (action) => action(item),
-                  itemBuilder: (_) => [
-                    if (onPlayNext != null)
-                      PopupMenuItem(
-                        key: ValueKey('music_track_play_next_${item.path}'),
-                        value: onPlayNext,
-                        child: quarkMenuLabel(
-                          leading: const Icon(QuarkIcons.queue_play_next),
-                          label: const Text('Play next'),
-                        ),
-                      ),
-                    if (onAddToQueue != null)
-                      PopupMenuItem(
-                        key: ValueKey('music_track_add_to_queue_${item.path}'),
-                        value: onAddToQueue,
-                        child: quarkMenuLabel(
-                          leading: const Icon(QuarkIcons.playlist_add),
-                          label: const Text('Add to queue'),
-                        ),
-                      ),
-                  ],
+        leading: SizedBox.square(
+          dimension: 40,
+          child: MusicCoverArt(
+            semanticLabel: 'Cover for ${item.title}',
+            coverBuilder: coverBuilder,
+          ),
+        ),
+        title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitle: metadata.isEmpty
+            ? null
+            : Text(
+                metadata,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: tokens.mutedForeground,
                 ),
-              ],
-            ),
-      onTap: onTap == null ? null : () => onTap(item),
+              ),
+        trailing: !hasMenu
+            ? durationText
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ?durationText,
+                  Builder(
+                    builder: (buttonContext) => IconButton(
+                      key: ValueKey('music_track_menu_${item.path}'),
+                      tooltip: 'More options',
+                      icon: const Icon(QuarkIcons.more_vert),
+                      onPressed: () => showQuarkMenu(
+                        context,
+                        position: quarkMenuAnchor(buttonContext),
+                        entries: entries,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+        onTap: onTap == null ? null : () => onTap(item),
+      ),
     );
   }
 }

@@ -1,7 +1,9 @@
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/music_controller.dart';
+import 'package:quark/controllers/music_tag_editor_controller.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
+import 'package:quark/models/music_album.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/events_service.dart';
@@ -9,6 +11,7 @@ import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark/widgets/music/music_album_grid.dart';
 import 'package:quark/widgets/music/music_load_state.dart';
+import 'package:quark/widgets/music/music_tag_editor_dialog_host.dart';
 import 'package:quark/widgets/music/music_track_list.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -66,6 +69,31 @@ class _MusicArtistPageState extends State<MusicArtistPage>
     );
   }
 
+  Future<void> _editTrackInfo(MusicTrack track) async {
+    final saved = await showMusicTagEditor(
+      context,
+      controller: MusicTagEditorController.forTrack(
+        relPath: track.relPath,
+        serial: track.serial,
+      ),
+      subtitle: track.relPath.split('/').last,
+    );
+    if (saved && mounted) {
+      await _controller.refresh();
+    }
+  }
+
+  Future<void> _editAlbumInfo(MusicAlbum album) async {
+    final saved = await showMusicTagEditor(
+      context,
+      controller: MusicTagEditorController.forAlbum(albumKey: album.key),
+      title: 'Edit album info',
+    );
+    if (saved && mounted) {
+      await _controller.refresh();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return QuarkPageScaffold(
@@ -102,6 +130,7 @@ class _MusicArtistPageState extends State<MusicArtistPage>
                   child: MusicAlbumGrid(
                     albums: _controller.albums,
                     onTap: (key) => context.go(AppRoutes.musicAlbum(key)),
+                    onEditInfo: _editAlbumInfo,
                   ),
                 ),
                 QuarkTab(
@@ -109,6 +138,7 @@ class _MusicArtistPageState extends State<MusicArtistPage>
                   child: MusicTrackList(
                     tracks: _controller.tracks,
                     onTap: _play,
+                    onEditInfo: _editTrackInfo,
                   ),
                 ),
               ],

@@ -8,9 +8,11 @@ import 'package:quark/models/music_history_entry.dart';
 import 'package:quark/models/music_lyrics.dart';
 import 'package:quark/models/music_status.dart';
 import 'package:quark/models/music_track.dart';
+import 'package:quark/models/music_track_tags.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark_widgets/quark_widgets.dart';
 
 /// One search hit: the track, and the tag that matched with the matched
 /// terms in `<b>…</b>`.
@@ -182,6 +184,54 @@ class MusicService with AuthenticatedService {
     }, 'read gain');
     final gain = json['gain'];
     return gain is Map<String, dynamic> ? MusicGain.fromJson(gain) : null;
+  }
+
+  /// Reads the live embedded tags of the audio file at [relPath] on [serial]
+  /// (null or empty for the internal drive), without library fallbacks (#4370).
+  ///
+  /// api: GET /api/v0/music/tags
+  static Future<MusicTrackTags> readTags({
+    required String relPath,
+    String? serial,
+  }) async {
+    final json = await _get('/api/v0/music/tags', {
+      'relPath': relPath,
+      if (serial != null && serial.isNotEmpty) 'serial': serial,
+    }, 'read track info');
+    return MusicTrackTags.fromJson(json);
+  }
+
+  /// Writes only the non-null fields of [patch] into the embedded tags of
+  /// [tracks] or every track in [albumKey], snapshots internal-drive files
+  /// first, reindexes them, and returns the updated tracks (#4370).
+  ///
+  /// api: PATCH /api/v0/music/tags
+  static Future<List<MusicTrack>> updateTags({
+    List<({String serial, String relPath})>? tracks,
+    String? albumKey,
+    required MusicTagPatch patch,
+  }) async {
+    final body = <String, Object>{
+      if (tracks != null && tracks.isNotEmpty)
+        'tracks': [
+          for (final t in tracks) {'serial': t.serial, 'relPath': t.relPath},
+        ],
+      if (albumKey != null && albumKey.isNotEmpty) 'albumKey': albumKey,
+      ...patch.toJson(),
+    };
+    final response = await instance.authenticatedPatch(
+      apiBaseUri.replace(path: '/api/v0/music/tags'),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode(body),
+    );
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'save track info');
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic>) return const [];
+    return [
+      for (final item in _list(decoded['updated'])) MusicTrack.fromJson(item),
+    ];
   }
 
   /// Queues a scan of every drive's music, for an admin. Its progress shows

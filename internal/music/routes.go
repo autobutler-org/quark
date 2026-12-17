@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/autobutler-org/quark/internal/apiutil"
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/internal/versions"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
@@ -31,6 +32,9 @@ type Deps struct {
 	EventBus *eventbus.Bus
 	// VFSRegistry opens a track and the lyrics files beside it.
 	VFSRegistry vfs.Registry
+	// FileVersions snapshots an internal-drive audio file before rewriting its
+	// embedded tags (#4370).
+	FileVersions *versions.Store
 }
 
 // AdminDeps holds the dependencies used by the admin music router.
@@ -44,6 +48,9 @@ func NewRouter(deps Deps) serverutil.Router {
 	}
 	if deps.EventBus == nil {
 		deps.EventBus = eventbus.New()
+	}
+	if deps.FileVersions == nil {
+		deps.FileVersions = versions.NewStore(versions.NewStoreParams{})
 	}
 	return &router{deps: deps}
 }
@@ -156,6 +163,28 @@ type addPlaylistTracksRequest struct {
 	Tracks []PlaylistTrackRef `json:"tracks"`
 }
 
+// updateTagsRequest edits embedded audio tags on one or more tracks, or every
+// track in an album. Omitted fields are left untouched; empty string or 0
+// clears that field.
+type updateTagsRequest struct {
+	Tracks      []TrackRef `json:"tracks,omitempty"`
+	AlbumKey    string     `json:"albumKey,omitempty"`
+	Title       *string    `json:"title,omitempty"`
+	Artist      *string    `json:"artist,omitempty"`
+	AlbumArtist *string    `json:"albumArtist,omitempty"`
+	Album       *string    `json:"album,omitempty"`
+	Genre       *string    `json:"genre,omitempty"`
+	TrackNo     *int       `json:"trackNo,omitempty"`
+	DiscNo      *int       `json:"discNo,omitempty"`
+	Year        *int       `json:"year,omitempty"`
+}
+
+// UpdateTagsResponse is the tracks whose embedded tags were written and
+// reindexed.
+type UpdateTagsResponse struct {
+	Updated []Track `json:"updated"`
+}
+
 var routeOps = map[string]serverutil.OperationSpec{
 	"GET /music/albums": {
 		Summary:     "List music albums",
@@ -229,6 +258,27 @@ var routeOps = map[string]serverutil.OperationSpec{
 		},
 		Response: GainResponse{},
 		Errors:   []int{400, 404, 500},
+	},
+	"GET /music/tags": {
+		Summary:     "Read a track's embedded tags",
+		Description: "Reads an audio file's embedded metadata tags directly from the file without library fallbacks (such as filename-as-title), and reports whether Quark supports writing tags back to its format (MP3, FLAC, Ogg, Opus, M4A, M4B). Needs read access on the file.",
+		Tags:        []string{"music"},
+		Params: []serverutil.ParamSpec{
+			{Name: "relPath", In: "query", Required: true, Description: "The audio file's path within the device's files namespace"},
+			{Name: "serial", In: "query", Description: "The device holding the file; the internal drive when absent"},
+		},
+		Response: TrackTags{},
+		Errors:   []int{400, 404, 422, 500},
+	},
+	"PATCH /music/tags": {
+		Summary:         "Edit embedded tags on one or more tracks",
+		Description:     "Updates embedded metadata tags (title, artist, albumArtist, album, genre, trackNo, discNo, year) on the listed tracks or every track in albumKey. Omitted fields are left untouched, and all other tags (cover art, ReplayGain, lyrics, unknown frames) and audio bytes are preserved. Every target is validated before anything is written; internal-drive files are snapshotted into version history first, rewritten atomically via a temp file and rename, reindexed immediately, and announced with music_library_changed. Needs write access on every target file.",
+		Tags:            []string{"music"},
+		Request:         updateTagsRequest{},
+		RequestRequired: true,
+		RequestDesc:     "Target tracks or albumKey, plus only the tag fields to change",
+		Response:        UpdateTagsResponse{},
+		Errors:          []int{400, 403, 404, 422, 500},
 	},
 	"GET /music/now-playing": {
 		Summary:     "Get what the caller is playing",
@@ -388,6 +438,8 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/music/status", r.getStatus),
 		serverutil.ApiRoute("GET", "/music/lyrics", r.getLyrics),
 		serverutil.ApiRoute("GET", "/music/gain", r.getGain),
+		serverutil.ApiRoute("GET", "/music/tags", r.getTags),
+		serverutil.ApiRoute("PATCH", "/music/tags", r.updateTags),
 		serverutil.ApiRoute("GET", "/music/now-playing", r.getNowPlaying, serverutil.WithDisplayAccess()),
 		serverutil.ApiRoute("PUT", "/music/now-playing", r.putNowPlaying),
 		serverutil.ApiRoute("DELETE", "/music/now-playing", r.deleteNowPlaying),
@@ -690,6 +742,81 @@ func (r *router) getGain(c *gin.Context) *serverutil.Response {
 		return trackError(err)
 	}
 	return serverutil.Ok().WithData(GainResponse{Gain: gain})
+}
+
+func tagEditError(err error) *serverutil.Response {
+	switch {
+	case errors.Is(err, ErrTrackAccessNotFound), errors.Is(err, vfs.ErrNotFound):
+		return serverutil.NotFound(errTrackNotFound)
+	case errors.Is(err, ErrTrackReadOnly):
+		return serverutil.Forbidden(apiutil.ErrReadOnly)
+	case errors.Is(err, ErrNotAudio),
+		errors.Is(err, ErrEmptyPatch),
+		errors.Is(err, ErrEmptyTargets),
+		errors.Is(err, ErrTooManyTracks),
+		errors.Is(err, ErrInvalidTagValue),
+		errors.Is(err, ErrWriteUnsupported):
+		return serverutil.BadRequest(err)
+	case errors.Is(err, ErrMalformed), errors.Is(err, ErrTagTooLarge), errors.Is(err, ErrUnsupported):
+		return serverutil.NewResponse().WithStatusCode(http.StatusUnprocessableEntity).WithError(err)
+	}
+	return serverutil.InternalServerError(err)
+}
+
+func (r *router) getTags(c *gin.Context) *serverutil.Response {
+	track, resp := r.openTrack(c)
+	if resp != nil {
+		return resp
+	}
+	tags, err := ReadTrackTags(ReadTrackTagsParams{
+		Ctx:     c.Request.Context(),
+		FS:      track.fs,
+		Serial:  track.serial,
+		RelPath: track.relPath,
+	})
+	if err != nil {
+		return tagEditError(err)
+	}
+	return serverutil.Ok().WithData(tags)
+}
+
+func (r *router) updateTags(c *gin.Context) *serverutil.Response {
+	var req updateTagsRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return serverutil.BadRequest(errors.New("invalid request body"))
+	}
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
+	}
+	res, err := UpdateTracksTags(UpdateTracksTagsParams{
+		Ctx:          c.Request.Context(),
+		DB:           r.deps.Database.Db,
+		Access:       access,
+		VFSRegistry:  r.deps.VFSRegistry,
+		FileVersions: r.deps.FileVersions,
+		EventBus:     r.deps.EventBus,
+		AuthorID:     apiutil.OptionalCallerID(c),
+		Tracks:       req.Tracks,
+		AlbumKey:     req.AlbumKey,
+		Patch: TagPatch{
+			Title:       req.Title,
+			Artist:      req.Artist,
+			AlbumArtist: req.AlbumArtist,
+			Album:       req.Album,
+			Genre:       req.Genre,
+			TrackNo:     req.TrackNo,
+			DiscNo:      req.DiscNo,
+			Year:        req.Year,
+		},
+	})
+	if err != nil {
+		return tagEditError(err)
+	}
+	return serverutil.Ok().WithData(UpdateTagsResponse(res))
 }
 
 // nowPlayingResponse answers with what userID is playing, or playing null.

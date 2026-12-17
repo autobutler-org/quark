@@ -52,6 +52,9 @@ enum FileMenuAction {
   /// Imports a Google Takeout export of Google Photos, with its dates and
   /// albums, into a "Google Photos" folder beside it (#4446).
   importGooglePhotos,
+
+  /// Opens the embedded audio tag editor for an audio file (#4370).
+  editMusicInfo,
 }
 
 /// The body of the Files page: the listing of one folder, with sorting, selection, context menus and
@@ -153,6 +156,7 @@ class FileBrowserView extends StatefulWidget {
     FileMenuAction.openAsPresentation,
     FileMenuAction.restoreToPhone,
     FileMenuAction.importGooglePhotos,
+    FileMenuAction.editMusicInfo,
     FileMenuAction.navigateToFolder,
   };
 

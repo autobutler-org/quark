@@ -89,6 +89,34 @@ const proseExtensions = {'.txt', '.md', '.markdown', '.rst'};
 /// Whether [name] is a file people write prose in, and so worth spell checking.
 bool isProseFile(String name) => proseExtensions.contains(fileExtension(name));
 
+/// Audio extensions whose embedded metadata tags Quark can edit in place
+/// (#4370): MP3 (ID3v2), FLAC, Ogg/Opus (Vorbis comments), and M4A/M4B (MP4
+/// atoms).
+const editableAudioTagExtensions = {
+  '.mp3',
+  '.flac',
+  '.ogg',
+  '.opus',
+  '.m4a',
+  '.m4b',
+};
+
+/// Whether Quark supports editing the embedded audio tags of [name].
+bool isEditableAudioTagFile(String name) =>
+    editableAudioTagExtensions.contains(fileExtension(name));
+
+/// A tooltip explaining why embedded tags cannot be edited for [name], or null
+/// when [name] is an editable audio format.
+String? audioTagEditDisabledReason(String name) {
+  if (isEditableAudioTagFile(name)) return null;
+  final ext = fileExtension(name);
+  if (ext.length > 1) {
+    final label = ext.substring(1).toUpperCase();
+    return 'Tag editing is not supported for $label files';
+  }
+  return 'Tag editing is not supported for this audio format';
+}
+
 /// Image extensions the server's thumbnail endpoint can decode. Narrower than
 /// [FileKind.image] on purpose: JPEG XL has no decoder anywhere, so its rows
 /// keep the plain icon. TIFF, BMP and AVIF (#4201) are decoded on the server,

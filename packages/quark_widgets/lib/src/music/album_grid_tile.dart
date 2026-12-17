@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:quark_icons/quark_icons.dart';
 
+import '../core/show_quark_menu.dart';
+import '../models/quark_menu_entry.dart';
 import '../theme/quark_tokens.dart';
 import 'music_cover_art.dart';
 
@@ -8,7 +11,11 @@ import 'music_cover_art.dart';
 /// The caller supplies cover art through [coverBuilder] and handles navigation
 /// through [onTap], keeping image loading and routes outside this package.
 ///
-/// Key prefix: `music_album_<albumKey>` on the tappable card.
+/// With [onEditInfo] or [editInfoDisabledReason] set, right-clicking or
+/// long-pressing the card opens a context menu with "Edit info".
+///
+/// Key prefixes: `music_album_<albumKey>` on the tappable card and
+/// `music_album_edit_info_<albumKey>` on its context menu entry.
 ///
 /// ```dart
 /// AlbumGridTile(
@@ -17,6 +24,7 @@ import 'music_cover_art.dart';
 ///   albumArtist: album.artist,
 ///   trackCount: album.trackCount,
 ///   onTap: openAlbum,
+///   onEditInfo: editAlbumInfo,
 /// );
 /// ```
 class AlbumGridTile extends StatelessWidget {
@@ -29,6 +37,8 @@ class AlbumGridTile extends StatelessWidget {
     required this.onTap,
     this.year,
     this.coverBuilder,
+    this.onEditInfo,
+    this.editInfoDisabledReason,
     super.key,
   });
 
@@ -53,6 +63,13 @@ class AlbumGridTile extends StatelessWidget {
   /// Called with [albumKey] when the card is tapped.
   final ValueChanged<String> onTap;
 
+  /// Called with [albumKey] when "Edit info" is picked from the context menu.
+  final ValueChanged<String>? onEditInfo;
+
+  /// Tooltip explaining why "Edit info" is disabled. Ignored when [onEditInfo]
+  /// is non-null.
+  final String? editInfoDisabledReason;
+
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
@@ -62,53 +79,81 @@ class AlbumGridTile extends StatelessWidget {
       if (year != null) '$year',
     ].where((part) => part.isNotEmpty).join(' · ');
     final radius = BorderRadius.circular(tokens.radiusLg);
+    final onEditInfo = this.onEditInfo;
+    final disabledReason = editInfoDisabledReason;
+    final hasMenu = onEditInfo != null || disabledReason != null;
 
-    return DecoratedBox(
-      key: ValueKey('music_album_surface_$albumKey'),
-      decoration: BoxDecoration(
-        color: tokens.card,
-        border: Border.all(color: tokens.border),
-        borderRadius: radius,
-      ),
-      child: Material(
-        type: MaterialType.transparency,
-        borderRadius: radius,
-        child: InkWell(
-          key: ValueKey('music_album_$albumKey'),
+    void openMenu(Offset position) {
+      showQuarkMenu(
+        context,
+        position: position,
+        entries: [
+          QuarkMenuEntry(
+            key: ValueKey('music_album_edit_info_$albumKey'),
+            icon: QuarkIcons.edit_outlined,
+            label: 'Edit info',
+            tooltip: onEditInfo == null ? disabledReason : null,
+            onSelected: onEditInfo == null ? null : () => onEditInfo(albumKey),
+          ),
+        ],
+      );
+    }
+
+    return GestureDetector(
+      excludeFromSemantics: true,
+      onLongPressStart: hasMenu
+          ? (details) => openMenu(details.globalPosition)
+          : null,
+      onSecondaryTapUp: hasMenu
+          ? (details) => openMenu(details.globalPosition)
+          : null,
+      child: DecoratedBox(
+        key: ValueKey('music_album_surface_$albumKey'),
+        decoration: BoxDecoration(
+          color: tokens.card,
+          border: Border.all(color: tokens.border),
           borderRadius: radius,
-          onTap: () => onTap(albumKey),
-          child: Padding(
-            padding: EdgeInsets.all(tokens.spacingSm),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                MusicCoverArt(
-                  semanticLabel: 'Cover for $title',
-                  coverBuilder: coverBuilder,
-                ),
-                SizedBox(height: tokens.spacingSm),
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-                if (byline.isNotEmpty) ...[
-                  SizedBox(height: tokens.spacingXs),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          borderRadius: radius,
+          child: InkWell(
+            key: ValueKey('music_album_$albumKey'),
+            borderRadius: radius,
+            onTap: () => onTap(albumKey),
+            child: Padding(
+              padding: EdgeInsets.all(tokens.spacingSm),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  MusicCoverArt(
+                    semanticLabel: 'Cover for $title',
+                    coverBuilder: coverBuilder,
+                  ),
+                  SizedBox(height: tokens.spacingSm),
                   Text(
-                    byline,
+                    title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  if (byline.isNotEmpty) ...[
+                    SizedBox(height: tokens.spacingXs),
+                    Text(
+                      byline,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: tokens.mutedForeground),
+                    ),
+                  ],
+                  SizedBox(height: tokens.spacingXs),
+                  Text(
+                    '$trackCount ${trackCount == 1 ? 'track' : 'tracks'}',
                     style: TextStyle(color: tokens.mutedForeground),
                   ),
                 ],
-                SizedBox(height: tokens.spacingXs),
-                Text(
-                  '$trackCount ${trackCount == 1 ? 'track' : 'tracks'}',
-                  style: TextStyle(color: tokens.mutedForeground),
-                ),
-              ],
+              ),
             ),
           ),
         ),

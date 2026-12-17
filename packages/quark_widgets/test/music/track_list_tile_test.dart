@@ -155,4 +155,38 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets(
+    'offers Edit info on long-press and disables with tooltip when unsupported',
+    (tester) async {
+      final edited = <MusicTrackItem>[];
+      await pumpAt(tester, TrackListTile(item: track, onEditInfo: edited.add));
+
+      await tester.longPress(find.byKey(ValueKey('music_track_${track.path}')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(ValueKey('music_track_edit_info_${track.path}')),
+      );
+      await tester.pumpAndSettle();
+      expect(edited, [same(track)]);
+
+      await pumpAt(
+        tester,
+        const TrackListTile(
+          item: track,
+          editInfoDisabledReason: 'Tag editing is not supported for WAV files',
+        ),
+      );
+      await tester.tap(find.byKey(ValueKey('music_track_menu_${track.path}')));
+      await tester.pumpAndSettle();
+      final item = tester.widget<PopupMenuItem<int>>(
+        find.byKey(ValueKey('music_track_edit_info_${track.path}')),
+      );
+      expect(item.enabled, isFalse);
+      expect(
+        find.byTooltip('Tag editing is not supported for WAV files'),
+        findsOneWidget,
+      );
+    },
+  );
 }
