@@ -13,6 +13,12 @@ const int _eventLimit = 20;
 
 /// Runs the gallery.
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  // The book fonts are not in the font manifest; load them for
+  // QuarkReaderFontControl's entry, which draws each name in its face.
+  for (final font in BookFont.values) {
+    BookFonts.load(font, regularOnly: true);
+  }
   runApp(const WidgetGalleryApp());
 }
 

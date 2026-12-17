@@ -70,6 +70,7 @@ void main() {
       clock: clock,
       saveReaderSettings: (settings) async => kept?.add(settings),
       listBooks: (sort, filters) async => library,
+      loadFont: (font, {regularOnly = false}) async {},
     );
     addTearDown(controller.dispose);
     final router = GoRouter(
@@ -416,6 +417,37 @@ void main() {
       await tester.pumpAndSettle();
       expect(kept.last, isNull);
       expect(find.text('Size 4 of 13'), findsOneWidget);
+    });
+
+    testWidgets('a font is drawn in its own face and changes the book', (
+      tester,
+    ) async {
+      final kept = <ReaderSettings?>[];
+      await pumpReader(tester, kept: kept);
+      expect(
+        tester.widget<QuarkBookView>(view).style.fontFamily,
+        BookFont.newsreader.fontFamily,
+      );
+      await tester.tap(aa);
+      await tester.pumpAndSettle();
+
+      final literata = find.byKey(const ValueKey('reader_font_literata'));
+      await tester.ensureVisible(literata);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget(find.byKey(const ValueKey('reader_font_newsreader'))),
+        isA<FilledButton>(),
+      );
+      await tester.tap(literata);
+      await tester.pumpAndSettle();
+
+      expect(kept.last!.font, BookFont.literata);
+      expect(tester.widget(literata), isA<FilledButton>());
+      expect(
+        tester.widget<QuarkBookView>(view).style.fontFamily,
+        BookFont.literata.fontFamily,
+      );
+      expect(tester.takeException(), isNull);
     });
   });
 

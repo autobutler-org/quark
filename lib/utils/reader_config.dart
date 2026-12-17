@@ -1,4 +1,5 @@
 import 'package:flutter/painting.dart' show FontWeight;
+import 'package:quark_widgets/quark_widgets.dart' show BookFont;
 
 /// The book reader's "Text and page" choices (#4853, #4859): each setting's
 /// steps and where it starts. `ReaderSettings` holds a reader's picks; this
@@ -55,4 +56,11 @@ abstract final class ReaderConfig {
 
   /// How opaque a dimmed picture is drawn over a dark page.
   static const double dimmedPictureOpacity = 0.8;
+
+  /// The fonts the Font section offers, in the order shown (#4854). Adding
+  /// one is its files and an entry in [BookFont].
+  static const List<BookFont> fonts = BookFont.values;
+
+  /// The font a book opens in.
+  static const BookFont defaultFont = BookFont.newsreader;
 }

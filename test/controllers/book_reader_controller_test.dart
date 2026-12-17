@@ -34,10 +34,12 @@ void main() {
   late ReadingState state;
   late List<Book> library;
   late int listed;
+  late List<String> fontLoads;
 
   setUp(() {
     library = [];
     listed = 0;
+    fontLoads = [];
     fetched = [];
     saved = [];
     manifestError = null;
@@ -69,6 +71,8 @@ void main() {
           listed++;
           return library;
         },
+        loadFont: (font, {regularOnly = false}) async =>
+            fontLoads.add('${font.name}${regularOnly ? ' regular' : ''}'),
       );
 
   test('opens at the saved place, with the book\'s title', () async {
@@ -271,6 +275,8 @@ void main() {
                 const ReadingState(),
         loadReaderSettings: () => stored,
         saveReaderSettings: (settings) async => kept.add(settings),
+        loadFont: (font, {regularOnly = false}) async =>
+            fontLoads.add('${font.name}${regularOnly ? ' regular' : ''}'),
       );
       addTearDown(reader.dispose);
       return reader;
@@ -358,6 +364,73 @@ void main() {
 
       reader.setPageColor(null);
       expect(kept.last?.pageColor, isNull);
+    });
+
+    test('a book opens in the default font, loaded first', () async {
+      final reader = open();
+      expect(reader.readerSettings.font, ReaderConfig.defaultFont);
+      expect(reader.readerStyle.fontFamily, BookFont.newsreader.fontFamily);
+      await reader.load();
+      expect(fontLoads, ['newsreader']);
+    });
+
+    test('opens in the font picked before', () async {
+      stored = const ReaderSettings(font: BookFont.openDyslexic);
+      final reader = open();
+      await reader.load();
+      expect(reader.readerStyle.fontFamily, BookFont.openDyslexic.fontFamily);
+      expect(fontLoads, ['openDyslexic']);
+    });
+
+    test('a font that will not load still opens the book', () async {
+      final reader = BookReaderController(
+        path: 'books/treasure-island.epub',
+        loadManifest: (path, {serial}) async => manifest,
+        loadChapter: (path, index, {serial}) async => _blocks(10),
+        loadReadingState: (relPath, {serial}) async => const ReadingState(),
+        saveReadingState:
+            (relPath, {serial, required locator, required progress}) async =>
+                const ReadingState(),
+        loadReaderSettings: () => stored,
+        saveReaderSettings: (settings) async {},
+        loadFont: (font, {regularOnly = false}) async =>
+            throw Exception('no font'),
+      );
+      addTearDown(reader.dispose);
+      await reader.load();
+      expect(reader.isLoading, isFalse);
+      expect(reader.manifest, manifest);
+    });
+
+    test('picking a font keeps it and loads all its faces', () async {
+      final reader = open()..setWeightStep(1);
+      reader.setFont(BookFont.literata);
+      reader.setFont(BookFont.literata);
+      await pumpEventQueue();
+      expect(
+        kept.last,
+        const ReaderSettings(weight: FontWeight.w500, font: BookFont.literata),
+      );
+      expect(kept, hasLength(2), reason: 'the same font twice is one pick');
+      expect(fontLoads, contains('literata'));
+      expect(reader.readerStyle.fontFamily, BookFont.literata.fontFamily);
+    });
+
+    test('opening the panel loads every font for its name', () async {
+      final reader = open()..toggleSettings();
+      await pumpEventQueue();
+      expect(fontLoads, [
+        for (final font in ReaderConfig.fonts) '${font.name} regular',
+      ]);
+      fontLoads.clear();
+      reader.toggleSettings();
+      expect(fontLoads, isEmpty, reason: 'closing loads nothing');
+    });
+
+    test('reset goes back to the default font', () {
+      stored = const ReaderSettings(font: BookFont.geist);
+      final reader = open()..resetReaderSettings();
+      expect(reader.readerSettings.font, ReaderConfig.defaultFont);
     });
 
     test('the panel opens and closes', () {

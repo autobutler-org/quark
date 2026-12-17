@@ -28,7 +28,8 @@ import 'package:url_launcher/url_launcher.dart';
 /// The Aa button in the bar opens the "Text and page" panel (#4853): a
 /// [QuarkReaderSettingsSheet] under the page on a phone and beside it on a
 /// wide screen, so the page re-lays out as a setting moves and keeps its
-/// place. Reset to defaults asks first.
+/// place. Its Font section (#4854) offers the bundled book fonts. Reset to
+/// defaults asks first.
 ///
 /// The panel also picks the page color (#4859). The whole page, bars and
 /// panel included, is drawn in a theme built from the chosen
@@ -133,8 +134,8 @@ class _BookReaderPageState extends State<BookReaderPage> {
       builder: (dialogContext) => ConfirmDeleteDialog(
         title: 'Reset text and page?',
         body:
-            'Text size, boldness and page color go back to how they were the '
-            'first time you opened a book.',
+            'Text size, boldness, page color and font go back to how they were '
+            'the first time you opened a book.',
         keyPrefix: 'reader_reset',
         confirmLabel: 'Reset',
         destructive: false,
@@ -234,6 +235,11 @@ class _BookReaderPageState extends State<BookReaderPage> {
                     weights: ReaderConfig.weights,
                     selected: _controller.readerSettings.weightStep,
                     onChanged: _controller.setWeightStep,
+                  ),
+                  QuarkReaderFontControl(
+                    fonts: ReaderConfig.fonts,
+                    selected: settings.font,
+                    onChanged: _controller.setFont,
                   ),
                   QuarkReaderPageColorControl(
                     palettes: palettes.all,

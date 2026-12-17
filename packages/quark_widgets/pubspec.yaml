@@ -26,6 +26,11 @@ flutter:
   uses-material-design: true
   assets:
     - assets/mark.png
+    # The book reader's fonts (#4854) are plain assets, not `fonts:`
+    # entries: Flutter web downloads every manifest font at startup, and
+    # these load the first time a book needs them (BookFonts.load). Each
+    # family's OFL text sits beside its files.
+    - fonts/
   fonts:
     # Static cuts of the variable fonts. Flutter selects a family member by
     # fontWeight and does not drive a variable font's weight axis from it.
