@@ -702,6 +702,15 @@ type UserSetting struct {
 	Settings string
 }
 
+type UserTotp struct {
+	UserID           int64
+	SecretCiphertext []byte
+	Enabled          bool
+	LastUsedStep     int64
+	CreatedAt        time.Time
+	EnabledAt        sql.NullTime
+}
+
 type VaultItem struct {
 	ID            int64
 	UserID        int64

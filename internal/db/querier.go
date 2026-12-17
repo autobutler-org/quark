@@ -81,6 +81,11 @@ type Querier interface {
 	// CloseChatPoll closes a poll by hand, once: a poll already closed keeps its
 	// first closed_at and the count is 0.
 	CloseChatPoll(ctx context.Context, messageID int64) (int64, error)
+	// ConsumeTotpStep advances last_used_step atomically for an enabled TOTP row
+	// only when the new step is strictly greater than the previously consumed step.
+	// Returning 0 rows indicates either TOTP is not enabled or the code's step was
+	// already used (replay).
+	ConsumeTotpStep(ctx context.Context, arg ConsumeTotpStepParams) (int64, error)
 	// ConvertCollectionToAlbum makes a collection an ordinary album: no rules and
 	// no preset, so the account can start the preset again.
 	ConvertCollectionToAlbum(ctx context.Context, arg ConvertCollectionToAlbumParams) (PhotoAlbum, error)
@@ -413,6 +418,8 @@ type Querier interface {
 	// DeleteUserReadingDays clears all reading time rows for one account.
 	DeleteUserReadingDays(ctx context.Context, userID int64) error
 	DeleteUserSessions(ctx context.Context, userID int64) error
+	// DeleteUserTotp removes an account's TOTP configuration (disable or recovery).
+	DeleteUserTotp(ctx context.Context, userID int64) (int64, error)
 	// DeleteVaultItem removes one of an account's items. Another account's id
 	// deletes nothing.
 	DeleteVaultItem(ctx context.Context, arg DeleteVaultItemParams) (int64, error)
@@ -430,6 +437,9 @@ type Querier interface {
 	// unique index keeps refusing a replay of what the message says now. A
 	// deleted message matches nothing.
 	EditChatMessage(ctx context.Context, arg EditChatMessageParams) (ChatMessage, error)
+	// EnableUserTotp activates a pending TOTP enrollment atomically, recording the
+	// verified step so the enrollment code itself cannot be replayed immediately.
+	EnableUserTotp(ctx context.Context, arg EnableUserTotpParams) (UserTotp, error)
 	// Makes sure a periodic task has a row for ClaimMaintenanceRun to take, dated
 	// so that a task that has never run is due.
 	EnsureMaintenanceRun(ctx context.Context, name string) error
@@ -607,6 +617,11 @@ type Querier interface {
 	// chat identity, which any signed-in account may read.
 	GetUserChatPublicKeys(ctx context.Context, userID int64) (GetUserChatPublicKeysRow, error)
 	GetUserSettings(ctx context.Context, userID int64) (string, error)
+	// Per-account TOTP two-factor authentication (#1341). Every query is scoped to
+	// a single user_id so no account can read or mutate another account's TOTP row.
+	// GetUserTotp returns an account's TOTP configuration row, whether pending or
+	// enabled.
+	GetUserTotp(ctx context.Context, userID int64) (UserTotp, error)
 	// GetVaultItem returns one of an account's items. Another account's id finds
 	// nothing.
 	GetVaultItem(ctx context.Context, arg GetVaultItemParams) (VaultItem, error)
@@ -1495,6 +1510,10 @@ type Querier interface {
 	// UpsertMusicTrack inserts a track or replaces the row already stored for
 	// that file. The id is stable across a replacement.
 	UpsertMusicTrack(ctx context.Context, arg UpsertMusicTrackParams) (MusicTrack, error)
+	// UpsertPendingUserTotp inserts or replaces a pending (not yet enabled) TOTP
+	// secret for an account. If TOTP is already enabled, the conflict guard refuses
+	// the overwrite and returns no rows so setup cannot clobber an active factor.
+	UpsertPendingUserTotp(ctx context.Context, arg UpsertPendingUserTotpParams) (UserTotp, error)
 	UpsertPhotoCaption(ctx context.Context, arg UpsertPhotoCaptionParams) error
 	// UpsertPhotoHash stores a photo's or video's hashes, and its capture date and
 	// GPS position when taken_checked says the EXIF was read. NULL dhash or
