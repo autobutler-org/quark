@@ -1,6 +1,6 @@
 # Video trim and remux playback matrix
 
-<!-- cspell:ignore testsrc keyint lavfi libx264 ExoPlayer libmpv elst demuxes -->
+<!-- cspell:ignore testsrc keyint lavfi libx264 ExoPlayer libmpv elst demuxes stts mvhd mdhd ffprobe -->
 
 A trim (`POST /videos/trim`) and a remux (the convert job) copy streams without re-encoding (#2378), so a trim
 between keyframes carries a lead-in: the frames back to the keyframe before the start. sprocket keeps the
@@ -33,7 +33,7 @@ keyframe while `actualStartMs` is the requested start shows a wrong label, so it
 | --------------------------------------------- | ----------------------------------------------------------------- | -------------------- | -------------------------------------------------------------------------------------------- |
 | mp4 → mp4 trim between keyframes              | one `elst` entry per track                                        | the requested start  | video edit skips the lead-in; audio edit skips less than one AAC frame; tracks play the same length within an AAC frame; duration is end − start |
 | mkv → mkv trim between keyframes              | `CodecDelay` per track (RFC 9559)                                 | the requested start  | duration is end − start                                                                      |
-| trim into `.ts`                               | not hidden: a transport stream cannot hide a frame                | the keyframe         | start is the keyframe; the clip covers keyframe to end. A TS clip probes up to two frames long (#5058) |
+| trim into `.ts`                               | not hidden: a transport stream cannot hide a frame                | the keyframe         | start is the keyframe; the clip covers keyframe to end, within 3 frames on B-frame sources (1 frame without B-frames; #5058) |
 | mkv → mp4 remux                               | fragmented MP4, `elst` in the movie header                        | n/a (nothing is cut) | output is fragmented; the two tracks' edits are within an AAC frame of each other; duration matches the source |
 
 What each player is expected to show from the start of the clip:
@@ -82,3 +82,18 @@ the date, and the build.
 
 The `.ts` row cannot be reached from the app: a TS source cannot be trimmed (it is a 422), and a trim keeps the
 source's container, so nothing writes a TS clip today. The automated test covers it through `Trim` directly.
+
+### Why a TS clip can probe longer than its MP4 twin (#5058)
+
+The TS probe matches `ffprobe` and is honest about the packets in the file; two container differences explain why a
+`.ts` output can probe longer than the same cut or file in `.mp4`:
+
+- **B-frame reordering on trim (+1 to +2 video frames past the MP4 cut, up to +3 past the requested end):** without
+  re-encoding (#2378), sprocket cuts by decode time (`stts`). In a B-frame pyramid, the last kept samples include
+  backward-reference P-frames whose presentation timestamp (`PTS`) lands after the decode end (needed to decode the
+  preceding B-frames). An MP4's `mvhd`/`mdhd` duration sums decode durations (`stts`), while TS has no movie header and
+  measures to the end of the highest `PTS` — matching `ffprobe` and sprocket's own `TestTrimIntoTS`. Non-B-frame
+  sources probe within one frame.
+- **Audio priming on whole-file remux (+1 AAC frame, ~21 ms):** an MP4 AAC track's `elst` skips its 1024-sample priming
+  frame. When remuxed whole into TS, that priming frame is stamped one AAC frame before the first video frame, and the
+  TS probe measures from the earliest `PTS` across streams to the end of the last video frame.
