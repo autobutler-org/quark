@@ -16,6 +16,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// route through `AppRoutes.leaveFile`; a system back does the same through
 /// [LeavePopScope], so a page opened by `context.go` never closes the app
 /// (#2078).
+///
+/// A false [showBar] leaves the bar out, so [body] fills the screen; the book
+/// reader hides it while the reader reads (#4842).
 class FileRouteChrome extends StatelessWidget {
   /// Creates the chrome around [body] for the file at [filePath].
   const FileRouteChrome({
@@ -25,8 +28,16 @@ class FileRouteChrome extends StatelessWidget {
     this.dirty = false,
     this.actions = const [],
     this.hasDownloadAction = false,
+    this.title,
+    this.showBar = true,
     super.key,
   });
+
+  /// The title in the bar; null shows the file's name.
+  final String? title;
+
+  /// Whether the bar shows.
+  final bool showBar;
 
   /// The file's files-relative path; its last segment is the title.
   final String filePath;
@@ -49,16 +60,18 @@ class FileRouteChrome extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final name = filePath.split('/').last;
+    final shown = title ?? name;
     if (EmbeddedFilePaneScope.maybeOf(context) != null) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          EmbeddedFileViewerHeader(
-            title: dirty ? '$name •' : name,
-            fileNameForIcon: name,
-            actions: actions,
-            hasDownloadAction: hasDownloadAction,
-          ),
+          if (showBar)
+            EmbeddedFileViewerHeader(
+              title: dirty ? '$shown •' : shown,
+              fileNameForIcon: name,
+              actions: actions,
+              hasDownloadAction: hasDownloadAction,
+            ),
           Expanded(child: body),
         ],
       );
@@ -72,17 +85,19 @@ class FileRouteChrome extends StatelessWidget {
     return LeavePopScope(
       onLeave: leave,
       child: Scaffold(
-        appBar: ChromeAppBar(
-          title: Text(dirty ? '$name •' : name),
-          leading: BackButton(onPressed: canPop ? context.pop : leave),
-          actions: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: QuarkTokens.of(context).spacingSm,
-              children: actions,
-            ),
-          ],
-        ),
+        appBar: showBar
+            ? ChromeAppBar(
+                title: Text(dirty ? '$shown •' : shown),
+                leading: BackButton(onPressed: canPop ? context.pop : leave),
+                actions: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: QuarkTokens.of(context).spacingSm,
+                    children: actions,
+                  ),
+                ],
+              )
+            : null,
         body: body,
       ),
     );

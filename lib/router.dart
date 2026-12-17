@@ -10,6 +10,7 @@ import 'package:quark/models/connect_link.dart';
 import 'package:quark/models/trash_item.dart';
 import 'package:quark/pages/account_and_data_page.dart';
 import 'package:quark/pages/api_explorer_page.dart';
+import 'package:quark/pages/book_reader_page.dart';
 import 'package:quark/pages/books_page.dart';
 import 'package:quark/pages/calendar_page.dart';
 import 'package:quark/pages/chat_page.dart';
@@ -392,6 +393,9 @@ class AppRoutes {
   /// The read-only document viewer, `/document/<path>` (#3265).
   static const documentViewer = '/document';
 
+  /// The book reader, `/read/<path>`, for an EPUB (#4842).
+  static const bookReader = '/read';
+
   /// Percent-encode a file path for use in a URL, keeping `/` as the segment
   /// separator.
   ///
@@ -465,6 +469,19 @@ class AppRoutes {
   /// Device serial is passed as a query param when non-empty.
   static String documentViewerPath(String path, {String? serial}) =>
       _withSerial('$documentViewer/${encodeFilePath(path)}', serial);
+
+  /// Build a URL for an EPUB in the book reader.
+  /// e.g. bookReaderPath('books/treasure-island.epub') → '/read/books/treasure-island.epub'
+  /// Device serial is passed as a query param when non-empty.
+  ///
+  /// [from] is the location it is being opened from, for [editorOrigin]:
+  /// closing the book returns there, Books for a book opened in Books.
+  static String bookReaderPath(String path, {String? serial, String? from}) =>
+      _editorUrl(
+        '$bookReader/${encodeFilePath(path)}',
+        serial: serial,
+        from: from,
+      );
 
   /// Build a deep-link URL that opens [path] in the correct viewer.
   /// e.g. viewFile('photos/beach.jpg') → '/view/photos/beach.jpg'
@@ -906,6 +923,7 @@ final router = GoRouter(
       redirect: (context, state) => viewFileRedirect(
         state.pathParameters['path'] ?? '',
         state.uri.queryParameters['serial'],
+        from: state.uri.queryParameters[AppRoutes.editorFromParam],
       ),
       builder: (context, state) => FileViewerPage(
         filePath: state.pathParameters['path'] ?? '',
@@ -1281,6 +1299,16 @@ final router = GoRouter(
       ),
     ),
     GoRoute(
+      // Matches /read/<anything including slashes>: an EPUB in the book
+      // reader, so a reload or a shared link opens the same book.
+      path: '${AppRoutes.bookReader}/:path(.*)',
+      builder: (context, state) => BookReaderPage(
+        key: ValueKey(state.uri.toString()),
+        filePath: state.pathParameters['path'] ?? '',
+        deviceSerial: state.uri.queryParameters['serial'] ?? '',
+      ),
+    ),
+    GoRoute(
       // Matches /document/<anything including slashes> — the read-only
       // document viewer.
       path: '${AppRoutes.documentViewer}/:path(.*)',
@@ -1302,11 +1330,13 @@ final router = GoRouter(
 /// the generic viewer offers Download and Open with… (#4119). Source and plain
 /// text open in the code viewer, Markdown rendered, 3D models in the model
 /// viewer, G-code in the toolpath viewer, Word, OpenDocument and RTF documents
-/// in the document viewer; a folder or an archive is browsed in Files.
-/// [serial] rides along to whichever it is.
+/// in the document viewer, EPUBs in the book reader; a folder or an archive
+/// is browsed in Files. [serial] rides along to whichever it is, and [from],
+/// where it was opened from, to a page that closes back there.
 String? viewFileRedirect(
   String path,
   String? serial, {
+  String? from,
   Set<String>? grantedApps,
 }) {
   final folder = AppRoutes.filesPath(path);
@@ -1314,17 +1344,23 @@ String? viewFileRedirect(
   if (fileKindForName(path) == FileKind.archive) {
     return _withSerial(folder, serial);
   }
-  return viewerRouteFor(path, serial: serial, grantedApps: grantedApps);
+  return viewerRouteFor(
+    path,
+    serial: serial,
+    from: from,
+    grantedApps: grantedApps,
+  );
 }
 
 /// The URL of the page of its own that opens the file at [path], or null for
 /// a kind [FileViewerPage] shows at `/view`. Source and plain text open in the
 /// code viewer, Markdown rendered, 3D models in the model viewer, G-code in
 /// the toolpath viewer, Word, OpenDocument and RTF documents in the document
-/// viewer, and docs, sheets and presentations in their editors when the
-/// account holds that app in [grantedApps] (defaulting to
-/// [AppSettings.effectiveApps]) (#4119). [from] is where a presentation is
-/// opened from, for [AppRoutes.editorOrigin].
+/// viewer, EPUBs in the book reader (#4842), and docs, sheets and
+/// presentations in their editors when the account holds that app in
+/// [grantedApps] (defaulting to [AppSettings.effectiveApps]) (#4119). [from]
+/// is where a book or a presentation is opened from, for
+/// [AppRoutes.editorOrigin].
 String? viewerRouteFor(
   String path, {
   String? serial,
@@ -1349,6 +1385,7 @@ String? viewerRouteFor(
     return AppRoutes.documentViewerPath(path, serial: serial);
   }
   return switch (fileKindForName(name)) {
+    FileKind.epub => AppRoutes.bookReaderPath(path, serial: serial, from: from),
     FileKind.qdoc when apps.contains(AppId.docs) => AppRoutes.docFile(
       path,
       serial: serial,
@@ -1462,6 +1499,8 @@ const _routeAppRules = <(Set<String>, Set<String>)>[
   ({AppRoutes.sheets}, {AppId.sheets}),
   ({AppRoutes.slides}, {AppId.slides}),
   ({AppRoutes.books}, {AppId.books}),
+  // Books reaches the books Books lists without Files (#4121).
+  ({AppRoutes.bookReader}, {AppId.files, AppId.books}),
   ({AppRoutes.chat}, {AppId.chat}),
   ({AppRoutes.vault}, {AppId.vault}),
 ];

@@ -380,7 +380,7 @@ JN-FB-013).
 
 ### JN-FB-019: Open a generic/unsupported file (native open)
 
-**Preconditions:** A file of a type without a dedicated viewer (e.g. `.pptx`, `.epub`) exists in Files.
+**Preconditions:** A file of a type without a dedicated viewer (e.g. `.pptx`) exists in Files.
 
 **Steps:**
 
@@ -393,7 +393,7 @@ JN-FB-013).
 - **Download** saves the file to the device. **Open with…** hands it to the OS native handler.
 - If no handler is available, a clear error or fallback message is shown.
 
-**Notes:** A `.pdf` has its own viewer (JN-FB-045).
+**Notes:** A `.pdf` has its own viewer (JN-FB-045), and an `.epub` opens in the book reader (JN-BK-015).
 
 ---
 
@@ -1009,8 +1009,8 @@ them goes there. Files inside an archive still open over the browser and have no
   reaches the system one.
 - The viewer needs no internet connection: the PDF engine ships inside the app, the web build included.
 - A PDF inside an archive (JN-FB-020) still downloads; it has no viewer there.
-- Excel, PowerPoint and EPUB files still open in the generic viewer (JN-FB-019). A Word document has a viewer
-  of its own (JN-FB-050).
+- Excel and PowerPoint files still open in the generic viewer (JN-FB-019). A Word document has a viewer of its
+  own (JN-FB-050), and an EPUB opens in the book reader (JN-BK-015).
 
 ---
 

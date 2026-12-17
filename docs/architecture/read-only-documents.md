@@ -50,7 +50,7 @@ The constraints come from the issue and `AGENTS.md`:
 | `lib/utils/*_viewer_files.dart`, `viewFileRedirect` | the routing pattern the code, Markdown, 3D and G-code viewers use (#2991, #3175, #3238, #3229) |
 | `QuarkModelViewer` (#3238) | the most recent viewer: package widget, controller, thin page, caps checked before download, falls back to the generic viewer |
 | `QuarkGcodeViewer` (#3229) | the streaming viewer: a G-code file read in 1 MB ranged chunks into `QuarkGcodeParser`, which keeps the moves and drops the text, capped at 256 MB read and 2 million moves |
-| `GenericFileViewerPage` | where DOCX, PPTX, EPUB and a deep-linked XLSX land today: details, download and Open with |
+| `GenericFileViewerPage` | where DOCX, PPTX and a deep-linked XLSX land today: details, download and Open with; an EPUB opens in the book reader (#4842) |
 | `flutter_quill`, `.qdoc` | the document editor. A `.qdoc` is `{"ops": [...]}`, a Quill Delta with no image or table embeds today |
 | `iosemutil` | IO semaphore classes, `Decode` among them |
 

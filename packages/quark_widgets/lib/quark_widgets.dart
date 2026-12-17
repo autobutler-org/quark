@@ -26,6 +26,7 @@ export 'src/books/quark_book_filter_bar.dart';
 export 'src/books/quark_book_grid.dart';
 export 'src/books/quark_book_list_row.dart';
 export 'src/books/quark_book_shelf_row.dart';
+export 'src/books/quark_book_tap_region.dart';
 export 'src/calendar/calendar_agenda_list.dart';
 export 'src/calendar/calendar_color_dialog.dart';
 export 'src/calendar/calendar_dates.dart';

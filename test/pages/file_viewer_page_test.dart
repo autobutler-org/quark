@@ -249,18 +249,18 @@ void main() {
   });
 
   testWidgets('a type with no viewer opens the generic one', (tester) async {
-    final r = await openFromFolder(tester, 'papers', 'papers/my report.epub');
+    final r = await openFromFolder(tester, 'papers', 'papers/my report.dat');
 
-    expect(at(r), '/view/papers/my%20report.epub');
+    expect(at(r), '/view/papers/my%20report.dat');
     expect(find.byType(GenericFileViewerPage), findsOneWidget);
-    expect(find.text('my report.epub'), findsWidgets);
+    expect(find.text('my report.dat'), findsWidgets);
   });
 
   testWidgets('closing a generic file replaces it with its folder', (
     tester,
   ) async {
-    final r = await openFromFolder(tester, 'papers', 'papers/notes.epub');
-    expect(history, ['/files/papers', '/view/papers/notes.epub']);
+    final r = await openFromFolder(tester, 'papers', 'papers/notes.dat');
+    expect(history, ['/files/papers', '/view/papers/notes.dat']);
 
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();

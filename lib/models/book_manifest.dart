@@ -1,0 +1,75 @@
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+
+/// Why the reader cannot show a book's pages, as `GET /api/v0/books/manifest`
+/// names it in `unreadable.code` and a refused chapter in its 422's `code`.
+enum BookRefusalCode {
+  /// Locked by the store it was bought from (DRM).
+  protected,
+
+  /// Laid out as fixed pages, which the reader does not draw yet.
+  fixedLayout,
+
+  /// Not a readable EPUB: damaged, truncated, or not a zip.
+  malformed,
+
+  /// A book, or a part of one, past what the Quark will read.
+  tooLarge;
+
+  /// The code the Quark sent, or null for one this app does not know.
+  static BookRefusalCode? parse(Object? code) {
+    for (final value in values) {
+      if (value.name == code) return value;
+    }
+    return null;
+  }
+}
+
+/// What the reader needs to know about an EPUB before its first page: its
+/// title, the size of each chapter in reading order, and whether it can be
+/// shown at all (#4839, #4842).
+@immutable
+class BookManifest {
+  /// Creates a manifest; [chapterSizes] has one entry per spine item.
+  const BookManifest({
+    required this.title,
+    required this.chapterSizes,
+    this.unreadable,
+  });
+
+  /// Reads the body of `GET /api/v0/books/manifest`.
+  factory BookManifest.fromJson(Map<String, dynamic> json) {
+    final metadata = json['metadata'];
+    final spine = json['spine'];
+    final unreadable = json['unreadable'];
+    return BookManifest(
+      title: metadata is Map<String, dynamic>
+          ? (metadata['title'] as String? ?? '').trim()
+          : '',
+      chapterSizes: [
+        for (final item in spine is List ? spine : const <Object?>[])
+          if (item is Map<String, dynamic>)
+            math.max(0, (item['size'] as num?)?.toInt() ?? 0),
+      ],
+      unreadable: unreadable is Map<String, dynamic>
+          // An unknown code still means the pages cannot be shown.
+          ? BookRefusalCode.parse(unreadable['code']) ??
+                BookRefusalCode.malformed
+          : null,
+    );
+  }
+
+  /// The book's own title; empty when it names none.
+  final String title;
+
+  /// Each chapter's uncompressed size in bytes, in reading order. The
+  /// reader's progress through the book is measured in these.
+  final List<int> chapterSizes;
+
+  /// Why the pages cannot be shown, or null when they can.
+  final BookRefusalCode? unreadable;
+
+  /// The number of chapters in reading order.
+  int get chapterCount => chapterSizes.length;
+}

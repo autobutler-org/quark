@@ -41,7 +41,7 @@ bool _statNamesAFile(String path) => const [
   '.qsheet',
   '.qslide',
   '.jpg',
-  '.epub',
+  '.dat',
   '.csv',
   '.xlsx',
 ].any(path.endsWith);
@@ -137,11 +137,11 @@ String _bodyFor(Uri url) {
         'fileType': 'pdf',
       },
       {
-        'name': 'notes.epub',
+        'name': 'notes.dat',
         'size': 12,
         'isDir': false,
-        'dirPath': '$rootDir/notes.epub',
-        'fileType': 'epub',
+        'dirPath': '$rootDir/notes.dat',
+        'fileType': 'other',
       },
       {
         'name': 'clip.mp4',
@@ -577,8 +577,8 @@ void main() {
     final cases = <(String folder, String name, Type viewer)>[
       ('/files', 'beach.jpg', ImageViewerPage),
       ('/files/photos', 'beach.jpg', ImageViewerPage),
-      ('/files', 'notes.epub', GenericFileViewerPage),
-      ('/files/papers', 'notes.epub', GenericFileViewerPage),
+      ('/files', 'notes.dat', GenericFileViewerPage),
+      ('/files/papers', 'notes.dat', GenericFileViewerPage),
     ];
 
     String viewPath(String folder, String name) => folder == '/files'
@@ -681,16 +681,16 @@ void main() {
     final links = <(String link, String opened, Type viewer)>[
       ('/files/beach.jpg', '/view/beach.jpg', ImageViewerPage),
       ('/files/photos/beach.jpg', '/view/photos/beach.jpg', ImageViewerPage),
-      ('/files/notes.epub', '/view/notes.epub', GenericFileViewerPage),
+      ('/files/notes.dat', '/view/notes.dat', GenericFileViewerPage),
       (
-        '/files/papers/notes.epub',
-        '/view/papers/notes.epub',
+        '/files/papers/notes.dat',
+        '/view/papers/notes.dat',
         GenericFileViewerPage,
       ),
       ('/view/photos/beach.jpg', '/view/photos/beach.jpg', ImageViewerPage),
       (
-        '/view/papers/notes.epub',
-        '/view/papers/notes.epub',
+        '/view/papers/notes.dat',
+        '/view/papers/notes.dat',
         GenericFileViewerPage,
       ),
     ];

@@ -1,0 +1,241 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/controllers/book_reader_controller.dart';
+import 'package:quark/models/book_manifest.dart';
+import 'package:quark/models/reading_state.dart';
+import 'package:quark/utils/book_reader_config.dart';
+import 'package:quark/utils/error_text.dart';
+import 'package:quark_widgets/quark_widgets.dart';
+
+List<QuarkDocumentBlock> _blocks(int count) => [
+  for (var i = 0; i < count; i++)
+    QuarkDocumentParagraph(
+      runs: [QuarkDocumentRun(text: 'Paragraph $i')],
+      characters: 11,
+    ),
+];
+
+/// The reader's state with fake services (#4842): opening at the saved
+/// place, chapters fetched on demand and released, and the place saved
+/// after a rest and on close.
+void main() {
+  const manifest = BookManifest(
+    title: 'Treasure Island',
+    chapterSizes: [100, 300, 600, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  );
+
+  late List<int> fetched;
+  late List<({String locator, double progress})> saved;
+  late Object? manifestError;
+  late Object? stateError;
+  late ReadingState state;
+
+  setUp(() {
+    fetched = [];
+    saved = [];
+    manifestError = null;
+    stateError = null;
+    state = const ReadingState();
+  });
+
+  BookReaderController controller({BookManifest book = manifest}) =>
+      BookReaderController(
+        path: 'books/treasure-island.epub',
+        loadManifest: (path, {serial}) async {
+          if (manifestError case final error?) throw error;
+          return book;
+        },
+        loadChapter: (path, index, {serial}) async {
+          fetched.add(index);
+          return _blocks(10);
+        },
+        loadReadingState: (relPath, {serial}) async {
+          if (stateError case final error?) throw error;
+          return state;
+        },
+        saveReadingState:
+            (relPath, {serial, required locator, required progress}) async {
+              saved.add((locator: locator, progress: progress));
+              return ReadingState(locator: locator, progress: progress);
+            },
+      );
+
+  test('opens at the saved place, with the book\'s title', () async {
+    state = ReadingState(
+      locator: ReadingState.encodeBookLocator(
+        const BookLocator(chapter: 2, block: 5, offset: 3),
+      ),
+    );
+    final reader = controller();
+    addTearDown(reader.dispose);
+    await reader.load();
+
+    expect(reader.isLoading, isFalse);
+    expect(reader.error, isNull);
+    expect(reader.title, 'Treasure Island');
+    expect(reader.chapterCount, 12);
+    expect(
+      reader.startLocator,
+      const BookLocator(chapter: 2, block: 5, offset: 3),
+    );
+  });
+
+  test('a book never opened, or a place it cannot read, starts at the '
+      'beginning', () async {
+    for (final locator in ['', 'page=4', '{"chapter":99}', '{"chapter":-1}']) {
+      state = ReadingState(locator: locator);
+      final reader = controller();
+      await reader.load();
+      expect(reader.startLocator, isNull, reason: locator);
+      expect(reader.error, isNull, reason: locator);
+      reader.dispose();
+    }
+
+    stateError = const ApiException(500);
+    final reader = controller();
+    addTearDown(reader.dispose);
+    await reader.load();
+    expect(reader.error, isNull, reason: 'the book still opens');
+    expect(reader.startLocator, isNull);
+  });
+
+  test('a failed open holds the error, and load retries', () async {
+    manifestError = const ApiException(500);
+    final reader = controller();
+    addTearDown(reader.dispose);
+    await reader.load();
+    expect(reader.error, isA<ApiException>());
+    expect(reader.isLoading, isFalse);
+
+    manifestError = null;
+    await reader.load();
+    expect(reader.error, isNull);
+    expect(reader.chapterCount, 12);
+  });
+
+  test('a protected book opens with its refusal', () async {
+    final reader = controller(
+      book: const BookManifest(
+        title: '',
+        chapterSizes: [1],
+        unreadable: BookRefusalCode.protected,
+      ),
+    );
+    addTearDown(reader.dispose);
+    await reader.load();
+    expect(reader.refusal, BookRefusalCode.protected);
+    expect(reader.title, 'treasure-island', reason: 'the file name stands in');
+  });
+
+  test('a book the Quark will not open at all is a refusal too', () async {
+    manifestError = const BookRefusal(BookRefusalCode.malformed);
+    final reader = controller();
+    addTearDown(reader.dispose);
+    await reader.load();
+    expect(reader.refusal, BookRefusalCode.malformed);
+  });
+
+  test('fetches the chapters the view needs once each, and releases the '
+      'least recently needed past the cache', () async {
+    final reader = controller();
+    addTearDown(reader.dispose);
+    await reader.load();
+
+    reader.keepChapters(0, 1);
+    reader.keepChapters(0, 1);
+    await pumpEventQueue();
+    expect(fetched, [0, 1]);
+    expect(reader.blocksOf(0), hasLength(10));
+
+    // Walk through the book a chapter at a time.
+    for (var first = 1; first < 11; first++) {
+      reader.keepChapters(first, first + 1);
+      await pumpEventQueue();
+    }
+    final loaded = [
+      for (var i = 0; i < 12; i++)
+        if (reader.blocksOf(i) != null) i,
+    ];
+    expect(loaded, hasLength(2 + BookReaderConfig.keptChapters));
+    expect(loaded, containsAll([10, 11]));
+    expect(loaded, isNot(contains(0)), reason: 'the first went first');
+  });
+
+  test('a chapter that fails holds its error until retried', () async {
+    var fail = true;
+    final reader = BookReaderController(
+      path: 'b.epub',
+      loadManifest: (path, {serial}) async => manifest,
+      loadChapter: (path, index, {serial}) async {
+        if (fail) throw const ApiException(500);
+        return _blocks(2);
+      },
+      loadReadingState: (relPath, {serial}) async => const ReadingState(),
+    );
+    addTearDown(reader.dispose);
+    await reader.load();
+    reader.keepChapters(0, 0);
+    await pumpEventQueue();
+    expect(reader.chapterError(0), isA<ApiException>());
+
+    reader.keepChapters(0, 0);
+    await pumpEventQueue();
+    expect(reader.chapterError(0), isNotNull, reason: 'no retry by itself');
+
+    fail = false;
+    reader.retryChapter(0);
+    await pumpEventQueue();
+    expect(reader.chapterError(0), isNull);
+    expect(reader.blocksOf(0), hasLength(2));
+  });
+
+  test('progress is measured in chapter sizes', () async {
+    final reader = controller();
+    addTearDown(reader.dispose);
+    await reader.load();
+    reader.keepChapters(1, 1);
+    await pumpEventQueue();
+
+    expect(reader.progressAt(const BookLocator(chapter: 0)), 0);
+    // Chapter 0 (100) and half of chapter 1 (150) of 1000.
+    expect(reader.progressAt(const BookLocator(chapter: 1, block: 5)), 0.25);
+  });
+
+  testWidgets('saves the place once the reader rests, not on every move', (
+    tester,
+  ) async {
+    final reader = controller();
+    addTearDown(reader.dispose);
+    await reader.load();
+
+    reader.savePosition(const BookLocator(chapter: 1, block: 1));
+    await tester.pump(const Duration(seconds: 1));
+    reader.savePosition(const BookLocator(chapter: 1, block: 2));
+    await tester.pump(const Duration(seconds: 1));
+    expect(saved, isEmpty);
+
+    await tester.pump(BookReaderConfig.saveDelay);
+    expect(saved, hasLength(1));
+    expect(
+      ReadingState(locator: saved.single.locator).bookLocator,
+      const BookLocator(chapter: 1, block: 2),
+    );
+    expect(saved.single.progress, inInclusiveRange(0, 1));
+  });
+
+  test('closing the book saves a place still waiting, and the place it '
+      'opened on is not saved again', () async {
+    const start = BookLocator(chapter: 2, block: 5);
+    state = ReadingState(locator: ReadingState.encodeBookLocator(start));
+    final reader = controller();
+    await reader.load();
+
+    reader.savePosition(start);
+    await reader.flush();
+    expect(saved, isEmpty);
+
+    reader.savePosition(const BookLocator(chapter: 2, block: 6));
+    reader.dispose();
+    await pumpEventQueue();
+    expect(saved, hasLength(1));
+  });
+}
