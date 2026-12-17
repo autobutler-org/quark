@@ -98,6 +98,9 @@ func TestAdminGate_ApplianceRoutes(t *testing.T) {
 		// No body, so the admin stops at a 400 and the setting is untouched.
 		{http.MethodPut, "/api/v0/settings/access-requests"},
 		{http.MethodPut, "/api/v0/settings/theme-color"},
+		{http.MethodGet, "/api/v0/settings/custom-domain"},
+		{http.MethodPut, "/api/v0/settings/custom-domain"},
+		{http.MethodDelete, "/api/v0/settings/custom-domain"},
 		// No body, so the admin stops at a 400 and no account is created.
 		{http.MethodPost, "/api/v0/admin/users"},
 		// Nobody has requested an account, so the admin gets a 404.

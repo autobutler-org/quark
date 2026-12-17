@@ -14922,6 +14922,111 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/settings/custom-domain',
+    inSwagger: true,
+    tags: ['settings'],
+    summary: 'Get custom domain status and verify DNS CNAME',
+    description: 'Returns the configured custom subdomain for Tailscale remote access, the Quark\'s MagicDNS CNAME target when connected, exact CNAME record instructions, and live on-demand DNS CNAME verification status. Admin-only.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_CustomDomainResponse.json"],"format":"uri","readOnly":true,"type":"string"},"cnameTarget":{"type":"string"},"configured":{"type":"boolean"},"domain":{"type":"string"},"error":{"type":"string"},"record":{"additionalProperties":false,"properties":{"name":{"type":"string"},"target":{"type":"string"},"type":{"type":"string"}},"required":["type","name","target"],"type":"object"},"resolvedTarget":{"type":"string"},"status":{"type":"string"},"verified":{"type":"boolean"}},"required":["domain","configured","verified","status"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/settings/custom-domain',
+    inSwagger: true,
+    tags: ['settings'],
+    summary: 'Set custom domain for remote access',
+    description: 'Validates and saves a custom subdomain (such as home.example.com) for tailnet-only CNAME remote access, then checks live DNS CNAME propagation and returns the exact CNAME record instructions. Rejects bare apex domains, single-label hostnames, IP addresses, localhost, .local, .ts.net, schemes, ports, paths, and invalid DNS labels. Admin-only.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The custom subdomain hostname',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_CustomDomainSetting.json"],"format":"uri","readOnly":true,"type":"string"},"domain":{"type":["string","null"]}},"required":["domain"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_CustomDomainResponse.json"],"format":"uri","readOnly":true,"type":"string"},"cnameTarget":{"type":"string"},"configured":{"type":"boolean"},"domain":{"type":"string"},"error":{"type":"string"},"record":{"additionalProperties":false,"properties":{"name":{"type":"string"},"target":{"type":"string"},"type":{"type":"string"}},"required":["type","name","target"],"type":"object"},"resolvedTarget":{"type":"string"},"status":{"type":"string"},"verified":{"type":"boolean"}},"required":["domain","configured","verified","status"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'DELETE',
+    path: '/api/v0/settings/custom-domain',
+    inSwagger: true,
+    tags: ['settings'],
+    summary: 'Clear custom domain for remote access',
+    description: 'Clears the configured tailnet-only custom subdomain and returns the updated custom domain status. Admin-only.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_CustomDomainResponse.json"],"format":"uri","readOnly":true,"type":"string"},"cnameTarget":{"type":"string"},"configured":{"type":"boolean"},"domain":{"type":"string"},"error":{"type":"string"},"record":{"additionalProperties":false,"properties":{"name":{"type":"string"},"target":{"type":"string"},"type":{"type":"string"}},"required":["type","name","target"],"type":"object"},"resolvedTarget":{"type":"string"},"status":{"type":"string"},"verified":{"type":"boolean"}},"required":["domain","configured","verified","status"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/settings/features',
     inSwagger: true,
     tags: ['settings'],
@@ -15159,12 +15264,12 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['settings'],
     summary: 'Get remote access status',
-    description: 'Returns whether remote access is on, which requires that setup enrolled this Quark, whether setup is still required, whether the Tailscale node has actually joined the tailnet, its remote URL once it has, the last start failure, and, once the Quark has enrolled, its household and node name for support. The household token is never returned',
+    description: 'Returns whether remote access is on, which requires that setup enrolled this Quark, whether setup is still required, whether the Tailscale node has actually joined the tailnet, its remote URL and MagicDNS hostname once it has, any configured custom domain, the last start failure, and, once the Quark has enrolled, its household and node name for support. The household token is never returned',
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_RemoteAccessResponse.json"],"format":"uri","readOnly":true,"type":"string"},"connected":{"type":"boolean"},"enabled":{"type":"boolean"},"error":{"type":"string"},"household":{"type":"string"},"needsSetup":{"type":"boolean"},"nodeName":{"type":"string"},"remoteUrl":{"type":"string"}},"required":["enabled","connected"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_RemoteAccessResponse.json"],"format":"uri","readOnly":true,"type":"string"},"connected":{"type":"boolean"},"customDomain":{"type":"string"},"dnsName":{"type":"string"},"enabled":{"type":"boolean"},"error":{"type":"string"},"household":{"type":"string"},"needsSetup":{"type":"boolean"},"nodeName":{"type":"string"},"remoteUrl":{"type":"string"}},"required":["enabled","connected"],"type":"object"}',
       ),
     ],
     callers: ['RemoteAccessService.getStatus'],
@@ -15189,7 +15294,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_RemoteAccessResponse.json"],"format":"uri","readOnly":true,"type":"string"},"connected":{"type":"boolean"},"enabled":{"type":"boolean"},"error":{"type":"string"},"household":{"type":"string"},"needsSetup":{"type":"boolean"},"nodeName":{"type":"string"},"remoteUrl":{"type":"string"}},"required":["enabled","connected"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_RemoteAccessResponse.json"],"format":"uri","readOnly":true,"type":"string"},"connected":{"type":"boolean"},"customDomain":{"type":"string"},"dnsName":{"type":"string"},"enabled":{"type":"boolean"},"error":{"type":"string"},"household":{"type":"string"},"needsSetup":{"type":"boolean"},"nodeName":{"type":"string"},"remoteUrl":{"type":"string"}},"required":["enabled","connected"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -15220,7 +15325,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_RemoteAccessResponse.json"],"format":"uri","readOnly":true,"type":"string"},"connected":{"type":"boolean"},"enabled":{"type":"boolean"},"error":{"type":"string"},"household":{"type":"string"},"needsSetup":{"type":"boolean"},"nodeName":{"type":"string"},"remoteUrl":{"type":"string"}},"required":["enabled","connected"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_RemoteAccessResponse.json"],"format":"uri","readOnly":true,"type":"string"},"connected":{"type":"boolean"},"customDomain":{"type":"string"},"dnsName":{"type":"string"},"enabled":{"type":"boolean"},"error":{"type":"string"},"household":{"type":"string"},"needsSetup":{"type":"boolean"},"nodeName":{"type":"string"},"remoteUrl":{"type":"string"}},"required":["enabled","connected"],"type":"object"}',
       ),
       ApiResponse(
         status: '403',
