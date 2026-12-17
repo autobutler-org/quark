@@ -14,6 +14,10 @@ typedef ListBooksFn = Future<List<Book>> Function(BookSort sort);
 /// Fetches the drives the Quark manages, to name the one a book is on.
 typedef ListDrivesFn = Future<List<StorageDevice>> Function();
 
+/// Marks a book finished, or unread, for the signed-in reader.
+typedef SetBookFinishedFn =
+    Future<void> Function(Book book, {required bool finished});
+
 /// State behind the Books page (#1678, #4889): the books the Quark found, in
 /// the chosen order, and whether they show as a grid of covers or a list.
 ///
@@ -27,18 +31,29 @@ typedef ListDrivesFn = Future<List<StorageDevice>> Function();
 /// names its drive — "Built-in storage", or the USB drive's name — so two
 /// books of one name tell apart (#3980). A failed refresh keeps the listing
 /// it had and sets [error]; the next good one clears it, as on Slides.
+///
+/// [shelf] is the Continue reading row (#4891): the books the reader has
+/// opened and not finished, most recently read first, whatever [sort] is.
+/// It comes from the same listing, which carries each book's last read time,
+/// so it costs no second call. [markFinished] and [markUnread] change a
+/// book's state on the Quark and fetch the books again.
 class BooksController extends ChangeNotifier with SafeNotifier {
   /// [listBooks] and [listDrives] default to the real services, so a test
   /// passes fakes.
   BooksController({
     this.listBooks = BooksService.list,
     this.listDrives = StorageService.listDevices,
+    this.setFinished = BooksService.setFinished,
   }) {
     _loaded = _load();
   }
 
   final ListBooksFn listBooks;
   final ListDrivesFn listDrives;
+  final SetBookFinishedFn setFinished;
+
+  /// The most books on the Continue reading shelf.
+  static const maxShelf = 10;
 
   /// What a book on the internal drive says it is on, as backups name it.
   static const builtInName = 'Built-in storage';
@@ -56,6 +71,7 @@ class BooksController extends ChangeNotifier with SafeNotifier {
   SharedPreferences? _prefs;
   List<Book> _books = const [];
   List<BookItem> _items = const [];
+  List<BookItem> _shelf = const [];
   Object? _error;
   BookSort _sort = BookSort.recent;
   BookView _view = BookView.grid;
@@ -66,6 +82,10 @@ class BooksController extends ChangeNotifier with SafeNotifier {
 
   /// [books] as the package's grid and list draw them, in the same order.
   List<BookItem> get items => _items;
+
+  /// The books in progress, most recently read first, at most [maxShelf].
+  /// Empty when none is, and the page leaves the shelf out.
+  List<BookItem> get shelf => _shelf;
 
   /// The thrown object from the last failed refresh, not its message — the
   /// page decides what it means. Null after a good one.
@@ -109,6 +129,11 @@ class BooksController extends ChangeNotifier with SafeNotifier {
       if (generation != _generation) return;
       _books = books;
       _items = [for (final b in books) _item(b)];
+      final reading = [
+        for (final b in books)
+          if (b.inProgress) b,
+      ]..sort((a, b) => b.lastRead!.compareTo(a.lastRead!));
+      _shelf = [for (final b in reading.take(maxShelf)) _item(b)];
       _error = null;
     } catch (e) {
       if (generation != _generation) return;
@@ -124,6 +149,21 @@ class BooksController extends ChangeNotifier with SafeNotifier {
     _sort = sort;
     notifyListeners();
     await _prefs?.setString(sortPrefKey, sort.id);
+    await refresh();
+  }
+
+  /// Marks the book [item] stands for finished, which takes it off [shelf],
+  /// and fetches the books again. Throws when the Quark refuses.
+  Future<void> markFinished(BookItem item) => _setFinished(item, true);
+
+  /// Marks the book [item] stands for unread, forgetting the reader's place
+  /// in it, and fetches the books again. Throws when the Quark refuses.
+  Future<void> markUnread(BookItem item) => _setFinished(item, false);
+
+  Future<void> _setFinished(BookItem item, bool finished) async {
+    final book = bookFor(item);
+    if (book == null) return;
+    await setFinished(book, finished: finished);
     await refresh();
   }
 

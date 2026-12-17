@@ -5238,8 +5238,49 @@ final List<GalleryEntry> registry = [
       child: QuarkBookGrid(
         books: _galleryBooks,
         onOpen: (book) => log('QuarkBookGrid.onOpen(${book.id})'),
+        onMarkFinished: (book) =>
+            log('QuarkBookGrid.onMarkFinished(${book.id})'),
+        onMarkUnread: (book) => log('QuarkBookGrid.onMarkUnread(${book.id})'),
       ),
     ),
+  ),
+  GalleryEntry(
+    name: 'QuarkBookShelfRow',
+    group: 'Books',
+    build: (context, log) {
+      Widget shelf() => QuarkBookShelfRow(
+        books: [
+          for (final book in _galleryBooks)
+            if (!book.finished) book,
+          for (var i = 1; i <= 5; i++)
+            BookItem(
+              id: 'more/book$i.epub',
+              title: 'Another book $i',
+              author: 'Some Author',
+              progress: i / 10,
+            ),
+        ],
+        onOpen: (book) => log('QuarkBookShelfRow.onOpen(${book.id})'),
+        onMarkFinished: (book) =>
+            log('QuarkBookShelfRow.onMarkFinished(${book.id})'),
+        onMarkUnread: (book) =>
+            log('QuarkBookShelfRow.onMarkUnread(${book.id})'),
+      );
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          shelf(),
+          const SizedBox(height: 24),
+          const Text('Reduced motion: the arrows jump instead of gliding'),
+          const SizedBox(height: 8),
+          MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: true),
+            child: shelf(),
+          ),
+        ],
+      );
+    },
   ),
   GalleryEntry(
     name: 'QuarkBookListRow',
@@ -5251,6 +5292,10 @@ final List<GalleryEntry> registry = [
           QuarkBookListRow(
             book: book,
             onOpen: (book) => log('QuarkBookListRow.onOpen(${book.id})'),
+            onMarkFinished: (book) =>
+                log('QuarkBookListRow.onMarkFinished(${book.id})'),
+            onMarkUnread: (book) =>
+                log('QuarkBookListRow.onMarkUnread(${book.id})'),
           ),
       ],
     ),

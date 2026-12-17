@@ -125,4 +125,42 @@ void main() {
     );
     expect(const BookItem(id: 'a', title: 'a').progressLabel, '');
   });
+
+  testBothViewports('a started book\'s menu offers both marks', (
+    tester,
+    size,
+  ) async {
+    final finished = <String>[];
+    final unread = <String>[];
+    await pumpAt(
+      tester,
+      Align(
+        alignment: Alignment.topCenter,
+        child: QuarkBookListRow(
+          book: const BookItem(id: 'p.epub', title: 'Pride', progress: 0.3),
+          onOpen: (_) {},
+          onMarkFinished: (b) => finished.add(b.id),
+          onMarkUnread: (b) => unread.add(b.id),
+        ),
+      ),
+      size: size,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('book_menu_p.epub')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('book_mark_unread_p.epub')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('book_mark_finished_p.epub')));
+    await tester.pumpAndSettle();
+    expect(finished, ['p.epub']);
+
+    await tester.longPress(find.byKey(const ValueKey('book_tile_p.epub')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('book_mark_unread_p.epub')));
+    await tester.pumpAndSettle();
+    expect(unread, ['p.epub']);
+    expect(tester.takeException(), isNull);
+  });
 }

@@ -11,6 +11,9 @@ import 'package:quark/utils/error_text.dart';
 /// user's reading progress (#1678, #3712, #4886).
 ///
 /// [Book.deviceSerial] is empty for a book on the internal drive.
+///
+/// It also marks a book finished or unread for the signed-in reader, through
+/// the reading API (#4847, #4891).
 class BooksService with AuthenticatedService {
   BooksService._();
   static final BooksService instance = BooksService._();
@@ -35,5 +38,24 @@ class BooksService with AuthenticatedService {
               .whereType<Map<String, dynamic>>())
         Book.fromJson(json),
     ];
+  }
+
+  /// Marks [book] finished, or unread, for the signed-in reader. Unread
+  /// forgets the reader's place in it too.
+  ///
+  /// api: PUT /api/v0/reading/finished
+  static Future<void> setFinished(Book book, {required bool finished}) async {
+    final response = await instance.authenticatedPut(
+      apiBaseUri.replace(path: '/api/v0/reading/finished'),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'relPath': book.path,
+        'deviceSerial': book.deviceSerial,
+        'finished': finished,
+      }),
+    );
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'set a book finished');
+    }
   }
 }

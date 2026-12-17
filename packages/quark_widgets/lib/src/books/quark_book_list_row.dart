@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/book_item.dart';
 import '../theme/quark_tokens.dart';
+import 'book_menu_button.dart';
 import 'quark_book_cover.dart';
 
 /// One book as a list row: a small cover, the title, the author (and the
@@ -12,7 +13,13 @@ import 'quark_book_cover.dart';
 /// "Finished" rather than a badge and a check too small to read. The cover
 /// image comes from [coverBuilder], asked only when [BookItem.hasCover].
 ///
-/// Key prefix: `book_tile_<id>` on the tappable row.
+/// When [onMarkFinished] or [onMarkUnread] is set, a three-dot menu ends the
+/// row, also opened by a long press, offering **Mark as finished** and
+/// **Mark as unread**.
+///
+/// Key prefixes: `book_tile_<id>` on the tappable row, `book_menu_<id>` on its
+/// menu button, and `book_mark_finished_<id>` and `book_mark_unread_<id>` on
+/// the menu's entries.
 ///
 /// ```dart
 /// QuarkBookListRow(
@@ -27,6 +34,8 @@ class QuarkBookListRow extends StatelessWidget {
     required this.book,
     required this.onOpen,
     this.coverBuilder,
+    this.onMarkFinished,
+    this.onMarkUnread,
     super.key,
   });
 
@@ -45,6 +54,13 @@ class QuarkBookListRow extends StatelessWidget {
   /// Builds the book's cover image. Null draws the placeholder.
   final Widget Function(BuildContext context, BookItem book)? coverBuilder;
 
+  /// Called with [book] when its menu's **Mark as finished** is chosen. Null,
+  /// with [onMarkUnread], leaves the row without a menu.
+  final ValueChanged<BookItem>? onMarkFinished;
+
+  /// Called with [book] when its menu's **Mark as unread** is chosen.
+  final ValueChanged<BookItem>? onMarkUnread;
+
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
@@ -58,11 +74,24 @@ class QuarkBookListRow extends StatelessWidget {
       if (book.isPdf) 'PDF',
       book.progressLabel,
     ].where((part) => part.isNotEmpty).join(' · ');
+    final hasMenu = bookMenuHasEntries(
+      book,
+      onMarkFinished: onMarkFinished,
+      onMarkUnread: onMarkUnread,
+    );
     return Material(
       type: MaterialType.transparency,
       child: InkWell(
         key: ValueKey('book_tile_${book.id}'),
         onTap: () => onOpen(book),
+        onLongPress: hasMenu
+            ? () => showBookMenu(
+                context,
+                book,
+                onMarkFinished: onMarkFinished,
+                onMarkUnread: onMarkUnread,
+              )
+            : null,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: minHeight),
           child: Padding(
@@ -120,6 +149,12 @@ class QuarkBookListRow extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (hasMenu)
+                  BookMenuButton(
+                    book: book,
+                    onMarkFinished: onMarkFinished,
+                    onMarkUnread: onMarkUnread,
+                  ),
               ],
             ),
           ),

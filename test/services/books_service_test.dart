@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/models/book.dart';
 import 'package:quark/models/book_sort.dart';
 import 'package:quark/services/books_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -47,6 +50,8 @@ void main() {
     expect(book.hasCover, isTrue);
     expect(book.progress, 0.25);
     expect(book.finished, isFalse);
+    expect(book.lastRead, DateTime.utc(2026, 12, 1, 10));
+    expect(book.inProgress, isTrue);
   });
 
   test('a book with no title of its own is called by its file name', () async {
@@ -68,6 +73,8 @@ void main() {
     expect(book.isPdf, isTrue);
     expect(book.hasCover, isFalse);
     expect(book.progress, 0);
+    expect(book.lastRead, isNull);
+    expect(book.inProgress, isFalse);
   });
 
   test('a Quark with no books lists none', () async {
@@ -80,6 +87,37 @@ void main() {
     await expectLater(
       BooksService.list(BookSort.recent),
       throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 500)),
+    );
+  });
+
+  test('marks a book finished or unread for the reader (#4891)', () async {
+    answer(200, {'progress': 0, 'finished': false});
+    await BooksService.setFinished(
+      const Book(
+        path: 'a/Dune.epub',
+        fileName: 'Dune.epub',
+        deviceSerial: 'STICK',
+      ),
+      finished: false,
+    );
+
+    expect(requests.single.method, 'PUT');
+    expect(requests.single.url.path, '/api/v0/reading/finished');
+    expect(jsonDecode(requests.single.body), {
+      'relPath': 'a/Dune.epub',
+      'deviceSerial': 'STICK',
+      'finished': false,
+    });
+  });
+
+  test('a refused mark throws the status for Errors to read', () async {
+    answer(404, {'error': 'book not found'});
+    await expectLater(
+      BooksService.setFinished(
+        const Book(path: 'gone.epub', fileName: 'gone.epub'),
+        finished: true,
+      ),
+      throwsA(isA<ApiException>()),
     );
   });
 }

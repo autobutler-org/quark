@@ -121,4 +121,48 @@ void main() {
     );
     semantics.dispose();
   });
+
+  testWidgets('a menu offers only what fits each book', (tester) async {
+    final finished = <String>[];
+    final unread = <String>[];
+    await pumpAt(
+      tester,
+      QuarkBookGrid(
+        books: _books,
+        onOpen: (_) {},
+        onMarkFinished: (b) => finished.add(b.id),
+        onMarkUnread: (b) => unread.add(b.id),
+        header: const Text('Header'),
+      ),
+    );
+    expect(find.text('Header'), findsOneWidget);
+
+    // A finished book can only be marked unread.
+    await tester.tap(find.byKey(const ValueKey('book_menu_farm.epub')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('book_mark_finished_farm.epub')),
+      findsNothing,
+    );
+    await tester.tap(find.byKey(const ValueKey('book_mark_unread_farm.epub')));
+    await tester.pumpAndSettle();
+    expect(unread, ['farm.epub']);
+
+    // An unread book can only be marked finished, from a long press.
+    await tester.longPress(find.byKey(const ValueKey('book_tile_tax.pdf')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('book_mark_unread_tax.pdf')),
+      findsNothing,
+    );
+    await tester.tap(find.byKey(const ValueKey('book_mark_finished_tax.pdf')));
+    await tester.pumpAndSettle();
+    expect(finished, ['tax.pdf']);
+  });
+
+  testWidgets('without menu callbacks there is no menu', (tester) async {
+    await pumpAt(tester, QuarkBookGrid(books: _books, onOpen: (_) {}));
+
+    expect(find.byKey(const ValueKey('book_menu_pride.epub')), findsNothing);
+  });
 }

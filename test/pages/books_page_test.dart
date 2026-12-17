@@ -23,6 +23,8 @@ Book _node(
   String title = '',
   String author = '',
   double progress = 0,
+  bool finished = false,
+  DateTime? lastRead,
 }) => Book(
   path: path,
   fileName: path.split('/').last,
@@ -30,6 +32,8 @@ Book _node(
   title: title,
   authors: [if (author.isNotEmpty) author],
   progress: progress,
+  finished: finished,
+  lastRead: lastRead,
 );
 
 /// The Books page (#1678, #4889): every PDF and EPUB the Quark found as a grid
@@ -39,6 +43,7 @@ void main() {
   late List<Book> listing;
   late Object? failure;
   late List<BookSort> asked;
+  late List<(String, bool)> marked;
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -46,6 +51,7 @@ void main() {
     listing = [];
     failure = null;
     asked = [];
+    marked = [];
   });
 
   Future<GoRouter> visit(
@@ -58,6 +64,21 @@ void main() {
         final f = failure;
         if (f != null) throw f;
         return listing;
+      },
+      setFinished: (book, {required finished}) async {
+        marked.add((book.path, finished));
+        listing = [
+          for (final b in listing)
+            b.path == book.path
+                ? _node(
+                    b.path,
+                    title: b.title,
+                    finished: finished,
+                    progress: finished ? 1 : 0,
+                    lastRead: finished ? b.lastRead : null,
+                  )
+                : b,
+        ];
       },
       listDrives: () async => const [
         StorageDevice(
@@ -158,6 +179,65 @@ void main() {
         '/view/library/sci%20fi/Dune.epub?from=/books',
       );
       expect(find.text('viewer library/sci fi/Dune.epub'), findsOneWidget);
+    });
+
+    testWidgets('the books in progress sit on a shelf at the top ($name)', (
+      tester,
+    ) async {
+      tap.setViewport(tester, size);
+      listing = [
+        _node(
+          'Old.epub',
+          title: 'Old',
+          progress: 0.2,
+          lastRead: DateTime(2026, 12, 1),
+        ),
+        _node('Unread.epub', title: 'Unread'),
+        _node(
+          'New.epub',
+          title: 'New',
+          progress: 0.6,
+          lastRead: DateTime(2026, 12, 9),
+        ),
+        _node(
+          'Done.epub',
+          title: 'Done',
+          finished: true,
+          progress: 1,
+          lastRead: DateTime(2026, 12, 12),
+        ),
+      ];
+      final router = await visit(tester);
+
+      expect(find.text('Continue reading'), findsOneWidget);
+      final shelf = find.byType(QuarkBookShelfRow);
+      expect(tester.widget<QuarkBookShelfRow>(shelf).books.map((b) => b.id), [
+        'New.epub',
+        'Old.epub',
+      ]);
+      expect(
+        find.descendant(of: shelf, matching: find.text('60% read')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      await tap.expectTapTargetGuidelines(tester);
+
+      // One tap opens it.
+      await tester.tap(find.byKey(const ValueKey('book_shelf_tile_New.epub')));
+      await tester.pumpAndSettle();
+      expect(
+        router.routerDelegate.currentConfiguration.uri.toString(),
+        '/view/New.epub?from=/books',
+      );
+    });
+
+    testWidgets('no book in progress, no shelf ($name)', (tester) async {
+      tap.setViewport(tester, size);
+      listing = [_node('Unread.epub', title: 'Unread')];
+      await visit(tester);
+
+      expect(find.byType(QuarkBookShelfRow), findsNothing);
+      expect(find.text('Continue reading'), findsNothing);
     });
 
     testWidgets('switches to the list and remembers it ($name)', (
@@ -326,5 +406,69 @@ void main() {
     await visit(tester);
     expect(tester.takeException(), isNull);
     expectNoClippedText(tester);
+  });
+
+  testWidgets('marking a book finished takes it off the shelf', (tester) async {
+    listing = [
+      _node(
+        'Dune.epub',
+        title: 'Dune',
+        progress: 0.4,
+        lastRead: DateTime(2026, 12, 1),
+      ),
+    ];
+    await visit(tester);
+    expect(find.byType(QuarkBookShelfRow), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('book_shelf_menu_Dune.epub')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('book_mark_finished_Dune.epub')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(marked, [('Dune.epub', true)]);
+    expect(find.byType(QuarkBookShelfRow), findsNothing);
+    expect(find.byKey(const ValueKey('book_cover_finished')), findsOneWidget);
+  });
+
+  testWidgets('marking a book unread asks first, then forgets the place', (
+    tester,
+  ) async {
+    listing = [
+      _node(
+        'Dune.epub',
+        title: 'Dune',
+        finished: true,
+        progress: 1,
+        lastRead: DateTime(2026, 12, 1),
+      ),
+    ];
+    await visit(tester);
+
+    // A long press opens the same menu as the three-dot button.
+    await tester.longPress(find.byKey(const ValueKey('book_tile_Dune.epub')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('book_mark_unread_Dune.epub')));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('This forgets where you stopped reading.'),
+      findsOneWidget,
+    );
+
+    // Cancel leaves it alone.
+    await tester.tap(find.byKey(const ValueKey('book_unread_cancel')));
+    await tester.pumpAndSettle();
+    expect(marked, isEmpty);
+
+    await tester.longPress(find.byKey(const ValueKey('book_tile_Dune.epub')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('book_mark_unread_Dune.epub')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('book_unread_confirm')));
+    await tester.pumpAndSettle();
+
+    expect(marked, [('Dune.epub', false)]);
+    expect(find.byKey(const ValueKey('book_cover_finished')), findsNothing);
   });
 }
