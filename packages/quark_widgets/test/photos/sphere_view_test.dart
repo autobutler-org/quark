@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -28,13 +29,14 @@ Future<void> _pumpSphere(
   ImageProvider image, {
   Size size = wideViewport,
   bool reduceMotion = false,
+  Stream<Offset>? lookDeltas,
 }) async {
   await pumpAt(
     tester,
     Builder(
       builder: (context) => MediaQuery(
         data: MediaQuery.of(context).copyWith(disableAnimations: reduceMotion),
-        child: SphereView(image: image),
+        child: SphereView(image: image, lookDeltas: lookDeltas),
       ),
     ),
     size: size,
@@ -171,5 +173,65 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(milliseconds: 100));
     expect(_camera(tester).yaw, atRelease);
+  });
+
+  testWidgets('lookDeltas turns yaw and pitch, clamping pitch within bounds', (
+    tester,
+  ) async {
+    final image = await _sphere(tester);
+    final controller = StreamController<Offset>.broadcast();
+    addTearDown(controller.close);
+    await _pumpSphere(tester, image, lookDeltas: controller.stream);
+    expect(controller.hasListener, isTrue);
+
+    controller.add(const Offset(0.4, 0.25));
+    await tester.pump();
+    expect(_camera(tester).yaw, closeTo(0.4, 1e-6));
+    expect(_camera(tester).pitch, closeTo(0.25, 1e-6));
+
+    // Yaw wraps cleanly across +-pi.
+    controller.add(const Offset(math.pi, 0));
+    await tester.pump();
+    expect(_camera(tester).yaw, inInclusiveRange(-math.pi, math.pi));
+    expect(_camera(tester).yaw, closeTo(0.4 - math.pi, 1e-6));
+
+    // Pitch clamps short of straight up and straight down.
+    controller.add(const Offset(0, 10));
+    await tester.pump();
+    expect(_camera(tester).pitch, closeTo(math.pi / 2 - 0.01, 1e-6));
+
+    controller.add(const Offset(0, -20));
+    await tester.pump();
+    expect(_camera(tester).pitch, closeTo(-(math.pi / 2 - 0.01), 1e-6));
+  });
+
+  testWidgets('dragging and lookDeltas add together seamlessly', (
+    tester,
+  ) async {
+    final image = await _sphere(tester);
+    final controller = StreamController<Offset>.broadcast();
+    addTearDown(controller.close);
+    await _pumpSphere(tester, image, lookDeltas: controller.stream);
+    final camera = _camera(tester);
+    final perPixel = camera.fieldOfView / wideViewport.height;
+
+    // Motion turns right by 0.3 rad.
+    controller.add(const Offset(0.3, 0.1));
+    await tester.pump();
+    expect(camera.yaw, closeTo(0.3, 1e-6));
+
+    // Dragging left turns right by another ~0.5 rad on top of motion.
+    await _dragBy(tester, -0.5 / perPixel);
+    expect(camera.yaw, closeTo(0.8, 0.05));
+
+    // Further motion adds on top of the dragged position.
+    controller.add(const Offset(0.2, -0.05));
+    await tester.pump();
+    expect(camera.yaw, closeTo(1.0, 0.05));
+    expect(camera.pitch, closeTo(0.05, 0.05));
+
+    // Removing the stream cleanly cancels the subscription.
+    await _pumpSphere(tester, image);
+    expect(controller.hasListener, isFalse);
   });
 }

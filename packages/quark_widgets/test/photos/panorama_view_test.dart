@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
@@ -24,13 +25,14 @@ Future<void> _pumpPanorama(
   ImageProvider image, {
   Size size = wideViewport,
   bool reduceMotion = false,
+  Stream<Offset>? lookDeltas,
 }) async {
   await pumpAt(
     tester,
     Builder(
       builder: (context) => MediaQuery(
         data: MediaQuery.of(context).copyWith(disableAnimations: reduceMotion),
-        child: PanoramaView(image: image),
+        child: PanoramaView(image: image, lookDeltas: lookDeltas),
       ),
     ),
     size: size,
@@ -119,5 +121,81 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(_position(tester).pixels, closeTo(start + 100, 1));
+  });
+
+  testWidgets('lookDeltas pans horizontally and clamps within scroll bounds', (
+    tester,
+  ) async {
+    final image = await _png(tester, 600, 100);
+    final controller = StreamController<Offset>.broadcast();
+    addTearDown(controller.close);
+    await _pumpPanorama(tester, image, lookDeltas: controller.stream);
+    expect(controller.hasListener, isTrue);
+
+    final start = _position(tester).pixels;
+    final max = _position(tester).maxScrollExtent;
+
+    // Positive yaw pans right; pitch (dy) does not move the strip.
+    controller.add(const Offset(0.5, 0.4));
+    await tester.pump();
+    final afterRight = _position(tester).pixels;
+    expect(afterRight, greaterThan(start));
+
+    controller.add(const Offset(0, 1.0));
+    await tester.pump();
+    expect(_position(tester).pixels, afterRight);
+
+    // Clamps at the right and left ends.
+    controller.add(const Offset(100, 0));
+    await tester.pump();
+    expect(_position(tester).pixels, closeTo(max, 1e-6));
+
+    controller.add(const Offset(-100, 0));
+    await tester.pump();
+    expect(_position(tester).pixels, closeTo(0, 1e-6));
+  });
+
+  testWidgets('drag and lookDeltas add together seamlessly', (tester) async {
+    final image = await _png(tester, 600, 100);
+    final controller = StreamController<Offset>.broadcast();
+    addTearDown(controller.close);
+    await _pumpPanorama(
+      tester,
+      image,
+      reduceMotion: true,
+      lookDeltas: controller.stream,
+    );
+    final start = _position(tester).pixels;
+
+    // Motion pans right first.
+    controller.add(const Offset(0.3, 0));
+    await tester.pump();
+    final afterMotion = _position(tester).pixels;
+    expect(afterMotion, greaterThan(start));
+
+    // Simultaneous drag + motion adds both contributions.
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byKey(const ValueKey('panorama_view'))),
+    );
+    await gesture.moveBy(const Offset(-150, 0));
+    await tester.pump();
+    final midDrag = _position(tester).pixels;
+    expect(midDrag, greaterThan(afterMotion));
+
+    controller.add(const Offset(0.2, 0));
+    await tester.pump();
+    final afterMidMotion = _position(tester).pixels;
+    expect(afterMidMotion, greaterThan(midDrag));
+
+    await gesture.moveBy(const Offset(-100, 0));
+    await tester.pump();
+    expect(_position(tester).pixels, greaterThan(afterMidMotion));
+
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    // Removing the stream cleanly cancels the subscription.
+    await _pumpPanorama(tester, image);
+    expect(controller.hasListener, isFalse);
   });
 }

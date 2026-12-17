@@ -32,11 +32,16 @@ class ProjectedPhoto extends StatelessWidget {
   /// The file name, for a screen reader.
   final String name;
 
+  /// Optional gyroscope look deltas in radians (`dYaw`, `dPitch`); null while
+  /// phone motion is off or unavailable.
+  final Stream<Offset>? lookDeltas;
+
   const ProjectedPhoto({
     super.key,
     required this.bytes,
     required this.projection,
     required this.name,
+    this.lookDeltas,
   });
 
   @override
@@ -52,6 +57,7 @@ class ProjectedPhoto extends StatelessWidget {
         ),
         coverTop: projection.coverTop,
         coverBottom: projection.coverBottom,
+        lookDeltas: lookDeltas,
         semanticLabel: name,
       );
     }
@@ -66,6 +72,7 @@ class ProjectedPhoto extends StatelessWidget {
         policy: ResizeImagePolicy.fit,
         allowUpscaling: false,
       ),
+      lookDeltas: lookDeltas,
       semanticLabel: name,
     );
   }

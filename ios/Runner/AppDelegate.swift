@@ -1,3 +1,4 @@
+import CoreMotion
 import Flutter
 import Network
 import UIKit
@@ -29,6 +30,7 @@ import UserNotifications
       withId: "org.autobutler.quark/hdr_photo_view")
     PhoneBackupBackground.shared.attach(messenger: messenger, isApp: true)
     LocalAlerts.shared.attach(messenger: messenger)
+    GyroscopeChannel.shared.attach(messenger: messenger)
   }
 
   /// iOS relaunched the app to deliver what phone backup's background
@@ -362,5 +364,65 @@ final class HdrPhotoPlatformView: NSObject, FlutterPlatformView {
 
   func view() -> UIView {
     imageView
+  }
+}
+
+/// Streams the phone's gyroscope for moving the phone to look around in a
+/// panorama or a 360 photo (#4506), on `org.autobutler.quark/gyroscope` and
+/// `org.autobutler.quark/gyroscope/events`.
+final class GyroscopeChannel: NSObject, FlutterStreamHandler {
+  static let shared = GyroscopeChannel()
+
+  private let motionManager = CMMotionManager()
+
+  /// Answers availability and streams rotation rates on [messenger].
+  func attach(messenger: FlutterBinaryMessenger) {
+    FlutterMethodChannel(
+      name: "org.autobutler.quark/gyroscope",
+      binaryMessenger: messenger
+    ).setMethodCallHandler { [weak self] call, result in
+      if call.method == "isAvailable" {
+        result(self?.motionManager.isGyroAvailable ?? false)
+      } else {
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    FlutterEventChannel(
+      name: "org.autobutler.quark/gyroscope/events",
+      binaryMessenger: messenger
+    ).setStreamHandler(self)
+  }
+
+  func onListen(
+    withArguments arguments: Any?,
+    eventSink events: @escaping FlutterEventSink
+  ) -> FlutterError? {
+    guard motionManager.isGyroAvailable else {
+      events(FlutterEndOfEventStream)
+      return nil
+    }
+    motionManager.stopGyroUpdates()
+    motionManager.gyroUpdateInterval = 1.0 / 60.0
+    motionManager.startGyroUpdates(to: .main) { data, error in
+      if let error = error {
+        events(
+          FlutterError(
+            code: "gyroscope_error", message: error.localizedDescription, details: nil))
+        return
+      }
+      guard let data = data else { return }
+      events([
+        data.rotationRate.x,
+        data.rotationRate.y,
+        data.rotationRate.z,
+        data.timestamp,
+      ])
+    }
+    return nil
+  }
+
+  func onCancel(withArguments arguments: Any?) -> FlutterError? {
+    motionManager.stopGyroUpdates()
+    return nil
   }
 }

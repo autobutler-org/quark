@@ -1,3 +1,5 @@
+import 'dart:async' show StreamSubscription;
+import 'dart:math' as math;
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:material_ui/material_ui.dart';
@@ -9,10 +11,11 @@ import 'panorama_view/no_fling_scroll_physics.dart';
 /// left and right to pan along it. It opens on the middle of the photo.
 ///
 /// A mouse drags it as a finger does, and a trackpad or a sideways scroll
-/// pans it too. A fling keeps it sliding, except under reduced motion, from
-/// `reduceMotionOf` (Android's "Remove animations", the browser's
-/// `prefers-reduced-motion`, or iOS Reduce Motion), where it stops where the
-/// drag ends.
+/// pans it too. An optional [lookDeltas] stream lets a device's gyroscope pan
+/// horizontally as the phone turns, adding seamlessly with touch drags. A
+/// fling keeps it sliding, except under reduced motion, from `reduceMotionOf`
+/// (Android's "Remove animations", the browser's `prefers-reduced-motion`, or
+/// iOS Reduce Motion), where it stops where the drag ends.
 ///
 /// The photo comes in as an [ImageProvider], so the caller chooses its
 /// resolution: a `ResizeImage` at the screen's height is all the detail a
@@ -25,10 +28,19 @@ import 'panorama_view/no_fling_scroll_physics.dart';
 /// ```
 class PanoramaView extends StatefulWidget {
   /// Creates the view of [image].
-  const PanoramaView({required this.image, this.semanticLabel, super.key});
+  const PanoramaView({
+    required this.image,
+    this.lookDeltas,
+    this.semanticLabel,
+    super.key,
+  });
 
   /// The panorama to show.
   final ImageProvider image;
+
+  /// Optional stream of incremental `(dYaw, dPitch)` look deltas in radians;
+  /// `dx` pans horizontally and `dy` is ignored. Null disables motion look.
+  final Stream<Offset>? lookDeltas;
 
   /// What a screen reader says the photo is; null leaves it unnamed.
   final String? semanticLabel;
@@ -39,7 +51,12 @@ class PanoramaView extends StatefulWidget {
 
 class _PanoramaViewState extends State<PanoramaView>
     with WidgetsBindingObserver {
+  /// Vertical field of view used to translate yaw radians to horizontal scroll
+  /// pixels at the same angular rate as `SphereView`.
+  static const double _verticalFieldOfView = 75 * math.pi / 180;
+
   final ScrollController _scroll = ScrollController();
+  StreamSubscription<Offset>? _lookSub;
 
   /// Whether the strip has been scrolled to its middle since its photo
   /// arrived; the extent is only known once the photo has decoded.
@@ -50,6 +67,7 @@ class _PanoramaViewState extends State<PanoramaView>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _subscribeLookDeltas();
   }
 
   @override
@@ -66,13 +84,36 @@ class _PanoramaViewState extends State<PanoramaView>
   void didUpdateWidget(PanoramaView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.image != widget.image) _centered = false;
+    if (oldWidget.lookDeltas != widget.lookDeltas) _subscribeLookDeltas();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _lookSub?.cancel();
     _scroll.dispose();
     super.dispose();
+  }
+
+  void _subscribeLookDeltas() {
+    _lookSub?.cancel();
+    _lookSub = widget.lookDeltas?.listen(_onLookDelta);
+  }
+
+  void _onLookDelta(Offset delta) {
+    if (delta.dx == 0 || !_scroll.hasClients) return;
+    final height = context.size?.height ?? 0;
+    if (height <= 0) return;
+    final position = _scroll.position;
+    if (position.maxScrollExtent <= 0) return;
+    final target = (position.pixels + delta.dx * height / _verticalFieldOfView)
+        .clamp(position.minScrollExtent, position.maxScrollExtent);
+    if (target == position.pixels) return;
+    if (position.isScrollingNotifier.value) {
+      position.setPixels(target);
+    } else {
+      _scroll.jumpTo(target);
+    }
   }
 
   bool _onMetrics(ScrollMetricsNotification notification) {
