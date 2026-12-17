@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:quark/services/local_media_proxy.dart';
 import 'package:quark/services/music_engine.dart';
+import 'package:quark/utils/equalizer_audio.dart';
+import 'package:quark_widgets/quark_widgets.dart' show EqualizerSettings;
 
 /// The [MusicEngine] of native builds (#4766): one libmpv player through
 /// `media_kit`, which every track is loaded into. `media_kit_libs_audio`
@@ -26,29 +28,63 @@ import 'package:quark/services/music_engine.dart';
 /// delay and padding the file declares, such as an MP3's LAME header or an
 /// Opus file's pre-skip. The playlist grows by one entry per track played
 /// this way, until the next load starts it over.
+///
+/// The equalizer (#4766) is libmpv's `af` property, one FFmpeg `equalizer`
+/// filter per band ([EqualizerAudio.mpvAudioFilter]), and its preamp is
+/// folded into libmpv's volume. The audio-only libmpv builds have no
+/// limiter, compressor or shelf filter, so nothing catches a peak the
+/// filters push past full scale; the preamp keeps the overall gain at or
+/// below 0 dB instead.
 class MediaKitMusicEngine extends ValueNotifier<MusicEngineState>
     implements MusicEngine {
   /// An engine with nothing loaded. [player] makes the libmpv player the
-  /// first time a track loads; a test passes its own.
-  MediaKitMusicEngine({Player Function()? player})
-    : _newPlayer = player ?? _defaultPlayer,
-      super(const MusicEngineState());
+  /// first time a track loads, and [setProperty] sets one of libmpv's
+  /// properties on it; a test passes its own of each.
+  MediaKitMusicEngine({
+    Player Function()? player,
+    Future<void> Function(Player player, String name, String value)?
+    setProperty,
+  }) : _newPlayer = player ?? _defaultPlayer,
+       _setProperty = setProperty ?? _nativeProperty,
+       super(const MusicEngineState());
 
   static Player _defaultPlayer() {
     MediaKit.ensureInitialized();
     return Player(configuration: const PlayerConfiguration(title: 'Quark'));
   }
 
+  static Future<void> _nativeProperty(
+    Player player,
+    String name,
+    String value,
+  ) async {
+    if (player.platform case final NativePlayer native) {
+      await native.setProperty(name, value);
+    }
+  }
+
+  /// libmpv's volume before anything sets it.
+  static const _mpvDefaultVolume = 100.0;
+
   /// How long a track may take to start loading before it counts as one
   /// that cannot play. libmpv says nothing at all about some failures.
   static const loadTimeout = Duration(seconds: 20);
 
   final Player Function() _newPlayer;
+  final Future<void> Function(Player, String, String) _setProperty;
   Player? _player;
   LocalMediaProxy? _proxy;
   final _streams = <StreamSubscription<Object?>>[];
   final _advanced = StreamController<void>.broadcast(sync: true);
-  double? _volume;
+
+  /// The loudness [setVolume] asked for, from 0 to 1.
+  double _volume = 1;
+
+  /// The equalizer [setEqualizer] asked for.
+  EqualizerSettings _equalizer = EqualizerSettings.off;
+
+  /// The volume libmpv was last given, so an unchanged one is not sent.
+  double _mpvVolume = _mpvDefaultVolume;
 
   /// Counts loads, so one overtaken by a later one gives up.
   int _loads = 0;
@@ -79,12 +115,14 @@ class MediaKitMusicEngine extends ValueNotifier<MusicEngineState>
     final existing = _player;
     if (existing != null) return existing;
     final player = _player = _newPlayer();
-    if (player.platform case final NativePlayer native) {
-      // weak is libmpv's default; it is set here because gapless playback
-      // rests on it: the output only reopens when the format changes.
-      unawaited(native.setProperty('gapless-audio', 'weak'));
-      unawaited(native.setProperty('prefetch-playlist', 'yes'));
-    }
+    // weak is libmpv's default; it is set here because gapless playback
+    // rests on it: the output only reopens when the format changes.
+    unawaited(_property(player, 'gapless-audio', 'weak'));
+    unawaited(_property(player, 'prefetch-playlist', 'yes'));
+    final filter = EqualizerAudio.mpvAudioFilter(_equalizer);
+    if (filter.isNotEmpty) unawaited(_property(player, 'af', filter));
+    _mpvVolume = _mpvDefaultVolume;
+    unawaited(_applyVolume(player));
     final stream = player.stream;
     _streams.addAll([
       stream.position.listen(_onPosition),
@@ -304,14 +342,43 @@ class MediaKitMusicEngine extends ValueNotifier<MusicEngineState>
   @override
   Future<void> setSpeed(double speed) async => _player?.setRate(speed);
 
-  /// libmpv's volume runs from 0 to 100.
   @override
   Future<void> setVolume(double volume) async {
+    _volume = volume.clamp(0.0, 1.0).toDouble();
     final player = _player;
-    final clamped = volume.clamp(0.0, 1.0).toDouble();
-    if (player == null || _volume == clamped) return;
-    _volume = clamped;
-    await player.setVolume(clamped * 100);
+    if (player != null) await _applyVolume(player);
+  }
+
+  @override
+  Future<void> setEqualizer(EqualizerSettings settings) async {
+    final filter = EqualizerAudio.mpvAudioFilter(settings);
+    final changed = filter != EqualizerAudio.mpvAudioFilter(_equalizer);
+    _equalizer = settings;
+    final player = _player;
+    if (player == null) return;
+    if (changed) await _property(player, 'af', filter);
+    await _applyVolume(player);
+  }
+
+  /// Gives libmpv the loudness asked for with the equalizer's preamp on
+  /// top, on libmpv's cubic scale ([EqualizerAudio.mpvVolume]).
+  Future<void> _applyVolume(Player player) async {
+    final mpv = EqualizerAudio.mpvVolume(
+      _volume * EqualizerAudio.linear(_equalizer.appliedPreampDb),
+    );
+    if (mpv == _mpvVolume) return;
+    _mpvVolume = mpv;
+    await player.setVolume(mpv);
+  }
+
+  /// Sets one of libmpv's properties; one libmpv refuses, such as a filter
+  /// this build lacks, is logged and left.
+  Future<void> _property(Player player, String name, String value) async {
+    try {
+      await _setProperty(player, name, value);
+    } catch (e) {
+      debugPrint('[media_kit_music_engine.dart] $name=$value refused: $e');
+    }
   }
 
   @override

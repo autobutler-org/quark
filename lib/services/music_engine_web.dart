@@ -3,6 +3,8 @@ import 'dart:js_interop';
 
 import 'package:flutter/foundation.dart';
 import 'package:quark/services/music_engine.dart';
+import 'package:quark/utils/equalizer_audio.dart';
+import 'package:quark_widgets/quark_widgets.dart' show EqualizerSettings;
 import 'package:web/web.dart' as web;
 
 /// The web's [MusicEngine].
@@ -18,6 +20,16 @@ MusicEngine createMusicEngine() => WebMusicEngine();
 /// plays; when this one ends, that element starts at once and takes over.
 /// That saves loading the track after the end, but the `ended` event and
 /// the start still leave a gap, short and uneven, between tracks.
+///
+/// The equalizer (#4766) is a Web Audio graph: each element feeds a preamp,
+/// ten peaking filters and a limiter, in that order. An element's sound
+/// only goes into the graph once the equalizer is first in use, and then
+/// stays there, since an element can never be taken out again; while the
+/// equalizer is off the preamp goes straight to the speakers instead. A
+/// browser plays silence for a track from another origin that it routes
+/// through Web Audio without CORS, so only a track from the page's own
+/// origin, which is where a Quark serves its web app from, goes in; the
+/// equalizer does not apply to any other.
 class WebMusicEngine extends ValueNotifier<MusicEngineState>
     implements MusicEngine {
   /// An engine with nothing loaded.
@@ -42,6 +54,24 @@ class WebMusicEngine extends ValueNotifier<MusicEngineState>
 
   /// The load waiting on the element; settled early when overtaken.
   Completer<bool>? _pending;
+
+  /// The equalizer [setEqualizer] asked for.
+  EqualizerSettings _equalizer = EqualizerSettings.off;
+
+  /// The equalizer's graph, made the first time it is in use.
+  ({
+    web.AudioContext context,
+    web.GainNode preamp,
+    List<web.BiquadFilterNode> bands,
+    web.DynamicsCompressorNode limiter,
+  })?
+  _graph;
+
+  /// Whether the graph's preamp feeds its filters, not the speakers.
+  bool _filtering = false;
+
+  /// Marks an element whose sound goes through the graph.
+  static const _routedAttribute = 'data-quark-equalizer';
 
   @override
   Stream<void> get advanced => _advanced.stream;
@@ -80,6 +110,16 @@ class WebMusicEngine extends ValueNotifier<MusicEngineState>
     _dropNext();
     _loaded = false;
     value = const MusicEngineState();
+    if (_isRouted(_audio) && !_routable(source)) {
+      // Its sound cannot leave the graph, where this track plays silent.
+      final old = _audio;
+      _audio = _newElement()
+        ..volume = old.volume
+        ..muted = old.muted;
+      _attach(_audio);
+      _empty(old);
+    }
+    _route(_audio, source);
     final ready = _pending = Completer<bool>();
     final waits = [
       web.EventStreamProviders.loadedMetadataEvent
@@ -123,9 +163,116 @@ class WebMusicEngine extends ValueNotifier<MusicEngineState>
     _nextError = web.EventStreamProviders.errorEvent
         .forElement(next)
         .listen((_) => _nextFailed = true);
+    _route(next, source);
     next
       ..src = source.toString()
       ..load();
+  }
+
+  @override
+  Future<void> setEqualizer(EqualizerSettings settings) async {
+    _equalizer = settings;
+    if (_graph == null && !settings.isActive) return;
+    final graph = _ensureGraph();
+    graph.preamp.gain.value = EqualizerAudio.linear(settings.appliedPreampDb);
+    for (final (i, band) in graph.bands.indexed) {
+      band.gain.value = settings.gainsDb[i];
+    }
+    final filtering = settings.isActive;
+    if (filtering != _filtering) {
+      _filtering = filtering;
+      graph.preamp.disconnect();
+      graph.preamp.connect(
+        filtering ? graph.bands.first : graph.context.destination,
+      );
+    }
+    for (final audio in [_audio, ?_next]) {
+      final src = Uri.tryParse(audio.src);
+      if (src != null && audio.src.isNotEmpty) _route(audio, src);
+    }
+    await _resume();
+  }
+
+  /// The graph, made now if it was not: preamp, bands and limiter chained,
+  /// the preamp going straight to the speakers until [setEqualizer] says
+  /// the equalizer is in use.
+  ({
+    web.AudioContext context,
+    web.GainNode preamp,
+    List<web.BiquadFilterNode> bands,
+    web.DynamicsCompressorNode limiter,
+  })
+  _ensureGraph() {
+    final existing = _graph;
+    if (existing != null) return existing;
+    final context = web.AudioContext();
+    final preamp = context.createGain();
+    final bands = [
+      for (final hz in EqualizerSettings.bandHz)
+        context.createBiquadFilter()
+          ..type = 'peaking'
+          ..frequency.value = hz.toDouble()
+          ..Q.value = EqualizerAudio.octaveQ,
+    ];
+    // A soft limiter: anything a boost still pushes past -1 dBFS is pressed
+    // down hard, with a knee so it starts gently.
+    final limiter = context.createDynamicsCompressor()
+      ..threshold.value = -1
+      ..knee.value = 6
+      ..ratio.value = 20
+      ..attack.value = 0.003
+      ..release.value = 0.25;
+    for (var i = 0; i + 1 < bands.length; i++) {
+      bands[i].connect(bands[i + 1]);
+    }
+    bands.last.connect(limiter);
+    limiter.connect(context.destination);
+    preamp.connect(context.destination);
+    _filtering = false;
+    return _graph = (
+      context: context,
+      preamp: preamp,
+      bands: bands,
+      limiter: limiter,
+    );
+  }
+
+  /// Whether [audio]'s sound goes through the graph.
+  static bool _isRouted(web.HTMLAudioElement audio) =>
+      audio.hasAttribute(_routedAttribute);
+
+  /// Whether a track from [source] can go through the graph and still be
+  /// heard: one from the page's own origin.
+  static bool _routable(Uri source) {
+    final page = Uri.base;
+    final resolved = page.resolveUri(source);
+    return (resolved.scheme == 'http' || resolved.scheme == 'https') &&
+        resolved.scheme == page.scheme &&
+        resolved.host == page.host &&
+        resolved.port == page.port;
+  }
+
+  /// Sends [audio]'s sound through the graph while the equalizer is in use
+  /// and [source], which it plays, can be heard there.
+  void _route(web.HTMLAudioElement audio, Uri source) {
+    if (!_equalizer.isActive || _isRouted(audio) || !_routable(source)) {
+      return;
+    }
+    final graph = _ensureGraph();
+    graph.context.createMediaElementSource(audio).connect(graph.preamp);
+    audio.setAttribute(_routedAttribute, '');
+  }
+
+  /// Wakes the graph: a browser starts it suspended until the page has
+  /// been interacted with.
+  Future<void> _resume() async {
+    final context = _graph?.context;
+    if (context == null || context.state != 'suspended') return;
+    try {
+      await context.resume().toDart;
+    } catch (e) {
+      debugPrint('[music_engine_web.dart] resume refused: $e');
+    }
   }
 
   /// Lets go of the element buffering the queued track.
@@ -210,7 +357,10 @@ class WebMusicEngine extends ValueNotifier<MusicEngineState>
       : Duration.zero;
 
   @override
-  Future<void> play() async => _audio.play().toDart;
+  Future<void> play() async {
+    await _resume();
+    await _audio.play().toDart;
+  }
 
   @override
   Future<void> pause() async => _audio.pause();
@@ -232,6 +382,7 @@ class WebMusicEngine extends ValueNotifier<MusicEngineState>
   @override
   void dispose() {
     unawaited(unload());
+    unawaited(_graph?.context.close().toDart);
     for (final event in _events) {
       unawaited(event.cancel());
     }

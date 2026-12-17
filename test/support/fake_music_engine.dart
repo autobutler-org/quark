@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:quark/services/music_engine.dart';
+import 'package:quark_widgets/quark_widgets.dart' show EqualizerSettings;
 
 /// A [MusicEngine] that loads every track at once and records what it was
 /// told. [failLoad] fails each load, as an engine does for a format it
@@ -138,6 +139,13 @@ class FakeMusicEngine extends ValueNotifier<MusicEngineState>
 
   @override
   Future<void> setVolume(double volume) async => volumes.add(volume);
+
+  /// Every equalizer [setEqualizer] was given, in order.
+  final equalizers = <EqualizerSettings>[];
+
+  @override
+  Future<void> setEqualizer(EqualizerSettings settings) async =>
+      equalizers.add(settings);
 
   @override
   void dispose() {

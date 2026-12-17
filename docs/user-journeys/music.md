@@ -1,6 +1,6 @@
 # Music Journeys
 
-<!-- cspell:ignore MPRIS iTunSMPB -->
+<!-- cspell:ignore MPRIS iTunSMPB alimiter -->
 
 Covers the Music page (`/music/<tab>`): the songs, albums, artists and genres the Quark found in the audio files
 the user can read, search over their tags, and the album and artist pages (#3283). The library is built by a scan
@@ -475,3 +475,37 @@ tag, both of which FFmpeg's MP4 reader parses. Two songs with different sample r
 between them, which can leave a short gap. A browser's audio element cannot start a file on a given sample or trim
 encoder padding, so the web only buffers the next song in a second element and starts it when the one before ends.
 **End of chapter** on the sleep timer queues nothing, so playback stops there.
+
+---
+
+### JN-MU-020: Shape the sound with the equalizer
+
+**Preconditions:** JN-MU-010's first step passes. Signed in.
+
+**Steps:**
+
+1. In **Settings**, on **General**, under **Equalizer**, turn on **Use the equalizer**.
+2. Play a song and pick **More bass**, then drag the 31 and 62 sliders up and down while it plays.
+3. Drag **Overall level** up.
+4. Tap **Reset to normal**, then turn the equalizer off.
+5. Sign in as another account on the same device and open the same section.
+6. Do the same in the browser.
+
+**Expected result:**
+
+- Every change applies to the song playing at once, without restarting it, and to every song after it.
+- While a band is turned up, the section says the music plays that many dB quieter so boosted sounds have room.
+  Dragging **Overall level** above 0 dB never makes the music louder than it was made.
+- **Reset to normal** puts every slider back to the middle; off, the music plays as it was made.
+- The other account starts with the equalizer off: each account's equalizer is its own, on this device only.
+- On Android, iOS and Linux the help text says the device has no limiter yet. In the browser it says a limiter
+  softens any peak that is still too loud.
+
+**Notes:** #4766. Ten bands an octave apart, 31 Hz to 16 kHz, each a peaking filter up to 12 dB either way, with
+presets **Normal**, **More bass**, **Less bass**, **More treble**, **Clearer voices** and **Small speakers**. The
+settings sit in the account's slot in this device's app storage and are never sent to the Quark. Native builds chain
+one FFmpeg `equalizer` filter per band through libmpv's `af` property and fold the preamp into libmpv's volume; the
+audio-only libmpv builds have no `alimiter`, so there is no limiter there yet. The browser runs the song through a
+Web Audio graph (preamp, ten filters, a compressor set as a limiter), which it can only do for a song served from the
+page's own origin, as a Quark serves its web app. Keys: `settings_music_eq`, `settings_music_eq_preset_<name>`,
+`settings_music_eq_band_<0-9>`, `settings_music_eq_preamp`, `settings_music_eq_reset`.

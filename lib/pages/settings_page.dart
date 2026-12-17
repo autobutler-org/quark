@@ -216,6 +216,7 @@ class _SettingsPageState extends State<SettingsPage> {
     AppSettings.instance.themeMode,
     AppSettings.instance.leftHanded,
     AppSettings.instance.replayGainMode,
+    AppSettings.instance.musicEqualizer,
     AppSettings.instance.defaultCalendarView,
     AppSettings.instance.refreshInterval,
     AppSettings.instance.photoDownloadFormat,
@@ -406,6 +407,15 @@ class _SettingsPageState extends State<SettingsPage> {
                 mode: settings.replayGainMode.value,
                 onChanged: settings.setReplayGainMode,
               ),
+              // The equalizer belongs to the account on this device (#4766).
+              // The web's engine has a limiter; native libmpv has none yet.
+              musicEqualizer: hasHost && settings.sessionToken != null
+                  ? MusicEqualizerSetting(
+                      settings: settings.musicEqualizer.value,
+                      hasLimiter: kIsWeb,
+                      onChanged: settings.setMusicEqualizer,
+                    )
+                  : null,
               // Photo folders belong to the account (#4172).
               photoFolders: hasHost && settings.sessionToken != null
                   ? const PhotoFoldersSetting()
