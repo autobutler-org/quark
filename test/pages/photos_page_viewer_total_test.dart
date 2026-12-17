@@ -86,7 +86,6 @@ void main() {
         scheme: DemoPhotosService.assetScheme,
         path: '${DemoPhotosService.assetDir}/aurora.jpg',
       ),
-      searchFiles: null,
     );
 
     await tester.runAsync(() async {

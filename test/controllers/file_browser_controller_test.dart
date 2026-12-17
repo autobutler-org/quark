@@ -63,8 +63,7 @@ void main() {
   group('failureMessage', () {
     const controller = FileBrowserController();
 
-    // A refused move used to roll back with no message at all (#2178).
-    test("a refused move says the Quark's reason", () {
+    test("a refused move says the Quark's reason (#2178)", () {
       expect(
         controller.failureMessage(
           FileMenuAction.moveRename,

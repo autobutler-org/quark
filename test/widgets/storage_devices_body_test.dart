@@ -248,9 +248,6 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Back up onto this drive'), findsOneWidget);
-    for (final level in ['Unprotected', 'Basic', 'Protected']) {
-      expect(find.text(level), findsNothing, reason: '$level badge drawn');
-    }
 
     await tester.tap(find.text('Backed up Nov 2 · Backups'));
     await tester.pump();

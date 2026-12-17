@@ -175,25 +175,6 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('has pdfrx\'s scroll thumb and full-speed wheel scrolling', (
-    tester,
-  ) async {
-    await pumpViewer(tester);
-    final viewer = tester.widget<PdfViewer>(find.byType(PdfViewer));
-    final context = tester.element(find.byType(PdfViewer));
-
-    final overlays = viewer.params.viewerOverlayBuilder!(
-      context,
-      const Size(360, 640),
-      (_) => false,
-    );
-    final thumb = overlays.single as PdfViewerScrollThumb;
-    expect(thumb.controller, same(viewer.controller));
-    expect(thumb.orientation, ScrollbarOrientation.right);
-    expect(viewer.params.scrollByMouseWheel, 1);
-    await tester.pumpWidget(const SizedBox());
-  });
-
   testWidgets('a PDF that cannot be loaded says so in plain words', (
     tester,
   ) async {

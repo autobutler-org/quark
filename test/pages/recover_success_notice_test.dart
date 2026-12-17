@@ -1,8 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:quark/pages/login_page.dart';
-import 'package:quark/router.dart';
+import 'package:quark/router.dart' as app;
 import 'package:quark/services/app_settings.dart';
 
 import '../support/tap_target_guidelines.dart' show setViewport;
@@ -33,24 +32,10 @@ void main() {
   Future<void> pumpLoginAt(WidgetTester tester, String location) async {
     setViewport(tester, const Size(600, 1400));
 
-    final router = GoRouter(
-      initialLocation: location,
-      routes: [
-        GoRoute(
-          path: AppRoutes.login,
-          builder: (context, state) {
-            final params = state.uri.queryParameters;
-            return LoginPage(
-              onLoginSuccess: () {},
-              initialUsername: params['username'],
-              notice: params['reset'] == '1'
-                  ? 'Password updated. Sign in with your new password.'
-                  : null,
-            );
-          },
-        ),
-      ],
-    );
+    final loginRoute = app.router.configuration.routes
+        .whereType<GoRoute>()
+        .firstWhere((route) => route.path == app.AppRoutes.login);
+    final router = GoRouter(initialLocation: location, routes: [loginRoute]);
     addTearDown(router.dispose);
 
     await tester.pumpWidget(MaterialApp.router(routerConfig: router));
@@ -58,7 +43,7 @@ void main() {
   }
 
   testWidgets('a reset says so on the sign-in form', (tester) async {
-    await pumpLoginAt(tester, '${AppRoutes.login}?reset=1&username=ada');
+    await pumpLoginAt(tester, '${app.AppRoutes.login}?reset=1&username=ada');
 
     expect(find.byKey(const ValueKey('notice_banner')), findsOneWidget);
     expect(find.textContaining('Password updated'), findsOneWidget);
@@ -67,13 +52,13 @@ void main() {
   testWidgets('the username comes along so it is not typed again', (
     tester,
   ) async {
-    await pumpLoginAt(tester, '${AppRoutes.login}?reset=1&username=ada');
+    await pumpLoginAt(tester, '${app.AppRoutes.login}?reset=1&username=ada');
 
     expect(find.widgetWithText(TextFormField, 'ada'), findsOneWidget);
   });
 
   testWidgets('an ordinary visit says nothing', (tester) async {
-    await pumpLoginAt(tester, AppRoutes.login);
+    await pumpLoginAt(tester, app.AppRoutes.login);
 
     expect(find.byKey(const ValueKey('notice_banner')), findsNothing);
   });

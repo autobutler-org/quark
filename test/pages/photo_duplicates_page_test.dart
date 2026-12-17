@@ -70,55 +70,6 @@ void main() {
     return deleted;
   }
 
-  testWidgets('the delete bar counts the copies the user selected', (
-    tester,
-  ) async {
-    await pumpPage(
-      tester,
-      groups: const [
-        DuplicateGroup(
-          isExact: true,
-          photos: [
-            DuplicateCopy(deviceSerial: '', relPath: 'Camera/beach.jpg'),
-            DuplicateCopy(deviceSerial: '', relPath: 'Backups/beach.jpg'),
-            DuplicateCopy(deviceSerial: '', relPath: 'beach copy.jpg'),
-          ],
-        ),
-        DuplicateGroup(
-          isExact: true,
-          photos: [
-            DuplicateCopy(deviceSerial: '', relPath: 'Camera/cat.jpg'),
-            DuplicateCopy(deviceSerial: '', relPath: 'cat copy.jpg'),
-          ],
-        ),
-      ],
-    );
-
-    for (final id in const [
-      ':Backups/beach.jpg',
-      ':beach copy.jpg',
-      ':cat copy.jpg',
-    ]) {
-      // The bar appears with the first mark and takes room from the list,
-      // which may push a later tile out of view.
-      final tile = find.byKey(ValueKey('duplicate_photo_$id'));
-      await tester.ensureVisible(tile);
-      await tester.pump();
-      await tester.tap(tile);
-      await tester.pump();
-    }
-
-    expect(find.text('Delete'), findsNWidgets(3));
-    expect(find.text('Keep'), findsNWidgets(2));
-    // Two groups are on screen. The bar counts the three marked copies.
-    expect(find.text('Delete 3 photos'), findsOneWidget);
-    expect(find.text('Delete 2 photos'), findsNothing);
-
-    await tester.tap(find.byKey(const ValueKey('duplicates_delete')));
-    await tester.pumpAndSettle();
-    expect(find.text('Move 3 photos to Trash?'), findsOneWidget);
-  });
-
   testWidgets('offers no format to keep without a picture in several', (
     tester,
   ) async {

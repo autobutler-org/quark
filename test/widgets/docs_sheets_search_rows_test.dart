@@ -34,16 +34,17 @@ void main() {
     await tester.pump();
   }
 
-  Widget docsBody({
+  Widget bodyFor(
+    DocSheetKind kind, {
     List<FileNode> files = const [],
-    List<FileNode> sheetFiles = const [],
+    List<FileNode> otherFiles = const [],
     List<ContentSearchResult> results = const [],
   }) => DocSheetBody(
-    kind: DocSheetKind.docs,
+    kind: kind,
     loading: false,
     error: null,
     files: files,
-    otherFiles: sheetFiles,
+    otherFiles: otherFiles,
     contentResults: results,
     contentSearching: false,
     searchQuery: 'budget',
@@ -51,25 +52,6 @@ void main() {
     onCreateNew: () {},
     onOpenDoc: (_) {},
     onOpenSheet: (_) {},
-  );
-
-  Widget sheetsBody({
-    List<FileNode> files = const [],
-    List<FileNode> docFiles = const [],
-    List<ContentSearchResult> results = const [],
-  }) => DocSheetBody(
-    kind: DocSheetKind.sheets,
-    loading: false,
-    error: null,
-    files: files,
-    otherFiles: docFiles,
-    contentResults: results,
-    contentSearching: false,
-    searchQuery: 'budget',
-    onRetry: () {},
-    onCreateNew: () {},
-    onOpenSheet: (_) {},
-    onOpenDoc: (_) {},
   );
 
   /// The decoration of the box behind every row's [icon].
@@ -91,103 +73,82 @@ void main() {
   ];
 
   group('a content match looks like a filename match', () {
-    testWidgets('for the page own type and the other type, on Docs', (
-      tester,
-    ) async {
-      await pump(
+    for (final kind in DocSheetKind.values) {
+      testWidgets('for the page own type and the other type, on ${kind.name}', (
         tester,
-        docsBody(
-          files: [node('work/plan budget.qdoc')],
-          sheetFiles: [node('money/budget 2026.qsheet')],
-          results: [hit('notes/meeting.qdoc'), hit('money/q1.qsheet')],
-        ),
-      );
+      ) async {
+        final isDocs = kind == DocSheetKind.docs;
+        await pump(
+          tester,
+          bodyFor(
+            kind,
+            files: [
+              node(
+                isDocs ? 'work/plan budget.qdoc' : 'money/budget 2026.qsheet',
+              ),
+            ],
+            otherFiles: [
+              node(
+                isDocs ? 'money/budget 2026.qsheet' : 'work/plan budget.qdoc',
+              ),
+            ],
+            results: [hit('notes/meeting.qdoc'), hit('money/q1.qsheet')],
+          ),
+        );
 
-      // Titles drop the extension either way.
-      expect(find.text('plan budget'), findsOneWidget);
-      expect(find.text('meeting'), findsOneWidget);
-      expect(find.text('budget 2026'), findsOneWidget);
-      expect(find.text('q1'), findsOneWidget);
-      expect(find.text('meeting.qdoc'), findsNothing);
-      expect(find.text('q1.qsheet'), findsNothing);
+        // Titles drop the extension either way.
+        expect(find.text('plan budget'), findsOneWidget);
+        expect(find.text('meeting'), findsOneWidget);
+        expect(find.text('budget 2026'), findsOneWidget);
+        expect(find.text('q1'), findsOneWidget);
+        expect(find.text('meeting.qdoc'), findsNothing);
+        expect(find.text('q1.qsheet'), findsNothing);
 
-      // The location stays, and the snippet is extra.
-      expect(find.text('notes'), findsOneWidget);
-      expect(find.text('the budget of notes/meeting.qdoc'), findsOneWidget);
+        // The location stays, and the snippet is extra.
+        expect(find.text('notes'), findsOneWidget);
+        expect(find.text('the budget of notes/meeting.qdoc'), findsOneWidget);
 
-      final docBoxes = iconBoxes(tester, QuarkIcons.description_outlined);
-      expect(docBoxes, hasLength(2));
-      expect(docBoxes.first, docBoxes.last);
-      final sheetBoxes = iconBoxes(tester, QuarkIcons.table_chart_outlined);
-      expect(sheetBoxes, hasLength(2));
-      expect(sheetBoxes.first, sheetBoxes.last);
-    });
-
-    testWidgets('for the page own type and the other type, on Sheets', (
-      tester,
-    ) async {
-      await pump(
-        tester,
-        sheetsBody(
-          files: [node('money/budget 2026.qsheet')],
-          docFiles: [node('work/plan budget.qdoc')],
-          results: [hit('money/q1.qsheet'), hit('notes/meeting.qdoc')],
-        ),
-      );
-
-      expect(find.text('q1'), findsOneWidget);
-      expect(find.text('meeting'), findsOneWidget);
-      expect(find.text('money'), findsNWidgets(2));
-
-      final sheetBoxes = iconBoxes(tester, QuarkIcons.table_chart_outlined);
-      expect(sheetBoxes, hasLength(2));
-      expect(sheetBoxes.first, sheetBoxes.last);
-      final docBoxes = iconBoxes(tester, QuarkIcons.description_outlined);
-      expect(docBoxes, hasLength(2));
-      expect(docBoxes.first, docBoxes.last);
-    });
+        final docBoxes = iconBoxes(tester, QuarkIcons.description_outlined);
+        expect(docBoxes, hasLength(2));
+        expect(docBoxes.first, docBoxes.last);
+        final sheetBoxes = iconBoxes(tester, QuarkIcons.table_chart_outlined);
+        expect(sheetBoxes, hasLength(2));
+        expect(sheetBoxes.first, sheetBoxes.last);
+      });
+    }
   });
 
   group('a file matching by name and content is listed once', () {
-    testWidgets('on Docs, for docs and for sheets', (tester) async {
-      await pump(
-        tester,
-        docsBody(
-          files: [node('work/budget.qdoc')],
-          sheetFiles: [node('money/budget.qsheet')],
-          results: [hit('work/budget.qdoc'), hit('money/budget.qsheet')],
-        ),
-      );
+    for (final kind in DocSheetKind.values) {
+      testWidgets('on ${kind.name}, for both types', (tester) async {
+        final isDocs = kind == DocSheetKind.docs;
+        await pump(
+          tester,
+          bodyFor(
+            kind,
+            files: [node(isDocs ? 'work/budget.qdoc' : 'money/budget.qsheet')],
+            otherFiles: [
+              node(isDocs ? 'money/budget.qsheet' : 'work/budget.qdoc'),
+            ],
+            results: [hit('work/budget.qdoc'), hit('money/budget.qsheet')],
+          ),
+        );
 
-      expect(find.text('budget'), findsNWidgets(2));
-      expect(find.text('Content matches'), findsNothing);
-      // The filename row carries the content hit's snippet.
-      expect(find.text('the budget of work/budget.qdoc'), findsOneWidget);
-      expect(find.text('the budget of money/budget.qsheet'), findsOneWidget);
-    });
-
-    testWidgets('on Sheets, for sheets and for docs', (tester) async {
-      await pump(
-        tester,
-        sheetsBody(
-          files: [node('money/budget.qsheet')],
-          docFiles: [node('work/budget.qdoc')],
-          results: [hit('money/budget.qsheet'), hit('work/budget.qdoc')],
-        ),
-      );
-
-      expect(find.text('budget'), findsNWidgets(2));
-      expect(find.text('Content matches'), findsNothing);
-      expect(find.text('the budget of work/budget.qdoc'), findsOneWidget);
-      expect(find.text('the budget of money/budget.qsheet'), findsOneWidget);
-    });
+        expect(find.text('budget'), findsNWidgets(2));
+        expect(find.text('Content matches'), findsNothing);
+        // The filename row carries the content hit's snippet.
+        expect(find.text('the budget of work/budget.qdoc'), findsOneWidget);
+        expect(find.text('the budget of money/budget.qsheet'), findsOneWidget);
+      });
+    }
 
     testWidgets('the same path on another device is a different file', (
       tester,
     ) async {
       await pump(
         tester,
-        docsBody(
+        bodyFor(
+          DocSheetKind.docs,
           files: [node('work/budget.qdoc')],
           results: [hit('work/budget.qdoc', serial: 'usb1')],
         ),
@@ -202,9 +163,10 @@ void main() {
     testWidgets('is left out when every row is on one device', (tester) async {
       await pump(
         tester,
-        docsBody(
+        bodyFor(
+          DocSheetKind.docs,
           files: [node('work/plan budget.qdoc')],
-          sheetFiles: [node('money/budget.qsheet')],
+          otherFiles: [node('money/budget.qsheet')],
           results: [hit('notes/meeting.qdoc')],
         ),
       );
@@ -213,9 +175,10 @@ void main() {
 
       await pump(
         tester,
-        sheetsBody(
+        bodyFor(
+          DocSheetKind.sheets,
           files: [node('money/budget.qsheet')],
-          docFiles: [node('work/plan budget.qdoc')],
+          otherFiles: [node('work/plan budget.qdoc')],
         ),
       );
       expect(find.textContaining('Data'), findsNothing);
@@ -226,7 +189,8 @@ void main() {
     ) async {
       await pump(
         tester,
-        docsBody(
+        bodyFor(
+          DocSheetKind.docs,
           files: [
             node('work/budget.qdoc'),
             node('work/budget.qdoc', serial: 'usb1', device: 'USB'),
@@ -238,9 +202,10 @@ void main() {
 
       await pump(
         tester,
-        sheetsBody(
+        bodyFor(
+          DocSheetKind.sheets,
           files: [node('money/budget.qsheet')],
-          docFiles: [node('work/plan.qdoc', serial: 'usb1', device: 'USB')],
+          otherFiles: [node('work/plan.qdoc', serial: 'usb1', device: 'USB')],
         ),
       );
       expect(find.text('Data · money'), findsOneWidget);

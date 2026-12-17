@@ -102,10 +102,30 @@ void main() {
     }
   }
 
+  const tabMarkers = {
+    SettingsTab.general: 'Backend hosts',
+    SettingsTab.account: 'Sign out',
+    SettingsTab.about: 'Software Bill of Materials',
+  };
+
   for (final tab in SettingsTab.values) {
     testLargeText('the ${tab.slug} tab lays out', (tester, _) async {
       await pumpPage(tester, SettingsPage(tab: tab, onTabSelected: (_) {}));
       await expectWholePageAccessible(tester);
+      await tester.scrollUntilVisible(
+        find.text(tabMarkers[tab]!),
+        -200,
+        scrollable: find
+            .descendant(
+              of: find.byType(ListView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      expect(find.text(tabMarkers[tab]!), findsOneWidget);
+      for (final other in SettingsTab.values.where((t) => t != tab)) {
+        expect(find.text(tabMarkers[other]!), findsNothing);
+      }
     });
   }
 

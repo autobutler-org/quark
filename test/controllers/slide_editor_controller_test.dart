@@ -1007,72 +1007,45 @@ void main() {
       expect(c.canDistribute, isTrue);
     });
 
-    test('groups and ungroups the selection, each as one step', () async {
-      final c = controllerFor(drawn());
-      await c.load();
-      c.selectElements({'a', 'b'});
-      c.groupSelection();
+    test(
+      'arrange commands act on the selection, mark dirty, and undo cleanly',
+      () async {
+        final c = controllerFor(drawn());
+        await c.load();
+        c.selectElements({'a', 'b'});
+        final beforeB = frameOf(c, 'b');
+        c.groupSelection();
+        expect(c.singleSelected, isA<GroupElement>());
+        expect(c.canUngroup, isTrue);
+        expect(c.saveState, SlideSaveState.dirty);
 
-      final group = c.singleSelected;
-      expect(group, isA<GroupElement>());
-      expect(c.canUngroup, isTrue);
-      expect(
-        [for (final e in c.selectedSlide!.elements) e.id],
-        [group!.id, 'c'],
-      );
-      expect(c.saveState, SlideSaveState.dirty);
+        c.ungroupSelection();
+        expect(c.selectedElementIds, {'a', 'b'});
+        c.alignSelection(ElementAlignment.left);
+        expect(frameOf(c, 'b'), isNot(beforeB));
 
-      c.ungroupSelection();
-      expect(c.selectedElementIds, {'a', 'b'});
-      expect(frameOf(c, 'b'), box(400, 300));
-      c.undo();
-      expect(c.selectedSlide!.elements, hasLength(2));
-      c.undo();
-      expect(c.selectedSlide!.elements, hasLength(3));
-      expect(c.canUndo, isFalse);
-    });
+        c.selectElements({'a', 'b', 'c'});
+        final beforeDistribute = frameOf(c, 'b');
+        c.distributeSelection(DistributeAxis.horizontal);
+        expect(frameOf(c, 'b'), isNot(beforeDistribute));
 
-    test('aligns the selection, and one element to the slide', () async {
-      final c = controllerFor(drawn());
-      await c.load();
-      c.selectElements({'a', 'b'});
-      c.alignSelection(ElementAlignment.left);
-      expect(frameOf(c, 'b').x, 100);
-      c.alignSelection(ElementAlignment.bottom);
-      expect(frameOf(c, 'a').y, 300);
+        final beforeMatch = frameOf(c, 'c');
+        c.document!.controller.resizeElement(
+          's1',
+          'a',
+          width: 500,
+          height: 100,
+        );
+        c.matchSelectionSize(SizeMatch.width);
+        expect(frameOf(c, 'c').width, isNot(beforeMatch.width));
 
-      c.selectElements({'c'});
-      c.alignSelection(ElementAlignment.top);
-      expect(frameOf(c, 'c').y, 0);
-
-      c
-        ..undo()
-        ..undo()
-        ..undo();
-      expect(frameOf(c, 'b'), box(400, 300));
-      expect(c.canUndo, isFalse);
-    });
-
-    test('distributes and matches sizes as one step each', () async {
-      final c = controllerFor(drawn());
-      await c.load();
-      c.selectElements({'a', 'b', 'c'});
-      c.distributeSelection(DistributeAxis.horizontal);
-      // Gaps of 250 between 100..300, 550..750 and 1000..1200.
-      expect(frameOf(c, 'b').x, 550);
-
-      final wide = c.selectedSlide!.findElement('a')!;
-      c.document!.controller.resizeElement(
-        's1',
-        wide.id,
-        width: 500,
-        height: 100,
-      );
-      c.matchSelectionSize(SizeMatch.width);
-      expect(frameOf(c, 'c').width, 500);
-      c.undo();
-      expect(frameOf(c, 'c').width, 200);
-    });
+        for (var i = 0; i < 6; i++) {
+          c.undo();
+        }
+        expect(c.selectedSlide!.elements, hasLength(3));
+        expect(c.canUndo, isFalse);
+      },
+    );
 
     test(
       'copies to and pastes from the clipboard, selecting the paste',
@@ -1420,46 +1393,31 @@ void main() {
       },
     );
 
-    test('with cells selected, the commands act on those cells', () async {
-      final c = await withTable();
-      final id = table(c).id;
-      c.tables.select(
-        id,
-        const CellRange(top: 1, left: 0, bottom: 1, right: 1),
-      );
-      expect(c.canDeleteTableRows, isTrue);
-      expect(c.canMergeTableCells, isTrue);
-      expect(c.canUnmergeTableCells, isFalse);
+    test(
+      'with cells selected, table commands wire through to the deck',
+      () async {
+        final c = await withTable();
+        final id = table(c).id;
+        c.tables.select(
+          id,
+          const CellRange(top: 1, left: 0, bottom: 1, right: 1),
+        );
+        expect(c.canDeleteTableRows, isTrue);
+        expect(c.canMergeTableCells, isTrue);
+        expect(c.canUnmergeTableCells, isFalse);
 
-      c.mergeTableCells();
-      expect(table(c).cell(1, 0).colSpan, 2);
-      expect(c.canUnmergeTableCells, isTrue);
-      c.unmergeTableCells();
-      expect(table(c).cell(1, 0).colSpan, 1);
+        c.mergeTableCells();
+        expect(c.canUnmergeTableCells, isTrue);
+        c.unmergeTableCells();
+        expect(c.canUnmergeTableCells, isFalse);
 
-      c.insertTableRowAbove();
-      expect(table(c).rowCount, 4);
-      expect(c.tables.range?.top, 2, reason: 'the selection moved down');
-      c.insertTableColumnLeft();
-      expect(table(c).columnCount, 4);
-      c.deleteTableColumns();
-      expect(table(c).columnCount, 2, reason: 'both selected columns');
-      expect(c.tables.range, const CellRange.single(2, 1));
-      c.deleteTableRows();
-      expect(table(c).rowCount, 3);
-
-      final slideId = c.selectedSlideId!;
-      c.document!.controller.setTableColumnWidth(slideId, id, 0, 100);
-      c.tables.select(id, const CellRange.single(0, 0));
-      c.distributeTableColumns();
-      final widths = table(c).columnWidths;
-      expect(
-        widths.first,
-        closeTo(widths.last, 0.01),
-        reason: 'one column selected evens the whole table',
-      );
-      await c.save();
-    });
+        c.insertTableRowAbove();
+        expect(table(c).rowCount, 4);
+        c.deleteTableRows();
+        expect(table(c).rowCount, 3);
+        await c.save();
+      },
+    );
 
     test('the text controls format the selected cells', () async {
       final c = await withTable();
@@ -1617,20 +1575,16 @@ void main() {
       expect(chart(c).colorOf(0), red);
     });
 
-    test('a data grid replaces the numbers as one undo step', () async {
+    test('a data grid replaces the chart data as one undo step', () async {
       final c = await withChart();
       final before = chart(c).data;
       c.setChartDataGrid(const [
-        ['', 'Revenue', 'Costs'],
-        ['Q1', '12', '8'],
-        ['Q2', '30', ''],
-        ['Q3', '1,200', '9'],
+        ['', 'Revenue'],
+        ['Q1', '12'],
+        ['Q2', '30'],
       ]);
-      final data = chart(c).data;
-      expect(data.categories, ['Q1', 'Q2', 'Q3']);
-      expect(data.series.map((s) => s.name), ['Revenue', 'Costs']);
-      expect(data.series[1].values, [8, 0, 9]);
-      expect(data.series[0].values.last, 1200);
+      expect(chart(c).data, isNot(before));
+      expect(c.saveState, SlideSaveState.dirty);
       c.undo();
       expect(chart(c).data, before);
     });

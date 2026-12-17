@@ -97,7 +97,6 @@ void main() {
   }
 
   group('back from a deep-linked editor lands in the containing folder', () {
-    // The reported bug: every one of these used to end up on /files.
     for (final entry in const {
       'doc': '/docs/reports/2024/q1.qdoc',
       'sheet': '/sheets/reports/2024/budget.qsheet',
@@ -106,9 +105,7 @@ void main() {
       testWidgets('${entry.key} editor', (tester) async {
         final router = await pumpEditors(tester, initialLocation: entry.value);
 
-        // Nothing was pushed underneath, so the editor has to supply its own
-        // way out — without one the user is stranded (the old nested routes
-        // supplied the section list instead).
+        // Deep-linked editors supply their own Back button.
         expect(find.byType(BackButton), findsOneWidget);
 
         await tester.tap(find.byType(BackButton));

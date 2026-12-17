@@ -184,8 +184,6 @@ void main() {
       expect(find.text('files'), findsNothing);
     });
 
-    // The reported failure. On main this landed on 'files': the terms page
-    // went there and the redirect's catch returned null.
     testWidgets('login, even when the status call fails at that moment', (
       tester,
     ) async {
@@ -239,9 +237,7 @@ void main() {
       expect(find.text('files'), findsNothing);
     });
 
-    // Settings is not the escape hatch any more: the login page owns host
-    // management, so a bad address is corrected there (#1639). Settings stays
-    // behind the auth gate like every other route.
+    // #1639: settings stays behind the auth gate like every other route.
     testWidgets('settings still redirects to login, not around the gate', (
       tester,
     ) async {
@@ -439,18 +435,6 @@ void main() {
       await settings.setSessionToken(null);
     });
 
-    testWidgets('opens for an admin', (tester) async {
-      authStatusProbe = () async =>
-          const AuthStatus(setupComplete: true, username: 'ada', isAdmin: true);
-
-      await pumpGatedRouter(
-        tester,
-        initialLocation: AppRoutes.adminTab(AdminTab.people),
-      );
-
-      expect(find.text('admin people'), findsOneWidget);
-    });
-
     // Asked of the Quark, not the unpersisted flag: it is false on every
     // launch, and an admin's deep link must still land.
     testWidgets('opens for an admin before the app has learned the role', (
@@ -466,6 +450,7 @@ void main() {
       );
 
       expect(find.text('admin people'), findsOneWidget);
+      expect(find.text(Errors.adminOnly), findsNothing);
     });
 
     // #3461: every account has its own vault now.
@@ -492,19 +477,6 @@ void main() {
 
       expect(find.text('files'), findsOneWidget);
       expect(find.text(Errors.adminOnly), findsOneWidget);
-    });
-
-    testWidgets('says nothing to an admin', (tester) async {
-      authStatusProbe = () async =>
-          const AuthStatus(setupComplete: true, username: 'ada', isAdmin: true);
-
-      await pumpGatedRouter(
-        tester,
-        initialLocation: AppRoutes.adminTab(AdminTab.people),
-      );
-
-      expect(find.text('admin people'), findsOneWidget);
-      expect(find.text(Errors.adminOnly), findsNothing);
     });
 
     testWidgets('sends the user to files when the Quark cannot say', (

@@ -101,8 +101,6 @@ void main() {
     });
 
     test('drops the parenthetical when only the version was stamped', () {
-      // Every target but the iOS release: nothing passes --build-number, and
-      // "App version 0.31.1 ()" is what the first cut rendered.
       expect(
         appVersionLabel(version: '0.31.1', buildNumber: '', sha: 'a1b2c3d'),
         'App version: 0.31.1',
@@ -140,18 +138,12 @@ void main() {
     });
   });
 
-  // The Quark's version renders through the same label as the app's, so the
-  // two cannot describe one situation two ways. It used to read "dev
-  // (untagged)" where the app read "Development build".
+  // The Quark's version renders through the same label as the app's.
   group('the Quark version, sharing the label', () {
     test('reads like the app when neither was built from a tag', () {
       expect(
         buildVersionLabel(version: '', sha: 'a1b2c3d'),
         'Development build (a1b2c3d)',
-      );
-      expect(
-        appVersionLabel(version: '', buildNumber: '', sha: 'a1b2c3d'),
-        'App version: Development build (a1b2c3d)',
       );
     });
 

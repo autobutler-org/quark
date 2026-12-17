@@ -72,43 +72,40 @@ void main() {
       expect(lengths, hasLength(1), reason: 'one report per drag');
       await tap.expectTapTargetGuidelines(tester);
     });
-
-    testWidgets('a field with no handler takes no input ($name)', (
-      tester,
-    ) async {
-      tap.setViewport(tester, size);
-      await pump(
-        tester,
-        const Column(
-          children: [
-            SlideEnumChips(
-              values: SlideTransitionKind.values,
-              selected: SlideTransitionKind.none,
-              label: SlideTransitionLabels.kind,
-              keyPrefix: 'slide_transition_kind',
-              onChanged: null,
-            ),
-            SlideTransitionDurationField(durationMs: 500, onChanged: null),
-          ],
-        ),
-      );
-      expect(
-        tester.widget<ChoiceChip>(key('slide_transition_kind_fade')).onSelected,
-        isNull,
-      );
-      expect(
-        tester.widget<Slider>(key('slide_transition_duration')).onChanged,
-        isNull,
-      );
-    });
   }
+
+  testWidgets('a field with no handler takes no input', (tester) async {
+    await pump(
+      tester,
+      const Column(
+        children: [
+          SlideEnumChips(
+            values: SlideTransitionKind.values,
+            selected: SlideTransitionKind.none,
+            label: SlideTransitionLabels.kind,
+            keyPrefix: 'slide_transition_kind',
+            onChanged: null,
+          ),
+          SlideTransitionDurationField(durationMs: 500, onChanged: null),
+        ],
+      ),
+    );
+    expect(
+      tester.widget<ChoiceChip>(key('slide_transition_kind_fade')).onSelected,
+      isNull,
+    );
+    expect(
+      tester.widget<Slider>(key('slide_transition_duration')).onChanged,
+      isNull,
+    );
+  });
 
   testWidgets('the duration shows its number and clamps', (tester) async {
     await pump(
       tester,
-      SlideTransitionDurationField(durationMs: 1200, onChanged: (_) {}),
+      SlideTransitionDurationField(durationMs: 5000, onChanged: (_) {}),
     );
-    expect(find.text('1200 ms'), findsOneWidget);
+    expect(find.text('2000 ms'), findsOneWidget);
   });
 
   testWidgets('the marker is empty for none and labeled otherwise', (

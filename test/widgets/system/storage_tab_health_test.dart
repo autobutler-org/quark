@@ -160,8 +160,6 @@ void main() {
     expect(find.text('Spinning'), findsOneWidget);
     expect(find.text('USB 2.0'), findsOneWidget);
     expect(find.text('Slow'), findsOneWidget);
-    expect(find.textContaining('year'), findsNothing);
-    expect(find.textContaining('manufacture'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

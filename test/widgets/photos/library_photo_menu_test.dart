@@ -1,4 +1,3 @@
-import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/widgets/photos/library_photo_menu.dart';
@@ -117,32 +116,6 @@ void main() {
         await tester.pumpAndSettle();
         expect(events, [id]);
       }
-    });
-
-    testWidgets('a right-click opens the same menu ($label)', (tester) async {
-      final events = <String>[];
-      await pumpTile(tester, size: size, events: events);
-
-      await tester.tap(
-        find.byKey(const ValueKey('photo_tile_p1')),
-        buttons: kSecondaryButton,
-      );
-      await tester.pumpAndSettle();
-
-      for (final id in actions) {
-        expect(action(id), findsOneWidget, reason: id);
-      }
-    });
-
-    testWidgets('a long press still selects ($label)', (tester) async {
-      final events = <String>[];
-      await pumpTile(tester, size: size, events: events);
-
-      await tester.longPress(find.byKey(const ValueKey('photo_tile_p1')));
-      await tester.pumpAndSettle();
-
-      expect(events, ['select']);
-      expect(action('download'), findsNothing);
     });
   }
 

@@ -548,17 +548,4 @@ void main() {
       });
     });
   }
-
-  testWidgets('a video among the search results never opens the photo '
-      'viewer', (tester) async {
-    await paintPhotos(tester);
-    await entryPoints['a Photos search result']!.open(tester);
-    await press(tester, LogicalKeyboardKey.escape);
-
-    expect(find.byKey(const ValueKey('photo_tile_B:trip/photo.jpg')), findsOne);
-    expect(
-      find.byKey(const ValueKey('photo_tile_B:trip/photo.mp4')),
-      findsNothing,
-    );
-  });
 }

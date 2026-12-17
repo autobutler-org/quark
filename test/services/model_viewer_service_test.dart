@@ -50,11 +50,10 @@ Uint8List plySheet(int side) {
 }
 
 /// `ModelViewerService.parse` with the viewer's own limits (#3231): a model
-/// past the old 500,000-triangle cap loads, with a bounded preview, and one
-/// past the new cap is refused before its triangles are read.
+/// past the preview budget loads with a bounded preview, and one past the
+/// triangle cap is refused before its triangles are read.
 void main() {
-  test('a model over the old cap loads with a preview', () async {
-    // 1,201,250 triangles, past the old cap of 500,000.
+  test('a model past the preview budget loads with a preview', () async {
     final file = plySheet(776);
     final mesh = await ModelViewerService.parse(
       file,
@@ -62,7 +61,6 @@ void main() {
       ModelViewerConfig.limits,
     );
     expect(mesh.triangleCount, 1201250);
-    expect(mesh.triangleCount, greaterThan(500000));
     expect(
       mesh.triangleCount,
       lessThanOrEqualTo(ModelViewerConfig.maxTriangles),

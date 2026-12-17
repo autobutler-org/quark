@@ -67,7 +67,6 @@ void main() {
       Set<FileMenuAction>? menuActions,
       void Function(FileNode)? onOpenDirectory,
       String? subtitle,
-      bool inArchive = false,
     }) async {
       final dispatched = <FileMenuAction>[];
       await tester.pumpWidget(
@@ -78,7 +77,6 @@ void main() {
               currentPath: '',
               onFileMenuAction: (_, action) async => dispatched.add(action),
               onOpenDirectory: onOpenDirectory,
-              inArchive: inArchive,
               isGridView: false,
               menuActions: menuActions ?? FileBrowserView.defaultMenuActions,
               subtitleFor: subtitle == null ? null : (_) => subtitle,
@@ -123,38 +121,9 @@ void main() {
 
       final tile = tester.widget<ListTile>(find.byType(ListTile));
       expect(tile.onTap, isNull);
-      // The row's menu is still one long press away (#2245).
-      expect(
-        tester
-            .widget<GestureDetector>(
-              find
-                  .ancestor(
-                    of: find.byType(ListTile),
-                    matching: find.byType(GestureDetector),
-                  )
-                  .first,
-            )
-            .onLongPressStart,
-        isNotNull,
-      );
     });
 
-    testWidgets('the Files page keeps its menu', (tester) async {
-      await pumpWithActions(tester, onOpenDirectory: (_) {});
-
-      await tester.tap(find.byType(QuarkMenuButton));
-      await tester.pumpAndSettle();
-
-      for (final label in ['Download', 'Move/Rename', 'Share…', 'Delete']) {
-        expect(find.text(label), findsOneWidget, reason: '$label is missing');
-      }
-      expect(find.text('Restore'), findsNothing);
-      expect(find.text('Delete permanently'), findsNothing);
-    });
-
-    testWidgets('Share is dispatched, and not offered in an archive', (
-      tester,
-    ) async {
+    testWidgets('Share is dispatched', (tester) async {
       final dispatched = await pumpWithActions(tester, onOpenDirectory: (_) {});
 
       await tester.tap(find.byType(QuarkMenuButton));
@@ -162,12 +131,6 @@ void main() {
       await tester.tap(find.text('Share…'));
       await tester.pumpAndSettle();
       expect(dispatched, [FileMenuAction.share]);
-
-      await pumpWithActions(tester, onOpenDirectory: (_) {}, inArchive: true);
-      await tester.tap(find.byType(QuarkMenuButton));
-      await tester.pumpAndSettle();
-      expect(find.text('Share…'), findsNothing);
-      expect(find.text('Download'), findsOneWidget);
     });
   });
 

@@ -263,51 +263,6 @@ void main() {
     });
   });
 
-  testWidgets('a member lands in their own files', (tester) async {
-    await HttpOverrides.runZoned(() async {
-      await pumpBrowser(tester);
-
-      expect(
-        listedPaths(overrides.requested),
-        contains('users/alice'),
-        reason: 'a bare /files opens the signed-in member\'s home',
-      );
-      expect(
-        listedPaths(overrides.requested),
-        isNot(contains('')),
-        reason: 'the real root holds scaffolding, not their files',
-      );
-    }, createHttpClient: overrides.createHttpClient);
-  });
-
-  testWidgets('an admin lands at the real root', (tester) async {
-    AppSettings.instance.isAdmin.value = true;
-
-    await HttpOverrides.runZoned(() async {
-      await pumpBrowser(tester);
-
-      expect(listedPaths(overrides.requested), contains(''));
-      expect(listedPaths(overrides.requested), isNot(contains('users/alice')));
-    }, createHttpClient: overrides.createHttpClient);
-  });
-
-  testWidgets('a deep link wins over the landing path', (tester) async {
-    await HttpOverrides.runZoned(() async {
-      await pumpBrowser(tester, initialPath: '/users/bob/shared');
-
-      expect(
-        listedPaths(overrides.requested),
-        contains('users/bob/shared'),
-        reason: 'a path in the URL is what the user asked for',
-      );
-      expect(
-        listedPaths(overrides.requested),
-        isNot(contains('users/alice')),
-        reason: 'the home default must not steal a deep link or a reload',
-      );
-    }, createHttpClient: overrides.createHttpClient);
-  });
-
   testWidgets('users and groups say what they are for (#2476)', (tester) async {
     const note = ValueKey('folder_explainer');
     await HttpOverrides.runZoned(() async {

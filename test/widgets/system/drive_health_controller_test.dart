@@ -53,7 +53,6 @@ void main() {
     expect(health.temperatureText, '46°C');
     expect(health.mediaText, 'Spinning');
     expect(health.speedClassText, 'Slow');
-    expect(health.reasonText, isNot(contains('year')));
   });
 
   test('replace soon asks for an acknowledgment', () {

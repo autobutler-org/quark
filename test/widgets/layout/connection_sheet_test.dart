@@ -136,19 +136,15 @@ void main() {
     await pumpButton(
       tester,
       mode: ConnectionMode.offline,
-      read: () async => throw Exception('unreachable'),
+      read: () async => throw http.ClientException('No route to host'),
       onNavigate: (_) {},
     );
     await tester.tap(find.byKey(const ValueKey('connection_indicator')));
     await tester.pumpAndSettle();
 
     expect(find.text(Errors.quarkOutOfReach), findsOneWidget);
-    // A failed read says so, rather than the same words as one in flight
-    // (#2904).
-    expect(
-      find.text(Errors.message(Exception(), 'load remote access status')),
-      findsOneWidget,
-    );
+    // A failed read while offline keeps the disconnected sentence (#2904).
+    expect(find.text(quarkDisconnectedInline), findsOneWidget);
     expect(find.text('Checking remote access…'), findsNothing);
     expect(find.textContaining('Exception'), findsNothing);
   });
@@ -270,19 +266,6 @@ void main() {
     address.value = 'http://127.0.0.1:4242';
     await tester.pumpAndSettle();
     expect(find.text('Remote access is on'), findsOneWidget);
-  });
-
-  testWidgets('offline keeps the disconnected sentence', (tester) async {
-    await pumpButton(
-      tester,
-      mode: ConnectionMode.offline,
-      read: () async => throw http.ClientException('No route to host'),
-      onNavigate: (_) {},
-    );
-    await tester.tap(find.byKey(const ValueKey('connection_indicator')));
-    await tester.pumpAndSettle();
-
-    expect(find.text(quarkDisconnectedInline), findsOneWidget);
   });
 
   test('labels every mode', () {

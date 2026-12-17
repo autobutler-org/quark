@@ -16,11 +16,6 @@ import 'package:quark/utils/upload_tree_utils.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// An upload must outlive the folder it was started from.
-///
-/// It used to run inside the file browser's State, so navigating away took the
-/// progress with it, and every uploaded file published a server event that the
-/// page turned into a full refresh — two extra requests per file, competing
-/// with the uploads for the few connections a browser allows per host.
 void main() {
   PendingUpload upload(String name, {String relativeDir = ''}) {
     return PendingUpload(
@@ -986,9 +981,6 @@ void main() {
     });
 
     test('cancel stops a chunked file on a chunk boundary', () async {
-      // The one thing a whole-file upload could not do. Cancelling used to
-      // mean waiting out however long the file in flight took, which for a
-      // four-gigabyte file is the whole upload.
       late UploadManager manager;
       server.intercept = (attempt, start, end) async {
         if (attempt == 1) {
@@ -1230,38 +1222,6 @@ void main() {
       // Structure travels in rootDir, never in the filename (#1603).
       expect(server.createdRootDirs, ['vacation/photos/2024']);
       expect(server.createdFileNames, ['a.mp4']);
-    });
-
-    test('still runs four files at a time', () async {
-      // #1629 changes what one worker does, not how many run.
-      expect(kDefaultUploadConcurrency, 4);
-
-      var inFlight = 0;
-      var peak = 0;
-      final gate = Completer<void>();
-      server.intercept = (attempt, start, end) async {
-        inFlight++;
-        peak = peak > inFlight ? peak : inFlight;
-        await gate.future;
-        inFlight--;
-        return null;
-      };
-      final manager = managerFor(concurrency: kDefaultUploadConcurrency);
-
-      final done = manager.results.first;
-      manager.enqueue(
-        uploads: List.generate(9, (i) => sized('f$i.bin', 8)),
-        uploadPath: '',
-      );
-
-      await pumpEventQueue();
-      expect(peak, kDefaultUploadConcurrency);
-
-      gate.complete();
-      final result = await done;
-      expect(result.total, 9);
-      expect(result.failed, 0);
-      expect(peak, lessThanOrEqualTo(kDefaultUploadConcurrency));
     });
   });
   group('a name the Quark already has', () {

@@ -215,8 +215,6 @@ void main() {
   });
 
   testWidgets('a rename stays on the drive the file is on', (tester) async {
-    // With built-in storage listed first the old default happened to mean
-    // "same drive"; two USB drives show the dropdown's real starting point.
     devices = [device('Card', serial: 'USB0'), device('Stick', serial: 'USB1')];
     final outcome = await open(tester, node('Docs/a.txt', serial: 'USB1'));
     await tester.enterText(find.byType(TextField).last, 'b.txt');

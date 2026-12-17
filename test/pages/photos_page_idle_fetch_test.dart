@@ -77,7 +77,6 @@ void main() {
       },
       listDevices: () async => [],
       loadDeviceAssets: () async => [],
-      searchFiles: null,
     );
     await tester.pumpWidget(
       MaterialApp(home: PhotosPage(controller: controller)),

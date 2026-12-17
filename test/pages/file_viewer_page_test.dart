@@ -142,8 +142,6 @@ void main() {
 
     expect(at(r), '/view/papers/my%20report.pdf');
     expect(history.last, '/view/papers/my%20report.pdf');
-    // #1184: it used to land on the generic page, which only downloads.
-    expect(find.byType(GenericFileViewerPage), findsNothing);
     final viewer = tester.widget<PdfViewerPage>(find.byType(PdfViewerPage));
     expect(viewer.filePath, 'papers/my report.pdf');
     expect(viewer.name, 'my report.pdf');

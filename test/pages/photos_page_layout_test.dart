@@ -8,16 +8,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/tap_target_guidelines.dart' show setViewport;
 
-// The photos view rendered nothing below 900px: the compact branch puts the
-// sidebar in a SliverToBoxAdapter, which hands its child unbounded height, and
-// the sidebar ended in an `Expanded`. That combination throws during
-// performLayout, so the subtree never lays out — a red box in debug and a blank
-// screen in release, where assertions are stripped (#1599).
-//
-// These pump the real page. No backend, no photos, no device — it is pure
-// layout, which is what makes it embarrassing that it shipped. A phone no
-// longer stacks the sidebar at all (#4149), but the page still crosses the
-// breakpoint.
+// #1599, #4149: guards PhotosPage layout across compact, tablet, and desktop
+// breakpoints.
 void main() {
   const compactSize = Size(390, 844); // iPhone-ish
   const desktopSize = Size(1400, 900);

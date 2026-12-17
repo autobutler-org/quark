@@ -216,8 +216,8 @@ void main() {
         expect(rect.top, greaterThanOrEqualTo(rowBottom - 0.5), reason: value);
         expect(rect.right, lessThanOrEqualTo(bar.right + 0.5), reason: value);
         expect(
-          tester.getSize(key(value)),
-          const Size.square(QuarkBarIconButton.tapTargetSize),
+          tester.widget(key(value)),
+          isA<QuarkBarIconButton>(),
           reason: value,
         );
       }

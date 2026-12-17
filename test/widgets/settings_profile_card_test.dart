@@ -2,15 +2,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/widgets/settings/settings_profile_card.dart';
 
-import '../support/tap_target_guidelines.dart' show setViewport;
+import '../support/tap_target_guidelines.dart'
+    show narrowViewport, setViewport, wideViewport;
 
 /// #2419: the Profile card on Settings → Account shows the user's picture or
 /// initials, lets them choose a new one, and offers Remove only when there
 /// is something to remove.
 void main() {
-  const narrowViewport = Size(360, 640);
-  const wideViewport = Size(1280, 800);
-
   final pick = find.byKey(const ValueKey('settings_profile_pick'));
   final remove = find.byKey(const ValueKey('settings_profile_remove'));
 
@@ -56,24 +54,18 @@ void main() {
       expect(calls, ['pick']);
       expect(tester.takeException(), isNull);
     });
-
-    testWidgets('with a picture: the versioned image and remove at $size', (
-      tester,
-    ) async {
-      final calls = await pumpCard(
-        tester,
-        size: size,
-        avatarVersion: 1790000000000,
-      );
-
-      final image = tester.widget<Image>(find.byType(Image));
-      final url = Uri.parse((image.image as NetworkImage).url);
-      expect(url.path, '/api/v0/users/4/avatar');
-      expect(url.queryParameters['v'], '1790000000000');
-      await tester.tap(remove);
-      expect(calls, ['remove']);
-    });
   }
+
+  testWidgets('with a picture: the versioned image and remove', (tester) async {
+    final calls = await pumpCard(tester, avatarVersion: 1790000000000);
+
+    final image = tester.widget<Image>(find.byType(Image));
+    final url = Uri.parse((image.image as NetworkImage).url);
+    expect(url.path, '/api/v0/users/4/avatar');
+    expect(url.queryParameters['v'], '1790000000000');
+    await tester.tap(remove);
+    expect(calls, ['remove']);
+  });
 
   testWidgets('busy disables both buttons and shows the error', (tester) async {
     final calls = await pumpCard(

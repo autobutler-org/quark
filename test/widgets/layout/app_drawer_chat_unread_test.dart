@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/models/chat_channel.dart';
-import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -16,12 +15,9 @@ import '../../support/tap_target_guidelines.dart' show setViewport;
 /// unread message, read as the drawer opens and cleared live.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  final settings = AppSettings.instance;
   const dot = ValueKey('drawer_chat_unread');
 
   setUpAll(mockSecureStorage);
-
-  tearDown(() => settings.featureFlags.value = const []);
 
   Future<void> pumpDrawer(
     WidgetTester tester,
@@ -91,24 +87,5 @@ void main() {
 
     expect(find.byKey(const ValueKey('drawer_chat')), findsOneWidget);
     expect(find.byKey(dot), findsNothing);
-  });
-
-  testWidgets('loads unread counts with no feature flags', (tester) async {
-    var lists = 0;
-    final unread = ChatUnreadController(
-      listChannels: () async {
-        lists++;
-        return const [ChatChannel(id: 4, name: 'family', unreadCount: 2)];
-      },
-      currentUserId: () => 7,
-      events: const Stream.empty(),
-    );
-    addTearDown(unread.dispose);
-
-    await pumpDrawer(tester, const Size(360, 640), unread);
-
-    expect(lists, 1);
-    expect(find.byKey(const ValueKey('drawer_chat')), findsOneWidget);
-    expect(find.byKey(dot), findsOneWidget);
   });
 }

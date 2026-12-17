@@ -135,7 +135,6 @@ void main() {
     listDevices: () async => [],
     thumbnailUrl: (path, {serial, size}) =>
         Uri.parse('http://quark.local/api/v0/thumbnails$path'),
-    searchFiles: null,
   );
 
   /// Lets real decoding and the fake store's futures run, a frame at a time.

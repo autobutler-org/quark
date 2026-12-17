@@ -80,7 +80,6 @@ void main() {
       downloadFileBytes: (path, {String? serial, String? fileName}) async =>
           bytes,
       thumbnailUrl: (path, {String? serial, String? size}) => sample,
-      searchFiles: null,
     );
     final lookBack = LookBackController(
       getLookBack: () async => LookBackResponse(

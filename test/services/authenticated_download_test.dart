@@ -28,9 +28,7 @@ class _TestService with AuthenticatedService {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  /// The download has to land on disk byte-exact with its headers still
-  /// reachable. The body used to arrive whole as `bodyBytes` and get copied a
-  /// second time on its way to the file (#1723).
+  /// The download lands on disk byte-exact with its headers reachable (#1723).
   test('streams the body to a file and keeps the headers', () async {
     final payload = List<int>.generate(512 * 1024, (i) => i % 256);
     final service = _TestService(

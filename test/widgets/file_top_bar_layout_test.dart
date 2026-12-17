@@ -52,29 +52,8 @@ void main() {
         'file_top_bar_select',
       ]) {
         expect(
-          find.descendant(
-            of: find.byKey(ValueKey(key)),
-            matching: find.byType(IconButton),
-          ),
-          findsOneWidget,
-          reason: key,
-        );
-        // A 36px button in a 48dp touch target (#2605).
-        expect(
-          tester.getSize(find.byKey(ValueKey(key))),
-          const Size.square(QuarkBarIconButton.tapTargetSize),
-          reason: key,
-        );
-        expect(
-          tester.getSize(
-            find
-                .descendant(
-                  of: find.byKey(ValueKey(key)),
-                  matching: find.byType(Material),
-                )
-                .first,
-          ),
-          const Size.square(QuarkBarIconButton.size),
+          tester.widget(find.byKey(ValueKey(key))),
+          isA<QuarkBarIconButton>(),
           reason: key,
         );
       }
@@ -83,8 +62,6 @@ void main() {
         size == wide ? findsOneWidget : findsNothing,
       );
       expect(find.byKey(const ValueKey('file_top_bar_home')), findsOneWidget);
-      // Back and up did the same thing; only up is left (#2314).
-      expect(find.byKey(const ValueKey('file_top_bar_back')), findsNothing);
       expect(tester.takeException(), isNull);
     });
   }

@@ -85,73 +85,67 @@ void main() {
     saveDir.deleteSync(recursive: true);
   });
 
+  late SlideEditorController controller;
+
+  Future<void> pumpEditor(
+    WidgetTester tester, {
+    Size size = const Size(1280, 800),
+  }) async {
+    setViewport(tester, size);
+    controller = SlideEditorController(filePath: 'talks/Talk.qslide');
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: QuarkTheme.light(themeColor: QuarkThemeColor.classic),
+        home: SlideEditorPage(
+          filePath: 'talks/Talk.qslide',
+          controller: controller,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  /// On a phone, opens the bar's More menu and returns its Download row
+  /// (#4230); null on a wide window, whose bar has the export button.
+  Future<Finder?> openPhoneExport(WidgetTester tester, Size size) async {
+    if (size.width >= QuarkAppBar.compactBreakpoint) return null;
+    await tester.tap(find.byKey(const ValueKey('slide_editor_more')));
+    await tester.pumpAndSettle();
+    return find.byKey(const ValueKey('slide_more_export'));
+  }
+
+  /// Taps the export button and lets the export run to [until], then to its
+  /// end. The download streams to a temp file, which takes real I/O, so the
+  /// tap happens outside the fake clock.
+  Future<T?> runExport<T>(
+    WidgetTester tester,
+    Future<T> Function() until,
+  ) async {
+    final result = await tester.runAsync(() async {
+      // The save before an export uploads through a client of its own.
+      await http.runWithClient(() async {
+        await tester.tap(find.byKey(exportButton));
+      }, () => client);
+      final reached = await until().timeout(const Duration(seconds: 5));
+      while (controller.isExporting) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      return reached;
+    });
+    await tester.pumpAndSettle();
+    return result;
+  }
+
   for (final (label, size) in const [
     ('narrow', Size(360, 640)),
     ('wide', Size(1280, 800)),
   ]) {
-    /// The page's controller, with the real services, so a test can wait
-    /// for an export to finish.
-    late SlideEditorController controller;
-
-    Future<void> pumpEditor(WidgetTester tester) async {
-      setViewport(tester, size);
-      controller = SlideEditorController(filePath: 'talks/Talk.qslide');
-      addTearDown(controller.dispose);
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: QuarkTheme.light(themeColor: QuarkThemeColor.classic),
-          home: SlideEditorPage(
-            filePath: 'talks/Talk.qslide',
-            controller: controller,
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-    }
-
-    /// On a phone, opens the bar's More menu and returns its Download row
-    /// (#4230); null on a wide window, whose bar has the export button.
-    Future<Finder?> openPhoneExport(WidgetTester tester) async {
-      if (size.width >= QuarkAppBar.compactBreakpoint) return null;
-      await tester.tap(find.byKey(const ValueKey('slide_editor_more')));
-      await tester.pumpAndSettle();
-      return find.byKey(const ValueKey('slide_more_export'));
-    }
-
-    /// Taps the export button and lets the export run to [until], then to its
-    /// end. The download streams to a temp file, which takes real I/O, so the
-    /// tap happens outside the fake clock.
-    Future<T?> runExport<T>(
-      WidgetTester tester,
-      Future<T> Function() until,
-    ) async {
-      final phone = await openPhoneExport(tester);
-      final result = await tester.runAsync(() async {
-        // The save before an export uploads through a client of its own.
-        await http.runWithClient(() async {
-          await tester.tap(phone ?? find.byKey(exportButton));
-          // A menu row acts after the frame that closes its menu.
-          if (phone != null) {
-            tester.binding
-              ..handleBeginFrame(null)
-              ..handleDrawFrame();
-          }
-        }, () => client);
-        final reached = await until().timeout(const Duration(seconds: 5));
-        while (controller.isExporting) {
-          await Future<void>.delayed(const Duration(milliseconds: 5));
-        }
-        return reached;
-      });
-      await tester.pumpAndSettle();
-      return result;
-    }
-
     testWidgets('the bar offers the export, labeled ($label)', (tester) async {
       final semantics = tester.ensureSemantics();
-      await pumpEditor(tester);
+      await pumpEditor(tester, size: size);
 
-      final phone = await openPhoneExport(tester);
+      final phone = await openPhoneExport(tester, size);
       final button = phone ?? find.byKey(exportButton);
       expect(button, findsOneWidget);
       // On screen and inside the bar, on a phone too.
@@ -176,60 +170,56 @@ void main() {
       expect(tester.takeException(), isNull);
       semantics.dispose();
     });
-
-    testWidgets('saves the presentation under its own name ($label)', (
-      tester,
-    ) async {
-      await pumpEditor(tester);
-
-      final (name, bytes) = (await runExport(tester, picker.saved))!;
-
-      expect(name, 'Talk.pptx');
-      expect(bytes, [1, 2, 3]);
-      // A saved presentation is exported as it is, with no save first.
-      expect(requests, [
-        'GET /api/v0/files/download',
-        'GET /api/v0/files/export/pptx',
-      ]);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('saves unsaved edits before exporting ($label)', (
-      tester,
-    ) async {
-      await pumpEditor(tester);
-      await tester.tap(find.byKey(const ValueKey('slide_panel_add')));
-      await tester.pumpAndSettle();
-
-      await runExport(tester, picker.saved);
-
-      final upload = requests.indexWhere((r) => r.startsWith('POST'));
-      final export = requests.indexOf('GET /api/v0/files/export/pptx');
-      expect(upload, isNonNegative, reason: '$requests');
-      expect(upload, lessThan(export), reason: '$requests');
-      // The save went out ahead of the autosave, which is left with nothing.
-      await tester.pump(const Duration(seconds: 3));
-      expect(requests.where((r) => r.startsWith('POST')), hasLength(1));
-    });
-
-    testWidgets('says so when the export fails ($label)', (tester) async {
-      exportResponse = () => http.Response('{"error":"boom"}', 500);
-      await pumpEditor(tester);
-
-      await runExport(
-        tester,
-        () => Future<void>.delayed(const Duration(milliseconds: 100)),
-      );
-
-      expect(
-        find.text(
-          Errors.message(ApiException(500, ''), 'export the presentation'),
-        ),
-        findsOneWidget,
-      );
-      // The dialog was answered before the export failed, so the empty file
-      // it left at the chosen path is cleaned up rather than kept.
-      expect(saveDir.listSync(), isEmpty);
-    });
   }
+
+  testWidgets('saves the presentation under its own name', (tester) async {
+    await pumpEditor(tester);
+
+    final (name, bytes) = (await runExport(tester, picker.saved))!;
+
+    expect(name, 'Talk.pptx');
+    expect(bytes, [1, 2, 3]);
+    // A saved presentation is exported as it is, with no save first.
+    expect(requests, [
+      'GET /api/v0/files/download',
+      'GET /api/v0/files/export/pptx',
+    ]);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('saves unsaved edits before exporting', (tester) async {
+    await pumpEditor(tester);
+    await tester.tap(find.byKey(const ValueKey('slide_panel_add')));
+    await tester.pumpAndSettle();
+
+    await runExport(tester, picker.saved);
+
+    final upload = requests.indexWhere((r) => r.startsWith('POST'));
+    final export = requests.indexOf('GET /api/v0/files/export/pptx');
+    expect(upload, isNonNegative, reason: '$requests');
+    expect(upload, lessThan(export), reason: '$requests');
+    // The save went out ahead of the autosave, which is left with nothing.
+    await tester.pump(const Duration(seconds: 3));
+    expect(requests.where((r) => r.startsWith('POST')), hasLength(1));
+  });
+
+  testWidgets('says so when the export fails', (tester) async {
+    exportResponse = () => http.Response('{"error":"boom"}', 500);
+    await pumpEditor(tester);
+
+    await runExport(
+      tester,
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+
+    expect(
+      find.text(
+        Errors.message(ApiException(500, ''), 'export the presentation'),
+      ),
+      findsOneWidget,
+    );
+    // The dialog was answered before the export failed, so the empty file
+    // it left at the chosen path is cleaned up rather than kept.
+    expect(saveDir.listSync(), isEmpty);
+  });
 }

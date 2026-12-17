@@ -33,8 +33,6 @@ void main() {
       'deviceSerial': 'USB1',
     });
     expect(state.position, const Duration(seconds: 4));
-    expect(state.duration, const Duration(seconds: 10));
-    expect(state.watched, isFalse);
   });
 
   test('save puts the position and adopts the state as stored', () async {

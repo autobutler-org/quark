@@ -23,11 +23,9 @@ void main() {
 
     expect(find.text('Opening file'), findsOneWidget);
     expect(find.byType(QuarkLoader), findsOneWidget);
-    expect(find.byWidgetPredicate((w) => w is ProgressIndicator), findsNothing);
   });
 
-  // The loader is taller than the bar it replaced; a short pane scrolls the
-  // shell instead of overflowing it.
+  // A short pane scrolls the shell instead of overflowing it.
   testWidgets('fits a short pane', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

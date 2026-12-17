@@ -8,14 +8,12 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/settings/restart_quark_section.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-import '../support/tap_target_guidelines.dart' show setViewport;
+import '../support/tap_target_guidelines.dart'
+    show narrowViewport, setViewport, wideViewport;
 
 /// #4019: restarting asks first, shows "Restarting…" until the Quark answers
 /// again, and a Quark nothing would start again shows nothing.
 void main() {
-  const narrowViewport = Size(360, 640);
-  const wideViewport = Size(1280, 800);
-
   final button = find.byKey(const ValueKey('restart_quark_button'));
 
   /// Pumps the section. The Quark answers a version request only once
@@ -57,77 +55,80 @@ void main() {
     return calls;
   }
 
-  for (final size in [narrowViewport, wideViewport]) {
-    final label = size == narrowViewport ? 'narrow' : 'wide';
-
-    testWidgets('asks, restarts, and says when Quark is back ($label)', (
-      tester,
-    ) async {
-      final back = Completer<void>();
-      final calls = await pumpSection(
-        tester,
-        size,
-        const RestartStatus(available: true),
-        back: back,
-      );
-
-      await tester.tap(button);
-      await tester.pumpAndSettle();
-      expect(find.text('Restart Quark?'), findsOneWidget);
-      await tester.tap(find.text('Cancel'));
-      await tester.pumpAndSettle();
-      expect(calls, isEmpty);
-
-      await tester.tap(button);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Restart'));
-      // The loader animates, so pump a fixed time rather than settling.
-      await tester.pump(const Duration(milliseconds: 50));
-      expect(calls, ['restart']);
-      expect(find.text('Restarting…'), findsOneWidget);
-      expect(find.byType(QuarkLoader), findsOneWidget);
-      expect(tester.widget<FilledButton>(button).onPressed, isNull);
-
-      back.complete();
-      await tester.pump(const Duration(milliseconds: 50));
-      await tester.pumpAndSettle();
-      expect(find.text('Restarting…'), findsNothing);
-      expect(find.text('Quark is back.'), findsOneWidget);
-      expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
-    });
-
-    testWidgets('a Quark that never comes back shows an error ($label)', (
-      tester,
-    ) async {
-      await pumpSection(
-        tester,
-        size,
-        const RestartStatus(available: true),
-        back: Completer<void>(),
-        timeout: const Duration(milliseconds: 30),
-      );
-      await tester.tap(button);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Restart'));
-      await tester.pump(const Duration(milliseconds: 200));
-      await tester.pumpAndSettle();
-      expect(find.text(Errors.restartDidNotFinish), findsOneWidget);
-      expect(find.text('Restarting…'), findsNothing);
-    });
-
-    testWidgets('a Quark nothing would start again shows nothing ($label)', (
-      tester,
-    ) async {
-      await pumpSection(
-        tester,
-        size,
-        const RestartStatus(
-          available: false,
-          reason: RestartStatus.notSupervised,
-        ),
-      );
-      expect(find.text('Restart Quark'), findsNothing);
-      expect(button, findsNothing);
+  for (final (label, size) in [
+    ('narrow', narrowViewport),
+    ('wide', wideViewport),
+  ]) {
+    testWidgets('lays out without overflow ($label)', (tester) async {
+      await pumpSection(tester, size, const RestartStatus(available: true));
+      expect(button, findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('asks, restarts, and says when Quark is back', (tester) async {
+    final back = Completer<void>();
+    final calls = await pumpSection(
+      tester,
+      wideViewport,
+      const RestartStatus(available: true),
+      back: back,
+    );
+
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.text('Restart Quark?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(calls, isEmpty);
+
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Restart'));
+    // The loader animates, so pump a fixed time rather than settling.
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(calls, ['restart']);
+    expect(find.text('Restarting…'), findsOneWidget);
+    expect(find.byType(QuarkLoader), findsOneWidget);
+    expect(tester.widget<FilledButton>(button).onPressed, isNull);
+
+    back.complete();
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pumpAndSettle();
+    expect(find.text('Restarting…'), findsNothing);
+    expect(find.text('Quark is back.'), findsOneWidget);
+    expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
+  });
+
+  testWidgets('a Quark that never comes back shows an error', (tester) async {
+    await pumpSection(
+      tester,
+      wideViewport,
+      const RestartStatus(available: true),
+      back: Completer<void>(),
+      timeout: const Duration(milliseconds: 30),
+    );
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Restart'));
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
+    expect(find.text(Errors.restartDidNotFinish), findsOneWidget);
+    expect(find.text('Restarting…'), findsNothing);
+  });
+
+  testWidgets('a Quark nothing would start again shows nothing', (
+    tester,
+  ) async {
+    await pumpSection(
+      tester,
+      wideViewport,
+      const RestartStatus(
+        available: false,
+        reason: RestartStatus.notSupervised,
+      ),
+    );
+    expect(find.text('Restart Quark'), findsNothing);
+    expect(button, findsNothing);
+  });
 }

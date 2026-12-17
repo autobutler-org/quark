@@ -65,7 +65,6 @@ void main() {
       ),
       mediaUrl: (path, {String? serial}) =>
           Uri.parse('https://quark.local/media/$serial/$path'),
-      searchFiles: null,
     );
 
     await tester.runAsync(() async {

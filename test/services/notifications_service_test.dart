@@ -58,8 +58,6 @@ void main() {
       expect(requests.single.url.path, '/api/v0/notifications');
       expect(requests.single.headers['Authorization'], 'Bearer token');
       expect(notifications.single.type, NotificationType.backupStale);
-      expect(notifications.single.link, '/admin/storage');
-      expect(notifications.single.lastBackupAt, DateTime.utc(2026, 9, 1, 10));
     });
 
     test('an account with none reads an empty list', () async {

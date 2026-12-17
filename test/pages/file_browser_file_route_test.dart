@@ -259,8 +259,7 @@ void main() {
       expect(find.byType(PdfViewerPage), findsOneWidget);
       expect(find.byType(FileBrowserPage), findsNothing);
 
-      // AutoRefreshMixin's timer used to reissue the doomed listing every
-      // interval while the browser sat under the viewer on the file's path.
+      // #2328: resolving to a file stops folder polling.
       await tester.pump(const Duration(seconds: 60));
       await tester.pump(const Duration(seconds: 60));
 
@@ -350,10 +349,7 @@ void main() {
   testWidgets('a folder route that does not exist ends in an error', (
     tester,
   ) async {
-    // #2073: the stat 404s, and a path that does not look like a file was
-    // handed to `_setPath` — which does nothing when the route already points
-    // there, as a deep link's does. No listing was ever issued, so the page
-    // sat on "Opening folder" forever with no way out but the browser's back.
+    // #2073: a missing deep-linked folder resolves to an error, not a hang.
     final overrides = _recordingQuark();
     await HttpOverrides.runZoned(() async {
       await tester.pumpWidget(
@@ -372,10 +368,7 @@ void main() {
   testWidgets('a route resolving to a file never flashes the empty state', (
     tester,
   ) async {
-    // #1808: `_reloadFiles` leaves `_filesFuture` on its pre-resolved empty
-    // default for a file route, and AutoRefreshMixin's first refresh clears
-    // `isInitialLoad` before `statFile` has answered — so the browser rendered
-    // "No files yet" until the viewer took over.
+    // #1808: a file route never flashes the empty state while resolving.
     await HttpOverrides.runZoned(() async {
       await pumpRouted(tester, '/files/report.pdf');
       for (var i = 0; i < 8; i++) {
@@ -394,12 +387,7 @@ void main() {
   testWidgets('a folder route never flashes the empty state before its list', (
     tester,
   ) async {
-    // #1808: a deep link is a pending open until `statFile` says what it is,
-    // so the first refresh issues no listing and leaves `_filesFuture` on its
-    // pre-resolved empty default. Once stat answers "folder" and the real
-    // listing is issued, `FutureBuilder` carries that empty result forward as
-    // the new future's snapshot data — and with `isInitialLoad` already
-    // cleared, "No files yet" rendered until the listing landed.
+    // #1808: a folder route never flashes the empty state before its list lands.
     await HttpOverrides.runZoned(() async {
       await tester.pumpWidget(
         const MaterialApp(home: FileBrowserPage(initialPath: '/Documents')),

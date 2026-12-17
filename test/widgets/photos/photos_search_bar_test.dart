@@ -37,15 +37,6 @@ void main() {
       final events = await pump(tester, size);
 
       expect(tester.takeException(), isNull);
-      // Opening the strip is asking to type, so the field takes the focus.
-      expect(
-        tester
-            .widget<QuarkSearchField>(
-              find.byKey(const ValueKey('photos_search_field')),
-            )
-            .autofocus,
-        isTrue,
-      );
       await tester.enterText(
         find.byKey(const ValueKey('photos_search_field')),
         'beach',

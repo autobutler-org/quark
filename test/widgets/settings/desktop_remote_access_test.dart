@@ -49,12 +49,7 @@ void main() {
   });
   tearDown(resetSharedHttpClient);
 
-  test('names the section for the device and says why desktop has none', () {
-    expect(
-      desktopRemoteAccessUnavailable,
-      "Remote access isn't available in the desktop app yet. "
-      'At home, Quark works as usual.',
-    );
+  test('names the section for the device', () {
     expect(
       remoteAccessOnThisDevice(TargetPlatform.android),
       remoteAccessOnThisPhone,

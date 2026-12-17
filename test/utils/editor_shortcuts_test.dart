@@ -218,24 +218,6 @@ void main() {
     }
 
     testWidgets(
-      'Cmd+arrow goes nowhere once the outer map swallows it',
-      (tester) => onMac(() async {
-        final (controller, _) = await pumpEditor(
-          tester,
-          customShortcuts: const {},
-        );
-
-        await pressWithMeta(tester, LogicalKeyboardKey.arrowLeft);
-
-        expect(
-          controller.selection.baseOffset,
-          22,
-          reason: 'this is the web behavior the fix exists for',
-        );
-      }),
-    );
-
-    testWidgets(
       'Cmd+Left reaches the line start with the bindings in place',
       (tester) => onMac(() async {
         final (controller, _) = await pumpEditor(

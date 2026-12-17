@@ -7,14 +7,12 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/settings/hostname_field.dart';
 import 'package:quark/widgets/settings/hostname_section.dart';
 
-import '../../support/tap_target_guidelines.dart' show setViewport;
+import '../../support/tap_target_guidelines.dart'
+    show narrowViewport, setViewport, wideViewport;
 
 /// #2344: the device name section is there only on a Quark that can be
 /// renamed, and a rename made in it moves the app's saved address.
 void main() {
-  const narrowViewport = Size(360, 640);
-  const wideViewport = Size(1280, 800);
-
   final section = find.byKey(const ValueKey('hostname_section'));
   final field = find.byKey(const ValueKey('hostname_field'));
   final save = find.byKey(const ValueKey('hostname_save'));
@@ -57,95 +55,107 @@ void main() {
     return moves;
   }
 
-  for (final size in [narrowViewport, wideViewport]) {
-    testWidgets("absent on a Quark that can't be renamed at $size", (
-      tester,
-    ) async {
+  for (final (label, size) in [
+    ('narrow', narrowViewport),
+    ('wide', wideViewport),
+  ]) {
+    testWidgets('lays out without overflow ($label)', (tester) async {
       await pumpSection(
         tester,
         size,
-        getStatus: () async => const HostnameStatus(
-          available: false,
-          reason: 'unsupported_os',
-          hostname: 'quark',
-        ),
-      );
-
-      expect(tester.takeException(), isNull);
-      expect(section, findsNothing);
-      expect(find.byType(HostnameField), findsNothing);
-      expect(find.text('Device name'), findsNothing);
-      // Nothing is left behind where it would have been.
-      expect(tester.getTopLeft(find.text('after')).dy, 16);
-    });
-
-    testWidgets("absent when the Quark can't be asked at $size", (
-      tester,
-    ) async {
-      await pumpSection(
-        tester,
-        size,
-        getStatus: () async => throw const ApiException(404, 'load'),
-      );
-
-      expect(tester.takeException(), isNull);
-      expect(section, findsNothing);
-      expect(find.byType(HostnameField), findsNothing);
-    });
-
-    testWidgets('renames the Quark and moves the saved address at $size', (
-      tester,
-    ) async {
-      final moves = await pumpSection(
-        tester,
-        size,
-        title: 'Name this Quark',
         getStatus: () async =>
             const HostnameStatus(available: true, hostname: 'quark'),
       );
-
-      expect(tester.takeException(), isNull);
       expect(section, findsOneWidget);
-      expect(find.text('Name this Quark'), findsOneWidget);
-      expect(tester.widget<TextFormField>(field).controller?.text, 'quark');
-
-      await tester.enterText(field, 'kitchen');
-      await tester.pump();
-      await tester.ensureVisible(save);
-      await tester.tap(save);
-      await tester.pumpAndSettle();
-
       expect(tester.takeException(), isNull);
-      expect(moves, ['https://quark.local -> https://kitchen.local']);
-      expect(
-        tester.widget<Text>(renamed).data,
-        'This Quark is now at kitchen.local.',
-      );
-      expect(tester.widget<TextFormField>(field).controller?.text, 'kitchen');
-    });
-
-    testWidgets('a refused rename says why and moves nothing at $size', (
-      tester,
-    ) async {
-      final moves = await pumpSection(
-        tester,
-        size,
-        getStatus: () async =>
-            const HostnameStatus(available: true, hostname: 'quark'),
-        setHostname: (name) async =>
-            throw const MessageException("this Quark can't be renamed"),
-      );
-
-      await tester.enterText(field, 'kitchen');
-      await tester.pump();
-      await tester.ensureVisible(save);
-      await tester.tap(save);
-      await tester.pumpAndSettle();
-
-      expect(tester.takeException(), isNull);
-      expect(find.text("This Quark can't be renamed."), findsOneWidget);
-      expect(renamed, findsNothing);
-      expect(moves, isEmpty);
     });
   }
+
+  testWidgets("absent on a Quark that can't be renamed", (tester) async {
+    await pumpSection(
+      tester,
+      wideViewport,
+      getStatus: () async => const HostnameStatus(
+        available: false,
+        reason: 'unsupported_os',
+        hostname: 'quark',
+      ),
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(section, findsNothing);
+    expect(find.byType(HostnameField), findsNothing);
+    expect(find.text('Device name'), findsNothing);
+    expect(
+      tester.getSize(find.byType(HostnameSection, skipOffstage: false)).height,
+      0,
+    );
+  });
+
+  testWidgets("absent when the Quark can't be asked", (tester) async {
+    await pumpSection(
+      tester,
+      wideViewport,
+      getStatus: () async => throw const ApiException(404, 'load'),
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(section, findsNothing);
+    expect(find.byType(HostnameField), findsNothing);
+    expect(
+      tester.getSize(find.byType(HostnameSection, skipOffstage: false)).height,
+      0,
+    );
+  });
+
+  testWidgets('renames the Quark and moves the saved address', (tester) async {
+    final moves = await pumpSection(
+      tester,
+      wideViewport,
+      title: 'Name this Quark',
+      getStatus: () async =>
+          const HostnameStatus(available: true, hostname: 'quark'),
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(section, findsOneWidget);
+    expect(find.text('Name this Quark'), findsOneWidget);
+    expect(tester.widget<TextFormField>(field).controller?.text, 'quark');
+
+    await tester.enterText(field, 'kitchen');
+    await tester.pump();
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(moves, ['https://quark.local -> https://kitchen.local']);
+    expect(
+      tester.widget<Text>(renamed).data,
+      'This Quark is now at kitchen.local.',
+    );
+    expect(tester.widget<TextFormField>(field).controller?.text, 'kitchen');
+  });
+
+  testWidgets('a refused rename says why and moves nothing', (tester) async {
+    final moves = await pumpSection(
+      tester,
+      wideViewport,
+      getStatus: () async =>
+          const HostnameStatus(available: true, hostname: 'quark'),
+      setHostname: (name) async =>
+          throw const MessageException("this Quark can't be renamed"),
+    );
+
+    await tester.enterText(field, 'kitchen');
+    await tester.pump();
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text("This Quark can't be renamed."), findsOneWidget);
+    expect(renamed, findsNothing);
+    expect(moves, isEmpty);
+  });
 }

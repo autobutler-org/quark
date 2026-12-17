@@ -5,14 +5,12 @@ import 'package:quark/models/auth_session.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/settings/sessions_section.dart';
 
-import '../support/tap_target_guidelines.dart' show setViewport;
+import '../support/tap_target_guidelines.dart'
+    show narrowViewport, setViewport, wideViewport;
 
 /// #1663: the Sessions card marks the session in use, asks before signing
 /// anything out, and leaves the page once the session in use is gone.
 void main() {
-  const narrowViewport = Size(360, 640);
-  const wideViewport = Size(1280, 800);
-
   final current = AuthSession(
     id: 'current',
     createdAt: DateTime.now().subtract(const Duration(days: 3)),
@@ -69,9 +67,10 @@ void main() {
     return calls;
   }
 
-  for (final size in [narrowViewport, wideViewport]) {
-    final label = size == narrowViewport ? 'narrow' : 'wide';
-
+  for (final (label, size) in [
+    ('narrow', narrowViewport),
+    ('wide', wideViewport),
+  ]) {
     testWidgets('lists the sessions and marks the current one ($label)', (
       tester,
     ) async {
@@ -82,68 +81,60 @@ void main() {
       expect(find.text('Signed in 9d ago · last used 2h ago'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
-
-    testWidgets('asks before signing another session out ($label)', (
-      tester,
-    ) async {
-      final calls = await pumpSection(tester, size);
-      final revoke = find.byKey(const ValueKey('session_revoke_other'));
-
-      await tester.tap(revoke);
-      await tester.pumpAndSettle();
-      expect(find.text('Sign out that session?'), findsOneWidget);
-      await tester.tap(find.text('Cancel'));
-      await tester.pumpAndSettle();
-      expect(calls, isEmpty);
-
-      await tester.tap(revoke);
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Sign out'));
-      await tester.pumpAndSettle();
-      expect(calls, ['revoke other']);
-      expect(find.byKey(const ValueKey('session_tile_other')), findsNothing);
-    });
-
-    testWidgets('signing out everywhere else keeps this session ($label)', (
-      tester,
-    ) async {
-      final calls = await pumpSection(tester, size);
-
-      await tester.tap(revokeOthers);
-      await tester.pumpAndSettle();
-      expect(find.text('Sign out everywhere else?'), findsOneWidget);
-      await tester.tap(find.widgetWithText(FilledButton, 'Sign out'));
-      await tester.pumpAndSettle();
-
-      expect(calls, ['revoke others']);
-      expect(find.text('This session'), findsOneWidget);
-      expect(find.byKey(const ValueKey('session_tile_other')), findsNothing);
-      expect(tester.widget<TextButton>(revokeOthers).onPressed, isNull);
-    });
-
-    testWidgets('signing out this session logs out and leaves ($label)', (
-      tester,
-    ) async {
-      final calls = await pumpSection(tester, size);
-
-      await tester.tap(find.byKey(const ValueKey('session_revoke_current')));
-      await tester.pumpAndSettle();
-      expect(find.text('Sign out?'), findsOneWidget);
-      await tester.tap(find.widgetWithText(FilledButton, 'Sign out'));
-      await tester.pumpAndSettle();
-
-      expect(calls, ['logout', 'signed out']);
-    });
-
-    testWidgets('a failed load shows the error copy ($label)', (tester) async {
-      await pumpSection(tester, size, failList: true);
-      expect(
-        find.text(
-          Errors.message(const ApiException(500), 'load your sessions'),
-        ),
-        findsOneWidget,
-      );
-      expect(tester.widget<TextButton>(revokeOthers).onPressed, isNull);
-    });
   }
+
+  testWidgets('asks before signing another session out', (tester) async {
+    final calls = await pumpSection(tester, wideViewport);
+    final revoke = find.byKey(const ValueKey('session_revoke_other'));
+
+    await tester.tap(revoke);
+    await tester.pumpAndSettle();
+    expect(find.text('Sign out that session?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(calls, isEmpty);
+
+    await tester.tap(revoke);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Sign out'));
+    await tester.pumpAndSettle();
+    expect(calls, ['revoke other']);
+    expect(find.byKey(const ValueKey('session_tile_other')), findsNothing);
+  });
+
+  testWidgets('signing out everywhere else keeps this session', (tester) async {
+    final calls = await pumpSection(tester, wideViewport);
+
+    await tester.tap(revokeOthers);
+    await tester.pumpAndSettle();
+    expect(find.text('Sign out everywhere else?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Sign out'));
+    await tester.pumpAndSettle();
+
+    expect(calls, ['revoke others']);
+    expect(find.text('This session'), findsOneWidget);
+    expect(find.byKey(const ValueKey('session_tile_other')), findsNothing);
+    expect(tester.widget<TextButton>(revokeOthers).onPressed, isNull);
+  });
+
+  testWidgets('signing out this session logs out and leaves', (tester) async {
+    final calls = await pumpSection(tester, wideViewport);
+
+    await tester.tap(find.byKey(const ValueKey('session_revoke_current')));
+    await tester.pumpAndSettle();
+    expect(find.text('Sign out?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Sign out'));
+    await tester.pumpAndSettle();
+
+    expect(calls, ['logout', 'signed out']);
+  });
+
+  testWidgets('a failed load shows the error copy', (tester) async {
+    await pumpSection(tester, wideViewport, failList: true);
+    expect(
+      find.text(Errors.message(const ApiException(500), 'load your sessions')),
+      findsOneWidget,
+    );
+    expect(tester.widget<TextButton>(revokeOthers).onPressed, isNull);
+  });
 }

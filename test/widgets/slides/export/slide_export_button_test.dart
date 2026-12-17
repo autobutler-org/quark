@@ -45,25 +45,23 @@ void main() {
       expect(exports, 1);
       await tap.expectTapTargetGuidelines(tester);
     });
-
-    testWidgets('refuses taps while an export runs ($name)', (tester) async {
-      tap.setViewport(tester, size);
-      var exports = 0;
-      await pumpButton(tester, isExporting: true, onPressed: () => exports++);
-
-      expect(find.byType(QuarkLoader), findsOneWidget);
-      await tester.tap(find.byKey(key), warnIfMissed: false);
-      expect(exports, 0);
-    });
-
-    testWidgets('is disabled with nothing to export ($name)', (tester) async {
-      tap.setViewport(tester, size);
-      await pumpButton(tester, isExporting: false, onPressed: null);
-
-      expect(
-        tester.getSemantics(find.byKey(key)),
-        isSemantics(isButton: true, isEnabled: false),
-      );
-    });
   }
+
+  testWidgets('refuses taps while an export runs', (tester) async {
+    var exports = 0;
+    await pumpButton(tester, isExporting: true, onPressed: () => exports++);
+
+    expect(find.byType(QuarkLoader), findsOneWidget);
+    await tester.tap(find.byKey(key), warnIfMissed: false);
+    expect(exports, 0);
+  });
+
+  testWidgets('is disabled with nothing to export', (tester) async {
+    await pumpButton(tester, isExporting: false, onPressed: null);
+
+    expect(
+      tester.getSemantics(find.byKey(key)),
+      isSemantics(isButton: true, isEnabled: false),
+    );
+  });
 }

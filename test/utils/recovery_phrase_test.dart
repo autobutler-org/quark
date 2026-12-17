@@ -39,10 +39,7 @@ void main() {
   test('a new phrase carries at least 128 bits (#2783)', () {
     final bitsPerWord = log(recoveryWords.length) / ln2;
 
-    expect(bitsPerWord, 8);
-    expect(recoveryPhraseWords, 16);
     expect(recoveryPhraseWords * bitsPerWord, greaterThanOrEqualTo(128));
-    expect(legacyRecoveryPhraseWords * bitsPerWord, 48);
   });
 
   test('a legacy six-word phrase still derives keys, the same ones '

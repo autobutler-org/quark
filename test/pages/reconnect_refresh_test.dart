@@ -26,6 +26,7 @@ void main() {
   final connectChannelDefault = EventsService.connectChannel;
   final channels = <FakeChannel>[];
   var requests = 0;
+  var favoritesRequests = 0;
 
   setUpAll(mockSecureStorage);
 
@@ -37,8 +38,12 @@ void main() {
     );
     await AppSettings.instance.setSessionToken('a-token');
     requests = 0;
-    sharedHttpClientFactory = () => MockClient((_) async {
+    favoritesRequests = 0;
+    sharedHttpClientFactory = () => MockClient((request) async {
       requests++;
+      if (request.url.path == '/api/v0/photos/favorites') {
+        favoritesRequests++;
+      }
       return http.Response('[]', 200);
     });
     channels.clear();
@@ -102,9 +107,16 @@ void main() {
       expect(channels, hasLength(2));
       await pastDebounce();
       final beforeReconnect = requests;
+      final beforeFavorites = favoritesRequests;
       channels.last.open();
       await settle();
       expect(requests, greaterThan(beforeReconnect));
+      if (name == 'Photos') {
+        // #3094: a reconnect refreshes Photos once, not twice.
+        await pastDebounce();
+        await settle();
+        expect(favoritesRequests, beforeFavorites + 1);
+      }
 
       await tester.pumpWidget(const SizedBox());
       channels.last.closeFromServer();

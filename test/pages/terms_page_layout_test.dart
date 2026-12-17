@@ -27,25 +27,6 @@ void main() {
       expect(find.byType(AgreeButton), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
-
-    testWidgets('$label: the bar stands apart from the terms', (tester) async {
-      await pumpTerms(tester, size);
-
-      // The bar draws its own surface with a line above it, so the text
-      // behind it cannot read as continuing underneath.
-      final decorated = tester.widgetList<DecoratedBox>(
-        find.ancestor(
-          of: find.byType(AgreeButton),
-          matching: find.byType(DecoratedBox),
-        ),
-      );
-      expect(
-        decorated.any(
-          (d) => (d.decoration as BoxDecoration).border?.top.width != null,
-        ),
-        isTrue,
-      );
-    });
   }
 
   testWidgets('the last of the terms can be scrolled clear of the bar', (

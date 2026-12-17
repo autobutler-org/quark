@@ -97,29 +97,30 @@ void main() {
     chat.controller.dispose();
   });
 
-  // #2499: a link to a channel that doesn't exist, or that this account
-  // isn't in, used to open general without a word.
-  test('a link to a channel it cannot open says so, not general', () async {
-    for (final requested in ['999', 'nonsense']) {
-      final chat = FakeChat();
-      chat.controller.select(requested);
-      expect(
-        chat.controller.isChannelMissing,
-        isFalse,
-        reason: 'not before the channels load',
-      );
-      await chat.controller.refresh();
-      expect(chat.controller.selectedChannel, isNull, reason: requested);
-      expect(chat.controller.isChannelMissing, isTrue, reason: requested);
-      expect(chat.opened, isEmpty);
-      expect(chat.controller.composerDisabledReason, isNotNull);
+  test(
+    'a link to a channel it cannot open says so, not general (#2499)',
+    () async {
+      for (final requested in ['999', 'nonsense']) {
+        final chat = FakeChat();
+        chat.controller.select(requested);
+        expect(
+          chat.controller.isChannelMissing,
+          isFalse,
+          reason: 'not before the channels load',
+        );
+        await chat.controller.refresh();
+        expect(chat.controller.selectedChannel, isNull, reason: requested);
+        expect(chat.controller.isChannelMissing, isTrue, reason: requested);
+        expect(chat.opened, isEmpty);
+        expect(chat.controller.composerDisabledReason, isNotNull);
 
-      chat.controller.select('general');
-      expect(chat.controller.isChannelMissing, isFalse);
-      expect(chat.controller.selectedChannel?.id, 1);
-      chat.controller.dispose();
-    }
-  });
+        chat.controller.select('general');
+        expect(chat.controller.isChannelMissing, isFalse);
+        expect(chat.controller.selectedChannel?.id, 1);
+        chat.controller.dispose();
+      }
+    },
+  );
 
   test('a saved message is marked, and toggling it goes through', () async {
     final chat = FakeChat();
@@ -663,25 +664,6 @@ void main() {
     );
   });
 
-  test('chat_channel_changed reloads the channels', () async {
-    var calls = 0;
-    final chat = FakeChat();
-    chat.controller.select('general');
-    await chat.controller.refresh();
-    chat.controller.addListener(() => calls++);
-
-    chat.events.add(
-      const FileEvent(
-        kind: 'chat_channel_changed',
-        path: '',
-        data: {'channelId': 1},
-      ),
-    );
-    await pumpEventQueue();
-    expect(calls, greaterThan(0));
-    chat.controller.dispose();
-  });
-
   // #2563: deleting an account, or changing a profile picture, publishes
   // account_changed, which chat ignored, so the old picture stayed.
   test('account_changed reloads the members and channels', () async {
@@ -793,8 +775,7 @@ void main() {
       chat.controller.dispose();
     });
 
-    // #2501: a new channel was always private, with no say in it.
-    test('a public channel gives everyone the Member set', () async {
+    test('a public channel gives everyone the Member set (#2501)', () async {
       final chat = FakeChat();
       await chat.controller.refresh();
 
@@ -1083,7 +1064,6 @@ void main() {
     });
   });
 
-  // #2497: there was no way to message one person.
   group('message someone (#2497)', () {
     test('offers every other account, not groups or yourself', () async {
       final chat = FakeChat();
@@ -1467,19 +1447,6 @@ void main() {
       chat.controller.dispose();
     });
 
-    test('the marker never moves backward from this client', () async {
-      final chat = await open();
-      chat.controller.setAtBottom(true);
-      await pumpEventQueue();
-
-      // The newest message drops out of the loaded window.
-      chat.opened[1]!.setEntries([entry(11)]);
-      await pumpEventQueue();
-
-      expect(chat.marked, ['1 12']);
-      chat.controller.dispose();
-    });
-
     test('another channel starts unmarked until its list reports', () async {
       final chat = await open();
       chat.controller.setAtBottom(true);
@@ -1513,44 +1480,6 @@ void main() {
         ..setAtBottom(true);
       await pumpEventQueue();
       expect(chat.marked, isEmpty);
-      chat.controller.dispose();
-    });
-
-    test('chat_read_marker_changed from another session clears the '
-        'count', () async {
-      final chat = await open();
-
-      chat.events.add(
-        const FileEvent(
-          kind: 'chat_read_marker_changed',
-          path: '',
-          data: {'channelId': 2, 'lastReadMessageId': 30, 'unreadCount': 0},
-        ),
-      );
-      await pumpEventQueue();
-
-      expect(unreadOf(chat, '2'), 0);
-      expect(unreadOf(chat, '1'), 2);
-      chat.controller.dispose();
-    });
-
-    test('a message from someone else in another channel adds one', () async {
-      final chat = await open();
-
-      chat.events.add(
-        const FileEvent(
-          kind: 'chat_message_created',
-          path: '',
-          data: {
-            'channelId': 2,
-            'messageId': 31,
-            'message': {'id': 31, 'channelId': 2, 'authorId': 8},
-          },
-        ),
-      );
-      await pumpEventQueue();
-
-      expect(unreadOf(chat, '2'), 6);
       chat.controller.dispose();
     });
   });

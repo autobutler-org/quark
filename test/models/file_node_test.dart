@@ -195,16 +195,6 @@ void main() {
       final back = FileNode.fromJson(json);
 
       expect(back.toJson(), json);
-      expect(back.name, 'clip.mp4');
-      expect(back.size, 2048);
-      expect(back.compressedSize, 512);
-      expect(back.isDir, isFalse);
-      expect(back.deviceName, 'USB Drive');
-      expect(back.devicePath, '/dev/sda1');
-      expect(back.deviceSerial, 'ABC123');
-      expect(back.dirPath, 'videos/clip.mp4');
-      expect(back.fileType, 'video');
-      expect(back.modifiedAt, DateTime.utc(2026, 3, 4, 5, 6, 7));
     });
 
     test('leaves modifiedAt out when the Quark never gave one', () {

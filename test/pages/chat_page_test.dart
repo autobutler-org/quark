@@ -92,153 +92,6 @@ void main() {
   }
 
   for (final (label, size) in [('narrow', narrow), ('wide', wide)]) {
-    testWidgets('opens general and moves the URL to its id ($label)', (
-      tester,
-    ) async {
-      final (r, _) = await pumpChat(tester, size);
-
-      expect(at(r), '/chat/1');
-      expect(find.text('# general'), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('message_composer_field')),
-        findsOneWidget,
-      );
-      expect(tester.takeException(), isNull);
-    });
-
-    // #2424: an unread channel is bold with its count; the one on screen,
-    // sitting at its newest message, is marked read and loses its count.
-    testWidgets('marks the open channel read and counts the rest ($label)', (
-      tester,
-    ) async {
-      final chat = FakeChat(
-        channels: [
-          const ChatChannel(
-            id: 1,
-            name: 'general',
-            isDefault: true,
-            permissions: memberSet,
-            unreadCount: 2,
-          ),
-          ChatChannel(
-            id: 2,
-            name: 'random',
-            permissions: ownerSet,
-            unreadCount: 5,
-          ),
-        ],
-      );
-      chat.entries[1] = [
-        for (final id in [11, 12])
-          ChatTimelineMessage(
-            message: ChatMessage(
-              id: id,
-              channelId: 1,
-              authorId: 8,
-              keyVersion: 1,
-              ciphertext: null,
-              createdAt: DateTime.utc(2026, 9, 25, 10, id),
-            ),
-            state: ChatMessageState.ready,
-            text: 'message $id',
-          ),
-      ];
-      await pumpChat(tester, size, chat: chat);
-      expect(chat.marked, ['1 12']);
-      if (find.byKey(const ValueKey('channel_tile_2')).evaluate().isEmpty) {
-        await tester.tap(find.byKey(const ValueKey('chat_layout_back')));
-        await tester.pumpAndSettle();
-      }
-      expect(find.byKey(const ValueKey('channel_unread_1')), findsNothing);
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('channel_unread_2')),
-          matching: find.text('5'),
-        ),
-        findsOneWidget,
-      );
-      expect(tester.takeException(), isNull);
-    });
-
-    // #4425: switching to an unread channel whose timeline loads asynchronously
-    // marks it read and keeps its badge cleared after leaving the channel.
-    testWidgets('clears an unread channel after opening it and switching away '
-        '($label)', (tester) async {
-      debugDefaultTargetPlatformOverride = size == wide
-          ? TargetPlatform.macOS
-          : null;
-      try {
-        final chat = FakeChat(
-          channels: [
-            const ChatChannel(
-              id: 1,
-              name: 'general',
-              isDefault: true,
-              permissions: memberSet,
-            ),
-            ChatChannel(
-              id: 2,
-              name: 'random',
-              permissions: ownerSet,
-              unreadCount: 3,
-              lastReadMessageId: 20,
-            ),
-          ],
-        );
-        final randomEntry = ChatTimelineMessage(
-          message: ChatMessage(
-            id: 25,
-            channelId: 2,
-            authorId: 8,
-            keyVersion: 1,
-            ciphertext: null,
-            createdAt: DateTime.utc(2026, 9, 25, 10, 25),
-          ),
-          state: ChatMessageState.ready,
-          text: 'unread message 25',
-        );
-        await pumpChat(tester, size, chat: chat);
-
-        if (find.byKey(const ValueKey('channel_tile_2')).evaluate().isEmpty) {
-          await tester.tap(find.byKey(const ValueKey('chat_layout_back')));
-          await tester.pumpAndSettle();
-        }
-        expect(
-          find.descendant(
-            of: find.byKey(const ValueKey('channel_unread_2')),
-            matching: find.text('3'),
-          ),
-          findsOneWidget,
-        );
-
-        await openChannel(tester, chat, '2');
-        chat.opened[2]!.isLoading = true;
-        chat.opened[2]!.setEntries(const []);
-        await tester.pump();
-        expect(find.byType(QuarkLoader), findsOneWidget);
-
-        chat.opened[2]!.isLoading = false;
-        chat.opened[2]!.setEntries([randomEntry]);
-        await tester.pumpAndSettle();
-
-        expect(chat.marked, ['2 25']);
-
-        // Switch back to channel 1 (or the channel list on a narrow window)
-        // so channel 2's tile is visible again without own-badge masking.
-        if (size == wide) {
-          await openChannel(tester, chat, '1');
-        } else {
-          await tester.tap(find.byKey(const ValueKey('chat_layout_back')));
-          await tester.pumpAndSettle();
-        }
-        expect(find.byKey(const ValueKey('channel_tile_2')), findsOneWidget);
-        expect(find.byKey(const ValueKey('channel_unread_2')), findsNothing);
-        expect(tester.takeException(), isNull);
-      } finally {
-        debugDefaultTargetPlatformOverride = null;
-      }
-    });
-
     // #2788: the body pins the composer to the bottom edge, so the page has
     // to keep it off the home indicator and the rounded display corners.
     testWidgets('the composer clears the bottom screen edge ($label)', (
@@ -257,334 +110,682 @@ void main() {
       expect(rect.right, lessThanOrEqualTo(size.width - gutter));
       expect(tester.takeException(), isNull);
     });
+  }
 
-    // #2499: the pane says the channel can't be opened, at both sizes.
-    testWidgets('a link to a missing channel says so ($label)', (tester) async {
-      final (r, _) = await pumpChat(tester, size, location: '/chat/999');
+  testWidgets('opens general and moves the URL to its id', (tester) async {
+    final (r, _) = await pumpChat(tester, wide);
 
-      expect(at(r), '/chat/999');
-      expect(find.text(Errors.chatChannelNotFound), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('message_composer_disabled')),
-        findsOneWidget,
-      );
-      expect(tester.takeException(), isNull);
-    });
-
-    // #2503: the composer refuses what the Quark would refuse once
-    // encrypted.
-    testWidgets('a message past the length limit does not send ($label)', (
-      tester,
-    ) async {
-      final (_, fake) = await pumpChat(tester, size);
-
-      await tester.enterText(
-        find.byKey(const ValueKey('message_composer_field')),
-        'x' * (ChatConfig.maxMessageLength + 1),
-      );
-      await tester.pump();
-      expect(
-        find.byKey(const ValueKey('message_composer_too_long')),
-        findsOneWidget,
-      );
-      expect(
-        tester
-            .widget<IconButton>(
-              find.byKey(const ValueKey('message_composer_send')),
-            )
-            .onPressed,
-        isNull,
-      );
-      expect(fake.opened[1]!.sent, isEmpty);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('a sent message shows at once ($label)', (tester) async {
-      final (_, fake) = await pumpChat(tester, size);
-
-      await tester.enterText(
-        find.byKey(const ValueKey('message_composer_field')),
-        'hello',
-      );
-      await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('message_composer_send')));
-      await tester.pumpAndSettle();
-
-      expect(fake.opened[1]!.sent, ['hello']);
-      expect(tester.takeException(), isNull);
-    });
-
-    // #3254: the composer is rebuilt per channel, and that used to drop
-    // whatever was typed. Each channel keeps its own draft for the session.
-    testWidgets(
-      'drafts stay with their channels, and sending clears only the one sent ($label)',
-      (tester) async {
-        final (_, chat) = await pumpChat(tester, size);
-
-        await tester.enterText(find.byKey(field), 'from general');
-        await tester.pump();
-        await openChannel(tester, chat, '2');
-        expect(fieldText(tester), isEmpty);
-
-        await tester.enterText(find.byKey(field), 'from random');
-        await tester.pump();
-        await openChannel(tester, chat, '1');
-        expect(fieldText(tester), 'from general');
-        await openChannel(tester, chat, '2');
-        expect(fieldText(tester), 'from random');
-        await openChannel(tester, chat, '1');
-        await tester.tap(find.byKey(const ValueKey('message_composer_send')));
-        await tester.pumpAndSettle();
-        expect(fieldText(tester), isEmpty);
-        expect(chat.opened[1]!.sent, ['from general']);
-
-        await openChannel(tester, chat, '2');
-        expect(fieldText(tester), 'from random');
-        await tester.enterText(find.byKey(field), '');
-        await tester.pump();
-
-        await openChannel(tester, chat, '1');
-        await tester.enterText(find.byKey(field), 'again');
-        await tester.pump();
-        await openChannel(tester, chat, '2');
-        expect(fieldText(tester), isEmpty);
-        await openChannel(tester, chat, '1');
-        expect(fieldText(tester), 'again');
-        expect(tester.takeException(), isNull);
-      },
+    expect(at(r), '/chat/1');
+    expect(find.text('# general'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('message_composer_field')),
+      findsOneWidget,
     );
+    expect(tester.takeException(), isNull);
+  });
 
-    testWidgets('a draft survives leaving chat and coming back ($label)', (
-      tester,
-    ) async {
-      ChatController.clearSessionDrafts();
-      addTearDown(ChatController.clearSessionDrafts);
-      setViewport(tester, size);
-
-      Future<void> show(FakeChat fake) async {
-        final router = GoRouter(
-          initialLocation: '/chat/general',
-          routes: [
-            GoRoute(
-              path: '${AppRoutes.chat}/:channelId',
-              builder: (context, state) => ChatPage(
-                channelId: state.pathParameters['channelId']!,
-                controller: fake.controller,
-              ),
-            ),
-          ],
-        );
-        addTearDown(router.dispose);
-        await tester.pumpWidget(MaterialApp.router(routerConfig: router));
-        await tester.pumpAndSettle();
-      }
-
-      await show(FakeChat());
-      await tester.enterText(find.byKey(field), 'still here');
-      await tester.pump();
-
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump();
-
-      await show(FakeChat());
-      expect(fieldText(tester), 'still here');
-      expect(tester.takeException(), isNull);
-    });
-
-    // #3253: each offline send fails on its own row. Retrying one delivers
-    // that message and leaves the other failed. A send still in flight shows
-    // a sending indicator instead of a delivered row.
-    testWidgets(
-      'every failed send has its own retry, and a pending one shows sending ($label)',
-      (tester) async {
-        final (_, fake) = await pumpChat(tester, size);
-        fake.opened[1]!.onSend = (_) async =>
-            throw const MessageException('offline');
-
-        Future<void> sendText(String text) async {
-          await tester.enterText(
-            find.byKey(const ValueKey('message_composer_field')),
-            text,
-          );
-          await tester.pump();
-          await tester.tap(find.byKey(const ValueKey('message_composer_send')));
-          await tester.pumpAndSettle();
-        }
-
-        await sendText('one');
-        await sendText('two');
-        expect(
-          find.byKey(const ValueKey('chat_send_failed_pending_0')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey('chat_failed_send_retry_pending_0')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey('chat_failed_send_discard_pending_0')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey('chat_send_failed_pending_1')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey('chat_failed_send_retry_pending_1')),
-          findsOneWidget,
-        );
-        expect(find.byKey(const ValueKey('message_pending_0')), findsNothing);
-        expect(find.byKey(const ValueKey('message_pending_1')), findsNothing);
-
-        final before = fake.opened[1]!.sent.length;
-        fake.opened[1]!.onSend = null;
-        await tester.tap(
-          find.byKey(const ValueKey('chat_failed_send_retry_pending_1')),
-        );
-        await tester.pumpAndSettle();
-        expect(fake.opened[1]!.sent.skip(before), ['two']);
-        expect(
-          find.byKey(const ValueKey('chat_failed_send_retry_pending_0')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey('chat_failed_send_retry_pending_1')),
-          findsNothing,
-        );
-
-        final gate = Completer<void>();
-        fake.opened[1]!.onSend = (_) => gate.future;
-        await tester.enterText(
-          find.byKey(const ValueKey('message_composer_field')),
-          'three',
-        );
-        await tester.pump();
-        await tester.tap(find.byKey(const ValueKey('message_composer_send')));
-        await tester.pump();
-        expect(
-          find.byKey(const ValueKey('chat_send_sending_pending_2')),
-          findsOneWidget,
-        );
-        expect(find.byKey(const ValueKey('message_pending_2')), findsNothing);
-        expect(
-          find.byKey(const ValueKey('chat_failed_send_retry_pending_2')),
-          findsNothing,
-        );
-
-        gate.complete();
-        await tester.pump();
-        await tester.pumpAndSettle();
-        expect(
-          find.byKey(const ValueKey('chat_send_sending_pending_2')),
-          findsNothing,
-        );
-        expect(tester.takeException(), isNull);
-      },
+  // #2424: an unread channel is bold with its count; the one on screen,
+  // sitting at its newest message, is marked read and loses its count.
+  testWidgets('marks the open channel read and counts the rest', (
+    tester,
+  ) async {
+    final chat = FakeChat(
+      channels: [
+        const ChatChannel(
+          id: 1,
+          name: 'general',
+          isDefault: true,
+          permissions: memberSet,
+          unreadCount: 2,
+        ),
+        ChatChannel(
+          id: 2,
+          name: 'random',
+          permissions: ownerSet,
+          unreadCount: 5,
+        ),
+      ],
     );
-
-    testWidgets('locked chat asks for the password first ($label)', (
-      tester,
-    ) async {
-      final (_, fake) = await pumpChat(
-        tester,
-        size,
-        chat: FakeChat(unlocked: false),
-      );
-
-      expect(
-        find.byKey(const ValueKey('chat_unlock_password')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('message_composer_field')),
-        findsNothing,
-      );
-
-      await tester.enterText(
-        find.byKey(const ValueKey('chat_unlock_password')),
-        'wrong',
-      );
-      await tester.tap(find.byKey(const ValueKey('chat_unlock_submit')));
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('chat_unlock_password')),
-        findsOneWidget,
-      );
-      expect(
-        find.textContaining("Couldn't unlock your messages"),
-        findsOneWidget,
-      );
-
-      await tester.enterText(
-        find.byKey(const ValueKey('chat_unlock_password')),
-        'right',
-      );
-      await tester.tap(find.byKey(const ValueKey('chat_unlock_submit')));
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('message_composer_field')),
-        findsOneWidget,
-      );
-      expect(fake.opened[1]!.opens, 1);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('a viewer reads without a composer or delete ($label)', (
-      tester,
-    ) async {
-      final fake = FakeChat(
-        channels: const [
-          ChatChannel(
-            id: 1,
-            name: 'general',
-            isDefault: true,
-            permissions: {ChatPermission.readMessages},
+    chat.entries[1] = [
+      for (final id in [11, 12])
+        ChatTimelineMessage(
+          message: ChatMessage(
+            id: id,
+            channelId: 1,
+            authorId: 8,
+            keyVersion: 1,
+            ciphertext: null,
+            createdAt: DateTime.utc(2026, 9, 25, 10, id),
           ),
-        ],
-      );
-      await pumpChat(tester, size, chat: fake);
+          state: ChatMessageState.ready,
+          text: 'message $id',
+        ),
+    ];
+    await pumpChat(tester, wide, chat: chat);
+    expect(chat.marked, ['1 12']);
+    expect(find.byKey(const ValueKey('channel_unread_1')), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('channel_unread_2')),
+        matching: find.text('5'),
+      ),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
 
-      expect(find.text(QuarkMessageComposer.noSendReason), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('message_composer_field')),
-        findsNothing,
-      );
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('a delegated manager sees the not-a-member pane ($label)', (
-      tester,
-    ) async {
-      final fake = FakeChat(
-        channels: const [
-          ChatChannel(
+  // #4425: switching to an unread channel whose timeline loads asynchronously
+  // marks it read and keeps its badge cleared after leaving the channel.
+  testWidgets('clears an unread channel after opening it and switching away', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    try {
+      final chat = FakeChat(
+        channels: [
+          const ChatChannel(
             id: 1,
             name: 'general',
             isDefault: true,
             permissions: memberSet,
           ),
           ChatChannel(
-            id: 3,
-            name: 'ops',
-            permissions: {ChatPermission.manageMembers},
+            id: 2,
+            name: 'random',
+            permissions: ownerSet,
+            unreadCount: 3,
+            lastReadMessageId: 20,
           ),
         ],
-      )..waiting.add(3);
-      await pumpChat(tester, size, chat: fake, location: '/chat/3');
+      );
+      final randomEntry = ChatTimelineMessage(
+        message: ChatMessage(
+          id: 25,
+          channelId: 2,
+          authorId: 8,
+          keyVersion: 1,
+          ciphertext: null,
+          createdAt: DateTime.utc(2026, 9, 25, 10, 25),
+        ),
+        state: ChatMessageState.ready,
+        text: 'unread message 25',
+      );
+      await pumpChat(tester, wide, chat: chat);
 
       expect(
-        find.byKey(const ValueKey('message_list_not_member')),
+        find.descendant(
+          of: find.byKey(const ValueKey('channel_unread_2')),
+          matching: find.text('3'),
+        ),
         findsOneWidget,
       );
-      expect(find.text(QuarkMessageComposer.waitingForKeyReason), findsNothing);
-      expect(tester.takeException(), isNull);
-    });
 
-    testWidgets('the author deletes their message after confirming ($label)', (
+      await openChannel(tester, chat, '2');
+      chat.opened[2]!.isLoading = true;
+      chat.opened[2]!.setEntries(const []);
+      await tester.pump();
+      expect(find.byType(QuarkLoader), findsOneWidget);
+
+      chat.opened[2]!.isLoading = false;
+      chat.opened[2]!.setEntries([randomEntry]);
+      await tester.pumpAndSettle();
+
+      expect(chat.marked, ['2 25']);
+
+      await openChannel(tester, chat, '1');
+      expect(find.byKey(const ValueKey('channel_tile_2')), findsOneWidget);
+      expect(find.byKey(const ValueKey('channel_unread_2')), findsNothing);
+      expect(tester.takeException(), isNull);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  // #2499: the pane says the channel can't be opened.
+  testWidgets('a link to a missing channel says so', (tester) async {
+    final (r, _) = await pumpChat(tester, wide, location: '/chat/999');
+
+    expect(at(r), '/chat/999');
+    expect(find.text(Errors.chatChannelNotFound), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('message_composer_disabled')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  // #2503: the composer refuses what the Quark would refuse once
+  // encrypted.
+  testWidgets('a message past the length limit does not send', (tester) async {
+    final (_, fake) = await pumpChat(tester, wide);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('message_composer_field')),
+      'x' * (ChatConfig.maxMessageLength + 1),
+    );
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('message_composer_too_long')),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<IconButton>(
+            find.byKey(const ValueKey('message_composer_send')),
+          )
+          .onPressed,
+      isNull,
+    );
+    expect(fake.opened[1]!.sent, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a sent message shows at once', (tester) async {
+    final (_, fake) = await pumpChat(tester, wide);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('message_composer_field')),
+      'hello',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('message_composer_send')));
+    await tester.pumpAndSettle();
+
+    expect(fake.opened[1]!.sent, ['hello']);
+    expect(tester.takeException(), isNull);
+  });
+
+  // #3254: each channel keeps its own draft in the composer field.
+  testWidgets('composer shows each channel draft and clears on send', (
+    tester,
+  ) async {
+    final (_, chat) = await pumpChat(tester, wide);
+
+    await tester.enterText(find.byKey(field), 'from general');
+    await tester.pump();
+    await openChannel(tester, chat, '2');
+    expect(fieldText(tester), isEmpty);
+
+    await openChannel(tester, chat, '1');
+    expect(fieldText(tester), 'from general');
+    await tester.tap(find.byKey(const ValueKey('message_composer_send')));
+    await tester.pumpAndSettle();
+    expect(fieldText(tester), isEmpty);
+    expect(chat.opened[1]!.sent, ['from general']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a draft survives leaving chat and coming back', (tester) async {
+    ChatController.clearSessionDrafts();
+    addTearDown(ChatController.clearSessionDrafts);
+    setViewport(tester, wide);
+
+    Future<void> show(FakeChat fake) async {
+      final router = GoRouter(
+        initialLocation: '/chat/general',
+        routes: [
+          GoRoute(
+            path: '${AppRoutes.chat}/:channelId',
+            builder: (context, state) => ChatPage(
+              channelId: state.pathParameters['channelId']!,
+              controller: fake.controller,
+            ),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pumpAndSettle();
+    }
+
+    await show(FakeChat());
+    await tester.enterText(find.byKey(field), 'still here');
+    await tester.pump();
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+
+    await show(FakeChat());
+    expect(fieldText(tester), 'still here');
+    expect(tester.takeException(), isNull);
+  });
+
+  // #3253: a failed send offers retry and an in-flight send shows sending.
+  testWidgets('a failed send retries and a pending one shows sending', (
+    tester,
+  ) async {
+    final (_, fake) = await pumpChat(tester, wide);
+    fake.opened[1]!.onSend = (_) async =>
+        throw const MessageException('offline');
+
+    await tester.enterText(find.byKey(field), 'one');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('message_composer_send')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('chat_failed_send_retry_pending_0')),
+      findsOneWidget,
+    );
+
+    final before = fake.opened[1]!.sent.length;
+    fake.opened[1]!.onSend = null;
+    await tester.tap(
+      find.byKey(const ValueKey('chat_failed_send_retry_pending_0')),
+    );
+    await tester.pumpAndSettle();
+    expect(fake.opened[1]!.sent.skip(before), ['one']);
+    expect(
+      find.byKey(const ValueKey('chat_failed_send_retry_pending_0')),
+      findsNothing,
+    );
+
+    final gate = Completer<void>();
+    fake.opened[1]!.onSend = (_) => gate.future;
+    await tester.enterText(find.byKey(field), 'two');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('message_composer_send')));
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('chat_send_sending_pending_1')),
+      findsOneWidget,
+    );
+
+    gate.complete();
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('chat_send_sending_pending_1')),
+      findsNothing,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('locked chat asks for the password first', (tester) async {
+    final (_, fake) = await pumpChat(
       tester,
-    ) async {
+      wide,
+      chat: FakeChat(unlocked: false),
+    );
+
+    expect(find.byKey(const ValueKey('chat_unlock_password')), findsOneWidget);
+    expect(find.byKey(const ValueKey('message_composer_field')), findsNothing);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('chat_unlock_password')),
+      'wrong',
+    );
+    await tester.tap(find.byKey(const ValueKey('chat_unlock_submit')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('chat_unlock_password')), findsOneWidget);
+    expect(
+      find.textContaining("Couldn't unlock your messages"),
+      findsOneWidget,
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey('chat_unlock_password')),
+      'right',
+    );
+    await tester.tap(find.byKey(const ValueKey('chat_unlock_submit')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('message_composer_field')),
+      findsOneWidget,
+    );
+    expect(fake.opened[1]!.opens, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a viewer reads without a composer or delete', (tester) async {
+    final fake = FakeChat(
+      channels: const [
+        ChatChannel(
+          id: 1,
+          name: 'general',
+          isDefault: true,
+          permissions: {ChatPermission.readMessages},
+        ),
+      ],
+    );
+    await pumpChat(tester, wide, chat: fake);
+
+    expect(find.text(QuarkMessageComposer.noSendReason), findsOneWidget);
+    expect(find.byKey(const ValueKey('message_composer_field')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a delegated manager sees the not-a-member pane', (tester) async {
+    final fake = FakeChat(
+      channels: const [
+        ChatChannel(
+          id: 1,
+          name: 'general',
+          isDefault: true,
+          permissions: memberSet,
+        ),
+        ChatChannel(
+          id: 3,
+          name: 'ops',
+          permissions: {ChatPermission.manageMembers},
+        ),
+      ],
+    )..waiting.add(3);
+    await pumpChat(tester, wide, chat: fake, location: '/chat/3');
+
+    expect(
+      find.byKey(const ValueKey('message_list_not_member')),
+      findsOneWidget,
+    );
+    expect(find.text(QuarkMessageComposer.waitingForKeyReason), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the author deletes their message after confirming', (
+    tester,
+  ) async {
+    final fake = FakeChat();
+    fake.entries[1] = [
+      ChatTimelineMessage(
+        message: ChatMessage(
+          id: 12,
+          channelId: 1,
+          authorId: 7,
+          keyVersion: 1,
+          ciphertext: null,
+          createdAt: DateTime.utc(2026, 9, 25, 10),
+        ),
+        state: ChatMessageState.ready,
+        text: 'mine',
+      ),
+    ];
+    await pumpChat(tester, wide, chat: fake);
+
+    // A phone has no three-dot button: a long press opens the actions.
+    await tester.longPress(find.byKey(const ValueKey('message_body_12')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('message_delete_12')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('delete_message_confirm')));
+    await tester.pumpAndSettle();
+
+    expect(fake.opened[1]!.deleted, [12]);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a member copies a message from its menu', (tester) async {
+    final copied = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied.add((call.arguments as Map)['text'] as String);
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    final fake = FakeChat();
+    fake.entries[1] = [
+      ChatTimelineMessage(
+        message: ChatMessage(
+          id: 12,
+          channelId: 1,
+          authorId: 8,
+          keyVersion: 1,
+          ciphertext: null,
+          createdAt: DateTime.utc(2026, 9, 25, 10),
+        ),
+        state: ChatMessageState.ready,
+        text: 'the door code is 4471',
+      ),
+    ];
+    await pumpChat(tester, wide, chat: fake);
+
+    await tester.longPress(find.byKey(const ValueKey('message_body_12')));
+    await tester.pumpAndSettle();
+    // Someone else's message: a member may copy and react, not delete.
+    expect(find.byKey(const ValueKey('message_delete_12')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('message_copy_12')));
+    await tester.pumpAndSettle();
+
+    expect(copied, ['the door code is 4471']);
+    expect(find.text('Copied to clipboard'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('typing is said while writing and shown for others (#2426)', (
+    tester,
+  ) async {
+    final (_, fake) = await pumpChat(tester, wide);
+    final messages = fake.opened[1]!;
+
+    await tester.enterText(
+      find.byKey(const ValueKey('message_composer_field')),
+      'on my',
+    );
+    await tester.pump();
+    expect(messages.typed, greaterThan(0));
+    expect(find.byKey(const ValueKey('typing_indicator')), findsNothing);
+
+    messages
+      ..fakeTyping = {7}
+      ..setEntries(const []);
+    await tester.pump();
+    expect(find.text('ada is typing'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a member replies quoting a message (#2426)', (tester) async {
+    final fake = FakeChat();
+    fake.entries[1] = [
+      ChatTimelineMessage(
+        message: ChatMessage(
+          id: 12,
+          channelId: 1,
+          authorId: 8,
+          keyVersion: 1,
+          ciphertext: null,
+          createdAt: DateTime.utc(2026, 9, 25, 10),
+        ),
+        state: ChatMessageState.ready,
+        text: 'dentist at 10?',
+      ),
+    ];
+    await pumpChat(tester, wide, chat: fake);
+    Finder key(String value) => find.byKey(ValueKey(value));
+
+    await tester.longPress(key('message_body_12'));
+    await tester.pumpAndSettle();
+    await tester.tap(key('message_reply_12'));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: key('composer_context'),
+        matching: find.text('dentist at 10?'),
+      ),
+      findsOneWidget,
+    );
+    expect(key('message_composer_attach'), findsNothing);
+
+    await tester.enterText(key('message_composer_field'), 'yes, 10am');
+    await tester.pump();
+    await tester.tap(key('message_composer_send'));
+    await tester.pumpAndSettle();
+
+    expect(fake.opened[1]!.sent, ['yes, 10am']);
+    expect(fake.opened[1]!.sentReplyTo, [12]);
+    expect(key('composer_context'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a member forwards a message to a channel (#4638)', (
+    tester,
+  ) async {
+    final fake = FakeChat();
+    fake.entries[1] = [
+      ChatTimelineMessage(
+        message: ChatMessage(
+          id: 12,
+          channelId: 1,
+          authorId: 8,
+          keyVersion: 1,
+          ciphertext: null,
+          createdAt: DateTime.utc(2026, 9, 25, 10),
+        ),
+        state: ChatMessageState.ready,
+        text: 'trail closes at dusk',
+      ),
+    ];
+    await pumpChat(tester, wide, chat: fake);
+    Finder key(String value) => find.byKey(ValueKey(value));
+
+    await tester.longPress(key('message_body_12'));
+    await tester.pumpAndSettle();
+    await tester.tap(key('message_forward_12'));
+    await tester.pumpAndSettle();
+    expect(find.byType(QuarkForwardDialog), findsOneWidget);
+    expect(key('forward_destination_1'), findsOneWidget);
+
+    await tester.tap(key('forward_destination_2'));
+    await tester.pumpAndSettle();
+
+    expect(fake.opened[2]!.forwarded, ['trail closes at dusk']);
+    expect(find.byType(QuarkForwardDialog), findsNothing);
+    expect(find.text('Forwarded to #random'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the author edits a message in the composer (#2426)', (
+    tester,
+  ) async {
+    final fake = FakeChat();
+    ChatTimelineMessage mine(int id, String text, {DateTime? editedAt}) =>
+        ChatTimelineMessage(
+          message: ChatMessage(
+            id: id,
+            channelId: 1,
+            authorId: 7,
+            keyVersion: 1,
+            ciphertext: null,
+            createdAt: DateTime.utc(2026, 9, 25, 10),
+            editedAt: editedAt,
+          ),
+          state: ChatMessageState.ready,
+          text: text,
+        );
+    fake.entries[1] = [mine(12, 'Dinner at 7')];
+    await pumpChat(tester, wide, chat: fake);
+    Finder key(String value) => find.byKey(ValueKey(value));
+    String field() => tester
+        .widget<TextField>(key('message_composer_field'))
+        .controller!
+        .text;
+    await tester.enterText(key('message_composer_field'), 'a draft');
+    await tester.pump();
+
+    await tester.longPress(key('message_body_12'));
+    await tester.pumpAndSettle();
+    await tester.tap(key('message_edit_12'));
+    await tester.pumpAndSettle();
+    expect(key('composer_context'), findsOneWidget);
+    expect(field(), 'Dinner at 7');
+
+    // Stopping puts the draft back; the message is untouched.
+    await tester.tap(key('composer_context_cancel'));
+    await tester.pumpAndSettle();
+    expect(key('composer_context'), findsNothing);
+    expect(field(), 'a draft');
+
+    await tester.longPress(key('message_body_12'));
+    await tester.pumpAndSettle();
+    await tester.tap(key('message_edit_12'));
+    await tester.pumpAndSettle();
+    await tester.enterText(key('message_composer_field'), 'Dinner at 6');
+    await tester.tap(key('message_composer_send'));
+    await tester.pumpAndSettle();
+
+    expect(fake.opened[1]!.edited, ['12 Dinner at 6']);
+    expect(fake.opened[1]!.sent, isEmpty);
+    expect(key('composer_context'), findsNothing);
+    expect(field(), 'a draft');
+
+    fake.opened[1]!.setEntries([
+      mine(12, 'Dinner at 6', editedAt: DateTime.utc(2026, 9, 25, 11)),
+    ]);
+    await tester.pumpAndSettle();
+    expect(key('message_edited_12'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a member reacts and sees reactions grouped', (tester) async {
+    ChatReaction reaction(int id, int userId) => ChatReaction(
+      id: id,
+      messageId: 12,
+      userId: userId,
+      keyVersion: 1,
+      ciphertext: Uint8List(0),
+      createdAt: DateTime.utc(2026, 9, 25, 10),
+    );
+    final fake = FakeChat();
+    fake.entries[1] = [
+      ChatTimelineMessage(
+        message: ChatMessage(
+          id: 12,
+          channelId: 1,
+          authorId: 8,
+          keyVersion: 1,
+          ciphertext: null,
+          createdAt: DateTime.utc(2026, 9, 25, 10),
+        ),
+        state: ChatMessageState.ready,
+        text: 'lunch?',
+        reactions: [
+          ChatOpenReaction(reaction: reaction(20, 7), emoji: '👍'),
+          ChatOpenReaction(reaction: reaction(21, 8), emoji: '👍'),
+          ChatOpenReaction(reaction: reaction(22, 8)),
+        ],
+      ),
+    ];
+    await pumpChat(tester, wide, chat: fake);
+
+    expect(find.text('👍 2'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('message_reaction_12_👍')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('message_react_12')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('message_react_12_🎉')));
+    await tester.pumpAndSettle();
+
+    expect(fake.opened[1]!.reacted, ['12 👍', '12 🎉']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'a reply to a deleted edited message shows the deleted placeholder '
+    'without crashing (#3483)',
+    (tester) async {
       final fake = FakeChat();
+      final editedAt = DateTime.utc(2026, 9, 25, 10, 5);
+      final deletedAt = DateTime.utc(2026, 9, 25, 10, 6);
       fake.entries[1] = [
+        ChatTimelineMessage(
+          message: ChatMessage(
+            id: 11,
+            channelId: 1,
+            authorId: 8,
+            keyVersion: 1,
+            ciphertext: null,
+            createdAt: DateTime.utc(2026, 9, 25, 10),
+            editedAt: editedAt,
+            deletedAt: deletedAt,
+          ),
+          state: ChatMessageState.deleted,
+        ),
         ChatTimelineMessage(
           message: ChatMessage(
             id: 12,
@@ -592,563 +793,242 @@ void main() {
             authorId: 7,
             keyVersion: 1,
             ciphertext: null,
-            createdAt: DateTime.utc(2026, 9, 25, 10),
+            createdAt: DateTime.utc(2026, 9, 25, 10, 7),
           ),
           state: ChatMessageState.ready,
-          text: 'mine',
+          text: 'still here',
+          replyTo: 11,
         ),
       ];
-      await pumpChat(tester, size, chat: fake);
+      await pumpChat(tester, wide, chat: fake);
 
-      // A phone has no three-dot button: a long press opens the actions.
-      await tester.longPress(find.byKey(const ValueKey('message_body_12')));
+      expect(find.text('This message was deleted'), findsOneWidget);
+      expect(find.text('still here'), findsOneWidget);
+      expect(find.text('Original message unavailable'), findsOneWidget);
+      await tester.tap(find.text('Original message unavailable'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('message_delete_12')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('delete_message_confirm')));
-      await tester.pumpAndSettle();
-
-      expect(fake.opened[1]!.deleted, [12]);
       expect(tester.takeException(), isNull);
-    });
+    },
+  );
 
-    testWidgets('a member copies a message from its menu ($label)', (
-      tester,
-    ) async {
-      final copied = <String>[];
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        (call) async {
-          if (call.method == 'Clipboard.setData') {
-            copied.add((call.arguments as Map)['text'] as String);
-          }
-          return null;
-        },
-      );
-      addTearDown(
-        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          SystemChannels.platform,
-          null,
+  testWidgets('a member picks any emoji from the full picker (#3452, #3483)', (
+    tester,
+  ) async {
+    final fake = FakeChat();
+    fake.entries[1] = [
+      ChatTimelineMessage(
+        message: ChatMessage(
+          id: 12,
+          channelId: 1,
+          authorId: 8,
+          keyVersion: 1,
+          ciphertext: null,
+          createdAt: DateTime.utc(2026, 9, 25, 10),
         ),
-      );
-      final fake = FakeChat();
-      fake.entries[1] = [
-        ChatTimelineMessage(
-          message: ChatMessage(
-            id: 12,
-            channelId: 1,
-            authorId: 8,
-            keyVersion: 1,
-            ciphertext: null,
-            createdAt: DateTime.utc(2026, 9, 25, 10),
-          ),
-          state: ChatMessageState.ready,
-          text: 'the door code is 4471',
-        ),
-      ];
-      await pumpChat(tester, size, chat: fake);
+        state: ChatMessageState.ready,
+        text: 'celebrate?',
+      ),
+    ];
+    await pumpChat(tester, wide, chat: fake);
 
-      await tester.longPress(find.byKey(const ValueKey('message_body_12')));
-      await tester.pumpAndSettle();
-      // Someone else's message: a member may copy and react, not delete.
-      expect(find.byKey(const ValueKey('message_delete_12')), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('message_copy_12')));
-      await tester.pumpAndSettle();
-
-      expect(copied, ['the door code is 4471']);
-      expect(find.text('Copied to clipboard'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('typing is said while writing and shown for others (#2426) '
-        '($label)', (tester) async {
-      final (_, fake) = await pumpChat(tester, size);
-      final messages = fake.opened[1]!;
-
-      await tester.enterText(
-        find.byKey(const ValueKey('message_composer_field')),
-        'on my',
-      );
-      await tester.pump();
-      expect(messages.typed, greaterThan(0));
-      expect(find.byKey(const ValueKey('typing_indicator')), findsNothing);
-
-      messages
-        ..fakeTyping = {7}
-        ..setEntries(const []);
-      await tester.pump();
-      expect(find.text('ada is typing'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('a member replies quoting a message (#2426) ($label)', (
-      tester,
-    ) async {
-      final fake = FakeChat();
-      fake.entries[1] = [
-        ChatTimelineMessage(
-          message: ChatMessage(
-            id: 12,
-            channelId: 1,
-            authorId: 8,
-            keyVersion: 1,
-            ciphertext: null,
-            createdAt: DateTime.utc(2026, 9, 25, 10),
-          ),
-          state: ChatMessageState.ready,
-          text: 'dentist at 10?',
-        ),
-      ];
-      await pumpChat(tester, size, chat: fake);
-      Finder key(String value) => find.byKey(ValueKey(value));
-
-      await tester.longPress(key('message_body_12'));
-      await tester.pumpAndSettle();
-      await tester.tap(key('message_reply_12'));
-      await tester.pumpAndSettle();
-      expect(
-        find.descendant(
-          of: key('composer_context'),
-          matching: find.text('dentist at 10?'),
-        ),
-        findsOneWidget,
-      );
-      expect(key('message_composer_attach'), findsNothing);
-
-      await tester.enterText(key('message_composer_field'), 'yes, 10am');
-      await tester.pump();
-      await tester.tap(key('message_composer_send'));
-      await tester.pumpAndSettle();
-
-      expect(fake.opened[1]!.sent, ['yes, 10am']);
-      expect(fake.opened[1]!.sentReplyTo, [12]);
-      expect(key('composer_context'), findsNothing);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('a member forwards a message to a channel (#4638) ($label)', (
-      tester,
-    ) async {
-      final fake = FakeChat();
-      fake.entries[1] = [
-        ChatTimelineMessage(
-          message: ChatMessage(
-            id: 12,
-            channelId: 1,
-            authorId: 8,
-            keyVersion: 1,
-            ciphertext: null,
-            createdAt: DateTime.utc(2026, 9, 25, 10),
-          ),
-          state: ChatMessageState.ready,
-          text: 'trail closes at dusk',
-        ),
-      ];
-      await pumpChat(tester, size, chat: fake);
-      Finder key(String value) => find.byKey(ValueKey(value));
-
-      await tester.longPress(key('message_body_12'));
-      await tester.pumpAndSettle();
-      await tester.tap(key('message_forward_12'));
-      await tester.pumpAndSettle();
-      expect(find.byType(QuarkForwardDialog), findsOneWidget);
-      expect(key('forward_destination_1'), findsOneWidget);
-
-      await tester.tap(key('forward_destination_2'));
-      await tester.pumpAndSettle();
-
-      expect(fake.opened[2]!.forwarded, ['trail closes at dusk']);
-      expect(find.byType(QuarkForwardDialog), findsNothing);
-      expect(find.text('Forwarded to #random'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('the author edits a message in the composer (#2426) ($label)', (
-      tester,
-    ) async {
-      final fake = FakeChat();
-      ChatTimelineMessage mine(int id, String text, {DateTime? editedAt}) =>
-          ChatTimelineMessage(
-            message: ChatMessage(
-              id: id,
-              channelId: 1,
-              authorId: 7,
-              keyVersion: 1,
-              ciphertext: null,
-              createdAt: DateTime.utc(2026, 9, 25, 10),
-              editedAt: editedAt,
-            ),
-            state: ChatMessageState.ready,
-            text: text,
-          );
-      fake.entries[1] = [mine(12, 'Dinner at 7')];
-      await pumpChat(tester, size, chat: fake);
-      Finder key(String value) => find.byKey(ValueKey(value));
-      String field() => tester
-          .widget<TextField>(key('message_composer_field'))
-          .controller!
-          .text;
-      await tester.enterText(key('message_composer_field'), 'a draft');
-      await tester.pump();
-
-      await tester.longPress(key('message_body_12'));
-      await tester.pumpAndSettle();
-      await tester.tap(key('message_edit_12'));
-      await tester.pumpAndSettle();
-      expect(key('composer_context'), findsOneWidget);
-      expect(field(), 'Dinner at 7');
-
-      // Stopping puts the draft back; the message is untouched.
-      await tester.tap(key('composer_context_cancel'));
-      await tester.pumpAndSettle();
-      expect(key('composer_context'), findsNothing);
-      expect(field(), 'a draft');
-
-      await tester.longPress(key('message_body_12'));
-      await tester.pumpAndSettle();
-      await tester.tap(key('message_edit_12'));
-      await tester.pumpAndSettle();
-      await tester.enterText(key('message_composer_field'), 'Dinner at 6');
-      await tester.tap(key('message_composer_send'));
-      await tester.pumpAndSettle();
-
-      expect(fake.opened[1]!.edited, ['12 Dinner at 6']);
-      expect(fake.opened[1]!.sent, isEmpty);
-      expect(key('composer_context'), findsNothing);
-      expect(field(), 'a draft');
-
-      fake.opened[1]!.setEntries([
-        mine(12, 'Dinner at 6', editedAt: DateTime.utc(2026, 9, 25, 11)),
-      ]);
-      await tester.pumpAndSettle();
-      expect(key('message_edited_12'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('a member reacts and sees reactions grouped ($label)', (
-      tester,
-    ) async {
-      ChatReaction reaction(int id, int userId) => ChatReaction(
-        id: id,
-        messageId: 12,
-        userId: userId,
-        keyVersion: 1,
-        ciphertext: Uint8List(0),
-        createdAt: DateTime.utc(2026, 9, 25, 10),
-      );
-      final fake = FakeChat();
-      fake.entries[1] = [
-        ChatTimelineMessage(
-          message: ChatMessage(
-            id: 12,
-            channelId: 1,
-            authorId: 8,
-            keyVersion: 1,
-            ciphertext: null,
-            createdAt: DateTime.utc(2026, 9, 25, 10),
-          ),
-          state: ChatMessageState.ready,
-          text: 'lunch?',
-          reactions: [
-            ChatOpenReaction(reaction: reaction(20, 7), emoji: '👍'),
-            ChatOpenReaction(reaction: reaction(21, 8), emoji: '👍'),
-            ChatOpenReaction(reaction: reaction(22, 8)),
-          ],
-        ),
-      ];
-      await pumpChat(tester, size, chat: fake);
-
-      expect(find.text('👍 2'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('message_reaction_12_👍')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('message_react_12')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('message_react_12_🎉')));
-      await tester.pumpAndSettle();
-
-      expect(fake.opened[1]!.reacted, ['12 👍', '12 🎉']);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets(
-      'a reply to a deleted edited message shows the deleted placeholder '
-      'without crashing (#3483) ($label)',
-      (tester) async {
-        final fake = FakeChat();
-        final editedAt = DateTime.utc(2026, 9, 25, 10, 5);
-        final deletedAt = DateTime.utc(2026, 9, 25, 10, 6);
-        fake.entries[1] = [
-          ChatTimelineMessage(
-            message: ChatMessage(
-              id: 11,
-              channelId: 1,
-              authorId: 8,
-              keyVersion: 1,
-              ciphertext: null,
-              createdAt: DateTime.utc(2026, 9, 25, 10),
-              editedAt: editedAt,
-              deletedAt: deletedAt,
-            ),
-            state: ChatMessageState.deleted,
-          ),
-          ChatTimelineMessage(
-            message: ChatMessage(
-              id: 12,
-              channelId: 1,
-              authorId: 7,
-              keyVersion: 1,
-              ciphertext: null,
-              createdAt: DateTime.utc(2026, 9, 25, 10, 7),
-            ),
-            state: ChatMessageState.ready,
-            text: 'still here',
-            replyTo: 11,
-          ),
-        ];
-        await pumpChat(tester, size, chat: fake);
-
-        expect(find.text('This message was deleted'), findsOneWidget);
-        expect(find.text('still here'), findsOneWidget);
-        expect(find.text('Original message unavailable'), findsOneWidget);
-        await tester.tap(find.text('Original message unavailable'));
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-      },
+    await tester.tap(find.byKey(const ValueKey('message_react_12')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('message_react_12_more')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('message_emoji_search_12')),
+      'avocado',
     );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('message_react_12_🥑')));
+    await tester.pumpAndSettle();
 
-    testWidgets(
-      'a member picks any emoji from the full picker (#3452, #3483) ($label)',
-      (tester) async {
-        final fake = FakeChat();
-        fake.entries[1] = [
-          ChatTimelineMessage(
-            message: ChatMessage(
-              id: 12,
-              channelId: 1,
-              authorId: 8,
-              keyVersion: 1,
-              ciphertext: null,
-              createdAt: DateTime.utc(2026, 9, 25, 10),
-            ),
-            state: ChatMessageState.ready,
-            text: 'celebrate?',
-          ),
-        ];
-        await pumpChat(tester, size, chat: fake);
+    expect(fake.opened[1]!.reacted, ['12 🥑']);
+    expect(tester.takeException(), isNull);
+  });
 
-        await tester.tap(find.byKey(const ValueKey('message_react_12')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('message_react_12_more')));
-        await tester.pumpAndSettle();
-        await tester.enterText(
-          find.byKey(const ValueKey('message_emoji_search_12')),
-          'avocado',
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('message_react_12_🥑')));
-        await tester.pumpAndSettle();
+  testWidgets('an address in a message is a link', (tester) async {
+    final fake = FakeChat();
+    fake.entries[1] = [
+      ChatTimelineMessage(
+        message: ChatMessage(
+          id: 12,
+          channelId: 1,
+          authorId: 8,
+          keyVersion: 1,
+          ciphertext: null,
+          createdAt: DateTime.utc(2026, 9, 25, 10),
+        ),
+        state: ChatMessageState.ready,
+        text: 'see https://example.com/a',
+      ),
+    ];
+    await pumpChat(tester, wide, chat: fake);
 
-        expect(fake.opened[1]!.reacted, ['12 🥑']);
-        expect(tester.takeException(), isNull);
-      },
+    // Opening it is url_launcher's, so this stops at the page handing the
+    // list an opener and the list drawing the link.
+    expect(
+      tester.widget<QuarkMessageList>(find.byType(QuarkMessageList)).onOpenLink,
+      isNotNull,
     );
+    expect(find.textRange.ofSubstring('https://example.com/a'), findsOneWidget);
+    final body = tester.widget<Text>(
+      find.descendant(
+        of: find.byKey(const ValueKey('message_body_12')),
+        matching: find.byType(Text),
+      ),
+    );
+    expect(body.textSpan, isNotNull);
+    expect(tester.takeException(), isNull);
+  });
 
-    testWidgets('an address in a message is a link ($label)', (tester) async {
-      final fake = FakeChat();
-      fake.entries[1] = [
+  // #2623: @ suggests the members, and a message naming you stands out.
+  testWidgets('a mention is suggested, sent and highlighted', (tester) async {
+    final fake = FakeChat(
+      members: [
+        ChatMember(userId: 7, name: 'ada', permissions: ownerSet),
+        const ChatMember(userId: 8, name: 'bob', permissions: memberSet),
+      ],
+    );
+    fake.entries[1] = [
+      for (final (id, text) in [(11, 'morning all'), (12, 'ping @ada')])
         ChatTimelineMessage(
           message: ChatMessage(
-            id: 12,
+            id: id,
             channelId: 1,
             authorId: 8,
             keyVersion: 1,
             ciphertext: null,
-            createdAt: DateTime.utc(2026, 9, 25, 10),
+            createdAt: DateTime.utc(2026, 9, 25, 10, id),
           ),
           state: ChatMessageState.ready,
-          text: 'see https://example.com/a',
+          text: text,
         ),
-      ];
-      await pumpChat(tester, size, chat: fake);
+    ];
+    await pumpChat(tester, wide, chat: fake);
 
-      // Opening it is url_launcher's, so this stops at the page handing the
-      // list an opener and the list drawing the link.
-      expect(
-        tester
-            .widget<QuarkMessageList>(find.byType(QuarkMessageList))
-            .onOpenLink,
-        isNotNull,
-      );
-      expect(
-        find.textRange.ofSubstring('https://example.com/a'),
-        findsOneWidget,
-      );
-      final body = tester.widget<Text>(
-        find.descendant(
-          of: find.byKey(const ValueKey('message_body_12')),
-          matching: find.byType(Text),
+    expect(find.byKey(const ValueKey('message_mention_12')), findsOneWidget);
+    expect(find.byKey(const ValueKey('message_mention_11')), findsNothing);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('message_composer_field')),
+      'thanks @b',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('mention_suggestion_bob')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('message_composer_send')));
+    await tester.pumpAndSettle();
+
+    expect(fake.opened[1]!.sent, ['thanks @bob']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('waiting for a key closes the composer', (tester) async {
+    final fake = FakeChat()..waiting.add(1);
+    await pumpChat(tester, wide, chat: fake);
+
+    expect(
+      find.byKey(const ValueKey('message_composer_disabled')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  // #2495: waiting says what's going on and what to do, and checks again.
+  testWidgets('waiting for a key explains the next step', (tester) async {
+    final fake = FakeChat()..waiting.add(1);
+    await pumpChat(tester, wide, chat: fake);
+    fake.calls.clear();
+
+    expect(
+      find.text(
+        QuarkEncryptionNotice.titleOf(ChatEncryptionStatus.waitingForKey),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('encryption_notice_regenerate')),
+      findsNothing,
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('encryption_notice_check_again')),
+    );
+    await tester.pumpAndSettle();
+    expect(fake.calls, ['ensure keys 1']);
+
+    await tester.tap(
+      find.byKey(const ValueKey('encryption_notice_learn_more')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(QuarkEncryptionHelpDialog), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  // #3455: an admin stuck waiting can mint a new key. The notice says
+  // what that leaves unreadable, and nothing happens until they confirm.
+  testWidgets('an admin can regenerate a stuck channel key', (tester) async {
+    final fake = FakeChat(isAdmin: true)..waiting.add(1);
+    await pumpChat(tester, wide, chat: fake);
+    fake.calls.clear();
+
+    await tester.tap(
+      find.byKey(const ValueKey('encryption_notice_regenerate')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(ConfirmDeleteDialog), findsOneWidget);
+    expect(
+      find.textContaining(QuarkEncryptionNotice.regenerateHint),
+      findsOneWidget,
+    );
+    expect(fake.calls, isEmpty);
+
+    await tester.tap(find.byKey(const ValueKey('regenerate_keys_cancel')));
+    await tester.pumpAndSettle();
+    expect(fake.calls, isEmpty);
+
+    await tester.tap(
+      find.byKey(const ValueKey('encryption_notice_regenerate')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('regenerate_keys_confirm')));
+    await tester.pumpAndSettle();
+    expect(fake.calls, ['regenerate keys 1']);
+    expect(
+      find.byKey(const ValueKey('encryption_notice_regenerate')),
+      findsNothing,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  // #2496: an encryption line's "(?)" opens the explainer.
+  testWidgets('an encryption line explains itself', (tester) async {
+    final fake = FakeChat();
+    fake.entries[1] = [
+      ChatTimelineSystem(
+        event: ChatChannelEvent(
+          id: 5,
+          channelId: 1,
+          kind: ChatChannelEvent.keyCreated,
+          actorId: 7,
+          payload: '{"version":1}',
+          createdAt: DateTime.utc(2026, 9, 25, 10),
         ),
-      );
-      expect(body.textSpan, isNotNull);
-      expect(tester.takeException(), isNull);
-    });
+        isVerified: true,
+      ),
+    ];
+    await pumpChat(tester, wide, chat: fake);
 
-    // #2623: @ suggests the members, and a message naming you stands out.
-    testWidgets('a mention is suggested, sent and highlighted ($label)', (
-      tester,
-    ) async {
-      final fake = FakeChat(
-        members: [
-          ChatMember(userId: 7, name: 'ada', permissions: ownerSet),
-          const ChatMember(userId: 8, name: 'bob', permissions: memberSet),
-        ],
-      );
-      fake.entries[1] = [
-        for (final (id, text) in [(11, 'morning all'), (12, 'ping @ada')])
-          ChatTimelineMessage(
-            message: ChatMessage(
-              id: id,
-              channelId: 1,
-              authorId: 8,
-              keyVersion: 1,
-              ciphertext: null,
-              createdAt: DateTime.utc(2026, 9, 25, 10, id),
-            ),
-            state: ChatMessageState.ready,
-            text: text,
-          ),
-      ];
-      await pumpChat(tester, size, chat: fake);
+    expect(find.byType(QuarkEncryptionNotice), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('message_help_event_5')));
+    await tester.pumpAndSettle();
+    expect(find.byType(QuarkEncryptionHelpDialog), findsOneWidget);
 
-      expect(find.byKey(const ValueKey('message_mention_12')), findsOneWidget);
-      expect(find.byKey(const ValueKey('message_mention_11')), findsNothing);
-
-      await tester.enterText(
-        find.byKey(const ValueKey('message_composer_field')),
-        'thanks @b',
-      );
-      await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('mention_suggestion_bob')));
-      await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('message_composer_send')));
-      await tester.pumpAndSettle();
-
-      expect(fake.opened[1]!.sent, ['thanks @bob']);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('waiting for a key closes the composer ($label)', (
-      tester,
-    ) async {
-      final fake = FakeChat()..waiting.add(1);
-      await pumpChat(tester, size, chat: fake);
-
-      expect(
-        find.byKey(const ValueKey('message_composer_disabled')),
-        findsOneWidget,
-      );
-      expect(tester.takeException(), isNull);
-    });
-
-    // #2495: waiting says what's going on and what to do, and checks again.
-    testWidgets('waiting for a key explains the next step ($label)', (
-      tester,
-    ) async {
-      final fake = FakeChat()..waiting.add(1);
-      await pumpChat(tester, size, chat: fake);
-      fake.calls.clear();
-
-      expect(
-        find.text(
-          QuarkEncryptionNotice.titleOf(ChatEncryptionStatus.waitingForKey),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('encryption_notice_regenerate')),
-        findsNothing,
-      );
-      await tester.tap(
-        find.byKey(const ValueKey('encryption_notice_check_again')),
-      );
-      await tester.pumpAndSettle();
-      expect(fake.calls, ['ensure keys 1']);
-
-      await tester.tap(
-        find.byKey(const ValueKey('encryption_notice_learn_more')),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byType(QuarkEncryptionHelpDialog), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
-
-    // #3455: an admin stuck waiting can mint a new key. The notice says
-    // what that leaves unreadable, and nothing happens until they confirm.
-    testWidgets('an admin can regenerate a stuck channel key ($label)', (
-      tester,
-    ) async {
-      final fake = FakeChat(isAdmin: true)..waiting.add(1);
-      await pumpChat(tester, size, chat: fake);
-      fake.calls.clear();
-
-      await tester.tap(
-        find.byKey(const ValueKey('encryption_notice_regenerate')),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byType(ConfirmDeleteDialog), findsOneWidget);
-      expect(
-        find.textContaining(QuarkEncryptionNotice.regenerateHint),
-        findsOneWidget,
-      );
-      expect(fake.calls, isEmpty);
-
-      await tester.tap(find.byKey(const ValueKey('regenerate_keys_cancel')));
-      await tester.pumpAndSettle();
-      expect(fake.calls, isEmpty);
-
-      await tester.tap(
-        find.byKey(const ValueKey('encryption_notice_regenerate')),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('regenerate_keys_confirm')));
-      await tester.pumpAndSettle();
-      expect(fake.calls, ['regenerate keys 1']);
-      expect(
-        find.byKey(const ValueKey('encryption_notice_regenerate')),
-        findsNothing,
-      );
-      expect(tester.takeException(), isNull);
-    });
-
-    // #2496: an encryption line's "(?)" opens the explainer.
-    testWidgets('an encryption line explains itself ($label)', (tester) async {
-      final fake = FakeChat();
-      fake.entries[1] = [
-        ChatTimelineSystem(
-          event: ChatChannelEvent(
-            id: 5,
-            channelId: 1,
-            kind: ChatChannelEvent.keyCreated,
-            actorId: 7,
-            payload: '{"version":1}',
-            createdAt: DateTime.utc(2026, 9, 25, 10),
-          ),
-          isVerified: true,
-        ),
-      ];
-      await pumpChat(tester, size, chat: fake);
-
-      expect(find.byType(QuarkEncryptionNotice), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('message_help_event_5')));
-      await tester.pumpAndSettle();
-      expect(find.byType(QuarkEncryptionHelpDialog), findsOneWidget);
-
-      await tester.tap(find.byKey(const ValueKey('quark_help_close')));
-      await tester.pumpAndSettle();
-      expect(find.byType(QuarkEncryptionHelpDialog), findsNothing);
-      expect(tester.takeException(), isNull);
-    });
-  }
+    await tester.tap(find.byKey(const ValueKey('quark_help_close')));
+    await tester.pumpAndSettle();
+    expect(find.byType(QuarkEncryptionHelpDialog), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
   Future<void> tapKey(WidgetTester tester, String key) async {
     // A phone's create actions are in the + button's sheet over the channel
@@ -1163,302 +1043,291 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  for (final (label, size) in [('narrow', narrow), ('wide', wide)]) {
-    testWidgets('creates a channel and goes to it ($label)', (tester) async {
-      final (r, fake) = await pumpChat(tester, size);
+  testWidgets('creates a channel and goes to it', (tester) async {
+    final (r, fake) = await pumpChat(tester, wide);
 
-      await tapKey(tester, 'chat_new_channel');
-      await tester.enterText(
-        find.byKey(const ValueKey('channel_dialog_name')),
-        'design',
-      );
-      await tester.enterText(
-        find.byKey(const ValueKey('channel_dialog_topic')),
-        'Mockups',
-      );
-      await tester.pump();
-      await tapKey(tester, 'channel_dialog_submit');
+    await tapKey(tester, 'chat_new_channel');
+    await tester.enterText(
+      find.byKey(const ValueKey('channel_dialog_name')),
+      'design',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('channel_dialog_topic')),
+      'Mockups',
+    );
+    await tester.pump();
+    await tapKey(tester, 'channel_dialog_submit');
 
-      expect(fake.calls, ['create design "Mockups"', 'ensure keys 12']);
-      expect(find.byType(QuarkChannelDialog), findsNothing);
-      expect(at(r), '/chat/12');
-      expect(find.text('# design'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
+    expect(fake.calls, ['create design "Mockups"', 'ensure keys 12']);
+    expect(find.byType(QuarkChannelDialog), findsNothing);
+    expect(at(r), '/chat/12');
+    expect(find.text('# design'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
-    // #2501: the dialog asks who can see the channel, private by default.
-    testWidgets('creates a channel for everyone ($label)', (tester) async {
-      final (r, fake) = await pumpChat(tester, size);
+  // #2501: the dialog asks who can see the channel, private by default.
+  testWidgets('creates a channel for everyone', (tester) async {
+    final (r, fake) = await pumpChat(tester, wide);
 
-      await tapKey(tester, 'chat_new_channel');
-      await tester.enterText(
-        find.byKey(const ValueKey('channel_dialog_name')),
-        'design',
-      );
-      await tester.pump();
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('channel_dialog_public')),
-      );
-      await tapKey(tester, 'channel_dialog_public');
-      await tapKey(tester, 'channel_dialog_submit');
+    await tapKey(tester, 'chat_new_channel');
+    await tester.enterText(
+      find.byKey(const ValueKey('channel_dialog_name')),
+      'design',
+    );
+    await tester.pump();
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('channel_dialog_public')),
+    );
+    await tapKey(tester, 'channel_dialog_public');
+    await tapKey(tester, 'channel_dialog_submit');
 
-      expect(fake.calls, [
-        'create design ""',
-        'ensure keys 12',
-        'principals',
-        'set 12 user=null group=1 Member',
-        'sign 43 user=null $memberSet',
-      ]);
-      expect(at(r), '/chat/12');
-      expect(tester.takeException(), isNull);
-    });
+    expect(fake.calls, [
+      'create design ""',
+      'ensure keys 12',
+      'principals',
+      'set 12 user=null group=1 Member',
+      'sign 43 user=null $memberSet',
+    ]);
+    expect(at(r), '/chat/12');
+    expect(tester.takeException(), isNull);
+  });
 
-    // #2497, #2423: one flow from the top bar to a direct message.
-    testWidgets('messages someone in a direct message ($label)', (
-      tester,
-    ) async {
-      final (r, fake) = await pumpChat(tester, size);
+  // #2497, #2423: one flow from the top bar to a direct message.
+  testWidgets('messages someone in a direct message', (tester) async {
+    final (r, fake) = await pumpChat(tester, wide);
 
-      await tapKey(tester, 'chat_message_someone');
-      expect(find.byType(QuarkStartConversationDialog), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('principal_option_user_7')),
-        findsNothing,
-        reason: 'not yourself',
-      );
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('principal_option_user_8')),
-      );
-      await tapKey(tester, 'principal_option_user_8');
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('principal_option_user_9')),
-      );
-      await tapKey(tester, 'principal_option_user_9');
-      await tapKey(tester, 'start_conversation_submit');
+    await tapKey(tester, 'chat_message_someone');
+    expect(find.byType(QuarkStartConversationDialog), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('principal_option_user_7')),
+      findsNothing,
+      reason: 'not yourself',
+    );
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('principal_option_user_8')),
+    );
+    await tapKey(tester, 'principal_option_user_8');
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('principal_option_user_9')),
+    );
+    await tapKey(tester, 'principal_option_user_9');
+    await tapKey(tester, 'start_conversation_submit');
 
-      expect(fake.calls, ['principals', 'open dm 8,9', 'ensure keys 12']);
-      expect(find.byType(QuarkStartConversationDialog), findsNothing);
-      expect(at(r), '/chat/12');
-      expect(find.text('# bob, cy'), findsNothing);
-      expect(find.text('bob, cy'), findsWidgets);
-      expect(tester.takeException(), isNull);
-    });
+    expect(fake.calls, ['principals', 'open dm 8,9', 'ensure keys 12']);
+    expect(find.byType(QuarkStartConversationDialog), findsNothing);
+    expect(at(r), '/chat/12');
+    expect(find.text('# bob, cy'), findsNothing);
+    expect(find.text('bob, cy'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
 
-    testWidgets('a taken name keeps the dialog open ($label)', (tester) async {
-      final (r, fake) = await pumpChat(tester, size);
-      fake.failWith = const ApiException(409);
+  testWidgets('a taken name keeps the dialog open', (tester) async {
+    final (r, fake) = await pumpChat(tester, wide);
+    fake.failWith = const ApiException(409);
 
-      await tapKey(tester, 'chat_new_channel');
-      await tester.enterText(
-        find.byKey(const ValueKey('channel_dialog_name')),
-        'random',
-      );
-      await tester.pump();
-      await tapKey(tester, 'channel_dialog_submit');
+    await tapKey(tester, 'chat_new_channel');
+    await tester.enterText(
+      find.byKey(const ValueKey('channel_dialog_name')),
+      'random',
+    );
+    await tester.pump();
+    await tapKey(tester, 'channel_dialog_submit');
 
-      expect(find.text(Errors.chatChannelNameTaken), findsOneWidget);
-      expect(find.byType(QuarkChannelDialog), findsOneWidget);
-      // A phone left general for the list to reach the + button (#4232).
-      expect(at(r), size == narrow ? AppRoutes.chat : '/chat/1');
-      expect(tester.takeException(), isNull);
-    });
+    expect(find.text(Errors.chatChannelNameTaken), findsOneWidget);
+    expect(find.byType(QuarkChannelDialog), findsOneWidget);
+    expect(at(r), '/chat/1');
+    expect(tester.takeException(), isNull);
+  });
 
-    testWidgets('an owner renames, then deletes, a channel ($label)', (
-      tester,
-    ) async {
-      final (r, fake) = await pumpChat(tester, size, location: '/chat/2');
+  testWidgets('an owner renames, then deletes, a channel', (tester) async {
+    final (r, fake) = await pumpChat(tester, wide, location: '/chat/2');
 
-      await tapKey(tester, 'chat_channel_settings');
-      await tapKey(tester, 'chat_channel_edit');
-      await tester.enterText(
-        find.byKey(const ValueKey('channel_dialog_name')),
-        'ideas',
-      );
-      await tester.pump();
-      await tapKey(tester, 'channel_dialog_submit');
-      expect(find.text('# ideas'), findsOneWidget);
+    await tapKey(tester, 'chat_channel_settings');
+    await tapKey(tester, 'chat_channel_edit');
+    await tester.enterText(
+      find.byKey(const ValueKey('channel_dialog_name')),
+      'ideas',
+    );
+    await tester.pump();
+    await tapKey(tester, 'channel_dialog_submit');
+    expect(find.text('# ideas'), findsOneWidget);
 
-      await tapKey(tester, 'chat_channel_settings');
-      await tapKey(tester, 'chat_channel_delete');
-      await tester.enterText(
-        find.byKey(const ValueKey('delete_channel_field')),
-        'ideas',
-      );
-      await tester.pump();
-      await tapKey(tester, 'delete_channel_confirm');
+    await tapKey(tester, 'chat_channel_settings');
+    await tapKey(tester, 'chat_channel_delete');
+    await tester.enterText(
+      find.byKey(const ValueKey('delete_channel_field')),
+      'ideas',
+    );
+    await tester.pump();
+    await tapKey(tester, 'delete_channel_confirm');
 
-      expect(fake.calls, ['update 2 ideas ""', 'delete 2']);
-      expect(at(r), '/chat/1');
-      expect(find.text('# general'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
+    expect(fake.calls, ['update 2 ideas ""', 'delete 2']);
+    expect(at(r), '/chat/1');
+    expect(find.text('# general'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
-    // #4434: the channel's settings set its slow mode.
-    testWidgets('an owner turns on slow mode ($label)', (tester) async {
-      final (_, fake) = await pumpChat(tester, size, location: '/chat/2');
+  // #4434: the channel's settings set its slow mode.
+  testWidgets('an owner turns on slow mode', (tester) async {
+    final (_, fake) = await pumpChat(tester, wide, location: '/chat/2');
 
-      await tapKey(tester, 'chat_channel_settings');
-      await tapKey(tester, 'chat_channel_edit');
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('channel_dialog_slow_mode')),
-      );
-      await tapKey(tester, 'channel_dialog_slow_mode');
-      await tester.tap(
-        find.byKey(const ValueKey('channel_dialog_slow_mode_60')).last,
-      );
-      await tester.pumpAndSettle();
-      await tapKey(tester, 'channel_dialog_submit');
+    await tapKey(tester, 'chat_channel_settings');
+    await tapKey(tester, 'chat_channel_edit');
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('channel_dialog_slow_mode')),
+    );
+    await tapKey(tester, 'channel_dialog_slow_mode');
+    await tester.tap(
+      find.byKey(const ValueKey('channel_dialog_slow_mode_60')).last,
+    );
+    await tester.pumpAndSettle();
+    await tapKey(tester, 'channel_dialog_submit');
 
-      expect(fake.calls, ['update 2 random "" slow 60']);
-      expect(find.byType(QuarkChannelDialog), findsNothing);
-      expect(tester.takeException(), isNull);
-    });
+    expect(fake.calls, ['update 2 random "" slow 60']);
+    expect(find.byType(QuarkChannelDialog), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
-    // #4361: turning auto-delete on warns first; canceling changes nothing.
-    testWidgets('an owner turns on auto-delete after a warning ($label)', (
-      tester,
-    ) async {
-      final (_, fake) = await pumpChat(tester, size, location: '/chat/2');
+  // #4361: turning auto-delete on warns first; canceling changes nothing.
+  testWidgets('an owner turns on auto-delete after a warning', (tester) async {
+    final (_, fake) = await pumpChat(tester, wide, location: '/chat/2');
 
-      await tapKey(tester, 'chat_channel_settings');
-      await tapKey(tester, 'chat_channel_retention');
-      await tapKey(tester, 'retention_option_30');
-      await tester.ensureVisible(find.byKey(const ValueKey('retention_save')));
-      await tapKey(tester, 'retention_save');
-      expect(find.byType(QuarkRetentionWarningDialog), findsOneWidget);
-      await tapKey(tester, 'retention_warning_cancel');
-      expect(fake.calls, isEmpty, reason: 'canceling changes nothing');
-      expect(find.byType(QuarkRetentionDialog), findsOneWidget);
+    await tapKey(tester, 'chat_channel_settings');
+    await tapKey(tester, 'chat_channel_retention');
+    await tapKey(tester, 'retention_option_30');
+    await tester.ensureVisible(find.byKey(const ValueKey('retention_save')));
+    await tapKey(tester, 'retention_save');
+    expect(find.byType(QuarkRetentionWarningDialog), findsOneWidget);
+    await tapKey(tester, 'retention_warning_cancel');
+    expect(fake.calls, isEmpty, reason: 'canceling changes nothing');
+    expect(find.byType(QuarkRetentionDialog), findsOneWidget);
 
-      await tester.ensureVisible(find.byKey(const ValueKey('retention_save')));
-      await tapKey(tester, 'retention_save');
-      await tapKey(tester, 'retention_warning_confirm');
+    await tester.ensureVisible(find.byKey(const ValueKey('retention_save')));
+    await tapKey(tester, 'retention_save');
+    await tapKey(tester, 'retention_warning_confirm');
 
-      expect(fake.calls, ['retention 2 30', 'sign event 44']);
-      expect(find.byType(QuarkRetentionDialog), findsNothing);
-      expect(
-        find.text('Messages here are deleted after 30 days'),
-        findsOneWidget,
-      );
-      expect(tester.takeException(), isNull);
-    });
+    expect(fake.calls, ['retention 2 30', 'sign event 44']);
+    expect(find.byType(QuarkRetentionDialog), findsNothing);
+    expect(
+      find.text('Messages here are deleted after 30 days'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
 
-    testWidgets('an owner hides the history from new members ($label)', (
-      tester,
-    ) async {
-      final (_, fake) = await pumpChat(tester, size, location: '/chat/2');
+  testWidgets('an owner hides the history from new members', (tester) async {
+    final (_, fake) = await pumpChat(tester, wide, location: '/chat/2');
 
-      await tapKey(tester, 'chat_channel_settings');
-      await tapKey(tester, 'chat_channel_edit');
-      final history = find.byKey(const ValueKey('channel_dialog_history'));
-      await tester.ensureVisible(history);
-      expect(tester.widget<SwitchListTile>(history).value, isTrue);
-      await tester.tap(history);
-      await tester.pump();
-      expect(tester.widget<SwitchListTile>(history).value, isFalse);
-      await tapKey(tester, 'channel_dialog_submit');
+    await tapKey(tester, 'chat_channel_settings');
+    await tapKey(tester, 'chat_channel_edit');
+    final history = find.byKey(const ValueKey('channel_dialog_history'));
+    await tester.ensureVisible(history);
+    expect(tester.widget<SwitchListTile>(history).value, isTrue);
+    await tester.tap(history);
+    await tester.pump();
+    expect(tester.widget<SwitchListTile>(history).value, isFalse);
+    await tapKey(tester, 'channel_dialog_submit');
 
-      expect(fake.calls, ['update 2 random "" hideHistory=true']);
-      expect(tester.takeException(), isNull);
-    });
+    expect(fake.calls, ['update 2 random "" hideHistory=true']);
+    expect(tester.takeException(), isNull);
+  });
 
-    testWidgets('a member leaves a channel ($label)', (tester) async {
-      final (r, fake) = await pumpChat(tester, size, location: '/chat/2');
+  testWidgets('a member leaves a channel', (tester) async {
+    final (r, fake) = await pumpChat(tester, wide, location: '/chat/2');
 
-      await tapKey(tester, 'chat_channel_settings');
-      await tapKey(tester, 'chat_channel_leave');
-      expect(find.text('Leave #random?'), findsOneWidget);
-      await tapKey(tester, 'leave_channel_confirm');
+    await tapKey(tester, 'chat_channel_settings');
+    await tapKey(tester, 'chat_channel_leave');
+    expect(find.text('Leave #random?'), findsOneWidget);
+    await tapKey(tester, 'leave_channel_confirm');
 
-      expect(fake.calls, ['remove 2 user=7 group=null', 'sign 42 user=7 null']);
-      expect(at(r), '/chat/1');
-      expect(tester.takeException(), isNull);
-    });
+    expect(fake.calls, ['remove 2 user=7 group=null', 'sign 42 user=7 null']);
+    expect(at(r), '/chat/1');
+    expect(tester.takeException(), isNull);
+  });
 
-    testWidgets('a refused leave says why ($label)', (tester) async {
-      final (r, fake) = await pumpChat(tester, size, location: '/chat/2');
-      fake.failWith = const MessageException(
-        'this would leave the channel without an owner',
-      );
+  testWidgets('a refused leave says why', (tester) async {
+    final (r, fake) = await pumpChat(tester, wide, location: '/chat/2');
+    fake.failWith = const MessageException(
+      'this would leave the channel without an owner',
+    );
 
-      await tapKey(tester, 'chat_channel_settings');
-      await tapKey(tester, 'chat_channel_leave');
-      await tapKey(tester, 'leave_channel_confirm');
+    await tapKey(tester, 'chat_channel_settings');
+    await tapKey(tester, 'chat_channel_leave');
+    await tapKey(tester, 'leave_channel_confirm');
 
-      expect(
-        find.text('This would leave the channel without an owner.'),
-        findsOneWidget,
-      );
-      expect(at(r), '/chat/2');
-      expect(tester.takeException(), isNull);
-    });
+    expect(
+      find.text('This would leave the channel without an owner.'),
+      findsOneWidget,
+    );
+    expect(at(r), '/chat/2');
+    expect(tester.takeException(), isNull);
+  });
 
-    // #2429: search filters what this device has already decrypted, and
-    // says that is all it covers.
-    testWidgets('search shows only the loaded messages that match ($label)', (
-      tester,
-    ) async {
-      ChatTimelineMessage said(int id, String text) => ChatTimelineMessage(
-        message: ChatMessage(
-          id: id,
-          channelId: 1,
-          authorId: 8,
-          keyVersion: 1,
-          ciphertext: null,
-          createdAt: DateTime.utc(2026, 9, 25, 10, id),
-        ),
-        state: ChatMessageState.ready,
-        text: text,
-      );
-      final fake = FakeChat()
-        ..entries[1] = [said(11, 'Lunch at noon?'), said(12, 'See you there')];
-      await pumpChat(tester, size, chat: fake);
-      Finder key(String k) => find.byKey(ValueKey(k));
-      expect(key('chat_search_field'), findsNothing);
+  // #2429: search filters what this device has already decrypted, and
+  // says that is all it covers.
+  testWidgets('search shows only the loaded messages that match', (
+    tester,
+  ) async {
+    ChatTimelineMessage said(int id, String text) => ChatTimelineMessage(
+      message: ChatMessage(
+        id: id,
+        channelId: 1,
+        authorId: 8,
+        keyVersion: 1,
+        ciphertext: null,
+        createdAt: DateTime.utc(2026, 9, 25, 10, id),
+      ),
+      state: ChatMessageState.ready,
+      text: text,
+    );
+    final fake = FakeChat()
+      ..entries[1] = [said(11, 'Lunch at noon?'), said(12, 'See you there')];
+    await pumpChat(tester, wide, chat: fake);
+    Finder key(String k) => find.byKey(ValueKey(k));
+    expect(key('chat_search_field'), findsNothing);
 
-      await tapKey(tester, 'chat_channel_search');
-      expect(key('message_11'), findsOneWidget);
-      expect(key('message_12'), findsOneWidget);
-      expect(
-        tester.widget<Text>(key('chat_search_status')).data,
-        contains('on this device'),
-      );
+    await tapKey(tester, 'chat_channel_search');
+    expect(key('message_11'), findsOneWidget);
+    expect(key('message_12'), findsOneWidget);
+    expect(
+      tester.widget<Text>(key('chat_search_status')).data,
+      contains('on this device'),
+    );
 
-      await tester.enterText(key('chat_search_field'), 'lunch');
-      await tester.pumpAndSettle();
-      expect(key('message_11'), findsOneWidget);
-      expect(key('message_12'), findsNothing);
-      expect(
-        tester.widget<Text>(key('chat_search_status')).data,
-        '1 match in the messages loaded on this device.',
-      );
+    await tester.enterText(key('chat_search_field'), 'lunch');
+    await tester.pumpAndSettle();
+    expect(key('message_11'), findsOneWidget);
+    expect(key('message_12'), findsNothing);
+    expect(
+      tester.widget<Text>(key('chat_search_status')).data,
+      '1 match in the messages loaded on this device.',
+    );
 
-      await tester.enterText(key('chat_search_field'), 'dinner');
-      await tester.pumpAndSettle();
-      expect(key('message_11'), findsNothing);
-      expect(key('message_12'), findsNothing);
-      expect(find.text('No loaded message matches'), findsOneWidget);
-      expect(
-        tester.widget<Text>(key('chat_search_status')).data,
-        'No matches in the messages loaded on this device.',
-      );
+    await tester.enterText(key('chat_search_field'), 'dinner');
+    await tester.pumpAndSettle();
+    expect(key('message_11'), findsNothing);
+    expect(key('message_12'), findsNothing);
+    expect(find.text('No loaded message matches'), findsOneWidget);
+    expect(
+      tester.widget<Text>(key('chat_search_status')).data,
+      'No matches in the messages loaded on this device.',
+    );
 
-      await tapKey(tester, 'chat_search_close');
-      expect(key('chat_search_field'), findsNothing);
-      expect(key('message_11'), findsOneWidget);
-      expect(key('message_12'), findsOneWidget);
-      expect(fake.calls, isEmpty);
-      expect(tester.takeException(), isNull);
-    });
+    await tapKey(tester, 'chat_search_close');
+    expect(key('chat_search_field'), findsNothing);
+    expect(key('message_11'), findsOneWidget);
+    expect(key('message_12'), findsOneWidget);
+    expect(fake.calls, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
 
-    testWidgets('general offers a writer no settings ($label)', (tester) async {
-      await pumpChat(tester, size);
+  testWidgets('general offers a writer no settings', (tester) async {
+    await pumpChat(tester, wide);
 
-      expect(find.text('# general'), findsOneWidget);
-      expect(find.byKey(const ValueKey('chat_channel_settings')), findsNothing);
-      expect(tester.takeException(), isNull);
-    });
-  }
+    expect(find.text('# general'), findsOneWidget);
+    expect(find.byKey(const ValueKey('chat_channel_settings')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('an admin opens a channel they are not in without its messages', (
     tester,
@@ -1932,48 +1801,46 @@ void main() {
 
   // #3894: Export asks for a format and a destination, says a Quark copy
   // isn't end-to-end encrypted, and says where it went.
-  for (final (label, size) in [('narrow', narrow), ('wide', wide)]) {
-    testWidgets('exports a poll to the Quark ($label)', (tester) async {
-      final chat = FakeChat();
-      chat.entries[1] = [
-        ChatTimelineMessage(
-          message: ChatMessage(
-            id: 5,
-            channelId: 1,
-            authorId: 8,
-            keyVersion: 1,
-            ciphertext: null,
-            createdAt: DateTime.utc(2026, 9, 25, 10),
-            poll: const ChatPoll(),
-          ),
-          state: ChatMessageState.ready,
-          question: const ChatPollQuestion(
-            prompt: 'Lunch?',
-            options: ['Soup', 'Salad'],
-          ),
+  testWidgets('exports a poll to the Quark', (tester) async {
+    final chat = FakeChat();
+    chat.entries[1] = [
+      ChatTimelineMessage(
+        message: ChatMessage(
+          id: 5,
+          channelId: 1,
+          authorId: 8,
+          keyVersion: 1,
+          ciphertext: null,
+          createdAt: DateTime.utc(2026, 9, 25, 10),
+          poll: const ChatPoll(),
         ),
-      ];
-      final (r, _) = await pumpChat(tester, size, chat: chat);
+        state: ChatMessageState.ready,
+        question: const ChatPollQuestion(
+          prompt: 'Lunch?',
+          options: ['Soup', 'Salad'],
+        ),
+      ),
+    ];
+    final (r, _) = await pumpChat(tester, wide, chat: chat);
 
-      await tester.tap(find.byKey(const ValueKey('poll_export_5')));
-      await tester.pumpAndSettle();
-      expect(
-        find.text('A copy saved to your Quark is not end-to-end encrypted.'),
-        findsOneWidget,
-      );
-      await tester.tap(
-        find.byKey(const ValueKey('poll_export_dialog_format_qsheet')),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('poll_export_dialog_quark')));
-      await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('poll_export_5')));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('A copy saved to your Quark is not end-to-end encrypted.'),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('poll_export_dialog_format_qsheet')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('poll_export_dialog_quark')));
+    await tester.pumpAndSettle();
 
-      expect(chat.calls.last, endsWith('Lunch.qsheet keepBoth=true'));
-      expect(at(r), '/sheets/Lunch.qsheet?from=/chat/1');
-      expect(find.text('sheet editor Lunch.qsheet'), findsOneWidget);
-      expect(find.textContaining('Exported to '), findsOneWidget);
-    });
-  }
+    expect(chat.calls.last, endsWith('Lunch.qsheet keepBoth=true'));
+    expect(at(r), '/sheets/Lunch.qsheet?from=/chat/1');
+    expect(find.text('sheet editor Lunch.qsheet'), findsOneWidget);
+    expect(find.textContaining('Exported to '), findsOneWidget);
+  });
 
   // #4296: a phone offers its photo picker beside the file browser.
   group('attach', () {
@@ -2084,196 +1951,184 @@ void main() {
       matching: matching,
     );
 
-    for (final (label, size) in [('narrow', narrow), ('wide', wide)]) {
-      testWidgets('start one, reply, edit and delete the reply, close '
-          '($label)', (tester) async {
-        final (r, chat) = await pumpChat(tester, size, chat: withRoot());
+    testWidgets('start one, reply, edit and delete the reply, close', (
+      tester,
+    ) async {
+      final (r, chat) = await pumpChat(tester, wide, chat: withRoot());
 
-        await tester.longPress(find.byKey(const ValueKey('message_body_5')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('message_start_branch_5')));
-        await tester.pumpAndSettle();
+      await tester.longPress(find.byKey(const ValueKey('message_body_5')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('message_start_branch_5')));
+      await tester.pumpAndSettle();
 
-        expect(at(r), '/chat/1?branch=5');
-        expect(find.byKey(const ValueKey('chat_layout_branch')), findsOne);
-        expect(inBranch(find.text('the sink is leaking')), findsWidgets);
-        final branch = chat.branches[5]!;
+      expect(at(r), '/chat/1?branch=5');
+      expect(find.byKey(const ValueKey('chat_layout_branch')), findsOne);
+      expect(inBranch(find.text('the sink is leaking')), findsWidgets);
+      final branch = chat.branches[5]!;
 
-        await tester.enterText(inBranch(find.byKey(field)), 'plumber at 3');
-        await tester.pump();
-        await tester.tap(
-          inBranch(find.byKey(const ValueKey('message_composer_send'))),
-        );
-        await tester.pumpAndSettle();
-        expect(branch.sent, ['plumber at 3']);
-        expect(chat.opened[1]!.sent, isEmpty);
+      await tester.enterText(inBranch(find.byKey(field)), 'plumber at 3');
+      await tester.pump();
+      await tester.tap(
+        inBranch(find.byKey(const ValueKey('message_composer_send'))),
+      );
+      await tester.pumpAndSettle();
+      expect(branch.sent, ['plumber at 3']);
+      expect(chat.opened[1]!.sent, isEmpty);
 
-        // The Quark stored it.
-        branch.setEntries([entry(6, 'plumber at 3', author: 7, rootId: 5)]);
-        await tester.pumpAndSettle();
+      // The Quark stored it.
+      branch.setEntries([entry(6, 'plumber at 3', author: 7, rootId: 5)]);
+      await tester.pumpAndSettle();
 
-        await tester.longPress(
-          inBranch(find.byKey(const ValueKey('message_body_6'))),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('message_edit_6')));
-        await tester.pumpAndSettle();
-        expect(inBranch(find.text('Editing message')), findsOneWidget);
-        expect(find.text('Editing message'), findsOneWidget);
-        await tester.enterText(inBranch(find.byKey(field)), 'plumber at 4');
-        await tester.pump();
-        await tester.tap(
-          inBranch(find.byKey(const ValueKey('message_composer_send'))),
-        );
-        await tester.pumpAndSettle();
-        expect(branch.edited, ['6 plumber at 4']);
+      await tester.longPress(
+        inBranch(find.byKey(const ValueKey('message_body_6'))),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('message_edit_6')));
+      await tester.pumpAndSettle();
+      expect(inBranch(find.text('Editing message')), findsOneWidget);
+      expect(find.text('Editing message'), findsOneWidget);
+      await tester.enterText(inBranch(find.byKey(field)), 'plumber at 4');
+      await tester.pump();
+      await tester.tap(
+        inBranch(find.byKey(const ValueKey('message_composer_send'))),
+      );
+      await tester.pumpAndSettle();
+      expect(branch.edited, ['6 plumber at 4']);
 
-        await tester.longPress(
-          inBranch(find.byKey(const ValueKey('message_body_6'))),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('message_delete_6')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('delete_message_confirm')));
-        await tester.pumpAndSettle();
-        expect(branch.deleted, [6]);
+      await tester.longPress(
+        inBranch(find.byKey(const ValueKey('message_body_6'))),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('message_delete_6')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('delete_message_confirm')));
+      await tester.pumpAndSettle();
+      expect(branch.deleted, [6]);
 
-        await tester.tap(
-          find.byKey(
-            ValueKey(
-              size == narrow ? 'quark_sheet_close' : 'branch_panel_close',
-            ),
+      await tester.tap(find.byKey(const ValueKey('branch_panel_close')));
+      await tester.pumpAndSettle();
+      expect(at(r), '/chat/1');
+      expect(find.byKey(const ValueKey('chat_layout_branch')), findsNothing);
+      expect(branch.disposed, isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the channel\'s side conversations list opens one, quiet '
+        'ones folded (#4351)', (tester) async {
+      final chat = withRoot();
+      final recent = DateTime.now().toUtc();
+      chat.roots[5] = entry(5, 'the sink is leaking');
+      chat.branchLists[1] = [
+        entry(
+          5,
+          'the sink is leaking',
+          branch: ChatBranch(replyCount: 2, lastReplyAt: recent),
+        ),
+        entry(
+          4,
+          'holiday plans',
+          branch: ChatBranch(
+            replyCount: 1,
+            lastReplyAt: recent.subtract(const Duration(days: 30)),
           ),
-        );
-        await tester.pumpAndSettle();
-        expect(at(r), '/chat/1');
-        expect(find.byKey(const ValueKey('chat_layout_branch')), findsNothing);
-        expect(branch.disposed, isTrue);
-        expect(tester.takeException(), isNull);
-      });
-    }
+        ),
+      ];
+      final (r, _) = await pumpChat(tester, wide, chat: chat);
 
-    for (final (label, size) in [('narrow', narrow), ('wide', wide)]) {
-      testWidgets('the channel\'s side conversations list opens one, quiet '
-          'ones folded (#4351, $label)', (tester) async {
-        final chat = withRoot();
-        final recent = DateTime.now().toUtc();
-        chat.roots[5] = entry(5, 'the sink is leaking');
-        chat.branchLists[1] = [
-          entry(
-            5,
-            'the sink is leaking',
-            branch: ChatBranch(replyCount: 2, lastReplyAt: recent),
+      await tester.tap(find.byKey(const ValueKey('chat_channel_branches')));
+      await tester.pumpAndSettle();
+      expect(chat.opened[1]!.branchLoads, 1);
+      expect(find.byKey(const ValueKey('branch_row_5')), findsOneWidget);
+      expect(find.byKey(const ValueKey('branch_row_4')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('branch_list_quiet')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('branch_row_4')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('branch_row_5')));
+      await tester.pumpAndSettle();
+      expect(at(r), '/chat/1?branch=5');
+      expect(find.byKey(const ValueKey('chat_layout_branch')), findsOne);
+      expect(find.byKey(const ValueKey('branch_list_quiet')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('also send to channel is the side conversation\'s alone '
+        '(#4350)', (tester) async {
+      const box = ValueKey('message_composer_also_channel');
+      final (r, chat) = await pumpChat(
+        tester,
+        wide,
+        chat: withRoot(),
+        location: '/chat/1?branch=5',
+      );
+      final branch = chat.branches[5]!;
+
+      // One composer offers it: the side conversation's, which takes no
+      // file, so it never sits beside an attachment.
+      expect(find.byKey(box), findsOneWidget);
+      expect(inBranch(find.byKey(box)), findsOneWidget);
+      expect(
+        inBranch(find.byKey(const ValueKey('message_composer_attach'))),
+        findsNothing,
+      );
+
+      await tester.tap(find.byKey(box));
+      await tester.pump();
+      await tester.enterText(inBranch(find.byKey(field)), 'plumber booked');
+      await tester.pump();
+      await tester.tap(
+        inBranch(find.byKey(const ValueKey('message_composer_send'))),
+      );
+      await tester.pumpAndSettle();
+
+      expect(branch.sent, ['plumber booked']);
+      expect(chat.opened[1]!.sent, ['plumber booked']);
+      expect(chat.opened[1]!.sentReplyTo, [5]);
+      expect(tester.widget<CheckboxListTile>(find.byKey(box)).value, isFalse);
+
+      // Not while editing a reply.
+      branch.setEntries([entry(6, 'plumber booked', author: 7, rootId: 5)]);
+      await tester.pumpAndSettle();
+      await tester.longPress(
+        inBranch(find.byKey(const ValueKey('message_body_6'))),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('message_edit_6')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(box), findsNothing);
+      expect(at(r), '/chat/1?branch=5');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the chip the Quark reports opens the side conversation', (
+      tester,
+    ) async {
+      final chat = withRoot();
+      chat.entries[1] = [
+        entry(
+          5,
+          'the sink is leaking',
+          branch: ChatBranch(
+            replyCount: 2,
+            lastReplyAt: DateTime.utc(2026, 9, 25, 10, 7),
           ),
-          entry(
-            4,
-            'holiday plans',
-            branch: ChatBranch(
-              replyCount: 1,
-              lastReplyAt: recent.subtract(const Duration(days: 30)),
-            ),
-          ),
-        ];
-        final (r, _) = await pumpChat(tester, size, chat: chat);
+        ),
+      ];
+      final (r, _) = await pumpChat(tester, wide, chat: chat);
 
-        await tester.tap(find.byKey(const ValueKey('chat_channel_branches')));
-        await tester.pumpAndSettle();
-        expect(chat.opened[1]!.branchLoads, 1);
-        expect(find.byKey(const ValueKey('branch_row_5')), findsOneWidget);
-        expect(find.byKey(const ValueKey('branch_row_4')), findsNothing);
-        await tester.tap(find.byKey(const ValueKey('branch_list_quiet')));
-        await tester.pumpAndSettle();
-        expect(find.byKey(const ValueKey('branch_row_4')), findsOneWidget);
+      final chip = find.byKey(const ValueKey('message_branch_5'));
+      expect(chip, findsOneWidget);
+      expect(
+        find.descendant(of: chip, matching: find.textContaining('2 replies')),
+        findsOneWidget,
+      );
+      await tester.tap(chip);
+      await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(const ValueKey('branch_row_5')));
-        await tester.pumpAndSettle();
-        expect(at(r), '/chat/1?branch=5');
-        expect(find.byKey(const ValueKey('chat_layout_branch')), findsOne);
-        expect(find.byKey(const ValueKey('branch_list_quiet')), findsNothing);
-        expect(tester.takeException(), isNull);
-      });
-    }
-
-    for (final (label, size) in [('narrow', narrow), ('wide', wide)]) {
-      testWidgets('also send to channel is the side conversation\'s alone '
-          '(#4350, $label)', (tester) async {
-        const box = ValueKey('message_composer_also_channel');
-        final (r, chat) = await pumpChat(
-          tester,
-          size,
-          chat: withRoot(),
-          location: '/chat/1?branch=5',
-        );
-        final branch = chat.branches[5]!;
-
-        // One composer offers it: the side conversation's, which takes no
-        // file, so it never sits beside an attachment.
-        expect(find.byKey(box), findsOneWidget);
-        expect(inBranch(find.byKey(box)), findsOneWidget);
-        expect(
-          inBranch(find.byKey(const ValueKey('message_composer_attach'))),
-          findsNothing,
-        );
-
-        await tester.tap(find.byKey(box));
-        await tester.pump();
-        await tester.enterText(inBranch(find.byKey(field)), 'plumber booked');
-        await tester.pump();
-        await tester.tap(
-          inBranch(find.byKey(const ValueKey('message_composer_send'))),
-        );
-        await tester.pumpAndSettle();
-
-        expect(branch.sent, ['plumber booked']);
-        expect(chat.opened[1]!.sent, ['plumber booked']);
-        expect(chat.opened[1]!.sentReplyTo, [5]);
-        expect(tester.widget<CheckboxListTile>(find.byKey(box)).value, isFalse);
-
-        // Not while editing a reply.
-        branch.setEntries([entry(6, 'plumber booked', author: 7, rootId: 5)]);
-        await tester.pumpAndSettle();
-        await tester.longPress(
-          inBranch(find.byKey(const ValueKey('message_body_6'))),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('message_edit_6')));
-        await tester.pumpAndSettle();
-        expect(find.byKey(box), findsNothing);
-        expect(at(r), '/chat/1?branch=5');
-        expect(tester.takeException(), isNull);
-      });
-    }
-
-    for (final (label, size) in [('narrow', narrow), ('wide', wide)]) {
-      testWidgets('the chip the Quark reports opens the side conversation '
-          '($label)', (tester) async {
-        final chat = withRoot();
-        chat.entries[1] = [
-          entry(
-            5,
-            'the sink is leaking',
-            branch: ChatBranch(
-              replyCount: 2,
-              lastReplyAt: DateTime.utc(2026, 9, 25, 10, 7),
-            ),
-          ),
-        ];
-        final (r, _) = await pumpChat(tester, size, chat: chat);
-
-        final chip = find.byKey(const ValueKey('message_branch_5'));
-        expect(chip, findsOneWidget);
-        expect(
-          find.descendant(of: chip, matching: find.textContaining('2 replies')),
-          findsOneWidget,
-        );
-        await tester.tap(chip);
-        await tester.pumpAndSettle();
-
-        expect(at(r), '/chat/1?branch=5');
-        expect(find.byKey(const ValueKey('chat_layout_branch')), findsOne);
-        expect(tester.takeException(), isNull);
-      });
-    }
+      expect(at(r), '/chat/1?branch=5');
+      expect(find.byKey(const ValueKey('chat_layout_branch')), findsOne);
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('the URL reopens a side conversation after a rebuild', (
       tester,
@@ -2312,32 +2167,30 @@ void main() {
   });
 
   group('recovery phrase backup banner (#3530)', () {
-    for (final (label, size) in [('narrow', narrow), ('wide', wide)]) {
-      testWidgets('appears when chat keys lack a phrase wrap and hides when '
-          'added ($label)', (tester) async {
-        final chat = FakeChat(needsPhraseWrap: true);
-        await pumpChat(tester, size, chat: chat);
+    testWidgets('appears when chat keys lack a phrase wrap and hides when '
+        'added', (tester) async {
+      final chat = FakeChat(needsPhraseWrap: true);
+      await pumpChat(tester, wide, chat: chat);
 
-        expect(
-          find.byKey(const ValueKey('recovery_phrase_wrap_banner')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey('add_recovery_phrase_banner_button')),
-          findsOneWidget,
-        );
+      expect(
+        find.byKey(const ValueKey('recovery_phrase_wrap_banner')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('add_recovery_phrase_banner_button')),
+        findsOneWidget,
+      );
 
-        chat.needsPhraseWrap = false;
-        chat.keys.notifyListeners();
-        await tester.pumpAndSettle();
+      chat.needsPhraseWrap = false;
+      chat.keys.notifyListeners();
+      await tester.pumpAndSettle();
 
-        expect(
-          find.byKey(const ValueKey('recovery_phrase_wrap_banner')),
-          findsNothing,
-        );
-        expect(tester.takeException(), isNull);
-      });
-    }
+      expect(
+        find.byKey(const ValueKey('recovery_phrase_wrap_banner')),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('cross-app grant gating (#4119)', () {

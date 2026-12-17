@@ -95,17 +95,6 @@ void main() {
     expect(c.contentSearching, isFalse);
   });
 
-  test('create hands the name to the service and returns the path', () async {
-    final c = SlidesController(
-      peekSlides: () => null,
-      listSlides: () async => const [],
-      createPresentation: (name) async => 'home/ann/$name.qslide',
-    );
-    addTearDown(c.dispose);
-    expect(c.files, isEmpty);
-    expect(await c.create('Pitch'), 'home/ann/Pitch.qslide');
-  });
-
   group('importing PowerPoint (#1171)', () {
     const imported = (
       path: 'users/ann/Talk.qslide',

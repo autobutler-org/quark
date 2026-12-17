@@ -74,7 +74,6 @@ void main() {
     listDevices: () async => [],
     thumbnailUrl: (path, {serial, size}) =>
         Uri.parse('http://quark.local/api/v0/thumbnails$path'),
-    searchFiles: null,
   );
 
   /// Every text naming a month or, under the Days level's headers (#4494),
