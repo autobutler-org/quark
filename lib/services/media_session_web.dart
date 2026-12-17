@@ -4,6 +4,7 @@ import 'dart:js_interop_unsafe';
 
 import 'package:quark/models/music_track.dart';
 import 'package:quark/services/media_session.dart';
+import 'package:quark/services/media_session_report.dart';
 import 'package:web/web.dart' as web;
 
 /// The web's [MediaSession]: the browser's Media Session API, or nothing in
@@ -21,26 +22,16 @@ extension type SeekActionDetails(JSObject _) implements JSObject {
 /// back hardware media keys and those controls' presses.
 ///
 /// The player reports on every tick, so this writes to the browser only what
-/// changed: the metadata when the track does, the playback state when play
-/// or pause does, and the position when it jumps from where the browser
-/// would put it on its own.
+/// a [MediaSessionReporter] says changed: the metadata when the track does,
+/// the playback state when play or pause does, and the position when the
+/// browser's would be wrong.
 class BrowserMediaSession implements MediaSession {
-  /// A jump bigger than this, from where the position should be by now, is a
-  /// seek the browser has to be told about.
-  static const _drift = Duration(milliseconds: 1500);
-
   web.MediaSession? get _session => web.window.navigator.has('mediaSession')
       ? web.window.navigator.mediaSession
       : null;
 
-  MusicTrack? _track;
-  bool? _playing;
-  double _speed = 1;
-  bool? _skips;
+  final _reporter = MediaSessionReporter();
   MediaSessionActions? _actions;
-  Duration? _duration;
-  Duration _position = Duration.zero;
-  DateTime _positionAt = DateTime.now();
 
   /// Sets [action]'s handler, or clears it when [handler] is null, so the
   /// browser stops offering the control.
@@ -79,16 +70,20 @@ class BrowserMediaSession implements MediaSession {
   }) {
     final session = _session;
     if (session == null) return;
+    final change = _reporter.take(
+      track: track,
+      playing: playing,
+      position: position,
+      duration: duration,
+      speed: speed,
+      skips: skips,
+    );
     final actions = _actions;
-    if (skips != _skips && actions != null) {
-      _skips = skips;
+    if (change.skips && actions != null) {
       _handle('seekbackward', skips ? (_) => actions.seekBackward() : null);
       _handle('seekforward', skips ? (_) => actions.seekForward() : null);
     }
-    final now = DateTime.now();
-    var moved = false;
-    if (!identical(track, _track)) {
-      _track = track;
+    if (change.track) {
       session.metadata = web.MediaMetadata(
         web.MediaMetadataInit(
           title: track.title,
@@ -96,29 +91,11 @@ class BrowserMediaSession implements MediaSession {
           album: track.album,
         ),
       );
-      moved = true;
     }
-    if (playing != _playing) {
-      _playing = playing;
+    if (change.playing) {
       session.playbackState = playing ? 'playing' : 'paused';
-      moved = true;
     }
-    if (duration != _duration) {
-      _duration = duration;
-      moved = true;
-    }
-    if (speed != _speed) {
-      _speed = speed;
-      moved = true;
-    }
-    final expected = playing
-        ? _position + now.difference(_positionAt) * speed
-        : _position;
-    if ((position - expected).abs() > _drift) moved = true;
-    if (!moved) return;
-    _position = position;
-    _positionAt = now;
-    if (duration <= Duration.zero) return;
+    if (!change.moved || duration <= Duration.zero) return;
     try {
       session.setPositionState(
         web.MediaPositionState(
@@ -136,15 +113,9 @@ class BrowserMediaSession implements MediaSession {
   @override
   void clear() {
     final session = _session;
-    _track = null;
-    _playing = null;
-    _duration = null;
-    _speed = 1;
-    if (_skips ?? false) {
-      _handle('seekbackward', null);
-      _handle('seekforward', null);
-    }
-    _skips = null;
+    _reporter.reset();
+    _handle('seekbackward', null);
+    _handle('seekforward', null);
     if (session == null) return;
     session.metadata = null;
     session.playbackState = 'none';

@@ -330,7 +330,10 @@ belongs to, never sent to the Quark. The bar is `MusicMiniPlayer`, keyed `music_
 
 1. In a browser, switch to another tab, then press the keyboard's play/pause, next and previous media keys.
 2. Open the browser's or the operating system's media controls.
-3. On a phone, switch to another app, or turn the screen off.
+3. On a phone, switch to another app, or turn the screen off, then use the controls on the lock screen, in the
+   notification (Android) or in Control Center (iOS).
+4. On a Linux desktop, use the desktop's media controls or the keyboard's media keys with the app in the
+   background.
 
 **Expected result:**
 
@@ -339,10 +342,13 @@ belongs to, never sent to the Quark. The bar is `MusicMiniPlayer`, keyed `music_
 - The media controls show the song's title, artist and album and how far through it is, and their buttons and
   seek bar control the player.
 - The music keeps playing with the app in the background.
+- A song with cover art shows it on the lock screen and in the notification.
+- For long audio, the controls skip back 15 seconds and forward 30 instead of only changing songs.
 
-**Notes:** #4768. In the browser this is the Media Session API, and nothing leaves the device. Lock-screen and
-notification controls on Android and iOS, and MPRIS on Linux desktops, are not built yet: they wait on the
-playback engine choice (#2997). Without a foreground service, Android may still stop the app while it is in the background.
+**Notes:** #4768, #4802. In the browser this is the Media Session API. In the apps it is `audio_service`: on
+Android a media notification and a media foreground service, so the system does not stop the app while music
+plays; on iOS the lock screen and Control Center; on Linux MPRIS over D-Bus. Nothing leaves the device but the
+cover, which comes from the Quark's thumbnails. Swiping the paused music's notification away ends it.
 
 ---
 
