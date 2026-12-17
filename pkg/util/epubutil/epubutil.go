@@ -1,7 +1,8 @@
 // Package epubutil reads an EPUB in place: what the book is (its OPF
 // metadata), the order it reads in (the spine), its table of contents, its
 // cover, its layout, and whether it is DRM-protected. [WriteChapter] streams
-// one chapter's text as docreadutil's block stream.
+// one chapter's text as docreadutil's block stream, and [OpenImage] one of
+// the raster pictures its manifest lists.
 //
 // An EPUB is untrusted input. [Open] reads it through [officezip], which
 // bounds the zip's entry count and directory, refuses entry names that climb
@@ -123,6 +124,7 @@ func Open(src io.ReaderAt, size int64) (*Book, error) {
 	}
 	b.Spine = doc.readingOrder(pkg, opfPath)
 	b.Cover = doc.cover(pkg, opfPath)
+	b.Images = doc.images(pkg, opfPath)
 	b.Contents = doc.contents(pkg, opfPath, b.Spine)
 	b.Protected = protected(pkg)
 	return b, nil

@@ -283,6 +283,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		books.NewRouter(books.Deps{
 			Database:    deps.Database,
 			FileIndex:   deps.FileIndex,
+			IOSemaphore: deps.IOSemaphore,
 			Storage:     deps.StorageService,
 			VFSRegistry: deps.VFSRegistry,
 		}),

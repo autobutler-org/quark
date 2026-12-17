@@ -19,10 +19,17 @@
 // It serves /api/v0/books: GET /books lists the library, sorted, searched and
 // filtered, and GET /books/authors and GET /books/series list its authors and
 // series. A drive whose first backfill has not finished ([Backfilled]) is
-// listed from its files instead. Books are untrusted
-// input: each is read in place
-// through the [vfs.File] its namespace opens, every read is bounded, and a
-// book this package cannot read falls through to its file name.
+// listed from its files instead.
+//
+// The reader routes open one EPUB in place for someone allowed to read it
+// (#4839): GET /books/manifest answers its [ManifestJSON], GET /books/chapter
+// streams one chapter of its spine as the document block stream, and GET
+// /books/part one picture its manifest lists. [OpenEPUB] opens the book, and
+// a book the reader cannot show is a [*Refusal] whose code says why.
+//
+// Books are untrusted input: each is read in place through the [vfs.File]
+// its namespace opens, every read is bounded, and a book this package cannot
+// read falls through to its file name.
 package books
 
 import (

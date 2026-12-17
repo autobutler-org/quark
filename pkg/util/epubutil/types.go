@@ -16,7 +16,10 @@ type Book struct {
 	Contents []ContentsEntry
 	// Cover is the part name of the cover image, "" when the book names
 	// none the package holds.
-	Cover  string
+	Cover string
+	// Images are the pictures the manifest lists with a raster media type
+	// and the package holds, sorted by part name: what [OpenImage] serves.
+	Images []Image
 	Layout Layout
 	// Protected reports DRM: META-INF/encryption.xml encrypts something
 	// other than an obfuscated font, or META-INF/rights.xml is present.

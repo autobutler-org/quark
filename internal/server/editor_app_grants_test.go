@@ -468,6 +468,16 @@ func TestEditorAppGrants_BooksAndFilesFallback(t *testing.T) {
 	assertByTypeContains(t, h.doJSON(http.MethodGet, "/api/v0/files/by-type?fileType=epub", booksUser.token, nil), "shared/novel.epub")
 	assertContentSearchPaths(t, h.doJSON(http.MethodGet, "/api/v0/files/search/content?q=unicorn", booksUser.token, nil), "shared/manual.pdf", "shared/novel.epub")
 
+	// The reader routes open a shared EPUB for Books-only (#4839). The fixture
+	// is a zip with no package document, so the reader names it malformed.
+	manifest := h.doJSON(http.MethodGet, "/api/v0/books/manifest?path=shared/novel.epub", booksUser.token, nil)
+	if manifest.Code != http.StatusUnprocessableEntity || !strings.Contains(manifest.Body.String(), `"code":"malformed"`) {
+		t.Errorf("books manifest = %d %s, want 422 malformed", manifest.Code, manifest.Body.String())
+	}
+	writeFixtureFile(t, filepath.Join(h.filesDir, "private", "novel.epub"), zipBytes(t, map[string][]byte{"mimetype": []byte("application/epub+zip")}))
+	if w := h.doJSON(http.MethodGet, "/api/v0/books/manifest?path=private/novel.epub", booksUser.token, nil); w.Code != http.StatusNotFound {
+		t.Errorf("books manifest outside the share = %d, want 404", w.Code)
+	}
 	assertCommonEditorRefusals(t, h, booksUser.token, "shared/books-blocked")
 	assertAppRefused(t, "books upload pdf", h.doMultipart(http.MethodPost, "/api/v0/files/upload/shared", booksUser.token, "files", "book.pdf", []byte("%PDF-1.4\n")))
 	assertAppRefused(t, "books upload epub", h.doMultipart(http.MethodPost, "/api/v0/files/upload/shared", booksUser.token, "files", "book.epub", []byte("pk")))
@@ -504,4 +514,5 @@ func TestEditorAppGrants_BooksAndFilesFallback(t *testing.T) {
 	assertStatus200(t, "files-only export xlsx", h.doJSON(http.MethodGet, "/api/v0/files/export/xlsx?filePath=shared/budget.qsheet", filesOnly.token, nil))
 	assertStatus200(t, "files-only export pptx", h.doJSON(http.MethodGet, "/api/v0/files/export/pptx?filePath=shared/deck.qslide", filesOnly.token, nil))
 	assertAppRefused(t, "files-only GET /books", h.doJSON(http.MethodGet, "/api/v0/books", filesOnly.token, nil))
+	assertAppRefused(t, "files-only GET /books/manifest", h.doJSON(http.MethodGet, "/api/v0/books/manifest?path=shared/novel.epub", filesOnly.token, nil))
 }
