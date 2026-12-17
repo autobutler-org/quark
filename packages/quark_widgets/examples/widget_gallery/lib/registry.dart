@@ -2316,6 +2316,20 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'QuarkReaderFontControl',
+    group: 'Books',
+    // The gallery's main loads each font's regular face, so every name is
+    // drawn in its own face here.
+    build: (context, log) => SingleChildScrollView(
+      child: QuarkReaderFontControl(
+        fonts: BookFont.values,
+        selected: BookFont.newsreader,
+        onChanged: (font) =>
+            log('QuarkReaderFontControl.onChanged ${font.name}'),
+      ),
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkDocumentLayout',
     group: 'Documents',
     build: (context, log) {

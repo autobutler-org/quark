@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/reader_settings.dart';
 import 'package:quark/utils/reader_config.dart';
 import 'package:quark_widgets/quark_widgets.dart'
-    show QuarkReaderPalette, QuarkReaderPalettes;
+    show BookFont, QuarkReaderPalette, QuarkReaderPalettes;
 
 /// #4853, #4859: the reader's settings, their steps, what they read back from
 /// storage, and the page style they map to.
@@ -13,6 +13,7 @@ void main() {
     expect(ReaderConfig.textSizes.last, greaterThanOrEqualTo(48));
     expect(ReaderConfig.textSizes, contains(ReaderConfig.defaultTextSize));
     expect(ReaderConfig.weights, contains(ReaderConfig.defaultWeight));
+    expect(ReaderConfig.fonts, contains(ReaderConfig.defaultFont));
   });
 
   test('the first size follows the device text size', () {
@@ -23,7 +24,11 @@ void main() {
   });
 
   test('reads back what it stores', () {
-    const settings = ReaderSettings(textSize: 43, weight: FontWeight.w700);
+    const settings = ReaderSettings(
+      textSize: 43,
+      weight: FontWeight.w700,
+      font: BookFont.atkinsonHyperlegible,
+    );
     expect(ReaderSettings.fromJson(settings.toJson()), settings);
     expect(settings.textSizeStep, ReaderConfig.textSizes.indexOf(43));
     expect(settings.weightStep, 3);
@@ -36,12 +41,27 @@ void main() {
       const ReaderSettings(weight: FontWeight.w600),
     );
     expect(ReaderSettings.fromJson(const {'textSize': 500}).textSize, 54);
+    // #4854: settings kept before there was a font, or naming one since
+    // removed, open in the default.
+    expect(
+      ReaderSettings.fromJson(const {'textSize': 22, 'weight': 400}).font,
+      ReaderConfig.defaultFont,
+    );
+    expect(
+      ReaderSettings.fromJson(const {'font': 'comicSans'}).font,
+      ReaderConfig.defaultFont,
+    );
   });
 
   test('maps to the page style', () {
     final style = bookReaderStyleFor(
-      const ReaderSettings(textSize: 27, weight: FontWeight.w500),
+      const ReaderSettings(
+        textSize: 27,
+        weight: FontWeight.w500,
+        font: BookFont.literata,
+      ),
     );
+    expect(style.fontFamily, BookFont.literata.fontFamily);
     expect(style.fontSize, 27);
     expect(style.fontWeight, FontWeight.w500);
   });

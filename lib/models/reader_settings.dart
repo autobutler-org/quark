@@ -39,6 +39,7 @@ class ReaderSettings {
     this.nightEnd = ReaderConfig.defaultNightEnd,
     this.nightColor = ReaderConfig.defaultNightColor,
     this.dimPictures = ReaderConfig.defaultDimPictures,
+    this.font = ReaderConfig.defaultFont,
   });
 
   /// The settings a book opens with before the reader picks anything: the
@@ -77,6 +78,7 @@ class ReaderSettings {
       final bool value => value,
       _ => fallback,
     };
+    final font = json['font'];
     return ReaderSettings(
       textSize: size is num
           ? ReaderConfig.textSizes[nearestStep(
@@ -97,6 +99,9 @@ class ReaderSettings {
           ? night! as String
           : ReaderConfig.defaultNightColor,
       dimPictures: flag('dimPictures', ReaderConfig.defaultDimPictures),
+      font: font is String
+          ? BookFont.values.asNameMap()[font] ?? ReaderConfig.defaultFont
+          : ReaderConfig.defaultFont,
     );
   }
 
@@ -138,6 +143,9 @@ class ReaderSettings {
 
   /// Whether pictures are dimmed on a dark page.
   final bool dimPictures;
+
+  /// The font books are drawn in.
+  final BookFont font;
 
   /// The index in [ReaderConfig.textSizes] nearest [textSize].
   int get textSizeStep => nearestStep(ReaderConfig.textSizes, textSize);
@@ -202,6 +210,7 @@ class ReaderSettings {
     'nightEnd': nightEnd,
     'nightColor': nightColor,
     'dimPictures': dimPictures,
+    'font': font.name,
   };
 
   /// A copy with the given fields replaced. [pageColor] is a function so
@@ -217,6 +226,7 @@ class ReaderSettings {
     int? nightEnd,
     String? nightColor,
     bool? dimPictures,
+    BookFont? font,
   }) => ReaderSettings(
     textSize: textSize ?? this.textSize,
     weight: weight ?? this.weight,
@@ -228,6 +238,7 @@ class ReaderSettings {
     nightEnd: nightEnd ?? this.nightEnd,
     nightColor: nightColor ?? this.nightColor,
     dimPictures: dimPictures ?? this.dimPictures,
+    font: font ?? this.font,
   );
 
   @override
@@ -242,7 +253,8 @@ class ReaderSettings {
       other.nightStart == nightStart &&
       other.nightEnd == nightEnd &&
       other.nightColor == nightColor &&
-      other.dimPictures == dimPictures;
+      other.dimPictures == dimPictures &&
+      other.font == font;
 
   @override
   int get hashCode => Object.hash(
@@ -256,6 +268,7 @@ class ReaderSettings {
     nightEnd,
     nightColor,
     dimPictures,
+    font,
   );
 
   /// The index of the value in [steps] nearest [value]; the lower one on a
@@ -271,5 +284,8 @@ class ReaderSettings {
 
 /// The page style `QuarkBookView` draws with for [settings]. Its colors come
 /// from the theme, which the reader page builds from the palette.
-BookReaderStyle bookReaderStyleFor(ReaderSettings settings) =>
-    BookReaderStyle(fontSize: settings.textSize, fontWeight: settings.weight);
+BookReaderStyle bookReaderStyleFor(ReaderSettings settings) => BookReaderStyle(
+  fontFamily: settings.font.fontFamily,
+  fontSize: settings.textSize,
+  fontWeight: settings.weight,
+);

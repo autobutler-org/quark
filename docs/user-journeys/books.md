@@ -884,3 +884,34 @@ opens at the paragraph it names. The keys are `reader_contents` on the bar butto
 **Notes:** The jumps are remembered while the book is open (`BookReaderController`), up to
 `BookReaderConfig.keptJumps`; reading on is measured in characters (`BookReaderConfig.readOnCharacters`). The keys
 are `book_back`, `book_back_dismiss`, and `book_link_open_confirm` and `book_link_open_cancel` on the question.
+
+---
+
+### JN-BK-035: Read in a different font
+
+**Preconditions:** JN-BK-015 passes. The book has some words in italics.
+
+**Steps:**
+
+1. Tap the **Aa** button, "Text and page", in the reader's top bar.
+2. Under **Font**, look at the five choices: Newsreader, Literata, Atkinson Hyperlegible, OpenDyslexic and Geist.
+3. Tap **Literata**, then **OpenDyslexic**.
+4. Find a word in italics on the page.
+5. Close the panel and open another book.
+
+**Expected result:**
+
+- Each font's name is written in that font, with a few words on what it is for. The one in use is filled in and
+  has a check mark. A first-time reader sees Newsreader chosen.
+- The page changes to the font tapped straight away and keeps its place.
+- Italic words are real italics, with their own letter shapes, not upright letters leaned over. Bold words are
+  bold.
+- Every book opens in the font picked, for this person on this device.
+- **Reset to defaults** puts the font back to Newsreader.
+
+**Notes:** The fonts ship with the app under the SIL Open Font License, each license beside its files in
+`packages/quark_widgets/fonts/`. They are not downloaded when the app starts: the font in use loads before the book
+shows, and each font's regular face loads when the panel opens. Literata, Atkinson Hyperlegible and OpenDyslexic
+come in regular and bold only, so their middle boldness steps look like the nearest of those two. The keys are
+`reader_font_newsreader`, `reader_font_literata`, `reader_font_atkinsonHyperlegible`, `reader_font_openDyslexic`
+and `reader_font_geist`.

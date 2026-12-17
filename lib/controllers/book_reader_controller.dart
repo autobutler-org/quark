@@ -54,6 +54,11 @@ typedef LoadReaderSettingsFn = ReaderSettings? Function();
 /// [AppSettings.setReaderSettings] by default.
 typedef SaveReaderSettingsFn = Future<void> Function(ReaderSettings? settings);
 
+/// Loads a bundled book font's faces, or only its upright regular when
+/// `regularOnly`; [BookFonts.load] by default.
+typedef LoadBookFontFn =
+    Future<void> Function(BookFont font, {bool regularOnly});
+
 /// State behind the book reader for the EPUB at [path] (#4842): the
 /// manifest, the chapters on or near the screen, where the reader opened,
 /// and whether it is loading or failed.
@@ -86,6 +91,11 @@ typedef SaveReaderSettingsFn = Future<void> Function(ReaderSettings? settings);
 /// returns there. The way back is forgotten when it is dismissed or once the
 /// reader reads on [BookReaderConfig.readOnCharacters] from where they
 /// landed.
+///
+/// Book fonts (#4854) load on first use: the chosen one before the book
+/// first shows, so it does not open in a stand-in font, and every font's
+/// regular face when the panel opens, so the Font section can draw each name
+/// in its own face.
 class BookReaderController extends ChangeNotifier with SafeNotifier {
   BookReaderController({
     required this.path,
@@ -97,6 +107,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     this.loadReaderSettings = _storedReaderSettings,
     this.saveReaderSettings = _storeReaderSettings,
     this.listBooks = BooksService.list,
+    this.loadFont = BookFonts.load,
     this.saveDelay = BookReaderConfig.saveDelay,
     this.clock = DateTime.now,
     QuarkBookViewController? view,
@@ -121,6 +132,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   final LoadReaderSettingsFn loadReaderSettings;
   final SaveReaderSettingsFn saveReaderSettings;
   final ListBooksFn listBooks;
+  final LoadBookFontFn loadFont;
 
   /// How long the reader rests on a place before it is saved.
   final Duration saveDelay;
@@ -186,8 +198,15 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   QuarkReaderPalette? readerPalette(QuarkReaderPalettes palettes) =>
       readerSettings.paletteAt(clock(), palettes);
 
-  /// Opens the "Text and page" panel, or closes it when it is open.
-  void toggleSettings() => _toggle(_Panel.settings);
+  /// Opens the "Text and page" panel, or closes it when it is open. Opening
+  /// it loads every font's regular face for the Font section.
+  void toggleSettings() {
+    _toggle(_Panel.settings);
+    if (!settingsOpen) return;
+    for (final font in ReaderConfig.fonts) {
+      unawaited(_loadFont(font, regularOnly: true));
+    }
+  }
 
   /// Closes the "Text and page" panel.
   void closeSettings() => _close(_Panel.settings);
@@ -260,13 +279,19 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   void setDimPictures(bool on) =>
       _choose(readerSettings.copyWith(dimPictures: on));
 
+  /// Sets the font books are drawn in. The page shows it at once and its
+  /// bold and italic faces arrive as they load.
+  void setFont(BookFont font) => _choose(readerSettings.copyWith(font: font));
+
   /// Forgets what the person picked, so the page looks as it did the first
-  /// time: the default boldness, and the text size of [systemTextScale].
+  /// time: the default font and boldness, and the text size of
+  /// [systemTextScale].
   void resetReaderSettings() {
     _chosen = null;
     _scheduleNight();
     notifyListeners();
     unawaited(saveReaderSettings(null));
+    unawaited(_loadFont(readerSettings.font));
   }
 
   void _choose(ReaderSettings settings) {
@@ -275,6 +300,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     _scheduleNight();
     notifyListeners();
     unawaited(saveReaderSettings(settings));
+    unawaited(_loadFont(settings.font));
   }
 
   /// Wakes the page when the night next starts or ends, then again after.
@@ -288,6 +314,11 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
       notifyListeners();
     });
   }
+
+  // A font that will not load leaves its text in a stand-in font, which is
+  // still readable, so the failure goes no further.
+  Future<void> _loadFont(BookFont font, {bool regularOnly = false}) =>
+      loadFont(font, regularOnly: regularOnly).catchError((Object _) {});
 
   /// The book's manifest, once read.
   BookManifest? get manifest => _manifest;
@@ -535,9 +566,11 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
       path,
       serial: serial,
     ).then<ReadingState?>((state) => state, onError: (Object _) => null);
+    final font = _loadFont(readerSettings.font);
     try {
       final manifest = await loadManifest(path, serial: serial);
       final start = (await place)?.bookLocator;
+      await font;
       if (generation != _generation) return;
       _manifest = manifest;
       _chapterNames = null;

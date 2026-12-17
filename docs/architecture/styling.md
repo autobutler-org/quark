@@ -54,7 +54,10 @@ focus ring on inputs and buttons. The ring is `tokens.focus`, two pixels (three 
 `tokens.primary`: classic fills a button with ink, and a ring in that same color disappears on it.
 
 The UI face is Geist, bundled in `quark_widgets` rather than loaded at runtime. The drawer wordmark is
-Newsreader, shifted down by a tenth of its size so the letters line up with the mark. `radiusMd` is 6 on every
+Newsreader, shifted down by a tenth of its size so the letters line up with the mark. The book reader's fonts
+(`BookFont`, #4854) sit in the same `fonts/` directory with their italic cuts, each family's OFL text beside its
+files. They are plain assets rather than manifest fonts, because Flutter web downloads every manifest font at
+startup; `BookFonts.load` registers them the first time a book needs them. `radiusMd` is 6 on every
 theme color, high contrast included; `radiusSm` stays
 4 and `radiusLg` stays 12. The spacing scale stays 4, 8, 16, 24, 32.
 
