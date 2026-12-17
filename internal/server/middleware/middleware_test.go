@@ -125,23 +125,6 @@ func TestRequireAuth_NoDatabaseReturns503(t *testing.T) {
 	}
 }
 
-// TestRequireAuth_ExemptPathsPassThrough verifies that setup/login/recover/status
-// do not require authentication even with a configured DB.
-func TestRequireAuth_ExemptPathsPassThrough(t *testing.T) {
-	sqlDB, queries := newMiddlewareTestDB(t)
-	engine, _ := newMiddlewareEngine(t, middleware.Config{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}})
-
-	for _, path := range []string{
-		"/api/v0/auth/status",
-	} {
-		req := httptest.NewRequest(http.MethodGet, path, nil)
-		w := doMiddlewareReq(engine, req)
-		if w.Code == http.StatusUnauthorized {
-			t.Errorf("exempt path %q returned 401; should be exempt", path)
-		}
-	}
-}
-
 // TestRequireAuth_NonAPIPathPassesThrough verifies that non-/api/ paths bypass
 // auth entirely (e.g. static assets served by the Flutter web app).
 func TestRequireAuth_NonAPIPathPassesThrough(t *testing.T) {
@@ -193,9 +176,10 @@ func TestRequireAuth_UnauthorizedAfterSetup(t *testing.T) {
 	}
 }
 
-// TestRequireAuth_BearerTokenGrantsAccess verifies a valid Bearer token in the
-// Authorization header grants access to a protected route.
-func TestRequireAuth_BearerTokenGrantsAccess(t *testing.T) {
+// TestRequireAuth_Credentials checks every credential path and exempt route
+// against a single configured database, including Basic Auth's raw-password
+// 426 (#2430) and wrong-key 401.
+func TestRequireAuth_Credentials(t *testing.T) {
 	sqlDB, queries := newMiddlewareTestDB(t)
 	ctx := context.Background()
 	result, err := authutil.Setup(ctx, authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfstest.NewMemVFS("files"),
@@ -208,102 +192,80 @@ func TestRequireAuth_BearerTokenGrantsAccess(t *testing.T) {
 
 	engine, _ := newMiddlewareEngine(t, middleware.Config{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}})
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v0/protected", nil)
-	req.Header.Set("Authorization", "Bearer "+result.SessionToken)
-	w := doMiddlewareReq(engine, req)
-	if w.Code != http.StatusOK {
-		t.Errorf("expected 200 with valid Bearer token, got %d: %s", w.Code, w.Body.String())
+	cases := []struct {
+		name     string
+		path     string
+		prepare  func(*http.Request)
+		wantCode int
+		wantBody string
+	}{
+		{
+			name:     "exempt path without credentials",
+			path:     "/api/v0/auth/status",
+			wantCode: http.StatusOK,
+		},
+		{
+			name:     "bearer token",
+			path:     "/api/v0/protected",
+			prepare:  func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+result.SessionToken) },
+			wantCode: http.StatusOK,
+		},
+		{
+			name:     "session cookie",
+			path:     "/api/v0/protected",
+			prepare:  func(r *http.Request) { r.AddCookie(&http.Cookie{Name: "session", Value: result.SessionToken}) },
+			wantCode: http.StatusOK,
+		},
+		{
+			name:     "query token on events",
+			path:     "/api/v0/events?token=" + result.SessionToken,
+			wantCode: http.StatusOK,
+		},
+		{
+			name:     "query token on thumbnails",
+			path:     "/api/v0/thumbnails/butler.png?size=sm&token=" + result.SessionToken,
+			wantCode: http.StatusOK,
+		},
+		{
+			name:     "invalid bearer token",
+			path:     "/api/v0/protected",
+			prepare:  func(r *http.Request) { r.Header.Set("Authorization", "Bearer totally-fake-token-that-does-not-exist") },
+			wantCode: http.StatusUnauthorized,
+		},
+		{
+			name:     "basic auth with auth key",
+			path:     "/api/v0/protected",
+			prepare:  func(r *http.Request) { r.SetBasicAuth("admin", dbtest.AuthKey("SecurePass1!")) },
+			wantCode: http.StatusOK,
+		},
+		{
+			name:     "basic auth with raw password returns 426",
+			path:     "/api/v0/protected",
+			prepare:  func(r *http.Request) { r.SetBasicAuth("admin", "SecurePass1!") },
+			wantCode: http.StatusUpgradeRequired,
+			wantBody: authutil.ErrAppTooOld.Error(),
+		},
+		{
+			name:     "basic auth with wrong key",
+			path:     "/api/v0/protected",
+			prepare:  func(r *http.Request) { r.SetBasicAuth("admin", dbtest.AuthKey("not-it")) },
+			wantCode: http.StatusUnauthorized,
+		},
 	}
-}
-
-// TestRequireAuth_CookieGrantsAccess verifies a valid session cookie grants
-// access to a protected route.
-func TestRequireAuth_CookieGrantsAccess(t *testing.T) {
-	sqlDB, queries := newMiddlewareTestDB(t)
-	ctx := context.Background()
-	result, err := authutil.Setup(ctx, authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfstest.NewMemVFS("files"),
-		Username: "admin",
-		AuthKey:  dbtest.AuthKey("SecurePass1!"), SaltSecret: dbtest.SaltSecret,
-	})
-	if err != nil {
-		t.Fatalf("Setup: %v", err)
-	}
-
-	engine, _ := newMiddlewareEngine(t, middleware.Config{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}})
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v0/protected", nil)
-	req.AddCookie(&http.Cookie{Name: "session", Value: result.SessionToken})
-	w := doMiddlewareReq(engine, req)
-	if w.Code != http.StatusOK {
-		t.Errorf("expected 200 with session cookie, got %d", w.Code)
-	}
-}
-
-// TestRequireAuth_QueryTokenGrantsAccess verifies a valid ?token= query param
-// grants access to a protected route.
-func TestRequireAuth_QueryTokenGrantsAccess(t *testing.T) {
-	sqlDB, queries := newMiddlewareTestDB(t)
-	ctx := context.Background()
-	result, err := authutil.Setup(ctx, authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfstest.NewMemVFS("files"),
-		Username: "admin",
-		AuthKey:  dbtest.AuthKey("SecurePass1!"), SaltSecret: dbtest.SaltSecret,
-	})
-	if err != nil {
-		t.Fatalf("Setup: %v", err)
-	}
-
-	engine, _ := newMiddlewareEngine(t, middleware.Config{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}})
-
-	req := httptest.NewRequest(http.MethodGet,
-		"/api/v0/events?token="+result.SessionToken, nil)
-	w := doMiddlewareReq(engine, req)
-	if w.Code != http.StatusOK {
-		t.Errorf("expected 200 with ?token=, got %d", w.Code)
-	}
-}
-
-// TestRequireAuth_QueryTokenGrantsThumbnailAccess verifies ?token= auth works
-// for the thumbnails endpoint.
-func TestRequireAuth_QueryTokenGrantsThumbnailAccess(t *testing.T) {
-	sqlDB, queries := newMiddlewareTestDB(t)
-	ctx := context.Background()
-	result, err := authutil.Setup(ctx, authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfstest.NewMemVFS("files"),
-		Username: "admin",
-		AuthKey:  dbtest.AuthKey("SecurePass1!"), SaltSecret: dbtest.SaltSecret,
-	})
-	if err != nil {
-		t.Fatalf("Setup: %v", err)
-	}
-
-	engine, _ := newMiddlewareEngine(t, middleware.Config{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}})
-
-	req := httptest.NewRequest(http.MethodGet,
-		"/api/v0/thumbnails/butler.png?size=sm&token="+result.SessionToken, nil)
-	w := doMiddlewareReq(engine, req)
-	if w.Code != http.StatusOK {
-		t.Errorf("expected 200 for thumbnail with ?token=, got %d", w.Code)
-	}
-}
-
-// TestRequireAuth_InvalidTokenReturns401 verifies a bogus token is rejected.
-func TestRequireAuth_InvalidTokenReturns401(t *testing.T) {
-	sqlDB, queries := newMiddlewareTestDB(t)
-	ctx := context.Background()
-	_, err := authutil.Setup(ctx, authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfstest.NewMemVFS("files"),
-		Username: "admin",
-		AuthKey:  dbtest.AuthKey("SecurePass1!"), SaltSecret: dbtest.SaltSecret,
-	})
-	if err != nil {
-		t.Fatalf("Setup: %v", err)
-	}
-
-	engine, _ := newMiddlewareEngine(t, middleware.Config{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}})
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v0/protected", nil)
-	req.Header.Set("Authorization", "Bearer totally-fake-token-that-does-not-exist")
-	w := doMiddlewareReq(engine, req)
-	if w.Code != http.StatusUnauthorized {
-		t.Errorf("expected 401 for invalid token, got %d", w.Code)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+			if tc.prepare != nil {
+				tc.prepare(req)
+			}
+			w := doMiddlewareReq(engine, req)
+			if w.Code != tc.wantCode {
+				t.Errorf("status = %d, want %d: %s", w.Code, tc.wantCode, w.Body.String())
+			}
+			if tc.wantBody != "" && !strings.Contains(w.Body.String(), tc.wantBody) {
+				t.Errorf("body = %q, want substring %q", w.Body.String(), tc.wantBody)
+			}
+		})
 	}
 }
 
@@ -347,43 +309,6 @@ func TestRequireAuth_DisabledAccountReturns401(t *testing.T) {
 		if w := doMiddlewareReq(engine, req); w.Code != http.StatusUnauthorized {
 			t.Errorf("disabled account %s = %d, want 401", name, w.Code)
 		}
-	}
-}
-
-// TestRequireAuth_BasicAuthGrantsAccess verifies HTTP Basic Auth works as a
-// fallback authentication method, with the auth key as its password.
-func TestRequireAuth_BasicAuthGrantsAccess(t *testing.T) {
-	sqlDB, queries := newMiddlewareTestDB(t)
-	ctx := context.Background()
-	_, err := authutil.Setup(ctx, authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfstest.NewMemVFS("files"),
-		Username: "admin",
-		AuthKey:  dbtest.AuthKey("SecurePass1!"), SaltSecret: dbtest.SaltSecret,
-	})
-	if err != nil {
-		t.Fatalf("Setup: %v", err)
-	}
-
-	engine, _ := newMiddlewareEngine(t, middleware.Config{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}})
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v0/protected", nil)
-	req.SetBasicAuth("admin", dbtest.AuthKey("SecurePass1!"))
-	w := doMiddlewareReq(engine, req)
-	if w.Code != http.StatusOK {
-		t.Errorf("expected 200 with Basic Auth, got %d", w.Code)
-	}
-
-	// The raw password is what an old client sends, so it answers the
-	// update-the-app 426, not a 401 that reads as a wrong password (#2430).
-	raw := httptest.NewRequest(http.MethodGet, "/api/v0/protected", nil)
-	raw.SetBasicAuth("admin", "SecurePass1!")
-	w = doMiddlewareReq(engine, raw)
-	if w.Code != http.StatusUpgradeRequired || !strings.Contains(w.Body.String(), authutil.ErrAppTooOld.Error()) {
-		t.Errorf("Basic Auth with the raw password = %d %s, want 426 with the update-the-app copy", w.Code, w.Body)
-	}
-	wrong := httptest.NewRequest(http.MethodGet, "/api/v0/protected", nil)
-	wrong.SetBasicAuth("admin", dbtest.AuthKey("not-it"))
-	if w := doMiddlewareReq(engine, wrong); w.Code != http.StatusUnauthorized {
-		t.Errorf("Basic Auth with a wrong key = %d, want 401", w.Code)
 	}
 }
 

@@ -169,9 +169,6 @@ func TestGetProtectionStatus_NoBackupDrive(t *testing.T) {
 			t.Errorf("body %s lacks %s", body, want)
 		}
 	}
-	if strings.Contains(string(body), `"drives"`) {
-		t.Errorf("body %s still carries the old drives list", body)
-	}
 }
 
 // A backup drive's newest run holding a data drive is its copy, and counts

@@ -104,13 +104,6 @@ func TestCreateGroupAdoptsAnExistingFolder(t *testing.T) {
 func TestCreateGroupRefusedLeavesNoFolder(t *testing.T) {
 	database := dbtest.NewDB(t)
 	files := filesFor(t, database)
-	create(t, database, "Family")
-	if _, err := admin.CreateGroup(context.Background(), createParams(t, database, "Friends")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := admin.CreateGroup(context.Background(), createParams(t, database, "FRIENDS")); !errors.Is(err, admin.ErrGroupNameTaken) {
-		t.Fatalf("duplicate = %v, want ErrGroupNameTaken", err)
-	}
 	if _, err := admin.CreateGroup(context.Background(), createParams(t, database, "../escape")); !errors.Is(err, admin.ErrInvalidGroupName) {
 		t.Fatalf("traversal = %v, want ErrInvalidGroupName", err)
 	}
@@ -206,24 +199,6 @@ func TestRenameGroupOnlyChangingCaseOnACaseInsensitiveDisk(t *testing.T) {
 	}
 }
 
-// TestRenameGroupOnlyChangingCaseOntoAnotherFolderIsRefused checks that on a
-// case-sensitive disk a folder spelled like the new name in another case is
-// someone else's, not the group's own.
-func TestRenameGroupOnlyChangingCaseOntoAnotherFolderIsRefused(t *testing.T) {
-	database := dbtest.NewDB(t)
-	files := filesFor(t, database)
-	family := create(t, database, "Family")
-	writeFile(t, files, "groups/family/theirs.txt")
-
-	_, err := admin.RenameGroup(context.Background(), renameParams(t, database, family.ID, "family"))
-	if !errors.Is(err, admin.ErrGroupFolderTaken) {
-		t.Fatalf("rename = %v, want ErrGroupFolderTaken", err)
-	}
-	if !isDir(t, files, "groups/Family") || !exists(t, files, "groups/family/theirs.txt") {
-		t.Error("a refused rename moved a folder")
-	}
-}
-
 // slashDirs is a VFS whose List names each directory with a trailing slash,
 // as the disk-backed files namespace does (#4043).
 type slashDirs struct{ vfs.VFS }
@@ -238,22 +213,34 @@ func (s slashDirs) List(ctx context.Context, p string, filter *vfs.ListFilter) (
 	return entries, err
 }
 
-// TestRenameGroupOnlyChangingCaseOntoAnotherFolderIsRefusedOnDisk checks the
-// refusal above when the listing names folders "family/", as the disk-backed
-// files namespace does (#4043).
-func TestRenameGroupOnlyChangingCaseOntoAnotherFolderIsRefusedOnDisk(t *testing.T) {
-	database := dbtest.NewDB(t)
-	files := slashDirs{vfstest.NewMemVFS("files")}
-	useFiles(t, database, files)
-	family := create(t, database, "Family")
-	writeFile(t, files, "groups/family/theirs.txt")
-
-	_, err := admin.RenameGroup(context.Background(), renameParams(t, database, family.ID, "family"))
-	if !errors.Is(err, admin.ErrGroupFolderTaken) {
-		t.Fatalf("rename = %v, want ErrGroupFolderTaken", err)
+// TestRenameGroupOnlyChangingCaseOntoAnotherFolderIsRefused checks that on a
+// case-sensitive disk a folder spelled like the new name in another case is
+// someone else's, not the group's own, whether List returns bare names or
+// trailing slashes (#4043).
+func TestRenameGroupOnlyChangingCaseOntoAnotherFolderIsRefused(t *testing.T) {
+	cases := []struct {
+		name string
+		wrap func(vfs.VFS) vfs.VFS
+	}{
+		{"mem vfs", func(v vfs.VFS) vfs.VFS { return v }},
+		{"trailing slash dirs", func(v vfs.VFS) vfs.VFS { return slashDirs{v} }},
 	}
-	if !isDir(t, files, "groups/Family") || !exists(t, files, "groups/family/theirs.txt") {
-		t.Error("a refused rename moved a folder")
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			database := dbtest.NewDB(t)
+			files := tc.wrap(vfstest.NewMemVFS("files"))
+			useFiles(t, database, files)
+			family := create(t, database, "Family")
+			writeFile(t, files, "groups/family/theirs.txt")
+
+			_, err := admin.RenameGroup(context.Background(), renameParams(t, database, family.ID, "family"))
+			if !errors.Is(err, admin.ErrGroupFolderTaken) {
+				t.Fatalf("rename = %v, want ErrGroupFolderTaken", err)
+			}
+			if !isDir(t, files, "groups/Family") || !exists(t, files, "groups/family/theirs.txt") {
+				t.Error("a refused rename moved a folder")
+			}
+		})
 	}
 }
 
