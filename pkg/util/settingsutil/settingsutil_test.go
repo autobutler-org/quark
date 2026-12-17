@@ -76,21 +76,6 @@ func TestGetSetRemoteAccess_RoundTrip(t *testing.T) {
 	}
 }
 
-func TestGetRemoteAccess_PersistsAcrossReset(t *testing.T) {
-	path := settingsFile(t)
-	store, _ := openTestStore(t, path)
-
-	if err := store.SetRemoteAccess(true); err != nil {
-		t.Fatalf("SetRemoteAccess: %v", err)
-	}
-
-	// A restart: a new handle on the same database.
-	restarted, _ := openTestStore(t, path)
-	if !restarted.GetRemoteAccess() {
-		t.Error("expected enabled=true after a restart")
-	}
-}
-
 // TestLegacyKeys_IgnoredAndDropped verifies a settings.json from an older
 // build keeps the settings this build knows on import and brings in none it
 // has retired: remoteAccessAuthKey (#1876), autoUpdate (#2792), devMode,

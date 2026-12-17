@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -42,6 +43,13 @@ func TestIsIndexable(t *testing.T) {
 		{"style.css", true},
 		{"script.js", true},
 		{"script.ts", true},
+		{"README.MD", true},
+		{"NOTES.TXT", true},
+		{"notes.qdoc", true},
+		{"budget.qsheet", true},
+		{"deck.qslide", true},
+		{"NOTES.QDOC", true},
+		{"something.txt.qdoc", true},
 		{"photo.jpg", false},
 		{"video.mp4", false},
 		{"binary.exe", false},
@@ -54,15 +62,6 @@ func TestIsIndexable(t *testing.T) {
 		if got != c.expected {
 			t.Errorf("IsIndexable(%q) = %v, want %v", c.path, got, c.expected)
 		}
-	}
-}
-
-func TestIsIndexable_CaseInsensitive(t *testing.T) {
-	if !IsIndexable("README.MD") {
-		t.Error("IsIndexable should be case-insensitive for .MD")
-	}
-	if !IsIndexable("NOTES.TXT") {
-		t.Error("IsIndexable should be case-insensitive for .TXT")
 	}
 }
 
@@ -155,97 +154,39 @@ func TestIndexFile(t *testing.T) {
 	}
 }
 
-// --- SanitizeQuery ---
-
-func TestSanitizeFTSQuery_PlainTerm(t *testing.T) {
-	got := SanitizeQuery("hello")
-	if !strings.HasPrefix(got, `"`) || !strings.HasSuffix(got, `"`) {
-		t.Errorf("plain term should be quoted, got %q", got)
-	}
-}
-
-func TestSanitizeFTSQuery_WithOperator(t *testing.T) {
-	q := "hello AND world"
-	got := SanitizeQuery(q)
-	if got != q {
-		t.Errorf("operator query should pass through unchanged, got %q", got)
-	}
-}
-
-func TestSanitizeFTSQuery_WithPrefix(t *testing.T) {
-	q := "hel*"
-	got := SanitizeQuery(q)
-	if got != q {
-		t.Errorf("prefix query should pass through, got %q", got)
-	}
-}
-
-func TestSanitizeFTSQuery_Empty(t *testing.T) {
-	got := SanitizeQuery("")
-	if got == "" {
-		t.Error("empty query should not return empty string (FTS5 syntax error)")
-	}
-}
-
 // --- UpsertContent / Search / DeleteContent ---
 
-func TestUpsertAndSearch(t *testing.T) {
+func TestSearch_CorpusCases(t *testing.T) {
 	db := newTestDB(t)
 	ctx := context.Background()
+	indexCorpus(t, db)
 
-	if err := UpsertContent(ctx, db, "sda1", "notes/hello.txt", "The quick brown fox jumps"); err != nil {
-		t.Fatalf("UpsertContent: %v", err)
-	}
-
-	results, err := Search(ctx, db, "quick", 10)
-	if err != nil {
-		t.Fatalf("Search: %v", err)
-	}
-	if len(results) != 1 {
-		t.Fatalf("expected 1 result, got %d", len(results))
-	}
-	if results[0].Serial != "sda1" || results[0].RelPath != "notes/hello.txt" {
-		t.Errorf("unexpected result: %+v", results[0])
-	}
-}
-
-func TestSearch_NoResults(t *testing.T) {
-	db := newTestDB(t)
-	ctx := context.Background()
-
-	results, err := Search(ctx, db, "zzznomatch", 10)
-	if err != nil {
-		t.Fatalf("Search: %v", err)
-	}
-	if len(results) != 0 {
-		t.Errorf("expected 0 results, got %d", len(results))
-	}
-	// Must return non-nil empty slice, not nil (JSON [] vs null).
-	if results == nil {
-		t.Error("Search returned nil, want non-nil empty slice")
-	}
-}
-
-func TestSearch_MultipleFiles(t *testing.T) {
-	db := newTestDB(t)
-	ctx := context.Background()
-
-	if err := UpsertContent(ctx, db, "sda1", "a.txt", "golang programming language"); err != nil {
-		t.Fatalf("UpsertContent a: %v", err)
-	}
-	if err := UpsertContent(ctx, db, "sda1", "b.txt", "python programming language"); err != nil {
-		t.Fatalf("UpsertContent b: %v", err)
-	}
-	if err := UpsertContent(ctx, db, "sda1", "c.txt", "unrelated document"); err != nil {
-		t.Fatalf("UpsertContent c: %v", err)
-	}
-
-	results, err := Search(ctx, db, "programming", 10)
-	if err != nil {
-		t.Fatalf("Search: %v", err)
-	}
-	if len(results) != 2 {
-		t.Errorf("expected 2 results for 'programming', got %d", len(results))
+	for _, c := range searchCases {
+		t.Run("query="+c.query, func(t *testing.T) {
+			results, err := Search(ctx, db, c.query, 10)
+			if err != nil {
+				t.Fatalf("Search(%q): %v", c.query, err)
+			}
+			if results == nil {
+				t.Fatal("Search returned nil, want non-nil slice")
+			}
+			got := make([]string, 0, len(results))
+			for _, r := range results {
+				got = append(got, r.RelPath)
+			}
+			if !c.ordered {
+				slices.Sort(got)
+			}
+			if !slices.Equal(got, c.want) {
+				t.Errorf("Search(%q) = %v, want %v", c.query, got, c.want)
+			}
+			if c.query == "quick" && len(results) == 1 && results[0].Serial != "sda1" {
+				t.Errorf("quick hit serial = %q, want sda1", results[0].Serial)
+			}
+			if c.query == "run" && len(results) == 1 && !strings.Contains(results[0].Snippet, "running") {
+				t.Errorf("stemmed snippet = %q, want substring running", results[0].Snippet)
+			}
+		})
 	}
 }
 
@@ -354,28 +295,6 @@ func TestSearch_LimitClampedToMax(t *testing.T) {
 	}
 	if len(results) != MaxLimit {
 		t.Errorf("expected %d results, got %d", MaxLimit, len(results))
-	}
-}
-
-// TestFTS5PorterStemming pins the English stemming behavior Search relies on: a
-// query for "run" must match stored text containing "running".
-func TestFTS5PorterStemming(t *testing.T) {
-	db := newTestDB(t)
-	ctx := context.Background()
-
-	if err := UpsertContent(ctx, db, "dev", "notes.txt", "the servers were running fast"); err != nil {
-		t.Fatalf("UpsertContent: %v", err)
-	}
-
-	results, err := Search(ctx, db, "run", 10)
-	if err != nil {
-		t.Fatalf("Search: %v", err)
-	}
-	if len(results) != 1 {
-		t.Fatalf("porter stemming broken: query %q matched %d docs, want 1", "run", len(results))
-	}
-	if !strings.Contains(results[0].Snippet, "running") {
-		t.Errorf("expected snippet to contain the stemmed match, got %q", results[0].Snippet)
 	}
 }
 

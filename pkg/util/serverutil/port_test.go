@@ -4,45 +4,28 @@ import (
 	"testing"
 )
 
-func TestServerPort_Default(t *testing.T) {
-	t.Setenv("PORT", "")
-	if got := ServerPort(); got != 8080 {
-		t.Errorf("ServerPort() = %d; want 8080 (default)", got)
+func TestServerPorts(t *testing.T) {
+	cases := []struct {
+		name   string
+		envKey string
+		envVal string
+		fn     func() int
+		want   int
+	}{
+		{"http default", "PORT", "", ServerPort, 8080},
+		{"http from env", "PORT", "9090", ServerPort, 9090},
+		{"http invalid env", "PORT", "not-a-number", ServerPort, 8080},
+		{"https default", "HTTPS_PORT", "", ServerHttpsPort, 443},
+		{"https from env", "HTTPS_PORT", "8443", ServerHttpsPort, 8443},
+		{"https invalid env", "HTTPS_PORT", "bad", ServerHttpsPort, 443},
 	}
-}
-
-func TestServerPort_FromEnv(t *testing.T) {
-	t.Setenv("PORT", "9090")
-	if got := ServerPort(); got != 9090 {
-		t.Errorf("ServerPort() = %d; want 9090", got)
-	}
-}
-
-func TestServerPort_InvalidEnv(t *testing.T) {
-	t.Setenv("PORT", "not-a-number")
-	if got := ServerPort(); got != 8080 {
-		t.Errorf("ServerPort() = %d; want 8080 (default on parse error)", got)
-	}
-}
-
-func TestServerHttpsPort_Default(t *testing.T) {
-	t.Setenv("HTTPS_PORT", "")
-	if got := ServerHttpsPort(); got != 443 {
-		t.Errorf("ServerHttpsPort() = %d; want 443 (default)", got)
-	}
-}
-
-func TestServerHttpsPort_FromEnv(t *testing.T) {
-	t.Setenv("HTTPS_PORT", "8443")
-	if got := ServerHttpsPort(); got != 8443 {
-		t.Errorf("ServerHttpsPort() = %d; want 8443", got)
-	}
-}
-
-func TestServerHttpsPort_InvalidEnv(t *testing.T) {
-	t.Setenv("HTTPS_PORT", "bad")
-	if got := ServerHttpsPort(); got != 443 {
-		t.Errorf("ServerHttpsPort() = %d; want 443 (default on parse error)", got)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(tc.envKey, tc.envVal)
+			if got := tc.fn(); got != tc.want {
+				t.Errorf("%s = %d; want %d", tc.name, got, tc.want)
+			}
+		})
 	}
 }
 

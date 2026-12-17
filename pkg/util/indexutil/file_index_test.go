@@ -304,8 +304,7 @@ func TestBuildAndWatchFollowsFolderEvents(t *testing.T) {
 }
 
 // An event names its device by serial and lands on that device's namespace
-// only. One for a device with no namespace used to fall back to the internal
-// drive; now it is dropped.
+// only; an event for a device with no registered namespace is dropped.
 func TestBuildAndWatchRoutesEventsBySerial(t *testing.T) {
 	internal, usb := newMount(t, ""), newMount(t, "USB1")
 	bus := eventbus.New()

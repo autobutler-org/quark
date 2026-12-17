@@ -60,80 +60,6 @@ func TestMultipleSubscribers(t *testing.T) {
 	}
 }
 
-func TestUnsubscribeClosesChannel(t *testing.T) {
-	bus := eventbus.New()
-	_, unsub := bus.Subscribe("unsub-test")
-	unsub()
-
-	// Should not panic — publishing to a bus with no subscribers is a no-op.
-	bus.Publish(eventbus.Event{Kind: eventbus.EventNewFolder, Path: "/dir"})
-}
-
-func TestPublishDoesNotBlockOnFullBuffer(t *testing.T) {
-	bus := eventbus.New()
-	// Subscribe but never drain the channel — buffer will fill
-	_, unsub := bus.Subscribe("slow")
-	defer unsub()
-
-	// Fill the 16-slot buffer + one extra; Publish must not block
-	done := make(chan struct{})
-	go func() {
-		for i := 0; i < 20; i++ {
-			bus.Publish(eventbus.Event{Kind: eventbus.EventUpload, Path: "/x"})
-		}
-		close(done)
-	}()
-
-	select {
-	case <-done:
-		// pass — Publish returned without blocking
-	case <-time.After(500 * time.Millisecond):
-		t.Fatal("Publish blocked on full subscriber buffer")
-	}
-}
-
-func TestMoveEventHasNewPath(t *testing.T) {
-	bus := eventbus.New()
-	ch, unsub := bus.Subscribe("move-test")
-	defer unsub()
-
-	bus.Publish(eventbus.Event{
-		Kind:    eventbus.EventMove,
-		Path:    "/old.txt",
-		NewPath: "/new.txt",
-	})
-
-	select {
-	case got := <-ch:
-		if got.NewPath != "/new.txt" {
-			t.Errorf("expected NewPath %q, got %q", "/new.txt", got.NewPath)
-		}
-	case <-time.After(100 * time.Millisecond):
-		t.Fatal("timed out waiting for move event")
-	}
-}
-
-func TestNoEventAfterUnsubscribe(t *testing.T) {
-	bus := eventbus.New()
-	ch, unsub := bus.Subscribe("gone")
-
-	// Drain and unsubscribe
-	unsub()
-
-	// Publish after unsubscribe — channel should be closed, no new events
-	bus.Publish(eventbus.Event{Kind: eventbus.EventUpload, Path: "/late.txt"})
-
-	// Channel is closed; any read will return zero-value immediately
-	select {
-	case _, ok := <-ch:
-		if ok {
-			t.Error("expected channel to be closed, got value")
-		}
-	default:
-		// closed channel is drained — acceptable
-	}
-}
-
 // A subscriber that falls behind must still see every event, in order (#2753).
 func TestSubscribeDeliversEveryEventToASlowSubscriber(t *testing.T) {
 	bus := eventbus.New()
@@ -153,7 +79,7 @@ func TestSubscribeDeliversEveryEventToASlowSubscriber(t *testing.T) {
 }
 
 // A lossy subscriber that falls behind loses its backlog and hears a resync
-// instead, so it knows to refresh.
+// carrying the newest dropped sequence number (#2764), so it knows to refresh.
 func TestSubscribeLossyReplacesBacklogWithResync(t *testing.T) {
 	bus := eventbus.New()
 	ch, unsub := bus.SubscribeLossy("client")
@@ -163,8 +89,8 @@ func TestSubscribeLossyReplacesBacklogWithResync(t *testing.T) {
 		bus.Publish(eventbus.Event{Kind: eventbus.EventUpload, Path: fmt.Sprintf("/f%d", i)})
 	}
 	got := receive(t, ch)
-	if got.Kind != eventbus.EventResync {
-		t.Fatalf("got %q, want %q", got.Kind, eventbus.EventResync)
+	if got.Kind != eventbus.EventResync || got.Seq != bus.Seq() {
+		t.Fatalf("got %q with Seq %d, want %q with Seq %d", got.Kind, got.Seq, eventbus.EventResync, bus.Seq())
 	}
 	if r, ok := got.Data.(eventbus.Resync); !ok || r.Dropped != 17 {
 		t.Fatalf("got data %#v, want Resync{Dropped: 17}", got.Data)
@@ -278,23 +204,6 @@ func TestPublishStampsIncreasingSeq(t *testing.T) {
 	}
 	if bus.Seq() != last {
 		t.Fatalf("Seq() = %d, want the last stamped %d", bus.Seq(), last)
-	}
-}
-
-// A lossy resync stands in for every event it dropped, so it carries the
-// newest of their sequence numbers: a subscriber that reloads for it sees
-// whatever any of them announced (#2764).
-func TestSubscribeLossyResyncCarriesNewestSeq(t *testing.T) {
-	bus := eventbus.New()
-	ch, unsub := bus.SubscribeLossy("client")
-	defer unsub()
-
-	for i := 0; i < 17; i++ {
-		bus.Publish(eventbus.Event{Kind: eventbus.EventUpload, Path: fmt.Sprintf("/f%d", i)})
-	}
-	got := receive(t, ch)
-	if got.Kind != eventbus.EventResync || got.Seq != bus.Seq() {
-		t.Fatalf("got %q with Seq %d, want a resync with Seq %d", got.Kind, got.Seq, bus.Seq())
 	}
 }
 

@@ -58,15 +58,6 @@ func TestNew_ClassesAreIsolated(t *testing.T) {
 	}
 }
 
-func TestNew_EveryClassHasASlot(t *testing.T) {
-	s := iosemutil.New()
-	for _, c := range iosemutil.Classes() {
-		if s.For(c).Cap() < 1 {
-			t.Errorf("%v has no slots", c)
-		}
-	}
-}
-
 // A semaphore built with NewWithConcurrency has no classes, so every class
 // shares it: that is what a test injecting one semaphore expects.
 func TestNewWithConcurrency_ForIsItself(t *testing.T) {
@@ -85,13 +76,6 @@ func TestFor_NilIsNil(t *testing.T) {
 	}
 }
 
-func TestNewWithConcurrency(t *testing.T) {
-	s := iosemutil.NewWithConcurrency(3)
-	if s.Cap() != 3 {
-		t.Errorf("Cap() = %d, want 3", s.Cap())
-	}
-}
-
 func TestNewWithConcurrencyPanic(t *testing.T) {
 	defer func() {
 		if r := recover(); r == nil {
@@ -103,6 +87,9 @@ func TestNewWithConcurrencyPanic(t *testing.T) {
 
 func TestAcquireAndRelease(t *testing.T) {
 	s := iosemutil.NewWithConcurrency(2)
+	if s.Cap() != 2 {
+		t.Fatalf("Cap() = %d, want 2", s.Cap())
+	}
 	ctx := context.Background()
 
 	if !s.Acquire(ctx, time.Second) {

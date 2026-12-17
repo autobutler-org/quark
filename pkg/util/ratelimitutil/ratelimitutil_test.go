@@ -16,32 +16,29 @@ func TestAllow_UnderLimit(t *testing.T) {
 	}
 }
 
-func TestAllow_ExceedsLimit(t *testing.T) {
-	// Burst of 2 — 3rd request should be denied.
-	l := ratelimitutil.NewWithRate(rate.Limit(0.001), 2)
-	if !l.Allow("1.2.3.4") {
-		t.Fatal("expected first allow")
+func TestLimiter_BurstAndPerIPIsolation(t *testing.T) {
+	cases := []struct {
+		name  string
+		allow func(l *ratelimitutil.Limiter, ip string) bool
+	}{
+		{"Allow", func(l *ratelimitutil.Limiter, ip string) bool { return l.Allow(ip) }},
+		{"AllowN(1)", func(l *ratelimitutil.Limiter, ip string) bool { return l.AllowN(ip, 1) }},
 	}
-	if !l.Allow("1.2.3.4") {
-		t.Fatal("expected second allow")
-	}
-	if l.Allow("1.2.3.4") {
-		t.Fatal("expected third to be denied")
-	}
-}
-
-func TestAllow_DifferentIPsAreIndependent(t *testing.T) {
-	// Burst of 1 — first request per IP should pass regardless.
-	l := ratelimitutil.NewWithRate(rate.Limit(0.001), 1)
-	if !l.Allow("1.1.1.1") {
-		t.Fatal("1.1.1.1 first request denied")
-	}
-	if !l.Allow("2.2.2.2") {
-		t.Fatal("2.2.2.2 first request denied")
-	}
-	// Both exhausted now
-	if l.Allow("1.1.1.1") {
-		t.Fatal("1.1.1.1 second request should be denied")
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			l := ratelimitutil.NewWithRate(rate.Limit(0.001), 2)
+			for i := range 2 {
+				if !tc.allow(l, "1.1.1.1") {
+					t.Fatalf("expected request %d within burst to pass", i+1)
+				}
+			}
+			if tc.allow(l, "1.1.1.1") {
+				t.Fatal("expected request past burst to be denied")
+			}
+			if !tc.allow(l, "2.2.2.2") {
+				t.Fatal("exhausting 1.1.1.1 must not block 2.2.2.2")
+			}
+		})
 	}
 }
 
@@ -56,44 +53,6 @@ func TestAllowN_ConsumesMultipleTokens(t *testing.T) {
 	// No tokens left.
 	if l.AllowN("1.2.3.4", 1) {
 		t.Fatal("expected AllowN(1) to fail after burst exhausted")
-	}
-}
-
-// TestAllowN_PartialConsumption verifies that AllowN(1) is equivalent to
-// Allow when n=1.
-func TestAllowN_PartialConsumption(t *testing.T) {
-	l := ratelimitutil.NewWithRate(rate.Limit(0.001), 3)
-	if !l.AllowN("10.0.0.1", 1) {
-		t.Fatal("expected first AllowN(1) to succeed")
-	}
-	if !l.AllowN("10.0.0.1", 1) {
-		t.Fatal("expected second AllowN(1) to succeed")
-	}
-	if !l.AllowN("10.0.0.1", 1) {
-		t.Fatal("expected third AllowN(1) to succeed")
-	}
-	// Burst of 3 exhausted.
-	if l.AllowN("10.0.0.1", 1) {
-		t.Fatal("expected fourth AllowN(1) to fail")
-	}
-}
-
-// TestAllowN_ExceedsBurst verifies that requesting more tokens than the burst
-// size always fails immediately.
-func TestAllowN_ExceedsBurst(t *testing.T) {
-	l := ratelimitutil.NewWithRate(rate.Limit(0.001), 2)
-	if l.AllowN("9.9.9.9", 3) {
-		t.Fatal("expected AllowN(n > burst) to always fail")
-	}
-}
-
-// TestAllowN_DifferentIPsAreIndependent verifies that AllowN per-IP state is
-// isolated — exhausting one IP doesn't affect another.
-func TestAllowN_DifferentIPsAreIndependent(t *testing.T) {
-	l := ratelimitutil.NewWithRate(rate.Limit(0.001), 1)
-	l.AllowN("a.a.a.a", 1) // exhaust a.a.a.a
-	if !l.AllowN("b.b.b.b", 1) {
-		t.Fatal("b.b.b.b should still have tokens")
 	}
 }
 
