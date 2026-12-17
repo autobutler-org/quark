@@ -21,9 +21,11 @@ import 'package:quark/utils/folder_picker.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/quark_widget.dart';
 import 'package:quark/utils/upload_tree_utils.dart';
+import 'package:quark/controllers/music_tag_editor_controller.dart';
 import 'package:quark/controllers/save_to_phone_controller.dart';
 import 'package:quark/widgets/file_browser/file_browser_view.dart';
 import 'package:quark/widgets/file_browser/file_browser_view/file_menu.dart';
+import 'package:quark/widgets/music/music_tag_editor_dialog_host.dart';
 import 'package:quark/widgets/photos/save_to_phone/save_to_phone_dialog.dart';
 import 'package:quark/widgets/sharing/show_share_sheet.dart';
 import 'package:quark/widgets/slides/import/import_power_point.dart';
@@ -674,6 +676,21 @@ class FileBrowserController {
           message: takeoutImportStartedMessage,
           shouldRefresh: true,
         );
+      case FileMenuAction.editMusicInfo:
+        final saved = await showMusicTagEditor(
+          context,
+          controller: MusicTagEditorController.forTrack(
+            relPath: node.apiPath,
+            serial: node.deviceSerial,
+          ),
+          subtitle: node.name,
+        );
+        return saved
+            ? const FileMenuActionOutcome(
+                message: 'Saved track info',
+                shouldRefresh: true,
+              )
+            : null;
       case FileMenuAction.delete:
       case FileMenuAction.tags:
         // Handled directly by the page (optimistic delete / FileTagSheet).
@@ -702,6 +719,7 @@ class FileBrowserController {
         FileMenuAction.openAsPresentation => 'import the presentation',
         FileMenuAction.restoreToPhone => 'restore the photos to this phone',
         FileMenuAction.importGooglePhotos => 'start the Google Photos import',
+        FileMenuAction.editMusicInfo => 'save the track info',
       });
 
   /// The path a move of [nodeApiPath] to [targetInput] lands on, or null when

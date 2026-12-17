@@ -1,6 +1,7 @@
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/music_controller.dart';
+import 'package:quark/controllers/music_tag_editor_controller.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/router.dart';
@@ -8,6 +9,7 @@ import 'package:quark/services/events_service.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark/widgets/music/music_load_state.dart';
+import 'package:quark/widgets/music/music_tag_editor_dialog_host.dart';
 import 'package:quark/widgets/music/music_track_list.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -63,6 +65,31 @@ class _MusicAlbumPageState extends State<MusicAlbumPage>
     );
   }
 
+  Future<void> _editTrackInfo(MusicTrack track) async {
+    final saved = await showMusicTagEditor(
+      context,
+      controller: MusicTagEditorController.forTrack(
+        relPath: track.relPath,
+        serial: track.serial,
+      ),
+      subtitle: track.relPath.split('/').last,
+    );
+    if (saved && mounted) {
+      await _controller.refresh();
+    }
+  }
+
+  Future<void> _editAlbumInfo() async {
+    final saved = await showMusicTagEditor(
+      context,
+      controller: MusicTagEditorController.forAlbum(albumKey: widget.albumKey),
+      title: 'Edit album info',
+    );
+    if (saved && mounted) {
+      await _controller.refresh();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -73,6 +100,13 @@ class _MusicAlbumPageState extends State<MusicAlbumPage>
         onRefresh: manualRefresh,
         isRefreshing: isRefreshing,
         actions: [
+          if (_controller.tracks.isNotEmpty)
+            QuarkBarIconButton(
+              key: const ValueKey('music_album_edit_info'),
+              icon: QuarkIcons.edit_outlined,
+              tooltip: 'Edit album info',
+              onPressed: _editAlbumInfo,
+            ),
           QuarkBarIconButton(
             key: const ValueKey('music_back'),
             icon: QuarkIcons.arrow_back,
@@ -88,7 +122,11 @@ class _MusicAlbumPageState extends State<MusicAlbumPage>
             error: _controller.error,
             action: 'load the album',
             onRetry: manualRefresh,
-            child: MusicTrackList(tracks: _controller.tracks, onTap: _play),
+            child: MusicTrackList(
+              tracks: _controller.tracks,
+              onTap: _play,
+              onEditInfo: _editTrackInfo,
+            ),
           ),
         ),
       ),

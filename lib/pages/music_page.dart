@@ -1,7 +1,9 @@
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/music_controller.dart';
+import 'package:quark/controllers/music_tag_editor_controller.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
+import 'package:quark/models/music_album.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
@@ -10,6 +12,7 @@ import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark/widgets/music/music_library_body.dart';
+import 'package:quark/widgets/music/music_tag_editor_dialog_host.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -105,6 +108,31 @@ class _MusicPageState extends State<MusicPage>
     );
   }
 
+  Future<void> _editTrackInfo(MusicTrack track) async {
+    final saved = await showMusicTagEditor(
+      context,
+      controller: MusicTagEditorController.forTrack(
+        relPath: track.relPath,
+        serial: track.serial,
+      ),
+      subtitle: track.relPath.split('/').last,
+    );
+    if (saved && mounted) {
+      await _controller.refresh();
+    }
+  }
+
+  Future<void> _editAlbumInfo(MusicAlbum album) async {
+    final saved = await showMusicTagEditor(
+      context,
+      controller: MusicTagEditorController.forAlbum(albumKey: album.key),
+      title: 'Edit album info',
+    );
+    if (saved && mounted) {
+      await _controller.refresh();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return QuarkPageScaffold(
@@ -129,8 +157,10 @@ class _MusicPageState extends State<MusicPage>
             onTabSelected: _selectTab,
             onRetry: manualRefresh,
             onTrackTap: _play,
+            onEditTrackInfo: _editTrackInfo,
             onHistoryTrackTap: (track, queue) => _play(track, queue: queue),
             onAlbumTap: (key) => context.go(AppRoutes.musicAlbum(key)),
+            onEditAlbumInfo: _editAlbumInfo,
             onArtistTap: (name) => context.go(AppRoutes.musicArtist(name)),
             onGenreTap: _filterGenre,
             onClearGenre: () => _controller.filterGenre(null),

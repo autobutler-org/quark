@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
 import 'package:quark/models/music_track.dart';
+import 'package:quark/utils/file_kind.dart';
 import 'package:quark/widgets/music/music_cover.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -30,6 +31,7 @@ class MusicTrackList extends StatelessWidget {
   const MusicTrackList({
     required this.tracks,
     required this.onTap,
+    this.onEditInfo,
     this.header,
     this.queue,
     super.key,
@@ -40,6 +42,10 @@ class MusicTrackList extends StatelessWidget {
 
   /// Called with the song tapped.
   final ValueChanged<MusicTrack> onTap;
+
+  /// Called with the song chosen for "Edit info". When set, unsupported audio
+  /// formats still show "Edit info" disabled with a tooltip explaining why.
+  final ValueChanged<MusicTrack>? onEditInfo;
 
   /// Drawn above the first song, such as the genre filter.
   final Widget? header;
@@ -63,6 +69,10 @@ class MusicTrackList extends StatelessWidget {
       itemBuilder: (context, i) {
         if (i < offset) return header!;
         final track = tracks[i - offset];
+        final onEditInfo = this.onEditInfo;
+        final disabledReason = onEditInfo == null
+            ? null
+            : audioTagEditDisabledReason(track.relPath);
         return TrackListTile(
           item: musicTrackItem(track),
           coverBuilder: track.hasCover
@@ -77,6 +87,10 @@ class MusicTrackList extends StatelessWidget {
             queue.addToQueue(track);
             queued('Added ${track.title} to the queue');
           },
+          onEditInfo: onEditInfo != null && disabledReason == null
+              ? (_) => onEditInfo(track)
+              : null,
+          editInfoDisabledReason: disabledReason,
         );
       },
     );

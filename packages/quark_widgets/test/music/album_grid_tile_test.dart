@@ -67,4 +67,36 @@ void main() {
       expect(decoration.border, Border.all(color: tokens.border));
     });
   }
+
+  testWidgets('opens Edit info context menu on long-press', (tester) async {
+    final edited = <String>[];
+    await pumpAt(
+      tester,
+      Center(
+        child: SizedBox(
+          width: 220,
+          child: AlbumGridTile(
+            albumKey: 'kind-of-blue',
+            title: 'Kind of Blue',
+            albumArtist: 'Miles Davis',
+            year: 1959,
+            trackCount: 5,
+            onTap: (_) {},
+            onEditInfo: edited.add,
+          ),
+        ),
+      ),
+    );
+
+    await tester.longPress(
+      find.byKey(const ValueKey('music_album_kind-of-blue')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('music_album_edit_info_kind-of-blue')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(edited, ['kind-of-blue']);
+  });
 }

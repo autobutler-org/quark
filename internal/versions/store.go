@@ -441,17 +441,25 @@ func (s *Store) Sweep(params SweepParams) (SweepResult, error) {
 	return SweepResult{Removed: removed}, err
 }
 
-// BeforeSaveParams builds the hook an upload calls before it overwrites a
-// file.
+// BeforeSaveParams builds the hook an upload or in-place editor calls before
+// it overwrites a file.
 type BeforeSaveParams struct {
 	Ctx      context.Context
 	FS       vfs.VFS
 	AuthorID int64
+	// AllFiles snapshots any file regardless of IsVersioned (used for in-place
+	// metadata edits such as audio tags). When false, only IsVersioned
+	// documents (.qslide, .qsheet, .qdoc) are snapshotted.
+	AllFiles bool
+	// Force bypasses AutoSnapshotInterval so every distinct edit records a
+	// restorable snapshot (identical bytes are still deduplicated).
+	Force bool
 }
 
 // BeforeSave returns the hook an upload runs before it saves over the file at
 // a path: an auto snapshot of the old content, for the documents IsVersioned
-// names. A failure is logged and never fails the save.
+// names (or every file when AllFiles is true). A failure is logged and never
+// fails the save.
 //
 // The hook returns a release the save calls once its write has landed or
 // failed, and holds the file's lock until then. The snapshot and the write
@@ -463,7 +471,7 @@ type BeforeSaveParams struct {
 // versioned documents take it, and they are small.
 func (s *Store) BeforeSave(params BeforeSaveParams) func(p string) (release func()) {
 	return func(p string) func() {
-		if !IsVersioned(p) {
+		if !params.AllFiles && !IsVersioned(p) {
 			return func() {}
 		}
 		clean, err := cleanPath(p)
@@ -473,7 +481,7 @@ func (s *Store) BeforeSave(params BeforeSaveParams) func(p string) (release func
 		}
 		unlock := s.sidecar.Lock(clean)
 		if _, err := s.snapshotLocked(snapshotRequest{
-			ctx: params.Ctx, fsys: params.FS, path: clean, kind: KindAuto, authorID: params.AuthorID,
+			ctx: params.Ctx, fsys: params.FS, path: clean, kind: KindAuto, authorID: params.AuthorID, force: params.Force,
 		}); err != nil {
 			slog.Warn("versions: could not snapshot before a save", "path", p, "err", err)
 		}

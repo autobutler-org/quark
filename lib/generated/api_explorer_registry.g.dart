@@ -11060,6 +11060,108 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/music/tags',
+    inSwagger: true,
+    tags: ['music'],
+    summary: 'Read a track\'s embedded tags',
+    description: 'Reads an audio file\'s embedded metadata tags directly from the file without library fallbacks (such as filename-as-title), and reports whether Quark supports writing tags back to its format (MP3, FLAC, Ogg, Opus, M4A, M4B). Needs read access on the file.',
+    parameters: [
+      ApiParameter(
+        name: 'relPath',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'The audio file\'s path within the device\'s files namespace',
+      ),
+      ApiParameter(
+        name: 'serial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'The device holding the file; the internal drive when absent',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_TrackTags.json"],"format":"uri","readOnly":true,"type":"string"},"album":{"type":"string"},"albumArtist":{"type":"string"},"artist":{"type":"string"},"discNo":{"format":"int64","type":"integer"},"editable":{"type":"boolean"},"genre":{"type":"string"},"relPath":{"type":"string"},"serial":{"type":"string"},"title":{"type":"string"},"trackNo":{"format":"int64","type":"integer"},"year":{"format":"int64","type":"integer"}},"required":["serial","relPath","title","artist","albumArtist","album","genre","trackNo","discNo","year","editable"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '422',
+        description: 'Unprocessable Entity',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['MusicService.readTags'],
+  ),
+  ApiEndpoint(
+    method: 'PATCH',
+    path: '/api/v0/music/tags',
+    inSwagger: true,
+    tags: ['music'],
+    summary: 'Edit embedded tags on one or more tracks',
+    description: 'Updates embedded metadata tags (title, artist, albumArtist, album, genre, trackNo, discNo, year) on the listed tracks or every track in albumKey. Omitted fields are left untouched, and all other tags (cover art, ReplayGain, lyrics, unknown frames) and audio bytes are preserved. Every target is validated before anything is written; internal-drive files are snapshotted into version history first, rewritten atomically via a temp file and rename, reindexed immediately, and announced with music_library_changed. Needs write access on every target file.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'Target tracks or albumKey, plus only the tag fields to change',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_UpdateTagsRequest.json"],"format":"uri","readOnly":true,"type":"string"},"album":{"type":"string"},"albumArtist":{"type":"string"},"albumKey":{"type":"string"},"artist":{"type":"string"},"discNo":{"format":"int64","type":"integer"},"genre":{"type":"string"},"title":{"type":"string"},"trackNo":{"format":"int64","type":"integer"},"tracks":{"items":{"additionalProperties":false,"properties":{"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["serial","relPath"],"type":"object"},"type":["array","null"]},"year":{"format":"int64","type":"integer"}},"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_UpdateTagsResponse.json"],"format":"uri","readOnly":true,"type":"string"},"updated":{"items":{"additionalProperties":false,"properties":{"album":{"type":"string"},"albumArtist":{"type":"string"},"albumKey":{"type":"string"},"artist":{"type":"string"},"discNo":{"format":"int64","type":"integer"},"durationExact":{"type":"boolean"},"durationMs":{"format":"int64","type":"integer"},"genre":{"type":"string"},"hasCover":{"type":"boolean"},"relPath":{"type":"string"},"serial":{"type":"string"},"title":{"type":"string"},"trackNo":{"format":"int64","type":"integer"},"year":{"format":"int64","type":"integer"}},"required":["serial","relPath","title","artist","albumArtist","album","albumKey","genre","trackNo","discNo","year","durationMs","durationExact","hasCover"],"type":"object"},"type":["array","null"]}},"required":["updated"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '422',
+        description: 'Unprocessable Entity',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['MusicService.updateTags'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/music/tracks',
     inSwagger: true,
     tags: ['music'],

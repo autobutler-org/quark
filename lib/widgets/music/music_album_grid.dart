@@ -9,13 +9,21 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// Key prefix: `music_album_<albumKey>` on each card, from [AlbumGridTile].
 class MusicAlbumGrid extends StatelessWidget {
   /// Shows [albums] in order.
-  const MusicAlbumGrid({required this.albums, required this.onTap, super.key});
+  const MusicAlbumGrid({
+    required this.albums,
+    required this.onTap,
+    this.onEditInfo,
+    super.key,
+  });
 
   /// The albums to show.
   final List<MusicAlbum> albums;
 
   /// Called with the key of the album tapped.
   final ValueChanged<String> onTap;
+
+  /// Called with the album chosen for "Edit info" from its context menu.
+  final ValueChanged<MusicAlbum>? onEditInfo;
 
   @override
   Widget build(BuildContext context) {
@@ -34,6 +42,7 @@ class MusicAlbumGrid extends StatelessWidget {
       itemCount: albums.length,
       itemBuilder: (context, i) {
         final album = albums[i];
+        final onEditInfo = this.onEditInfo;
         return AlbumGridTile(
           albumKey: album.key,
           title: album.title,
@@ -42,6 +51,7 @@ class MusicAlbumGrid extends StatelessWidget {
           trackCount: album.trackCount,
           coverBuilder: MusicCover.builder(album.coverPath, album.coverSerial),
           onTap: onTap,
+          onEditInfo: onEditInfo == null ? null : (_) => onEditInfo(album),
         );
       },
     );

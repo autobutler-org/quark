@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/music_controller.dart';
+import 'package:quark/models/music_album.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/router.dart';
 import 'package:quark/utils/error_text.dart';
@@ -35,8 +36,10 @@ class MusicLibraryBody extends StatelessWidget {
     required this.onTabSelected,
     required this.onRetry,
     required this.onTrackTap,
+    this.onEditTrackInfo,
     this.onHistoryTrackTap,
     required this.onAlbumTap,
+    this.onEditAlbumInfo,
     required this.onArtistTap,
     required this.onGenreTap,
     required this.onClearGenre,
@@ -65,6 +68,9 @@ class MusicLibraryBody extends StatelessWidget {
   /// Called with the song tapped, in a tab or the search results.
   final ValueChanged<MusicTrack> onTrackTap;
 
+  /// Called with the song chosen for "Edit info".
+  final ValueChanged<MusicTrack>? onEditTrackInfo;
+
   /// Called when a song is tapped in a play-history strip, with that strip's
   /// queue. Falls back to [onTrackTap] when null.
   final void Function(MusicTrack track, List<MusicTrack> queue)?
@@ -72,6 +78,9 @@ class MusicLibraryBody extends StatelessWidget {
 
   /// Called with the key of the album tapped.
   final ValueChanged<String> onAlbumTap;
+
+  /// Called with the album chosen for "Edit info".
+  final ValueChanged<MusicAlbum>? onEditAlbumInfo;
 
   /// Called with the name of the artist tapped.
   final ValueChanged<String> onArtistTap;
@@ -152,6 +161,7 @@ class MusicLibraryBody extends StatelessWidget {
                               child: MusicTrackList(
                                 tracks: c.tracks,
                                 onTap: onTrackTap,
+                                onEditInfo: onEditTrackInfo,
                                 header: genre != null
                                     ? MusicGenreFilter(
                                         genre: genre,
@@ -175,6 +185,7 @@ class MusicLibraryBody extends StatelessWidget {
                               child: MusicAlbumGrid(
                                 albums: c.albums,
                                 onTap: onAlbumTap,
+                                onEditInfo: onEditAlbumInfo,
                               ),
                             ),
                             QuarkTab(

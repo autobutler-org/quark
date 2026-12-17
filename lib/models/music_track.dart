@@ -10,6 +10,9 @@ class MusicTrack {
     this.album = '',
     this.albumKey = '',
     this.genre = '',
+    this.trackNo = 0,
+    this.discNo = 0,
+    this.year = 0,
     this.durationMs = 0,
     this.hasCover = false,
   });
@@ -24,6 +27,9 @@ class MusicTrack {
     album: json['album']?.toString() ?? '',
     albumKey: json['albumKey']?.toString() ?? '',
     genre: json['genre']?.toString() ?? '',
+    trackNo: (json['trackNo'] as num?)?.toInt() ?? 0,
+    discNo: (json['discNo'] as num?)?.toInt() ?? 0,
+    year: (json['year'] as num?)?.toInt() ?? 0,
     durationMs: (json['durationMs'] as num?)?.toInt() ?? 0,
     hasCover: json['hasCover'] == true,
   );
@@ -39,6 +45,9 @@ class MusicTrack {
     'album': album,
     'albumKey': albumKey,
     'genre': genre,
+    'trackNo': trackNo,
+    'discNo': discNo,
+    'year': year,
     'durationMs': durationMs,
     'hasCover': hasCover,
   };
@@ -66,6 +75,15 @@ class MusicTrack {
 
   /// The genre, empty when untagged.
   final String genre;
+
+  /// Track number, 0 when untagged.
+  final int trackNo;
+
+  /// Disc number, 0 when untagged.
+  final int discNo;
+
+  /// Release year, 0 when untagged.
+  final int year;
 
   /// The playing time in milliseconds, 0 when unknown.
   final int durationMs;
@@ -99,6 +117,9 @@ class MusicTrack {
       album: album,
       albumKey: albumKey,
       genre: genre,
+      trackNo: trackNo,
+      discNo: discNo,
+      year: year,
       durationMs: durationMs,
       hasCover: hasCover,
     );
