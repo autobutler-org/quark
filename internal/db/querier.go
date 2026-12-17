@@ -1064,6 +1064,9 @@ type Querier interface {
 	ListUserJobs(ctx context.Context, arg ListUserJobsParams) ([]Job, error)
 	// For a folder move, which keeps every account's photo folders on it (#4172).
 	ListUserSettings(ctx context.Context) ([]UserSetting, error)
+	// ListUserTagsOnItem lists only the caller's own tags on one file or folder.
+	// Another account's tags on the same shared item are never returned.
+	ListUserTagsOnItem(ctx context.Context, arg ListUserTagsOnItemParams) ([]PhotoTag, error)
 	ListUsers(ctx context.Context) ([]ListUsersRow, error)
 	// ListVaultItems returns every item of an account, oldest first.
 	ListVaultItems(ctx context.Context, userID int64) ([]VaultItem, error)

@@ -33,6 +33,9 @@ enum FileMenuAction {
   /// Opens the share sheet for a file or folder (#1911).
   share,
 
+  /// Adds or removes personal tags on a file or folder (#337).
+  tags,
+
   /// Puts a trashed item back where it was deleted from.
   restore,
 
@@ -147,6 +150,7 @@ class FileBrowserView extends StatefulWidget {
     FileMenuAction.download,
     FileMenuAction.moveRename,
     FileMenuAction.share,
+    FileMenuAction.tags,
     FileMenuAction.delete,
     FileMenuAction.extractHere,
     FileMenuAction.convertVideo,

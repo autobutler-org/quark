@@ -106,6 +106,26 @@ ORDER BY
     photo_tags.name_key,
     photo_tags.id;
 
+-- ListUserTagsOnItem lists only the caller's own tags on one file or folder.
+-- Another account's tags on the same shared item are never returned.
+-- name: ListUserTagsOnItem :many
+SELECT
+    photo_tags.id,
+    photo_tags.user_id,
+    photo_tags.name,
+    photo_tags.name_key,
+    photo_tags.created_at
+FROM
+    photo_tag_items
+    JOIN photo_tags ON photo_tags.id = photo_tag_items.tag_id
+WHERE
+    photo_tags.user_id = sqlc.arg(user_id)
+    AND photo_tag_items.device_serial = sqlc.arg(device_serial)
+    AND photo_tag_items.rel_path = sqlc.arg(rel_path)
+ORDER BY
+    photo_tags.name_key,
+    photo_tags.id;
+
 -- DeletePhotoTagItemsUnder drops the tags on a deleted path, and on everything
 -- under it when the path is a folder, for every account.
 -- name: DeletePhotoTagItemsUnder :exec

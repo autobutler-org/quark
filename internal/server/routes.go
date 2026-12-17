@@ -201,6 +201,12 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			Storage:      deps.StorageService,
 			VFSRegistry:  deps.VFSRegistry,
 		}),
+		files.NewTagsRouter(files.TagsDeps{
+			Database:     deps.Database,
+			EventBus:     deps.EventBus,
+			PhotoUnlocks: deps.PhotoUnlocks,
+			Storage:      deps.StorageService,
+		}),
 		trash.NewRouter(trash.Deps{
 			Database:     deps.Database,
 			EventBus:     deps.EventBus,

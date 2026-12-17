@@ -63,6 +63,7 @@ void main() {
     expect(await _menuFor(tester, _folder('users/bob')), [
       'Download',
       'Share…',
+      'Tags',
     ]);
   });
 
@@ -87,6 +88,7 @@ void main() {
       'Download',
       'Move/Rename',
       'Share…',
+      'Tags',
       'Delete',
     ]);
   });
@@ -96,6 +98,7 @@ void main() {
       'Download',
       'Move/Rename',
       'Share…',
+      'Tags',
       'Delete',
     ]);
   });
@@ -105,6 +108,7 @@ void main() {
       'Download',
       'Move/Rename',
       'Share…',
+      'Tags',
       'Delete',
     ]);
   });
@@ -114,6 +118,7 @@ void main() {
       'Download',
       'Move/Rename',
       'Share…',
+      'Tags',
       'Delete',
     ]);
   });
@@ -124,6 +129,7 @@ void main() {
     expect(await _menuFor(tester, _folder('groups/Family')), [
       'Download',
       'Share…',
+      'Tags',
     ]);
   });
 
@@ -148,6 +154,7 @@ void main() {
       'Download',
       'Move/Rename',
       'Share…',
+      'Tags',
       'Delete',
     ]);
   });
@@ -157,6 +164,7 @@ void main() {
       'Download',
       'Move/Rename',
       'Share…',
+      'Tags',
       'Delete',
     ]);
   });
@@ -166,6 +174,7 @@ void main() {
       'Download',
       'Move/Rename',
       'Share…',
+      'Tags',
       'Delete',
     ]);
   });

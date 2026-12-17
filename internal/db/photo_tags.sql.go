@@ -388,6 +388,62 @@ func (q *Queries) ListPhotoTagsOnPhoto(ctx context.Context, arg ListPhotoTagsOnP
 	return items, nil
 }
 
+const listUserTagsOnItem = `-- name: ListUserTagsOnItem :many
+SELECT
+    photo_tags.id,
+    photo_tags.user_id,
+    photo_tags.name,
+    photo_tags.name_key,
+    photo_tags.created_at
+FROM
+    photo_tag_items
+    JOIN photo_tags ON photo_tags.id = photo_tag_items.tag_id
+WHERE
+    photo_tags.user_id = $1
+    AND photo_tag_items.device_serial = $2
+    AND photo_tag_items.rel_path = $3
+ORDER BY
+    photo_tags.name_key,
+    photo_tags.id
+`
+
+type ListUserTagsOnItemParams struct {
+	UserID       int64
+	DeviceSerial string
+	RelPath      string
+}
+
+// ListUserTagsOnItem lists only the caller's own tags on one file or folder.
+// Another account's tags on the same shared item are never returned.
+func (q *Queries) ListUserTagsOnItem(ctx context.Context, arg ListUserTagsOnItemParams) ([]PhotoTag, error) {
+	rows, err := q.db.QueryContext(ctx, listUserTagsOnItem, arg.UserID, arg.DeviceSerial, arg.RelPath)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PhotoTag
+	for rows.Next() {
+		var i PhotoTag
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Name,
+			&i.NameKey,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const movePhotoTagItems = `-- name: MovePhotoTagItems :exec
 UPDATE photo_tag_items
 SET

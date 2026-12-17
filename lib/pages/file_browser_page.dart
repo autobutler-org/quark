@@ -11,6 +11,7 @@ import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/file_browser_cache.dart';
 import 'package:quark/controllers/file_browser_controller.dart';
 import 'package:quark/controllers/file_browser_events_controller.dart';
+import 'package:quark/controllers/file_tags_controller.dart';
 import 'package:quark/controllers/file_tree_controller.dart';
 import 'package:quark/controllers/sidebar_controller.dart';
 import 'package:quark/models/file_browser_view_mode.dart';
@@ -55,6 +56,9 @@ import 'package:quark/widgets/file_browser/file_route_error_state.dart';
 import 'package:quark/widgets/file_browser/file_storage_footer.dart';
 import 'package:quark/widgets/file_browser/file_sort_view_row.dart';
 import 'package:quark/widgets/file_browser/file_storage_footer_scope.dart';
+import 'package:quark/widgets/file_browser/file_tag_filter_sheet.dart';
+import 'package:quark/widgets/file_browser/file_tag_sheet.dart';
+import 'package:quark/widgets/file_browser/file_tags_manage_sheet.dart';
 import 'package:quark/widgets/file_browser/file_top_bar.dart';
 import 'package:quark/widgets/file_browser/file_top_bar/file_top_bar_breadcrumb.dart';
 import 'package:quark/widgets/file_browser/file_top_bar/file_top_bar_path_row.dart';
@@ -86,7 +90,17 @@ class FileBrowserPage extends StatefulWidget {
   /// narrows to that drive (#3727).
   final String deviceSerial;
 
-  const FileBrowserPage({super.key, this.initialPath, this.deviceSerial = ''});
+  /// A file tags controller to use instead of the page's own, for tests.
+  /// The page disposes it either way.
+  @visibleForTesting
+  final FileTagsController? fileTags;
+
+  const FileBrowserPage({
+    super.key,
+    this.initialPath,
+    this.deviceSerial = '',
+    this.fileTags,
+  });
 
   @override
   State<FileBrowserPage> createState() => _FileBrowserPageState();
@@ -183,7 +197,14 @@ class _FileBrowserPageState extends State<FileBrowserPage>
 
   // Refreshes for events in the open folder, debounced (#2763).
   late final FileBrowserEventsController _events;
+  StreamSubscription<FileEvent>? _tagEventSub;
   StreamSubscription<UploadBatchResult>? _uploadResultSub;
+
+  /// The account's personal file tags and active tag filter (#337).
+  late final FileTagsController _fileTags =
+      widget.fileTags ?? FileTagsController();
+  Future<List<FileNode>>? _tagFilterFuture;
+  int _tagFilterGeneration = 0;
 
   bool _isSearchMode = false;
   Future<List<FileNode>>? _searchFuture;
@@ -256,6 +277,11 @@ class _FileBrowserPageState extends State<FileBrowserPage>
           ),
           '',
         ),
+      // Tags filter opens the tag picker sheet at every viewport width (#337).
+      const MapEntry(
+        FileShortcut(id: _tagsId, label: 'Tags', icon: QuarkIcons.photo_tag),
+        '',
+      ),
       // The drawer has no Trash row (#4153), so the way there is here, at
       // every width.
       const MapEntry(
@@ -271,6 +297,7 @@ class _FileBrowserPageState extends State<FileBrowserPage>
 
   /// The shortcuts that open no fixed path.
   static const _sharedWithMeId = 'shared_with_me';
+  static const _tagsId = 'tags';
   static const _trashId = 'trash';
 
   /// Lists what has been shared with this account, in a sheet to choose from.
@@ -400,6 +427,8 @@ class _FileBrowserPageState extends State<FileBrowserPage>
     _archiveContext = null;
     _routeFailure = null;
     _clearSearchState();
+    _fileTags.clearFilters();
+    _tagFilterFuture = null;
     _currentPath = normalized;
     // Only a requested path can name a file. The landing path is a folder, so
     // resolving it would cost a stat call that can only answer "directory".
@@ -521,6 +550,11 @@ class _FileBrowserPageState extends State<FileBrowserPage>
       isBusy: () => UploadManager.instance.isUploading,
       onRefresh: manualRefresh,
     );
+    _tagEventSub = EventsService.instance.events.listen((event) {
+      if (event.kind == 'photo_tags_changed') {
+        unawaited(_onTagsChangedRemotely());
+      }
+    });
 
     UploadManager.instance.addListener(_onUploadProgress);
     // The queue outlives this page, but the question it has to ask needs a
@@ -788,6 +822,8 @@ class _FileBrowserPageState extends State<FileBrowserPage>
   void dispose() {
     _coveredAnimation?.removeStatusListener(_onCoveredChanged);
     _events.dispose();
+    _tagEventSub?.cancel();
+    _fileTags.dispose();
     _uploadResultSub?.cancel();
     // Detaching only stops us watching — the upload itself keeps running.
     UploadManager.instance.removeListener(_onUploadProgress);
@@ -840,6 +876,11 @@ class _FileBrowserPageState extends State<FileBrowserPage>
       return;
     }
     final listPath = resolving ? parentPath(_currentPath) : _currentPath;
+
+    if (_fileTags.hasFilter) {
+      _reloadTagFilter();
+      return;
+    }
 
     final generation = ++_generation;
     final serials = _serialsForActiveDevices();
@@ -960,6 +1001,85 @@ class _FileBrowserPageState extends State<FileBrowserPage>
   /// Moves the selection into a folder or onto a device. Cancel leaves the
   /// selection as it was. Selection mode ends only when every selected item
   /// moved (#3989).
+  Future<void> _onTagsChangedRemotely() async {
+    if (!_fileTags.hasLoaded && !_fileTags.hasFilter) return;
+    await _fileTags.load();
+    if (!mounted) return;
+    if (_fileTags.hasFilter) {
+      setState(_reloadTagFilter);
+    } else if (_tagFilterFuture != null) {
+      setState(() {
+        _tagFilterFuture = null;
+        _reloadFiles();
+      });
+    }
+  }
+
+  void _reloadTagFilter() {
+    if (!_fileTags.hasFilter) {
+      _tagFilterFuture = null;
+      _reloadFiles();
+      return;
+    }
+    final generation = ++_tagFilterGeneration;
+    final serials = _serialsForActiveDevices();
+    _tagFilterFuture = _fileTags.listMatchingFiles(serials: serials).then((
+      files,
+    ) {
+      if (mounted && _tagFilterGeneration == generation) {
+        setState(() => _allCurrentFiles = files);
+      }
+      return files;
+    });
+  }
+
+  void _handleTagFilterChanged() {
+    if (!mounted) return;
+    if (_fileTags.hasFilter) {
+      setState(() {
+        _clearSearchState();
+        _reloadTagFilter();
+      });
+    } else {
+      setState(() {
+        _tagFilterFuture = null;
+        _reloadFiles();
+      });
+    }
+  }
+
+  Future<void> _openTagFilterSheet() => FileTagFilterSheet.show(
+    context,
+    controller: _fileTags,
+    onFilterChanged: _handleTagFilterChanged,
+    onManageTags: _openManageTagsSheet,
+  );
+
+  Future<void> _openManageTagsSheet() => FileTagsManageSheet.show(
+    context,
+    controller: _fileTags,
+    onChanged: _handleTagFilterChanged,
+  );
+
+  Future<void> _tagSelected() async {
+    if (_selectedPaths.isEmpty) return;
+    final nodes = _allCurrentFiles
+        .where((node) => _selectedPaths.contains(node.apiPath))
+        .toList();
+    if (nodes.isEmpty) return;
+    final changed = await FileTagSheet.show(
+      context,
+      controller: _fileTags,
+      files: [
+        for (final node in nodes)
+          (serial: node.deviceSerial, relPath: node.apiPath),
+      ],
+    );
+    if (changed && mounted && _fileTags.hasFilter) {
+      setState(_reloadTagFilter);
+    }
+  }
+
   Future<void> _moveSelected() async {
     if (_movingSelection || _selectedPaths.isEmpty) return;
     final nodes = _allCurrentFiles
@@ -1507,6 +1627,19 @@ class _FileBrowserPageState extends State<FileBrowserPage>
     // Snapshot the pre-mutation cache for rollback on failure
     final snapshot = _cachedFiles;
     try {
+      // Tags: open personal tag editor for this file or folder (#337).
+      if (action == FileMenuAction.tags) {
+        final changed = await FileTagSheet.show(
+          context,
+          controller: _fileTags,
+          files: [(serial: node.deviceSerial, relPath: node.apiPath)],
+        );
+        if (changed && mounted && _fileTags.hasFilter) {
+          setState(_reloadTagFilter);
+        }
+        return;
+      }
+
       // Delete: confirm → optimistic remove → network call
       if (action == FileMenuAction.delete) {
         final shouldDelete = await confirmDelete(
@@ -1962,6 +2095,8 @@ class _FileBrowserPageState extends State<FileBrowserPage>
       return;
     }
     setState(() {
+      _fileTags.clearFilters();
+      _tagFilterFuture = null;
       _isSearchMode = true;
       _searchFuture = FilesService.searchFiles(
         query,
@@ -1993,8 +2128,12 @@ class _FileBrowserPageState extends State<FileBrowserPage>
   void _navigateToFolder(FileNode node) {
     // Use the node's API path to determine the containing folder and switch to it.
     final parent = parentPath(node.apiPath);
+    setState(() {
+      _clearSearchState();
+      _fileTags.clearFilters();
+      _tagFilterFuture = null;
+    });
     _setPath(parent);
-    setState(_clearSearchState);
   }
 
   void _goUpOneLevel() {
@@ -2031,7 +2170,18 @@ class _FileBrowserPageState extends State<FileBrowserPage>
   void _setPath(String path) {
     final normalized = normalizePath(path);
     if (normalized == _currentPath) {
+      if (_fileTags.hasFilter || _tagFilterFuture != null) {
+        setState(() {
+          _fileTags.clearFilters();
+          _tagFilterFuture = null;
+          _reloadFiles();
+        });
+      }
       return;
+    }
+    if (_fileTags.hasFilter || _tagFilterFuture != null) {
+      _fileTags.clearFilters();
+      _tagFilterFuture = null;
     }
     context.go(AppRoutes.filesPath(normalized));
   }
@@ -2435,9 +2585,11 @@ class _FileBrowserPageState extends State<FileBrowserPage>
     // A phone's list is one line per file, with the path and the sort over
     // it rather than in the bar (#4226).
     final compact = FileBrowserView.isCompactWidth(context);
+    final tagFilterActive = _fileTags.hasFilter;
+    final filterOrSearchActive = searchActive || tagFilterActive;
     final showTreeView =
         !compact &&
-        !searchActive &&
+        !filterOrSearchActive &&
         archive == null &&
         !_selectionMode &&
         !_noHostSelected &&
@@ -2526,6 +2678,12 @@ class _FileBrowserPageState extends State<FileBrowserPage>
               onDelete: _selectedPaths.isNotEmpty ? _deleteSelected : null,
               actions: [
                 QuarkBarIconButton(
+                  key: const ValueKey('file_selection_tag'),
+                  icon: QuarkIcons.photo_tag,
+                  tooltip: 'Tags',
+                  onPressed: _selectedPaths.isNotEmpty ? _tagSelected : null,
+                ),
+                QuarkBarIconButton(
                   key: const ValueKey('file_selection_move'),
                   icon: QuarkIcons.drive_file_move_outlined,
                   tooltip: 'Move selected',
@@ -2565,6 +2723,8 @@ class _FileBrowserPageState extends State<FileBrowserPage>
                 switch (id) {
                   case _sharedWithMeId:
                     unawaited(_openSharedWithMe());
+                  case _tagsId:
+                    unawaited(_openTagFilterSheet());
                   case _trashId:
                     context.go(AppRoutes.trash);
                   default:
@@ -2572,6 +2732,38 @@ class _FileBrowserPageState extends State<FileBrowserPage>
                       _shortcuts.firstWhere((s) => s.key.id == id).value,
                     );
                 }
+              },
+            ),
+
+          if (!_selectionMode && !searchActive && !_noHostSelected)
+            ListenableBuilder(
+              listenable: _fileTags,
+              builder: (context, _) {
+                final activeFilters = _fileTags.activeFilterItems;
+                if (activeFilters.isEmpty) return const SizedBox.shrink();
+                final tokens = QuarkTokens.of(context);
+                return Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    tokens.spacingMd,
+                    0,
+                    tokens.spacingMd,
+                    tokens.spacingSm,
+                  ),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: PhotoFilterBar(
+                      filters: activeFilters,
+                      onClear: (id) {
+                        _fileTags.clearFilterTag(int.parse(id));
+                        _handleTagFilterChanged();
+                      },
+                      onClearAll: () {
+                        _fileTags.clearFilters();
+                        _handleTagFilterChanged();
+                      },
+                    ),
+                  ),
+                );
               },
             ),
 
@@ -2604,7 +2796,7 @@ class _FileBrowserPageState extends State<FileBrowserPage>
           // The greeting after setup or an explicit sign-in (#2022). Unlike
           // Recent Files it shows at every width.
           if (!showTreeView &&
-              !searchActive &&
+              !filterOrSearchActive &&
               _currentPath == _landingPath &&
               !_noHostSelected)
             FilesWelcomeCard(
@@ -2621,7 +2813,7 @@ class _FileBrowserPageState extends State<FileBrowserPage>
 
           // What users, groups and groups/everyone are for (#2476).
           if (!showTreeView &&
-              !searchActive &&
+              !filterOrSearchActive &&
               _archiveContext == null &&
               !_noHostSelected)
             FolderExplainer(
@@ -2633,7 +2825,7 @@ class _FileBrowserPageState extends State<FileBrowserPage>
           // shows at every width: a phone is where most of them get watched,
           // and it takes no space until there is something to resume.
           if (!showTreeView &&
-              !searchActive &&
+              !filterOrSearchActive &&
               _currentPath == _landingPath &&
               !_awaitingAccount &&
               !_noHostSelected)
@@ -2648,7 +2840,7 @@ class _FileBrowserPageState extends State<FileBrowserPage>
 
           // Hide Recent Files on mobile — show only on tablet/desktop (#959).
           if (!showTreeView &&
-              !searchActive &&
+              !filterOrSearchActive &&
               _currentPath == _landingPath &&
               !_awaitingAccount &&
               !_noHostSelected &&
@@ -2825,11 +3017,22 @@ class _FileBrowserPageState extends State<FileBrowserPage>
                                 filesFuture: _isSearchMode
                                     ? (_searchFuture ??
                                           Future.value(const <FileNode>[]))
+                                    : tagFilterActive
+                                    ? (_tagFilterFuture ??
+                                          Future.value(const <FileNode>[]))
                                     : _filesFuture,
-                                initialData: _isSearchMode
+                                initialData: _isSearchMode || tagFilterActive
                                     ? null
                                     : _cachedFiles,
                                 isInitialLoad: isInitialLoad,
+                                emptyBuilder: tagFilterActive
+                                    ? (_) => const EmptyStateWidget(
+                                        icon: QuarkIcons.photo_tag,
+                                        headline: 'No files with those tags',
+                                        subtext:
+                                            "Open a file's menu and choose Tags to add one, or clear a tag filter.",
+                                      )
+                                    : null,
                                 onFileMenuAction: _handleFileMenuAction,
                                 onOpenDirectory: _handleOpenNode,
                                 isGridView: effectiveIsGrid,
@@ -2844,7 +3047,7 @@ class _FileBrowserPageState extends State<FileBrowserPage>
                                 onSortChanged: _setSort,
                                 columns:
                                     AppSettings.instance.fileListColumns.value,
-                                isSearchMode: _isSearchMode,
+                                isSearchMode: _isSearchMode || tagFilterActive,
                                 searchQuery: _searchQuery,
                                 onNavigateToFolder: _navigateToFolder,
                                 onVersionHistory: (node) => node.isDir

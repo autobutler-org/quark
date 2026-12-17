@@ -4813,6 +4813,24 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'FileTagFilterPicker',
+    group: 'Files',
+    build: (context, log) => SizedBox(
+      width: 320,
+      child: FileTagFilterPicker(
+        tags: const [
+          PhotoTagItem(id: '1', name: 'Taxes', count: 4),
+          PhotoTagItem(id: '2', name: 'Receipts', count: 12),
+          PhotoTagItem(id: '3', name: 'House', count: 1),
+        ],
+        selectedTagIds: const {'1'},
+        onTagToggled: (tag, on) =>
+            log('FileTagFilterPicker.onTagToggled(${tag.id}, $on)'),
+        onManageTags: () => log('FileTagFilterPicker.onManageTags'),
+      ),
+    ),
+  ),
+  GalleryEntry(
     name: 'PhotoFilterPicker',
     group: 'Photos',
     build: (context, log) => SizedBox(

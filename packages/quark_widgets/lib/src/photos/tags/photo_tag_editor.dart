@@ -47,19 +47,24 @@ import 'photo_tag_chip.dart';
 /// );
 /// ```
 class PhotoTagEditor extends StatefulWidget {
-  /// Creates the editor for [photoCount] photos carrying [tags].
+  /// Creates the editor for [photoCount] items carrying [tags].
   const PhotoTagEditor({
     required this.photoCount,
     required this.tags,
     required this.suggestions,
     required this.onAdd,
     required this.onRemove,
+    this.pluralItemLabel = 'photos',
     this.error,
     super.key,
   });
 
-  /// How many photos are being tagged. More than one says so in the title.
+  /// How many items are being tagged. More than one says so in the title.
   final int photoCount;
+
+  /// Plural noun shown in the heading when [photoCount] is greater than 1
+  /// (for example `'photos'` or `'items'`).
+  final String pluralItemLabel;
 
   /// Every account's tags on the photos, in the order they are shown.
   final List<PhotoTagItem> tags;
@@ -116,7 +121,9 @@ class _PhotoTagEditorState extends State<PhotoTagEditor> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          widget.photoCount == 1 ? 'Tags' : 'Tag ${widget.photoCount} photos',
+          widget.photoCount == 1
+              ? 'Tags'
+              : 'Tag ${widget.photoCount} ${widget.pluralItemLabel}',
           style: theme.textTheme.titleMedium,
         ),
         SizedBox(height: tokens.spacingSm),

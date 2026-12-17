@@ -35,6 +35,9 @@ class PhotoTagList extends StatelessWidget {
     required this.onRemove,
     this.isLoading = false,
     this.error,
+    this.itemSingular = 'photo',
+    this.itemPlural = 'photos',
+    this.emptyText = 'No tags yet. Tag a photo to find it again later.',
     super.key,
   });
 
@@ -53,6 +56,17 @@ class PhotoTagList extends StatelessWidget {
   /// A user-facing message for a load that failed, or null.
   final String? error;
 
+  /// Singular noun used in the count subtitle (for example `'photo'` or
+  /// `'item'`).
+  final String itemSingular;
+
+  /// Plural noun used in the count subtitle (for example `'photos'` or
+  /// `'items'`).
+  final String itemPlural;
+
+  /// Message shown when [tags] is empty and not loading.
+  final String emptyText;
+
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
@@ -70,7 +84,7 @@ class PhotoTagList extends StatelessWidget {
     }
     if (tags.isEmpty) {
       return Text(
-        'No tags yet. Tag a photo to find it again later.',
+        emptyText,
         key: const ValueKey('photo_tag_list_empty'),
         style: TextStyle(color: tokens.mutedForeground),
       );
@@ -87,7 +101,9 @@ class PhotoTagList extends StatelessWidget {
             contentPadding: EdgeInsets.zero,
             leading: const Icon(QuarkIcons.photo_tag),
             title: Text(tag.name, overflow: TextOverflow.ellipsis),
-            subtitle: Text(tag.count == 1 ? '1 photo' : '${tag.count} photos'),
+            subtitle: Text(
+              tag.count == 1 ? '1 $itemSingular' : '${tag.count} $itemPlural',
+            ),
             trailing: tag.isOwn
                 ? Row(
                     mainAxisSize: MainAxisSize.min,
