@@ -372,6 +372,9 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		system.NewSSHRouter(system.SSHDeps{
 			SSHSystem: deps.SSHSystem,
 		}),
+		system.NewUpdatesRouter(system.UpdatesDeps{
+			Updater: deps.ensureAutoUpdater(),
+		}),
 		storage.NewAdminRouter(storageDeps),
 		camera.NewAdminRouter(camera.Deps{
 			Database:    deps.Database,

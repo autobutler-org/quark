@@ -19,7 +19,7 @@ let
     export HOME="''${HOME:-/root}"
 
     state_dir=${lib.escapeShellArg stateDir}
-    install -d -m 0750 "$state_dir"
+    install -d -m 0750 -o root -g quark "$state_dir"
 
     workdir="$(mktemp -d)"
     trap 'rm -rf "$workdir"' EXIT
@@ -76,6 +76,7 @@ let
         target_version: $target_version
       }' > "$pending_tmp"
     chmod 0640 "$pending_tmp"
+    chown root:quark "$pending_tmp"
     sync
     mv -f "$pending_tmp" "$state_dir/pending.json"
     sync
@@ -113,10 +114,11 @@ let
     current="$(readlink -f /run/current-system)"
 
     record_failed() {
-      install -d -m 0750 "$state_dir"
+      install -d -m 0750 -o root -g quark "$state_dir"
       failed_tmp="$(mktemp "$state_dir/.failed-toplevel.XXXXXX")"
       printf '%s\n' "$target_toplevel" > "$failed_tmp"
       chmod 0640 "$failed_tmp"
+      chown root:quark "$failed_tmp"
       sync
       mv -f "$failed_tmp" "$state_dir/failed-toplevel"
       sync
@@ -159,6 +161,7 @@ let
           verified_at: $verified_at
         }' > "$last_good_tmp"
       chmod 0640 "$last_good_tmp"
+      chown root:quark "$last_good_tmp"
       sync
       mv -f "$last_good_tmp" "$state_dir/last-good.json"
       rm -f "$state_dir/pending.json"
@@ -233,9 +236,9 @@ in
     };
 
     schedule = lib.mkOption {
-      type = lib.types.str;
-      default = "daily";
-      description = "systemd OnCalendar schedule expression for periodic OTA update checks.";
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "Optional static systemd OnCalendar schedule expression for periodic OTA update checks; null lets quark.service schedule updates from the admin setting and quiet hour.";
     };
 
     randomizedDelaySec = lib.mkOption {
@@ -297,8 +300,24 @@ in
     };
 
     systemd.tmpfiles.rules = [
-      "d ${stateDir} 0750 root root -"
+      "d ${stateDir} 0750 root quark -"
     ];
+
+    security.polkit.extraConfig = ''
+      polkit.addRule(function(action, subject) {
+        if (subject.user !== "quark") {
+          return polkit.Result.NOT_HANDLED;
+        }
+        if (action.id === "org.freedesktop.systemd1.manage-units" &&
+            action.lookup("unit") === "quark-ota-update.service") {
+          var verb = action.lookup("verb");
+          if (verb === "start" || verb === "stop") {
+            return polkit.Result.YES;
+          }
+        }
+        return polkit.Result.NOT_HANDLED;
+      });
+    '';
 
     systemd.services.quark-ota-update = {
       description = "Fetch, verify, and stage signed Quark appliance OTA update";
@@ -319,7 +338,7 @@ in
       };
     };
 
-    systemd.timers.quark-ota-update = {
+    systemd.timers.quark-ota-update = lib.mkIf (otaCfg.schedule != null) {
       description = "Schedule periodic Quark appliance OTA update checks";
       wantedBy = [ "timers.target" ];
       timerConfig = {

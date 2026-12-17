@@ -103,6 +103,13 @@ type Querier interface {
 	CopyPhotoTagItem(ctx context.Context, arg CopyPhotoTagItemParams) error
 	// A disabled admin cannot sign in, so only active admins count (#1908).
 	CountActiveAdmins(ctx context.Context) (int64, error)
+	// CountActiveJobsByKind counts pending and running jobs of one kind, so
+	// automatic update checks do not queue duplicate runs (#3113).
+	CountActiveJobsByKind(ctx context.Context, kind string) (int64, error)
+	// CountActiveJobsExcludingKind counts pending and running jobs of every kind
+	// other than exclude_kind, so automatic updates can defer while backups,
+	// conversions, or other background tasks are in flight (#3113).
+	CountActiveJobsExcludingKind(ctx context.Context, excludeKind string) (int64, error)
 	CountAlbumItems(ctx context.Context, albumID int64) (int64, error)
 	CountBookAnnotations(ctx context.Context, arg CountBookAnnotationsParams) (int64, error)
 	// CountBookCollectionItems counts every item, books not indexed or not readable

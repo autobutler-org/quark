@@ -71,9 +71,6 @@ pkgs.testers.runNixOSTest {
             channelBaseUrl = "http://cache:8080";
             manifestPublicKey = testManifestPubKey;
             trustedPublicKeys = [ testCachePubKey ];
-            # Far-future calendar keeps Persistent=true from firing during boot before testScript runs.
-            schedule = "2099-01-01 00:00:00";
-            randomizedDelaySec = "0s";
             autoReboot = false;
             healthTimeoutSeconds = 10;
             rollbackAction = "reboot";
@@ -83,6 +80,7 @@ pkgs.testers.runNixOSTest {
         environment.systemPackages = [
           pkgs.curl
           pkgs.jq
+          pkgs.util-linux
         ];
 
         system.build = {
@@ -145,6 +143,7 @@ pkgs.testers.runNixOSTest {
       v2Bad = "${nodes.appliance.system.build.otaV2Bad}";
     in
     ''
+      import base64
       import datetime
       import json
       import re
@@ -233,11 +232,43 @@ pkgs.testers.runNixOSTest {
 
       appliance.wait_for_unit("multi-user.target")
       appliance.wait_for_unit("quark.service")
-      appliance.wait_for_unit("quark-ota-update.timer")
+      appliance.fail("systemctl is-active --quiet quark-ota-update.timer")
       appliance.wait_until_succeeds(
           "curl -skf https://127.0.0.1/api/v0/health | grep -q '\"healthy\":true'",
           timeout=wait_timeout,
       )
+
+      # Unprivileged quark can read /var/lib/quark/ota but never write or forge state files.
+      appliance.succeed("test \"$(stat -c '%U:%G:%a' /var/lib/quark/ota)\" = 'root:quark:750'")
+      appliance.fail("runuser -u quark -- sh -c 'touch /var/lib/quark/ota/forged'")
+
+      # Create an admin account and verify the updates status & settings API.
+      auth_key = base64.b64encode(bytes([1]) * 32).decode()
+      setup_out = appliance.succeed(
+          "curl -skf -X POST -H 'Content-Type: application/json' "
+          f"-d '{{\"username\":\"admin\",\"authKey\":\"{auth_key}\"}}' "
+          "https://127.0.0.1/api/v0/auth/setup"
+      )
+      admin_token = json.loads(setup_out)["token"]
+      assert admin_token, setup_out
+
+      def api_json(method: str, path: str, body=None):
+          cmd = f"curl -skf -X {method} -H 'Authorization: Bearer {admin_token}'"
+          if body is not None:
+              payload = json.dumps(body)
+              cmd += f" -H 'Content-Type: application/json' -d '{payload}'"
+          cmd += f" https://127.0.0.1{path}"
+          return json.loads(appliance.succeed(cmd))
+
+      initial_status = api_json("GET", "/api/v0/updates/status")
+      assert initial_status["available"] is True, initial_status
+      assert initial_status["enabled"] is False, initial_status
+      assert initial_status["quietHour"] == 3, initial_status
+      assert initial_status["state"] == "idle", initial_status
+
+      updated_status = api_json("PUT", "/api/v0/updates/settings", {"enabled": True, "quietHour": 4})
+      assert updated_status["enabled"] is True, updated_status
+      assert updated_status["quietHour"] == 4, updated_status
 
       # Initial state: running v1, target closures not pre-populated, no --no-check-sigs.
       appliance.succeed(f"test \"$(readlink -f /run/current-system)\" = '{v1}'")
@@ -257,14 +288,24 @@ pkgs.testers.runNixOSTest {
       appliance.succeed("test ! -e /var/lib/quark/ota/pending.json")
       appliance.succeed(f"test ! -e '{v2_good}'")
 
-      # (b) Signed healthy v2Good closure is pulled, staged, booted, and blessed.
+      # (b) Signed healthy v2Good closure is pulled, staged via Quark's unprivileged D-Bus/polkit API, booted, and blessed.
       publish_manifest("v2-good", v2_good, tamper=False)
-      appliance.succeed("systemctl start quark-ota-update.service")
+      check_resp = api_json("POST", "/api/v0/updates/check")
+      check_job_id = check_resp["jobId"]
+      assert check_job_id > 0, check_resp
+      appliance.wait_until_succeeds(
+          f"curl -skf -H 'Authorization: Bearer {admin_token}' "
+          f"https://127.0.0.1/api/v0/jobs/{check_job_id} | grep -q '\"status\":\"completed\"'",
+          timeout=wait_timeout,
+      )
       appliance.succeed(f"test \"$(readlink -f /nix/var/nix/profiles/system)\" = '{v2_good}'")
-      pending = json.loads(appliance.succeed("cat /var/lib/quark/ota/pending.json"))
+      pending = json.loads(appliance.succeed("runuser -u quark -- cat /var/lib/quark/ota/pending.json"))
       assert pending["previous_toplevel"] == v1, pending
       assert pending["target_toplevel"] == v2_good, pending
       assert pending["target_version"] == "v2-good", pending
+      staged_status = api_json("GET", "/api/v0/updates/status")
+      assert staged_status["state"] == "staged", staged_status
+      assert staged_status["stagedVersion"] == "v2-good", staged_status
 
       appliance.shutdown()
       appliance.start()
@@ -278,13 +319,18 @@ pkgs.testers.runNixOSTest {
       appliance.succeed(f"test \"$(readlink -f /run/current-system)\" = '{v2_good}'")
       appliance.succeed("test \"$(tr -d '\\n' </etc/quark-ota-generation)\" = v2-good")
       appliance.succeed("test ! -e /var/lib/quark/ota/pending.json")
-      last_good = json.loads(appliance.succeed("cat /var/lib/quark/ota/last-good.json"))
+      last_good = json.loads(appliance.succeed("runuser -u quark -- cat /var/lib/quark/ota/last-good.json"))
       assert last_good["toplevel"] == v2_good, last_good
       assert last_good["version"] == "v2-good", last_good
       appliance.wait_until_succeeds(
           "curl -skf https://127.0.0.1/api/v0/health | grep -q '\"healthy\":true'",
           timeout=wait_timeout,
       )
+      post_boot_status = api_json("GET", "/api/v0/updates/status")
+      assert post_boot_status["state"] == "up_to_date", post_boot_status
+      assert post_boot_status["lastGoodVersion"] == "v2-good", post_boot_status
+      assert post_boot_status["enabled"] is True, post_boot_status
+      assert post_boot_status["quietHour"] == 4, post_boot_status
       appliance.fail("ls /nix/store | grep -E 'ffmpeg|libheif|libde265'")
 
       # (c) Signed broken v2Bad closure triggers healthcheck rollback back to v2Good.
@@ -305,12 +351,15 @@ pkgs.testers.runNixOSTest {
       appliance.succeed(f"test \"$(readlink -f /run/current-system)\" = '{v2_good}'")
       appliance.succeed(f"test \"$(readlink -f /nix/var/nix/profiles/system)\" = '{v2_good}'")
       appliance.succeed("test \"$(tr -d '\\n' </etc/quark-ota-generation)\" = v2-good")
-      appliance.succeed(f"test \"$(tr -d '\\n' </var/lib/quark/ota/failed-toplevel)\" = '{v2_bad}'")
+      appliance.succeed(f"test \"$(runuser -u quark -- cat /var/lib/quark/ota/failed-toplevel | tr -d '\\n')\" = '{v2_bad}'")
       appliance.succeed("test ! -e /var/lib/quark/ota/pending.json")
       appliance.wait_until_succeeds(
           "curl -skf https://127.0.0.1/api/v0/health | grep -q '\"healthy\":true'",
           timeout=wait_timeout,
       )
+      rolled_back_status = api_json("GET", "/api/v0/updates/status")
+      assert rolled_back_status["rolledBack"] is True, rolled_back_status
+      assert rolled_back_status["state"] == "rolled_back", rolled_back_status
 
       # (d) Running quark-ota-update while v2Bad is still advertised skips cleanly (no boot loop).
       appliance.succeed("systemctl start quark-ota-update.service")

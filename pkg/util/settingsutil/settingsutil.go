@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"time"
 
 	"github.com/autobutler-org/quark/internal/db"
 )
@@ -95,6 +96,99 @@ type Settings struct {
 	// Tailscale MagicDNS name via a DNS CNAME record (#1558). Stored lowercase
 	// without a trailing dot. Empty when unset.
 	CustomDomain string `json:"customDomain,omitempty"`
+	// AutoUpdate is what an admin chose for automatic Quark updates (#3113).
+	// Nil means off with the default quiet hour.
+	AutoUpdate *AutoUpdateSettings `json:"autoUpdate,omitempty"`
+	// AutoUpdateState holds the persisted outcome and backoff state of
+	// automatic update runs (#3113).
+	AutoUpdateState *AutoUpdateState `json:"autoUpdateState,omitempty"`
+}
+
+// DefaultAutoUpdateQuietHour is the default local hour (3:00 AM) when
+// automatic updates may run (#3113).
+const DefaultAutoUpdateQuietHour = 3
+
+// ErrInvalidQuietHour reports a quiet hour outside 0..23.
+var ErrInvalidQuietHour = errors.New("quiet hour must be between 0 and 23")
+
+// AutoUpdateSettings is what an admin chose for automatic Quark updates (#3113).
+type AutoUpdateSettings struct {
+	// Enabled is whether Quark checks for and installs updates on its own
+	// during the quiet hour.
+	Enabled bool `json:"enabled"`
+	// QuietHour is the local hour of the day (0-23) when automatic updates
+	// may run.
+	QuietHour int `json:"quietHour"`
+}
+
+// AutoUpdateState holds the persisted outcome and backoff state of automatic
+// update runs (#3113).
+type AutoUpdateState struct {
+	// LastCheckedAt is when Quark last checked for or ran an update.
+	LastCheckedAt *time.Time `json:"lastCheckedAt,omitempty"`
+	// LastAttemptAt is when an update run last finished (succeeded or failed).
+	LastAttemptAt *time.Time `json:"lastAttemptAt,omitempty"`
+	// LastOutcome is the outcome of the last attempt:
+	// "up_to_date", "staged", "deferred", "failed", "skipped_failed_release", or "".
+	LastOutcome string `json:"lastOutcome,omitempty"`
+	// LastError is the plain-language summary of why the last run failed or
+	// was deferred, cleared on a successful run.
+	LastError string `json:"lastError,omitempty"`
+	// ConsecutiveFailures counts back-to-back failed update runs.
+	ConsecutiveFailures int `json:"consecutiveFailures,omitempty"`
+	// NextRetryAt is the earliest time the automatic scheduler will try again
+	// after a failure.
+	NextRetryAt *time.Time `json:"nextRetryAt,omitempty"`
+	// LastScheduledDay is the local calendar date ("2006-01-02") on which a
+	// scheduled run already finished, so the scheduler runs at most once per day.
+	LastScheduledDay string `json:"lastScheduledDay,omitempty"`
+}
+
+// ValidateQuietHour checks that hour is a valid 24-hour clock hour (0-23).
+func ValidateQuietHour(hour int) error {
+	if hour < 0 || hour > 23 {
+		return ErrInvalidQuietHour
+	}
+	return nil
+}
+
+// GetAutoUpdate returns the automatic update settings. Unset or unreadable
+// settings fail closed (disabled) with DefaultAutoUpdateQuietHour.
+func (s *Store) GetAutoUpdate() AutoUpdateSettings {
+	loaded, err := s.Load()
+	if err != nil || loaded.AutoUpdate == nil {
+		return AutoUpdateSettings{Enabled: false, QuietHour: DefaultAutoUpdateQuietHour}
+	}
+	cfg := *loaded.AutoUpdate
+	if ValidateQuietHour(cfg.QuietHour) != nil {
+		cfg.QuietHour = DefaultAutoUpdateQuietHour
+	}
+	return cfg
+}
+
+// SetAutoUpdate validates and persists the automatic update settings atomically
+// in one settings row.
+func (s *Store) SetAutoUpdate(cfg AutoUpdateSettings) error {
+	if err := ValidateQuietHour(cfg.QuietHour); err != nil {
+		return err
+	}
+	return s.set("autoUpdate", cfg)
+}
+
+// GetAutoUpdateState returns the persisted automatic update run state, or the
+// zero value when unset or unreadable.
+func (s *Store) GetAutoUpdateState() AutoUpdateState {
+	loaded, err := s.Load()
+	if err != nil || loaded.AutoUpdateState == nil {
+		return AutoUpdateState{}
+	}
+	return *loaded.AutoUpdateState
+}
+
+// SetAutoUpdateState persists the automatic update run state atomically in one
+// settings row.
+func (s *Store) SetAutoUpdateState(state AutoUpdateState) error {
+	return s.set("autoUpdateState", state)
 }
 
 // PhotoMapDefaults is what an admin decided about the photo map for the whole

@@ -312,6 +312,50 @@ func (q *Queue) List(ctx context.Context, params ListParams) (ListResult, error)
 	return ListResult{Jobs: jobs}, nil
 }
 
+// HasActiveOtherJobs reports whether any pending or running job of a kind
+// other than excludeKind exists in the queue (#3113).
+func (q *Queue) HasActiveOtherJobs(ctx context.Context, excludeKind string) (bool, error) {
+	if q == nil || q.database == nil || q.database.Queries == nil {
+		return false, nil
+	}
+	count, err := q.database.Queries.CountActiveJobsExcludingKind(ctx, excludeKind)
+	if err != nil {
+		return false, fmt.Errorf("count active jobs: %w", err)
+	}
+	return count > 0, nil
+}
+
+// HasActiveKind reports whether a pending or running job of kind exists in the
+// queue (#3113).
+func (q *Queue) HasActiveKind(ctx context.Context, kind string) (bool, error) {
+	if q == nil || q.database == nil || q.database.Queries == nil {
+		return false, nil
+	}
+	count, err := q.database.Queries.CountActiveJobsByKind(ctx, kind)
+	if err != nil {
+		return false, fmt.Errorf("count active jobs for %s: %w", kind, err)
+	}
+	return count > 0, nil
+}
+
+// UpdateDetail stores kind-specific JSON detail on a running job (#3113).
+func (q *Queue) UpdateDetail(ctx context.Context, id int64, detail any) error {
+	if q == nil || q.database == nil || q.database.Queries == nil || id == 0 {
+		return nil
+	}
+	encoded, err := json.Marshal(detail)
+	if err != nil {
+		return fmt.Errorf("encode job detail: %w", err)
+	}
+	if err := q.database.Queries.UpdateJobDetail(ctx, db.UpdateJobDetailParams{
+		Detail: string(encoded),
+		ID:     id,
+	}); err != nil {
+		return fmt.Errorf("update job detail: %w", err)
+	}
+	return nil
+}
+
 // CancelParams names the job to Cancel.
 type CancelParams struct {
 	ID int64

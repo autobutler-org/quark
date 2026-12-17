@@ -1416,3 +1416,57 @@ func TestCancelInvokesOnCancelHook(t *testing.T) {
 		t.Fatal("OnCancel hook was not called")
 	}
 }
+
+func TestHasActiveJobsAndUpdateDetail(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+
+	h.queue.Register(RegisterParams{
+		Kind: "auto-update",
+		Handler: Handler{
+			Run: func(ctx context.Context, _ json.RawMessage, _ func(float64)) error {
+				return h.queue.UpdateDetail(ctx, JobID(ctx), map[string]string{"state": "checking"})
+			},
+		},
+	})
+
+	if active, err := h.queue.HasActiveOtherJobs(ctx, "auto-update"); err != nil || active {
+		t.Fatalf("HasActiveOtherJobs (empty) = %v, %v; want false", active, err)
+	}
+	if active, err := h.queue.HasActiveKind(ctx, "auto-update"); err != nil || active {
+		t.Fatalf("HasActiveKind (empty) = %v, %v; want false", active, err)
+	}
+
+	updateJob, err := h.queue.Enqueue(ctx, EnqueueParams{Kind: "auto-update", Name: "Update", Params: map[string]string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if active, err := h.queue.HasActiveKind(ctx, "auto-update"); err != nil || !active {
+		t.Fatalf("HasActiveKind (pending) = %v, %v; want true", active, err)
+	}
+	if active, err := h.queue.HasActiveOtherJobs(ctx, "auto-update"); err != nil || active {
+		t.Fatalf("HasActiveOtherJobs (only self pending) = %v, %v; want false", active, err)
+	}
+
+	other := h.enqueue(t, 0)
+	if active, err := h.queue.HasActiveOtherJobs(ctx, "auto-update"); err != nil || !active {
+		t.Fatalf("HasActiveOtherJobs (other pending) = %v, %v; want true", active, err)
+	}
+
+	h.run(t)
+	h.waitStatus(t, updateJob.Job.ID, StatusCompleted)
+	h.started(t)
+	h.fake.release <- nil
+	h.waitStatus(t, other.ID, StatusCompleted)
+
+	got, err := h.queue.Get(ctx, GetParams{ID: updateJob.Job.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got.Job.Detail) != `{"state":"checking"}` {
+		t.Errorf("Detail = %s; want {\"state\":\"checking\"}", got.Job.Detail)
+	}
+	if active, err := h.queue.HasActiveOtherJobs(ctx, "auto-update"); err != nil || active {
+		t.Fatalf("HasActiveOtherJobs (all completed) = %v, %v; want false", active, err)
+	}
+}

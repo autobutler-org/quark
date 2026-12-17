@@ -351,6 +351,10 @@ type SessionStore struct {
 	stagingDir string
 	ttl        time.Duration
 	now        func() time.Time
+
+	// inFlightUploads counts direct multipart uploads running outside a
+	// resumable session, so automatic updates defer while any upload is active (#3113).
+	inFlightUploads atomic.Int64
 }
 
 // NewSessionStoreParams configures a store. Both fields have production
@@ -1338,6 +1342,33 @@ func (s *SessionStore) recordLocked(sess *session, state SessionState, errText s
 		ended = slices.Delete(ended, 0, extra)
 	}
 	s.finished[sess.userID] = ended
+}
+
+// ActiveCount returns the total number of uploads currently in flight across
+// resumable upload sessions and direct multipart uploads (#3113).
+func (s *SessionStore) ActiveCount() int {
+	if s == nil {
+		return 0
+	}
+	s.mu.Lock()
+	sessions := len(s.sessions)
+	s.mu.Unlock()
+	return sessions + int(s.inFlightUploads.Load())
+}
+
+// BeginDirectUpload marks one direct multipart upload as in flight and returns
+// an idempotent callback to call when it finishes (#3113).
+func (s *SessionStore) BeginDirectUpload() func() {
+	if s == nil {
+		return func() {}
+	}
+	s.inFlightUploads.Add(1)
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			s.inFlightUploads.Add(-1)
+		})
+	}
 }
 
 // StagingDir is where partial uploads accumulate. Exported for tests that check

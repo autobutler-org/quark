@@ -65,6 +65,9 @@ func TestAdminGate_ApplianceRoutes(t *testing.T) {
 		Unavailable: func() system.Reason { return system.ReasonNotService },
 		Hostname:    func() (string, error) { return "quark", nil },
 	}
+	deps.OTASystem = system.OTASystem{
+		Unavailable: func(context.Context) system.Reason { return system.ReasonNotService },
+	}
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
 	// The graph carries only a database, so a handler the admin reaches may
@@ -131,6 +134,11 @@ func TestAdminGate_ApplianceRoutes(t *testing.T) {
 		{http.MethodGet, "/api/v0/hostname"},
 		// No body, so the admin stops at a 400 and nothing is renamed.
 		{http.MethodPut, "/api/v0/hostname"},
+		{http.MethodGet, "/api/v0/updates/status"},
+		// No body, so the admin stops at a 400 and settings are untouched.
+		{http.MethodPut, "/api/v0/updates/settings"},
+		// OTASystem reports unavailable, so the admin stops at a 409.
+		{http.MethodPost, "/api/v0/updates/check"},
 		// The graph has no job queue, so the admin's scan is never queued.
 		{http.MethodPost, "/api/v0/music/rescan"},
 		// The photo index status names failed files on every device, and

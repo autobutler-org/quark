@@ -112,6 +112,9 @@ linters:
             - "!**/internal/system/hostname_platform_linux.go"
             - "!**/internal/system/ssh.go"
             - "!**/internal/system/ssh_platform_linux.go"
+            # NixOS OTA state files under /var/lib/quark/ota and INVOCATION_ID check (#3113).
+            - "!**/internal/system/updates.go"
+            - "!**/internal/system/updates_platform_linux.go"
             - "!**/internal/videos/probe.go"
             - "!**/internal/videos/transcode.go"
           deny:
