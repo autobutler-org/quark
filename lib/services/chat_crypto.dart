@@ -201,6 +201,86 @@ class ChatCrypto {
     );
   }
 
+  /// A deterministic 60-digit safety number shared by two accounts (#2748),
+  /// formatted as twelve space-separated 5-digit groups.
+  ///
+  /// Both sides pass their own and the other member's account id and published
+  /// public keys; the two `(userId, boxPublicKey, signPublicKey)` tuples are
+  /// ordered canonically (ascending by `userId`, breaking ties by key bytes) so
+  /// both sides always derive the exact same string.
+  ///
+  /// Construction: BLAKE2b-512 over
+  /// `"quark-chat-safety-number-v1" 0x00 || enc(first) || enc(second)`, where
+  /// `enc(u) = be64(u.userId) || u.boxPublicKey || u.signPublicKey`. Each of
+  /// the 12 groups reads 5 consecutive digest bytes as an unsigned 40-bit
+  /// big-endian integer modulo 100,000, zero-padded to 5 digits.
+  String safetyNumber({
+    required int selfUserId,
+    required ChatPublicKeys selfKeys,
+    required int otherUserId,
+    required ChatPublicKeys otherKeys,
+  }) {
+    _checkPublicKeys(selfKeys);
+    _checkPublicKeys(otherKeys);
+    final selfFirst =
+        _compareIdentityTuple(selfUserId, selfKeys, otherUserId, otherKeys) <=
+        0;
+    final firstId = selfFirst ? selfUserId : otherUserId;
+    final firstKeys = selfFirst ? selfKeys : otherKeys;
+    final secondId = selfFirst ? otherUserId : selfUserId;
+    final secondKeys = selfFirst ? otherKeys : selfKeys;
+
+    final payload = Uint8List.fromList([
+      ...utf8.encode('quark-chat-safety-number-v1'),
+      0,
+      ..._be64(firstId),
+      ...firstKeys.boxPublicKey,
+      ...firstKeys.signPublicKey,
+      ..._be64(secondId),
+      ...secondKeys.boxPublicKey,
+      ...secondKeys.signPublicKey,
+    ]);
+    final digest = sodium.crypto.genericHash(message: payload, outLen: 64);
+    final groups = <String>[];
+    for (var i = 0; i < 12; i++) {
+      var chunk = 0;
+      for (var j = 0; j < 5; j++) {
+        chunk = chunk * 256 + digest[i * 5 + j];
+      }
+      groups.add((chunk % 100000).toString().padLeft(5, '0'));
+    }
+    return groups.join(' ');
+  }
+
+  void _checkPublicKeys(ChatPublicKeys keys) {
+    if (keys.boxPublicKey.length != sodium.crypto.box.publicKeyBytes ||
+        keys.signPublicKey.length != sodium.crypto.sign.publicKeyBytes) {
+      throw const FormatException('chat public keys have the wrong length');
+    }
+  }
+
+  static int _compareIdentityTuple(
+    int aId,
+    ChatPublicKeys aKeys,
+    int bId,
+    ChatPublicKeys bKeys,
+  ) {
+    final idCmp = aId.compareTo(bId);
+    if (idCmp != 0) return idCmp;
+    final boxCmp = _compareBytes(aKeys.boxPublicKey, bKeys.boxPublicKey);
+    if (boxCmp != 0) return boxCmp;
+    return _compareBytes(aKeys.signPublicKey, bKeys.signPublicKey);
+  }
+
+  static int _compareBytes(Uint8List a, Uint8List b) {
+    final len = _smaller(a.length, b.length);
+    for (var i = 0; i < len; i++) {
+      final diff = a[i] - b[i];
+      if (diff != 0) return diff;
+    }
+    return a.length - b.length;
+  }
+
   /// The bytes a key grant's signature covers (#2417):
   ///
   /// `"quark-chat-grant-v1" 0x00 || be64(channelId) || be64(version) ||

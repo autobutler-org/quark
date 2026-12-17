@@ -9,6 +9,7 @@ import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/chat_channels_service.dart';
 import 'package:quark/services/chat_channel_keys_service.dart';
 import 'package:quark/services/chat_crypto.dart';
+import 'package:quark/services/chat_identity_trust_store.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:sodium/sodium_sumo.dart';
@@ -82,6 +83,7 @@ class ChatChannelKeysController extends ChangeNotifier {
     Future<void> Function(int channelId, int version)? rejectGrant,
     Future<List<ChatChannel>> Function()? listChannels,
     Future<int?> Function(int channelId, ChatPublicKeys keys)? putChannelKeys,
+    ChatIdentityTrustStore? trustStore,
   }) : _identity = identity ?? (() => ChatKeysController.instance.identity),
        _crypto = crypto ?? (() => ChatKeysController.instance.crypto),
        _userId = userId ?? (() => AppSettings.instance.userId.value),
@@ -95,7 +97,10 @@ class ChatChannelKeysController extends ChangeNotifier {
        _rejectGrant = rejectGrant ?? ChatChannelKeysService.rejectGrant,
        _listChannels = listChannels ?? ChatChannelsService.listChannels,
        _putChannelKeys =
-           putChannelKeys ?? ChatChannelKeysService.putChannelKeys;
+           putChannelKeys ?? ChatChannelKeysService.putChannelKeys,
+       _trustStore = trustStore ?? ChatIdentityTrustStore.instance {
+    _trustStore.addListener(_onTrustChanged);
+  }
 
   /// The app's controller.
   static final ChatChannelKeysController instance = ChatChannelKeysController();
@@ -130,6 +135,7 @@ class ChatChannelKeysController extends ChangeNotifier {
   final Future<List<ChatChannel>> Function() _listChannels;
   final Future<int?> Function(int channelId, ChatPublicKeys keys)
   _putChannelKeys;
+  final ChatIdentityTrustStore _trustStore;
 
   /// Each channel seen in a channel list: this account's pseudonym in an
   /// anonymous one, null in any other.
@@ -142,6 +148,7 @@ class ChatChannelKeysController extends ChangeNotifier {
   final Map<int, Map<int, SecureKey>> _keys = {};
   final Map<int, int> _current = {};
   final Set<int> _waiting = {};
+  final Map<int, Set<int>> _keyMismatches = {};
   final Map<int, Future<bool>> _running = {};
   StreamSubscription<FileEvent>? _events;
   Listenable? _lockSignal;
@@ -190,6 +197,23 @@ class ChatChannelKeysController extends ChangeNotifier {
 
   /// Whether the last [ensureKeys] found no grant of the current version yet.
   bool isWaiting(int channelId) => _waiting.contains(channelId);
+
+  /// Account ids in [channelId] whose identity key failed local pin
+  /// verification when sending or accepting a key grant (#2748).
+  Set<int> keyMismatchesIn(int channelId) =>
+      Set.unmodifiable(_keyMismatches[channelId] ?? const <int>{});
+
+  /// Whether [channelId] has any blocked member or granter key mismatch.
+  bool hasKeyMismatch(int channelId) =>
+      _keyMismatches[channelId]?.isNotEmpty ?? false;
+
+  /// Clears a recorded key mismatch for [userId] in [channelId].
+  void clearChannelMismatch(int channelId, int userId) {
+    final users = _keyMismatches[channelId];
+    if (users == null || !users.remove(userId)) return;
+    if (users.isEmpty) _keyMismatches.remove(channelId);
+    notifyListeners();
+  }
 
   /// Brings [channelId]'s keys up to date and returns whether it is waiting
   /// for a member to share the current version.
@@ -275,13 +299,18 @@ class ChatChannelKeysController extends ChangeNotifier {
     }
   }
 
-  /// Whether [event] carries a valid signature by its actor. An unsigned or
-  /// failing one is shown as unverified.
+  /// Whether [event] carries a valid signature by its actor, consistent with
+  /// any locally pinned signing key for non-anonymous accounts (#2748). An
+  /// unsigned or failing one is shown as unverified.
   bool verifyEvent(ChatChannelEvent event) {
     final crypto = _crypto();
     final signature = event.signature;
     final signKey = event.signerSignKey;
     if (crypto == null || signature == null || signKey == null) return false;
+    if (event.actorId > 0 &&
+        !_trustStore.matchesPinnedSignKey(event.actorId, signKey)) {
+      return false;
+    }
     return crypto.verify(_eventMessage(crypto, event), signature, signKey);
   }
 
@@ -299,6 +328,7 @@ class ChatChannelKeysController extends ChangeNotifier {
     _keys.clear();
     _current.clear();
     _waiting.clear();
+    _keyMismatches.clear();
     _selves.clear();
     notifyListeners();
   }
@@ -307,6 +337,7 @@ class ChatChannelKeysController extends ChangeNotifier {
   void dispose() {
     _events?.cancel();
     _lockSignal?.removeListener(_onLockChanged);
+    _trustStore.removeListener(_onTrustChanged);
     forget();
     super.dispose();
   }
@@ -317,7 +348,7 @@ class ChatChannelKeysController extends ChangeNotifier {
     var state = await _fetchKeys(channelId);
     await _reject(
       channelId,
-      _open(channelId, state.grants, identity, crypto, me),
+      await _open(channelId, state.grants, identity, crypto, me),
     );
     var current = state.currentVersion;
     if (current == 0 || state.rotationNeeded) {
@@ -335,7 +366,7 @@ class ChatChannelKeysController extends ChangeNotifier {
         state = await _fetchKeys(channelId);
         await _reject(
           channelId,
-          _open(channelId, state.grants, identity, crypto, me),
+          await _open(channelId, state.grants, identity, crypto, me),
         );
         current = state.currentVersion;
       }
@@ -386,13 +417,17 @@ class ChatChannelKeysController extends ChangeNotifier {
 
   /// Verifies and opens this account's grants, skipping any already open, and
   /// returns the versions whose grant failed to verify or open.
-  List<int> _open(
+  ///
+  /// For non-anonymous channels, a grant whose granter's signing key differs
+  /// from the local pin is refused without rejecting it back to the Quark,
+  /// leaving the channel waiting and recording a key mismatch warning (#2748).
+  Future<List<int>> _open(
     int channelId,
     List<ChatKeyGrant> grants,
     ChatIdentity identity,
     ChatCrypto crypto,
     int me,
-  ) {
+  ) async {
     final versions = _keys.putIfAbsent(channelId, () => {});
     final failed = <int>[];
     for (final grant in grants) {
@@ -411,6 +446,21 @@ class ChatChannelKeysController extends ChangeNotifier {
         );
         if (grant.userId == me) failed.add(grant.version);
         continue;
+      }
+      if (me > 0 && grant.grantedBy > 0 && grant.grantedBy != me) {
+        final observation = await _trustStore.observeSignKey(
+          grant.grantedBy,
+          grant.granterSignKey,
+        );
+        if (observation == ChatKeyObservation.changed) {
+          debugPrint(
+            '[chat_channel_keys_controller.dart] refused grant of version '
+            '${grant.version} in channel $channelId: identity key changed for '
+            'user ${grant.grantedBy}',
+          );
+          _recordKeyMismatch(channelId, grant.grantedBy);
+          continue;
+        }
       }
       try {
         versions[grant.version] = crypto.channelKeyFromBytes(
@@ -498,6 +548,10 @@ class ChatChannelKeysController extends ChangeNotifier {
   }
 
   /// Seals and signs every version we hold for the members who lack it.
+  ///
+  /// For non-anonymous accounts (`userId > 0`), checks the recipient's X25519
+  /// key against [_trustStore] first and refuses to seal or upload a grant
+  /// when the key differs from the local pin (#2748).
   Future<void> _fillPending(
     int channelId,
     ChatIdentity identity,
@@ -508,6 +562,20 @@ class ChatChannelKeysController extends ChangeNotifier {
     for (final p in pending.pending) {
       final key = keyFor(channelId, p.version);
       if (key == null) continue;
+      if (p.userId > 0) {
+        final observation = await _trustStore.observeBoxKey(
+          p.userId,
+          p.boxPublicKey,
+        );
+        if (observation == ChatKeyObservation.changed) {
+          debugPrint(
+            '[chat_channel_keys_controller.dart] refused grant for user '
+            '${p.userId} in channel $channelId: identity key changed',
+          );
+          _recordKeyMismatch(channelId, p.userId);
+          continue;
+        }
+      }
       final sealed = crypto.seal(key.extractBytes(), p.boxPublicKey);
       uploads.add(
         ChatGrantUpload(
@@ -634,9 +702,28 @@ class ChatChannelKeysController extends ChangeNotifier {
     });
   }
 
+  void _recordKeyMismatch(int channelId, int userId) {
+    final added = _keyMismatches.putIfAbsent(channelId, () => {}).add(userId);
+    if (added) notifyListeners();
+  }
+
+  void _onTrustChanged() {
+    var changed = false;
+    for (final channelId in _keyMismatches.keys.toList()) {
+      final users = _keyMismatches[channelId]!;
+      final before = users.length;
+      users.removeWhere((uid) => !_trustStore.hasMismatch(uid));
+      if (users.length != before) changed = true;
+      if (users.isEmpty) _keyMismatches.remove(channelId);
+    }
+    if (changed) notifyListeners();
+  }
+
   void _onLockChanged() {
     if (_identity() == null &&
-        (_keys.isNotEmpty || _channelIdentities.isNotEmpty)) {
+        (_keys.isNotEmpty ||
+            _channelIdentities.isNotEmpty ||
+            _keyMismatches.isNotEmpty)) {
       forget();
     }
   }

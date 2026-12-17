@@ -49,6 +49,18 @@ class ChatKeyService with AuthenticatedService {
     throwUnlessOk(response, 'store chat keys');
   }
 
+  /// Account [userId]'s published public keys, or null when it has none yet.
+  ///
+  /// api: GET /api/v0/chat/keys/{userId}
+  static Future<ChatPublicKeys?> fetchForUser(int userId) async {
+    final response = await instance.authenticatedGet(_uri('/$userId'));
+    if (response.statusCode == 404) return null;
+    throwUnlessOk(response, 'fetch chat keys');
+    return ChatPublicKeys.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
+
   static Map<String, String> _bearer(String? token) =>
       token == null ? const {} : {'Authorization': 'Bearer $token'};
 

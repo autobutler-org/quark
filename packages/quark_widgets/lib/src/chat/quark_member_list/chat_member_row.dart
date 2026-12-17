@@ -16,6 +16,7 @@ import '../quark_presence_badge.dart';
 /// A part of `QuarkMemberList`, tested through it.
 ///
 /// Key prefixes: `member_online_<id>` on an online account's badge,
+/// `member_verify_<id>` on the identity verification button,
 /// `member_remove_<id>` on the remove button,
 /// `member_message_<id>` on the Message button and `member_alias_<id>` on
 /// the alias button.
@@ -31,6 +32,7 @@ class ChatMemberRow extends StatelessWidget {
     this.onRemove,
     this.onMessage,
     this.onEditAlias,
+    this.onVerify,
     super.key,
   });
 
@@ -63,6 +65,10 @@ class ChatMemberRow extends StatelessWidget {
   /// leaves the button out.
   final VoidCallback? onEditAlias;
 
+  /// Opens identity key verification for this account (#2748). Null leaves
+  /// the button out.
+  final VoidCallback? onVerify;
+
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
@@ -71,6 +77,28 @@ class ChatMemberRow extends StatelessWidget {
     final onRemove = this.onRemove;
     final onMessage = this.onMessage;
     final onEditAlias = this.onEditAlias;
+    final onVerify = this.onVerify;
+    final (
+      verifyIcon,
+      verifyColor,
+      verifyTooltip,
+    ) = switch (member.trustStatus) {
+      ChatMemberTrustStatus.verified => (
+        QuarkIcons.verified_outlined,
+        tokens.success,
+        'Identity key verified',
+      ),
+      ChatMemberTrustStatus.changed => (
+        QuarkIcons.warning_amber,
+        tokens.warning,
+        'Identity key changed — review',
+      ),
+      ChatMemberTrustStatus.unverified || null => (
+        QuarkIcons.shield_outlined,
+        tokens.mutedForeground,
+        'Verify identity key',
+      ),
+    };
     final details = [
       ?member.accountName,
       if (permissions != null) ChatPermissionPreset.labelOf(permissions),
@@ -117,11 +145,22 @@ class ChatMemberRow extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(color: tokens.mutedForeground),
             ),
-      trailing: onRemove == null && onMessage == null && onEditAlias == null
+      trailing:
+          onRemove == null &&
+              onMessage == null &&
+              onEditAlias == null &&
+              onVerify == null
           ? chevron
           : Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (onVerify != null)
+                  IconButton(
+                    key: ValueKey('member_verify_${member.id}'),
+                    tooltip: verifyTooltip,
+                    icon: Icon(verifyIcon, size: 18, color: verifyColor),
+                    onPressed: onVerify,
+                  ),
                 if (onEditAlias != null)
                   IconButton(
                     key: ValueKey('member_alias_${member.id}'),

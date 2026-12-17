@@ -13,11 +13,15 @@ import 'package:quark/controllers/chat_channel_previews_controller.dart';
 import 'package:quark/controllers/chat_unread_mentions_controller.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_channel_keys.dart';
+import 'package:quark/models/chat_keys.dart';
 import 'package:quark/models/chat_link_preview.dart';
 import 'package:quark/models/chat_message.dart';
 import 'package:quark/models/path_grant.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/chat_channels_service.dart';
+import 'package:quark/services/chat_crypto.dart';
+import 'package:quark/services/chat_identity_trust_store.dart';
+import 'package:quark/services/chat_key_service.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/link_preview_fetch.dart' as link_preview;
@@ -291,6 +295,11 @@ class ChatController extends ChangeNotifier with SafeNotifier {
         FilesService.uploadBytes,
     Future<ChatLinkPreview?> Function(Uri url)? fetchLinkPreview,
     bool? canFetchLinkPreviews,
+    ChatIdentityTrustStore? trustStore,
+    Set<int> Function(int channelId)? keyMismatchesIn,
+    Future<ChatPublicKeys?> Function(int userId)? fetchUserKeys,
+    ChatPublicKeys? Function()? selfPublicKeys,
+    ChatCrypto? Function()? crypto,
   }) : _listChannels = listChannels,
        _listMembers = listMembers,
        _listAllChannels = listAllChannels,
@@ -346,12 +355,22 @@ class ChatController extends ChangeNotifier with SafeNotifier {
        _uploadBytes = uploadBytes,
        _fetchLinkPreview = fetchLinkPreview ?? link_preview.fetchLinkPreview,
        _canFetchLinkPreviews =
-           canFetchLinkPreviews ?? link_preview.canFetchLinkPreviews {
+           canFetchLinkPreviews ?? link_preview.canFetchLinkPreviews,
+       _trustStore = trustStore ?? ChatIdentityTrustStore.instance,
+       _keyMismatchesIn =
+           keyMismatchesIn ??
+           ChatChannelKeysController.instance.keyMismatchesIn,
+       _fetchUserKeys = fetchUserKeys ?? ChatKeyService.fetchForUser,
+       _selfPublicKeys =
+           selfPublicKeys ??
+           (() => ChatKeysController.instance.identity?.publicKeys),
+       _crypto = crypto ?? (() => ChatKeysController.instance.crypto) {
     _unreadMentions =
         unreadMentions ?? ChatUnreadMentionsController(unread: _unread);
     _previews = previews ?? ChatChannelPreviewsController();
     _wasUnlocked = _isUnlocked();
     _keyChanges.addListener(_onKeysChanged);
+    _trustStore.addListener(notifyListeners);
     _unread.addListener(notifyListeners);
     _unreadMentions.addListener(notifyListeners);
     _previews.addListener(notifyListeners);
@@ -378,6 +397,11 @@ class ChatController extends ChangeNotifier with SafeNotifier {
 
   final Future<ChatLinkPreview?> Function(Uri url) _fetchLinkPreview;
   final bool _canFetchLinkPreviews;
+  final ChatIdentityTrustStore _trustStore;
+  final Set<int> Function(int channelId) _keyMismatchesIn;
+  final Future<ChatPublicKeys?> Function(int userId) _fetchUserKeys;
+  final ChatPublicKeys? Function() _selfPublicKeys;
+  final ChatCrypto? Function() _crypto;
 
   /// The first web address in the composer, as it last reported it.
   Uri? _composerLink;
@@ -755,6 +779,93 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// anonymous channel, whose members a member knows only by pseudonym.
   bool get canMessageMembers => !isSelectedAnonymous;
 
+  /// Whether the member list offers identity key verification (#2748):
+  /// non-anonymous channels while chat is unlocked.
+  bool get canVerifyMembers => !isSelectedAnonymous && !isLocked;
+
+  /// Current local trust status for account [userId] (#2748).
+  ChatMemberTrustStatus trustStatusFor(int userId) =>
+      _trustStore.statusFor(userId);
+
+  /// Members in the open channel whose identity key changed unexpectedly
+  /// (#2748), sorted by account id. Empty in anonymous channels or while
+  /// locked.
+  List<({int userId, String name})> get keyMismatches {
+    final channel = _selected;
+    if (channel == null || channel.anonymous || isLocked) return const [];
+    final ids = <int>{..._keyMismatchesIn(channel.id)};
+    final selfId = _currentUserId();
+    for (final m in _members) {
+      final uid = m.userId;
+      if (uid != null &&
+          uid > 0 &&
+          uid != selfId &&
+          _trustStore.hasMismatch(uid)) {
+        ids.add(uid);
+      }
+      for (final u in m.users) {
+        if (u.id > 0 && u.id != selfId && _trustStore.hasMismatch(u.id)) {
+          ids.add(u.id);
+        }
+      }
+    }
+    final sorted = ids.toList()..sort();
+    return [for (final id in sorted) (userId: id, name: nameOf(id))];
+  }
+
+  /// Fetches [userId]'s published public keys, checks them against the local
+  /// trust store, and computes the shared 60-digit safety number (#2748).
+  /// Returns null when [userId] has not published chat keys yet.
+  Future<
+    ({ChatPublicKeys keys, String safetyNumber, ChatMemberTrustStatus status})?
+  >
+  loadMemberVerification(int userId) async {
+    final selfId = _currentUserId();
+    final selfKeys = _selfPublicKeys();
+    final crypto = _crypto();
+    if (selfId == null || selfKeys == null || crypto == null) {
+      throw StateError('chat is locked');
+    }
+    final otherKeys = await _fetchUserKeys(userId);
+    if (otherKeys == null) return null;
+    await _trustStore.observePublicKeys(userId, otherKeys);
+    final number = crypto.safetyNumber(
+      selfUserId: selfId,
+      selfKeys: selfKeys,
+      otherUserId: userId,
+      otherKeys: otherKeys,
+    );
+    return (
+      keys: otherKeys,
+      safetyNumber: number,
+      status: _trustStore.statusFor(userId),
+    );
+  }
+
+  /// Marks [keys] as verified for [userId] on this device, clearing any
+  /// mismatch and re-running key sync on affected channels so pending grants
+  /// can proceed (#2748).
+  Future<void> markMemberVerified(int userId, ChatPublicKeys keys) async {
+    final affected = <int>{
+      for (final c in _channels)
+        if (c.canRead && _keyMismatchesIn(c.id).contains(userId)) c.id,
+      if (_selected case final c? when c.canRead) c.id,
+    };
+    await _trustStore.markVerified(userId, keys);
+    for (final channelId in affected) {
+      try {
+        await _ensureKeys(channelId);
+      } catch (e) {
+        debugPrint('chat: channel $channelId keys after verify: $e');
+      }
+    }
+  }
+
+  /// Clears the verified flag for [userId] while keeping its local key pin
+  /// (#2748).
+  Future<void> clearMemberVerification(int userId) =>
+      _trustStore.clearVerification(userId);
+
   /// The signed-in account's id, never a pseudonym.
   int? get accountId => _currentUserId();
 
@@ -1072,8 +1183,13 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// online.
   List<ChatMemberItem> get memberItems {
     final anonymous = isSelectedAnonymous;
+    final selfId = _currentUserId();
     bool online(int? userId) =>
         !anonymous && userId != null && isOnline(userId);
+    ChatMemberTrustStatus? trustOf(int? userId) =>
+        anonymous || userId == null || userId <= 0 || userId == selfId
+        ? null
+        : _trustStore.statusFor(userId);
     return [
       for (final m in _members)
         ChatMemberItem(
@@ -1083,6 +1199,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
           isGroup: m.groupId != null,
           permissions: m.permissions,
           isOnline: online(m.userId),
+          trustStatus: trustOf(m.userId),
           members: [
             for (final u in m.users)
               ChatMemberItem(
@@ -1090,6 +1207,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
                 name: u.shownName,
                 accountName: u.accountName,
                 isOnline: online(u.id),
+                trustStatus: trustOf(u.id),
               ),
           ],
         ),
@@ -2427,6 +2545,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     _pending.where((p) => p.failed && p.rootId == null).forEach(_keepAsDraft);
     _events.cancel();
     _keyChanges.removeListener(_onKeysChanged);
+    _trustStore.removeListener(notifyListeners);
     _unread.removeListener(notifyListeners);
     _unreadMentions.dispose();
     _previews.dispose();

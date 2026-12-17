@@ -8,6 +8,7 @@ import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_channel_keys.dart';
 import 'package:quark/models/chat_keys.dart';
 import 'package:quark/services/chat_crypto.dart';
+import 'package:quark/services/chat_identity_trust_store.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -45,7 +46,11 @@ class _FakeQuark {
   /// A client for [me], the id the channel knows it by. In an anonymous
   /// channel (#2949) that is a pseudonym, and [account] is the account id
   /// behind it.
-  ChatChannelKeysController client(int me, {int? account}) {
+  ChatChannelKeysController client(
+    int me, {
+    int? account,
+    ChatIdentityTrustStore? trustStore,
+  }) {
     Future<ChatChannelEvent?> store(
       int channelId,
       int version,
@@ -79,6 +84,13 @@ class _FakeQuark {
       identity: () => members[me],
       crypto: () => crypto,
       userId: () => account ?? me,
+      trustStore:
+          trustStore ??
+          ChatIdentityTrustStore(
+            persist: false,
+            activeHost: () => 'fake.local',
+            selfUserId: () => account ?? me,
+          ),
       listChannels: () async => [
         if (!unlisted.contains(me))
           ChatChannel(
@@ -642,5 +654,175 @@ void main() {
   test('a locked chat refuses to fetch keys', () async {
     final locked = quark.client(1);
     await expectLater(locked.ensureKeys(_channel), throwsStateError);
+  });
+
+  group('identity key pinning and substitution defense (#2748)', () {
+    ChatIdentityTrustStore memoryTrustStore(int selfId) =>
+        ChatIdentityTrustStore(
+          persist: false,
+          activeHost: () => 'fake.local',
+          selfUserId: () => selfId,
+        );
+
+    test(
+      'refuses to seal or upload a grant when the Quark substitutes a '
+      'verified member\'s boxPublicKey, then grants after re-verification',
+      () async {
+        publish(1);
+        publish(2);
+        publish(3);
+        final aliceTrust = memoryTrustStore(1);
+        await aliceTrust.markVerified(2, quark.published[2]!);
+        final alice = quark.client(1, trustStore: aliceTrust);
+
+        // The Quark substitutes Mallory's boxPublicKey in place of Bob's.
+        final mallory = crypto.generateIdentity();
+        quark.published[2] = mallory.publicKeys;
+
+        var notifications = 0;
+        alice.addListener(() => notifications++);
+
+        expect(await alice.ensureKeys(_channel), isFalse);
+
+        // No grant uploaded for Bob; Carol (unaffected) still receives hers.
+        expect(quark.grants.containsKey((1, 2)), isFalse);
+        expect(quark.grants.containsKey((1, 3)), isTrue);
+        expect(alice.hasKeyMismatch(_channel), isTrue);
+        expect(alice.keyMismatchesIn(_channel), {2});
+        expect(aliceTrust.statusFor(2), ChatMemberTrustStatus.changed);
+        expect(notifications, greaterThan(0));
+
+        // After Alice explicitly re-verifies Bob's new keys (e.g. recovery),
+        // mismatch clears and ensureKeys seals and uploads the grant.
+        await aliceTrust.markVerified(2, mallory.publicKeys);
+        expect(alice.hasKeyMismatch(_channel), isFalse);
+        expect(alice.keyMismatchesIn(_channel), isEmpty);
+
+        await alice.ensureKeys(_channel);
+        expect(quark.grants.containsKey((1, 2)), isTrue);
+        expect(
+          crypto.openSealed(quark.grants[(1, 2)]!.sealedKey, mallory),
+          alice.keyFor(_channel, 1)!.extractBytes(),
+        );
+      },
+    );
+
+    test('refuses to grant on key rotation when a TOFU-pinned member\'s '
+        'boxPublicKey changes', () async {
+      publish(1);
+      publish(2);
+      final aliceTrust = memoryTrustStore(1);
+      final alice = quark.client(1, trustStore: aliceTrust);
+
+      // First grant TOFU-pins Bob's original boxPublicKey.
+      await alice.ensureKeys(_channel);
+      expect(quark.grants.containsKey((1, 2)), isTrue);
+      expect(aliceTrust.statusFor(2), ChatMemberTrustStatus.unverified);
+
+      // Quark rotates key and substitutes Bob's boxPublicKey.
+      final substituted = crypto.generateIdentity();
+      quark.published[2] = substituted.publicKeys;
+      quark.rotationNeeded = true;
+
+      await alice.ensureKeys(_channel);
+      expect(quark.current, 2);
+      expect(quark.grants.containsKey((2, 2)), isFalse);
+      expect(alice.keyMismatchesIn(_channel), {2});
+      expect(aliceTrust.statusFor(2), ChatMemberTrustStatus.changed);
+    });
+
+    test(
+      'refuses to accept a grant whose granterSignKey differs from a verified '
+      'granter\'s pinned key',
+      () async {
+        publish(1);
+        publish(2);
+        final bobTrust = memoryTrustStore(2);
+        await bobTrust.markVerified(1, quark.published[1]!);
+
+        // Quark serves a grant claiming grantedBy=1, validly signed by Mallory
+        // with Mallory's own granterSignKey substituted in.
+        final mallory = crypto.generateIdentity();
+        final fakeChannelKey = crypto.newChannelKey();
+        final sealedToBob = crypto.seal(
+          fakeChannelKey.extractBytes(),
+          quark.members[2]!.box.publicKey,
+        );
+        quark.current = 1;
+        quark.grants[(1, 2)] = ChatKeyGrant(
+          version: 1,
+          userId: 2,
+          sealedKey: sealedToBob,
+          grantedBy: 1,
+          granterSignKey: mallory.sign.publicKey,
+          signature: crypto.sign(
+            crypto.grantMessage(
+              channelId: _channel,
+              version: 1,
+              userId: 2,
+              sealedKey: sealedToBob,
+            ),
+            mallory,
+          ),
+        );
+
+        final bob = quark.client(2, trustStore: bobTrust);
+        expect(await bob.ensureKeys(_channel), isTrue);
+        expect(bob.isWaiting(_channel), isTrue);
+        expect(bob.keyFor(_channel, 1), isNull);
+        expect(bob.hasKeyMismatch(_channel), isTrue);
+        expect(bob.keyMismatchesIn(_channel), {1});
+        expect(bobTrust.statusFor(1), ChatMemberTrustStatus.changed);
+        expect(
+          quark.rejected,
+          isEmpty,
+          reason: 'must not reject-loop on a key mismatch',
+        );
+
+        // Once Bob re-verifies the new key (matching what the Quark publishes),
+        // ensureKeys opens the grant and clears the mismatch.
+        quark.published[1] = mallory.publicKeys;
+        await bobTrust.markVerified(1, mallory.publicKeys);
+        expect(await bob.ensureKeys(_channel), isFalse);
+        expect(bob.keyFor(_channel, 1), isNotNull);
+        expect(bob.hasKeyMismatch(_channel), isFalse);
+      },
+    );
+
+    test(
+      'verifyEvent rejects a signed event whose signerSignKey mismatches the '
+      'actor\'s pinned signing key',
+      () async {
+        publish(1);
+        final bobTrust = memoryTrustStore(2);
+        await bobTrust.markVerified(1, quark.published[1]!);
+        final bob = quark.client(2, trustStore: bobTrust);
+
+        final mallory = crypto.generateIdentity();
+        final payload = '{"version":1}';
+        final sig = crypto.sign(
+          crypto.eventMessage(
+            channelId: _channel,
+            eventId: 1,
+            actorId: 1,
+            kind: ChatChannelEvent.keyCreated,
+            payload: payload,
+          ),
+          mallory,
+        );
+        final forgedEvent = ChatChannelEvent(
+          id: 1,
+          channelId: _channel,
+          kind: ChatChannelEvent.keyCreated,
+          actorId: 1,
+          payload: payload,
+          createdAt: DateTime.utc(2026),
+          signature: sig,
+          signerSignKey: mallory.sign.publicKey,
+        );
+
+        expect(bob.verifyEvent(forgedEvent), isFalse);
+      },
+    );
   });
 }

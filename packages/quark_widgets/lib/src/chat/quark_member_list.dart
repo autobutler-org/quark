@@ -35,10 +35,15 @@ import 'quark_member_list/chat_member_row.dart';
 /// avatar, with the tooltip and label "Online" (#4636). The caller leaves it
 /// unset for every account in an anonymous channel.
 ///
+/// [onVerifyMember] puts an identity verification button on every account but
+/// [selfId], in a group or not, reflecting [ChatMemberItem.trustStatus]
+/// (#2748).
+///
 /// Key prefixes: `member_row_<id>` on each top-level row, where tapping a
 /// group's row expands or collapses it, `member_row_<groupId>_<id>` on an
 /// account listed under an expanded group, `member_list_add` on the add
-/// button, `member_remove_<id>` on each row's remove button,
+/// button, `member_verify_<id>` on an account's identity verification button,
+/// `member_remove_<id>` on each row's remove button,
 /// `member_message_<id>` on an account's Message button,
 /// `member_alias_<id>` on an account's alias button, and
 /// `member_online_<id>` on an online account's presence badge.
@@ -67,6 +72,7 @@ class QuarkMemberList extends StatelessWidget {
     this.onRemove,
     this.onMessage,
     this.onEditAlias,
+    this.onVerifyMember,
     this.selfId,
     this.avatarBuilder,
     this.isLoading = false,
@@ -110,6 +116,11 @@ class QuarkMemberList extends StatelessWidget {
   /// [ChatPermission.manageMembers] gets one only on [selfId]'s row.
   final ValueChanged<String>? onEditAlias;
 
+  /// Called with an account's id to review or verify its chat identity key
+  /// (#2748). Shown on every account row except [selfId]; null leaves the
+  /// buttons out.
+  final ValueChanged<String>? onVerifyMember;
+
   /// The signed-in account's id, whose row gets no Message button and
   /// always an alias button. Null when unknown.
   final String? selfId;
@@ -137,6 +148,7 @@ class QuarkMemberList extends StatelessWidget {
     final onRemove = manages ? this.onRemove : null;
     final onMessage = this.onMessage;
     final onEditAlias = this.onEditAlias;
+    final onVerifyMember = this.onVerifyMember;
     VoidCallback? renaming(ChatMemberItem member) =>
         onEditAlias == null ||
             member.isGroup ||
@@ -147,6 +159,10 @@ class QuarkMemberList extends StatelessWidget {
         onMessage == null || member.isGroup || member.id == selfId
         ? null
         : () => onMessage(member.id);
+    VoidCallback? verifying(ChatMemberItem member) =>
+        onVerifyMember == null || member.isGroup || member.id == selfId
+        ? null
+        : () => onVerifyMember(member.id);
 
     return ListView(
       padding: EdgeInsets.all(tokens.spacingSm),
@@ -203,6 +219,7 @@ class QuarkMemberList extends StatelessWidget {
               onRemove: onRemove == null ? null : () => onRemove(member.id),
               onMessage: messaging(member),
               onEditAlias: renaming(member),
+              onVerify: verifying(member),
             ),
             if (member.isGroup && expandedIds.contains(member.id))
               for (final inner in member.members)
@@ -214,6 +231,7 @@ class QuarkMemberList extends StatelessWidget {
                   indent: tokens.spacingLg,
                   onMessage: messaging(inner),
                   onEditAlias: renaming(inner),
+                  onVerify: verifying(inner),
                 ),
           ],
       ],

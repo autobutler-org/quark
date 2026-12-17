@@ -27,6 +27,7 @@ import 'package:quark/controllers/phone_backup_controller.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
+import 'package:quark/services/chat_identity_trust_store.dart';
 import 'package:quark/services/download_notices.dart';
 import 'package:quark/services/local_trust_overrides_stub.dart'
     if (dart.library.io) 'package:quark/services/local_trust_overrides_io.dart';
@@ -139,6 +140,8 @@ Future<void> _startServices() async {
   unawaited(CalendarAlertsController.instance.start());
   // Not awaited: a cached chat identity is not worth holding the first frame.
   ChatKeysController.instance.start();
+  // Locally pins member chat identity keys per Quark and account (#2748).
+  ChatIdentityTrustStore.instance.start();
   // Shares channel keys with members who are waiting for them (#2417).
   ChatChannelKeysController.instance.start();
   // Resumes downloading the albums kept on this phone (#4222). Not awaited:
