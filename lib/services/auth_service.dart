@@ -7,6 +7,7 @@ import 'package:quark/controllers/chat_keys_controller.dart';
 import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/models/account_keys.dart';
 import 'package:quark/models/chat_keys.dart';
+import 'package:quark/models/server_identity.dart';
 import 'package:quark/models/vault_key.dart';
 import 'package:quark/services/account_crypto.dart';
 import 'package:quark/services/app_settings.dart';
@@ -15,6 +16,7 @@ import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/chat_crypto.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/feature_flags_service.dart';
+import 'package:quark/services/identity_service.dart';
 import 'package:quark/services/photo_disk_cache.dart';
 import 'package:quark/services/settings_service.dart';
 import 'package:quark/services/vault_service.dart';
@@ -475,6 +477,33 @@ Future<NewRecoveryPhrase> _newRecoveryPhrase(Uint8List salt) async {
 class AuthService {
   static Uri get _baseUri => Uri.parse(apiBaseUrl);
 
+  /// Sends a sign-in HTTP request without following redirects (#4873).
+  ///
+  /// Throws [SignInRedirectException] when the server answers with any 3xx
+  /// status code.
+  ///
+  /// api: none
+  static Future<http.Response> _sendNoRedirect(
+    String method,
+    Uri uri, {
+    Map<String, String>? headers,
+    String? body,
+  }) async {
+    final request = http.Request(method, uri)..followRedirects = false;
+    if (headers != null) request.headers.addAll(headers);
+    if (body != null) request.body = body;
+    final streamed = await authHttpClientFactory()
+        .send(request)
+        .timeout(kAuthRequestTimeout);
+    final response = await http.Response.fromStream(
+      streamed,
+    ).timeout(kAuthRequestTimeout);
+    if (response.statusCode >= 300 && response.statusCode < 400) {
+      throw SignInRedirectException(response.statusCode);
+    }
+    return response;
+  }
+
   /// Checks whether initial setup has been completed on the quark and, when
   /// this app holds a session, who is signed in.
   ///
@@ -826,17 +855,16 @@ class AuthService {
       use: AuthSecretUse.signIn,
       allowLegacyDowngrade: allowLegacyDowngrade,
     );
-    final response = await authHttpClientFactory()
-        .post(
-          uri,
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'username': username,
-            'password': ?secret.password,
-            'authKey': secret.authKey,
-          }),
-        )
-        .timeout(kAuthRequestTimeout);
+    final response = await _sendNoRedirect(
+      'POST',
+      uri,
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'username': username,
+        'password': ?secret.password,
+        'authKey': secret.authKey,
+      }),
+    );
     if (response.statusCode == 401) {
       throw const MessageException(Errors.invalidCredentials);
     }
@@ -1094,13 +1122,12 @@ class AuthService {
   ///
   /// api: POST /api/v0/auth/connect-code/redeem
   static Future<void> redeemConnectCode(String code) async {
-    final response = await authHttpClientFactory()
-        .post(
-          _baseUri.resolve('/api/v0/auth/connect-code/redeem'),
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({'code': code}),
-        )
-        .timeout(kAuthRequestTimeout);
+    final response = await _sendNoRedirect(
+      'POST',
+      _baseUri.resolve('/api/v0/auth/connect-code/redeem'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'code': code}),
+    );
     if (response.statusCode == 404) {
       throw const MessageException(Errors.connectCodeExpired);
     }
@@ -1202,24 +1229,23 @@ class AuthService {
         newPassword: newPassword,
         authSalt: secret.salt,
       );
-      response = await authHttpClientFactory()
-          .post(
-            _baseUri.resolve('/api/v0/auth/recover'),
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({
-              'username': username,
-              if (typed != null)
-                'recoveryKey': typed.authKey
-              else
-                'recoveryPhrase': recoveryPhrase,
-              'newAuthKey': secret.authKey,
-              'newRecoveryKey': ?next?.keys.authKey,
-              if (next != null) 'recoveryPhraseWords': recoveryPhraseWords,
-              'chatKeys': chatKeys.toJson(),
-              'vaultKey': ?vaultRecovery.key?.toJson(),
-            }),
-          )
-          .timeout(kAuthRequestTimeout);
+      response = await _sendNoRedirect(
+        'POST',
+        _baseUri.resolve('/api/v0/auth/recover'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'username': username,
+          if (typed != null)
+            'recoveryKey': typed.authKey
+          else
+            'recoveryPhrase': recoveryPhrase,
+          'newAuthKey': secret.authKey,
+          'newRecoveryKey': ?next?.keys.authKey,
+          if (next != null) 'recoveryPhraseWords': recoveryPhraseWords,
+          'chatKeys': chatKeys.toJson(),
+          'vaultKey': ?vaultRecovery.key?.toJson(),
+        }),
+      );
     } finally {
       typed?.dispose();
       next?.keys.dispose();
@@ -1308,17 +1334,16 @@ class AuthService {
     String? recoveryKey,
   }) async {
     final uri = _baseUri.resolve(path);
-    final response = await authHttpClientFactory()
-        .post(
-          uri,
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'username': username,
-            'recoveryPhrase': ?recoveryPhrase,
-            'recoveryKey': ?recoveryKey,
-          }),
-        )
-        .timeout(kAuthRequestTimeout);
+    final response = await _sendNoRedirect(
+      'POST',
+      uri,
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'username': username,
+        'recoveryPhrase': ?recoveryPhrase,
+        'recoveryKey': ?recoveryKey,
+      }),
+    );
     if (response.statusCode == 404) return null;
     if (response.statusCode == 403) {
       _throwAccountRefusal(response.body, 'Recovery failed');
@@ -1383,18 +1408,17 @@ class AuthService {
     required String context,
     String? notFound,
   }) async {
-    final response = await authHttpClientFactory()
-        .post(
-          uri,
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'username': username,
-            'authKey': secret.authKey,
-            'recoveryKey': mine.keys.authKey,
-            'recoveryPhraseWords': recoveryPhraseWords,
-          }),
-        )
-        .timeout(kAuthRequestTimeout);
+    final response = await _sendNoRedirect(
+      'POST',
+      uri,
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'username': username,
+        'authKey': secret.authKey,
+        'recoveryKey': mine.keys.authKey,
+        'recoveryPhraseWords': recoveryPhraseWords,
+      }),
+    );
     if (response.statusCode == 404 && notFound != null) {
       throw MessageException(notFound);
     }
@@ -1415,13 +1439,17 @@ class AuthService {
   /// api: GET /api/v0/auth/salt
   static Future<({Uint8List salt, bool legacy, bool? legacyRecovery})?>
   fetchAuthSalt(String username) async {
-    final response = await authHttpClientFactory()
-        .get(
-          _baseUri
-              .resolve('/api/v0/auth/salt')
-              .replace(queryParameters: {'username': username}),
-        )
-        .timeout(kAuthRequestTimeout);
+    // Verify the Quark's server identity before sending the username to
+    // /auth/salt or any credentials to /auth/login (#4873).
+    await IdentityService.verifyActiveHostForSignIn(
+      client: authHttpClientFactory(),
+    );
+    final response = await _sendNoRedirect(
+      'GET',
+      _baseUri
+          .resolve('/api/v0/auth/salt')
+          .replace(queryParameters: {'username': username}),
+    );
     final status = response.statusCode;
     if (status == 401 || status == 404) return null;
     if (status < 200 || status >= 300) {

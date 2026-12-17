@@ -17,6 +17,7 @@ import 'package:quark/models/download_strip.dart';
 import 'package:quark/models/photo_download_format.dart';
 import 'package:quark/models/photo_sort.dart';
 import 'package:quark/models/reader_settings.dart';
+import 'package:quark/models/server_identity.dart';
 import 'package:quark/services/local_trust.dart';
 import 'package:quark/services/photo_disk_cache.dart';
 import 'package:quark/utils/emulator_loopback.dart';
@@ -178,16 +179,26 @@ class HostEntry {
   /// The Quark's node name on the tailnet, kept like [household].
   final String? nodeName;
 
+  /// The Quark's pinned Ed25519 server identity public key in standard base64
+  /// (#4873). Pinned at pairing or on first verified `/identity` response, and
+  /// left out of [toJson] while null.
+  final String? identityPublicKey;
+
   HostEntry({
     required this.name,
     required this.hostAddress,
     this.remoteAddress,
     this.household,
     this.nodeName,
+    this.identityPublicKey,
   });
 
   /// Whether a support ID has been learned for this Quark.
   bool get hasSupportInfo => household != null || nodeName != null;
+
+  /// The short Quark ID (`XXXX-XXXX-XXXX-XXXX`) derived from
+  /// [identityPublicKey], or null when this Quark is not pinned.
+  String? get quarkId => quarkIdFromPublicKeyBase64(identityPublicKey);
 
   Map<String, String> toJson() => {
     'name': name,
@@ -195,15 +206,22 @@ class HostEntry {
     'remoteAddress': ?remoteAddress,
     'household': ?household,
     'nodeName': ?nodeName,
+    'identityPublicKey': ?identityPublicKey,
   };
 
-  static HostEntry fromJson(Map<String, dynamic> m) => HostEntry(
-    name: m['name'] ?? '',
-    hostAddress: m['hostAddress'] ?? '',
-    remoteAddress: _nonEmpty(m['remoteAddress']),
-    household: _nonEmpty(m['household']),
-    nodeName: _nonEmpty(m['nodeName']),
-  );
+  static HostEntry fromJson(Map<String, dynamic> m) {
+    final rawKey = _nonEmpty(m['identityPublicKey']);
+    return HostEntry(
+      name: m['name'] ?? '',
+      hostAddress: m['hostAddress'] ?? '',
+      remoteAddress: _nonEmpty(m['remoteAddress']),
+      household: _nonEmpty(m['household']),
+      nodeName: _nonEmpty(m['nodeName']),
+      identityPublicKey: decodeIdentityPublicKey(rawKey) == null
+          ? null
+          : rawKey,
+    );
+  }
 
   static String? _nonEmpty(Object? value) =>
       value is String && value.isNotEmpty ? value : null;
@@ -751,6 +769,43 @@ class AppSettings {
     _pendingCertificates,
   ]);
 
+  /// Holds a JSON object of [_hostKey] -> forgotten identity public key
+  /// (standard base64) (#4873).
+  static const _forgottenIdentitiesKey = 'forgottenHostIdentities';
+
+  /// The pinned identity public key each saved Quark had when the user chose
+  /// Forget Quark ID, keyed by [_hostKey] (#4873). Persisted so a restart does
+  /// not let trust-on-first-use blindly pin the next identity the server
+  /// presents.
+  final ValueNotifier<Map<String, String>> _forgottenIdentities = ValueNotifier(
+    const {},
+  );
+
+  /// The verified identity public key each forgotten Quark presented since,
+  /// waiting for [confirmIdentity]. Not persisted.
+  final ValueNotifier<Map<String, String>> _pendingIdentities = ValueNotifier(
+    const {},
+  );
+
+  /// The saved Quarks, by [_hostKey], whose `/identity` check failed since the
+  /// app started, mapping to the presented Quark ID (or empty when none could
+  /// be read). Not persisted.
+  final ValueNotifier<Map<String, String>> _identityMismatches = ValueNotifier(
+    const {},
+  );
+
+  /// Bumped whenever a host's pinned identity changes so listeners rebuild.
+  final ValueNotifier<int> _identitiesVersion = ValueNotifier(0);
+
+  /// Notifies when a Quark's server identity is pinned, forgotten, pending
+  /// confirmation, or mismatched (#4873).
+  late final Listenable identitiesChanged = Listenable.merge([
+    _identitiesVersion,
+    _identityMismatches,
+    _forgottenIdentities,
+    _pendingIdentities,
+  ]);
+
   /// Pre-#1623 key: a single app-wide "terms accepted" bool. Read once on
   /// load and migrated into [_acceptedTermsHostsKey] so existing users aren't
   /// asked to re-accept for the Quark they're already using.
@@ -869,6 +924,11 @@ class AppSettings {
       _prefs!.getString(_forgottenCertificatesKey),
     );
     _pendingCertificates.value = const {};
+    _forgottenIdentities.value = _decodeHostMap(
+      _prefs!.getString(_forgottenIdentitiesKey),
+    );
+    _pendingIdentities.value = const {};
+    _identityMismatches.value = const {};
     _quarkThemeColor.value = null;
     _userThemeColor.value = null;
 
@@ -1397,6 +1457,7 @@ class AppSettings {
           remoteAddress: remoteAddress,
           household: h.household,
           nodeName: h.nodeName,
+          identityPublicKey: h.identityPublicKey,
         ),
       );
 
@@ -1417,6 +1478,7 @@ class AppSettings {
           ? h.household
           : household,
       nodeName: nodeName == null || nodeName.isEmpty ? h.nodeName : nodeName,
+      identityPublicKey: h.identityPublicKey,
     ),
   );
 
@@ -1692,6 +1754,200 @@ class AppSettings {
     );
   }
 
+  bool _isSavedHostKey(String key) =>
+      _hosts.any((h) => _hostKey(h.hostAddress) == key);
+
+  /// The pinned Ed25519 identity public key (standard base64) for the saved
+  /// Quark at [hostAddress], or null when none is pinned (#4873).
+  String? pinnedIdentityFor(String? hostAddress) {
+    if (hostAddress == null) return null;
+    final key = _hostKey(hostAddress);
+    for (final host in _hosts) {
+      if (_hostKey(host.hostAddress) == key && host.identityPublicKey != null) {
+        return host.identityPublicKey;
+      }
+    }
+    return null;
+  }
+
+  /// The pinned Quark ID (`XXXX-XXXX-XXXX-XXXX`) for [hostAddress], or null.
+  String? pinnedQuarkIdFor(String? hostAddress) =>
+      quarkIdFromPublicKeyBase64(pinnedIdentityFor(hostAddress));
+
+  /// Whether a server identity is pinned for [hostAddress].
+  bool hasIdentityFor(String? hostAddress) =>
+      pinnedIdentityFor(hostAddress) != null;
+
+  /// Whether the Quark at [hostAddress] failed its server identity check and
+  /// is currently blocked for sign-in.
+  bool identityChangedFor(String? hostAddress) =>
+      hostAddress != null &&
+      _identityMismatches.value.containsKey(_hostKey(hostAddress));
+
+  /// The Quark ID presented during the last mismatch for [hostAddress], or
+  /// null when none was recorded (or when the server could not prove any ID).
+  String? identityMismatchIdFor(String? hostAddress) {
+    if (hostAddress == null) return null;
+    final presented = _identityMismatches.value[_hostKey(hostAddress)];
+    return presented == null || presented.isEmpty ? null : presented;
+  }
+
+  /// The identity public key [hostAddress] was pinned to before
+  /// [forgetIdentity], while no new identity has been confirmed.
+  String? forgottenIdentityFor(String? hostAddress) => hostAddress == null
+      ? null
+      : _forgottenIdentities.value[_hostKey(hostAddress)];
+
+  /// The Quark ID [hostAddress] was pinned to before [forgetIdentity].
+  String? forgottenQuarkIdFor(String? hostAddress) =>
+      quarkIdFromPublicKeyBase64(forgottenIdentityFor(hostAddress));
+
+  /// The verified identity public key a forgotten Quark at [hostAddress]
+  /// presented, waiting for [confirmIdentity].
+  String? pendingIdentityFor(String? hostAddress) => hostAddress == null
+      ? null
+      : _pendingIdentities.value[_hostKey(hostAddress)];
+
+  /// The Quark ID of [pendingIdentityFor], or null.
+  String? pendingQuarkIdFor(String? hostAddress) =>
+      quarkIdFromPublicKeyBase64(pendingIdentityFor(hostAddress));
+
+  /// Pins [publicKeyBase64] for the saved Quark at [hostAddress] when it has
+  /// no pin yet and is not waiting after [forgetIdentity] (#4873).
+  ///
+  /// Never overwrites an existing pin or bypasses [forgetIdentity].
+  Future<void> pinIdentity(String hostAddress, String publicKeyBase64) async {
+    if (decodeIdentityPublicKey(publicKeyBase64) == null) return;
+    final key = _hostKey(hostAddress);
+    if (!_isSavedHostKey(key) ||
+        pinnedIdentityFor(hostAddress) != null ||
+        _forgottenIdentities.value.containsKey(key)) {
+      return;
+    }
+    await _setHostIdentityKey(hostAddress, publicKeyBase64);
+  }
+
+  /// Re-pins [publicKeyBase64] when [hostAddress] was forgotten and the Quark
+  /// presented the exact same identity it had before [forgetIdentity] (#4873).
+  /// Returns true when the forgotten identity matched and was restored.
+  Future<bool> restoreForgottenIdentity(
+    String hostAddress,
+    String publicKeyBase64,
+  ) async {
+    final key = _hostKey(hostAddress);
+    final forgotten = _forgottenIdentities.value[key];
+    if (forgotten == null || forgotten != publicKeyBase64) return false;
+    await _setHostIdentityKey(hostAddress, publicKeyBase64);
+    await _dropIdentityState(key, keepForgotten: false);
+    return true;
+  }
+
+  /// Records that the pinned Quark at [hostAddress] failed its identity check.
+  void recordIdentityMismatch(String hostAddress, {String? presentedId}) {
+    final key = _hostKey(hostAddress);
+    if (!_isSavedHostKey(key)) return;
+    final value = presentedId ?? '';
+    if (_identityMismatches.value[key] == value) return;
+    _identityMismatches.value = {..._identityMismatches.value, key: value};
+  }
+
+  /// Clears any recorded identity mismatch for [hostAddress] after a
+  /// subsequent check verified against the pin.
+  void clearIdentityMismatch(String hostAddress) {
+    final key = _hostKey(hostAddress);
+    if (!_identityMismatches.value.containsKey(key)) return;
+    _identityMismatches.value = {
+      for (final e in _identityMismatches.value.entries)
+        if (e.key != key) e.key: e.value,
+    };
+  }
+
+  /// Records a verified [publicKeyBase64] presented by a forgotten Quark at
+  /// [hostAddress], holding it for [confirmIdentity] (#4873).
+  void recordPendingIdentity(String hostAddress, String publicKeyBase64) {
+    if (decodeIdentityPublicKey(publicKeyBase64) == null) return;
+    final key = _hostKey(hostAddress);
+    if (!_isSavedHostKey(key) || !_forgottenIdentities.value.containsKey(key)) {
+      return;
+    }
+    if (_pendingIdentities.value[key] == publicKeyBase64) return;
+    _pendingIdentities.value = {
+      ..._pendingIdentities.value,
+      key: publicKeyBase64,
+    };
+  }
+
+  /// Forgets the server identity pinned for [hostAddress] — for a Quark that
+  /// was reset or reinstalled (#4873). The next different Quark ID it presents
+  /// is refused and held in [pendingIdentityFor] until the user compares it
+  /// and calls [confirmIdentity].
+  Future<void> forgetIdentity(String hostAddress) async {
+    final key = _hostKey(hostAddress);
+    final pinned = pinnedIdentityFor(hostAddress);
+    if (pinned != null) {
+      _forgottenIdentities.value = {..._forgottenIdentities.value, key: pinned};
+      await _persistForgottenIdentities();
+    }
+    await _setHostIdentityKey(hostAddress, null);
+    await _dropIdentityState(key, keepForgotten: true);
+  }
+
+  /// Pins the identity a forgotten Quark at [hostAddress] presented, once the
+  /// user has compared its Quark ID and trusted it (#4873). Does nothing when
+  /// none is waiting.
+  Future<void> confirmIdentity(String hostAddress) async {
+    final key = _hostKey(hostAddress);
+    final pending = _pendingIdentities.value[key];
+    if (pending == null) return;
+    await _setHostIdentityKey(hostAddress, pending);
+    await _dropIdentityState(key, keepForgotten: false);
+  }
+
+  Future<void> _setHostIdentityKey(
+    String hostAddress,
+    String? publicKeyBase64,
+  ) async {
+    await _updateHosts(
+      hostAddress,
+      (h) => HostEntry(
+        name: h.name,
+        hostAddress: h.hostAddress,
+        remoteAddress: h.remoteAddress,
+        household: h.household,
+        nodeName: h.nodeName,
+        identityPublicKey: publicKeyBase64,
+      ),
+    );
+    _identitiesVersion.value++;
+  }
+
+  Future<void> _dropIdentityState(
+    String key, {
+    bool keepForgotten = false,
+  }) async {
+    Map<String, String> without(Map<String, String> m) => {
+      for (final e in m.entries)
+        if (e.key != key) e.key: e.value,
+    };
+    if (_identityMismatches.value.containsKey(key)) {
+      _identityMismatches.value = without(_identityMismatches.value);
+    }
+    if (_pendingIdentities.value.containsKey(key)) {
+      _pendingIdentities.value = without(_pendingIdentities.value);
+    }
+    if (!keepForgotten && _forgottenIdentities.value.containsKey(key)) {
+      _forgottenIdentities.value = without(_forgottenIdentities.value);
+      await _persistForgottenIdentities();
+    }
+  }
+
+  Future<void> _persistForgottenIdentities() async {
+    await _prefs?.setString(
+      _forgottenIdentitiesKey,
+      jsonEncode(_forgottenIdentities.value),
+    );
+  }
+
   Future<void> _saveHosts() async {
     await _prefs?.setString(
       'hosts',
@@ -1707,6 +1963,14 @@ class AppSettings {
     }.where((key) => !_isSavedCertificateKey(key)).toList();
     for (final key in stale) {
       await _dropCertificateKey(key);
+    }
+    final staleIdentities = {
+      ..._identityMismatches.value.keys,
+      ..._forgottenIdentities.value.keys,
+      ..._pendingIdentities.value.keys,
+    }.where((key) => !_isSavedHostKey(key)).toList();
+    for (final key in staleIdentities) {
+      await _dropIdentityState(key);
     }
     await _prefs?.setInt('activeHostIndex', _activeIndex);
     _publishActiveHost();
@@ -1742,7 +2006,33 @@ class AppSettings {
     if (idx >= 0 && idx < _hosts.length) {
       _hosts[idx] = _normalizeHost(h);
       await _saveHosts();
+      _identitiesVersion.value++;
     }
+  }
+
+  /// Explicitly changes the saved Quark at [idx] to [hostAddress] with an
+  /// optional newly verified [identityPublicKey] (#4873). Learned remote
+  /// address, support info, and any prior identity re-pin state for the target
+  /// address are cleared.
+  Future<void> changeHostAddress(
+    int idx, {
+    required String hostAddress,
+    String? identityPublicKey,
+  }) async {
+    if (idx < 0 || idx >= _hosts.length) return;
+    final normalized = normalizeHostAddress(hostAddress);
+    final nextKey = _hostKey(normalized);
+    final validKey = decodeIdentityPublicKey(identityPublicKey) == null
+        ? null
+        : identityPublicKey;
+    _hosts[idx] = HostEntry(
+      name: _hosts[idx].name,
+      hostAddress: normalized,
+      identityPublicKey: validKey,
+    );
+    await _dropIdentityState(nextKey);
+    await _saveHosts();
+    _identitiesVersion.value++;
   }
 
   /// Moves every saved Quark at [from] to the address [to], along with what
@@ -1768,6 +2058,9 @@ class AppSettings {
         name: _hosts[i].name,
         hostAddress: address,
         remoteAddress: _hosts[i].remoteAddress,
+        household: _hosts[i].household,
+        nodeName: _hosts[i].nodeName,
+        identityPublicKey: _hosts[i].identityPublicKey,
       );
     }
     // Re-keyed with no await in between, so nothing reads a half-moved host.
@@ -1787,6 +2080,30 @@ class AppSettings {
     final ownerWelcome = _ownerWelcomeHosts.remove(oldKey);
     if (ownerWelcome) _ownerWelcomeHosts.add(newKey);
     if (_signInGreetingHost == oldKey) _signInGreetingHost = newKey;
+    final forgottenIdentity = _forgottenIdentities.value[oldKey];
+    if (forgottenIdentity != null) {
+      _forgottenIdentities.value = {
+        for (final e in _forgottenIdentities.value.entries)
+          if (e.key != oldKey) e.key: e.value,
+        newKey: forgottenIdentity,
+      };
+    }
+    final pendingIdentity = _pendingIdentities.value[oldKey];
+    if (pendingIdentity != null) {
+      _pendingIdentities.value = {
+        for (final e in _pendingIdentities.value.entries)
+          if (e.key != oldKey) e.key: e.value,
+        newKey: pendingIdentity,
+      };
+    }
+    final identityMismatch = _identityMismatches.value[oldKey];
+    if (identityMismatch != null) {
+      _identityMismatches.value = {
+        for (final e in _identityMismatches.value.entries)
+          if (e.key != oldKey) e.key: e.value,
+        newKey: identityMismatch,
+      };
+    }
 
     // As in [removeHost], storage is touched only for what was there.
     if (token != null) await _persistSessionTokens();
@@ -1798,6 +2115,7 @@ class AppSettings {
     if (personal != null) await _persistPersonalSettings();
     if (acceptedTerms) await _persistAcceptedTermsHosts();
     if (ownerWelcome) await _persistOwnerWelcomeHosts();
+    if (forgottenIdentity != null) await _persistForgottenIdentities();
     await _saveHosts();
   }
 
@@ -1810,6 +2128,9 @@ class AppSettings {
       name: h.name,
       hostAddress: normalized,
       remoteAddress: h.remoteAddress,
+      household: h.household,
+      nodeName: h.nodeName,
+      identityPublicKey: h.identityPublicKey,
     );
   }
 

@@ -1,8 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark_widgets/quark_widgets.dart';
+import 'package:quark/models/pairing_link.dart';
+import 'package:quark/models/server_identity.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
+import 'package:quark/services/identity_service.dart';
 import 'package:quark/services/quark_discovery.dart';
+import 'package:quark/utils/connection_error.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/quark_widget.dart';
 import 'package:quark/widgets/hosts/emulator_loopback_hint.dart';
@@ -68,6 +72,20 @@ class _HostDialogState extends State<HostDialog> {
   /// of offering to save a different address unchecked.
   String? _unreachableAddress;
 
+  /// Pairing or verification error copy from [Errors]. Unlike
+  /// [_unreachableAddress], a pairing error never offers "Save anyway".
+  String? _error;
+
+  /// Whether this dialog is editing a Quark with a pinned or forgotten Quark
+  /// ID. Its address can only be changed through the explicit Change address
+  /// re-pairing step (#4873).
+  bool get _addressLocked {
+    final initial = widget.initial;
+    if (!widget.isEdit || initial == null) return false;
+    return initial.identityPublicKey != null ||
+        AppSettings.instance.forgottenIdentityFor(initial.hostAddress) != null;
+  }
+
   @override
   void dispose() {
     _name.dispose();
@@ -81,16 +99,103 @@ class _HostDialogState extends State<HostDialog> {
   String get _normalizedAddress => normalizeHostAddress(_address.text.trim());
 
   bool get _offersSaveAnyway =>
-      _unreachableAddress != null && _unreachableAddress == _normalizedAddress;
+      _error == null &&
+      _unreachableAddress != null &&
+      _unreachableAddress == _normalizedAddress;
 
   Future<void> _submit() async {
     final name = _name.text.trim();
+    final rawAddress = _address.text.trim();
+    if (_checking) return;
+
+    if (_addressLocked) {
+      if (name.isEmpty) return;
+      final initial = widget.initial!;
+      Navigator.of(context).pop(
+        HostEntry(
+          name: name,
+          hostAddress: initial.hostAddress,
+          remoteAddress: initial.remoteAddress,
+          household: initial.household,
+          nodeName: initial.nodeName,
+          identityPublicKey: initial.identityPublicKey,
+        ),
+      );
+      return;
+    }
+
+    if (rawAddress.isEmpty) return;
+
+    // A pasted pairing link (<home address>/connect?id=<Quark ID>, #4873)
+    // verifies /identity against `id` before saving. Never falls back to
+    // "Save anyway".
+    if (!widget.isEdit && PairingLink.looksLikePairingLink(rawAddress)) {
+      final link = PairingLink.tryParse(rawAddress);
+      if (link == null) {
+        setState(() {
+          _unreachableAddress = null;
+          _error = Errors.pairingLinkInvalid;
+        });
+        return;
+      }
+      setState(() {
+        _checking = true;
+        _unreachableAddress = null;
+        _error = null;
+      });
+      try {
+        final identity = await pairingLinkVerifier(link);
+        if (!mounted) return;
+        final existingPin = AppSettings.instance.pinnedIdentityFor(
+          link.address,
+        );
+        final forgottenPin = AppSettings.instance.forgottenIdentityFor(
+          link.address,
+        );
+        final conflict =
+            existingPin != null && existingPin != identity.publicKey
+            ? existingPin
+            : forgottenPin != null && forgottenPin != identity.publicKey
+            ? forgottenPin
+            : null;
+        if (conflict != null) {
+          setState(() {
+            _checking = false;
+            _error = Errors.pairingAlreadyPinned(
+              expectedId: quarkIdFromPublicKeyBase64(conflict) ?? '',
+              presentedId: identity.quarkId,
+            );
+          });
+          return;
+        }
+        Navigator.of(context).pop(
+          HostEntry(
+            name: name.isNotEmpty ? name : identity.displayName,
+            hostAddress: link.address,
+            identityPublicKey: identity.publicKey,
+          ),
+        );
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _checking = false;
+          _error = isQuarkUnreachableError(e)
+              ? Errors.couldNotConnect
+              : Errors.message(e, 'pair with your Quark');
+        });
+      }
+      return;
+    }
+
     final typed = _normalizedAddress;
-    if (name.isEmpty || typed.isEmpty || _checking) return;
+    if (name.isEmpty || typed.isEmpty) return;
 
     var address = typed;
     if (!_offersSaveAnyway) {
-      setState(() => _checking = true);
+      setState(() {
+        _checking = true;
+        _error = null;
+      });
       // A local name that does not answer is retried under its sibling names
       // (#2518), and the one that answered is saved.
       final reachable = await firstReachableAddress(
@@ -108,9 +213,9 @@ class _HostDialogState extends State<HostDialog> {
       address = reachable;
     }
 
-    // A rename keeps the learned remote address and support ID; a new address
-    // may be a different Quark, so it starts without them and learns its own
-    // (#1880, #4543).
+    // A rename keeps the learned remote address, support ID and pinned
+    // identity; a new address may be a different Quark, so it starts without
+    // them and learns its own (#1880, #4543, #4873).
     final initial = address == widget.initial?.hostAddress
         ? widget.initial
         : null;
@@ -121,6 +226,7 @@ class _HostDialogState extends State<HostDialog> {
         remoteAddress: initial?.remoteAddress,
         household: initial?.household,
         nodeName: initial?.nodeName,
+        identityPublicKey: initial?.identityPublicKey,
       ),
     );
   }
@@ -145,41 +251,70 @@ class _HostDialogState extends State<HostDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          NearbyQuarks(browse: widget.browse, onSelect: _pickDiscovered),
+          if (!_addressLocked)
+            NearbyQuarks(browse: widget.browse, onSelect: _pickDiscovered),
           const SizedBox(height: 8),
           QuarkWidget.textField(
             controller: _name,
             autofocus: true,
-            textInputAction: TextInputAction.next,
+            textInputAction: _addressLocked
+                ? TextInputAction.done
+                : TextInputAction.next,
+            onSubmitted: _addressLocked ? (_) => _submit() : null,
             hintText: 'Nickname (e.g. Home)',
           ),
           const SizedBox(height: 8),
-          QuarkWidget.textField(
-            controller: _address,
-            textInputAction: TextInputAction.done,
-            // Enter in the address field saves, same as the button.
-            onSubmitted: (_) => _submit(),
-            // Retyping the address retracts the failure it produced, so the
-            // corrected one is checked rather than saved unchecked.
-            onChanged: (_) {
-              if (_unreachableAddress != null) setState(() {});
-            },
-            hintText: 'https://quark.local',
-          ),
-          EmulatorLoopbackHint(controller: _address),
-          const SizedBox(height: 6),
-          if (_offersSaveAnyway)
+          if (_addressLocked) ...[
             Text(
-              key: const ValueKey('host_dialog_unreachable'),
-              '${Errors.couldNotConnect} Save anyway to add it now and '
-              'connect when it is on.',
-              style: TextStyle(fontSize: 12, color: colors.error),
-            )
-          else
-            const Text(
-              'Usually https://quark.local or the IP address shown on your device.',
-              style: TextStyle(fontSize: 12, color: Colors.grey),
+              widget.initial!.hostAddress,
+              key: const ValueKey('host_dialog_locked_address'),
+              style: Theme.of(context).textTheme.bodySmall,
             ),
+            const SizedBox(height: 4),
+            Text(
+              Errors.changeAddressFromMenuHint,
+              key: const ValueKey('host_dialog_locked_hint'),
+              style: TextStyle(
+                fontSize: 12,
+                color: QuarkTokens.of(context).mutedForeground,
+              ),
+            ),
+          ] else ...[
+            QuarkWidget.textField(
+              controller: _address,
+              textInputAction: TextInputAction.done,
+              // Enter in the address field saves, same as the button.
+              onSubmitted: (_) => _submit(),
+              // Retyping the address retracts the failure it produced, so the
+              // corrected one is checked rather than saved unchecked.
+              onChanged: (_) {
+                if (_unreachableAddress != null || _error != null) {
+                  setState(() => _error = null);
+                }
+              },
+              hintText: 'https://quark.local',
+            ),
+            EmulatorLoopbackHint(controller: _address),
+            const SizedBox(height: 6),
+            if (_error != null)
+              Text(
+                _error!,
+                key: const ValueKey('host_dialog_error'),
+                style: TextStyle(fontSize: 12, color: colors.error),
+              )
+            else if (_offersSaveAnyway)
+              Text(
+                key: const ValueKey('host_dialog_unreachable'),
+                '${Errors.couldNotConnect} Save anyway to add it now and '
+                'connect when it is on.',
+                style: TextStyle(fontSize: 12, color: colors.error),
+              )
+            else
+              const Text(
+                'Usually https://quark.local or the IP address shown on your device.',
+                style: TextStyle(fontSize: 12, color: Colors.grey),
+              ),
+          ],
         ],
       ),
       actions: [

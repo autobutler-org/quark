@@ -34,6 +34,7 @@ import 'package:quark/pages/model_viewer_page.dart';
 import 'package:quark/pages/music_album_page.dart';
 import 'package:quark/pages/music_artist_page.dart';
 import 'package:quark/pages/music_page.dart';
+import 'package:quark/pages/pair_quark_page.dart';
 import 'package:quark/pages/phone_backup_page.dart';
 import 'package:quark/pages/phone_backup_pending_page.dart';
 import 'package:quark/pages/photo_backup_page.dart';
@@ -1314,7 +1315,10 @@ final router = GoRouter(
     ),
     GoRoute(
       path: AppRoutes.connect,
-      redirect: (context, state) => destinationAfterSignIn(null),
+      redirect: (context, state) => state.uri.queryParameters.containsKey('id')
+          ? null
+          : destinationAfterSignIn(null),
+      builder: (context, state) => PairQuarkPage(uri: state.uri),
     ),
     GoRoute(
       path: AppRoutes.displaySignIn,
@@ -1698,6 +1702,13 @@ Future<String?> authRedirect(BuildContext context, GoRouterState state) async {
   // and its one-time code must not be copied into a `from` parameter. The
   // page moves on through this gate once it is done.
   if (location == AppRoutes.addQuark) return null;
+
+  // A pairing link (<home address>/connect?id=<Quark ID>, #3217, #4873)
+  // verifies the Quark's identity and pins it before terms or sign-in.
+  if (location == AppRoutes.connect &&
+      state.uri.queryParameters.containsKey('id')) {
+    return null;
+  }
 
   // Routes reachable without a session.
   //

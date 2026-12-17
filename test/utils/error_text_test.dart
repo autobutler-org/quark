@@ -1,8 +1,10 @@
+// cspell:ignore EFGH IJKL MNOP QRST UVWX
 import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:quark/models/server_identity.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -549,6 +551,84 @@ void main() {
       expect(
         Errors.followRefused(FollowRefusal.homeNetwork),
         contains('inside your home network'),
+      );
+    });
+  });
+
+  group('server identity copy (#4873)', () {
+    const expectedId = 'ABCD-EFGH-IJKL-MNOP';
+    const presentedId = 'QRST-UVWX-YZ23-4567';
+
+    test('never uses key, fingerprint, or signature and says Quark ID', () {
+      final identityMessages = [
+        Errors.quarkIdMismatch(
+          expectedId: expectedId,
+          presentedId: presentedId,
+        ),
+        Errors.quarkIdChanged(expectedId: expectedId, presentedId: presentedId),
+        Errors.quarkIdChanged(expectedId: expectedId),
+        Errors.quarkIdUnconfirmed(presentedId: presentedId),
+        Errors.quarkIdUnconfirmed(),
+        Errors.quarkIdVerificationFailed,
+        Errors.pairingQuarkIdMismatch(
+          expectedId: expectedId,
+          presentedId: presentedId,
+        ),
+        Errors.pairingQuarkIdFailed,
+        Errors.pairingLinkInvalid,
+        Errors.pairingAlreadyPinned(
+          expectedId: expectedId,
+          presentedId: presentedId,
+        ),
+        Errors.signInRedirected,
+        Errors.forgetQuarkIdPrompt,
+        Errors.reviewQuarkIdPrompt,
+        Errors.reviewQuarkIdUnchanged,
+        Errors.changeAddressPrompt,
+        Errors.changeAddressFromMenuHint,
+        Errors.changeAddressUnpinnedPrompt,
+        Errors.enterQuarkAddress,
+      ];
+
+      for (final copy in identityMessages) {
+        final lower = copy.toLowerCase();
+        for (final forbidden in const ['key', 'fingerprint', 'signature']) {
+          expect(
+            lower,
+            isNot(contains(forbidden)),
+            reason: '"$copy" must not contain "$forbidden"',
+          );
+        }
+      }
+
+      expect(
+        Errors.message(
+          const ServerIdentityMismatchException(
+            expectedId: expectedId,
+            presentedId: presentedId,
+          ),
+          'sign in',
+        ),
+        allOf(
+          contains(expectedId),
+          contains(presentedId),
+          contains('Quark ID'),
+        ),
+      );
+      expect(
+        Errors.message(
+          const ServerIdentityUnconfirmedException(presentedId: presentedId),
+          'sign in',
+        ),
+        allOf(contains(presentedId), contains('Quark ID')),
+      );
+      expect(
+        Errors.message(const ServerIdentityVerificationException(), 'sign in'),
+        Errors.quarkIdVerificationFailed,
+      );
+      expect(
+        Errors.message(const SignInRedirectException(302), 'sign in'),
+        Errors.signInRedirected,
       );
     });
   });

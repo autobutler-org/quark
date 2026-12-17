@@ -66,6 +66,13 @@ class AuthSaltClient extends http.BaseClient {
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    if (request.url.path == '/api/v0/identity') {
+      return http.StreamedResponse(
+        Stream.value(utf8.encode('{"error":"not found"}')),
+        404,
+        request: request,
+      );
+    }
     if (request.url.path != '/api/v0/auth/salt') return inner.send(request);
     asked.add(request.url.queryParameters['username']!);
     final body = status == 200
