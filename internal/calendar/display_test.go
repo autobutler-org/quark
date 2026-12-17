@@ -59,6 +59,7 @@ func TestDisplaySessionListsOnlyItsOwnEvents(t *testing.T) {
 	}
 
 	for _, r := range []struct{ method, path string }{
+		{http.MethodGet, "/api/v0/calendar/events/search?q=dentist"},
 		{http.MethodGet, "/api/v0/calendar/events/1"},
 		{http.MethodPost, "/api/v0/calendar/events"},
 		{http.MethodDelete, "/api/v0/calendar/events/1"},
