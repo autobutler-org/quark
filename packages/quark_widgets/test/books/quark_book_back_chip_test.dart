@@ -49,4 +49,33 @@ void main() {
     await pumpAt(tester, chip(), size: size);
     await expectTapTargetGuidelines(tester);
   });
+
+  testWidgets('announces the way back as a labeled button', (tester) async {
+    final semantics = tester.ensureSemantics();
+
+    await pumpAt(tester, chip(), size: narrowViewport);
+    expect(
+      tester.getSemantics(find.byKey(const ValueKey('book_back'))),
+      matchesSemantics(
+        isButton: true,
+        isFocusable: true,
+        hasFocusAction: true,
+        label: 'Back to Chapter 3',
+        hasTapAction: true,
+      ),
+    );
+    expect(
+      tester.getSemantics(find.byKey(const ValueKey('book_back_dismiss'))),
+      matchesSemantics(
+        isButton: true,
+        tooltip: 'Dismiss',
+        hasTapAction: true,
+        isEnabled: true,
+        hasEnabledState: true,
+        isFocusable: true,
+        hasFocusAction: true,
+      ),
+    );
+    semantics.dispose();
+  });
 }

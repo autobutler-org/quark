@@ -59,33 +59,36 @@ class QuarkBookBackChip extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Flexible(
-              child: InkWell(
-                key: const ValueKey('book_back'),
-                onTap: onBack,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: height),
-                  child: Padding(
-                    padding: EdgeInsetsDirectional.only(
-                      start: tokens.spacingMd,
-                      end: tokens.spacingSm,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      spacing: tokens.spacingSm,
-                      children: [
-                        Icon(QuarkIcons.undo, color: tokens.primary),
-                        Flexible(
-                          child: Text(
-                            label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodyLarge?.copyWith(
-                              fontWeight: FontWeight.w600,
-                              color: tokens.foreground,
+              child: Semantics(
+                button: true,
+                child: InkWell(
+                  key: const ValueKey('book_back'),
+                  onTap: onBack,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: height),
+                    child: Padding(
+                      padding: EdgeInsetsDirectional.only(
+                        start: tokens.spacingMd,
+                        end: tokens.spacingSm,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: tokens.spacingSm,
+                        children: [
+                          Icon(QuarkIcons.undo, color: tokens.primary),
+                          Flexible(
+                            child: Text(
+                              label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodyLarge?.copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: tokens.foreground,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),

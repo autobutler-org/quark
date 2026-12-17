@@ -32,6 +32,7 @@ class ReaderSizeButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Tooltip(
     message: tooltip,
+    excludeFromSemantics: true,
     child: OutlinedButton(
       style: OutlinedButton.styleFrom(
         fixedSize: Size.square(size),

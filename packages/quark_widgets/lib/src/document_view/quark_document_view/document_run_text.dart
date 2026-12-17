@@ -48,7 +48,9 @@ class DocumentRunText extends StatelessWidget {
         style: base,
         children: [
           if (firstLineIndent > 0)
-            WidgetSpan(child: SizedBox(width: firstLineIndent)),
+            WidgetSpan(
+              child: ExcludeSemantics(child: SizedBox(width: firstLineIndent)),
+            ),
           for (final run in runs)
             if (run.isLink)
               WidgetSpan(
@@ -59,6 +61,9 @@ class DocumentRunText extends StatelessWidget {
                 child: DocumentLink(
                   key: ValueKey('${text.linkKeyPrefix}${run.linkIndex}'),
                   href: run.link ?? '',
+                  semanticLabel: _linkLabel(run),
+                  semanticHint: _linkHint(run),
+                  linkUrl: _linkUrl(run),
                   onTap: onRunTap == null ? null : (_) => onRunTap(run),
                   child: Text.rich(
                     TextSpan(
@@ -76,6 +81,31 @@ class DocumentRunText extends StatelessWidget {
       ),
       textAlign: textAlign,
     );
+  }
+
+  String? _linkLabel(QuarkDocumentRun run) {
+    if (!run.noteRef) return null;
+    final trimmed = run.text.trim();
+    if (trimmed.isEmpty) return 'Note';
+    if (trimmed.toLowerCase().startsWith('note')) return trimmed;
+    return 'Note $trimmed';
+  }
+
+  String? _linkHint(QuarkDocumentRun run) {
+    if (run.noteRef) return null;
+    if (run.locator != null) return 'In-book link';
+    final uri = _linkUrl(run);
+    if (uri != null && const {'http', 'https', 'mailto'}.contains(uri.scheme)) {
+      return 'External link';
+    }
+    return null;
+  }
+
+  Uri? _linkUrl(QuarkDocumentRun run) {
+    final href = run.link;
+    if (href == null || href.isEmpty) return null;
+    final uri = Uri.tryParse(href);
+    return uri != null && uri.hasScheme ? uri : null;
   }
 
   /// The run's text as spans; small capitals split into full-size capitals

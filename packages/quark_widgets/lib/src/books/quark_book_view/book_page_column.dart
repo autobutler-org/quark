@@ -41,6 +41,7 @@ class BookPageColumn extends StatelessWidget {
     this.registerSelection = true,
     this.isBookmarked = false,
     this.bookmarkRibbonKey,
+    this.firstSliceKey,
     super.key,
   });
 
@@ -85,6 +86,10 @@ class BookPageColumn extends StatelessWidget {
   /// Optional key on the corner bookmark ribbon when [isBookmarked] is true.
   final Key? bookmarkRibbonKey;
 
+  /// Optional key placed on the first slice's semantics node so `BookPagedView`
+  /// can move accessibility focus to the start of a newly turned page.
+  final GlobalKey? firstSliceKey;
+
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
@@ -101,15 +106,20 @@ class BookPageColumn extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           spacing: paragraphSpacing,
           children: [
-            for (final slice in page.slices) _buildSlice(context, slice),
+            for (final (index, slice) in page.slices.indexed)
+              _buildSlice(context, slice, isFirst: index == 0),
             ?footer,
           ],
         ),
       ),
     );
-    final pageWidget = Align(
-      alignment: Alignment.topCenter,
-      child: footer == null ? body : SingleChildScrollView(child: body),
+    final pageWidget = Semantics(
+      container: true,
+      explicitChildNodes: true,
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: footer == null ? body : SingleChildScrollView(child: body),
+      ),
     );
     if (!isBookmarked) return pageWidget;
     return Stack(
@@ -125,7 +135,11 @@ class BookPageColumn extends StatelessWidget {
     );
   }
 
-  Widget _buildSlice(BuildContext context, BookPageSlice slice) {
+  Widget _buildSlice(
+    BuildContext context,
+    BookPageSlice slice, {
+    required bool isFirst,
+  }) {
     final key = slice.isContinuation
         ? ValueKey(
             'book_block_${page.chapter}_${slice.blockIndex}_${slice.startOffset}',
@@ -198,10 +212,12 @@ class BookPageColumn extends StatelessWidget {
     }
 
     final onImageTap = this.onImageTap;
-    if (onImageTap != null &&
+    final hasImageTap =
+        onImageTap != null &&
         block is QuarkDocumentImage &&
         !block.external &&
-        block.part != null) {
+        block.part != null;
+    if (hasImageTap) {
       child = QuarkBookTapRegion.ignore(
         child: MouseRegion(
           cursor: SystemMouseCursors.click,
@@ -229,7 +245,15 @@ class BookPageColumn extends StatelessWidget {
       );
     }
 
-    return KeyedSubtree(key: key, child: child);
+    final semanticChild = hasImageTap
+        ? MergeSemantics(key: isFirst ? firstSliceKey : null, child: child)
+        : Semantics(
+            key: isFirst ? firstSliceKey : null,
+            container: true,
+            child: child,
+          );
+
+    return KeyedSubtree(key: key, child: semanticChild);
   }
 
   Widget _wrapQuote(int depth, Widget child) {
@@ -286,18 +310,24 @@ class BookPageColumn extends StatelessWidget {
       final width = image.width;
       final height = image.height;
       final built = builder(context, image);
-      if (width != null && width > 0 && height != null && height > 0) {
-        return Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: clampedMax),
-            child: AspectRatio(aspectRatio: width / height, child: built),
-          ),
-        );
-      }
-      return ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: clampedMax),
-        child: built,
+      final Widget content =
+          width != null && width > 0 && height != null && height > 0
+          ? Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: clampedMax),
+                child: AspectRatio(aspectRatio: width / height, child: built),
+              ),
+            )
+          : ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: clampedMax),
+              child: built,
+            );
+      return Semantics(
+        image: true,
+        label: documentImageSemanticLabel(image, shown: true),
+        excludeSemantics: true,
+        child: content,
       );
     }
     return ConstrainedBox(

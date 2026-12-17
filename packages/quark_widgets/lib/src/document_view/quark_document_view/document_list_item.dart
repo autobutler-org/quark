@@ -19,29 +19,32 @@ class DocumentListItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
+    final row = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ConstrainedBox(
+          constraints: BoxConstraints(minWidth: tokens.spacingLg),
+          child: Text(
+            item.marker,
+            textAlign: TextAlign.end,
+            style: text.body.copyWith(color: text.mutedColor),
+          ),
+        ),
+        SizedBox(width: tokens.spacingSm),
+        Expanded(
+          child: DocumentRunText(
+            runs: item.runs,
+            text: text,
+            textAlign: text.alignFor(item.alignment),
+          ),
+        ),
+      ],
+    );
     return Padding(
       padding: EdgeInsets.only(left: tokens.spacingLg * item.level.clamp(0, 8)),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          ConstrainedBox(
-            constraints: BoxConstraints(minWidth: tokens.spacingLg),
-            child: Text(
-              item.marker,
-              textAlign: TextAlign.end,
-              style: text.body.copyWith(color: text.mutedColor),
-            ),
-          ),
-          SizedBox(width: tokens.spacingSm),
-          Expanded(
-            child: DocumentRunText(
-              runs: item.runs,
-              text: text,
-              textAlign: text.alignFor(item.alignment),
-            ),
-          ),
-        ],
-      ),
+      child: item.runs.any((run) => run.isLink)
+          ? row
+          : MergeSemantics(child: row),
     );
   }
 }

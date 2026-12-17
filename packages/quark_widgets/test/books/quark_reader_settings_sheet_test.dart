@@ -1,3 +1,5 @@
+import 'dart:ui' show Tristate;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -76,5 +78,74 @@ void main() {
   testBothViewports('meets the tap target guidelines', (tester, size) async {
     await pumpAt(tester, sheet(), size: size);
     await expectTapTargetGuidelines(tester);
+  });
+
+  testWidgets('exposes labeled slider, boldness, and panel controls', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await pumpAt(
+      tester,
+      QuarkReaderSettingsSheet(
+        isOpen: true,
+        page: const SizedBox.expand(),
+        sections: [
+          QuarkReaderTextSizeControl(step: 6, stepCount: 12, onChanged: (_) {}),
+          QuarkReaderBoldnessControl(
+            weights: const [
+              FontWeight.w400,
+              FontWeight.w500,
+              FontWeight.w600,
+              FontWeight.w700,
+            ],
+            selected: 1,
+            onChanged: (_) {},
+          ),
+        ],
+        onReset: () {},
+        onClose: () {},
+      ),
+      size: wideViewport,
+    );
+
+    expect(
+      tester.getSemantics(find.byKey(const ValueKey('reader_size_slider'))),
+      matchesSemantics(
+        isSlider: true,
+        isFocusable: true,
+        hasFocusAction: true,
+        hasEnabledState: true,
+        isEnabled: true,
+        label: 'Text size',
+        value: '7 of 12',
+        increasedValue: '8 of 12',
+        decreasedValue: '6 of 12',
+        hasIncreaseAction: true,
+        hasDecreaseAction: true,
+      ),
+    );
+    expect(
+      tester
+          .getSemantics(find.byKey(const ValueKey('reader_bold_1')))
+          .getSemanticsData()
+          .label,
+      'Boldness 2 of 4',
+    );
+    expect(
+      tester
+          .getSemantics(find.byKey(const ValueKey('reader_bold_1')))
+          .getSemanticsData()
+          .flagsCollection
+          .isSelected,
+      Tristate.isTrue,
+    );
+    expect(
+      tester
+          .getSemantics(find.byKey(const ValueKey('reader_settings_close')))
+          .getSemanticsData()
+          .tooltip,
+      'Close',
+    );
+    semantics.dispose();
   });
 }

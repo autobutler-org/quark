@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
@@ -239,6 +240,11 @@ class _BookPagedViewState extends State<BookPagedView>
   )..addStatusListener(_onSlideStatus);
   final FocusNode _focusNode = FocusNode(debugLabel: 'QuarkBookView');
   final GlobalKey _surfaceKey = GlobalKey();
+  final GlobalKey _firstSliceKey = GlobalKey(
+    debugLabel: 'QuarkBookViewFirstSlice',
+  );
+  bool _focusInPageControls = false;
+  bool _focusTurnPending = false;
 
   Offset? _mouseDownGlobal;
   bool _mouseDragActive = false;
@@ -652,6 +658,8 @@ class _BookPagedViewState extends State<BookPagedView>
         resolvedKey = _layoutKey(targetChapter, content.blocks, metrics);
       }
     }
+    _focusInPageControls = false;
+    _focusTurnPending = false;
     setState(() {
       _chapter = targetChapter;
       _pageIndex = targetPage;
@@ -727,7 +735,12 @@ class _BookPagedViewState extends State<BookPagedView>
     );
   }
 
-  void _nextPage({double startFraction = 0, bool preserveSelection = false}) {
+  void _nextPage({
+    double startFraction = 0,
+    bool preserveSelection = false,
+    bool focusFirstItem = false,
+    bool animate = true,
+  }) {
     final metrics = _metrics;
     if (metrics == null) return;
     if (!preserveSelection) widget.selectionController.clear();
@@ -792,12 +805,16 @@ class _BookPagedViewState extends State<BookPagedView>
       landAtEnd: false,
       direction: 1,
       startFraction: startFraction,
+      focusFirstItem: focusFirstItem,
+      animate: animate,
     );
   }
 
   void _previousPage({
     double startFraction = 0,
     bool preserveSelection = false,
+    bool focusFirstItem = false,
+    bool animate = true,
   }) {
     final metrics = _metrics;
     if (metrics == null) return;
@@ -849,6 +866,8 @@ class _BookPagedViewState extends State<BookPagedView>
       landAtEnd: landAtEnd,
       direction: -1,
       startFraction: startFraction,
+      focusFirstItem: focusFirstItem,
+      animate: animate,
     );
   }
 
@@ -861,10 +880,14 @@ class _BookPagedViewState extends State<BookPagedView>
     required bool landAtEnd,
     required int direction,
     required double startFraction,
+    required bool focusFirstItem,
+    required bool animate,
   }) {
-    final reduced = reduceMotionOf(context);
+    final reduced = !animate || reduceMotionOf(context);
     final snapshot = reduced ? null : _captureCurrentSpread(metrics);
     _slideController.stop();
+    _focusInPageControls = false;
+    _focusTurnPending = false;
     setState(() {
       _outgoingSpread = snapshot;
       _slideDirection = reduced ? 0 : direction;
@@ -881,9 +904,33 @@ class _BookPagedViewState extends State<BookPagedView>
       _slideController.value = startFraction.clamp(0.0, 0.99);
       _slideController.forward();
     }
+    if (focusFirstItem) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _firstSliceKey.currentContext?.findRenderObject()?.sendSemanticsEvent(
+          const FocusSemanticEvent(),
+        );
+      });
+    }
     _reportLocator(targetLocator);
     _notifyChaptersNeeded(targetChapter);
     _scheduleBackgroundChunk();
+  }
+
+  void _onFocusPastEnd() {
+    if (!mounted || _focusTurnPending) return;
+    if (_focusInPageControls) {
+      _focusInPageControls = false;
+      return;
+    }
+    final metrics = _metrics;
+    if (metrics == null || !_canGoNext(metrics)) return;
+    _focusTurnPending = true;
+    _nextPage(focusFirstItem: true, animate: false);
+  }
+
+  void _onPageControlFocused() {
+    _focusInPageControls = true;
   }
 
   void _onTapUp(TapUpDetails details) {
@@ -1164,6 +1211,7 @@ class _BookPagedViewState extends State<BookPagedView>
     required bool showFooter,
     required BookChapter chapterContent,
     bool registerSelection = true,
+    GlobalKey? firstSliceKey,
   }) {
     final style = widget.style;
     final text = bookDocumentTextStyle(
@@ -1196,6 +1244,7 @@ class _BookPagedViewState extends State<BookPagedView>
       BookLocator? nextPageStart,
       Key? ribbonKey,
       Widget? columnFooter,
+      GlobalKey? sliceKey,
     }) => BookPageColumn(
       key: key,
       page: page,
@@ -1211,6 +1260,7 @@ class _BookPagedViewState extends State<BookPagedView>
       registerSelection: registerSelection,
       isBookmarked: _pageHasBookmark(page, nextPageStart),
       bookmarkRibbonKey: ribbonKey,
+      firstSliceKey: sliceKey,
     );
 
     if (!twoPages) {
@@ -1223,6 +1273,7 @@ class _BookPagedViewState extends State<BookPagedView>
               ? const ValueKey('book_bookmark_ribbon')
               : null,
           columnFooter: activeFooter,
+          sliceKey: firstSliceKey,
         ),
       );
     }
@@ -1239,6 +1290,7 @@ class _BookPagedViewState extends State<BookPagedView>
               ribbonKey: registerSelection
                   ? const ValueKey('book_bookmark_ribbon')
                   : null,
+              sliceKey: firstSliceKey,
             ),
           ),
           SizedBox(
@@ -1387,6 +1439,7 @@ class _BookPagedViewState extends State<BookPagedView>
               twoPages: metrics.twoPages,
               showFooter: showFooter,
               chapterContent: chapterContent,
+              firstSliceKey: _firstSliceKey,
             );
 
             Widget surface;
@@ -1416,7 +1469,9 @@ class _BookPagedViewState extends State<BookPagedView>
                       children: [
                         FractionalTranslation(
                           translation: Offset(-_slideDirection * t, 0),
-                          child: IgnorePointer(child: outgoingWidget),
+                          child: ExcludeSemantics(
+                            child: IgnorePointer(child: outgoingWidget),
+                          ),
                         ),
                         FractionalTranslation(
                           translation: Offset(_slideDirection * (1 - t), 0),
@@ -1438,62 +1493,120 @@ class _BookPagedViewState extends State<BookPagedView>
               surface = currentSpread;
             }
 
-            final interactivePage = RawGestureDetector(
-              key: _surfaceKey,
-              behavior: HitTestBehavior.translucent,
-              gestures: <Type, GestureRecognizerFactory>{
-                TapGestureRecognizer:
-                    GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
-                      () => TapGestureRecognizer(),
-                      (instance) {
-                        instance.onTapUp = _onTapUp;
-                      },
-                    ),
-                LongPressGestureRecognizer:
-                    GestureRecognizerFactoryWithHandlers<
-                      LongPressGestureRecognizer
-                    >(() => LongPressGestureRecognizer(), (instance) {
-                      instance
-                        ..onLongPressStart = _onLongPressStart
-                        ..onLongPressMoveUpdate = _onLongPressMoveUpdate
-                        ..onLongPressEnd = _onLongPressEnd
-                        ..onLongPressCancel = _onLongPressCancel;
-                    }),
-                PanGestureRecognizer:
-                    GestureRecognizerFactoryWithHandlers<PanGestureRecognizer>(
-                      () => PanGestureRecognizer(
-                        supportedDevices: const {PointerDeviceKind.mouse},
+            final canPrev = _canGoPrevious;
+            final canNext = _canGoNext(metrics);
+            final isRtl = metrics.textDirection == TextDirection.rtl;
+            void turnNextFromSemantics() =>
+                _nextPage(focusFirstItem: true, animate: false);
+            void turnPreviousFromSemantics() =>
+                _previousPage(focusFirstItem: true, animate: false);
+            final customActions = <CustomSemanticsAction, VoidCallback>{
+              if (canNext)
+                const CustomSemanticsAction(label: 'Next page'):
+                    turnNextFromSemantics,
+              if (canPrev)
+                const CustomSemanticsAction(label: 'Previous page'):
+                    turnPreviousFromSemantics,
+            };
+
+            final Widget pageWithFocusTurn = canNext && leftPage != null
+                ? Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Semantics(
+                        sortKey: const OrdinalSortKey(0),
+                        explicitChildNodes: true,
+                        child: surface,
                       ),
-                      (instance) {
+                      PositionedDirectional(
+                        end: 0,
+                        bottom: 0,
+                        width: 1,
+                        height: 1,
+                        child: Semantics(
+                          key: ValueKey(
+                            'book_page_focus_next_${_chapter}_$_pageIndex',
+                          ),
+                          sortKey: const OrdinalSortKey(1),
+                          container: true,
+                          label: 'Next page',
+                          onDidGainAccessibilityFocus: _onFocusPastEnd,
+                          child: const SizedBox.expand(),
+                        ),
+                      ),
+                    ],
+                  )
+                : surface;
+
+            final interactivePage = Semantics(
+              customSemanticsActions: customActions.isEmpty
+                  ? null
+                  : customActions,
+              onScrollLeft: isRtl
+                  ? (canPrev ? turnPreviousFromSemantics : null)
+                  : (canNext ? turnNextFromSemantics : null),
+              onScrollRight: isRtl
+                  ? (canNext ? turnNextFromSemantics : null)
+                  : (canPrev ? turnPreviousFromSemantics : null),
+              child: RawGestureDetector(
+                key: _surfaceKey,
+                behavior: HitTestBehavior.translucent,
+                excludeFromSemantics: true,
+                gestures: <Type, GestureRecognizerFactory>{
+                  TapGestureRecognizer:
+                      GestureRecognizerFactoryWithHandlers<
+                        TapGestureRecognizer
+                      >(() => TapGestureRecognizer(), (instance) {
+                        instance.onTapUp = _onTapUp;
+                      }),
+                  LongPressGestureRecognizer:
+                      GestureRecognizerFactoryWithHandlers<
+                        LongPressGestureRecognizer
+                      >(() => LongPressGestureRecognizer(), (instance) {
                         instance
-                          ..onDown = _onMousePanDown
-                          ..onStart = _onMousePanStart
-                          ..onUpdate = _onMousePanUpdate
-                          ..onEnd = _onMousePanEnd
-                          ..onCancel = _onMousePanCancel;
-                      },
-                    ),
-                HorizontalDragGestureRecognizer:
-                    GestureRecognizerFactoryWithHandlers<
-                      HorizontalDragGestureRecognizer
-                    >(
-                      () => HorizontalDragGestureRecognizer(
-                        supportedDevices: const {
-                          PointerDeviceKind.touch,
-                          PointerDeviceKind.stylus,
-                          PointerDeviceKind.trackpad,
+                          ..onLongPressStart = _onLongPressStart
+                          ..onLongPressMoveUpdate = _onLongPressMoveUpdate
+                          ..onLongPressEnd = _onLongPressEnd
+                          ..onLongPressCancel = _onLongPressCancel;
+                      }),
+                  PanGestureRecognizer:
+                      GestureRecognizerFactoryWithHandlers<
+                        PanGestureRecognizer
+                      >(
+                        () => PanGestureRecognizer(
+                          supportedDevices: const {PointerDeviceKind.mouse},
+                        ),
+                        (instance) {
+                          instance
+                            ..onDown = _onMousePanDown
+                            ..onStart = _onMousePanStart
+                            ..onUpdate = _onMousePanUpdate
+                            ..onEnd = _onMousePanEnd
+                            ..onCancel = _onMousePanCancel;
                         },
                       ),
-                      (instance) {
-                        instance
-                          ..onStart = _onHorizontalDragStart
-                          ..onUpdate = _onHorizontalDragUpdate
-                          ..onEnd = _onHorizontalDragEnd
-                          ..onCancel = _onHorizontalDragCancel;
-                      },
-                    ),
-              },
-              child: surface,
+                  HorizontalDragGestureRecognizer:
+                      GestureRecognizerFactoryWithHandlers<
+                        HorizontalDragGestureRecognizer
+                      >(
+                        () => HorizontalDragGestureRecognizer(
+                          supportedDevices: const {
+                            PointerDeviceKind.touch,
+                            PointerDeviceKind.stylus,
+                            PointerDeviceKind.trackpad,
+                          },
+                        ),
+                        (instance) {
+                          instance
+                            ..onStart = _onHorizontalDragStart
+                            ..onUpdate = _onHorizontalDragUpdate
+                            ..onEnd = _onHorizontalDragEnd
+                            ..onCancel = _onHorizontalDragCancel;
+                        },
+                      ),
+                },
+                child: pageWithFocusTurn,
+              ),
             );
 
             final rulerLines = <ReadingRulerLine>[];
@@ -1532,8 +1645,6 @@ class _BookPagedViewState extends State<BookPagedView>
 
             final showRuler =
                 widget.readingRuler.enabled && rulerLines.isNotEmpty;
-            final canPrev = _canGoPrevious;
-            final canNext = _canGoNext(metrics);
             final clampedRuler = clampRulerIndex(
               rulerLines,
               _rulerLine,
@@ -1543,56 +1654,80 @@ class _BookPagedViewState extends State<BookPagedView>
               controller: widget.selectionController,
               highlightedRange: widget.highlightedRange,
               highlights: widget.highlights,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  interactivePage,
-                  if (showRuler)
-                    QuarkReadingRuler(
-                      lines: rulerLines,
-                      activeLine: clampedRuler,
-                      settings: widget.readingRuler,
-                      palette: widget.palette,
-                      canAdvanceBeyondEnd: canNext,
-                      onLineChanged: (index) =>
-                          setState(() => _rulerLine = index),
-                      onReachedEnd: _nextPage,
+              child: Semantics(
+                explicitChildNodes: true,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Semantics(
+                      sortKey: const OrdinalSortKey(0),
+                      child: interactivePage,
                     ),
-                  if (widget.showPageControls) ...[
-                    PositionedDirectional(
-                      start: tokens.spacingMd,
-                      bottom: tokens.spacingMd,
-                      child: QuarkBarIconButton(
-                        key: const ValueKey('book_page_previous'),
-                        icon: QuarkIcons.chevron_left,
-                        tooltip: 'Previous page',
-                        onPressed: canPrev ? _previousPage : null,
+                    if (showRuler)
+                      QuarkReadingRuler(
+                        lines: rulerLines,
+                        activeLine: clampedRuler,
+                        settings: widget.readingRuler,
+                        palette: widget.palette,
+                        canAdvanceBeyondEnd: canNext,
+                        onLineChanged: (index) =>
+                            setState(() => _rulerLine = index),
+                        onReachedEnd: _nextPage,
                       ),
-                    ),
-                    PositionedDirectional(
-                      end: tokens.spacingMd,
-                      bottom: tokens.spacingMd,
-                      child: QuarkBarIconButton(
-                        key: const ValueKey('book_page_next'),
-                        icon: QuarkIcons.chevron_right,
-                        tooltip: 'Next page',
-                        onPressed: canNext ? _nextPage : null,
+                    if (widget.showPageControls) ...[
+                      PositionedDirectional(
+                        start: tokens.spacingMd,
+                        bottom: tokens.spacingMd,
+                        child: Semantics(
+                          sortKey: const OrdinalSortKey(1),
+                          child: MergeSemantics(
+                            child: Semantics(
+                              onDidGainAccessibilityFocus:
+                                  _onPageControlFocused,
+                              child: QuarkBarIconButton(
+                                key: const ValueKey('book_page_previous'),
+                                icon: QuarkIcons.chevron_left,
+                                tooltip: 'Previous page',
+                                onPressed: canPrev ? _previousPage : null,
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
+                      PositionedDirectional(
+                        end: tokens.spacingMd,
+                        bottom: tokens.spacingMd,
+                        child: Semantics(
+                          sortKey: const OrdinalSortKey(2),
+                          child: MergeSemantics(
+                            child: Semantics(
+                              onDidGainAccessibilityFocus:
+                                  _onPageControlFocused,
+                              child: QuarkBarIconButton(
+                                key: const ValueKey('book_page_next'),
+                                icon: QuarkIcons.chevron_right,
+                                tooltip: 'Next page',
+                                onPressed: canNext ? _nextPage : null,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                    BookSelectionOverlay(
+                      controller: widget.selectionController,
+                      chapterBuilder: widget.chapterBuilder,
+                      highlights: widget.highlights,
+                      actionsBuilder: widget.selectionActionsBuilder,
+                      onHighlightColorChanged: widget.onHighlightColorChanged,
+                      onHighlightNoteTap: widget.onHighlightNoteTap,
+                      onHighlightCopy: widget.onHighlightCopy,
+                      onHighlightRemove: widget.onHighlightRemove,
+                      onHandleDragUpdate: _checkEdgeTurn,
+                      onHandleDragEnd: _cancelEdgeTurn,
                     ),
                   ],
-                  BookSelectionOverlay(
-                    controller: widget.selectionController,
-                    chapterBuilder: widget.chapterBuilder,
-                    highlights: widget.highlights,
-                    actionsBuilder: widget.selectionActionsBuilder,
-                    onHighlightColorChanged: widget.onHighlightColorChanged,
-                    onHighlightNoteTap: widget.onHighlightNoteTap,
-                    onHighlightCopy: widget.onHighlightCopy,
-                    onHighlightRemove: widget.onHighlightRemove,
-                    onHandleDragUpdate: _checkEdgeTurn,
-                    onHandleDragEnd: _cancelEdgeTurn,
-                  ),
-                ],
+                ),
               ),
             );
           },

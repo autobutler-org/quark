@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/semantics.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/book_reader_controller.dart';
@@ -113,6 +115,7 @@ class _BookReaderPageState extends State<BookReaderPage>
       );
   bool _barsVisible = true;
   bool _hasSelection = false;
+  int _lastAnnouncementId = 0;
 
   String get _name => widget.filePath.split('/').last;
 
@@ -158,10 +161,27 @@ class _BookReaderPageState extends State<BookReaderPage>
   }
 
   void _onControllerChanged() {
+    _handleAnnouncement();
     final message = _controller.annotationError;
     if (message == null || !mounted) return;
     _controller.clearAnnotationError();
     showMessage(context, message);
+  }
+
+  void _handleAnnouncement() {
+    final next = _controller.announcement;
+    if (next == null || next.id == _lastAnnouncementId) return;
+    _lastAnnouncementId = next.id;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(
+        SemanticsService.sendAnnouncement(
+          View.of(context),
+          next.message,
+          Directionality.of(context),
+        ),
+      );
+    });
   }
 
   void _toggleBars() {
@@ -377,6 +397,8 @@ class _BookReaderPageState extends State<BookReaderPage>
         final darkPage =
             palette?.isDark ?? appTheme.brightness == Brightness.dark;
         final readerTheme = palette?.themeOver(appTheme) ?? appTheme;
+        final barsVisible =
+            _barsVisible || MediaQuery.accessibleNavigationOf(context);
         return Theme(
           data: readerTheme,
           child: Builder(
@@ -384,7 +406,7 @@ class _BookReaderPageState extends State<BookReaderPage>
               filePath: widget.filePath,
               deviceSerial: widget.deviceSerial,
               title: _controller.title,
-              showBar: _barsVisible,
+              showBar: barsVisible,
               hasDownloadAction: true,
               backStep: _controller.openNoteData != null
                   ? _controller.closeNote
@@ -452,7 +474,7 @@ class _BookReaderPageState extends State<BookReaderPage>
                 ),
               ],
               body: SafeArea(
-                top: !_barsVisible,
+                top: !barsVisible,
                 child: QuarkReaderSettingsSheet(
                   isOpen: _controller.settingsOpen,
                   onClose: _controller.closeSettings,
@@ -621,13 +643,13 @@ class _BookReaderPageState extends State<BookReaderPage>
                         maxNoteLength: ReadingAnnotation.maxNoteChars,
                         page: BookReaderBody(
                           controller: _controller,
-                          barsVisible: _barsVisible,
+                          barsVisible: barsVisible,
                           hasSelection: _hasSelection,
                           onToggleBars: _toggleBars,
                           // A panel, note sheet, or active auto-advance takes
                           // the scrubber's place.
                           showScrubber:
-                              _barsVisible &&
+                              barsVisible &&
                               !_controller.settingsOpen &&
                               !_controller.contentsOpen &&
                               !_controller.searchOpen &&

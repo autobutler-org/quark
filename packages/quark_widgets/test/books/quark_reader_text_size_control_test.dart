@@ -1,3 +1,5 @@
+import 'dart:ui' show SemanticsAction;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -72,4 +74,57 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'slider has a clear label and announces its value in words for a screen reader',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+
+      await pumpAt(tester, control(6), size: narrowViewport);
+
+      expect(
+        tester.getSemantics(slider),
+        matchesSemantics(
+          isSlider: true,
+          isFocusable: true,
+          hasFocusAction: true,
+          hasEnabledState: true,
+          isEnabled: true,
+          label: 'Text size',
+          value: '7 of 13',
+          increasedValue: '8 of 13',
+          decreasedValue: '6 of 13',
+          hasIncreaseAction: true,
+          hasDecreaseAction: true,
+        ),
+      );
+
+      final sliderNode = tester.getSemantics(slider);
+      tester.binding.renderViews.first.owner!.semanticsOwner!.performAction(
+        sliderNode.id,
+        SemanticsAction.increase,
+      );
+      await tester.pump();
+      expect(steps, [7]);
+
+      final downData = tester
+          .getSemantics(
+            find.descendant(of: down, matching: find.byType(OutlinedButton)),
+          )
+          .getSemanticsData();
+      expect(downData.label, 'Smaller text');
+      final upData = tester
+          .getSemantics(
+            find.descendant(of: up, matching: find.byType(OutlinedButton)),
+          )
+          .getSemanticsData();
+      expect(upData.label, 'Larger text');
+
+      expect(
+        tester.getSemantics(find.text('Text size')),
+        matchesSemantics(label: 'Text size', isHeader: true),
+      );
+      semantics.dispose();
+    },
+  );
 }

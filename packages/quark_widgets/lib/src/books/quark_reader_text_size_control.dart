@@ -63,10 +63,13 @@ class QuarkReaderTextSizeControl extends StatelessWidget {
           crossAxisAlignment: WrapCrossAlignment.center,
           spacing: tokens.spacingSm,
           children: [
-            Text(
-              label,
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w600,
+            Semantics(
+              header: true,
+              child: Text(
+                label,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
             Text(
@@ -88,17 +91,22 @@ class QuarkReaderTextSizeControl extends StatelessWidget {
               onPressed: step > 0 ? () => onChanged(step - 1) : null,
             ),
             Expanded(
-              child: Slider(
-                key: const ValueKey('reader_size_slider'),
-                value: step.toDouble(),
-                max: (stepCount - 1).toDouble(),
-                divisions: stepCount - 1,
-                semanticFormatterCallback: (value) =>
-                    'Size ${value.round() + 1} of $stepCount',
-                onChanged: (value) {
-                  final next = value.round();
-                  if (next != step) onChanged(next);
-                },
+              child: MergeSemantics(
+                child: Semantics(
+                  label: label,
+                  child: Slider(
+                    key: const ValueKey('reader_size_slider'),
+                    value: step.toDouble(),
+                    max: (stepCount - 1).toDouble(),
+                    divisions: stepCount - 1,
+                    semanticFormatterCallback: (value) =>
+                        '${value.round() + 1} of $stepCount',
+                    onChanged: (value) {
+                      final next = value.round();
+                      if (next != step) onChanged(next);
+                    },
+                  ),
+                ),
               ),
             ),
             ReaderSizeButton(
