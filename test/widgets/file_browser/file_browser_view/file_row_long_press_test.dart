@@ -66,7 +66,13 @@ void main() {
     await tester.longPressAt(_press);
     await tester.pumpAndSettle();
 
-    expect(_entries(tester), ['Download', 'Move/Rename', 'Share…', 'Delete']);
+    expect(_entries(tester), [
+      'Download',
+      'Move/Rename',
+      'Share…',
+      'Tags',
+      'Delete',
+    ]);
     expect(selections, 0);
   });
 
@@ -137,7 +143,13 @@ void main() {
     await tester.longPressAt(tester.getCenter(find.text('notes.txt')));
     await tester.pumpAndSettle();
 
-    expect(_entries(tester), ['Download', 'Move/Rename', 'Share…', 'Delete']);
+    expect(_entries(tester), [
+      'Download',
+      'Move/Rename',
+      'Share…',
+      'Tags',
+      'Delete',
+    ]);
   });
 
   group('right-click (#2276)', () {
@@ -196,7 +208,13 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(_entries(tester), ['Download', 'Move/Rename', 'Share…', 'Delete']);
+      expect(_entries(tester), [
+        'Download',
+        'Move/Rename',
+        'Share…',
+        'Tags',
+        'Delete',
+      ]);
     });
   });
 }

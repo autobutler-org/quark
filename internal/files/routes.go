@@ -146,6 +146,17 @@ var routeOps = map[string]serverutil.OperationSpec{
 		ResponseDesc:    "Ok",
 		Errors:          []int{400, 403, 404, 500},
 	},
+	"GET /files/by-tag": {
+		Summary:     "List files and folders carrying tags",
+		Description: "Returns every readable file and folder carrying all of the caller's specified tag ids (AND). Another account's tag id is a 404, for an admin too.",
+		Tags:        []string{"files", "file-tags"},
+		Params: []serverutil.ParamSpec{
+			{Name: "tag", In: "query", Type: "array", ItemsType: "integer", Required: true, Description: "One or more of the caller's tag ids"},
+			{Name: "serial", In: "query", Type: "array", ItemsType: "string", Description: "Filter by device serial(s)"},
+		},
+		Response: []FileNodeJSON{},
+		Errors:   []int{400, 401, 404, 500},
+	},
 	"GET /files/by-type": {
 		Summary:     "List all files of a given type",
 		Description: "Recursively walks all managed devices and returns files whose fileType matches the given value, sorted newest-first. A live-sync copy on the default-storage drive of a file on the internal drive is listed once, as the internal file.",
@@ -500,6 +511,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/files/export/xlsx", r.exportXlsx, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/files/extract", r.extractFile, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("GET", "/files/list-archive", r.listArchive, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("GET", "/files/by-tag", r.listFilesByTag, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("GET", "/files/by-type", r.listFilesByType, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("GET", "/files", r.listFiles, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("GET", "/files/recent", r.listRecentFiles, serverutil.WithQueryToken()),

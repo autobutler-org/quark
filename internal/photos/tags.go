@@ -554,6 +554,14 @@ func canReadPhoto(access accessutil.Access, visibility visibilityutil.View, phot
 		visibility.Servable(photo.DeviceSerial, photo.RelPath)
 }
 
+// isPhotoOrVideoPath reports whether relPath is a photo or video that the
+// Photos library lists, so non-media files tagged from Files do not inflate
+// Photos tag counts.
+func isPhotoOrVideoPath(relPath string) bool {
+	ft := storageutil.DetermineFileTypeFromPath(relPath)
+	return ft == storageutil.FileTypeImage || ft == storageutil.FileTypeVideo
+}
+
 // readableCache answers whether a tagged item counts in the caller's library,
 // checking each photo once however many tags it carries.
 func readableCache(access accessutil.Access, visibility visibilityutil.View) func(TaggedPhoto) bool {
@@ -563,6 +571,7 @@ func readableCache(access accessutil.Access, visibility visibilityutil.View) fun
 		readable, ok := known[photo]
 		if !ok {
 			readable = validPhotoPath(photo.RelPath) &&
+				isPhotoOrVideoPath(photo.RelPath) &&
 				access.Check(photo.DeviceSerial, photo.RelPath, accessutil.Read).Readable &&
 				visibility.InLibrary(photo.DeviceSerial, photo.RelPath)
 			known[photo] = readable

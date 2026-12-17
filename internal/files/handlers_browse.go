@@ -3,6 +3,7 @@ package files
 import (
 	"errors"
 	"github.com/autobutler-org/quark/internal/apiutil"
+	"github.com/autobutler-org/quark/internal/photos"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/deviceutil"
@@ -87,6 +88,46 @@ func (r *router) listFilesByType(c *gin.Context) *serverutil.Response {
 		FileType:     storageutil.FileType(fileTypeParam),
 		MirrorSerial: mirror.Serial,
 		Index:        r.deps.FileIndex,
+	})
+	if err != nil {
+		return serverutil.ErrorResponse(err)
+	}
+	return serverutil.Ok().WithData(result.Files)
+}
+
+func (r *router) listFilesByTag(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireApp(c, r.deps.Database, authutil.AppFiles); resp != nil {
+		return resp
+	}
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	principal, resp := apiutil.Principal(c)
+	if resp != nil {
+		return resp
+	}
+	rawTags := c.QueryArray("tag")
+	if len(rawTags) == 0 {
+		return serverutil.BadRequest(errTagIDRequired)
+	}
+	tagIDs, err := photos.ParseTagIDs(rawTags)
+	if err != nil {
+		return serverutil.ErrorResponse(mapFileTagErr(err))
+	}
+	access, view, resp := apiutil.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
+	if resp != nil {
+		return resp
+	}
+	result, err := ListByTag(ListByTagParams{
+		Ctx:        c.Request.Context(),
+		Database:   r.deps.Database,
+		Registry:   r.deps.VFSRegistry,
+		UserID:     principal.UserID,
+		Access:     access,
+		Visibility: view,
+		TagIDs:     tagIDs,
+		Serials:    c.QueryArray("serial"),
+		Index:      r.deps.FileIndex,
 	})
 	if err != nil {
 		return serverutil.ErrorResponse(err)

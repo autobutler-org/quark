@@ -177,6 +177,14 @@ lib/widgets/
     file_storage_footer.dart    capacity row for the drives in view, scoped
                                 by file_storage_footer_scope.dart from the
                                 app's StorageDevice and HealthStatus
+    file_tag_filter_sheet.dart  FileTagFilterPicker host (#337): toggles tags
+                                on FileTagsController to filter Files
+    file_tag_sheet.dart         PhotoTagEditor host for one file/folder or a
+                                selection (#337): applies through
+                                FileTagsController and words failures with Errors
+    file_tags_manage_sheet.dart PhotoTagList host for Files (#337): renames in a
+                                QuarkNameDialog, confirms a removal, and calls
+                                FileTagsController
     files_welcome_card.dart     WelcomeCard wired to AppSettings: the greeting
                                 on the Files landing after setup or sign-in
     folder_explainer.dart       WelcomeCard saying what users, groups and

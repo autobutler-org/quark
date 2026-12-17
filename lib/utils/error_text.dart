@@ -857,6 +857,12 @@ abstract final class Errors {
     _ => message(error, action),
   };
 
+  /// A failed file tag change or load: `'tag the files'`, `'rename the tag'`,
+  /// `'remove the tag'` or `'load your tags'` (#337). Shares the same name
+  /// conflict copy as [photoTag].
+  static String fileTag(Object? error, String action) =>
+      photoTag(error, action);
+
   /// An export the Quark refused because the account can't add files to the
   /// chosen folder (403, #3501).
   static const String exportFolderNotWritable =

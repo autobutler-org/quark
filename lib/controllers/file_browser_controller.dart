@@ -675,7 +675,8 @@ class FileBrowserController {
           shouldRefresh: true,
         );
       case FileMenuAction.delete:
-        // The page deletes, optimistically, before calling handleFileAction.
+      case FileMenuAction.tags:
+        // Handled directly by the page (optimistic delete / FileTagSheet).
         return null;
       case FileMenuAction.restore:
       case FileMenuAction.deletePermanently:
@@ -695,6 +696,7 @@ class FileBrowserController {
         FileMenuAction.extractHere => 'extract the archive',
         FileMenuAction.navigateToFolder => 'open the folder',
         FileMenuAction.share => 'share the item',
+        FileMenuAction.tags => 'update tags',
         FileMenuAction.restore => 'restore the item',
         FileMenuAction.convertVideo => 'convert the video',
         FileMenuAction.openAsPresentation => 'import the presentation',

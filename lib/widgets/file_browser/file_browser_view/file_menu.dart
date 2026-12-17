@@ -129,6 +129,10 @@ class FileMenu {
           !inArchive &&
           !isStructuralDir)
         entry(FileMenuAction.share, 'Share…'),
+      if (menuActions.contains(FileMenuAction.tags) &&
+          !inArchive &&
+          !isStructuralDir)
+        entry(FileMenuAction.tags, 'Tags'),
       if (onVersionHistory != null && !inArchive && serial.trim().isEmpty)
         QuarkMenuEntry(
           key: const ValueKey('file_version_history'),
