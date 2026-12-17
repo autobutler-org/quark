@@ -11,7 +11,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/internal/music"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/audiobookutil"
 	"github.com/autobutler-org/quark/pkg/util/sqlutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
@@ -312,6 +314,8 @@ func ListCollectionBooks(ctx context.Context, params ListCollectionBooksParams) 
 		b := LibraryBook{Book: bookFromRow(row.BookLibrary), Progress: row.Progress, Finished: row.Finished}
 		if row.LastRead.Valid {
 			b.LastRead = row.LastRead.Time.UTC()
+		} else if row.PlaybackLastRead.Valid {
+			b.LastRead = row.PlaybackLastRead.Time.UTC()
 		}
 		out.Books = append(out.Books, b)
 	}
@@ -368,9 +372,10 @@ func readable(access accessutil.Access, serial, relPath string) bool {
 	return access.Principal().IsAdmin || access.Check(serial, relPath, accessutil.Read).Readable
 }
 
-// readableBook reports whether a book file the caller can read is at ref.
+// readableBook reports whether a book file or folder audiobook the caller can
+// read is at ref.
 func readableBook(ctx context.Context, access accessutil.Access, registry vfs.Registry, ref BookRef) (bool, error) {
-	if !IsBookPath(ref.RelPath) || !readable(access, ref.DeviceSerial, ref.RelPath) {
+	if !readable(access, ref.DeviceSerial, ref.RelPath) {
 		return false, nil
 	}
 	fsys, err := vfs.FilesFS(registry, ref.DeviceSerial)
@@ -384,7 +389,16 @@ func readableBook(ctx context.Context, access accessutil.Access, registry vfs.Re
 	if errors.Is(err, vfs.ErrNotFound) || errors.Is(err, vfs.ErrPermissionDenied) {
 		return false, nil
 	}
-	return err == nil && !info.IsDir, err
+	if err != nil {
+		return false, err
+	}
+	if info.IsDir {
+		folder, err := audiobookutil.ClassifyFolder(ctx, fsys, ref.RelPath, func(c context.Context, fi vfs.FileInfo) string {
+			return music.ReadGenre(c, fsys, fi)
+		})
+		return folder.IsAudiobook, err
+	}
+	return IsBookPath(ref.RelPath), nil
 }
 
 // summarize counts each collection's readable, indexed books and picks its

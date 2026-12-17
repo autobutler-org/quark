@@ -8,8 +8,11 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"strconv"
 	"strings"
 
+	"github.com/autobutler-org/quark/internal/music"
+	"github.com/autobutler-org/quark/pkg/util/audiobookutil"
 	"github.com/autobutler-org/quark/pkg/util/cbzutil"
 	"github.com/autobutler-org/quark/pkg/util/epubutil"
 	"github.com/autobutler-org/quark/pkg/util/officezip"
@@ -51,9 +54,10 @@ type Format string
 
 // The formats [ReadMetadata] reads.
 const (
-	FormatEPUB Format = "epub"
-	FormatPDF  Format = "pdf"
-	FormatCBZ  Format = "cbz"
+	FormatEPUB      Format = "epub"
+	FormatPDF       Format = "pdf"
+	FormatCBZ       Format = "cbz"
+	FormatAudiobook Format = "audiobook"
 )
 
 // CoverKind says where a book's cover is.
@@ -65,9 +69,13 @@ const (
 	CoverNone CoverKind = ""
 	// CoverPackage is an image inside an EPUB; [Cover.Path] is its part name.
 	CoverPackage CoverKind = "package"
-	// CoverSidecar is Calibre's cover.jpg beside the book; [Cover.Path] is
-	// its path in the namespace.
+	// CoverSidecar is a cover image beside the book (Calibre's cover.jpg or an
+	// audiobook folder's cover/folder image); [Cover.Path] is its path in the
+	// namespace.
 	CoverSidecar CoverKind = "sidecar"
+	// CoverAudio is an embedded cover picture inside an audio file;
+	// [Cover.Path] is the audio file's path in the namespace.
+	CoverAudio CoverKind = "audio"
 )
 
 // Cover is where a book's cover image is. [ReadCover] reads it.
@@ -116,19 +124,26 @@ type Metadata struct {
 // Sources are taken in order of trust: a Calibre metadata.opf in the book's
 // own folder when that folder holds one book (in one or more formats), then
 // the book itself (an EPUB's package document, a PDF's information
-// dictionary), then the file name. A book that is damaged, encrypted, or not
-// what its name says falls through to the next source; it is never an error.
-// The error is for a path that cannot be read at all, or that does not name a
-// PDF or an EPUB ([ErrNotABook]).
+// dictionary, or an audiobook's audio tags), then the file or folder name.
+// A book that is damaged, encrypted, or not what its name says falls through
+// to the next source; it is never an error. The error is for a path that
+// cannot be read at all, or that does not name a PDF, EPUB, or audiobook
+// ([ErrNotABook]).
 func ReadMetadata(ctx context.Context, fsys vfs.VFS, p string) (Metadata, error) {
+	if info, err := fsys.Stat(ctx, p); err == nil && info.IsDir {
+		return readAudiobookFolderMetadata(ctx, fsys, p)
+	}
 	var m Metadata
-	switch storageutil.DetermineFileTypeFromPath(p) {
-	case storageutil.FileTypeEpub:
+	ft := storageutil.DetermineFileTypeFromPath(p)
+	switch {
+	case ft == storageutil.FileTypeEpub:
 		m.Format = FormatEPUB
-	case storageutil.FileTypePDF:
+	case ft == storageutil.FileTypePDF:
 		m.Format = FormatPDF
-	case storageutil.FileTypeCBZ:
+	case ft == storageutil.FileTypeCBZ:
 		m.Format = FormatCBZ
+	case audiobookutil.IsSingleFileAudiobook(p):
+		m.Format = FormatAudiobook
 	default:
 		return Metadata{}, fmt.Errorf("%w: %s", ErrNotABook, p)
 	}
@@ -164,14 +179,82 @@ func ReadMetadata(ctx context.Context, fsys vfs.VFS, p string) (Metadata, error)
 		if comic, err := cbzutil.Open(f, size); err == nil {
 			m.applyComic(comic)
 		}
+	case FormatAudiobook:
+		if res, err := music.Read(music.ReadParams{File: f, Size: size}); err == nil {
+			applyAudioTags(&m, res.Tags, p, false)
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return Metadata{}, err
 	}
 	readSidecar(ctx, fsys, p, &m)
+	if m.Format == FormatAudiobook && m.Cover.Kind == CoverNone {
+		if coverPath := findAudiobookFolderCover(ctx, fsys, audiobookutil.FolderOf(p), true); coverPath != "" {
+			m.Cover = Cover{Kind: CoverSidecar, Path: coverPath}
+		}
+	}
 
+	return finalizeMetadata(m, strings.TrimSuffix(path.Base(p), path.Ext(p))), nil
+}
+
+// readAudiobookFolderMetadata reads metadata for a one-book-per-folder
+// audiobook directory from its first chapter file's tags, any folder cover
+// image or Calibre metadata.opf, and its folder name.
+func readAudiobookFolderMetadata(ctx context.Context, fsys vfs.VFS, dir string) (Metadata, error) {
+	folder, err := audiobookutil.ClassifyFolder(ctx, fsys, dir, func(c context.Context, fi vfs.FileInfo) string {
+		return music.ReadGenre(c, fsys, fi)
+	})
+	if err != nil {
+		return Metadata{}, fmt.Errorf("reading %s: %w", dir, err)
+	}
+	if !folder.IsAudiobook {
+		return Metadata{}, fmt.Errorf("%w: %s", ErrNotABook, dir)
+	}
+	m := Metadata{Format: FormatAudiobook}
+	first := folder.Files[0]
+	if f, err := fsys.Open(ctx, first.Path); err == nil {
+		if res, readErr := music.Read(music.ReadParams{File: f, Size: first.Size}); readErr == nil {
+			applyAudioTags(&m, res.Tags, first.Path, true)
+		}
+		_ = f.Close()
+	}
+	if err := ctx.Err(); err != nil {
+		return Metadata{}, err
+	}
+	if coverPath := findAudiobookFolderCover(ctx, fsys, dir, false); coverPath != "" && m.Cover.Kind == CoverNone {
+		m.Cover = Cover{Kind: CoverSidecar, Path: coverPath}
+	}
+	readFolderOPF(ctx, fsys, dir, &m)
+	return finalizeMetadata(m, path.Base(dir)), nil
+}
+
+func applyAudioTags(m *Metadata, tags music.Tags, audioPath string, folderBook bool) {
+	if folderBook {
+		m.Title = clip(strings.TrimSpace(tags.Album))
+	} else {
+		m.Title = clip(strings.TrimSpace(tags.Title))
+		if m.Title == "" {
+			m.Title = clip(strings.TrimSpace(tags.Album))
+		}
+	}
+	author := strings.TrimSpace(tags.AlbumArtist)
+	if author == "" {
+		author = strings.TrimSpace(tags.Artist)
+	}
+	if author != "" {
+		m.Authors = []Author{{Name: clip(author)}}
+	}
+	if tags.Year > 0 {
+		m.Published = strconv.Itoa(tags.Year)
+	}
+	if tags.Picture != nil {
+		m.Cover = Cover{Kind: CoverAudio, Path: audioPath}
+	}
+}
+
+func finalizeMetadata(m Metadata, fallbackTitle string) Metadata {
 	if m.Title == "" {
-		m.Title = clip(strings.TrimSuffix(path.Base(p), path.Ext(p)))
+		m.Title = clip(fallbackTitle)
 	}
 	if m.SortTitle == "" {
 		m.SortTitle = sortTitle(m.Title)
@@ -181,7 +264,86 @@ func ReadMetadata(ctx context.Context, fsys vfs.VFS, p string) (Metadata, error)
 			m.Authors[i].SortName = sortName(a.Name)
 		}
 	}
-	return m, nil
+	return m
+}
+
+// audiobookCoverNames and audiobookCoverExts match the cover naming preference
+// used by the music library (cover/folder/front/album as jpg/jpeg/png).
+var (
+	audiobookCoverNames = []string{"cover", "folder", "front", "album"}
+	audiobookCoverExts  = []string{".jpg", ".jpeg", ".png"}
+)
+
+// findAudiobookFolderCover picks the best-ranked cover image in dir. When
+// requireSoleBook is true (for a single-file audiobook), a library root folder
+// or a folder holding other books is skipped so one cover.jpg is not shared
+// across unrelated books.
+func findAudiobookFolderCover(ctx context.Context, fsys vfs.VFS, dir string, requireSoleBook bool) string {
+	if dir == "" || audiobookutil.IsAudiobookRootDir(dir) || audiobookutil.IsBooksRootDir(dir) {
+		return ""
+	}
+	entries, err := fsys.List(ctx, dir, &vfs.ListFilter{MaxResults: sidecarListLimit + 1, SkipFolderSizes: true})
+	if err != nil || len(entries) > sidecarListLimit {
+		return ""
+	}
+	if requireSoleBook {
+		booksCount := 0
+		for _, e := range entries {
+			if !e.IsDir && (isBook(e.Name) || audiobookutil.IsAudioFile(e.Name)) {
+				booksCount++
+				if booksCount > 1 {
+					return ""
+				}
+			}
+		}
+	}
+	bestName, bestRank := "", -1
+	for _, e := range entries {
+		if e.IsDir || e.Size > MaxCoverBytes {
+			continue
+		}
+		lower := strings.ToLower(e.Name)
+		ext := path.Ext(lower)
+		stem := strings.TrimSuffix(lower, ext)
+		for b, base := range audiobookCoverNames {
+			for x, wantExt := range audiobookCoverExts {
+				if stem == base && ext == wantExt {
+					rank := b*len(audiobookCoverExts) + x
+					if bestRank < 0 || rank < bestRank {
+						bestName, bestRank = e.Name, rank
+					}
+				}
+			}
+		}
+	}
+	if bestRank < 0 {
+		return ""
+	}
+	return path.Join(dir, bestName)
+}
+
+// readFolderOPF overlays a Calibre metadata.opf (and cover.jpg) inside a
+// folder audiobook onto m when present and readable.
+func readFolderOPF(ctx context.Context, fsys vfs.VFS, dir string, m *Metadata) {
+	opfPath := path.Join(dir, sidecarOPF)
+	fi, err := fsys.Stat(ctx, opfPath)
+	if err != nil || fi.IsDir || fi.Size > epubutil.MaxPackageBytes {
+		return
+	}
+	f, err := fsys.Open(ctx, opfPath)
+	if err != nil {
+		return
+	}
+	defer func() { _ = f.Close() }()
+	o, err := epubutil.ReadOPF(f)
+	if err != nil {
+		return
+	}
+	m.apply(o)
+	coverPath := path.Join(dir, sidecarCover)
+	if cfi, err := fsys.Stat(ctx, coverPath); err == nil && !cfi.IsDir {
+		m.Cover = Cover{Kind: CoverSidecar, Path: coverPath}
+	}
 }
 
 // apply lays an OPF's fields over m, each only where the OPF has one. An
@@ -335,6 +497,31 @@ func ReadCover(ctx context.Context, fsys vfs.VFS, p string, cover Cover) ([]byte
 		}
 		defer func() { _ = part.Close() }()
 		return readCoverBytes(part)
+	case CoverAudio:
+		audioPath := cover.Path
+		if audioPath == "" {
+			audioPath = p
+		}
+		f, err := fsys.Open(ctx, audioPath)
+		if err != nil {
+			return nil, fmt.Errorf("opening %s: %w", audioPath, err)
+		}
+		defer func() { _ = f.Close() }()
+		size, err := f.Seek(0, io.SeekEnd)
+		if err != nil {
+			return nil, fmt.Errorf("sizing %s: %w", audioPath, err)
+		}
+		pic, err := music.ReadPicture(music.ReadPictureParams{File: f, Size: size})
+		if errors.Is(err, music.ErrNoPicture) {
+			return nil, ErrNoCover
+		}
+		if err != nil {
+			return nil, fmt.Errorf("reading %s: %w", audioPath, err)
+		}
+		if int64(len(pic.Data)) > MaxCoverBytes {
+			return nil, ErrCoverTooLarge
+		}
+		return pic.Data, nil
 	}
 	return nil, ErrNoCover
 }

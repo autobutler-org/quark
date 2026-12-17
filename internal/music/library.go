@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/audiobookutil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/searchutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
@@ -23,9 +24,10 @@ import (
 	"time"
 )
 
-// ScannerVersion is stored on every row. Raise it when tag reading improves:
-// a backfill re-reads every row stored under an older version.
-const ScannerVersion = 1
+// ScannerVersion is stored on every row. Raise it when tag reading or
+// filtering improves: a backfill re-reads every row stored under an older
+// version. 2 excludes .m4b files and detected audiobook folders (#4932).
+const ScannerVersion = 2
 
 // RescanKind is the jobutil kind of a full library scan: every device,
 // through BackfillDevice. The server registers its handler; Rescan queues it.
@@ -45,8 +47,10 @@ const MaxLimit = 200
 // ones.
 var ErrInvalidSort = errors.New("musicutil: unknown track sort")
 
-// IsAudioPath reports whether a path names a file the library indexes, by its
-// extension: mp3, aac, flac, ogg, opus, m4a, m4b (an audiobook), wav and wma.
+// IsAudioPath reports whether a path names a recognized audio file by its
+// extension: mp3, aac, flac, ogg, opus, m4a, m4b, wav and wma. Note that .m4b
+// audiobooks and detected audiobook folders are excluded from the music library
+// by [IndexTrack] and [DeviceScan].
 func IsAudioPath(p string) bool {
 	return isAudioPath(p)
 }
@@ -126,9 +130,12 @@ type IndexTrackParams struct {
 
 // IndexTrackResult says what IndexTrack did.
 type IndexTrackResult struct {
-	// Indexed is true when a row was written. A path that is not audio, or
-	// lies in the trash or an internal folder, writes none.
+	// Indexed is true when a row was written. A path that is not audio, is an
+	// audiobook, or lies in the trash or an internal folder, writes none.
 	Indexed bool
+	// Deleted is true when stale music_tracks rows were removed because the
+	// file or its folder was recognized as an audiobook.
+	Deleted bool
 	// TagsUnreadable is true when the tags were malformed or too large. The
 	// row is still written, titled from the file name, so the file stays
 	// playable from the library.
@@ -191,13 +198,14 @@ type DeviceScanParams struct {
 // by a caller's walk, skipping unchanged tracks and pruning unseen rows when
 // [DeviceScan.Finish] runs after a complete walk.
 type DeviceScan struct {
-	db       *sql.DB
-	fsys     vfs.VFS
-	serial   string
-	progress func(BackfillDeviceResult)
-	unseen   map[string]scanState
-	covers   *folderCovers
-	result   BackfillDeviceResult
+	db            *sql.DB
+	fsys          vfs.VFS
+	serial        string
+	progress      func(BackfillDeviceResult)
+	unseen        map[string]scanState
+	covers        *folderCovers
+	audiobookDirs map[string]bool
+	result        BackfillDeviceResult
 }
 
 // NewDeviceScan preloads the device's existing scan states so Visit can skip
@@ -518,18 +526,17 @@ func isAudioPath(p string) bool {
 	return storageutil.AudioMIMETypeFromExtension(path.Ext(p)) != "application/octet-stream"
 }
 
-// indexable reports whether a path is audio outside the trash, backup runs,
-// the version stores and in-flight writes.
+// indexable reports whether a path is a music-library audio file outside the
+// trash, backup runs, the version stores, in-flight writes, and single-file
+// audiobooks (.m4b or files placed directly in an Audiobooks/Books root).
 func indexable(relPath string) bool {
-	if !isAudioPath(relPath) || storageutil.IsTrashPath(relPath) || storageutil.IsBackupPath(relPath) {
+	if !isAudioPath(relPath) || !audiobookutil.IsIndexablePath(relPath) {
 		return false
 	}
-	for _, part := range strings.Split(relPath, "/") {
-		if storageutil.IsInternalName(part) {
-			return false
-		}
+	if audiobookutil.IsSingleFileAudiobook(relPath) {
+		return false
 	}
-	return true
+	return !audiobookutil.InAudiobookLibraryDir(folderOf(relPath))
 }
 
 // folderOf is a path's parent, "" for the device root.
@@ -679,10 +686,34 @@ func (c *coverPick) consider(row db.MusicTrack) {
 	}
 }
 
+// ReadGenre returns the genre tag of the audio file fi in fsys, or "" when
+// the file cannot be opened or its tags carry no genre. It is safe to pass as
+// the genre callback to [audiobookutil.ClassifyFolder].
+func ReadGenre(ctx context.Context, fsys vfs.VFS, fi vfs.FileInfo) string {
+	f, err := fsys.Open(ctx, fi.Path)
+	if err != nil {
+		return ""
+	}
+	res, err := Read(ReadParams{File: f, Size: fi.Size})
+	_ = f.Close()
+	if err != nil {
+		return ""
+	}
+	return res.Tags.Genre
+}
+
 func indexTrack(params IndexTrackParams) (IndexTrackResult, error) {
 	relPath := accessutil.Canonical(params.RelPath)
-	if !indexable(relPath) {
+	if !isAudioPath(relPath) || !audiobookutil.IsIndexablePath(relPath) {
 		return IndexTrackResult{}, nil
+	}
+	if !indexable(relPath) {
+		// Drop any stale music row if this path is now a single-file audiobook
+		// or sits inside an Audiobooks/Books folder.
+		if err := deleteStaleTrack(params.Ctx, params.DB, params.Serial, relPath); err != nil {
+			return IndexTrackResult{}, err
+		}
+		return IndexTrackResult{Deleted: true}, nil
 	}
 	fi, err := params.FS.Stat(params.Ctx, relPath)
 	if err != nil {
@@ -691,13 +722,34 @@ func indexTrack(params IndexTrackParams) (IndexTrackResult, error) {
 	if fi.IsDir {
 		return IndexTrackResult{}, nil
 	}
-	return indexFile(params.Ctx, params.DB, params.FS, params.Serial, relPath, fi, &folderCovers{})
+	folder := folderOf(relPath)
+	if folder != "" {
+		info, err := audiobookutil.ClassifyFolder(params.Ctx, params.FS, folder, nil)
+		if err != nil {
+			return IndexTrackResult{}, err
+		}
+		if info.IsAudiobook {
+			if err := deletePath(DeletePathParams{Ctx: params.Ctx, DB: params.DB, Serial: params.Serial, RelPath: folder}); err != nil {
+				return IndexTrackResult{}, err
+			}
+			return IndexTrackResult{Deleted: true}, nil
+		}
+	}
+	return indexFile(params.Ctx, params.DB, params.FS, params.Serial, relPath, fi, &folderCovers{}, nil)
+}
+
+func deleteStaleTrack(ctx context.Context, sqlDB *sql.DB, serial, relPath string) error {
+	return db.NewQueries(sqlDB).DeleteMusicTrack(ctx, db.DeleteMusicTrackParams{
+		Serial: serial, RelPath: relPath,
+	})
 }
 
 // indexFile reads one audio file's tags and upserts its row. A tag the
 // reader refuses still writes a row, titled from the file name; only a file
-// that cannot be opened or read is an error.
-func indexFile(ctx context.Context, sqlDB *sql.DB, fsys vfs.VFS, serial, relPath string, fi vfs.FileInfo, covers *folderCovers) (IndexTrackResult, error) {
+// that cannot be opened or read is an error. When the file's genre tags mark
+// its folder as an audiobook, the folder's stale music rows are deleted and
+// nothing is indexed.
+func indexFile(ctx context.Context, sqlDB *sql.DB, fsys vfs.VFS, serial, relPath string, fi vfs.FileInfo, covers *folderCovers, audiobookDirs map[string]bool) (IndexTrackResult, error) {
 	f, err := fsys.Open(ctx, relPath)
 	if err != nil {
 		return IndexTrackResult{}, err
@@ -712,6 +764,26 @@ func indexFile(ctx context.Context, sqlDB *sql.DB, fsys vfs.VFS, serial, relPath
 		result.TagsUnreadable = true
 	case err != nil:
 		return IndexTrackResult{}, err
+	}
+	if !result.TagsUnreadable && audiobookutil.IsAudiobookGenre(read.Tags.Genre) {
+		folder := folderOf(relPath)
+		if folder != "" {
+			info, classErr := audiobookutil.ClassifyFolder(ctx, fsys, folder, func(c context.Context, entry vfs.FileInfo) string {
+				if entry.Path == relPath {
+					return read.Tags.Genre
+				}
+				return ReadGenre(c, fsys, entry)
+			})
+			if classErr == nil && info.IsAudiobook {
+				if audiobookDirs != nil {
+					audiobookDirs[folder] = true
+				}
+				if err := deletePath(DeletePathParams{Ctx: ctx, DB: sqlDB, Serial: serial, RelPath: folder}); err != nil {
+					return IndexTrackResult{}, err
+				}
+				return IndexTrackResult{Deleted: true}, nil
+			}
+		}
 	}
 	var cover folderCover
 	if read.Tags.Picture == nil {
@@ -769,12 +841,13 @@ func findFolderCover(ctx context.Context, fsys vfs.VFS, folder string) folderCov
 
 func newDeviceScan(params DeviceScanParams) (*DeviceScan, error) {
 	scan := &DeviceScan{
-		db:       params.DB,
-		fsys:     params.FS,
-		serial:   params.Serial,
-		progress: params.Progress,
-		unseen:   map[string]scanState{},
-		covers:   &folderCovers{},
+		db:            params.DB,
+		fsys:          params.FS,
+		serial:        params.Serial,
+		progress:      params.Progress,
+		unseen:        map[string]scanState{},
+		covers:        &folderCovers{},
+		audiobookDirs: map[string]bool{},
 	}
 	if params.FS == nil {
 		return scan, nil
@@ -813,6 +886,9 @@ func (s *DeviceScan) visit(ctx context.Context, fi vfs.FileInfo) error {
 	if !indexable(relPath) {
 		return nil
 	}
+	if s.isAudiobookFolder(ctx, folderOf(relPath)) {
+		return nil
+	}
 	s.result.Scanned++
 	state, known := s.unseen[relPath]
 	delete(s.unseen, relPath)
@@ -820,15 +896,17 @@ func (s *DeviceScan) visit(ctx context.Context, fi vfs.FileInfo) error {
 		s.result.Unchanged++
 	} else {
 		fileCtx, cancel := context.WithTimeout(ctx, FileTimeout)
-		indexed, err := indexFile(fileCtx, s.db, s.fsys, s.serial, relPath, fi, s.covers)
+		indexed, err := indexFile(fileCtx, s.db, s.fsys, s.serial, relPath, fi, s.covers, s.audiobookDirs)
 		cancel()
 		switch {
 		case err != nil:
 			s.result.Failed++
+		case indexed.Deleted:
+			s.result.Deleted++
 		case indexed.TagsUnreadable:
 			s.result.Indexed++
 			s.result.Unreadable++
-		default:
+		case indexed.Indexed:
 			s.result.Indexed++
 		}
 	}
@@ -836,6 +914,25 @@ func (s *DeviceScan) visit(ctx context.Context, fi vfs.FileInfo) error {
 		s.progress(s.result)
 	}
 	return nil
+}
+
+// isAudiobookFolder caches path- and filename-based folder classification per
+// directory so unchanged music folders never open any audio files during a
+// scan. Genre-tagged audiobook folders are detected when indexFile reads a
+// changed file and cached in s.audiobookDirs as well.
+func (s *DeviceScan) isAudiobookFolder(ctx context.Context, folder string) bool {
+	if folder == "" {
+		return false
+	}
+	if isBook, cached := s.audiobookDirs[folder]; cached {
+		return isBook
+	}
+	info, err := audiobookutil.ClassifyFolder(ctx, s.fsys, folder, nil)
+	if err != nil {
+		return false
+	}
+	s.audiobookDirs[folder] = info.IsAudiobook
+	return info.IsAudiobook
 }
 
 func (s *DeviceScan) finish(ctx context.Context, completed bool) (BackfillDeviceResult, error) {
@@ -889,7 +986,10 @@ func movePath(params MovePathParams) (MovePathResult, error) {
 	if oldPath == newPath || oldPath == "" || newPath == "" {
 		return MovePathResult{}, nil
 	}
-	if storageutil.IsTrashPath(newPath) || storageutil.IsBackupPath(newPath) {
+	if storageutil.IsTrashPath(newPath) || storageutil.IsBackupPath(newPath) ||
+		audiobookutil.IsSingleFileAudiobook(newPath) ||
+		audiobookutil.InAudiobookLibraryDir(newPath) ||
+		audiobookutil.InAudiobookLibraryDir(folderOf(newPath)) {
 		return MovePathResult{}, deletePath(DeletePathParams{
 			Ctx: params.Ctx, DB: params.DB, Serial: params.Serial, RelPath: oldPath,
 		})

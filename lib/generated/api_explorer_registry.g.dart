@@ -3140,7 +3140,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['books'],
     summary: 'List books',
-    description: 'Lists the PDF, EPUB, and CBZ books on every managed drive that the caller can read, with each book\'s title, authors, series, format, whether it has a cover, and the caller\'s own reading state. deviceSerial is empty for the internal drive. With limit, the response carries the next page\'s cursor in the X-Quark-Next-Cursor header, absent on the last page; without limit every book comes on one page. A drive whose library is still being built for the first time lists its books by file name on the first page, titled from the file name, unsorted against the rest and only when status is empty or unread.',
+    description: 'Lists the PDF, EPUB, CBZ, and audiobook books on every managed drive that the caller can read, with each book\'s title, authors, series, format, whether it has a cover, and the caller\'s own reading or listening state. deviceSerial is empty for the internal drive. With limit, the response carries the next page\'s cursor in the X-Quark-Next-Cursor header, absent on the last page; without limit every book comes on one page. A drive whose library is still being built for the first time lists its books by file name on the first page, titled from the file name, unsorted against the rest and only when status is empty or unread.',
     parameters: [
       ApiParameter(
         name: 'sort',
@@ -14728,6 +14728,51 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/playback/audiobook',
+    inSwagger: true,
+    tags: ['playback'],
+    summary: 'Get an audiobook\'s ordered tracks and unified chapters',
+    description: 'Returns the playback manifest for a single-file audiobook (such as an .m4b) or a one-book-per-folder audiobook: its title, authors, total duration, ordered playable audio tracks with cumulative start offsets, and unified chapters across tracks. Passing a chapter file inside a folder audiobook resolves the enclosing folder audiobook. Needs read access on the file or folder.',
+    parameters: [
+      ApiParameter(
+        name: 'relPath',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'Files-relative path of the audiobook file or folder',
+      ),
+      ApiParameter(
+        name: 'deviceSerial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Device serial number; empty for the internal drive',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/playback_AudiobookManifest.json"],"format":"uri","readOnly":true,"type":"string"},"authors":{"items":{"type":"string"},"type":["array","null"]},"chapters":{"items":{"additionalProperties":false,"properties":{"bookMs":{"format":"int64","type":"integer"},"durationMs":{"format":"int64","type":"integer"},"startMs":{"format":"int64","type":"integer"},"title":{"type":"string"},"trackIndex":{"format":"int64","type":"integer"}},"required":["title","trackIndex","startMs","bookMs","durationMs"],"type":"object"},"type":["array","null"]},"deviceSerial":{"type":"string"},"durationMs":{"format":"int64","type":"integer"},"hasCover":{"type":"boolean"},"isFolder":{"type":"boolean"},"relPath":{"type":"string"},"title":{"type":"string"},"tracks":{"items":{"additionalProperties":false,"properties":{"durationMs":{"format":"int64","type":"integer"},"relPath":{"type":"string"},"startMs":{"format":"int64","type":"integer"},"title":{"type":"string"}},"required":["relPath","title","startMs","durationMs"],"type":"object"},"type":["array","null"]}},"required":["relPath","deviceSerial","title","authors","isFolder","hasCover","durationMs","tracks","chapters"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/playback/bookmarks',
     inSwagger: true,
     tags: ['playback'],
@@ -14857,15 +14902,15 @@ const List<ApiEndpoint> apiEndpoints = [
     path: '/api/v0/playback/chapters',
     inSwagger: true,
     tags: ['playback'],
-    summary: 'List a video\'s or audio file\'s chapters',
-    description: 'Returns the chapters of the chapter file beside the video, in start order: Movie.chapters.xml (Matroska chapter XML, the default edition\'s visible chapters), Movie.chapters.txt (OGM chapter text) or Movie.chapters.vtt (WebVTT chapters) for Movie.mkv, ignoring case, the first of those that is there. A file over 1 MiB, with more than 1000 chapters, or that cannot be read as its format gives no chapters, as does one the caller cannot read. A video with no chapter file the caller can read gives the chapters stored inside it: an MP4\'s QuickTime chapter track, else its Nero chapter list, or a Matroska or WebM file\'s Chapters, the default edition\'s visible chapters; none when it carries none or they cannot be read. A chapter file beside the video always wins over chapters inside it, so a user can correct them. An audio file (an audiobook, say) with no chapter file gives the chapters its own tags carry: ID3 chapter frames in an MP3, or the chapter list of an M4A or M4B. Needs read access on the file.',
+    summary: 'List a video\'s or audiobook\'s chapters',
+    description: 'Returns the chapters of the chapter file beside the video, in start order: Movie.chapters.xml (Matroska chapter XML, the default edition\'s visible chapters), Movie.chapters.txt (OGM chapter text) or Movie.chapters.vtt (WebVTT chapters) for Movie.mkv, ignoring case, the first of those that is there. A file over 1 MiB, with more than 1000 chapters, or that cannot be read as its format gives no chapters, as does one the caller cannot read. A video with no chapter file the caller can read gives the chapters stored inside it: an MP4\'s QuickTime chapter track, else its Nero chapter list, or a Matroska or WebM file\'s Chapters, the default edition\'s visible chapters; none when it carries none or they cannot be read. A chapter file beside the video always wins over chapters inside it, so a user can correct them. An audio file (an audiobook, say) with no chapter file gives the chapters its own tags carry: ID3 chapter frames in an MP3, the Nero chapter list of an M4A or M4B, or a QuickTime chapter text track. A one-book-per-folder audiobook returns one chapter per audio file in natural order. Needs read access on the file or folder.',
     parameters: [
       ApiParameter(
         name: 'relPath',
         location: ApiParameterLocation.query,
         required: true,
         type: 'string',
-        description: 'Files-relative path of the video or audio file',
+        description: 'Files-relative path of the video, audio file, or audiobook folder',
       ),
       ApiParameter(
         name: 'deviceSerial',
@@ -14903,8 +14948,8 @@ const List<ApiEndpoint> apiEndpoints = [
     path: '/api/v0/playback/in-progress',
     inSwagger: true,
     tags: ['playback'],
-    summary: 'List the videos the caller has started and not finished',
-    description: 'Returns the caller\'s own started, unfinished videos and audio files for a Continue watching row, the most recently played first. Files that are gone, on a device that is not attached, or that the caller can no longer read are left out.',
+    summary: 'List the videos or audiobooks the caller has started and not finished',
+    description: 'Returns the caller\'s own started, unfinished items, the most recently played first. kind=video (the default) returns videos for Continue watching; kind=audio returns started audiobooks and long audio files (including folder audiobooks) for Continue listening. Items that are gone, on a device that is not attached, or that the caller can no longer read are left out.',
     parameters: [
       ApiParameter(
         name: 'limit',
@@ -14912,12 +14957,23 @@ const List<ApiEndpoint> apiEndpoints = [
         type: 'string',
         description: 'Most entries to return, 1 to 50; 50 when absent or out of range',
       ),
+      ApiParameter(
+        name: 'kind',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Media kind to list: video (default) for Continue watching, or audio for Continue listening',
+      ),
     ],
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"items":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"durationMs":{"format":"int64","type":"integer"},"name":{"type":"string"},"positionMs":{"format":"int64","type":"integer"},"relPath":{"type":"string"},"updatedAt":{"type":"string"}},"required":["deviceSerial","relPath","name","positionMs","durationMs","updatedAt"],"type":"object"},"type":["array","null"]}',
+        schema: '{"items":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"durationMs":{"format":"int64","type":"integer"},"isFolder":{"type":"boolean"},"name":{"type":"string"},"positionMs":{"format":"int64","type":"integer"},"relPath":{"type":"string"},"updatedAt":{"type":"string"}},"required":["deviceSerial","relPath","name","positionMs","durationMs","updatedAt"],"type":"object"},"type":["array","null"]}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
       ApiResponse(
         status: '500',

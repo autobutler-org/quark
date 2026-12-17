@@ -7,6 +7,7 @@ import (
 	"log"
 
 	"github.com/autobutler-org/quark/internal/books"
+	"github.com/autobutler-org/quark/pkg/util/audiobookutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/indexutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -17,20 +18,24 @@ import (
 // walk backfills what is already there through a books.DeviceScan, which
 // reads changed books on a small pool and skips unchanged ones.
 type bookExtractor struct {
-	db      *sql.DB
-	changes *libraryChanges
+	db       *sql.DB
+	registry vfs.Registry
+	changes  *libraryChanges
 }
 
-func newBookExtractor(bus *eventbus.Bus, sqlDB *sql.DB) *bookExtractor {
+func newBookExtractor(bus *eventbus.Bus, sqlDB *sql.DB, registry vfs.Registry) *bookExtractor {
 	return &bookExtractor{
-		db:      sqlDB,
-		changes: newLibraryChanges(bus, eventbus.EventBookLibraryChanged, libraryChangedDelay),
+		db:       sqlDB,
+		registry: registry,
+		changes:  newLibraryChanges(bus, eventbus.EventBookLibraryChanged, libraryChangedDelay),
 	}
 }
 
 func (*bookExtractor) Name() string { return "books" }
 
-func (*bookExtractor) Matches(relPath string) bool { return books.IsBookPath(relPath) }
+func (*bookExtractor) Matches(relPath string) bool {
+	return books.IsBookPath(relPath) || (audiobookutil.IsAudioFile(relPath) && audiobookutil.IsIndexablePath(relPath))
+}
 
 // logErr logs a failure unless the server is shutting down.
 func (*bookExtractor) logErr(ctx context.Context, format string, args ...any) {
@@ -42,7 +47,7 @@ func (*bookExtractor) logErr(ctx context.Context, format string, args ...any) {
 func (e *bookExtractor) OnFile(ctx context.Context, file indexutil.ScannedFile) {
 	fileCtx, cancel := context.WithTimeout(ctx, books.FileTimeout)
 	defer cancel()
-	indexed, err := books.IndexBook(fileCtx, e.db, file.FS, file.Serial, file.RelPath)
+	indexed, err := books.IndexPath(fileCtx, e.db, file.FS, file.Serial, file.RelPath)
 	switch {
 	case err != nil && !errors.Is(err, vfs.ErrNotFound):
 		e.logErr(ctx, "index %s: %v", file.RelPath, err)
@@ -59,6 +64,22 @@ func (e *bookExtractor) OnDelete(ctx context.Context, serial, relPath string) {
 	case n > 0:
 		e.changes.changed(serial)
 	}
+	// Deleting a chapter file inside a folder audiobook updates or drops the
+	// folder's row.
+	if e.registry != nil && audiobookutil.IsAudioFile(relPath) {
+		if folder := audiobookutil.FolderOf(relPath); folder != "" {
+			if fsys, fsErr := vfs.FilesFS(e.registry, serial); fsErr == nil {
+				fileCtx, cancel := context.WithTimeout(ctx, books.FileTimeout)
+				changed, idxErr := books.IndexAudiobookFolder(fileCtx, e.db, fsys, serial, folder)
+				cancel()
+				if idxErr != nil && !errors.Is(idxErr, vfs.ErrNotFound) {
+					e.logErr(ctx, "reindex audiobook folder %s: %v", folder, idxErr)
+				} else if changed {
+					e.changes.changed(serial)
+				}
+			}
+		}
+	}
 }
 
 func (e *bookExtractor) OnMove(ctx context.Context, fsys vfs.VFS, serial, oldPath, newPath string) {
@@ -70,8 +91,17 @@ func (e *bookExtractor) OnMove(ctx context.Context, fsys vfs.VFS, serial, oldPat
 	// A move drops the old rows when the destination is not a book; it is
 	// cheaper to announce a change than to tell those cases apart.
 	e.changes.changed(serial)
-	if moved == 0 && fsys != nil && books.IsBookPath(newPath) {
-		e.OnFile(ctx, indexutil.ScannedFile{Serial: serial, RelPath: newPath, FS: fsys})
+	if fsys != nil {
+		if moved == 0 && e.Matches(newPath) {
+			e.OnFile(ctx, indexutil.ScannedFile{Serial: serial, RelPath: newPath, FS: fsys})
+		}
+		if audiobookutil.IsAudioFile(oldPath) {
+			if oldDir := audiobookutil.FolderOf(oldPath); oldDir != "" {
+				fileCtx, cancel := context.WithTimeout(ctx, books.FileTimeout)
+				_, _ = books.IndexAudiobookFolder(fileCtx, e.db, fsys, serial, oldDir)
+				cancel()
+			}
+		}
 	}
 }
 

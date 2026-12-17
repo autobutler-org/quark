@@ -242,11 +242,24 @@ SELECT
     book_library.description,
     book_library.page_count,
     reading_state.started_at,
-    reading_state.finished_at
+    reading_state.finished_at,
+    playback_state.updated_at AS playback_started_at,
+    playback_finished.updated_at AS playback_finished_at
 FROM book_library
-LEFT JOIN reading_state ON reading_state.user_id = CAST($1 AS BIGINT)
+LEFT JOIN reading_state ON book_library.format <> 'audiobook'
+    AND reading_state.user_id = CAST($1 AS BIGINT)
     AND reading_state.device_serial = book_library.device_serial
     AND reading_state.rel_path = book_library.rel_path
+LEFT JOIN playback_state ON book_library.format = 'audiobook'
+    AND playback_state.user_id = CAST($1 AS BIGINT)
+    AND playback_state.device_serial = book_library.device_serial
+    AND playback_state.rel_path = book_library.rel_path
+    AND (playback_state.watched OR playback_state.position_ms > 0)
+LEFT JOIN playback_state AS playback_finished ON book_library.format = 'audiobook'
+    AND playback_finished.user_id = CAST($1 AS BIGINT)
+    AND playback_finished.device_serial = book_library.device_serial
+    AND playback_finished.rel_path = book_library.rel_path
+    AND playback_finished.watched
 WHERE book_library.device_serial = $2 AND book_library.rel_path = $3
 `
 
@@ -257,13 +270,15 @@ type GetBookDetailsParams struct {
 }
 
 type GetBookDetailsRow struct {
-	Language    string
-	Publisher   string
-	Published   string
-	Description string
-	PageCount   int64
-	StartedAt   sql.NullTime
-	FinishedAt  sql.NullTime
+	Language           string
+	Publisher          string
+	Published          string
+	Description        string
+	PageCount          int64
+	StartedAt          sql.NullTime
+	FinishedAt         sql.NullTime
+	PlaybackStartedAt  sql.NullTime
+	PlaybackFinishedAt sql.NullTime
 }
 
 // GetBookDetails is what the About this book sheet shows past the listing
@@ -281,6 +296,8 @@ func (q *Queries) GetBookDetails(ctx context.Context, arg GetBookDetailsParams) 
 		&i.PageCount,
 		&i.StartedAt,
 		&i.FinishedAt,
+		&i.PlaybackStartedAt,
+		&i.PlaybackFinishedAt,
 	)
 	return i, err
 }
@@ -371,16 +388,34 @@ func (q *Queries) ListBookAuthors(ctx context.Context, serials string) ([]ListBo
 const listBookCollectionBooks = `-- name: ListBookCollectionBooks :many
 SELECT
     book_library.id, book_library.device_serial, book_library.rel_path, book_library.format, book_library.title, book_library.sort_title, book_library.authors, book_library.author_sort, book_library.series, book_library.series_index, book_library.language, book_library.publisher, book_library.published, book_library.description, book_library.identifiers, book_library.page_count, book_library.cover_kind, book_library.cover_path, book_library.size, book_library.mtime, book_library.scanner_version, book_library.indexed_at,
-    CAST(COALESCE(reading_state.progress, 0) AS DOUBLE PRECISION) AS progress,
-    CAST(COALESCE(reading_state.finished, FALSE) AS BOOLEAN) AS finished,
-    reading_state.updated_at AS last_read
+    CAST(CASE
+        WHEN book_library.format = 'audiobook' THEN
+            CASE
+                WHEN COALESCE(playback_state.watched, FALSE) THEN 1.0
+                WHEN COALESCE(playback_state.duration_ms, 0) > 0 THEN LEAST(1.0, GREATEST(0.0, CAST(playback_state.position_ms AS DOUBLE PRECISION) / CAST(playback_state.duration_ms AS DOUBLE PRECISION)))
+                ELSE 0.0
+            END
+        ELSE COALESCE(reading_state.progress, 0)
+    END AS DOUBLE PRECISION) AS progress,
+    CAST(CASE
+        WHEN book_library.format = 'audiobook' THEN COALESCE(playback_state.watched, FALSE)
+        ELSE COALESCE(reading_state.finished, FALSE)
+    END AS BOOLEAN) AS finished,
+    reading_state.updated_at AS last_read,
+    playback_state.updated_at AS playback_last_read
 FROM book_collection_items
 JOIN book_collections ON book_collections.id = book_collection_items.collection_id
 JOIN book_library ON book_library.device_serial = book_collection_items.device_serial
     AND book_library.rel_path = book_collection_items.rel_path
-LEFT JOIN reading_state ON reading_state.user_id = book_collections.user_id
+LEFT JOIN reading_state ON book_library.format <> 'audiobook'
+    AND reading_state.user_id = book_collections.user_id
     AND reading_state.device_serial = book_collection_items.device_serial
     AND reading_state.rel_path = book_collection_items.rel_path
+LEFT JOIN playback_state ON book_library.format = 'audiobook'
+    AND playback_state.user_id = book_collections.user_id
+    AND playback_state.device_serial = book_collection_items.device_serial
+    AND playback_state.rel_path = book_collection_items.rel_path
+    AND (playback_state.watched OR playback_state.position_ms > 0)
 WHERE book_collections.id = $1 AND book_collections.user_id = $2
 ORDER BY book_collection_items.added_at, book_collection_items.device_serial, book_collection_items.rel_path
 `
@@ -391,10 +426,11 @@ type ListBookCollectionBooksParams struct {
 }
 
 type ListBookCollectionBooksRow struct {
-	BookLibrary BookLibrary
-	Progress    float64
-	Finished    bool
-	LastRead    sql.NullTime
+	BookLibrary      BookLibrary
+	Progress         float64
+	Finished         bool
+	LastRead         sql.NullTime
+	PlaybackLastRead sql.NullTime
 }
 
 // ListBookCollectionBooks is a collection's books that are in the library,
@@ -435,6 +471,7 @@ func (q *Queries) ListBookCollectionBooks(ctx context.Context, arg ListBookColle
 			&i.Progress,
 			&i.Finished,
 			&i.LastRead,
+			&i.PlaybackLastRead,
 		); err != nil {
 			return nil, err
 		}
@@ -629,25 +666,43 @@ func (q *Queries) ListBookSeries(ctx context.Context, serials string) ([]ListBoo
 }
 
 const listBooks = `-- name: ListBooks :many
-SELECT listed.id, listed.device_serial, listed.rel_path, listed.format, listed.title, listed.sort_title, listed.authors, listed.author_sort, listed.series, listed.series_index, listed.language, listed.publisher, listed.published, listed.description, listed.identifiers, listed.page_count, listed.cover_kind, listed.cover_path, listed.size, listed.mtime, listed.scanner_version, listed.indexed_at, listed.progress, listed.finished, listed.last_read, listed.key_author, listed.key_first, listed.key_second, listed.key_title
+SELECT listed.id, listed.device_serial, listed.rel_path, listed.format, listed.title, listed.sort_title, listed.authors, listed.author_sort, listed.series, listed.series_index, listed.language, listed.publisher, listed.published, listed.description, listed.identifiers, listed.page_count, listed.cover_kind, listed.cover_path, listed.size, listed.mtime, listed.scanner_version, listed.indexed_at, listed.progress, listed.finished, listed.last_read, listed.playback_last_read, listed.key_author, listed.key_first, listed.key_second, listed.key_title
 FROM (
     SELECT
         book_library.id, book_library.device_serial, book_library.rel_path, book_library.format, book_library.title, book_library.sort_title, book_library.authors, book_library.author_sort, book_library.series, book_library.series_index, book_library.language, book_library.publisher, book_library.published, book_library.description, book_library.identifiers, book_library.page_count, book_library.cover_kind, book_library.cover_path, book_library.size, book_library.mtime, book_library.scanner_version, book_library.indexed_at,
-        CAST(COALESCE(reading_state.progress, 0) AS DOUBLE PRECISION) AS progress,
-        CAST(COALESCE(reading_state.finished, FALSE) AS BOOLEAN) AS finished,
+        CAST(CASE
+            WHEN book_library.format = 'audiobook' THEN
+                CASE
+                    WHEN COALESCE(playback_state.watched, FALSE) THEN 1.0
+                    WHEN COALESCE(playback_state.duration_ms, 0) > 0 THEN LEAST(1.0, GREATEST(0.0, CAST(playback_state.position_ms AS DOUBLE PRECISION) / CAST(playback_state.duration_ms AS DOUBLE PRECISION)))
+                    ELSE 0.0
+                END
+            ELSE COALESCE(reading_state.progress, 0)
+        END AS DOUBLE PRECISION) AS progress,
+        CAST(CASE
+            WHEN book_library.format = 'audiobook' THEN COALESCE(playback_state.watched, FALSE)
+            ELSE COALESCE(reading_state.finished, FALSE)
+        END AS BOOLEAN) AS finished,
         reading_state.updated_at AS last_read,
+        playback_state.updated_at AS playback_last_read,
         CAST(CASE WHEN CAST($1 AS TEXT) = 'author' THEN LOWER(book_library.author_sort) ELSE '' END AS TEXT) AS key_author,
         CAST(CASE CAST($1 AS TEXT)
             WHEN 'added' THEN -book_library.id
-            WHEN 'recent' THEN -COALESCE(CAST(EXTRACT(EPOCH FROM reading_state.updated_at) * 1000000 AS BIGINT), 0)
+            WHEN 'recent' THEN -COALESCE(CAST(EXTRACT(EPOCH FROM COALESCE(reading_state.updated_at, playback_state.updated_at)) * 1000000 AS BIGINT), 0)
             ELSE 0
         END AS BIGINT) AS key_first,
         CAST(CASE WHEN CAST($1 AS TEXT) = 'recent' THEN -book_library.id ELSE 0 END AS BIGINT) AS key_second,
         CAST(LOWER(book_library.sort_title) AS TEXT) AS key_title
     FROM book_library
-    LEFT JOIN reading_state ON reading_state.user_id = CAST($2 AS BIGINT)
+    LEFT JOIN reading_state ON book_library.format <> 'audiobook'
+        AND reading_state.user_id = CAST($2 AS BIGINT)
         AND reading_state.device_serial = book_library.device_serial
         AND reading_state.rel_path = book_library.rel_path
+    LEFT JOIN playback_state ON book_library.format = 'audiobook'
+        AND playback_state.user_id = CAST($2 AS BIGINT)
+        AND playback_state.device_serial = book_library.device_serial
+        AND playback_state.rel_path = book_library.rel_path
+        AND (playback_state.watched OR playback_state.position_ms > 0)
     WHERE
         book_library.device_serial IN (SELECT jsonb_array_elements_text(CAST(CAST($3 AS TEXT) AS JSONB)))
         AND (
@@ -657,9 +712,9 @@ FROM (
         )
         AND (CAST($5 AS TEXT) = '' OR book_library.format = CAST($5 AS TEXT))
         AND CASE CAST($6 AS TEXT)
-            WHEN 'unread' THEN reading_state.user_id IS NULL
-            WHEN 'reading' THEN reading_state.user_id IS NOT NULL AND NOT reading_state.finished
-            WHEN 'finished' THEN COALESCE(reading_state.finished, FALSE)
+            WHEN 'unread' THEN reading_state.user_id IS NULL AND playback_state.user_id IS NULL
+            WHEN 'reading' THEN (reading_state.user_id IS NOT NULL AND NOT reading_state.finished) OR (playback_state.user_id IS NOT NULL AND NOT playback_state.watched)
+            WHEN 'finished' THEN COALESCE(reading_state.finished, FALSE) OR COALESCE(playback_state.watched, FALSE)
             ELSE TRUE
         END
 ) AS listed
@@ -689,35 +744,36 @@ type ListBooksParams struct {
 }
 
 type ListBooksRow struct {
-	ID             int64
-	DeviceSerial   string
-	RelPath        string
-	Format         string
-	Title          string
-	SortTitle      string
-	Authors        string
-	AuthorSort     string
-	Series         string
-	SeriesIndex    float64
-	Language       string
-	Publisher      string
-	Published      string
-	Description    string
-	Identifiers    string
-	PageCount      int64
-	CoverKind      string
-	CoverPath      string
-	Size           int64
-	Mtime          int64
-	ScannerVersion int64
-	IndexedAt      time.Time
-	Progress       float64
-	Finished       bool
-	LastRead       sql.NullTime
-	KeyAuthor      string
-	KeyFirst       int64
-	KeySecond      int64
-	KeyTitle       string
+	ID               int64
+	DeviceSerial     string
+	RelPath          string
+	Format           string
+	Title            string
+	SortTitle        string
+	Authors          string
+	AuthorSort       string
+	Series           string
+	SeriesIndex      float64
+	Language         string
+	Publisher        string
+	Published        string
+	Description      string
+	Identifiers      string
+	PageCount        int64
+	CoverKind        string
+	CoverPath        string
+	Size             int64
+	Mtime            int64
+	ScannerVersion   int64
+	IndexedAt        time.Time
+	Progress         float64
+	Finished         bool
+	LastRead         sql.NullTime
+	PlaybackLastRead sql.NullTime
+	KeyAuthor        string
+	KeyFirst         int64
+	KeySecond        int64
+	KeyTitle         string
 }
 
 // ListBooks is a page of the library for one account, sorted, filtered and
@@ -784,6 +840,7 @@ func (q *Queries) ListBooks(ctx context.Context, arg ListBooksParams) ([]ListBoo
 			&i.Progress,
 			&i.Finished,
 			&i.LastRead,
+			&i.PlaybackLastRead,
 			&i.KeyAuthor,
 			&i.KeyFirst,
 			&i.KeySecond,
@@ -848,8 +905,11 @@ UPDATE book_library
 SET
     rel_path = CAST($1 AS TEXT) || substr(book_library.rel_path, length(CAST($2 AS TEXT)) + 1),
     cover_path = CASE
-        WHEN book_library.cover_kind = 'sidecar'
-            AND substr(book_library.cover_path, 1, length(CAST($2 AS TEXT)) + 1) = CAST($2 AS TEXT) || '/'
+        WHEN book_library.cover_kind IN ('sidecar', 'audio')
+            AND (
+                book_library.cover_path = CAST($2 AS TEXT)
+                OR substr(book_library.cover_path, 1, length(CAST($2 AS TEXT)) + 1) = CAST($2 AS TEXT) || '/'
+            )
         THEN CAST($1 AS TEXT) || substr(book_library.cover_path, length(CAST($2 AS TEXT)) + 1)
         ELSE book_library.cover_path
     END

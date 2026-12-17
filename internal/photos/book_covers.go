@@ -16,6 +16,7 @@ import (
 
 	"github.com/autobutler-org/quark/internal/books"
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/pkg/util/audiobookutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
@@ -28,10 +29,12 @@ func IsPDF(name string) bool {
 }
 
 // IsBook reports whether a file is a book whose thumbnail is its cover: a PDF,
-// an EPUB, or a CBZ comic.
+// an EPUB, a CBZ comic, or a single-file audiobook (.m4b or an audio file
+// directly in an Audiobooks/Books root).
 func IsBook(name string) bool {
 	ft := storageutil.DetermineFileTypeFromPath(name)
-	return ft == storageutil.FileTypePDF || ft == storageutil.FileTypeEpub || ft == storageutil.FileTypeCBZ
+	return ft == storageutil.FileTypePDF || ft == storageutil.FileTypeEpub || ft == storageutil.FileTypeCBZ ||
+		audiobookutil.IsM4B(name) || audiobookutil.IsSingleFileAudiobook(name)
 }
 
 // PrepareBookCoverParams names a book's cover thumbnail.
@@ -97,7 +100,7 @@ func PrepareBookCover(params PrepareBookCoverParams) (PrepareBookCoverResult, er
 
 	var coverModTime int64
 	var coverSize int64
-	if cover.Kind == books.CoverSidecar {
+	if cover.Kind == books.CoverSidecar || cover.Kind == books.CoverAudio {
 		info, err := params.FS.Stat(params.Ctx, cover.Path)
 		if errors.Is(err, vfs.ErrNotFound) || (err == nil && info.IsDir) {
 			return PrepareBookCoverResult{}, ErrNoCover

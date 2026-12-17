@@ -71,7 +71,7 @@ func newIngestion(deps *Deps) *ingestionSystem {
 
 	content := newContentExtractor(sqlDB)
 	music := newMusicExtractor(deps, sqlDB)
-	books := newBookExtractor(deps.EventBus, sqlDB)
+	books := newBookExtractor(deps.EventBus, sqlDB, deps.VFSRegistry)
 	photos := newPhotoExtractor(deps, queries, idx, warmer)
 	thumbs := newThumbnailExtractor(warmer, idx)
 
@@ -317,7 +317,7 @@ func (e *musicExtractor) OnFile(ctx context.Context, file indexutil.ScannedFile)
 		}
 		return
 	}
-	if res.Indexed {
+	if res.Indexed || res.Deleted {
 		e.changes.changed(file.Serial)
 	}
 }

@@ -82,8 +82,11 @@ UPDATE book_library
 SET
     rel_path = CAST(sqlc.arg(new_rel_path) AS TEXT) || substr(book_library.rel_path, length(CAST(sqlc.arg(old_rel_path) AS TEXT)) + 1),
     cover_path = CASE
-        WHEN book_library.cover_kind = 'sidecar'
-            AND substr(book_library.cover_path, 1, length(CAST(sqlc.arg(old_rel_path) AS TEXT)) + 1) = CAST(sqlc.arg(old_rel_path) AS TEXT) || '/'
+        WHEN book_library.cover_kind IN ('sidecar', 'audio')
+            AND (
+                book_library.cover_path = CAST(sqlc.arg(old_rel_path) AS TEXT)
+                OR substr(book_library.cover_path, 1, length(CAST(sqlc.arg(old_rel_path) AS TEXT)) + 1) = CAST(sqlc.arg(old_rel_path) AS TEXT) || '/'
+            )
         THEN CAST(sqlc.arg(new_rel_path) AS TEXT) || substr(book_library.cover_path, length(CAST(sqlc.arg(old_rel_path) AS TEXT)) + 1)
         ELSE book_library.cover_path
     END
@@ -120,21 +123,39 @@ SELECT listed.*
 FROM (
     SELECT
         book_library.*,
-        CAST(COALESCE(reading_state.progress, 0) AS DOUBLE PRECISION) AS progress,
-        CAST(COALESCE(reading_state.finished, FALSE) AS BOOLEAN) AS finished,
+        CAST(CASE
+            WHEN book_library.format = 'audiobook' THEN
+                CASE
+                    WHEN COALESCE(playback_state.watched, FALSE) THEN 1.0
+                    WHEN COALESCE(playback_state.duration_ms, 0) > 0 THEN LEAST(1.0, GREATEST(0.0, CAST(playback_state.position_ms AS DOUBLE PRECISION) / CAST(playback_state.duration_ms AS DOUBLE PRECISION)))
+                    ELSE 0.0
+                END
+            ELSE COALESCE(reading_state.progress, 0)
+        END AS DOUBLE PRECISION) AS progress,
+        CAST(CASE
+            WHEN book_library.format = 'audiobook' THEN COALESCE(playback_state.watched, FALSE)
+            ELSE COALESCE(reading_state.finished, FALSE)
+        END AS BOOLEAN) AS finished,
         reading_state.updated_at AS last_read,
+        playback_state.updated_at AS playback_last_read,
         CAST(CASE WHEN CAST(sqlc.arg(sort) AS TEXT) = 'author' THEN LOWER(book_library.author_sort) ELSE '' END AS TEXT) AS key_author,
         CAST(CASE CAST(sqlc.arg(sort) AS TEXT)
             WHEN 'added' THEN -book_library.id
-            WHEN 'recent' THEN -COALESCE(CAST(EXTRACT(EPOCH FROM reading_state.updated_at) * 1000000 AS BIGINT), 0)
+            WHEN 'recent' THEN -COALESCE(CAST(EXTRACT(EPOCH FROM COALESCE(reading_state.updated_at, playback_state.updated_at)) * 1000000 AS BIGINT), 0)
             ELSE 0
         END AS BIGINT) AS key_first,
         CAST(CASE WHEN CAST(sqlc.arg(sort) AS TEXT) = 'recent' THEN -book_library.id ELSE 0 END AS BIGINT) AS key_second,
         CAST(LOWER(book_library.sort_title) AS TEXT) AS key_title
     FROM book_library
-    LEFT JOIN reading_state ON reading_state.user_id = CAST(sqlc.arg(user_id) AS BIGINT)
+    LEFT JOIN reading_state ON book_library.format <> 'audiobook'
+        AND reading_state.user_id = CAST(sqlc.arg(user_id) AS BIGINT)
         AND reading_state.device_serial = book_library.device_serial
         AND reading_state.rel_path = book_library.rel_path
+    LEFT JOIN playback_state ON book_library.format = 'audiobook'
+        AND playback_state.user_id = CAST(sqlc.arg(user_id) AS BIGINT)
+        AND playback_state.device_serial = book_library.device_serial
+        AND playback_state.rel_path = book_library.rel_path
+        AND (playback_state.watched OR playback_state.position_ms > 0)
     WHERE
         book_library.device_serial IN (SELECT jsonb_array_elements_text(CAST(CAST(sqlc.arg(serials) AS TEXT) AS JSONB)))
         AND (
@@ -144,9 +165,9 @@ FROM (
         )
         AND (CAST(sqlc.arg(format) AS TEXT) = '' OR book_library.format = CAST(sqlc.arg(format) AS TEXT))
         AND CASE CAST(sqlc.arg(status) AS TEXT)
-            WHEN 'unread' THEN reading_state.user_id IS NULL
-            WHEN 'reading' THEN reading_state.user_id IS NOT NULL AND NOT reading_state.finished
-            WHEN 'finished' THEN COALESCE(reading_state.finished, FALSE)
+            WHEN 'unread' THEN reading_state.user_id IS NULL AND playback_state.user_id IS NULL
+            WHEN 'reading' THEN (reading_state.user_id IS NOT NULL AND NOT reading_state.finished) OR (playback_state.user_id IS NOT NULL AND NOT playback_state.watched)
+            WHEN 'finished' THEN COALESCE(reading_state.finished, FALSE) OR COALESCE(playback_state.watched, FALSE)
             ELSE TRUE
         END
 ) AS listed
@@ -211,11 +232,24 @@ SELECT
     book_library.description,
     book_library.page_count,
     reading_state.started_at,
-    reading_state.finished_at
+    reading_state.finished_at,
+    playback_state.updated_at AS playback_started_at,
+    playback_finished.updated_at AS playback_finished_at
 FROM book_library
-LEFT JOIN reading_state ON reading_state.user_id = CAST(sqlc.arg(user_id) AS BIGINT)
+LEFT JOIN reading_state ON book_library.format <> 'audiobook'
+    AND reading_state.user_id = CAST(sqlc.arg(user_id) AS BIGINT)
     AND reading_state.device_serial = book_library.device_serial
     AND reading_state.rel_path = book_library.rel_path
+LEFT JOIN playback_state ON book_library.format = 'audiobook'
+    AND playback_state.user_id = CAST(sqlc.arg(user_id) AS BIGINT)
+    AND playback_state.device_serial = book_library.device_serial
+    AND playback_state.rel_path = book_library.rel_path
+    AND (playback_state.watched OR playback_state.position_ms > 0)
+LEFT JOIN playback_state AS playback_finished ON book_library.format = 'audiobook'
+    AND playback_finished.user_id = CAST(sqlc.arg(user_id) AS BIGINT)
+    AND playback_finished.device_serial = book_library.device_serial
+    AND playback_finished.rel_path = book_library.rel_path
+    AND playback_finished.watched
 WHERE book_library.device_serial = sqlc.arg(device_serial) AND book_library.rel_path = sqlc.arg(rel_path);
 
 -- Book collections (#4894): shelves one account makes for itself. Every
@@ -278,16 +312,34 @@ ORDER BY book_collection_items.collection_id, book_collection_items.added_at,
 -- name: ListBookCollectionBooks :many
 SELECT
     sqlc.embed(book_library),
-    CAST(COALESCE(reading_state.progress, 0) AS DOUBLE PRECISION) AS progress,
-    CAST(COALESCE(reading_state.finished, FALSE) AS BOOLEAN) AS finished,
-    reading_state.updated_at AS last_read
+    CAST(CASE
+        WHEN book_library.format = 'audiobook' THEN
+            CASE
+                WHEN COALESCE(playback_state.watched, FALSE) THEN 1.0
+                WHEN COALESCE(playback_state.duration_ms, 0) > 0 THEN LEAST(1.0, GREATEST(0.0, CAST(playback_state.position_ms AS DOUBLE PRECISION) / CAST(playback_state.duration_ms AS DOUBLE PRECISION)))
+                ELSE 0.0
+            END
+        ELSE COALESCE(reading_state.progress, 0)
+    END AS DOUBLE PRECISION) AS progress,
+    CAST(CASE
+        WHEN book_library.format = 'audiobook' THEN COALESCE(playback_state.watched, FALSE)
+        ELSE COALESCE(reading_state.finished, FALSE)
+    END AS BOOLEAN) AS finished,
+    reading_state.updated_at AS last_read,
+    playback_state.updated_at AS playback_last_read
 FROM book_collection_items
 JOIN book_collections ON book_collections.id = book_collection_items.collection_id
 JOIN book_library ON book_library.device_serial = book_collection_items.device_serial
     AND book_library.rel_path = book_collection_items.rel_path
-LEFT JOIN reading_state ON reading_state.user_id = book_collections.user_id
+LEFT JOIN reading_state ON book_library.format <> 'audiobook'
+    AND reading_state.user_id = book_collections.user_id
     AND reading_state.device_serial = book_collection_items.device_serial
     AND reading_state.rel_path = book_collection_items.rel_path
+LEFT JOIN playback_state ON book_library.format = 'audiobook'
+    AND playback_state.user_id = book_collections.user_id
+    AND playback_state.device_serial = book_collection_items.device_serial
+    AND playback_state.rel_path = book_collection_items.rel_path
+    AND (playback_state.watched OR playback_state.position_ms > 0)
 WHERE book_collections.id = sqlc.arg(collection_id) AND book_collections.user_id = sqlc.arg(user_id)
 ORDER BY book_collection_items.added_at, book_collection_items.device_serial, book_collection_items.rel_path;
 

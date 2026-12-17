@@ -1,6 +1,7 @@
 package music_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -438,5 +439,97 @@ func TestMovePath_IntoBackupsDeletesTracks(t *testing.T) {
 	}
 	if stored := rows(t, database.Db); len(stored) != 0 {
 		t.Errorf("rows = %v, want 0 after moving into backups/", stored)
+	}
+}
+
+func TestBackfillDevice_ExcludesAudiobooksAndCleansStaleRows(t *testing.T) {
+	database := newDB(t)
+	ctx := context.Background()
+
+	// Seed stale rows that existed before audiobook exclusion (an .m4b, a track
+	// inside Audiobooks/, a chapter-named folder, and a genre-tagged folder).
+	stalePaths := []string{
+		"Downloads/Dune.m4b",
+		"Audiobooks/The Hobbit/01.flac",
+		"Downloads/Foundation/Chapter 1.flac",
+		"Media/Martian/01.flac",
+	}
+	for _, p := range stalePaths {
+		if _, err := db.NewQueries(database.Db).UpsertMusicTrack(ctx, db.UpsertMusicTrackParams{
+			Serial: usbSerial, RelPath: p, Size: 100, Mtime: 1, ScannerVersion: 1,
+			Title: "stale", AlbumKey: "stale",
+		}); err != nil {
+			t.Fatalf("seed %s: %v", p, err)
+		}
+	}
+
+	fsys := memFS(t, map[string][]byte{
+		// Real music album — must remain indexed.
+		"Music/Pink Floyd/Dark Side/01 Speak to Me.flac": tagged("Speak to Me", "Pink Floyd", "Dark Side", "Rock", 1),
+		"Music/Pink Floyd/Dark Side/02 Breathe.flac":     tagged("Breathe", "Pink Floyd", "Dark Side", "Rock", 2),
+		// Single-file .m4b audiobook — must be excluded.
+		"Downloads/Dune.m4b": tagged("Dune", "Frank Herbert", "Dune", "Sci-Fi", 1),
+		// Folder under Audiobooks/ — must be excluded.
+		"Audiobooks/The Hobbit/01.flac": tagged("Part 1", "J.R.R. Tolkien", "The Hobbit", "Fantasy", 1),
+		"Audiobooks/The Hobbit/02.flac": tagged("Part 2", "J.R.R. Tolkien", "The Hobbit", "Fantasy", 2),
+		// Chapter-named folder outside Audiobooks/ — must be excluded.
+		"Downloads/Foundation/Chapter 1.flac": tagged("Ch 1", "Isaac Asimov", "Foundation", "", 1),
+		"Downloads/Foundation/Chapter 2.flac": tagged("Ch 2", "Isaac Asimov", "Foundation", "", 2),
+		// Genre-tagged audiobook folder outside Audiobooks/ — must be excluded.
+		"Media/Martian/01.flac": tagged("Sol 1", "Andy Weir", "The Martian", "Audiobook", 1),
+		"Media/Martian/02.flac": tagged("Sol 2", "Andy Weir", "The Martian", "Audiobook", 2),
+	})
+
+	backfill(t, database, fsys)
+	got := rows(t, database.Db)
+	if len(got) != 2 {
+		t.Fatalf("indexed %d rows (%v), want only the 2 music tracks", len(got), got)
+	}
+	for _, want := range []string{
+		usbSerial + ":Music/Pink Floyd/Dark Side/01 Speak to Me.flac",
+		usbSerial + ":Music/Pink Floyd/Dark Side/02 Breathe.flac",
+	} {
+		if _, ok := got[want]; !ok {
+			t.Errorf("missing music track %q", want)
+		}
+	}
+}
+
+func TestIndexTrack_AudiobookCleanupOnUploadAndMove(t *testing.T) {
+	database := newDB(t)
+	ctx := context.Background()
+
+	// A single Chapter 1.flac is not yet a multi-file chapter folder, so it
+	// indexes initially; adding Chapter 2.flac converts the folder into a
+	// detected audiobook folder and removes Chapter 1.flac from music_tracks.
+	fsys := memFS(t, map[string][]byte{
+		"Downloads/Book/Chapter 1.flac": tagged("Ch 1", "Author", "Book", "", 1),
+	})
+	if res := indexTrack(t, database, fsys, "Downloads/Book/Chapter 1.flac"); !res.Indexed {
+		t.Fatalf("first track = %+v, want indexed", res)
+	}
+	if err := fsys.Write(ctx, "Downloads/Book/Chapter 2.flac", bytes.NewReader(tagged("Ch 2", "Author", "Book", "", 2)), vfs.WriteOptions{}); err != nil {
+		t.Fatalf("write chapter 2: %v", err)
+	}
+	if res := indexTrack(t, database, fsys, "Downloads/Book/Chapter 2.flac"); res.Indexed || !res.Deleted {
+		t.Fatalf("second chapter track = %+v, want not indexed + deleted stale", res)
+	}
+	if got := rows(t, database.Db); len(got) != 0 {
+		t.Fatalf("rows after folder became audiobook = %v, want empty", got)
+	}
+
+	// Moving a music track into Audiobooks/ drops it from music_tracks.
+	if err := fsys.Write(ctx, "Music/Song.flac", bytes.NewReader(tagged("Song", "Band", "Album", "Pop", 1)), vfs.WriteOptions{}); err != nil {
+		t.Fatalf("write song: %v", err)
+	}
+	indexTrack(t, database, fsys, "Music/Song.flac")
+	if _, err := music.MovePath(music.MovePathParams{
+		Ctx: ctx, DB: database.Db, Serial: usbSerial,
+		OldPath: "Music/Song.flac", NewPath: "Audiobooks/Dune/01.flac",
+	}); err != nil {
+		t.Fatalf("MovePath: %v", err)
+	}
+	if got := rows(t, database.Db); len(got) != 0 {
+		t.Errorf("rows after move into Audiobooks = %v, want empty", got)
 	}
 }

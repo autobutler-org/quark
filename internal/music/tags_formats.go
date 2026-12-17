@@ -344,6 +344,7 @@ func readMP4(src io.ReaderAt, size int64) (parsed, error) {
 	}
 	found.tags.Duration, found.tags.DurationExact = dur, exact
 	found.chapters.chpl = chpl
+	found.chapters.moov = moov
 	return found, nil
 }
 

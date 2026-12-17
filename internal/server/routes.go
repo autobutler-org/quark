@@ -328,12 +328,16 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 	)
 
 	mountAppRouters(
-		[]string{authutil.AppFiles, authutil.AppPhotos},
+		[]string{authutil.AppFiles, authutil.AppPhotos, authutil.AppBooks},
 		playback.NewRouter(playback.Deps{
 			Database:    deps.Database,
 			Storage:     deps.StorageService,
 			VFSRegistry: deps.VFSRegistry,
 		}),
+	)
+
+	mountAppRouters(
+		[]string{authutil.AppFiles, authutil.AppPhotos},
 		videos.NewRouter(videos.Deps{
 			Database:     deps.Database,
 			EventBus:     deps.EventBus,

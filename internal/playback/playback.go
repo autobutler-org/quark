@@ -35,19 +35,34 @@ type State struct {
 	UpdatedAt string `json:"updatedAt,omitempty"`
 }
 
-// InProgress is a video an account has started and not finished: one entry
-// of the "Continue watching" row.
+// MediaKind separates started videos (Continue watching) from started audio
+// and audiobooks (Continue listening) in GET /playback/in-progress (#4932).
+type MediaKind string
+
+const (
+	// MediaKindVideo keeps started video files.
+	MediaKindVideo MediaKind = "video"
+	// MediaKindAudio keeps started audio files and folder audiobooks.
+	MediaKindAudio MediaKind = "audio"
+)
+
+// InProgress is a video, audio file, or folder audiobook an account has
+// started and not finished: one entry of Continue watching or Continue
+// listening.
 type InProgress struct {
-	// DeviceSerial is the device the video is on, empty for the internal
+	// DeviceSerial is the device the media is on, empty for the internal
 	// drive.
 	DeviceSerial string `json:"deviceSerial"`
-	// RelPath is the video's files-relative path.
+	// RelPath is the media's files-relative path (a folder path for a folder
+	// audiobook).
 	RelPath string `json:"relPath"`
 	// Name is the last element of RelPath.
 	Name string `json:"name"`
+	// IsFolder is true when RelPath names a one-book-per-folder audiobook.
+	IsFolder bool `json:"isFolder,omitempty"`
 	// PositionMs is where to resume, in milliseconds.
 	PositionMs int64 `json:"positionMs"`
-	// DurationMs is the video's length as the player last reported it, 0 when
+	// DurationMs is the media's length as the player last reported it, 0 when
 	// it never said.
 	DurationMs int64 `json:"durationMs"`
 	// UpdatedAt is when the position was stored, RFC 3339 in UTC.

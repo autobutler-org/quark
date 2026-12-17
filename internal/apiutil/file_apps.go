@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/pkg/util/audiobookutil"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
@@ -37,8 +38,14 @@ func FileTypeReadApps(fileType storageutil.FileType) []string {
 	return []string{authutil.AppFiles}
 }
 
-// FileReadApps returns the app grants allowed to read filePath by extension (#4121).
+// FileReadApps returns the app grants allowed to read filePath by extension
+// (#4121), also granting Books read access to .m4b audiobooks and audio files
+// inside Audiobooks/Books folders (#4932).
 func FileReadApps(filePath string) []string {
+	if audiobookutil.IsSingleFileAudiobook(filePath) ||
+		(audiobookutil.IsAudioFile(filePath) && audiobookutil.InAudiobookLibraryDir(audiobookutil.FolderOf(filePath))) {
+		return []string{authutil.AppFiles, authutil.AppBooks}
+	}
 	return FileTypeReadApps(storageutil.DetermineFileTypeFromPath(filePath))
 }
 
