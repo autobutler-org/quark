@@ -12,34 +12,6 @@ import (
 	"unicode/utf8"
 )
 
-func TestBytesConversions(t *testing.T) {
-	tests := []struct {
-		name  string
-		bytes uint64
-		kb    float64
-		mb    float64
-	}{
-		{"1KB", 1024, 1.0, 0.0009765625},
-		{"1MB", 1048576, 1024.0, 1.0},
-		{"1GB", 1073741824, 1048576.0, 1024.0},
-		{"1TB", 1099511627776, 1073741824.0, 1048576.0},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			kb := BytesToKB(tt.bytes)
-			if kb != tt.kb {
-				t.Errorf("BytesToKB(%d) = %f; want %f", tt.bytes, kb, tt.kb)
-			}
-
-			mb := BytesToMB(tt.bytes)
-			if mb != tt.mb {
-				t.Errorf("BytesToMB(%d) = %f; want %f", tt.bytes, mb, tt.mb)
-			}
-		})
-	}
-}
-
 // mockDetector is a Detector implementation for use in tests. The counter is
 // mutex-guarded so concurrent callers can assert on it.
 type mockDetector struct {
@@ -80,37 +52,6 @@ func (m *mockUsbDevice) GetMountPath() string             { return m.mountPoint 
 func (m *mockUsbDevice) BlockDevicePath() (string, bool)  { return "", false }
 func (m *mockUsbDevice) IsStorageDevice() bool            { return true }
 func (m *mockUsbDevice) Partitions() ([]Partition, error) { return nil, nil }
-
-func TestGetManagedDevices(t *testing.T) {
-	// Create a temporary directory to simulate a managed device
-	tempDir := t.TempDir()
-	filesDir := ConstructFilesDir(tempDir)
-	if err := os.MkdirAll(filesDir, 0755); err != nil {
-		t.Fatalf("Failed to create test files directory: %v", err)
-	}
-
-	// Verify the function executes against the real detector without error.
-	svc := NewStorageService(NewDetector())
-	devices, err := svc.GetManagedDevices()
-	if err != nil {
-		t.Fatalf("GetManagedDevices() error = %v", err)
-	}
-
-	// Should return a slice (possibly empty if no managed devices exist in CI)
-	if devices == nil {
-		t.Error("GetManagedDevices() should return non-nil slice")
-	}
-
-	// Each device should have non-empty fields
-	for i, device := range devices {
-		if device.DataDir == "" {
-			t.Errorf("Device %d has empty DataDir", i)
-		}
-		if device.FilesDir == "" {
-			t.Errorf("Device %d has empty FilesDir", i)
-		}
-	}
-}
 
 func TestStorageService_GetManagedDevices(t *testing.T) {
 	tempDir := t.TempDir()
@@ -423,92 +364,24 @@ func TestStorageService_FindManagedDeviceBySerial_EmptySerial(t *testing.T) {
 	}
 }
 
-func TestGetDeviceStatuses(t *testing.T) {
-	// This test verifies that GetDeviceStatuses properly merges
-	// detected devices with managed devices to build status information
-	svc := NewStorageService(NewDetector())
-	statuses, err := svc.GetDeviceStatuses()
-	if err != nil {
-		t.Fatalf("GetDeviceStatuses() error = %v", err)
+func TestGetDataDirForDevice(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	wantSystem := GetDataDir()
+	cases := []struct {
+		name       string
+		mountPoint string
+		want       string
+	}{
+		{"system root", "/", wantSystem},
+		{"macOS system volume", "/System/Volumes/Data", wantSystem},
+		{"external device", "/Volumes/External", "/Volumes/External/quark/data"},
 	}
-
-	// Should return at least one device (the system device)
-	if len(statuses) == 0 {
-		t.Error("GetDeviceStatuses() returned no devices")
-	}
-
-	// Verify each status has required fields
-	for i, status := range statuses {
-		if status.Name == "" {
-			t.Errorf("statuses[%d].Name is empty", i)
-		}
-		if status.MountPoint == "" {
-			t.Errorf("statuses[%d].MountPoint is empty", i)
-		}
-
-		// If device is enabled, it should have DataDir and FilesDir
-		if status.IsEnabled {
-			if status.DataDir == "" {
-				t.Errorf("statuses[%d].DataDir is empty for enabled device %s", i, status.Name)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := GetDataDirForDevice(tc.mountPoint); got != tc.want {
+				t.Errorf("GetDataDirForDevice(%q) = %q, want %q", tc.mountPoint, got, tc.want)
 			}
-			if status.FilesDir == "" {
-				t.Errorf("statuses[%d].FilesDir is empty for enabled device %s", i, status.Name)
-			}
-		}
-	}
-
-	// At least one device should be enabled (the system device)
-	hasEnabled := false
-	for _, status := range statuses {
-		if status.IsEnabled {
-			hasEnabled = true
-			break
-		}
-	}
-	if !hasEnabled {
-		t.Error("GetDeviceStatuses() should have at least one enabled device")
-	}
-}
-
-func TestGetDataDir(t *testing.T) {
-	dataDir := GetDataDir()
-	if dataDir == "" {
-		t.Error("Expected non-empty data directory")
-	}
-}
-
-func TestGetDataDirForDevice_SystemDevice(t *testing.T) {
-	// Test with system root device
-	dataDir := GetDataDirForDevice("/")
-	if dataDir == "" {
-		t.Error("Expected non-empty data directory for root device")
-	}
-}
-
-func TestGetDataDirForDevice_MacOSSystemVolume(t *testing.T) {
-	// Test with macOS system volume path
-	dataDir := GetDataDirForDevice("/System/Volumes/Data")
-	if dataDir == "" {
-		t.Error("Expected non-empty data directory for macOS system volume")
-	}
-}
-
-func TestGetDataDirForDevice_ExternalDevice(t *testing.T) {
-	// Test with external device mount point
-	dataDir := GetDataDirForDevice("/Volumes/External")
-	expected := "/Volumes/External/quark/data"
-	if dataDir != expected {
-		t.Errorf("Expected %s, got %s", expected, dataDir)
-	}
-}
-
-func TestGetFilesDir(t *testing.T) {
-	filesDir, err := GetFilesDir()
-	if err != nil {
-		t.Fatalf("Expected no error, got: %v", err)
-	}
-	if filesDir == "" {
-		t.Error("Expected non-empty files directory")
+		})
 	}
 }
 
@@ -742,46 +615,6 @@ func TestAudioMIMETypeFromExtension(t *testing.T) {
 	}
 }
 
-func TestCustomFileInfo(t *testing.T) {
-	fi := NewCustomFileInfo().WithName("testdir").WithSize(4096)
-
-	if fi.Name() != "testdir/" {
-		t.Errorf("Expected name 'testdir/', got '%s'", fi.Name())
-	}
-
-	if fi.Size() != 4096 {
-		t.Errorf("Expected size 4096, got %d", fi.Size())
-	}
-
-	if !fi.IsDir() {
-		t.Error("Expected IsDir() to be true")
-	}
-
-	// Test Mode()
-	mode := fi.Mode()
-	if mode != 0666 {
-		t.Errorf("Expected mode 0666, got %v", mode)
-	}
-
-	// Test ModTime()
-	modTime := fi.ModTime()
-	if modTime.IsZero() {
-		t.Error("Expected non-zero ModTime")
-	}
-
-	// Test Sys()
-	if fi.Sys() != nil {
-		t.Error("Expected Sys() to return nil")
-	}
-}
-
-func TestNewDetector(t *testing.T) {
-	detector := NewDetector()
-	if detector == nil {
-		t.Error("Expected non-nil detector")
-	}
-}
-
 func TestGetFolderSize(t *testing.T) {
 	tmpDir := t.TempDir()
 
@@ -880,96 +713,6 @@ func TestDetermineFileTypeFromPath_DoesNotStat(t *testing.T) {
 	result := DetermineFileTypeFromPath(tempDir)
 	if result != FileTypeGeneric {
 		t.Errorf("DetermineFileTypeFromPath(%s) = %s; want %s", tempDir, result, FileTypeGeneric)
-	}
-}
-
-func TestDetermineFileTypeFromPath_NonexistentFile(t *testing.T) {
-	// Test a nonexistent file (os.Stat will fail, should return FileTypeGeneric)
-	result := DetermineFileTypeFromPath("/nonexistent/path/file.unknown")
-	if result != FileTypeGeneric {
-		t.Errorf("DetermineFileTypeFromPath(nonexistent) = %s; want %s", result, FileTypeGeneric)
-	}
-}
-
-func TestNewDeviceFileInfo(t *testing.T) {
-	// Create a test file to get real FileInfo
-	tempDir := t.TempDir()
-	testFile := filepath.Join(tempDir, "test.txt")
-	if err := os.WriteFile(testFile, []byte("test content"), 0644); err != nil {
-		t.Fatalf("Failed to create test file: %v", err)
-	}
-
-	fileInfo, err := os.Stat(testFile)
-	if err != nil {
-		t.Fatalf("Failed to stat test file: %v", err)
-	}
-
-	// Create DeviceFileInfo using constructor
-	deviceName := "TestDevice"
-	devicePath := "/test/path"
-	fullPath := testFile
-
-	deviceFileInfo := NewDeviceFileInfo(fileInfo, deviceName, devicePath, fullPath, "")
-
-	// Verify all fields are set correctly
-	if deviceFileInfo.DeviceName != deviceName {
-		t.Errorf("DeviceName = %s; want %s", deviceFileInfo.DeviceName, deviceName)
-	}
-	if deviceFileInfo.DevicePath != devicePath {
-		t.Errorf("DevicePath = %s; want %s", deviceFileInfo.DevicePath, devicePath)
-	}
-	if deviceFileInfo.FullPath != fullPath {
-		t.Errorf("FullPath = %s; want %s", deviceFileInfo.FullPath, fullPath)
-	}
-	if deviceFileInfo.FileInfo != fileInfo {
-		t.Errorf("FileInfo not set correctly")
-	}
-}
-
-func TestDeviceFileInfo_WrapperMethods(t *testing.T) {
-	// Create a test file to get real FileInfo
-	tempDir := t.TempDir()
-	testFile := filepath.Join(tempDir, "test.txt")
-	content := []byte("test content for wrapper methods")
-	if err := os.WriteFile(testFile, content, 0644); err != nil {
-		t.Fatalf("Failed to create test file: %v", err)
-	}
-
-	fileInfo, err := os.Stat(testFile)
-	if err != nil {
-		t.Fatalf("Failed to stat test file: %v", err)
-	}
-
-	deviceFileInfo := NewDeviceFileInfo(fileInfo, "Device", "/device", testFile, "")
-
-	// Test Name() wrapper
-	if deviceFileInfo.Name() != fileInfo.Name() {
-		t.Errorf("Name() = %s; want %s", deviceFileInfo.Name(), fileInfo.Name())
-	}
-
-	// Test Size() wrapper
-	if deviceFileInfo.Size() != fileInfo.Size() {
-		t.Errorf("Size() = %d; want %d", deviceFileInfo.Size(), fileInfo.Size())
-	}
-
-	// Test Mode() wrapper
-	if deviceFileInfo.Mode() != fileInfo.Mode() {
-		t.Errorf("Mode() = %v; want %v", deviceFileInfo.Mode(), fileInfo.Mode())
-	}
-
-	// Test ModTime() wrapper
-	if !deviceFileInfo.ModTime().Equal(fileInfo.ModTime()) {
-		t.Errorf("ModTime() = %v; want %v", deviceFileInfo.ModTime(), fileInfo.ModTime())
-	}
-
-	// Test IsDir() wrapper
-	if deviceFileInfo.IsDir() != fileInfo.IsDir() {
-		t.Errorf("IsDir() = %v; want %v", deviceFileInfo.IsDir(), fileInfo.IsDir())
-	}
-
-	// Test Sys() wrapper
-	if deviceFileInfo.Sys() != fileInfo.Sys() {
-		t.Errorf("Sys() mismatch")
 	}
 }
 

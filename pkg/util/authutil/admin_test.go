@@ -55,13 +55,8 @@ func TestIsAdmin(t *testing.T) {
 	}
 }
 
-// TestIsAdmin_UnknownUser pins the actual behavior for a username with no row.
-//
-// The doc comment claims "Returns false (not an error) for unknown users", but
-// IsUserAdmin is a sqlc :one query, so a missing row yields sql.ErrNoRows and
-// IsAdmin wraps it. The (false, err) result is safe — RequireAdmin reads that
-// error as "not admin" — but the documented contract is wrong. This test
-// records reality so a future change to either side is deliberate.
+// TestIsAdmin_UnknownUser checks that an unknown username returns false and a
+// wrapped sql.ErrNoRows error.
 func TestIsAdmin_UnknownUser(t *testing.T) {
 	database := newTestDB(t)
 	q := database.Queries
@@ -69,11 +64,8 @@ func TestIsAdmin_UnknownUser(t *testing.T) {
 	if got {
 		t.Error("unknown user must never be reported as admin")
 	}
-	if err == nil {
-		t.Error("documented as returning no error, but currently errors — " +
-			"if this now passes, the doc comment matches and this test should be updated")
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		t.Errorf("expected wrapped sql.ErrNoRows, got %v", err)
+	if !errors.Is(err, sql.ErrNoRows) {
+		t.Errorf("IsAdmin(ghost) error = %v, want wrapped sql.ErrNoRows", err)
 	}
 }
 

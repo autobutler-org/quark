@@ -306,9 +306,9 @@ func listedPaths(entries []vfs.FileInfo) []string {
 	return out
 }
 
-// TestListDevices checks the fan-out returns what the merged List used to: a
-// folder on several devices once, as the internal drive reports it, every file
-// with the device it is on, and SerialFilter selecting devices.
+// TestListDevices checks the fan-out deduplicates folders present on several
+// devices (preferring the internal drive), tags each file with its device, and
+// applies SerialFilter.
 func TestListDevices(t *testing.T) {
 	internal, usb := newDeviceMount(t), newDeviceMount(t)
 	writeOnDisk(t, internal.filesDir, "shared/a.txt", "a")

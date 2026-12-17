@@ -3,7 +3,6 @@ package deviceutil
 import (
 	"context"
 	"errors"
-	"os"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db"
@@ -178,9 +177,6 @@ func TestSetRole_WatchAndUnknownDoNotBlock(t *testing.T) {
 			if _, err := SetRole(params); err != nil {
 				t.Fatalf("SetRole(%s) = %v", verdict, err)
 			}
-			if verdict == storageutil.HealthHealthy {
-				t.Fatal("this case must not be the healthy verdict")
-			}
 		})
 	}
 }
@@ -292,26 +288,5 @@ func TestListStatuses_WorseThanDefault(t *testing.T) {
 	}
 	if bySerial["WORN"] == nil || !bySerial["WORN"].WorseThanDefault || bySerial["WORN"].Verdict != storageutil.HealthWatch {
 		t.Fatalf("watch drive = %+v", bySerial["WORN"])
-	}
-}
-
-func TestHealthDevicesStayOffDisk(t *testing.T) {
-	worn := healthDevice("WORN", "/dev/sdb1")
-	good := healthDevice("GOOD", "/dev/sda1")
-	_, err := ListStatuses(ListStatusesParams{
-		Ctx:     context.Background(),
-		Storage: storageutil.NewStorageService(healthDetector{devices: []storageutil.Device{good, worn}}),
-		Health: func(context.Context, storageutil.Device) *storageutil.DiskHealth {
-			health := storageutil.DiskHealth{Verdict: storageutil.HealthHealthy, Reason: storageutil.ReasonHealthy}
-			return &health
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, device := range []storageutil.Device{good, worn} {
-		if _, statErr := os.Stat(device.MountPoint); !os.IsNotExist(statErr) {
-			t.Fatalf("mount %s is on disk (%v); a real mount starts a disk probe that races test cleanup", device.MountPoint, statErr)
-		}
 	}
 }

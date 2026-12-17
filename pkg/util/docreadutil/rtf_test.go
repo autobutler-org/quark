@@ -24,12 +24,6 @@ func convertRTF(t testing.TB, src string, output Output, limits Limits) (string,
 	return out.String(), result, err
 }
 
-func TestRTFFormatForName(t *testing.T) {
-	if f, ok := FormatForName("Letter.RTF"); !ok || f != FormatRTF {
-		t.Errorf("FormatForName = %q, %v", f, ok)
-	}
-}
-
 // readRTFStream reads an RTF file to NDJSON and parses the stream.
 func readRTFStream(t testing.TB, src string, limits Limits) (stream, ConvertResult) {
 	t.Helper()

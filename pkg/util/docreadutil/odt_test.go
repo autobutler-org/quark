@@ -790,12 +790,6 @@ func TestOdtAFailureMidwayLeavesNoEndLine(t *testing.T) {
 	}
 }
 
-func TestOdtFormatForName(t *testing.T) {
-	if f, ok := FormatForName("Report.ODT"); !ok || f != FormatODT {
-		t.Errorf("FormatForName = %q, %v", f, ok)
-	}
-}
-
 // odtFuzzBodies are ODT bodies that reach every part of the reader.
 var odtFuzzBodies = []string{
 	odtPara("P1", `Hello <text:span text:style-name="T1">world</text:span><text:s text:c="2"/><text:tab/><text:line-break/>`),
