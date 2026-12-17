@@ -7,14 +7,14 @@ import '../layout/quark_bar_menu_button.dart';
 import '../theme/quark_tokens.dart';
 import 'calendar_event_chip.dart';
 
-/// Whose events the calendar shows: everyone's, the signed-in person's own,
-/// or, where [people] is offered, one named person's.
+/// Whose events the calendar shows: everyone's, the signed-in person's, or,
+/// where [people] is offered, one named person's. An event is someone's when
+/// it is for them, for everyone, or names nobody and they added it (#4835).
 ///
 /// Three chips, the current one tinted: **Everyone**, **My events**, and a
 /// person chip that opens a menu of [people] and reads the chosen name.
-/// Leave [people] empty to offer only the first two, as for someone who may
-/// not list the household's accounts. A narrow parent scrolls the row
-/// sideways rather than overflowing.
+/// Leave [people] empty to offer only the first two. A narrow parent scrolls
+/// the row sideways rather than overflowing.
 ///
 /// The row doubles as the calendar's legend (#4838): **My events** wears
 /// [myColor], and each name in the person menu wears that person's entry in
@@ -30,7 +30,7 @@ import 'calendar_event_chip.dart';
 /// CalendarPersonFilter(
 ///   mine: filter.mine,
 ///   person: filter.person,
-///   people: isAdmin ? usernames : const [],
+///   people: household,
 ///   colors: {'ada': 0, 'sam': 1},
 ///   myColor: 0,
 ///   onEveryone: () => setFilter(null),
@@ -52,7 +52,7 @@ class CalendarPersonFilter extends StatelessWidget {
     super.key,
   });
 
-  /// Whether only the signed-in person's events are shown.
+  /// Whether only the events for the signed-in person are shown.
   final bool mine;
 
   /// The one person whose events are shown, or null. Ignored while [mine].
@@ -64,7 +64,7 @@ class CalendarPersonFilter extends StatelessWidget {
   /// Shows everyone's events.
   final VoidCallback onEveryone;
 
-  /// Shows only the signed-in person's events.
+  /// Shows only the events for the signed-in person.
   final VoidCallback onMine;
 
   /// Shows only the named person's events.

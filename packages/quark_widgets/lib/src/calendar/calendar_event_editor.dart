@@ -8,6 +8,7 @@ import '../theme/quark_tokens.dart';
 import 'calendar_event_editor/editor_field_row.dart';
 import 'calendar_event_editor/editor_picker_button.dart';
 import 'calendar_event_editor/event_color_picker.dart';
+import 'calendar_event_editor/event_who_picker.dart';
 import 'calendar_event_editor/reminder_picker.dart';
 import 'calendar_phone_alerts.dart';
 import 'calendar_event_editor/repeat_end_picker.dart';
@@ -16,8 +17,8 @@ import 'calendar_dates.dart';
 import 'calendar_labels.dart';
 import 'calendar_reminders.dart';
 
-/// The one form for creating and editing a calendar event: title, all day,
-/// start and end, repeat and when it stops, reminder, color, location and
+/// The one form for creating and editing a calendar event: title, who it is
+/// for, all day, start and end, repeat and when it stops, reminder, color, location and
 /// notes, with Save, Cancel and (for a saved event) Delete. A saved event's
 /// caller may hand in [photos], shown under the title: a
 /// `CalendarEventPhotoStrip` of what was taken during it.
@@ -34,7 +35,13 @@ import 'calendar_reminders.dart';
 /// give it a bounded height. The line under the reminder choices says
 /// whether this device alerts, from [phoneAlerts].
 ///
-/// Key prefixes: `event_title`, `event_all_day`, `event_start_date`,
+/// The **Who** row (#4835) offers Everyone and each of [people], more than
+/// one allowed, with pictures from [avatarBuilder] or initials without it. It
+/// is left out when [people] holds one name or none: there is nobody to
+/// choose between.
+///
+/// Key prefixes: `event_title`, `event_who_everyone`, `event_who_<username>`,
+/// `event_all_day`, `event_start_date`,
 /// `event_start_time`, `event_end_date`, `event_end_time`,
 /// `event_repeat_<preset>`, `event_repeat_ends_never`, `event_repeat_ends_on`,
 /// `event_repeat_until`, `event_remind_<minutes|off>`, `event_remind_time`,
@@ -67,6 +74,8 @@ class CalendarEventEditor extends StatefulWidget {
     this.saveError,
     this.photos,
     this.phoneAlerts = CalendarPhoneAlerts.elsewhere,
+    this.people = const [],
+    this.avatarBuilder,
     super.key,
   });
 
@@ -113,6 +122,14 @@ class CalendarEventEditor extends StatefulWidget {
   /// Whether this device alerts when a reminder is due (#4845), which picks
   /// the line under the reminder choices.
   final CalendarPhoneAlerts phoneAlerts;
+
+  /// The usernames the **Who** row offers, in order. Fewer than two hide it.
+  final List<String> people;
+
+  /// Builds a person's picture at a diameter for the **Who** row; null draws
+  /// initials.
+  final Widget Function(BuildContext context, String name, double size)?
+  avatarBuilder;
 
   /// At this width and above, at the regular text size, the labels sit
   /// beside their fields. It grows with the text size.
@@ -297,6 +314,23 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
                       ),
                     ),
                     ?widget.photos,
+                    if (widget.people.length > 1)
+                      EditorFieldRow(
+                        label: 'Who',
+                        icon: QuarkIcons.group_outlined,
+                        wide: wide,
+                        alignTop: true,
+                        child: EventWhoPicker(
+                          people: widget.people,
+                          chosen: draft.people,
+                          household: draft.household,
+                          avatarBuilder: widget.avatarBuilder,
+                          onEveryone: () =>
+                              widget.onChanged(draft.forEveryone()),
+                          onPerson: (name) =>
+                              widget.onChanged(draft.withPersonToggled(name)),
+                        ),
+                      ),
                     EditorFieldRow(
                       label: 'All day',
                       icon: QuarkIcons.schedule_rounded,

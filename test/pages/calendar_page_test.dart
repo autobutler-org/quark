@@ -18,6 +18,7 @@ import 'package:quark/widgets/calendar/calendar_print_dialog_host.dart';
 import 'package:quark/widgets/calendar/calendar_sync_dialog.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
+import '../support/secure_storage.dart';
 import '../support/tap_target_guidelines.dart' show narrowViewport, setViewport;
 import '../support/text_scale.dart' show expectHoldsTogether, useLargeText;
 
@@ -46,6 +47,9 @@ void main() {
 
   /// The account's own settings, as `GET /settings/me` answers (#4850).
   Map<String, Object?> mySettings = const {};
+
+  /// The household's usernames, as `GET /calendar/people` lists them (#4835).
+  var household = ['me', 'sam'];
 
   /// Today at [hour], in UTC as the Quark sends it.
   String todayAt(int hour) => DateTime(
@@ -88,6 +92,9 @@ void main() {
     }
   }
 
+  // AppSettings keeps the session token in the keystore.
+  setUpAll(mockSecureStorage);
+
   setUp(() async {
     // A save asks the platform for its zone (#3732). Unanswered, that call
     // never completes inside a widget test, and the save never sends.
@@ -102,6 +109,7 @@ void main() {
     plumberSaved = null;
     followsSchool = false;
     mySettings = const {};
+    household = ['me', 'sam'];
     resetSharedHttpClient();
     sharedHttpClientFactory = () => MockClient((request) async {
       requests.add(request);
@@ -150,6 +158,17 @@ void main() {
       if (request.url.path == '/api/v0/settings/me') {
         return http.Response(jsonEncode(mySettings), 200);
       }
+      if (request.url.path == '/api/v0/calendar/people') {
+        return http.Response(
+          jsonEncode({
+            'people': [
+              for (final (i, name) in household.indexed)
+                {'id': i + 1, 'username': name, 'colorIndex': i},
+            ],
+          }),
+          200,
+        );
+      }
       if (request.url.path == '/api/v0/calendar/followed') {
         return http.Response(
           jsonEncode({
@@ -187,9 +206,14 @@ void main() {
     await settings.addHost(
       HostEntry(name: 'Home', hostAddress: 'https://quark.local'),
     );
+    // Signed in as "me", who lists the household (#4835).
+    await settings.setSessionToken('session');
+    await settings.setUsername('me');
   });
 
   tearDown(() async {
+    await settings.setSessionToken(null);
+    await settings.setUsername(null);
     resetSharedHttpClient();
     sharedHttpClientFactory = buildLocalTrustHttpClient;
     settings.defaultCalendarView.value = null;
@@ -798,11 +822,8 @@ void main() {
     expect(find.text('Plumber visit'), findsNothing);
   });
 
-  testWidgets('an admin picks one person from the active accounts', (
-    tester,
-  ) async {
-    settings.isAdmin.value = true;
-    addTearDown(() => settings.isAdmin.value = false);
+  // #4835: the person chip is every account's, not only an admin's.
+  testWidgets('anyone picks one person from the household', (tester) async {
     final r = await pumpCalendar(
       tester,
       AppRoutes.calendarView(CalendarView.day, date: today),
@@ -810,25 +831,79 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('calendar_filter_people')));
     await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('calendar_filter_person_newbie')),
-      findsNothing,
-    );
     await tester.tap(find.byKey(const ValueKey('calendar_filter_person_sam')));
     await tester.pumpAndSettle();
     expect(at(r), '/calendar/day?date=$todayKey&person=sam');
     expect(find.text('Soccer practice'), findsOneWidget);
     expect(find.text('Plumber visit'), findsNothing);
+
+    // The person stays through a view switch and a reload.
+    await tester.tap(find.byKey(const ValueKey('bar_segment_list')));
+    await tester.pumpAndSettle();
+    expect(at(r), contains('person=sam'));
+    final reloaded = await pumpCalendar(tester, at(r), const Size(1280, 800));
+    expect(at(reloaded), contains('person=sam'));
+    expect(find.text('Soccer practice'), findsOneWidget);
+    expect(find.text('Plumber visit'), findsNothing);
   });
 
-  testWidgets('a non-admin gets no person picker', (tester) async {
+  testWidgets('one account has no filter and no Who row (#4835)', (
+    tester,
+  ) async {
+    household = ['me'];
     await pumpCalendar(
       tester,
       AppRoutes.calendarView(CalendarView.week),
       const Size(1280, 800),
     );
-    expect(find.byKey(const ValueKey('calendar_filter_mine')), findsOneWidget);
-    expect(find.byKey(const ValueKey('calendar_filter_people')), findsNothing);
+    expect(find.byType(CalendarPersonFilter), findsNothing);
+    expect(find.byType(CalendarEventPeople), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('calendar_new_event')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('event_who_everyone')), findsNothing);
+  });
+
+  testWidgets('a list row shows whose the event is (#4835)', (tester) async {
+    await pumpCalendar(
+      tester,
+      AppRoutes.calendarView(CalendarView.list, date: today),
+      const Size(1280, 800),
+    );
+    expect(find.byType(CalendarEventPeople), findsNWidgets(2));
+    expect(find.byKey(const ValueKey('avatar_sam')), findsOneWidget);
+    expect(find.byKey(const ValueKey('avatar_me')), findsOneWidget);
+  });
+
+  testWidgets('a new event is for its maker, and the Who row adds people '
+      '(#4835)', (tester) async {
+    await pumpCalendar(
+      tester,
+      AppRoutes.calendarView(CalendarView.week),
+      const Size(1280, 800),
+    );
+    await tester.tap(find.byKey(const ValueKey('calendar_new_event')));
+    await tester.pumpAndSettle();
+    final me = tester.widget<FilterChip>(
+      find.byKey(const ValueKey('event_who_me')),
+    );
+    expect(me.selected, isTrue);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('event_title')),
+      'Dentist',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('event_who_sam')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('event_save')));
+    await tester.pumpAndSettle();
+
+    final post = requests.lastWhere(
+      (r) => r.method == 'POST' && r.url.path == '/api/v0/calendar/events',
+    );
+    final body = jsonDecode(post.body) as Map<String, dynamic>;
+    expect(body['people'], ['me', 'sam']);
+    expect(body['household'], isFalse);
   });
 
   testWidgets('a month date opens that day', (tester) async {
@@ -882,6 +957,8 @@ void main() {
   // #4231: a phone opens on a list by day under a week strip.
   group('on a phone', () {
     testWidgets('the default view is List, titles on one line', (tester) async {
+      // One account, so no avatars take the title's room.
+      household = ['me'];
       final r = await pumpCalendar(tester, AppRoutes.calendar, narrowViewport);
       expect(at(r), '/calendar/list');
       expect(find.byKey(ValueKey('calendar_strip_$todayKey')), findsOneWidget);

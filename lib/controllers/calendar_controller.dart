@@ -13,10 +13,8 @@ import 'package:quark/models/calendar_move.dart';
 import 'package:quark/models/calendar_person.dart';
 import 'package:quark/models/calendar_view.dart';
 import 'package:quark/models/ical_import_result.dart';
-import 'package:quark/models/user_account.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/calendar_service.dart';
-import 'package:quark/services/users_service.dart';
 import 'package:quark/utils/calendar_recurrence.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -38,19 +36,11 @@ typedef MoveCalendarEventFn =
       required DateTime end,
     });
 typedef DeleteCalendarEventFn = Future<void> Function(int id);
-typedef ListCalendarPeopleFn = Future<List<String>> Function();
-typedef ListCalendarPersonColorsFn = Future<List<CalendarPerson>> Function();
+typedef ListCalendarPeopleFn = Future<List<CalendarPerson>> Function();
 typedef LoadCalendarLinkFn = Future<CalendarLink> Function();
 typedef TurnOffCalendarLinkFn = Future<void> Function();
 typedef DownloadICalFn = Future<Uint8List> Function();
 typedef ImportICalFn = Future<ICalImportResult> Function(Uint8List bytes);
-
-/// The usernames of the Quark's active accounts, alphabetically: whom an
-/// admin can narrow the calendar to. Only admins may list accounts.
-Future<List<String>> listCalendarPeople() async => [
-  for (final account in await UsersService.list())
-    if (account.status == UserAccount.active) account.username,
-]..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
 
 /// The weekday [locale]'s weeks start on (#2539): what Flutter's
 /// `MaterialLocalizations.firstDayOfWeekIndex` says for it, so Sunday for
@@ -94,10 +84,17 @@ int firstWeekdayForLocale(Locale locale) {
 /// jump back while the save is on its way. [undo] puts the last of those
 /// back, which is what Ctrl+Z and the snackbar share.
 ///
-/// It can narrow everything it shows to one person's events (#2544): the
-/// signed-in person's with [mineOnly], or a named person's with [person],
-/// which an admin picks from [people]. The calendar stays shared, so this is
-/// a filter over what every account can see anyway.
+/// It can narrow everything it shows to one person's events (#2544): those
+/// for the signed-in person with [mineOnly], or for a named person with
+/// [person], picked from [people]. An event is someone's when it is for them,
+/// for everyone, or names nobody and they added it (#4835). The calendar
+/// stays shared, so this is a filter over what every account can see anyway.
+///
+/// Every signed-in account lists the household's [people] (#4835): the
+/// person filter and the event form's **Who** row offer them, and a new
+/// event starts out for the person making it. With one account there is
+/// nobody to choose between, so [hasHousehold] is false, the page hides both,
+/// and events show no avatars.
 ///
 /// Events of a followed calendar come with the rest (#4885). They are
 /// read-only: [reschedule] and [move] leave them where they are, and those
@@ -116,15 +113,13 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
     this.saveEvent = CalendarService.saveEvent,
     this.moveEvent = CalendarService.moveEvent,
     this.deleteEvent = CalendarService.deleteEvent,
-    this.listPeople = listCalendarPeople,
+    this.listPeople = CalendarService.listPeople,
     this.loadCalendarLink = CalendarService.calendarLink,
     this.makeCalendarLink = CalendarService.makeCalendarLink,
     this.turnOffCalendarLink = CalendarService.turnOffCalendarLink,
     this.downloadICalFile = CalendarService.downloadICal,
     this.importICalFile = CalendarService.importICal,
-    this.canListPeople = _isAdmin,
-    this.listPersonColors = CalendarService.listPeople,
-    this.canListPersonColors = _isSignedIn,
+    this.canListPeople = _isSignedIn,
     this.currentUsername = _username,
     this.clock = DateTime.now,
     this.syncAlerts = _syncAlerts,
@@ -162,18 +157,12 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
   final DownloadICalFn downloadICalFile;
   final ImportICalFn importICalFile;
 
-  /// Lists the people an admin can narrow the calendar to.
+  /// Lists the household's accounts with their calendar colors (#4838) and
+  /// pictures: whom an event can be for and the calendar narrowed to.
   final ListCalendarPeopleFn listPeople;
 
-  /// Whether the signed-in account may list people, which is an admin's.
-  final bool Function() canListPeople;
-
-  /// Lists every account with its calendar color (#4838), for the filter's
-  /// legend.
-  final ListCalendarPersonColorsFn listPersonColors;
-
   /// Whether there is an account signed in to list them for.
-  final bool Function() canListPersonColors;
+  final bool Function() canListPeople;
 
   /// The signed-in account's username, whose color **My events** wears.
   final String? Function() currentUsername;
@@ -183,7 +172,6 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
   /// time it loads or refreshes.
   final Future<void> Function() syncAlerts;
 
-  static bool _isAdmin() => AppSettings.instance.isAdmin.value;
   static bool _isSignedIn() => AppSettings.instance.sessionToken != null;
   static String? _username() => AppSettings.instance.username;
 
@@ -226,8 +214,7 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
   final Set<String> _dismissed = {};
   bool _mineOnly = false;
   String? _person;
-  List<String> _people = const [];
-  Map<String, int> _personColors = const {};
+  List<CalendarPerson> _household = const [];
 
   // Events a move has changed whose save and reload have not come back,
   // by id: what the views show in place of the loaded event until they do.
@@ -254,24 +241,43 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
   /// The one person whose events are shown, or null. Unused while [mineOnly].
   String? get person => _mineOnly ? null : _person;
 
-  /// Whom the person filter offers: the active accounts for an admin, and
-  /// nobody for anyone else.
-  List<String> get people => _people;
+  /// The household's active accounts, by username (#4835). Empty until
+  /// loaded, and when they cannot be.
+  List<CalendarPerson> get household => _household;
+
+  /// The household's usernames, in order: whom the person filter and the
+  /// **Who** row offer.
+  List<String> get people => [for (final p in _household) p.username];
+
+  /// Whether there is more than one person to choose between. Without it
+  /// the filter and the **Who** row are left out, and events show no
+  /// avatars.
+  bool get hasHousehold => _household.length > 1;
 
   /// Each account's calendar color by username (#4838): the filter's legend.
   /// Empty until loaded, and when it cannot be.
-  Map<String, int> get personColors => _personColors;
+  Map<String, int> get personColors => {
+    for (final p in _household) p.username: p.colorIndex,
+  };
 
   /// The signed-in account's calendar color, or null while unknown.
-  int? get myColor => _personColors[currentUsername()];
+  int? get myColor => personColors[currentUsername()];
 
   /// Whether [event] passes the filter.
   bool _shows(CalendarEvent event) {
     if (event.readOnly && followed.isHidden(event.calendarId)) return false;
-    if (_mineOnly) return event.mine;
+    if (_mineOnly) return event.forMe;
     final person = _person;
-    return person == null || event.owner == person;
+    return person == null || event.isFor(person);
   }
+
+  /// [events]' occurrences from [from] to [to], with avatars when there is
+  /// a household to tell apart.
+  List<CalendarEventItem> _expand(
+    Iterable<CalendarEvent> events,
+    DateTime from,
+    DateTime to,
+  ) => expandOccurrences(events, from, to, showPeople: hasHousehold);
 
   /// The events of [events] to show: those passing the filter, each where a
   /// move last put it, plus a move's one-off or new series that is not saved
@@ -333,7 +339,7 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
   /// The occurrences in the view's span.
   List<CalendarEventItem> get occurrences {
     final span = days;
-    return expandOccurrences(
+    return _expand(
       _shown(_viewEvents),
       span.first,
       CalendarDates.addDays(span.last, 1),
@@ -376,7 +382,7 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
     final seenDaily = <int>{};
     return [
       for (final item in _sorted(
-        expandOccurrences(_shown(ahead.events.values), today, ahead.end),
+        _expand(_shown(ahead.events.values), today, ahead.end),
       ))
         if ((item.allDay || item.end.isAfter(_now)) &&
             (item.repeat != CalendarRepeat.daily ||
@@ -400,7 +406,7 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
   }
 
   CalendarEventItem? _firstFrom(_Lookahead ahead) => _sorted(
-    expandOccurrences(_shown(ahead.events.values), ahead.from, ahead.end),
+    _expand(_shown(ahead.events.values), ahead.from, ahead.end),
   ).firstOrNull;
 
   /// The date after the view's span.
@@ -446,7 +452,7 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
   /// The soonest reminder that is due and not dismissed, or null.
   /// It looks [reminderDays] ahead whatever Upcoming has loaded.
   CalendarEventItem? get dueReminder {
-    for (final item in expandOccurrences(
+    for (final item in _expand(
       _shown(_reminderEvents),
       today,
       CalendarDates.addDays(today, reminderDays),
@@ -538,25 +544,29 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
       _loadView(),
       _loadReminders(),
       _loadPeople(),
-      _loadPersonColors(),
       followed.load(),
       newEventReminders.load(),
       syncAlerts(),
     ]);
   }
 
-  /// A new timed event from [start], with the account's reminder for one.
+  /// Who a new event is for: the person making it (#4835).
+  List<String> get _forMe => [?currentUsername()];
+
+  /// A new timed event from [start], with the account's reminder for one,
+  /// for the person making it.
   CalendarEventDraft newEventAt(DateTime start) => CalendarEventDraft.at(
     start,
     reminderMinutes: newEventReminders.value.timed,
-  );
+  ).copyWith(people: _forMe);
 
-  /// A new all-day event on [day], with the account's reminder for one.
+  /// A new all-day event on [day], with the account's reminder for one, for
+  /// the person making it.
   CalendarEventDraft newAllDayEventOn(DateTime day) =>
       CalendarEventDraft.allDayOn(
         day,
         reminderMinutes: newEventReminders.value.allDay,
-      );
+      ).copyWith(people: _forMe);
 
   /// A new event from the bar's button: the next whole hour when the view
   /// is on today or Upcoming, 9 AM on the date on show otherwise.
@@ -595,31 +605,13 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
   }
 
   Future<void> _loadPeople() async {
-    if (!canListPeople()) {
-      _people = const [];
-      return;
-    }
+    if (!canListPeople()) return;
     try {
-      _people = await listPeople();
+      _household = await listPeople();
       notifyListeners();
     } catch (_) {
-      // Without the list the person chip is hidden; Everyone and My events
-      // still work.
-      _people = const [];
-    }
-  }
-
-  Future<void> _loadPersonColors() async {
-    if (!canListPersonColors()) return;
-    try {
-      _personColors = {
-        for (final person in await listPersonColors())
-          person.username: person.colorIndex,
-      };
-      notifyListeners();
-    } catch (_) {
-      // The legend is a help, not the calendar: without it the chips keep
-      // their plain glyphs.
+      // The household is a help, not the calendar: without it the filter
+      // and the Who row stay hidden, and a new event is still the maker's.
     }
   }
 
@@ -971,6 +963,9 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
     autoColor: event.autoColor,
     owner: event.owner,
     mine: event.mine,
+    people: event.people,
+    household: event.household,
+    forMe: event.forMe,
   );
 
   /// [starts] carried as far as an occurrence went from [from] to [to].

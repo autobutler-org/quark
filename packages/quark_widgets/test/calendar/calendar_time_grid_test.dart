@@ -1323,4 +1323,41 @@ void main() {
     );
     await expectHoldsTogether(tester, size);
   });
+
+  // #4835: a block with room shows whose the event is; a short one does not.
+  testBothViewports('a tall block shows whose the event is', (
+    tester,
+    size,
+  ) async {
+    CalendarEventItem forAda(CalendarEventItem item) => CalendarEventItem(
+      eventId: item.eventId,
+      title: item.title,
+      start: item.start,
+      end: item.end,
+      people: const ['ada'],
+    );
+    final long = forAda(_at(5, 'Piano recital', 12, 0, 120));
+    final short = forAda(_at(6, 'Quick call', 16, 0, 15));
+    await pumpAt(
+      tester,
+      _grid(days: [_today], events: [long, short]),
+      size: size,
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byKey(ValueKey('calendar_event_${long.key}')),
+        matching: find.byType(CalendarEventPeople),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(ValueKey('calendar_event_${short.key}')),
+        matching: find.byType(CalendarEventPeople),
+      ),
+      findsNothing,
+    );
+    expect(tester.takeException(), isNull);
+  });
 }

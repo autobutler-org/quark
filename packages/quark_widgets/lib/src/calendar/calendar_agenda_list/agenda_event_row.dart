@@ -5,11 +5,13 @@ import 'package:material_ui/material_ui.dart';
 import '../../models/calendar_event_item.dart';
 import '../../theme/quark_tokens.dart';
 import '../calendar_event_chip.dart';
+import '../calendar_event_people.dart';
 import '../calendar_labels.dart';
 import '../calendar_text_metrics.dart';
 
 /// One event in `CalendarAgendaList`: its times, a bar in its color, its
-/// title on one line, and where it is.
+/// title on one line, where it is, and whose it is as avatars at the end
+/// (#4835).
 ///
 /// The times' column widens with the text size, so a large text setting
 /// never cuts a time off (#4869). The title never wraps: a long one ends in an ellipsis on its one line,
@@ -44,6 +46,11 @@ class AgendaEventRow extends StatelessWidget {
       fontFeatures: const [FontFeature.tabularFigures()],
     );
 
+    final forWhom = CalendarLabels.forPeople(
+      item.people,
+      household: item.household,
+    );
+
     return Semantics(
       button: onTap != null,
       label: [
@@ -53,6 +60,7 @@ class AgendaEventRow extends StatelessWidget {
         else
           CalendarLabels.timeRange(item.start, item.end, use24Hour: use24Hour),
         if (item.location.isNotEmpty) item.location,
+        if (forWhom.isNotEmpty) forWhom,
       ].join(', '),
       excludeSemantics: true,
       // Excluding the child's semantics drops its tap too, so the node
@@ -140,6 +148,8 @@ class AgendaEventRow extends StatelessWidget {
                       ],
                     ),
                   ),
+                  if (item.people.isNotEmpty)
+                    Center(child: CalendarEventPeople(people: item.people)),
                 ],
               ),
             ),

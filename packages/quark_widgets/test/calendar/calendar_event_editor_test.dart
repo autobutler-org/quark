@@ -32,8 +32,10 @@ class _Harness {
     String? timeError,
     String? repeatError,
     String? saveError,
+    List<String> people = const [],
   }) => CalendarEventEditor(
     draft: draft ?? _draft,
+    people: people,
     isNew: isNew,
     editsSeries: editsSeries,
     isSaving: isSaving,
@@ -543,5 +545,125 @@ void main() {
     if (scale >= largeTextScale || size == narrowViewport) {
       expect(field.dx, lessThan(labelLeft + 24));
     }
+  });
+
+  // #4835: the Who row.
+  group('who it is for', () {
+    const household = ['ada', 'sam', 'lee'];
+    final forAda = _draft.copyWith(people: ['ada']);
+
+    testBothViewports('offers Everyone and each person, the chosen ones on', (
+      tester,
+      size,
+    ) async {
+      await pumpAt(
+        tester,
+        _Harness().editor(draft: forAda, people: household),
+        size: size,
+      );
+      bool on(String key) => tester
+          .widget<FilterChip>(find.byKey(ValueKey('event_who_$key')))
+          .selected;
+      expect(find.text('Who'), findsOneWidget);
+      expect(on('everyone'), isFalse);
+      expect(on('ada'), isTrue);
+      expect(on('sam'), isFalse);
+      expect(on('lee'), isFalse);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('one person or none leaves the row out', (tester) async {
+      await pumpAt(tester, _Harness().editor(draft: forAda, people: ['ada']));
+      expect(find.text('Who'), findsNothing);
+      expect(find.byKey(const ValueKey('event_who_everyone')), findsNothing);
+    });
+
+    testWidgets('a person is added, and Everyone takes their place', (
+      tester,
+    ) async {
+      final h = _Harness();
+      await pumpAt(tester, h.editor(draft: forAda, people: household));
+      await tester.tap(find.byKey(const ValueKey('event_who_sam')));
+      expect(h.changed?.people, ['ada', 'sam']);
+      expect(h.changed?.household, isFalse);
+
+      await tester.tap(find.byKey(const ValueKey('event_who_everyone')));
+      expect(h.changed?.household, isTrue);
+      expect(h.changed?.people, isEmpty);
+    });
+
+    testWidgets('an event for everyone ticks Everyone alone', (tester) async {
+      await pumpAt(
+        tester,
+        _Harness().editor(draft: forAda.forEveryone(), people: household),
+      );
+      expect(
+        tester
+            .widget<FilterChip>(
+              find.byKey(const ValueKey('event_who_everyone')),
+            )
+            .selected,
+        isTrue,
+      );
+      expect(
+        tester
+            .widget<FilterChip>(find.byKey(const ValueKey('event_who_ada')))
+            .selected,
+        isFalse,
+      );
+    });
+
+    testWidgets('pictures come from the avatar builder', (tester) async {
+      await pumpAt(
+        tester,
+        CalendarEventEditor(
+          draft: forAda,
+          people: household,
+          avatarBuilder: (context, name, size) =>
+              SizedBox.square(key: ValueKey('picture_$name'), dimension: size),
+          onChanged: (_) {},
+          onCancel: () {},
+        ),
+      );
+      expect(find.byKey(const ValueKey('picture_sam')), findsOneWidget);
+      expect(find.byKey(const ValueKey('avatar_sam')), findsNothing);
+    });
+
+    testTextScales('a household of eight wraps rather than scrolls', (
+      tester,
+      size,
+    ) async {
+      const eight = [
+        'ada',
+        'sam',
+        'lee',
+        'grandma',
+        'grandpa',
+        'theodora',
+        'maximilian',
+        'jo',
+      ];
+      await pumpAt(
+        tester,
+        shown(_Harness().editor(draft: forAda, people: eight), size),
+        size: size,
+      );
+      final everyone = tester.getTopLeft(
+        find.byKey(const ValueKey('event_who_everyone')),
+      );
+      final last = tester.getTopLeft(
+        find.byKey(const ValueKey('event_who_jo')),
+      );
+      expect(last.dy, greaterThan(everyone.dy));
+      final right = tester.getTopRight(find.byType(CalendarEventEditor)).dx;
+      for (final name in eight) {
+        expect(
+          tester.getTopRight(find.byKey(ValueKey('event_who_$name'))).dx,
+          lessThanOrEqualTo(right),
+          reason: name,
+        );
+      }
+      await expectHoldsTogether(tester, size);
+    });
   });
 }

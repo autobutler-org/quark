@@ -29,6 +29,9 @@ CalendarEvent _event(
   int? reminder,
   String owner = '',
   bool mine = false,
+  List<String> people = const [],
+  bool household = false,
+  bool? forMe,
 }) => CalendarEvent(
   id: id,
   title: 'Event $id',
@@ -38,6 +41,9 @@ CalendarEvent _event(
   reminderMinutes: reminder,
   owner: owner,
   mine: mine,
+  people: people,
+  household: household,
+  forMe: forMe ?? mine,
 );
 
 class _Server {
@@ -73,16 +79,18 @@ class _Server {
 
   Future<void> delete(int id) async => deleted.add(id);
 
-  CalendarController controller({bool admin = false}) => CalendarController(
-    listEvents: list,
-    saveEvent: save,
-    deleteEvent: delete,
-    listPeople: () async => ['maya', 'sam'],
-    canListPeople: () => admin,
-    clock: () => _now,
-    newEventReminders: fakeNewEventReminders(),
-    followed: noFollowedCalendars(),
-  );
+  CalendarController controller({List<CalendarPerson> household = const []}) =>
+      CalendarController(
+        listEvents: list,
+        saveEvent: save,
+        deleteEvent: delete,
+        listPeople: () async => household,
+        canListPeople: () => household.isNotEmpty,
+        currentUsername: () => 'maya',
+        clock: () => _now,
+        newEventReminders: fakeNewEventReminders(),
+        followed: noFollowedCalendars(),
+      );
 }
 
 void main() {
@@ -756,7 +764,12 @@ void main() {
     });
   });
 
-  group('person filter (#2544)', () {
+  group('person filter (#2544, #4835)', () {
+    const household = [
+      CalendarPerson(id: 1, username: 'maya', colorIndex: 2),
+      CalendarPerson(id: 2, username: 'sam', colorIndex: 4),
+    ];
+    // Maya added it and it names nobody, so it is hers.
     final mayaVet = _event(
       14,
       DateTime(2026, 9, 29, 16),
@@ -765,6 +778,7 @@ void main() {
       owner: 'maya',
       mine: true,
     );
+    // Sam added it and it names nobody, so it is Sam's.
     final samLunch = _event(
       15,
       DateTime(2026, 9, 29, 17),
@@ -777,7 +791,26 @@ void main() {
       DateTime(2026, 9, 30, 9),
       const Duration(hours: 1),
     );
-    final events = [mayaVet, samLunch, unowned];
+    // Maya added Sam's practice: it is Sam's, not hers.
+    final samPractice = _event(
+      17,
+      DateTime(2026, 9, 30, 15),
+      const Duration(hours: 1),
+      owner: 'maya',
+      mine: true,
+      people: ['sam'],
+      forMe: false,
+    );
+    // Sam added dinner for everyone: it is both of theirs.
+    final dinner = _event(
+      18,
+      DateTime(2026, 10, 1, 18),
+      const Duration(hours: 1),
+      owner: 'sam',
+      household: true,
+      forMe: true,
+    );
+    final events = [mayaVet, samLunch, unowned, samPractice, dinner];
 
     Set<int> shown(CalendarController c) => {
       for (final o in c.occurrences) o.eventId,
@@ -791,28 +824,28 @@ void main() {
       final c = _Server(events).controller();
       await c.show(CalendarView.week, DateTime(2026, 9, 29));
       await c.refresh();
-      expect(shown(c), {14, 15, 16});
+      expect(shown(c), {14, 15, 16, 17, 18});
       expect(c.mineOnly, isFalse);
       expect(c.person, isNull);
     });
 
-    test('My events narrows every view, upcoming and reminders', () async {
+    test('My events is what is for me, not what I typed', () async {
       final c = _Server(events).controller();
       await c.show(CalendarView.week, DateTime(2026, 9, 29), mineOnly: true);
       await c.refresh();
-      expect(shown(c), {14});
+      expect(shown(c), {14, 18});
       await c.show(CalendarView.upcoming, _now, mineOnly: true);
-      expect(upcoming(c), {14});
+      expect(upcoming(c), {14, 18});
       expect(c.dueReminder?.eventId, 14);
     });
 
-    test('one person hides everyone else, and their reminders', () async {
+    test('one person shows what is for them, and their reminders', () async {
       final c = _Server(events).controller();
       await c.show(CalendarView.week, DateTime(2026, 9, 29), person: 'sam');
       await c.refresh();
-      expect(shown(c), {15});
+      expect(shown(c), {15, 17, 18});
       await c.show(CalendarView.upcoming, _now, person: 'sam');
-      expect(upcoming(c), {15});
+      expect(upcoming(c), {15, 17, 18});
       // Maya's reminder is due, but Sam's calendar is on show.
       expect(c.dueReminder, isNull);
     });
@@ -824,7 +857,7 @@ void main() {
       final loads = server.ranges.length;
       await c.show(CalendarView.week, DateTime(2026, 9, 29), mineOnly: true);
       expect(server.ranges.length, loads);
-      expect(shown(c), {14});
+      expect(shown(c), {14, 18});
     });
 
     test('My events wins over a person', () async {
@@ -836,29 +869,44 @@ void main() {
         person: 'sam',
       );
       expect(c.person, isNull);
-      expect(shown(c), {14});
+      expect(shown(c), {14, 18});
     });
 
-    test('only an admin gets people to pick from', () async {
-      final member = _Server(events).controller();
-      await member.refresh();
-      expect(member.people, isEmpty);
-
-      final admin = _Server(events).controller(admin: true);
-      await admin.refresh();
-      expect(admin.people, ['maya', 'sam']);
+    test('every account gets the household to pick from', () async {
+      final c = _Server(events).controller(household: household);
+      expect(c.hasHousehold, isFalse);
+      await c.refresh();
+      expect(c.people, ['maya', 'sam']);
+      expect(c.hasHousehold, isTrue);
     });
 
-    // #4838: every account gets the legend's colors, an admin or not.
+    test('one account has nobody to choose between', () async {
+      final c = _Server(events).controller(household: [household.first]);
+      await c.refresh();
+      expect(c.people, ['maya']);
+      expect(c.hasHousehold, isFalse);
+    });
+
+    test('a household that cannot load leaves the filter out', () async {
+      final c = CalendarController(
+        listEvents: _Server(events).list,
+        listPeople: () async => throw const ApiException(500, 'people'),
+        canListPeople: () => true,
+        clock: () => _now,
+        newEventReminders: fakeNewEventReminders(),
+        followed: noFollowedCalendars(),
+      );
+      await c.refresh();
+      expect(c.people, isEmpty);
+      expect(c.hasHousehold, isFalse);
+    });
+
+    // #4838: every account gets the legend's colors.
     test('every account gets each person\'s color', () async {
       final c = CalendarController(
         listEvents: _Server(events).list,
-        canListPeople: () => false,
-        listPersonColors: () async => const [
-          CalendarPerson(id: 1, username: 'maya', colorIndex: 2),
-          CalendarPerson(id: 2, username: 'sam', colorIndex: 4),
-        ],
-        canListPersonColors: () => true,
+        listPeople: () async => household,
+        canListPeople: () => true,
         currentUsername: () => 'sam',
         clock: () => _now,
         followed: noFollowedCalendars(),
@@ -867,7 +915,45 @@ void main() {
       await c.refresh();
       expect(c.personColors, {'maya': 2, 'sam': 4});
       expect(c.myColor, 4);
-      expect(c.people, isEmpty);
+    });
+
+    test('events show whose they are once there is a household', () async {
+      final alone = _Server(events).controller(household: [household.first]);
+      await alone.show(CalendarView.week, DateTime(2026, 9, 29));
+      await alone.refresh();
+      expect(alone.occurrences.every((o) => o.people.isEmpty), isTrue);
+
+      final c = _Server(events).controller(household: household);
+      await c.show(CalendarView.week, DateTime(2026, 9, 29));
+      await c.refresh();
+      final byId = {for (final o in c.occurrences) o.eventId: o};
+      expect(byId[14]!.people, ['maya']);
+      expect(byId[16]!.people, isEmpty);
+      expect(byId[17]!.people, ['sam']);
+      expect(byId[18]!.people, isEmpty);
+      expect(byId[18]!.household, isTrue);
+    });
+
+    test('a new event starts out for the person making it', () {
+      final c = _Server(events).controller();
+      expect(c.newEventAt(DateTime(2026, 10, 1, 10)).people, ['maya']);
+      expect(c.newAllDayEventOn(DateTime(2026, 10, 1)).people, ['maya']);
+      expect(c.newEvent().household, isFalse);
+    });
+
+    test('a drag keeps who the event is for', () async {
+      final server = _Server(events);
+      final c = server.controller();
+      await c.show(CalendarView.week, DateTime(2026, 9, 29));
+      await c.refresh();
+      final item = c.occurrences.firstWhere((o) => o.eventId == 17);
+      await c.reschedule(
+        item,
+        item.start.add(const Duration(hours: 1)),
+        item.end.add(const Duration(hours: 1)),
+      );
+      expect(server.saved.last.$1.people, ['sam']);
+      expect(server.saved.last.$1.household, isFalse);
     });
   });
 

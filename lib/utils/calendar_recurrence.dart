@@ -10,11 +10,15 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// rather than drifting an hour. Weekly keeps the weekday, and monthly keeps
 /// the day of the month, skipping months without it (no February 30th). A
 /// series with a last date stops after it, on the viewer's calendar (#2524).
+///
+/// Each occurrence carries whose the event is (#4835), for the avatars on
+/// its row; pass [showPeople] false when there is nobody to tell apart.
 List<CalendarEventItem> expandOccurrences(
   Iterable<CalendarEvent> events,
   DateTime from,
-  DateTime to,
-) {
+  DateTime to, {
+  bool showPeople = true,
+}) {
   final items = <CalendarEventItem>[];
   for (final event in events) {
     final last = event.localRepeatUntil;
@@ -41,6 +45,8 @@ List<CalendarEventItem> expandOccurrences(
           // A followed calendar's reminders are not the household's.
           reminderMinutes: event.readOnly ? null : event.reminderMinutes,
           readOnly: event.readOnly,
+          people: showPeople ? event.whose : const [],
+          household: event.household,
         ),
       );
     }

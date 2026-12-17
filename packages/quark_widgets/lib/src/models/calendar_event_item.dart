@@ -24,6 +24,8 @@ class CalendarEventItem {
     this.repeatUntil,
     this.reminderMinutes,
     this.readOnly = false,
+    this.people = const [],
+    this.household = false,
   });
 
   /// The stored event this is an occurrence of.
@@ -63,6 +65,16 @@ class CalendarEventItem {
   /// (#4885): the timeline neither drags it nor moves it from the keyboard.
   final bool readOnly;
 
+  /// The usernames of the people it is for (#4835), which the calendar
+  /// shows as avatars. The caller puts the creator here for an event that
+  /// names nobody, and leaves it empty while [household] is set or when there
+  /// is nobody to tell apart.
+  final List<String> people;
+
+  /// Whether it is for the whole household. Its rows show no avatars, and
+  /// their spoken label says it is for everyone.
+  final bool household;
+
   /// Unique for this occurrence: the event id and the date it starts on, for
   /// example `7_2026-09-29`. Every calendar widget builds its keys from it.
   String get key => '${eventId}_${CalendarDates.key(start)}';
@@ -82,6 +94,8 @@ class CalendarEventItem {
         repeatUntil: repeatUntil,
         reminderMinutes: reminderMinutes,
         readOnly: readOnly,
+        people: people,
+        household: household,
       );
 
   /// When this occurrence's reminder is due, or null without one.
@@ -119,7 +133,9 @@ class CalendarEventItem {
       other.repeat == repeat &&
       other.repeatUntil == repeatUntil &&
       other.reminderMinutes == reminderMinutes &&
-      other.readOnly == readOnly;
+      other.readOnly == readOnly &&
+      listEquals(other.people, people) &&
+      other.household == household;
 
   @override
   int get hashCode => Object.hash(
@@ -134,5 +150,7 @@ class CalendarEventItem {
     repeatUntil,
     reminderMinutes,
     readOnly,
+    Object.hashAll(people),
+    household,
   );
 }

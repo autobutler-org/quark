@@ -9,6 +9,11 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// wall-clock times the calendar widgets draw. A series' [repeatUntil] is a
 /// date in the same way, and [localRepeatUntil] is it on the local calendar.
 /// [excludedStarts] are occurrence starts a series skips (#3215).
+///
+/// Who it is for (#4835): [people] by username, or the whole [household],
+/// and [forMe] when that takes in the signed-in account. An event that
+/// names nobody counts as its creator's, [owner]; [whose] and [isFor] read
+/// it that way.
 class CalendarEvent {
   const CalendarEvent({
     required this.id,
@@ -29,6 +34,9 @@ class CalendarEvent {
     this.mine = false,
     this.calendarId = 0,
     this.readOnly = false,
+    this.people = const [],
+    this.household = false,
+    this.forMe = false,
   });
 
   factory CalendarEvent.fromJson(Map<String, dynamic> json) => CalendarEvent(
@@ -60,6 +68,13 @@ class CalendarEvent {
     mine: json['mine'] as bool? ?? false,
     calendarId: json['calendarId'] as int? ?? 0,
     readOnly: json['readOnly'] as bool? ?? false,
+    people: [
+      for (final name in json['people'] as List<dynamic>? ?? const [])
+        name as String,
+    ],
+    household: json['household'] as bool? ?? false,
+    // A Quark from before #4833 does not say: an event was its creator's.
+    forMe: json['forMe'] as bool? ?? json['mine'] as bool? ?? false,
   );
 
   final int id;
@@ -115,6 +130,30 @@ class CalendarEvent {
   /// change (#4885). It opens to be read, and is copied rather than edited.
   final bool readOnly;
 
+  /// The usernames of the accounts it is for (#4833), or empty while
+  /// [household] is set or when it names nobody.
+  final List<String> people;
+
+  /// Whether it is for the whole household, people who join later included.
+  final bool household;
+
+  /// Whether it is for the signed-in account: the household's, one that
+  /// names them, or one they added that names nobody. What **My events**
+  /// shows.
+  final bool forMe;
+
+  /// The usernames it is for as the calendar shows them: [people], or its
+  /// [owner] when it names nobody, and empty for the [household] or an event
+  /// with neither.
+  List<String> get whose => household
+      ? const []
+      : people.isNotEmpty
+      ? people
+      : [if (owner.isNotEmpty) owner];
+
+  /// Whether it is for [username]: the household's, or one of [whose].
+  bool isFor(String username) => household || whose.contains(username);
+
   /// The first occurrence's start on the local clock: midnight on its date
   /// for an all-day event, wherever the viewer is.
   DateTime get localStart =>
@@ -152,6 +191,9 @@ class CalendarEvent {
     mine: mine,
     calendarId: calendarId,
     readOnly: readOnly,
+    people: people,
+    household: household,
+    forMe: forMe,
   );
 
   /// A copy with the given fields replaced. [clearRepeatUntil] drops the
@@ -180,6 +222,9 @@ class CalendarEvent {
     mine: mine,
     calendarId: calendarId,
     readOnly: readOnly,
+    people: people,
+    household: household,
+    forMe: forMe,
   );
 
   /// The event as the editor opens it.
@@ -194,6 +239,10 @@ class CalendarEvent {
     colorIndex: autoColor ? null : colorIndex,
     location: location,
     notes: notes,
+    // Saved back, an event that named nobody names its creator: the same
+    // thing, said out loud.
+    people: whose,
+    household: household,
   );
 
   /// Reads the wire name of a repeat preset; an unknown one is none.
@@ -229,6 +278,9 @@ class CalendarEvent {
       'reminderMinutes': draft.reminderMinutes,
       // Null leaves the color to the event's people (#4838).
       'colorIndex': draft.colorIndex,
+      // Sending them replaces who the event is for (#4833).
+      'people': draft.household ? const <String>[] : draft.people,
+      'household': draft.household,
     };
   }
 }

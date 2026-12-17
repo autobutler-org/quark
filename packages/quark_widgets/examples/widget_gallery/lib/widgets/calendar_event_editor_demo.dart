@@ -35,6 +35,7 @@ class _CalendarEventEditorDemoState extends State<CalendarEventEditorDemo> {
     return CalendarEventEditor(
       draft: _draft,
       isNew: widget.isNew,
+      people: const ['maya', 'sam', 'robin'],
       editsSeries: !widget.isNew && _draft.repeat != CalendarRepeat.none,
       timeError: _draft.endsAfterStart
           ? null
@@ -45,7 +46,8 @@ class _CalendarEventEditorDemoState extends State<CalendarEventEditorDemo> {
       onChanged: (draft) {
         widget.log(
           'onChanged ${draft.title} ${draft.start}–${draft.end}'
-          ' until ${draft.savedRepeatUntil}',
+          ' until ${draft.savedRepeatUntil}'
+          ' for ${draft.household ? 'everyone' : draft.people}',
         );
         setState(() => _draft = draft);
       },

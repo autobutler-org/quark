@@ -293,7 +293,8 @@ class _CalendarPageState extends State<CalendarPage>
               body: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (!phone)
+                  // With one account there is nobody to choose between.
+                  if (!phone && _calendar.hasHousehold)
                     Padding(
                       padding: const EdgeInsets.all(8),
                       child: CalendarPersonFilter(
@@ -418,8 +419,8 @@ class _CalendarPageState extends State<CalendarPage>
                   people: _calendar.people,
                   colors: _calendar.personColors,
                   myColor: _calendar.myColor,
-                  onEveryone: onEveryone,
-                  onMine: onMine,
+                  onEveryone: _calendar.hasHousehold ? onEveryone : null,
+                  onMine: _calendar.hasHousehold ? onMine : null,
                   onPerson: onPerson,
                 ),
               ),
