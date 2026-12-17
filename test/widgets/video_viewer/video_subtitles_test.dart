@@ -1,3 +1,5 @@
+// cspell:ignore WEBVTT
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/subtitle_controller.dart';
@@ -143,4 +145,82 @@ void main() {
     );
     expect(find.byKey(const ValueKey('video_subtitles_button')), findsNothing);
   });
+
+  testWidgets(
+    'embedded English track shows cues in time and unavailable picture track stays disabled',
+    (tester) async {
+      const embeddedEn = SubtitleTrack(
+        relPath: 'Films/Movie.mkv',
+        name: '',
+        format: 'vtt',
+        language: 'en',
+        embedded: true,
+        track: 1,
+        codec: 'srt',
+      );
+      const embeddedPgs = SubtitleTrack(
+        relPath: 'Films/Movie.mkv',
+        name: '',
+        format: '',
+        language: 'ja',
+        embedded: true,
+        track: 2,
+        codec: 'pgs',
+        unavailable: true,
+      );
+      const vtt =
+          'WEBVTT\n\n00:00:02.000 --> 00:00:04.000\nInside the video.\n\n';
+      final subs = SubtitleController(
+        relPath: 'Films/Movie.mkv',
+        list: (_, {serial}) async => const [embeddedEn, embeddedPgs],
+        fetchCues: (track, {serial}) async => parseSubtitles(vtt, 'vtt'),
+        loadPreferences: () async => const SubtitlePreferences(),
+        savePreferences: (p) async => saved.add(p),
+      );
+      controller = VideoPlayerController.networkUrl(
+        Uri.parse('https://quark.local/Movie.mkv'),
+      );
+      await tester.runAsync(controller.initialize);
+      await tester.runAsync(subs.load);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: VideoSurfaceWithControls(
+              controller: controller,
+              isFullscreen: false,
+              onToggleFullscreen: () {},
+              subtitles: subs,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await seek(tester, 3);
+
+      await tester.tap(find.byKey(const ValueKey('video_subtitles_button')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('subtitle_track_Films/Movie.mkv#1')),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          "Not available — stored as pictures and can't be shown here.",
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey('subtitle_track_Films/Movie.mkv#1')),
+      );
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+      expect(subs.selected, embeddedEn);
+      expect(saved.single.language, 'en');
+
+      Navigator.of(tester.element(find.byType(SubtitleSettingsPanel))).pop();
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(text).data, 'Inside the video.');
+    },
+  );
 }

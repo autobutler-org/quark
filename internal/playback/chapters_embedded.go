@@ -63,24 +63,48 @@ var ebmlMagic = []byte{0x1A, 0x45, 0xDF, 0xA3}
 // mp4FirstBoxes are the box types an MP4 or QuickTime file can open with.
 var mp4FirstBoxes = map[string]bool{"ftyp": true, "moov": true, "mdat": true, "wide": true, "free": true, "skip": true}
 
-// ReadEmbeddedChapters implements EmbeddedChapterReader.
-func (ContainerChapters) ReadEmbeddedChapters(src io.ReaderAt, size int64) ([]Chapter, error) {
-	r := &containerReader{src: src, size: size, budget: maxEmbeddedReadBytes}
-	if size < 8 {
-		return []Chapter{}, nil
+// containerKind is the container format identified from a file's opening bytes.
+type containerKind int
+
+const (
+	containerUnknown containerKind = iota
+	containerMKV
+	containerMP4
+)
+
+// detectContainer reads the first 8 bytes of r to identify Matroska/WebM or
+// MP4/QuickTime; a shorter or unrecognized file is containerUnknown.
+func (r *containerReader) detectContainer() (containerKind, error) {
+	if r.size < 8 {
+		return containerUnknown, nil
 	}
 	head, err := r.read(0, 8)
 	if err != nil {
-		return nil, err
+		return containerUnknown, err
 	}
-	var chapters []Chapter
 	switch {
 	case bytes.Equal(head[:4], ebmlMagic):
-		chapters, err = r.matroskaChapters()
+		return containerMKV, nil
 	case mp4FirstBoxes[string(head[4:8])]:
-		chapters, err = r.mp4Chapters()
+		return containerMP4, nil
 	default:
-		return []Chapter{}, nil
+		return containerUnknown, nil
+	}
+}
+
+// ReadEmbeddedChapters implements EmbeddedChapterReader.
+func (ContainerChapters) ReadEmbeddedChapters(src io.ReaderAt, size int64) ([]Chapter, error) {
+	r := newContainerReader(src, size, maxEmbeddedReadBytes, maxContainerElements, ErrInvalidChapters)
+	kind, err := r.detectContainer()
+	if err != nil || kind == containerUnknown {
+		return []Chapter{}, err
+	}
+	var chapters []Chapter
+	switch kind {
+	case containerMKV:
+		chapters, err = r.matroskaChapters()
+	case containerMP4:
+		chapters, err = r.mp4Chapters()
 	}
 	if err != nil {
 		return nil, err
@@ -89,27 +113,39 @@ func (ContainerChapters) ReadEmbeddedChapters(src io.ReaderAt, size int64) ([]Ch
 }
 
 // containerReader reads one video at offsets, counting every byte against
-// its budget and every box or element against maxContainerElements.
+// its budget and every box or element against maxVisits.
 type containerReader struct {
-	src    io.ReaderAt
-	size   int64
-	budget int64
-	visits int
+	src       io.ReaderAt
+	size      int64
+	budget    int64
+	visits    int
+	maxVisits int
+	errKind   error
 }
 
-// invalid is ErrInvalidChapters saying what was wrong.
-func invalid(what string) error {
-	return fmt.Errorf("%w: %s", ErrInvalidChapters, what)
+func newContainerReader(src io.ReaderAt, size, budget int64, maxVisits int, errKind error) *containerReader {
+	return &containerReader{
+		src:       src,
+		size:      size,
+		budget:    budget,
+		maxVisits: maxVisits,
+		errKind:   errKind,
+	}
+}
+
+// invalid wraps errKind saying what was wrong.
+func (r *containerReader) invalid(what string) error {
+	return fmt.Errorf("%w: %s", r.errKind, what)
 }
 
 // read reads n bytes at off. A read past the file's end or over the budget is
-// ErrInvalidChapters; a file that ends early (truncated since Stat) is too.
+// errKind; a file that ends early (truncated since Stat) is too.
 func (r *containerReader) read(off, n int64) ([]byte, error) {
 	if n < 0 || off < 0 || off > r.size || n > r.size-off {
-		return nil, invalid("read past the end of the file")
+		return nil, r.invalid("read past the end of the file")
 	}
 	if n > r.budget {
-		return nil, invalid("read budget spent")
+		return nil, r.invalid("read budget spent")
 	}
 	r.budget -= n
 	b := make([]byte, n)
@@ -118,30 +154,30 @@ func (r *containerReader) read(off, n int64) ([]byte, error) {
 		return b, nil
 	}
 	if err == nil || errors.Is(err, io.EOF) {
-		return nil, invalid("file ends early")
+		return nil, r.invalid("file ends early")
 	}
 	return nil, err
 }
 
-// isInvalid reports whether err is the file's chapters failing to read,
-// rather than the file itself.
-func isInvalid(err error) bool {
-	return errors.Is(err, ErrInvalidChapters)
+// isInvalid reports whether err is the container failing to read within
+// bounds, rather than the underlying file failing to read.
+func (r *containerReader) isInvalid(err error) bool {
+	return errors.Is(err, r.errKind)
 }
 
-// orInvalid is err, or ErrInvalidChapters saying what when err is nil.
-func orInvalid(err error, what string) error {
+// orInvalid is err, or errKind saying what when err is nil.
+func (r *containerReader) orInvalid(err error, what string) error {
 	if err != nil {
 		return err
 	}
-	return invalid(what)
+	return r.invalid(what)
 }
 
-// visit counts one box or element, refusing one past maxContainerElements.
+// visit counts one box or element, refusing one past maxVisits.
 func (r *containerReader) visit() error {
 	r.visits++
-	if r.visits > maxContainerElements {
-		return invalid("too many boxes")
+	if r.visits > r.maxVisits {
+		return r.invalid("too many boxes")
 	}
 	return nil
 }

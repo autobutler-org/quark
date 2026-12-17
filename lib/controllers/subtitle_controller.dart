@@ -111,22 +111,32 @@ class SubtitleController extends ChangeNotifier with SafeNotifier {
     }
   }
 
-  /// The track [load] turns on: the first in the remembered language, a
-  /// plain one before a forced or SDH one.
+  /// The track [load] turns on: the first available track in the remembered
+  /// language, preferring a plain sidecar, then a plain default embedded
+  /// track, then any plain track, before a forced or SDH one. Unavailable
+  /// tracks are never selected.
   SubtitleTrack? _remembered() {
     final language = _preferences.language;
     if (language == null) return null;
-    final matching = _tracks.where((t) => t.preferenceLanguage == language);
-    return matching.where((t) => !t.forced && !t.hearingImpaired).firstOrNull ??
+    final matching = _tracks.where(
+      (t) => t.isAvailable && t.preferenceLanguage == language,
+    );
+    final plain = matching.where((t) => !t.forced && !t.hearingImpaired);
+    return plain.where((t) => !t.embedded).firstOrNull ??
+        plain.where((t) => t.isDefault).firstOrNull ??
+        plain.firstOrNull ??
         matching.firstOrNull;
   }
 
-  /// Turns on the track at [trackRelPath], or turns subtitles off for null,
-  /// and remembers the choice for the account. Throws when the track's cues
-  /// cannot be read (it is then off again) or the choice cannot be saved
-  /// (it still applies here).
-  Future<void> select(String? trackRelPath) async {
-    final track = _tracks.where((t) => t.relPath == trackRelPath).firstOrNull;
+  /// Turns on the track with [trackId], or turns subtitles off for null,
+  /// and remembers the choice for the account. Unavailable tracks are ignored.
+  /// Throws when the track's cues cannot be read (it is then off again) or the
+  /// choice cannot be saved (it still applies here).
+  Future<void> select(String? trackId) async {
+    final track = trackId == null
+        ? null
+        : _tracks.where((t) => t.id == trackId).firstOrNull;
+    if (track != null && track.unavailable) return;
     _preferences = _preferences.copyWith(language: track?.preferenceLanguage);
     final saved = _savePreferences(_preferences);
     try {
