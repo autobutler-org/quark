@@ -1,18 +1,35 @@
 import 'dart:async';
 
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:quark/models/book.dart';
 import 'package:quark/models/book_details.dart';
 import 'package:quark/models/book_filters.dart';
 import 'package:quark/models/book_sort.dart';
 import 'package:quark/models/book_view.dart';
 import 'package:quark/services/books_service.dart';
+import 'package:quark/services/dropped_file_reader.dart';
+import 'package:quark/services/files_service.dart';
 import 'package:quark/services/storage_service.dart';
+import 'package:quark/services/upload_chunk_source.dart';
+import 'package:quark/services/upload_manager.dart';
 import 'package:quark/utils/books_config.dart';
+import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/file_browser_path_utils.dart';
+import 'package:quark/utils/folder_picker.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark/utils/subtitle_language.dart';
+import 'package:quark/utils/upload_destination.dart';
+import 'package:quark/utils/upload_tree_utils.dart';
 import 'package:quark_widgets/quark_widgets.dart'
-    show BookDetailsItem, BookDrive, BookItem, BookKindFilter, BookStatusFilter;
+    show
+        BookDetailsItem,
+        BookDrive,
+        BookItem,
+        BookKindFilter,
+        BookStatusFilter,
+        UploadTarget;
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Fetches the books on the Quark, in the order asked for, narrowed by the
@@ -30,6 +47,46 @@ typedef BookDetailsFn = Future<BookDetails?> Function(Book book);
 /// Marks a book finished, or unread, for the signed-in reader.
 typedef SetBookFinishedFn =
     Future<void> Function(Book book, {required bool finished});
+
+/// Opens the device's file picker on the book formats; empty when the person
+/// closed it.
+typedef PickBooksFn = Future<List<PendingUpload>> Function();
+
+/// Makes the folder [folderName] in [folderPath] on the drive [serial], null
+/// for built-in storage. A folder already there is left as it is.
+typedef CreateFolderFn =
+    Future<void> Function(
+      String folderPath,
+      String folderName, {
+      String? serial,
+    });
+
+/// Hands [uploads] to the app's upload queue, bound for [uploadPath] on the
+/// drive [serial], null for built-in storage.
+typedef EnqueueUploadsFn =
+    void Function({
+      required List<PendingUpload> uploads,
+      required String uploadPath,
+      String? serial,
+      String? note,
+    });
+
+/// Asks the person which drive, of [targets], the books go to, starting on
+/// [initial], with [notice] above the list when set. Null when they closed
+/// the sheet.
+typedef ChooseDriveFn =
+    Future<UploadTarget?> Function(
+      List<UploadTarget> targets,
+      UploadTarget initial,
+      String? notice,
+    );
+
+/// What [BooksController.addBooks] did: how many books it sent, and how many
+/// files it turned away for not being books.
+typedef AddBooksOutcome = ({int added, int refused});
+
+Future<List<PendingUpload>> _pickBookFiles() =>
+    pickFileUploads(extensions: BooksConfig.extensions);
 
 /// State behind the Books page (#1678, #4889): the books the Quark found, in
 /// the chosen order, and whether they show as a grid of covers or a list.
@@ -69,6 +126,14 @@ typedef SetBookFinishedFn =
 /// While books are being selected (#4895), [selectedIds] holds the ones
 /// picked, for **Add to collection**; it is null otherwise. A refresh keeps
 /// the selection, and [selectedBooks] leaves out any book it dropped.
+///
+/// [addBooks] puts the person's own files in the library (#4900): it keeps
+/// the ones in a book format ([BooksConfig.isBook]), asks which drive when
+/// there is more than one, built-in storage first, makes the
+/// [BooksConfig.folderName] folder there, and hands the books to the upload
+/// queue Files uses. It parses nothing; the Quark reads what lands. The
+/// listing refreshes as the files land, from the page's file-tree events.
+/// Once the queue drains, [addReports] says how it went.
 class BooksController extends ChangeNotifier with SafeNotifier {
   /// [listBooks] and [listDrives] default to the real services, so a test
   /// passes fakes.
@@ -78,7 +143,13 @@ class BooksController extends ChangeNotifier with SafeNotifier {
     this.setFinished = BooksService.setFinished,
     this.getDetails = BooksService.details,
     this.searchDebounce = BooksConfig.searchDebounce,
-  }) {
+    this.pickBooks = _pickBookFiles,
+    this.createFolder = FilesService.createFolder,
+    this.listUploadDrives = listDevicesFresh,
+    EnqueueUploadsFn? enqueueUploads,
+    Stream<UploadBatchResult>? uploadResults,
+  }) : enqueueUploads = enqueueUploads ?? UploadManager.instance.enqueue,
+       _uploadResults = uploadResults ?? UploadManager.instance.results {
     _loaded = _load();
   }
 
@@ -86,6 +157,23 @@ class BooksController extends ChangeNotifier with SafeNotifier {
   final ListDrivesFn listDrives;
   final SetBookFinishedFn setFinished;
   final BookDetailsFn getDetails;
+
+  /// Opens the file picker for Add books.
+  final PickBooksFn pickBooks;
+
+  /// Makes the Books folder.
+  final CreateFolderFn createFolder;
+
+  /// The drives a book can be added to, as they are now.
+  final ListDrivesFn listUploadDrives;
+
+  /// Sends the books, through the queue Files uses.
+  final EnqueueUploadsFn enqueueUploads;
+
+  final Stream<UploadBatchResult> _uploadResults;
+  StreamSubscription<UploadBatchResult>? _resultsSub;
+  final _addReports = StreamController<String>.broadcast();
+  bool _adding = false;
 
   /// How long typing waits before [setQuery] asks the Quark.
   final Duration searchDebounce;
@@ -380,7 +468,92 @@ class BooksController extends ChangeNotifier with SafeNotifier {
   @override
   void dispose() {
     _debounce?.cancel();
+    _resultsSub?.cancel();
+    _addReports.close();
     super.dispose();
+  }
+
+  /// One sentence each time books [addBooks] sent have all landed, or some
+  /// failed: how many were added, or from [Errors] what went wrong.
+  Stream<String> get addReports => _addReports.stream;
+
+  /// [items], dropped on the page, as files to send: a dropped folder's
+  /// files keep the folders they were in.
+  List<PendingUpload> filesFromDrop(List<DropItem> items) =>
+      flattenDroppedItems(
+        items,
+        // Reached only below the chunking threshold; a larger file goes out
+        // a slice at a time and is never read whole (#1629).
+        buildUpload: (file, name) async {
+          final bytes = await readDroppedFileBytes(file);
+          if (bytes == null || bytes.isEmpty) return null;
+          return http.MultipartFile.fromBytes('files', bytes, filename: name);
+        },
+        openChunkSource: openDroppedFileChunkSource,
+      ).uploads;
+
+  /// Adds the books among [files] to the [BooksConfig.folderName] folder,
+  /// and turns the rest away. With more than one drive, [chooseDrive] picks
+  /// where, starting on built-in storage. Null when the person closed it.
+  /// Throws when the drives cannot be listed or the folder cannot be made;
+  /// nothing is sent then.
+  Future<AddBooksOutcome?> addBooks(
+    List<PendingUpload> files, {
+    required ChooseDriveFn chooseDrive,
+  }) async {
+    final books = [
+      for (final f in files)
+        if (BooksConfig.isBook(f.name)) f,
+    ];
+    final refused = files.length - books.length;
+    if (books.isEmpty) return (added: 0, refused: refused);
+    final serial = await resolveUploadSerial(
+      listDevices: listUploadDrives,
+      chooseDevice: true,
+      pick: (targets, initial, notice) => chooseDrive(
+        targets,
+        targets.firstWhere(
+          (t) => t.serial.isEmpty && t.unavailableReason == null,
+          orElse: () => initial,
+        ),
+        notice,
+      ),
+    );
+    if (serial == null) return null;
+    await createFolder(
+      '',
+      BooksConfig.folderName,
+      serial: serialOrNull(serial),
+    );
+    _resultsSub ??= _uploadResults.listen(_onUploadResult);
+    _adding = true;
+    enqueueUploads(
+      uploads: books,
+      uploadPath: BooksConfig.folderName,
+      serial: serialOrNull(serial),
+    );
+    return (added: books.length, refused: refused);
+  }
+
+  void _onUploadResult(UploadBatchResult result) {
+    if (!_adding) return;
+    _adding = false;
+    _addReports.add(addReport(result));
+  }
+
+  /// What to say once a run with books in it is over.
+  static String addReport(UploadBatchResult result) {
+    final notAdded = result.total - result.succeeded - result.declined;
+    if (notAdded > 0) {
+      return Errors.booksNotAdded(
+        failed: notAdded,
+        total: result.total,
+        reason: result.firstError,
+      );
+    }
+    final added = result.succeeded;
+    if (added == 0) return 'No books were added.';
+    return added == 1 ? 'Added 1 book.' : 'Added $added books.';
   }
 
   /// Puts the books in [sort] order, remembers it, and fetches them again.

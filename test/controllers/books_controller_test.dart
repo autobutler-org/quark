@@ -9,8 +9,13 @@ import 'package:quark/models/book_details.dart';
 import 'package:quark/models/book_filters.dart';
 import 'package:quark/models/book_sort.dart';
 import 'package:quark/models/book_view.dart';
+import 'package:quark/services/storage_service.dart';
+import 'package:quark/services/upload_manager.dart';
+import 'package:quark/utils/books_config.dart';
+import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/upload_tree_utils.dart';
 import 'package:quark_widgets/quark_widgets.dart'
-    show BookDrive, BookKindFilter, BookStatusFilter;
+    show BookDrive, BookKindFilter, BookStatusFilter, UploadTarget;
 import 'package:shared_preferences/shared_preferences.dart';
 
 Book _book(String path, {String serial = '', String title = ''}) => Book(
@@ -18,6 +23,22 @@ Book _book(String path, {String serial = '', String title = ''}) => Book(
   fileName: path.split('/').last,
   deviceSerial: serial,
   title: title,
+);
+
+PendingUpload _file(String name) =>
+    PendingUpload(relativeDir: '', name: name, build: () async => null);
+
+StorageDevice _drive(String name, {String serial = ''}) => StorageDevice(
+  name: name,
+  devicePath: '',
+  mountPoint: serial.isEmpty ? '/' : '/media/$serial',
+  fileSystem: '',
+  totalBytes: 0,
+  usedBytes: 0,
+  availableBytes: 0,
+  isInternal: serial.isEmpty,
+  isEnabled: true,
+  serial: serial,
 );
 
 /// The Books page's state (#1678, #4889): the listing in the chosen order,
@@ -596,5 +617,190 @@ void main() {
     // Toggling outside selecting starts nothing.
     c.toggleSelected(c.items.first);
     expect(c.selecting, isFalse);
+  });
+
+  /// Add books (#4900), with a fake folder, queue and drives.
+  group('add books', () {
+    late List<(String, String, String?)> folders;
+    late List<({List<String> names, String path, String? serial})> sent;
+    late StreamController<UploadBatchResult> results;
+    late List<StorageDevice> drives;
+    late Object? folderFailure;
+
+    setUp(() {
+      folders = [];
+      sent = [];
+      drives = [_drive('Quark')];
+      folderFailure = null;
+      results = StreamController<UploadBatchResult>.broadcast();
+      addTearDown(results.close);
+    });
+
+    BooksController controller() {
+      final c = BooksController(
+        listBooks: (_, _) async => const [],
+        listUploadDrives: () async => drives,
+        createFolder: (path, name, {serial}) async {
+          final f = folderFailure;
+          if (f != null) throw f;
+          folders.add((path, name, serial));
+        },
+        enqueueUploads:
+            ({required uploads, required uploadPath, serial, note}) =>
+                sent.add((
+                  names: [for (final u in uploads) u.name],
+                  path: uploadPath,
+                  serial: serial,
+                )),
+        uploadResults: results.stream,
+      );
+      addTearDown(c.dispose);
+      return c;
+    }
+
+    Future<UploadTarget?> noChoice(
+      List<UploadTarget> targets,
+      UploadTarget initial,
+      String? notice,
+    ) async => fail('one drive needs no choice');
+
+    test('makes the Books folder once and sends every book to it', () async {
+      final c = controller();
+      final outcome = await c.addBooks([
+        _file('Dune.epub'),
+        _file('Manual.PDF'),
+        _file('Tombs of Atuan.epub'),
+      ], chooseDrive: noChoice);
+
+      expect(outcome, (added: 3, refused: 0));
+      expect(folders, [('', BooksConfig.folderName, null)]);
+      expect(sent, hasLength(1));
+      expect(sent.single.names, [
+        'Dune.epub',
+        'Manual.PDF',
+        'Tombs of Atuan.epub',
+      ]);
+      expect(sent.single.path, 'Books');
+      expect(sent.single.serial, isNull);
+    });
+
+    test('turns away a file that is not a book', () async {
+      final c = controller();
+      final outcome = await c.addBooks([
+        _file('Dune.epub'),
+        _file('holiday.jpg'),
+        _file('notes'),
+      ], chooseDrive: noChoice);
+
+      expect(outcome, (added: 1, refused: 2));
+      expect(sent.single.names, ['Dune.epub']);
+      expect(
+        Errors.notBooks(2),
+        "2 files aren't books, so they weren't added. Books are EPUB or PDF "
+        'files.',
+      );
+    });
+
+    test('nothing but other files sends nothing and makes no folder', () async {
+      final c = controller();
+      final outcome = await c.addBooks([
+        _file('holiday.jpg'),
+      ], chooseDrive: noChoice);
+
+      expect(outcome, (added: 0, refused: 1));
+      expect(folders, isEmpty);
+      expect(sent, isEmpty);
+    });
+
+    test('asks which drive when there are two, starting on built-in', () async {
+      drives = [
+        _drive('Holiday stick', serial: 'LAB-USB-STICK'),
+        _drive('Quark'),
+      ];
+      final c = controller();
+      UploadTarget? offered;
+      final outcome = await c.addBooks(
+        [_file('Dune.epub')],
+        chooseDrive: (targets, initial, _) async {
+          offered = initial;
+          return targets.firstWhere((t) => t.serial == 'LAB-USB-STICK');
+        },
+      );
+
+      expect(offered!.serial, '');
+      expect(outcome, (added: 1, refused: 0));
+      expect(folders, [('', 'Books', 'LAB-USB-STICK')]);
+      expect(sent.single.serial, 'LAB-USB-STICK');
+    });
+
+    test('closing the drive sheet sends nothing', () async {
+      drives = [_drive('Quark'), _drive('Stick', serial: 'S1')];
+      final c = controller();
+      final outcome = await c.addBooks([
+        _file('Dune.epub'),
+      ], chooseDrive: (_, _, _) async => null);
+
+      expect(outcome, isNull);
+      expect(folders, isEmpty);
+      expect(sent, isEmpty);
+    });
+
+    test('a folder the Quark will not make stops the books', () async {
+      folderFailure = const ApiException(500, 'Failed to create folder');
+      final c = controller();
+
+      await expectLater(
+        c.addBooks([_file('Dune.epub')], chooseDrive: noChoice),
+        throwsA(isA<ApiException>()),
+      );
+      expect(sent, isEmpty);
+    });
+
+    test('says how the books went once the queue drains', () async {
+      final c = controller();
+      final reports = <String>[];
+      c.addReports.listen(reports.add);
+
+      // A run the Books page did not start says nothing here.
+      results.add(const UploadBatchResult(total: 1, completed: 1, failed: 0));
+      await Future<void>.delayed(Duration.zero);
+      expect(reports, isEmpty);
+
+      await c.addBooks([
+        _file('Dune.epub'),
+        _file('Manual.pdf'),
+      ], chooseDrive: noChoice);
+      results.add(const UploadBatchResult(total: 2, completed: 2, failed: 0));
+      await Future<void>.delayed(Duration.zero);
+      expect(reports, ['Added 2 books.']);
+    });
+
+    test('a failed upload reports through Errors', () async {
+      final c = controller();
+      final reports = <String>[];
+      c.addReports.listen(reports.add);
+
+      await c.addBooks([
+        _file('Dune.epub'),
+        _file('Manual.pdf'),
+      ], chooseDrive: noChoice);
+      results.add(
+        UploadBatchResult(
+          total: 2,
+          completed: 2,
+          failed: 1,
+          firstError: Errors.fileNameTaken,
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(reports, [
+        Errors.booksNotAdded(failed: 1, total: 2, reason: Errors.fileNameTaken),
+      ]);
+      expect(
+        reports.single,
+        "Couldn't add 1 of 2 books. There's already a file with that name "
+        'here.',
+      );
+    });
   });
 }
