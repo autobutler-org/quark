@@ -2128,6 +2128,61 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'QuarkReaderSettingsSheet',
+    group: 'Books',
+    // A side panel at this width; narrow the window under 600 to see the
+    // phone's bottom sheet, which never takes more than half the height.
+    build: (context, log) => SizedBox(
+      height: 480,
+      child: QuarkReaderSettingsSheet(
+        isOpen: true,
+        page: const Center(child: Text('The page of the book')),
+        sections: [
+          QuarkReaderTextSizeControl(
+            step: 3,
+            stepCount: 13,
+            onChanged: (step) => log('text size step $step'),
+          ),
+          QuarkReaderBoldnessControl(
+            weights: const [
+              FontWeight.w400,
+              FontWeight.w500,
+              FontWeight.w600,
+              FontWeight.w700,
+            ],
+            selected: 0,
+            onChanged: (step) => log('boldness step $step'),
+          ),
+        ],
+        onReset: () => log('QuarkReaderSettingsSheet.onReset'),
+        onClose: () => log('QuarkReaderSettingsSheet.onClose'),
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkReaderTextSizeControl',
+    group: 'Books',
+    build: (context, log) => QuarkReaderTextSizeControl(
+      step: 5,
+      stepCount: 13,
+      onChanged: (step) => log('QuarkReaderTextSizeControl.onChanged $step'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkReaderBoldnessControl',
+    group: 'Books',
+    build: (context, log) => QuarkReaderBoldnessControl(
+      weights: const [
+        FontWeight.w400,
+        FontWeight.w500,
+        FontWeight.w600,
+        FontWeight.w700,
+      ],
+      selected: 1,
+      onChanged: (step) => log('QuarkReaderBoldnessControl.onChanged $step'),
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkDocumentLayout',
     group: 'Documents',
     build: (context, log) {

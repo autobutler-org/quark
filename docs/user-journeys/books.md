@@ -602,3 +602,33 @@ name holds 1 to 100 characters.
 `PATCH` and `DELETE /api/v0/books/collections/{id}` rename and delete. The keys are `book_collection_back`,
 `book_collection_rename`, `book_collection_delete`, `book_collection_delete_confirm`,
 `book_collection_delete_cancel`, `book_remove_from_collection_<id>`, and `book_collection_missing_back`.
+
+---
+
+### JN-BK-025: Make the text larger or bolder
+
+**Preconditions:** JN-BK-015 passes.
+
+**Steps:**
+
+1. Tap the **Aa** button, "Text and page", in the reader's top bar.
+2. Tap **A+** or **A−**, or drag the slider between them.
+3. Tap one of the four **Aa** buttons under **Boldness**.
+4. Close the panel, open another book, and tap **Aa** again.
+5. Tap **Reset to defaults**, then **Reset**.
+
+**Expected result:**
+
+- On a phone the panel rises from the bottom and never takes more than half the screen; on a wider screen it opens
+  at the side. The page stays in view beside it.
+- Each tap moves the text one size, out of thirteen, from small to very large print. The page re-lays out as the
+  size changes and the paragraph at the top of the screen stays there.
+- The text gets heavier with each boldness step.
+- Every book opens at the size and boldness picked, for this person on this device. Someone else signed in on the
+  same device keeps their own.
+- The first time, before anything is picked, the size starts from the device's own text size.
+- Reset asks first. It puts the boldness back to normal and the size back to where it started.
+
+**Notes:** The settings are kept on the device in the account's personal slot of `AppSettings` and are not sent
+to the Quark. The keys are `reader_settings` on the bar button, `reader_size_down`, `reader_size_up`,
+`reader_size_slider`, `reader_bold_<n>`, `reader_reset`, `reader_reset_confirm` and `reader_settings_close`.

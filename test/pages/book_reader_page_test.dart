@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/book_reader_controller.dart';
 import 'package:quark/models/book_manifest.dart';
+import 'package:quark/models/reader_settings.dart';
 import 'package:quark/models/reading_state.dart';
 import 'package:quark/pages/book_reader_page.dart';
 import 'package:quark/router.dart';
@@ -46,6 +47,7 @@ void main() {
     String from = AppRoutes.books,
     Size size = const Size(1280, 800),
     bool settle = true,
+    List<ReaderSettings?>? kept,
   }) async {
     setViewport(tester, size);
     const path = 'books/treasure-island.epub';
@@ -57,6 +59,8 @@ void main() {
       saveReadingState:
           (relPath, {serial, required locator, required progress}) async =>
               const ReadingState(),
+      loadReaderSettings: () => null,
+      saveReaderSettings: (settings) async => kept?.add(settings),
     );
     addTearDown(controller.dispose);
     final router = GoRouter(
@@ -253,5 +257,104 @@ void main() {
     await tester.pumpAndSettle();
     expect(router.routeInformationProvider.value.uri.path, AppRoutes.books);
     expect(find.text('books page'), findsOneWidget);
+  });
+
+  group('Text and page (#4853)', () {
+    final aa = find.byKey(const ValueKey('reader_settings'));
+    final panel = find.byKey(const ValueKey('reader_settings_panel'));
+    final up = find.byKey(const ValueKey('reader_size_up'));
+    final view = find.byType(QuarkBookView);
+
+    for (final (label, size) in [
+      ('a phone', const Size(360, 640)),
+      ('a desktop', const Size(1280, 800)),
+    ]) {
+      testWidgets('Aa opens the panel beside the page on $label', (
+        tester,
+      ) async {
+        await pumpReader(tester, size: size);
+        expect(panel, findsNothing);
+
+        await tester.tap(aa);
+        await tester.pumpAndSettle();
+
+        expect(panel, findsOneWidget);
+        final pageRect = tester.getRect(view);
+        expect(pageRect.overlaps(tester.getRect(panel)), isFalse);
+        expect(pageRect.height, greaterThan(size.height / 3));
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.byKey(const ValueKey('reader_settings_close')));
+        await tester.pumpAndSettle();
+        expect(panel, findsNothing);
+      });
+    }
+
+    testWidgets('a larger size keeps the top paragraph on screen', (
+      tester,
+    ) async {
+      final kept = <ReaderSettings?>[];
+      await pumpReader(
+        tester,
+        size: const Size(360, 640),
+        state: ReadingState(
+          locator: ReadingState.encodeBookLocator(
+            const BookLocator(chapter: 1, block: 2),
+          ),
+        ),
+        settle: false,
+        kept: kept,
+      );
+      const top = 'Words of chapter 2, part 1.';
+      final viewTop = tester.getTopLeft(view).dy;
+      expect(tester.getTopLeft(find.text(top)).dy, closeTo(viewTop, 32));
+
+      await tester.tap(aa);
+      await tester.pump();
+      for (var i = 0; i < 6; i++) {
+        await tester.tap(up);
+        await tester.pump();
+      }
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(kept, hasLength(6));
+      expect(kept.last!.textSize, greaterThan(30));
+      expect(
+        tester.widget<QuarkBookView>(view).style.fontSize,
+        kept.last!.textSize,
+      );
+      final paragraph = find.text(top);
+      expect(paragraph, findsOneWidget);
+      final rect = tester.getRect(paragraph);
+      final pageRect = tester.getRect(view);
+      expect(rect.top, closeTo(pageRect.top, 32));
+      expect(rect.top, lessThan(pageRect.bottom));
+    });
+
+    testWidgets('Reset asks first, then goes back to the start', (
+      tester,
+    ) async {
+      final kept = <ReaderSettings?>[];
+      await pumpReader(tester, kept: kept);
+      await tester.tap(aa);
+      await tester.pumpAndSettle();
+      await tester.tap(up);
+      await tester.pumpAndSettle();
+
+      final reset = find.byKey(const ValueKey('reader_reset'));
+      await tester.ensureVisible(reset);
+      await tester.tap(reset);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('reader_reset_cancel')));
+      await tester.pumpAndSettle();
+      expect(kept, hasLength(1), reason: 'Cancel keeps the size');
+
+      await tester.tap(reset);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('reader_reset_confirm')));
+      await tester.pumpAndSettle();
+      expect(kept.last, isNull);
+      expect(find.text('Size 4 of 13'), findsOneWidget);
+    });
   });
 }
