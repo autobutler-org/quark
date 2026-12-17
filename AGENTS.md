@@ -398,17 +398,17 @@ When a change genuinely needs the database:
 4. Run `make serve/postgres` and `make test/db/postgres`.
 ### OS image changes are a last resort
 
-- Change the device image (`autobutler-org/armbian-build`) only as an absolute last resort. Before adding
-  something there, show why the backend cannot do the job.
-- Let the backend set itself up. `quark install` runs as root on every service start, so it owns system files,
-  drop-ins, users, and service registrations; the running server handles everything else.
-- Install-time setup is versioned with the code, reapplied after every self-update, and reaches devices already
-  in the field. An image change reaches only freshly flashed devices, is invisible to this repository, and
-  whatever it writes goes stale.
-- The image keeps what Quark cannot do for itself: the kernel, board support, base packages Quark depends on
-  (installing `avahi-daemon`, say), and first boot before the `quark` binary exists.
+- Change the NixOS appliance image definitions (`flake.nix`, `nix/`) only as an absolute last resort. Before
+  adding something there, show why the backend cannot do the job.
+- Let the backend set itself up where possible; on non-NixOS Linux hosts `quark install` runs as root on
+  every service start, so it owns system files, drop-ins, users, and service registrations, while on NixOS
+  appliances (`nix/modules/appliance.nix`) declarative system units and runtime configuration remain minimal.
+- Application-owned setup is versioned with the Go code and reaches devices across updates without requiring
+  a full OS image re-flash.
+- The NixOS image keeps what Quark cannot do for itself: the kernel, board support (`nix/boards/`), base
+  system packages Quark depends on, and declarative appliance services (`nix/modules/appliance.nix`).
 
-See #2312: the DNS-SD service file baked into the image moved into `quark install`.
+See #2312: the DNS-SD service file baked into the image moved into `quark install` (and into `services.avahi` on NixOS).
 
 ### SQL goes through sqlc
 

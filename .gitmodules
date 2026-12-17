@@ -1,4 +1,0 @@
-[submodule "armbian-build"]
-	path = armbian-build
-	url = https://github.com/autobutler-org/armbian-build
-	branch = main

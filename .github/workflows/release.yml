@@ -95,15 +95,16 @@ jobs:
           name: release
           path: ${{ env.WORKING_DIR }}/dist/*
 
-  armbian-build:
+  nixos-build:
     needs: release
     if: success() && startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: read
       packages: read
-    uses: ./.github/workflows/armbian-build.yml
+    uses: ./.github/workflows/nixos-build.yml
     with:
       build_tag: ${{ github.ref_name }}
+      upload: true
     secrets: inherit
 
   release-docker:
