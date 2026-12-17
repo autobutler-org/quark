@@ -23,7 +23,12 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/photo_disk_cache_config.dart';
 import 'package:quark/utils/session_cookie.dart';
 import 'package:quark_widgets/quark_widgets.dart'
-    show AlbumSort, PhotoMapTileSource, QuarkThemeColor, ReplayGainMode;
+    show
+        AlbumSort,
+        EqualizerSettings,
+        PhotoMapTileSource,
+        QuarkThemeColor,
+        ReplayGainMode;
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Stable ids for every grantable drawer app in canonical priority order
@@ -284,6 +289,14 @@ class AppSettings {
   /// with [setReplayGainMode]. Off until chosen.
   final ValueNotifier<ReplayGainMode> replayGainMode = ValueNotifier(
     ReplayGainMode.off,
+  );
+
+  /// The music equalizer (#4766), set with [setMusicEqualizer]. Kept per
+  /// Quark and account on this device and never uploaded, so one account's
+  /// equalizer is not another's; off for an account that never set it, and
+  /// while signed out.
+  final ValueNotifier<EqualizerSettings> musicEqualizer = ValueNotifier(
+    EqualizerSettings.off,
   );
 
   /// How fast long audio, an audiobook or a long recording, plays on this
@@ -653,6 +666,7 @@ class AppSettings {
   static const _landingAppKey = 'landingApp';
   static const _pinnedAppsKey = 'pinnedApps';
   static const _drawerMoreAppsExpandedKey = 'drawerMoreAppsExpanded';
+  static const _musicEqualizerKey = 'musicEqualizer';
 
   /// Holds the chosen view's slug.
   static const _defaultCalendarViewKey = 'defaultCalendarView';
@@ -998,9 +1012,10 @@ class AppSettings {
   /// Puts the current Quark and account's personal preferences into
   /// [themeMode], [refreshInterval], [documentAutoSave], [documentDarkPage],
   /// [photoDownloadFormat], [removeDownloadLocation],
-  /// [removeDownloadCamera] and the photo map ([photoMapEnabled],
-  /// [photoMapTiles], [photoMapCustomTileUrl]), before anything is fetched, so
-  /// the sign-in page and an unreachable Quark show them too (#1914).
+  /// [removeDownloadCamera], [musicEqualizer] and the photo map
+  /// ([photoMapEnabled], [photoMapTiles], [photoMapCustomTileUrl]), before
+  /// anything is fetched, so the sign-in page and an unreachable Quark show
+  /// them too (#1914).
   ///
   /// An account with no slot yet takes this device's own values, which is
   /// what it had before #1914, and they become its slot: that is what
@@ -1046,6 +1061,9 @@ class AppSettings {
         PhotoMapTileSource.parse(slot?[_photoMapTilesKey]) ??
         PhotoMapTileSource.quark;
     photoMapCustomTileUrl.value = mapCustomUrl is String ? mapCustomUrl : '';
+    musicEqualizer.value = EqualizerSettings.fromJson(
+      slot?[_musicEqualizerKey],
+    );
     if (slot != null || host == null || user == null) return;
     (_personalSettings[_hostKey(host)] ??= {})[user] = {
       _themeModeKey: themeMode.value.name,
@@ -1896,6 +1914,13 @@ class AppSettings {
   Future<void> setLeftHanded(bool enabled) async {
     leftHanded.value = enabled;
     await _prefs?.setBool(_leftHandedKey, enabled);
+  }
+
+  /// Sets the music equalizer for the current Quark and account. Signed
+  /// out it lasts until the app closes, and nothing is kept.
+  Future<void> setMusicEqualizer(EqualizerSettings settings) async {
+    musicEqualizer.value = settings;
+    await _savePersonalSetting(_musicEqualizerKey, settings.toJson());
   }
 
   Future<void> setReplayGainMode(ReplayGainMode mode) async {
