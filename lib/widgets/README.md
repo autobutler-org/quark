@@ -23,7 +23,9 @@ lib/widgets/
                                 the QuarkBookScrubber, the "Back to"
                                 QuarkBookBackChip (#4846), and the
                                 QuarkBookNoteSheet over the page (#4877)
-    book_reader_menu.dart       the bar's More menu: Download, Open with…
+    book_reader_menu.dart       the bar's More menu: Download, Open with…, and
+                                for a PDF on the web Open in the browser's
+                                viewer; the PDF reader shares it (#4902)
     book_reader_picture.dart    a picture inside a book, fetched from
                                 /books/part with the session's headers
     book_reader_refusal.dart    a protected, fixed-layout or damaged book:
@@ -548,13 +550,14 @@ lib/widgets/
     ssh_access_section.dart     hosts SshAccessPanel around SshAccessController,
                                 with its confirmation and key dialogs
   pdf_viewer/
-    browser_pdf_view.dart       the browser's own PDF viewer in an iframe, and
-                                whether the browser has one; web-only behind a
-                                conditional export, a stand-in elsewhere
     pdf_bytes_view.dart         a PDF in memory drawn by pdfrx, for a version
                                 preview or comparison (#4715), and the
                                 pdfViewerParams every pdfrx view shares;
                                 reads Errors
+    pdf_reader_body.dart        the PDF reader's surface (#4902): the pages in
+                                a QuarkBookTapRegion, the
+                                BookResumeNotice and a page-by-page
+                                QuarkBookScrubber, fed from PdfReaderController
   sharing/
     show_share_sheet.dart       opens ShareSheet around a ShareController for
                                 a ShareTarget, a file or folder or a chat

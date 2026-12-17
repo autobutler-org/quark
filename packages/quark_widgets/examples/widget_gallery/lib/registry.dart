@@ -2248,6 +2248,21 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'QuarkBookScrubber (PDF pages)',
+    group: 'Books',
+    build: (context, log) => QuarkBookScrubber(
+      progress: 11 / 40,
+      chapterStarts: [for (var i = 0; i < 40; i++) i / 40],
+      chapterNames: [for (var i = 1; i <= 40; i++) 'Page $i'],
+      stepNoun: 'page',
+      showTicks: false,
+      onSeek: (fraction) =>
+          log('QuarkBookScrubber.onSeek ${fraction.toStringAsFixed(2)}'),
+      onChapterSelected: (page) =>
+          log('QuarkBookScrubber.onChapterSelected $page'),
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkBookBackChip',
     group: 'Books',
     build: (context, log) => Center(

@@ -612,6 +612,9 @@ class QuarkIcons {
   static const IconData eject_outlined = Icons.eject_outlined;
   static const IconData open_in_new = Icons.open_in_new;
 
+  /// Open in the web browser's own viewer.
+  static const IconData open_in_browser = Icons.open_in_browser;
+
   /// Download. Outlined.
   static const IconData download_outlined = Icons.download_outlined;
   static const IconData share_outlined = Icons.share_outlined;

@@ -979,35 +979,48 @@ them goes there. Files inside an archive still open over the browser and have no
 
 ---
 
-### JN-FB-045: Read a PDF in the app
+### JN-FB-045: Read a PDF in the app, and pick up where you left off
 
-**Preconditions:** A `.pdf` exists in a folder in Files.
+**Preconditions:** A `.pdf` of several pages exists in a folder in Files or on the Books page. The same account
+is signed in on a computer's web browser and on a phone.
 
 **Steps:**
 
-1. Tap the PDF, or open its `/view/<path>` URL directly.
-2. Scroll through the pages, and zoom in and out.
-3. Tap **Download** in the top bar, or off web **Open with…**.
+1. In the web browser, tap the PDF, or open its `/view/<path>` URL directly.
+2. Scroll through the pages and zoom in and out. Drag along the bar at the bottom, or tap **Previous page** and
+   **Next page** at its ends.
+3. Tap the middle of the page, then tap it again.
+4. Stop a few pages in for a few seconds, then close the PDF.
+5. On the phone, open the same PDF.
+6. Open the **More** menu (⋮) in the top bar.
 
 **Expected result:**
 
-- The PDF opens in the app at its `/view/<path>` URL (JN-FB-043) on web, iOS and Android, under a top bar
-  naming the file. Nothing is downloaded to the device to read it.
-- On web the browser's own PDF viewer shows it under that bar, with the browser's scrolling, zoom, page
-  controls, search and printing.
-- On iOS and Android the pages are a scrolling column that can be zoomed, with a thumb on the right edge that
-  shows the page number and can be dragged. A loader shows until the first pages are ready, and a PDF that
-  cannot be loaded shows a "Couldn't open the file" message in place of the pages.
-- **Download** saves the file to the device. **Open with…** hands it to another app; it is not offered on web.
+- The PDF opens in Quark's own reader at its `/view/<path>` URL (JN-FB-043) on every platform: web, iOS and
+  Android. The pages are a scrolling column that can be zoomed, with a thumb on the right edge that shows the
+  page number. A loader shows until the first pages are ready, and a PDF that cannot be loaded shows a
+  "Couldn't open the file" message in place of the pages.
+- The reader wears the book reader's bars (JN-BK-015): back and the file's name across the top, and along the
+  bottom a bar through the whole PDF whose label reads "Page 12 · 30%". Dragging it or tapping it moves to that
+  page; the buttons at its ends move one page.
+- Step 3 hides both bars so the page fills the screen, and brings them back. With a screen reader on they stay.
+- After step 5 the phone opens the PDF on the page, and at the place on it, where the browser left off, with a
+  note at the top: "Picked up where you left off on Chrome on macOS" (the browser's name). The cross closes the
+  note, and turning the page does too. A PDF opened again on the device that left off there shows no note.
+- On the Books page, the PDF's progress is the page reached over the page count.
+- The **More** menu offers **Download**, which saves the file to the device, and off web **Open with…**, which
+  hands it to another app. On web, in a browser that shows PDFs itself, it also offers **Open in the browser's
+  viewer**, which opens the PDF in a new tab for printing or filling in a form.
 
 **Notes:**
 
-- A browser with no PDF viewer of its own, as on most phones, gets the same pages-and-thumb viewer as the
-  mobile apps. There it fetches the whole file before the first page appears; the apps fetch the parts they
-  need as pages are shown.
-- iOS no longer jumps straight to the system preview: the PDF opens in the app there too, and **Open with…**
-  reaches the system one.
+- The PDF is never fetched whole to read it: the reader asks the Quark for the parts it needs as pages are
+  shown, on the web too (#4901).
+- The place is saved through `PUT /api/v0/reading` a few seconds after the user stops scrolling, and again when
+  the PDF closes, as a book's is (JN-BK-016). A place that cannot be read opens the PDF at its first page.
 - The viewer needs no internet connection: the PDF engine ships inside the app, the web build included.
+- A saved version of a PDF (JN-FB-046) shows its pages with none of the reader around it, and nothing to
+  download.
 - A PDF inside an archive (JN-FB-020) still downloads; it has no viewer there.
 - Excel and PowerPoint files still open in the generic viewer (JN-FB-019). A Word document has a viewer of its
   own (JN-FB-050), and an EPUB opens in the book reader (JN-BK-015).

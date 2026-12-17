@@ -108,6 +108,32 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('a PDF steps page by page, with no tick per page', (
+    tester,
+  ) async {
+    await pumpAt(
+      tester,
+      Align(
+        alignment: Alignment.bottomCenter,
+        child: QuarkBookScrubber(
+          progress: 0.5,
+          chapterStarts: const [0, 0.25, 0.5, 0.75],
+          chapterNames: const ['Page 1', 'Page 2', 'Page 3', 'Page 4'],
+          onSeek: seeks.add,
+          onChapterSelected: chapters.add,
+          stepNoun: 'page',
+          showTicks: false,
+        ),
+      ),
+      size: narrowViewport,
+    );
+    expect(tester.widget<IconButton>(previous).tooltip, 'Previous page');
+    expect(tester.widget<IconButton>(next).tooltip, 'Next page');
+    expect(labelText(tester), 'Page 3 · 50%');
+    await tester.tap(next);
+    expect(chapters, [3]);
+  });
+
   testBothViewports('meets the tap target guidelines', (tester, size) async {
     await pumpAt(tester, scrubber(), size: size);
     await expectTapTargetGuidelines(tester);
