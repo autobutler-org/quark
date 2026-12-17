@@ -35,6 +35,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/sqlutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/util/totputil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 
 	"golang.org/x/crypto/argon2"
@@ -114,6 +115,12 @@ var (
 	// ErrNoAuthSalt refuses a recovery key for an account that has no auth salt
 	// to derive it with, one that has never signed in with an auth key.
 	ErrNoAuthSalt = errors.New("this account has no auth key yet: sign in with an authKey first")
+	// ErrTotpRequired refuses a password-verified sign-in for an account that
+	// has TOTP two-factor authentication enabled when no TOTP code was sent (#1341).
+	ErrTotpRequired = errors.New("authenticator code required")
+	// ErrInvalidTotpCode refuses a TOTP code that does not match the account's
+	// secret or has already been consumed in the same or earlier time step (#1341).
+	ErrInvalidTotpCode = errors.New("invalid authenticator code")
 )
 
 // ErrAppTooOld refuses a request shaped the way only an app from before auth
@@ -383,6 +390,11 @@ type LoginParams struct {
 	Guard *ratelimitutil.LoginGuard
 	// ClientIP is the address the attempt came from, which Guard keys on.
 	ClientIP string
+	// TotpCode is the optional 6-digit RFC 6238 authenticator code required when
+	// the account has TOTP two-factor authentication enabled (#1341).
+	TotpCode string
+	// Now is the clock used for TOTP verification; nil uses time.Now.
+	Now func() time.Time
 }
 
 // TooManyAttemptsError refuses a sign-in while Guard has its address or
@@ -1024,6 +1036,10 @@ func Login(ctx context.Context, queries db.Querier, params LoginParams) (*LoginR
 		}
 	}
 
+	if err := verifyLoginTotp(ctx, queries, user.ID, params, attempt); err != nil {
+		return nil, err
+	}
+
 	token, err := newSession(ctx, queries, user.ID)
 	if err != nil {
 		return nil, err
@@ -1034,6 +1050,60 @@ func Login(ctx context.Context, queries db.Querier, params LoginParams) (*LoginR
 		SessionToken:   token,
 		LegacyRecovery: user.RecoveryKeyHash == "",
 	}, nil
+}
+
+// verifyLoginTotp enforces an account's enabled TOTP second factor during
+// Login (#1341). A missing code returns ErrTotpRequired without counting a
+// failure; an invalid or replayed code records a failure in params.Guard and
+// returns ErrInvalidTotpCode.
+func verifyLoginTotp(ctx context.Context, queries db.Querier, userID int64, params LoginParams, attempt ratelimitutil.LoginAttempt) error {
+	totpRow, err := queries.GetUserTotp(ctx, userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return unavailable("totp", err)
+	}
+	if !totpRow.Enabled {
+		return nil
+	}
+	if strings.TrimSpace(params.TotpCode) == "" {
+		return ErrTotpRequired
+	}
+	if params.SaltSecret == nil {
+		return unavailable("totp", errors.New("salt secret not available"))
+	}
+	masterKey, err := params.SaltSecret()
+	if err != nil {
+		return unavailable("totp", err)
+	}
+	secret, err := totputil.OpenSecret(masterKey, userID, totpRow.SecretCiphertext)
+	if err != nil {
+		return unavailable("totp", err)
+	}
+	now := time.Now()
+	if params.Now != nil {
+		now = params.Now()
+	}
+	step, ok := totputil.Verify(secret, params.TotpCode, now)
+	if !ok {
+		params.Guard.RecordFailure(attempt)
+		slog.Warn("sign-in TOTP failed", "ip", attempt.IP)
+		return ErrInvalidTotpCode
+	}
+	consumed, err := queries.ConsumeTotpStep(ctx, db.ConsumeTotpStepParams{
+		UserID: userID,
+		Step:   step,
+	})
+	if err != nil {
+		return unavailable("totp", err)
+	}
+	if consumed == 0 {
+		params.Guard.RecordFailure(attempt)
+		slog.Warn("sign-in TOTP replay rejected", "ip", attempt.IP)
+		return ErrInvalidTotpCode
+	}
+	return nil
 }
 
 // CreateUser adds an active account for an admin, with no recovery
@@ -1251,6 +1321,13 @@ func AuthenticateBasic(ctx context.Context, params AuthenticateBasicParams) (Aut
 	user, err := guardedAccount(ctx, params.Queries, params.Guard, attempt, params.Password, "")
 	if err != nil {
 		return AuthenticateBasicResult{}, err
+	}
+	totpRow, err := params.Queries.GetUserTotp(ctx, user.ID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return AuthenticateBasicResult{}, unavailable("totp", err)
+	}
+	if err == nil && totpRow.Enabled {
+		return AuthenticateBasicResult{}, ErrTotpRequired
 	}
 	params.Guard.RecordSuccess(attempt)
 	return AuthenticateBasicResult{Username: user.Username, UserID: user.ID}, nil
@@ -1485,6 +1562,11 @@ func Recover(ctx context.Context, database *db.DatabaseSqlc, params RecoverParam
 		// Invalidate all existing sessions for this user
 		if err := q.DeleteUserSessions(ctx, userID); err != nil {
 			return fmt.Errorf("failed to invalidate sessions: %w", err)
+		}
+		// Remove TOTP two-factor authentication on recovery so a lost
+		// authenticator app never causes permanent lockout (#1341).
+		if _, err := q.DeleteUserTotp(ctx, userID); err != nil {
+			return fmt.Errorf("failed to clear two-factor authentication: %w", err)
 		}
 		if params.AfterReset != nil {
 			if err := params.AfterReset(q, userID); err != nil {

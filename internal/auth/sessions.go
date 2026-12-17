@@ -12,6 +12,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/gin-gonic/gin"
 	"log/slog"
+	"net/http"
 	"strings"
 )
 
@@ -128,12 +129,27 @@ func (r *router) loginUser(c *gin.Context) *serverutil.Response {
 		SaltSecret: r.deps.Settings.AuthSaltSecret,
 		Guard:      r.deps.LoginGuard,
 		ClientIP:   ratelimitutil.ExtractIP(c.ClientIP()),
+		TotpCode:   req.TotpCode,
+		Now:        r.deps.Now,
 	})
 	if locked := lockoutResponse(c, err); locked != nil {
 		return locked
 	}
 	if refusal := accountRefusalResponse(err); refusal != nil {
 		return refusal
+	}
+	if errors.Is(err, authutil.ErrTotpRequired) {
+		return serverutil.NewResponse().WithStatusCode(http.StatusUnauthorized).WithData(totpChallengeResponse{
+			Error:        err.Error(),
+			Code:         "totp_required",
+			TotpRequired: true,
+		})
+	}
+	if errors.Is(err, authutil.ErrInvalidTotpCode) {
+		return serverutil.NewResponse().WithStatusCode(http.StatusUnauthorized).WithData(totpInvalidResponse{
+			Error: err.Error(),
+			Code:  "invalid_totp_code",
+		})
 	}
 	if errors.Is(err, authutil.ErrInvalidAuthKey) {
 		return serverutil.BadRequest(err)

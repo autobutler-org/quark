@@ -35,9 +35,11 @@ type Deps struct {
 	// for a connect code. Nil reads tlsutil.LANAddresses.
 	LANAddresses func() []string
 	LoginGuard   *ratelimitutil.LoginGuard
-	Settings     *settingsutil.Store
-	Storage      *storageutil.StorageService
-	VFSRegistry  vfs.Registry
+	// Now overrides the clock used for TOTP verification in tests; nil uses time.Now.
+	Now         func() time.Time
+	Settings    *settingsutil.Store
+	Storage     *storageutil.StorageService
+	VFSRegistry vfs.Registry
 }
 
 // NewRouter returns the router for /api/v0/auth.
@@ -132,11 +134,11 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /auth/login": {
 		Summary:         "Login",
-		Description:     "Authenticates with {username, authKey} and returns a session token. authKey is the standard base64 of the 32-byte key the client derived from the password and the salt GET /auth/salt returned. {username, password, authKey} is the one-time upgrade of an account GET /auth/salt calls legacy: the password is checked against the stored one, and the key, its salt and a cleared password hash are stored in one write, so the password never signs in again; a failed write refuses the sign-in with 500. An account that already has an auth key is checked by the key, and the password beside it is ignored. A body carrying password with no authKey, which only an app from before auth keys sends, is refused with 426 before anything is checked (#2430). legacyRecovery is true for an account that has no recovery key yet, such as one an admin created: the client generates a phrase and sends its key to PUT /auth/recovery-key. A pending or disabled account with the right key gets 403 with its status, so the app can tell it from a wrong password. Repeated failures lock out the client address, the account at that address, or the account from new addresses for a while: the answer is 429 with Retry-After in seconds, whether or not the username exists.",
+		Description:     "Authenticates with {username, authKey} and returns a session token. authKey is the standard base64 of the 32-byte key the client derived from the password and the salt GET /auth/salt returned. {username, password, authKey} is the one-time upgrade of an account GET /auth/salt calls legacy: the password is checked against the stored one, and the key, its salt and a cleared password hash are stored in one write, so the password never signs in again; a failed write refuses the sign-in with 500. An account that already has an auth key is checked by the key, and the password beside it is ignored. A body carrying password with no authKey, which only an app from before auth keys sends, is refused with 426 before anything is checked (#2430). When the account has TOTP two-factor authentication enabled (#1341), omitting totpCode returns 401 with totpRequired=true and code=totp_required without issuing a session; submitting a wrong or replayed totpCode counts toward lockout and returns 401. legacyRecovery is true for an account that has no recovery key yet, such as one an admin created: the client generates a phrase and sends its key to PUT /auth/recovery-key. A pending or disabled account with the right key gets 403 with its status, so the app can tell it from a wrong password. Repeated failures lock out the client address, the account at that address, or the account from new addresses for a while: the answer is 429 with Retry-After in seconds, whether or not the username exists.",
 		Tags:            []string{"auth"},
 		Request:         credentialsBody{},
 		RequestRequired: true,
-		RequestDesc:     "The username, the authKey, and for the upgrade the password",
+		RequestDesc:     "The username, the authKey, an optional 6-digit totpCode, and for the upgrade the password",
 		Response:        loginResponse{},
 		Errors:          []int{400, 401, 403, 426, 429, 500, 503},
 	},
@@ -158,7 +160,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /auth/recover": {
 		Summary:         "Recover account",
-		Description:     "Resets the named account's password using its recoveryKey, the standard base64 of the 32-byte key the client derived from the phrase and the salt GET /auth/salt returned. A wrong key, an unknown username and an account with no recovery key all read as a wrong phrase. newAuthKey, the standard base64 of the 32-byte key the client derived from the new password and the same salt, replaces the account's auth key and clears its password hash. An account GET /auth/salt calls legacyRecovery recovers once with its raw recoveryPhrase in place of recoveryKey, beside newAuthKey and newRecoveryKey, the key of a phrase the client just generated, and optionally recoveryPhraseWords, how many words that phrase had (0 to 64, missing is 0, unknown): the reset stores both keys, the count and clears the phrase and password hashes. An account with a recovery key refuses every phrase as a wrong one. A recoveryPhrase without both new keys, or a newPassword, is what only an app from before auth keys sends, and is refused with 426 (#2430). chatKeys, when sent, replaces the account's chat identity in the same transaction: the client fetched it from /auth/recover/keys, opened it with the phrase and re-wrapped it under the new password (#2416). vaultKey, when sent, likewise replaces the wraps of the account's vault key in the same transaction, fetched from /auth/recover/vault-key and re-wrapped the same way (storing it as the first when the account has none), and publishes vault_changed to the account's sessions (#3459). The body is at most 8 KiB.",
+		Description:     "Resets the named account's password using its recoveryKey, the standard base64 of the 32-byte key the client derived from the phrase and the salt GET /auth/salt returned. A wrong key, an unknown username and an account with no recovery key all read as a wrong phrase. newAuthKey, the standard base64 of the 32-byte key the client derived from the new password and the same salt, replaces the account's auth key, clears its password hash, and removes any enabled TOTP two-factor authentication so a lost authenticator app never locks the account out (#1341). An account GET /auth/salt calls legacyRecovery recovers once with its raw recoveryPhrase in place of recoveryKey, beside newAuthKey and newRecoveryKey, the key of a phrase the client just generated, and optionally recoveryPhraseWords, how many words that phrase had (0 to 64, missing is 0, unknown): the reset stores both keys, the count and clears the phrase and password hashes. An account with a recovery key refuses every phrase as a wrong one. A recoveryPhrase without both new keys, or a newPassword, is what only an app from before auth keys sends, and is refused with 426 (#2430). chatKeys, when sent, replaces the account's chat identity in the same transaction: the client fetched it from /auth/recover/keys, opened it with the phrase and re-wrapped it under the new password (#2416). vaultKey, when sent, likewise replaces the wraps of the account's vault key in the same transaction, fetched from /auth/recover/vault-key and re-wrapped the same way (storing it as the first when the account has none), and publishes vault_changed to the account's sessions (#3459). The body is at most 8 KiB.",
 		Tags:            []string{"auth"},
 		Request:         recoverAccountBody{},
 		RequestRequired: true,
@@ -263,6 +265,43 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Tags:        []string{"auth"},
 		Response:    map[string]any{},
 	},
+	"GET /auth/totp": {
+		Summary:     "Get two-factor authentication status",
+		Description: "Returns whether TOTP two-factor authentication is enabled for the authenticated account and when it was enabled (#1341). Never returns the TOTP secret.",
+		Tags:        []string{"auth"},
+		Response:    totpStatusResponse{},
+		Errors:      []int{401, 500},
+	},
+	"POST /auth/totp/setup": {
+		Summary:         "Start two-factor authentication setup",
+		Description:     "Re-confirms the caller with password (carrying the account's auth key), generates a fresh 160-bit Base32 TOTP secret, seals it at rest with AES-256-GCM bound to the account ID, and returns the secret and otpauth URI once (#1341). Rejects with 409 if TOTP is already enabled.",
+		Tags:            []string{"auth"},
+		Request:         totpSetupBody{},
+		RequestRequired: true,
+		RequestDesc:     "The caller's auth key in the password field",
+		Response:        totpSetupResponse{},
+		Errors:          []int{400, 401, 403, 409, 426, 429, 500},
+	},
+	"POST /auth/totp/verify": {
+		Summary:         "Verify and enable two-factor authentication",
+		Description:     "Verifies a 6-digit RFC 6238 TOTP code against the caller's pending setup secret and atomically enables two-factor authentication with replay prevention (#1341).",
+		Tags:            []string{"auth"},
+		Request:         totpVerifyBody{},
+		RequestRequired: true,
+		RequestDesc:     "The 6-digit code from the authenticator app",
+		Response:        totpStatusResponse{},
+		Errors:          []int{400, 401, 409, 429, 500},
+	},
+	"POST /auth/totp/disable": {
+		Summary:         "Disable two-factor authentication",
+		Description:     "Re-confirms the caller with password (carrying the account's auth key) and a valid, unplayed 6-digit TOTP code, then removes two-factor authentication from the account (#1341).",
+		Tags:            []string{"auth"},
+		Request:         totpDisableBody{},
+		RequestRequired: true,
+		RequestDesc:     "The caller's auth key in the password field and a valid 6-digit authenticator code",
+		Response:        totpStatusResponse{},
+		Errors:          []int{400, 401, 403, 404, 426, 429, 500},
+	},
 }
 
 type router struct {
@@ -297,6 +336,11 @@ func (r *router) Routes() []*serverutil.Route {
 		// Connecting a phone by QR code (#2345)
 		serverutil.ApiRoute("POST", "/auth/connect-code", r.issueConnectCode, serverutil.WithAuthRateLimit()),
 		serverutil.ApiRoute("POST", "/auth/connect-code/redeem", r.redeemConnectCode, serverutil.WithAuthExempt(), serverutil.WithAuthRateLimit()),
+		// Two-factor authentication (#1341)
+		serverutil.ApiRoute("GET", "/auth/totp", r.getTotpStatus),
+		serverutil.ApiRoute("POST", "/auth/totp/setup", r.setupTotp, serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("POST", "/auth/totp/verify", r.verifyTotp, serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("POST", "/auth/totp/disable", r.disableTotp, serverutil.WithAuthRateLimit()),
 		// Session management
 		serverutil.ApiRoute("GET", "/auth/sessions", r.listSessions),
 		serverutil.ApiRoute("DELETE", "/auth/sessions/:id", r.revokeSession),
@@ -323,6 +367,9 @@ type credentialsBody struct {
 	// AuthKey is the standard base64 of the 32-byte key the client derived
 	// from the password and the salt GET /auth/salt returned.
 	AuthKey string `json:"authKey,omitempty"`
+	// TotpCode is the optional 6-digit RFC 6238 authenticator code required
+	// when the account has two-factor authentication enabled (#1341).
+	TotpCode string `json:"totpCode,omitempty"`
 }
 
 // newAccountBody is what POST /auth/setup and POST /auth/request-account
