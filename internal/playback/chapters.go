@@ -103,8 +103,17 @@ func ReadChapters(r io.Reader, format string) ([]Chapter, error) {
 	if err != nil {
 		return nil, errors.Join(ErrInvalidChapters, err)
 	}
+	return finishChapters(chapters)
+}
+
+// finishChapters refuses more than maxChapters, clips each title and puts
+// the chapters in start order, never nil.
+func finishChapters(chapters []Chapter) ([]Chapter, error) {
 	if len(chapters) > maxChapters {
 		return nil, ErrInvalidChapters
+	}
+	if chapters == nil {
+		chapters = []Chapter{}
 	}
 	for i := range chapters {
 		chapters[i].Title = clipTitle(chapters[i].Title)
@@ -285,9 +294,9 @@ type matroskaChapters struct {
 }
 
 // parseMatroskaChapters reads Matroska chapter XML (<Chapters>, then
-// <EditionEntry>, then <ChapterAtom>): the default edition's visible,
-// enabled atoms, else the first visible edition's. A title is the atom's
-// first ChapterString. The decoder never fetches an external entity or DTD.
+// <EditionEntry>, then <ChapterAtom>) and picks its chapters with
+// pickMatroskaChapters. A title is the atom's first ChapterString. The
+// decoder never fetches an external entity or DTD.
 func parseMatroskaChapters(r io.Reader) ([]Chapter, error) {
 	var doc matroskaChapters
 	decoder := xml.NewDecoder(r)
@@ -296,15 +305,51 @@ func parseMatroskaChapters(r io.Reader) ([]Chapter, error) {
 		return nil, err
 	}
 	flag := func(s string) bool { return strings.TrimSpace(s) == "1" }
+	editions := make([]matroskaEdition, 0, len(doc.Editions))
+	for _, e := range doc.Editions {
+		edition := matroskaEdition{hidden: flag(e.Hidden), isDefault: flag(e.Default)}
+		for _, atom := range e.Atoms {
+			start, ok := parseClock(atom.Start)
+			a := matroskaAtom{startMs: start, hasStart: ok, hidden: flag(atom.Hidden), enabled: strings.TrimSpace(atom.Enabled) != "0"}
+			if len(atom.Displays) > 0 {
+				a.title = atom.Displays[0].String
+			}
+			edition.atoms = append(edition.atoms, a)
+		}
+		editions = append(editions, edition)
+	}
+	return pickMatroskaChapters(editions)
+}
+
+// matroskaEdition is one EditionEntry of Matroska chapters, from chapter XML
+// or from a Matroska file's own Chapters element.
+type matroskaEdition struct {
+	hidden, isDefault bool
+	atoms             []matroskaAtom
+}
+
+// matroskaAtom is one top-level ChapterAtom of an edition. hasStart is false
+// when its start is missing or cannot be read.
+type matroskaAtom struct {
+	startMs         int64
+	hasStart        bool
+	hidden, enabled bool
+	title           string
+}
+
+// pickMatroskaChapters is the default edition's visible, enabled atoms, else
+// the first visible edition's. An atom it keeps with no readable start fails
+// the whole list.
+func pickMatroskaChapters(editions []matroskaEdition) ([]Chapter, error) {
 	edition := -1
-	for i, e := range doc.Editions {
-		if flag(e.Hidden) {
+	for i, e := range editions {
+		if e.hidden {
 			continue
 		}
-		if edition < 0 || flag(e.Default) {
+		if edition < 0 || e.isDefault {
 			edition = i
 		}
-		if flag(e.Default) {
+		if e.isDefault {
 			break
 		}
 	}
@@ -312,19 +357,14 @@ func parseMatroskaChapters(r io.Reader) ([]Chapter, error) {
 	if edition < 0 {
 		return chapters, nil
 	}
-	for _, atom := range doc.Editions[edition].Atoms {
-		if flag(atom.Hidden) || strings.TrimSpace(atom.Enabled) == "0" {
+	for _, atom := range editions[edition].atoms {
+		if atom.hidden || !atom.enabled {
 			continue
 		}
-		start, ok := parseClock(atom.Start)
-		if !ok {
+		if !atom.hasStart {
 			return nil, errors.New("bad chapter time")
 		}
-		chapter := Chapter{StartMs: start}
-		if len(atom.Displays) > 0 {
-			chapter.Title = atom.Displays[0].String
-		}
-		chapters = append(chapters, chapter)
+		chapters = append(chapters, Chapter{StartMs: atom.startMs, Title: atom.title})
 	}
 	return chapters, nil
 }

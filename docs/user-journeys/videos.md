@@ -3,7 +3,7 @@
 Covers the Videos page (`/videos`): a theater over the folders named **Movies** and **TV**, with a poster per
 film, each show's seasons and episodes in order, and the signed-in account's watched state on every tile
 (#4709). Playing a video is the video viewer's (JN-FB-016); resuming and marking watched are JN-FB-047.
-Chapters and the next episode, which the viewer shows, are JN-VID-005 and JN-VID-006 (#4711).
+Chapters and the next episode, which the viewer shows, are JN-VID-005 and JN-VID-006 (#4711, #4742).
 
 ---
 
@@ -113,7 +113,7 @@ down (`Media/Movies`, or the account's own `users/<name>/Movies`), with `Heist (
 
 <!-- cspell:ignore mkvextract -->
 
-### JN-VID-005: Chapters from a file beside a video
+### JN-VID-005: Chapters from a file beside a video or inside it
 
 **Preconditions:** User is logged in. A folder in Files holds `Heist.mkv`, a film over half an hour long, and
 beside it `Heist.chapters.txt`:
@@ -138,7 +138,7 @@ CHAPTER03=00:30:00.000
 - The sheet lists **0:00 Opening**, **12:00 The Plan** and **30:00 Chapter 3**, with the one playing
   highlighted.
 - Step 3 closes the sheet and plays from 30:00. The same works in full screen.
-- A video with no chapter file has no ticks and no **Chapters** button.
+- A video with no chapter file and no chapters inside it has no ticks and no **Chapters** button.
 
 **Notes:**
 
@@ -149,8 +149,10 @@ CHAPTER03=00:30:00.000
   first name. Sub-chapters are left out.
 - A chapter file over 1 MiB, with over 1000 chapters, or that does not read as its format gives no chapters,
   as does one the account cannot read. The list is `GET /api/v0/playback/chapters`.
-- Chapters stored inside an MP4 or MKV are not read yet: that waits on the track inventory sprocket does not
-  give the Quark (autobutler-org/sprocket#55).
+- A video with no chapter file the account can read shows the chapters stored inside it: an MP4's QuickTime
+  chapter track, else its Nero chapter list, or a Matroska or WebM file's chapters, picked as the XML's are.
+  A chapter file beside the video always wins, so a user can correct the chapters a file carries. Chapters
+  inside a file that cannot be read within the reader's bounds (a truncated or damaged file) give none.
 
 ---
 
