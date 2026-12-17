@@ -1,30 +1,41 @@
 import 'package:flutter/foundation.dart';
-import 'package:quark/models/file_node.dart';
+import 'package:quark/models/book.dart';
+import 'package:quark/models/book_sort.dart';
+import 'package:quark/models/book_view.dart';
 import 'package:quark/services/books_service.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
+import 'package:quark_widgets/quark_widgets.dart' show BookItem;
+import 'package:shared_preferences/shared_preferences.dart';
 
-/// Fetches every book on the Quark.
-typedef ListBooksFn = Future<List<FileNode>> Function();
+/// Fetches every book on the Quark, in the order asked for.
+typedef ListBooksFn = Future<List<Book>> Function(BookSort sort);
 
 /// Fetches the drives the Quark manages, to name the one a book is on.
 typedef ListDrivesFn = Future<List<StorageDevice>> Function();
 
-/// State behind the Books page (#1678): the PDFs and EPUBs the Quark found,
-/// by title.
+/// State behind the Books page (#1678, #4889): the books the Quark found, in
+/// the chosen order, and whether they show as a grid of covers or a list.
 ///
-/// When the books span more than one drive, each one's
-/// [FileNode.deviceName] names its drive — "Built-in storage", or the USB
-/// drive's name — so two books of one name tell apart (#3980). A failed
-/// refresh keeps the listing it had and sets [error]; the next good one
-/// clears it, as on Slides.
+/// The order and the view are remembered on this device, under
+/// [sortPrefKey] and [viewPrefKey], not synced through the Quark. The first
+/// refresh waits for them, so the page never fetches one order and then
+/// another. Choosing a new order fetches the books again; a fetch that lands
+/// after a newer one began is dropped.
+///
+/// When the books span more than one drive, each one's [Book.deviceName]
+/// names its drive — "Built-in storage", or the USB drive's name — so two
+/// books of one name tell apart (#3980). A failed refresh keeps the listing
+/// it had and sets [error]; the next good one clears it, as on Slides.
 class BooksController extends ChangeNotifier with SafeNotifier {
   /// [listBooks] and [listDrives] default to the real services, so a test
   /// passes fakes.
   BooksController({
     this.listBooks = BooksService.list,
     this.listDrives = StorageService.listDevices,
-  });
+  }) {
+    _loaded = _load();
+  }
 
   final ListBooksFn listBooks;
   final ListDrivesFn listDrives;
@@ -35,33 +46,111 @@ class BooksController extends ChangeNotifier with SafeNotifier {
   /// What a book says it is on when its USB drive has no name the Quark gave.
   static const unnamedDriveName = 'USB drive';
 
-  List<FileNode> _books = const [];
-  Object? _error;
+  /// Where the device keeps the chosen order.
+  static const sortPrefKey = 'books_sort';
 
-  /// Every book from the last good listing, by file name, case ignored.
-  List<FileNode> get books => _books;
+  /// Where the device keeps the chosen view.
+  static const viewPrefKey = 'books_view';
+
+  late final Future<void> _loaded;
+  SharedPreferences? _prefs;
+  List<Book> _books = const [];
+  List<BookItem> _items = const [];
+  Object? _error;
+  BookSort _sort = BookSort.recent;
+  BookView _view = BookView.grid;
+  int _generation = 0;
+
+  /// Every book from the last good listing, in [sort] order.
+  List<Book> get books => _books;
+
+  /// [books] as the package's grid and list draw them, in the same order.
+  List<BookItem> get items => _items;
 
   /// The thrown object from the last failed refresh, not its message — the
   /// page decides what it means. Null after a good one.
   Object? get error => _error;
 
-  /// Fetches the listing again.
-  Future<void> refresh() async {
+  /// The order the books are in: recently read until the reader picks
+  /// another.
+  BookSort get sort => _sort;
+
+  /// Whether the books show as a grid of covers or as a list.
+  BookView get view => _view;
+
+  /// The book an item from [items] stands for, or null when a refresh has
+  /// since dropped it.
+  Book? bookFor(BookItem item) {
+    for (final b in _books) {
+      if (b.key == item.id) return b;
+    }
+    return null;
+  }
+
+  Future<void> _load() async {
     try {
-      final books = [...await listBooks()]
-        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-      _books = await _named(books);
+      final prefs = await SharedPreferences.getInstance();
+      _prefs = prefs;
+      _sort = BookSort.parse(prefs.getString(sortPrefKey)) ?? _sort;
+      _view = BookView.parse(prefs.getString(viewPrefKey)) ?? _view;
+    } catch (_) {
+      // Unreadable preferences leave the defaults; the books still load.
+    }
+    notifyListeners();
+  }
+
+  /// Fetches the listing again, in [sort] order.
+  Future<void> refresh() async {
+    await _loaded;
+    final generation = ++_generation;
+    final sort = _sort;
+    try {
+      final books = await _named(await listBooks(sort));
+      if (generation != _generation) return;
+      _books = books;
+      _items = [for (final b in books) _item(b)];
       _error = null;
     } catch (e) {
+      if (generation != _generation) return;
       _error = e;
     }
     notifyListeners();
   }
 
+  /// Puts the books in [sort] order, remembers it, and fetches them again.
+  Future<void> setSort(BookSort sort) async {
+    await _loaded;
+    if (sort == _sort) return;
+    _sort = sort;
+    notifyListeners();
+    await _prefs?.setString(sortPrefKey, sort.id);
+    await refresh();
+  }
+
+  /// Shows the books as [view] and remembers it.
+  Future<void> setView(BookView view) async {
+    await _loaded;
+    if (view == _view) return;
+    _view = view;
+    notifyListeners();
+    await _prefs?.setString(viewPrefKey, view.id);
+  }
+
+  static BookItem _item(Book b) => BookItem(
+    id: b.key,
+    title: b.displayTitle,
+    author: b.authors.join(', '),
+    isPdf: b.isPdf,
+    hasCover: b.hasCover,
+    progress: b.progress,
+    finished: b.finished,
+    drive: b.deviceName,
+  );
+
   /// [books] with their drive named, when they span more than one drive.
   /// A failed drive lookup still names the internal drive and calls the
   /// rest [unnamedDriveName]; it never fails the listing.
-  Future<List<FileNode>> _named(List<FileNode> books) async {
+  Future<List<Book>> _named(List<Book> books) async {
     if ({for (final b in books) b.deviceSerial}.length < 2) return books;
     var names = const <String, String>{};
     try {
@@ -72,20 +161,10 @@ class BooksController extends ChangeNotifier with SafeNotifier {
     } catch (_) {}
     return [
       for (final b in books)
-        FileNode(
-          name: b.name,
-          size: b.size,
-          isDir: b.isDir,
-          deviceName: b.deviceSerial.isEmpty
+        b.onDrive(
+          b.deviceSerial.isEmpty
               ? builtInName
               : names[b.deviceSerial] ?? unnamedDriveName,
-          devicePath: b.devicePath,
-          deviceSerial: b.deviceSerial,
-          dirPath: b.dirPath,
-          fileType: b.fileType,
-          compressedSize: b.compressedSize,
-          modifiedAt: b.modifiedAt,
-          devices: b.devices,
         ),
     ];
   }

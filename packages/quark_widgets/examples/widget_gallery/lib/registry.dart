@@ -5197,6 +5197,65 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'QuarkBookCover',
+    group: 'Books',
+    build: (context, log) => const Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 16,
+      children: [
+        SizedBox(
+          width: 140,
+          child: QuarkBookCover(
+            title: 'Pride and Prejudice',
+            author: 'Jane Austen',
+            progress: 0.4,
+          ),
+        ),
+        SizedBox(
+          width: 140,
+          child: QuarkBookCover(
+            title: 'The Old Farmhouse Cookbook',
+            author: 'Margaret Ellis',
+            finished: true,
+          ),
+        ),
+        SizedBox(
+          width: 140,
+          child: QuarkBookCover(title: 'Tax guide 2026', isPdf: true),
+        ),
+        SizedBox(
+          width: 44,
+          child: QuarkBookCover(title: 'Small cover', progress: 0.7),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkBookGrid',
+    group: 'Books',
+    build: (context, log) => SizedBox(
+      height: 520,
+      child: QuarkBookGrid(
+        books: _galleryBooks,
+        onOpen: (book) => log('QuarkBookGrid.onOpen(${book.id})'),
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkBookListRow',
+    group: 'Books',
+    build: (context, log) => Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final book in _galleryBooks)
+          QuarkBookListRow(
+            book: book,
+            onOpen: (book) => log('QuarkBookListRow.onOpen(${book.id})'),
+          ),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'AlbumGridTile',
     group: 'Music',
     build: (context, log) => SizedBox(
@@ -9405,5 +9464,37 @@ final _galleryPresets = [
       PhotoAdjustment.shadows,
       0.4,
     ),
+  ),
+];
+
+/// The books the Books gallery entries show: one started, one finished, a
+/// PDF, one on a USB drive, and a title too long for one line.
+const _galleryBooks = [
+  BookItem(
+    id: 'austen/pride.epub',
+    title: 'Pride and Prejudice',
+    author: 'Jane Austen',
+    progress: 0.4,
+  ),
+  BookItem(
+    id: 'cooking/farmhouse.epub',
+    title: 'The Old Farmhouse Cookbook',
+    author: 'Margaret Ellis',
+    finished: true,
+  ),
+  BookItem(id: 'papers/tax-guide.pdf', title: 'Tax guide 2026', isPdf: true),
+  BookItem(
+    id: 'STICK_garden.epub',
+    title: 'A Year in the Garden',
+    author: 'Ruth Hale',
+    drive: 'Holiday stick',
+  ),
+  BookItem(
+    id: 'long.epub',
+    title:
+        'The Remarkable and Somewhat Lengthy Adventures of a Very Patient '
+        'Reader',
+    author: 'An Author With A Long Name, And A Second Author',
+    progress: 0.05,
   ),
 ];
