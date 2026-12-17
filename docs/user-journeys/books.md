@@ -383,9 +383,10 @@ Files can read the books Books lists.
 - A book never opened, or marked unread (JN-BK-010), opens at its start.
 
 **Notes:** The place is saved through `PUT /api/v0/reading` a few seconds after the user stops scrolling
-(`BookReaderConfig.saveDelay`), and at once when the book is closed; never on every scroll. The locator is the
-reader's own, `{"chapter":3,"block":12,"offset":40}`; progress is measured in the chapters' sizes. Saving when the
-app goes to the background and keeping the place on the device through a weak connection come with #4849.
+(`BookReaderConfig.saveDelay`), on close, and when the app goes to the background; never on every scroll. The locator
+is the reader's own, `{"chapter":3,"block":12,"offset":40}`; progress is measured in the chapters' sizes. See
+JN-BK-031, JN-BK-032 and JN-BK-033 for background saving, picking up from another device, and reading through a
+dropped connection (#4849).
 
 ---
 
@@ -915,3 +916,76 @@ shows, and each font's regular face loads when the panel opens. Literata, Atkins
 come in regular and bold only, so their middle boldness steps look like the nearest of those two. The keys are
 `reader_font_newsreader`, `reader_font_literata`, `reader_font_atkinsonHyperlegible`, `reader_font_openDyslexic`
 and `reader_font_geist`.
+
+---
+
+### JN-BK-036: Resume a book on the same device
+
+**Preconditions:** JN-BK-015 passes.
+
+**Steps:**
+
+1. Open an EPUB and scroll through several paragraphs without pausing long between turns.
+2. Rest on one paragraph for a few seconds, or leave the app to the background, or close the book.
+3. Open the same book again on this device.
+
+**Expected result:**
+
+- Scrolling through the book does not send a save on every turn; one save goes out once reading pauses, when the
+  book closes, or when the app moves to the background.
+- On step 3 the book opens directly at the paragraph where the user stopped, with no notice or prompt.
+- A book that has never been opened, or was marked unread (JN-BK-010), opens at its beginning.
+
+**Notes:** `BookReaderController` loads both the Quark's state (`GET /api/v0/reading`) and the device-local cache
+(`ReadingPlaceStore`) before the first page is shown. Debounce timing lives in `BookReaderConfig.saveDelay`, and
+`BookReaderPage` flushes on background transitions through `WidgetsBindingObserver`.
+
+---
+
+### JN-BK-037: Resume a book from another device, or go back
+
+**Preconditions:** JN-BK-036 passes, with the same account signed in on two devices (for example, a phone and an
+iPad named "Dana's iPad"). The book has already been opened on this device.
+
+**Steps:**
+
+1. Read further ahead in the book on Dana's iPad and let the place save.
+2. Open the book on this device.
+3. Tap **Go back** on the notice at the bottom of the screen.
+4. Repeat steps 1 and 2, and tap the close button on the notice instead.
+
+**Expected result:**
+
+- After step 2 the book opens straight to the newer place from Dana's iPad, without a dialog or blocking question.
+- A quiet notice at the bottom reads "Picked up where you left off on Dana's iPad" (or "Picked up where you left off
+  on another device" if the other device gave no name) with a **Go back** button.
+- After step 3 the notice clears, the reader jumps back to this device's previous place, and that place is saved as
+  the new current spot.
+- After step 4 the notice clears and the reader stays at Dana's iPad's place.
+
+**Notes:** `PUT /api/v0/reading` carries this device's human-readable name (`readingDeviceName`). The notice keys
+are `book_resume_notice`, `book_resume_go_back` and `book_resume_dismiss`.
+
+---
+
+### JN-BK-038: Read through a dropped connection
+
+**Preconditions:** JN-BK-015 passes.
+
+**Steps:**
+
+1. Open a book and read a few paragraphs after the connection to the Quark drops.
+2. Wait for the connection to the Quark to come back while the book is open, or close and reopen the book once the
+   Quark is reachable again.
+
+**Expected result:**
+
+- Turning pages while disconnected keeps the latest place safely on this device without error dialogs.
+- Once the Quark is reachable again, the unsynced place is retried and saved automatically.
+- If the book is reopened while the local device holds a newer unsynced place than the Quark, the book opens at the
+  local place and pushes it to the Quark so every other device catches up.
+
+**Notes:** `ReadingPlaceStore` keeps each book's latest locator, progress, timestamp, device name, and pending-sync
+flag in `SharedPreferences`, keyed by Quark host, account, drive serial, and book path. Failed saves back off from
+`BookReaderConfig.saveRetryBase` up to `BookReaderConfig.saveRetryCap` and retry immediately when the Quark
+reconnects.

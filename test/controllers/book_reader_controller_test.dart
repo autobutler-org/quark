@@ -1,8 +1,12 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/book_reader_controller.dart';
 import 'package:material_ui/material_ui.dart' show Color, FontWeight, TimeOfDay;
 import 'package:quark/models/book.dart';
 import 'package:quark/models/book_manifest.dart';
+import 'package:quark/models/local_reading_place.dart';
 import 'package:quark/models/reader_settings.dart';
 import 'package:quark/models/reading_state.dart';
 import 'package:quark/utils/book_reader_config.dart';
@@ -18,9 +22,10 @@ List<QuarkDocumentBlock> _blocks(int count) => [
     ),
 ];
 
-/// The reader's state with fake services (#4842): opening at the saved
-/// place, chapters fetched on demand and released, and the place saved
-/// after a rest and on close.
+/// The reader's state with fake services (#4842, #4849): opening at the saved
+/// place, chapters fetched on demand and released, debounced/background/close
+/// saving, local cache & offline retry, newer-timestamp reconciliation, and
+/// other-device resume notice with Go back.
 void main() {
   const manifest = BookManifest(
     title: 'Treasure Island',
@@ -28,13 +33,19 @@ void main() {
   );
 
   late List<int> fetched;
-  late List<({String locator, double progress})> saved;
+  late List<({String locator, double progress, String? deviceName})> saved;
   late Object? manifestError;
   late Object? stateError;
+  late Object? saveError;
   late ReadingState state;
   late List<Book> library;
   late int listed;
   late List<String> fontLoads;
+  late LocalReadingPlace? localPlace;
+  late bool localDeleted;
+  late String thisDeviceName;
+  late DateTime clock;
+  late StreamController<void> reachable;
 
   setUp(() {
     library = [];
@@ -44,36 +55,79 @@ void main() {
     saved = [];
     manifestError = null;
     stateError = null;
+    saveError = null;
     state = const ReadingState();
+    localPlace = null;
+    localDeleted = false;
+    thisDeviceName = 'Pixel 8';
+    clock = DateTime.utc(2026, 12, 16, 12, 0, 0);
+    reachable = StreamController<void>.broadcast();
   });
 
-  BookReaderController controller({BookManifest book = manifest}) =>
-      BookReaderController(
-        path: 'books/treasure-island.epub',
-        loadManifest: (path, {serial}) async {
-          if (manifestError case final error?) throw error;
-          return book;
+  tearDown(() async {
+    await reachable.close();
+  });
+
+  BookReaderController controller({
+    BookManifest book = manifest,
+    Duration saveDelay = BookReaderConfig.saveDelay,
+    Duration retryBase = BookReaderConfig.saveRetryBase,
+    Duration retryCap = BookReaderConfig.saveRetryCap,
+  }) => BookReaderController(
+    path: 'books/treasure-island.epub',
+    saveDelay: saveDelay,
+    retryBase: retryBase,
+    retryCap: retryCap,
+    now: () => clock,
+    onReachable: reachable.stream,
+    loadDeviceName: () async => thisDeviceName,
+    loadDeviceId: () async => 'device-pixel-8',
+    loadLocalPlace: (relPath, {serial}) async => localPlace,
+    saveLocalPlace: (relPath, place, {serial}) async => localPlace = place,
+    deleteLocalPlace: (relPath, {serial}) async {
+      localPlace = null;
+      localDeleted = true;
+    },
+    loadManifest: (path, {serial}) async {
+      if (manifestError case final error?) throw error;
+      return book;
+    },
+    loadChapter: (path, index, {serial}) async {
+      fetched.add(index);
+      return _blocks(10);
+    },
+    loadReadingState: (relPath, {serial}) async {
+      if (stateError case final error?) throw error;
+      return state;
+    },
+    saveReadingState:
+        (
+          relPath, {
+          serial,
+          required locator,
+          required progress,
+          deviceName,
+        }) async {
+          if (saveError case final error?) throw error;
+          saved.add((
+            locator: locator,
+            progress: progress,
+            deviceName: deviceName,
+          ));
+          return ReadingState(
+            locator: locator,
+            progress: progress,
+            deviceName: deviceName ?? '',
+            updatedAt: clock,
+          );
         },
-        loadChapter: (path, index, {serial}) async {
-          fetched.add(index);
-          return _blocks(10);
-        },
-        loadReadingState: (relPath, {serial}) async {
-          if (stateError case final error?) throw error;
-          return state;
-        },
-        saveReadingState:
-            (relPath, {serial, required locator, required progress}) async {
-              saved.add((locator: locator, progress: progress));
-              return ReadingState(locator: locator, progress: progress);
-            },
-        listBooks: (sort, filters) async {
-          listed++;
-          return library;
-        },
-        loadFont: (font, {regularOnly = false}) async =>
-            fontLoads.add('${font.name}${regularOnly ? ' regular' : ''}'),
-      );
+    listBooks: (sort, filters) async {
+      listed++;
+      return library;
+    },
+    loadFont: (font, {regularOnly = false}) async =>
+        fontLoads.add('${font.name}${regularOnly ? ' regular' : ''}'),
+  );
 
   test('opens at the saved place, with the book\'s title', () async {
     state = ReadingState(
@@ -93,11 +147,13 @@ void main() {
       reader.startLocator,
       const BookLocator(chapter: 2, block: 5, offset: 3),
     );
+    expect(reader.resumeNotice, isNull);
   });
 
   test('a book never opened, or a place it cannot read, starts at the '
       'beginning', () async {
     for (final locator in ['', 'page=4', '{"chapter":99}', '{"chapter":-1}']) {
+      localPlace = null;
       state = ReadingState(locator: locator);
       final reader = controller();
       await reader.load();
@@ -106,6 +162,7 @@ void main() {
       reader.dispose();
     }
 
+    localPlace = null;
     stateError = const ApiException(500);
     final reader = controller();
     addTearDown(reader.dispose);
@@ -180,6 +237,11 @@ void main() {
     var fail = true;
     final reader = BookReaderController(
       path: 'b.epub',
+      onReachable: reachable.stream,
+      loadLocalPlace: (relPath, {serial}) async => null,
+      saveLocalPlace: (relPath, place, {serial}) async {},
+      loadDeviceName: () async => 'Pixel 8',
+      loadDeviceId: () async => 'dev-1',
       loadManifest: (path, {serial}) async => manifest,
       loadChapter: (path, index, {serial}) async {
         if (fail) throw const ApiException(500);
@@ -228,6 +290,12 @@ void main() {
     reader.savePosition(const BookLocator(chapter: 1, block: 2));
     await tester.pump(const Duration(seconds: 1));
     expect(saved, isEmpty);
+    expect(
+      localPlace?.bookLocator,
+      const BookLocator(chapter: 1, block: 2),
+      reason: 'local cache updates immediately before debounce completes',
+    );
+    expect(localPlace?.pendingSync, isTrue);
 
     await tester.pump(BookReaderConfig.saveDelay);
     expect(saved, hasLength(1));
@@ -236,6 +304,8 @@ void main() {
       const BookLocator(chapter: 1, block: 2),
     );
     expect(saved.single.progress, inInclusiveRange(0, 1));
+    expect(saved.single.deviceName, 'Pixel 8');
+    expect(localPlace?.pendingSync, isFalse);
   });
 
   test('closing the book saves a place still waiting, and the place it '
@@ -253,6 +323,321 @@ void main() {
     reader.dispose();
     await pumpEventQueue();
     expect(saved, hasLength(1));
+    expect(saved.single.deviceName, 'Pixel 8');
+  });
+
+  group('resume and sync (#4849)', () {
+    test(
+      'moving to the background flushes a pending save without duplicating',
+      () async {
+        final reader = controller();
+        addTearDown(reader.dispose);
+        await reader.load();
+
+        reader.savePosition(const BookLocator(chapter: 1, block: 4));
+        expect(saved, isEmpty);
+
+        reader.onAppLifecycleStateChanged(AppLifecycleState.inactive);
+        reader.onAppLifecycleStateChanged(AppLifecycleState.hidden);
+        reader.onAppLifecycleStateChanged(AppLifecycleState.paused);
+        await pumpEventQueue();
+
+        expect(saved, hasLength(1));
+        expect(
+          ReadingState(locator: saved.single.locator).bookLocator,
+          const BookLocator(chapter: 1, block: 4),
+        );
+
+        // Detached also flushes a newly moved place.
+        reader.savePosition(const BookLocator(chapter: 1, block: 5));
+        reader.onAppLifecycleStateChanged(AppLifecycleState.detached);
+        await pumpEventQueue();
+        expect(saved, hasLength(2));
+      },
+    );
+
+    testWidgets(
+      'failed save keeps pending local cache and retries on backoff timer',
+      (tester) async {
+        saveError = const ApiException(503);
+        final reader = controller();
+        addTearDown(reader.dispose);
+        await reader.load();
+
+        reader.savePosition(const BookLocator(chapter: 2, block: 3));
+        await tester.pump(BookReaderConfig.saveDelay);
+        expect(saved, isEmpty);
+        expect(reader.hasPendingSync, isTrue);
+        expect(localPlace?.pendingSync, isTrue);
+        expect(
+          localPlace?.bookLocator,
+          const BookLocator(chapter: 2, block: 3),
+        );
+
+        // First retry after saveRetryBase still fails -> schedules doubled backoff.
+        await tester.pump(BookReaderConfig.saveRetryBase);
+        expect(saved, isEmpty);
+        expect(reader.hasPendingSync, isTrue);
+
+        // Server recovers before second retry (2 * saveRetryBase).
+        saveError = null;
+        await tester.pump(BookReaderConfig.saveRetryBase * 2);
+        expect(saved, hasLength(1));
+        expect(reader.hasPendingSync, isFalse);
+        expect(localPlace?.pendingSync, isFalse);
+        expect(
+          ReadingState(locator: saved.single.locator).bookLocator,
+          const BookLocator(chapter: 2, block: 3),
+        );
+      },
+    );
+
+    testWidgets(
+      'failed save retries immediately when the Quark becomes reachable',
+      (tester) async {
+        saveError = const ApiException(503);
+        final reader = controller();
+        addTearDown(reader.dispose);
+        await reader.load();
+
+        reader.savePosition(const BookLocator(chapter: 2, block: 7));
+        await tester.pump(BookReaderConfig.saveDelay);
+        expect(saved, isEmpty);
+        expect(reader.hasPendingSync, isTrue);
+
+        // Quark becomes reachable well before retry timer expires.
+        saveError = null;
+        reachable.add(null);
+        await tester.pump();
+
+        expect(saved, hasLength(1));
+        expect(reader.hasPendingSync, isFalse);
+        expect(localPlace?.pendingSync, isFalse);
+      },
+    );
+
+    test(
+      'opens cleanly from local cache when server state is unreachable',
+      () async {
+        stateError = const ApiException(503);
+        localPlace = LocalReadingPlace(
+          locator: ReadingState.encodeBookLocator(
+            const BookLocator(chapter: 3, block: 2),
+          ),
+          progress: 0.4,
+          updatedAt: DateTime.utc(2026, 12, 16, 11, 0),
+          deviceId: 'device-pixel-8',
+          deviceName: 'Pixel 8',
+          pendingSync: true,
+        );
+
+        final reader = controller();
+        addTearDown(reader.dispose);
+        await reader.load();
+
+        expect(reader.error, isNull);
+        expect(reader.startLocator, const BookLocator(chapter: 3, block: 2));
+        expect(reader.resumeNotice, isNull);
+        expect(reader.hasPendingSync, isTrue);
+
+        // Once reachable, the pending local place pushes automatically.
+        reachable.add(null);
+        await pumpEventQueue();
+        expect(saved, hasLength(1));
+        expect(
+          ReadingState(locator: saved.single.locator).bookLocator,
+          const BookLocator(chapter: 3, block: 2),
+        );
+        expect(reader.hasPendingSync, isFalse);
+      },
+    );
+
+    test('newer timestamp wins: local newer opens locally and pushes to '
+        'server', () async {
+      state = ReadingState(
+        locator: ReadingState.encodeBookLocator(
+          const BookLocator(chapter: 1, block: 1),
+        ),
+        progress: 0.15,
+        deviceName: "Dana's iPad",
+        updatedAt: DateTime.utc(2026, 12, 16, 10, 0),
+      );
+      localPlace = LocalReadingPlace(
+        locator: ReadingState.encodeBookLocator(
+          const BookLocator(chapter: 2, block: 4),
+        ),
+        progress: 0.45,
+        updatedAt: DateTime.utc(2026, 12, 16, 11, 30),
+        deviceId: 'device-pixel-8',
+        deviceName: 'Pixel 8',
+        pendingSync: true,
+      );
+
+      final reader = controller();
+      addTearDown(reader.dispose);
+      await reader.load();
+      await pumpEventQueue();
+
+      expect(reader.startLocator, const BookLocator(chapter: 2, block: 4));
+      expect(reader.resumeNotice, isNull);
+      expect(saved, hasLength(1));
+      expect(
+        ReadingState(locator: saved.single.locator).bookLocator,
+        const BookLocator(chapter: 2, block: 4),
+      );
+      expect(saved.single.progress, 0.45);
+      expect(localPlace?.pendingSync, isFalse);
+    });
+
+    test('newer timestamp wins: server newer from another device opens there '
+        'with notice and Go back restores this device\'s place', () async {
+      const localLoc = BookLocator(chapter: 1, block: 2);
+      const remoteLoc = BookLocator(chapter: 3, block: 5);
+
+      localPlace = LocalReadingPlace(
+        locator: ReadingState.encodeBookLocator(localLoc),
+        progress: 0.2,
+        updatedAt: DateTime.utc(2026, 12, 16, 9, 0),
+        deviceId: 'device-pixel-8',
+        deviceName: 'Pixel 8',
+      );
+      state = ReadingState(
+        locator: ReadingState.encodeBookLocator(remoteLoc),
+        progress: 0.6,
+        deviceName: "Dana's iPad",
+        updatedAt: DateTime.utc(2026, 12, 16, 11, 0),
+      );
+
+      final reader = controller();
+      addTearDown(reader.dispose);
+      await reader.load();
+
+      expect(reader.startLocator, remoteLoc);
+      expect(reader.resumeNotice, isNotNull);
+      expect(
+        reader.resumeNotice!.message,
+        "Picked up where you left off on Dana's iPad",
+      );
+      expect(reader.resumeNotice!.previousLocator, localLoc);
+
+      final target = reader.goBackToPreviousPlace();
+      expect(target, localLoc);
+      expect(reader.resumeNotice, isNull);
+      expect(localPlace?.bookLocator, localLoc);
+      expect(localPlace?.pendingSync, isTrue);
+
+      await reader.flush();
+      expect(saved, hasLength(1));
+      expect(ReadingState(locator: saved.single.locator).bookLocator, localLoc);
+      expect(saved.single.deviceName, 'Pixel 8');
+    });
+
+    test('unnamed other device uses fallback notice copy and dismiss clears '
+        'without moving', () async {
+      const localLoc = BookLocator(chapter: 1, block: 0);
+      const remoteLoc = BookLocator(chapter: 2, block: 8);
+
+      localPlace = LocalReadingPlace(
+        locator: ReadingState.encodeBookLocator(localLoc),
+        progress: 0.1,
+        updatedAt: DateTime.utc(2026, 12, 16, 9, 0),
+        deviceId: 'device-pixel-8',
+        deviceName: 'Pixel 8',
+      );
+      state = ReadingState(
+        locator: ReadingState.encodeBookLocator(remoteLoc),
+        progress: 0.5,
+        deviceName: '',
+        updatedAt: DateTime.utc(2026, 12, 16, 11, 0),
+      );
+
+      final reader = controller();
+      addTearDown(reader.dispose);
+      await reader.load();
+
+      expect(
+        reader.resumeNotice?.message,
+        'Picked up where you left off on another device',
+      );
+
+      reader.dismissResumeNotice();
+      expect(reader.resumeNotice, isNull);
+      expect(saved, isEmpty);
+    });
+
+    test(
+      'server newer from same device or at same locator shows no notice',
+      () async {
+        const localLoc = BookLocator(chapter: 1, block: 2);
+        const newerLoc = BookLocator(chapter: 2, block: 3);
+
+        // Same device name, newer place.
+        localPlace = LocalReadingPlace(
+          locator: ReadingState.encodeBookLocator(localLoc),
+          progress: 0.2,
+          updatedAt: DateTime.utc(2026, 12, 16, 9, 0),
+          deviceId: 'device-pixel-8',
+          deviceName: 'Pixel 8',
+        );
+        state = ReadingState(
+          locator: ReadingState.encodeBookLocator(newerLoc),
+          progress: 0.4,
+          deviceName: 'Pixel 8',
+          updatedAt: DateTime.utc(2026, 12, 16, 10, 0),
+        );
+
+        final sameDeviceReader = controller();
+        addTearDown(sameDeviceReader.dispose);
+        await sameDeviceReader.load();
+        expect(sameDeviceReader.startLocator, newerLoc);
+        expect(sameDeviceReader.resumeNotice, isNull);
+
+        // Different device name, but identical locator.
+        localPlace = LocalReadingPlace(
+          locator: ReadingState.encodeBookLocator(newerLoc),
+          progress: 0.4,
+          updatedAt: DateTime.utc(2026, 12, 16, 10, 0),
+          deviceId: 'device-pixel-8',
+          deviceName: 'Pixel 8',
+        );
+        state = ReadingState(
+          locator: ReadingState.encodeBookLocator(newerLoc),
+          progress: 0.4,
+          deviceName: "Dana's iPad",
+          updatedAt: DateTime.utc(2026, 12, 16, 11, 0),
+        );
+
+        final samePlaceReader = controller();
+        addTearDown(samePlaceReader.dispose);
+        await samePlaceReader.load();
+        expect(samePlaceReader.startLocator, newerLoc);
+        expect(samePlaceReader.resumeNotice, isNull);
+      },
+    );
+
+    test('server unread clears synced local cache so Mark as unread starts at '
+        'the beginning', () async {
+      localPlace = LocalReadingPlace(
+        locator: ReadingState.encodeBookLocator(
+          const BookLocator(chapter: 2, block: 1),
+        ),
+        progress: 0.3,
+        updatedAt: DateTime.utc(2026, 12, 16, 9, 0),
+        deviceId: 'device-pixel-8',
+        deviceName: 'Pixel 8',
+        pendingSync: false,
+      );
+      state = const ReadingState();
+
+      final reader = controller();
+      addTearDown(reader.dispose);
+      await reader.load();
+      await pumpEventQueue();
+
+      expect(reader.startLocator, isNull);
+      expect(localDeleted, isTrue);
+      expect(localPlace, isNull);
+    });
   });
 
   group('text and page settings (#4853)', () {
@@ -267,12 +652,22 @@ void main() {
     BookReaderController open() {
       final reader = BookReaderController(
         path: 'books/treasure-island.epub',
+        onReachable: reachable.stream,
+        loadLocalPlace: (relPath, {serial}) async => null,
+        saveLocalPlace: (relPath, place, {serial}) async {},
+        loadDeviceName: () async => 'Pixel 8',
+        loadDeviceId: () async => 'dev-1',
         loadManifest: (path, {serial}) async => manifest,
         loadChapter: (path, index, {serial}) async => _blocks(10),
         loadReadingState: (relPath, {serial}) async => const ReadingState(),
         saveReadingState:
-            (relPath, {serial, required locator, required progress}) async =>
-                const ReadingState(),
+            (
+              relPath, {
+              serial,
+              required locator,
+              required progress,
+              deviceName,
+            }) async => const ReadingState(),
         loadReaderSettings: () => stored,
         saveReaderSettings: (settings) async => kept.add(settings),
         loadFont: (font, {regularOnly = false}) async =>
@@ -389,8 +784,13 @@ void main() {
         loadChapter: (path, index, {serial}) async => _blocks(10),
         loadReadingState: (relPath, {serial}) async => const ReadingState(),
         saveReadingState:
-            (relPath, {serial, required locator, required progress}) async =>
-                const ReadingState(),
+            (
+              relPath, {
+              serial,
+              required locator,
+              required progress,
+              deviceName,
+            }) async => const ReadingState(),
         loadReaderSettings: () => stored,
         saveReaderSettings: (settings) async {},
         loadFont: (font, {regularOnly = false}) async =>
@@ -532,8 +932,13 @@ void main() {
         },
         loadReadingState: (relPath, {serial}) async => const ReadingState(),
         saveReadingState:
-            (relPath, {serial, required locator, required progress}) async =>
-                const ReadingState(),
+            (
+              relPath, {
+              serial,
+              required locator,
+              required progress,
+              deviceName,
+            }) async => const ReadingState(),
         loadReaderSettings: () => null,
         saveReaderSettings: (settings) async {},
         listBooks: (sort, filters) async => const [],
