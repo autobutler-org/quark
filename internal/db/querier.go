@@ -31,12 +31,22 @@ type Querier interface {
 	// tag_id to an account here and in RemovePhotoTagItem.
 	AddPhotoTagItem(ctx context.Context, arg AddPhotoTagItemParams) error
 	AddPhotoToAlbum(ctx context.Context, arg AddPhotoToAlbumParams) (PhotoAlbumItem, error)
+	// AddReadingDaySeconds adds clamped seconds to an account's active row for a
+	// book on a local day, keeping an explicit or library title over a filename
+	// fallback.
+	AddReadingDaySeconds(ctx context.Context, arg AddReadingDaySecondsParams) (ReadingDay, error)
 	// Keeps a value already there: for the salt secret two instances may both try
 	// to create, and for the import of settings.json.
 	AddSetting(ctx context.Context, arg AddSettingParams) error
 	// For the import of user-settings/: keeps settings already there, and skips a
 	// file whose account is gone.
 	AddUserSettings(ctx context.Context, arg AddUserSettingsParams) error
+	// ArchiveReadingDaysUnder keeps every account's past reading seconds for a
+	// deleted book, or every book under a deleted folder, under the book's last
+	// known title so past totals never shrink and a new file placed at the same
+	// path starts fresh. Matched with substr rather than LIKE, so '%' or '_' in a
+	// name is not a wildcard.
+	ArchiveReadingDaysUnder(ctx context.Context, arg ArchiveReadingDaysUnderParams) error
 	// AutoAddPhotoToAlbum puts a photo an auto-add rule matched in the album,
 	// marked as the rule's, unless the account took it out of the album, which
 	// one statement checks so a removal racing the sweep still wins. A photo the
@@ -400,6 +410,8 @@ type Querier interface {
 	// DeleteUserPathAccess drops a user's row on exactly one path. Rows on the
 	// folders that hold it stay.
 	DeleteUserPathAccess(ctx context.Context, arg DeleteUserPathAccessParams) (int64, error)
+	// DeleteUserReadingDays clears all reading time rows for one account.
+	DeleteUserReadingDays(ctx context.Context, userID int64) error
 	DeleteUserSessions(ctx context.Context, userID int64) error
 	// DeleteVaultItem removes one of an account's items. Another account's id
 	// deletes nothing.
@@ -441,6 +453,9 @@ type Querier interface {
 	// GetActiveFeedNotificationBatchByMode returns the newest active
 	// notification batch for user_id and mode.
 	GetActiveFeedNotificationBatchByMode(ctx context.Context, arg GetActiveFeedNotificationBatchByModeParams) (FeedNotificationBatch, error)
+	// GetActiveReadingDayBook returns an account's active row for a book on one
+	// local day.
+	GetActiveReadingDayBook(ctx context.Context, arg GetActiveReadingDayBookParams) (ReadingDay, error)
 	// A pending or running restore reading from a backup drive (#4044): deleting
 	// one of the drive's runs waits for it.
 	GetActiveRestoreJob(ctx context.Context, backupSerial string) (Job, error)
@@ -475,6 +490,8 @@ type Querier interface {
 	// match its row is not opened. Get is one path; List is every path on a
 	// device, one read for a whole backfill pass.
 	GetBookScanState(ctx context.Context, arg GetBookScanStateParams) (GetBookScanStateRow, error)
+	// GetBookTitleForReading reads the indexed book title when book_library has one.
+	GetBookTitleForReading(ctx context.Context, arg GetBookTitleForReadingParams) (string, error)
 	// Reads carry the owner's username, empty for an event with no owner (#2544),
 	// the accounts the event is for as a JSON array of {id, username} (#4833),
 	// and whether the event belongs to a followed calendar, which makes it
@@ -566,6 +583,9 @@ type Querier interface {
 	// before message id, a reply or a deleted message included, for slow mode
 	// (#4434). No row means they never have.
 	GetPreviousChatMessageTime(ctx context.Context, arg GetPreviousChatMessageTimeParams) (time.Time, error)
+	// GetReadingDayTotal returns the account's total seconds across all books
+	// (active and deleted) on one local day.
+	GetReadingDayTotal(ctx context.Context, arg GetReadingDayTotalParams) (int64, error)
 	// Queries behind internal/reading: each account's place in each book (#4847).
 	//
 	// No row is an unread book, a row with finished false a book being read, and
@@ -646,6 +666,9 @@ type Querier interface {
 	// ListChatChannelsForUser. Direct messages are left out: they are for their
 	// members alone, admins included (#2423).
 	ListAllChatChannels(ctx context.Context) ([]ListAllChatChannelsRow, error)
+	// ListAllReadingDays returns every local YYYY-MM-DD day on which an account
+	// recorded any positive reading time, ascending, for streak calculations.
+	ListAllReadingDays(ctx context.Context, userID int64) ([]string, error)
 	ListAllUserAppGrants(ctx context.Context) ([]UserAppGrant, error)
 	// ListAnonymousChatPollIDs is every anonymous poll, for removing a deleted
 	// account's answers by their voter tags.
@@ -837,6 +860,9 @@ type Querier interface {
 	// only to that account.
 	// ListFeeds returns an account's subscriptions, filed folders first.
 	ListFeeds(ctx context.Context, userID int64) ([]Feed, error)
+	// ListFinishedBooksInRange returns the books an account finished within
+	// [from_time, to_time_exclusive), most recently finished first.
+	ListFinishedBooksInRange(ctx context.Context, arg ListFinishedBooksInRangeParams) ([]ListFinishedBooksInRangeRow, error)
 	ListFollowedCalendars(ctx context.Context) ([]ListFollowedCalendarsRow, error)
 	// ListGroupMembers lists every membership with the member's username, for
 	// ListGroups to fold into its groups.
@@ -989,6 +1015,14 @@ type Querier interface {
 	// ListProjectedPhotos returns every photo known to be a panorama or a 360
 	// photo, with its kind, for the listing to badge.
 	ListProjectedPhotos(ctx context.Context) ([]ListProjectedPhotosRow, error)
+	// ListReadingBookTotals returns an account's total seconds per book within an
+	// inclusive YYYY-MM-DD range. Active rows group by (device_serial, rel_path)
+	// and prefer book_library.title when available; deleted rows group by their
+	// preserved title with empty device_serial and rel_path.
+	ListReadingBookTotals(ctx context.Context, arg ListReadingBookTotalsParams) ([]ListReadingBookTotalsRow, error)
+	// ListReadingDayTotals returns an account's total seconds per local day within
+	// an inclusive YYYY-MM-DD range, including seconds from deleted books.
+	ListReadingDayTotals(ctx context.Context, arg ListReadingDayTotalsParams) ([]ListReadingDayTotalsRow, error)
 	// ListRecentReading returns an account's started, unfinished books, the most
 	// recently read first.
 	ListRecentReading(ctx context.Context, arg ListRecentReadingParams) ([]ReadingState, error)
@@ -1047,6 +1081,12 @@ type Querier interface {
 	// once would each count without the other's claim and both start; taking this
 	// first gives the claim a snapshot that holds every earlier committed claim.
 	LockJobLane(ctx context.Context, arg LockJobLaneParams) error
+	// Reading days (#4917): each account's daily reading seconds per book. Every
+	// query except move and archive-under names the account, so no account sees or
+	// changes another's history.
+	// LockReadingDay serializes concurrent increments for one account's day so the
+	// per-day 24-hour cap cannot be exceeded by racing requests.
+	LockReadingDay(ctx context.Context, arg LockReadingDayParams) error
 	// MarkAllFeedEntriesRead marks matching unread entries read in a single
 	// statement while preserving existing starred flags and read_at timestamps.
 	MarkAllFeedEntriesRead(ctx context.Context, arg MarkAllFeedEntriesReadParams) (int64, error)
@@ -1137,6 +1177,12 @@ type Querier interface {
 	// mark the account already holds at the destination; DeletePhotoVisibilityUnder
 	// on the old path clears those leftovers.
 	MovePhotoVisibility(ctx context.Context, arg MovePhotoVisibilityParams) error
+	// MoveReadingDays points every account's active reading days at a moved book
+	// or folder, updating title from book_library or the new file name when the
+	// stored title came from the old file name. Callers archive any active rows at
+	// the destination first so overwriting a book never collides on the active
+	// unique index.
+	MoveReadingDays(ctx context.Context, arg MoveReadingDaysParams) error
 	// MoveReadingState points every account's places at a moved book or folder.
 	// A row whose account already has a place at the destination is skipped;
 	// DeleteReadingStateUnder on the old path clears those leftovers.

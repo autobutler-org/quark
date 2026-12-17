@@ -106,6 +106,34 @@ var routeOps = map[string]serverutil.OperationSpec{
 		ResponseStatus: 204,
 		Errors:         []int{404, 500},
 	},
+	"POST /reading/time": {
+		Summary:         "Record daily reading time for a book",
+		Description:     "Adds reading seconds for the caller to a book on the reader's local YYYY-MM-DD day (#4917). Single calls are clamped to 600 seconds (10 minutes) and each day's total across all books to 86,400 seconds (24 hours). When the caller has readingHistoryEnabled turned off in /settings/me, stores nothing and returns recorded=false. Needs read access on the book.",
+		Tags:            []string{"reading"},
+		Request:         recordTimeRequest{},
+		RequestRequired: true,
+		RequestDesc:     "Book reference, local YYYY-MM-DD day, non-negative seconds read, and optional book title",
+		Response:        RecordedTime{},
+		Errors:          []int{400, 404, 500},
+	},
+	"GET /reading/stats": {
+		Summary:     "Get the caller's reading statistics for a date range",
+		Description: "Returns the caller's own reading seconds per day and per book in the inclusive [from, to] YYYY-MM-DD range, books finished in that range (from reading_state, excluding gone or unreadable books), and current and longest consecutive-day reading streaks across their history (#4917). Deleted books keep their past seconds under their last known title with deleted=true. currentStreakDays is anchored at to (counting a streak ending on to or the day before to). Strictly per account.",
+		Tags:        []string{"reading"},
+		Params: []serverutil.ParamSpec{
+			{Name: "from", In: "query", Required: true, Description: "Inclusive start date in YYYY-MM-DD format"},
+			{Name: "to", In: "query", Required: true, Description: "Inclusive end date in YYYY-MM-DD format (on or after from)"},
+		},
+		Response: Stats{},
+		Errors:   []int{400, 500},
+	},
+	"DELETE /reading/history": {
+		Summary:        "Clear the caller's reading history",
+		Description:    "Deletes all of the caller's recorded daily reading time rows, active and deleted-book totals alike (#4917). Affects only the caller's reading_days rows; reading place, finished status and annotations are kept.",
+		Tags:           []string{"reading"},
+		ResponseStatus: 204,
+		Errors:         []int{500},
+	},
 }
 
 type router struct {
@@ -121,6 +149,9 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/reading/annotations", r.listAnnotations),
 		serverutil.ApiRoute("PUT", "/reading/annotations/:id", r.upsertAnnotation),
 		serverutil.ApiRoute("DELETE", "/reading/annotations/:id", r.deleteAnnotation),
+		serverutil.ApiRoute("POST", "/reading/time", r.recordTime),
+		serverutil.ApiRoute("GET", "/reading/stats", r.getStats),
+		serverutil.ApiRoute("DELETE", "/reading/history", r.clearHistory),
 	}, routeOps)
 }
 
@@ -149,6 +180,14 @@ type annotationRequest struct {
 	Excerpt      string  `json:"excerpt"`
 	Note         string  `json:"note"`
 	Color        string  `json:"color"`
+}
+
+type recordTimeRequest struct {
+	RelPath      string `json:"relPath"`
+	DeviceSerial string `json:"deviceSerial,omitempty"`
+	Day          string `json:"day"`
+	Seconds      int64  `json:"seconds"`
+	Title        string `json:"title,omitempty"`
 }
 
 // caller is who a request is for and what decides which books it may name.
@@ -379,6 +418,72 @@ func (r *router) deleteAnnotation(c *gin.Context) *serverutil.Response {
 	case errors.Is(err, ErrAnnotationNotFound):
 		return serverutil.NotFound(err)
 	case err != nil:
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
+}
+
+func (r *router) recordTime(c *gin.Context) *serverutil.Response {
+	var req recordTimeRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return serverutil.BadRequest(errors.New("invalid request body"))
+	}
+	userID, refusal := r.resolveBook(c, req.DeviceSerial, req.RelPath)
+	if refusal != nil {
+		return refusal
+	}
+	result, err := RecordTime(c.Request.Context(), RecordTimeParams{
+		DB:           r.deps.Database.Db,
+		UserID:       userID,
+		DeviceSerial: req.DeviceSerial,
+		RelPath:      req.RelPath,
+		Day:          req.Day,
+		Seconds:      req.Seconds,
+		Title:        req.Title,
+	})
+	if errors.Is(err, ErrInvalid) {
+		return serverutil.BadRequest(err)
+	}
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(result.Recorded)
+}
+
+func (r *router) getStats(c *gin.Context) *serverutil.Response {
+	who, resp := r.loadCaller(c)
+	if resp != nil {
+		return resp
+	}
+	keepFinished := func(deviceSerial, relPath string) (bool, error) {
+		if !who.readable(deviceSerial, relPath) {
+			return false, nil
+		}
+		return r.exists(c, deviceSerial, relPath)
+	}
+	result, err := GetStats(c.Request.Context(), GetStatsParams{
+		Queries:      r.deps.Database.Queries,
+		UserID:       who.userID,
+		From:         c.Query("from"),
+		To:           c.Query("to"),
+		CanRead:      who.readable,
+		KeepFinished: keepFinished,
+	})
+	if errors.Is(err, ErrInvalid) {
+		return serverutil.BadRequest(err)
+	}
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(result.Stats)
+}
+
+func (r *router) clearHistory(c *gin.Context) *serverutil.Response {
+	who, resp := r.loadCaller(c)
+	if resp != nil {
+		return resp
+	}
+	if err := ClearHistory(c.Request.Context(), r.deps.Database.Queries, who.userID); err != nil {
 		return serverutil.InternalServerError(err)
 	}
 	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)

@@ -626,6 +626,17 @@ type PlaybackState struct {
 	UpdatedAt    time.Time
 }
 
+type ReadingDay struct {
+	ID           int64
+	UserID       int64
+	Day          string
+	DeviceSerial string
+	RelPath      string
+	Title        string
+	Seconds      int64
+	Deleted      bool
+}
+
 type ReadingState struct {
 	UserID       int64
 	DeviceSerial string

@@ -216,3 +216,260 @@ WHERE
         book_annotations.rel_path = sqlc.arg(old_rel_path)
         OR substr(book_annotations.rel_path, 1, length(sqlc.arg(old_rel_path)) + 1) = sqlc.arg(old_rel_path) || '/'
     );
+
+-- Reading days (#4917): each account's daily reading seconds per book. Every
+-- query except move and archive-under names the account, so no account sees or
+-- changes another's history.
+
+-- LockReadingDay serializes concurrent increments for one account's day so the
+-- per-day 24-hour cap cannot be exceeded by racing requests.
+-- name: LockReadingDay :exec
+SELECT pg_advisory_xact_lock(
+    hashtext('reading_days:' || CAST(CAST(sqlc.arg(user_id) AS BIGINT) AS TEXT)),
+    hashtext(CAST(sqlc.arg(day) AS TEXT))
+);
+
+-- GetReadingDayTotal returns the account's total seconds across all books
+-- (active and deleted) on one local day.
+-- name: GetReadingDayTotal :one
+SELECT CAST(COALESCE(SUM(seconds), 0) AS BIGINT) AS seconds
+FROM reading_days
+WHERE
+    user_id = sqlc.arg(user_id)
+    AND day = sqlc.arg(day);
+
+-- GetActiveReadingDayBook returns an account's active row for a book on one
+-- local day.
+-- name: GetActiveReadingDayBook :one
+SELECT *
+FROM reading_days
+WHERE
+    user_id = sqlc.arg(user_id)
+    AND day = sqlc.arg(day)
+    AND device_serial = sqlc.arg(device_serial)
+    AND rel_path = sqlc.arg(rel_path)
+    AND NOT deleted;
+
+-- GetBookTitleForReading reads the indexed book title when book_library has one.
+-- name: GetBookTitleForReading :one
+SELECT title
+FROM book_library
+WHERE
+    device_serial = sqlc.arg(device_serial)
+    AND rel_path = sqlc.arg(rel_path);
+
+-- AddReadingDaySeconds adds clamped seconds to an account's active row for a
+-- book on a local day, keeping an explicit or library title over a filename
+-- fallback.
+-- name: AddReadingDaySeconds :one
+INSERT INTO reading_days (user_id, day, device_serial, rel_path, title, seconds)
+VALUES (
+    sqlc.arg(user_id),
+    sqlc.arg(day),
+    sqlc.arg(device_serial),
+    sqlc.arg(rel_path),
+    COALESCE(NULLIF(CAST(sqlc.arg(title) AS TEXT), ''), CAST(sqlc.arg(fallback_title) AS TEXT)),
+    sqlc.arg(seconds)
+)
+ON CONFLICT (user_id, day, device_serial, rel_path) WHERE NOT deleted DO UPDATE SET
+    seconds = reading_days.seconds + excluded.seconds,
+    title = CASE
+        WHEN CAST(sqlc.arg(title) AS TEXT) <> '' THEN CAST(sqlc.arg(title) AS TEXT)
+        WHEN reading_days.title <> '' THEN reading_days.title
+        ELSE CAST(sqlc.arg(fallback_title) AS TEXT)
+    END
+RETURNING *;
+
+-- ListReadingDayTotals returns an account's total seconds per local day within
+-- an inclusive YYYY-MM-DD range, including seconds from deleted books.
+-- name: ListReadingDayTotals :many
+SELECT
+    day,
+    CAST(SUM(seconds) AS BIGINT) AS seconds
+FROM reading_days
+WHERE
+    user_id = sqlc.arg(user_id)
+    AND day >= sqlc.arg(from_day)
+    AND day <= sqlc.arg(to_day)
+    AND seconds > 0
+GROUP BY day
+ORDER BY day ASC;
+
+-- ListReadingBookTotals returns an account's total seconds per book within an
+-- inclusive YYYY-MM-DD range. Active rows group by (device_serial, rel_path)
+-- and prefer book_library.title when available; deleted rows group by their
+-- preserved title with empty device_serial and rel_path.
+-- name: ListReadingBookTotals :many
+WITH grouped AS (
+    SELECT
+        rd.deleted,
+        rd.device_serial,
+        rd.rel_path,
+        CASE WHEN rd.deleted THEN rd.title ELSE '' END AS deleted_title,
+        CAST(COALESCE(NULLIF(MAX(bl.title), ''), NULLIF(MAX(rd.title), ''), '') AS TEXT) AS live_title,
+        CAST(SUM(rd.seconds) AS BIGINT) AS seconds
+    FROM reading_days AS rd
+    LEFT JOIN book_library AS bl
+        ON NOT rd.deleted
+        AND bl.device_serial = rd.device_serial
+        AND bl.rel_path = rd.rel_path
+    WHERE
+        rd.user_id = sqlc.arg(user_id)
+        AND rd.day >= sqlc.arg(from_day)
+        AND rd.day <= sqlc.arg(to_day)
+        AND rd.seconds > 0
+    GROUP BY
+        rd.deleted,
+        rd.device_serial,
+        rd.rel_path,
+        CASE WHEN rd.deleted THEN rd.title ELSE '' END
+)
+SELECT
+    deleted,
+    device_serial,
+    rel_path,
+    CAST(CASE WHEN deleted THEN deleted_title ELSE live_title END AS TEXT) AS title,
+    seconds
+FROM grouped
+ORDER BY
+    seconds DESC,
+    LOWER(CASE WHEN deleted THEN deleted_title ELSE live_title END) ASC,
+    deleted ASC,
+    device_serial ASC,
+    rel_path ASC;
+
+-- ListAllReadingDays returns every local YYYY-MM-DD day on which an account
+-- recorded any positive reading time, ascending, for streak calculations.
+-- name: ListAllReadingDays :many
+SELECT day
+FROM reading_days
+WHERE user_id = sqlc.arg(user_id)
+GROUP BY day
+HAVING SUM(seconds) > 0
+ORDER BY day ASC;
+
+-- ListFinishedBooksInRange returns the books an account finished within
+-- [from_time, to_time_exclusive), most recently finished first.
+-- name: ListFinishedBooksInRange :many
+SELECT
+    rs.device_serial,
+    rs.rel_path,
+    rs.finished_at,
+    CAST(COALESCE(bl.title, '') AS TEXT) AS title
+FROM reading_state AS rs
+LEFT JOIN book_library AS bl
+    ON bl.device_serial = rs.device_serial
+    AND bl.rel_path = rs.rel_path
+WHERE
+    rs.user_id = sqlc.arg(user_id)
+    AND rs.finished
+    AND rs.finished_at IS NOT NULL
+    AND rs.finished_at >= sqlc.arg(from_time)
+    AND rs.finished_at < sqlc.arg(to_time_exclusive)
+ORDER BY
+    rs.finished_at DESC,
+    rs.device_serial ASC,
+    rs.rel_path ASC;
+
+-- DeleteUserReadingDays clears all reading time rows for one account.
+-- name: DeleteUserReadingDays :exec
+DELETE FROM reading_days
+WHERE user_id = sqlc.arg(user_id);
+
+-- ArchiveReadingDaysUnder keeps every account's past reading seconds for a
+-- deleted book, or every book under a deleted folder, under the book's last
+-- known title so past totals never shrink and a new file placed at the same
+-- path starts fresh. Matched with substr rather than LIKE, so '%' or '_' in a
+-- name is not a wildcard.
+-- name: ArchiveReadingDaysUnder :exec
+UPDATE reading_days
+SET
+    title = COALESCE(
+        NULLIF(
+            (
+                SELECT bl.title
+                FROM book_library AS bl
+                WHERE bl.device_serial = reading_days.device_serial
+                  AND bl.rel_path = reading_days.rel_path
+            ),
+            ''
+        ),
+        NULLIF(reading_days.title, ''),
+        NULLIF(regexp_replace(regexp_replace(reading_days.rel_path, '^.*/', ''), '\.[^./]+$', ''), ''),
+        regexp_replace(reading_days.rel_path, '^.*/', '')
+    ),
+    device_serial = '',
+    rel_path = '',
+    deleted = TRUE
+WHERE
+    NOT reading_days.deleted
+    AND reading_days.device_serial = sqlc.arg(device_serial)
+    AND (
+        reading_days.rel_path = sqlc.arg(rel_path)
+        OR substr(reading_days.rel_path, 1, length(sqlc.arg(rel_path)) + 1) = sqlc.arg(rel_path) || '/'
+    );
+
+-- MoveReadingDays points every account's active reading days at a moved book
+-- or folder, updating title from book_library or the new file name when the
+-- stored title came from the old file name. Callers archive any active rows at
+-- the destination first so overwriting a book never collides on the active
+-- unique index.
+-- name: MoveReadingDays :exec
+UPDATE reading_days
+SET
+    device_serial = sqlc.arg(new_device_serial),
+    rel_path = CAST(sqlc.arg(new_rel_path) AS TEXT) || substr(reading_days.rel_path, length(CAST(sqlc.arg(old_rel_path) AS TEXT)) + 1),
+    title = COALESCE(
+        NULLIF(
+            (
+                SELECT bl.title
+                FROM book_library AS bl
+                WHERE bl.device_serial = sqlc.arg(new_device_serial)
+                  AND bl.rel_path = CAST(sqlc.arg(new_rel_path) AS TEXT) || substr(reading_days.rel_path, length(CAST(sqlc.arg(old_rel_path) AS TEXT)) + 1)
+            ),
+            ''
+        ),
+        NULLIF(
+            (
+                SELECT bl.title
+                FROM book_library AS bl
+                WHERE bl.device_serial = reading_days.device_serial
+                  AND bl.rel_path = reading_days.rel_path
+            ),
+            ''
+        ),
+        CASE
+            WHEN reading_days.title = ''
+                OR reading_days.title = COALESCE(
+                    NULLIF(regexp_replace(regexp_replace(reading_days.rel_path, '^.*/', ''), '\.[^./]+$', ''), ''),
+                    regexp_replace(reading_days.rel_path, '^.*/', '')
+                )
+            THEN COALESCE(
+                NULLIF(
+                    regexp_replace(
+                        regexp_replace(
+                            CAST(sqlc.arg(new_rel_path) AS TEXT) || substr(reading_days.rel_path, length(CAST(sqlc.arg(old_rel_path) AS TEXT)) + 1),
+                            '^.*/',
+                            ''
+                        ),
+                        '\.[^./]+$',
+                        ''
+                    ),
+                    ''
+                ),
+                regexp_replace(
+                    CAST(sqlc.arg(new_rel_path) AS TEXT) || substr(reading_days.rel_path, length(CAST(sqlc.arg(old_rel_path) AS TEXT)) + 1),
+                    '^.*/',
+                    ''
+                )
+            )
+            ELSE reading_days.title
+        END
+    )
+WHERE
+    NOT reading_days.deleted
+    AND reading_days.device_serial = sqlc.arg(old_device_serial)
+    AND (
+        reading_days.rel_path = CAST(sqlc.arg(old_rel_path) AS TEXT)
+        OR substr(reading_days.rel_path, 1, length(CAST(sqlc.arg(old_rel_path) AS TEXT)) + 1) = CAST(sqlc.arg(old_rel_path) AS TEXT) || '/'
+    );

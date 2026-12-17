@@ -564,3 +564,39 @@ func TestLookBackSettings(t *testing.T) {
 		t.Error("more than MaxLookBackDismissed should be refused")
 	}
 }
+
+// TestReadingHistorySettings checks reading history is on until an account
+// turns it off, round-trips through Decode/Save/Load, and is left out by Copy
+// (#4917).
+func TestReadingHistorySettings(t *testing.T) {
+	if !(usersettingsutil.Settings{}).KeepsReadingHistory() {
+		t.Error("an account that never chose should keep reading history")
+	}
+	off, on := false, true
+	if (usersettingsutil.Settings{ReadingHistoryEnabled: &off}).KeepsReadingHistory() {
+		t.Error("an account that turned reading history off should not keep it")
+	}
+	if !(usersettingsutil.Settings{ReadingHistoryEnabled: &on}).KeepsReadingHistory() {
+		t.Error("an account that turned reading history on should keep it")
+	}
+
+	queries := dbtest.NewDB(t).Queries
+	admin, member := addUser(t, queries, "admin"), addUser(t, queries, "member")
+	decoded, err := usersettingsutil.Decode(strings.NewReader(`{"themeMode":"dark","readingHistoryEnabled":false}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if decoded.KeepsReadingHistory() {
+		t.Error("decoded readingHistoryEnabled=false reported KeepsReadingHistory() == true")
+	}
+	save(t, queries, admin, decoded)
+	if got := load(t, queries, admin); got.KeepsReadingHistory() {
+		t.Errorf("loaded settings = %+v, want KeepsReadingHistory() == false", got)
+	}
+	if !copySettings(t, queries, admin, member) {
+		t.Fatal("Copy reported nothing copied")
+	}
+	if got, want := load(t, queries, member), (usersettingsutil.Settings{ThemeMode: ptr("dark")}); !reflect.DeepEqual(got, want) || !got.KeepsReadingHistory() {
+		t.Errorf("copied settings = %+v, want %+v with KeepsReadingHistory() == true", got, want)
+	}
+}
