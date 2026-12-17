@@ -379,3 +379,198 @@ func TestMoveOccurrence(t *testing.T) {
 		t.Errorf("missing event = %d %s, want 404", w.Code, w.Body.String())
 	}
 }
+
+// TestScopedUpdateAndDeleteRoutes checks PUT and DELETE
+// /api/v0/calendar/events/{id}/occurrence across scopes, one-offs, owners,
+// validation errors and event bus notifications (#4816).
+func TestScopedUpdateAndDeleteRoutes(t *testing.T) {
+	database := dbtest.NewDB(t)
+	bus, events := testkit.NewEventBus(t)
+	maya := testkit.CreateUser(t, database, "maya")
+	sam := testkit.CreateUser(t, database, "sam")
+	engineAs := func(id int64) *gin.Engine {
+		return testkit.NewTestEngine(
+			testkit.WithPrincipal(accessutil.Principal{UserID: id}),
+			testkit.WithSession("", "tok"),
+			testkit.WithRouter(NewRouter(Deps{Database: database, EventBus: bus})),
+		)
+	}
+	mayaEngine := engineAs(maya.ID)
+	samEngine := engineAs(sam.ID)
+
+	const practice = `{"title":"Practice","notes":"bring water","location":"Field","start":"2026-09-01T15:00:00Z","end":"2026-09-01T16:00:00Z","timeZone":"UTC","repeat":"weekly","repeatUntil":"2026-09-22T00:00:00Z","reminderMinutes":15,"colorIndex":3,"people":["sam"]}`
+
+	createSeries := func() EventJSON {
+		t.Helper()
+		w := do(mayaEngine, http.MethodPost, "/api/v0/calendar/events", practice)
+		if w.Code != http.StatusCreated {
+			t.Fatalf("create = %d %s, want 201", w.Code, w.Body.String())
+		}
+		s := decode[EventJSON](t, w)
+		if !heard(events, s.ID) {
+			t.Fatal("create published no calendar change")
+		}
+		return s
+	}
+
+	// Update scope=one by another user keeps maya as owner and inherits people.
+	s1 := createSeries()
+	w := do(samEngine, http.MethodPut,
+		fmt.Sprintf("/api/v0/calendar/events/%d/occurrence?scope=one&occurrenceStart=2026-09-08T15:00:00Z", s1.ID),
+		`{"title":"Rain Practice","location":"Gym","start":"2026-09-08T16:00:00Z","end":"2026-09-08T17:00:00Z","timeZone":"UTC","repeat":"weekly"}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("update one = %d %s, want 200", w.Code, w.Body.String())
+	}
+	updOne := decode[OccurrenceChangeJSON](t, w)
+	if updOne.Series == nil || updOne.Created == nil {
+		t.Fatalf("update one = %+v, want series and created", updOne)
+	}
+	if len(updOne.Series.ExcludedStarts) != 1 || updOne.Series.ExcludedStarts[0] != "2026-09-08T15:00:00Z" {
+		t.Errorf("excludedStarts = %v", updOne.Series.ExcludedStarts)
+	}
+	if updOne.Created.Repeat != "none" || updOne.Created.Title != "Rain Practice" || updOne.Created.Owner != "maya" || updOne.Created.Mine || len(updOne.Created.People) != 1 || updOne.Created.People[0] != "sam" {
+		t.Errorf("created one-off = %+v", updOne.Created)
+	}
+	if !heard(events, s1.ID) {
+		t.Error("update one published no calendar change")
+	}
+
+	// Update scope=following on middle occurrence splits series.
+	s2 := createSeries()
+	w = do(samEngine, http.MethodPut,
+		fmt.Sprintf("/api/v0/calendar/events/%d/occurrence?scope=following&occurrenceStart=2026-09-15T15:00:00Z", s2.ID),
+		`{"title":"Late Practice","start":"2026-09-15T17:00:00Z","end":"2026-09-15T18:00:00Z","timeZone":"UTC","repeat":"weekly","repeatUntil":"2026-09-22T00:00:00Z"}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("update following = %d %s, want 200", w.Code, w.Body.String())
+	}
+	updFol := decode[OccurrenceChangeJSON](t, w)
+	if updFol.Series == nil || updFol.Created == nil {
+		t.Fatalf("update following = %+v, want series and created", updFol)
+	}
+	if updFol.Series.RepeatUntil == nil || *updFol.Series.RepeatUntil != "2026-09-14T00:00:00Z" {
+		t.Errorf("series until = %v, want 2026-09-14", updFol.Series.RepeatUntil)
+	}
+	if updFol.Created.Owner != "maya" || updFol.Created.Title != "Late Practice" || updFol.Created.Repeat != "weekly" {
+		t.Errorf("created series = %+v", updFol.Created)
+	}
+	if !heard(events, s2.ID) {
+		t.Error("update following published no calendar change")
+	}
+
+	// Update with omitted scope updates the whole series.
+	w = do(mayaEngine, http.MethodPut,
+		fmt.Sprintf("/api/v0/calendar/events/%d/occurrence", s2.ID),
+		`{"title":"Updated All","start":"2026-09-01T15:00:00Z","end":"2026-09-01T16:00:00Z","timeZone":"UTC","repeat":"weekly"}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("update omitted scope = %d %s, want 200", w.Code, w.Body.String())
+	}
+	updAll := decode[OccurrenceChangeJSON](t, w)
+	if updAll.Series == nil || updAll.Created != nil || updAll.Series.Title != "Updated All" {
+		t.Errorf("update all = %+v", updAll)
+	}
+	if !heard(events, s2.ID) {
+		t.Error("update all published no calendar change")
+	}
+
+	// Delete scope=one excludes that start.
+	s3 := createSeries()
+	w = do(mayaEngine, http.MethodDelete,
+		fmt.Sprintf("/api/v0/calendar/events/%d/occurrence?scope=one&occurrenceStart=2026-09-15T15:00:00Z", s3.ID), "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("delete one = %d %s, want 200", w.Code, w.Body.String())
+	}
+	delOne := decode[OccurrenceChangeJSON](t, w)
+	if delOne.Series == nil || delOne.Created != nil || len(delOne.Series.ExcludedStarts) != 1 || delOne.Series.ExcludedStarts[0] != "2026-09-15T15:00:00Z" {
+		t.Errorf("delete one = %+v", delOne)
+	}
+	if !heard(events, s3.ID) {
+		t.Error("delete one published no calendar change")
+	}
+
+	// Delete scope=following on last occurrence truncates series.
+	w = do(mayaEngine, http.MethodDelete,
+		fmt.Sprintf("/api/v0/calendar/events/%d/occurrence?scope=following&occurrenceStart=2026-09-22T15:00:00Z", s3.ID), "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("delete following last = %d %s, want 200", w.Code, w.Body.String())
+	}
+	delLast := decode[OccurrenceChangeJSON](t, w)
+	if delLast.Series == nil || delLast.Series.RepeatUntil == nil || *delLast.Series.RepeatUntil != "2026-09-21T00:00:00Z" {
+		t.Errorf("delete following last = %+v", delLast)
+	}
+	if !heard(events, s3.ID) {
+		t.Error("delete following last published no calendar change")
+	}
+
+	// Delete scope=following on first occurrence removes the series completely.
+	w = do(mayaEngine, http.MethodDelete,
+		fmt.Sprintf("/api/v0/calendar/events/%d/occurrence?scope=following&occurrenceStart=2026-09-01T15:00:00Z", s3.ID), "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("delete following first = %d %s, want 200", w.Code, w.Body.String())
+	}
+	delFirst := decode[OccurrenceChangeJSON](t, w)
+	if delFirst.Series != nil || delFirst.Created != nil {
+		t.Errorf("delete following first = %+v, want empty", delFirst)
+	}
+	if !heard(events, s3.ID) {
+		t.Error("delete following first published no calendar change")
+	}
+	if w = do(mayaEngine, http.MethodGet, fmt.Sprintf("/api/v0/calendar/events/%d", s3.ID), ""); w.Code != http.StatusNotFound {
+		t.Errorf("get after delete following first = %d, want 404", w.Code)
+	}
+
+	// Delete with scope=all removes the series completely.
+	s4 := createSeries()
+	w = do(mayaEngine, http.MethodDelete, fmt.Sprintf("/api/v0/calendar/events/%d/occurrence?scope=all", s4.ID), "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("delete all = %d %s, want 200", w.Code, w.Body.String())
+	}
+	if !heard(events, s4.ID) {
+		t.Error("delete all published no calendar change")
+	}
+	if w = do(mayaEngine, http.MethodGet, fmt.Sprintf("/api/v0/calendar/events/%d", s4.ID), ""); w.Code != http.StatusNotFound {
+		t.Errorf("get after delete all = %d, want 404", w.Code)
+	}
+
+	// One-off event ignores scope on both update and delete.
+	w = do(mayaEngine, http.MethodPost, "/api/v0/calendar/events", `{"title":"Dentist","start":"2026-10-02T15:00:00Z","end":"2026-10-02T16:00:00Z"}`)
+	dentist := decode[EventJSON](t, w)
+	heard(events, dentist.ID)
+	w = do(mayaEngine, http.MethodPut,
+		fmt.Sprintf("/api/v0/calendar/events/%d/occurrence?scope=one", dentist.ID),
+		`{"title":"Dentist Visit","start":"2026-10-02T15:00:00Z","end":"2026-10-02T16:30:00Z"}`)
+	if w.Code != http.StatusOK || decode[OccurrenceChangeJSON](t, w).Series.Title != "Dentist Visit" {
+		t.Errorf("update one-off with scope=one = %d %s", w.Code, w.Body.String())
+	}
+	heard(events, dentist.ID)
+	w = do(mayaEngine, http.MethodDelete, fmt.Sprintf("/api/v0/calendar/events/%d/occurrence?scope=following", dentist.ID), "")
+	if w.Code != http.StatusOK {
+		t.Errorf("delete one-off with scope=following = %d %s", w.Code, w.Body.String())
+	}
+	heard(events, dentist.ID)
+
+	// Error cases publish no calendar change.
+	s5 := createSeries()
+	const validBody = `{"title":"x","start":"2026-09-08T15:00:00Z","end":"2026-09-08T16:00:00Z"}`
+	for _, tc := range []struct {
+		name, method, path, body string
+		want                     int
+	}{
+		{"bad id update", http.MethodPut, "/api/v0/calendar/events/abc/occurrence?scope=all", validBody, http.StatusBadRequest},
+		{"bad id delete", http.MethodDelete, "/api/v0/calendar/events/abc/occurrence?scope=all", "", http.StatusBadRequest},
+		{"bad scope", http.MethodDelete, fmt.Sprintf("/api/v0/calendar/events/%d/occurrence?scope=monthly", s5.ID), "", http.StatusBadRequest},
+		{"bad occurrenceStart format", http.MethodDelete, fmt.Sprintf("/api/v0/calendar/events/%d/occurrence?scope=one&occurrenceStart=tuesday", s5.ID), "", http.StatusBadRequest},
+		{"missing occurrenceStart", http.MethodDelete, fmt.Sprintf("/api/v0/calendar/events/%d/occurrence?scope=one", s5.ID), "", http.StatusBadRequest},
+		{"non-occurrence start", http.MethodPut, fmt.Sprintf("/api/v0/calendar/events/%d/occurrence?scope=one&occurrenceStart=2026-09-09T15:00:00Z", s5.ID), validBody, http.StatusBadRequest},
+		{"missing event update", http.MethodPut, "/api/v0/calendar/events/99999/occurrence?scope=all", validBody, http.StatusNotFound},
+		{"missing event delete", http.MethodDelete, "/api/v0/calendar/events/99999/occurrence?scope=all", "", http.StatusNotFound},
+	} {
+		if w := do(mayaEngine, tc.method, tc.path, tc.body); w.Code != tc.want {
+			t.Errorf("%s = %d %s, want %d", tc.name, w.Code, w.Body.String(), tc.want)
+		}
+	}
+	select {
+	case e := <-events:
+		t.Errorf("failed scoped request published %+v", e)
+	default:
+	}
+}

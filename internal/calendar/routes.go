@@ -103,6 +103,18 @@ var routeOps = map[string]serverutil.OperationSpec{
 		ResponseStatus: 204,
 		Errors:         []int{400, 403, 404, 500},
 	},
+	"DELETE /calendar/events/{id}/occurrence": {
+		Summary:     "Delete a calendar event with a recurrence scope",
+		Description: "Deletes one occurrence of a repeating event, that occurrence and every one after it, or the whole series, in one transaction, and tells every open client the calendar changed (#4816). scope is one, following or all (absent is all). occurrenceStart is the RFC 3339 start of the occurrence being deleted, required for one and following on a repeating event and refused with 400 when it is not an occurrence of the series. one records occurrenceStart in the series' excludedStarts. following ends the series the day before occurrenceStart and drops skipped starts on or after it; on the first occurrence it deletes the series. all deletes the series. A one-off event ignores scope. Returns the remaining series when it was not deleted. An event of a followed calendar is read-only and is a 403.",
+		Tags:        []string{"calendar"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Event ID"},
+			{Name: "scope", In: "query", Description: "Which occurrences to delete: one, following, or all (default all)"},
+			{Name: "occurrenceStart", In: "query", Description: "Start of the targeted occurrence, RFC 3339 (required for one and following on a repeating event)"},
+		},
+		Response: OccurrenceChangeJSON{},
+		Errors:   []int{400, 403, 404, 500},
+	},
 	"GET /calendar/events/{id}": {
 		Summary:     "Get a calendar event",
 		Description: "Returns one event of the household calendar. A repeating event is returned as its series.",
@@ -124,6 +136,21 @@ var routeOps = map[string]serverutil.OperationSpec{
 		RequestRequired: true,
 		RequestDesc:     "The event's new fields",
 		Response:        EventJSON{},
+		Errors:          []int{400, 403, 404, 500},
+	},
+	"PUT /calendar/events/{id}/occurrence": {
+		Summary:     "Update a calendar event with a recurrence scope",
+		Description: "Changes one occurrence of a repeating event, that occurrence and every one after it, or the whole series, in one transaction, and tells every open client the calendar changed (#4816). scope is one, following or all (absent is all). occurrenceStart is the RFC 3339 start of the occurrence being edited, required for one and following on a repeating event and refused with 400 when it is not an occurrence of the series. one records occurrenceStart in the series' excludedStarts and stores the changed fields as a one-off owned by the series' owner. following ends the series the day before occurrenceStart and creates a new series owned by the series' owner with the changed fields, carrying later skipped starts when the repeat kind and all-day flag stay the same; on the first occurrence it updates the series in place. all updates the whole series. A one-off event ignores scope. A body with neither people nor household keeps who the event is for. Returns the series and any created event. An event of a followed calendar is read-only and is a 403.",
+		Tags:        []string{"calendar"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Event ID"},
+			{Name: "scope", In: "query", Description: "Which occurrences to change: one, following, or all (default all)"},
+			{Name: "occurrenceStart", In: "query", Description: "Start of the targeted occurrence, RFC 3339 (required for one and following on a repeating event)"},
+		},
+		Request:         eventRequest{},
+		RequestRequired: true,
+		RequestDesc:     "The event's new fields",
+		Response:        OccurrenceChangeJSON{},
 		Errors:          []int{400, 403, 404, 500},
 	},
 	"POST /calendar/events/{id}/move": {
@@ -304,6 +331,14 @@ type MoveJSON struct {
 	Created *EventJSON `json:"created,omitempty"`
 }
 
+// OccurrenceChangeJSON is the series after a scoped update or delete, plus the
+// one-off or new series when the change created one. Series is omitted when the
+// operation deleted the series itself (#4816).
+type OccurrenceChangeJSON struct {
+	Series  *EventJSON `json:"series,omitempty"`
+	Created *EventJSON `json:"created,omitempty"`
+}
+
 // CalendarLinkJSON is the state of an account's calendar link (#4872).
 type CalendarLinkJSON struct {
 	// Enabled says the account has a link that works.
@@ -444,8 +479,10 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/calendar/events/:id", r.getEvent),
 		serverutil.ApiRoute("POST", "/calendar/events", r.createEvent),
 		serverutil.ApiRoute("PUT", "/calendar/events/:id", r.updateEvent),
+		serverutil.ApiRoute("PUT", "/calendar/events/:id/occurrence", r.updateEventOccurrence),
 		serverutil.ApiRoute("POST", "/calendar/events/:id/move", r.moveEvent),
 		serverutil.ApiRoute("DELETE", "/calendar/events/:id", r.deleteEvent),
+		serverutil.ApiRoute("DELETE", "/calendar/events/:id/occurrence", r.deleteEventOccurrence),
 		serverutil.ApiRoute("GET", "/calendar/people", r.listPeople),
 		serverutil.ApiRoute("PUT", "/calendar/people/:username/color", r.setPersonColor),
 		serverutil.ApiRoute("GET", "/calendar/ical", r.exportICal, serverutil.WithCalendarKey()),

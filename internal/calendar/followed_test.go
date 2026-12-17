@@ -206,7 +206,9 @@ func TestFollowStoresReadOnlyEvents(t *testing.T) {
 	id := events[0].ID
 	for _, req := range []struct{ method, path, body string }{
 		{http.MethodPut, fmt.Sprintf("/api/v0/calendar/events/%d", id), vet},
+		{http.MethodPut, fmt.Sprintf("/api/v0/calendar/events/%d/occurrence?scope=all", id), vet},
 		{http.MethodDelete, fmt.Sprintf("/api/v0/calendar/events/%d", id), ""},
+		{http.MethodDelete, fmt.Sprintf("/api/v0/calendar/events/%d/occurrence?scope=all", id), ""},
 		{http.MethodPost, fmt.Sprintf("/api/v0/calendar/events/%d/move", id),
 			`{"scope":"all","occurrenceStart":"2026-12-05T15:00:00Z","start":"2026-12-06T15:00:00Z","end":"2026-12-06T17:00:00Z"}`},
 	} {

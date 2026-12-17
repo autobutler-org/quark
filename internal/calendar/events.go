@@ -353,16 +353,91 @@ func DeleteEvent(ctx context.Context, params DeleteEventParams) error {
 	return nil
 }
 
-// How much of a repeating event a drag moves (#3215).
+// How much of a repeating event a drag, edit or delete affects (#3215, #4816).
 const (
+	// ScopeOne applies to one occurrence: skips it on the series (and stores
+	// a one-off on a move or update).
+	ScopeOne = "one"
+	// ScopeFollowing applies to that occurrence and every one after it: ends
+	// the series the day before (and starts a new series on a move or update).
+	// On the first occurrence it applies to the whole series.
+	ScopeFollowing = "following"
+	// ScopeAll applies to the whole series.
+	ScopeAll = "all"
+
 	// MoveThisEvent skips that occurrence and stores the new time as a one-off.
-	MoveThisEvent = "one"
+	MoveThisEvent = ScopeOne
 	// MoveFollowing ends the series the day before that occurrence and starts
 	// a new series at the new time. The first occurrence moves the whole series.
-	MoveFollowing = "following"
+	MoveFollowing = ScopeFollowing
 	// MoveAllEvents moves every occurrence, the series' own start included.
-	MoveAllEvents = "all"
+	MoveAllEvents = ScopeAll
 )
+
+// OccurrenceChangeResult carries the original series after a scoped update or
+// delete, plus the one-off or new series when the change created one. Series
+// is nil when the operation deleted the series itself (#4816).
+type OccurrenceChangeResult struct {
+	Series  *Event
+	Created *Event
+}
+
+// UpdateEventOccurrenceParams changes one occurrence of event ID, that
+// occurrence and every one after it, or the whole series (#4816). Scope is
+// ScopeOne, ScopeFollowing, ScopeAll, or empty (treated as ScopeAll).
+type UpdateEventOccurrenceParams struct {
+	Database        *db.DatabaseSqlc
+	ID              int64
+	Scope           string
+	OccurrenceStart time.Time
+	Input           EventInput
+}
+
+// UpdateEventOccurrence applies Scope to update an event. The series and
+// anything it creates commit together. A missing event is sql.ErrNoRows, one
+// of a followed calendar is ErrReadOnlyEvent, and a bad scope or an
+// OccurrenceStart that is not an occurrence of the series is ErrInvalidEvent.
+// A one-off event ignores Scope.
+func UpdateEventOccurrence(ctx context.Context, params UpdateEventOccurrenceParams) (OccurrenceChangeResult, error) {
+	if params.Database == nil || params.Database.Db == nil {
+		return OccurrenceChangeResult{}, errors.New("calendar update needs a database")
+	}
+	var result OccurrenceChangeResult
+	err := db.InTx(ctx, params.Database.Db, func(q db.Querier) error {
+		var err error
+		result, err = updateEventOccurrence(ctx, q, params)
+		return err
+	})
+	return result, err
+}
+
+// DeleteEventOccurrenceParams deletes one occurrence of event ID, that
+// occurrence and every one after it, or the whole series (#4816). Scope is
+// ScopeOne, ScopeFollowing, ScopeAll, or empty (treated as ScopeAll).
+type DeleteEventOccurrenceParams struct {
+	Database        *db.DatabaseSqlc
+	ID              int64
+	Scope           string
+	OccurrenceStart time.Time
+}
+
+// DeleteEventOccurrence applies Scope to delete an event or part of a series
+// in one transaction. A missing event is sql.ErrNoRows, one of a followed
+// calendar is ErrReadOnlyEvent, and a bad scope or an OccurrenceStart that is
+// not an occurrence of the series is ErrInvalidEvent. A one-off event ignores
+// Scope.
+func DeleteEventOccurrence(ctx context.Context, params DeleteEventOccurrenceParams) (OccurrenceChangeResult, error) {
+	if params.Database == nil || params.Database.Db == nil {
+		return OccurrenceChangeResult{}, errors.New("calendar delete needs a database")
+	}
+	var result OccurrenceChangeResult
+	err := db.InTx(ctx, params.Database.Db, func(q db.Querier) error {
+		var err error
+		result, err = deleteEventOccurrence(ctx, q, params)
+		return err
+	})
+	return result, err
+}
 
 // MoveEventParams moves the occurrence of ID that starts at OccurrenceStart
 // so that it runs from Start to End. Scope is MoveThisEvent, MoveFollowing
@@ -1289,4 +1364,238 @@ func isExcluded(starts []time.Time, start time.Time) bool {
 		}
 	}
 	return false
+}
+
+// occurrenceZone is the location in which event's occurrence starts and dates
+// are evaluated: UTC for all-day events (whose stored dates are midnight UTC),
+// and the event's own time zone for timed events.
+func occurrenceZone(event Event) *time.Location {
+	if event.AllDay {
+		return time.UTC
+	}
+	return eventZone(event.TimeZone)
+}
+
+// isOccurrence reports whether target is an active occurrence start of a
+// repeating event: matching its recurrence rule in occurrenceZone(event), not
+// past RepeatUntil, and not in ExcludedStarts.
+func isOccurrence(event Event, target time.Time) bool {
+	targetUTC := target.UTC()
+	if targetUTC.Nanosecond() != 0 {
+		return false
+	}
+	if event.AllDay && !isMidnight(targetUTC) {
+		return false
+	}
+	firstUTC := event.Start.UTC()
+	if targetUTC.Before(firstUTC) {
+		return false
+	}
+	loc := occurrenceZone(event)
+	first := firstUTC.In(loc)
+	targetInLoc := targetUTC.In(loc)
+	if event.RepeatUntil != nil && calendarDate(targetInLoc, loc).After(*event.RepeatUntil) {
+		return false
+	}
+	if isExcluded(event.ExcludedStarts, targetUTC) {
+		return false
+	}
+
+	year, month, day := first.Date()
+	hour, minute, second := first.Clock()
+	switch event.Repeat {
+	case RepeatDaily, RepeatWeekly:
+		days := int((calendarDate(targetInLoc, loc).Unix() - calendarDate(first, loc).Unix()) / (24 * 3600))
+		if days < 0 || (event.Repeat == RepeatWeekly && days%7 != 0) {
+			return false
+		}
+		candidate := time.Date(year, month, day+days, hour, minute, second, 0, loc)
+		return candidate.UTC().Equal(targetUTC)
+	case RepeatMonthly:
+		months := (targetInLoc.Year()-year)*12 + int(targetInLoc.Month()) - int(month)
+		if months < 0 {
+			return false
+		}
+		candidate := time.Date(year, month+time.Month(months), day, hour, minute, second, 0, loc)
+		return candidate.Day() == day && candidate.UTC().Equal(targetUTC)
+	default:
+		return targetUTC.Equal(firstUTC)
+	}
+}
+
+// normalizeScope checks scope and defaults an empty scope to ScopeAll.
+func normalizeScope(scope string) (string, error) {
+	switch scope {
+	case "":
+		return ScopeAll, nil
+	case ScopeOne, ScopeFollowing, ScopeAll:
+		return scope, nil
+	default:
+		return "", invalid("scope must be one, following or all")
+	}
+}
+
+// loadScopedTarget loads a writable event for a scoped update or delete,
+// validates scope and occurrenceStart, and returns the effective scope (always
+// ScopeAll for a one-off event).
+func loadScopedTarget(ctx context.Context, q db.Querier, id int64, rawScope string, occurrenceStart time.Time) (Event, string, error) {
+	scope, err := normalizeScope(rawScope)
+	if err != nil {
+		return Event{}, "", err
+	}
+	got, err := GetEvent(ctx, GetEventParams{Queries: q, ID: id})
+	if err != nil {
+		return Event{}, "", err
+	}
+	event := got.Event
+	if event.ReadOnly {
+		return Event{}, "", ErrReadOnlyEvent
+	}
+	if event.Repeat == RepeatNone {
+		return event, ScopeAll, nil
+	}
+	if scope != ScopeAll {
+		if occurrenceStart.IsZero() {
+			return Event{}, "", invalid("occurrenceStart is required")
+		}
+		if !isOccurrence(event, occurrenceStart) {
+			return Event{}, "", invalid("occurrenceStart is not an occurrence of this event")
+		}
+	} else if !occurrenceStart.IsZero() && !isOccurrence(event, occurrenceStart) {
+		return Event{}, "", invalid("occurrenceStart is not an occurrence of this event")
+	}
+	return event, scope, nil
+}
+
+// updateEventOccurrence is UpdateEventOccurrence without the transaction.
+func updateEventOccurrence(ctx context.Context, q db.Querier, params UpdateEventOccurrenceParams) (OccurrenceChangeResult, error) {
+	event, scope, err := loadScopedTarget(ctx, q, params.ID, params.Scope, params.OccurrenceStart)
+	if err != nil {
+		return OccurrenceChangeResult{}, err
+	}
+	switch scope {
+	case ScopeOne:
+		return updateOneOccurrence(ctx, q, event, params.OccurrenceStart, params.Input)
+	case ScopeFollowing:
+		if !sameInstant(params.OccurrenceStart, event.Start) {
+			return updateFollowingOccurrences(ctx, q, event, params.OccurrenceStart, params.Input)
+		}
+		fallthrough
+	default:
+		updated, err := UpdateEvent(ctx, UpdateEventParams{Queries: q, ID: event.ID, Input: params.Input})
+		if err != nil {
+			return OccurrenceChangeResult{}, err
+		}
+		return OccurrenceChangeResult{Series: &updated.Event}, nil
+	}
+}
+
+// updateOneOccurrence skips occurrenceStart on the series and stores the
+// changed fields as a one-off owned by the series' owner.
+func updateOneOccurrence(ctx context.Context, q db.Querier, event Event, occurrenceStart time.Time, input EventInput) (OccurrenceChangeResult, error) {
+	seriesInput := inputFrom(event)
+	seriesInput.ExcludedStarts = append(append([]time.Time{}, event.ExcludedStarts...), occurrenceStart)
+	updated, err := UpdateEvent(ctx, UpdateEventParams{Queries: q, ID: event.ID, Input: seriesInput})
+	if err != nil {
+		return OccurrenceChangeResult{}, err
+	}
+	oneOff := input
+	oneOff.Repeat = RepeatNone
+	oneOff.RepeatUntil = nil
+	oneOff.ExcludedStarts = nil
+	if oneOff.People == nil {
+		oneOff.People = peopleOf(event)
+	}
+	created, err := CreateEvent(ctx, CreateEventParams{Queries: q, Input: oneOff, CreatedBy: event.OwnerID})
+	if err != nil {
+		return OccurrenceChangeResult{}, err
+	}
+	return OccurrenceChangeResult{Series: &updated.Event, Created: &created.Event}, nil
+}
+
+// updateFollowingOccurrences ends the series the day before occurrenceStart
+// and creates a new series owned by the series' owner with the changed fields.
+func updateFollowingOccurrences(ctx context.Context, q db.Querier, event Event, occurrenceStart time.Time, input EventInput) (OccurrenceChangeResult, error) {
+	loc := occurrenceZone(event)
+	before, after := splitExclusions(event.ExcludedStarts, occurrenceStart)
+	until := dayBefore(occurrenceStart, loc)
+	seriesInput := inputFrom(event)
+	seriesInput.RepeatUntil = &until
+	seriesInput.ExcludedStarts = before
+	updated, err := UpdateEvent(ctx, UpdateEventParams{Queries: q, ID: event.ID, Input: seriesInput})
+	if err != nil {
+		return OccurrenceChangeResult{}, err
+	}
+
+	next := input
+	if next.People == nil {
+		next.People = peopleOf(event)
+	}
+	if next.Repeat == "" {
+		next.Repeat = RepeatNone
+	}
+	if next.Repeat == RepeatNone {
+		next.RepeatUntil = nil
+		next.ExcludedStarts = nil
+	} else if len(next.ExcludedStarts) == 0 && next.Repeat == event.Repeat && next.AllDay == event.AllDay {
+		shifted := shiftStarts(after, occurrenceStart, next.Start, loc)
+		if next.RepeatUntil != nil {
+			nextLoc := time.UTC
+			if !next.AllDay {
+				nextLoc = eventZone(next.TimeZone)
+			}
+			untilDate := next.RepeatUntil.UTC()
+			kept := shifted[:0]
+			for _, start := range shifted {
+				if !calendarDate(start, nextLoc).After(untilDate) {
+					kept = append(kept, start)
+				}
+			}
+			shifted = kept
+		}
+		next.ExcludedStarts = shifted
+	}
+	created, err := CreateEvent(ctx, CreateEventParams{Queries: q, Input: next, CreatedBy: event.OwnerID})
+	if err != nil {
+		return OccurrenceChangeResult{}, err
+	}
+	return OccurrenceChangeResult{Series: &updated.Event, Created: &created.Event}, nil
+}
+
+// deleteEventOccurrence is DeleteEventOccurrence without the transaction.
+func deleteEventOccurrence(ctx context.Context, q db.Querier, params DeleteEventOccurrenceParams) (OccurrenceChangeResult, error) {
+	event, scope, err := loadScopedTarget(ctx, q, params.ID, params.Scope, params.OccurrenceStart)
+	if err != nil {
+		return OccurrenceChangeResult{}, err
+	}
+	switch scope {
+	case ScopeOne:
+		seriesInput := inputFrom(event)
+		seriesInput.ExcludedStarts = append(append([]time.Time{}, event.ExcludedStarts...), params.OccurrenceStart)
+		updated, err := UpdateEvent(ctx, UpdateEventParams{Queries: q, ID: event.ID, Input: seriesInput})
+		if err != nil {
+			return OccurrenceChangeResult{}, err
+		}
+		return OccurrenceChangeResult{Series: &updated.Event}, nil
+	case ScopeFollowing:
+		if !sameInstant(params.OccurrenceStart, event.Start) {
+			loc := occurrenceZone(event)
+			before, _ := splitExclusions(event.ExcludedStarts, params.OccurrenceStart)
+			until := dayBefore(params.OccurrenceStart, loc)
+			seriesInput := inputFrom(event)
+			seriesInput.RepeatUntil = &until
+			seriesInput.ExcludedStarts = before
+			updated, err := UpdateEvent(ctx, UpdateEventParams{Queries: q, ID: event.ID, Input: seriesInput})
+			if err != nil {
+				return OccurrenceChangeResult{}, err
+			}
+			return OccurrenceChangeResult{Series: &updated.Event}, nil
+		}
+		fallthrough
+	default:
+		if err := DeleteEvent(ctx, DeleteEventParams{Queries: q, ID: event.ID}); err != nil {
+			return OccurrenceChangeResult{}, err
+		}
+		return OccurrenceChangeResult{}, nil
+	}
 }
