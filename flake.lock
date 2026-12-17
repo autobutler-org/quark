@@ -37,10 +37,32 @@
         "type": "github"
       }
     },
+    "quark-de": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1792345350,
+        "narHash": "sha256-+/D9CaSSP5kjO91qX7fvugwxhDfsIXtd9lRoXNPUE3k=",
+        "owner": "autobutler-org",
+        "repo": "quark-de",
+        "rev": "4b7fe02fee06ac99351444daa8437220bf656dea",
+        "type": "github"
+      },
+      "original": {
+        "owner": "autobutler-org",
+        "ref": "main",
+        "repo": "quark-de",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
         "nixos-hardware": "nixos-hardware",
-        "nixpkgs": "nixpkgs"
+        "nixpkgs": "nixpkgs",
+        "quark-de": "quark-de"
       }
     }
   },

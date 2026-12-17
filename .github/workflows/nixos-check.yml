@@ -61,7 +61,8 @@ jobs:
         run: |
           nix build --no-link --print-build-logs \
             .#checks.x86_64-linux.formatting \
-            .#checks.x86_64-linux.appliance-eval
+            .#checks.x86_64-linux.appliance-eval \
+            .#checks.x86_64-linux.desktop-eval
 
       - name: Run NixOS appliance VM integration test
         run: |
@@ -70,3 +71,7 @@ jobs:
       - name: Run NixOS OTA rollback VM integration test
         run: |
           nix build --no-link --print-build-logs .#checks.x86_64-linux.appliance-ota-vm
+
+      - name: Run NixOS desktop VM integration test
+        run: |
+          nix build --no-link --print-build-logs .#checks.x86_64-linux.desktop-vm
