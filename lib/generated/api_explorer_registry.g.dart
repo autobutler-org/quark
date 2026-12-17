@@ -3490,6 +3490,126 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['CalendarService.moveEvent'],
   ),
   ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/calendar/events/{id}/occurrence',
+    inSwagger: true,
+    tags: ['calendar'],
+    summary: 'Update a calendar event with a recurrence scope',
+    description: 'Changes one occurrence of a repeating event, that occurrence and every one after it, or the whole series, in one transaction, and tells every open client the calendar changed (#4816). scope is one, following or all (absent is all). occurrenceStart is the RFC 3339 start of the occurrence being edited, required for one and following on a repeating event and refused with 400 when it is not an occurrence of the series. one records occurrenceStart in the series\' excludedStarts and stores the changed fields as a one-off owned by the series\' owner. following ends the series the day before occurrenceStart and creates a new series owned by the series\' owner with the changed fields, carrying later skipped starts when the repeat kind and all-day flag stay the same; on the first occurrence it updates the series in place. all updates the whole series. A one-off event ignores scope. A body with neither people nor household keeps who the event is for. Returns the series and any created event. An event of a followed calendar is read-only and is a 403.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Event ID',
+      ),
+      ApiParameter(
+        name: 'scope',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Which occurrences to change: one, following, or all (default all)',
+      ),
+      ApiParameter(
+        name: 'occurrenceStart',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Start of the targeted occurrence, RFC 3339 (required for one and following on a repeating event)',
+      ),
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The event\'s new fields',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/calendar_EventRequest.json"],"format":"uri","readOnly":true,"type":"string"},"allDay":{"type":"boolean"},"colorIndex":{"format":"int64","type":["integer","null"]},"end":{"type":"string"},"excludedStarts":{"items":{"type":"string"},"type":["array","null"]},"household":{"type":"boolean"},"location":{"type":"string"},"notes":{"type":"string"},"people":{"items":{"type":"string"},"type":"array"},"reminderMinutes":{"format":"int64","type":["integer","null"]},"repeat":{"type":"string"},"repeatUntil":{"type":["string","null"]},"start":{"type":"string"},"timeZone":{"type":"string"},"title":{"type":"string"}},"required":["title","notes","location","start","end","allDay","timeZone","repeat","repeatUntil","reminderMinutes","colorIndex"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/calendar_OccurrenceChangeJSON.json"],"format":"uri","readOnly":true,"type":"string"},"created":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/calendar_EventJSON.json"],"format":"uri","readOnly":true,"type":"string"},"allDay":{"type":"boolean"},"autoColor":{"type":"boolean"},"calendarId":{"format":"int64","type":"integer"},"colorIndex":{"format":"int64","type":["integer","null"]},"createdAt":{"type":"string"},"end":{"type":"string"},"excludedStarts":{"items":{"type":"string"},"type":["array","null"]},"forMe":{"type":"boolean"},"household":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"location":{"type":"string"},"mine":{"type":"boolean"},"notes":{"type":"string"},"owner":{"type":"string"},"people":{"items":{"type":"string"},"type":["array","null"]},"readOnly":{"type":"boolean"},"reminderMinutes":{"format":"int64","type":["integer","null"]},"repeat":{"type":"string"},"repeatUntil":{"type":["string","null"]},"start":{"type":"string"},"timeZone":{"type":"string"},"title":{"type":"string"},"updatedAt":{"type":"string"}},"required":["id","calendarId","title","notes","location","start","end","allDay","timeZone","repeat","repeatUntil","reminderMinutes","colorIndex","autoColor","owner","mine","readOnly","people","household","forMe","createdAt","updatedAt"],"type":"object"},"series":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/calendar_EventJSON.json"],"format":"uri","readOnly":true,"type":"string"},"allDay":{"type":"boolean"},"autoColor":{"type":"boolean"},"calendarId":{"format":"int64","type":"integer"},"colorIndex":{"format":"int64","type":["integer","null"]},"createdAt":{"type":"string"},"end":{"type":"string"},"excludedStarts":{"items":{"type":"string"},"type":["array","null"]},"forMe":{"type":"boolean"},"household":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"location":{"type":"string"},"mine":{"type":"boolean"},"notes":{"type":"string"},"owner":{"type":"string"},"people":{"items":{"type":"string"},"type":["array","null"]},"readOnly":{"type":"boolean"},"reminderMinutes":{"format":"int64","type":["integer","null"]},"repeat":{"type":"string"},"repeatUntil":{"type":["string","null"]},"start":{"type":"string"},"timeZone":{"type":"string"},"title":{"type":"string"},"updatedAt":{"type":"string"}},"required":["id","calendarId","title","notes","location","start","end","allDay","timeZone","repeat","repeatUntil","reminderMinutes","colorIndex","autoColor","owner","mine","readOnly","people","household","forMe","createdAt","updatedAt"],"type":"object"}},"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'DELETE',
+    path: '/api/v0/calendar/events/{id}/occurrence',
+    inSwagger: true,
+    tags: ['calendar'],
+    summary: 'Delete a calendar event with a recurrence scope',
+    description: 'Deletes one occurrence of a repeating event, that occurrence and every one after it, or the whole series, in one transaction, and tells every open client the calendar changed (#4816). scope is one, following or all (absent is all). occurrenceStart is the RFC 3339 start of the occurrence being deleted, required for one and following on a repeating event and refused with 400 when it is not an occurrence of the series. one records occurrenceStart in the series\' excludedStarts. following ends the series the day before occurrenceStart and drops skipped starts on or after it; on the first occurrence it deletes the series. all deletes the series. A one-off event ignores scope. Returns the remaining series when it was not deleted. An event of a followed calendar is read-only and is a 403.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Event ID',
+      ),
+      ApiParameter(
+        name: 'scope',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Which occurrences to delete: one, following, or all (default all)',
+      ),
+      ApiParameter(
+        name: 'occurrenceStart',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Start of the targeted occurrence, RFC 3339 (required for one and following on a repeating event)',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/calendar_OccurrenceChangeJSON.json"],"format":"uri","readOnly":true,"type":"string"},"created":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/calendar_EventJSON.json"],"format":"uri","readOnly":true,"type":"string"},"allDay":{"type":"boolean"},"autoColor":{"type":"boolean"},"calendarId":{"format":"int64","type":"integer"},"colorIndex":{"format":"int64","type":["integer","null"]},"createdAt":{"type":"string"},"end":{"type":"string"},"excludedStarts":{"items":{"type":"string"},"type":["array","null"]},"forMe":{"type":"boolean"},"household":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"location":{"type":"string"},"mine":{"type":"boolean"},"notes":{"type":"string"},"owner":{"type":"string"},"people":{"items":{"type":"string"},"type":["array","null"]},"readOnly":{"type":"boolean"},"reminderMinutes":{"format":"int64","type":["integer","null"]},"repeat":{"type":"string"},"repeatUntil":{"type":["string","null"]},"start":{"type":"string"},"timeZone":{"type":"string"},"title":{"type":"string"},"updatedAt":{"type":"string"}},"required":["id","calendarId","title","notes","location","start","end","allDay","timeZone","repeat","repeatUntil","reminderMinutes","colorIndex","autoColor","owner","mine","readOnly","people","household","forMe","createdAt","updatedAt"],"type":"object"},"series":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/calendar_EventJSON.json"],"format":"uri","readOnly":true,"type":"string"},"allDay":{"type":"boolean"},"autoColor":{"type":"boolean"},"calendarId":{"format":"int64","type":"integer"},"colorIndex":{"format":"int64","type":["integer","null"]},"createdAt":{"type":"string"},"end":{"type":"string"},"excludedStarts":{"items":{"type":"string"},"type":["array","null"]},"forMe":{"type":"boolean"},"household":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"location":{"type":"string"},"mine":{"type":"boolean"},"notes":{"type":"string"},"owner":{"type":"string"},"people":{"items":{"type":"string"},"type":["array","null"]},"readOnly":{"type":"boolean"},"reminderMinutes":{"format":"int64","type":["integer","null"]},"repeat":{"type":"string"},"repeatUntil":{"type":["string","null"]},"start":{"type":"string"},"timeZone":{"type":"string"},"title":{"type":"string"},"updatedAt":{"type":"string"}},"required":["id","calendarId","title","notes","location","start","end","allDay","timeZone","repeat","repeatUntil","reminderMinutes","colorIndex","autoColor","owner","mine","readOnly","people","household","forMe","createdAt","updatedAt"],"type":"object"}},"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
     method: 'GET',
     path: '/api/v0/calendar/followed',
     inSwagger: true,

@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 )
 
 func (r *router) createEvent(c *gin.Context) *serverutil.Response {
@@ -63,6 +64,31 @@ func (r *router) deleteEvent(c *gin.Context) *serverutil.Response {
 	}
 	r.publishChanged(id)
 	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
+}
+
+func (r *router) deleteEventOccurrence(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	id, ok := eventID(c)
+	if !ok {
+		return serverutil.BadRequest(errBadID)
+	}
+	scope, occurrence, err := parseOccurrenceQuery(c)
+	if err != nil {
+		return serverutil.BadRequest(err)
+	}
+
+	result, err := DeleteEventOccurrence(c.Request.Context(), DeleteEventOccurrenceParams{
+		Database:        r.deps.Database,
+		ID:              id,
+		Scope:           scope,
+		OccurrenceStart: occurrence,
+	})
+	if err != nil {
+		return eventError(err)
+	}
+	return r.occurrenceChangeResponse(c, id, result)
 }
 
 func (r *router) exportICal(c *gin.Context) *serverutil.Response {
@@ -374,6 +400,74 @@ func (r *router) updateEvent(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 	return serverutil.Ok().WithData(toEventJSON(result.Event, apiutil.OptionalCallerID(c), colors))
+}
+
+func (r *router) updateEventOccurrence(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	id, ok := eventID(c)
+	if !ok {
+		return serverutil.BadRequest(errBadID)
+	}
+	scope, occurrence, err := parseOccurrenceQuery(c)
+	if err != nil {
+		return serverutil.BadRequest(err)
+	}
+	var req eventRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return serverutil.BadRequest(bindError(err))
+	}
+	input, err := toInput(req)
+	if err != nil {
+		return serverutil.BadRequest(err)
+	}
+
+	result, err := UpdateEventOccurrence(c.Request.Context(), UpdateEventOccurrenceParams{
+		Database:        r.deps.Database,
+		ID:              id,
+		Scope:           scope,
+		OccurrenceStart: occurrence,
+		Input:           input,
+	})
+	if err != nil {
+		return eventError(err)
+	}
+	return r.occurrenceChangeResponse(c, id, result)
+}
+
+func parseOccurrenceQuery(c *gin.Context) (string, time.Time, error) {
+	scope := c.Query("scope")
+	var occurrence time.Time
+	if raw := c.Query("occurrenceStart"); raw != "" {
+		var err error
+		occurrence, err = parseInstant("occurrenceStart", raw)
+		if err != nil {
+			return "", time.Time{}, err
+		}
+	}
+	return scope, occurrence, nil
+}
+
+func (r *router) occurrenceChangeResponse(c *gin.Context, id int64, result OccurrenceChangeResult) *serverutil.Response {
+	r.publishChanged(id)
+	var body OccurrenceChangeJSON
+	if result.Series != nil || result.Created != nil {
+		colors, err := r.personColors(c)
+		if err != nil {
+			return serverutil.InternalServerError(err)
+		}
+		caller := apiutil.OptionalCallerID(c)
+		if result.Series != nil {
+			series := toEventJSON(*result.Series, caller, colors)
+			body.Series = &series
+		}
+		if result.Created != nil {
+			created := toEventJSON(*result.Created, caller, colors)
+			body.Created = &created
+		}
+	}
+	return serverutil.Ok().WithData(body)
 }
 
 // errBadFollowBody answers a follow body that is not JSON or has no url.
