@@ -551,20 +551,22 @@ func (r *pdfReader) streamData(stm pdfStream) ([]byte, error) {
 			src = zr
 		}
 	}
-	var buf bytes.Buffer
-	n, err := buf.ReadFrom(io.LimitReader(src, limit+1))
-	r.budget -= n
+	data, overflow, err := readBounded(src, limit)
+	r.budget -= int64(len(data))
+	if overflow {
+		r.budget--
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", errPDFMalformed, err)
 	}
-	if n > limit {
+	if overflow {
 		return nil, fmt.Errorf("%w: a stream decodes past %d bytes", errPDFTooLarge, limit)
 	}
 	parms, _ := r.resolve(stm.dict["DecodeParms"]).(pdfDict)
 	if arr, ok := r.resolve(stm.dict["DecodeParms"]).(pdfArray); ok && len(arr) > 0 {
 		parms, _ = r.resolve(arr[0]).(pdfDict)
 	}
-	return unpredict(buf.Bytes(), parms)
+	return unpredict(data, parms)
 }
 
 // unpredict reverses a PNG predictor (/Predictor 10 to 15). Cross-reference

@@ -3,7 +3,6 @@ package books
 // cspell:ignore epubutil
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -263,7 +262,7 @@ func ReadCover(ctx context.Context, fsys vfs.VFS, p string, cover Cover) ([]byte
 			return nil, fmt.Errorf("opening %s: %w", cover.Path, err)
 		}
 		defer func() { _ = f.Close() }()
-		return readBounded(f)
+		return readCoverBytes(f)
 	case CoverPackage:
 		f, err := fsys.Open(ctx, p)
 		if err != nil {
@@ -286,22 +285,63 @@ func ReadCover(ctx context.Context, fsys vfs.VFS, p string, cover Cover) ([]byte
 			return nil, fmt.Errorf("reading %s: %w", cover.Path, err)
 		}
 		defer func() { _ = part.Close() }()
-		return readBounded(part)
+		return readCoverBytes(part)
 	}
 	return nil, ErrNoCover
 }
 
-// readBounded reads r whole when it holds at most MaxCoverBytes.
-func readBounded(r io.Reader) ([]byte, error) {
-	var buf bytes.Buffer
-	n, err := buf.ReadFrom(io.LimitReader(r, MaxCoverBytes+1))
-	if n > MaxCoverBytes || errors.Is(err, officezip.ErrTooLarge) {
+// readCoverBytes reads r whole when it holds at most MaxCoverBytes.
+func readCoverBytes(r io.Reader) ([]byte, error) {
+	data, overflow, err := readBounded(r, MaxCoverBytes)
+	if overflow || errors.Is(err, officezip.ErrTooLarge) {
 		return nil, ErrCoverTooLarge
 	}
 	if err != nil {
 		return nil, fmt.Errorf("reading the cover: %w", err)
 	}
-	return buf.Bytes(), nil
+	return data, nil
+}
+
+// readBounded reads up to limit bytes from r and reports whether r held more
+// than limit bytes. Buffer growth is capped at limit and uses make directly
+// instead of bytes.Buffer, which otherwise doubles past limit on the overflow
+// probe and doubles every growth allocation again under -race.
+func readBounded(r io.Reader, limit int64) ([]byte, bool, error) {
+	if limit < 0 {
+		return nil, true, nil
+	}
+	var buf []byte
+	for int64(len(buf)) < limit {
+		if len(buf) == cap(buf) {
+			nextCap := min(max(int64(cap(buf))*2, 512), limit)
+			grown := make([]byte, len(buf), nextCap)
+			copy(grown, buf)
+			buf = grown
+		}
+		n, err := r.Read(buf[len(buf):cap(buf)])
+		if n > 0 {
+			buf = buf[:len(buf)+n]
+		}
+		if errors.Is(err, io.EOF) {
+			return buf, false, nil
+		}
+		if err != nil {
+			return buf, false, err
+		}
+	}
+	var extra [1]byte
+	for {
+		n, err := r.Read(extra[:])
+		if n > 0 && (err == nil || errors.Is(err, io.EOF)) {
+			return buf, true, nil
+		}
+		if errors.Is(err, io.EOF) {
+			return buf, false, nil
+		}
+		if err != nil {
+			return buf, false, err
+		}
+	}
 }
 
 // sortTitle moves a leading English article to the end: "The Hobbit" sorts

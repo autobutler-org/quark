@@ -7,11 +7,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path"
 	"reflect"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/autobutler-org/quark/pkg/util/epubutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -363,4 +365,109 @@ func TestReadMetadataPublication(t *testing.T) {
 	if n := len(got.Description); n <= maxFieldBytes || n > epubutil.MaxDescriptionBytes {
 		t.Fatalf("description is %d bytes", n)
 	}
+}
+
+type stepRead struct {
+	data string
+	err  error
+}
+
+type scriptedReader struct {
+	steps []stepRead
+}
+
+func (r *scriptedReader) Read(p []byte) (int, error) {
+	if len(r.steps) == 0 {
+		return 0, io.EOF
+	}
+	step := r.steps[0]
+	r.steps = r.steps[1:]
+	n := copy(p, step.data)
+	return n, step.err
+}
+
+func TestReadBounded(t *testing.T) {
+	boom := errors.New("boom")
+
+	t.Run("exact and under limit", func(t *testing.T) {
+		payload := bytes.Repeat([]byte("a"), 1024)
+		for _, tc := range []struct {
+			name  string
+			r     io.Reader
+			limit int64
+			want  []byte
+		}{
+			{"empty zero limit", bytes.NewReader(nil), 0, nil},
+			{"empty positive limit", bytes.NewReader(nil), 10, nil},
+			{"under limit", bytes.NewReader([]byte("hello")), 10, []byte("hello")},
+			{"exact limit single read", bytes.NewReader(payload), int64(len(payload)), payload},
+			{"exact limit one byte reads", iotest.OneByteReader(bytes.NewReader(payload)), int64(len(payload)), payload},
+			{"zero-byte read before EOF", &scriptedReader{steps: []stepRead{
+				{data: "ab"},
+				{data: ""},
+				{data: "cd"},
+				{data: ""},
+				{err: io.EOF},
+			}}, 4, []byte("abcd")},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				got, overflow, err := readBounded(tc.r, tc.limit)
+				if err != nil || overflow {
+					t.Fatalf("got overflow=%v err=%v, want false nil", overflow, err)
+				}
+				if !bytes.Equal(got, tc.want) {
+					t.Fatalf("got %d bytes, want %d bytes", len(got), len(tc.want))
+				}
+				if tc.limit > 0 && int64(cap(got)) > tc.limit {
+					t.Fatalf("cap %d exceeded limit %d", cap(got), tc.limit)
+				}
+			})
+		}
+	})
+
+	t.Run("overflow", func(t *testing.T) {
+		payload := bytes.Repeat([]byte("b"), 1025)
+		for _, tc := range []struct {
+			name  string
+			r     io.Reader
+			limit int64
+		}{
+			{"negative limit", bytes.NewReader(nil), -1},
+			{"zero limit non-empty", bytes.NewReader([]byte("x")), 0},
+			{"one byte past limit", bytes.NewReader(payload), 1024},
+			{"one byte past limit with EOF", &scriptedReader{steps: []stepRead{
+				{data: "abcd"},
+				{data: "e", err: io.EOF},
+			}}, 4},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				got, overflow, err := readBounded(tc.r, tc.limit)
+				if err != nil || !overflow {
+					t.Fatalf("got overflow=%v err=%v, want true nil", overflow, err)
+				}
+				if tc.limit >= 0 && int64(cap(got)) > tc.limit {
+					t.Fatalf("cap %d exceeded limit %d", cap(got), tc.limit)
+				}
+			})
+		}
+	})
+
+	t.Run("read errors", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			r     io.Reader
+			limit int64
+		}{
+			{"before limit", &scriptedReader{steps: []stepRead{{data: "ab", err: boom}}}, 4},
+			{"at probe", &scriptedReader{steps: []stepRead{{data: "abcd"}, {err: boom}}}, 4},
+			{"at probe with byte and error", &scriptedReader{steps: []stepRead{{data: "abcd"}, {data: "e", err: boom}}}, 4},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, overflow, err := readBounded(tc.r, tc.limit)
+				if !errors.Is(err, boom) || overflow {
+					t.Fatalf("got overflow=%v err=%v, want false %v", overflow, err, boom)
+				}
+			})
+		}
+	})
 }
