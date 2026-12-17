@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/services/file_save.dart';
 import 'package:quark/utils/app_log.dart';
 import 'package:quark/utils/app_log_config.dart';
+import 'package:quark/utils/app_log_share.dart';
 import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
@@ -13,17 +14,26 @@ import 'package:quark_widgets/quark_widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 /// The card in Settings that points at the support page and the bug tracker,
-/// and lets the user save or copy this device's app logs for a report.
+/// and lets the user send, save or copy this device's app logs for a report.
 ///
 /// Both links open in the platform browser rather than in the app, since
 /// neither is a Quark screen. **View app logs**, `help_app_logs`, opens an
-/// [AppLogPreviewDialog] over the scrubbed log (#1822): nothing leaves the
-/// app until the user picks Save or Copy there. It is absent where no log is
-/// kept (the web).
+/// [AppLogPreviewDialog] over the scrubbed log (#1822, #4927): nothing leaves
+/// the app until the user picks Send to support, Save or Copy there. Send to
+/// support opens the system share menu where file sharing is supported
+/// ([canShareAppLogs]), and is hidden on Linux. The whole button is absent
+/// where no log is kept (the web).
 class HelpSupportCard extends StatelessWidget {
-  /// Creates the card. [log] is the app log to show and [saveFile] writes
-  /// it out; a test passes its own.
-  const HelpSupportCard({super.key, this.log, this.saveFile});
+  /// Creates the card. [log] is the app log to show, [saveFile] writes it out,
+  /// [shareLogs] hands it to the system share menu, and [canShareLogs] says
+  /// whether file sharing is available; a test passes its own.
+  const HelpSupportCard({
+    super.key,
+    this.log,
+    this.saveFile,
+    this.shareLogs,
+    this.canShareLogs,
+  });
 
   /// The log **View app logs** reads. Null means [AppLog.instance].
   final AppLog? log;
@@ -31,6 +41,14 @@ class HelpSupportCard extends StatelessWidget {
   /// Saves the bytes under a file name and returns where they landed, or
   /// null when the user canceled. Null means [saveBytesThroughDialog].
   final Future<String?> Function(Uint8List bytes, String fileName)? saveFile;
+
+  /// Shares the scrubbed log text through the system share menu, anchored at
+  /// `origin` on an iPad. Null means [shareAppLogs].
+  final Future<void> Function(String text, Rect origin)? shareLogs;
+
+  /// Whether **Send to support** is offered in the preview. Null means
+  /// [canShareAppLogs].
+  final bool? canShareLogs;
 
   /// Where Quark's help lives, in the browser.
   static const supportUrl = 'https://quark.autobutler.org/support';
@@ -40,17 +58,36 @@ class HelpSupportCard extends StatelessWidget {
   Future<void> _openLogs(BuildContext context, AppLog log) async {
     final text = await log.readForSharing();
     if (!context.mounted) return;
-    final save = await showDialog<bool>(
+    final allowSend = canShareLogs ?? canShareAppLogs;
+    final choice = await showDialog<({bool send, Rect origin})>(
       context: context,
       builder: (dialogContext) => AppLogPreviewDialog(
         text: text,
-        onSave: () => Navigator.of(dialogContext).pop(true),
+        supportAddress: AppLogConfig.supportEmail,
+        onSend: allowSend
+            ? (origin) =>
+                  Navigator.of(dialogContext).pop((send: true, origin: origin))
+            : null,
+        onSave: () =>
+            Navigator.of(dialogContext).pop((send: false, origin: Rect.zero)),
         onCopy: (text) =>
             copyToClipboard(dialogContext, text, message: 'App logs copied'),
         onClose: () => Navigator.of(dialogContext).pop(),
       ),
     );
-    if (save != true || !context.mounted) return;
+    if (choice == null || !context.mounted) return;
+    if (choice.send) {
+      try {
+        await (shareLogs != null
+            ? shareLogs!(text, choice.origin)
+            : shareAppLogs(text, origin: choice.origin));
+      } catch (e) {
+        if (context.mounted) {
+          showMessage(context, Errors.message(e, 'send the app logs'));
+        }
+      }
+      return;
+    }
     try {
       final saved = await (saveFile ?? saveBytesThroughDialog)(
         utf8.encode(text),

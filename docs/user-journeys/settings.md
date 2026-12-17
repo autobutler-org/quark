@@ -688,7 +688,7 @@ The Quark has at least one feature still in beta.
 
 ---
 
-### JN-ST-034: Save or copy the app logs for a bug report
+### JN-ST-034: Send, save or copy the app logs for a bug report
 
 **Preconditions:** User is on the About tab of Settings (`/settings/about`), in the iOS, Android or desktop app.
 
@@ -696,17 +696,21 @@ The Quark has at least one feature still in beta.
 
 1. Find the **Help & Support** section.
 2. Tap **View app logs**.
-3. Read what the logs include and never include, and optionally tap **Show exactly what's in them** to see every
-   line.
-4. Tap **Save to a file** and pick where to save `quark-app-logs.txt`, or tap **Copy**.
-5. Attach the file, or paste the text, into a bug report or a message to support.
+3. Read what the logs include, what they never include, and where they go (`support@autobutler.org`), and optionally tap
+   **Show exactly what's in them** to see every line.
+4. Tap **Send to support** (on iOS, Android, macOS and Windows) to open the system share menu with `quark-app-logs.txt`,
+   or tap **Save to a file** to pick where to save it, or tap **Copy**.
+5. Pick an email or messaging app (or attach the saved file / paste the text) to send it to support.
 
 **Expected result:**
 
-- Nothing is saved or copied until step 4. **Close** leaves without doing either.
+- Nothing is sent, saved or copied until step 4. **Close** leaves without doing any of them.
+- **Send to support** hands a scrubbed copy (`quark-app-logs.txt`) to the device's own share menu so the user sends it
+  with their own email or messaging app; nothing is uploaded to any server by Quark (#4927). Dismissing the share menu
+  shows nothing; a share failure shows a plain "Couldn't send the app logs" message.
 - After a save a snack bar reads **App logs saved**; canceling the save dialog shows nothing. After a copy it reads
   **App logs copied**.
-- With nothing logged yet, the preview reads **There is nothing in the app logs yet.** and Save and Copy are off.
+- With nothing logged yet, the preview reads **There is nothing in the app logs yet.** and Send, Save and Copy are off.
 - The text is the app's own log from this device, oldest entry first: a timestamped line for each app start, how
   long startup took, and each error the app did not handle, with its stack trace (#1822).
 - The log is still there after the app crashes or is closed, and whether or not the Quark can be reached: it is kept
@@ -714,13 +718,18 @@ The Quark has at least one feature still in beta.
 
 **Notes:**
 
-- The log is capped at about 1 MiB: one file of 512 KiB, plus the one rotated out before it.
-- Before an entry is written, and again before it is saved or copied, `redactLogText` replaces anything shaped like a
-  credential (a token, a password, an `Authorization` header) with `[redacted]`, quoted text with `"[text]"`, a
-  folder path with `[path]`, a URL's path after `/api/v0/<area>` with `/[path]`, and a file name with a known
-  extension with `[file]`. A secret with no label, quotes or extension cannot be recognized.
+- The log is capped at 1 MiB: one file of 512 KiB plus the one rotated out before it, and `AppLog.readForSharing()`
+  enforces the same 1 MiB cap before anything leaves the app.
+- Before an entry is written, and again before it is sent, saved or copied, `redactLogText` replaces anything shaped
+  like a credential (a token, a password, an `Authorization` header, or an API/auth/vault/private key) with
+  `[redacted]`, quoted text with `"[text]"`, a folder path with `[path]`, a URL's path after `/api/v0/<area>` with
+  `/[path]`, and a file name with a known extension with `[file]`. A secret with no label, quotes or extension cannot be
+  recognized.
+- Only `AppLog.readForSharing()` output is ever shared or saved, never the raw log file. Nothing is sent in the
+  background, on a crash, or on a schedule.
+- On Linux, where the system share menu takes only text, **Send to support** is hidden and the preview points to
+  **Save to a file** and **Copy** for sending to `support@autobutler.org`.
 - The web app keeps no log and shows no **View app logs** button; the browser console has what was printed.
-- Nothing is sent anywhere. Sending logs to support from inside the app is #4927.
 
 ---
 

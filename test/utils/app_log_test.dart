@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/utils/app_log.dart';
@@ -115,6 +117,21 @@ void main() {
         'eyJhbGciOi',
         'sent Bearer [redacted]',
       ),
+      'an API key': (
+        'client api_key=sk_live_987654 failed',
+        'sk_live_987654',
+        'client api_key=[redacted] failed',
+      ),
+      'a vault key': (
+        'unlock vault_key: vault_key_998877 failed',
+        'vault_key_998877',
+        'unlock vault_key: [redacted] failed',
+      ),
+      'a private key': (
+        'loaded private-key=private_key_12345',
+        'private_key_12345',
+        'loaded private-key=[redacted]',
+      ),
       'a file name in a URL path': (
         'GET https://quark.local/api/v0/files/Family/Grandma.jpg: 404',
         'Grandma',
@@ -181,6 +198,34 @@ void main() {
         sink.entries.add('INFO opened /home/ada/Photos/beach.jpg\n');
 
         expect(await log.readForSharing(), 'INFO opened [path]\n');
+      },
+    );
+
+    test(
+      'sharing caps the output size and keeps the newest complete lines',
+      () async {
+        final capped = AppLog(sink: sink, maxShareBytes: 30);
+        sink.entries.addAll([
+          '2026-01-01 INFO oldest\n',
+          '2026-01-02 INFO middle\n',
+          '2026-01-03 INFO newest\n',
+        ]);
+
+        final shared = await capped.readForSharing();
+        expect(utf8.encode(shared).length, lessThanOrEqualTo(30));
+        expect(shared, '2026-01-03 INFO newest\n');
+      },
+    );
+
+    test(
+      'sharing cap respects UTF-8 boundaries when cutting a single long line',
+      () async {
+        final capped = AppLog(sink: sink, maxShareBytes: 8);
+        sink.entries.add('${'é' * 5}\n');
+
+        final shared = await capped.readForSharing();
+        expect(utf8.encode(shared).length, lessThanOrEqualTo(8));
+        expect(shared, '${'é' * 3}\n');
       },
     );
   });

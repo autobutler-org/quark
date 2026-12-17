@@ -1,6 +1,7 @@
 // cspell:ignore mobi gcode
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:quark/utils/app_log_config.dart';
@@ -14,13 +15,20 @@ import 'package:quark/utils/app_log_sink.dart';
 /// password, a vault entry or a chat key does not belong in a log.
 /// [redactLogText] runs over every entry as a backstop, not as permission.
 class AppLog {
-  /// [sink] is where entries go and [now] stamps them; tests pass fakes.
-  AppLog({AppLogSink? sink, DateTime Function()? now})
-    : _sink = sink ?? appLogSinkPlatform,
-      _now = now ?? DateTime.now;
+  /// [sink] is where entries go, [now] stamps them, and [maxShareBytes] caps
+  /// what [readForSharing] returns; tests pass fakes and smaller caps.
+  AppLog({
+    AppLogSink? sink,
+    DateTime Function()? now,
+    this.maxShareBytes = AppLogConfig.maxShareBytes,
+  }) : _sink = sink ?? appLogSinkPlatform,
+       _now = now ?? DateTime.now;
 
   /// The log every part of the app writes to.
   static final AppLog instance = AppLog();
+
+  /// Maximum UTF-8 byte size returned by [readForSharing].
+  final int maxShareBytes;
 
   final AppLogSink _sink;
   final DateTime Function() _now;
@@ -38,11 +46,12 @@ class AppLog {
   /// Everything kept, oldest first.
   Future<String> read() => _sink.read();
 
-  /// What [read] returns, scrubbed again by [redactLogText]: the text a
-  /// user is shown before it leaves the app, and the only text that does.
-  /// Entries written by an older build, before a rule existed, are caught
-  /// here too.
-  Future<String> readForSharing() async => redactLogText(await read());
+  /// What [read] returns, scrubbed again by [redactLogText] and capped to
+  /// [maxShareBytes]: the text a user is shown before it leaves the app, and
+  /// the only text that does. Entries written by an older build, before a rule
+  /// existed, are caught here too.
+  Future<String> readForSharing() async =>
+      _capShareBytes(redactLogText(await read()), maxShareBytes);
 
   /// Runs [body] with every uncaught error recorded: what Flutter reports
   /// through [FlutterError.onError], and what escapes an async gap, which
@@ -104,8 +113,29 @@ String _describe(Object error) => switch (error) {
   _ => '$error',
 };
 
+/// Keeps at most the last [maxBytes] UTF-8 bytes of [text], starting on a
+/// clean line boundary when earlier entries had to be trimmed.
+String _capShareBytes(String text, int maxBytes) {
+  final bytes = utf8.encode(text);
+  if (bytes.length <= maxBytes) return text;
+  var start = bytes.length - maxBytes;
+  // Never start in the middle of a multi-byte UTF-8 sequence.
+  while (start < bytes.length && (bytes[start] & 0xC0) == 0x80) {
+    start++;
+  }
+  final cutMidLine = start > 0 && bytes[start - 1] != 0x0A;
+  if (cutMidLine) {
+    final nextNewline = bytes.indexOf(0x0A, start);
+    if (nextNewline != -1 && nextNewline + 1 < bytes.length) {
+      start = nextNewline + 1;
+    }
+  }
+  return utf8.decode(bytes.sublist(start));
+}
+
 final _credentialPattern = RegExp(
-  '((?:token|password|passwd|secret|authorization|cookie|api[_-]?key|auth[_-]?key)'
+  '((?:token|password|passwd|secret|authorization|cookie|'
+  '(?:api|auth|private|vault|channel|encryption|master|access|recovery|machine)[_-]?key)'
   r'''[\w-]*["']?\s*[=:]\s*)'''
   r'''(?:"[^"]*"|'[^']*'|(?:(?:Bearer|Basic)\s+)?[^\s"'&,;}]+)''',
   caseSensitive: false,
