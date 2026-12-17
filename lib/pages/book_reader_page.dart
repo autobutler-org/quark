@@ -1,6 +1,9 @@
 import 'package:flutter/foundation.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/book_reader_controller.dart';
+import 'package:quark/models/book.dart';
+import 'package:quark/router.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark/utils/reader_config.dart';
@@ -27,7 +30,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// place. Reset to defaults asks first.
 ///
 /// Closing the book returns to where it was opened from: Books, the folder
-/// in Files, or for a pasted link the folder that holds it.
+/// in Files, or for a pasted link the folder that holds it. At the end of a
+/// book with a next one in its series, **Next: <title>** opens that one in
+/// its place (#4893), and closing it returns to the same place.
 class BookReaderPage extends StatefulWidget {
   /// The book's files-relative path.
   final String filePath;
@@ -119,6 +124,14 @@ class _BookReaderPageState extends State<BookReaderPage> {
     if (reset == true) _controller.resetReaderSettings();
   }
 
+  void _openNext(Book next) => context.go(
+    AppRoutes.viewFilePath(
+      next.path,
+      serial: next.deviceSerial,
+      from: AppRoutes.editorOrigin(context),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -167,6 +180,7 @@ class _BookReaderPageState extends State<BookReaderPage> {
               onToggleBars: _toggleBars,
               onDownload: _download,
               onOpenWith: kIsWeb ? null : _openWith,
+              onOpenNext: _openNext,
             ),
           ),
         ),

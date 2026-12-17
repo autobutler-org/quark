@@ -5,12 +5,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:quark/controllers/chat_controller.dart';
+import 'package:quark/models/book_group.dart';
 import 'package:quark/models/calendar_view.dart';
 import 'package:quark/models/connect_link.dart';
 import 'package:quark/models/trash_item.dart';
 import 'package:quark/pages/account_and_data_page.dart';
 import 'package:quark/pages/api_explorer_page.dart';
 import 'package:quark/pages/book_collection_page.dart';
+import 'package:quark/pages/book_group_page.dart';
 import 'package:quark/pages/book_reader_page.dart';
 import 'package:quark/pages/books_page.dart';
 import 'package:quark/pages/calendar_page.dart';
@@ -270,6 +272,23 @@ class AppRoutes {
   /// `context.go`, so it deep-links.
   static String bookCollection(int id) =>
       '${booksTab(BooksTab.collections)}/$id';
+
+  /// One author's books, e.g. bookAuthor('Jane Austen') →
+  /// '/books/authors/Jane%20Austen' (#4893). The books that name no author
+  /// are [unknownAuthorSegment], from an empty [name]. A drill-down from the
+  /// Authors tab, reached with `context.go`, so it deep-links.
+  static String bookAuthor(String name) =>
+      '${booksTab(BooksTab.authors)}/'
+      '${name.isEmpty ? unknownAuthorSegment : Uri.encodeComponent(name)}';
+
+  /// The path segment of "Unknown author" in [bookAuthor]: a name no author
+  /// writes.
+  static const unknownAuthorSegment = '-';
+
+  /// One series' books in series order, e.g. bookSeries('Little House') →
+  /// '/books/series/Little%20House' (#4893).
+  static String bookSeries(String name) =>
+      '${booksTab(BooksTab.series)}/${Uri.encodeComponent(name)}';
 
   /// The Feeds page: subscribed RSS/Atom reader (#3716).
   static const feeds = '/feeds';
@@ -687,10 +706,12 @@ enum MusicTab implements RouteTab {
   final String slug;
 }
 
-/// The Books page's tabs (#4895): every book, then the reader's own
-/// collections.
+/// The Books page's tabs (#4893, #4895): every book, the books by author
+/// and by series, then the reader's own collections.
 enum BooksTab implements RouteTab {
   library('library'),
+  authors('authors'),
+  series('series'),
   collections('collections');
 
   const BooksTab(this.slug);
@@ -1173,6 +1194,25 @@ final router = GoRouter(
           : null,
       builder: (context, state) =>
           BookCollectionPage(id: int.parse(state.pathParameters['id']!)),
+    ),
+    GoRoute(
+      path: '${AppRoutes.booksTab(BooksTab.authors)}/:name',
+      builder: (context, state) {
+        final name = state.pathParameters['name'] ?? '';
+        return BookGroupPage(
+          key: ValueKey(state.uri.path),
+          kind: BookGroupKind.author,
+          name: name == AppRoutes.unknownAuthorSegment ? '' : name,
+        );
+      },
+    ),
+    GoRoute(
+      path: '${AppRoutes.booksTab(BooksTab.series)}/:name',
+      builder: (context, state) => BookGroupPage(
+        key: ValueKey(state.uri.path),
+        kind: BookGroupKind.series,
+        name: state.pathParameters['name'] ?? '',
+      ),
     ),
     GoRoute(
       path: AppRoutes.feeds,

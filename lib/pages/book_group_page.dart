@@ -1,0 +1,130 @@
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/book_group_controller.dart';
+import 'package:quark/models/book_group.dart';
+import 'package:quark/router.dart';
+import 'package:quark/utils/auto_refresh_mixin.dart';
+import 'package:quark/widgets/books/book_cover_image.dart';
+import 'package:quark/widgets/books/books_body.dart';
+import 'package:quark/widgets/layout/app_drawer.dart';
+import 'package:quark_icons/quark_icons.dart';
+import 'package:quark_widgets/quark_widgets.dart';
+
+/// One author's books at `/books/authors/<name>`, or one series' at
+/// `/books/series/<name>` (#4893), as a grid of covers or a list in the
+/// library's view, each opening in the file viewer and coming back here.
+///
+/// An author's books are in title order. A series' are in series order,
+/// each titled with its number. "Unknown author" holds the books that name
+/// none. A name with no books — the last one moved away — says so, with the
+/// way back.
+///
+/// Key prefixes: `book_group_back` on the bar's way back to the Authors or
+/// Series tab, and [BooksBody]'s on the books.
+class BookGroupPage extends StatefulWidget {
+  /// Creates the page for the author or series [name], as [kind] says.
+  /// [controller] is for tests.
+  const BookGroupPage({
+    required this.kind,
+    required this.name,
+    this.controller,
+    super.key,
+  });
+
+  /// Whether [name] is an author or a series.
+  final BookGroupKind kind;
+
+  /// The author's or the series' name; an empty author is "Unknown author".
+  final String name;
+
+  /// The page's state; the real service when null.
+  final BookGroupController? controller;
+
+  @override
+  State<BookGroupPage> createState() => _BookGroupPageState();
+}
+
+class _BookGroupPageState extends State<BookGroupPage>
+    with WidgetsBindingObserver, AutoRefreshMixin {
+  late final BookGroupController _controller =
+      widget.controller ??
+      BookGroupController(kind: widget.kind, name: widget.name);
+
+  bool get _isAuthor => widget.kind == BookGroupKind.author;
+
+  String get _here => _isAuthor
+      ? AppRoutes.bookAuthor(widget.name)
+      : AppRoutes.bookSeries(widget.name);
+
+  @override
+  void dispose() {
+    if (widget.controller == null) _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Future<void> refresh() => _controller.refresh();
+
+  void _back() => context.go(
+    AppRoutes.booksTab(_isAuthor ? BooksTab.authors : BooksTab.series),
+  );
+
+  void _open(BookItem item) {
+    final book = _controller.bookFor(item);
+    if (book == null) return;
+    context.go(
+      AppRoutes.viewFilePath(book.path, serial: book.deviceSerial, from: _here),
+    );
+  }
+
+  Widget _cover(BuildContext context, BookItem item) {
+    final book = _controller.bookFor(item);
+    return book == null
+        ? const SizedBox.shrink()
+        : BookCoverImage(path: book.path, serial: book.deviceSerial);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: _controller,
+      builder: (context, _) => QuarkPageScaffold(
+        title: _controller.title,
+        icon: _isAuthor
+            ? QuarkIcons.person_outline
+            : QuarkIcons.menu_book_outlined,
+        onRefresh: manualRefresh,
+        isRefreshing: isRefreshing,
+        drawer: const AppDrawer(activeSection: QuarkDrawerSection.books),
+        actions: [
+          QuarkBarIconButton(
+            key: const ValueKey('book_group_back'),
+            icon: QuarkIcons.arrow_back,
+            tooltip: _isAuthor ? 'Back to authors' : 'Back to series',
+            onPressed: _back,
+          ),
+        ],
+        // A phone's bar has no refresh button, so the books pull to refresh
+        // (#4150).
+        body: RefreshIndicator(
+          onRefresh: manualRefresh,
+          child: BooksBody(
+            loading: !_controller.hasListed && _controller.error == null,
+            error: _controller.error,
+            books: _controller.items,
+            view: _controller.view,
+            onRetry: manualRefresh,
+            onOpen: _open,
+            coverBuilder: _cover,
+            emptyHeadline: _isAuthor
+                ? 'No books by this author'
+                : 'No books in this series',
+            emptySubtext:
+                'They may have been moved or deleted. Your other books are '
+                'still in your library.',
+          ),
+        ),
+      ),
+    );
+  }
+}

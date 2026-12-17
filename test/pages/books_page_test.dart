@@ -11,6 +11,7 @@ import 'package:quark/models/book.dart';
 import 'package:quark/models/book_details.dart';
 import 'package:quark/models/book_collection.dart';
 import 'package:quark/models/book_filters.dart';
+import 'package:quark/models/book_group.dart';
 import 'package:quark/models/book_sort.dart';
 import 'package:quark/pages/books_page.dart';
 import 'package:quark/router.dart';
@@ -59,6 +60,9 @@ void main() {
   late BookDetails? details;
   // The reader's collections on the fake Quark: names, and each one's books.
   late Map<int, String> collectionNames;
+  // The Quark's authors and series lists (#4893).
+  late List<BookGroup> authors;
+  late List<BookGroup> series;
   late Map<int, List<Book>> collectionBooks;
   // Add books (#4900): what the picker hands back, the folders made, the
   // files sent as `folder/name`, and the queue's reports.
@@ -73,6 +77,8 @@ void main() {
     sent = [];
     uploadResults = StreamController<UploadBatchResult>.broadcast();
     addTearDown(uploadResults.close);
+    authors = [];
+    series = [];
     collectionNames = {};
     collectionBooks = {};
     SharedPreferences.setMockInitialValues({});
@@ -175,6 +181,8 @@ void main() {
           isEnabled: true,
         ),
       ],
+      listAuthors: () async => authors,
+      listSeries: () async => series,
       listDrives: () async => const [
         StorageDevice(
           name: 'Quark',
@@ -220,6 +228,14 @@ void main() {
           path: '${AppRoutes.booksTab(BooksTab.collections)}/:id',
           builder: (_, state) =>
               Text('collection ${state.pathParameters['id']}'),
+        ),
+        GoRoute(
+          path: '${AppRoutes.booksTab(BooksTab.authors)}/:name',
+          builder: (_, state) => Text('author ${state.pathParameters['name']}'),
+        ),
+        GoRoute(
+          path: '${AppRoutes.booksTab(BooksTab.series)}/:name',
+          builder: (_, state) => Text('series ${state.pathParameters['name']}'),
         ),
         GoRoute(
           path: '${AppRoutes.viewFile}/:path(.*)',
@@ -850,6 +866,9 @@ void main() {
     ) async {
       tap.setViewport(tester, tap.narrowViewport);
       final router = await visit(tester);
+      // A phone's tabs scroll; Collections is the last of four.
+      await tester.ensureVisible(find.text('Collections'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Collections'));
       await tester.pumpAndSettle();
       expect(find.text('No collections yet'), findsOneWidget);
@@ -1064,5 +1083,68 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  // #4893: the Authors and Series tabs.
+  group('authors and series', () {
+    for (final (name, size) in [
+      ('narrow', tap.narrowViewport),
+      ('wide', tap.wideViewport),
+    ]) {
+      testWidgets('Authors lists each with a count, then Unknown author, '
+          'and opens one ($name)', (tester) async {
+        tap.setViewport(tester, size);
+        listing = [
+          _node('Emma.epub', title: 'Emma', author: 'Jane Austen'),
+          _node('notes.pdf'),
+        ];
+        authors = const [BookGroup(name: 'Jane Austen', bookCount: 1)];
+        final router = await visit(
+          tester,
+          initialLocation: AppRoutes.booksTab(BooksTab.authors),
+        );
+
+        expect(find.text('Jane Austen'), findsWidgets);
+        expect(find.text('Unknown author'), findsWidgets);
+        expect(find.text('1 book'), findsNWidgets(2));
+        expect(tester.takeException(), isNull);
+        await tap.expectTapTargetGuidelines(tester);
+
+        await tester.tap(find.byKey(const ValueKey('book_author_-')));
+        await tester.pumpAndSettle();
+        expect(
+          router.routerDelegate.currentConfiguration.uri.toString(),
+          '/books/authors/-',
+        );
+
+        router.go(AppRoutes.booksTab(BooksTab.authors));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('book_author_jane austen')));
+        await tester.pumpAndSettle();
+        expect(find.text('author Jane Austen'), findsOneWidget);
+      });
+
+      testWidgets('Series lists each and opens one ($name)', (tester) async {
+        tap.setViewport(tester, size);
+        series = const [BookGroup(name: 'Earthsea', bookCount: 4)];
+        await visit(
+          tester,
+          initialLocation: AppRoutes.booksTab(BooksTab.series),
+        );
+
+        expect(find.text('4 books'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tap.expectTapTargetGuidelines(tester);
+
+        await tester.tap(find.byKey(const ValueKey('book_series_earthsea')));
+        await tester.pumpAndSettle();
+        expect(find.text('series Earthsea'), findsOneWidget);
+      });
+    }
+
+    testWidgets('a library with no series says so', (tester) async {
+      await visit(tester, initialLocation: AppRoutes.booksTab(BooksTab.series));
+      expect(find.text('No series yet'), findsOneWidget);
+    });
   });
 }

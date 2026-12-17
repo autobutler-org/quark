@@ -59,7 +59,8 @@ class QuarkBookViewController {
 /// `book_link_<chapter>_<n>` on each link (web, in-book or note) in a
 /// chapter's order, `book_chapter_placeholder_<chapter>` on a chapter that is
 /// loading or failed, and `book_chapter_retry_<chapter>` on its Retry button.
-/// The whole-book retry is `book_view_retry`.
+/// The whole-book retry is `book_view_retry`. [footer], when given, follows
+/// the last chapter.
 ///
 /// ```dart
 /// QuarkBookView(
@@ -92,6 +93,7 @@ class QuarkBookView extends StatefulWidget {
     this.onNoteTap,
     this.onImageTap,
     this.imageBuilder,
+    this.footer,
     super.key,
   });
 
@@ -151,6 +153,10 @@ class QuarkBookView extends StatefulWidget {
 
   /// Builds a picture from its package part; null shows its alt text.
   final QuarkDocumentImageBuilder? imageBuilder;
+
+  /// Shown after the last chapter, such as what to read next; null leaves
+  /// the book ending at its last page.
+  final Widget? footer;
 
   @override
   State<QuarkBookView> createState() => _QuarkBookViewState();
@@ -526,6 +532,7 @@ class _QuarkBookViewState extends State<QuarkBookView> {
           ];
           _sliverChapters = [for (final spec in specs) spec.$2];
           final onRetryChapter = widget.onRetryChapter;
+          final footer = widget.footer;
           return SelectionArea(
             child: Scrollable(
               controller: _scroll,
@@ -556,6 +563,7 @@ class _QuarkBookViewState extends State<QuarkBookView> {
                           ? null
                           : () => onRetryChapter(chapter),
                     ),
+                  if (footer != null) SliverToBoxAdapter(child: footer),
                 ],
               ),
             ),

@@ -2,11 +2,16 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:quark/controllers/books_controller.dart';
+import 'package:quark/models/book.dart';
+import 'package:quark/models/book_filters.dart';
 import 'package:quark/models/book_manifest.dart';
 import 'package:quark/models/reader_settings.dart';
+import 'package:quark/models/book_sort.dart';
 import 'package:quark/models/reading_state.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/book_reader_service.dart';
+import 'package:quark/services/books_service.dart';
 import 'package:quark/services/reading_state_service.dart';
 import 'package:quark/utils/book_reader_config.dart';
 import 'package:quark/utils/error_text.dart';
@@ -65,6 +70,11 @@ typedef SaveReaderSettingsFn = Future<void> Function(ReaderSettings? settings);
 /// The "Text and page" panel (#4853) is here too: whether it is open, and
 /// the person's [readerSettings], which turn into the page's [readerStyle].
 /// Until they pick something, the text size follows [systemTextScale].
+///
+/// Once the last chapter is needed, the library is asked once for [next]:
+/// the next book in this one's series (#4893), which the end of the book
+/// offers. A library that cannot be read leaves [next] null; the book
+/// still ends.
 class BookReaderController extends ChangeNotifier with SafeNotifier {
   BookReaderController({
     required this.path,
@@ -75,6 +85,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     this.saveReadingState = ReadingStateService.save,
     this.loadReaderSettings = _storedReaderSettings,
     this.saveReaderSettings = _storeReaderSettings,
+    this.listBooks = BooksService.list,
     this.saveDelay = BookReaderConfig.saveDelay,
   });
 
@@ -96,6 +107,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   final SaveReadingStateFn saveReadingState;
   final LoadReaderSettingsFn loadReaderSettings;
   final SaveReaderSettingsFn saveReaderSettings;
+  final ListBooksFn listBooks;
 
   /// How long the reader rests on a place before it is saved.
   final Duration saveDelay;
@@ -116,6 +128,9 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   Timer? _saveTimer;
   BookLocator? _pending;
   BookLocator? _saved;
+  bool _askedNext = false;
+  Book? _book;
+  Book? _next;
 
   late ReaderSettings? _chosen = loadReaderSettings();
   bool _settingsOpen = false;
@@ -211,6 +226,14 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   /// turns it into a sentence.
   Object? get error => _error;
 
+  /// This book as the library lists it, once the end of the book asked for
+  /// [next]; null before, or when the library does not have it.
+  Book? get book => _book;
+
+  /// The next book in this one's series, once the reader is near the end;
+  /// null when there is none.
+  Book? get next => _next;
+
   /// The number of chapters in reading order; 0 until the manifest is read.
   int get chapterCount => _manifest?.chapterCount ?? 0;
 
@@ -230,6 +253,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     _failed.clear();
     _fetching.clear();
     _window = null;
+    _askedNext = false;
     notifyListeners();
     // Asked for beside the manifest, not after it; a place that cannot be
     // read is no place.
@@ -267,6 +291,28 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
       }
     }
     if (_release()) notifyListeners();
+    if (chapterCount > 0 && last >= chapterCount - 1) unawaited(_findNext());
+  }
+
+  /// Asks the library, once, for this book and the next in its series.
+  Future<void> _findNext() async {
+    if (_askedNext) return;
+    _askedNext = true;
+    final generation = _generation;
+    try {
+      final library = await listBooks(BookSort.title, const BookFilters());
+      if (generation != _generation) return;
+      final here = serial ?? '';
+      _book = library
+          .where((b) => b.path == path && b.deviceSerial == here)
+          .firstOrNull;
+      final book = _book;
+      _next = book == null ? null : BooksController.nextInSeries(book, library);
+    } catch (e) {
+      debugPrint('Finding the next book in the series failed: $e');
+      return;
+    }
+    notifyListeners();
   }
 
   /// Fetches the chapter at [index] again after it failed.

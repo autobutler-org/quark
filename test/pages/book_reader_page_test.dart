@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/book_reader_controller.dart';
+import 'package:quark/models/book.dart';
 import 'package:quark/models/book_manifest.dart';
 import 'package:quark/models/reader_settings.dart';
 import 'package:quark/models/reading_state.dart';
@@ -48,6 +49,7 @@ void main() {
     Size size = const Size(1280, 800),
     bool settle = true,
     List<ReaderSettings?>? kept,
+    List<Book> library = const [],
   }) async {
     setViewport(tester, size);
     const path = 'books/treasure-island.epub';
@@ -61,6 +63,7 @@ void main() {
               const ReadingState(),
       loadReaderSettings: () => null,
       saveReaderSettings: (settings) async => kept?.add(settings),
+      listBooks: (sort, filters) async => library,
     );
     addTearDown(controller.dispose);
     final router = GoRouter(
@@ -69,6 +72,10 @@ void main() {
         GoRoute(
           path: AppRoutes.books,
           builder: (_, _) => const Scaffold(body: Text('books page')),
+        ),
+        GoRoute(
+          path: '${AppRoutes.viewFile}/:path(.*)',
+          builder: (_, state) => Scaffold(body: Text('viewing ${state.uri}')),
         ),
         GoRoute(
           path: '${AppRoutes.bookReader}/:path(.*)',
@@ -101,6 +108,50 @@ void main() {
   }
 
   final menu = find.byKey(const ValueKey('book_reader_menu'));
+
+  // #4893: after the last page, the next book in the series, one tap away.
+  testWidgets('offers the next book in the series at the end', (tester) async {
+    const next = Book(
+      path: 'books/treasure-island-2.epub',
+      fileName: 'treasure-island-2.epub',
+      title: 'Back to Treasure Island',
+      series: 'Treasure',
+      seriesIndex: 2,
+    );
+    final router = await pumpReader(
+      tester,
+      state: ReadingState(
+        locator: ReadingState.encodeBookLocator(const BookLocator(chapter: 2)),
+      ),
+      settle: false,
+      library: const [
+        Book(
+          path: 'books/treasure-island.epub',
+          fileName: 'treasure-island.epub',
+          series: 'Treasure',
+          seriesIndex: 1,
+        ),
+        next,
+      ],
+    );
+    final button = find.byKey(
+      const ValueKey('book_next_books/treasure-island-2.epub'),
+    );
+    await tester.scrollUntilVisible(
+      button,
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Next: Back to Treasure Island'), findsOneWidget);
+
+    await tester.tap(button);
+    await tester.pump();
+    await tester.pump();
+    expect(
+      router.routerDelegate.currentConfiguration.uri.toString(),
+      AppRoutes.viewFilePath(next.path, from: AppRoutes.books),
+    );
+  });
 
   for (final (label, size) in [
     ('a phone', const Size(360, 640)),

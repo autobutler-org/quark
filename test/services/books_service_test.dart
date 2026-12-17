@@ -309,4 +309,48 @@ void main() {
       );
     });
   });
+
+  // #4893: the Authors and Series tabs.
+  group('authors and series', () {
+    test('lists the authors, each with its count and cover', () async {
+      answer(200, [
+        {
+          'name': 'Jane Austen',
+          'bookCount': 6,
+          'cover': {'relPath': 'Emma.epub', 'deviceSerial': 'STICK'},
+        },
+        {'name': 'Anon', 'bookCount': 1},
+      ]);
+
+      final list = await BooksService.listAuthors();
+
+      expect(requests.single.method, 'GET');
+      expect(requests.single.url.path, '/api/v0/books/authors');
+      expect(list.map((a) => a.name), ['Jane Austen', 'Anon']);
+      expect(list.first.bookCount, 6);
+      expect(list.first.coverPath, 'Emma.epub');
+      expect(list.first.coverSerial, 'STICK');
+      expect(list.last.hasCover, isFalse);
+    });
+
+    test('lists the series', () async {
+      answer(200, [
+        {'name': 'Little House', 'bookCount': 41},
+      ]);
+
+      final list = await BooksService.listSeries();
+
+      expect(requests.single.url.path, '/api/v0/books/series');
+      expect(list.single.name, 'Little House');
+      expect(list.single.bookCount, 41);
+    });
+
+    test('a refusal is an ApiException', () async {
+      answer(500, {'error': 'boom'});
+      await expectLater(
+        BooksService.listSeries(),
+        throwsA(isA<ApiException>()),
+      );
+    });
+  });
 }

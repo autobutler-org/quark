@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/book_collection_item.dart';
 import '../theme/quark_tokens.dart';
-import 'quark_book_cover.dart';
+import 'book_cover_pile.dart';
 
 /// One of a reader's book collections as a card: a cover from one of its
 /// books on a small pile, so it reads as several books, and the collection's
@@ -32,9 +32,6 @@ class QuarkBookCollectionCard extends StatelessWidget {
     super.key,
   });
 
-  /// How far each book under the cover peeks out, up and to the side.
-  static const double pileOffset = 6;
-
   /// The collection to show.
   final BookCollectionItem collection;
 
@@ -52,19 +49,6 @@ class QuarkBookCollectionCard extends StatelessWidget {
     final collection = this.collection;
     final coverBuilder = this.coverBuilder;
     final radius = BorderRadius.circular(tokens.radiusMd);
-    Widget pileBook(double inset) => Positioned.fill(
-      left: inset,
-      right: pileOffset * 2 - inset,
-      top: pileOffset * 2 - inset,
-      bottom: inset,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: tokens.card,
-          borderRadius: radius,
-          border: Border.all(color: tokens.border),
-        ),
-      ),
-    );
     return Semantics(
       button: true,
       label: '${collection.name}, ${collection.countLabel}',
@@ -83,24 +67,11 @@ class QuarkBookCollectionCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Stack(
-                  children: [
-                    pileBook(pileOffset * 2),
-                    pileBook(pileOffset),
-                    Padding(
-                      padding: const EdgeInsets.only(
-                        top: pileOffset * 2,
-                        right: pileOffset * 2,
-                      ),
-                      child: QuarkBookCover(
-                        title: collection.name,
-                        coverBuilder:
-                            collection.hasCover && coverBuilder != null
-                            ? (context) => coverBuilder(context, collection)
-                            : null,
-                      ),
-                    ),
-                  ],
+                BookCoverPile(
+                  title: collection.name,
+                  coverBuilder: collection.hasCover && coverBuilder != null
+                      ? (context) => coverBuilder(context, collection)
+                      : null,
                 ),
                 SizedBox(height: tokens.spacingSm),
                 Text(

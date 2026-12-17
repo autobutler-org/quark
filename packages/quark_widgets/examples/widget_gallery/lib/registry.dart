@@ -5487,6 +5487,47 @@ final List<GalleryEntry> registry = [
     },
   ),
   GalleryEntry(
+    name: 'QuarkBookAuthorRow',
+    group: 'Books',
+    build: (context, log) => Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final author in _galleryAuthors)
+          QuarkBookAuthorRow(
+            author: author,
+            onOpen: (a) => log('QuarkBookAuthorRow.onOpen(${a.id})'),
+          ),
+      ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkBookSeriesCard',
+    group: 'Books',
+    build: (context, log) => Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final series in _gallerySeries)
+          QuarkBookSeriesCard(
+            series: series,
+            onOpen: (s) => log('QuarkBookSeriesCard.onOpen(${s.id})'),
+          ),
+      ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkBookNextUp',
+    group: 'Books',
+    build: (context, log) => QuarkBookNextUp(
+      next: const BookItem(
+        id: 'tolkien/two-towers.epub',
+        title: 'The Two Towers',
+        author: 'J. R. R. Tolkien',
+      ),
+      series: 'The Lord of the Rings',
+      onOpen: (b) => log('QuarkBookNextUp.onOpen(${b.id})'),
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkBookListRow',
     group: 'Books',
     build: (context, log) => Column(
@@ -9897,6 +9938,24 @@ const _galleryCollections = [
   BookCollectionItem(id: '2', name: 'To read on holiday', bookCount: 1),
   BookCollectionItem(id: '3', name: 'For the grandchildren', bookCount: 12),
   BookCollectionItem(id: '4', name: 'Empty for now'),
+];
+
+/// The authors the Books gallery entries show, the last standing for the
+/// books that name none.
+const _galleryAuthors = [
+  BookGroupItem(id: 'jane austen', name: 'Jane Austen', bookCount: 6),
+  BookGroupItem(id: 'margaret ellis', name: 'Margaret Ellis', bookCount: 1),
+  BookGroupItem(id: '', name: 'Unknown author', bookCount: 3),
+];
+
+/// The series the Books gallery entries show.
+const _gallerySeries = [
+  BookGroupItem(id: 'little house', name: 'Little House', bookCount: 41),
+  BookGroupItem(
+    id: 'the lord of the rings',
+    name: 'The Lord of the Rings',
+    bookCount: 3,
+  ),
 ];
 
 const _galleryBooks = [

@@ -2,10 +2,13 @@
 
 Covers the Books page (`/books`): every PDF and EPUB the Quark holds, as a grid of covers or a list, in the order
 the reader picks, each opening in the file viewer Files uses (#1678, #4889), the book reader at `/read/<path>`,
-where an EPUB is read (#4842), and the collections the reader makes to keep books together (#4895).
+where an EPUB is read (#4842), the books by author and by series (#4893), and the collections the reader makes to
+keep books together (#4895).
 
-The page has two tabs with their own URLs: **Library** (`/books/library`), which `/books` opens, and
-**Collections** (`/books/collections`). Each collection has a page of its own at `/books/collections/<id>`.
+The page has four tabs with their own URLs: **Library** (`/books/library`), which `/books` opens, **Authors**
+(`/books/authors`), **Series** (`/books/series`) and **Collections** (`/books/collections`). An unknown tab opens
+the Library, keeping anything after `?`. Each author has a page at `/books/authors/<name>`, each series at
+`/books/series/<name>`, and each collection at `/books/collections/<id>`.
 
 ---
 
@@ -689,3 +692,78 @@ button) and `books_add_empty`.
 - A dropped folder's books keep the folders they were in, under **Books**.
 
 **Notes:** Dropping is taken on the web, as on Files and Photos; the desktop apps do not take drops yet.
+
+---
+
+### JN-BK-028: Browse books by author
+
+**Preconditions:** JN-BK-001 passes, with books by at least two authors and one book that names no author, such
+as a PDF of scanned letters.
+
+**Steps:**
+
+1. On `/books`, tap the **Authors** tab.
+2. Tap an author.
+3. Tap one of their books, then close it.
+4. Tap the way back in the bar, then tap **Unknown author**.
+
+**Expected result:**
+
+- The address reads `/books/authors`. Each author is a row with a cover from one of their books, their name, and
+  how many books they wrote ("1 book", "6 books"), in name order. Names that differ only in capital letters are
+  one author.
+- **Unknown author** is the last row and holds the books that name no author.
+- Step 2 opens `/books/authors/<name>`, titled with the author's name, showing their books in title order as
+  covers or a list, as the library shows them. A book with two authors is under both.
+- Closing the book in step 3 comes back to the author's page.
+- With no books at all, the tab says **No authors yet**.
+
+**Notes:** `GET /api/v0/books/authors`, which leaves out books with no author; the app counts those itself. An
+author's page lists `GET /api/v0/books` and keeps that author's books. **Unknown author** is
+`/books/authors/-`. Each row is `book_author_<name in lower case>`, **Unknown author** `book_author_-`, and the way
+back `book_group_back`.
+
+---
+
+### JN-BK-029: Browse books by series
+
+**Preconditions:** JN-BK-001 passes, with books 1, 2 and 4 of one series, and a book in no series.
+
+**Steps:**
+
+1. On `/books`, tap the **Series** tab.
+2. Tap the series.
+
+**Expected result:**
+
+- The address reads `/books/series`. Each series is a card with its first cover on a small pile, its name, and how
+  many of its books there are, in name order. The book in no series is not here.
+- Step 2 opens `/books/series/<name>` with the books in series order, each titled with its number: **Book 1: …**,
+  **Book 2: …**, **Book 4: …**. A book of the series with no number comes last.
+- With no series at all, the tab says **No series yet**.
+
+**Notes:** `GET /api/v0/books/series`. Each card is `book_series_<name in lower case>`.
+
+---
+
+### JN-BK-030: Go on to the next book in a series
+
+**Preconditions:** JN-BK-029 passes. Books 1, 2 and 4 of the series are EPUBs.
+
+**Steps:**
+
+1. Open book 2 from the Library and scroll to the end of the book.
+2. Tap **Next: <title of book 4>**.
+3. Close the book.
+
+**Expected result:**
+
+- After the last page, the book says **The end**, that the next book in the series is ready, and shows book 4's
+  cover with the button. Book 3 is missing, so book 4 is next.
+- Step 2 opens book 4 where the reader left it, or at its start.
+- Step 3 goes back to the Library, where book 2 was opened.
+- The last book of a series, and a book in no series, end at their last page with nothing after it.
+
+**Notes:** The reader asks `GET /api/v0/books` once, when the last chapter comes near. The button is
+`book_next_<id>`, where the id is the book's path, after its drive's serial and `_` on a USB drive.
+

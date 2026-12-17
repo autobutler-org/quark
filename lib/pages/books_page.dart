@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/book_collections_controller.dart';
 import 'package:quark/controllers/books_controller.dart';
 import 'package:quark/controllers/file_browser_events_controller.dart';
+import 'package:quark/models/book_group.dart';
 import 'package:quark/models/upload_conflict.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/events_service.dart';
@@ -20,6 +21,7 @@ import 'package:quark/widgets/books/book_collection_name_dialog.dart';
 import 'package:quark/widgets/books/book_collections_body.dart';
 import 'package:quark/widgets/books/book_cover_image.dart';
 import 'package:quark/widgets/books/book_details_sheet.dart';
+import 'package:quark/widgets/books/book_groups_body.dart';
 import 'package:quark/widgets/books/books_body.dart';
 import 'package:quark/widgets/books/books_sort_menu.dart';
 import 'package:quark/widgets/books/books_view_toggle.dart';
@@ -35,9 +37,12 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// list, in the order the reader picks, each opening in the file viewer Files
 /// uses, on the drive the book is on (#1678, #3712, #4889).
 ///
-/// It has two tabs with their own URLs (#4895): Library, every book, and
-/// Collections, the shelves the reader made, each a card that opens its own
-/// page. **New collection** in the Collections tab's bar makes one.
+/// It has four tabs with their own URLs (#4893, #4895): Library, every
+/// book; Authors, each author with how many books they wrote, and "Unknown
+/// author" for the books that name none; Series, each series with its first
+/// cover; and Collections, the shelves the reader made. An author, a series
+/// or a collection opens its own page. **New collection** in the
+/// Collections tab's bar makes one.
 ///
 /// In the Library, the bar holds the grid/list switch ([BooksViewToggle])
 /// and the sort menu ([BooksSortMenu]); both choices are remembered on the
@@ -174,7 +179,11 @@ class _BooksPageState extends State<BooksPage>
 
   @override
   Future<void> refresh() async {
-    await Future.wait([_controller.refresh(), _collections.refresh()]);
+    await Future.wait([
+      _controller.refresh(),
+      _controller.refreshGroups(),
+      _collections.refresh(),
+    ]);
   }
 
   Future<void> _pickBooks() async => _addBooks(await _controller.pickBooks());
@@ -352,6 +361,27 @@ class _BooksPageState extends State<BooksPage>
     context.go(AppRoutes.bookCollection(collection.id));
   }
 
+  void _openGroup(BookGroupKind kind, BookGroupItem item) {
+    final group = _controller.groupFor(kind, item);
+    if (group == null) return;
+    context.go(
+      kind == BookGroupKind.author
+          ? AppRoutes.bookAuthor(group.name)
+          : AppRoutes.bookSeries(group.name),
+    );
+  }
+
+  Widget _groupCover(
+    BuildContext context,
+    BookGroupKind kind,
+    BookGroupItem item,
+  ) {
+    final group = _controller.groupFor(kind, item);
+    return group == null
+        ? const SizedBox.shrink()
+        : BookCoverImage(path: group.coverPath, serial: group.coverSerial);
+  }
+
   void _clearFilters() {
     _controller.clearFilters();
     _search.clear();
@@ -437,6 +467,7 @@ class _BooksPageState extends State<BooksPage>
                 onSort: _controller.setSort,
               ),
             ],
+            BooksTab.authors || BooksTab.series => const [],
             BooksTab.collections => [
               QuarkBarChip(
                 key: const ValueKey('books_new_collection'),
@@ -512,6 +543,26 @@ class _BooksPageState extends State<BooksPage>
                   ),
                 ),
               ),
+              for (final (label, kind, groups) in [
+                ('Authors', BookGroupKind.author, _controller.authors),
+                ('Series', BookGroupKind.series, _controller.series),
+              ])
+                QuarkTab(
+                  label: label,
+                  child: RefreshIndicator(
+                    onRefresh: manualRefresh,
+                    child: BookGroupsBody(
+                      kind: kind,
+                      loading: !_controller.groupsLoaded,
+                      error: _controller.groupsError,
+                      groups: groups,
+                      onRetry: manualRefresh,
+                      onOpen: (item) => _openGroup(kind, item),
+                      coverBuilder: (context, item) =>
+                          _groupCover(context, kind, item),
+                    ),
+                  ),
+                ),
               QuarkTab(
                 label: 'Collections',
                 child: RefreshIndicator(
