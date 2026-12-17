@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/lyrics_controller.dart';
+import 'package:quark/services/music_engine.dart';
 import 'package:quark_widgets/quark_widgets.dart';
-import 'package:video_player/video_player.dart';
 
 /// The audio player's lyrics: [lyrics]' lines in a `MusicLyricsView`, kept
 /// at [player]'s position, and tapping a synced line seeks [player] there.
@@ -14,7 +14,7 @@ class AudioLyricsPanel extends StatelessWidget {
   final LyricsController lyrics;
 
   /// The player whose position the lines follow, or null.
-  final VideoPlayerController? player;
+  final MusicEngine? player;
 
   @override
   Widget build(BuildContext context) {

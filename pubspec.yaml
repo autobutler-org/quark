@@ -112,6 +112,9 @@ dependencies:
   media_kit_libs_linux: ^1.2.1
   # Reads a video's frame for its upload thumbnail on Linux (#3421).
   media_kit: ^1.2.6
+  # The music player's engine on every native build (#4766): libmpv for
+  # Android and iOS, audio only. Linux uses the system libmpv above.
+  media_kit_libs_audio: ^1.0.7
   # Draws Mermaid diagrams in the Markdown viewer on iOS and Android (#4523).
   webview_flutter: ^4.14.1
   # The Locations view's map (#3557): the same Dart code on every target,

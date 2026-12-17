@@ -6,22 +6,28 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark/utils/playback_time.dart';
 import 'package:quark_widgets/quark_widgets.dart';
-import 'package:video_player/video_player.dart';
+import 'package:quark/services/music_engine.dart';
 
 /// Transport controls for the audio player: scrubber, seek, play/pause, mute
 /// and playback speed. Mute is the caller's, [muted] in and [onToggleMute]
 /// out, so that unmuting goes back to the leveled volume (#4765) rather than
 /// to full. So is the speed, [speed] in and [onSpeed] out, which long audio
 /// keeps on the device (#4931). Long audio has skip buttons of its own, so
-/// [showSeekButtons] can leave the ten-second ones out.
+/// [showSeekButtons] can leave the ten-second ones out. Play and pause are
+/// the caller's too, [onTogglePlay], so a platform that refuses to start
+/// playback leaves the track paused rather than throwing.
 class AudioControls extends StatefulWidget {
-  final VideoPlayerController controller;
+  /// The music engine playing the track.
+  final MusicEngine controller;
 
   /// Whether the player is muted.
   final bool muted;
 
   /// Called when the mute button is pressed.
   final VoidCallback onToggleMute;
+
+  /// Called when the play/pause button is pressed.
+  final VoidCallback onTogglePlay;
 
   /// The speed playing now.
   final double speed;
@@ -40,6 +46,7 @@ class AudioControls extends StatefulWidget {
     required this.controller,
     required this.muted,
     required this.onToggleMute,
+    required this.onTogglePlay,
     required this.speed,
     required this.speeds,
     required this.onSpeed,
@@ -84,7 +91,7 @@ class _AudioControlsState extends State<AudioControls> {
     final value = widget.controller.value;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final isPlaying = value.isPlaying;
+    final isPlaying = value.playing;
     final position = value.position;
     final duration = value.duration;
     final isMuted = widget.muted;
@@ -150,11 +157,7 @@ class _AudioControlsState extends State<AudioControls> {
                   const SizedBox(width: 12),
                 ],
                 IconButton.filled(
-                  onPressed: () {
-                    isPlaying
-                        ? widget.controller.pause()
-                        : widget.controller.play();
-                  },
+                  onPressed: widget.onTogglePlay,
                   icon: Icon(
                     isPlaying ? QuarkIcons.pause : QuarkIcons.play_arrow,
                   ),

@@ -183,7 +183,13 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
     final chapters = _chapters;
     final player = _player.player;
     if (chapters == null || player == null) return;
-    showChapterSheet(context, chapters, player);
+    showChapterSheet(
+      context,
+      chapters,
+      player: player,
+      position: () => player.value.position,
+      onSeek: player.seekTo,
+    );
   }
 
   /// The bookmarks of the track playing, in place of the last track's.
@@ -433,6 +439,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
                       controller: player,
                       muted: _player.muted,
                       onToggleMute: _player.toggleMute,
+                      onTogglePlay: _player.togglePlay,
                       speed: _player.speed,
                       speeds: _player.speeds,
                       onSpeed: _player.setSpeed,

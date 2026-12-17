@@ -2,16 +2,18 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/video_chapters_controller.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
-import 'package:video_player/video_player.dart';
 
-/// Opens the video player's chapters in a bottom sheet, the one playing
-/// highlighted; picking one seeks [player] to its start and closes the
-/// sheet. The inline and the full-screen player both open it.
+/// Opens a player's chapters in a bottom sheet, the one at [position]
+/// highlighted, kept current while [player] notifies; picking one calls
+/// [onSeek] with its start and closes the sheet. The inline and full-screen
+/// video players and the audio player (over its music engine) all open it.
 Future<void> showChapterSheet(
   BuildContext context,
-  VideoChaptersController chapters,
-  VideoPlayerController player,
-) {
+  VideoChaptersController chapters, {
+  required Listenable player,
+  required ValueGetter<Duration> position,
+  required ValueChanged<Duration> onSeek,
+}) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -28,13 +30,13 @@ Future<void> showChapterSheet(
             return ChapterList(
               key: const ValueKey('video_chapter_list'),
               chapters: chapters.chapters,
-              position: player.value.position,
+              position: position(),
               isLoading: chapters.isLoading,
               error: error == null
                   ? null
                   : Errors.message(error, 'load the chapters'),
               onSelected: (index) {
-                player.seekTo(chapters.chapters[index].start);
+                onSeek(chapters.chapters[index].start);
                 Navigator.pop(sheetContext);
               },
             );

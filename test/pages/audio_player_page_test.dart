@@ -18,9 +18,8 @@ import 'package:quark/services/now_playing_reporter.dart';
 import 'package:quark/services/play_history_reporter.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark_widgets/quark_widgets.dart';
-import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
-import '../support/fake_video_player_platform.dart';
+import '../support/fake_music_engine.dart';
 
 /// #2002, audio side: opened straight from its URL on web, the page called
 /// play() with no user gesture behind it. The browser rejected it, the
@@ -60,8 +59,10 @@ void main() {
     PlayHistoryReporter Function(String? serial, String relPath)? history,
     PlayQueueController? queue,
     Uri Function(String relPath, {String? serial})? mediaUrl,
+    FakeMusicEngine? engine,
   }) {
     final player = MusicPlayerController(
+      engine: engine == null ? null : () => engine,
       queue: queue ?? PlayQueueController(owner: () => 'ann'),
       canAutoplay: canAutoplay,
       nowPlayingReporter: reporter ?? silentReporter,
@@ -91,9 +92,12 @@ void main() {
   testWidgets('without a user gesture, stays paused and playable', (
     tester,
   ) async {
-    final player = playerFor(tester, canAutoplay: () => false);
-    final platform = FakeVideoPlayerPlatform(rejectPlay: true);
-    VideoPlayerPlatform.instance = platform;
+    final platform = FakeMusicEngine(rejectPlay: true);
+    final player = playerFor(
+      tester,
+      canAutoplay: () => false,
+      engine: platform,
+    );
 
     await pumpPage(
       tester,
@@ -110,9 +114,8 @@ void main() {
   });
 
   testWidgets('after a user gesture, starts playing', (tester) async {
-    final player = playerFor(tester, canAutoplay: () => true);
-    final platform = FakeVideoPlayerPlatform();
-    VideoPlayerPlatform.instance = platform;
+    final platform = FakeMusicEngine();
+    final player = playerFor(tester, canAutoplay: () => true, engine: platform);
 
     await pumpPage(
       tester,
@@ -127,7 +130,6 @@ void main() {
   // #3728: Download says it downloaded, as the other viewers do (#3160).
   testWidgets('Download reports the saved file', (tester) async {
     final player = playerFor(tester, canAutoplay: () => false);
-    VideoPlayerPlatform.instance = FakeVideoPlayerPlatform();
     final saves = <(String, String?, String?)>[];
     saveViewedFile = (path, {serial, fileName, strip}) async {
       saves.add((path, serial, fileName));
@@ -162,13 +164,13 @@ void main() {
   testWidgets('reports the track it plays, and clears it on stop, not close', (
     tester,
   ) async {
-    final platform = FakeVideoPlayerPlatform();
-    VideoPlayerPlatform.instance = platform;
+    final platform = FakeMusicEngine();
     final reports = <(String?, String, bool)>[];
     var cleared = 0;
     final player = playerFor(
       tester,
       canAutoplay: () => true,
+      engine: platform,
       reporter: (serial, relPath) => NowPlayingReporter(
         serial: serial,
         relPath: relPath,
@@ -204,7 +206,7 @@ void main() {
     expect(cleared, 0, reason: 'closing the page leaves the music playing');
     expect(player.isViewOpen, isFalse);
     expect(player.player, isNotNull);
-    expect(platform.created, 1);
+    expect(platform.loads.length, 1);
 
     await finish(tester, player);
     expect(cleared, 1);
@@ -220,7 +222,7 @@ void main() {
       serial: 'USB1',
       title: 'Two',
     );
-    late FakeVideoPlayerPlatform platform;
+    late FakeMusicEngine platform;
     late PlayQueueController queue;
     late MusicPlayerController musicPlayer;
     late StreamController<FileEvent> events;
@@ -260,8 +262,7 @@ void main() {
     );
 
     setUp(() {
-      platform = FakeVideoPlayerPlatform();
-      VideoPlayerPlatform.instance = platform;
+      platform = FakeMusicEngine();
       queue = PlayQueueController(owner: () => 'ann');
       reports = [];
       cleared = 0;
@@ -273,6 +274,7 @@ void main() {
         events: events.stream,
         canAutoplay: () => true,
         mediaUrl: media,
+        engine: () => platform,
         playHistoryReporter: silentHistory,
         nowPlayingReporter: (serial, relPath) => NowPlayingReporter(
           serial: serial,
@@ -401,7 +403,7 @@ void main() {
       events.add(command('next', one));
       await pumpPage(tester, player());
       expect(changes, [two]);
-      expect(platform.created, 2);
+      expect(platform.loads.length, 2);
 
       await finish(tester, musicPlayer);
     });
@@ -422,7 +424,7 @@ void main() {
       }
 
       expect(queue.current, two);
-      expect(platform.created, 2);
+      expect(platform.loads.length, 2);
 
       await finish(tester, musicPlayer);
     });
@@ -452,7 +454,7 @@ void main() {
       await pumpPage(tester, player());
 
       expect(changes, isEmpty);
-      expect(platform.created, 1);
+      expect(platform.loads.length, 1);
       expect(platform.pauseCalls, pauses);
       expect(platform.playCalls, plays);
 
@@ -464,12 +466,12 @@ void main() {
     ) async {
       queue.playFrom([one, two], one);
       await pumpPage(tester, player());
-      expect(platform.created, 1);
+      expect(platform.loads.length, 1);
 
       await tester.tap(find.byKey(const ValueKey('music_queue_next')));
       await pumpPage(tester, player());
 
-      expect(platform.created, 2);
+      expect(platform.loads.length, 2);
       expect(changes, [two]);
       expect(queue.current, two);
       expect(find.text('Two'), findsWidgets);
@@ -494,11 +496,11 @@ void main() {
       platform.complete();
       await pumpPage(tester, player());
       expect(changes, [two]);
-      expect(platform.created, 2);
+      expect(platform.loads.length, 2);
 
       platform.complete();
       await pumpPage(tester, player());
-      expect(platform.created, 2, reason: 'nothing after the last track');
+      expect(platform.loads.length, 2, reason: 'nothing after the last track');
       expect(queue.current, two);
 
       await finish(tester, musicPlayer);
@@ -518,7 +520,7 @@ void main() {
       platform.complete();
       await pumpPage(tester, player());
 
-      expect(platform.created, 1);
+      expect(platform.loads.length, 1);
       expect(platform.seeks.last, Duration.zero);
       expect(platform.playCalls, greaterThan(plays));
       expect(changes, isEmpty);
@@ -583,10 +585,7 @@ void main() {
     testWidgets('posts once at 30s on long track and resets on switch', (
       tester,
     ) async {
-      final platform = FakeVideoPlayerPlatform(
-        duration: const Duration(minutes: 3),
-      );
-      VideoPlayerPlatform.instance = platform;
+      final platform = FakeMusicEngine(duration: const Duration(minutes: 3));
       final queue = PlayQueueController(owner: () => 'ann');
       const one = MusicTrack(relPath: 'Music/one.mp3', title: 'One');
       const two = MusicTrack(
@@ -600,6 +599,7 @@ void main() {
         tester,
         canAutoplay: () => true,
         queue: queue,
+        engine: platform,
         mediaUrl: media,
         history: (serial, relPath) => PlayHistoryReporter(
           serial: serial,
@@ -648,10 +648,7 @@ void main() {
     testWidgets('uses half duration on short track and resets on repeat-one', (
       tester,
     ) async {
-      final platform = FakeVideoPlayerPlatform(
-        duration: const Duration(seconds: 40),
-      );
-      VideoPlayerPlatform.instance = platform;
+      final platform = FakeMusicEngine(duration: const Duration(seconds: 40));
       final queue = PlayQueueController(owner: () => 'ann');
       const short = MusicTrack(relPath: 'Music/short.mp3', title: 'Short');
       queue.playFrom([short], short);
@@ -663,6 +660,7 @@ void main() {
         tester,
         canAutoplay: () => true,
         queue: queue,
+        engine: platform,
         history: (serial, relPath) => PlayHistoryReporter(
           serial: serial,
           relPath: relPath,
@@ -710,7 +708,7 @@ void main() {
     final bookUrl = Uri.http('quark.test', '/api/v0/files/download', {
       'filePath': 'Books/book.mp3',
     });
-    late FakeVideoPlayerPlatform platform;
+    late FakeMusicEngine platform;
     late MusicPlayerController musicPlayer;
     late List<MusicBookmarkItem> stored;
     late List<(String, Duration, String)> added;
@@ -727,6 +725,7 @@ void main() {
                 const PlaybackPosition(),
         longAudioSpeed: ValueNotifier(1.0),
         setLongAudioSpeed: (_) async {},
+        engine: () => platform,
       );
       addTearDown(player.dispose);
       return player;
@@ -771,8 +770,7 @@ void main() {
     }
 
     setUp(() {
-      platform = FakeVideoPlayerPlatform(duration: const Duration(hours: 1));
-      VideoPlayerPlatform.instance = platform;
+      platform = FakeMusicEngine(duration: const Duration(hours: 1));
       stored = [];
       added = [];
     });
@@ -790,7 +788,7 @@ void main() {
       expect(find.byIcon(Icons.replay_10), findsNothing);
       await finish(tester, musicPlayer);
 
-      VideoPlayerPlatform.instance = FakeVideoPlayerPlatform();
+      platform = FakeMusicEngine();
       musicPlayer = makePlayer();
       await pumpPage(
         tester,
@@ -901,7 +899,6 @@ void main() {
     late List<MusicTrack> changes;
 
     setUp(() {
-      VideoPlayerPlatform.instance = FakeVideoPlayerPlatform();
       jobEvents = StreamController<FileEvent>.broadcast();
       jobs = JobsController(
         listJobs: ({required kinds}) async => const <Job>[],
