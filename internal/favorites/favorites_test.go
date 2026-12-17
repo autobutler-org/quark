@@ -29,114 +29,93 @@ func doFavReq(engine *gin.Engine, method, path string, body []byte) *httptest.Re
 	return testkit.DoJSON(engine, method, path, body)
 }
 
-// TestToggleFavorite_MissingRelPath verifies POST /photos/favorite returns 400
-// when relPath is absent.
-func TestToggleFavorite_MissingRelPath(t *testing.T) {
+func TestFavorites_Refusals(t *testing.T) {
 	engine := newFavoritesEngine(t)
 
-	body, _ := json.Marshal(map[string]string{"deviceSerial": "DEV-001"})
-	w := doFavReq(engine, http.MethodPost, "/api/v0/photos/favorite", body)
-	if w.Code != http.StatusBadRequest {
-		t.Errorf("expected 400, got %d: %s", w.Code, w.Body.String())
+	cases := []struct {
+		name   string
+		method string
+		path   string
+		body   []byte
+	}{
+		{"toggle missing relPath", http.MethodPost, "/api/v0/photos/favorite", []byte(`{"deviceSerial":"DEV-001"}`)},
+		{"isFavorite missing relPath", http.MethodGet, "/api/v0/photos/favorite", nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w := doFavReq(engine, tc.method, tc.path, tc.body)
+			if w.Code != http.StatusBadRequest {
+				t.Errorf("expected 400, got %d: %s", w.Code, w.Body.String())
+			}
+		})
 	}
 }
 
-// TestIsFavorite_FalseWhenNotFavorited verifies GET /photos/favorite returns
-// isFavorite=false for a photo that hasn't been toggled.
-func TestIsFavorite_FalseWhenNotFavorited(t *testing.T) {
+// TestFavorites_RoundTrip verifies the full HTTP cycle: empty list serializes
+// as [], unfavorited photo reports false, toggling adds it, and subsequent
+// isFavorite and list requests reflect it.
+func TestFavorites_RoundTrip(t *testing.T) {
 	engine := newFavoritesEngine(t)
 
-	w := doFavReq(engine, http.MethodGet,
-		"/api/v0/photos/favorite?relPath=photos%2Funknown.jpg&serial=DEV-001", nil)
+	w := doFavReq(engine, http.MethodGet, "/api/v0/photos/favorites", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET /photos/favorites returned %d: %s", w.Code, w.Body.String())
+	}
+	var empty []any
+	if err := json.Unmarshal(w.Body.Bytes(), &empty); err != nil {
+		t.Fatalf("unmarshal empty list: %v", err)
+	}
+	if empty == nil || len(empty) != 0 {
+		t.Fatalf("expected empty non-nil slice, got %#v", empty)
+	}
+
+	checkURL := "/api/v0/photos/favorite?relPath=photos%2Fbeach.jpg&serial=DEV-002"
+	w = doFavReq(engine, http.MethodGet, checkURL, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /photos/favorite returned %d: %s", w.Code, w.Body.String())
 	}
-	var resp struct {
+	var status struct {
 		IsFavorite bool `json:"isFavorite"`
 	}
-	json.Unmarshal(w.Body.Bytes(), &resp)
-	if resp.IsFavorite {
-		t.Error("expected isFavorite=false for unfavorited photo")
+	if err := json.Unmarshal(w.Body.Bytes(), &status); err != nil {
+		t.Fatalf("unmarshal status: %v", err)
 	}
-}
+	if status.IsFavorite {
+		t.Fatal("expected isFavorite=false before toggle")
+	}
 
-// TestIsFavorite_TrueAfterToggle verifies GET /photos/favorite returns true
-// after the photo has been toggled.
-func TestIsFavorite_TrueAfterToggle(t *testing.T) {
-	engine := newFavoritesEngine(t)
-
-	// Add via toggle.
 	body, _ := json.Marshal(map[string]string{
 		"relPath": "photos/beach.jpg", "deviceSerial": "DEV-002",
 	})
-	doFavReq(engine, http.MethodPost, "/api/v0/photos/favorite", body)
+	if w := doFavReq(engine, http.MethodPost, "/api/v0/photos/favorite", body); w.Code != http.StatusOK {
+		t.Fatalf("POST /photos/favorite returned %d: %s", w.Code, w.Body.String())
+	}
 
-	// Check.
-	w := doFavReq(engine, http.MethodGet,
-		"/api/v0/photos/favorite?relPath=photos%2Fbeach.jpg&serial=DEV-002", nil)
+	w = doFavReq(engine, http.MethodGet, checkURL, nil)
 	if w.Code != http.StatusOK {
-		t.Fatalf("GET returned %d: %s", w.Code, w.Body.String())
+		t.Fatalf("GET after toggle returned %d: %s", w.Code, w.Body.String())
 	}
-	var resp struct {
-		IsFavorite bool `json:"isFavorite"`
+	status.IsFavorite = false
+	if err := json.Unmarshal(w.Body.Bytes(), &status); err != nil {
+		t.Fatalf("unmarshal status after toggle: %v", err)
 	}
-	json.Unmarshal(w.Body.Bytes(), &resp)
-	if !resp.IsFavorite {
+	if !status.IsFavorite {
 		t.Error("expected isFavorite=true after toggle")
 	}
-}
 
-// TestIsFavorite_MissingRelPath verifies GET /photos/favorite returns 400
-// when relPath query param is absent.
-func TestIsFavorite_MissingRelPath(t *testing.T) {
-	engine := newFavoritesEngine(t)
-
-	w := doFavReq(engine, http.MethodGet, "/api/v0/photos/favorite", nil)
-	if w.Code != http.StatusBadRequest {
-		t.Errorf("expected 400, got %d: %s", w.Code, w.Body.String())
-	}
-}
-
-// TestListFavorites_Empty verifies GET /photos/favorites returns an empty
-// slice when no photos are favorited.
-func TestListFavorites_Empty(t *testing.T) {
-	engine := newFavoritesEngine(t)
-
-	w := doFavReq(engine, http.MethodGet, "/api/v0/photos/favorites", nil)
+	w = doFavReq(engine, http.MethodGet, "/api/v0/photos/favorites", nil)
 	if w.Code != http.StatusOK {
-		t.Fatalf("GET /photos/favorites returned %d: %s", w.Code, w.Body.String())
-	}
-	var items []any
-	json.Unmarshal(w.Body.Bytes(), &items)
-	if items == nil {
-		t.Error("expected empty slice, not null")
-	}
-}
-
-// TestListFavorites_IncludesAddedPhoto verifies GET /photos/favorites returns
-// photos that have been toggled as favorites.
-func TestListFavorites_IncludesAddedPhoto(t *testing.T) {
-	engine := newFavoritesEngine(t)
-
-	body, _ := json.Marshal(map[string]string{
-		"relPath": "photos/mountain.jpg", "deviceSerial": "DEV-003",
-	})
-	doFavReq(engine, http.MethodPost, "/api/v0/photos/favorite", body)
-
-	w := doFavReq(engine, http.MethodGet, "/api/v0/photos/favorites", nil)
-	if w.Code != http.StatusOK {
-		t.Fatalf("GET /photos/favorites returned %d: %s", w.Code, w.Body.String())
+		t.Fatalf("GET /photos/favorites after toggle returned %d: %s", w.Code, w.Body.String())
 	}
 	var items []struct {
 		RelPath      string `json:"relPath"`
 		DeviceSerial string `json:"deviceSerial"`
 	}
-	json.Unmarshal(w.Body.Bytes(), &items)
-	if len(items) != 1 {
-		t.Fatalf("expected 1 favorite, got %d; body: %s", len(items), w.Body.String())
+	if err := json.Unmarshal(w.Body.Bytes(), &items); err != nil {
+		t.Fatalf("unmarshal list: %v", err)
 	}
-	if items[0].RelPath != "photos/mountain.jpg" {
-		t.Errorf("relPath = %q; want 'photos/mountain.jpg'", items[0].RelPath)
+	if len(items) != 1 || items[0].RelPath != "photos/beach.jpg" || items[0].DeviceSerial != "DEV-002" {
+		t.Errorf("list = %+v, want single entry for photos/beach.jpg on DEV-002", items)
 	}
 }
 

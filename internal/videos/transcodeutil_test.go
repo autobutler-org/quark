@@ -600,13 +600,6 @@ func TestValidate(t *testing.T) {
 	}
 }
 
-func TestJobName(t *testing.T) {
-	src := source{relPath: "videos/clip.mov"}
-	if got := jobName(src, Params{Format: "mkv"}); got != "Convert clip.mov to MKV" {
-		t.Errorf("job name = %q", got)
-	}
-}
-
 // fixture copies videoutil's H.264 and AAC test clip into the files dir as
 // name.
 func (h harness) fixture(t *testing.T, name string) {

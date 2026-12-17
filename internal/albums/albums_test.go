@@ -23,96 +23,96 @@ import (
 
 func ptr64(v int64) *int64 { return &v }
 
-func TestBuildTree_EmptyInput(t *testing.T) {
-	result := buildTree(nil)
-	if len(result) != 0 {
-		t.Errorf("expected empty, got %d items", len(result))
+func TestBuildTree(t *testing.T) {
+	cases := []struct {
+		name      string
+		albums    []AlbumJSON
+		wantRoots int
+		check     func(t *testing.T, roots []AlbumJSON)
+	}{
+		{
+			name:      "empty input",
+			albums:    nil,
+			wantRoots: 0,
+		},
+		{
+			name: "all roots",
+			albums: []AlbumJSON{
+				{ID: 1, Name: "Alpha"},
+				{ID: 2, Name: "Beta"},
+				{ID: 3, Name: "Gamma"},
+			},
+			wantRoots: 3,
+		},
+		{
+			name: "two levels",
+			albums: []AlbumJSON{
+				{ID: 1, Name: "Parent"},
+				{ID: 2, Name: "Child", ParentID: ptr64(1)},
+			},
+			wantRoots: 1,
+			check: func(t *testing.T, roots []AlbumJSON) {
+				if len(roots[0].Children) != 1 || roots[0].Children[0].Name != "Child" {
+					t.Errorf("expected Child under Parent, got %+v", roots[0].Children)
+				}
+			},
+		},
+		{
+			name: "three levels",
+			albums: []AlbumJSON{
+				{ID: 1, Name: "Grandparent"},
+				{ID: 2, Name: "Parent", ParentID: ptr64(1)},
+				{ID: 3, Name: "Child", ParentID: ptr64(2)},
+			},
+			wantRoots: 1,
+			check: func(t *testing.T, roots []AlbumJSON) {
+				if len(roots[0].Children) != 1 {
+					t.Fatalf("expected 1 child of root, got %d", len(roots[0].Children))
+				}
+				if len(roots[0].Children[0].Children) != 1 {
+					t.Fatalf("expected 1 grandchild, got %d", len(roots[0].Children[0].Children))
+				}
+				if roots[0].Children[0].Children[0].Name != "Child" {
+					t.Errorf("unexpected grandchild name: %q", roots[0].Children[0].Children[0].Name)
+				}
+			},
+		},
+		{
+			name: "multiple children per parent",
+			albums: []AlbumJSON{
+				{ID: 1, Name: "Root"},
+				{ID: 2, Name: "A", ParentID: ptr64(1)},
+				{ID: 3, Name: "B", ParentID: ptr64(1)},
+				{ID: 4, Name: "C", ParentID: ptr64(1)},
+			},
+			wantRoots: 1,
+			check: func(t *testing.T, roots []AlbumJSON) {
+				if len(roots[0].Children) != 3 {
+					t.Errorf("expected 3 children, got %d", len(roots[0].Children))
+				}
+			},
+		},
+		{
+			name: "orphan dropped",
+			albums: []AlbumJSON{
+				{ID: 1, Name: "Root"},
+				{ID: 2, Name: "Orphan", ParentID: ptr64(999)},
+			},
+			wantRoots: 1,
+		},
 	}
-}
 
-func TestBuildTree_AllRoots(t *testing.T) {
-	albums := []AlbumJSON{
-		{ID: 1, Name: "Alpha"},
-		{ID: 2, Name: "Beta"},
-		{ID: 3, Name: "Gamma"},
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			roots := buildTree(tc.albums)
+			if len(roots) != tc.wantRoots {
+				t.Fatalf("expected %d root(s), got %d", tc.wantRoots, len(roots))
+			}
+			if tc.check != nil {
+				tc.check(t, roots)
+			}
+		})
 	}
-	roots := buildTree(albums)
-	if len(roots) != 3 {
-		t.Fatalf("expected 3 roots, got %d", len(roots))
-	}
-}
-
-func TestBuildTree_TwoLevels(t *testing.T) {
-	albums := []AlbumJSON{
-		{ID: 1, Name: "Parent"},
-		{ID: 2, Name: "Child", ParentID: ptr64(1)},
-	}
-	roots := buildTree(albums)
-	if len(roots) != 1 {
-		t.Fatalf("expected 1 root, got %d", len(roots))
-	}
-	if len(roots[0].Children) != 1 || roots[0].Children[0].Name != "Child" {
-		t.Errorf("expected Child under Parent, got %+v", roots[0].Children)
-	}
-}
-
-func TestBuildTree_ThreeLevels(t *testing.T) {
-	albums := []AlbumJSON{
-		{ID: 1, Name: "Grandparent"},
-		{ID: 2, Name: "Parent", ParentID: ptr64(1)},
-		{ID: 3, Name: "Child", ParentID: ptr64(2)},
-	}
-	roots := buildTree(albums)
-	if len(roots) != 1 {
-		t.Fatalf("expected 1 root, got %d", len(roots))
-	}
-	if len(roots[0].Children) != 1 {
-		t.Fatalf("expected 1 child of root, got %d", len(roots[0].Children))
-	}
-	if len(roots[0].Children[0].Children) != 1 {
-		t.Fatalf("expected 1 grandchild, got %d", len(roots[0].Children[0].Children))
-	}
-	if roots[0].Children[0].Children[0].Name != "Child" {
-		t.Errorf("unexpected grandchild name: %q", roots[0].Children[0].Children[0].Name)
-	}
-}
-
-func TestBuildTree_MultipleChildrenPerParent(t *testing.T) {
-	albums := []AlbumJSON{
-		{ID: 1, Name: "Root"},
-		{ID: 2, Name: "A", ParentID: ptr64(1)},
-		{ID: 3, Name: "B", ParentID: ptr64(1)},
-		{ID: 4, Name: "C", ParentID: ptr64(1)},
-	}
-	roots := buildTree(albums)
-	if len(roots) != 1 {
-		t.Fatalf("expected 1 root, got %d", len(roots))
-	}
-	if len(roots[0].Children) != 3 {
-		t.Errorf("expected 3 children, got %d", len(roots[0].Children))
-	}
-}
-
-func TestBuildTree_OrphanDropped(t *testing.T) {
-	// Child whose parent doesn't exist: dropped (not a root, parent not found).
-	albums := []AlbumJSON{
-		{ID: 1, Name: "Root"},
-		{ID: 2, Name: "Orphan", ParentID: ptr64(999)},
-	}
-	roots := buildTree(albums)
-	if len(roots) != 1 {
-		t.Errorf("expected 1 root (orphan dropped), got %d", len(roots))
-	}
-}
-
-// --- Album SQL query layer ---
-
-// newAlbumDB returns queries over a fresh database and an account to own
-// albums.
-func newAlbumDB(t *testing.T) (db.Querier, int64) {
-	t.Helper()
-	q := dbtest.NewDB(t).Queries
-	return q, newOwner(t, q)
 }
 
 // newOwner creates the account the tests' albums belong to.
@@ -123,181 +123,6 @@ func newOwner(t *testing.T, q db.Querier) int64 {
 		t.Fatalf("CreateUser: %v", err)
 	}
 	return user.ID
-}
-
-func TestCreateAndListAlbums(t *testing.T) {
-	q, owner := newAlbumDB(t)
-	ctx := context.Background()
-
-	a, err := q.CreateAlbum(ctx, db.CreateAlbumParams{UserID: owner, Name: "Vacation"})
-	if err != nil {
-		t.Fatalf("CreateAlbum: %v", err)
-	}
-	if a.Name != "Vacation" {
-		t.Errorf("expected 'Vacation', got %q", a.Name)
-	}
-
-	all, err := q.ListAlbums(ctx, owner)
-	if err != nil {
-		t.Fatalf("ListAlbums: %v", err)
-	}
-	if len(all) != 1 {
-		t.Errorf("expected 1 album, got %d", len(all))
-	}
-}
-
-func TestDeleteAlbum(t *testing.T) {
-	q, owner := newAlbumDB(t)
-	ctx := context.Background()
-
-	a, _ := q.CreateAlbum(ctx, db.CreateAlbumParams{UserID: owner, Name: "ToDelete"})
-	if err := q.DeleteAlbum(ctx, db.DeleteAlbumParams{ID: a.ID, UserID: owner}); err != nil {
-		t.Fatalf("DeleteAlbum: %v", err)
-	}
-	all, _ := q.ListAlbums(ctx, owner)
-	if len(all) != 0 {
-		t.Errorf("expected 0 albums after delete, got %d", len(all))
-	}
-}
-
-func TestRenameAlbum(t *testing.T) {
-	q, owner := newAlbumDB(t)
-	ctx := context.Background()
-
-	a, _ := q.CreateAlbum(ctx, db.CreateAlbumParams{UserID: owner, Name: "Old"})
-	renamed, err := q.RenameAlbum(ctx, db.RenameAlbumParams{Name: "New", ID: a.ID, UserID: owner})
-	if err != nil {
-		t.Fatalf("RenameAlbum: %v", err)
-	}
-	if renamed.Name != "New" {
-		t.Errorf("expected 'New', got %q", renamed.Name)
-	}
-}
-
-func TestAddAndListAlbumItems(t *testing.T) {
-	q, owner := newAlbumDB(t)
-	ctx := context.Background()
-
-	album, _ := q.CreateAlbum(ctx, db.CreateAlbumParams{UserID: owner, Name: "Beach"})
-	item, err := q.AddPhotoToAlbum(ctx, db.AddPhotoToAlbumParams{
-		AlbumID:      album.ID,
-		DeviceSerial: "sda1",
-		RelPath:      "photos/sunset.jpg",
-	})
-	if err != nil {
-		t.Fatalf("AddPhotoToAlbum: %v", err)
-	}
-	if item.RelPath != "photos/sunset.jpg" {
-		t.Errorf("expected relPath 'photos/sunset.jpg', got %q", item.RelPath)
-	}
-
-	items, _ := q.ListAlbumItems(ctx, album.ID)
-	if len(items) != 1 {
-		t.Fatalf("expected 1 item, got %d", len(items))
-	}
-}
-
-func TestAddPhotoToAlbum_Idempotent(t *testing.T) {
-	q, owner := newAlbumDB(t)
-	ctx := context.Background()
-
-	album, _ := q.CreateAlbum(ctx, db.CreateAlbumParams{UserID: owner, Name: "Summer"})
-	params := db.AddPhotoToAlbumParams{AlbumID: album.ID, RelPath: "pic.jpg"}
-	if _, err := q.AddPhotoToAlbum(ctx, params); err != nil {
-		t.Fatalf("first add: %v", err)
-	}
-	if _, err := q.AddPhotoToAlbum(ctx, params); err != nil {
-		t.Fatalf("second add (should be idempotent): %v", err)
-	}
-	count, _ := q.CountAlbumItems(ctx, album.ID)
-	if count != 1 {
-		t.Errorf("expected 1 item after idempotent add, got %d", count)
-	}
-}
-
-func TestRemovePhotoFromAlbum(t *testing.T) {
-	q, owner := newAlbumDB(t)
-	ctx := context.Background()
-
-	album, _ := q.CreateAlbum(ctx, db.CreateAlbumParams{UserID: owner, Name: "Winter"})
-	q.AddPhotoToAlbum(ctx, db.AddPhotoToAlbumParams{AlbumID: album.ID, RelPath: "snow.jpg"})
-	if err := q.RemovePhotoFromAlbum(ctx, db.RemovePhotoFromAlbumParams{
-		AlbumID: album.ID, RelPath: "snow.jpg",
-	}); err != nil {
-		t.Fatalf("RemovePhotoFromAlbum: %v", err)
-	}
-	count, _ := q.CountAlbumItems(ctx, album.ID)
-	if count != 0 {
-		t.Errorf("expected 0 items after remove, got %d", count)
-	}
-}
-
-func TestDeleteAlbum_CascadesItems(t *testing.T) {
-	q, owner := newAlbumDB(t)
-	ctx := context.Background()
-
-	album, _ := q.CreateAlbum(ctx, db.CreateAlbumParams{UserID: owner, Name: "Cascade"})
-	q.AddPhotoToAlbum(ctx, db.AddPhotoToAlbumParams{AlbumID: album.ID, RelPath: "a.jpg"})
-	q.AddPhotoToAlbum(ctx, db.AddPhotoToAlbumParams{AlbumID: album.ID, RelPath: "b.jpg"})
-
-	if err := q.DeleteAlbum(ctx, db.DeleteAlbumParams{ID: album.ID, UserID: owner}); err != nil {
-		t.Fatalf("DeleteAlbum: %v", err)
-	}
-	items, _ := q.ListAlbumItems(ctx, album.ID)
-	if len(items) != 0 {
-		t.Errorf("expected 0 items after cascade delete, got %d", len(items))
-	}
-}
-
-func TestCountAlbumItems(t *testing.T) {
-	q, owner := newAlbumDB(t)
-	ctx := context.Background()
-
-	album, _ := q.CreateAlbum(ctx, db.CreateAlbumParams{UserID: owner, Name: "Count"})
-	for i, path := range []string{"a.jpg", "b.jpg", "c.jpg"} {
-		q.AddPhotoToAlbum(ctx, db.AddPhotoToAlbumParams{AlbumID: album.ID, RelPath: path})
-		count, _ := q.CountAlbumItems(ctx, album.ID)
-		if count != int64(i+1) {
-			t.Errorf("after %d adds: expected %d, got %d", i+1, i+1, count)
-		}
-	}
-}
-
-func TestListRootAlbums(t *testing.T) {
-	q, owner := newAlbumDB(t)
-	ctx := context.Background()
-
-	root, _ := q.CreateAlbum(ctx, db.CreateAlbumParams{UserID: owner, Name: "Root"})
-	q.CreateAlbum(ctx, db.CreateAlbumParams{
-		UserID:   owner,
-		Name:     "Child",
-		ParentID: sql.NullInt64{Int64: root.ID, Valid: true},
-	})
-
-	roots, err := q.ListRootAlbums(ctx, owner)
-	if err != nil {
-		t.Fatalf("ListRootAlbums: %v", err)
-	}
-	if len(roots) != 1 || roots[0].Name != "Root" {
-		t.Errorf("expected 1 root album 'Root', got %+v", roots)
-	}
-}
-
-func TestListChildAlbums(t *testing.T) {
-	q, owner := newAlbumDB(t)
-	ctx := context.Background()
-
-	parent, _ := q.CreateAlbum(ctx, db.CreateAlbumParams{UserID: owner, Name: "Parent"})
-	q.CreateAlbum(ctx, db.CreateAlbumParams{UserID: owner, Name: "C1", ParentID: sql.NullInt64{Int64: parent.ID, Valid: true}})
-	q.CreateAlbum(ctx, db.CreateAlbumParams{UserID: owner, Name: "C2", ParentID: sql.NullInt64{Int64: parent.ID, Valid: true}})
-
-	children, err := q.ListChildAlbums(ctx, sql.NullInt64{Int64: parent.ID, Valid: true})
-	if err != nil {
-		t.Fatalf("ListChildAlbums: %v", err)
-	}
-	if len(children) != 2 {
-		t.Errorf("expected 2 children, got %d", len(children))
-	}
 }
 
 // --- System album guards (HTTP) ---

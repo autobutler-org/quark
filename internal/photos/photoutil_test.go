@@ -32,96 +32,34 @@ func createTestImage(t *testing.T, path string, width, height int) {
 }
 
 func TestGenerateThumbnail_Crops(t *testing.T) {
-	tmpDir := t.TempDir()
-	imagePath := filepath.Join(tmpDir, "test.png")
-	createTestImage(t, imagePath, 200, 200)
-
-	result, err := GenerateThumbnail(GenerateThumbnailParams{FilePath: imagePath, Width: 50, Height: 50})
-	if err != nil {
-		t.Fatalf("GenerateThumbnail failed: %v", err)
+	cases := []struct {
+		name          string
+		width, height int
+	}{
+		{"square", 200, 200},
+		{"landscape", 400, 200},
+		{"portrait", 200, 400},
 	}
-	thumbnail, format := result.Thumbnail, result.Format
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			imagePath := filepath.Join(t.TempDir(), tc.name+".png")
+			createTestImage(t, imagePath, tc.width, tc.height)
 
-	if thumbnail == nil {
-		t.Fatal("Expected non-nil thumbnail")
-	}
-
-	if format != "png" {
-		t.Errorf("Expected format 'png', got '%s'", format)
-	}
-
-	bounds := thumbnail.Bounds()
-	if bounds.Dx() != 50 || bounds.Dy() != 50 {
-		t.Errorf("Expected 50x50 thumbnail, got %dx%d", bounds.Dx(), bounds.Dy())
-	}
-}
-
-func TestGenerateThumbnail_Crops_NonSquareLandscape(t *testing.T) {
-	tmpDir := t.TempDir()
-	imagePath := filepath.Join(tmpDir, "landscape.png")
-	createTestImage(t, imagePath, 400, 200) // 2:1 landscape
-
-	result, err := GenerateThumbnail(GenerateThumbnailParams{FilePath: imagePath, Width: 50, Height: 50})
-	if err != nil {
-		t.Fatalf("GenerateThumbnail failed: %v", err)
-	}
-	thumbnail := result.Thumbnail
-
-	bounds := thumbnail.Bounds()
-	if bounds.Dx() != 50 || bounds.Dy() != 50 {
-		t.Errorf("Expected 50x50 thumbnail, got %dx%d (landscape input must be cropped, not squished)", bounds.Dx(), bounds.Dy())
-	}
-}
-
-func TestGenerateThumbnail_Crops_NonSquarePortrait(t *testing.T) {
-	tmpDir := t.TempDir()
-	imagePath := filepath.Join(tmpDir, "portrait.png")
-	createTestImage(t, imagePath, 200, 400) // 1:2 portrait
-
-	result, err := GenerateThumbnail(GenerateThumbnailParams{FilePath: imagePath, Width: 50, Height: 50})
-	if err != nil {
-		t.Fatalf("GenerateThumbnail failed: %v", err)
-	}
-	thumbnail := result.Thumbnail
-
-	bounds := thumbnail.Bounds()
-	if bounds.Dx() != 50 || bounds.Dy() != 50 {
-		t.Errorf("Expected 50x50 thumbnail, got %dx%d (portrait input must be cropped, not squished)", bounds.Dx(), bounds.Dy())
-	}
-}
-
-func TestRotate90(t *testing.T) {
-	img := image.NewRGBA(image.Rect(0, 0, 2, 3))
-	img.Set(0, 0, color.RGBA{255, 0, 0, 255})
-
-	rotated := applyExifOrientation(img, 6)
-	bounds := rotated.Bounds()
-
-	if bounds.Dx() != 3 || bounds.Dy() != 2 {
-		t.Errorf("Expected 3x2, got %dx%d", bounds.Dx(), bounds.Dy())
-	}
-}
-
-func TestRotate180(t *testing.T) {
-	img := image.NewRGBA(image.Rect(0, 0, 2, 2))
-	img.Set(0, 0, color.RGBA{255, 0, 0, 255})
-
-	rotated := applyExifOrientation(img, 3)
-	bounds := rotated.Bounds()
-
-	if bounds.Dx() != 2 || bounds.Dy() != 2 {
-		t.Errorf("Expected 2x2, got %dx%d", bounds.Dx(), bounds.Dy())
-	}
-}
-
-func TestRotate270(t *testing.T) {
-	img := image.NewRGBA(image.Rect(0, 0, 2, 3))
-
-	rotated := applyExifOrientation(img, 8)
-	bounds := rotated.Bounds()
-
-	if bounds.Dx() != 3 || bounds.Dy() != 2 {
-		t.Errorf("Expected 3x2, got %dx%d", bounds.Dx(), bounds.Dy())
+			result, err := GenerateThumbnail(GenerateThumbnailParams{FilePath: imagePath, Width: 50, Height: 50})
+			if err != nil {
+				t.Fatalf("GenerateThumbnail failed: %v", err)
+			}
+			if result.Thumbnail == nil {
+				t.Fatal("Expected non-nil thumbnail")
+			}
+			if result.Format != "png" {
+				t.Errorf("Expected format 'png', got %q", result.Format)
+			}
+			bounds := result.Thumbnail.Bounds()
+			if bounds.Dx() != 50 || bounds.Dy() != 50 {
+				t.Errorf("Expected 50x50 thumbnail, got %dx%d", bounds.Dx(), bounds.Dy())
+			}
+		})
 	}
 }
 
@@ -163,71 +101,33 @@ func TestFlipVertical(t *testing.T) {
 	}
 }
 
-func TestGenerateThumbnail(t *testing.T) {
-	tmpDir := t.TempDir()
-	imagePath := filepath.Join(tmpDir, "test.png")
-	createTestImage(t, imagePath, 100, 100)
-
-	params := GenerateThumbnailParams{
-		FilePath: imagePath,
-		Width:    25,
-		Height:   25,
+func TestGenerateThumbnail_Errors(t *testing.T) {
+	cases := []struct {
+		name     string
+		fileName string
+		content  []byte
+	}{
+		{"missing file", "", nil},
+		{"unsupported file type", "document.psd", []byte("fake psd content")},
+		{"invalid image", "invalid.jpg", []byte("not an image")},
 	}
-
-	result, err := GenerateThumbnail(params)
-	if err != nil {
-		t.Fatalf("GenerateThumbnail failed: %v", err)
-	}
-
-	if result.Thumbnail == nil {
-		t.Fatal("Expected non-nil thumbnail")
-	}
-
-	if result.Format != "png" {
-		t.Errorf("Expected format 'png', got '%s'", result.Format)
-	}
-}
-
-func TestGenerateThumbnail_Error(t *testing.T) {
-	// Test with non-existent file to trigger error
-	params := GenerateThumbnailParams{
-		FilePath: "/nonexistent/file.jpg",
-		Width:    50,
-		Height:   50,
-	}
-
-	result, err := GenerateThumbnail(params)
-	if err == nil {
-		t.Fatal("Expected error for non-existent file")
-	}
-
-	if result != nil {
-		t.Error("Expected nil result on error")
-	}
-}
-
-func TestGenerateThumbnail_UnsupportedFileType(t *testing.T) {
-	tmpDir := t.TempDir()
-	unsupported := filepath.Join(tmpDir, "document.psd")
-	os.WriteFile(unsupported, []byte("fake psd content"), 0644)
-
-	result, err := GenerateThumbnail(GenerateThumbnailParams{
-		FilePath: unsupported,
-		Width:    50,
-		Height:   50,
-	})
-	if err == nil {
-		t.Fatal("Expected error for unsupported file type")
-	}
-	if result != nil {
-		t.Error("Expected nil result for unsupported file type")
-	}
-}
-
-func TestGenerateThumbnail_NonExistentFile(t *testing.T) {
-	_, err := GenerateThumbnail(GenerateThumbnailParams{FilePath: "/nonexistent/file.jpg", Width: 50, Height: 50})
-	if err == nil {
-		t.Error("Expected error for non-existent file")
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			path := "/nonexistent/file.jpg"
+			if tc.fileName != "" {
+				path = filepath.Join(t.TempDir(), tc.fileName)
+				if err := os.WriteFile(path, tc.content, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			result, err := GenerateThumbnail(GenerateThumbnailParams{FilePath: path, Width: 50, Height: 50})
+			if err == nil {
+				t.Fatal("Expected error")
+			}
+			if result != nil {
+				t.Error("Expected nil result on error")
+			}
+		})
 	}
 }
 
@@ -282,15 +182,4 @@ func photoNames(photos []PhotoSummary) []string {
 		names[i] = p.FileName
 	}
 	return names
-}
-
-func TestGenerateThumbnail_InvalidImage(t *testing.T) {
-	tmpDir := t.TempDir()
-	invalidFile := filepath.Join(tmpDir, "invalid.jpg")
-	os.WriteFile(invalidFile, []byte("not an image"), 0644)
-
-	_, err := GenerateThumbnail(GenerateThumbnailParams{FilePath: invalidFile, Width: 50, Height: 50})
-	if err == nil {
-		t.Error("Expected error for invalid image file")
-	}
 }

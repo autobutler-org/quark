@@ -14,39 +14,26 @@ import (
 
 // --- RoundTo ---
 
-func TestRoundTo_TwoDecimals(t *testing.T) {
+func TestRoundTo(t *testing.T) {
 	cases := []struct {
-		in   float64
-		want float64
+		in       float64
+		decimals int
+		want     float64
 	}{
-		{1.006, 1.01}, // 1.005 is not IEEE-754 representable — use 1.006
-		{1.004, 1.0},
-		{3.14159, 3.14},
-		{0.0, 0.0},
-		{-1.236, -1.24},
+		{1.006, 2, 1.01}, // 1.005 is not IEEE-754 representable — use 1.006
+		{1.004, 2, 1.0},
+		{3.14159, 2, 3.14},
+		{0.0, 2, 0.0},
+		{-1.236, 2, -1.24},
+		{2.7, 0, 3.0},
+		{2.3, 0, 2.0},
+		{37.123456789, 6, 37.123457},
 	}
 	for _, tc := range cases {
-		got := photos.RoundTo(tc.in, 2)
+		got := photos.RoundTo(tc.in, tc.decimals)
 		if math.Abs(got-tc.want) > 1e-9 {
-			t.Errorf("photoutil.RoundTo(%v, 2) = %v, want %v", tc.in, got, tc.want)
+			t.Errorf("RoundTo(%v, %d) = %v, want %v", tc.in, tc.decimals, got, tc.want)
 		}
-	}
-}
-
-func TestRoundTo_ZeroDecimals(t *testing.T) {
-	if got := photos.RoundTo(2.7, 0); got != 3.0 {
-		t.Errorf("photoutil.RoundTo(2.7, 0) = %v, want 3.0", got)
-	}
-	if got := photos.RoundTo(2.3, 0); got != 2.0 {
-		t.Errorf("photoutil.RoundTo(2.3, 0) = %v, want 2.0", got)
-	}
-}
-
-func TestRoundTo_SixDecimals(t *testing.T) {
-	got := photos.RoundTo(37.123456789, 6)
-	want := 37.123457
-	if math.Abs(got-want) > 1e-9 {
-		t.Errorf("RoundTo = %v, want %v", got, want)
 	}
 }
 
@@ -61,109 +48,109 @@ func TestSummarizeExif_NilData_ReturnsNilFields(t *testing.T) {
 	}
 }
 
-func TestSummarizeExif_WithMake(t *testing.T) {
-	data := &photos.ExifData{Make: "Apple"}
-	result := photos.SummarizeExif(data)
-	if result == nil {
-		t.Fatal("expected non-nil result")
-	}
-	if result.Make == nil || *result.Make != "Apple" {
-		t.Errorf("expected Make='Apple', got %v", result.Make)
-	}
-}
-
-func TestSummarizeExif_WithModel(t *testing.T) {
-	data := &photos.ExifData{Model: "iPhone 16 Pro"}
-	result := photos.SummarizeExif(data)
-	if result == nil || result.Model == nil || *result.Model != "iPhone 16 Pro" {
-		t.Errorf("expected Model='iPhone 16 Pro'")
-	}
-}
-
-func TestSummarizeExif_WithDateTaken(t *testing.T) {
+func TestSummarizeExif(t *testing.T) {
 	dt := time.Date(2024, 6, 15, 12, 30, 0, 0, time.UTC)
-	data := &photos.ExifData{DateTaken: &dt}
-	result := photos.SummarizeExif(data)
-	if result == nil || result.DateTaken == nil {
-		t.Fatal("expected DateTaken to be set")
+	cases := []struct {
+		name  string
+		data  *photos.ExifData
+		check func(t *testing.T, got *photos.ExifSummary)
+	}{
+		{
+			name: "make",
+			data: &photos.ExifData{Make: "Apple"},
+			check: func(t *testing.T, got *photos.ExifSummary) {
+				if got.Make == nil || *got.Make != "Apple" {
+					t.Errorf("Make = %v, want Apple", got.Make)
+				}
+			},
+		},
+		{
+			name: "model",
+			data: &photos.ExifData{Model: "iPhone 16 Pro"},
+			check: func(t *testing.T, got *photos.ExifSummary) {
+				if got.Model == nil || *got.Model != "iPhone 16 Pro" {
+					t.Errorf("Model = %v, want iPhone 16 Pro", got.Model)
+				}
+			},
+		},
+		{
+			name: "date taken",
+			data: &photos.ExifData{DateTaken: &dt},
+			check: func(t *testing.T, got *photos.ExifSummary) {
+				if got.DateTaken == nil || *got.DateTaken != "2024-06-15T12:30:00Z" {
+					t.Errorf("DateTaken = %v, want 2024-06-15T12:30:00Z", got.DateTaken)
+				}
+			},
+		},
+		{
+			name: "ISO",
+			data: &photos.ExifData{ISO: 800},
+			check: func(t *testing.T, got *photos.ExifSummary) {
+				if got.ISO == nil || *got.ISO != 800 {
+					t.Errorf("ISO = %v, want 800", got.ISO)
+				}
+			},
+		},
+		{
+			name: "aperture",
+			data: &photos.ExifData{Aperture: 1.8},
+			check: func(t *testing.T, got *photos.ExifSummary) {
+				if got.Aperture == nil || math.Abs(*got.Aperture-1.8) > 1e-9 {
+					t.Errorf("Aperture = %v, want 1.8", got.Aperture)
+				}
+			},
+		},
+		{
+			name: "shutter speed fraction",
+			data: &photos.ExifData{ShutterSpeed: [2]int64{1, 250}},
+			check: func(t *testing.T, got *photos.ExifSummary) {
+				if got.ShutterSpeed == nil || *got.ShutterSpeed != "1/250" {
+					t.Errorf("ShutterSpeed = %v, want 1/250", got.ShutterSpeed)
+				}
+			},
+		},
+		{
+			name: "shutter speed reducible",
+			data: &photos.ExifData{ShutterSpeed: [2]int64{2, 1000}},
+			check: func(t *testing.T, got *photos.ExifSummary) {
+				if got.ShutterSpeed == nil || *got.ShutterSpeed != "1/500" {
+					t.Errorf("ShutterSpeed = %v, want 1/500", got.ShutterSpeed)
+				}
+			},
+		},
+		{
+			name: "shutter speed zero",
+			data: &photos.ExifData{ShutterSpeed: [2]int64{0, 1}},
+			check: func(t *testing.T, got *photos.ExifSummary) {
+				if got.ShutterSpeed == nil || *got.ShutterSpeed != "0" {
+					t.Errorf("ShutterSpeed = %v, want 0", got.ShutterSpeed)
+				}
+			},
+		},
+		{
+			name: "GPS rounded",
+			data: &photos.ExifData{HasGPS: true, Latitude: 37.7749295, Longitude: -122.4194155},
+			check: func(t *testing.T, got *photos.ExifSummary) {
+				if got.Latitude == nil || got.Longitude == nil {
+					t.Fatal("expected GPS fields")
+				}
+				if math.Abs(*got.Latitude-37.774930) > 1e-5 {
+					t.Errorf("Latitude = %v, want ~37.774930", *got.Latitude)
+				}
+				if math.Abs(*got.Longitude-(-122.419416)) > 1e-5 {
+					t.Errorf("Longitude = %v, want ~-122.419416", *got.Longitude)
+				}
+			},
+		},
 	}
-	if *result.DateTaken != "2024-06-15T12:30:00Z" {
-		t.Errorf("unexpected DateTaken: %q", *result.DateTaken)
-	}
-}
-
-func TestSummarizeExif_WithISO(t *testing.T) {
-	iso := 800
-	data := &photos.ExifData{ISO: iso}
-	result := photos.SummarizeExif(data)
-	if result == nil || result.ISO == nil || *result.ISO != iso {
-		t.Errorf("expected ISO=800")
-	}
-}
-
-func TestSummarizeExif_WithAperture(t *testing.T) {
-	data := &photos.ExifData{Aperture: 1.8}
-	result := photos.SummarizeExif(data)
-	if result == nil || result.Aperture == nil {
-		t.Fatal("expected Aperture to be set")
-	}
-	if math.Abs(*result.Aperture-1.8) > 1e-9 {
-		t.Errorf("expected Aperture=1.8, got %v", *result.Aperture)
-	}
-}
-
-func TestSummarizeExif_ShutterSpeed_Fraction(t *testing.T) {
-	// 1/250
-	data := &photos.ExifData{ShutterSpeed: [2]int64{1, 250}}
-	result := photos.SummarizeExif(data)
-	if result == nil || result.ShutterSpeed == nil {
-		t.Fatal("expected ShutterSpeed")
-	}
-	if *result.ShutterSpeed != "1/250" {
-		t.Errorf("expected '1/250', got %q", *result.ShutterSpeed)
-	}
-}
-
-func TestSummarizeExif_ShutterSpeed_Reducible(t *testing.T) {
-	// 1/500 stored as 2/1000 — should reduce to 1/500
-	data := &photos.ExifData{ShutterSpeed: [2]int64{2, 1000}}
-	result := photos.SummarizeExif(data)
-	if result == nil || result.ShutterSpeed == nil {
-		t.Fatal("expected ShutterSpeed")
-	}
-	// d%n == 0 → "1/%d" form: 1000/2 = 500
-	if *result.ShutterSpeed != "1/500" {
-		t.Errorf("expected '1/500', got %q", *result.ShutterSpeed)
-	}
-}
-
-func TestSummarizeExif_ShutterSpeed_Zero(t *testing.T) {
-	// numerator=0 → bulb/zero shutter
-	data := &photos.ExifData{ShutterSpeed: [2]int64{0, 1}}
-	result := photos.SummarizeExif(data)
-	if result == nil || result.ShutterSpeed == nil {
-		t.Fatal("expected ShutterSpeed")
-	}
-	if *result.ShutterSpeed != "0" {
-		t.Errorf("expected '0', got %q", *result.ShutterSpeed)
-	}
-}
-
-func TestSummarizeExif_WithGPS(t *testing.T) {
-	data := &photos.ExifData{
-		HasGPS:    true,
-		Latitude:  37.7749295,
-		Longitude: -122.4194155,
-	}
-	result := photos.SummarizeExif(data)
-	if result == nil || result.Latitude == nil || result.Longitude == nil {
-		t.Fatal("expected GPS fields")
-	}
-	if math.Abs(*result.Latitude-37.774930) > 1e-5 {
-		t.Errorf("Latitude unexpected: %v", *result.Latitude)
-	}
-	if math.Abs(*result.Longitude-(-122.419416)) > 1e-5 {
-		t.Errorf("Longitude unexpected: %v", *result.Longitude)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := photos.SummarizeExif(tc.data)
+			if got == nil {
+				t.Fatal("expected non-nil summary")
+			}
+			tc.check(t, got)
+		})
 	}
 }
 

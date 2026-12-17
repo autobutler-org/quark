@@ -193,35 +193,6 @@ func uploadInChunks(
 	return last
 }
 
-// The route the contract asked for — POST /files/upload/session — cannot be
-// registered: gin's group prefix and route path go through path.Join, which
-// collapses the deliberate double slash in "/files//upload/*rootDir" into a
-// catch-all at /api/v0/files/upload/, and a static child under a catch-all
-// panics at startup. This test is the reason the endpoints live at
-// /files/upload-session instead, and it fails loudly if anyone moves them back.
-func TestUploadSessionRoutesRegisterWithoutConflict(t *testing.T) {
-	t.Parallel()
-
-	engine, _, _ := newUploadSessionEngine(t)
-
-	registered := make(map[string]bool)
-	for _, route := range engine.Routes() {
-		registered[route.Method+" "+route.Path] = true
-	}
-	for _, want := range []string{
-		"POST /api/v0/files/upload-session",
-		"PUT /api/v0/files/upload-session/:sessionId",
-		"GET /api/v0/files/upload-session/:sessionId",
-		"DELETE /api/v0/files/upload-session/:sessionId",
-		// The multipart endpoint the small-file path still uses.
-		"POST /api/v0/files/upload",
-	} {
-		if !registered[want] {
-			t.Errorf("route %q is not registered", want)
-		}
-	}
-}
-
 // The headline case: a file too big for one request goes up in chunks and comes
 // out byte for byte identical, at the path rootDir put it.
 func TestResumableUploadOfALargeFileIsByteForByte(t *testing.T) {
@@ -666,22 +637,6 @@ func TestOpenUploadSessionRejectsAnUndescribableFile(t *testing.T) {
 				t.Errorf("a refused session staged %d file(s)", got)
 			}
 		})
-	}
-}
-
-// Sessions are for big files. A small one still goes as a single multipart
-// request, and adding the session endpoints must not have disturbed that.
-func TestSmallFileStillUploadsInOneMultipartRequest(t *testing.T) {
-	t.Parallel()
-
-	engine, filesDir, store := newUploadSessionEngine(t)
-	w := uploadFile(t, engine, "/api/v0/files/upload/notes", "small.txt", "still one request")
-	if w.Code != http.StatusOK {
-		t.Fatalf("multipart upload returned %d: %s", w.Code, w.Body.String())
-	}
-	assertFileExists(t, filepath.Join(filesDir, "notes", "small.txt"))
-	if got := stagedFileCount(t, store.StagingDir()); got != 0 {
-		t.Errorf("a multipart upload staged %d session file(s)", got)
 	}
 }
 

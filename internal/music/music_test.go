@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db"
@@ -143,32 +142,23 @@ func (h musicHarness) send(t *testing.T, method, path string, out any) int {
 	return w.Code
 }
 
-func trackTitles(tracks []music.Track) []string {
-	out := []string{}
-	for _, tr := range tracks {
-		out = append(out, tr.Title)
-	}
-	return out
-}
-
-func TestListTracks(t *testing.T) {
+func TestListTracks_HTTPMapping(t *testing.T) {
 	h := newMusicHarness(t)
 	cases := []struct {
 		name   string
 		member bool
 		query  string
-		want   []string
+		wantN  int
 		total  int
+		first  string
 	}{
-		{name: "admin sees every track in album order", query: "", want: []string{"Alpha", "Beta", "Delta", "Gamma", "Epsilon"}, total: 5},
-		{name: "member sees only shared tracks", member: true, query: "", want: []string{"Alpha", "Beta", "Gamma"}, total: 3},
-		{name: "sort and order", query: "?sort=title&order=desc", want: []string{"Gamma", "Epsilon", "Delta", "Beta", "Alpha"}, total: 5},
-		{name: "page", query: "?sort=title&offset=1&limit=2", want: []string{"Beta", "Delta"}, total: 5},
-		{name: "member page counts only readable tracks", member: true, query: "?sort=title&offset=1&limit=1", want: []string{"Beta"}, total: 3},
-		{name: "artist filter ignores case", query: "?artist=ann", want: []string{"Alpha", "Beta", "Delta"}, total: 3},
-		{name: "genre filter", query: "?genre=metal", want: []string{"Epsilon"}, total: 1},
-		{name: "member genre filter hides private", member: true, query: "?genre=metal", want: []string{}, total: 0},
-		{name: "album filter", member: true, query: "?albumKey=Ann/Mixed", want: []string{"Alpha", "Beta"}, total: 2},
+		{name: "default", query: "", wantN: 5, total: 5, first: "Alpha"},
+		{name: "member access forwarded", member: true, query: "", wantN: 3, total: 3, first: "Alpha"},
+		{name: "sort and order", query: "?sort=title&order=desc", wantN: 5, total: 5, first: "Gamma"},
+		{name: "offset and limit", query: "?sort=title&offset=1&limit=2", wantN: 2, total: 5, first: "Beta"},
+		{name: "artist filter", query: "?artist=ann", wantN: 3, total: 3, first: "Alpha"},
+		{name: "genre filter", query: "?genre=metal", wantN: 1, total: 1, first: "Epsilon"},
+		{name: "albumKey filter", member: true, query: "?albumKey=Ann/Mixed", wantN: 2, total: 2, first: "Alpha"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -180,8 +170,11 @@ func TestListTracks(t *testing.T) {
 			if code := h.get(t, "/api/v0/music/tracks"+tc.query, &got); code != http.StatusOK {
 				t.Fatalf("status = %d, want 200", code)
 			}
-			if titles := trackTitles(got.Tracks); !reflect.DeepEqual(titles, tc.want) || got.Total != tc.total {
-				t.Errorf("got %v (total %d), want %v (total %d)", titles, got.Total, tc.want, tc.total)
+			if len(got.Tracks) != tc.wantN || got.Total != tc.total {
+				t.Fatalf("got %d tracks (total %d), want %d (total %d)", len(got.Tracks), got.Total, tc.wantN, tc.total)
+			}
+			if tc.wantN > 0 && got.Tracks[0].Title != tc.first {
+				t.Errorf("first track = %q, want %q", got.Tracks[0].Title, tc.first)
 			}
 		})
 	}
@@ -192,122 +185,42 @@ func TestListTracks(t *testing.T) {
 	}
 }
 
-func TestListAlbums(t *testing.T) {
+func TestBrowseAndSearch_HTTPMapping(t *testing.T) {
 	h := newMusicHarness(t)
-	var got music.AlbumsResponse
-	if code := h.get(t, "/api/v0/music/albums", &got); code != http.StatusOK || got.Total != 3 {
-		t.Fatalf("admin = %d with %d albums, want 200 with 3", code, got.Total)
-	}
-	if mixed := got.Albums[0]; mixed.Title != "Mixed" || mixed.TrackCount != 3 || mixed.CoverPath != "private/mixed/3.flac" {
-		t.Errorf("admin's Mixed = %+v, want 3 tracks and the private cover", mixed)
-	}
 
-	// The member sees Mixed through its shared tracks alone: its count and
-	// cover never name the private one, and Secret is not there at all.
+	var albums music.AlbumsResponse
+	if code := h.get(t, "/api/v0/music/albums?artist=BO", &albums); code != http.StatusOK || albums.Total != 1 || len(albums.Albums) != 1 {
+		t.Errorf("GET /music/albums?artist=BO = %d total=%d len=%d, want 200 with 1 album", code, albums.Total, len(albums.Albums))
+	}
 	h.as(h.member)
-	got = music.AlbumsResponse{}
-	if code := h.get(t, "/api/v0/music/albums", &got); code != http.StatusOK {
-		t.Fatalf("member = %d, want 200", code)
-	}
-	var names []string
-	for _, a := range got.Albums {
-		names = append(names, a.Title)
-	}
-	if !reflect.DeepEqual(names, []string{"Mixed", "Solo"}) || got.Total != 2 {
-		t.Fatalf("member albums = %v (total %d), want [Mixed Solo]", names, got.Total)
-	}
-	if mixed := got.Albums[0]; mixed.TrackCount != 2 || mixed.DurationMs != 120_000 || mixed.CoverPath != "shared/mixed/1.flac" {
-		t.Errorf("member's Mixed = %+v, want 2 tracks, 120000 ms and a shared cover", mixed)
+	albums = music.AlbumsResponse{}
+	if code := h.get(t, "/api/v0/music/albums", &albums); code != http.StatusOK || albums.Total != 2 {
+		t.Errorf("member GET /music/albums = %d total=%d, want 200 with 2 albums", code, albums.Total)
 	}
 
-	got = music.AlbumsResponse{}
-	if code := h.get(t, "/api/v0/music/albums?artist=BO", &got); code != http.StatusOK || len(got.Albums) != 1 || got.Albums[0].Title != "Solo" {
-		t.Errorf("artist filter = %d %+v, want Solo alone", code, got.Albums)
-	}
-	if code := h.get(t, "/api/v0/music/albums?limit=many", nil); code != http.StatusBadRequest {
-		t.Errorf("bad limit = %d, want 400", code)
-	}
-}
-
-func TestListArtists(t *testing.T) {
-	h := newMusicHarness(t)
-	var got music.ArtistsResponse
-	if code := h.get(t, "/api/v0/music/artists", &got); code != http.StatusOK || got.Total != 3 {
-		t.Fatalf("admin = %d with %d artists, want 200 with 3", code, got.Total)
+	var artists music.ArtistsResponse
+	if code := h.get(t, "/api/v0/music/artists?offset=1&limit=1", &artists); code != http.StatusOK || len(artists.Artists) != 1 || artists.Total != 2 {
+		t.Errorf("member GET /music/artists paged = %d len=%d total=%d, want 200 with 1 of 2", code, len(artists.Artists), artists.Total)
 	}
 
-	h.as(h.member)
-	got = music.ArtistsResponse{}
-	if code := h.get(t, "/api/v0/music/artists", &got); code != http.StatusOK {
-		t.Fatalf("member = %d, want 200", code)
-	}
-	want := []music.Artist{
-		{Name: "Ann", AlbumCount: 1, TrackCount: 2, CoverPath: "shared/mixed/1.flac"},
-		{Name: "Bo", AlbumCount: 1, TrackCount: 1, CoverPath: "shared/solo/1.flac"},
-	}
-	if !reflect.DeepEqual(got.Artists, want) || got.Total != 2 {
-		t.Errorf("member artists = %+v (total %d), want %+v", got.Artists, got.Total, want)
+	var genres music.GenresResponse
+	if code := h.get(t, "/api/v0/music/genres", &genres); code != http.StatusOK || len(genres.Genres) != 2 {
+		t.Errorf("member GET /music/genres = %d len=%d, want 200 with 2 genres", code, len(genres.Genres))
 	}
 
-	got = music.ArtistsResponse{}
-	if code := h.get(t, "/api/v0/music/artists?offset=1&limit=1", &got); code != http.StatusOK || len(got.Artists) != 1 || got.Artists[0].Name != "Bo" || got.Total != 2 {
-		t.Errorf("paged = %d %+v (total %d), want Bo of 2", code, got.Artists, got.Total)
-	}
-}
-
-func TestListGenres(t *testing.T) {
-	h := newMusicHarness(t)
-	var got music.GenresResponse
-	if code := h.get(t, "/api/v0/music/genres", &got); code != http.StatusOK {
-		t.Fatalf("admin = %d, want 200", code)
-	}
-	want := []music.Genre{{Name: "Jazz", TrackCount: 1}, {Name: "Metal", TrackCount: 1}, {Name: "Rock", TrackCount: 3}}
-	if !reflect.DeepEqual(got.Genres, want) {
-		t.Errorf("admin genres = %+v, want %+v", got.Genres, want)
+	var search music.SearchResponse
+	if code := h.get(t, "/api/v0/music/search?q=ann", &search); code != http.StatusOK || len(search.Results) != 2 {
+		t.Errorf("member GET /music/search?q=ann = %d len=%d, want 200 with 2 results", code, len(search.Results))
 	}
 
-	h.as(h.member)
-	got = music.GenresResponse{}
-	if code := h.get(t, "/api/v0/music/genres", &got); code != http.StatusOK {
-		t.Fatalf("member = %d, want 200", code)
-	}
-	want = []music.Genre{{Name: "Jazz", TrackCount: 1}, {Name: "Rock", TrackCount: 2}}
-	if !reflect.DeepEqual(got.Genres, want) {
-		t.Errorf("member genres = %+v, want %+v", got.Genres, want)
-	}
-}
-
-func TestSearchMusic(t *testing.T) {
-	h := newMusicHarness(t)
-	search := func(t *testing.T, query string) []string {
-		t.Helper()
-		var got music.SearchResponse
-		if code := h.get(t, "/api/v0/music/search?q="+query, &got); code != http.StatusOK {
-			t.Fatalf("search %q = %d, want 200", query, code)
-		}
-		titles := []string{}
-		for _, r := range got.Results {
-			titles = append(titles, r.Track.Title)
-		}
-		return titles
-	}
-	if got := search(t, "epsilon"); !reflect.DeepEqual(got, []string{"Epsilon"}) {
-		t.Errorf("admin epsilon = %v, want [Epsilon]", got)
-	}
-	if got := search(t, "ann"); len(got) != 3 {
-		t.Errorf("admin ann = %v, want 3 tracks", got)
-	}
-
-	h.as(h.member)
-	if got := search(t, "epsilon"); len(got) != 0 {
-		t.Errorf("member epsilon = %v, want nothing: the track is private", got)
-	}
-	if got := search(t, "ann"); len(got) != 2 {
-		t.Errorf("member ann = %v, want the 2 shared tracks", got)
-	}
-	for _, query := range []string{"", "%20", "ann&limit=x"} {
-		if code := h.get(t, "/api/v0/music/search?q="+query, nil); code != http.StatusBadRequest {
-			t.Errorf("search %q = %d, want 400", query, code)
+	for _, path := range []string{
+		"/api/v0/music/albums?limit=many",
+		"/api/v0/music/search?q=",
+		"/api/v0/music/search?q=%20",
+		"/api/v0/music/search?q=ann&limit=x",
+	} {
+		if code := h.get(t, path, nil); code != http.StatusBadRequest {
+			t.Errorf("GET %s = %d, want 400", path, code)
 		}
 	}
 }

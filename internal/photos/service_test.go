@@ -151,43 +151,32 @@ func TestListPhotos_VFS_Paginates(t *testing.T) {
 	}
 }
 
-func TestListPhotos_VFS_SortByNameAscending(t *testing.T) {
-	registry := newPhotoRegistry(t, "charlie.jpg", "alpha.jpg", "bravo.jpg")
-
-	page, err := photos.ListPhotos(photos.ListPhotosParams{
-		Ctx: context.Background(), Registry: registry, Access: systemAccess(t),
-		Sort: "name", Order: "asc", Offset: 0, Limit: 50,
-	})
-	if err != nil {
-		t.Fatalf("ListPhotos: %v", err)
+func TestListPhotos_VFS_SortByName(t *testing.T) {
+	cases := []struct {
+		order string
+		want  []string
+	}{
+		{"asc", []string{"alpha.jpg", "bravo.jpg", "charlie.jpg"}},
+		{"desc", []string{"charlie.jpg", "bravo.jpg", "alpha.jpg"}},
 	}
-	got := []string{page.Photos[0].FileName, page.Photos[1].FileName, page.Photos[2].FileName}
-	want := []string{"alpha.jpg", "bravo.jpg", "charlie.jpg"}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Errorf("got order %v, want %v", got, want)
-			break
-		}
-	}
-}
-
-func TestListPhotos_VFS_SortByNameDescending(t *testing.T) {
-	registry := newPhotoRegistry(t, "alpha.jpg", "charlie.jpg", "bravo.jpg")
-
-	page, err := photos.ListPhotos(photos.ListPhotosParams{
-		Ctx: context.Background(), Registry: registry, Access: systemAccess(t),
-		Sort: "name", Order: "desc", Offset: 0, Limit: 50,
-	})
-	if err != nil {
-		t.Fatalf("ListPhotos: %v", err)
-	}
-	got := []string{page.Photos[0].FileName, page.Photos[1].FileName, page.Photos[2].FileName}
-	want := []string{"charlie.jpg", "bravo.jpg", "alpha.jpg"}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Errorf("got order %v, want %v", got, want)
-			break
-		}
+	for _, tc := range cases {
+		t.Run(tc.order, func(t *testing.T) {
+			registry := newPhotoRegistry(t, "charlie.jpg", "alpha.jpg", "bravo.jpg")
+			page, err := photos.ListPhotos(photos.ListPhotosParams{
+				Ctx: context.Background(), Registry: registry, Access: systemAccess(t),
+				Sort: "name", Order: tc.order, Offset: 0, Limit: 50,
+			})
+			if err != nil {
+				t.Fatalf("ListPhotos: %v", err)
+			}
+			got := []string{page.Photos[0].FileName, page.Photos[1].FileName, page.Photos[2].FileName}
+			for i := range tc.want {
+				if got[i] != tc.want[i] {
+					t.Errorf("got order %v, want %v", got, tc.want)
+					break
+				}
+			}
+		})
 	}
 }
 

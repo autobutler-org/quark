@@ -20,7 +20,7 @@ import (
 // non-VFS fallback, so an endpoint test would never exercise the code that
 // actually runs on a device.
 //
-// This is deliberately not download_range_test.go's newVFSTestEngine, which
+// This is deliberately not newVFSTestEngine, which
 // registers a LocalVFS for the same namespace — that one cannot reproduce
 // anything specific to the StorageService-backed implementation.
 func newStorageVFSTestEngine(t *testing.T) (*gin.Engine, string) {

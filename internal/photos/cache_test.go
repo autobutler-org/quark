@@ -152,11 +152,11 @@ func TestContentTypeForExt(t *testing.T) {
 }
 
 func TestCacheDir(t *testing.T) {
-	// CacheDir should create the directory and return a valid path.
-	// Skip if the data directory is not writable in this test environment.
+	t.Setenv("HOME", t.TempDir())
+
 	dir, err := CacheDir()
 	if err != nil {
-		t.Skipf("skipping: cannot create cache dir in test environment: %v", err)
+		t.Fatalf("CacheDir: %v", err)
 	}
 
 	info, err := os.Stat(dir)
@@ -166,8 +166,6 @@ func TestCacheDir(t *testing.T) {
 	if !info.IsDir() {
 		t.Fatalf("cache path is not a directory: %s", dir)
 	}
-
-	// Should end with the expected path suffix
 	if filepath.Base(dir) != "thumbnails" {
 		t.Errorf("cache directory should end with 'thumbnails', got: %s", dir)
 	}
