@@ -115,4 +115,98 @@ void main() {
     expect(find.byType(PhotoGeometryPage), findsNothing);
     expect(find.text('Saved'), findsOneWidget);
   });
+
+  testWidgets(
+    'Fix perspective and lens applies matched lensProfile automatically',
+    (tester) async {
+      final profileJson = <String, Object?>{
+        'name': 'Canon EF 16-35mm f/2.8L USM',
+        'distortion': {
+          'model': 'ptlens',
+          'a': 0.016,
+          'b': -0.032,
+          'c': -0.028,
+          'scale': 1.8027756377319946,
+        },
+      };
+      answerWith((request) {
+        switch (request.url.path) {
+          case '/api/v0/photos/metadata':
+            return http.Response(
+              jsonEncode({
+                'fileName': 'beach.png',
+                'fileSize': bytes.length,
+                'mtime': 1700000000,
+                'width': 64,
+                'height': 64,
+                'albums': <Object>[],
+                'lensProfile': profileJson,
+              }),
+              200,
+            );
+          case '/api/v0/photos/edit/geometry':
+            return http.Response(
+              jsonEncode({'relPath': 'Trip/beach.png'}),
+              200,
+            );
+        }
+        return http.Response.bytes(bytes, 200);
+      });
+
+      setViewport(tester, const Size(390, 844));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ImageViewerPage(
+            bytes: bytes,
+            name: 'beach.png',
+            relPath: 'Trip/beach.png',
+            serial: 'USB1',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(QuarkIcons.more_vert));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('image_viewer_more_geometry')),
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+      for (var i = 0; i < 30; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        final previews = requests.where(
+          (r) => r.url.path == '/api/v0/photos/edit/geometry/preview',
+        );
+        if (previews.isNotEmpty &&
+            find
+                .byKey(const ValueKey('photo_geometry_canvas_updating'))
+                .evaluate()
+                .isEmpty) {
+          break;
+        }
+      }
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('photo_geometry_tool_lens')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('photo_geometry_auto_lens')),
+        findsOneWidget,
+      );
+      expect(find.text('Canon EF 16-35mm f/2.8L USM'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('photo_edit_save')));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+
+      final save = requests.singleWhere(
+        (r) => r.url.path == '/api/v0/photos/edit/geometry',
+      );
+      final body = jsonDecode(save.body) as Map<String, dynamic>;
+      expect((body['geometry'] as Map)['lensProfile'], profileJson);
+    },
+  );
 }

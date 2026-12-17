@@ -22,6 +22,10 @@ func newMapper(g Geometry, w, h float64) *mapper {
 		kv:   -maxVignette * g.Vignette,
 		crop: 1,
 	}
+	if g.LensProfile != nil {
+		m.lensDist = g.LensProfile.Distortion
+		m.lensVig = g.LensProfile.Vignetting
+	}
 	quad := g.Corners
 	if len(quad) != 4 {
 		quad = keystoneQuad(g.Vertical, g.Horizontal)
@@ -119,10 +123,40 @@ func (m *mapper) source(fx, fy float64) (sx, sy, gain float64) {
 		return -m.w - 1, -m.h - 1, 0
 	}
 	qx, qy := (hm[0]*x+hm[1]*y+hm[2])/d, (hm[3]*x+hm[4]*y+hm[5])/d
-	f := 1 - m.k + m.k*(qx*qx+qy*qy)
+	f := m.distortionFactor(qx, qy)
 	px, py := qx*f, qy*f
-	gain = 1 / (1 + m.kv*(px*px+py*py))
+	gain = m.vignetteGain(px, py)
 	return m.w/2 + px*m.r, m.h/2 + py*m.r, gain
+}
+
+func (m *mapper) distortionFactor(qx, qy float64) float64 {
+	if ld := m.lensDist; ld != nil {
+		r2 := (qx*qx + qy*qy) * ld.Scale * ld.Scale
+		switch ld.Model {
+		case LensDistortionModelPoly3:
+			return 1 - ld.K1 + ld.K1*r2
+		case LensDistortionModelPoly5:
+			return 1 + ld.K1*r2 + ld.K2*r2*r2
+		case LensDistortionModelPTLens:
+			r := math.Sqrt(r2)
+			return ld.A*r*r2 + ld.B*r2 + ld.C*r + (1 - ld.A - ld.B - ld.C)
+		}
+	}
+	return 1 - m.k + m.k*(qx*qx+qy*qy)
+}
+
+func (m *mapper) vignetteGain(px, py float64) float64 {
+	if lv := m.lensVig; lv != nil {
+		r2 := (px*px + py*py) * lv.Scale * lv.Scale
+		r4 := r2 * r2
+		r6 := r4 * r2
+		denom := 1 + lv.K1*r2 + lv.K2*r4 + lv.K3*r6
+		if denom < minVignetteDenominator {
+			denom = minVignetteDenominator
+		}
+		return 1 / denom
+	}
+	return 1 / (1 + m.kv*(px*px+py*py))
 }
 
 // sourceFraction is source in fractions of the photo's width and height,
@@ -259,8 +293,8 @@ func (wp *warper) Render(dst *image.RGBA) {
 					c[3] += s[3] * weight
 				}
 			}
-			a := min(math.Round(c[3]), 255)
-			channel := func(v float64) uint8 { return uint8(min(math.Round(v), a)) }
+			a := min(max(math.Round(c[3]), 0), 255)
+			channel := func(v float64) uint8 { return uint8(min(max(math.Round(v), 0), a)) }
 			dst.SetRGBA(x, y, color.RGBA{R: channel(c[0]), G: channel(c[1]), B: channel(c[2]), A: uint8(a)})
 		}
 	}
@@ -314,6 +348,10 @@ type Geometry struct {
 	// Vignette corrects the lens's falloff: above 0 it brightens the corners,
 	// below 0 it darkens them.
 	Vignette float64 `json:"vignette"`
+	// LensProfile, when set, applies automatic lensfun distortion and
+	// vignetting models in place of the manual Distortion and Vignette sliders
+	// (#4510).
+	LensProfile *LensProfile `json:"lensProfile,omitempty"`
 	// CropToClean crops the result to the largest rectangle, in the photo's
 	// own proportions and centered, that has no empty area in it.
 	CropToClean bool `json:"cropToClean"`
@@ -322,7 +360,7 @@ type Geometry struct {
 // IsIdentity reports whether g leaves the photo as it is. A crop alone has
 // nothing to crop.
 func (g Geometry) IsIdentity() bool {
-	if g.Distortion != 0 || g.Vignette != 0 {
+	if g.Distortion != 0 || g.Vignette != 0 || !g.LensProfile.IsIdentity() {
 		return false
 	}
 	if len(g.Corners) == 4 {
@@ -340,6 +378,9 @@ func (g Geometry) Validate() error {
 		if math.IsNaN(v) || v < -1 || v > 1 {
 			return fmt.Errorf("%w: %s must be between -1 and 1", ErrInvalidGeometry, name)
 		}
+	}
+	if err := g.LensProfile.Validate(); err != nil {
+		return err
 	}
 	if len(g.Corners) == 0 {
 		return nil
@@ -511,8 +552,11 @@ type mapper struct {
 	// homography maps a normalized point of the corrected frame to the
 	// lens-corrected photo.
 	homography [9]float64
-	// k is the lens distortion coefficient, kv the vignette's.
+	// k is the manual lens distortion coefficient, kv the manual vignette's.
 	k, kv float64
+	// lensDist and lensVig override k and kv when a lensfun profile is active.
+	lensDist *LensDistortion
+	lensVig  *LensVignetting
 	// crop is the share of the frame the output keeps, centered.
 	crop float64
 }

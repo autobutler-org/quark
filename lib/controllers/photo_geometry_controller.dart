@@ -2,12 +2,15 @@ import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:quark/models/photo_metadata.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/photo_edit_config.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark/utils/photo_edit_formats.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
+typedef LoadPhotoMetadataFn =
+    Future<PhotoMetadata> Function(String relPath, {String? serial});
 typedef PreviewPhotoGeometryFn =
     Future<Uint8List> Function(
       String relPath,
@@ -38,11 +41,21 @@ class PhotoGeometryController extends ChangeNotifier with SafeNotifier {
   PhotoGeometryController({
     required this.relPath,
     this.serial,
+    PhotoLensProfile? initialLensProfile,
+    this.loadMetadata = FilesService.getPhotoMetadata,
     this.loadPreview = FilesService.previewPhotoGeometry,
     this.decode = _decode,
     this.saveGeometry = FilesService.savePhotoGeometry,
     this.debounce = PhotoEditConfig.previewDebounce,
-  });
+  }) : _matchedLensProfile =
+           initialLensProfile != null && !initialLensProfile.isIdentity
+           ? initialLensProfile
+           : null,
+       _lensProfileResolved = initialLensProfile != null {
+    if (_matchedLensProfile != null) {
+      _geometry = PhotoGeometry(lensProfile: _matchedLensProfile);
+    }
+  }
 
   /// The photo's path on its drive.
   final String relPath;
@@ -50,6 +63,7 @@ class PhotoGeometryController extends ChangeNotifier with SafeNotifier {
   /// The drive's serial, null for the internal one.
   final String? serial;
 
+  final LoadPhotoMetadataFn loadMetadata;
   final PreviewPhotoGeometryFn loadPreview;
   final DecodePhotoFn decode;
   final SavePhotoGeometryFn saveGeometry;
@@ -59,6 +73,8 @@ class PhotoGeometryController extends ChangeNotifier with SafeNotifier {
 
   PhotoGeometry _geometry = const PhotoGeometry();
   PhotoGeometryTool _tool = PhotoGeometryTool.perspective;
+  PhotoLensProfile? _matchedLensProfile;
+  bool _lensProfileResolved;
   ui.Image? _image;
   PhotoGeometry? _imageOf;
   Object? _previewError;
@@ -71,6 +87,10 @@ class PhotoGeometryController extends ChangeNotifier with SafeNotifier {
 
   /// The tool showing.
   PhotoGeometryTool get tool => _tool;
+
+  /// The lensfun profile matched to this photo's EXIF, or null when none
+  /// matched (#4510).
+  PhotoLensProfile? get matchedLensProfile => _matchedLensProfile;
 
   /// The latest preview, decoded, or null until the first one arrives.
   ui.Image? get image => _image;
@@ -104,8 +124,29 @@ class PhotoGeometryController extends ChangeNotifier with SafeNotifier {
   PhotoGeometry get _shown =>
       _tool == PhotoGeometryTool.corners ? _geometry.lensOnly : _geometry;
 
-  /// Asks for the first preview: the photo as it is.
-  Future<void> load() => _refreshPreview();
+  /// Resolves any matched lensfun profile from metadata, enables automatic
+  /// lens correction when one matches, and asks for the first preview.
+  Future<void> load() async {
+    if (!_lensProfileResolved) {
+      _lensProfileResolved = true;
+      try {
+        final meta = await loadMetadata(relPath, serial: serial);
+        if (isDisposed) return;
+        final profile = meta.lensProfile;
+        if (profile != null && !profile.isIdentity) {
+          _matchedLensProfile = profile;
+          if (_geometry == const PhotoGeometry()) {
+            _geometry = PhotoGeometry(lensProfile: profile);
+          }
+          notifyListeners();
+        }
+      } catch (_) {
+        // Metadata lookup is best-effort: without it, manual sliders still work.
+      }
+    }
+    if (isDisposed) return;
+    await _refreshPreview();
+  }
 
   /// Replaces the edit, and asks for its preview once it rests.
   void setGeometry(PhotoGeometry geometry) {

@@ -6,8 +6,12 @@ import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The About tab of Settings (#2350): this app's version, help and the terms
-/// of service, the API explorer (#4077), and the software bill of materials.
+/// of service, the API explorer (#4077), third-party data attributions
+/// (#4510), and the software bill of materials.
 class SettingsAboutTab extends StatelessWidget {
+  /// The upstream project URL for the external lensfun lens database.
+  static const lensfunUrl = 'https://lensfun.github.io/';
+
   /// Creates the tab.
   const SettingsAboutTab({
     required this.appVersion,
@@ -118,6 +122,21 @@ class SettingsAboutTab extends StatelessWidget {
                 onTap: onOpenApiExplorer,
               ),
             ],
+          ),
+        ),
+        sectionGap,
+        QuarkSection(
+          title: 'Data & Attributions',
+          icon: QuarkIcons.info_outline,
+          child: SettingsRow(
+            key: const ValueKey('settings_lensfun_attribution'),
+            leading: const Icon(QuarkIcons.camera_alt_outlined),
+            title: const Text('lensfun lens database'),
+            subtitle: const Text(
+              'Automatic lens correction profiles · CC-BY-SA 3.0',
+            ),
+            chevron: true,
+            onTap: () => onOpenReleaseNotes(lensfunUrl),
           ),
         ),
         sectionGap,

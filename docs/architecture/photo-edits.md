@@ -1,6 +1,6 @@
 # Photo edits: Save, Save as copy and Revert
 
-<!-- cspell:ignore PCHIP interpolant Fritsch Butland Pchip hexcone smoothstep colorsys rasterizes bilateral MurmurHash unsharp finalizer rasterizer rasterizing gofont -->
+<!-- cspell:ignore PCHIP interpolant Fritsch Butland Pchip hexcone smoothstep colorsys rasterizes bilateral MurmurHash unsharp finalizer rasterizer rasterizing gofont ptlens poly3 poly5 PanoTools Hugin -->
 
 Every photo editing tool finishes the same way (#4163): the person chooses **Save**, which applies the edit to the
 photo, or **Save as copy**, which writes it as a new photo. A saved edit is a real, rendered image file. The Quark
@@ -249,12 +249,12 @@ four planes are 32 MiB of it, and the rest is the collector's headroom over the 
 on an x86-64 workstation, not the ARM board, so the board's time will be longer; its heap should not differ, since
 the planes depend only on the photo's width and the halo.
 
-## Geometry: perspective and lens (#4206)
+## Geometry: perspective and lens (#4206, #4510)
 
 **More** › **Fix perspective and lens** in the photo viewer straightens a photo's perspective and corrects its lens,
 and the Quark renders the result. `POST /photos/edit/geometry/preview` draws the editor's preview, a JPEG no larger
 than 1280 pixels on its long side by default; `POST /photos/edit/geometry` renders the photo at full size and saves
-it. Both take the settings as JSON, not an image, and both run `pkg/util/photogeometryutil`, so the preview is what
+it. Both take the settings as JSON, not an image, and both run `internal/photos/geometry.go`, so the preview is what
 Save writes. Each takes an IO semaphore decode slot, since each decodes the whole photo.
 
 ### The settings
@@ -268,14 +268,37 @@ shape and size. That is why a preview 2048 px wide and a 50 MP original give the
 | `vertical`    | Above 0 the top edge of the photo is drawn in by up to 35% each side and stretched to fill the frame; below 0 the bottom |
 | `horizontal`  | The same for the right edge, above 0, or the left                                                  |
 | `corners`     | Four points, top-left clockwise, that become the photo's corners; they take the place of the sliders |
-| `distortion`  | The lens model `r_d = r_u (1 - k + k r_u²)` with `k = -0.2 × distortion`: above 0 removes barrel distortion |
-| `vignette`    | A gain of `1 / (1 + k r²)` with `k = -0.5 × vignette`: at 1 a corner is brightened twice over       |
+| `distortion`  | Manual lens model `r_d = r_u (1 - k + k r_u²)` with `k = -0.2 × distortion`: above 0 removes barrel distortion |
+| `vignette`    | Manual gain `1 / (1 + k r²)` with `k = -0.5 × vignette`: at 1 a corner is brightened twice over    |
+| `lensProfile` | Automatic lensfun correction (`poly3`, `poly5`, `ptlens` distortion and `pa` vignetting), replacing the manual lens sliders (#4510) |
 | `cropToClean` | Crops to the largest centered rectangle, in the photo's proportions, with nothing empty in it     |
 
 The keystone sliders and the corners are one mechanism: each describes the quadrilateral of the photo that a
 projective transform (a homography, solved from the four point pairs) stretches onto the frame. A slider only ever
 draws an edge in, so it never reaches outside the photo. The corners editor starts from the quadrilateral the sliders
 describe, and moving a slider afterwards goes back to the sliders.
+
+### Automatic lens profiles (#4510)
+
+When a photo's EXIF `Make`, `Model`, `LensModel` (or a fixed-lens camera mount), `FocalLength` and optionally
+`FNumber` match an entry in the offline **lensfun** lens database, `GET /photos/metadata` returns `lensProfile` with
+the interpolated distortion and vignetting parameters for that shot.
+
+- **License boundary.** The lensfun XML files (`data/lensfun/`, refreshed by `gmake generate/backend/lensfun`) are
+  licensed under **CC-BY-SA 3.0**. They ship beside the Quark binary (in GoReleaser tarballs as `lensfun/`, and in
+  Docker and Nix packages under `share/quark/lensfun/`) and are loaded from disk at runtime (`internal/photos/lensfun.go`),
+  never embedded via `//go:embed`, so Quark's Go source stays MIT. Settings › About credits lensfun and lists the
+  database in the SBOM.
+- **Models and normalization.** Distortion supports lensfun's `poly3` (`r_d = r_u (1 - k₁ + k₁ r_h²)`), `poly5`
+  (`r_d = r_u (1 + k₁ r_h² + k₂ r_h⁴)`), and `ptlens` (`r_d = r_u (a r_h³ + b r_h² + c r_h + 1 - a - b - c)`),
+  linearly interpolated across calibrated focal lengths. Lensfun's Hugin radius `r_h` is measured in units of half the
+  calibration sensor's shorter side, so it converts to Quark's half-diagonal radius `r_q` by
+  `scale = (crop_calibration / crop_camera) × hypot(aspect_calibration, 1)` (`r_h = scale × r_q`). Vignetting supports lensfun's
+  Pablo D'Angelo `pa` model (`gain = 1 / (1 + k₁ r_v² + k₂ r_v⁴ + k₃ r_v⁶)`), interpolated across `1/distance`
+  (evaluated at 1000 m), aperture, and focal length, with `scale = crop_calibration / crop_camera` (`r_v = scale × r_q`).
+- **Editor behavior.** When `lensProfile` matches, the Lens tool starts with **Automatic lens correction** on and
+  applies the profile in both preview and save. Turning the switch off clears `lensProfile` and reveals the manual
+  **Distortion** and **Dark corners** sliders. A photo with no matching profile shows only the manual sliders.
 
 ### Order
 
@@ -303,15 +326,15 @@ averages up to 4 × 4 samples of the mapping, one per photo pixel it covers, so 
 The editor asks for one a moment after a slider or a corner rests. On **Corners** it asks for the photo with only
 the lens corrections, the one the corners are placed on, and draws the corners over it.
 
-`pkg/util/photogeometryutil/testdata/vectors.json` holds mapping vectors that pin the formulas above. The tests
-photograph a grid of straight lines through a lens model and a tilted view, correct it through the whole save path,
+`internal/photos/testdata/geometry_vectors.json` holds mapping vectors that pin the formulas above — both the manual
+sliders and the lensfun `poly3`, `poly5`, `ptlens`, and `pa` models — in Go (`internal/photos/geometry.go`) and Dart
+(`PhotoGeometryMapper` in `packages/quark_widgets/lib/src/models/photo_geometry.dart`). The tests
+photograph a grid of straight lines through each lens model and a tilted view, correct it through the whole save path,
 and require every line to come out straight within 1 px on a 600 × 400 photo; they also compare a preview with the
 full render shrunk.
 
 ### Not yet
 
-- **Automatic lens profiles.** The lensfun database (CC-BY-SA, as files beside the binary, credited on the About
-  page) is the decided source; it is #4510.
 - A JPEG's EXIF pixel dimensions are copied as they were, so after a crop they describe the photo before it.
 
 ## Retouch: blur, pixelate, red eye, clone and heal

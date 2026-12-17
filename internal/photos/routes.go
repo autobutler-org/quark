@@ -32,6 +32,9 @@ type Deps struct {
 	FileIndex   *indexutil.FileIndex
 	IOSemaphore *iosemutil.Semaphore
 	JobQueue    *jobutil.Queue
+	// Lensfun matches photo EXIF against external lensfun XML profiles (#4510);
+	// nil uses the default search beside the binary.
+	Lensfun *LensfunSource
 	// MapPacks is where the offline map tile pack lives; nil is the real one.
 	MapPacks     *MapPackSource
 	PhotoEdits   *EditStore
@@ -61,6 +64,9 @@ func NewRouter(deps Deps) serverutil.Router {
 	}
 	if deps.MapPacks == nil {
 		deps.MapPacks = NewMapPackSource()
+	}
+	if deps.Lensfun == nil {
+		deps.Lensfun = NewLensfunSource("")
 	}
 	if deps.PhotoUnlocks == nil {
 		deps.PhotoUnlocks = visibilityutil.NewUnlockStore(visibilityutil.NewUnlockStoreParams{})
@@ -271,7 +277,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /photos/edit/geometry": {
 		Summary:         "Correct a photo's perspective and lens, and save it over the photo or as a copy",
-		Description:     "The Quark renders the correction from the photo itself at full size, a band of rows at a time, by the mapping POST /photos/edit/geometry/preview draws with: a keystone or four-corner perspective correction, lens distortion and vignetting, each slider from -1 to 1, and optionally a crop to the largest clean rectangle. The result finishes as POST /photos/edit does, with the same access rules: mode=replace saves it over the photo and keeps the original for revert, mode=copy writes it as a new photo. A JPEG keeps its EXIF, without the embedded thumbnail and maker note, and its color profile. The Quark saves over a JPEG or a PNG only; any other format is 422, and a copy keeps the edit as a JPEG. A geometry that changes nothing is 400.",
+		Description:     "The Quark renders the correction from the photo itself at full size, a band of rows at a time, by the mapping POST /photos/edit/geometry/preview draws with: a keystone or four-corner perspective correction, manual lens distortion and vignetting sliders from -1 to 1 or an automatic lensProfile matched from lensfun (poly3, poly5, ptlens distortion and pa vignetting, #4510), and optionally a crop to the largest clean rectangle. The result finishes as POST /photos/edit does, with the same access rules: mode=replace saves it over the photo and keeps the original for revert, mode=copy writes it as a new photo. A JPEG keeps its EXIF, without the embedded thumbnail and maker note, and its color profile. The Quark saves over a JPEG or a PNG only; any other format is 422, and a copy keeps the edit as a JPEG. A geometry that changes nothing is 400.",
 		Tags:            []string{"photos"},
 		Request:         savePhotoGeometryRequest{},
 		RequestRequired: true,
@@ -281,7 +287,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /photos/edit/geometry/preview": {
 		Summary:         "Draw a small copy of a photo with its perspective and lens corrected",
-		Description:     "The editor's preview: the photo, upright, no larger than maxSide on its long side, corrected by the mapping POST /photos/edit/geometry saves with, as a JPEG with no metadata. A geometry that changes nothing draws the photo as it is; one with only distortion and vignette set draws the photo the four corners are placed on. Needs read access on the photo.",
+		Description:     "The editor's preview: the photo, upright, no larger than maxSide on its long side, corrected by the mapping POST /photos/edit/geometry saves with, as a JPEG with no metadata. A geometry that changes nothing draws the photo as it is; one with only distortion, vignette or lensProfile set draws the photo the four corners are placed on. Needs read access on the photo.",
 		Tags:            []string{"photos"},
 		Request:         previewPhotoGeometryRequest{},
 		RequestRequired: true,
@@ -486,7 +492,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /photos/metadata": {
 		Summary:     "Get metadata for a single photo",
-		Description: "Returns EXIF, with a location set or removed by hand through POST /photos/location in place of the file's and locationOverridden set, canEditLocation (whether the caller can write to the photo and so change its location), file info, the caller's own favorite state, archive and private marks and album membership, the capture date in use (a correction when one was made, with the original date beside it) and canEditDate (whether the caller may correct it), and, for a photo an edit was saved over, where its original is kept and, when that save was an adjust (POST /photos/edit/adjust or its batch) and nothing has written the photo since, the adjustments it rendered, as editAdjustments, for copying onto other photos (#4656). A motion photo, whose file holds a short video beside the still, carries motionVideo; its reason says why a video that cannot be played cannot. A photo carrying an HDR gain map has hdr set. A panorama or a 360 photo carries projection, read from its Photo Sphere XMP tags or, without them, a shape wider than 2.5:1. caption is the caption typed onto the photo in Quark and embeddedCaption the one its file carries, shown while caption is empty; both are the photo's, the same for every account. canEditCaption says whether the caller may change it, which needs write access.",
+		Description: "Returns EXIF, with a location set or removed by hand through POST /photos/location in place of the file's and locationOverridden set, canEditLocation (whether the caller can write to the photo and so change its location), file info, the caller's own favorite state, archive and private marks and album membership, the capture date in use (a correction when one was made, with the original date beside it) and canEditDate (whether the caller may correct it), and, for a photo an edit was saved over, where its original is kept and, when that save was an adjust (POST /photos/edit/adjust or its batch) and nothing has written the photo since, the adjustments it rendered, as editAdjustments, for copying onto other photos (#4656). A motion photo, whose file holds a short video beside the still, carries motionVideo; its reason says why a video that cannot be played cannot. A photo carrying an HDR gain map has hdr set. A panorama or a 360 photo carries projection, read from its Photo Sphere XMP tags or, without them, a shape wider than 2.5:1. caption is the caption typed onto the photo in Quark and embeddedCaption the one its file carries, shown while caption is empty; both are the photo's, the same for every account. canEditCaption says whether the caller may change it, which needs write access. lensProfile carries the automatic lens correction matched from lensfun when the photo's camera, lens, and focal length match a profile (#4510).",
 		Tags:        []string{"photos"},
 		Params: []serverutil.ParamSpec{
 			{Name: "serial", In: "query", Description: "Device serial"},

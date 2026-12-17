@@ -2088,7 +2088,8 @@ the top, or one taken with a wide lens that bows straight lines out.
   they match. Each preview decodes the whole photo on the Quark, so a large photo can take a second or two to update.
 - Any other format, such as WebP, offers only **Save as copy**, which is written as a JPEG. A HEIC or a camera RAW
   photo cannot be corrected yet and says it could not load the photo.
-- The lens corrections are by hand. Correcting automatically from the lens the photo names is not in yet.
+- For a photo whose camera and lens match a profile in the offline lensfun database, **Lens** starts with **Automatic
+  lens correction** on (JN-PH-087); otherwise only the manual sliders appear.
 
 ---
 
@@ -3162,3 +3163,36 @@ an album, so there is a next song in the queue.
   works out what is due itself, by the same rule as the bell (JN-NT-008).
 - The calendar part of the page, `agenda.js`, loads only once one of your events has a reminder.
 - Under reduced motion the band appears without sliding up.
+
+---
+
+### JN-PH-087: Correct a photo's lens automatically from its lens profile
+
+**Preconditions:** JN-PH-001, with a JPEG photo whose EXIF records a camera, lens, and focal length present in the
+offline lensfun lens database (such as a Canon, Nikon, Sony, Fujifilm, or iPhone lens), plus a second photo without
+matching lens EXIF.
+
+**Steps:**
+
+1. Open the photo with matching lens EXIF and choose **More** › **Fix perspective and lens**.
+2. Open the **Lens** tool.
+3. Toggle **Automatic lens correction** off, adjust **Distortion** or **Dark corners** if desired, then toggle
+   **Automatic lens correction** back on.
+4. Choose **Save**, or **Save as copy**.
+5. Repeat step 1–2 on the photo without matching lens EXIF.
+
+**Expected result:**
+
+- On the photo with a matching profile, **Automatic lens correction** starts on, names the matched lens beneath the
+  switch, and hides the manual sliders. The preview immediately reflects the profile's distortion and vignetting
+  correction.
+- Turning **Automatic lens correction** off restores the uncorrected lens in the preview and reveals the manual
+  **Distortion** and **Dark corners** sliders; turning it back on clears the manual sliders and reapplies the profile.
+- **Save** and **Save as copy** render the exact same automatic lens correction as the preview.
+- On the photo with no matching profile, no **Automatic lens correction** switch appears and only the manual
+  **Distortion** and **Dark corners** sliders are shown.
+
+**Notes:**
+
+- Profiles are looked up offline on the Quark from the external lensfun XML database shipped beside the binary
+  (CC-BY-SA 3.0, credited under Settings › About). No request leaves the household.

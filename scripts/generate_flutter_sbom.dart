@@ -73,6 +73,7 @@ void main() async {
 
   packages.addAll(_webFonts());
   packages.addAll(_stickerPacks());
+  packages.addAll(_lensfunDatabase());
   packages.sort((a, b) => (a['name'] as String).compareTo(b['name'] as String));
 
   final outputDir = Directory('assets');
@@ -162,6 +163,22 @@ List<Map<String, dynamic>> _stickerPacks() {
     });
   }
   return entries;
+}
+
+/// The external lensfun XML lens database shipped beside the Quark binary
+/// (#4510), licensed under CC-BY-SA 3.0.
+List<Map<String, dynamic>> _lensfunDatabase() {
+  final timestampFile = File('data/lensfun/timestamp.txt');
+  if (!timestampFile.existsSync()) return const [];
+  final version = timestampFile.readAsStringSync().trim();
+  return [
+    {
+      'name': 'lensfun lens database (CC-BY-SA-3.0)',
+      'version': version.isEmpty ? 'unknown' : version,
+      'source': 'external',
+      'url': 'https://lensfun.github.io/',
+    },
+  ];
 }
 
 Map<String, dynamic> _buildEntry(

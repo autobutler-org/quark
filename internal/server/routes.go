@@ -237,6 +237,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			FileIndex:    deps.FileIndex,
 			IOSemaphore:  deps.IOSemaphore,
 			JobQueue:     deps.JobQueue,
+			Lensfun:      deps.Lensfun,
 			MapPacks:     deps.MapPacks,
 			PhotoEdits:   deps.PhotoEdits,
 			PhotoPresets: deps.PhotoPresets,

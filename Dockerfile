@@ -31,7 +31,7 @@ RUN wget -q "$BASE_URL/v$VERSION/quark_Linux_$([ "$TARGETARCH" = amd64 ] && echo
 RUN line="$(grep " $(ls quark_Linux_*.tar.gz)$" "quark_${VERSION}_checksums.txt")"; \
     test -n "$line" || { echo "ERROR: no checksum line for $(ls quark_Linux_*.tar.gz)." >&2; exit 1; }; \
     echo "$line" | sha256sum -c -
-RUN tar xzf quark_Linux_*.tar.gz quark
+RUN tar xzf quark_Linux_*.tar.gz quark lensfun
 RUN wget -q https://www.postgresql.org/media/keys/ACCC4CF8.asc -O /fetch/postgresql.asc
 
 # Debian, not alpine: the published binaries are dynamically linked against glibc -- they carry
@@ -67,6 +67,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=fetch /fetch/quark /usr/local/bin/quark
+COPY --from=fetch /fetch/lensfun /usr/local/share/quark/lensfun
 
 # The user has to be named "quark": storageutil.GetDataDir() resolves to /var/lib/quark/data only
 # when user.Current().Username == "quark" (pkg/util/storageutil/dir.go). Under any other name the

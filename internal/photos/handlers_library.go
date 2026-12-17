@@ -215,6 +215,10 @@ type PhotoMetadataJSON struct {
 	// KeyFrame is the frame of a Live Photo's motion the caller sees in
 	// place of the camera's still (#4159). Absent while it shows the still.
 	KeyFrame *keyFrameResponse `json:"keyFrame,omitempty"`
+	// LensProfile is the automatic lens correction matched from the external
+	// lensfun database for this photo's camera, lens, focal length and
+	// aperture (#4510). Absent when no profile matches.
+	LensProfile *LensProfile `json:"lensProfile,omitempty"`
 }
 
 func (r *router) getMetadata(c *gin.Context) *serverutil.Response {
@@ -248,6 +252,7 @@ func (r *router) getMetadata(c *gin.Context) *serverutil.Response {
 		Registry: r.deps.VFSRegistry,
 		Serial:   serial,
 		RelPath:  relPath,
+		Lensfun:  r.deps.Lensfun,
 	})
 	if err != nil {
 		switch {
@@ -293,6 +298,7 @@ func (r *router) getMetadata(c *gin.Context) *serverutil.Response {
 		EmbeddedCaption:    result.EmbeddedCaption,
 		CanEditCaption:     check.Allowed,
 		KeyFrame:           keyFrame,
+		LensProfile:        result.LensProfile,
 	})
 }
 

@@ -20,8 +20,19 @@ class PhotoGeometryDemo extends StatefulWidget {
 }
 
 class _PhotoGeometryDemoState extends State<PhotoGeometryDemo> {
+  static const _sampleProfile = PhotoLensProfile(
+    name: 'Canon EF 16-35mm f/2.8L USM',
+    distortion: PhotoLensDistortion(
+      model: PhotoLensDistortionModel.ptlens,
+      a: 0.016,
+      b: -0.032,
+      c: -0.028,
+      scale: 1.8027756377319946,
+    ),
+  );
+
   late final ui.Image _grid = _drawGrid();
-  var _geometry = const PhotoGeometry(distortion: -0.4);
+  var _geometry = const PhotoGeometry(lensProfile: _sampleProfile);
   var _tool = PhotoGeometryTool.perspective;
 
   static ui.Image _drawGrid() {
@@ -75,6 +86,7 @@ class _PhotoGeometryDemoState extends State<PhotoGeometryDemo> {
           PhotoGeometryControls(
             geometry: _geometry,
             tool: _tool,
+            matchedLensProfile: _sampleProfile,
             onToolChanged: (t) {
               widget.log('onToolChanged ${t.name}');
               setState(() => _tool = t);
