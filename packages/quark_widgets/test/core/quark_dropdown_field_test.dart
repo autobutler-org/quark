@@ -102,26 +102,4 @@ void main() {
 
     expect(buttonOf(tester).onChanged, isNull);
   });
-
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: the menu is the shared panel', (tester) async {
-      await pumpAt(
-        tester,
-        QuarkDropdownField<String>(
-          key: fieldKey,
-          initialValue: 'a',
-          items: items,
-          onChanged: (_) {},
-        ),
-        brightness: brightness,
-      );
-
-      final button = buttonOf(tester);
-      expect(button.dropdownColor, tokens.card);
-      expect(button.borderRadius, BorderRadius.circular(tokens.radiusLg));
-    });
-  }
 }

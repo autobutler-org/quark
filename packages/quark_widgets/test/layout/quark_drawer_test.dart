@@ -572,7 +572,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  /// #2230: switching Quarks used to mean a trip to Settings.
+  /// #2230: switching Quarks directly from the drawer.
   const hosts = [
     HostItem(name: 'Home', address: 'quark.home.local'),
     HostItem(name: 'Cabin', address: 'cabin.local:8443'),

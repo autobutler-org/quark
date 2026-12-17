@@ -3,9 +3,16 @@ import 'package:test/test.dart';
 
 void main() {
   group('Token', () {
-    test('asNumber returns null for non-number kinds', () {
-      final t = Token(kind: TokenKind.ident, value: 'abc');
-      expect(t.asNumber(), isNull);
+    test('asNumber parses numeric formats and returns null for others', () {
+      expect(Token(kind: TokenKind.ident, value: 'abc').asNumber(), isNull);
+      expect(Token(kind: TokenKind.number, value: '-42.5').asNumber(), -42.5);
+      expect(Token(kind: TokenKind.number, value: '1E3').asNumber(), 1000);
+      final parsed = Token(
+        kind: TokenKind.number,
+        value: '6.022e23',
+      ).asNumber();
+      expect(parsed, isNotNull);
+      expect(parsed! > 1e23, isTrue);
     });
 
     test('equality and hashCode for equal tokens', () {
@@ -26,35 +33,29 @@ void main() {
     });
 
     test('JSON round-trip preserves Token', () {
-      final t = Token(kind: TokenKind.number, value: '123.45', offset: 7);
-      final json = t.toJson();
-      final t2 = Token.fromJson(json);
-      expect(t2, equals(t));
+      for (final token in [
+        Token(kind: TokenKind.number, value: '123.45', offset: 7),
+        Token(kind: TokenKind.number, value: '1.2345e308', offset: 12),
+      ]) {
+        final roundTrip = Token.fromJson(token.toJson());
+        expect(roundTrip, equals(token));
+        expect(roundTrip.asNumber(), isNotNull);
+      }
     });
 
-    test('toString is stable and readable', () {
-      final t = Token(kind: TokenKind.ident, value: 'MyVar', offset: 4);
-      expect(
-        t.toString(),
-        equals("Token(kind: ident, value: 'MyVar', offset: 4)"),
-      );
+    test('fromJson defaults missing, null, or unknown fields', () {
+      final cases = <(Map<String, dynamic>, TokenKind, String, int)>[
+        ({'value': 'x'}, TokenKind.eof, 'x', 0),
+        ({'kind': null, 'value': 'x'}, TokenKind.eof, 'x', 0),
+        ({'kind': 'UnknownKind', 'value': 'v'}, TokenKind.eof, 'v', 0),
+        ({'kind': 'string', 'offset': '9'}, TokenKind.string, '', 9),
+      ];
+      for (final (json, kind, value, offset) in cases) {
+        final token = Token.fromJson(json);
+        expect(token.kind, equals(kind));
+        expect(token.value, equals(value));
+        expect(token.offset, equals(offset));
+      }
     });
-
-    test(
-      'fromJson handles missing kind (defaults to eof) and missing value',
-      () {
-        final jsonMissingKind = {'value': 'x'};
-        final t = Token.fromJson(jsonMissingKind);
-        expect(t.kind, equals(TokenKind.eof));
-        expect(t.value, equals('x'));
-        expect(t.offset, equals(0));
-
-        final jsonMissingValue = {'kind': 'string', 'offset': '9'};
-        final t2 = Token.fromJson(jsonMissingValue);
-        expect(t2.kind, equals(TokenKind.string));
-        expect(t2.value, equals(''));
-        expect(t2.offset, equals(9));
-      },
-    );
   });
 }

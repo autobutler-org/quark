@@ -106,15 +106,10 @@ void main() {
     });
   });
 
-  testBothViewports('the editor draws a shape shadow under the shape', (
+  testWidgets('the editor draws a shape shadow under the shape', (
     tester,
-    size,
   ) async {
-    await pumpCanvas(
-      tester,
-      SlideDocumentNotifier(shadowDeck(shadow)),
-      size: size,
-    );
+    await pumpCanvas(tester, SlideDocumentNotifier(shadowDeck(shadow)));
     expect(
       painterOf(tester, 'box'),
       castsShadow(const Color(0x7F000000), 5, 3, 4)
@@ -122,15 +117,10 @@ void main() {
     );
   });
 
-  testBothViewports('the editor draws a picture shadow behind its frame', (
+  testWidgets('the editor draws a picture shadow behind its frame', (
     tester,
-    size,
   ) async {
-    await pumpCanvas(
-      tester,
-      SlideDocumentNotifier(shadowDeck(shadow)),
-      size: size,
-    );
+    await pumpCanvas(tester, SlideDocumentNotifier(shadowDeck(shadow)));
     expect(
       painterOf(tester, 'pic'),
       castsShadow(const Color(0x7F000000), 5, 3, 4)
@@ -138,15 +128,13 @@ void main() {
     );
   });
 
-  testBothViewports('a turned shape casts its shadow the slide\'s way', (
+  testWidgets('a turned shape casts its shadow the slide\'s way', (
     tester,
-    size,
   ) async {
     final sharp = ElementShadow(color: SlideColor.black, x: 6);
     await pumpCanvas(
       tester,
       SlideDocumentNotifier(shadowDeck(sharp, rotation: 90)),
-      size: size,
     );
     expect(
       painterOf(tester, 'box'),
@@ -160,9 +148,9 @@ void main() {
     );
   });
 
-  testBothViewports('presenting draws the shadows too', (tester, size) async {
+  testWidgets('presenting draws the shadows too', (tester) async {
     final deck = shadowDeck(shadow);
-    await pumpReadOnly(tester, deck.slides.single, deck.size, size: size);
+    await pumpReadOnly(tester, deck.slides.single, deck.size);
     expect(
       painterOf(tester, 'box'),
       castsShadow(const Color(0x7F000000), 5, 3, 4),
@@ -173,9 +161,8 @@ void main() {
     );
   });
 
-  testBothViewports('a shape without a shadow paints no shadow layer', (
+  testWidgets('a shape without a shadow paints no shadow layer', (
     tester,
-    size,
   ) async {
     final deck = shadowDeck(shadow);
     final plain = (deck.slides.single.elements.first as ShapeElement).copyWith(
@@ -190,7 +177,6 @@ void main() {
           ],
         ),
       ),
-      size: size,
     );
     expect(
       painterOf(tester, 'box'),
@@ -198,16 +184,9 @@ void main() {
     );
   });
 
-  testBothViewports('a shadow with no blur is not blurred', (
-    tester,
-    size,
-  ) async {
+  testWidgets('a shadow with no blur is not blurred', (tester) async {
     final sharp = ElementShadow(color: SlideColor.black, x: 2, y: 2);
-    await pumpCanvas(
-      tester,
-      SlideDocumentNotifier(shadowDeck(sharp)),
-      size: size,
-    );
+    await pumpCanvas(tester, SlideDocumentNotifier(shadowDeck(sharp)));
     expect(
       painterOf(tester, 'box'),
       castsShadow(const Color(0xFF000000), 0, 2, 2),

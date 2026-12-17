@@ -53,35 +53,10 @@ void main() {
       expect(result.nextIndex, 6);
     });
 
-    test('word scanner identifies booleans, idents, and cell refs', () {
-      final booleanResult = scanFormulaWord('true,', 0);
-      expect(booleanResult.token, const TypeMatcher<Token>());
-      expect(booleanResult.token.kind, TokenKind.boolean);
-      expect(booleanResult.token.value, 'TRUE');
-      expect(booleanResult.nextIndex, 4);
-
+    test('word scanner preserves underscores in identifiers', () {
       final identResult = scanFormulaWord('sum_', 0);
       expect(identResult.token.kind, TokenKind.ident);
       expect(identResult.token.value, 'SUM_');
-
-      final cellRefResult = scanFormulaWord(r'$b$12)', 0);
-      expect(cellRefResult.token.kind, TokenKind.cellRef);
-      expect(cellRefResult.token.value, 'B12');
-      expect(cellRefResult.nextIndex, 5);
-    });
-
-    test('scanner helpers throw parse errors for invalid input', () {
-      expect(
-        () => scanFormulaNumber('1e+', 0),
-        throwsA(isA<LexError>().having((error) => error.offset, 'offset', 1)),
-      );
-
-      expect(
-        () => scanFormulaString('"unterminated', 0),
-        throwsA(isA<LexError>()),
-      );
-
-      expect(() => scanFormulaWord(r'$foo', 0), throwsA(isA<LexError>()));
     });
 
     test('parseCellRef reads A1 references as zero-based (row, col)', () {

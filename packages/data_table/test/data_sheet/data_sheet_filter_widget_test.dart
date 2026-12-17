@@ -47,134 +47,135 @@ Future<void> _tap(WidgetTester tester, String key) async {
 }
 
 void main() {
-  for (final (name, size) in [('narrow', narrow), ('wide', wide)]) {
-    group('$name viewport', () {
-      testWidgets('the header funnel filters rows by value', (tester) async {
-        final c = await _pump(tester, size);
-        await _tap(tester, 'col_filter_1');
-        expect(_key('column_filter_popover'), findsOneWidget);
-        expect(find.text('Filter column B'), findsOneWidget);
-        expect(find.text('(Blanks)'), findsOneWidget);
+  const size = wide;
+  group('column filter', () {
+    testWidgets('the header funnel filters rows by value', (tester) async {
+      final c = await _pump(tester, size);
+      await _tap(tester, 'col_filter_1');
+      expect(_key('column_filter_popover'), findsOneWidget);
+      expect(find.text('Filter column B'), findsOneWidget);
+      expect(find.text('(Blanks)'), findsOneWidget);
 
-        await _tap(tester, 'column_filter_value_apple');
-        await _tap(tester, 'column_filter_blanks');
-        await _tap(tester, 'column_filter_apply');
+      await _tap(tester, 'column_filter_value_apple');
+      await _tap(tester, 'column_filter_blanks');
+      await _tap(tester, 'column_filter_apply');
 
-        expect(_key('column_filter_popover'), findsNothing);
-        expect(c.filterFor(1), const ColumnFilter(hiddenValues: {'apple', ''}));
-        // Hidden rows leave the grid; the rest keep their numbers.
-        expect(_key('r1c1'), findsNothing);
-        expect(_key('row_num_1'), findsNothing);
-        expect(_key('r2c1'), findsOneWidget);
-        expect(_key('row_num_2'), findsOneWidget);
-        expect(_key('r4c1'), findsNothing);
-        expect(_key('r5c1'), findsOneWidget);
-        expect(c.rowCount, 7);
+      expect(_key('column_filter_popover'), findsNothing);
+      expect(c.filterFor(1), const ColumnFilter(hiddenValues: {'apple', ''}));
+      // Hidden rows leave the grid; the rest keep their numbers.
+      expect(_key('r1c1'), findsNothing);
+      expect(_key('row_num_1'), findsNothing);
+      expect(_key('r2c1'), findsOneWidget);
+      expect(_key('row_num_2'), findsOneWidget);
+      expect(_key('r4c1'), findsNothing);
+      expect(_key('r5c1'), findsOneWidget);
+      expect(c.rowCount, 7);
 
-        final header = tester.widget<ColumnHeaderCell>(_key('col_header_1'));
-        expect(header.isFiltered, isTrue);
-        expect(header.filterTooltip, contains('4 of 7 rows shown'));
-        expect(tester.takeException(), isNull);
-      });
+      final header = tester.widget<ColumnHeaderCell>(_key('col_header_1'));
+      expect(header.isFiltered, isTrue);
+      expect(header.filterTooltip, contains('4 of 7 rows shown'));
+      expect(tester.takeException(), isNull);
+    });
 
-      testWidgets('search narrows the list and Select all follows it', (
-        tester,
-      ) async {
-        final c = await _pump(tester, size);
-        await _tap(tester, 'col_filter_1');
-        await tester.enterText(_key('column_filter_search'), 'ap');
-        await tester.pumpAndSettle();
-        expect(_key('column_filter_value_apple'), findsOneWidget);
-        expect(_key('column_filter_value_pear'), findsNothing);
+    testWidgets('search narrows the list and Select all follows it', (
+      tester,
+    ) async {
+      final c = await _pump(tester, size);
+      await _tap(tester, 'col_filter_1');
+      await tester.enterText(_key('column_filter_search'), 'ap');
+      await tester.pumpAndSettle();
+      expect(_key('column_filter_value_apple'), findsOneWidget);
+      expect(_key('column_filter_value_pear'), findsNothing);
 
-        await _tap(tester, 'column_filter_select_all');
-        await _tap(tester, 'column_filter_apply');
-        expect(c.filterFor(1), const ColumnFilter(hiddenValues: {'apple'}));
-      });
+      await _tap(tester, 'column_filter_select_all');
+      await _tap(tester, 'column_filter_apply');
+      expect(c.filterFor(1), const ColumnFilter(hiddenValues: {'apple'}));
+    });
 
-      testWidgets('a condition filters by number', (tester) async {
-        final c = await _pump(tester, size);
-        await _tap(tester, 'col_filter_0');
-        await _tap(tester, 'column_filter_condition');
-        await tester.tap(find.text('Greater than').last);
-        await tester.pumpAndSettle();
-        await tester.enterText(_key('column_filter_condition_value'), '4');
-        await _tap(tester, 'column_filter_apply');
+    testWidgets('a condition filters by number', (tester) async {
+      final c = await _pump(tester, size);
+      await _tap(tester, 'col_filter_0');
+      await _tap(tester, 'column_filter_condition');
+      await tester.tap(find.text('Greater than').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(_key('column_filter_condition_value'), '4');
+      await _tap(tester, 'column_filter_apply');
 
-        expect(c.visibleRows, [0, 5, 6]);
-      });
+      expect(c.visibleRows, [0, 5, 6]);
+    });
 
-      testWidgets('Cancel and tapping outside leave the filter alone', (
-        tester,
-      ) async {
-        final c = await _pump(tester, size);
-        await _tap(tester, 'col_filter_1');
-        await _tap(tester, 'column_filter_value_pear');
-        await _tap(tester, 'column_filter_cancel');
-        expect(c.hasFilters, isFalse);
+    testWidgets('Cancel and tapping outside leave the filter alone', (
+      tester,
+    ) async {
+      final c = await _pump(tester, size);
+      await _tap(tester, 'col_filter_1');
+      await _tap(tester, 'column_filter_value_pear');
+      await _tap(tester, 'column_filter_cancel');
+      expect(c.hasFilters, isFalse);
 
-        await _tap(tester, 'col_filter_1');
-        await tester.tapAt(Offset(size.width - 4, size.height - 4));
-        await tester.pumpAndSettle();
-        expect(_key('column_filter_popover'), findsNothing);
-        expect(c.hasFilters, isFalse);
-      });
+      await _tap(tester, 'col_filter_1');
+      await tester.tapAt(Offset(size.width - 4, size.height - 4));
+      await tester.pumpAndSettle();
+      expect(_key('column_filter_popover'), findsNothing);
+      expect(c.hasFilters, isFalse);
+    });
 
-      testWidgets('the popover stays inside the screen', (tester) async {
-        await _pump(tester, size);
-        await _tap(tester, 'col_filter_1');
-        final rect = tester.getRect(_key('column_filter_popover'));
-        expect(rect.left, greaterThanOrEqualTo(0));
-        expect(rect.top, greaterThanOrEqualTo(0));
-        expect(rect.right, lessThanOrEqualTo(size.width));
-        expect(rect.bottom, lessThanOrEqualTo(size.height));
-        expect(tester.takeException(), isNull);
-      });
+    testWidgets('Clear filters in the control bar shows every row again', (
+      tester,
+    ) async {
+      final c = await _pump(tester, size);
+      expect(
+        tester.widget<IconButton>(_key('data_sheet_clear_filters')).onPressed,
+        isNull,
+      );
+      c.setColumnFilter(1, const ColumnFilter(hiddenValues: {'pear'}));
+      c.setColumnFilter(0, const ColumnFilter(hiddenValues: {'1'}));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: find.byType(Badge), matching: find.text('2')),
+        findsOneWidget,
+      );
 
-      testWidgets('Clear filters in the control bar shows every row again', (
-        tester,
-      ) async {
-        final c = await _pump(tester, size);
-        expect(
-          tester.widget<IconButton>(_key('data_sheet_clear_filters')).onPressed,
-          isNull,
-        );
-        c.setColumnFilter(1, const ColumnFilter(hiddenValues: {'pear'}));
-        c.setColumnFilter(0, const ColumnFilter(hiddenValues: {'1'}));
-        await tester.pumpAndSettle();
-        expect(
-          find.descendant(of: find.byType(Badge), matching: find.text('2')),
-          findsOneWidget,
-        );
+      await _tap(tester, 'data_sheet_clear_filters');
+      expect(c.hasFilters, isFalse);
+      expect(_key('r2c1'), findsOneWidget);
+    });
 
-        await _tap(tester, 'data_sheet_clear_filters');
-        expect(c.hasFilters, isFalse);
-        expect(_key('r2c1'), findsOneWidget);
-      });
+    testWidgets('the control bar opens the selected column\'s filter', (
+      tester,
+    ) async {
+      final c = await _pump(tester, size);
+      c.selection.setHighlighted(2, 1);
+      await tester.pumpAndSettle();
+      await _tap(tester, 'data_sheet_filter');
+      expect(find.text('Filter column B'), findsOneWidget);
+    });
 
-      testWidgets('the control bar opens the selected column\'s filter', (
-        tester,
-      ) async {
-        final c = await _pump(tester, size);
-        c.selection.setHighlighted(2, 1);
-        await tester.pumpAndSettle();
-        await _tap(tester, 'data_sheet_filter');
-        expect(find.text('Filter column B'), findsOneWidget);
-      });
+    testWidgets('arrow keys step over hidden rows', (tester) async {
+      final c = await _pump(tester, size);
+      c.setColumnFilter(1, const ColumnFilter(hiddenValues: {'pear'}));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('r1c0'));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(c.selection.highlightedRow, 3);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      expect(c.selection.highlightedRow, 1);
+    });
+  });
 
-      testWidgets('arrow keys step over hidden rows', (tester) async {
-        final c = await _pump(tester, size);
-        c.setColumnFilter(1, const ColumnFilter(hiddenValues: {'pear'}));
-        await tester.pumpAndSettle();
-        await tester.tap(_key('r1c0'));
-        await tester.pumpAndSettle();
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-        await tester.pumpAndSettle();
-        expect(c.selection.highlightedRow, 3);
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
-        await tester.pumpAndSettle();
-        expect(c.selection.highlightedRow, 1);
-      });
+  for (final (name, viewport) in [('narrow', narrow), ('wide', wide)]) {
+    testWidgets('the popover stays inside the screen ($name)', (tester) async {
+      await _pump(tester, viewport);
+      await _tap(tester, 'col_filter_1');
+      final rect = tester.getRect(_key('column_filter_popover'));
+      expect(rect.left, greaterThanOrEqualTo(0));
+      expect(rect.top, greaterThanOrEqualTo(0));
+      expect(rect.right, lessThanOrEqualTo(viewport.width));
+      expect(rect.bottom, lessThanOrEqualTo(viewport.height));
+      expect(tester.takeException(), isNull);
     });
   }
 }

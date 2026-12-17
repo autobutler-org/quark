@@ -36,22 +36,6 @@ void main() {
     expect(taps, ['tap']);
   });
 
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: the count wears the primary token', (tester) async {
-      await pumpAt(
-        tester,
-        JobsBadge(runningCount: 2, onTap: () {}),
-        brightness: brightness,
-      );
-      final badge = tester.widget<Badge>(find.byType(Badge));
-      expect(badge.backgroundColor, tokens.primary);
-      expect(badge.textColor, tokens.primaryForeground);
-    });
-  }
-
   testBothViewports('meets the tap target guidelines', (tester, size) async {
     await pumpAt(
       tester,

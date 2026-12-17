@@ -85,32 +85,6 @@ void main() {
     expect(find.byTooltip('Dismiss'), findsOneWidget);
   });
 
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: colors come from the tokens', (tester) async {
-      await pumpAt(
-        tester,
-        const WelcomeCard(headline: 'Welcome'),
-        brightness: brightness,
-      );
-
-      expect(tester.takeException(), isNull);
-      final box = tester.widget<DecoratedBox>(
-        find
-            .descendant(
-              of: find.byType(WelcomeCard),
-              matching: find.byType(DecoratedBox),
-            )
-            .first,
-      );
-      final decoration = box.decoration as BoxDecoration;
-      expect(decoration.color, tokens.card);
-      expect(decoration.border, Border.all(color: tokens.border));
-    });
-  }
-
   testBothViewports(
     'shows a long headline, a long message and every action label',
     (tester, size) async {

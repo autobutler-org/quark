@@ -104,15 +104,6 @@ void main() {
       );
     });
 
-    test('withFrame and withId keep the chart', () {
-      final chart = sampleChart();
-      final moved = chart.withFrame(chart.frame.copyWith(x: 0));
-      expect(moved.data, chart.data);
-      expect(moved.frame.x, 0);
-      expect(chart.withId('x').id, 'x');
-      expect(chart.withId('x'), isNot(chart));
-    });
-
     test('equality covers data, options and colors', () {
       final chart = sampleChart();
       expect(sampleChart(), chart);

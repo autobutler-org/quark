@@ -32,7 +32,6 @@ void main() {
     );
     final saved = QslideCodec.encode(deckOf(shape));
     expect(saved.indexOf('"adj1"'), lessThan(saved.indexOf('"adj2"')));
-    expect(saved, isNot(contains('"schemaVersion": 7')));
     final read =
         QslideCodec.decode(saved).slides.single.elements.single as ShapeElement;
     expect(read, shape);

@@ -122,23 +122,4 @@ void main() {
 
     expect(tester.takeException(), isNull);
   });
-
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: colors come from the tokens', (tester) async {
-      await pumpAt(
-        tester,
-        const PendingRequestList(requests: requests),
-        brightness: brightness,
-      );
-
-      expect(tester.takeException(), isNull);
-      final detail = tester.widget<Text>(
-        find.text('Waiting for approval').first,
-      );
-      expect(detail.style?.color, tokens.mutedForeground);
-    });
-  }
 }

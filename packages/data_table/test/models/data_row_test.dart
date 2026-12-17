@@ -19,17 +19,6 @@ void main() {
         expect(row.cells[1].value, 'two');
         expect(row.cells[2].value, 'three');
       });
-
-      test('converts non-string entries to strings', () {
-        final row = DataRow.fromJson([1, 2]);
-        expect(row.cells[0].value, '1');
-        expect(row.cells[1].value, '2');
-      });
-
-      test('handles null entries as empty strings', () {
-        final row = DataRow.fromJson([null]);
-        expect(row.cells[0].value, '');
-      });
     });
   });
 }

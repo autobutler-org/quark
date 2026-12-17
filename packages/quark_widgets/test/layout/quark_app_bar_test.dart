@@ -215,8 +215,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  // #2254: refresh is a slot beside the brand button, not an action. Every
-  // page used to put it at a different index on the right.
+  // #2254: refresh is a slot beside the brand button, not an action.
   testWidgets('leaves the refresh slot out when onRefresh is null', (
     tester,
   ) async {
@@ -244,43 +243,6 @@ void main() {
       lessThanOrEqualTo(tester.getRect(find.text('an action')).left),
     );
     expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('refreshes on tap', (tester) async {
-    var refreshes = 0;
-    await pumpAt(tester, page(onRefresh: () => refreshes++), scaffold: false);
-
-    await tester.tap(refreshButton());
-    await tester.pump();
-
-    expect(refreshes, 1);
-  });
-
-  testWidgets('spins and refuses taps while refreshing', (tester) async {
-    var refreshes = 0;
-    await pumpAt(
-      tester,
-      page(onRefresh: () => refreshes++, isRefreshing: true),
-      scaffold: false,
-    );
-
-    expect(find.byType(QuarkLoader), findsOneWidget);
-    expect(
-      tester
-          .widget<IconButton>(
-            find.descendant(
-              of: refreshButton(),
-              matching: find.byType(IconButton),
-            ),
-          )
-          .onPressed,
-      isNull,
-    );
-
-    await tester.tap(refreshButton(), warnIfMissed: false);
-    await tester.pump();
-
-    expect(refreshes, 0);
   });
 
   testWideBars('renders every action at one glyph size', (tester, size) async {

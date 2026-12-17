@@ -69,53 +69,61 @@ TextStyle textStyleOf(WidgetTester tester, String id) => tester
 
 void main() {
   group('a themed deck', () {
-    testBothViewports('paints role colors and text styles from its theme', (
+    testWidgets('paints role colors and text styles from its theme', (
       tester,
-      size,
     ) async {
       final theme = SlideThemes.warm;
-      await pumpCanvas(
-        tester,
-        SlideDocumentNotifier(themedDeck(theme)),
-        size: size,
+      await pumpCanvas(tester, SlideDocumentNotifier(themedDeck(theme)));
+      expect(
+        backgroundColor(tester),
+        Color(theme.colors[ThemeColor.background]),
       );
-      expect(backgroundColor(tester), const Color(0xFFFFF8F0));
       expect(
         shapeOf(tester, 'box'),
-        paints..path(color: const Color(0xFFC2410C)),
+        paints..path(color: Color(theme.colors[ThemeColor.accent1])),
       );
       final title = textStyleOf(tester, 'title');
       expect(title.fontSize, theme.title.fontSize);
-      expect(title.fontFamily, 'Georgia');
-      expect(title.color, const Color(0xFF3B2A20));
+      expect(title.fontFamily, theme.fontOf(theme.title));
+      expect(title.color, Color(theme.colors[ThemeColor.text]));
     });
 
-    testBothViewports('restyles in place when the theme changes', (
-      tester,
-      size,
-    ) async {
-      final doc = SlideDocumentNotifier(themedDeck(SlideThemes.light));
-      await pumpCanvas(tester, doc, size: size);
-      expect(backgroundColor(tester), const Color(0xFFFFFFFF));
-      doc.controller.setTheme(SlideThemes.dark);
+    testWidgets('restyles in place when the theme changes', (tester) async {
+      final light = SlideThemes.light;
+      final dark = SlideThemes.dark;
+      final doc = SlideDocumentNotifier(themedDeck(light));
+      await pumpCanvas(tester, doc);
+      expect(
+        backgroundColor(tester),
+        Color(light.colors[ThemeColor.background]),
+      );
+      doc.controller.setTheme(dark);
       await tester.pump();
-      expect(backgroundColor(tester), const Color(0xFF121318));
+      expect(
+        backgroundColor(tester),
+        Color(dark.colors[ThemeColor.background]),
+      );
       expect(
         shapeOf(tester, 'box'),
-        paints..path(color: const Color(0xFF7AA2FF)),
+        paints..path(color: Color(dark.colors[ThemeColor.accent1])),
       );
-      expect(textStyleOf(tester, 'title').color, const Color(0xFFF3F4F6));
+      expect(
+        textStyleOf(tester, 'title').color,
+        Color(dark.colors[ThemeColor.text]),
+      );
       doc.controller.undo();
       await tester.pump();
-      expect(backgroundColor(tester), const Color(0xFFFFFFFF));
+      expect(
+        backgroundColor(tester),
+        Color(light.colors[ThemeColor.background]),
+      );
     });
 
-    testBothViewports('placeholders announce their role', (tester, size) async {
+    testWidgets('placeholders announce their role', (tester) async {
       final semantics = tester.ensureSemantics();
       await pumpCanvas(
         tester,
         SlideDocumentNotifier(themedDeck(SlideThemes.cool)),
-        size: size,
       );
       expect(find.bySemanticsLabel('Title: Agenda'), findsOne);
       expect(
@@ -128,11 +136,8 @@ void main() {
   });
 
   group('a deck without a theme', () {
-    testBothViewports('draws in the light theme under any app theme', (
-      tester,
-      size,
-    ) async {
-      tester.view.physicalSize = size;
+    testWidgets('draws in the light theme under any app theme', (tester) async {
+      tester.view.physicalSize = wideViewport;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final document = SlideDocumentNotifier(themedDeck(null));
@@ -173,20 +178,18 @@ void main() {
   });
 
   group('read-only', () {
-    testBothViewports('draws in the theme it is given', (tester, size) async {
+    testWidgets('draws in the theme it is given', (tester) async {
       final deck = themedDeck(null);
-      await pumpReadOnly(
-        tester,
-        deck.slides.single,
-        deck.size,
-        size: size,
-        theme: SlideThemes.dark,
-      );
+      final dark = SlideThemes.dark;
+      await pumpReadOnly(tester, deck.slides.single, deck.size, theme: dark);
       expect(tester.takeException(), isNull);
-      expect(backgroundColor(tester), const Color(0xFF121318));
+      expect(
+        backgroundColor(tester),
+        Color(dark.colors[ThemeColor.background]),
+      );
       expect(
         shapeOf(tester, 'box'),
-        paints..path(color: const Color(0xFF7AA2FF)),
+        paints..path(color: Color(dark.colors[ThemeColor.accent1])),
       );
     });
   });

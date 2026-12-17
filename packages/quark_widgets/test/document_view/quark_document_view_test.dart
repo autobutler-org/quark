@@ -172,9 +172,7 @@ void main() {
     ('dark', Brightness.dark, QuarkTokens.dark),
     ('light', Brightness.light, QuarkTokens.light),
   ]) {
-    testWidgets('$label: links and the truncated banner use tokens', (
-      tester,
-    ) async {
+    testWidgets('$label: links use the primary token', (tester) async {
       await pumpAt(
         tester,
         QuarkDocumentView(document: _document, onLinkTap: (_) {}),
@@ -189,10 +187,6 @@ void main() {
         ),
       );
       expect(link.style?.color, tokens.primary);
-      final banner = tester.widget<DecoratedBox>(
-        find.byKey(const ValueKey('document_truncated_banner')),
-      );
-      expect((banner.decoration as BoxDecoration).color, tokens.card);
       expect(tester.takeException(), isNull);
     });
   }

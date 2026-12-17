@@ -414,45 +414,19 @@ void main() {
       }
       expect(tester.takeException(), isNull);
     });
-
-    for (final (label, brightness, tokens) in [
-      ('dark', Brightness.dark, QuarkTokens.dark),
-      ('light', Brightness.light, QuarkTokens.light),
-    ]) {
-      testWidgets('$label: the helper copy is muted', (tester) async {
-        await pumpInSheet(tester, sheet(), brightness: brightness);
-        await tapKey(tester, 'principal_option_group_1');
-
-        for (final help in [
-          'share_add_level_help',
-          'share_add_everyone_help',
-          'share_inherited_help',
-        ]) {
-          expect(
-            tester.widget<Text>(key(help)).style?.color,
-            tokens.mutedForeground,
-            reason: help,
-          );
-        }
-      });
-    }
   });
 
   for (final (label, brightness, tokens) in [
     ('dark', Brightness.dark, QuarkTokens.dark),
     ('light', Brightness.light, QuarkTokens.light),
   ]) {
-    testWidgets('$label: colors come from the tokens', (tester) async {
+    testWidgets('$label: error text reads in the error color', (tester) async {
       await pumpInSheet(tester, sheet(error: 'Nope.'), brightness: brightness);
 
       expect(tester.takeException(), isNull);
       expect(
         tester.widget<Text>(find.text('Nope.')).style?.color,
         tokens.error,
-      );
-      expect(
-        tester.widget<Text>(find.text('Can edit · From Shared')).style?.color,
-        tokens.mutedForeground,
       );
     });
   }

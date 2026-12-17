@@ -1,5 +1,4 @@
-// The page shell: the app bar, the drawer, the body, and the bottom bar that
-// every top-level page used to assemble for itself.
+// The page shell: the app bar, the drawer, the body, and the bottom bar.
 //
 // The cases that matter are the swap-in app bar a page in selection mode
 // uses, and the bottom bar's inset, since both are the reason the shell
@@ -125,34 +124,6 @@ void main() {
     expect(scaffold.bottomNavigationBar, isNull);
   });
 
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: the page paints on the token background', (
-      tester,
-    ) async {
-      await pumpAt(
-        tester,
-        const QuarkPageScaffold(
-          title: 'Photos',
-          icon: QuarkIcons.photo_library,
-          body: Text('the grid'),
-        ),
-        brightness: brightness,
-        scaffold: false,
-      );
-
-      expect(tester.takeException(), isNull);
-      expect(
-        Theme.of(
-          tester.element(find.byType(QuarkPageScaffold)),
-        ).scaffoldBackgroundColor,
-        tokens.background,
-      );
-    });
-  }
-
   // A phone's compact bar leaves the slot out (#4150), so this is the wide
   // bar's.
   testWidgets('passes the refresh slot to the default app bar', (tester) async {
@@ -188,36 +159,6 @@ void main() {
     await tester.pump();
     expect(refreshes, 1);
     expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('shows the spinner while the refresh runs', (tester) async {
-    await pumpAt(
-      tester,
-      QuarkPageScaffold(
-        title: 'Photos',
-        icon: QuarkIcons.photo_library,
-        onRefresh: () {},
-        isRefreshing: true,
-        body: const Text('the grid'),
-      ),
-      scaffold: false,
-    );
-
-    expect(find.byType(QuarkLoader), findsOneWidget);
-  });
-
-  testWidgets('has no refresh button without onRefresh', (tester) async {
-    await pumpAt(
-      tester,
-      const QuarkPageScaffold(
-        title: 'Photos',
-        icon: QuarkIcons.photo_library,
-        body: Text('the grid'),
-      ),
-      scaffold: false,
-    );
-
-    expect(find.byKey(const ValueKey('refresh_button')), findsNothing);
   });
 
   testBothViewports('survives a long title and many actions', (

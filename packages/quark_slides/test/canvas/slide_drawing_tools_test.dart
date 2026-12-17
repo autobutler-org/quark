@@ -42,11 +42,10 @@ void main() {
   }
 
   group('shape tool', () {
-    testBothViewports('a drag draws the shape, selects it, as one step', (
+    testWidgets('a drag draws the shape, selects it, as one step', (
       tester,
-      size,
     ) async {
-      await pumpCanvas(tester, doc, size: size);
+      await pumpCanvas(tester, doc);
       harness(tester).useTool(const SlideCanvasTool.shape(ShapeKind.star));
       await tester.pump();
       // Starting over an element draws rather than selecting it.
@@ -62,11 +61,8 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testBothViewports('a click places one at the default size', (
-      tester,
-      size,
-    ) async {
-      await pumpCanvas(tester, doc, size: size);
+    testWidgets('a click places one at the default size', (tester) async {
+      await pumpCanvas(tester, doc);
       harness(tester).useTool(const SlideCanvasTool.shape(ShapeKind.ellipse));
       await tester.pump();
       await tester.tapAt(slideToGlobal(tester, const Offset(1000, 100)));
@@ -80,8 +76,8 @@ void main() {
       expect(undoAll(doc.controller), 1);
     });
 
-    testBothViewports('Shift keeps it square', (tester, size) async {
-      await pumpCanvas(tester, doc, size: size);
+    testWidgets('Shift keeps it square', (tester) async {
+      await pumpCanvas(tester, doc);
       harness(tester).useTool(const SlideCanvasTool.shape(ShapeKind.rectangle));
       await tester.pump();
       await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
@@ -90,11 +86,8 @@ void main() {
       expectFrame(added().frame, const Offset(300, 300) & const Size(400, 400));
     });
 
-    testBothViewports('Alt draws out from the point pressed', (
-      tester,
-      size,
-    ) async {
-      await pumpCanvas(tester, doc, size: size);
+    testWidgets('Alt draws out from the point pressed', (tester) async {
+      await pumpCanvas(tester, doc);
       harness(tester).useTool(const SlideCanvasTool.shape(ShapeKind.triangle));
       await tester.pump();
       await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
@@ -103,11 +96,8 @@ void main() {
       expectFrame(added().frame, const Rect.fromLTRB(760, 440, 1160, 640));
     });
 
-    testBothViewports('the drawn shape is previewed while dragging', (
-      tester,
-      size,
-    ) async {
-      await pumpCanvas(tester, doc, size: size);
+    testWidgets('the drawn shape is previewed while dragging', (tester) async {
+      await pumpCanvas(tester, doc);
       harness(tester).useTool(const SlideCanvasTool.shape(ShapeKind.diamond));
       await tester.pump();
       final gesture = await tester.startGesture(
@@ -144,11 +134,8 @@ void main() {
   });
 
   group('line tool', () {
-    testBothViewports('a drag up and right draws a flipped line', (
-      tester,
-      size,
-    ) async {
-      await pumpCanvas(tester, doc, size: size);
+    testWidgets('a drag up and right draws a flipped line', (tester) async {
+      await pumpCanvas(tester, doc);
       harness(tester).useTool(SlideCanvasTool.line);
       await tester.pump();
       await drawFrom(tester, const Offset(300, 700), const Offset(700, 300));

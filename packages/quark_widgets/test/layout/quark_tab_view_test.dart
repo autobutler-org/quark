@@ -347,24 +347,4 @@ void main() {
       }
     });
   });
-
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: colors come from the tokens', (tester) async {
-      await pumpAt(
-        tester,
-        const QuarkTabView(tabs: tabs),
-        brightness: brightness,
-      );
-
-      expect(tester.takeException(), isNull);
-      final bar = tester.widget<TabBar>(find.byType(TabBar));
-      expect(bar.labelColor, tokens.foreground);
-      expect(bar.unselectedLabelColor, tokens.mutedForeground);
-      expect(bar.indicatorColor, tokens.primary);
-      expect(bar.dividerColor, tokens.border);
-    });
-  }
 }

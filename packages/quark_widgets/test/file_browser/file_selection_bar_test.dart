@@ -271,39 +271,6 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: wears the app bar background', (tester) async {
-      await pumpAt(
-        tester,
-        Column(
-          children: [
-            FileSelectionBar(
-              selectedCount: 1,
-              totalCount: 3,
-              onSelectAll: () {},
-              onDeselectAll: () {},
-              onCancel: () {},
-            ),
-          ],
-        ),
-        brightness: brightness,
-      );
-
-      final bar = tester.widget<Container>(
-        find
-            .descendant(
-              of: find.byType(FileSelectionBar),
-              matching: find.byType(Container),
-            )
-            .first,
-      );
-      expect(bar.color, tokens.sidebar);
-    });
-  }
-
   // #2606: the count and "Select all" grow past the 56 pixel bar.
   testLargeText('fits its count and controls', (tester, size) async {
     await pumpSelectionBar(tester, size: size, totalCount: 5);

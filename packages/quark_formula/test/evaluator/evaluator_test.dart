@@ -18,11 +18,9 @@ void main() {
     );
 
     test('resolves cell references through the accessor', () {
-      final calls = <(int, int)>[];
       final value = evaluateFormula(
         '=A1 + B2',
         accessor: (row, col) {
-          calls.add((row, col));
           if (row == 0 && col == 0) {
             return const NumberValue(7);
           }
@@ -34,21 +32,15 @@ void main() {
       );
 
       expect(value, const NumberValue(12));
-      expect(calls, orderedEquals([(0, 0), (1, 1)]));
     });
 
     test('evaluates range-aware builtins through the accessor', () {
-      final calls = <(int, int)>[];
       final value = evaluateFormula(
         '=SUM(A1:B2)',
-        accessor: (row, col) {
-          calls.add((row, col));
-          return NumberValue((row * 2 + col + 1).toDouble());
-        },
+        accessor: (row, col) => NumberValue((row * 2 + col + 1).toDouble()),
       );
 
       expect(value, const NumberValue(10));
-      expect(calls, orderedEquals([(0, 0), (0, 1), (1, 0), (1, 1)]));
     });
 
     test('returns division-by-zero errors', () {

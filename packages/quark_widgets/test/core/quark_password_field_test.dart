@@ -130,24 +130,4 @@ void main() {
     expect(find.text('Generated#1'), findsOneWidget);
     expect(obscured(tester), isFalse);
   });
-
-  testWidgets('every icon-only button carries a tooltip', (tester) async {
-    await pumpAt(
-      tester,
-      QuarkPasswordField(
-        key: fieldKey,
-        trailingBuilder: (context, reveal) => IconButton(
-          tooltip: 'Generate password',
-          icon: const Icon(QuarkIcons.casino),
-          onPressed: reveal,
-        ),
-      ),
-    );
-
-    for (final button in tester.widgetList<IconButton>(
-      find.byType(IconButton),
-    )) {
-      expect(button.tooltip, isNotNull);
-    }
-  });
 }

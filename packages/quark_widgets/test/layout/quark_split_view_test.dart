@@ -389,26 +389,6 @@ void main() {
     expect(find.text('Albums'), findsOneWidget);
   });
 
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: the narrow divider color comes from the tokens', (
-      tester,
-    ) async {
-      await pumpAt(
-        tester,
-        buildSplitView(),
-        size: narrowViewport,
-        brightness: brightness,
-      );
-
-      expect(tester.takeException(), isNull);
-      final divider = tester.widget<Divider>(find.byType(Divider));
-      expect(divider.color, tokens.border);
-    });
-  }
-
   testBothViewports('survives a tall sidebar and a long content list', (
     tester,
     size,

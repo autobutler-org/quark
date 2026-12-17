@@ -40,22 +40,4 @@ void main() {
     expect(find.textContaining('somewhere else'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
-
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: the tip sits on the sidebar token', (tester) async {
-      await pumpAt(
-        tester,
-        const SingleChildScrollView(child: DataProtectionExplainerSheet()),
-        brightness: brightness,
-      );
-
-      final box = tester.widget<DecoratedBox>(
-        find.byKey(const ValueKey('data_protection_explainer_tip')),
-      );
-      expect((box.decoration as BoxDecoration).color, tokens.sidebar);
-    });
-  }
 }

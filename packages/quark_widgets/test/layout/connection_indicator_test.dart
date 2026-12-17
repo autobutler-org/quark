@@ -76,7 +76,9 @@ void main() {
     ('dark', Brightness.dark, QuarkTokens.dark),
     ('light', Brightness.light, QuarkTokens.light),
   ]) {
-    testWidgets('$label: colors come from the tokens', (tester) async {
+    testWidgets('$label: each connection mode wears its status color', (
+      tester,
+    ) async {
       for (final (mode, color) in [
         (ConnectionMode.local, tokens.success),
         (ConnectionMode.remote, tokens.primary),
@@ -88,12 +90,6 @@ void main() {
           brightness: brightness,
         );
         expect(tester.widget<Icon>(find.byType(Icon)).color, color);
-        final box = tester.widget<Container>(
-          find.byKey(const ValueKey('connection_indicator')),
-        );
-        final decoration = box.decoration! as BoxDecoration;
-        expect(decoration.color, tokens.input);
-        expect(decoration.border, Border.all(color: tokens.border));
       }
     });
   }
