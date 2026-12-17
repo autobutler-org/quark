@@ -267,6 +267,7 @@ export 'src/models/book_font.dart';
 export 'src/models/pdf_view_mode.dart';
 export 'src/models/book_reader_style.dart';
 export 'src/models/book_reader_style_item.dart';
+export 'src/models/book_reading_mode.dart';
 export 'src/models/calendar_day_events.dart';
 export 'src/models/calendar_event_draft.dart';
 export 'src/models/calendar_event_item.dart';

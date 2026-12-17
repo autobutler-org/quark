@@ -1045,6 +1045,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   /// How many characters lie between [a] and [b], or null when a chapter
   /// between them is not loaded.
   int? _charactersBetween(BookLocator a, BookLocator b) {
+    if (a.chapter == b.chapter && a.block == b.block) return 0;
     final (
       from,
       to,

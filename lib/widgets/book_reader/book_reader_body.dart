@@ -76,6 +76,10 @@ class BookReaderBody extends StatelessWidget {
   /// Dismisses [BookResumeNotice] without jumping.
   final VoidCallback? onDismissResumeNotice;
 
+  /// Whether the reader's chrome bars are visible, which also shows visible
+  /// previous and next page buttons in paged mode.
+  final bool barsVisible;
+
   const BookReaderBody({
     required this.controller,
     required this.onToggleBars,
@@ -89,6 +93,7 @@ class BookReaderBody extends StatelessWidget {
     this.dimPictures = false,
     this.onGoBack,
     this.onDismissResumeNotice,
+    this.barsVisible = true,
     super.key,
   });
 
@@ -151,6 +156,7 @@ class BookReaderBody extends StatelessWidget {
           key: ObjectKey(controller.manifest),
           chapterCount: controller.chapterCount,
           chapterBuilder: _chapter,
+          showPageControls: barsVisible,
           style: controller.readerStyle,
           isLoading: controller.isLoading,
           error: error == null ? null : Errors.message(error, 'open the book'),

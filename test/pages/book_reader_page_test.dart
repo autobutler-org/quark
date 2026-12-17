@@ -310,15 +310,23 @@ void main() {
   ) async {
     await pumpReader(tester);
     final view = find.byType(QuarkBookView);
+    final prev = find.byKey(const ValueKey('book_page_previous'));
+    final next = find.byKey(const ValueKey('book_page_next'));
+    expect(prev, findsOneWidget);
+    expect(next, findsOneWidget);
 
     await tester.tapAt(tester.getCenter(view));
     await tester.pumpAndSettle();
     expect(menu, findsNothing);
     expect(find.text('Treasure Island'), findsNothing);
+    expect(prev, findsNothing);
+    expect(next, findsNothing);
 
     await tester.tapAt(tester.getCenter(view));
     await tester.pumpAndSettle();
     expect(menu, findsOneWidget);
+    expect(prev, findsOneWidget);
+    expect(next, findsOneWidget);
 
     // The sides are kept for turning pages.
     final rect = tester.getRect(view);
@@ -538,8 +546,10 @@ void main() {
         kept: kept,
       );
       const top = 'Words of chapter 2, part 1.';
-      final viewTop = tester.getTopLeft(view).dy;
-      expect(tester.getTopLeft(find.text(top)).dy, closeTo(viewTop, 32));
+      final initialPageRect = tester.getRect(view);
+      final initialRect = tester.getRect(find.text(top));
+      expect(initialRect.top, greaterThanOrEqualTo(initialPageRect.top));
+      expect(initialRect.bottom, lessThanOrEqualTo(initialPageRect.bottom));
 
       await tester.tap(aa);
       await tester.pump();
@@ -555,12 +565,13 @@ void main() {
         tester.widget<QuarkBookView>(view).style.fontSize,
         kept.last!.textSize,
       );
-      final paragraph = find.text(top);
-      expect(paragraph, findsOneWidget);
-      final rect = tester.getRect(paragraph);
+      final block = find.byKey(const ValueKey('book_block_1_2'));
+      expect(block, findsOneWidget);
+      final rect = tester.getRect(block);
       final pageRect = tester.getRect(view);
-      expect(rect.top, closeTo(pageRect.top, 32));
+      expect(rect.top, greaterThanOrEqualTo(pageRect.top));
       expect(rect.top, lessThan(pageRect.bottom));
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('Reset asks first, then goes back to the start', (

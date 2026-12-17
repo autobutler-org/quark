@@ -1124,6 +1124,22 @@ void main() {
       expect(view.jumps, isEmpty);
       expect(reader.canGoBack, isFalse);
     });
+
+    test(
+      'jumping to an unloaded chapter keeps back chip when view echoes the target',
+      () async {
+        final reader = await open();
+        await reader.followLink(const QuarkDocumentLocator(spine: 2));
+        expect(reader.canGoBack, isTrue);
+        expect(reader.backChapterName, 'Cover');
+
+        // Paged mode reports the jumped-to locator synchronously before
+        // keepChapters loads the destination chapter.
+        reader.savePosition(const BookLocator(chapter: 2));
+        expect(reader.canGoBack, isTrue);
+        expect(reader.backChapterName, 'Cover');
+      },
+    );
   });
 
   group('footnotes (#4877)', () {
@@ -1305,7 +1321,7 @@ void main() {
 }
 
 /// Records the jumps the controller asks of the view.
-class _FakeView implements QuarkBookViewController {
+class _FakeView extends QuarkBookViewController {
   final jumps = <BookLocator>[];
 
   @override

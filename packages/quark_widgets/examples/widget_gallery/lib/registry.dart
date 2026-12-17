@@ -2122,6 +2122,38 @@ final List<GalleryEntry> registry = [
       spacing: 16,
       children: [
         BookViewDemo(log: log),
+        const Text('Paged (reduced motion)'),
+        SizedBox(
+          height: 320,
+          child: MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: true),
+            child: QuarkBookView(
+              chapterCount: 1,
+              showPageControls: true,
+              chapterBuilder: (_) => BookChapterLoaded([
+                const QuarkDocumentHeading(
+                  level: 1,
+                  runs: [QuarkDocumentRun(text: 'Reduced motion')],
+                  characters: 14,
+                ),
+                for (var n = 1; n <= 10; n++)
+                  QuarkDocumentParagraph(
+                    runs: [
+                      QuarkDocumentRun(
+                        text:
+                            'Paragraph $n. With reduced motion on, turning '
+                            'pages switches straight to the next page without '
+                            'sliding.',
+                      ),
+                    ],
+                    characters: 96,
+                  ),
+              ]),
+              onLocatorChanged: (locator) =>
+                  log('QuarkBookView.reducedMotion.onLocatorChanged($locator)'),
+            ),
+          ),
+        ),
         const Text('A chapter that failed to load'),
         SizedBox(
           height: 260,

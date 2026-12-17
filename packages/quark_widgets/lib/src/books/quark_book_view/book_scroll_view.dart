@@ -1,0 +1,393 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../document_view/quark_document.dart';
+import '../../document_view/quark_document_view.dart';
+import '../../models/book_chapter.dart';
+import '../../models/book_locator.dart';
+import '../../models/book_reader_style.dart';
+import '../../theme/quark_tokens.dart';
+import '../book_document_text_style.dart';
+import '../quark_book_view.dart';
+import 'book_chapter_sliver.dart';
+
+/// How far inside the viewport's top and bottom edges the scrolling view looks
+/// for a block: a sliver growing upward does not hit-test its exact top edge.
+const double _edge = 0.5;
+
+/// A block found under a point of the viewport: its locator, where its top
+/// is in viewport coordinates, and its height.
+typedef _Hit = ({BookLocator locator, double top, double height});
+
+/// The continuous vertical scrolling surface of `QuarkBookView`.
+///
+/// Anchors the viewport at one block so loading or releasing chapters above
+/// the reader never moves text on screen.
+class BookScrollView extends StatefulWidget {
+  /// Creates a scrolling book surface.
+  const BookScrollView({
+    required this.chapterCount,
+    required this.chapterBuilder,
+    required this.style,
+    required this.onJumpRegistered,
+    this.initialLocator,
+    this.onLocatorChanged,
+    this.onChaptersNeeded,
+    this.onRetryChapter,
+    this.onRunTap,
+    this.onImageTap,
+    this.imageBuilder,
+    this.footer,
+    super.key,
+  });
+
+  /// Number of chapters in reading order.
+  final int chapterCount;
+
+  /// Supplies each chapter's loading, loaded, or failed state.
+  final BookChapterBuilder chapterBuilder;
+
+  /// The reader's text and margin style.
+  final BookReaderStyle style;
+
+  /// Registers the jump callback with the parent `QuarkBookView`.
+  final void Function(void Function(BookLocator)? jump) onJumpRegistered;
+
+  /// Starting locator; null opens at the start of chapter 0.
+  final BookLocator? initialLocator;
+
+  /// Reports the locator at the top of the viewport once scrolling settles.
+  final ValueChanged<BookLocator>? onLocatorChanged;
+
+  /// Reports the chapter window `[first, last]` on or next to the screen.
+  final void Function(int first, int last)? onChaptersNeeded;
+
+  /// Called when Retry is tapped on a failed chapter.
+  final ValueChanged<int>? onRetryChapter;
+
+  /// Called when a link or note reference run is tapped.
+  final ValueChanged<QuarkDocumentRun>? onRunTap;
+
+  /// Called when an embedded picture is tapped.
+  final ValueChanged<QuarkDocumentImage>? onImageTap;
+
+  /// Builds an embedded picture from its package part.
+  final QuarkDocumentImageBuilder? imageBuilder;
+
+  /// Shown after the last chapter; null leaves the book ending at its last
+  /// page.
+  final Widget? footer;
+
+  @override
+  State<BookScrollView> createState() => _BookScrollViewState();
+}
+
+class _BookScrollViewState extends State<BookScrollView> {
+  final _scroll = ScrollController();
+  final _viewportKey = GlobalKey();
+
+  late int _anchorChapter;
+  late int _anchorBlock;
+
+  double? _pendingFraction;
+  int _pendingOffset = 0;
+
+  final _extents = <int, double>{};
+  double? _extentsWidth;
+  var _sliverChapters = <int>[];
+
+  Timer? _settle;
+  BookLocator? _reported;
+  (int, int)? _needed;
+  bool _checkScheduled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.initialLocator;
+    _anchorChapter = _clampChapter(initial?.chapter ?? 0);
+    _anchorBlock = initial?.block ?? 0;
+    _pendingOffset = initial?.offset ?? 0;
+    widget.onJumpRegistered(_jumpTo);
+    _scroll.addListener(_onScroll);
+  }
+
+  @override
+  void didUpdateWidget(BookScrollView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.chapterCount != widget.chapterCount) {
+      _anchorChapter = _clampChapter(_anchorChapter);
+    }
+    if (oldWidget.style != widget.style) {
+      _extents.clear();
+      _keepTopBlock();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.onJumpRegistered(null);
+    _settle?.cancel();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  int _clampChapter(int chapter) =>
+      math.max(0, math.min(chapter, widget.chapterCount - 1));
+
+  void _jumpTo(BookLocator locator) {
+    setState(() {
+      _anchorChapter = _clampChapter(locator.chapter);
+      _anchorBlock = locator.block;
+      _pendingFraction = null;
+      _pendingOffset = locator.offset;
+    });
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    _onScroll();
+  }
+
+  void _keepTopBlock() {
+    final hit = _hitAt(_edge);
+    if (hit == null || !_scroll.hasClients) return;
+    _anchorChapter = hit.locator.chapter;
+    _anchorBlock = hit.locator.block;
+    final loaded = widget.chapterBuilder(_anchorChapter) is BookChapterLoaded;
+    _pendingFraction = loaded && hit.height > 0 ? -hit.top / hit.height : null;
+    _pendingOffset = 0;
+    _scroll.position.correctPixels(0);
+  }
+
+  void _onScroll() {
+    _scheduleCheck();
+    _settle?.cancel();
+    _settle = Timer(QuarkBookView.settleDelay, _onSettled);
+  }
+
+  void _scheduleCheck() {
+    if (_checkScheduled) return;
+    _checkScheduled = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _checkScheduled = false;
+      if (mounted) _afterLayout();
+    });
+    SchedulerBinding.instance.ensureVisualUpdate();
+  }
+
+  void _afterLayout() {
+    final viewport = _viewportKey.currentContext?.findRenderObject();
+    if (viewport is! RenderViewport || !viewport.hasSize) return;
+    _recordExtents(viewport);
+    _settlePending();
+    final size = viewport.size;
+    final top = _hitAt(_edge)?.locator.chapter;
+    final bottom = _hitAt(size.height - _edge)?.locator.chapter ?? top;
+    if (top == null || bottom == null) return;
+    final needed = (
+      math.max(0, math.min(top, bottom) - 1),
+      math.min(widget.chapterCount - 1, math.max(top, bottom) + 1),
+    );
+    if (needed == _needed) return;
+    _needed = needed;
+    widget.onChaptersNeeded?.call(needed.$1, needed.$2);
+  }
+
+  void _recordExtents(RenderViewport viewport) {
+    if (_extentsWidth != viewport.size.width) _extents.clear();
+    _extentsWidth = viewport.size.width;
+    final sums = <int, double>{};
+    var index = 0;
+    for (
+      var sliver = viewport.firstChild;
+      sliver != null && index < _sliverChapters.length;
+      sliver = viewport.childAfter(sliver), index++
+    ) {
+      final chapter = _sliverChapters[index];
+      final geometry = sliver.geometry;
+      if (geometry == null) continue;
+      sums[chapter] = (sums[chapter] ?? 0) + geometry.scrollExtent;
+    }
+    for (final MapEntry(key: chapter, value: extent) in sums.entries) {
+      if (widget.chapterBuilder(chapter) is BookChapterLoaded) {
+        _extents[chapter] = extent;
+      }
+    }
+  }
+
+  void _settlePending() {
+    if (_pendingFraction == null && _pendingOffset == 0) return;
+    final chapter = widget.chapterBuilder(_anchorChapter);
+    if (chapter is! BookChapterLoaded) return;
+    final hit = _hitAt(_edge);
+    final pendingFraction = _pendingFraction;
+    final pendingOffset = _pendingOffset;
+    _pendingFraction = null;
+    _pendingOffset = 0;
+    if (hit == null ||
+        hit.locator.chapter != _anchorChapter ||
+        hit.locator.block != _anchorBlock) {
+      return;
+    }
+    final blocks = chapter.blocks;
+    final characters = _anchorBlock < blocks.length
+        ? blocks[_anchorBlock].characters
+        : 0;
+    final fraction =
+        pendingFraction ??
+        (characters > 0 ? math.min(1.0, pendingOffset / characters) : 0.0);
+    final target = _scroll.position.pixels + hit.top + fraction * hit.height;
+    if (target != _scroll.position.pixels) _scroll.jumpTo(target);
+  }
+
+  void _onSettled() {
+    if (!mounted || !_scroll.hasClients) return;
+    if (_scroll.position.isScrollingNotifier.value) {
+      _settle = Timer(QuarkBookView.settleDelay, _onSettled);
+      return;
+    }
+    final hit = _hitAt(_edge);
+    if (hit == null) return;
+    final chapter = widget.chapterBuilder(hit.locator.chapter);
+    if (chapter is! BookChapterLoaded) return;
+    final blocks = chapter.blocks;
+    final characters = hit.locator.block < blocks.length
+        ? blocks[hit.locator.block].characters
+        : 0;
+    final fraction = hit.height > 0
+        ? (-hit.top / hit.height).clamp(0.0, 1.0)
+        : 0.0;
+    final locator = BookLocator(
+      chapter: hit.locator.chapter,
+      block: hit.locator.block,
+      offset: (fraction * characters).round(),
+    );
+    if (locator != _reported) {
+      _reported = locator;
+      widget.onLocatorChanged?.call(locator);
+    }
+    if (hit.locator.chapter == _anchorChapter &&
+        hit.locator.block == _anchorBlock) {
+      return;
+    }
+    setState(() {
+      _anchorChapter = hit.locator.chapter;
+      _anchorBlock = hit.locator.block;
+    });
+    _scroll.position.correctPixels(-hit.top);
+  }
+
+  _Hit? _hitAt(double y) {
+    final box = _viewportKey.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.hasSize || !box.attached) return null;
+    final point = Offset(
+      box.size.width / 2,
+      y.clamp(0.0, math.max(0.0, box.size.height - _edge)),
+    );
+    final result = BoxHitTestResult();
+    box.hitTest(result, position: point);
+    for (final entry in result.path) {
+      final target = entry.target;
+      if (target is RenderMetaData && target.metaData is BookLocator) {
+        final local = target.globalToLocal(box.localToGlobal(point));
+        return (
+          locator: target.metaData as BookLocator,
+          top: point.dy - local.dy,
+          height: target.size.height,
+        );
+      }
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = QuarkTokens.of(context);
+    final textTheme = Theme.of(context).textTheme;
+    final style = widget.style;
+    final maxLineWidth = QuarkBookView.maxLineWidthFor(
+      style,
+      MediaQuery.textScalerOf(context),
+    );
+    final count = widget.chapterCount;
+    final anchorChapter = _anchorChapter;
+    final anchorContent = widget.chapterBuilder(anchorChapter);
+    final anchorBlock = anchorContent is BookChapterLoaded
+        ? math.max(0, math.min(_anchorBlock, anchorContent.blocks.length - 1))
+        : 0;
+    _scheduleCheck();
+
+    return ColoredBox(
+      color: style.pageColor ?? tokens.background,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final viewportHeight = constraints.maxHeight.isFinite
+              ? constraints.maxHeight
+              : 600.0;
+          final centerKey = ValueKey(('anchor', anchorChapter, anchorBlock));
+          final specs = <(Key, int, int, int?, bool)>[
+            for (var chapter = 0; chapter < anchorChapter; chapter++)
+              (ValueKey(('chapter', chapter, true)), chapter, 0, null, true),
+            if (anchorContent is BookChapterLoaded && anchorBlock > 0)
+              (
+                ValueKey(('anchor_head', anchorChapter, anchorBlock)),
+                anchorChapter,
+                0,
+                anchorBlock,
+                true,
+              ),
+            (centerKey, anchorChapter, anchorBlock, null, false),
+            for (var chapter = anchorChapter + 1; chapter < count; chapter++)
+              (ValueKey(('chapter', chapter, false)), chapter, 0, null, false),
+          ];
+          _sliverChapters = [for (final spec in specs) spec.$2];
+          final onRetryChapter = widget.onRetryChapter;
+          final footer = widget.footer;
+          return SelectionArea(
+            child: Scrollable(
+              controller: _scroll,
+              viewportBuilder: (context, offset) => Viewport(
+                key: _viewportKey,
+                offset: offset,
+                center: centerKey,
+                slivers: [
+                  for (final (key, chapter, from, to, reversed) in specs)
+                    BookChapterSliver(
+                      key: key,
+                      chapter: chapter,
+                      content: chapter == anchorChapter
+                          ? anchorContent
+                          : widget.chapterBuilder(chapter),
+                      text: bookDocumentTextStyle(
+                        style: style,
+                        tokens: tokens,
+                        textTheme: textTheme,
+                        linkKeyPrefix: 'book_link_${chapter}_',
+                        onRunTap: widget.onRunTap,
+                      ),
+                      isLastChapter: chapter == count - 1,
+                      maxWidth: maxLineWidth,
+                      sideMargin: style.sideMargin,
+                      spacing: style.paragraphSpacing,
+                      placeholderHeight: _extents[chapter] ?? viewportHeight,
+                      from: from,
+                      to: to,
+                      reversed: reversed,
+                      imageBuilder: widget.imageBuilder,
+                      onImageTap: widget.onImageTap,
+                      onRetry: onRetryChapter == null
+                          ? null
+                          : () => onRetryChapter(chapter),
+                    ),
+                  if (footer != null) SliverToBoxAdapter(child: footer),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
