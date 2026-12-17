@@ -13,7 +13,8 @@
 // made for it. Every read and write names the account, so no account sees or
 // changes another's marks.
 //
-// Both follow a moved file ([MovePath]) and go with a deleted one
+// Both, and the items of each account's book collections (#4894, owned by
+// internal/books), follow a moved file ([MovePath]) and go with a deleted one
 // ([DeleteUnder]).
 package reading
 
@@ -240,9 +241,10 @@ func ListRecent(ctx context.Context, params ListRecentParams) (ListRecentResult,
 	return ListRecentResult{Books: books}, nil
 }
 
-// MovePath points every account's state and marks for a moved book, or for
-// every book under a moved folder, at the new path. A state row whose account
-// already has state at the destination is dropped: the file it named is gone.
+// MovePath points every account's state, marks and collection items (#4894)
+// for a moved book, or for every book under a moved folder, at the new path.
+// A state row whose account already has state at the destination, or an item
+// whose collection already holds it, is dropped: the file it named is gone.
 func MovePath(ctx context.Context, queries db.Querier, oldSerial, oldPath, newSerial, newPath string) error {
 	oldPath, newPath = accessutil.Canonical(oldPath), accessutil.Canonical(newPath)
 	if oldPath == "" || newPath == "" || (oldSerial == newSerial && oldPath == newPath) {
@@ -260,11 +262,17 @@ func MovePath(ctx context.Context, queries db.Querier, oldSerial, oldPath, newSe
 	}); err != nil {
 		return err
 	}
+	if err := queries.MoveBookCollectionItems(ctx, db.MoveBookCollectionItemsParams{
+		OldDeviceSerial: oldSerial, OldRelPath: oldPath,
+		NewDeviceSerial: newSerial, NewRelPath: newPath,
+	}); err != nil {
+		return err
+	}
 	return DeleteUnder(ctx, queries, oldSerial, oldPath)
 }
 
-// DeleteUnder drops every account's state and marks for a deleted book, or
-// for every book under a deleted folder. The device root is never matched.
+// DeleteUnder drops every account's state, marks and collection items for a
+// deleted book, or for every book under a deleted folder. The device root is never matched.
 func DeleteUnder(ctx context.Context, queries db.Querier, serial, relPath string) error {
 	relPath = accessutil.Canonical(relPath)
 	if relPath == "" {
@@ -273,7 +281,10 @@ func DeleteUnder(ctx context.Context, queries db.Querier, serial, relPath string
 	if err := queries.DeleteReadingStateUnder(ctx, db.DeleteReadingStateUnderParams{DeviceSerial: serial, RelPath: relPath}); err != nil {
 		return err
 	}
-	return queries.DeleteBookAnnotationsUnder(ctx, db.DeleteBookAnnotationsUnderParams{DeviceSerial: serial, RelPath: relPath})
+	if err := queries.DeleteBookAnnotationsUnder(ctx, db.DeleteBookAnnotationsUnderParams{DeviceSerial: serial, RelPath: relPath}); err != nil {
+		return err
+	}
+	return queries.DeleteBookCollectionItemsUnder(ctx, db.DeleteBookCollectionItemsUnderParams{DeviceSerial: serial, RelPath: relPath})
 }
 
 func checkDeviceName(name string) error {

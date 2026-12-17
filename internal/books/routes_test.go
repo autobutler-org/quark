@@ -27,6 +27,7 @@ type library struct {
 	t         *testing.T
 	database  *db.DatabaseSqlc
 	fsys      vfs.VFS
+	registry  vfs.Registry
 	filesDir  string
 	engine    *gin.Engine
 	principal accessutil.Principal
@@ -45,7 +46,7 @@ func newLibrary(t *testing.T) *library {
 	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, fsys); err != nil {
 		t.Fatal(err)
 	}
-	l := &library{t: t, database: dbtest.NewDB(t), fsys: fsys, filesDir: filesDir, principal: accessutil.System}
+	l := &library{t: t, database: dbtest.NewDB(t), fsys: fsys, registry: registry, filesDir: filesDir, principal: accessutil.System}
 	l.engine = testkit.NewTestEngine(
 		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return l.principal }),
 		testkit.WithRouter(books.NewRouter(books.Deps{Database: l.database, Storage: svc, VFSRegistry: registry})),

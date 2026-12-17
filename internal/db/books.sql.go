@@ -11,6 +11,83 @@ import (
 	"time"
 )
 
+const addBookCollectionItem = `-- name: AddBookCollectionItem :execrows
+INSERT INTO book_collection_items (collection_id, device_serial, rel_path)
+VALUES ($1, $2, $3)
+ON CONFLICT (collection_id, device_serial, rel_path) DO NOTHING
+`
+
+type AddBookCollectionItemParams struct {
+	CollectionID int64
+	DeviceSerial string
+	RelPath      string
+}
+
+// AddBookCollectionItem adds a book; one already in the collection keeps its
+// added_at.
+func (q *Queries) AddBookCollectionItem(ctx context.Context, arg AddBookCollectionItemParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, addBookCollectionItem, arg.CollectionID, arg.DeviceSerial, arg.RelPath)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const countBookCollectionItems = `-- name: CountBookCollectionItems :one
+SELECT CAST(COUNT(*) AS BIGINT)
+FROM book_collection_items
+WHERE collection_id = $1
+`
+
+// CountBookCollectionItems counts every item, books not indexed or not readable
+// included: what the per-collection limit bounds.
+func (q *Queries) CountBookCollectionItems(ctx context.Context, collectionID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countBookCollectionItems, collectionID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const countBookCollections = `-- name: CountBookCollections :one
+
+SELECT CAST(COUNT(*) AS BIGINT)
+FROM book_collections
+WHERE user_id = $1
+`
+
+// Book collections (#4894): shelves one account makes for itself. Every
+// query but the move and the delete-under names the account, through the
+// collection's user_id, so no account reads or changes another's.
+func (q *Queries) CountBookCollections(ctx context.Context, userID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countBookCollections, userID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const createBookCollection = `-- name: CreateBookCollection :one
+INSERT INTO book_collections (user_id, name)
+VALUES ($1, $2)
+RETURNING id, user_id, name, created_at
+`
+
+type CreateBookCollectionParams struct {
+	UserID int64
+	Name   string
+}
+
+func (q *Queries) CreateBookCollection(ctx context.Context, arg CreateBookCollectionParams) (BookCollection, error) {
+	row := q.db.QueryRowContext(ctx, createBookCollection, arg.UserID, arg.Name)
+	var i BookCollection
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Name,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const deleteBook = `-- name: DeleteBook :exec
 DELETE FROM book_library
 WHERE device_serial = $1 AND rel_path = $2
@@ -25,6 +102,47 @@ type DeleteBookParams struct {
 // unseen rows.
 func (q *Queries) DeleteBook(ctx context.Context, arg DeleteBookParams) error {
 	_, err := q.db.ExecContext(ctx, deleteBook, arg.DeviceSerial, arg.RelPath)
+	return err
+}
+
+const deleteBookCollection = `-- name: DeleteBookCollection :execrows
+DELETE FROM book_collections
+WHERE id = $1 AND user_id = $2
+`
+
+type DeleteBookCollectionParams struct {
+	ID     int64
+	UserID int64
+}
+
+// DeleteBookCollection drops a collection and its items, never a book.
+func (q *Queries) DeleteBookCollection(ctx context.Context, arg DeleteBookCollectionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteBookCollection, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteBookCollectionItemsUnder = `-- name: DeleteBookCollectionItemsUnder :exec
+DELETE FROM book_collection_items
+WHERE
+    device_serial = $1
+    AND (
+        rel_path = $2
+        OR substr(rel_path, 1, length($2) + 1) = $2 || '/'
+    )
+`
+
+type DeleteBookCollectionItemsUnderParams struct {
+	DeviceSerial string
+	RelPath      string
+}
+
+// DeleteBookCollectionItemsUnder drops every account's items for a deleted
+// book, or for every book under a deleted folder.
+func (q *Queries) DeleteBookCollectionItemsUnder(ctx context.Context, arg DeleteBookCollectionItemsUnderParams) error {
+	_, err := q.db.ExecContext(ctx, deleteBookCollectionItemsUnder, arg.DeviceSerial, arg.RelPath)
 	return err
 }
 
@@ -65,6 +183,29 @@ func (q *Queries) DeleteBooksUnder(ctx context.Context, arg DeleteBooksUnderPara
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const getBookCollection = `-- name: GetBookCollection :one
+SELECT id, user_id, name, created_at
+FROM book_collections
+WHERE id = $1 AND user_id = $2
+`
+
+type GetBookCollectionParams struct {
+	ID     int64
+	UserID int64
+}
+
+func (q *Queries) GetBookCollection(ctx context.Context, arg GetBookCollectionParams) (BookCollection, error) {
+	row := q.db.QueryRowContext(ctx, getBookCollection, arg.ID, arg.UserID)
+	var i BookCollection
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Name,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const getBookCover = `-- name: GetBookCover :one
@@ -162,6 +303,176 @@ func (q *Queries) ListBookAuthors(ctx context.Context, serials string) ([]ListBo
 			&i.BookCount,
 			&i.CoverDeviceSerial,
 			&i.CoverRelPath,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBookCollectionBooks = `-- name: ListBookCollectionBooks :many
+SELECT
+    book_library.id, book_library.device_serial, book_library.rel_path, book_library.format, book_library.title, book_library.sort_title, book_library.authors, book_library.author_sort, book_library.series, book_library.series_index, book_library.language, book_library.publisher, book_library.published, book_library.description, book_library.identifiers, book_library.page_count, book_library.cover_kind, book_library.cover_path, book_library.size, book_library.mtime, book_library.scanner_version, book_library.indexed_at,
+    CAST(COALESCE(reading_state.progress, 0) AS DOUBLE PRECISION) AS progress,
+    CAST(COALESCE(reading_state.finished, FALSE) AS BOOLEAN) AS finished,
+    reading_state.updated_at AS last_read
+FROM book_collection_items
+JOIN book_collections ON book_collections.id = book_collection_items.collection_id
+JOIN book_library ON book_library.device_serial = book_collection_items.device_serial
+    AND book_library.rel_path = book_collection_items.rel_path
+LEFT JOIN reading_state ON reading_state.user_id = book_collections.user_id
+    AND reading_state.device_serial = book_collection_items.device_serial
+    AND reading_state.rel_path = book_collection_items.rel_path
+WHERE book_collections.id = $1 AND book_collections.user_id = $2
+ORDER BY book_collection_items.added_at, book_collection_items.device_serial, book_collection_items.rel_path
+`
+
+type ListBookCollectionBooksParams struct {
+	CollectionID int64
+	UserID       int64
+}
+
+type ListBookCollectionBooksRow struct {
+	BookLibrary BookLibrary
+	Progress    float64
+	Finished    bool
+	LastRead    sql.NullTime
+}
+
+// ListBookCollectionBooks is a collection's books that are in the library,
+// oldest added first, each with the account's reading_state, as ListBooks
+// answers them. An item whose book is not indexed is left out.
+func (q *Queries) ListBookCollectionBooks(ctx context.Context, arg ListBookCollectionBooksParams) ([]ListBookCollectionBooksRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBookCollectionBooks, arg.CollectionID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListBookCollectionBooksRow
+	for rows.Next() {
+		var i ListBookCollectionBooksRow
+		if err := rows.Scan(
+			&i.BookLibrary.ID,
+			&i.BookLibrary.DeviceSerial,
+			&i.BookLibrary.RelPath,
+			&i.BookLibrary.Format,
+			&i.BookLibrary.Title,
+			&i.BookLibrary.SortTitle,
+			&i.BookLibrary.Authors,
+			&i.BookLibrary.AuthorSort,
+			&i.BookLibrary.Series,
+			&i.BookLibrary.SeriesIndex,
+			&i.BookLibrary.Language,
+			&i.BookLibrary.Publisher,
+			&i.BookLibrary.Published,
+			&i.BookLibrary.Description,
+			&i.BookLibrary.Identifiers,
+			&i.BookLibrary.PageCount,
+			&i.BookLibrary.CoverKind,
+			&i.BookLibrary.CoverPath,
+			&i.BookLibrary.Size,
+			&i.BookLibrary.Mtime,
+			&i.BookLibrary.ScannerVersion,
+			&i.BookLibrary.IndexedAt,
+			&i.Progress,
+			&i.Finished,
+			&i.LastRead,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBookCollectionEntries = `-- name: ListBookCollectionEntries :many
+SELECT
+    book_collection_items.collection_id,
+    book_collection_items.device_serial,
+    book_collection_items.rel_path,
+    book_library.cover_kind
+FROM book_collection_items
+JOIN book_collections ON book_collections.id = book_collection_items.collection_id
+JOIN book_library ON book_library.device_serial = book_collection_items.device_serial
+    AND book_library.rel_path = book_collection_items.rel_path
+WHERE book_collections.user_id = $1
+ORDER BY book_collection_items.collection_id, book_collection_items.added_at,
+    book_collection_items.device_serial, book_collection_items.rel_path
+`
+
+type ListBookCollectionEntriesRow struct {
+	CollectionID int64
+	DeviceSerial string
+	RelPath      string
+	CoverKind    string
+}
+
+// ListBookCollectionEntries is every item of an account's collections whose
+// book is in the library, oldest added first, with whether it has a cover:
+// what the collection list counts and picks a cover from. The caller leaves
+// out the books it cannot read.
+func (q *Queries) ListBookCollectionEntries(ctx context.Context, userID int64) ([]ListBookCollectionEntriesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBookCollectionEntries, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListBookCollectionEntriesRow
+	for rows.Next() {
+		var i ListBookCollectionEntriesRow
+		if err := rows.Scan(
+			&i.CollectionID,
+			&i.DeviceSerial,
+			&i.RelPath,
+			&i.CoverKind,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBookCollections = `-- name: ListBookCollections :many
+SELECT id, user_id, name, created_at
+FROM book_collections
+WHERE user_id = $1
+ORDER BY LOWER(name), id
+`
+
+func (q *Queries) ListBookCollections(ctx context.Context, userID int64) ([]BookCollection, error) {
+	rows, err := q.db.QueryContext(ctx, listBookCollections, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BookCollection
+	for rows.Next() {
+		var i BookCollection
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Name,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -440,6 +751,47 @@ func (q *Queries) ListBooks(ctx context.Context, arg ListBooksParams) ([]ListBoo
 	return items, nil
 }
 
+const moveBookCollectionItems = `-- name: MoveBookCollectionItems :exec
+UPDATE book_collection_items
+SET
+    device_serial = $1,
+    rel_path = $2 || substr(book_collection_items.rel_path, length(CAST($3 AS TEXT)) + 1)
+WHERE
+    book_collection_items.device_serial = $4
+    AND (
+        book_collection_items.rel_path = $3
+        OR substr(book_collection_items.rel_path, 1, length($3) + 1) = $3 || '/'
+    )
+    AND NOT EXISTS (
+        SELECT 1
+        FROM book_collection_items AS held
+        WHERE
+            held.collection_id = book_collection_items.collection_id
+            AND held.device_serial = $1
+            AND held.rel_path = $2 || substr(book_collection_items.rel_path, length(CAST($3 AS TEXT)) + 1)
+    )
+`
+
+type MoveBookCollectionItemsParams struct {
+	NewDeviceSerial string
+	NewRelPath      string
+	OldRelPath      string
+	OldDeviceSerial string
+}
+
+// MoveBookCollectionItems points every account's items at a moved book or
+// folder. An item whose collection already holds the destination is skipped;
+// DeleteBookCollectionItemsUnder on the old path clears those leftovers.
+func (q *Queries) MoveBookCollectionItems(ctx context.Context, arg MoveBookCollectionItemsParams) error {
+	_, err := q.db.ExecContext(ctx, moveBookCollectionItems,
+		arg.NewDeviceSerial,
+		arg.NewRelPath,
+		arg.OldRelPath,
+		arg.OldDeviceSerial,
+	)
+	return err
+}
+
 const moveBooks = `-- name: MoveBooks :execrows
 UPDATE book_library
 SET
@@ -474,6 +826,53 @@ func (q *Queries) MoveBooks(ctx context.Context, arg MoveBooksParams) (int64, er
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const removeBookCollectionItem = `-- name: RemoveBookCollectionItem :execrows
+DELETE FROM book_collection_items
+WHERE
+    collection_id = $1
+    AND device_serial = $2
+    AND rel_path = $3
+`
+
+type RemoveBookCollectionItemParams struct {
+	CollectionID int64
+	DeviceSerial string
+	RelPath      string
+}
+
+func (q *Queries) RemoveBookCollectionItem(ctx context.Context, arg RemoveBookCollectionItemParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, removeBookCollectionItem, arg.CollectionID, arg.DeviceSerial, arg.RelPath)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const renameBookCollection = `-- name: RenameBookCollection :one
+UPDATE book_collections
+SET name = $1
+WHERE id = $2 AND user_id = $3
+RETURNING id, user_id, name, created_at
+`
+
+type RenameBookCollectionParams struct {
+	Name   string
+	ID     int64
+	UserID int64
+}
+
+func (q *Queries) RenameBookCollection(ctx context.Context, arg RenameBookCollectionParams) (BookCollection, error) {
+	row := q.db.QueryRowContext(ctx, renameBookCollection, arg.Name, arg.ID, arg.UserID)
+	var i BookCollection
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Name,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const upsertBook = `-- name: UpsertBook :exec

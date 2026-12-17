@@ -3087,6 +3087,284 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/books/collections',
+    inSwagger: true,
+    tags: ['books'],
+    summary: 'List the caller\'s book collections',
+    description: 'Returns the caller\'s own collections by name, without case: each one\'s name, when it was made, how many of its books the caller can read, and the first of those added that has a cover. A book the caller can no longer read, or that the library has not indexed, stays in the collection and is left out of the count. Another account\'s collections are never listed.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_CollectionJSON.json"],"format":"uri","readOnly":true,"type":"string"},"bookCount":{"format":"int64","type":"integer"},"cover":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["relPath","deviceSerial"],"type":"object"},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"name":{"type":"string"}},"required":["id","name","createdAt","bookCount"],"type":"object"},"type":["array","null"]}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/books/collections',
+    inSwagger: true,
+    tags: ['books'],
+    summary: 'Create a book collection',
+    description: 'Makes an empty collection for the caller. The name is trimmed and holds 1 to 100 characters with no control characters. A name another of the caller\'s collections has, without case, is a 409, as is a collection past the caller\'s 200th.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The collection\'s name',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_CollectionRequest.json"],"format":"uri","readOnly":true,"type":"string"},"name":{"type":"string"}},"required":["name"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '201',
+        description: 'Created',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_CollectionJSON.json"],"format":"uri","readOnly":true,"type":"string"},"bookCount":{"format":"int64","type":"integer"},"cover":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["relPath","deviceSerial"],"type":"object"},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"name":{"type":"string"}},"required":["id","name","createdAt","bookCount"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'PATCH',
+    path: '/api/v0/books/collections/{id}',
+    inSwagger: true,
+    tags: ['books'],
+    summary: 'Rename a book collection',
+    description: 'Renames one of the caller\'s collections; the name follows the rules of POST /books/collections. Another account\'s collection is a 404.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'The collection\'s id',
+      ),
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The new name',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_CollectionRequest.json"],"format":"uri","readOnly":true,"type":"string"},"name":{"type":"string"}},"required":["name"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_CollectionJSON.json"],"format":"uri","readOnly":true,"type":"string"},"bookCount":{"format":"int64","type":"integer"},"cover":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["relPath","deviceSerial"],"type":"object"},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"name":{"type":"string"}},"required":["id","name","createdAt","bookCount"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'DELETE',
+    path: '/api/v0/books/collections/{id}',
+    inSwagger: true,
+    tags: ['books'],
+    summary: 'Delete a book collection',
+    description: 'Deletes one of the caller\'s collections. Its books stay where they are. Another account\'s collection is a 404.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'The collection\'s id',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '204',
+        description: 'No Content',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/books/collections/{id}/books',
+    inSwagger: true,
+    tags: ['books'],
+    summary: 'List the books in a book collection',
+    description: 'Returns the books in one of the caller\'s collections as GET /books answers them, with the caller\'s reading state, oldest added first. Books the caller can no longer read, and books the library has not indexed, are left out. Another account\'s collection is a 404.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'The collection\'s id',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"items":{"additionalProperties":false,"properties":{"authors":{"items":{"type":"string"},"type":["array","null"]},"deviceSerial":{"type":"string"},"fileName":{"type":"string"},"finished":{"type":"boolean"},"format":{"type":"string"},"hasCover":{"type":"boolean"},"lastRead":{"type":"string"},"mtime":{"format":"int64","type":"integer"},"progress":{"format":"double","type":"number"},"relPath":{"type":"string"},"series":{"type":"string"},"seriesIndex":{"format":"double","type":"number"},"size":{"format":"int64","type":"integer"},"title":{"type":"string"},"type":{"type":"string"}},"required":["relPath","fileName","size","type","mtime","deviceSerial","title","authors","series","seriesIndex","format","hasCover","progress","finished"],"type":"object"},"type":["array","null"]}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/books/collections/{id}/books',
+    inSwagger: true,
+    tags: ['books'],
+    summary: 'Add books to a book collection',
+    description: 'Puts 1 to 500 books in one of the caller\'s collections; a book already in it keeps its place. Every book must be a PDF or EPUB the caller can read, or the request is a 404 and adds nothing. An add that would take the collection past 1,000 books is a 409 and adds nothing. Answers the collection with its new count.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'The collection\'s id',
+      ),
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The books to add',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_CollectionBooksRequest.json"],"format":"uri","readOnly":true,"type":"string"},"books":{"items":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["relPath","deviceSerial"],"type":"object"},"type":["array","null"]}},"required":["books"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_CollectionJSON.json"],"format":"uri","readOnly":true,"type":"string"},"bookCount":{"format":"int64","type":"integer"},"cover":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["relPath","deviceSerial"],"type":"object"},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"name":{"type":"string"}},"required":["id","name","createdAt","bookCount"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'DELETE',
+    path: '/api/v0/books/collections/{id}/books',
+    inSwagger: true,
+    tags: ['books'],
+    summary: 'Remove books from a book collection',
+    description: 'Takes 1 to 500 books out of one of the caller\'s collections without touching the files. A book not in it is skipped. Answers the collection with its new count.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'The collection\'s id',
+      ),
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The books to remove',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_CollectionBooksRequest.json"],"format":"uri","readOnly":true,"type":"string"},"books":{"items":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["relPath","deviceSerial"],"type":"object"},"type":["array","null"]}},"required":["books"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_CollectionJSON.json"],"format":"uri","readOnly":true,"type":"string"},"bookCount":{"format":"int64","type":"integer"},"cover":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["relPath","deviceSerial"],"type":"object"},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"name":{"type":"string"}},"required":["id","name","createdAt","bookCount"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/books/manifest',
     inSwagger: true,
     tags: ['books'],
