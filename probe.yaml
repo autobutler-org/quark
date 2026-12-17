@@ -1,5 +1,6 @@
 project:
   app: org.autobutler.quark
+reports_folder: test-results/probe/reports
 defaults:
   timeout: 180s
   platform: android

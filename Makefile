@@ -50,9 +50,10 @@ unexport GIT_WORK_TREE
 unexport GIT_PREFIX
 
 GO := $(shell which go)
-PROBE_VERSION := v0.14.0
 # The CI tool pins below are bumped by Renovate (renovate.json, customManagers) and read by
 # .github/actions/setup-* to key the tool cache, so keep each on one `NAME := vX.Y.Z` line.
+# renovate: datasource=go depName=github.com/alphawavesystems/flutter-probe
+PROBE_VERSION := v0.35.0
 # renovate: datasource=go depName=github.com/sqlc-dev/sqlc
 SQLC_VERSION := v1.31.1
 # renovate: datasource=go depName=github.com/swaggo/swag
@@ -363,6 +364,10 @@ FLUTTER_BUILD_MODE ?= debug
 .PHONY: build/frontend/android
 build/frontend/android: generate/frontend/sbom ## Build Android app
 	flutter build apk --$(FLUTTER_BUILD_MODE) $(if $(BUILD_NAME),--build-name=$(BUILD_NAME),)
+
+.PHONY: build/frontend/android/probe
+build/frontend/android/probe: generate/frontend/sbom ## Build Android debug APK with Flutter ProbeAgent enabled
+	flutter build apk --debug $(FLUTTER_RUN_DEFINES) --dart-define=PROBE_AGENT=true
 
 # The architecture a native `flutter build linux` produces here, empty on anything but Linux.
 # Defined above build/frontend/linux, whose ifneq reads it while the Makefile is parsed.
@@ -1270,16 +1275,34 @@ PRINT_COVERAGE ?= 0
 .PHONY: test
 test: test/unit
 
+PROBE_FILES ?= tests/photos.probe
+PROBE_APK ?=
+PROBE_REPORT_DIR ?= test-results/probe
+PROBE_CLEAR_DATA ?= 0
+
 .PHONY: test/probe
-test/probe: setup/probe generate/frontend ## Build+install debug APK with ProbeAgent, then run tests/photos.probe
-	@command -v probe >/dev/null || (echo "probe CLI missing; run make setup/probe" >&2; exit 1)
-	@adb get-state >/dev/null 2>&1 || (echo "No Android device/emulator (adb). Start one with: make emulate/android" >&2; exit 1)
-	flutter build apk --debug $(FLUTTER_RUN_DEFINES) --dart-define=PROBE_AGENT=true
-	adb install -r build/app/outputs/flutter-apk/app-debug.apk
-	adb shell am start -n org.autobutler.quark/org.autobutler.MainActivity
-	@echo "Waiting for ProbeAgent on device..."
-	@sleep 5
-	probe test tests/photos.probe
+test/probe: ## Install debug APK with ProbeAgent (building unless PROBE_APK is set) and run PROBE_FILES
+	if ! command -v probe >/dev/null 2>&1; then
+		$(MAKE) setup/probe
+	fi
+	apk="$(PROBE_APK)"
+	if [ -z "$$apk" ]; then
+		$(MAKE) build/frontend/android/probe
+		apk="build/app/outputs/flutter-apk/app-debug.apk"
+	fi
+	./scripts/run-probe-android.bash \
+		--apk "$$apk" \
+		--report-dir "$(PROBE_REPORT_DIR)" \
+		$(if $(filter 1 true,$(PROBE_CLEAR_DATA)),--clear-data,) \
+		$(PROBE_FILES)
+
+.PHONY: test/probe/smoke
+test/probe/smoke: ## Run the backend-free Android launch smoke Probe test (tests/launch_smoke.probe)
+	$(MAKE) test/probe \
+		PROBE_FILES=tests/launch_smoke.probe \
+		PROBE_APK="$(PROBE_APK)" \
+		PROBE_REPORT_DIR="$(PROBE_REPORT_DIR)" \
+		PROBE_CLEAR_DATA=1
 
 
 # Not 8080: that is where the dev backend listens.

@@ -1,0 +1,36 @@
+name: Setup probe
+description: Install the Flutter Probe CLI at the version pinned in the Makefile, restoring it from the cache when present.
+runs:
+  using: composite
+  steps:
+    - name: Read pinned version
+      id: version
+      shell: bash
+      run: |
+        echo "version=$(sed -n 's/^PROBE_VERSION := //p' Makefile)" >> "${GITHUB_OUTPUT}"
+
+    - name: Resolve Go bin directory
+      id: go-bin
+      shell: bash
+      run: |
+        echo "dir=$(go env GOPATH)/bin" >> "${GITHUB_OUTPUT}"
+
+    - name: Restore probe
+      id: cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ${{ steps.go-bin.outputs.dir }}/probe
+          ${{ steps.go-bin.outputs.dir }}/probe-mcp
+        key: probe-${{ runner.os }}-${{ runner.arch }}-${{ steps.version.outputs.version }}
+
+    - name: Install probe
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        make setup/probe
+
+    - name: Fix PATH
+      shell: bash
+      run: |
+        echo "${{ steps.go-bin.outputs.dir }}" >> "${GITHUB_PATH}"

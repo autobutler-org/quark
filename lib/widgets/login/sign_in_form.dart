@@ -6,6 +6,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 /// The username and password form on the login page, with the host switcher, a link to recovery and, on a Quark
 /// with no accounts yet, a link to setup.
+///
+/// Keys: `login_username`, `login_password`, `login_submit`,
+/// `login_set_up_quark`, `sign_in_request_access`, `notice_banner`.
 class SignInForm extends StatelessWidget {
   final GlobalKey<FormState> formKey;
   final TextEditingController usernameController;
@@ -158,6 +161,7 @@ class SignInForm extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 TextFormField(
+                  key: const ValueKey('login_username'),
                   controller: usernameController,
                   focusNode: usernameFocus,
                   decoration: const InputDecoration(
@@ -183,6 +187,7 @@ class SignInForm extends StatelessWidget {
                 const SizedBox(height: 16),
 
                 QuarkPasswordField(
+                  key: const ValueKey('login_password'),
                   controller: passwordController,
                   focusNode: passwordFocus,
                   labelText: 'Password',

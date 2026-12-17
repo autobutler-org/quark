@@ -72,6 +72,15 @@ android:
   - *flutter
   - android/**
   - scripts/check-android-foss.bash
+# test.yml's test-probe-android: Android debug APK + emulator launch smoke test (#2065).
+probe_android:
+  - *flutter
+  - android/**
+  - tests/**/*.probe
+  - probe.yaml
+  - go.mod
+  - scripts/ci-android-ndk.bash
+  - scripts/run-probe-android.bash
 linux:
   - *flutter
   - linux/**

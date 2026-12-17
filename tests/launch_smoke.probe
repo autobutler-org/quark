@@ -1,0 +1,20 @@
+# Backend-free launch smoke test (#2065).
+# Verifies the Android debug APK boots, ProbeAgent responds, the first-run
+# terms gate renders and advances into the sign-in screen without a backend,
+# and the sign-in form's controls and host switcher are interactive.
+
+test "app launches through terms into the sign-in form without a backend"
+  @smoke
+  open the app
+  wait until #terms_host_intro appears
+  see #terms_agree
+  tap #terms_agree
+  wait until #login_submit appears
+  see #login_username
+  see #login_password
+  see #login_set_up_quark
+  tap #login_change_host
+  wait until #host_row_0 appears
+  tap #login_change_host
+  type "smoke" into #login_username
+  see #login_submit

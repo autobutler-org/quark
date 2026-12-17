@@ -8,6 +8,8 @@ import 'package:quark_icons/quark_icons.dart';
 /// Collapsed, it shows that Quark's name and address. While the host list
 /// is open it is only the heading and the button, so the selected Quark is
 /// not listed a second time on its own radio (#2069).
+///
+/// Key: `login_change_host` on the toggle button.
 class ActiveHostCard extends StatelessWidget {
   final bool managingHosts;
   final VoidCallback onToggleManagingHosts;
@@ -36,6 +38,7 @@ class ActiveHostCard extends StatelessWidget {
         ),
         subtitle: managingHosts ? null : Text(active?.hostAddress ?? ''),
         trailing: TextButton(
+          key: const ValueKey('login_change_host'),
           onPressed: onToggleManagingHosts,
           child: Text(managingHosts ? 'Done' : 'Change'),
         ),

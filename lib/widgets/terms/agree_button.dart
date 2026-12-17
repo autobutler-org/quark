@@ -12,6 +12,8 @@ import 'package:quark/services/app_settings.dart';
 /// button stays filled in its primary color and shows a spinner beside
 /// "Continuing…", and it ignores taps so a second one cannot start another
 /// accept.
+///
+/// Key: `terms_agree`.
 class AgreeButton extends StatefulWidget {
   const AgreeButton({super.key});
 
@@ -46,6 +48,7 @@ class _AgreeButtonState extends State<AgreeButton> {
     return AbsorbPointer(
       absorbing: _accepting,
       child: FilledButton(
+        key: const ValueKey('terms_agree'),
         onPressed: _accept,
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),
