@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:quark/controllers/books_controller.dart';
 import 'package:quark/models/book.dart';
 import 'package:quark/models/book_filters.dart';
+import 'package:material_ui/material_ui.dart' show Color, TimeOfDay;
 import 'package:quark/models/book_manifest.dart';
 import 'package:quark/models/reader_settings.dart';
 import 'package:quark/models/book_sort.dart';
@@ -75,6 +76,9 @@ typedef SaveReaderSettingsFn = Future<void> Function(ReaderSettings? settings);
 /// the next book in this one's series (#4893), which the end of the book
 /// offers. A library that cannot be read leaves [next] null; the book
 /// still ends.
+///
+/// The page color (#4859) is [readerPalette]. With Dark at night on, a timer
+/// wakes the page when the night starts or ends by [clock].
 class BookReaderController extends ChangeNotifier with SafeNotifier {
   BookReaderController({
     required this.path,
@@ -87,6 +91,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     this.saveReaderSettings = _storeReaderSettings,
     this.listBooks = BooksService.list,
     this.saveDelay = BookReaderConfig.saveDelay,
+    this.clock = DateTime.now,
   });
 
   static ReaderSettings? _storedReaderSettings() =>
@@ -112,6 +117,9 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   /// How long the reader rests on a place before it is saved.
   final Duration saveDelay;
 
+  /// The device's clock, which Dark at night follows; a test passes its own.
+  final DateTime Function() clock;
+
   BookManifest? _manifest;
   BookLocator? _startLocator;
   bool _isLoading = true;
@@ -134,6 +142,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
 
   late ReaderSettings? _chosen = loadReaderSettings();
   bool _settingsOpen = false;
+  Timer? _nightTimer;
 
   /// The device's own text size, as a multiple of the standard size. The
   /// page keeps it current; it sets where the text size starts until the
@@ -150,6 +159,11 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
 
   /// The page style for [readerSettings].
   BookReaderStyle get readerStyle => bookReaderStyleFor(readerSettings);
+
+  /// The palette the page is drawn in now, out of [palettes]; null to match
+  /// the app.
+  QuarkReaderPalette? readerPalette(QuarkReaderPalettes palettes) =>
+      readerSettings.paletteAt(clock(), palettes);
 
   /// Opens the "Text and page" panel, or closes it when it is open.
   void toggleSettings() {
@@ -180,10 +194,45 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     ),
   );
 
+  /// Sets the page color to the palette [id], [QuarkReaderPalette.customId],
+  /// or null to match the app. Dark or Black also becomes the night color.
+  void setPageColor(String? id) => _choose(
+    readerSettings.copyWith(
+      pageColor: () => id,
+      nightColor: ReaderConfig.nightColors.contains(id) ? id : null,
+    ),
+  );
+
+  /// Sets the page color of the person's own palette.
+  void setCustomPage(Color color) =>
+      _choose(readerSettings.copyWith(customPage: color));
+
+  /// Sets the text color of the person's own palette.
+  void setCustomText(Color color) =>
+      _choose(readerSettings.copyWith(customText: color));
+
+  /// Turns Dark at night on or off.
+  void setDarkAtNight(bool on) =>
+      _choose(readerSettings.copyWith(darkAtNight: on));
+
+  /// Sets when the night starts.
+  void setNightStart(TimeOfDay time) => _choose(
+    readerSettings.copyWith(nightStart: time.hour * 60 + time.minute),
+  );
+
+  /// Sets when the night ends.
+  void setNightEnd(TimeOfDay time) =>
+      _choose(readerSettings.copyWith(nightEnd: time.hour * 60 + time.minute));
+
+  /// Turns dimming pictures on dark pages on or off.
+  void setDimPictures(bool on) =>
+      _choose(readerSettings.copyWith(dimPictures: on));
+
   /// Forgets what the person picked, so the page looks as it did the first
   /// time: the default boldness, and the text size of [systemTextScale].
   void resetReaderSettings() {
     _chosen = null;
+    _scheduleNight();
     notifyListeners();
     unawaited(saveReaderSettings(null));
   }
@@ -191,8 +240,21 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   void _choose(ReaderSettings settings) {
     if (_chosen == settings) return;
     _chosen = settings;
+    _scheduleNight();
     notifyListeners();
     unawaited(saveReaderSettings(settings));
+  }
+
+  /// Wakes the page when the night next starts or ends, then again after.
+  void _scheduleNight() {
+    _nightTimer?.cancel();
+    final now = clock();
+    final next = readerSettings.nextChangeAfter(now);
+    if (next == null) return;
+    _nightTimer = Timer(next.difference(now), () {
+      _scheduleNight();
+      notifyListeners();
+    });
   }
 
   /// The book's manifest, once read.
@@ -246,6 +308,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   /// Opens the book: its manifest and the reader's saved place. A place that
   /// cannot be read opens the book at its start rather than failing it.
   Future<void> load() async {
+    _scheduleNight();
     final generation = ++_generation;
     _isLoading = true;
     _error = null;
@@ -402,6 +465,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   void dispose() {
     // Closing the book saves where it was left.
     unawaited(flush());
+    _nightTimer?.cancel();
     _generation++;
     super.dispose();
   }

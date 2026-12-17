@@ -29,6 +29,12 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// wide screen, so the page re-lays out as a setting moves and keeps its
 /// place. Reset to defaults asks first.
 ///
+/// The panel also picks the page color (#4859). The whole page, bars and
+/// panel included, is drawn in a theme built from the chosen
+/// [QuarkReaderPalette], so a dark page never sits under a white bar; Match
+/// the app keeps the app's own theme. The theme is always there, so changing
+/// color keeps the reader's place.
+///
 /// Closing the book returns to where it was opened from: Books, the folder
 /// in Files, or for a pasted link the folder that holds it. At the end of a
 /// book with a next one in its series, **Next: <title>** opens that one in
@@ -112,8 +118,8 @@ class _BookReaderPageState extends State<BookReaderPage> {
       builder: (dialogContext) => ConfirmDeleteDialog(
         title: 'Reset text and page?',
         body:
-            'Text size and boldness go back to how they were the first time '
-            'you opened a book.',
+            'Text size, boldness and page color go back to how they were the '
+            'first time you opened a book.',
         keyPrefix: 'reader_reset',
         confirmLabel: 'Reset',
         destructive: false,
@@ -136,55 +142,87 @@ class _BookReaderPageState extends State<BookReaderPage> {
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: _controller,
-      builder: (context, _) => FileRouteChrome(
-        filePath: widget.filePath,
-        deviceSerial: widget.deviceSerial,
-        title: _controller.title,
-        showBar: _barsVisible,
-        hasDownloadAction: true,
-        actions: [
-          if (_controller.refusal == null && _controller.error == null)
-            QuarkBarIconButton(
-              key: const ValueKey('reader_settings'),
-              icon: QuarkIcons.reader_text_settings,
-              tooltip: 'Text and page',
-              selected: _controller.settingsOpen,
-              onPressed: _controller.toggleSettings,
-            ),
-          BookReaderMenu(
-            onDownload: _download,
-            onOpenWith: kIsWeb ? null : _openWith,
-          ),
-        ],
-        body: SafeArea(
-          top: !_barsVisible,
-          child: QuarkReaderSettingsSheet(
-            isOpen: _controller.settingsOpen,
-            onClose: _controller.closeSettings,
-            onReset: _confirmReset,
-            sections: [
-              QuarkReaderTextSizeControl(
-                step: _controller.readerSettings.textSizeStep,
-                stepCount: ReaderConfig.textSizes.length,
-                onChanged: _controller.setTextSizeStep,
-              ),
-              QuarkReaderBoldnessControl(
-                weights: ReaderConfig.weights,
-                selected: _controller.readerSettings.weightStep,
-                onChanged: _controller.setWeightStep,
+      builder: (context, _) {
+        final appTheme = Theme.of(context);
+        final palettes = QuarkReaderPalettes.of(context);
+        final palette = _controller.readerPalette(palettes);
+        final settings = _controller.readerSettings;
+        final darkPage =
+            palette?.isDark ?? appTheme.brightness == Brightness.dark;
+        return Theme(
+          data: palette?.themeOver(appTheme) ?? appTheme,
+          child: FileRouteChrome(
+            filePath: widget.filePath,
+            deviceSerial: widget.deviceSerial,
+            title: _controller.title,
+            showBar: _barsVisible,
+            hasDownloadAction: true,
+            actions: [
+              if (_controller.refusal == null && _controller.error == null)
+                QuarkBarIconButton(
+                  key: const ValueKey('reader_settings'),
+                  icon: QuarkIcons.reader_text_settings,
+                  tooltip: 'Text and page',
+                  selected: _controller.settingsOpen,
+                  onPressed: _controller.toggleSettings,
+                ),
+              BookReaderMenu(
+                onDownload: _download,
+                onOpenWith: kIsWeb ? null : _openWith,
               ),
             ],
-            page: BookReaderBody(
-              controller: _controller,
-              viewController: _viewController,
-              onToggleBars: _toggleBars,
-              onDownload: _download,
-              onOpenWith: kIsWeb ? null : _openWith,
-              onOpenNext: _openNext,
+            body: SafeArea(
+              top: !_barsVisible,
+              child: QuarkReaderSettingsSheet(
+                isOpen: _controller.settingsOpen,
+                onClose: _controller.closeSettings,
+                onReset: _confirmReset,
+                sections: [
+                  QuarkReaderTextSizeControl(
+                    step: _controller.readerSettings.textSizeStep,
+                    stepCount: ReaderConfig.textSizes.length,
+                    onChanged: _controller.setTextSizeStep,
+                  ),
+                  QuarkReaderBoldnessControl(
+                    weights: ReaderConfig.weights,
+                    selected: _controller.readerSettings.weightStep,
+                    onChanged: _controller.setWeightStep,
+                  ),
+                  QuarkReaderPageColorControl(
+                    palettes: palettes.all,
+                    selected: settings.pageColor,
+                    onChanged: _controller.setPageColor,
+                    customPage: settings.customPage,
+                    customText: settings.customText,
+                    onCustomPageChanged: _controller.setCustomPage,
+                    onCustomTextChanged: _controller.setCustomText,
+                    dimPictures: settings.dimPictures,
+                    onDimPicturesChanged: _controller.setDimPictures,
+                  ),
+                  QuarkReaderNightControl(
+                    enabled: settings.darkAtNight,
+                    start: settings.nightStartTime,
+                    end: settings.nightEndTime,
+                    nightLabel: palettes.byId(settings.nightColor)?.label ?? '',
+                    onEnabledChanged: _controller.setDarkAtNight,
+                    onStartChanged: _controller.setNightStart,
+                    onEndChanged: _controller.setNightEnd,
+                  ),
+                ],
+                page: BookReaderBody(
+                  controller: _controller,
+                  viewController: _viewController,
+                  onToggleBars: _toggleBars,
+                  onDownload: _download,
+                  onOpenWith: kIsWeb ? null : _openWith,
+                  onOpenNext: _openNext,
+                  dimPictures: settings.dimPictures && darkPage,
+                ),
+              ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

@@ -17,6 +17,8 @@ class GalleryThemePanel extends StatelessWidget {
     required this.onToggleHighContrast,
     required this.onThemeColorChanged,
     required this.onTokensChanged,
+    required this.readerPalettes,
+    required this.onReaderPalettesChanged,
     super.key,
   });
 
@@ -43,6 +45,12 @@ class GalleryThemePanel extends StatelessWidget {
 
   /// Called with the new token set after any field is edited.
   final ValueChanged<QuarkTokens> onTokensChanged;
+
+  /// The book reader's page colors the panel edits.
+  final QuarkReaderPalettes readerPalettes;
+
+  /// Called with the new reader palettes after any of their fields is edited.
+  final ValueChanged<QuarkReaderPalettes> onReaderPalettesChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -91,6 +99,18 @@ class GalleryThemePanel extends StatelessWidget {
             max: field.max,
             onChanged: (value) => onTokensChanged(field.write(tokens, value)),
           ),
+        SizedBox(height: themeTokens.spacingMd),
+        Text('Book page colors', style: Theme.of(context).textTheme.titleSmall),
+        for (final palette in readerPalettes.all)
+          for (final field in readerPaletteFields)
+            HexField(
+              key: ValueKey('reader-${palette.id}-${field.name}'),
+              name: '${palette.id} ${field.name}',
+              value: field.read(palette),
+              onSubmitted: (color) => onReaderPalettesChanged(
+                readerPalettes.withPalette(field.write(palette, color)),
+              ),
+            ),
       ],
     );
   }

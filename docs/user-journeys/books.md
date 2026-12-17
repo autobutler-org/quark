@@ -767,3 +767,37 @@ back `book_group_back`.
 **Notes:** The reader asks `GET /api/v0/books` once, when the last chapter comes near. The button is
 `book_next_<id>`, where the id is the book's path, after its drive's serial and `_` on a USB drive.
 
+---
+
+### JN-BK-031: Change the page color
+
+**Preconditions:** JN-BK-025 passes.
+
+**Steps:**
+
+1. Tap **Aa**, then under **Page color** tap each swatch in turn: **White**, **Paper**, **Sepia**, **Gray**,
+   **Dark** and **Black**.
+2. Tap **Match the app**, then switch the app between light and dark.
+3. Tap **Your own**. Pick a text color and a page color, first a pair that is close, such as **Soft yellow** on
+   **Pale yellow**, then **Black** text.
+4. Pick **Dark**, open a book with a picture in it, and turn **Dim pictures on dark pages** off and on.
+5. Pick **White**. Turn on **Dark at night** and set **From** a minute from now. Wait for it.
+
+**Expected result:**
+
+- Each swatch recolors the page at once, and the top bar and the panel take the same colors, so a dark page
+  never sits under a white bar. The place in the book stays.
+- With **Match the app** the book follows the app's light or dark theme. Any other swatch keeps its color
+  whatever the app's theme is.
+- With **Your own**, each color is one tap on a large circle; nothing needs dragging. A pair that is hard to read
+  shows a note saying so, and the colors are kept anyway. A readable pair takes the note away.
+- Pictures are never inverted. On a dark page they are drawn a little dimmer, unless the switch is off.
+- At the start time the page turns Dark, or Black if Black was the last of the two picked, and at the end time
+  it goes back. The device's own clock decides; nothing asks where you are.
+- Every book opens in the color picked, for this person on this device. **Reset to defaults** goes back to
+  **Match the app**.
+
+**Notes:** Each built-in color is a `QuarkReaderPalette` on `QuarkReaderPalettes`, which a test holds to WCAG AA
+(4.5 to 1) for text and links. The keys are `reader_color_match`, `reader_color_<id>`, `reader_color_custom`,
+`reader_custom_text_<n>`, `reader_custom_page_<n>`, `reader_contrast_note`, `reader_dim_pictures`,
+`reader_night`, `reader_night_start` and `reader_night_end`.

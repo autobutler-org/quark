@@ -1,9 +1,11 @@
-import 'package:flutter/painting.dart' show FontWeight;
+import 'package:flutter/painting.dart' show Color, FontWeight;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/reader_settings.dart';
 import 'package:quark/utils/reader_config.dart';
+import 'package:quark_widgets/quark_widgets.dart'
+    show QuarkReaderPalette, QuarkReaderPalettes;
 
-/// #4853: the reader's settings, their steps, what they read back from
+/// #4853, #4859: the reader's settings, their steps, what they read back from
 /// storage, and the page style they map to.
 void main() {
   test('the size table has at least twelve steps up to large print', () {
@@ -42,5 +44,113 @@ void main() {
     );
     expect(style.fontSize, 27);
     expect(style.fontWeight, FontWeight.w500);
+  });
+
+  group('page color (#4859)', () {
+    final palettes = QuarkReaderPalettes.standard;
+    final noon = DateTime(2026, 12, 17, 12);
+
+    test('reads back the colors and the night it stores', () {
+      const settings = ReaderSettings(
+        pageColor: QuarkReaderPalette.customId,
+        customPage: Color(0xFF0D1B2A),
+        customText: Color(0xFFFFE082),
+        darkAtNight: true,
+        nightStart: 20 * 60,
+        nightEnd: 6 * 60 + 30,
+        nightColor: 'black',
+        dimPictures: false,
+      );
+      expect(ReaderSettings.fromJson(settings.toJson()), settings);
+      expect(
+        ReaderSettings.fromJson({...const ReaderSettings().toJson()}),
+        const ReaderSettings(),
+      );
+    });
+
+    test('an unknown or unreadable value takes its default', () {
+      expect(
+        ReaderSettings.fromJson(const {
+          'pageColor': 'purple',
+          'nightColor': 'sepia',
+          'nightStart': 99999,
+          'customPage': 'red',
+          'darkAtNight': 'yes',
+        }),
+        const ReaderSettings(),
+      );
+      expect(ReaderSettings.fromJson(const {'pageColor': 7}).pageColor, isNull);
+    });
+
+    test('a palette, your own, or the app', () {
+      expect(const ReaderSettings().paletteAt(noon, palettes), isNull);
+      expect(
+        const ReaderSettings(pageColor: 'paper').paletteAt(noon, palettes),
+        palettes.paper,
+      );
+      final own = const ReaderSettings(
+        pageColor: QuarkReaderPalette.customId,
+        customPage: Color(0xFF000000),
+        customText: Color(0xFFFFFFFF),
+      ).paletteAt(noon, palettes)!;
+      expect(own.page, const Color(0xFF000000));
+      expect(own.text, const Color(0xFFFFFFFF));
+    });
+
+    test('the night runs past midnight and uses the night color', () {
+      const settings = ReaderSettings(
+        pageColor: 'white',
+        darkAtNight: true,
+        nightStart: 21 * 60,
+        nightEnd: 7 * 60,
+      );
+      DateTime at(int hour, [int minute = 0]) =>
+          DateTime(2026, 12, 17, hour, minute);
+      expect(settings.isNightAt(at(20, 59)), isFalse);
+      expect(settings.isNightAt(at(21)), isTrue);
+      expect(settings.isNightAt(at(2)), isTrue);
+      expect(settings.isNightAt(at(7)), isFalse);
+      expect(settings.paletteAt(at(23), palettes), palettes.dark);
+      expect(settings.paletteAt(at(12), palettes), palettes.white);
+      expect(settings.copyWith(darkAtNight: false).isNightAt(at(23)), isFalse);
+    });
+
+    test('a night inside one day, and one that never comes', () {
+      const day = ReaderSettings(
+        darkAtNight: true,
+        nightStart: 13 * 60,
+        nightEnd: 14 * 60,
+      );
+      expect(day.isNightAt(DateTime(2026, 1, 1, 13, 30)), isTrue);
+      expect(day.isNightAt(DateTime(2026, 1, 1, 14, 30)), isFalse);
+      const never = ReaderSettings(
+        darkAtNight: true,
+        nightStart: 600,
+        nightEnd: 600,
+      );
+      expect(never.isNightAt(DateTime(2026, 1, 1, 10)), isFalse);
+      expect(never.nextChangeAfter(DateTime(2026, 1, 1, 10)), isNull);
+    });
+
+    test('the next change is the nearer of the start and the end', () {
+      const settings = ReaderSettings(
+        darkAtNight: true,
+        nightStart: 21 * 60,
+        nightEnd: 7 * 60,
+      );
+      expect(
+        settings.nextChangeAfter(DateTime(2026, 12, 17, 12)),
+        DateTime(2026, 12, 17, 21),
+      );
+      expect(
+        settings.nextChangeAfter(DateTime(2026, 12, 17, 21)),
+        DateTime(2026, 12, 18, 7),
+      );
+      expect(
+        settings.nextChangeAfter(DateTime(2026, 12, 31, 23)),
+        DateTime(2027, 1, 1, 7),
+      );
+      expect(const ReaderSettings().nextChangeAfter(noon), isNull);
+    });
   });
 }

@@ -209,3 +209,23 @@ Color? parseHex(String text) {
   if (value == null) return null;
   return Color(digits.length == 6 ? 0xFF000000 | value : value);
 }
+
+/// One editable color on a [QuarkReaderPalette], for the theme panel's book
+/// page colors.
+typedef ReaderPaletteField = ({
+  String name,
+  Color Function(QuarkReaderPalette palette) read,
+  QuarkReaderPalette Function(QuarkReaderPalette palette, Color value) write,
+});
+
+/// Every color of a reader palette the theme panel edits.
+final List<ReaderPaletteField> readerPaletteFields = [
+  (name: 'page', read: (p) => p.page, write: (p, v) => p.copyWith(page: v)),
+  (name: 'text', read: (p) => p.text, write: (p, v) => p.copyWith(text: v)),
+  (name: 'link', read: (p) => p.link, write: (p, v) => p.copyWith(link: v)),
+  (
+    name: 'selection',
+    read: (p) => p.selection,
+    write: (p, v) => p.copyWith(selection: v),
+  ),
+];

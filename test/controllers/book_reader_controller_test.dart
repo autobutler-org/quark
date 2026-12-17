@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/book_reader_controller.dart';
-import 'package:flutter/painting.dart' show FontWeight;
+import 'package:material_ui/material_ui.dart' show Color, FontWeight, TimeOfDay;
 import 'package:quark/models/book.dart';
 import 'package:quark/models/book_manifest.dart';
 import 'package:quark/models/reader_settings.dart';
@@ -319,6 +319,45 @@ void main() {
 
       expect(kept, [null]);
       expect(reader.readerSettings, const ReaderSettings());
+    });
+
+    test('page color picks are kept, and Dark or Black is the night '
+        'color', () {
+      final reader = open();
+      final palettes = QuarkReaderPalettes.standard;
+      expect(reader.readerPalette(palettes), isNull, reason: 'match the app');
+
+      reader.setPageColor('black');
+      expect(reader.readerPalette(palettes), palettes.black);
+      expect(kept.last?.nightColor, 'black');
+
+      reader.setPageColor('sepia');
+      expect(kept.last?.nightColor, 'black', reason: 'sepia is not a night');
+      reader.setPageColor(QuarkReaderPalette.customId);
+      reader.setCustomText(const Color(0xFFFFFFFF));
+      reader.setCustomPage(const Color(0xFF000000));
+      expect(reader.readerPalette(palettes)?.page, const Color(0xFF000000));
+
+      reader.setDarkAtNight(true);
+      reader.setNightStart(const TimeOfDay(hour: 22, minute: 30));
+      reader.setNightEnd(const TimeOfDay(hour: 6, minute: 15));
+      reader.setDimPictures(false);
+      expect(
+        kept.last,
+        const ReaderSettings(
+          pageColor: QuarkReaderPalette.customId,
+          customPage: Color(0xFF000000),
+          customText: Color(0xFFFFFFFF),
+          darkAtNight: true,
+          nightStart: 22 * 60 + 30,
+          nightEnd: 6 * 60 + 15,
+          nightColor: 'black',
+          dimPictures: false,
+        ),
+      );
+
+      reader.setPageColor(null);
+      expect(kept.last?.pageColor, isNull);
     });
 
     test('the panel opens and closes', () {

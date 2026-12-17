@@ -11,6 +11,7 @@ import 'package:quark/models/reading_state.dart';
 import 'package:quark/pages/book_reader_page.dart';
 import 'package:quark/router.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/widgets/book_reader/book_reader_body.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -50,6 +51,8 @@ void main() {
     bool settle = true,
     List<ReaderSettings?>? kept,
     List<Book> library = const [],
+    ReaderSettings? stored,
+    DateTime Function() clock = DateTime.now,
   }) async {
     setViewport(tester, size);
     const path = 'books/treasure-island.epub';
@@ -61,7 +64,8 @@ void main() {
       saveReadingState:
           (relPath, {serial, required locator, required progress}) async =>
               const ReadingState(),
-      loadReaderSettings: () => null,
+      loadReaderSettings: () => stored,
+      clock: clock,
       saveReaderSettings: (settings) async => kept?.add(settings),
       listBooks: (sort, filters) async => library,
     );
@@ -406,6 +410,140 @@ void main() {
       await tester.pumpAndSettle();
       expect(kept.last, isNull);
       expect(find.text('Size 4 of 13'), findsOneWidget);
+    });
+  });
+
+  group('Page color (#4859)', () {
+    final aa = find.byKey(const ValueKey('reader_settings'));
+    final view = find.byType(QuarkBookView);
+    final palettes = QuarkReaderPalettes.standard;
+    final dark = QuarkThemeColor.classic.tokensFor(Brightness.dark);
+    final light = QuarkThemeColor.classic.tokensFor(Brightness.light);
+
+    // The page's colors, and the bar's, are the theme's tokens where each is
+    // drawn.
+    Color pageOf(WidgetTester tester) =>
+        QuarkTokens.of(tester.element(view)).background;
+    Color barOf(WidgetTester tester) =>
+        QuarkTokens.of(tester.element(find.text('Treasure Island'))).chrome;
+
+    Future<void> tapInPanel(WidgetTester tester, String key) async {
+      final target = find.byKey(ValueKey(key));
+      await tester.ensureVisible(target);
+      await tester.pumpAndSettle();
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('each swatch colors the page and the bar', (tester) async {
+      final kept = <ReaderSettings?>[];
+      await pumpReader(tester, kept: kept);
+      expect(pageOf(tester), dark.background);
+      await tester.tap(aa);
+      await tester.pumpAndSettle();
+
+      for (final palette in palettes.all) {
+        await tapInPanel(tester, 'reader_color_${palette.id}');
+        expect(pageOf(tester), palette.page, reason: palette.id);
+        expect(barOf(tester), palette.page, reason: palette.id);
+        expect(kept.last?.pageColor, palette.id);
+        expect(
+          tester
+              .widget<BookReaderBody>(find.byType(BookReaderBody))
+              .dimPictures,
+          palette.isDark,
+          reason: palette.id,
+        );
+      }
+      // Black was the last dark one picked, so the night uses it.
+      expect(kept.last?.nightColor, 'black');
+
+      await tapInPanel(tester, 'reader_color_match');
+      expect(pageOf(tester), dark.background);
+      expect(kept.last?.pageColor, isNull);
+      expect(find.text('Chapter 1'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Match the app follows a change of the app theme', (
+      tester,
+    ) async {
+      final router = await pumpReader(tester);
+      expect(pageOf(tester), dark.background);
+
+      await tester.pumpWidget(
+        MaterialApp.router(
+          theme: QuarkTheme.from(light, Brightness.light),
+          routerConfig: router,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(pageOf(tester), light.background);
+      expect(barOf(tester), light.chrome);
+    });
+
+    testWidgets('a chosen color stays when the app theme changes', (
+      tester,
+    ) async {
+      final router = await pumpReader(
+        tester,
+        stored: const ReaderSettings(pageColor: 'sepia'),
+      );
+      expect(pageOf(tester), palettes.sepia.page);
+
+      await tester.pumpWidget(
+        MaterialApp.router(
+          theme: QuarkTheme.from(light, Brightness.light),
+          routerConfig: router,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(pageOf(tester), palettes.sepia.page);
+    });
+
+    testWidgets('Dark at night switches at its times', (tester) async {
+      var now = DateTime(2026, 12, 17, 20, 59, 30);
+      await pumpReader(
+        tester,
+        clock: () => now,
+        stored: const ReaderSettings(
+          pageColor: 'white',
+          darkAtNight: true,
+          nightColor: 'black',
+        ),
+      );
+      expect(pageOf(tester), palettes.white.page);
+
+      now = DateTime(2026, 12, 17, 21);
+      await tester.pump(const Duration(seconds: 30));
+      expect(pageOf(tester), palettes.black.page);
+
+      now = DateTime(2026, 12, 18, 7);
+      await tester.pump(const Duration(hours: 10));
+      expect(pageOf(tester), palettes.white.page);
+    });
+
+    testWidgets('a hard-to-read pair of your own colors gets a note', (
+      tester,
+    ) async {
+      await pumpReader(
+        tester,
+        stored: const ReaderSettings(
+          pageColor: QuarkReaderPalette.customId,
+          customPage: Color(0xFFFFF9C4),
+          customText: Color(0xFFFFE082),
+        ),
+      );
+      expect(pageOf(tester), const Color(0xFFFFF9C4));
+      await tester.tap(aa);
+      await tester.pumpAndSettle();
+      final note = find.byKey(const ValueKey('reader_contrast_note'));
+      await tester.ensureVisible(note);
+      expect(note, findsOneWidget);
+
+      // A readable text color takes the note away.
+      await tapInPanel(tester, 'reader_custom_text_0');
+      expect(note, findsNothing);
     });
   });
 }
