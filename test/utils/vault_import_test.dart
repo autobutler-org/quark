@@ -195,4 +195,68 @@ void main() {
     expect(back.entries.single.name, 'GitHub, Inc');
     expect(back.entries.single.password, 'say "hi"');
   });
+
+  group('passkey export and import (#3206)', () {
+    const passkey = VaultPasskey(
+      rpId: 'github.com',
+      rpName: 'GitHub',
+      credentialId: 'cred-id-github',
+      userHandle: 'user-handle-grace',
+      userName: 'grace',
+      userDisplayName: 'Grace Hopper',
+      privateKey: 'super-secret-pkcs8-private-key',
+      algorithm: -7,
+      signCount: 0,
+      createdAt: '2026-04-01T12:00:00Z',
+      backupEligible: true,
+      backupState: true,
+    );
+
+    const items = [
+      VaultItem(id: 1, data: VaultItemData.folder('Work')),
+      VaultItem(
+        id: 2,
+        data: VaultItemData(
+          kind: VaultItemKind.entry,
+          name: 'GitHub',
+          url: 'https://github.com/login',
+          username: 'grace',
+          password: 'gh-password',
+          folderId: 1,
+          passkey: passkey,
+        ),
+      ),
+    ];
+
+    test('Quark JSON export and import round-trip passkey fields', () {
+      final exported = vaultExport(items, VaultExportFormat.json);
+      final parsed = parseVaultImport(exported);
+
+      expect(parsed.errors, isEmpty);
+      expect(parsed.entries, hasLength(1));
+      expect(parsed.entries.single.passkey, passkey);
+      expect(parsed.entries.single.folder, 'Work');
+    });
+
+    test('CSV export never includes raw private keys', () {
+      final csv = vaultExport(items, VaultExportFormat.csv);
+      expect(csv, isNot(contains(passkey.privateKey)));
+      expect(csv, isNot(contains(passkey.credentialId)));
+    });
+
+    test('malformed passkey in JSON import is reported as an error', () {
+      final parsed = parseVaultImport(
+        jsonEncode({
+          'entries': [
+            {
+              'name': 'Broken',
+              'passkey': {'rpId': 'example.com'},
+            },
+          ],
+        }),
+      );
+      expect(parsed.entries, isEmpty);
+      expect(parsed.errors.single, contains('Broken'));
+    });
+  });
 }

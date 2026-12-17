@@ -8911,7 +8911,12 @@ final List<GalleryEntry> registry = [
       height: 420,
       child: VaultEntryList(
         entries: const [
-          VaultEntryItem(id: 1, name: 'GitHub', subtitle: 'github.com · grace'),
+          VaultEntryItem(
+            id: 1,
+            name: 'GitHub',
+            subtitle: 'github.com · grace',
+            hasPasskey: true,
+          ),
           VaultEntryItem(id: 2, name: 'Bank', subtitle: 'bank.example'),
           VaultEntryItem(id: 3, name: 'Wi-Fi'),
         ],
@@ -8940,6 +8945,15 @@ final List<GalleryEntry> registry = [
         password: 'correct horse battery staple',
         notes: 'Recovery codes are in the safe.',
         totpSecret: 'JBSWY3DPEHPK3PXP',
+        passkey: VaultPasskeyInfo(
+          rpId: 'github.com',
+          rpName: 'GitHub',
+          userName: 'grace',
+          userDisplayName: 'Grace Hopper',
+          algorithmLabel: 'ES256',
+          createdAt: '2026-04-01',
+          synced: true,
+        ),
       ),
       folderName: 'Work',
       showPassword: false,

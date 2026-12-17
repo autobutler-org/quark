@@ -87,4 +87,75 @@ void main() {
       'toggle',
     ]);
   });
+
+  testBothViewports('renders read-only passkey details and meets tap targets', (
+    tester,
+    size,
+  ) async {
+    const passkeyEntry = VaultEntryDraft(
+      name: 'GitHub',
+      url: 'https://github.com',
+      username: 'grace',
+      password: 'hunter22',
+      passkey: VaultPasskeyInfo(
+        rpId: 'github.com',
+        rpName: 'GitHub',
+        userName: 'grace',
+        userDisplayName: 'Grace Hopper',
+        algorithmLabel: 'ES256',
+        createdAt: '2026-04-01',
+        synced: true,
+      ),
+    );
+    await pumpAt(
+      tester,
+      SingleChildScrollView(child: details(entry: passkeyEntry)),
+      size: size,
+    );
+
+    expect(find.byKey(const ValueKey('vault_passkey_section')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('vault_passkey_synced_badge')),
+      findsOneWidget,
+    );
+    expect(find.text('Passkey'), findsOneWidget);
+    expect(find.text('Synced'), findsOneWidget);
+    expect(find.text('GitHub (github.com)'), findsOneWidget);
+    expect(find.text('Grace Hopper (grace)'), findsOneWidget);
+    expect(find.text('ES256'), findsOneWidget);
+    expect(find.text('2026-04-01'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await expectTapTargetGuidelines(tester);
+  });
+
+  testWidgets('passkey-only entry hides empty username/password and unsynced '
+      'badge when not synced', (tester) async {
+    const passkeyOnly = VaultEntryDraft(
+      name: 'Example',
+      passkey: VaultPasskeyInfo(
+        rpId: 'example.com',
+        userName: 'alice@example.com',
+        algorithmLabel: 'EdDSA',
+        createdAt: '2026-04-02',
+        synced: false,
+      ),
+    );
+    await pumpAt(
+      tester,
+      SingleChildScrollView(
+        child: details(entry: passkeyOnly, folderName: ''),
+      ),
+    );
+
+    expect(find.text('Username'), findsNothing);
+    expect(find.text('Password'), findsNothing);
+    expect(find.byKey(const ValueKey('vault_passkey_section')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('vault_passkey_synced_badge')),
+      findsNothing,
+    );
+    expect(find.text('example.com'), findsOneWidget);
+    expect(find.text('alice@example.com'), findsOneWidget);
+    expect(find.text('EdDSA'), findsOneWidget);
+  });
 }

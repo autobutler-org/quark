@@ -37,6 +37,10 @@ class FakeVault {
   /// The stored items by id.
   final items = <int, VaultCiphertext>{};
   int _nextId = 1;
+  int _nextRevision = 1;
+
+  /// Every `If-Match` header sent to [updateItem], in call order.
+  final receivedIfMatch = <String?>[];
 
   /// Every body a controller sent, as JSON, to check none is plaintext.
   final sent = <String>[];
@@ -115,7 +119,15 @@ class FakeVault {
   }
 
   /// `GET /vault/items`.
-  Future<List<VaultCiphertext>> listItems() async => items.values.toList();
+  Future<List<VaultCiphertext>> listItems() async => [
+    for (final item in items.values)
+      VaultCiphertext(
+        id: item.id,
+        ciphertext: item.ciphertext,
+        nonce: item.nonce,
+        formatVersion: item.formatVersion,
+      ),
+  ];
 
   /// `POST /vault/items`.
   Future<VaultCiphertext> createItem(VaultCiphertext item) async {
@@ -125,21 +137,37 @@ class FakeVault {
       ciphertext: item.ciphertext,
       nonce: item.nonce,
       formatVersion: item.formatVersion,
+      etag: '"v${_nextRevision++}"',
     );
     items[stored.id] = stored;
     return stored;
   }
 
   /// `PUT /vault/items/:id`.
-  Future<void> updateItem(int id, VaultCiphertext item) async {
+  Future<VaultCiphertext> updateItem(
+    int id,
+    VaultCiphertext item, {
+    String? ifMatch,
+  }) async {
     sent.add(jsonEncode(item.toJson()));
-    if (!items.containsKey(id)) throw const ApiException(404);
-    items[id] = VaultCiphertext(
+    receivedIfMatch.add(ifMatch);
+    final existing = items[id];
+    if (existing == null) throw const ApiException(404);
+    if (ifMatch != null &&
+        ifMatch.isNotEmpty &&
+        ifMatch != '*' &&
+        ifMatch != existing.etag) {
+      throw const ApiException(412);
+    }
+    final stored = VaultCiphertext(
       id: id,
       ciphertext: item.ciphertext,
       nonce: item.nonce,
       formatVersion: item.formatVersion,
+      etag: '"v${_nextRevision++}"',
     );
+    items[id] = stored;
+    return stored;
   }
 
   /// `DELETE /vault/items/:id`.

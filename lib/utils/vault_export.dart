@@ -47,6 +47,7 @@ String vaultExport(List<VaultItem> items, VaultExportFormat format) {
             if (e.customFields.isNotEmpty)
               'customFields': [for (final f in e.customFields) f.toJson()],
             if (folderOf(e).isNotEmpty) 'folderName': folderOf(e),
+            if (e.passkey != null) 'passkey': e.passkey!.toJson(),
           },
       ],
       'folders': folders.values.toList(),

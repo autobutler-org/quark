@@ -114,6 +114,7 @@ class _VaultEntryFormState extends State<VaultEntryForm> {
         notes: _notes.text,
         totpSecret: _totp.text.trim(),
         folderId: _folderId,
+        passkey: widget.initial.passkey,
       ),
     );
   }

@@ -655,4 +655,82 @@ void main() {
       vault.lock();
     });
   });
+
+  group('passkey entries (#3206)', () {
+    const passkey = VaultPasskey(
+      rpId: 'example.com',
+      rpName: 'Example Inc.',
+      credentialId: 'cred-example-1',
+      userHandle: 'user-ada-1',
+      userName: 'ada@example.com',
+      userDisplayName: 'Ada Lovelace',
+      privateKey: 'never-rendered-pkcs8-private-key',
+      algorithm: -7,
+      signCount: 0,
+      createdAt: '2026-04-01T12:00:00Z',
+    );
+
+    testWidgets(
+      'displays Passkey badge, read-only details without private key, and '
+      'preserves passkey on edit',
+      (tester) async {
+        setViewport(tester, const Size(1280, 800));
+        final setup = server.controller(crypto);
+        await setup.load();
+        await setup.setUp(_password);
+        final id = await setup.save(
+          const VaultItemData(
+            kind: VaultItemKind.entry,
+            name: 'Example',
+            url: 'https://example.com',
+            username: 'ada@example.com',
+            password: 'secret-password',
+            passkey: passkey,
+          ),
+        );
+        setup.dispose();
+
+        final vault = await pump(tester);
+        await submitPassword(tester, _password);
+
+        expect(find.byKey(ValueKey('vault_entry_passkey_$id')), findsOneWidget);
+        await tester.tap(find.byKey(ValueKey('vault_entry_$id')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('vault_passkey_section')),
+          findsOneWidget,
+        );
+        expect(find.text('Example Inc. (example.com)'), findsOneWidget);
+        expect(find.text('Ada Lovelace (ada@example.com)'), findsOneWidget);
+        expect(find.text('ES256'), findsOneWidget);
+        expect(find.text('2026-04-01'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('vault_passkey_synced_badge')),
+          findsOneWidget,
+        );
+        expect(find.textContaining(passkey.privateKey), findsNothing);
+
+        await tester.tap(find.byKey(const ValueKey('vault_entry_edit')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('vault_entry_name')),
+          'Example Renamed',
+        );
+        final saveButton = find.byKey(const ValueKey('vault_entry_save'));
+        await tester.ensureVisible(saveButton);
+        await tester.tap(saveButton);
+        await tester.pumpAndSettle();
+
+        expect(vault.itemById(id)?.data.name, 'Example Renamed');
+        expect(vault.itemById(id)?.data.passkey, passkey);
+        expect(
+          find.byKey(const ValueKey('vault_passkey_section')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+        vault.lock();
+      },
+    );
+  });
 }
