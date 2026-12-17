@@ -1,8 +1,8 @@
 import 'package:flutter/painting.dart' show FontWeight;
 
-/// The book reader's "Text and page" choices (#4853): each setting's steps
-/// and where it starts. `ReaderSettings` holds a reader's picks; this class
-/// says what there is to pick from.
+/// The book reader's "Text and page" choices (#4853, #4859): each setting's
+/// steps and where it starts. `ReaderSettings` holds a reader's picks; this
+/// class says what there is to pick from.
 abstract final class ReaderConfig {
   /// The text sizes the A− and A+ buttons and the slider step through, in
   /// logical pixels, smallest first. The top steps are large print and
@@ -37,4 +37,22 @@ abstract final class ReaderConfig {
 
   /// The weight a book opens at.
   static const FontWeight defaultWeight = FontWeight.w400;
+
+  /// When "Dark at night" starts, in minutes after midnight: 9 PM.
+  static const int defaultNightStart = 21 * 60;
+
+  /// When "Dark at night" ends, in minutes after midnight: 7 AM.
+  static const int defaultNightEnd = 7 * 60;
+
+  /// The page color "Dark at night" uses until the reader picks Black.
+  static const String defaultNightColor = 'dark';
+
+  /// The page colors "Dark at night" can use: the last of these picked.
+  static const List<String> nightColors = ['dark', 'black'];
+
+  /// Whether pictures are dimmed on a dark page until the reader says not.
+  static const bool defaultDimPictures = true;
+
+  /// How opaque a dimmed picture is drawn over a dark page.
+  static const double dimmedPictureOpacity = 0.8;
 }

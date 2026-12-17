@@ -2153,6 +2153,17 @@ final List<GalleryEntry> registry = [
             selected: 0,
             onChanged: (step) => log('boldness step $step'),
           ),
+          QuarkReaderPageColorControl(
+            palettes: QuarkReaderPalettes.of(context).all,
+            selected: 'sepia',
+            onChanged: (id) => log('page color $id'),
+            customPage: QuarkReaderPalette.defaultCustomPage,
+            customText: QuarkReaderPalette.defaultCustomText,
+            onCustomPageChanged: (color) => log('custom page $color'),
+            onCustomTextChanged: (color) => log('custom text $color'),
+            dimPictures: true,
+            onDimPicturesChanged: (value) => log('dim pictures $value'),
+          ),
         ],
         onReset: () => log('QuarkReaderSettingsSheet.onReset'),
         onClose: () => log('QuarkReaderSettingsSheet.onClose'),
@@ -2180,6 +2191,40 @@ final List<GalleryEntry> registry = [
       ],
       selected: 1,
       onChanged: (step) => log('QuarkReaderBoldnessControl.onChanged $step'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkReaderPageColorControl',
+    group: 'Books',
+    // Your own is chosen so its colors show; this pair is too close, so the
+    // note under them shows too. Edit the palettes in the theme panel.
+    build: (context, log) => QuarkReaderPageColorControl(
+      palettes: QuarkReaderPalettes.of(context).all,
+      selected: QuarkReaderPalette.customId,
+      onChanged: (id) => log('QuarkReaderPageColorControl.onChanged $id'),
+      customPage: const Color(0xFFFFF9C4),
+      customText: const Color(0xFFFFE082),
+      onCustomPageChanged: (color) =>
+          log('QuarkReaderPageColorControl.onCustomPageChanged $color'),
+      onCustomTextChanged: (color) =>
+          log('QuarkReaderPageColorControl.onCustomTextChanged $color'),
+      dimPictures: true,
+      onDimPicturesChanged: (value) =>
+          log('QuarkReaderPageColorControl.onDimPicturesChanged $value'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkReaderNightControl',
+    group: 'Books',
+    build: (context, log) => QuarkReaderNightControl(
+      enabled: true,
+      start: const TimeOfDay(hour: 21, minute: 0),
+      end: const TimeOfDay(hour: 7, minute: 0),
+      onEnabledChanged: (value) =>
+          log('QuarkReaderNightControl.onEnabledChanged $value'),
+      onStartChanged: (time) =>
+          log('QuarkReaderNightControl.onStartChanged $time'),
+      onEndChanged: (time) => log('QuarkReaderNightControl.onEndChanged $time'),
     ),
   ),
   GalleryEntry(

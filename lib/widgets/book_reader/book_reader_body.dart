@@ -5,6 +5,7 @@ import 'package:quark/models/book.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/utils/connection_error.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/reader_config.dart';
 import 'package:quark/widgets/book_reader/book_reader_picture.dart';
 import 'package:quark/widgets/book_reader/book_reader_refusal.dart';
 import 'package:quark/widgets/books/book_cover_image.dart';
@@ -21,6 +22,10 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// After the last page of a book with a next one in its series, a
 /// [QuarkBookNextUp] offers it (#4893); [onOpenNext] opens it.
+///
+/// Its colors come from the theme the page builds from the reader's palette
+/// (#4859); with [dimPictures], pictures are drawn a little faded into a
+/// dark page, never inverted.
 class BookReaderBody extends StatelessWidget {
   /// The reader's state; the caller rebuilds this widget when it changes.
   final BookReaderController controller;
@@ -40,6 +45,10 @@ class BookReaderBody extends StatelessWidget {
   /// Opens the next book in the series; null leaves it unoffered.
   final ValueChanged<Book>? onOpenNext;
 
+  /// Whether pictures are dimmed so a white one does not glare on a dark
+  /// page.
+  final bool dimPictures;
+
   const BookReaderBody({
     required this.controller,
     required this.onToggleBars,
@@ -47,6 +56,7 @@ class BookReaderBody extends StatelessWidget {
     this.onOpenWith,
     this.onOpenNext,
     this.viewController,
+    this.dimPictures = false,
     super.key,
   });
 
@@ -99,10 +109,13 @@ class BookReaderBody extends StatelessWidget {
           onLocatorChanged: controller.savePosition,
           onChaptersNeeded: controller.keepChapters,
           onRetryChapter: controller.retryChapter,
-          imageBuilder: (context, image) => BookReaderPicture(
-            image: image,
-            filePath: controller.path,
-            serial: controller.serial,
+          imageBuilder: (context, image) => Opacity(
+            opacity: dimPictures ? ReaderConfig.dimmedPictureOpacity : 1,
+            child: BookReaderPicture(
+              image: image,
+              filePath: controller.path,
+              serial: controller.serial,
+            ),
           ),
           footer: next == null || onOpenNext == null
               ? null

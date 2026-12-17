@@ -79,12 +79,17 @@ class QuarkReaderSettingsSheet extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact = constraints.maxWidth < QuarkAppBar.compactBreakpoint;
-        final panel = ReaderSettingsPanel(
-          title: title,
-          sections: sections,
-          onReset: onReset,
-          onClose: onClose,
-          compact: compact,
+        // Its own Material, over the colored box, so a switch or swatch in a
+        // section shows its ink.
+        final panel = Material(
+          type: MaterialType.transparency,
+          child: ReaderSettingsPanel(
+            title: title,
+            sections: sections,
+            onReset: onReset,
+            onClose: onClose,
+            compact: compact,
+          ),
         );
         final divider = BorderSide(color: tokens.border);
         if (compact) {

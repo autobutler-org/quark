@@ -31,6 +31,7 @@ class _WidgetGalleryAppState extends State<WidgetGalleryApp> {
   QuarkTokens _tokens = QuarkTokens.dark;
   QuarkThemeColor _themeColor = QuarkThemeColor.classic;
   bool _highContrast = false;
+  QuarkReaderPalettes _readerPalettes = QuarkReaderPalettes.standard;
   GalleryEntry _selected = registry.first;
   String _filter = '';
   final List<String> _events = [];
@@ -80,7 +81,10 @@ class _WidgetGalleryAppState extends State<WidgetGalleryApp> {
     return MaterialApp(
       title: 'QuarkWidgets Gallery',
       debugShowCheckedModeBanner: false,
-      theme: QuarkTheme.from(_tokens, _brightness),
+      theme: QuarkTheme.from(
+        _tokens,
+        _brightness,
+      ).copyWith(extensions: [_tokens, _readerPalettes]),
       home: GalleryHome(
         brightness: _brightness,
         onToggleBrightness: _toggleBrightness,
@@ -102,6 +106,9 @@ class _WidgetGalleryAppState extends State<WidgetGalleryApp> {
           onToggleBrightness: _toggleBrightness,
           onThemeColorChanged: _setThemeColor,
           onTokensChanged: (tokens) => setState(() => _tokens = tokens),
+          readerPalettes: _readerPalettes,
+          onReaderPalettesChanged: (palettes) =>
+              setState(() => _readerPalettes = palettes),
         ),
         events: GalleryEventsPanel(
           events: _events,
