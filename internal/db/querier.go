@@ -13,6 +13,9 @@ import (
 type Querier interface {
 	AddAccountRequestDecision(ctx context.Context, arg AddAccountRequestDecisionParams) error
 	AddAlbumExclusion(ctx context.Context, arg AddAlbumExclusionParams) error
+	// AddBookCollectionItem adds a book; one already in the collection keeps its
+	// added_at.
+	AddBookCollectionItem(ctx context.Context, arg AddBookCollectionItemParams) (int64, error)
 	// user_ids is a JSON array of account ids.
 	AddCalendarEventPeople(ctx context.Context, arg AddCalendarEventPeopleParams) error
 	AddFavorite(ctx context.Context, arg AddFavoriteParams) error
@@ -86,6 +89,13 @@ type Querier interface {
 	CountActiveAdmins(ctx context.Context) (int64, error)
 	CountAlbumItems(ctx context.Context, albumID int64) (int64, error)
 	CountBookAnnotations(ctx context.Context, arg CountBookAnnotationsParams) (int64, error)
+	// CountBookCollectionItems counts every item, books not indexed or not readable
+	// included: what the per-collection limit bounds.
+	CountBookCollectionItems(ctx context.Context, collectionID int64) (int64, error)
+	// Book collections (#4894): shelves one account makes for itself. Every
+	// query but the move and the delete-under names the account, through the
+	// collection's user_id, so no account reads or changes another's.
+	CountBookCollections(ctx context.Context, userID int64) (int64, error)
 	// CountChatBranchUnreadForUser counts, per channel, the side-conversation
 	// replies after an account's marker in their branch that someone else wrote
 	// and that are not deleted (#4349), split by whether the account is involved
@@ -139,6 +149,7 @@ type Querier interface {
 	CountUserFeedsByNotifyMode(ctx context.Context, arg CountUserFeedsByNotifyModeParams) (int64, error)
 	CountUsers(ctx context.Context) (int64, error)
 	CreateAlbum(ctx context.Context, arg CreateAlbumParams) (PhotoAlbum, error)
+	CreateBookCollection(ctx context.Context, arg CreateBookCollectionParams) (BookCollection, error)
 	CreateCalendarEvent(ctx context.Context, arg CreateCalendarEventParams) (CalendarEvent, error)
 	// Chat attachments (#2425). The ciphertext is a file in the data directory.
 	// These rows name it. message_id stays null until a message binds the file.
@@ -231,6 +242,11 @@ type Querier interface {
 	// and in every book under a deleted folder, matched like
 	// DeleteReadingStateUnder.
 	DeleteBookAnnotationsUnder(ctx context.Context, arg DeleteBookAnnotationsUnderParams) error
+	// DeleteBookCollection drops a collection and its items, never a book.
+	DeleteBookCollection(ctx context.Context, arg DeleteBookCollectionParams) (int64, error)
+	// DeleteBookCollectionItemsUnder drops every account's items for a deleted
+	// book, or for every book under a deleted folder.
+	DeleteBookCollectionItemsUnder(ctx context.Context, arg DeleteBookCollectionItemsUnderParams) error
 	// DeleteBooksBySerial drops a device's books when the drive goes away.
 	DeleteBooksBySerial(ctx context.Context, deviceSerial string) (int64, error)
 	// DeleteBooksUnder drops the book at rel_path, and every book under it when
@@ -444,6 +460,7 @@ type Querier interface {
 	// GetBookAnnotationOwner reads who holds an id and on which book, whatever
 	// the account, so an upsert can tell a new id from one already in use.
 	GetBookAnnotationOwner(ctx context.Context, id string) (GetBookAnnotationOwnerRow, error)
+	GetBookCollection(ctx context.Context, arg GetBookCollectionParams) (BookCollection, error)
 	// GetBookCover is where the index found a book's cover (#4888): cover_kind
 	// is empty for none, 'package' for a part inside an EPUB, 'sidecar' for Calibre's
 	// cover.jpg beside it.
@@ -642,6 +659,16 @@ type Querier interface {
 	// when none has one. serials is a JSON array of the device serials to
 	// count.
 	ListBookAuthors(ctx context.Context, serials string) ([]ListBookAuthorsRow, error)
+	// ListBookCollectionBooks is a collection's books that are in the library,
+	// oldest added first, each with the account's reading_state, as ListBooks
+	// answers them. An item whose book is not indexed is left out.
+	ListBookCollectionBooks(ctx context.Context, arg ListBookCollectionBooksParams) ([]ListBookCollectionBooksRow, error)
+	// ListBookCollectionEntries is every item of an account's collections whose
+	// book is in the library, oldest added first, with whether it has a cover:
+	// what the collection list counts and picks a cover from. The caller leaves
+	// out the books it cannot read.
+	ListBookCollectionEntries(ctx context.Context, userID int64) ([]ListBookCollectionEntriesRow, error)
+	ListBookCollections(ctx context.Context, userID int64) ([]BookCollection, error)
 	ListBookScanStates(ctx context.Context, deviceSerial string) ([]ListBookScanStatesRow, error)
 	ListBookSeries(ctx context.Context, serials string) ([]ListBookSeriesRow, error)
 	// ListBooks is a page of the library for one account, sorted, filtered and
@@ -1032,6 +1059,10 @@ type Querier interface {
 	// MoveBookAnnotations points every account's marks at a moved book or
 	// folder. Marks are keyed by id, so none collides at the destination.
 	MoveBookAnnotations(ctx context.Context, arg MoveBookAnnotationsParams) error
+	// MoveBookCollectionItems points every account's items at a moved book or
+	// folder. An item whose collection already holds the destination is skipped;
+	// DeleteBookCollectionItemsUnder on the old path clears those leftovers.
+	MoveBookCollectionItems(ctx context.Context, arg MoveBookCollectionItemsParams) error
 	// MoveBooks rewrites rel_path for old_rel_path and everything under it. A
 	// cover_path beside a moved book (a Calibre sidecar) moves with it. The caller
 	// clears the destination first; a row already there fails the statement on
@@ -1157,11 +1188,13 @@ type Querier interface {
 	// is shutting down: another one, or this one's next start, runs it again.
 	ReleaseJob(ctx context.Context, arg ReleaseJobParams) (Job, error)
 	RemoveAlbumExclusion(ctx context.Context, arg RemoveAlbumExclusionParams) error
+	RemoveBookCollectionItem(ctx context.Context, arg RemoveBookCollectionItemParams) (int64, error)
 	RemoveFavorite(ctx context.Context, arg RemoveFavoriteParams) error
 	RemoveGroupMember(ctx context.Context, arg RemoveGroupMemberParams) (int64, error)
 	RemovePhotoFromAlbum(ctx context.Context, arg RemovePhotoFromAlbumParams) error
 	RemovePhotoTagItem(ctx context.Context, arg RemovePhotoTagItemParams) error
 	RenameAlbum(ctx context.Context, arg RenameAlbumParams) (PhotoAlbum, error)
+	RenameBookCollection(ctx context.Context, arg RenameBookCollectionParams) (BookCollection, error)
 	RenameGroup(ctx context.Context, arg RenameGroupParams) (Group, error)
 	RenameIndexedEntry(ctx context.Context, arg RenameIndexedEntryParams) (int64, error)
 	RenamePhotoTag(ctx context.Context, arg RenamePhotoTagParams) (PhotoTag, error)

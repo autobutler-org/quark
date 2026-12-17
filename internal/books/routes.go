@@ -41,7 +41,8 @@ type Deps struct {
 }
 
 // NewRouter serves /books: the library listing and its authors and series,
-// and the reader's routes into one book.
+// the reader's routes into one book, and each account's own collections
+// (#4894).
 func NewRouter(deps Deps) serverutil.Router {
 	if deps.SearchRateLimiter == nil {
 		deps.SearchRateLimiter = ratelimitutil.NewWithRate(searchRate, searchBurst)
@@ -170,7 +171,7 @@ type router struct {
 }
 
 func (r *router) Routes() []*serverutil.Route {
-	return serverutil.AttachOperations([]*serverutil.Route{
+	return append(serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/books", r.listBooks),
 		serverutil.ApiRoute("GET", "/books/authors", r.listAuthors),
 		serverutil.ApiRoute("GET", "/books/series", r.listSeries),
@@ -178,7 +179,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/books/chapter", r.getChapter),
 		serverutil.ApiRoute("GET", "/books/part", r.getPart),
 		serverutil.ApiRoute("GET", "/books/search", r.searchBook),
-	}, routeOps)
+	}, routeOps), r.collectionRoutes()...)
 }
 
 // BookJSON is one book in GET /books.

@@ -122,6 +122,7 @@ erDiagram
     groups ||--o{ path_access : "granted (group_id)"
     photo_albums ||--o{ photo_albums : "parent_id"
     photo_albums ||--o{ photo_album_items : contains
+    book_collections ||--o{ book_collection_items : contains
     file_content ||--|| file_content_fts : "FTS5 external content"
     music_tracks ||--|| music_tracks_fts : "FTS5 external content, SQLite only"
     file_index ||--|| file_index_fts : "FTS5 trigram, SQLite only"
@@ -147,6 +148,8 @@ erDiagram
     book_library { string device_serial  string rel_path  string title  string authors  string series }
     reading_state { int user_id  string device_serial  string rel_path  string locator  real progress  bool finished }
     book_annotations { string id  int user_id  string device_serial  string rel_path  string kind  string note }
+    book_collections { int id  int user_id  string name  datetime created_at }
+    book_collection_items { int collection_id  string device_serial  string rel_path  datetime added_at }
     file_index { string serial  string dir  string name  bool is_dir  int size  int mod_time }
     jobs { int id  string kind  string status  string lane  real progress  int attempts }
     connected_devices { string ip_address  string user_agent  datetime last_seen_at }
@@ -202,6 +205,7 @@ join. `path_access.level` is `read`, `write` or `owner`, and each row names exac
 | `093_reading_state`    | `reading_state`: each account's place in each book, its progress and whether it is finished (#4847) |
 | `094_calendar_event_auto_color` | `color_index` on `calendar_events` may be empty: Automatic, the color of the people an event is for (#4838) |
 | `095_book_annotations` | `book_annotations`: each account's bookmarks and highlights in each book, a note optionally on either (#4868) |
+| `096_book_collections` | `book_collections` and `book_collection_items`: shelves each account makes for its books (#4894) |
 
 `music_tracks` (#2982) is a cache built from audio files, not a record: every column is derived, and a rescan
 rebuilds it. `music_tracks_fts` is its FTS5 mirror and exists only on SQLite, like `file_content_fts`, whose
@@ -230,6 +234,14 @@ marked text, at most 1,000 characters, so a highlight can be re-anchored in a co
 without opening the book; a note holds at most 10,000, and one account keeps at most 10,000 marks in a book.
 Every query but the move and the delete-under names the account. Rows follow a moved file, go with a deleted
 one, and go with a deleted account.
+
+`book_collections` and `book_collection_items` (#4894) are the shelves one account makes for itself, "Book club"
+or "To read on holiday". A collection groups book files its owner may not own or be allowed to move, so it is a
+record here, as photo albums are, rather than a folder. Every query but the move and the delete-under names the
+account through the collection, so no account reads or changes another's. A person keeps at most 200 collections,
+each named in at most 100 characters, unique without case, and holding at most 1,000 books. A book its owner can no
+longer read stays in the table and is left out of every answer and count. Items follow a moved file, go with a
+deleted one, and go with a deleted account.
 
 `file_index` (#2956) is the filename index, also a cache: one row per file and folder on every device, addressed
 as `(serial, dir, name)` rather than `rel_path` so that a folder's subtree is a range of `dir`. The server walks

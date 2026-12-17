@@ -198,3 +198,131 @@ ORDER BY LOWER(series);
 SELECT cover_kind, cover_path
 FROM book_library
 WHERE device_serial = sqlc.arg(device_serial) AND rel_path = sqlc.arg(rel_path);
+
+-- Book collections (#4894): shelves one account makes for itself. Every
+-- query but the move and the delete-under names the account, through the
+-- collection's user_id, so no account reads or changes another's.
+
+-- name: CountBookCollections :one
+SELECT CAST(COUNT(*) AS BIGINT)
+FROM book_collections
+WHERE user_id = sqlc.arg(user_id);
+
+-- name: CreateBookCollection :one
+INSERT INTO book_collections (user_id, name)
+VALUES (sqlc.arg(user_id), sqlc.arg(name))
+RETURNING *;
+
+-- name: GetBookCollection :one
+SELECT *
+FROM book_collections
+WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id);
+
+-- name: ListBookCollections :many
+SELECT *
+FROM book_collections
+WHERE user_id = sqlc.arg(user_id)
+ORDER BY LOWER(name), id;
+
+-- name: RenameBookCollection :one
+UPDATE book_collections
+SET name = sqlc.arg(name)
+WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id)
+RETURNING *;
+
+-- DeleteBookCollection drops a collection and its items, never a book.
+-- name: DeleteBookCollection :execrows
+DELETE FROM book_collections
+WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id);
+
+-- ListBookCollectionEntries is every item of an account's collections whose
+-- book is in the library, oldest added first, with whether it has a cover:
+-- what the collection list counts and picks a cover from. The caller leaves
+-- out the books it cannot read.
+-- name: ListBookCollectionEntries :many
+SELECT
+    book_collection_items.collection_id,
+    book_collection_items.device_serial,
+    book_collection_items.rel_path,
+    book_library.cover_kind
+FROM book_collection_items
+JOIN book_collections ON book_collections.id = book_collection_items.collection_id
+JOIN book_library ON book_library.device_serial = book_collection_items.device_serial
+    AND book_library.rel_path = book_collection_items.rel_path
+WHERE book_collections.user_id = sqlc.arg(user_id)
+ORDER BY book_collection_items.collection_id, book_collection_items.added_at,
+    book_collection_items.device_serial, book_collection_items.rel_path;
+
+-- ListBookCollectionBooks is a collection's books that are in the library,
+-- oldest added first, each with the account's reading_state, as ListBooks
+-- answers them. An item whose book is not indexed is left out.
+-- name: ListBookCollectionBooks :many
+SELECT
+    sqlc.embed(book_library),
+    CAST(COALESCE(reading_state.progress, 0) AS DOUBLE PRECISION) AS progress,
+    CAST(COALESCE(reading_state.finished, FALSE) AS BOOLEAN) AS finished,
+    reading_state.updated_at AS last_read
+FROM book_collection_items
+JOIN book_collections ON book_collections.id = book_collection_items.collection_id
+JOIN book_library ON book_library.device_serial = book_collection_items.device_serial
+    AND book_library.rel_path = book_collection_items.rel_path
+LEFT JOIN reading_state ON reading_state.user_id = book_collections.user_id
+    AND reading_state.device_serial = book_collection_items.device_serial
+    AND reading_state.rel_path = book_collection_items.rel_path
+WHERE book_collections.id = sqlc.arg(collection_id) AND book_collections.user_id = sqlc.arg(user_id)
+ORDER BY book_collection_items.added_at, book_collection_items.device_serial, book_collection_items.rel_path;
+
+-- CountBookCollectionItems counts every item, books not indexed or not readable
+-- included: what the per-collection limit bounds.
+-- name: CountBookCollectionItems :one
+SELECT CAST(COUNT(*) AS BIGINT)
+FROM book_collection_items
+WHERE collection_id = sqlc.arg(collection_id);
+
+-- AddBookCollectionItem adds a book; one already in the collection keeps its
+-- added_at.
+-- name: AddBookCollectionItem :execrows
+INSERT INTO book_collection_items (collection_id, device_serial, rel_path)
+VALUES (sqlc.arg(collection_id), sqlc.arg(device_serial), sqlc.arg(rel_path))
+ON CONFLICT (collection_id, device_serial, rel_path) DO NOTHING;
+
+-- name: RemoveBookCollectionItem :execrows
+DELETE FROM book_collection_items
+WHERE
+    collection_id = sqlc.arg(collection_id)
+    AND device_serial = sqlc.arg(device_serial)
+    AND rel_path = sqlc.arg(rel_path);
+
+-- MoveBookCollectionItems points every account's items at a moved book or
+-- folder. An item whose collection already holds the destination is skipped;
+-- DeleteBookCollectionItemsUnder on the old path clears those leftovers.
+-- name: MoveBookCollectionItems :exec
+UPDATE book_collection_items
+SET
+    device_serial = sqlc.arg(new_device_serial),
+    rel_path = sqlc.arg(new_rel_path) || substr(book_collection_items.rel_path, length(CAST(sqlc.arg(old_rel_path) AS TEXT)) + 1)
+WHERE
+    book_collection_items.device_serial = sqlc.arg(old_device_serial)
+    AND (
+        book_collection_items.rel_path = sqlc.arg(old_rel_path)
+        OR substr(book_collection_items.rel_path, 1, length(sqlc.arg(old_rel_path)) + 1) = sqlc.arg(old_rel_path) || '/'
+    )
+    AND NOT EXISTS (
+        SELECT 1
+        FROM book_collection_items AS held
+        WHERE
+            held.collection_id = book_collection_items.collection_id
+            AND held.device_serial = sqlc.arg(new_device_serial)
+            AND held.rel_path = sqlc.arg(new_rel_path) || substr(book_collection_items.rel_path, length(CAST(sqlc.arg(old_rel_path) AS TEXT)) + 1)
+    );
+
+-- DeleteBookCollectionItemsUnder drops every account's items for a deleted
+-- book, or for every book under a deleted folder.
+-- name: DeleteBookCollectionItemsUnder :exec
+DELETE FROM book_collection_items
+WHERE
+    device_serial = sqlc.arg(device_serial)
+    AND (
+        rel_path = sqlc.arg(rel_path)
+        OR substr(rel_path, 1, length(sqlc.arg(rel_path)) + 1) = sqlc.arg(rel_path) || '/'
+    );

@@ -33,6 +33,20 @@ type BookAnnotation struct {
 	UpdatedAt    time.Time
 }
 
+type BookCollection struct {
+	ID        int64
+	UserID    int64
+	Name      string
+	CreatedAt time.Time
+}
+
+type BookCollectionItem struct {
+	CollectionID int64
+	DeviceSerial string
+	RelPath      string
+	AddedAt      time.Time
+}
+
 type BookLibrary struct {
 	ID             int64
 	DeviceSerial   string
