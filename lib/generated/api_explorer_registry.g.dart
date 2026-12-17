@@ -9768,6 +9768,297 @@ const List<ApiEndpoint> apiEndpoints = [
     ],
   ),
   ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/music/playlists',
+    inSwagger: true,
+    tags: ['music'],
+    summary: 'List the caller\'s music playlists',
+    description: 'Returns every .m3u8 playlist stored in the caller\'s own Playlists folder (users/<username>/Playlists), sorted by name. Another account\'s playlists are never listed.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_PlaylistsResponse.json"],"format":"uri","readOnly":true,"type":"string"},"playlists":{"items":{"additionalProperties":false,"properties":{"coverPath":{"type":"string"},"coverSerial":{"type":"string"},"durationMs":{"format":"int64","type":"integer"},"missingCount":{"format":"int64","type":"integer"},"name":{"type":"string"},"trackCount":{"format":"int64","type":"integer"},"updatedAt":{"format":"date-time","type":"string"}},"required":["name","trackCount","missingCount","durationMs","coverSerial","coverPath","updatedAt"],"type":"object"},"type":["array","null"]}},"required":["playlists"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/music/playlists',
+    inSwagger: true,
+    tags: ['music'],
+    summary: 'Create a music playlist',
+    description: 'Writes a new UTF-8 .m3u8 playlist with relative track paths into the caller\'s own Playlists folder (users/<username>/Playlists). Rejects duplicate names ignoring case with 409.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'Playlist name and optional initial tracks',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_CreatePlaylistRequest.json"],"format":"uri","readOnly":true,"type":"string"},"name":{"type":"string"},"tracks":{"items":{"additionalProperties":false,"properties":{"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["serial","relPath"],"type":"object"},"type":["array","null"]}},"required":["name"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '201',
+        description: 'Created',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_Playlist.json"],"format":"uri","readOnly":true,"type":"string"},"durationMs":{"format":"int64","type":"integer"},"missingCount":{"format":"int64","type":"integer"},"name":{"type":"string"},"trackCount":{"format":"int64","type":"integer"},"tracks":{"items":{"additionalProperties":false,"properties":{"album":{"type":"string"},"albumArtist":{"type":"string"},"albumKey":{"type":"string"},"artist":{"type":"string"},"durationMs":{"format":"int64","type":"integer"},"genre":{"type":"string"},"hasCover":{"type":"boolean"},"missing":{"type":"boolean"},"rawPath":{"type":"string"},"relPath":{"type":"string"},"serial":{"type":"string"},"title":{"type":"string"}},"required":["serial","relPath","rawPath","missing","title","artist","albumArtist","album","albumKey","genre","durationMs","hasCover"],"type":"object"},"type":["array","null"]},"updatedAt":{"format":"date-time","type":"string"}},"required":["name","trackCount","missingCount","durationMs","updatedAt","tracks"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'Request Entity Too Large',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/music/playlists/{name}',
+    inSwagger: true,
+    tags: ['music'],
+    summary: 'Get one of the caller\'s music playlists',
+    description: 'Reads the named .m3u8 playlist from the caller\'s own Playlists folder and resolves each entry against the music library and the caller\'s read access. Missing or unreadable tracks remain in order with missing=true. Another account\'s playlists are never reachable.',
+    parameters: [
+      ApiParameter(
+        name: 'name',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'string',
+        description: 'Playlist name without the .m3u8 extension',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_Playlist.json"],"format":"uri","readOnly":true,"type":"string"},"durationMs":{"format":"int64","type":"integer"},"missingCount":{"format":"int64","type":"integer"},"name":{"type":"string"},"trackCount":{"format":"int64","type":"integer"},"tracks":{"items":{"additionalProperties":false,"properties":{"album":{"type":"string"},"albumArtist":{"type":"string"},"albumKey":{"type":"string"},"artist":{"type":"string"},"durationMs":{"format":"int64","type":"integer"},"genre":{"type":"string"},"hasCover":{"type":"boolean"},"missing":{"type":"boolean"},"rawPath":{"type":"string"},"relPath":{"type":"string"},"serial":{"type":"string"},"title":{"type":"string"}},"required":["serial","relPath","rawPath","missing","title","artist","albumArtist","album","albumKey","genre","durationMs","hasCover"],"type":"object"},"type":["array","null"]},"updatedAt":{"format":"date-time","type":"string"}},"required":["name","trackCount","missingCount","durationMs","updatedAt","tracks"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'Request Entity Too Large',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/music/playlists/{name}',
+    inSwagger: true,
+    tags: ['music'],
+    summary: 'Rename or update a music playlist',
+    description: 'Renames one of the caller\'s playlists when newName is provided and/or replaces its ordered tracks when tracks is provided (for drag-to-reorder and track removal). Preserves missing entries kept in tracks.',
+    parameters: [
+      ApiParameter(
+        name: 'name',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'string',
+        description: 'Current playlist name without the .m3u8 extension',
+      ),
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'Optional newName and/or replacement ordered tracks',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_UpdatePlaylistRequest.json"],"format":"uri","readOnly":true,"type":"string"},"newName":{"type":"string"},"tracks":{"items":{"additionalProperties":false,"properties":{"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["serial","relPath"],"type":"object"},"type":"array"}},"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_Playlist.json"],"format":"uri","readOnly":true,"type":"string"},"durationMs":{"format":"int64","type":"integer"},"missingCount":{"format":"int64","type":"integer"},"name":{"type":"string"},"trackCount":{"format":"int64","type":"integer"},"tracks":{"items":{"additionalProperties":false,"properties":{"album":{"type":"string"},"albumArtist":{"type":"string"},"albumKey":{"type":"string"},"artist":{"type":"string"},"durationMs":{"format":"int64","type":"integer"},"genre":{"type":"string"},"hasCover":{"type":"boolean"},"missing":{"type":"boolean"},"rawPath":{"type":"string"},"relPath":{"type":"string"},"serial":{"type":"string"},"title":{"type":"string"}},"required":["serial","relPath","rawPath","missing","title","artist","albumArtist","album","albumKey","genre","durationMs","hasCover"],"type":"object"},"type":["array","null"]},"updatedAt":{"format":"date-time","type":"string"}},"required":["name","trackCount","missingCount","durationMs","updatedAt","tracks"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'Request Entity Too Large',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'DELETE',
+    path: '/api/v0/music/playlists/{name}',
+    inSwagger: true,
+    tags: ['music'],
+    summary: 'Delete a music playlist',
+    description: 'Deletes the named .m3u8 playlist from the caller\'s own Playlists folder without deleting any audio files.',
+    parameters: [
+      ApiParameter(
+        name: 'name',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'string',
+        description: 'Playlist name without the .m3u8 extension',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '204',
+        description: 'No Content',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/music/playlists/{name}/tracks',
+    inSwagger: true,
+    tags: ['music'],
+    summary: 'Add tracks to a music playlist',
+    description: 'Appends one or more readable tracks to the end of one of the caller\'s playlists.',
+    parameters: [
+      ApiParameter(
+        name: 'name',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'string',
+        description: 'Playlist name without the .m3u8 extension',
+      ),
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'Tracks to append in order',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_AddPlaylistTracksRequest.json"],"format":"uri","readOnly":true,"type":"string"},"tracks":{"items":{"additionalProperties":false,"properties":{"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["serial","relPath"],"type":"object"},"type":["array","null"]}},"required":["tracks"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_Playlist.json"],"format":"uri","readOnly":true,"type":"string"},"durationMs":{"format":"int64","type":"integer"},"missingCount":{"format":"int64","type":"integer"},"name":{"type":"string"},"trackCount":{"format":"int64","type":"integer"},"tracks":{"items":{"additionalProperties":false,"properties":{"album":{"type":"string"},"albumArtist":{"type":"string"},"albumKey":{"type":"string"},"artist":{"type":"string"},"durationMs":{"format":"int64","type":"integer"},"genre":{"type":"string"},"hasCover":{"type":"boolean"},"missing":{"type":"boolean"},"rawPath":{"type":"string"},"relPath":{"type":"string"},"serial":{"type":"string"},"title":{"type":"string"}},"required":["serial","relPath","rawPath","missing","title","artist","albumArtist","album","albumKey","genre","durationMs","hasCover"],"type":"object"},"type":["array","null"]},"updatedAt":{"format":"date-time","type":"string"}},"required":["name","trackCount","missingCount","durationMs","updatedAt","tracks"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'Request Entity Too Large',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
     method: 'POST',
     path: '/api/v0/music/plays',
     inSwagger: true,

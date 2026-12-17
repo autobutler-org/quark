@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/internal/music"
 	"github.com/autobutler-org/quark/internal/photos"
 	"github.com/autobutler-org/quark/internal/reading"
 	"github.com/autobutler-org/quark/internal/trash"
@@ -794,6 +795,19 @@ func MoveFile(params MoveFileParams) error {
 			NewPath:   params.NewFilePath,
 		}); err != nil {
 			log.Printf("quark: move cleanup: carry photo folders from %q to %q: %v",
+				params.OldFilePath, params.NewFilePath, err)
+		}
+	}
+	if params.OldDeviceSerial != params.NewDeviceSerial && params.Registry != nil {
+		if _, err := music.RewritePlaylistsOnMove(music.RewritePlaylistsOnMoveParams{
+			Ctx:       context.WithoutCancel(params.Ctx),
+			Registry:  params.Registry,
+			OldSerial: params.OldDeviceSerial,
+			NewSerial: params.NewDeviceSerial,
+			OldPath:   params.OldFilePath,
+			NewPath:   params.NewFilePath,
+		}); err != nil {
+			log.Printf("quark: move cleanup: rewrite music playlists from %q to %q: %v",
 				params.OldFilePath, params.NewFilePath, err)
 		}
 	}

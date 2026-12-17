@@ -10,6 +10,7 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
+	"github.com/autobutler-org/quark/internal/music"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/indexutil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
@@ -607,5 +608,36 @@ collect:
 	case evt := <-events:
 		t.Fatalf("flush left the waiting change to fire: %+v", evt)
 	case <-time.After(150 * time.Millisecond):
+	}
+}
+
+// TestMusicIndexer_RewritesPlaylistsOnMove verifies that moving an audio file
+// or folder updates every user's .m3u8 playlist pointing to it.
+func TestMusicIndexer_RewritesPlaylistsOnMove(t *testing.T) {
+	f := newMusicFixture(t)
+	ctx := context.Background()
+
+	f.write(t, "", "shared/old/track.flac", flacTrack("Song"))
+	f.handle(eventbus.Event{Kind: eventbus.EventUpload, Path: "shared/old/track.flac"})
+
+	m3u := "#EXTM3U\n#EXTINF:60,Song\n../../../shared/old/track.flac\n"
+	f.write(t, "", "users/alice/Playlists/Mix.m3u8", []byte(m3u))
+
+	if err := f.devices[""].Move(ctx, "shared/old/track.flac", "shared/new/track.flac"); err != nil {
+		t.Fatalf("move file: %v", err)
+	}
+	f.handle(eventbus.Event{Kind: eventbus.EventMove, Path: "shared/old/track.flac", NewPath: "shared/new/track.flac"})
+
+	opened, err := f.devices[""].Open(ctx, "users/alice/Playlists/Mix.m3u8")
+	if err != nil {
+		t.Fatalf("open playlist: %v", err)
+	}
+	entries, err := music.ParseM3U8(opened, "users/alice/Playlists")
+	_ = opened.Close()
+	if err != nil {
+		t.Fatalf("ParseM3U8: %v", err)
+	}
+	if len(entries) != 1 || entries[0].RelPath != "shared/new/track.flac" {
+		t.Fatalf("entries after move = %+v, want [shared/new/track.flac]", entries)
 	}
 }
