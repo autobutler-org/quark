@@ -1,4 +1,4 @@
-// cspell:ignore gcode toolpath EFGH IJKL MNOP
+// cspell:ignore gcode toolpath EFGH IJKL MNOP Atuan Earthsea Atheneum
 // @dart=3.11
 // cspell:words reallocated
 import 'dart:typed_data';
@@ -5442,7 +5442,62 @@ final List<GalleryEntry> registry = [
                 log('QuarkBookListRow.onMarkFinished(${book.id})'),
             onMarkUnread: (book) =>
                 log('QuarkBookListRow.onMarkUnread(${book.id})'),
+            onAbout: (book) => log('QuarkBookListRow.onAbout(${book.id})'),
           ),
+      ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkBookDetails',
+    group: 'Books',
+    build: (context, log) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        QuarkBookDetails(
+          book: BookDetailsItem(
+            id: 'earthsea/tombs.epub',
+            title: 'The Tombs of Atuan',
+            authors: const ['Ursula K. Le Guin'],
+            series: 'Earthsea',
+            seriesNumber: 2,
+            description:
+                'A young girl is taken from her family to serve the '
+                'nameless powers of an ancient tomb.\n\n'
+                'Years later a wizard comes looking for what is hidden '
+                'there, and she must decide whom to trust.\n\n'
+                '${'It is a quiet, strange and lovely book. ' * 8}',
+            publisher: 'Atheneum',
+            published: '1971',
+            language: 'English',
+            size: 1536 * 1024,
+            drive: 'Built-in storage',
+            folder: 'Books/Earthsea',
+            progress: 0.45,
+            startedAt: DateTime(2026, 12, 1),
+          ),
+          onRead: () => log('QuarkBookDetails.onRead'),
+          onToggleDescription: () =>
+              log('QuarkBookDetails.onToggleDescription'),
+          onMarkFinished: () => log('QuarkBookDetails.onMarkFinished'),
+          onMarkUnread: () => log('QuarkBookDetails.onMarkUnread'),
+          onAddToCollection: () => log('QuarkBookDetails.onAddToCollection'),
+          onDownload: () => log('QuarkBookDetails.onDownload'),
+          onShowInFiles: () => log('QuarkBookDetails.onShowInFiles'),
+          onAuthor: (author) => log('QuarkBookDetails.onAuthor($author)'),
+          onSeries: () => log('QuarkBookDetails.onSeries'),
+        ),
+        const Divider(height: 48),
+        QuarkBookDetails(
+          book: const BookDetailsItem(
+            id: 'notes.pdf',
+            title: 'Meeting notes',
+            isPdf: true,
+          ),
+          loading: true,
+          onRead: () => log('QuarkBookDetails.onRead'),
+          onDownload: () => log('QuarkBookDetails.onDownload'),
+        ),
       ],
     ),
   ),

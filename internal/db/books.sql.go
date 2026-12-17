@@ -234,6 +234,57 @@ func (q *Queries) GetBookCover(ctx context.Context, arg GetBookCoverParams) (Get
 	return i, err
 }
 
+const getBookDetails = `-- name: GetBookDetails :one
+SELECT
+    book_library.language,
+    book_library.publisher,
+    book_library.published,
+    book_library.description,
+    book_library.page_count,
+    reading_state.started_at,
+    reading_state.finished_at
+FROM book_library
+LEFT JOIN reading_state ON reading_state.user_id = CAST($1 AS BIGINT)
+    AND reading_state.device_serial = book_library.device_serial
+    AND reading_state.rel_path = book_library.rel_path
+WHERE book_library.device_serial = $2 AND book_library.rel_path = $3
+`
+
+type GetBookDetailsParams struct {
+	UserID       int64
+	DeviceSerial string
+	RelPath      string
+}
+
+type GetBookDetailsRow struct {
+	Language    string
+	Publisher   string
+	Published   string
+	Description string
+	PageCount   int64
+	StartedAt   sql.NullTime
+	FinishedAt  sql.NullTime
+}
+
+// GetBookDetails is what the About this book sheet shows past the listing
+// (#4896): what the index read from the book, and when the account started
+// and finished it. started_at and finished_at are null for a book it has not
+// opened, finished_at also for one it has not finished.
+func (q *Queries) GetBookDetails(ctx context.Context, arg GetBookDetailsParams) (GetBookDetailsRow, error) {
+	row := q.db.QueryRowContext(ctx, getBookDetails, arg.UserID, arg.DeviceSerial, arg.RelPath)
+	var i GetBookDetailsRow
+	err := row.Scan(
+		&i.Language,
+		&i.Publisher,
+		&i.Published,
+		&i.Description,
+		&i.PageCount,
+		&i.StartedAt,
+		&i.FinishedAt,
+	)
+	return i, err
+}
+
 const getBookScanState = `-- name: GetBookScanState :one
 SELECT size, mtime, scanner_version
 FROM book_library

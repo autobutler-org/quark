@@ -466,6 +466,11 @@ type Querier interface {
 	// is empty for none, 'package' for a part inside an EPUB, 'sidecar' for Calibre's
 	// cover.jpg beside it.
 	GetBookCover(ctx context.Context, arg GetBookCoverParams) (GetBookCoverRow, error)
+	// GetBookDetails is what the About this book sheet shows past the listing
+	// (#4896): what the index read from the book, and when the account started
+	// and finished it. started_at and finished_at are null for a book it has not
+	// opened, finished_at also for one it has not finished.
+	GetBookDetails(ctx context.Context, arg GetBookDetailsParams) (GetBookDetailsRow, error)
 	// The unchanged-file check. A file whose size, mtime and scanner_version still
 	// match its row is not opened. Get is one path; List is every path on a
 	// device, one read for a whole backfill pass.

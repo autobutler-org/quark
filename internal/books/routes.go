@@ -4,6 +4,7 @@ package books
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"maps"
 	"net/http"
@@ -88,6 +89,21 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Tags:        []string{"books"},
 		Response:    []GroupJSON{},
 		Errors:      []int{500},
+	},
+	"GET /books/details": {
+		Summary: "Get what a book says about itself",
+		Description: "Answers what the library index read from one book past the listing: its language, publisher, publication date, " +
+			"description as plain text with any markup removed and paragraphs apart by a blank line, and a PDF's page count; " +
+			"and when the caller started and finished it, RFC 3339, absent when they have not. " +
+			"A field the book does not give is absent. A book the index has not read yet, or the caller cannot read, is a 404. " +
+			"Needs read access on the book.",
+		Tags: []string{"books"},
+		Params: []serverutil.ParamSpec{
+			{Name: "path", In: "query", Required: true, Description: "The book's files-relative path"},
+			{Name: "serial", In: "query", Description: "The drive's serial; empty for the internal drive"},
+		},
+		Response: BookDetailsJSON{},
+		Errors:   []int{400, 404, 500},
 	},
 	"GET /books/manifest": {
 		Summary: "Get an EPUB's manifest",
@@ -175,6 +191,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/books", r.listBooks),
 		serverutil.ApiRoute("GET", "/books/authors", r.listAuthors),
 		serverutil.ApiRoute("GET", "/books/series", r.listSeries),
+		serverutil.ApiRoute("GET", "/books/details", r.getDetails),
 		serverutil.ApiRoute("GET", "/books/manifest", r.getManifest),
 		serverutil.ApiRoute("GET", "/books/chapter", r.getChapter),
 		serverutil.ApiRoute("GET", "/books/part", r.getPart),
@@ -205,6 +222,24 @@ type BookJSON struct {
 	// LastRead is when the caller last saved a place in the book, RFC 3339;
 	// absent when the book is unread.
 	LastRead string `json:"lastRead,omitempty"`
+}
+
+// BookDetailsJSON is GET /books/details: what the About this book sheet
+// shows past the listing (#4896). Every field is absent when unknown.
+type BookDetailsJSON struct {
+	Language  string `json:"language,omitempty"`
+	Publisher string `json:"publisher,omitempty"`
+	// Published is the publication date as the book writes it: "2001" or
+	// "2001-05-17".
+	Published string `json:"published,omitempty"`
+	// Description is plain text; paragraphs are apart by a blank line.
+	Description string `json:"description,omitempty"`
+	// PageCount is a PDF's page count.
+	PageCount int64 `json:"pageCount,omitempty"`
+	// StartedAt and FinishedAt are when the caller started and finished the
+	// book, RFC 3339.
+	StartedAt  string `json:"startedAt,omitempty"`
+	FinishedAt string `json:"finishedAt,omitempty"`
 }
 
 // BookRefJSON names one book file.
@@ -378,6 +413,43 @@ func bookJSON(b LibraryBook) BookJSON {
 		out.LastRead = b.LastRead.Format(time.RFC3339)
 	}
 	return out
+}
+
+func (r *router) getDetails(c *gin.Context) *serverutil.Response {
+	relPath, serial := strings.Trim(c.Query("path"), "/"), c.Query("serial")
+	if relPath == "" {
+		return serverutil.BadRequest(errors.New("path query parameter is required"))
+	}
+	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
+	}
+	if resp := apiutil.CheckAccess(access, serial, relPath, accessutil.Read, ErrNoBook); resp != nil {
+		return resp
+	}
+	if r.deps.Database == nil {
+		return serverutil.NotFound(ErrNoBook)
+	}
+	row, err := r.deps.Database.Queries.GetBookDetails(c.Request.Context(), db.GetBookDetailsParams{
+		UserID: access.Principal().UserID, DeviceSerial: serial, RelPath: relPath,
+	})
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return serverutil.NotFound(ErrNoBook)
+	case err != nil:
+		return serverutil.InternalServerError(err)
+	}
+	out := BookDetailsJSON{
+		Language: row.Language, Publisher: row.Publisher, Published: row.Published,
+		Description: row.Description, PageCount: row.PageCount,
+	}
+	if row.StartedAt.Valid {
+		out.StartedAt = row.StartedAt.Time.UTC().Format(time.RFC3339)
+	}
+	if row.FinishedAt.Valid {
+		out.FinishedAt = row.FinishedAt.Time.UTC().Format(time.RFC3339)
+	}
+	return serverutil.Ok().WithData(out)
 }
 
 func (r *router) listAuthors(c *gin.Context) *serverutil.Response {

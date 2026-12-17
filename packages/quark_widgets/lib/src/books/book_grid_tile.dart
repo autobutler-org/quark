@@ -9,7 +9,7 @@ import 'quark_book_cover.dart';
 /// title and author under it. The tile is one tap target, read by screen
 /// readers as the title, the author and how far along the book is.
 ///
-/// When [onMarkFinished] or [onMarkUnread] is set, a three-dot
+/// When [onMarkFinished], [onMarkUnread] or [onAbout] is set, a three-dot
 /// [BookMenuButton] sits beside the author and a long press on the tile opens
 /// the same menu.
 ///
@@ -24,6 +24,7 @@ class BookGridTile extends StatelessWidget {
     this.coverBuilder,
     this.onMarkFinished,
     this.onMarkUnread,
+    this.onAbout,
     this.showProgressLabel = false,
     this.keyPrefix = 'book',
     super.key,
@@ -44,6 +45,9 @@ class BookGridTile extends StatelessWidget {
   /// Called with [book] when **Mark as unread** is chosen from its menu.
   final ValueChanged<BookItem>? onMarkUnread;
 
+  /// Called with the book whose menu's **About this book** was chosen.
+  final ValueChanged<BookItem>? onAbout;
+
   /// Whether to write how far along the book is ("45% read") under the
   /// author, as the shelf does.
   final bool showProgressLabel;
@@ -61,12 +65,14 @@ class BookGridTile extends StatelessWidget {
       book,
       onMarkFinished: onMarkFinished,
       onMarkUnread: onMarkUnread,
+      onAbout: onAbout,
     );
     void openMenu() => showBookMenu(
       context,
       book,
       onMarkFinished: onMarkFinished,
       onMarkUnread: onMarkUnread,
+      onAbout: onAbout,
     );
     final muted = TextStyle(color: tokens.mutedForeground);
     return Stack(
@@ -164,6 +170,7 @@ class BookGridTile extends StatelessWidget {
               book: book,
               onMarkFinished: onMarkFinished,
               onMarkUnread: onMarkUnread,
+              onAbout: onAbout,
               keyPrefix: keyPrefix,
             ),
           ),

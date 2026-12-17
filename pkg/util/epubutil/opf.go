@@ -161,7 +161,7 @@ func (st *opf) element(el xml.StartElement, text string) {
 		}
 	case "description":
 		if st.meta.Description == "" {
-			st.meta.Description = Clip(text, MaxDescriptionBytes)
+			st.meta.Description = PlainDescription(text, MaxDescriptionBytes)
 		}
 	case "identifier":
 		if text = clip(text); text != "" && len(st.meta.Identifiers) < MaxAuthors {

@@ -17,9 +17,9 @@ import 'book_grid_tile.dart';
 /// each is disabled at its end. Under reduced motion they jump rather than
 /// glide. On a phone the row is swiped.
 ///
-/// When [onMarkFinished] or [onMarkUnread] is set, each book has a three-dot
-/// menu, also opened by a long press, offering **Mark as finished** and
-/// **Mark as unread**. Empty [books] draws nothing; a caller leaves the shelf
+/// When [onMarkFinished], [onMarkUnread] or [onAbout] is set, each book has
+/// a three-dot menu, also opened by a long press, offering **About this
+/// book**, **Mark as finished** and **Mark as unread**. Empty [books] draws nothing; a caller leaves the shelf
 /// out instead.
 ///
 /// The row lays every book out at once, so it suits a short list: the
@@ -49,6 +49,7 @@ class QuarkBookShelfRow extends StatefulWidget {
     this.coverBuilder,
     this.onMarkFinished,
     this.onMarkUnread,
+    this.onAbout,
     super.key,
   });
 
@@ -76,6 +77,9 @@ class QuarkBookShelfRow extends StatefulWidget {
 
   /// Called with the book whose menu's **Mark as unread** was chosen.
   final ValueChanged<BookItem>? onMarkUnread;
+
+  /// Called with the book whose menu's **About this book** was chosen.
+  final ValueChanged<BookItem>? onAbout;
 
   @override
   State<QuarkBookShelfRow> createState() => _QuarkBookShelfRowState();
@@ -199,6 +203,7 @@ class _QuarkBookShelfRowState extends State<QuarkBookShelfRow> {
                           coverBuilder: widget.coverBuilder,
                           onMarkFinished: widget.onMarkFinished,
                           onMarkUnread: widget.onMarkUnread,
+                          onAbout: widget.onAbout,
                           showProgressLabel: true,
                           keyPrefix: 'book_shelf',
                         ),

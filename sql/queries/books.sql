@@ -199,6 +199,25 @@ SELECT cover_kind, cover_path
 FROM book_library
 WHERE device_serial = sqlc.arg(device_serial) AND rel_path = sqlc.arg(rel_path);
 
+-- GetBookDetails is what the About this book sheet shows past the listing
+-- (#4896): what the index read from the book, and when the account started
+-- and finished it. started_at and finished_at are null for a book it has not
+-- opened, finished_at also for one it has not finished.
+-- name: GetBookDetails :one
+SELECT
+    book_library.language,
+    book_library.publisher,
+    book_library.published,
+    book_library.description,
+    book_library.page_count,
+    reading_state.started_at,
+    reading_state.finished_at
+FROM book_library
+LEFT JOIN reading_state ON reading_state.user_id = CAST(sqlc.arg(user_id) AS BIGINT)
+    AND reading_state.device_serial = book_library.device_serial
+    AND reading_state.rel_path = book_library.rel_path
+WHERE book_library.device_serial = sqlc.arg(device_serial) AND book_library.rel_path = sqlc.arg(rel_path);
+
 -- Book collections (#4894): shelves one account makes for itself. Every
 -- query but the move and the delete-under names the account, through the
 -- collection's user_id, so no account reads or changes another's.

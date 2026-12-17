@@ -28,6 +28,9 @@ lib/widgets/
   books/
     book_cover_image.dart       a book's cover from the thumbnail cache, for
                                 QuarkBookCover's coverBuilder
+    book_details_sheet.dart     About this book: QuarkBookDetails over the
+                                Books controller, writing its error with
+                                Errors
     books_body.dart             the Books grid or list (QuarkBookGrid,
                                 QuarkBookListRow): reuses SlidesErrorView,
                                 which opens Settings and writes its sentence

@@ -436,3 +436,46 @@ app goes to the background and keeping the place on the device through a weak co
 **Notes:** The manifest answers with `unreadable.code` `fixedLayout`. The buttons are `book_refusal_download` and
 `book_refusal_open_with`. A damaged book reads "This book's file is damaged, so Quark can't open it." and one
 too large to read "This book is too large for Quark to open.", each with **Download** only.
+
+---
+
+### JN-BK-020: See what a book is about
+
+<!-- cspell:ignore Earthsea -->
+
+**Preconditions:** JN-BK-001 passes, with an EPUB whose own details give a description, a publisher and a language,
+which the user has started reading, kept in a folder.
+
+**Steps:**
+
+1. On `/books`, tap the book's three-dot button, or press and hold the book.
+2. Choose **About this book**.
+3. If the description ends in **More**, tap it; then tap **Less**.
+4. Tap **Show in Files**.
+5. Open About this book again, and tap **Continue**.
+
+**Expected result:**
+
+- On a phone a sheet rises from the bottom; on a wider screen a panel opens along the right edge. Either is titled
+  "About this book".
+- It shows the cover, the title, the authors and the series with the book's number in it ("Earthsea, book 2").
+- The description reads as plain text, with no tags or symbols from the book's own formatting. A long one shows
+  its first lines and **More**, which shows the rest, then **Less**.
+- Under Publication: the publisher, the date and the language in words ("English").
+- Under File: "EPUB book" or "PDF document" with the size, and the drive and folder it is kept in, with
+  **Show in Files**.
+- Under Your reading: how far the user has got ("45% read"), and the dates they started and finished it.
+- A detail the book does not have is left out, and a section with none of its details is not shown. A PDF with only
+  a title shows its title, its kind and size, where it is, and "Not started yet".
+- The buttons read **Continue** for a started book and **Read** otherwise, then **Mark as finished** or
+  **Mark as unread** as JN-BK-009 and JN-BK-010 describe, and **Download**. Marking the book from here updates the
+  sheet in place.
+- **Show in Files** closes the sheet and opens the book's folder in Files; **Continue** opens the book where the user
+  left off.
+
+**Notes:** The details come from `GET /api/v0/books/details`, read from the library index. The Quark removes any
+markup from a book's description before storing it (#4884), and the app never shows it as a web page. A book the
+Quark has not indexed yet shows what the listing holds. The menu entry is `book_about_<id>`; the sheet's parts are
+`book_details_read`, `book_details_mark_finished`, `book_details_mark_unread`, `book_details_download`,
+`book_details_show_in_files` and `book_details_more`, and the wide panel `quark_sheet_side_panel`. Tapping an
+author or the series waits for #4893, and **Add to collection…** for #4895.

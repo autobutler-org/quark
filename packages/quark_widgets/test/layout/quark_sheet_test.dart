@@ -247,4 +247,85 @@ void _squeezedSheetTests() {
       expect(tester.takeException(), isNull, reason: 'at $box');
     }
   });
+
+  testBothViewports('sidePanelOnWide is a side panel only on a wide screen', (
+    tester,
+    size,
+  ) async {
+    final results = <String?>[];
+    await pumpAt(
+      tester,
+      Builder(
+        builder: (context) => Center(
+          child: TextButton(
+            key: const ValueKey('open'),
+            onPressed: () async => results.add(
+              await showQuarkSheet<String>(
+                context,
+                title: 'About this book',
+                sidePanelOnWide: true,
+                builder: (_) => const Text('Body'),
+              ),
+            ),
+            child: const Text('Open'),
+          ),
+        ),
+      ),
+      size: size,
+    );
+    await tester.tap(find.byKey(const ValueKey('open')));
+    await tester.pumpAndSettle();
+
+    final wide = size.width >= QuarkAppBar.compactBreakpoint;
+    final panel = find.byKey(const ValueKey('quark_sheet_side_panel'));
+    expect(panel, wide ? findsOneWidget : findsNothing);
+    expect(
+      find.byKey(const ValueKey('quark_sheet_handle')),
+      wide ? findsNothing : findsOneWidget,
+    );
+    if (wide) {
+      final rect = tester.getRect(panel);
+      expect(rect.width, QuarkSheet.sidePanelWidth);
+      expect(rect.right, size.width);
+      expect(rect.height, size.height);
+    }
+    expect(find.text('Body'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('quark_sheet_close')));
+    await tester.pumpAndSettle();
+    expect(find.text('Body'), findsNothing);
+    expect(results, [null]);
+  });
+
+  testWidgets('a side panel fades rather than slides under reduced motion', (
+    tester,
+  ) async {
+    reduceMotion(tester);
+    await pumpAt(
+      tester,
+      Builder(
+        builder: (context) => TextButton(
+          key: const ValueKey('open'),
+          onPressed: () => showQuarkSheet<void>(
+            context,
+            title: 'About',
+            sidePanelOnWide: true,
+            builder: (_) => const Text('Body'),
+          ),
+          child: const Text('Open'),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('open')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(
+      find.ancestor(
+        of: find.byKey(const ValueKey('quark_sheet_side_panel')),
+        matching: find.byType(SlideTransition),
+      ),
+      findsNothing,
+    );
+    await tester.pumpAndSettle();
+  });
 }

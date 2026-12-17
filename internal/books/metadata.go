@@ -98,7 +98,7 @@ type Metadata struct {
 	// Language is a BCP 47 tag, "" when the book does not say.
 	Language string
 	// Publisher, Published (the publication date as the book writes it,
-	// "2001" or "2001-05-17"), Description (plain or HTML text, at most
+	// "2001" or "2001-05-17"), Description (plain text, at most
 	// 4 KiB) and Identifiers ("isbn:9780…", "urn:uuid:…") come from an OPF
 	// only, and are empty when it does not say.
 	Publisher   string
