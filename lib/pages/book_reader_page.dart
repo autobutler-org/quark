@@ -9,6 +9,7 @@ import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark/utils/reader_config.dart';
 import 'package:quark/widgets/book_reader/book_reader_body.dart';
 import 'package:quark/widgets/book_reader/book_reader_menu.dart';
+import 'package:quark/widgets/book_reader/book_reader_picture.dart';
 import 'package:quark/widgets/layout/file_route_chrome.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -51,6 +52,11 @@ import 'package:url_launcher/url_launcher.dart';
 /// in Files, or for a pasted link the folder that holds it. At the end of a
 /// book with a next one in its series, **Next: <title>** opens that one in
 /// its place (#4893), and closing it returns to the same place.
+///
+/// Tapping a footnote reference opens a compact [QuarkBookNoteSheet] over the
+/// page without moving it, with "Go to note" using the jump back chip; tapping
+/// a picture opens it full screen, undimmed, in [QuarkBookPictureViewer]
+/// (#4877).
 class BookReaderPage extends StatefulWidget {
   /// The book's files-relative path.
   final String filePath;
@@ -64,11 +70,16 @@ class BookReaderPage extends StatefulWidget {
   /// Opens a web address outside the app; a test passes a fake.
   final void Function(Uri uri) openExternal;
 
+  /// Builds a picture inside the book; null uses [BookReaderPicture]. A test
+  /// passes a placeholder to avoid network fetches.
+  final QuarkDocumentImageBuilder? imageBuilder;
+
   const BookReaderPage({
     required this.filePath,
     this.deviceSerial = '',
     this.controller,
     this.openExternal = _launchExternal,
+    this.imageBuilder,
     super.key,
   });
 
@@ -192,6 +203,29 @@ class _BookReaderPageState extends State<BookReaderPage>
     if (open == true) widget.openExternal(uri);
   }
 
+  void _openImage(QuarkDocumentImage image, ThemeData readerTheme) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (routeContext) => Theme(
+          data: readerTheme,
+          child: Scaffold(
+            body: QuarkBookPictureViewer(
+              caption: image.alt,
+              onClose: () => Navigator.of(routeContext).pop(),
+              child:
+                  widget.imageBuilder?.call(routeContext, image) ??
+                  BookReaderPicture(
+                    image: image,
+                    filePath: _controller.path,
+                    serial: _controller.serial,
+                  ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -203,15 +237,20 @@ class _BookReaderPageState extends State<BookReaderPage>
         final settings = _controller.readerSettings;
         final darkPage =
             palette?.isDark ?? appTheme.brightness == Brightness.dark;
+        final readerTheme = palette?.themeOver(appTheme) ?? appTheme;
         return Theme(
-          data: palette?.themeOver(appTheme) ?? appTheme,
+          data: readerTheme,
           child: FileRouteChrome(
             filePath: widget.filePath,
             deviceSerial: widget.deviceSerial,
             title: _controller.title,
             showBar: _barsVisible,
             hasDownloadAction: true,
-            backStep: _controller.canGoBack ? _controller.goBack : null,
+            backStep: _controller.openNoteData != null
+                ? _controller.closeNote
+                : _controller.canGoBack
+                ? _controller.goBack
+                : null,
             actions: [
               if (_controller.refusal == null && _controller.error == null)
                 QuarkBarIconButton(
@@ -286,13 +325,15 @@ class _BookReaderPageState extends State<BookReaderPage>
                   page: BookReaderBody(
                     controller: _controller,
                     onToggleBars: _toggleBars,
-                    // A panel open beside the page takes the scrubber's
-                    // place.
+                    // A panel or note sheet open takes the scrubber's place.
                     showScrubber:
                         _barsVisible &&
                         !_controller.settingsOpen &&
-                        !_controller.contentsOpen,
+                        !_controller.contentsOpen &&
+                        _controller.openNoteData == null,
                     onOpenLink: _openLink,
+                    onOpenImage: (image) => _openImage(image, readerTheme),
+                    imageBuilder: widget.imageBuilder,
                     onDownload: _download,
                     onOpenWith: kIsWeb ? null : _openWith,
                     onOpenNext: _openNext,

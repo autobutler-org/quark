@@ -2259,6 +2259,58 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'QuarkBookNoteSheet',
+    group: 'Books',
+    build: (context, log) => SizedBox(
+      height: 440,
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        child: QuarkBookNoteSheet(
+          blocks: const [
+            QuarkDocumentParagraph(
+              note: 'fn1',
+              anchors: ['fn1'],
+              characters: 86,
+              runs: [
+                QuarkDocumentRun(text: 'By the old '),
+                QuarkDocumentRun(text: 'statutory', italic: true),
+                QuarkDocumentRun(
+                  text:
+                      ' law of England, the whale was counted a royal fish, '
+                      'the head for the king and the tail for the queen.',
+                ),
+              ],
+            ),
+          ],
+          onClose: () => log('QuarkBookNoteSheet.onClose'),
+          onGoToNote: () => log('QuarkBookNoteSheet.onGoToNote'),
+          onLinkTap: (href) => log('QuarkBookNoteSheet.onLinkTap($href)'),
+        ),
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkBookPictureViewer',
+    group: 'Books',
+    build: (context, log) => SizedBox(
+      height: 440,
+      child: QuarkBookPictureViewer(
+        caption:
+            'Chart of Treasure Island showing Spy-glass Hill and the '
+            'three red crosses.',
+        onClose: () => log('QuarkBookPictureViewer.onClose'),
+        child: const SizedBox(
+          width: 240,
+          height: 160,
+          child: ColoredBox(
+            color: Color(0xFF334155),
+            child: Center(child: Icon(QuarkIcons.image_outlined, size: 48)),
+          ),
+        ),
+      ),
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkReaderTextSizeControl',
     group: 'Books',
     build: (context, log) => QuarkReaderTextSizeControl(

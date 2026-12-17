@@ -989,3 +989,60 @@ are `book_resume_notice`, `book_resume_go_back` and `book_resume_dismiss`.
 flag in `SharedPreferences`, keyed by Quark host, account, drive serial, and book path. Failed saves back off from
 `BookReaderConfig.saveRetryBase` up to `BookReaderConfig.saveRetryCap` and retry immediately when the Quark
 reconnects.
+
+---
+
+### JN-BK-039: Read a footnote without losing your place
+
+**Preconditions:** JN-BK-015 passes, with an EPUB that has footnotes or endnotes (note references pointing at note
+blocks, and one reference whose note body is missing).
+
+**Steps:**
+
+1. Tap a footnote number in the text.
+2. Read the note in the sheet over the bottom of the page, then tap the close button (or tap the page above the sheet,
+   or press the phone's back button).
+3. Tap a long footnote number, then tap **Go to note**.
+4. Tap the **Back to …** chip.
+5. Tap a footnote number whose note is missing.
+
+**Expected result:**
+
+- After step 1 a compact sheet opens over the bottom of the page showing the note in the reader's own font and page
+  colors. On a phone it never covers the whole page, and the page underneath does not move.
+- Closing the sheet in step 2 leaves the reader on the exact same paragraph and does not toggle the top bar.
+- **Go to note** in step 3 closes the sheet and jumps to the note's full place in the book, showing the **Back to …**
+  chip (JN-BK-034).
+- Step 4 returns to the paragraph the reader came from.
+- In step 5, when the referenced note has no note blocks, tapping it falls back to behaving as a plain in-book link.
+
+**Notes:** Note content comes from the chapter's blocks whose `note` matches the reference's anchor (#4837).
+Cross-chapter endnotes fetch their chapter on demand without scrolling the page. The keys are `book_note_sheet`,
+`book_note_close`, `book_note_go_to`, `book_note_barrier`, `book_note_block_<n>`, and `book_note_link_<n>`.
+
+---
+
+### JN-BK-040: Zoom in on a picture in a book
+
+**Preconditions:** JN-BK-015 passes, with an EPUB that holds an illustration with alt text.
+
+**Steps:**
+
+1. Switch the page color to **Dark** with **Dim pictures on dark pages** turned on (JN-BK-031).
+2. Scroll to an illustration and tap it.
+3. Pinch, scroll, or double-tap to zoom in and drag around the picture.
+4. Read the caption along the bottom.
+5. Tap the close button (or press Escape, or the phone's back button).
+
+**Expected result:**
+
+- Step 2 opens the picture full screen, shown at full brightness (undimmed) even though pictures are dimmed on the
+  dark page.
+- Step 3 zooms in smoothly and lets the reader drag around the picture; double-tapping again resets to 1x.
+- Step 4 shows the picture's description (alt text) from the book as a caption; a long description scrolls without
+  crowding the picture, and a picture with no alt text omits the caption strip.
+- Step 5 returns to the exact same paragraph in the book, without toggling the top bar.
+
+**Notes:** The viewer is `QuarkBookPictureViewer` over Flutter's `InteractiveViewer`, reusing the cached
+`BookReaderPicture` without the dimming `Opacity` wrapper. The keys are `book_picture_viewer`, `book_picture_close`,
+`book_picture_interactive`, and `book_picture_caption`.

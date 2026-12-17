@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Reports a tap in the middle third of [child], the way a reader taps the
@@ -35,6 +36,13 @@ class QuarkBookTapRegion extends StatefulWidget {
 
   /// Called after a tap lands in the middle third; null reports nothing.
   final VoidCallback? onCenterTap;
+
+  /// Marks [child] so a tap on it (such as a picture or a button inside the
+  /// page) does not also trigger [onCenterTap].
+  static Widget ignore({required Widget child}) =>
+      MetaData(metaData: _ignoreCenterTap, child: child);
+
+  static const Object _ignoreCenterTap = Object();
 
   @override
   State<QuarkBookTapRegion> createState() => _QuarkBookTapRegionState();
@@ -78,7 +86,28 @@ class _QuarkBookTapRegionState extends State<QuarkBookTapRegion> {
     if ((event.localPosition - _down).distance > kTouchSlop) return;
     final third = box.size.width / 3;
     final x = event.localPosition.dx;
-    if (x >= third && x <= third * 2) onCenterTap();
+    if (x < third || x > third * 2) return;
+    if (_hitsInteractive(box, event.localPosition)) return;
+    onCenterTap();
+  }
+
+  /// Whether a link or a widget wrapped with [QuarkBookTapRegion.ignore] lies
+  /// under [position], so tapping it does not also hide or show the bars.
+  bool _hitsInteractive(RenderBox box, Offset position) {
+    final result = BoxHitTestResult();
+    box.hitTest(result, position: position);
+    for (final entry in result.path) {
+      final target = entry.target;
+      if (target is RenderMetaData &&
+          identical(target.metaData, QuarkBookTapRegion._ignoreCenterTap)) {
+        return true;
+      }
+      if (target is RenderSemanticsAnnotations &&
+          target.properties.link == true) {
+        return true;
+      }
+    }
+    return false;
   }
 
   @override
