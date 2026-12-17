@@ -22,11 +22,12 @@ import (
 
 // Deps holds the dependencies for the /api/v0/storage routers.
 type Deps struct {
-	Database    *db.DatabaseSqlc
-	EventBus    *eventbus.Bus
-	JobQueue    *jobutil.Queue
-	Storage     *storageutil.StorageService
-	VFSRegistry vfs.Registry
+	Database      *db.DatabaseSqlc
+	EventBus      *eventbus.Bus
+	JobQueue      *jobutil.Queue
+	Storage       *storageutil.StorageService
+	VFSRegistry   vfs.Registry
+	MultiInstance bool
 }
 
 // NewRouter returns the read-only router for /api/v0/storage.
@@ -178,30 +179,30 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /storage/devices/status": {
 		Summary:     "List storage device statuses",
-		Description: "Returns statuses for all known storage devices. Each device's health object is verdict (healthy, watch, replace-soon, or unknown), reason (one sentence), and when a read succeeded smartStatus, reallocatedSectors, pendingSectors, powerOnHours, temperatureCelsius, media (spinning or solid-state), and linkSpeed. worseThanDefault is true when the verdict is worse than the current default-storage drive (healthy, then watch, then unknown, then replace-soon). health is omitted until a read is attempted. Unknown is never reported as healthy, including when the health tool is not installed. Age is power-on hours; a heavily used drive does not claim a manufacture year. cameraCard is true for a mounted USB drive with a DCIM folder at the top of its volume, which GET /storage/devices/camera-card describes.",
+		Description: "Returns statuses for all known storage devices, along with multiInstance (whether hardware drive management is disabled in multi-instance mode and only the shared files root is exposed). Each device's health object is verdict (healthy, watch, replace-soon, or unknown), reason (one sentence), and when a read succeeded smartStatus, reallocatedSectors, pendingSectors, powerOnHours, temperatureCelsius, media (spinning or solid-state), and linkSpeed. worseThanDefault is true when the verdict is worse than the current default-storage drive (healthy, then watch, then unknown, then replace-soon). health is omitted until a read is attempted. Unknown is never reported as healthy, including when the health tool is not installed. Age is power-on hours; a heavily used drive does not claim a manufacture year. cameraCard is true for a mounted USB drive with a DCIM folder at the top of its volume, which GET /storage/devices/camera-card describes.",
 		Tags:        []string{"storage"},
 		Response:    map[string]any{},
 		Errors:      []int{500},
 	},
 	"DELETE /storage/devices/usb/{serial}": {
 		Summary:     "Disable (unmount) a USB storage device",
-		Description: "Unmounts a USB storage device identified by serial",
+		Description: "Unmounts a USB storage device identified by serial. Refused with 409 in multi-instance mode.",
 		Tags:        []string{"storage"},
 		Params: []serverutil.ParamSpec{
 			{Name: "serial", In: "path", Required: true, Description: "Device serial"},
 		},
 		Response: map[string]any{},
-		Errors:   []int{400, 404, 500},
+		Errors:   []int{400, 404, 409, 500},
 	},
 	"POST /storage/devices/usb/{serial}": {
 		Summary:     "Enable (mount) a USB storage device",
-		Description: "Mounts a USB storage device identified by serial and returns mount info",
+		Description: "Mounts a USB storage device identified by serial and returns mount info. Refused with 409 in multi-instance mode.",
 		Tags:        []string{"storage"},
 		Params: []serverutil.ParamSpec{
 			{Name: "serial", In: "path", Required: true, Description: "Device serial"},
 		},
 		Response: map[string]any{},
-		Errors:   []int{400, 404, 500},
+		Errors:   []int{400, 404, 409, 500},
 	},
 	"GET /storage/protection": {
 		Summary:     "Get data protection status",

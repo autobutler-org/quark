@@ -17,6 +17,7 @@ type Deps struct {
 	PairDeviceRateLimiter *ratelimitutil.Limiter
 	Remote                *Manager
 	Settings              *settingsutil.Store
+	MultiInstance         bool
 }
 
 func NewRouter(deps Deps) serverutil.Router {
@@ -137,36 +138,36 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"DELETE /settings/remote-access": {
 		Summary:     "Disable remote access",
-		Description: "Logs the Tailscale node out and brings it down via tailscaled. Its machine key is kept, so re-enabling rejoins as the same node with the same IP. Admin only.",
+		Description: "Logs the Tailscale node out and brings it down via tailscaled. Its machine key is kept, so re-enabling rejoins as the same node with the same IP. Refused with 409 in multi-instance mode. Admin only.",
 		Tags:        []string{"settings"},
 		Response:    RemoteAccessResponse{},
-		Errors:      []int{403, 500},
+		Errors:      []int{403, 409, 500},
 	},
 	"GET /settings/remote-access": {
 		Summary:     "Get remote access status",
-		Description: "Returns whether remote access is on, which requires that setup enrolled this Quark, whether setup is still required, whether the Tailscale node has actually joined the tailnet, its remote URL and MagicDNS hostname once it has, any configured custom domain, the last start failure, and, once the Quark has enrolled, its household and node name for support. The household token is never returned",
+		Description: "Returns whether remote access is available (false with reason multi_instance in multi-instance mode), whether remote access is on (which requires that setup enrolled this Quark), whether setup is still required, whether the Tailscale node has actually joined the tailnet, its remote URL and MagicDNS hostname once it has, any configured custom domain, the last start failure, and, once the Quark has enrolled, its household and node name for support. The household token is never returned.",
 		Tags:        []string{"settings"},
 		Response:    RemoteAccessResponse{},
 	},
 	"POST /settings/remote-access": {
 		Summary:     "Enable remote access via Tailscale",
-		Description: "Configures and starts tailscaled over its LocalAPI so peers reach the Quark on the tailnet. Every enable presents a fresh pre-auth key from the provisioning service, which authKey overrides. The node keeps its machine key across disable, so it rejoins the tailnet as the same node with the same IP. The node joins the tailnet asynchronously; poll GET for connected. Admin only.",
+		Description: "Configures and starts tailscaled over its LocalAPI so peers reach the Quark on the tailnet. Every enable presents a fresh pre-auth key from the provisioning service, which authKey overrides. The node keeps its machine key across disable, so it rejoins the tailnet as the same node with the same IP. The node joins the tailnet asynchronously; poll GET for connected. Refused with 409 in multi-instance mode. Admin only.",
 		Tags:        []string{"settings"},
 		Request:     RemoteAccessRequest{},
 		RequestDesc: "Optional pre-auth key override",
 		Response:    RemoteAccessResponse{},
-		Errors:      []int{400, 403, 500},
+		Errors:      []int{400, 403, 409, 500},
 	},
 	"POST /settings/remote-access/devices": {
 		Summary:     "Pair a device for remote access",
-		Description: "Mints a single-use pre-auth key that adds the caller's device, such as a phone, to this Quark's Headscale household, and returns what the device needs to join the tailnet and reach the Quark. Any signed-in user may call it, a few times an hour. 409 when the Quark is on the user's own tailnet, when remote access is off, or when the Quark has no household to add to; 503 while remote access is still connecting.",
+		Description: "Mints a single-use pre-auth key that adds the caller's device, such as a phone, to this Quark's Headscale household, and returns what the device needs to join the tailnet and reach the Quark. Any signed-in user may call it, a few times an hour. 409 in multi-instance mode, when the Quark is on the user's own tailnet, when remote access is off, or when the Quark has no household to add to; 503 while remote access is still connecting.",
 		Tags:        []string{"settings"},
 		Response:    PairDeviceResponse{},
 		Errors:      []int{401, 409, 429, 500, 503},
 	},
 	"GET /settings/remote-access/diagnostics": {
 		Summary:     "Get remote access diagnostics",
-		Description: "Admin-only (#3613): the Quark's remote access in detail. requested is the stored flag an admin set; enabled is the switch Settings shows, which also needs setUp, whether setup enrolled the Quark; needsSetup is requested without setUp. canPairDevices is whether phones can be given a key to join. connected and state (stopped, starting, connecting, connected or failed) are what the node is doing; problem names the last failure (couldNotGetKey, couldNotStart, keyRejected, needsReconnect or unknown), whose text stays in the Quark's log. addressAssigned says whether the node has a remote address without naming it. lastContact and lastFailure are when the node was last seen connected and last failed since the Quark started. With test=true the Quark also checks that it answers on its remote address, waiting up to 5 seconds, and reports it as test. Holds no keys, tokens, names or addresses.",
+		Description: "Admin-only (#3613): the Quark's remote access in detail. available is false with reason multi_instance in multi-instance mode. requested is the stored flag an admin set; enabled is the switch Settings shows, which also needs setUp, whether setup enrolled the Quark; needsSetup is requested without setUp. canPairDevices is whether phones can be given a key to join. connected and state (stopped, starting, connecting, connected or failed) are what the node is doing; problem names the last failure (couldNotGetKey, couldNotStart, keyRejected, needsReconnect or unknown), whose text stays in the Quark's log. addressAssigned says whether the node has a remote address without naming it. lastContact and lastFailure are when the node was last seen connected and last failed since the Quark started. With test=true the Quark also checks that it answers on its remote address, waiting up to 5 seconds, and reports it as test. Holds no keys, tokens, names or addresses.",
 		Tags:        []string{"settings"},
 		Params: []serverutil.ParamSpec{
 			{Name: "test", In: "query", Type: "boolean", Description: "Check that the Quark answers on its remote address"},
@@ -176,13 +177,13 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /settings/remote-access/paths": {
 		Summary:     "Get remote access paths",
-		Description: "Admin-only debugging aid (#3883): for each device on remote access, whether its traffic to the Quark goes direct or through a relay, the relay region, the last handshake and byte counts, plus the Quark's network check (UDP, NAT mapping behavior, router port mapping, preferred relay and its latency). The check is the last one the Quark ran unless refresh is true, which runs a new one and waits up to 10 seconds for it. Holds no keys, names or addresses.",
+		Description: "Admin-only debugging aid (#3883): for each device on remote access, whether its traffic to the Quark goes direct or through a relay, the relay region, the last handshake and byte counts, plus the Quark's network check (UDP, NAT mapping behavior, router port mapping, preferred relay and its latency). The check is the last one the Quark ran unless refresh is true, which runs a new one and waits up to 10 seconds for it. Refused with 409 in multi-instance mode. Holds no keys, names or addresses.",
 		Tags:        []string{"settings"},
 		Params: []serverutil.ParamSpec{
 			{Name: "refresh", In: "query", Type: "boolean", Description: "Run a new network check before answering"},
 		},
 		Response: PathReportResult{},
-		Errors:   []int{500},
+		Errors:   []int{409, 500},
 	},
 	"PUT /settings/theme-color": {
 		Summary:         "Set the Quark's theme color",
@@ -205,6 +206,12 @@ type RemoteAccessRequest struct {
 }
 
 type RemoteAccessResponse struct {
+	// Available is whether remote access can be managed on this Quark. False
+	// in multi-instance mode, where external traffic enters through a load
+	// balancer (#2969).
+	Available bool `json:"available"`
+	// Reason says why remote access is unavailable, such as multi_instance.
+	Reason string `json:"reason,omitempty"`
 	// Enabled is true only when an admin turned remote access on and setup
 	// enrolled this Quark. A stored flag from before that enrollment is not
 	// enough (#3611).
@@ -348,6 +355,7 @@ func remoteAccessResponse(remote *Manager, enabled bool, customDomain string) Re
 	view := DeriveAccessState(enabled, remote.Enrolled())
 	identity := remote.Identity()
 	response := RemoteAccessResponse{
+		Available:    true,
 		NeedsSetup:   view.NeedsSetup,
 		CustomDomain: customDomain,
 		Household:    identity.Household,

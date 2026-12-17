@@ -22,6 +22,9 @@ const (
 	// RestartReasonNotSupervised means nothing is known to start Quark again after
 	// it exits: it is not running under systemd and SupervisedEnv is not set.
 	RestartReasonNotSupervised RestartReason = "not_supervised"
+	// RestartReasonMultiInstance means the server runs in multi-instance mode,
+	// where container restarts are managed by the orchestrator (#2969).
+	RestartReasonMultiInstance RestartReason = "multi_instance"
 )
 
 var (
@@ -29,6 +32,9 @@ var (
 	ErrUnsupervised = errors.New("nothing on this device would start Quark again, so it can't restart itself")
 	// ErrRestartInProgress is returned when a restart has already been scheduled.
 	ErrRestartInProgress = errors.New("a restart is already in progress")
+	// ErrRestartMultiInstance is returned when restarting an individual instance
+	// is requested in multi-instance mode.
+	ErrRestartMultiInstance = errors.New("restarting an individual instance is unavailable in multi-instance mode; restart containers through your orchestrator")
 )
 
 var (

@@ -133,7 +133,7 @@ func (r *sshRouter) Routes() []*serverutil.Route {
 type sshStatusResponse struct {
 	Available bool `json:"available"`
 	// Reason is why not, when available is false: unsupported_os,
-	// not_service or no_login_shell.
+	// not_service, no_login_shell, or multi_instance.
 	Reason  string `json:"reason,omitempty"`
 	Enabled bool   `json:"enabled"`
 	Keys    []Key  `json:"keys"`
@@ -175,12 +175,17 @@ const (
 	ReasonNotService Reason = "not_service"
 	// ReasonNoLoginShell means the quark account's shell refuses logins.
 	ReasonNoLoginShell Reason = "no_login_shell"
+	// ReasonMultiInstance means the server is running in multi-instance mode,
+	// where host-level controls are managed by infrastructure instead (#2969).
+	ReasonMultiInstance Reason = "multi_instance"
 )
 
 var (
 	// ErrSSHUnavailable is returned by every change while SSH access cannot be
 	// managed; GetStatus says why.
 	ErrSSHUnavailable error = serverutil.NewHttpError(http.StatusConflict, "SSH access can't be managed on this Quark")
+	// ErrSSHMultiInstance is returned by SSH mutations in multi-instance mode.
+	ErrSSHMultiInstance error = serverutil.NewHttpError(http.StatusConflict, "SSH access is unavailable in multi-instance mode; manage host access through your infrastructure")
 	// ErrInvalidKey is a key that is not one OpenSSH public key.
 	ErrInvalidKey error = serverutil.NewHttpError(http.StatusBadRequest, "that is not an SSH public key")
 	// ErrKeyExists is a key that is already allowed.
@@ -212,6 +217,21 @@ func DefaultSSHSystem() SSHSystem {
 		AuthorizedKeysPath: AuthorizedKeysPath,
 		EnabledFlagPath:    EnabledFlagPath,
 	}
+}
+
+// MultiInstanceSSHSystem disables SSH host management in multi-instance mode
+// without touching systemd or authorized_keys (#2969).
+func MultiInstanceSSHSystem() SSHSystem {
+	return SSHSystem{
+		Unavailable: func() Reason { return ReasonMultiInstance },
+	}
+}
+
+func sshUnavailableError(reason Reason) error {
+	if reason == ReasonMultiInstance {
+		return ErrSSHMultiInstance
+	}
+	return ErrSSHUnavailable
 }
 
 // Key is one public key allowed to sign in.
@@ -266,7 +286,7 @@ type SetEnabledParams struct {
 // read-only unit symlinks.
 func SetEnabled(ctx context.Context, params SetEnabledParams) error {
 	if reason := params.System.Unavailable(); reason != ReasonNone {
-		return ErrSSHUnavailable
+		return sshUnavailableError(reason)
 	}
 	flagPath := params.System.EnabledFlagPath
 	var existed bool
@@ -305,7 +325,7 @@ type AddKeyParams struct {
 // accepted; the key is stored as its type, key and comment only.
 func AddKey(params AddKeyParams) (Key, error) {
 	if reason := params.System.Unavailable(); reason != ReasonNone {
-		return Key{}, ErrSSHUnavailable
+		return Key{}, sshUnavailableError(reason)
 	}
 	line, key, err := normalizeKey(params.Key)
 	if err != nil {
@@ -334,7 +354,7 @@ type RemoveKeyParams struct {
 // RemoveKey stops the key with Fingerprint from signing in.
 func RemoveKey(params RemoveKeyParams) error {
 	if reason := params.System.Unavailable(); reason != ReasonNone {
-		return ErrSSHUnavailable
+		return sshUnavailableError(reason)
 	}
 	lines, err := readLines(params.System.AuthorizedKeysPath)
 	if err != nil {

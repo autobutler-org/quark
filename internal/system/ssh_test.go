@@ -178,3 +178,35 @@ func TestSSH_Unavailable(t *testing.T) {
 		t.Errorf("an unavailable host ran %v", *h.calls)
 	}
 }
+
+func TestSSH_MultiInstance(t *testing.T) {
+	engine := testkit.NewTestEngine(
+		testkit.WithRouter(syspkg.NewSSHRouter(syspkg.SSHDeps{SSHSystem: syspkg.MultiInstanceSSHSystem()})),
+	)
+	w := testkit.DoJSON(engine, http.MethodGet, "/api/v0/ssh/status", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET /ssh/status = %d: %s", w.Code, w.Body.String())
+	}
+	var got statusBody
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Available || got.Reason != string(syspkg.ReasonMultiInstance) || got.Enabled || len(got.Keys) != 0 {
+		t.Errorf("status = %+v, want unavailable with reason multi_instance", got)
+	}
+
+	line, fingerprint := publicKeyLine(t)
+	for _, r := range []struct{ method, path, body string }{
+		{http.MethodPut, "/api/v0/ssh/enabled", `{"enabled":true}`},
+		{http.MethodPost, "/api/v0/ssh/keys", jsonBody(t, map[string]string{"key": line})},
+		{http.MethodDelete, "/api/v0/ssh/keys?fingerprint=" + url.QueryEscape(fingerprint), ""},
+	} {
+		w := testkit.DoJSON(engine, r.method, r.path, r.body)
+		if w.Code != http.StatusConflict {
+			t.Errorf("%s %s = %d, want 409", r.method, r.path, w.Code)
+		}
+		if !strings.Contains(w.Body.String(), "multi-instance") {
+			t.Errorf("%s %s body = %s, want multi-instance explanation", r.method, r.path, w.Body.String())
+		}
+	}
+}

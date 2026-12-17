@@ -45,10 +45,13 @@ func TestCertificateGetter_RejectsBadFlags(t *testing.T) {
 		opts StartOptions
 		want string
 	}{
-		"cert without key":     {StartOptions{TLSCert: certFile}, "--tls-cert is set without --tls-key"},
-		"key without cert":     {StartOptions{TLSKey: keyFile}, "--tls-key is set without --tls-cert"},
-		"insecure with a pair": {StartOptions{Insecure: true, TLSCert: certFile, TLSKey: keyFile}, "--insecure"},
-		"mismatched pair":      {StartOptions{TLSCert: certFile, TLSKey: otherKey}, "--tls-cert " + certFile},
+		"cert without key":           {StartOptions{TLSCert: certFile}, "--tls-cert is set without --tls-key"},
+		"key without cert":           {StartOptions{TLSKey: keyFile}, "--tls-key is set without --tls-cert"},
+		"insecure with a pair":       {StartOptions{Insecure: true, TLSCert: certFile, TLSKey: keyFile}, "--insecure"},
+		"multi-instance with a pair": {StartOptions{MultiInstance: true, TLSCert: certFile, TLSKey: keyFile}, "--multi-instance"},
+		"multi-instance with cert":   {StartOptions{MultiInstance: true, TLSCert: certFile}, "--multi-instance"},
+		"multi-instance with key":    {StartOptions{MultiInstance: true, TLSKey: keyFile}, "--multi-instance"},
+		"mismatched pair":            {StartOptions{TLSCert: certFile, TLSKey: otherKey}, "--tls-cert " + certFile},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, _, err := certificateGetter(tc.opts, t.TempDir())
@@ -56,5 +59,29 @@ func TestCertificateGetter_RejectsBadFlags(t *testing.T) {
 				t.Errorf("err = %v, want it to mention %q", err, tc.want)
 			}
 		})
+	}
+}
+
+// #3086 / #2969: multi-instance mode terminates TLS at the load balancer,
+// serves plain HTTP (even when combined with --insecure), and writes no
+// self-signed certs or instance-local directories under dataDir.
+func TestCertificateGetter_MultiInstanceServesPlainHTTPAndWritesNothing(t *testing.T) {
+	for _, opts := range []StartOptions{
+		{MultiInstance: true},
+		{MultiInstance: true, Insecure: true},
+	} {
+		dataDir := t.TempDir()
+		get, served, err := certificateGetter(opts, dataDir)
+		if err != nil {
+			t.Fatalf("certificateGetter(%+v): %v", opts, err)
+		}
+		if get != nil || served != "" {
+			t.Errorf("certificateGetter(%+v) = (%v, %q), want (nil, \"\")", opts, get != nil, served)
+		}
+		for _, subdir := range []string{"certs", "tsnet", "mounts"} {
+			if _, err := os.Stat(filepath.Join(dataDir, subdir)); !os.IsNotExist(err) {
+				t.Errorf("<dataDir>/%s exists (stat err %v); multi-instance mode must not create it", subdir, err)
+			}
+		}
 	}
 }

@@ -17,10 +17,11 @@ import (
 
 // Deps holds the dependencies required by the /api/v0/admin router.
 type Deps struct {
-	Database    *db.DatabaseSqlc
-	EventBus    *eventbus.Bus
-	VFSRegistry vfs.Registry
-	Settings    *settingsutil.Store
+	Database      *db.DatabaseSqlc
+	EventBus      *eventbus.Bus
+	VFSRegistry   vfs.Registry
+	Settings      *settingsutil.Store
+	MultiInstance bool
 }
 
 func NewRouter(deps Deps) serverutil.Router {
@@ -156,7 +157,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /admin/restart": {
 		Summary:     "Get whether Quark can restart itself",
-		Description: "Whether restarting Quark would bring it back, and why not when it would not: not_supervised (it is not running under systemd and QUARK_RESTART_SUPERVISED is not set, so nothing would start it again). Admin-only.",
+		Description: "Whether restarting Quark would bring it back, and why not when it would not: not_supervised (it is not running under systemd and QUARK_RESTART_SUPERVISED is not set, so nothing would start it again) or multi_instance (container restarts are managed by the orchestrator). Admin-only.",
 		Tags:        []string{"admin"},
 		Response:    restartStatusResponse{},
 		Errors:      []int{401, 403, 500},
@@ -313,8 +314,8 @@ type userSummary struct {
 // it back.
 type restartStatusResponse struct {
 	Available bool `json:"available"`
-	// Reason is why not, when available is false: not_supervised. Empty when
-	// available.
+	// Reason is why not, when available is false: not_supervised or
+	// multi_instance. Empty when available.
 	Reason string `json:"reason"`
 }
 

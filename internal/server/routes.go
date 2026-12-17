@@ -61,11 +61,12 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 	// read by the thumbnail router so a frame can show that one track's cover.
 	nowPlaying := music.NewNowPlayingStore()
 	storageDeps := storage.Deps{
-		Database:    deps.Database,
-		EventBus:    deps.EventBus,
-		JobQueue:    deps.JobQueue,
-		Storage:     deps.StorageService,
-		VFSRegistry: deps.VFSRegistry,
+		Database:      deps.Database,
+		EventBus:      deps.EventBus,
+		JobQueue:      deps.JobQueue,
+		Storage:       deps.StorageService,
+		VFSRegistry:   deps.VFSRegistry,
+		MultiInstance: deps.MultiInstance,
 	}
 	settingsDeps := settings.Deps{
 		Database:              deps.Database,
@@ -73,6 +74,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		PairDeviceRateLimiter: deps.PairDeviceRateLimiter,
 		Remote:                deps.Remote,
 		Settings:              deps.Settings,
+		MultiInstance:         deps.MultiInstance,
 	}
 
 	group := engine.Group("/api/v0")
@@ -148,7 +150,9 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			Database: deps.Database,
 			EventBus: deps.EventBus,
 		}),
-		system.NewVersionRouter(),
+		system.NewVersionRouter(system.VersionDeps{
+			MultiInstance: deps.MultiInstance,
+		}),
 	}
 	for _, r := range apiRouters {
 		policies.RegisterRouterHuma(api, group, r)
@@ -361,10 +365,11 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 	adminGroup := group.Group("", middleware.RequireAdmin(deps.Database))
 	adminRouters := []serverutil.Router{
 		admin.NewRouter(admin.Deps{
-			Database:    deps.Database,
-			EventBus:    deps.EventBus,
-			VFSRegistry: deps.VFSRegistry,
-			Settings:    deps.Settings,
+			Database:      deps.Database,
+			EventBus:      deps.EventBus,
+			VFSRegistry:   deps.VFSRegistry,
+			Settings:      deps.Settings,
+			MultiInstance: deps.MultiInstance,
 		}),
 		system.NewDevicesAdminRouter(system.DevicesDeps{
 			Database: deps.Database,
@@ -391,10 +396,11 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		}),
 		storage.NewAdminRouter(storageDeps),
 		camera.NewAdminRouter(camera.Deps{
-			Database:    deps.Database,
-			JobQueue:    deps.JobQueue,
-			Storage:     deps.StorageService,
-			VFSRegistry: deps.VFSRegistry,
+			Database:      deps.Database,
+			JobQueue:      deps.JobQueue,
+			Storage:       deps.StorageService,
+			VFSRegistry:   deps.VFSRegistry,
+			MultiInstance: deps.MultiInstance,
 		}),
 	}
 	for _, r := range adminRouters {

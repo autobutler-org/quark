@@ -11,6 +11,22 @@ func TestPostgresConnectionInfoRefusesNil(t *testing.T) {
 	}
 }
 
+func TestValidatePostgresURL(t *testing.T) {
+	if err := ValidatePostgresURL("postgres://quark:secret@db.example:5432/quark?sslmode=require"); err != nil {
+		t.Errorf("ValidatePostgresURL(valid) = %v, want nil", err)
+	}
+	for _, bad := range []string{
+		"",
+		"sqlite:///tmp/quark.db",
+		"not://a valid url\x7f",
+		"postgres://quark:secret@db.example:5432/",
+	} {
+		if err := ValidatePostgresURL(bad); err == nil {
+			t.Errorf("ValidatePostgresURL(%q) = nil, want error", bad)
+		}
+	}
+}
+
 func TestMarshalStringList(t *testing.T) {
 	tests := []struct {
 		name   string

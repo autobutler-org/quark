@@ -47,6 +47,7 @@ func TestDiagnose(t *testing.T) {
 			Now:       func() time.Time { return at },
 		})
 		want := settings.RemoteAccessDiagnostics{
+			Available: true,
 			Requested: true, Enabled: true, SetUp: true, CanPairDevices: true,
 			Connected: true, State: settings.NodeConnected, AddressAssigned: true,
 			LastContact: contact, Test: &settings.ConnectionTest{Answering: true, At: at}, CheckedAt: at,

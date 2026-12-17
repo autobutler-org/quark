@@ -1,11 +1,13 @@
 // Package serve is the quark serve subcommand: it builds the default dependency graph and starts the HTTP server,
-// over plain HTTP when --insecure is set and with an operator's certificate when --tls-cert and --tls-key are.
+// over plain HTTP when --insecure or --multi-instance is set and with an operator's certificate when --tls-cert and --tls-key are.
 package serve
 
 import (
 	"context"
 	"fmt"
 	"os"
+	"strconv"
+	"strings"
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/server"
@@ -15,11 +17,28 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// MultiInstanceEnv names the environment variable that enables multi-instance
+// mode (equivalent to --multi-instance).
+const MultiInstanceEnv = "QUARK_MULTI_INSTANCE"
+
+func multiInstanceFromEnv() (bool, error) {
+	raw := strings.TrimSpace(os.Getenv(MultiInstanceEnv))
+	if raw == "" {
+		return false, nil
+	}
+	on, err := strconv.ParseBool(raw)
+	if err != nil {
+		return false, fmt.Errorf("%s=%q is not a boolean (use true or false)", MultiInstanceEnv, raw)
+	}
+	return on, nil
+}
+
 func Cmd() *cobra.Command {
 	var (
-		insecure bool
-		tlsCert  string
-		tlsKey   string
+		insecure      bool
+		multiInstance bool
+		tlsCert       string
+		tlsKey        string
 	)
 
 	cmd := &cobra.Command{
@@ -32,11 +51,27 @@ func Cmd() *cobra.Command {
 			if !insecure && os.Getenv("QUARK_INSECURE") == "true" {
 				insecure = true
 			}
+			if !multiInstance {
+				fromEnv, err := multiInstanceFromEnv()
+				if err != nil {
+					return err
+				}
+				multiInstance = fromEnv
+			}
 			if tlsCert == "" {
 				tlsCert = os.Getenv("QUARK_TLS_CERT")
 			}
 			if tlsKey == "" {
 				tlsKey = os.Getenv("QUARK_TLS_KEY")
+			}
+			startOpts := server.StartOptions{
+				Insecure:      insecure,
+				MultiInstance: multiInstance,
+				TLSCert:       tlsCert,
+				TLSKey:        tlsKey,
+			}
+			if err := server.ValidateStartOptions(startOpts); err != nil {
+				return err
 			}
 			// Before anything allocates: the heap collects near its live
 			// set instead of growing to twice it (#2761).
@@ -51,21 +86,29 @@ func Cmd() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("failed to read database configuration: %w", err)
 			}
+			if err := db.ValidatePostgresURL(dbCfg.PostgresURL); err != nil {
+				return fmt.Errorf("invalid database configuration: %w", err)
+			}
 			ctx := cmd.Context()
 			if ctx == nil {
 				ctx = context.Background()
 			}
-			migration, err := db.AutoMigrateSQLiteToPostgres(ctx, db.AutoMigrateParams{
-				DataDir:     storageutil.GetDataDir(),
-				PostgresURL: dbCfg.PostgresURL,
-			})
-			if err != nil {
-				return fmt.Errorf("failed to migrate SQLite database to PostgreSQL: %w", err)
+			// Multi-instance deployments share a PostgreSQL database and a
+			// files root across replicas; never inspect or migrate a legacy
+			// SQLite file from the shared directory (#2969).
+			if !multiInstance {
+				migration, err := db.AutoMigrateSQLiteToPostgres(ctx, db.AutoMigrateParams{
+					DataDir:     storageutil.GetDataDir(),
+					PostgresURL: dbCfg.PostgresURL,
+				})
+				if err != nil {
+					return fmt.Errorf("failed to migrate SQLite database to PostgreSQL: %w", err)
+				}
+				if migration.Action != db.AutoMigrateNoOp {
+					fmt.Println(migration.Summary())
+				}
 			}
-			if migration.Action != db.AutoMigrateNoOp {
-				fmt.Println(migration.Summary())
-			}
-			if err := server.StartServer(nil, server.StartOptions{Insecure: insecure, TLSCert: tlsCert, TLSKey: tlsKey}); err != nil {
+			if err := server.StartServer(nil, startOpts); err != nil {
 				return fmt.Errorf("failed to start server: %w", err)
 			}
 			return nil
@@ -73,6 +116,7 @@ func Cmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&insecure, "insecure", false, "Disable TLS and serve over plain HTTP (for local development only). Also enabled via QUARK_INSECURE=true env var.")
+	cmd.Flags().BoolVar(&multiInstance, "multi-instance", false, "Run in multi-instance mode behind a load balancer: serve plain HTTP and disable single-host features (remote access, USB storage, SSH, hostname, host restart). Also enabled via QUARK_MULTI_INSTANCE=true env var.")
 	cmd.Flags().StringVar(&tlsCert, "tls-cert", "", "Serve this PEM certificate instead of a generated self-signed one; needs --tls-key. Reloaded when it changes on disk. Also read from QUARK_TLS_CERT.")
 	cmd.Flags().StringVar(&tlsKey, "tls-key", "", "PEM private key for --tls-cert. Also read from QUARK_TLS_KEY.")
 

@@ -14,11 +14,16 @@ import (
 
 // Deps holds the dependencies for the camera card routes.
 type Deps struct {
-	Database    *db.DatabaseSqlc
-	JobQueue    *jobutil.Queue
-	Storage     *storageutil.StorageService
-	VFSRegistry vfs.Registry
+	Database      *db.DatabaseSqlc
+	JobQueue      *jobutil.Queue
+	Storage       *storageutil.StorageService
+	VFSRegistry   vfs.Registry
+	MultiInstance bool
 }
+
+// ErrMultiInstanceCameraCard is returned when camera card inspection or import
+// is requested in multi-instance mode (#2969).
+var ErrMultiInstanceCameraCard = errors.New("camera card import is unavailable in multi-instance mode")
 
 // NewAdminRouter returns the camera card routes. Mount it behind
 // middleware.RequireAdmin: an import reads a drive plugged into the Quark.
@@ -40,7 +45,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 			{Name: "deviceSerial", In: "query", Required: true, Description: "The card's USB serial"},
 		},
 		Response: Offer{},
-		Errors:   []int{400, 404, 500},
+		Errors:   []int{400, 404, 409, 500},
 	},
 	"POST /storage/devices/camera-card/import": {
 		Summary:         "Import the photos and videos on a camera card",
@@ -83,6 +88,9 @@ type startImportResponse struct {
 
 // getOffer scans a card and says what to offer for it.
 func (r *router) getOffer(c *gin.Context) *serverutil.Response {
+	if r.deps.MultiInstance {
+		return serverutil.Conflict(ErrMultiInstanceCameraCard)
+	}
 	serial := c.Query("deviceSerial")
 	if serial == "" {
 		return serverutil.BadRequest(errors.New("deviceSerial is required"))
@@ -101,6 +109,9 @@ func (r *router) getOffer(c *gin.Context) *serverutil.Response {
 
 // startImport queues the import of a card.
 func (r *router) startImport(c *gin.Context) *serverutil.Response {
+	if r.deps.MultiInstance {
+		return serverutil.Conflict(ErrMultiInstanceCameraCard)
+	}
 	var req startImportRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(errors.New("invalid import request"))

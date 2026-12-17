@@ -106,7 +106,8 @@ func (r *hostnameRouter) Routes() []*serverutil.Route {
 type hostnameResponse struct {
 	// Available is whether this Quark can be renamed.
 	Available bool `json:"available"`
-	// Reason is why not, when available is false: unsupported_os or not_service.
+	// Reason is why not, when available is false: unsupported_os, not_service,
+	// or multi_instance.
 	Reason string `json:"reason,omitempty"`
 	// Hostname is the system hostname.
 	Hostname string `json:"hostname"`
@@ -129,6 +130,8 @@ var (
 	// ErrHostnameUnavailable is returned by SetHostname while this Quark cannot be
 	// renamed; GetHostname says why.
 	ErrHostnameUnavailable error = serverutil.NewHttpError(http.StatusConflict, "this Quark can't be renamed")
+	// ErrHostnameMultiInstance is returned by SetHostname in multi-instance mode.
+	ErrHostnameMultiInstance error = serverutil.NewHttpError(http.StatusConflict, "device hostname cannot be changed in multi-instance mode; manage hostnames through your infrastructure")
 	// ErrInvalidHostname is a name that is not one RFC 1123 label.
 	ErrInvalidHostname error = serverutil.NewHttpError(http.StatusBadRequest, "hostname must be 1 to 63 lowercase letters, digits or hyphens, contain a letter, and not start or end with a hyphen")
 )
@@ -159,6 +162,16 @@ func DefaultHostnameSystem() HostnameSystem {
 			_, _, err := tlsutil.EnsureSelfSignedCert(storageutil.GetDataDir())
 			return err
 		},
+	}
+}
+
+// MultiInstanceHostnameSystem disables hostname changes, Avahi D-Bus queries,
+// and self-signed certificate regeneration in multi-instance mode (#2969).
+func MultiInstanceHostnameSystem() HostnameSystem {
+	return HostnameSystem{
+		Unavailable:        func() Reason { return ReasonMultiInstance },
+		Hostname:           os.Hostname,
+		RefreshCertificate: func() error { return nil },
 	}
 }
 
@@ -223,6 +236,9 @@ func SetHostname(ctx context.Context, params SetHostnameParams) (SetHostnameResu
 	}
 	system := params.System
 	if reason := system.Unavailable(); reason != ReasonNone {
+		if reason == ReasonMultiInstance {
+			return SetHostnameResult{}, ErrHostnameMultiInstance
+		}
 		return SetHostnameResult{}, ErrHostnameUnavailable
 	}
 	// A caller that hangs up must not cancel the D-Bus call halfway.

@@ -155,6 +155,12 @@ func (r *router) removeGroupMember(c *gin.Context) *serverutil.Response {
 }
 
 func (r *router) getRestartStatus(_ *gin.Context) *serverutil.Response {
+	if r.deps.MultiInstance {
+		return serverutil.Ok().WithData(restartStatusResponse{
+			Available: false,
+			Reason:    string(RestartReasonMultiInstance),
+		})
+	}
 	result := GetRestartStatus()
 	return serverutil.Ok().WithData(restartStatusResponse{
 		Available: result.Available,
@@ -163,6 +169,9 @@ func (r *router) getRestartStatus(_ *gin.Context) *serverutil.Response {
 }
 
 func (r *router) restartQuark(_ *gin.Context) *serverutil.Response {
+	if r.deps.MultiInstance {
+		return serverutil.Conflict(ErrRestartMultiInstance)
+	}
 	if err := Restart(); err != nil {
 		if errors.Is(err, ErrUnsupervised) || errors.Is(err, ErrRestartInProgress) {
 			return serverutil.Conflict(err)
