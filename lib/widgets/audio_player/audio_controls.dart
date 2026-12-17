@@ -15,7 +15,9 @@ import 'package:quark/services/music_engine.dart';
 /// keeps on the device (#4931). Long audio has skip buttons of its own, so
 /// [showSeekButtons] can leave the ten-second ones out. Play and pause are
 /// the caller's too, [onTogglePlay], so a platform that refuses to start
-/// playback leaves the track paused rather than throwing.
+/// playback leaves the track paused rather than throwing. A recording with
+/// [peaks] (#4929) shows its waveform as the scrubber, tapped or dragged to
+/// seek; one without keeps the plain progress bar.
 class AudioControls extends StatefulWidget {
   /// The music engine playing the track.
   final MusicEngine controller;
@@ -41,6 +43,10 @@ class AudioControls extends StatefulWidget {
   /// Whether the ten-second back and forward buttons show.
   final bool showSeekButtons;
 
+  /// The recording's waveform, each peak from 0 to 1, or null for the plain
+  /// progress bar.
+  final List<double>? peaks;
+
   const AudioControls({
     super.key,
     required this.controller,
@@ -51,6 +57,7 @@ class AudioControls extends StatefulWidget {
     required this.speeds,
     required this.onSpeed,
     this.showSeekButtons = true,
+    this.peaks,
   });
 
   @override
@@ -95,6 +102,7 @@ class _AudioControlsState extends State<AudioControls> {
     final position = value.position;
     final duration = value.duration;
     final isMuted = widget.muted;
+    final peaks = widget.peaks;
     final progress = duration.inMilliseconds > 0
         ? position.inMilliseconds / duration.inMilliseconds
         : 0.0;
@@ -112,22 +120,34 @@ class _AudioControlsState extends State<AudioControls> {
               color: colors.primary.withValues(alpha: 0.3),
             ),
             const SizedBox(height: 32),
-            SliderTheme(
-              data: SliderTheme.of(context).copyWith(
-                trackHeight: 4,
-                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-                overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+            if (peaks != null)
+              MusicWaveformScrubber(
+                peaks: peaks,
+                position: position,
+                duration: duration,
+                onSeek: widget.controller.seekTo,
+              )
+            else
+              SliderTheme(
+                data: SliderTheme.of(context).copyWith(
+                  trackHeight: 4,
+                  thumbShape: const RoundSliderThumbShape(
+                    enabledThumbRadius: 6,
+                  ),
+                  overlayShape: const RoundSliderOverlayShape(
+                    overlayRadius: 14,
+                  ),
+                ),
+                child: Slider(
+                  value: progress.clamp(0.0, 1.0),
+                  onChanged: (v) {
+                    final target = Duration(
+                      milliseconds: (v * duration.inMilliseconds).round(),
+                    );
+                    widget.controller.seekTo(target);
+                  },
+                ),
               ),
-              child: Slider(
-                value: progress.clamp(0.0, 1.0),
-                onChanged: (v) {
-                  final target = Duration(
-                    milliseconds: (v * duration.inMilliseconds).round(),
-                  );
-                  widget.controller.seekTo(target);
-                },
-              ),
-            ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Row(

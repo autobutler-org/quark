@@ -509,3 +509,34 @@ audio-only libmpv builds have no `alimiter`, so there is no limiter there yet. T
 Web Audio graph (preamp, ten filters, a compressor set as a limiter), which it can only do for a song served from the
 page's own origin, as a Quark serves its web app. Keys: `settings_music_eq`, `settings_music_eq_preset_<name>`,
 `settings_music_eq_band_<0-9>`, `settings_music_eq_preamp`, `settings_music_eq_reset`.
+
+### JN-MU-021: Scrub a voice memo on its waveform
+
+**Preconditions:** JN-MU-010's first step passes. Files holds a recording as a `.wav`, a minute or two long, in a
+folder the account may write. A second account may only read it.
+
+**Steps:**
+
+1. Open the recording from Files.
+2. Tap two thirds of the way along the waveform, then drag along it.
+3. Tab to the waveform and press the left and right arrow keys.
+4. Close the player and open the recording again, on this device or another.
+5. Sign in as the reading account and open it.
+6. Open an `.m4a` or `.opus` recording.
+
+**Expected result:**
+
+- After a moment the progress bar becomes the recording's waveform, louder stretches taller, the part played in
+  the accent color.
+- A tap jumps playback to the moment under it, and a drag follows the finger. The arrow keys step five seconds back
+  and forward, as a screen reader's increase and decrease do, and the ten-second buttons still work.
+- Opened again, the waveform is there at once: the Quark kept it, so the recording is not measured twice.
+- The reading account sees the waveform the Quark kept.
+- A compressed recording keeps the plain progress bar.
+
+**Notes:** #4929. The Quark decodes no audio (#2378), so the app measures a WAV itself, streaming it once and
+keeping only 512 peaks, and uploads them as the file's `peaks` part (`PUT /api/v0/thumbnails/{filePath}`). It reads
+them back with `GET /api/v0/thumbnails/{filePath}?size=peaks`, which answers 404 with `clientRender` until someone
+who may write the file has measured it. A reading account that opens a WAV nobody measured measures it for itself and
+keeps nothing. `.m4a` and `.opus` wait for an audio decoder in the app (#2997). The waveform is keyed
+`music_waveform`.
