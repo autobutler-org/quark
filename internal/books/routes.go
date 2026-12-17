@@ -17,6 +17,7 @@ import (
 	"github.com/autobutler-org/quark/internal/apiutil"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/audiobookutil"
 	"github.com/autobutler-org/quark/pkg/util/docreadutil"
 	"github.com/autobutler-org/quark/pkg/util/indexutil"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
@@ -58,8 +59,8 @@ const NextCursorHeader = "X-Quark-Next-Cursor"
 var routeOps = map[string]serverutil.OperationSpec{
 	"GET /books": {
 		Summary: "List books",
-		Description: "Lists the PDF, EPUB, and CBZ books on every managed drive that the caller can read, with each book's title, authors, series, format, " +
-			"whether it has a cover, and the caller's own reading state. deviceSerial is empty for the internal drive. " +
+		Description: "Lists the PDF, EPUB, CBZ, and audiobook books on every managed drive that the caller can read, with each book's title, authors, series, format, " +
+			"whether it has a cover, and the caller's own reading or listening state. deviceSerial is empty for the internal drive. " +
 			"With limit, the response carries the next page's cursor in the " + NextCursorHeader + " header, absent on the last page; " +
 			"without limit every book comes on one page. " +
 			"A drive whose library is still being built for the first time lists its books by file name on the first page, " +
@@ -69,7 +70,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 			{Name: "sort", In: "query", Enum: []string{string(SortRecent), string(SortTitle), string(SortAuthor), string(SortAdded)}, Description: "recent is last read, then newest added; added is newest first. title when absent"},
 			{Name: "q", In: "query", Description: "Keeps books whose title, authors or series contain this, without case"},
 			{Name: "status", In: "query", Enum: []string{string(StatusUnread), string(StatusReading), string(StatusFinished)}, Description: "Keeps books in this reading state for the caller"},
-			{Name: "format", In: "query", Enum: []string{string(FormatEPUB), string(FormatPDF), string(FormatCBZ)}, Description: "Keeps books of this format"},
+			{Name: "format", In: "query", Enum: []string{string(FormatEPUB), string(FormatPDF), string(FormatCBZ), string(FormatAudiobook)}, Description: "Keeps books of this format"},
 			{Name: "limit", In: "query", Type: "integer", Description: "Most books on the page, 1 to 500. Every book when absent"},
 			{Name: "cursor", In: "query", Description: "The " + NextCursorHeader + " of the page before, with the same sort"},
 		},
@@ -249,7 +250,7 @@ type BookJSON struct {
 	Series       string   `json:"series"`
 	// SeriesIndex is the book's number in its series; 0 when it has none.
 	SeriesIndex float64 `json:"seriesIndex"`
-	// Format is epub, pdf, or cbz.
+	// Format is epub, pdf, cbz, or audiobook.
 	Format   string `json:"format"`
 	HasCover bool   `json:"hasCover"`
 	// Progress is the caller's, 0 to 1.
@@ -308,9 +309,9 @@ func (r *router) listBooks(c *gin.Context) *serverutil.Response {
 		Cursor: c.Query("cursor"),
 	}
 	switch params.Format {
-	case "", FormatEPUB, FormatPDF, FormatCBZ:
+	case "", FormatEPUB, FormatPDF, FormatCBZ, FormatAudiobook:
 	default:
-		return serverutil.BadRequest(errors.New("format must be epub, pdf or cbz"))
+		return serverutil.BadRequest(errors.New("format must be epub, pdf, cbz, or audiobook"))
 	}
 	if raw := c.Query("limit"); raw != "" {
 		limit, err := strconv.Atoi(raw)
@@ -402,11 +403,13 @@ func (r *router) booksByFile(ctx context.Context, access accessutil.Access, d dr
 			title := strings.TrimSuffix(book.Name, path.Ext(book.Name))
 			fileType := storageutil.DetermineFileTypeFromPath(book.Name)
 			format := FormatPDF
-			switch fileType {
-			case storageutil.FileTypeEpub:
+			switch {
+			case fileType == storageutil.FileTypeEpub:
 				format = FormatEPUB
-			case storageutil.FileTypeCBZ:
+			case fileType == storageutil.FileTypeCBZ:
 				format = FormatCBZ
+			case audiobookutil.IsM4B(book.Name):
+				format = FormatAudiobook
 			}
 			if !strings.Contains(strings.ToLower(title), query) || (params.Format != "" && params.Format != format) ||
 				!access.Check(serial, book.Path, accessutil.Read).Readable {
@@ -429,11 +432,15 @@ func (r *router) booksByFile(ctx context.Context, access accessutil.Access, d dr
 }
 
 func bookJSON(b LibraryBook) BookJSON {
+	fileType := storageutil.DetermineFileTypeFromPath(b.RelPath)
+	if b.Format == FormatAudiobook && !audiobookutil.IsAudioFile(b.RelPath) {
+		fileType = storageutil.FileTypeFolder
+	}
 	out := BookJSON{
 		RelPath:      b.RelPath,
 		FileName:     path.Base(b.RelPath),
 		Size:         b.Size,
-		Type:         string(storageutil.DetermineFileTypeFromPath(b.RelPath)),
+		Type:         string(fileType),
 		MTime:        b.ModTime.Unix(),
 		DeviceSerial: b.DeviceSerial,
 		Title:        b.Title,
@@ -484,9 +491,13 @@ func (r *router) getDetails(c *gin.Context) *serverutil.Response {
 	}
 	if row.StartedAt.Valid {
 		out.StartedAt = row.StartedAt.Time.UTC().Format(time.RFC3339)
+	} else if row.PlaybackStartedAt.Valid {
+		out.StartedAt = row.PlaybackStartedAt.Time.UTC().Format(time.RFC3339)
 	}
 	if row.FinishedAt.Valid {
 		out.FinishedAt = row.FinishedAt.Time.UTC().Format(time.RFC3339)
+	} else if row.PlaybackFinishedAt.Valid {
+		out.FinishedAt = row.PlaybackFinishedAt.Time.UTC().Format(time.RFC3339)
 	}
 	return serverutil.Ok().WithData(out)
 }

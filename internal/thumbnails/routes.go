@@ -47,7 +47,7 @@ func thumbnailApps(filePath string, nowPlaying bool) []string {
 	if fileType == storageutil.FileTypeImage || fileType == storageutil.FileTypeVideo {
 		return []string{authutil.AppFiles, authutil.AppPhotos}
 	}
-	if photos.IsBook(filePath) {
+	if photos.IsBook(filePath) || fileType == storageutil.FileTypeGeneric {
 		return []string{authutil.AppFiles, authutil.AppBooks}
 	}
 	if nowPlaying && music.IsAudioPath(filePath) {
@@ -78,7 +78,11 @@ func (r *router) getThumbnail(c *gin.Context) *serverutil.Response {
 	isModel := photos.IsModel(filePath)
 	// A book's thumbnail is its cover (#4888).
 	isBook := photos.IsBook(filePath)
-	if fileType != storageutil.FileTypeImage && fileType != storageutil.FileTypeVideo && !isAudio && !isModel && !isBook {
+	// A folder audiobook has no file extension (or a dot in its title, such as
+	// "Dr. Jekyll"); verify against book_library after access checks below.
+	maybeBookFolder := !isAudio && !isModel && !isBook &&
+		fileType != storageutil.FileTypeImage && fileType != storageutil.FileTypeVideo
+	if fileType != storageutil.FileTypeImage && fileType != storageutil.FileTypeVideo && !isAudio && !isModel && !isBook && !maybeBookFolder {
 		return serverutil.NotFound(fmt.Errorf("no thumbnail for file type %q: %s", fileType, filePath))
 	}
 	isVideo := fileType == storageutil.FileTypeVideo
@@ -125,7 +129,7 @@ func (r *router) getThumbnail(c *gin.Context) *serverutil.Response {
 		}
 	}
 	// A track or a book inside an archive is in no library, so it has no cover.
-	if archive.Found && (isAudio || isBook) {
+	if archive.Found && (isAudio || isBook || maybeBookFolder) {
 		return serverutil.NotFound(fmt.Errorf("no cover for archive entry: %s", filePath))
 	}
 	// Nothing can PUT a thumbnail for an entry inside an archive.
@@ -143,18 +147,27 @@ func (r *router) getThumbnail(c *gin.Context) *serverutil.Response {
 		return serverutil.NotFound(fmt.Errorf("thumbnail not found: %s", filePath))
 	}
 	srcInfo, err := fsys.Stat(c.Request.Context(), relPath)
-	if errors.Is(err, vfs.ErrNotFound) || errors.Is(err, vfs.ErrPermissionDenied) || (err == nil && srcInfo.IsDir) {
+	if errors.Is(err, vfs.ErrNotFound) || errors.Is(err, vfs.ErrPermissionDenied) {
 		return serverutil.NotFound(fmt.Errorf("thumbnail not found: %s", filePath))
 	}
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
-
-	if isAudio {
-		return r.getCoverThumbnail(c, fsys, serial, relPath)
+	if srcInfo.IsDir {
+		if maybeBookFolder && r.deps.Database != nil {
+			return r.getBookCoverThumbnail(c, fsys, serial, relPath, filePath, srcInfo)
+		}
+		return serverutil.NotFound(fmt.Errorf("thumbnail not found: %s", filePath))
 	}
+	if maybeBookFolder {
+		return serverutil.NotFound(fmt.Errorf("no thumbnail for file type %q: %s", fileType, filePath))
+	}
+
 	if isBook {
 		return r.getBookCoverThumbnail(c, fsys, serial, relPath, filePath, srcInfo)
+	}
+	if isAudio {
+		return r.getCoverThumbnail(c, fsys, serial, relPath)
 	}
 
 	// A Live Photo shows the frame of its motion the caller sees as its key

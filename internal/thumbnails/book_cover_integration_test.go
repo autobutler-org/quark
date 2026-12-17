@@ -271,3 +271,29 @@ func centerGray(t *testing.T, data []byte) uint8 {
 	b := img.Bounds()
 	return color.GrayModel.Convert(img.At(b.Dx()/2, b.Dy()/2)).(color.Gray).Y
 }
+
+func TestGetThumbnail_FolderAudiobookCover(t *testing.T) {
+	h := newThumbnailHarness(t)
+	files := map[string][]byte{
+		"Audiobooks/Dune/01.mp3":    []byte("not-a-real-mp3"),
+		"Audiobooks/Dune/02.mp3":    []byte("not-a-real-mp3"),
+		"Audiobooks/Dune/cover.jpg": coverOf(t, 200, 300, color.White),
+	}
+	for rel, data := range files {
+		full := filepath.Join(h.filesDir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fsys, err := vfstest.NewLocalVFS(h.filesDir, vfs.FilesNamespace(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := books.BackfillDevice(context.Background(), h.database.Db, fsys, ""); err != nil {
+		t.Fatalf("BackfillDevice: %v", err)
+	}
+	expectJPEG(t, h.do("/api/v0/thumbnails/Audiobooks/Dune?size=md"), 240, 240)
+}

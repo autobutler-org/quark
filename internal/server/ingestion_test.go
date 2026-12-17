@@ -213,7 +213,7 @@ func TestBookExtractor_LiveEvents(t *testing.T) {
 		}
 	}
 
-	books := newBookExtractor(bus, database.Db)
+	books := newBookExtractor(bus, database.Db, reg)
 	books.changes.delay = 10 * time.Millisecond
 	t.Cleanup(books.changes.stop)
 	events, unsub := bus.Subscribe("test")

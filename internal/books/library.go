@@ -18,7 +18,9 @@ import (
 	"time"
 
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/internal/music"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/audiobookutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
@@ -27,7 +29,8 @@ const (
 	// ScannerVersion is stored on every row. Raise it when [ReadMetadata]
 	// improves: a backfill re-reads every row stored under an older version.
 	// 2 strips the markup from descriptions (#4896).
-	ScannerVersion = 2
+	// 3 indexes .m4b and one-book-per-folder audiobooks (#4932).
+	ScannerVersion = 3
 	// FileTimeout bounds reading one book's metadata.
 	FileTimeout = 10 * time.Second
 	// MaxLimit is the largest page [ListLibrary] returns.
@@ -52,11 +55,77 @@ var (
 	ErrInvalidCursor = errors.New("books: invalid cursor")
 )
 
-// IsBookPath reports whether the library indexes the file at p: a PDF or an
-// EPUB outside the trash and the backup folders.
+// IsBookPath reports whether the library indexes the file at p: a PDF, an
+// EPUB, or a single-file audiobook (.m4b or an audio file placed directly in
+// an Audiobooks or Books root) outside the trash and backup folders.
 func IsBookPath(p string) bool {
 	p = accessutil.Canonical(p)
-	return p != "" && isBook(path.Base(p)) && !storageutil.IsTrashPath(p) && !storageutil.IsBackupPath(p)
+	if p == "" || storageutil.IsTrashPath(p) || storageutil.IsBackupPath(p) {
+		return false
+	}
+	return isBook(path.Base(p)) || audiobookutil.IsSingleFileAudiobook(p)
+}
+
+// IndexPath indexes a single book file or re-evaluates the parent folder when
+// relPath is an audio file that may belong to a one-book-per-folder audiobook.
+// Changed reports whether any book_library row was written or removed.
+func IndexPath(ctx context.Context, sqlDB *sql.DB, fsys vfs.VFS, serial, relPath string) (changed bool, err error) {
+	relPath = accessutil.Canonical(relPath)
+	if IsBookPath(relPath) {
+		return IndexBook(ctx, sqlDB, fsys, serial, relPath)
+	}
+	if !audiobookutil.IsAudioFile(relPath) || !audiobookutil.IsIndexablePath(relPath) {
+		return false, nil
+	}
+	folder := audiobookutil.FolderOf(relPath)
+	if folder == "" {
+		return false, nil
+	}
+	return IndexAudiobookFolder(ctx, sqlDB, fsys, serial, folder)
+}
+
+// IndexAudiobookFolder classifies dir as an audiobook folder and upserts or
+// removes its single book_library row accordingly. Unchanged folders (same
+// total size, newest mtime, and ScannerVersion) are not re-read.
+func IndexAudiobookFolder(ctx context.Context, sqlDB *sql.DB, fsys vfs.VFS, serial, dir string) (changed bool, err error) {
+	dir = accessutil.Canonical(dir)
+	if dir == "" {
+		return false, nil
+	}
+	folder, err := audiobookutil.ClassifyFolder(ctx, fsys, dir, func(c context.Context, fi vfs.FileInfo) string {
+		return music.ReadGenre(c, fsys, fi)
+	})
+	if err != nil {
+		return false, err
+	}
+	if !folder.IsAudiobook {
+		// Drop any stale folder-audiobook row if the folder no longer qualifies.
+		if _, err := db.NewQueries(sqlDB).GetBookScanState(ctx, db.GetBookScanStateParams{DeviceSerial: serial, RelPath: dir}); err == nil {
+			if err := db.NewQueries(sqlDB).DeleteBook(ctx, db.DeleteBookParams{DeviceSerial: serial, RelPath: dir}); err != nil {
+				return false, err
+			}
+			return true, nil
+		}
+		return false, nil
+	}
+	fi := vfs.FileInfo{
+		Name:    path.Base(dir),
+		Path:    dir,
+		Size:    folder.TotalSize,
+		ModTime: folder.LatestModTime,
+		IsDir:   true,
+	}
+	stored, err := db.NewQueries(sqlDB).GetBookScanState(ctx, db.GetBookScanStateParams{DeviceSerial: serial, RelPath: dir})
+	switch {
+	case err == nil && unchanged(scanState(stored), fi):
+		return false, nil
+	case err != nil && !errors.Is(err, sql.ErrNoRows):
+		return false, err
+	}
+	if err := indexFile(ctx, sqlDB, fsys, serial, dir, fi); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // IndexBook reads the book at relPath and stores its row. A file whose size,
@@ -179,9 +248,12 @@ type DeviceScan struct {
 	// unseen starts as every stored row and loses each one the walk
 	// reaches.
 	unseen map[string]scanState
-	work   chan vfs.FileInfo
-	done   chan struct{}
-	wg     sync.WaitGroup
+	// audioDirs records every folder holding non-.m4b audio files visited by
+	// the walk so Finish can classify audiobook folders once per directory.
+	audioDirs map[string]struct{}
+	work      chan vfs.FileInfo
+	done      chan struct{}
+	wg        sync.WaitGroup
 
 	mu     sync.Mutex
 	result BackfillResult
@@ -195,12 +267,13 @@ func NewDeviceScan(ctx context.Context, sqlDB *sql.DB, fsys vfs.VFS, serial stri
 		return nil, err
 	}
 	s := &DeviceScan{
-		db:     sqlDB,
-		fsys:   fsys,
-		serial: serial,
-		unseen: make(map[string]scanState, len(stored)),
-		work:   make(chan vfs.FileInfo),
-		done:   make(chan struct{}),
+		db:        sqlDB,
+		fsys:      fsys,
+		serial:    serial,
+		unseen:    make(map[string]scanState, len(stored)),
+		audioDirs: map[string]struct{}{},
+		work:      make(chan vfs.FileInfo),
+		done:      make(chan struct{}),
 	}
 	for _, row := range stored {
 		s.unseen[row.RelPath] = scanState{Size: row.Size, Mtime: row.Mtime, ScannerVersion: row.ScannerVersion}
@@ -233,18 +306,20 @@ func (s *DeviceScan) read(ctx context.Context) {
 func (s *DeviceScan) Visit(ctx context.Context, fi vfs.FileInfo) error {
 	relPath := accessutil.Canonical(fi.Path)
 	if fi.IsDir {
-		// A row at a path that is now a folder is stale.
-		if _, ok := s.unseen[relPath]; ok {
-			delete(s.unseen, relPath)
-			if err := s.deleteRow(ctx, relPath); err != nil {
-				return err
-			}
+		return nil
+	}
+	if IsBookPath(relPath) {
+		return s.enqueue(ctx, relPath, fi)
+	}
+	if audiobookutil.IsAudioFile(relPath) && audiobookutil.IsIndexablePath(relPath) {
+		if folder := audiobookutil.FolderOf(relPath); folder != "" {
+			s.audioDirs[folder] = struct{}{}
 		}
-		return nil
 	}
-	if !IsBookPath(relPath) {
-		return nil
-	}
+	return nil
+}
+
+func (s *DeviceScan) enqueue(ctx context.Context, relPath string, fi vfs.FileInfo) error {
 	state, known := s.unseen[relPath]
 	delete(s.unseen, relPath)
 	s.mu.Lock()
@@ -276,10 +351,35 @@ func (s *DeviceScan) deleteRow(ctx context.Context, relPath string) error {
 	return nil
 }
 
-// Finish waits for the readers and, when completed, drops every row the walk
-// did not reach and records the device as [Backfilled]. A walk that did not
-// finish deletes nothing.
+// Finish classifies visited audio folders, waits for the readers, and when
+// completed drops every row the walk did not reach and records the device as
+// [Backfilled]. A walk that did not finish deletes nothing.
 func (s *DeviceScan) Finish(ctx context.Context, completed bool) (BackfillResult, error) {
+	if completed {
+		for _, dir := range slices.Sorted(maps.Keys(s.audioDirs)) {
+			if ctx.Err() != nil {
+				completed = false
+				break
+			}
+			folder, err := audiobookutil.ClassifyFolder(ctx, s.fsys, dir, func(c context.Context, fi vfs.FileInfo) string {
+				return music.ReadGenre(c, s.fsys, fi)
+			})
+			if err != nil || !folder.IsAudiobook {
+				continue
+			}
+			fi := vfs.FileInfo{
+				Name:    path.Base(dir),
+				Path:    dir,
+				Size:    folder.TotalSize,
+				ModTime: folder.LatestModTime,
+				IsDir:   true,
+			}
+			if err := s.enqueue(ctx, dir, fi); err != nil {
+				completed = false
+				break
+			}
+		}
+	}
 	close(s.work)
 	s.wg.Wait()
 	if !completed {
@@ -338,7 +438,7 @@ func MovePath(ctx context.Context, sqlDB *sql.DB, serial, oldPath, newPath strin
 		return 0, nil
 	}
 	if newPath == "" || storageutil.IsTrashPath(newPath) || storageutil.IsBackupPath(newPath) ||
-		(isBook(path.Base(oldPath)) && !isBook(path.Base(newPath))) {
+		(IsBookPath(oldPath) && !IsBookPath(newPath)) {
 		_, err := DeletePath(ctx, sqlDB, serial, oldPath)
 		return 0, err
 	}
@@ -598,6 +698,8 @@ func libraryBookFromRow(row db.ListBooksRow) LibraryBook {
 	}
 	if row.LastRead.Valid {
 		b.LastRead = row.LastRead.Time.UTC()
+	} else if row.PlaybackLastRead.Valid {
+		b.LastRead = row.PlaybackLastRead.Time.UTC()
 	}
 	return b
 }

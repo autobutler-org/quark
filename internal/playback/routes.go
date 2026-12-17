@@ -1,12 +1,14 @@
 package playback
 
 import (
+	"context"
 	"errors"
 	"github.com/autobutler-org/quark/internal/apiutil"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/files"
 	"github.com/autobutler-org/quark/internal/music"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/audiobookutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -62,14 +64,25 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Errors:       []int{400, 404, 500},
 	},
 	"GET /playback/chapters": {
-		Summary:     "List a video's or audio file's chapters",
-		Description: "Returns the chapters of the chapter file beside the video, in start order: Movie.chapters.xml (Matroska chapter XML, the default edition's visible chapters), Movie.chapters.txt (OGM chapter text) or Movie.chapters.vtt (WebVTT chapters) for Movie.mkv, ignoring case, the first of those that is there. A file over 1 MiB, with more than 1000 chapters, or that cannot be read as its format gives no chapters, as does one the caller cannot read. A video with no chapter file the caller can read gives the chapters stored inside it: an MP4's QuickTime chapter track, else its Nero chapter list, or a Matroska or WebM file's Chapters, the default edition's visible chapters; none when it carries none or they cannot be read. A chapter file beside the video always wins over chapters inside it, so a user can correct them. An audio file (an audiobook, say) with no chapter file gives the chapters its own tags carry: ID3 chapter frames in an MP3, or the chapter list of an M4A or M4B. Needs read access on the file.",
+		Summary:     "List a video's or audiobook's chapters",
+		Description: "Returns the chapters of the chapter file beside the video, in start order: Movie.chapters.xml (Matroska chapter XML, the default edition's visible chapters), Movie.chapters.txt (OGM chapter text) or Movie.chapters.vtt (WebVTT chapters) for Movie.mkv, ignoring case, the first of those that is there. A file over 1 MiB, with more than 1000 chapters, or that cannot be read as its format gives no chapters, as does one the caller cannot read. A video with no chapter file the caller can read gives the chapters stored inside it: an MP4's QuickTime chapter track, else its Nero chapter list, or a Matroska or WebM file's Chapters, the default edition's visible chapters; none when it carries none or they cannot be read. A chapter file beside the video always wins over chapters inside it, so a user can correct them. An audio file (an audiobook, say) with no chapter file gives the chapters its own tags carry: ID3 chapter frames in an MP3, the Nero chapter list of an M4A or M4B, or a QuickTime chapter text track. A one-book-per-folder audiobook returns one chapter per audio file in natural order. Needs read access on the file or folder.",
 		Tags:        []string{"playback"},
 		Params: []serverutil.ParamSpec{
-			{Name: "relPath", In: "query", Required: true, Description: "Files-relative path of the video or audio file"},
+			{Name: "relPath", In: "query", Required: true, Description: "Files-relative path of the video, audio file, or audiobook folder"},
 			{Name: "deviceSerial", In: "query", Description: "Device serial number; empty for the internal drive"},
 		},
 		Response: []Chapter{},
+		Errors:   []int{400, 404, 500},
+	},
+	"GET /playback/audiobook": {
+		Summary:     "Get an audiobook's ordered tracks and unified chapters",
+		Description: "Returns the playback manifest for a single-file audiobook (such as an .m4b) or a one-book-per-folder audiobook: its title, authors, total duration, ordered playable audio tracks with cumulative start offsets, and unified chapters across tracks. Passing a chapter file inside a folder audiobook resolves the enclosing folder audiobook. Needs read access on the file or folder.",
+		Tags:        []string{"playback"},
+		Params: []serverutil.ParamSpec{
+			{Name: "relPath", In: "query", Required: true, Description: "Files-relative path of the audiobook file or folder"},
+			{Name: "deviceSerial", In: "query", Description: "Device serial number; empty for the internal drive"},
+		},
+		Response: AudiobookManifest{},
 		Errors:   []int{400, 404, 500},
 	},
 	"GET /playback/next": {
@@ -84,14 +97,15 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Errors:   []int{400, 404, 500},
 	},
 	"GET /playback/in-progress": {
-		Summary:     "List the videos the caller has started and not finished",
-		Description: "Returns the caller's own started, unfinished videos and audio files for a Continue watching row, the most recently played first. Files that are gone, on a device that is not attached, or that the caller can no longer read are left out.",
+		Summary:     "List the videos or audiobooks the caller has started and not finished",
+		Description: "Returns the caller's own started, unfinished items, the most recently played first. kind=video (the default) returns videos for Continue watching; kind=audio returns started audiobooks and long audio files (including folder audiobooks) for Continue listening. Items that are gone, on a device that is not attached, or that the caller can no longer read are left out.",
 		Tags:        []string{"playback"},
 		Params: []serverutil.ParamSpec{
 			{Name: "limit", In: "query", Description: "Most entries to return, 1 to 50; 50 when absent or out of range"},
+			{Name: "kind", In: "query", Enum: []string{string(MediaKindVideo), string(MediaKindAudio)}, Description: "Media kind to list: video (default) for Continue watching, or audio for Continue listening"},
 		},
 		Response: []InProgress{},
-		Errors:   []int{500},
+		Errors:   []int{400, 500},
 	},
 	"GET /playback/theater": {
 		Summary:     "List the films and shows in the caller's theater libraries",
@@ -163,6 +177,7 @@ type router struct {
 func (r *router) Routes() []*serverutil.Route {
 	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/playback", r.getPlayback),
+		serverutil.ApiRoute("GET", "/playback/audiobook", r.getAudiobook),
 		serverutil.ApiRoute("GET", "/playback/bookmarks", r.listBookmarks),
 		serverutil.ApiRoute("POST", "/playback/bookmarks", r.addBookmark),
 		serverutil.ApiRoute("DELETE", "/playback/bookmarks/:id", r.deleteBookmark),
@@ -239,12 +254,24 @@ func (r *router) resolveFile(c *gin.Context, deviceSerial, relPath string, notFo
 	}
 	info, err := fsys.Stat(c.Request.Context(), relPath)
 	// A path that climbs out of the files directory is refused by the
-	// namespace, and names nothing the caller could play either.
-	if errors.Is(err, vfs.ErrNotFound) || errors.Is(err, vfs.ErrPermissionDenied) || (err == nil && info.IsDir) {
+	// namespace, and names nothing the caller could play either. A directory
+	// is allowed only when it is a detected one-book-per-folder audiobook.
+	if errors.Is(err, vfs.ErrNotFound) || errors.Is(err, vfs.ErrPermissionDenied) {
 		return target{}, serverutil.NotFound(notFound)
 	}
 	if err != nil {
 		return target{}, serverutil.InternalServerError(err)
+	}
+	if info.IsDir {
+		folder, classErr := audiobookutil.ClassifyFolder(c.Request.Context(), fsys, relPath, func(ctx context.Context, fi vfs.FileInfo) string {
+			return music.ReadGenre(ctx, fsys, fi)
+		})
+		if classErr != nil {
+			return target{}, serverutil.InternalServerError(classErr)
+		}
+		if !folder.IsAudiobook {
+			return target{}, serverutil.NotFound(notFound)
+		}
 	}
 	return target{
 		access:       access,
@@ -323,14 +350,23 @@ func (r *router) setWatched(c *gin.Context) *serverutil.Response {
 }
 
 func (r *router) listInProgress(c *gin.Context) *serverutil.Response {
+	kind := MediaKind(c.Query("kind"))
+	switch kind {
+	case "":
+		kind = MediaKindVideo
+	case MediaKindVideo, MediaKindAudio:
+	default:
+		return serverutil.BadRequest(errors.New("kind must be video or audio"))
+	}
 	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {
 		return resp
 	}
 	ctx := c.Request.Context()
-	// One namespace per device, looked up once however many of its videos
+	// One namespace per device, looked up once however many of its items
 	// the list holds; nil for a device that is not attached.
 	devices := map[string]vfs.VFS{}
+	folders := map[string]bool{}
 	keep := func(deviceSerial, relPath string) (bool, error) {
 		if !access.Check(deviceSerial, relPath, accessutil.Read).Readable {
 			return false, nil
@@ -354,7 +390,23 @@ func (r *router) listInProgress(c *gin.Context) *serverutil.Response {
 		if errors.Is(err, vfs.ErrNotFound) || errors.Is(err, vfs.ErrPermissionDenied) {
 			return false, nil
 		}
-		return err == nil && !info.IsDir, err
+		if err != nil {
+			return false, err
+		}
+		if kind == MediaKindVideo {
+			return !info.IsDir && storageutil.DetermineFileTypeFromPath(relPath) == storageutil.FileTypeVideo, nil
+		}
+		if !info.IsDir {
+			return music.IsAudioPath(relPath), nil
+		}
+		folder, err := audiobookutil.ClassifyFolder(ctx, fsys, relPath, func(c context.Context, fi vfs.FileInfo) string {
+			return music.ReadGenre(c, fsys, fi)
+		})
+		if err != nil || !folder.IsAudiobook {
+			return false, err
+		}
+		folders[deviceSerial+"\x00"+relPath] = true
+		return true, nil
 	}
 	rawLimit := apiutil.ParseLimit(c)
 	limit := MaxInProgress
@@ -364,6 +416,11 @@ func (r *router) listInProgress(c *gin.Context) *serverutil.Response {
 	entries, err := ListInProgress(ctx, r.deps.Database.Queries, access.Principal().UserID, limit, keep)
 	if err != nil {
 		return serverutil.InternalServerError(err)
+	}
+	for i := range entries {
+		if folders[entries[i].DeviceSerial+"\x00"+entries[i].RelPath] {
+			entries[i].IsFolder = true
+		}
 	}
 	return serverutil.Ok().WithData(entries)
 }
@@ -450,6 +507,22 @@ func (r *router) listChapters(c *gin.Context) *serverutil.Response {
 		return refusal
 	}
 	ctx := c.Request.Context()
+	if t.info.IsDir {
+		manifest, ok, err := BuildAudiobookManifest(ctx, t.fsys, t.deviceSerial, t.relPath, func(p string) bool {
+			return t.access.Check(t.deviceSerial, p, accessutil.Read).Readable
+		})
+		if err != nil {
+			return serverutil.InternalServerError(err)
+		}
+		if !ok {
+			return serverutil.Ok().WithData([]Chapter{})
+		}
+		chapters := make([]Chapter, 0, len(manifest.Chapters))
+		for _, ch := range manifest.Chapters {
+			chapters = append(chapters, Chapter{StartMs: ch.BookMs, Title: ch.Title})
+		}
+		return serverutil.Ok().WithData(chapters)
+	}
 	video := accessutil.Canonical(t.relPath)
 	dir := path.Dir(video)
 	if dir == "." {
@@ -484,6 +557,23 @@ func (r *router) listChapters(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 	return serverutil.Ok().WithData(chapters)
+}
+
+func (r *router) getAudiobook(c *gin.Context) *serverutil.Response {
+	t, refusal := r.resolveFile(c, c.Query("deviceSerial"), c.Query("relPath"), errAudioNotFound)
+	if refusal != nil {
+		return refusal
+	}
+	manifest, ok, err := BuildAudiobookManifest(c.Request.Context(), t.fsys, t.deviceSerial, t.relPath, func(p string) bool {
+		return t.access.Check(t.deviceSerial, p, accessutil.Read).Readable
+	})
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	if !ok {
+		return serverutil.NotFound(errAudioNotFound)
+	}
+	return serverutil.Ok().WithData(manifest)
 }
 
 func (r *router) getNext(c *gin.Context) *serverutil.Response {

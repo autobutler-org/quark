@@ -37,6 +37,7 @@ import (
 	"fmt"
 	"io/fs"
 
+	"github.com/autobutler-org/quark/pkg/util/audiobookutil"
 	"github.com/autobutler-org/quark/pkg/util/indexutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -109,8 +110,8 @@ func findBooks(ctx context.Context, params FindBooksParams) (FindBooksResult, er
 	return result, nil
 }
 
-// isBook reports whether name is a PDF, an EPUB, or a CBZ comic.
+// isBook reports whether name is a PDF, an EPUB, a CBZ comic, or an M4B audiobook.
 func isBook(name string) bool {
 	fileType := storageutil.DetermineFileTypeFromPath(name)
-	return fileType == storageutil.FileTypePDF || fileType == storageutil.FileTypeEpub || fileType == storageutil.FileTypeCBZ
+	return fileType == storageutil.FileTypePDF || fileType == storageutil.FileTypeEpub || fileType == storageutil.FileTypeCBZ || audiobookutil.IsM4B(name)
 }
