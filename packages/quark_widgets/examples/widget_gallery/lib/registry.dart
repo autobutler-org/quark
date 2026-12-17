@@ -2449,6 +2449,68 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'QuarkBookSearchResults',
+    group: 'Books',
+    // Results grouped under their chapter titles, plus the closed match-stepper
+    // bar and no-matches state. Narrow the window under 600 to see the phone's
+    // bottom sheet.
+    build: (context, log) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 16,
+      children: [
+        SizedBox(
+          height: 440,
+          child: QuarkBookSearchResults(
+            isOpen: true,
+            page: const Center(child: Text('The page of the book')),
+            query: 'treasure',
+            results: _gallerySearchHits,
+            hasSearched: true,
+            hasMore: true,
+            activeIndex: 1,
+            onQueryChanged: (q) => log('QuarkBookSearchResults.query "$q"'),
+            onSelect: (index) => log('QuarkBookSearchResults.onSelect $index'),
+            onLoadMore: () => log('QuarkBookSearchResults.onLoadMore'),
+            onClose: () => log('QuarkBookSearchResults.onClose'),
+          ),
+        ),
+        const Text('Stepping through matches with the panel closed'),
+        SizedBox(
+          height: 160,
+          child: QuarkBookSearchResults(
+            isOpen: false,
+            page: const Center(child: Text('Highlighted match on the page')),
+            query: 'treasure',
+            results: _gallerySearchHits,
+            hasSearched: true,
+            activeIndex: 1,
+            onQueryChanged: (q) => log('QuarkBookSearchResults.query "$q"'),
+            onSelect: (index) => log('QuarkBookSearchResults.onSelect $index'),
+            onClose: () => log('QuarkBookSearchResults.onClose'),
+            onPrevious: () => log('QuarkBookSearchResults.onPrevious'),
+            onNext: () => log('QuarkBookSearchResults.onNext'),
+            onReopen: () => log('QuarkBookSearchResults.onReopen'),
+            onDismissSearch: () => log('QuarkBookSearchResults.onDismiss'),
+          ),
+        ),
+        const Text('No matches'),
+        SizedBox(
+          height: 200,
+          child: QuarkBookSearchResults(
+            isOpen: true,
+            page: const Center(child: Text('The page of the book')),
+            query: 'telegraph',
+            results: const [],
+            hasSearched: true,
+            onQueryChanged: (q) => log('QuarkBookSearchResults.query "$q"'),
+            onSelect: (index) => log('QuarkBookSearchResults.onSelect $index'),
+            onClose: () => log('QuarkBookSearchResults.onClose'),
+          ),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkBookScrubber',
     group: 'Books',
     // Drag the thumb to see the label follow; letting go, a tap on the
@@ -11348,5 +11410,33 @@ const _galleryContents = [
       BookContentsEntry(title: 'I Go to Bristol', chapter: 7),
       BookContentsEntry(title: 'At the Sign of the Spy-glass', chapter: 8),
     ],
+  ),
+];
+
+/// Sample matches the `QuarkBookSearchResults` entry displays.
+const _gallerySearchHits = [
+  BookSearchHit(
+    locator: BookLocator(chapter: 1, block: 2, offset: 24),
+    length: 8,
+    chapter: 'The Old Sea-dog',
+    snippet: 'He spoke of maps and buried treasure hidden on a distant isle.',
+    matchStart: 28,
+    matchEnd: 36,
+  ),
+  BookSearchHit(
+    locator: BookLocator(chapter: 1, block: 6, offset: 10),
+    length: 8,
+    chapter: 'The Old Sea-dog',
+    snippet: 'Nobody knew where the treasure had been stowed away.',
+    matchStart: 22,
+    matchEnd: 30,
+  ),
+  BookSearchHit(
+    locator: BookLocator(chapter: 3, block: 1, offset: 4),
+    length: 8,
+    chapter: 'Black Dog',
+    snippet: 'The treasure chart lay folded inside the oilskin packet.',
+    matchStart: 4,
+    matchEnd: 12,
   ),
 ];

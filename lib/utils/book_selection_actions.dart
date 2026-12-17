@@ -75,15 +75,16 @@ Future<void> searchBookTextOnWeb(BuildContext context, String text) async {
 }
 
 /// Builds the [QuarkBookSelectionMenu] action list for [selection] on the
-/// current platform (#4866).
+/// current platform (#4866, #4876).
 ///
-/// Offers Copy and Search the web everywhere, plus Share on iOS and Android.
-/// Each action clears the active selection via [onAfterAction] before or after
-/// running.
+/// Offers Copy, Search in book (when [onSearchInBook] is provided), and Search
+/// the web everywhere, plus Share on iOS and Android. Each action clears the
+/// active selection via [onAfterAction] before running.
 List<BookSelectionAction> buildBookSelectionActions(
   BuildContext context, {
   required BookSelection selection,
   required VoidCallback onAfterAction,
+  ValueChanged<String>? onSearchInBook,
 }) => [
   BookSelectionAction(
     id: 'copy',
@@ -95,6 +96,17 @@ List<BookSelectionAction> buildBookSelectionActions(
       copySelectedBookText(context, text);
     },
   ),
+  if (onSearchInBook != null)
+    BookSelectionAction(
+      id: 'search_in_book',
+      label: 'Search in book',
+      icon: QuarkIcons.search,
+      onPressed: () {
+        final text = selection.text;
+        onAfterAction();
+        onSearchInBook(text);
+      },
+    ),
   BookSelectionAction(
     id: 'search_web',
     label: 'Search the web',

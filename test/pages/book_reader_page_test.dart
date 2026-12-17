@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/book_reader_controller.dart';
 import 'package:quark/models/book.dart';
 import 'package:quark/models/book_manifest.dart';
+import 'package:quark/models/book_search_page.dart';
 import 'package:quark/models/local_reading_place.dart';
 import 'package:quark/models/reader_settings.dart';
 import 'package:quark/models/reading_state.dart';
@@ -65,6 +66,7 @@ void main() {
     ReaderSettings? stored,
     DateTime Function() clock = DateTime.now,
     List<QuarkDocumentBlock> Function(int index) chapter = _chapter,
+    SearchBookFn? searchBook,
     void Function(Uri uri)? openExternal,
     List<({String locator, double progress, String? deviceName})>? saved,
     QuarkDocumentImageBuilder? imageBuilder,
@@ -84,6 +86,9 @@ void main() {
       deleteLocalPlace: (relPath, {serial}) async => cached = null,
       loadManifest: (path, {serial}) => manifest?.call() ?? Future.value(book),
       loadChapter: (path, index, {serial}) async => chapter(index),
+      searchBook:
+          searchBook ??
+          (_, _, {serial, cursor}) async => const BookSearchPage(hits: []),
       loadReadingState: (relPath, {serial}) async => state,
       saveReadingState:
           (
@@ -1331,6 +1336,10 @@ void main() {
           findsOneWidget,
         );
         expect(
+          find.byKey(const ValueKey('book_selection_action_search_in_book')),
+          findsOneWidget,
+        );
+        expect(
           find.byKey(const ValueKey('book_selection_action_search_web')),
           findsOneWidget,
         );
@@ -1338,7 +1347,6 @@ void main() {
         expect(find.text('Highlight'), findsNothing);
         expect(find.text('Note'), findsNothing);
         expect(find.text('Look up'), findsNothing);
-        expect(find.text('Search in book'), findsNothing);
 
         await tester.tap(
           find.byKey(const ValueKey('book_selection_action_copy')),
@@ -1456,5 +1464,186 @@ void main() {
         expect(find.byType(AppBar), findsOneWidget);
       },
     );
+
+    testWidgets(
+      'Search in book from selection menu opens search pre-populated with selected text',
+      (tester) async {
+        final queries = <String>[];
+        await pumpReader(
+          tester,
+          searchBook: (_, query, {serial, cursor}) async {
+            queries.add(query);
+            return const BookSearchPage(
+              hits: [
+                BookSearchHit(
+                  locator: BookLocator(chapter: 1, block: 1, offset: 9),
+                  length: 7,
+                  chapter: 'Chapter 2',
+                  snippet: 'Words of chapter 2, part 0.',
+                  matchStart: 9,
+                  matchEnd: 16,
+                ),
+              ],
+            );
+          },
+        );
+
+        await tester.longPressAt(wordCenter(tester, 'chapter'));
+        await tester.pumpAndSettle();
+
+        final searchAction = find.byKey(
+          const ValueKey('book_selection_action_search_in_book'),
+        );
+        expect(searchAction, findsOneWidget);
+        await tester.tap(searchAction);
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('book_selection_menu')), findsNothing);
+        expect(find.byKey(const ValueKey('book_search_panel')), findsOneWidget);
+        expect(queries, ['chapter']);
+        expect(
+          find.byKey(const ValueKey('book_search_result_0')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
+
+  group('in-book search (#4876)', () {
+    for (final (label, size) in [
+      ('phone', const Size(360, 640)),
+      ('wide', const Size(1280, 800)),
+    ]) {
+      testWidgets(
+        'searches, taps a result with highlight and back chip, and steps matches ($label)',
+        (tester) async {
+          await pumpReader(
+            tester,
+            size: size,
+            searchBook: (_, query, {serial, cursor}) async =>
+                const BookSearchPage(
+                  hits: [
+                    BookSearchHit(
+                      locator: BookLocator(chapter: 1, block: 1, offset: 0),
+                      length: 5,
+                      chapter: 'Chapter 2',
+                      snippet: 'Words of chapter 2, part 0.',
+                      matchStart: 0,
+                      matchEnd: 5,
+                    ),
+                    BookSearchHit(
+                      locator: BookLocator(chapter: 2, block: 1, offset: 0),
+                      length: 5,
+                      chapter: 'Chapter 3',
+                      snippet: 'Words of chapter 3, part 0.',
+                      matchStart: 0,
+                      matchEnd: 5,
+                    ),
+                  ],
+                ),
+          );
+
+          final searchButton = find.byKey(const ValueKey('reader_search'));
+          expect(searchButton, findsOneWidget);
+          expect(
+            tester.widget<QuarkBarIconButton>(searchButton).tooltip,
+            'Search in book',
+          );
+
+          await tester.tap(searchButton);
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(const ValueKey('book_search_panel')),
+            findsOneWidget,
+          );
+
+          await tester.enterText(
+            find.byKey(const ValueKey('book_search_field')),
+            'Words',
+          );
+          await tester.testTextInput.receiveAction(TextInputAction.search);
+          await tester.pumpAndSettle();
+
+          expect(find.text('2 matches'), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey('book_search_result_0')),
+            findsOneWidget,
+          );
+
+          // Tap first match: panel closes, jumps to Chapter 2, shows Back chip & stepper.
+          await tester.tap(find.byKey(const ValueKey('book_search_result_0')));
+          await tester.pumpAndSettle();
+
+          expect(find.byKey(const ValueKey('book_search_panel')), findsNothing);
+          expect(
+            find.byKey(const ValueKey('book_search_stepper')),
+            findsOneWidget,
+          );
+          expect(find.text('1 of 2'), findsOneWidget);
+          expect(find.byKey(const ValueKey('book_back')), findsOneWidget);
+          expect(find.text('Back to Chapter 1'), findsOneWidget);
+          expect(find.textContaining('Words of chapter 2'), findsWidgets);
+
+          // Step Next without reopening the list.
+          await tester.tap(find.byKey(const ValueKey('book_search_next')));
+          await tester.pumpAndSettle();
+          expect(find.byKey(const ValueKey('book_search_panel')), findsNothing);
+          expect(find.text('2 of 2'), findsOneWidget);
+          expect(find.textContaining('Words of chapter 3'), findsWidgets);
+
+          // Step Next again wraps back to 1 of 2.
+          await tester.tap(find.byKey(const ValueKey('book_search_next')));
+          await tester.pumpAndSettle();
+          expect(find.text('1 of 2'), findsOneWidget);
+
+          // Back chip returns to Chapter 1.
+          await tester.tap(find.byKey(const ValueKey('book_back')));
+          await tester.pumpAndSettle();
+          expect(find.textContaining('Words of chapter 1'), findsWidgets);
+          expect(tester.takeException(), isNull);
+        },
+      );
+
+      testWidgets('renders no-matches and error states cleanly ($label)', (
+        tester,
+      ) async {
+        var shouldFail = false;
+        await pumpReader(
+          tester,
+          size: size,
+          searchBook: (_, query, {serial, cursor}) async {
+            if (shouldFail) throw const ApiException(500);
+            return const BookSearchPage(hits: []);
+          },
+        );
+
+        await tester.tap(find.byKey(const ValueKey('reader_search')));
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.byKey(const ValueKey('book_search_field')),
+          'nothing',
+        );
+        await tester.testTextInput.receiveAction(TextInputAction.search);
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('book_search_empty')), findsOneWidget);
+        expect(find.text('No matches'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        shouldFail = true;
+        await tester.enterText(
+          find.byKey(const ValueKey('book_search_field')),
+          'broken',
+        );
+        await tester.testTextInput.receiveAction(TextInputAction.search);
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('book_search_error')), findsOneWidget);
+        expect(find.byKey(const ValueKey('book_search_retry')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 }

@@ -190,6 +190,7 @@ class BookReaderBody extends StatelessWidget {
           onImageTap: onOpenImage,
           onSelectionChanged: onSelectionChanged,
           selectionActionsBuilder: selectionActionsBuilder,
+          highlightedRange: controller.highlightedRange,
           imageBuilder: buildInlinePicture,
           footer: next == null || onOpenNext == null
               ? null
