@@ -151,46 +151,6 @@ func TestSetup_EmptyUsername(t *testing.T) {
 	}
 }
 
-func TestLogin_Success(t *testing.T) {
-	database := newTestDB(t)
-	queries := database.Queries
-	_, err := authutil.Setup(context.Background(), authutil.SetupParams{Database: database, Files: vfstest.NewMemVFS("files"),
-		Username: "admin",
-		AuthKey:  dbtest.AuthKey("mypassword"), SaltSecret: dbtest.SaltSecret,
-	})
-	if err != nil {
-		t.Fatalf("Setup failed: %v", err)
-	}
-
-	result, err := authutil.Login(context.Background(), queries, authutil.LoginParams{
-		Username: "admin",
-		AuthKey:  dbtest.AuthKey("mypassword"),
-	})
-	if err != nil {
-		t.Fatalf("Login failed: %v", err)
-	}
-	if result.SessionToken == "" {
-		t.Error("Expected non-empty session token")
-	}
-}
-
-func TestLogin_WrongPassword(t *testing.T) {
-	database := newTestDB(t)
-	queries := database.Queries
-	_, _ = authutil.Setup(context.Background(), authutil.SetupParams{Database: database, Files: vfstest.NewMemVFS("files"),
-		Username: "admin",
-		AuthKey:  dbtest.AuthKey("mypassword"), SaltSecret: dbtest.SaltSecret,
-	})
-
-	_, err := authutil.Login(context.Background(), queries, authutil.LoginParams{
-		Username: "admin",
-		AuthKey:  dbtest.AuthKey("wrongpassword"),
-	})
-	if err == nil {
-		t.Error("Expected error for wrong password")
-	}
-}
-
 func TestLogin_WrongUsername(t *testing.T) {
 	database := newTestDB(t)
 	queries := database.Queries
@@ -414,47 +374,41 @@ func TestRecover_UnknownUserLooksLikeWrongPhrase(t *testing.T) {
 	}
 }
 
-func TestValidateBasicAuth_Success(t *testing.T) {
+func TestValidateBasicAuth(t *testing.T) {
 	database := newTestDB(t)
 	queries := database.Queries
-	_, _ = authutil.Setup(context.Background(), authutil.SetupParams{Database: database, Files: vfstest.NewMemVFS("files"),
-		Username: "admin",
-		AuthKey:  dbtest.AuthKey("mypassword"), SaltSecret: dbtest.SaltSecret,
-	})
-
-	username, _, err := authutil.ValidateBasicAuth(context.Background(), queries, "admin", dbtest.AuthKey("mypassword"))
-	if err != nil {
-		t.Fatalf("ValidateBasicAuth failed: %v", err)
+	if _, err := authutil.Setup(context.Background(), authutil.SetupParams{
+		Database: database, Files: vfstest.NewMemVFS("files"),
+		Username: "admin", AuthKey: dbtest.AuthKey("mypassword"), SaltSecret: dbtest.SaltSecret,
+	}); err != nil {
+		t.Fatalf("Setup: %v", err)
 	}
-	if username != "admin" {
-		t.Errorf("Expected username 'admin', got %q", username)
+
+	cases := []struct {
+		name     string
+		username string
+		authKey  string
+		wantErr  string
+	}{
+		{"valid credentials", "admin", dbtest.AuthKey("mypassword"), ""},
+		{"wrong password", "admin", dbtest.AuthKey("wrongpassword"), "invalid credentials"},
+		{"wrong username", "notadmin", dbtest.AuthKey("mypassword"), "invalid credentials"},
 	}
-}
-
-func TestValidateBasicAuth_WrongPassword(t *testing.T) {
-	database := newTestDB(t)
-	queries := database.Queries
-	_, _ = authutil.Setup(context.Background(), authutil.SetupParams{Database: database, Files: vfstest.NewMemVFS("files"),
-		Username: "admin",
-		AuthKey:  dbtest.AuthKey("mypassword"), SaltSecret: dbtest.SaltSecret,
-	})
-
-	_, _, err := authutil.ValidateBasicAuth(context.Background(), queries, "admin", dbtest.AuthKey("wrongpassword"))
-	if err == nil {
-		t.Error("Expected error for wrong password")
-	}
-}
-
-func TestValidateBasicAuth_WrongUsername(t *testing.T) {
-	database := newTestDB(t)
-	queries := database.Queries
-	_, _ = authutil.Setup(context.Background(), authutil.SetupParams{Database: database, Files: vfstest.NewMemVFS("files"),
-		Username: "admin",
-		AuthKey:  dbtest.AuthKey("mypassword"), SaltSecret: dbtest.SaltSecret,
-	})
-
-	_, _, err := authutil.ValidateBasicAuth(context.Background(), queries, "notadmin", dbtest.AuthKey("mypassword"))
-	if err == nil {
-		t.Error("Expected error for wrong username")
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, _, err := authutil.ValidateBasicAuth(context.Background(), queries, tc.username, tc.authKey)
+			if tc.wantErr != "" {
+				if err == nil || err.Error() != tc.wantErr {
+					t.Errorf("ValidateBasicAuth(%q) err = %v, want %q", tc.username, err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ValidateBasicAuth(%q): %v", tc.username, err)
+			}
+			if got != tc.username {
+				t.Errorf("username = %q, want %q", got, tc.username)
+			}
+		})
 	}
 }

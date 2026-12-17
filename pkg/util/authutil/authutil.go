@@ -1573,7 +1573,7 @@ func PurgeExpiredSessions(ctx context.Context, queries db.Querier) error {
 }
 
 // IsAdmin returns true if the given username has the admin role.
-// Returns false (not an error) for unknown users.
+// Returns a wrapped sql.ErrNoRows error for unknown users.
 func IsAdmin(ctx context.Context, queries db.Querier, username string) (bool, error) {
 	val, err := queries.IsUserAdmin(ctx, username)
 	if err != nil {

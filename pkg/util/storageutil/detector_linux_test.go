@@ -95,68 +95,62 @@ func TestNearestExisting(t *testing.T) {
 	}
 }
 
-func TestParseProcMountsFor_RootFound(t *testing.T) {
-	content := `sysfs /sys sysfs rw,nosuid,nodev,noexec,relatime 0 0
+func TestParseProcMountsFor_Root(t *testing.T) {
+	cases := []struct {
+		name       string
+		content    string
+		wantDevice string
+		wantFS     string
+	}{
+		{
+			name: "found",
+			content: `sysfs /sys sysfs rw,nosuid,nodev,noexec,relatime 0 0
 proc /proc proc rw,nosuid,nodev,noexec,relatime 0 0
 /dev/sda1 / ext4 rw,relatime 0 0
 tmpfs /tmp tmpfs rw,nosuid,nodev 0 0
-`
-	devicePath, fsType, err := parseProcMountsFor(strings.NewReader(content), "/")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if devicePath != "/dev/sda1" {
-		t.Errorf("expected device path '/dev/sda1', got %q", devicePath)
-	}
-	if fsType != "ext4" {
-		t.Errorf("expected fsType 'ext4', got %q", fsType)
-	}
-}
-
-func TestParseProcMountsFor_RootNotFound(t *testing.T) {
-	content := `sysfs /sys sysfs rw 0 0
+`,
+			wantDevice: "/dev/sda1",
+			wantFS:     "ext4",
+		},
+		{
+			name: "not found",
+			content: `sysfs /sys sysfs rw 0 0
 proc /proc proc rw 0 0
-`
-	devicePath, fsType, err := parseProcMountsFor(strings.NewReader(content), "/")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if devicePath != "" {
-		t.Errorf("expected empty device path, got %q", devicePath)
-	}
-	if fsType != "" {
-		t.Errorf("expected empty fsType, got %q", fsType)
-	}
-}
-
-func TestParseProcMountsFor_RootSkipsMalformedLines(t *testing.T) {
-	content := `tooshort
+`,
+		},
+		{
+			name: "skips malformed lines",
+			content: `tooshort
 /dev/sda1 / ext4 rw,relatime 0 0
-`
-	devicePath, fsType, err := parseProcMountsFor(strings.NewReader(content), "/")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if devicePath != "/dev/sda1" {
-		t.Errorf("expected device path '/dev/sda1', got %q", devicePath)
-	}
-	if fsType != "ext4" {
-		t.Errorf("expected fsType 'ext4', got %q", fsType)
-	}
-}
-
-func TestParseProcMountsFor_RootReturnsLastRootMount(t *testing.T) {
-	// Mounts stacked on one mount point: the last covers the others, and it is
-	// the one statfs measures.
-	content := `none / tmpfs rw 0 0
+`,
+			wantDevice: "/dev/sda1",
+			wantFS:     "ext4",
+		},
+		{
+			// Mounts stacked on one mount point: the last covers the others,
+			// and it is the one statfs measures.
+			name: "last stacked root mount wins",
+			content: `none / tmpfs rw 0 0
 /dev/sda1 / ext4 rw 0 0
-`
-	devicePath, _, err := parseProcMountsFor(strings.NewReader(content), "/")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+`,
+			wantDevice: "/dev/sda1",
+			wantFS:     "ext4",
+		},
+		{
+			name:    "empty",
+			content: "",
+		},
 	}
-	if devicePath != "/dev/sda1" {
-		t.Errorf("expected last root '/dev/sda1', got %q", devicePath)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			devicePath, fsType, err := parseProcMountsFor(strings.NewReader(tc.content), "/")
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if devicePath != tc.wantDevice || fsType != tc.wantFS {
+				t.Errorf("parseProcMountsFor = (%q, %q), want (%q, %q)", devicePath, fsType, tc.wantDevice, tc.wantFS)
+			}
+		})
 	}
 }
 
@@ -175,15 +169,5 @@ func TestBytesFromStatfs_ReservedBlocksAreNotUsed(t *testing.T) {
 	}
 	if used+available == total {
 		t.Errorf("used (%d) + available (%d) = total (%d); reserved blocks must sit in neither", used, available, total)
-	}
-}
-
-func TestParseProcMountsFor_RootEmpty(t *testing.T) {
-	devicePath, fsType, err := parseProcMountsFor(strings.NewReader(""), "/")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if devicePath != "" || fsType != "" {
-		t.Errorf("expected empty results for empty input, got %q %q", devicePath, fsType)
 	}
 }

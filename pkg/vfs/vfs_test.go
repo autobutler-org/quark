@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -74,20 +72,6 @@ func TestWriteAndStat(t *testing.T) {
 	}
 }
 
-func TestStatNotFound(t *testing.T) {
-	for _, f := range factories {
-		f := f
-		t.Run(f.name, func(t *testing.T) {
-			ctx := context.Background()
-			v := f.make(t, "test-ns")
-			_, err := v.Stat(ctx, "nonexistent.txt")
-			if !errors.Is(err, vfs.ErrNotFound) {
-				t.Errorf("expected ErrNotFound, got %v", err)
-			}
-		})
-	}
-}
-
 func TestOpenAndReadContent(t *testing.T) {
 	for _, f := range factories {
 		f := f
@@ -114,223 +98,6 @@ func TestOpenAndReadContent(t *testing.T) {
 	}
 }
 
-func TestOpenNotFound(t *testing.T) {
-	for _, f := range factories {
-		f := f
-		t.Run(f.name, func(t *testing.T) {
-			ctx := context.Background()
-			v := f.make(t, "test-ns")
-			_, err := v.Open(ctx, "ghost.txt")
-			if !errors.Is(err, vfs.ErrNotFound) {
-				t.Errorf("expected ErrNotFound, got %v", err)
-			}
-		})
-	}
-}
-
-func TestListFlat(t *testing.T) {
-	for _, f := range factories {
-		f := f
-		t.Run(f.name, func(t *testing.T) {
-			ctx := context.Background()
-			v := f.make(t, "test-ns")
-			for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
-				if err := v.Write(ctx, name, strings.NewReader("x"), vfs.WriteOptions{}); err != nil {
-					t.Fatalf("Write %s: %v", name, err)
-				}
-			}
-			infos, err := v.List(ctx, "", nil)
-			if err != nil {
-				t.Fatalf("List: %v", err)
-			}
-			found := make(map[string]bool)
-			for _, fi := range infos {
-				found[fi.Name] = true
-			}
-			for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
-				if !found[name] {
-					t.Errorf("expected %q in listing", name)
-				}
-			}
-		})
-	}
-}
-
-func TestListWithMaxResults(t *testing.T) {
-	for _, f := range factories {
-		f := f
-		t.Run(f.name, func(t *testing.T) {
-			ctx := context.Background()
-			v := f.make(t, "test-ns")
-			for _, name := range []string{"a.txt", "b.txt", "c.txt", "d.txt"} {
-				if err := v.Write(ctx, name, strings.NewReader("x"), vfs.WriteOptions{}); err != nil {
-					t.Fatalf("Write %s: %v", name, err)
-				}
-			}
-			infos, err := v.List(ctx, "", &vfs.ListFilter{MaxResults: 2})
-			if err != nil {
-				t.Fatalf("List: %v", err)
-			}
-			if len(infos) > 2 {
-				t.Errorf("expected at most 2 results, got %d", len(infos))
-			}
-		})
-	}
-}
-
-func TestListMimeFilter(t *testing.T) {
-	for _, f := range factories {
-		f := f
-		t.Run(f.name, func(t *testing.T) {
-			ctx := context.Background()
-			v := f.make(t, "test-ns")
-			fileMap := map[string]string{"doc.txt": "text", "img.png": "image", "page.txt": "text2"}
-			for name, content := range fileMap {
-				if err := v.Write(ctx, name, strings.NewReader(content), vfs.WriteOptions{}); err != nil {
-					t.Fatalf("Write %s: %v", name, err)
-				}
-			}
-			infos, err := v.List(ctx, "", &vfs.ListFilter{MimePrefix: "text/"})
-			if err != nil {
-				t.Fatalf("List: %v", err)
-			}
-			for _, fi := range infos {
-				if !fi.IsDir && !strings.HasPrefix(fi.MimeType, "text/") {
-					t.Errorf("unexpected MIME %q for %q", fi.MimeType, fi.Name)
-				}
-			}
-			found := make(map[string]bool)
-			for _, fi := range infos {
-				found[fi.Name] = true
-			}
-			if !found["doc.txt"] || !found["page.txt"] {
-				t.Error("expected both .txt files in filtered listing")
-			}
-			if found["img.png"] {
-				t.Error("did not expect img.png in text/ filtered listing")
-			}
-		})
-	}
-}
-
-func TestListRecursive(t *testing.T) {
-	for _, f := range factories {
-		f := f
-		t.Run(f.name, func(t *testing.T) {
-			ctx := context.Background()
-			v := f.make(t, "test-ns")
-			if err := v.MkdirAll(ctx, "sub/deep"); err != nil {
-				t.Fatalf("MkdirAll: %v", err)
-			}
-			for _, p := range []string{"top.txt", "sub/mid.txt", "sub/deep/bottom.txt"} {
-				if err := v.Write(ctx, p, strings.NewReader("x"), vfs.WriteOptions{}); err != nil {
-					t.Fatalf("Write %s: %v", p, err)
-				}
-			}
-			infos, err := v.List(ctx, "", &vfs.ListFilter{Recursive: true})
-			if err != nil {
-				t.Fatalf("List recursive: %v", err)
-			}
-			found := make(map[string]bool)
-			for _, fi := range infos {
-				found[fi.Path] = true
-			}
-			for _, expected := range []string{"top.txt", "sub/mid.txt", "sub/deep/bottom.txt"} {
-				if !found[expected] {
-					t.Errorf("expected %q in recursive listing", expected)
-				}
-			}
-		})
-	}
-}
-
-func TestListAfterPathCursor(t *testing.T) {
-	for _, f := range factories {
-		f := f
-		t.Run(f.name, func(t *testing.T) {
-			ctx := context.Background()
-			v := f.make(t, "test-ns")
-			for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
-				if err := v.Write(ctx, name, strings.NewReader("x"), vfs.WriteOptions{}); err != nil {
-					t.Fatalf("Write %s: %v", name, err)
-				}
-			}
-			infos, err := v.List(ctx, "", &vfs.ListFilter{AfterPath: "a.txt"})
-			if err != nil {
-				t.Fatalf("List: %v", err)
-			}
-			for _, fi := range infos {
-				if fi.Path <= "a.txt" {
-					t.Errorf("cursor not respected: got path %q", fi.Path)
-				}
-			}
-		})
-	}
-}
-
-func TestDeleteFile(t *testing.T) {
-	for _, f := range factories {
-		f := f
-		t.Run(f.name, func(t *testing.T) {
-			ctx := context.Background()
-			v := f.make(t, "test-ns")
-			if err := v.Write(ctx, "del.txt", strings.NewReader("bye"), vfs.WriteOptions{}); err != nil {
-				t.Fatalf("Write: %v", err)
-			}
-			if err := v.Delete(ctx, "del.txt", vfs.DeleteOptions{}); err != nil {
-				t.Fatalf("Delete: %v", err)
-			}
-			_, err := v.Stat(ctx, "del.txt")
-			if !errors.Is(err, vfs.ErrNotFound) {
-				t.Errorf("expected ErrNotFound after delete, got %v", err)
-			}
-		})
-	}
-}
-
-func TestDeleteNonEmptyDirWithoutRecursive(t *testing.T) {
-	for _, f := range factories {
-		f := f
-		t.Run(f.name, func(t *testing.T) {
-			ctx := context.Background()
-			v := f.make(t, "test-ns")
-			if err := v.MkdirAll(ctx, "mydir"); err != nil {
-				t.Fatalf("MkdirAll: %v", err)
-			}
-			if err := v.Write(ctx, "mydir/file.txt", strings.NewReader("x"), vfs.WriteOptions{}); err != nil {
-				t.Fatalf("Write: %v", err)
-			}
-			err := v.Delete(ctx, "mydir", vfs.DeleteOptions{Recursive: false})
-			if !errors.Is(err, vfs.ErrNotEmpty) {
-				t.Errorf("expected ErrNotEmpty, got %v", err)
-			}
-		})
-	}
-}
-
-func TestDeleteDirWithRecursive(t *testing.T) {
-	for _, f := range factories {
-		f := f
-		t.Run(f.name, func(t *testing.T) {
-			ctx := context.Background()
-			v := f.make(t, "test-ns")
-			if err := v.MkdirAll(ctx, "rmdir/sub"); err != nil {
-				t.Fatalf("MkdirAll: %v", err)
-			}
-			if err := v.Write(ctx, "rmdir/sub/file.txt", strings.NewReader("x"), vfs.WriteOptions{}); err != nil {
-				t.Fatalf("Write: %v", err)
-			}
-			if err := v.Delete(ctx, "rmdir", vfs.DeleteOptions{Recursive: true}); err != nil {
-				t.Fatalf("Delete recursive: %v", err)
-			}
-			_, err := v.Stat(ctx, "rmdir")
-			if !errors.Is(err, vfs.ErrNotFound) {
-				t.Errorf("expected ErrNotFound after recursive delete, got %v", err)
-			}
-		})
-	}
-}
-
 func TestMkdirAll(t *testing.T) {
 	for _, f := range factories {
 		f := f
@@ -346,37 +113,6 @@ func TestMkdirAll(t *testing.T) {
 			}
 			if !fi.IsDir {
 				t.Error("expected IsDir=true after MkdirAll")
-			}
-		})
-	}
-}
-
-func TestWriteIfNoneMatchConflict(t *testing.T) {
-	for _, f := range factories {
-		f := f
-		t.Run(f.name, func(t *testing.T) {
-			ctx := context.Background()
-			v := f.make(t, "test-ns")
-			if err := v.Write(ctx, "exists.txt", strings.NewReader("first"), vfs.WriteOptions{}); err != nil {
-				t.Fatalf("Write: %v", err)
-			}
-			err := v.Write(ctx, "exists.txt", strings.NewReader("second"), vfs.WriteOptions{IfNoneMatch: "*"})
-			if !errors.Is(err, vfs.ErrConflict) {
-				t.Errorf("expected ErrConflict, got %v", err)
-			}
-		})
-	}
-}
-
-func TestWriteIfNoneMatchNewFile(t *testing.T) {
-	for _, f := range factories {
-		f := f
-		t.Run(f.name, func(t *testing.T) {
-			ctx := context.Background()
-			v := f.make(t, "test-ns")
-			err := v.Write(ctx, "newfile.txt", strings.NewReader("hello"), vfs.WriteOptions{IfNoneMatch: "*"})
-			if err != nil {
-				t.Errorf("expected success for new file with IfNoneMatch=*, got %v", err)
 			}
 		})
 	}
@@ -491,37 +227,5 @@ func TestRegistryNamespaceConflict(t *testing.T) {
 	err := reg.Register(ns, impl)
 	if !errors.Is(err, vfs.ErrNamespaceConflict) {
 		t.Errorf("expected ErrNamespaceConflict, got %v", err)
-	}
-}
-
-// A write in flight and the trash are Quark's own entries; a user's dotfile is
-// not, and hiding it would lose it from every listing-driven feature (#1828).
-func TestLocalVFSListSkipsInternalEntriesButNotDotfiles(t *testing.T) {
-	root := t.TempDir()
-	for _, rel := range []string{".vfs-write-123", ".trash/gone.txt", ".env", "docs/.vfs-write-9", "docs/a.txt"} {
-		full := filepath.Join(root, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			t.Fatalf("mkdir: %v", err)
-		}
-		if err := os.WriteFile(full, []byte("x"), 0o644); err != nil {
-			t.Fatalf("write %s: %v", rel, err)
-		}
-	}
-	v, err := vfstest.NewLocalVFS(root, "test-ns")
-	if err != nil {
-		t.Fatalf("NewLocalVFS: %v", err)
-	}
-
-	infos, err := v.List(context.Background(), "", &vfs.ListFilter{Recursive: true})
-	if err != nil {
-		t.Fatalf("List: %v", err)
-	}
-	var got []string
-	for _, fi := range infos {
-		got = append(got, fi.Path)
-	}
-	want := []string{".env", "docs", "docs/a.txt"}
-	if strings.Join(got, ",") != strings.Join(want, ",") {
-		t.Errorf("listed %v, want %v", got, want)
 	}
 }

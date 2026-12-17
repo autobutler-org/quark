@@ -436,7 +436,15 @@ func TestPackageWithoutRelationships(t *testing.T) {
 }
 
 func TestFormatForName(t *testing.T) {
-	for name, want := range map[string]Format{"a.docx": FormatDOCX, "B.DOCM": FormatDOCM, "c.doc": "", "d": "", "e.docx.txt": ""} {
+	for name, want := range map[string]Format{
+		"a.docx":     FormatDOCX,
+		"B.DOCM":     FormatDOCM,
+		"Report.ODT": FormatODT,
+		"Letter.RTF": FormatRTF,
+		"c.doc":      "",
+		"d":          "",
+		"e.docx.txt": "",
+	} {
 		got, ok := FormatForName(name)
 		if got != want || ok != (want != "") {
 			t.Errorf("FormatForName(%q) = %q, %v", name, got, ok)

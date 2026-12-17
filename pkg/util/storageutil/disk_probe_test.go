@@ -29,11 +29,3 @@ func TestProbeDisk_InvalidDir(t *testing.T) {
 		t.Errorf("expected DiskSpeedUnknown for invalid dir, got %q", result.SpeedClass)
 	}
 }
-
-func TestDeviceStatus_HasDiskProbeField(t *testing.T) {
-	// Compile-time check: DiskProbe field exists and is the right type.
-	ds := storageutil.DeviceStatus{}
-	if ds.DiskProbe != nil {
-		t.Error("expected nil DiskProbe on zero-value DeviceStatus")
-	}
-}
