@@ -13,6 +13,7 @@ class Book {
     this.hasCover = false,
     this.progress = 0,
     this.finished = false,
+    this.lastRead,
   });
 
   /// Reads one entry of the listing.
@@ -32,6 +33,7 @@ class Book {
     hasCover: json['hasCover'] == true,
     progress: ((json['progress'] as num?)?.toDouble() ?? 0).clamp(0.0, 1.0),
     finished: json['finished'] == true,
+    lastRead: DateTime.tryParse(json['lastRead']?.toString() ?? ''),
   );
 
   /// The book's path under its drive's files root, without leading or
@@ -66,6 +68,14 @@ class Book {
   /// Whether the signed-in reader has finished it.
   final bool finished;
 
+  /// When the signed-in reader last saved a place in the book; null when
+  /// they never opened it.
+  final DateTime? lastRead;
+
+  /// Whether the reader has opened the book and not finished it: a book
+  /// for the Continue reading shelf (#4891).
+  bool get inProgress => lastRead != null && !finished;
+
   /// What to call the book: its own title, or its file name.
   String get displayTitle => title.isNotEmpty ? title : fileName;
 
@@ -91,5 +101,6 @@ class Book {
     hasCover: hasCover,
     progress: progress,
     finished: finished,
+    lastRead: lastRead,
   );
 }

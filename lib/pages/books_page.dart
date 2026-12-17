@@ -5,6 +5,8 @@ import 'package:quark/controllers/file_browser_events_controller.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
+import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/widgets/books/book_cover_image.dart';
 import 'package:quark/widgets/books/books_body.dart';
 import 'package:quark/widgets/books/books_sort_menu.dart';
@@ -20,6 +22,10 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// The bar holds the grid/list switch ([BooksViewToggle]) and the sort menu
 /// ([BooksSortMenu]); both choices are remembered on the device by
 /// [BooksController].
+///
+/// Above the books, the Continue reading shelf holds the ones in progress
+/// (#4891). Each book's menu marks it finished, or unread after asking,
+/// since unread forgets where the reader stopped.
 class BooksPage extends StatefulWidget {
   /// Creates the page; [controller] is for tests, which pass one with a fake
   /// service. [events] is the file-tree stream; null listens to the Quark's.
@@ -78,6 +84,39 @@ class _BooksPageState extends State<BooksPage>
     );
   }
 
+  Future<void> _markFinished(BookItem item) async {
+    try {
+      await _controller.markFinished(item);
+    } catch (e) {
+      if (mounted) {
+        showMessage(context, Errors.message(e, 'mark the book finished'));
+      }
+    }
+  }
+
+  Future<void> _markUnread(BookItem item) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => ConfirmDeleteDialog(
+        title: 'Mark "${item.title}" as unread?',
+        body: 'This forgets where you stopped reading.',
+        keyPrefix: 'book_unread',
+        confirmLabel: 'Mark as unread',
+        destructive: false,
+        onConfirm: () => Navigator.of(ctx).pop(true),
+        onCancel: () => Navigator.of(ctx).pop(false),
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await _controller.markUnread(item);
+    } catch (e) {
+      if (mounted) {
+        showMessage(context, Errors.message(e, 'mark the book unread'));
+      }
+    }
+  }
+
   Widget _cover(BuildContext context, BookItem item) {
     final book = _controller.bookFor(item);
     return book == null ? const SizedBox.shrink() : BookCoverImage(book: book);
@@ -105,6 +144,9 @@ class _BooksPageState extends State<BooksPage>
             loading: isInitialLoad && _controller.books.isEmpty,
             error: _controller.error,
             books: _controller.items,
+            shelf: _controller.shelf,
+            onMarkFinished: _markFinished,
+            onMarkUnread: _markUnread,
             view: _controller.view,
             onRetry: manualRefresh,
             onOpen: _open,

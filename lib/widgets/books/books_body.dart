@@ -10,12 +10,18 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// span more than one drive, each list row names its drive, as Docs, Sheets
 /// and Slides do (#3980).
 ///
+/// Above the books, a [QuarkBookShelfRow] of [shelf] — Continue reading —
+/// scrolls with them, and is left out when [shelf] is empty (#4891). Each
+/// book's menu offers **Mark as finished** and **Mark as unread**.
+///
 /// Every state scrolls, so a phone, whose bar has no refresh button, can
 /// pull it to refresh (#4150).
 ///
 /// Key prefixes: `book_tile_<path>` on a book on the internal drive, and
 /// `book_tile_<serial>_<path>` on any other drive, where the path is the
-/// book's path under that drive's files root, in both views.
+/// book's path under that drive's files root, in both views; the same id
+/// after `book_shelf_tile_` on the shelf, and after `book_menu_` and
+/// `book_shelf_menu_` on the menu buttons.
 /// [SlidesErrorView]'s `slides_retry` is the retry button.
 class BooksBody extends StatelessWidget {
   /// Shows [books], or the state standing in for them.
@@ -26,6 +32,9 @@ class BooksBody extends StatelessWidget {
     required this.view,
     required this.onRetry,
     required this.onOpen,
+    this.shelf = const [],
+    this.onMarkFinished,
+    this.onMarkUnread,
     this.coverBuilder,
     super.key,
   });
@@ -48,6 +57,16 @@ class BooksBody extends StatelessWidget {
 
   /// Called with the book tapped.
   final ValueChanged<BookItem> onOpen;
+
+  /// The books in progress, for the Continue reading shelf; empty leaves
+  /// the shelf out.
+  final List<BookItem> shelf;
+
+  /// Called with the book whose menu's **Mark as finished** was chosen.
+  final ValueChanged<BookItem>? onMarkFinished;
+
+  /// Called with the book whose menu's **Mark as unread** was chosen.
+  final ValueChanged<BookItem>? onMarkUnread;
 
   /// Builds a book's cover image; null draws every cover as a placeholder.
   final Widget Function(BuildContext context, BookItem book)? coverBuilder;
@@ -78,21 +97,38 @@ class BooksBody extends StatelessWidget {
         ],
       );
     }
+    final header = shelf.isEmpty
+        ? null
+        : QuarkBookShelfRow(
+            books: shelf,
+            coverBuilder: coverBuilder,
+            onOpen: onOpen,
+            onMarkFinished: onMarkFinished,
+            onMarkUnread: onMarkUnread,
+          );
+    final skip = header == null ? 0 : 1;
     return switch (view) {
       BookView.grid => QuarkBookGrid(
         books: books,
         coverBuilder: coverBuilder,
         onOpen: onOpen,
+        onMarkFinished: onMarkFinished,
+        onMarkUnread: onMarkUnread,
+        header: header,
       ),
       BookView.list => ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(),
-        itemCount: books.length,
+        itemCount: books.length + skip,
         separatorBuilder: (_, _) => const Divider(height: 1),
-        itemBuilder: (context, i) => QuarkBookListRow(
-          book: books[i],
-          coverBuilder: coverBuilder,
-          onOpen: onOpen,
-        ),
+        itemBuilder: (context, i) => header != null && i == 0
+            ? header
+            : QuarkBookListRow(
+                book: books[i - skip],
+                coverBuilder: coverBuilder,
+                onOpen: onOpen,
+                onMarkFinished: onMarkFinished,
+                onMarkUnread: onMarkUnread,
+              ),
       ),
     };
   }

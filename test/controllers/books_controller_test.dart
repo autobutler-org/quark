@@ -172,4 +172,110 @@ void main() {
     c.dispose();
     await pending;
   });
+
+  group('Continue reading (#4891)', () {
+    Book read(String path, int day, {bool finished = false}) => Book(
+      path: path,
+      fileName: path,
+      progress: finished ? 1 : 0.5,
+      finished: finished,
+      lastRead: DateTime.utc(2026, 12, day),
+    );
+
+    test('the shelf is the books in progress, last read first', () async {
+      final c = BooksController(
+        // Sorted by title, which the shelf ignores.
+        listBooks: (_) async => [
+          read('a.epub', 3),
+          _book('b.epub'),
+          read('c.epub', 9),
+          read('d.epub', 12, finished: true),
+          read('e.epub', 5),
+        ],
+      );
+      addTearDown(c.dispose);
+      await c.refresh();
+
+      expect(c.shelf.map((b) => b.id), ['c.epub', 'e.epub', 'a.epub']);
+      // Every book stays in the listing, in its own order.
+      expect(c.items, hasLength(5));
+    });
+
+    test('the shelf holds at most ten', () async {
+      final c = BooksController(
+        listBooks: (_) async => [
+          for (var day = 1; day <= 14; day++) read('$day.epub', day),
+        ],
+      );
+      addTearDown(c.dispose);
+      await c.refresh();
+
+      expect(c.shelf, hasLength(BooksController.maxShelf));
+      expect(c.shelf.first.id, '14.epub');
+    });
+
+    test('a book marked finished leaves the shelf', () async {
+      var finished = false;
+      final calls = <(String, bool)>[];
+      final c = BooksController(
+        listBooks: (_) async => [read('a.epub', 3, finished: finished)],
+        setFinished: (book, {required finished}) async {
+          calls.add((book.path, finished));
+        },
+      );
+      addTearDown(c.dispose);
+      await c.refresh();
+      expect(c.shelf.map((b) => b.id), ['a.epub']);
+
+      finished = true;
+      await c.markFinished(c.shelf.single);
+
+      expect(calls, [('a.epub', true)]);
+      expect(c.shelf, isEmpty);
+      expect(c.items.single.finished, isTrue);
+    });
+
+    test('mark unread clears the place and fetches again', () async {
+      var unread = false;
+      final calls = <(String, bool)>[];
+      final c = BooksController(
+        listBooks: (_) async => [
+          unread
+              ? const Book(path: 'a.epub', fileName: 'a.epub')
+              : read('a.epub', 3, finished: true),
+        ],
+        setFinished: (book, {required finished}) async {
+          calls.add((book.path, finished));
+          unread = true;
+        },
+      );
+      addTearDown(c.dispose);
+      await c.refresh();
+
+      await c.markUnread(c.items.single);
+
+      expect(calls, [('a.epub', false)]);
+      expect(c.items.single.finished, isFalse);
+      expect(c.items.single.progress, 0);
+      expect(c.shelf, isEmpty);
+    });
+
+    test('a refused mark throws and changes nothing', () async {
+      var fetches = 0;
+      final c = BooksController(
+        listBooks: (_) async {
+          fetches++;
+          return [read('a.epub', 3)];
+        },
+        setFinished: (_, {required finished}) async =>
+            throw Exception('refused'),
+      );
+      addTearDown(c.dispose);
+      await c.refresh();
+
+      await expectLater(c.markFinished(c.shelf.single), throwsException);
+      expect(fetches, 1);
+      expect(c.shelf, hasLength(1));
+    });
+  });
 }

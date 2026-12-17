@@ -154,3 +154,76 @@ its own.
 **Notes:** The sort button is `books_sort` and each entry `books_sort_<order>`, where the order is `recent`,
 `title`, `author` or `added`, as `GET /api/v0/books?sort=` takes it. The order is stored on the device under
 `books_sort`.
+
+---
+
+### JN-BK-008: Continue a book from the shelf
+
+**Preconditions:** JN-BK-001 passes. The user has opened at least one book and not finished it.
+
+**Steps:**
+
+1. Open `/books`.
+2. On a wide screen, tap the arrows beside **Continue reading**; on a phone, swipe the row sideways.
+3. Tap a book on the shelf.
+
+**Expected result:**
+
+- A **Continue reading** row sits above the books, holding the books the user has opened and not finished, the one
+  read most recently first, at most ten. Each has a large cover, its title and author, and how far along it is
+  ("45% read").
+- The row scrolls with the rest of the page, in the grid and the list alike, whatever order the books are in.
+- A wide screen shows back and forward arrows beside the heading; each is greyed out at its end of the row. With
+  reduced motion on, the arrows jump rather than glide.
+- Tapping a book opens it as JN-BK-002 does.
+- With no book in progress the row is not there at all.
+
+**Notes:** The shelf comes from the same `GET /api/v0/books` listing, which carries each book's `lastRead`. The row
+is `book_shelf`, the arrows `book_shelf_back` and `book_shelf_forward`, each book `book_shelf_tile_<id>` and its
+menu button `book_shelf_menu_<id>`, where `<id>` is the id `book_tile_` uses. Opening the book where the user
+stopped comes with the reader (#4849).
+
+---
+
+### JN-BK-009: Mark a book finished
+
+**Preconditions:** JN-BK-001 passes, with a book that is not finished.
+
+**Steps:**
+
+1. On `/books`, tap a book's three-dot button, or press and hold the book.
+2. Choose **Mark as finished**.
+
+**Expected result:**
+
+- The book's cover shows a check, and the list row reads "Finished".
+- The book leaves the Continue reading shelf (JN-BK-008).
+- A finished book's menu no longer offers **Mark as finished**, only **Mark as unread**.
+
+**Notes:** This is `PUT /api/v0/reading/finished` with `finished: true`; the user's place in the book is kept. The
+three-dot button is `book_menu_<id>` (`book_shelf_menu_<id>` on the shelf) and the entry
+`book_mark_finished_<id>`. A book never opened offers only **Mark as finished**.
+
+---
+
+### JN-BK-010: Mark a book unread
+
+**Preconditions:** JN-BK-001 passes, with a book that is started or finished.
+
+**Steps:**
+
+1. On `/books`, tap the book's three-dot button, or press and hold the book.
+2. Choose **Mark as unread**.
+3. Read the question, and tap **Mark as unread**. Repeat with **Cancel** instead.
+
+**Expected result:**
+
+- A question asks "Mark "<title>" as unread?" and says "This forgets where you stopped reading."
+- **Mark as unread** clears the check and the progress bar, and takes the book off the Continue reading shelf. The
+  next time it is opened it starts at the beginning.
+- **Cancel** changes nothing.
+- If the Quark refuses, a message reads "Couldn't mark the book unread." and nothing changes.
+
+**Notes:** This is `PUT /api/v0/reading/finished` with `finished: false`, which forgets the user's place in the
+book; bookmarks and notes are kept. The entry is `book_mark_unread_<id>`; the question's buttons are
+`book_unread_confirm` and `book_unread_cancel`.
