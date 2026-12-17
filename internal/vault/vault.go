@@ -2,14 +2,18 @@ package vault
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/sqlutil"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -63,6 +67,9 @@ var (
 	ErrItemNotFound error = serverutil.NewHttpError(http.StatusNotFound, "vault item not found")
 	// ErrInvalidItem reports an item of the wrong size or shape.
 	ErrInvalidItem error = serverutil.NewHttpError(http.StatusBadRequest, "vault item has the wrong size or shape")
+	// ErrPreconditionFailed reports an If-Match header whose entity-tag no
+	// longer matches the stored item because another write landed first (#3206).
+	ErrPreconditionFailed error = serverutil.NewHttpError(http.StatusPreconditionFailed, "vault item changed since it was last read")
 )
 
 // Key is an account's vault key as the Quark stores it: wrapped on the client
@@ -97,6 +104,77 @@ type Item struct {
 	FormatVersion int64     `json:"formatVersion"`
 	CreatedAt     time.Time `json:"createdAt"`
 	UpdatedAt     time.Time `json:"updatedAt"`
+}
+
+// ItemETag returns the strong HTTP entity-tag for an item's stored revision
+// (#3206). It hashes only server-stored fields (id, updated_at,
+// format_version, nonce, and ciphertext) and changes on every committed write.
+func ItemETag(item Item) string {
+	h := sha256.New()
+	var buf [8]byte
+	binary.BigEndian.PutUint64(buf[:], uint64(item.ID))
+	h.Write(buf[:])
+	binary.BigEndian.PutUint64(buf[:], uint64(item.UpdatedAt.UTC().UnixNano()))
+	h.Write(buf[:])
+	binary.BigEndian.PutUint64(buf[:], uint64(item.FormatVersion))
+	h.Write(buf[:])
+	binary.BigEndian.PutUint64(buf[:], uint64(len(item.Nonce)))
+	h.Write(buf[:])
+	h.Write(item.Nonce)
+	binary.BigEndian.PutUint64(buf[:], uint64(len(item.Ciphertext)))
+	h.Write(buf[:])
+	h.Write(item.Ciphertext)
+	return fmt.Sprintf(`"%x"`, h.Sum(nil))
+}
+
+// ETagMatches evaluates an RFC 9110 If-Match header against current using
+// strong comparison: "*" matches any existing item, weak tags (W/"...")
+// never match, and any strong quoted tag equal to current matches (#3206).
+func ETagMatches(ifMatch, current string) bool {
+	s := strings.TrimSpace(ifMatch)
+	if s == "" || current == "" {
+		return false
+	}
+	if s == "*" {
+		return true
+	}
+	for len(s) > 0 {
+		s = strings.TrimLeft(s, " \t,")
+		if s == "" {
+			break
+		}
+		if strings.HasPrefix(s, "W/") {
+			s = skipQuotedToken(s[2:])
+			continue
+		}
+		if s[0] != '"' {
+			return false
+		}
+		end := strings.IndexByte(s[1:], '"')
+		if end < 0 {
+			return false
+		}
+		tag := s[:end+2]
+		s = strings.TrimLeft(s[end+2:], " \t")
+		if len(s) > 0 && s[0] != ',' {
+			return false
+		}
+		if tag == current {
+			return true
+		}
+	}
+	return false
+}
+
+func skipQuotedToken(s string) string {
+	if len(s) == 0 || s[0] != '"' {
+		return ""
+	}
+	end := strings.IndexByte(s[1:], '"')
+	if end < 0 {
+		return ""
+	}
+	return s[end+2:]
 }
 
 // ValidateKey checks the sizes and shape of a vault key a client sent, so a
@@ -348,38 +426,66 @@ func CreateItem(params CreateItemParams) (Item,
 	return itemFromRow(row), nil
 }
 
-// UpdateItemParams replaces one of an account's items.
+// UpdateItemParams replaces one of an account's items. When IfMatch is
+// non-empty, UpdateItem locks the row and applies the update only if the
+// stored item's current ETag satisfies IfMatch, returning
+// ErrPreconditionFailed otherwise (#3206).
 type UpdateItemParams struct {
-	Ctx     context.Context
-	Queries db.Querier
-	UserID  int64
-	ID      int64
-	Fields  ItemFields
+	Ctx      context.Context
+	Database *db.DatabaseSqlc
+	UserID   int64
+	ID       int64
+	Fields   ItemFields
+	IfMatch  string
 }
 
-// UpdateItemResult is the item as stored.
-
 // UpdateItem validates and replaces one of an account's items, or returns
-// ErrItemNotFound.
+// ErrItemNotFound. When params.IfMatch is non-empty, the check and update run
+// atomically under a row lock and return ErrPreconditionFailed if another
+// write changed the item first.
 func UpdateItem(params UpdateItemParams) (Item, error) {
 	if err := ValidateItem(params.Fields); err != nil {
-		return Item{},
-
-			err
+		return Item{}, err
 	}
-	row, err := params.Queries.UpdateVaultItem(params.Ctx, db.UpdateVaultItemParams{
-		ID:            params.ID,
-		UserID:        params.UserID,
-		Ciphertext:    params.Fields.Ciphertext,
-		Nonce:         params.Fields.Nonce,
-		FormatVersion: params.Fields.FormatVersion,
+	ifMatch := strings.TrimSpace(params.IfMatch)
+	if ifMatch == "" {
+		row, err := params.Database.Queries.UpdateVaultItem(params.Ctx, db.UpdateVaultItemParams{
+			ID:            params.ID,
+			UserID:        params.UserID,
+			Ciphertext:    params.Fields.Ciphertext,
+			Nonce:         params.Fields.Nonce,
+			FormatVersion: params.Fields.FormatVersion,
+		})
+		if err != nil {
+			return Item{}, notFound(err, ErrItemNotFound)
+		}
+		return itemFromRow(row), nil
+	}
+	var updated db.VaultItem
+	err := db.InTx(params.Ctx, params.Database.Db, func(q db.Querier) error {
+		current, err := q.GetVaultItemForUpdate(params.Ctx, db.GetVaultItemForUpdateParams{
+			ID:     params.ID,
+			UserID: params.UserID,
+		})
+		if err != nil {
+			return notFound(err, ErrItemNotFound)
+		}
+		if !ETagMatches(ifMatch, ItemETag(itemFromRow(current))) {
+			return ErrPreconditionFailed
+		}
+		updated, err = q.UpdateVaultItem(params.Ctx, db.UpdateVaultItemParams{
+			ID:            params.ID,
+			UserID:        params.UserID,
+			Ciphertext:    params.Fields.Ciphertext,
+			Nonce:         params.Fields.Nonce,
+			FormatVersion: params.Fields.FormatVersion,
+		})
+		return notFound(err, ErrItemNotFound)
 	})
 	if err != nil {
-		return Item{},
-
-			notFound(err, ErrItemNotFound)
+		return Item{}, err
 	}
-	return itemFromRow(row), nil
+	return itemFromRow(updated), nil
 }
 
 // DeleteItemParams names one of an account's items.

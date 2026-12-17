@@ -17079,7 +17079,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['vault'],
     summary: 'List the caller\'s vault items',
-    description: 'Returns every item of the caller\'s vault, entries and folders alike, oldest first, as stored: ciphertext and nonce in base64 and the client\'s formatVersion. What an item is lives inside its ciphertext. An account with no vault gets an empty list. Each item is whole, so a client that decrypts the list has every entry\'s full url and needs no per-item fetch. Plaintext layout 1 is a JSON object: kind (entry, the default, or folder), name, url, username, password, notes, totpSecret, customFields, folderId and matchMode, the URL match detection a browser extension applies to the entry: baseDomain, host, origin (scheme, host and port), startsWith (URL prefix) or never. A missing field reads as empty, and a missing or unknown matchMode as baseDomain (#3207). The Quark never sees any of it.',
+    description: 'Returns every item of the caller\'s vault, entries and folders alike, oldest first, as stored: ciphertext and nonce in base64 and the client\'s formatVersion. What an item is lives inside its ciphertext. An account with no vault gets an empty list. Each item is whole, so a client that decrypts the list has every entry\'s full url and passkey metadata and needs no per-item fetch or plaintext rpId query parameter. Plaintext layout 1 is a JSON object: kind (entry, the default, or folder), name, url, username, password, notes, totpSecret, customFields, folderId, matchMode (URL match detection: baseDomain, host, origin, startsWith or never; missing or unknown reads as baseDomain, #3207), and an optional passkey object (#3206) for passkey-only or combined login+passkey entries. The passkey object holds rpId (required relying party ID, e.g. example.com), rpName (optional), credentialId (required base64url without padding), userHandle (required base64url without padding), userName (optional), userDisplayName (optional), privateKey (required base64url PKCS#8 DER private key), algorithm (required COSE algorithm ID, e.g. -7 ES256, -8 EdDSA, -257 RS256), signCount (integer, default 0; synced passkeys SHOULD keep signCount at 0 per WebAuthn Level 2/3 to avoid cross-device counter desync, while clients that increment it can send If-Match on PUT /vault/items/{id}), createdAt (required RFC 3339 UTC timestamp), backupEligible (boolean, default true), and backupState (boolean, default true). Clients filter by rpId locally after decryption so the Quark never sees item kinds, relying parties, or private keys.',
     responses: [
       ApiResponse(
         status: '200',
@@ -17105,7 +17105,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['vault'],
     summary: 'Add an item to the caller\'s vault',
-    description: 'Stores a new item, an entry or a folder, encrypted on the client under the caller\'s vault key: a non-empty ciphertext, a nonce of at most 64 bytes, both base64, and formatVersion, the client\'s plaintext layout version, at least 1. The body is at most 1 MiB. The caller must have set its vault up with PUT /vault/key first, or gets 409. Publishes vault_changed with the new item\'s id to the caller\'s sessions.',
+    description: 'Stores a new item, an entry (password, passkey, or combined login+passkey) or a folder, encrypted on the client under the caller\'s vault key: a non-empty ciphertext, a nonce of at most 64 bytes, both base64, and formatVersion, the client\'s plaintext layout version, at least 1. The body is at most 1 MiB. The caller must have set its vault up with PUT /vault/key first, or gets 409. Returns the stored item with a strong ETag response header representing its revision for optimistic concurrency on PUT /vault/items/{id}. Publishes vault_changed with the new item\'s id to the caller\'s sessions.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -17156,7 +17156,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['vault'],
     summary: 'Get one of the caller\'s vault items',
-    description: 'Returns one item of the caller\'s vault as stored. Another account\'s item id, or one that names nothing, is a 404, for an admin too.',
+    description: 'Returns one item of the caller\'s vault as stored along with a strong ETag response header representing its current revision. Clients performing compare-and-set updates (such as incrementing a passkey signCount) pass this ETag back in If-Match on PUT /vault/items/{id}. Another account\'s item id, or one that names nothing, is a 404, for an admin too.',
     parameters: [
       ApiParameter(
         name: 'id',
@@ -17195,7 +17195,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['vault'],
     summary: 'Replace one of the caller\'s vault items',
-    description: 'Replaces an item\'s ciphertext, nonce and formatVersion, with the body POST /vault/items takes, at most 1 MiB. Another account\'s item id, or one that names nothing, is a 404, for an admin too, and changes nothing. Publishes vault_changed with the item\'s id to the caller\'s sessions.',
+    description: 'Replaces an item\'s ciphertext, nonce and formatVersion, with the body POST /vault/items takes, at most 1 MiB, and returns the updated item with a new strong ETag response header. When If-Match is supplied, the server checks the stored item\'s current ETag atomically under a row lock and returns 412 Precondition Failed without modifying ciphertext if another write landed first; omitting If-Match replaces unconditionally for backward compatibility. Synced passkeys SHOULD keep signCount at 0 per WebAuthn Level 2/3, while clients that increment signCount can use If-Match compare-and-set and retry on 412. Another account\'s item id, or one that names nothing, is a 404, for an admin too, and changes nothing. Publishes vault_changed with the item\'s id to the caller\'s sessions.',
     parameters: [
       ApiParameter(
         name: 'id',
@@ -17203,6 +17203,12 @@ const List<ApiEndpoint> apiEndpoints = [
         required: true,
         type: 'integer',
         description: 'Item id',
+      ),
+      ApiParameter(
+        name: 'If-Match',
+        location: ApiParameterLocation.header,
+        type: 'string',
+        description: 'Optional strong ETag from GET, POST, or a prior PUT; returns 412 if the item changed concurrently',
       ),
       ApiParameter(
         name: 'body',
@@ -17232,6 +17238,11 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '404',
         description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '412',
+        description: 'Precondition Failed',
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
       ApiResponse(

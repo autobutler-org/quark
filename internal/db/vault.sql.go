@@ -178,6 +178,40 @@ func (q *Queries) GetVaultItem(ctx context.Context, arg GetVaultItemParams) (Vau
 	return i, err
 }
 
+const getVaultItemForUpdate = `-- name: GetVaultItemForUpdate :one
+SELECT
+    id, user_id, ciphertext, nonce, format_version, created_at, updated_at
+FROM
+    vault_items
+WHERE
+    id = $1
+    AND user_id = $2
+FOR UPDATE
+`
+
+type GetVaultItemForUpdateParams struct {
+	ID     int64
+	UserID int64
+}
+
+// GetVaultItemForUpdate locks one of an account's items for the enclosing
+// transaction so an If-Match check and its update run atomically without
+// racing a concurrent writer (#3206). Another account's id finds nothing.
+func (q *Queries) GetVaultItemForUpdate(ctx context.Context, arg GetVaultItemForUpdateParams) (VaultItem, error) {
+	row := q.db.QueryRowContext(ctx, getVaultItemForUpdate, arg.ID, arg.UserID)
+	var i VaultItem
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Ciphertext,
+		&i.Nonce,
+		&i.FormatVersion,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getVaultKey = `-- name: GetVaultKey :one
 
 SELECT

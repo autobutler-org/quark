@@ -203,11 +203,11 @@ func testItems(t *testing.T, database *db.DatabaseSqlc, bob, carol int64) {
 		t.Errorf("carol's ListItems = %#v (%v), want an empty, non-nil list", theirs.Items, err)
 	}
 
-	updated, err := vault.UpdateItem(vault.UpdateItemParams{Ctx: ctx, Queries: q, UserID: bob, ID: id, Fields: itemOf(3)})
+	updated, err := vault.UpdateItem(vault.UpdateItemParams{Ctx: ctx, Database: database, UserID: bob, ID: id, Fields: itemOf(3)})
 	if err != nil || !bytes.Equal(updated.Ciphertext, itemOf(3).Ciphertext) {
 		t.Errorf("UpdateItem = %+v (%v)", updated, err)
 	}
-	if _, err := vault.UpdateItem(vault.UpdateItemParams{Ctx: ctx, Queries: q, UserID: bob, ID: id, Fields: vault.ItemFields{}}); !errors.Is(err, vault.ErrInvalidItem) {
+	if _, err := vault.UpdateItem(vault.UpdateItemParams{Ctx: ctx, Database: database, UserID: bob, ID: id, Fields: vault.ItemFields{}}); !errors.Is(err, vault.ErrInvalidItem) {
 		t.Errorf("UpdateItem with an empty item = %v, want ErrInvalidItem", err)
 	}
 
@@ -215,7 +215,7 @@ func testItems(t *testing.T, database *db.DatabaseSqlc, bob, carol int64) {
 	if _, err := vault.GetItem(vault.GetItemParams{Ctx: ctx, Queries: q, UserID: carol, ID: id}); !errors.Is(err, vault.ErrItemNotFound) {
 		t.Errorf("carol GetItem = %v, want ErrItemNotFound", err)
 	}
-	if _, err := vault.UpdateItem(vault.UpdateItemParams{Ctx: ctx, Queries: q, UserID: carol, ID: id, Fields: itemOf(4)}); !errors.Is(err, vault.ErrItemNotFound) {
+	if _, err := vault.UpdateItem(vault.UpdateItemParams{Ctx: ctx, Database: database, UserID: carol, ID: id, Fields: itemOf(4)}); !errors.Is(err, vault.ErrItemNotFound) {
 		t.Errorf("carol UpdateItem = %v, want ErrItemNotFound", err)
 	}
 	if err := vault.DeleteItem(vault.DeleteItemParams{Ctx: ctx, Queries: q, UserID: carol, ID: id}); !errors.Is(err, vault.ErrItemNotFound) {
@@ -321,5 +321,93 @@ func testCreateItemConcurrent(t *testing.T, database *db.DatabaseSqlc, bob, caro
 		if err != nil {
 			t.Errorf("CreateItem beside other writers: %v", err)
 		}
+	}
+}
+
+func TestETagMatches(t *testing.T) {
+	const current = `"abcdef0123456789"`
+	for _, tc := range []struct {
+		name    string
+		ifMatch string
+		want    bool
+	}{
+		{"exact strong match", current, true},
+		{"wildcard", "*", true},
+		{"padded wildcard", "  *  ", true},
+		{"list containing match", `"other", "abcdef0123456789", "third"`, true},
+		{"weak tag before strong match", `W/"abcdef0123456789", "abcdef0123456789"`, true},
+		{"weak tag alone rejected", `W/"abcdef0123456789"`, false},
+		{"different tag", `"0000000000000000"`, false},
+		{"empty header", "", false},
+		{"unquoted tag rejected", `abcdef0123456789`, false},
+		{"unclosed quote rejected", `"abcdef0123456789`, false},
+		{"trailing junk rejected", `"abcdef0123456789"junk`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := vault.ETagMatches(tc.ifMatch, current); got != tc.want {
+				t.Errorf("ETagMatches(%q, %q) = %v, want %v", tc.ifMatch, current, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestUpdateItemIfMatch checks atomic compare-and-set updates under concurrent
+// writers: exactly one writer holding the same ETag wins and the rest get
+// ErrPreconditionFailed without overwriting the winner's ciphertext (#3206).
+func TestUpdateItemIfMatch(t *testing.T) {
+	database := dbtest.NewDB(t)
+	bob, carol := addAccounts(t, database)
+	ctx := context.Background()
+	if _, err := vault.CreateKey(vault.CreateKeyParams{Ctx: ctx, Queries: database.Queries, UserID: bob, Key: keyOf(1)}); err != nil {
+		t.Fatal(err)
+	}
+	created, err := vault.CreateItem(vault.CreateItemParams{Ctx: ctx, Database: database, UserID: bob, Fields: itemOf(1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	initialETag := vault.ItemETag(created)
+
+	// Stale ETag fails and leaves ciphertext untouched.
+	if _, err := vault.UpdateItem(vault.UpdateItemParams{
+		Ctx: ctx, Database: database, UserID: bob, ID: created.ID, Fields: itemOf(2), IfMatch: `"stale"`,
+	}); !errors.Is(err, vault.ErrPreconditionFailed) {
+		t.Fatalf("stale IfMatch = %v, want ErrPreconditionFailed", err)
+	}
+	// Another account gets ErrItemNotFound even with the real ETag.
+	if _, err := vault.UpdateItem(vault.UpdateItemParams{
+		Ctx: ctx, Database: database, UserID: carol, ID: created.ID, Fields: itemOf(2), IfMatch: initialETag,
+	}); !errors.Is(err, vault.ErrItemNotFound) {
+		t.Fatalf("carol IfMatch = %v, want ErrItemNotFound", err)
+	}
+
+	// Race several concurrent writers using initialETag: exactly one succeeds.
+	const contenders = 8
+	results := make(chan error, contenders)
+	var wg sync.WaitGroup
+	for i := range contenders {
+		wg.Add(1)
+		go func(fill byte) {
+			defer wg.Done()
+			_, err := vault.UpdateItem(vault.UpdateItemParams{
+				Ctx: ctx, Database: database, UserID: bob, ID: created.ID, Fields: itemOf(fill), IfMatch: initialETag,
+			})
+			results <- err
+		}(byte(10 + i))
+	}
+	wg.Wait()
+	close(results)
+	var wins, conflicts int
+	for err := range results {
+		switch {
+		case err == nil:
+			wins++
+		case errors.Is(err, vault.ErrPreconditionFailed):
+			conflicts++
+		default:
+			t.Errorf("unexpected error from concurrent If-Match update: %v", err)
+		}
+	}
+	if wins != 1 || conflicts != contenders-1 {
+		t.Errorf("concurrent If-Match outcomes: wins=%d conflicts=%d, want 1 and %d", wins, conflicts, contenders-1)
 	}
 }

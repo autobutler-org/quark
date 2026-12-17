@@ -31,6 +31,7 @@ func (r *router) createVaultItem(c *gin.Context) *serverutil.Response {
 		return serverutil.ErrorResponse(err)
 	}
 	PublishChanged(PublishChangedParams{EventBus: r.deps.EventBus, UserID: principal.UserID, ItemID: result.ID})
+	c.Header("ETag", ItemETag(result))
 	return serverutil.NewResponse().WithStatusCode(http.StatusCreated).WithData(result)
 }
 
@@ -143,6 +144,7 @@ func (r *router) getVaultItem(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return serverutil.ErrorResponse(err)
 	}
+	c.Header("ETag", ItemETag(result))
 	return serverutil.Ok().WithData(result)
 }
 
@@ -192,10 +194,18 @@ func (r *router) updateVaultItem(c *gin.Context) *serverutil.Response {
 	if failed := bindBody(c, MaxItemRequestBytes, &body, ErrInvalidItem); failed != nil {
 		return failed
 	}
-	result, err := UpdateItem(UpdateItemParams{Ctx: c.Request.Context(), Queries: r.deps.Database.Queries, UserID: principal.UserID, ID: id, Fields: body})
+	result, err := UpdateItem(UpdateItemParams{
+		Ctx:      c.Request.Context(),
+		Database: r.deps.Database,
+		UserID:   principal.UserID,
+		ID:       id,
+		Fields:   body,
+		IfMatch:  c.GetHeader("If-Match"),
+	})
 	if err != nil {
 		return serverutil.ErrorResponse(err)
 	}
 	PublishChanged(PublishChangedParams{EventBus: r.deps.EventBus, UserID: principal.UserID, ItemID: id})
+	c.Header("ETag", ItemETag(result))
 	return serverutil.Ok().WithData(result)
 }

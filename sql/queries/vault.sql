@@ -73,6 +73,19 @@ WHERE
     id = sqlc.arg(id)
     AND user_id = sqlc.arg(user_id);
 
+-- GetVaultItemForUpdate locks one of an account's items for the enclosing
+-- transaction so an If-Match check and its update run atomically without
+-- racing a concurrent writer (#3206). Another account's id finds nothing.
+-- name: GetVaultItemForUpdate :one
+SELECT
+    *
+FROM
+    vault_items
+WHERE
+    id = sqlc.arg(id)
+    AND user_id = sqlc.arg(user_id)
+FOR UPDATE;
+
 -- name: CreateVaultItem :one
 INSERT INTO vault_items (
     user_id,
