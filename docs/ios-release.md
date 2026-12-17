@@ -222,6 +222,14 @@ Set in `ios/Runner.xcodeproj/project.pbxproj`:
 - `IPHONEOS_DEPLOYMENT_TARGET = 15.0`. Apple rejects uploads below 15.0 from Spring 2027.
   This costs no devices — iOS 15 runs on the same hardware as iOS 13 (iPhone 6s onward).
 
+Set in `ios/Runner/PrivacyInfo.xcprivacy` (registered in `ios/Runner.xcodeproj/project.pbxproj`):
+
+- `NSPrivacyTracking = false`, empty `NSPrivacyTrackingDomains` and `NSPrivacyCollectedDataTypes`, and
+  required-reason API declarations (`UserDefaults` `CA92.1`, `FileTimestamp` `C617.1`,
+  `SystemBootTime` `35F9.1`, `DiskSpace` `E174.1`).
+- An in-app Privacy Policy and security disclosure screen lives at `/privacy` (reached from
+  **Settings > About > Privacy Policy** and from the Terms page), matching [`docs/privacy-policy.md`](./privacy-policy.md).
+
 `ios/ExportOptions.plist` drives the export: `app-store-connect` method, automatic
 signing, symbols uploaded.
 
@@ -327,8 +335,9 @@ The build number was already used. Bump `version:` in `pubspec.yaml` or pass
 
 Getting a build into TestFlight is not the same as passing review. Still outstanding:
 
-- [ ] **`PrivacyInfo.xcprivacy`** — a privacy manifest is required. Declare tracking
-      status and any required-reason API use.
+- [x] **`PrivacyInfo.xcprivacy`** — added at `ios/Runner/PrivacyInfo.xcprivacy` and bundled in
+      `ios/Runner.xcodeproj/project.pbxproj`, declaring zero tracking, zero collected data types,
+      and required-reason API categories.
 - [ ] **In-app account deletion** — Guideline 5.1.1(v) requires it for any app that
       supports account creation. Quark has a login flow and no deletion path.
 - [ ] **A reachable demo server** — the highest rejection risk. Quark is useless without
@@ -336,4 +345,6 @@ Getting a build into TestFlight is not the same as passing review. Still outstan
       demo instance and put the URL and credentials in App Review notes.
 - [ ] App Privacy questionnaire, age rating, category, screenshots (6.9" iPhone, and 13"
       iPad while `TARGETED_DEVICE_FAMILY` is `1,2`).
-- [ ] **Privacy policy URL** — required for every app. Quark does not have one yet.
+- [ ] **Public privacy policy URL** — the canonical policy lives in [`docs/privacy-policy.md`](./privacy-policy.md)
+      and in-app at `/privacy` (**Settings > About > Privacy Policy**); publish the public URL on
+      `quark.autobutler.org` and enter it in App Store Connect before submission.

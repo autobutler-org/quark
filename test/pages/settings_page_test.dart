@@ -3,10 +3,12 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:quark/models/feature_flag.dart';
 import 'package:quark/pages/account_and_data_page.dart';
+import 'package:quark/pages/privacy_page.dart';
 import 'package:quark/pages/settings_page.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
@@ -193,4 +195,54 @@ void main() {
       );
     },
   );
+
+  testWidgets('About tab Privacy Policy row navigates to /privacy', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    String? landed;
+    final testRouter = GoRouter(
+      initialLocation: AppRoutes.settingsTab(SettingsTab.about),
+      routes: [
+        ...tabbedRoutes(
+          path: AppRoutes.settings,
+          tabs: SettingsTab.values,
+          builder: (tab, onTabSelected) =>
+              SettingsPage(tab: tab, onTabSelected: onTabSelected),
+        ),
+        GoRoute(
+          path: AppRoutes.privacy,
+          builder: (_, state) {
+            landed = state.uri.toString();
+            return PrivacyPage(
+              initialSection:
+                  state.uri.queryParameters[AppRoutes.privacySectionParam],
+            );
+          },
+        ),
+      ],
+    );
+    addTearDown(testRouter.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp.router(
+        theme: QuarkTheme.dark(themeColor: QuarkThemeColor.classic),
+        routerConfig: testRouter,
+      ),
+    );
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+
+    final privacyRow = find.byKey(const ValueKey('settings_privacy_policy'));
+    await tester.ensureVisible(privacyRow);
+    await tester.tap(privacyRow);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(PrivacyPage), findsOneWidget);
+    expect(landed, AppRoutes.privacy);
+  });
 }

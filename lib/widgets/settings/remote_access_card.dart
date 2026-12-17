@@ -1,11 +1,14 @@
 import 'dart:async';
 
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/remote_access_controller.dart';
+import 'package:quark/router.dart';
 import 'package:quark/services/remote_access_service.dart';
 import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/settings/help_support_card.dart';
+import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -78,25 +81,46 @@ class RemoteAccessCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final error = this.error;
-    return RemoteAccessPanel(
-      state: RemoteAccessController.stateOf(status),
-      isAdmin: isAdmin,
-      isLoading: isLoading,
-      isWorking: isWorking,
-      error: error == null
-          ? null
-          : (disconnected ? quarkDisconnectedShort : error),
-      failure: Errors.remoteAccessFailing,
-      failureSteps: Errors.remoteAccessFailingSteps,
-      onRetry: onRetry,
-      onSetUp: onSetUp,
-      onTurnOff: onTurnOff,
-      onTryAgain: onTryAgain,
-      onGetHelp: onGetHelp,
-      household: status?.household,
-      nodeName: status?.nodeName,
-      onCopySupportId: (text) => copyToClipboard(context, text),
-      copyUnavailableReason: clipboardUnavailableReason,
+    final tokens = QuarkTokens.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        RemoteAccessPanel(
+          state: RemoteAccessController.stateOf(status),
+          isAdmin: isAdmin,
+          isLoading: isLoading,
+          isWorking: isWorking,
+          error: error == null
+              ? null
+              : (disconnected ? quarkDisconnectedShort : error),
+          failure: Errors.remoteAccessFailing,
+          failureSteps: Errors.remoteAccessFailingSteps,
+          onRetry: onRetry,
+          onSetUp: onSetUp,
+          onTurnOff: onTurnOff,
+          onTryAgain: onTryAgain,
+          onGetHelp: onGetHelp,
+          household: status?.household,
+          nodeName: status?.nodeName,
+          onCopySupportId: (text) => copyToClipboard(context, text),
+          copyUnavailableReason: clipboardUnavailableReason,
+        ),
+        if (!isLoading) ...[
+          SizedBox(height: tokens.spacingXs),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              key: const ValueKey('remote_access_privacy_link'),
+              onPressed: () => GoRouter.maybeOf(
+                context,
+              )?.push(AppRoutes.privacySection('security')),
+              icon: const Icon(QuarkIcons.shield_outlined, size: 18),
+              label: const Text('Remote access privacy & security'),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

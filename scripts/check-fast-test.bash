@@ -1,5 +1,5 @@
 #! /usr/bin/env bash
-# cspell:words gpgsign recieve
+# cspell:words gpgsign recieve xcassets
 
 # Proves scripts/check-fast.bash checks the index, ignores unstaged edits, and
 # names the fix. A fixture git repo keeps the real checkout's index alone.
@@ -132,6 +132,12 @@ fresh
 printf 'Hello from the fixture.\n' >note.md
 git add -- note.md
 expect 0 "" "cspell found" "staged spelling that is clean"
+
+fresh
+mkdir -p ios/Runner.xcodeproj
+printf 'xcassets\n' >ios/Runner.xcodeproj/project.pbxproj
+git add -- ios/Runner.xcodeproj/project.pbxproj
+expect 0 "" "cspell found" "cspell honors relative ignorePaths like ios"
 
 if grep -q '"\${MAKE}" check/fast' "${HOOK}"; then
     echo "ok hook runs check/fast"

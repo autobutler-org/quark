@@ -570,6 +570,7 @@ class _SettingsPageState extends State<SettingsPage> {
               appReleaseUrl: releaseNotesUrl(appBuildName),
               onOpenReleaseNotes: _openReleaseNotes,
               onOpenTerms: () => context.push(AppRoutes.terms),
+              onOpenPrivacy: () => context.push(AppRoutes.privacy),
               onOpenApiExplorer: () => context.push(AppRoutes.apiExplorer),
               isLoadingSbom: _isLoadingSbom,
               sbomError: _sbomError,

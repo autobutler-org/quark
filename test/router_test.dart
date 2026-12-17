@@ -2395,6 +2395,101 @@ void main() {
       },
     );
   });
+
+  group('/privacy route (#3988)', () {
+    final settings = AppSettings.instance;
+
+    setUpAll(mockSecureStorage);
+
+    Future<void> reset() async {
+      while (settings.hosts.isNotEmpty) {
+        await settings.removeHost(settings.hosts.length - 1);
+      }
+      await settings.setSessionToken(null);
+      authStatusProbe = AuthService.checkStatus;
+    }
+
+    setUp(reset);
+    tearDown(reset);
+
+    test('privacySection encodes the section query parameter', () {
+      expect(
+        AppRoutes.privacySection('permissions'),
+        '/privacy?section=permissions',
+      );
+      expect(AppRoutes.privacySection('security'), '/privacy?section=security');
+    });
+
+    Future<GoRouter> pumpPrivacyRouter(
+      WidgetTester tester,
+      String initialLocation,
+    ) async {
+      final r = GoRouter(
+        initialLocation: initialLocation,
+        redirect: authRedirect,
+        refreshListenable: routerRefreshListenable,
+        routes: [
+          GoRoute(
+            path: AppRoutes.login,
+            builder: (_, _) => const Scaffold(body: Text('login')),
+          ),
+          GoRoute(
+            path: AppRoutes.terms,
+            builder: (_, _) => const Scaffold(body: Text('terms')),
+          ),
+          GoRoute(
+            path: AppRoutes.privacy,
+            builder: (_, state) => Scaffold(
+              body: Text(
+                'privacy:${state.uri.queryParameters[AppRoutes.privacySectionParam] ?? 'all'}',
+              ),
+            ),
+          ),
+        ],
+      );
+      addTearDown(r.dispose);
+      await tester.pumpWidget(MaterialApp.router(routerConfig: r));
+      await tester.pumpAndSettle();
+      return r;
+    }
+
+    testWidgets('reachable with no host configured', (tester) async {
+      await pumpPrivacyRouter(tester, AppRoutes.privacy);
+      expect(find.text('privacy:all'), findsOneWidget);
+    });
+
+    testWidgets('reachable before terms are accepted', (tester) async {
+      await settings.addHost(
+        HostEntry(name: 'Home', hostAddress: 'http://quark.local'),
+      );
+      await pumpPrivacyRouter(tester, AppRoutes.privacySection('permissions'));
+      expect(find.text('privacy:permissions'), findsOneWidget);
+    });
+
+    testWidgets('reachable while signed out after terms are accepted', (
+      tester,
+    ) async {
+      await settings.addHost(
+        HostEntry(name: 'Home', hostAddress: 'http://quark.local'),
+      );
+      await settings.acceptTerms();
+      authStatusProbe = () async => const AuthStatus(setupComplete: true);
+
+      await pumpPrivacyRouter(tester, AppRoutes.privacySection('security'));
+      expect(find.text('privacy:security'), findsOneWidget);
+    });
+
+    testWidgets('reachable while signed in', (tester) async {
+      await settings.addHost(
+        HostEntry(name: 'Home', hostAddress: 'http://quark.local'),
+      );
+      await settings.acceptTerms();
+      await settings.setSessionToken('valid-token');
+
+      await pumpPrivacyRouter(tester, AppRoutes.privacy);
+      expect(find.text('privacy:all'), findsOneWidget);
+    });
+  });
 }
 
 /// A tabbed page that counts how often its State is created: every creation

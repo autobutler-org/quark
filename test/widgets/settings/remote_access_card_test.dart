@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:quark/router.dart';
 import 'package:quark/services/remote_access_service.dart';
 import 'package:quark/widgets/settings/help_support_card.dart';
 import 'package:quark/widgets/settings/remote_access_card.dart';
@@ -97,5 +99,60 @@ void main() {
     expect(find.byKey(const ValueKey('remote_access_set_up')), findsOneWidget);
     expect(find.byKey(const ValueKey('remote_access_switch')), findsNothing);
     expect(find.byKey(const ValueKey('remote_access_status_on')), findsNothing);
+  });
+
+  testWidgets('privacy & security link opens /privacy?section=security', (
+    tester,
+  ) async {
+    String? landed;
+    final testRouter = GoRouter(
+      initialLocation: '/admin/network',
+      routes: [
+        GoRoute(
+          path: '/admin/network',
+          builder: (_, _) => Scaffold(
+            body: SingleChildScrollView(
+              child: RemoteAccessCard(
+                status: const RemoteAccessStatus(enabled: false),
+                isLoading: false,
+                isWorking: false,
+                error: null,
+                disconnected: false,
+                isAdmin: true,
+                onRetry: () {},
+                onSetUp: () {},
+                onTurnOff: () {},
+                onTryAgain: () {},
+              ),
+            ),
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.privacy,
+          builder: (_, state) {
+            landed = state.uri.toString();
+            return const Scaffold(body: Text('privacy'));
+          },
+        ),
+      ],
+    );
+    addTearDown(testRouter.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp.router(
+        theme: QuarkTheme.dark(themeColor: QuarkThemeColor.classic),
+        routerConfig: testRouter,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final link = find.byKey(const ValueKey('remote_access_privacy_link'));
+    expect(link, findsOneWidget);
+    await tester.ensureVisible(link);
+    await tester.tap(link);
+    await tester.pumpAndSettle();
+
+    expect(landed, '/privacy?section=security');
+    expect(find.text('privacy'), findsOneWidget);
   });
 }
