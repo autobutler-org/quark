@@ -6,6 +6,7 @@ import (
 	"github.com/autobutler-org/quark/internal/apiutil"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -131,6 +132,28 @@ type recordPlayRequest struct {
 // HistoryResponse is the caller's play history listing.
 type HistoryResponse struct {
 	Tracks []HistoryEntry `json:"tracks"`
+}
+
+// PlaylistsResponse is the caller's own music playlists.
+type PlaylistsResponse struct {
+	Playlists []PlaylistSummary `json:"playlists"`
+}
+
+// createPlaylistRequest creates one of the caller's .m3u8 playlists.
+type createPlaylistRequest struct {
+	Name   string             `json:"name"`
+	Tracks []PlaylistTrackRef `json:"tracks,omitempty"`
+}
+
+// updatePlaylistRequest renames a playlist and/or replaces its track order.
+type updatePlaylistRequest struct {
+	NewName string              `json:"newName,omitempty"`
+	Tracks  *[]PlaylistTrackRef `json:"tracks,omitempty"`
+}
+
+// addPlaylistTracksRequest appends tracks to an existing playlist.
+type addPlaylistTracksRequest struct {
+	Tracks []PlaylistTrackRef `json:"tracks"`
 }
 
 var routeOps = map[string]serverutil.OperationSpec{
@@ -283,6 +306,70 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response: TracksResponse{},
 		Errors:   []int{400, 500},
 	},
+	"GET /music/playlists": {
+		Summary:     "List the caller's music playlists",
+		Description: "Returns every .m3u8 playlist stored in the caller's own Playlists folder (users/<username>/Playlists), sorted by name. Another account's playlists are never listed.",
+		Tags:        []string{"music"},
+		Response:    PlaylistsResponse{},
+		Errors:      []int{401, 500},
+	},
+	"POST /music/playlists": {
+		Summary:         "Create a music playlist",
+		Description:     "Writes a new UTF-8 .m3u8 playlist with relative track paths into the caller's own Playlists folder (users/<username>/Playlists). Rejects duplicate names ignoring case with 409.",
+		Tags:            []string{"music"},
+		Request:         createPlaylistRequest{},
+		RequestRequired: true,
+		RequestDesc:     "Playlist name and optional initial tracks",
+		ResponseStatus:  http.StatusCreated,
+		Response:        Playlist{},
+		Errors:          []int{400, 401, 404, 409, 413, 500},
+	},
+	"GET /music/playlists/{name}": {
+		Summary:     "Get one of the caller's music playlists",
+		Description: "Reads the named .m3u8 playlist from the caller's own Playlists folder and resolves each entry against the music library and the caller's read access. Missing or unreadable tracks remain in order with missing=true. Another account's playlists are never reachable.",
+		Tags:        []string{"music"},
+		Params: []serverutil.ParamSpec{
+			{Name: "name", In: "path", Required: true, Description: "Playlist name without the .m3u8 extension"},
+		},
+		Response: Playlist{},
+		Errors:   []int{400, 401, 404, 413, 500},
+	},
+	"PUT /music/playlists/{name}": {
+		Summary:     "Rename or update a music playlist",
+		Description: "Renames one of the caller's playlists when newName is provided and/or replaces its ordered tracks when tracks is provided (for drag-to-reorder and track removal). Preserves missing entries kept in tracks.",
+		Tags:        []string{"music"},
+		Params: []serverutil.ParamSpec{
+			{Name: "name", In: "path", Required: true, Description: "Current playlist name without the .m3u8 extension"},
+		},
+		Request:         updatePlaylistRequest{},
+		RequestRequired: true,
+		RequestDesc:     "Optional newName and/or replacement ordered tracks",
+		Response:        Playlist{},
+		Errors:          []int{400, 401, 404, 409, 413, 500},
+	},
+	"DELETE /music/playlists/{name}": {
+		Summary:     "Delete a music playlist",
+		Description: "Deletes the named .m3u8 playlist from the caller's own Playlists folder without deleting any audio files.",
+		Tags:        []string{"music"},
+		Params: []serverutil.ParamSpec{
+			{Name: "name", In: "path", Required: true, Description: "Playlist name without the .m3u8 extension"},
+		},
+		ResponseStatus: http.StatusNoContent,
+		Errors:         []int{400, 401, 404, 500},
+	},
+	"POST /music/playlists/{name}/tracks": {
+		Summary:     "Add tracks to a music playlist",
+		Description: "Appends one or more readable tracks to the end of one of the caller's playlists.",
+		Tags:        []string{"music"},
+		Params: []serverutil.ParamSpec{
+			{Name: "name", In: "path", Required: true, Description: "Playlist name without the .m3u8 extension"},
+		},
+		Request:         addPlaylistTracksRequest{},
+		RequestRequired: true,
+		RequestDesc:     "Tracks to append in order",
+		Response:        Playlist{},
+		Errors:          []int{400, 401, 404, 413, 500},
+	},
 }
 
 type router struct {
@@ -306,6 +393,12 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("DELETE", "/music/now-playing", r.deleteNowPlaying),
 		serverutil.ApiRoute("POST", "/music/now-playing/command", r.commandNowPlaying,
 			serverutil.WithDisplayAccess(), serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("GET", "/music/playlists", r.listPlaylists),
+		serverutil.ApiRoute("POST", "/music/playlists", r.createPlaylist),
+		serverutil.ApiRoute("GET", "/music/playlists/:name", r.getPlaylist),
+		serverutil.ApiRoute("PUT", "/music/playlists/:name", r.updatePlaylist),
+		serverutil.ApiRoute("DELETE", "/music/playlists/:name", r.deletePlaylist),
+		serverutil.ApiRoute("POST", "/music/playlists/:name/tracks", r.addPlaylistTracks),
 	}, routeOps)
 }
 
@@ -760,3 +853,177 @@ func (r *router) commandNowPlaying(c *gin.Context) *serverutil.Response {
 // errTrackNotFound is the answer for a file the caller cannot read, so the
 // answer does not reveal that it exists.
 var errTrackNotFound = errors.New("track not found")
+
+// playlistCaller resolves the authenticated caller's username and filesystem
+// access. It always scopes playlists to the caller's own account (never a
+// username from the request path or query).
+func (r *router) playlistCaller(c *gin.Context) (string, accessutil.Access, *serverutil.Response) {
+	userID, resp := apiutil.CallerID(c)
+	if resp != nil {
+		return "", accessutil.Access{}, resp
+	}
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return "", accessutil.Access{}, resp
+	}
+	username, _ := ctxutil.Get[string](c, "username")
+	if username == "" {
+		user, err := r.deps.Database.Queries.GetUserByID(c.Request.Context(), userID)
+		if err != nil {
+			return "", accessutil.Access{}, serverutil.Unauthorized(apiutil.ErrNotAuthenticated)
+		}
+		username = user.Username
+	}
+	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return "", accessutil.Access{}, resp
+	}
+	return username, access, nil
+}
+
+func playlistError(err error) *serverutil.Response {
+	switch {
+	case errors.Is(err, ErrInvalidPlaylistName),
+		errors.Is(err, ErrInvalidPlaylistTrack),
+		errors.Is(err, ErrTooManyPlaylistEntries):
+		return serverutil.BadRequest(err)
+	case errors.Is(err, ErrPlaylistNotFound),
+		errors.Is(err, errTrackNotFound):
+		return serverutil.NotFound(err)
+	case errors.Is(err, ErrPlaylistExists):
+		return serverutil.Conflict(err)
+	case errors.Is(err, ErrPlaylistTooLarge):
+		return serverutil.ErrorResponse(serverutil.NewHttpError(http.StatusRequestEntityTooLarge, err.Error()))
+	default:
+		return serverutil.InternalServerError(err)
+	}
+}
+
+func (r *router) listPlaylists(c *gin.Context) *serverutil.Response {
+	username, access, resp := r.playlistCaller(c)
+	if resp != nil {
+		return resp
+	}
+	playlists, err := ListPlaylists(ListPlaylistsParams{
+		Ctx:      c.Request.Context(),
+		DB:       r.deps.Database.Db,
+		Registry: r.deps.VFSRegistry,
+		Access:   access,
+		Username: username,
+	})
+	if err != nil {
+		return playlistError(err)
+	}
+	return serverutil.Ok().WithData(PlaylistsResponse{Playlists: playlists})
+}
+
+func (r *router) createPlaylist(c *gin.Context) *serverutil.Response {
+	var req createPlaylistRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return serverutil.BadRequest(errors.New("invalid request body"))
+	}
+	username, access, resp := r.playlistCaller(c)
+	if resp != nil {
+		return resp
+	}
+	playlist, err := CreatePlaylist(CreatePlaylistParams{
+		Ctx:      c.Request.Context(),
+		DB:       r.deps.Database.Db,
+		Registry: r.deps.VFSRegistry,
+		Bus:      r.deps.EventBus,
+		Access:   access,
+		Username: username,
+		Name:     req.Name,
+		Tracks:   req.Tracks,
+	})
+	if err != nil {
+		return playlistError(err)
+	}
+	return serverutil.Ok().WithStatusCode(http.StatusCreated).WithData(playlist)
+}
+
+func (r *router) getPlaylist(c *gin.Context) *serverutil.Response {
+	username, access, resp := r.playlistCaller(c)
+	if resp != nil {
+		return resp
+	}
+	playlist, err := GetPlaylist(GetPlaylistParams{
+		Ctx:      c.Request.Context(),
+		DB:       r.deps.Database.Db,
+		Registry: r.deps.VFSRegistry,
+		Access:   access,
+		Username: username,
+		Name:     c.Param("name"),
+	})
+	if err != nil {
+		return playlistError(err)
+	}
+	return serverutil.Ok().WithData(playlist)
+}
+
+func (r *router) updatePlaylist(c *gin.Context) *serverutil.Response {
+	var req updatePlaylistRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return serverutil.BadRequest(errors.New("invalid request body"))
+	}
+	username, access, resp := r.playlistCaller(c)
+	if resp != nil {
+		return resp
+	}
+	playlist, err := UpdatePlaylist(UpdatePlaylistParams{
+		Ctx:      c.Request.Context(),
+		DB:       r.deps.Database.Db,
+		Registry: r.deps.VFSRegistry,
+		Bus:      r.deps.EventBus,
+		Access:   access,
+		Username: username,
+		Name:     c.Param("name"),
+		NewName:  req.NewName,
+		Tracks:   req.Tracks,
+	})
+	if err != nil {
+		return playlistError(err)
+	}
+	return serverutil.Ok().WithData(playlist)
+}
+
+func (r *router) addPlaylistTracks(c *gin.Context) *serverutil.Response {
+	var req addPlaylistTracksRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return serverutil.BadRequest(errors.New("invalid request body"))
+	}
+	username, access, resp := r.playlistCaller(c)
+	if resp != nil {
+		return resp
+	}
+	playlist, err := AddPlaylistTracks(AddPlaylistTracksParams{
+		Ctx:      c.Request.Context(),
+		DB:       r.deps.Database.Db,
+		Registry: r.deps.VFSRegistry,
+		Bus:      r.deps.EventBus,
+		Access:   access,
+		Username: username,
+		Name:     c.Param("name"),
+		Tracks:   req.Tracks,
+	})
+	if err != nil {
+		return playlistError(err)
+	}
+	return serverutil.Ok().WithData(playlist)
+}
+
+func (r *router) deletePlaylist(c *gin.Context) *serverutil.Response {
+	username, _, resp := r.playlistCaller(c)
+	if resp != nil {
+		return resp
+	}
+	if err := DeletePlaylist(DeletePlaylistParams{
+		Ctx:      c.Request.Context(),
+		Registry: r.deps.VFSRegistry,
+		Bus:      r.deps.EventBus,
+		Username: username,
+		Name:     c.Param("name"),
+	}); err != nil {
+		return playlistError(err)
+	}
+	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
+}

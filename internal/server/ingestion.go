@@ -258,7 +258,7 @@ func newMusicExtractor(deps *Deps, sqlDB *sql.DB) *musicExtractor {
 func (*musicExtractor) Name() string { return "music" }
 
 func (*musicExtractor) Matches(relPath string) bool {
-	return music.IsAudioPath(relPath) && !storageutil.IsBackupPath(relPath)
+	return (music.IsAudioPath(relPath) || music.IsPlaylistPath(relPath)) && !storageutil.IsBackupPath(relPath)
 }
 
 func (e *musicExtractor) stop() {
@@ -300,6 +300,10 @@ func (e *musicExtractor) firstStart(ctx context.Context) bool {
 
 func (e *musicExtractor) OnFile(ctx context.Context, file indexutil.ScannedFile) {
 	if e.db == nil {
+		return
+	}
+	if file.Serial == "" && music.IsPlaylistPath(file.RelPath) {
+		e.changes.changed("")
 		return
 	}
 	fileCtx, cancel := context.WithTimeout(ctx, music.FileTimeout)
@@ -367,6 +371,34 @@ func (e *musicExtractor) OnMove(ctx context.Context, fsys vfs.VFS, serial, oldPa
 	default:
 		e.changes.changed(serial)
 	}
+	if serial == "" && (music.IsPlaylistPath(oldPath) || music.IsPlaylistPath(newPath)) {
+		e.changes.changed("")
+	}
+	if e.registry != nil && (res.Moved > 0 || music.IsAudioPath(oldPath) || isMovedDir(ctx, fsys, newPath)) {
+		rewritten, rwErr := music.RewritePlaylistsOnMove(music.RewritePlaylistsOnMoveParams{
+			Ctx:       ctx,
+			Registry:  e.registry,
+			OldSerial: serial,
+			NewSerial: serial,
+			OldPath:   oldPath,
+			NewPath:   newPath,
+		})
+		if rwErr != nil {
+			if ctx.Err() == nil {
+				log.Printf("[music-indexer] rewrite playlists on move %s to %s: %v", oldPath, newPath, rwErr)
+			}
+		} else if rewritten > 0 {
+			e.changes.changed("")
+		}
+	}
+}
+
+func isMovedDir(ctx context.Context, fsys vfs.VFS, relPath string) bool {
+	if fsys == nil {
+		return false
+	}
+	info, err := fsys.Stat(ctx, relPath)
+	return err == nil && info.IsDir
 }
 
 func (e *musicExtractor) OnDeviceDrop(ctx context.Context, serial string) {
