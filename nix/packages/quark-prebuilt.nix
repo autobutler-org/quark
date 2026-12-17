@@ -24,6 +24,10 @@ stdenvNoCC.mkDerivation {
   installPhase = ''
     runHook preInstall
     install -Dm755 quark "$out/bin/quark"
+    if [ -d lensfun ]; then
+      mkdir -p "$out/share/quark/lensfun"
+      cp -r lensfun/. "$out/share/quark/lensfun/"
+    fi
     runHook postInstall
   '';
 

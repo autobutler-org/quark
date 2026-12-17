@@ -18,6 +18,7 @@ buildGoModule (finalAttrs: {
       ../../internal
       ../../pkg
       ../../sql
+      ../../data/lensfun
     ];
   };
 
@@ -42,6 +43,11 @@ buildGoModule (finalAttrs: {
     rm -rf internal/server/public
     mkdir -p internal/server/public
     cp -r ${webPublic}/. internal/server/public/
+  '';
+
+  postInstall = ''
+    mkdir -p "$out/share/quark/lensfun"
+    cp -r data/lensfun/. "$out/share/quark/lensfun/"
   '';
 
   meta = {

@@ -22,6 +22,8 @@ backend: &backend
   - sql/**
   # Migrations and the embedded web directory are read by //go:embed.
   - internal/**
+  # External lensfun XML lens database read beside the binary (#4510).
+  - data/lensfun/**
   - scripts/apply-coverage-ignore.bash
   - scripts/coverage-excluded-packages.txt
   # test/chaos/powercut builds its image from these.
@@ -37,6 +39,8 @@ postgres:
   - sql/**
   # Migrations and the embedded web directory are read by //go:embed.
   - internal/**
+  # External lensfun XML lens database read beside the binary (#4510).
+  - data/lensfun/**
 # performance.yml: the server under load, and the harness that loads it.
 performance:
   - *backend
@@ -56,6 +60,7 @@ flutter: &flutter
   - .nvmrc
   - package-lock.json
   - scripts/generate_flutter_sbom.dart
+  - data/lensfun/timestamp.txt
 web:
   - *flutter
   - web/**
@@ -108,6 +113,7 @@ nixos:
   - flake.nix
   - flake.lock
   - nix/**
+  - data/lensfun/**
   - linux/quark.desktop
   - linux/icons/**
   - internal/system/**

@@ -97,6 +97,9 @@ type MetadataParams struct {
 	Serial string
 	// RelPath is the photo's path relative to its files directory.
 	RelPath string
+	// Lensfun matches the photo's EXIF against the external lensfun XML
+	// database (#4510); nil skips matching.
+	Lensfun *LensfunSource
 }
 
 // MetadataResult is the full description of a single photo.
@@ -138,6 +141,9 @@ type MetadataResult struct {
 	// EmbeddedCaption is the caption the file itself carries, empty for
 	// none. It is what the photo shows when Caption is empty.
 	EmbeddedCaption string
+	// LensProfile is the lensfun lens correction matched to the photo's EXIF,
+	// nil when no profile matches (#4510).
+	LensProfile *LensProfile
 	// SoftErrors are lookups that failed without failing the request — the
 	// fields they cover come back zero-valued. Callers log them.
 	SoftErrors []error
@@ -271,6 +277,7 @@ func Metadata(params MetadataParams) (MetadataResult, error) {
 		Projection:         stat.projection,
 		Caption:            caption,
 		EmbeddedCaption:    stat.caption,
+		LensProfile:        stat.lensProfile,
 		SoftErrors:         softErrors,
 	}, nil
 }
@@ -326,6 +333,8 @@ type photoStat struct {
 	projection *ProjectionInfo
 	// caption is the caption the file carries, empty without one.
 	caption string
+	// lensProfile is the matched lensfun correction, nil when none matched.
+	lensProfile *LensProfile
 	// softErrors are reads that failed and left a field above empty.
 	softErrors []error
 }
@@ -367,6 +376,9 @@ func statPhoto(params MetadataParams, fsys vfs.VFS) (photoStat, error) {
 		stat.height = data.Height
 		stat.projection = DetectProjection(data)
 		stat.caption = data.Caption
+		if params.Lensfun != nil {
+			stat.lensProfile = params.Lensfun.Match(data)
+		}
 	}
 	motionVideo, err := describeMotionVideo(params.Ctx, f, fi.Size, params.RelPath)
 	if err != nil {
@@ -763,6 +775,12 @@ func exifFloat(exif map[string]imagemeta.TagInfo, tag string) (float64, bool) {
 		return v, true
 	case float32:
 		return float64(v), true
+	case interface{ Float64() float64 }:
+		f := v.Float64()
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			return 0, false
+		}
+		return f, true
 	case int:
 		return float64(v), true
 	case int64:
@@ -2246,6 +2264,9 @@ type OpenMotionVideoParams struct {
 	Serial string
 	// RelPath is the photo's path relative to its files directory.
 	RelPath string
+	// Lensfun matches the photo's EXIF against the external lensfun XML
+	// database (#4510); nil skips matching.
+	Lensfun *LensfunSource
 }
 
 // OpenMotionVideoResult is a motion photo's embedded video, open for reading.

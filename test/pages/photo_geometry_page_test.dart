@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/photo_geometry_controller.dart';
+import 'package:quark/models/photo_metadata.dart';
 import 'package:quark/pages/photo_geometry_page.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -26,15 +27,40 @@ void main() {
   const cancel = ValueKey('photo_edit_cancel');
 
   late List<bool> saves;
+  late List<Map<String, Object?>> savedGeometries;
   late Object? saveError;
 
-  PhotoGeometryController controller(String relPath) => PhotoGeometryController(
+  const sampleProfile = PhotoLensProfile(
+    name: 'Canon EF 16-35mm f/2.8L USM',
+    distortion: PhotoLensDistortion(
+      model: PhotoLensDistortionModel.ptlens,
+      a: 0.016,
+      b: -0.032,
+      c: -0.028,
+      scale: 1.8027756377319946,
+    ),
+  );
+
+  PhotoGeometryController controller(
+    String relPath, {
+    PhotoLensProfile? lensProfile,
+  }) => PhotoGeometryController(
     relPath: relPath,
+    loadMetadata: (path, {serial}) async => PhotoMetadata(
+      fileName: 'house.jpg',
+      fileSize: 100,
+      mtime: DateTime.fromMillisecondsSinceEpoch(1700000000000),
+      width: 400,
+      height: 300,
+      albums: const [],
+      lensProfile: lensProfile,
+    ),
     loadPreview: (path, geometry, {serial, maxSide = 0}) async => Uint8List(1),
     decode: (_) async => _image(),
     debounce: Duration.zero,
     saveGeometry: (path, geometry, {serial, asCopy = false}) async {
       saves.add(asCopy);
+      savedGeometries.add(geometry);
       final error = saveError;
       if (error != null) throw error;
       return asCopy ? 'Trip/house (edited).jpg' : path;
@@ -43,6 +69,7 @@ void main() {
 
   setUp(() {
     saves = [];
+    savedGeometries = [];
     saveError = null;
   });
 
@@ -50,6 +77,7 @@ void main() {
   Future<ValueNotifier<String?>> open(
     WidgetTester tester, {
     String relPath = 'Trip/house.jpg',
+    PhotoLensProfile? lensProfile,
     Size size = wideViewport,
   }) async {
     setViewport(tester, size);
@@ -63,7 +91,7 @@ void main() {
                 MaterialPageRoute(
                   builder: (_) => PhotoGeometryPage(
                     relPath: relPath,
-                    controller: controller(relPath),
+                    controller: controller(relPath, lensProfile: lensProfile),
                   ),
                 ),
               );
@@ -159,5 +187,41 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(PhotoGeometryPage), findsNothing);
     expect(popped.value, isNull);
+  });
+
+  testWidgets('auto lens profile starts on and can be toggled off or saved', (
+    tester,
+  ) async {
+    final popped = await open(tester, lensProfile: sampleProfile);
+    await tester.tap(find.byKey(const ValueKey('photo_geometry_tool_lens')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('photo_geometry_auto_lens')),
+      findsOneWidget,
+    );
+    expect(find.text('Canon EF 16-35mm f/2.8L USM'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('photo_geometry_distortion')),
+      findsNothing,
+    );
+
+    // Toggle off reveals manual sliders.
+    await tester.tap(find.byKey(const ValueKey('photo_geometry_auto_lens')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('photo_geometry_distortion')),
+      findsOneWidget,
+    );
+
+    // Toggle back on and save.
+    await tester.tap(find.byKey(const ValueKey('photo_geometry_auto_lens')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(save));
+    await tester.pumpAndSettle();
+
+    expect(saves, [false]);
+    expect(savedGeometries.single['lensProfile'], sampleProfile.toJson());
+    expect(popped.value, 'Trip/house.jpg');
   });
 }

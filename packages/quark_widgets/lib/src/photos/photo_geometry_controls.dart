@@ -13,19 +13,24 @@ import 'photo_geometry_controls/photo_geometry_slider.dart';
 ///   one while four corners are set goes back to the sliders.
 /// - **Corners**: how to place the corners on the photo, and a button that
 ///   puts them back.
-/// - **Lens**: distortion and vignetting, by hand.
+/// - **Lens**: automatic lens correction from a matched lensfun profile when
+///   [matchedLensProfile] is set, with a switch to turn it off and fall back
+///   to manual distortion and vignetting sliders. Without a matched profile,
+///   only the manual sliders appear.
 ///
 /// The edit and the tool are the caller's: [geometry] and [tool] in,
 /// [onChanged] and [onToolChanged] out.
 ///
 /// Key prefixes: `photo_geometry_tool_<tool>` on each tool's label,
 /// `photo_geometry_<vertical|horizontal|distortion|vignette>` on the
-/// sliders, `photo_geometry_reset_corners`, and `photo_geometry_crop`.
+/// sliders, `photo_geometry_auto_lens` on the automatic lens correction
+/// switch, `photo_geometry_reset_corners`, and `photo_geometry_crop`.
 ///
 /// ```dart
 /// PhotoGeometryControls(
 ///   geometry: controller.geometry,
 ///   tool: controller.tool,
+///   matchedLensProfile: controller.matchedLensProfile,
 ///   onToolChanged: controller.setTool,
 ///   onChanged: controller.setGeometry,
 /// );
@@ -37,6 +42,7 @@ class PhotoGeometryControls extends StatelessWidget {
     required this.tool,
     required this.onToolChanged,
     required this.onChanged,
+    this.matchedLensProfile,
     super.key,
   });
 
@@ -45,6 +51,11 @@ class PhotoGeometryControls extends StatelessWidget {
 
   /// The tool showing.
   final PhotoGeometryTool tool;
+
+  /// Lens profile matched to the photo's EXIF, or null when none matched
+  /// (#4510). When set, the Lens tool offers an **Automatic lens correction**
+  /// switch; turning it off reveals the manual sliders.
+  final PhotoLensProfile? matchedLensProfile;
 
   /// Called with the tool picked.
   final ValueChanged<PhotoGeometryTool> onToolChanged;
@@ -152,24 +163,48 @@ class PhotoGeometryControls extends StatelessWidget {
                   ),
                 ],
                 PhotoGeometryTool.lens => [
-                  PhotoGeometrySlider(
-                    id: 'distortion',
-                    label: 'Distortion',
-                    caption:
-                        'Right straightens lines that bulge out, left '
-                        'lines that pinch in.',
-                    value: geometry.distortion,
-                    onChanged: (v) =>
-                        onChanged(geometry.copyWith(distortion: v)),
-                  ),
-                  gap,
-                  PhotoGeometrySlider(
-                    id: 'vignette',
-                    label: 'Dark corners',
-                    caption: 'Right brightens corners the lens left dark.',
-                    value: geometry.vignette,
-                    onChanged: (v) => onChanged(geometry.copyWith(vignette: v)),
-                  ),
+                  if (matchedLensProfile != null)
+                    SwitchListTile(
+                      key: const ValueKey('photo_geometry_auto_lens'),
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Automatic lens correction'),
+                      subtitle: matchedLensProfile!.name.isNotEmpty
+                          ? Text(matchedLensProfile!.name)
+                          : null,
+                      value: geometry.lensProfile != null,
+                      onChanged: (enabled) => onChanged(
+                        enabled
+                            ? geometry.copyWith(
+                                lensProfile: matchedLensProfile,
+                                distortion: 0,
+                                vignette: 0,
+                              )
+                            : geometry.copyWith(clearLensProfile: true),
+                      ),
+                    ),
+                  if (matchedLensProfile == null ||
+                      geometry.lensProfile == null) ...[
+                    if (matchedLensProfile != null) gap,
+                    PhotoGeometrySlider(
+                      id: 'distortion',
+                      label: 'Distortion',
+                      caption:
+                          'Right straightens lines that bulge out, left '
+                          'lines that pinch in.',
+                      value: geometry.distortion,
+                      onChanged: (v) =>
+                          onChanged(geometry.copyWith(distortion: v)),
+                    ),
+                    gap,
+                    PhotoGeometrySlider(
+                      id: 'vignette',
+                      label: 'Dark corners',
+                      caption: 'Right brightens corners the lens left dark.',
+                      value: geometry.vignette,
+                      onChanged: (v) =>
+                          onChanged(geometry.copyWith(vignette: v)),
+                    ),
+                  ],
                 ],
               },
               SwitchListTile(

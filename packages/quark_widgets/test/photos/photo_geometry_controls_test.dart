@@ -5,10 +5,22 @@ import 'package:quark_widgets/quark_widgets.dart';
 import '../support/pump.dart';
 
 void main() {
+  const sampleProfile = PhotoLensProfile(
+    name: 'Canon EF 16-35mm f/2.8L USM',
+    distortion: PhotoLensDistortion(
+      model: PhotoLensDistortionModel.ptlens,
+      a: 0.016,
+      b: -0.032,
+      c: -0.028,
+      scale: 1.8027756377319946,
+    ),
+  );
+
   Future<List<Object>> pump(
     WidgetTester tester, {
     PhotoGeometry geometry = const PhotoGeometry(),
     PhotoGeometryTool tool = PhotoGeometryTool.perspective,
+    PhotoLensProfile? matchedLensProfile,
     Size size = wideViewport,
   }) async {
     final events = <Object>[];
@@ -18,6 +30,7 @@ void main() {
         child: PhotoGeometryControls(
           geometry: geometry,
           tool: tool,
+          matchedLensProfile: matchedLensProfile,
           onToolChanged: events.add,
           onChanged: events.add,
         ),
@@ -127,5 +140,83 @@ void main() {
     );
     await tester.tap(find.byKey(reset));
     expect(events, [const PhotoGeometry(distortion: 0.2)]);
+  });
+
+  testBothViewports('lays out automatic lens correction on and off', (
+    tester,
+    size,
+  ) async {
+    await pump(
+      tester,
+      tool: PhotoGeometryTool.lens,
+      matchedLensProfile: sampleProfile,
+      geometry: const PhotoGeometry(lensProfile: sampleProfile),
+      size: size,
+    );
+    expect(tester.takeException(), isNull);
+    expect(
+      find.byKey(const ValueKey('photo_geometry_auto_lens')),
+      findsOneWidget,
+    );
+    expect(find.text('Canon EF 16-35mm f/2.8L USM'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('photo_geometry_distortion')),
+      findsNothing,
+    );
+    expect(find.byKey(const ValueKey('photo_geometry_vignette')), findsNothing);
+
+    await pump(
+      tester,
+      tool: PhotoGeometryTool.lens,
+      matchedLensProfile: sampleProfile,
+      geometry: const PhotoGeometry(),
+      size: size,
+    );
+    expect(tester.takeException(), isNull);
+    expect(
+      find.byKey(const ValueKey('photo_geometry_auto_lens')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('photo_geometry_distortion')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('photo_geometry_vignette')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('toggles automatic lens correction off and back on', (
+    tester,
+  ) async {
+    const autoKey = ValueKey('photo_geometry_auto_lens');
+    // No matched profile: switch hidden, manual sliders only.
+    await pump(tester, tool: PhotoGeometryTool.lens);
+    expect(find.byKey(autoKey), findsNothing);
+    expect(
+      find.byKey(const ValueKey('photo_geometry_distortion')),
+      findsOneWidget,
+    );
+
+    // Turning auto off clears lensProfile.
+    var events = await pump(
+      tester,
+      tool: PhotoGeometryTool.lens,
+      matchedLensProfile: sampleProfile,
+      geometry: const PhotoGeometry(lensProfile: sampleProfile),
+    );
+    await tester.tap(find.byKey(autoKey));
+    expect(events.single, const PhotoGeometry());
+
+    // Turning auto back on restores lensProfile and resets manual sliders.
+    events = await pump(
+      tester,
+      tool: PhotoGeometryTool.lens,
+      matchedLensProfile: sampleProfile,
+      geometry: const PhotoGeometry(distortion: 0.4, vignette: -0.2),
+    );
+    await tester.tap(find.byKey(autoKey));
+    expect(events.single, const PhotoGeometry(lensProfile: sampleProfile));
   });
 }

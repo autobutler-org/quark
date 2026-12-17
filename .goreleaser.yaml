@@ -36,6 +36,19 @@ archives:
       {{- else if eq .Arch "386" }}i386
       {{- else }}{{ .Arch }}{{ end }}
       {{- if .Arm }}v{{ .Arm }}{{ end }}
+    files:
+      - LICENSE*
+      - README*
+      # Lensfun profiles (CC-BY-SA 3.0) ship beside the binary, never embedded (#4510).
+      - src: data/lensfun/*.xml
+        dst: lensfun
+        strip_parent: true
+      - src: data/lensfun/CC-BY-SA-3.0.txt
+        dst: lensfun
+        strip_parent: true
+      - src: data/lensfun/timestamp.txt
+        dst: lensfun
+        strip_parent: true
 
 changelog:
   sort: asc

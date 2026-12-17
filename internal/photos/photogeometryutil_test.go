@@ -103,6 +103,26 @@ func TestGeometryValidate(t *testing.T) {
 		"sliver":              {Geometry{Corners: []GeometryPoint{{0, 0}, {1, 0}, {1, 0.005}, {0, 0.005}}}, false},
 		"near-collinear edge": {Geometry{Corners: []GeometryPoint{{0, 0}, {0.5, 0}, {1, 1e-16}, {0, 1}}}, false},
 		"nearly flat corner":  {Geometry{Corners: []GeometryPoint{{0, 0}, {0.5, 0}, {1, 1e-5}, {0, 1}}}, false},
+		"valid lens profile": {Geometry{LensProfile: &LensProfile{
+			Name:       "Canon EF 16-35mm",
+			Distortion: &LensDistortion{Model: LensDistortionModelPTLens, A: 0.01, B: -0.02, C: 0.005, Scale: 1.8},
+			Vignetting: &LensVignetting{Model: LensVignettingModelPA, K1: -0.5, K2: 0.1, K3: -0.02, Scale: 1.0},
+		}}, true},
+		"unknown distortion model": {Geometry{LensProfile: &LensProfile{
+			Distortion: &LensDistortion{Model: "acm", Scale: 1.5},
+		}}, false},
+		"non-positive distortion scale": {Geometry{LensProfile: &LensProfile{
+			Distortion: &LensDistortion{Model: LensDistortionModelPoly3, K1: -0.02, Scale: 0},
+		}}, false},
+		"out-of-range distortion coefficient": {Geometry{LensProfile: &LensProfile{
+			Distortion: &LensDistortion{Model: LensDistortionModelPoly5, K1: 99, Scale: 1.5},
+		}}, false},
+		"unknown vignetting model": {Geometry{LensProfile: &LensProfile{
+			Vignetting: &LensVignetting{Model: "acm", K1: -0.2, Scale: 1.0},
+		}}, false},
+		"NaN vignetting coefficient": {Geometry{LensProfile: &LensProfile{
+			Vignetting: &LensVignetting{Model: LensVignettingModelPA, K1: math.NaN(), Scale: 1.0},
+		}}, false},
 	} {
 		err := tc.g.Validate()
 		if (err == nil) != tc.ok {
@@ -131,6 +151,10 @@ func TestIsIdentity(t *testing.T) {
 		"vertical slider without corners": {Geometry{Vertical: 0.5}, false},
 		"horizontal without corners":      {Geometry{Horizontal: -0.5}, false},
 		"incomplete corners":              {Geometry{Corners: full[:3]}, false},
+		"empty lens profile":              {Geometry{LensProfile: &LensProfile{Name: "Empty"}}, true},
+		"zero-coefficient lens profile":   {Geometry{LensProfile: &LensProfile{Distortion: &LensDistortion{Model: LensDistortionModelPoly3, Scale: 1.8}}}, true},
+		"non-zero distortion profile":     {Geometry{LensProfile: &LensProfile{Distortion: &LensDistortion{Model: LensDistortionModelPoly3, K1: -0.02, Scale: 1.8}}}, false},
+		"non-zero vignetting profile":     {Geometry{LensProfile: &LensProfile{Vignetting: &LensVignetting{Model: LensVignettingModelPA, K1: -0.3, Scale: 1}}}, false},
 	} {
 		if got := tc.g.IsIdentity(); got != tc.want {
 			t.Errorf("%s: IsIdentity() = %v, want %v", name, got, tc.want)
@@ -343,10 +367,23 @@ func TestCorrectionsStraightenAPhotographedGrid(t *testing.T) {
 			return gridW/2 + qx*f*r, gridH/2 + qy*f*r
 		}
 	}
+	// A lensfun camera in Hugin coordinates (r_h = 1 at half the calibration
+	// sensor's shorter side), scaled by calibrationCrop / cameraCrop.
+	huginCamera := func(cropRatio float64, factor func(rh float64) float64) func(x, y float64) (float64, float64) {
+		// 600x400 is 3:2, so half the shorter side is gridH/2 = 200 px.
+		halfShort := float64(gridH) / 2
+		return func(x, y float64) (float64, float64) {
+			dx, dy := x-gridW/2, y-gridH/2
+			rh := math.Hypot(dx, dy) / halfShort * cropRatio
+			f := factor(rh)
+			return gridW/2 + dx*f, gridH/2 + dy*f
+		}
+	}
 	// The top of the frame 15% narrower each side: a building leaning back.
 	leaning := [4]GeometryPoint{{0.15, 0}, {0.85, 0}, {1, 1}, {0, 1}}
 	// A sign photographed from below and to the right.
 	sign := [4]GeometryPoint{{0.12, 0.08}, {0.95, 0.2}, {0.85, 0.93}, {0.05, 0.85}}
+	s32 := math.Hypot(1.5, 1)
 	for name, tc := range map[string]struct {
 		camera func(x, y float64) (float64, float64)
 		fix    Geometry
@@ -356,6 +393,28 @@ func TestCorrectionsStraightenAPhotographedGrid(t *testing.T) {
 		"four corners":        {quadCamera(sign), Geometry{Corners: sign[:]}},
 		"barrel distortion":   {barrel(-0.15), Geometry{Distortion: 0.15 / maxDistortion}},
 		"pincushion":          {barrel(0.12), Geometry{Distortion: -0.12 / maxDistortion}},
+		"lensfun poly3": {
+			huginCamera(1, func(rh float64) float64 { return 1 - (-0.04) + (-0.04)*rh*rh }),
+			Geometry{LensProfile: &LensProfile{Distortion: &LensDistortion{Model: LensDistortionModelPoly3, K1: -0.04, Scale: s32}}},
+		},
+		"lensfun poly5": {
+			huginCamera(1, func(rh float64) float64 { return 1 + (-0.06)*rh*rh + 0.006*rh*rh*rh*rh }),
+			Geometry{LensProfile: &LensProfile{Distortion: &LensDistortion{Model: LensDistortionModelPoly5, K1: -0.06, K2: 0.006, Scale: s32}}},
+		},
+		"lensfun ptlens": {
+			huginCamera(1, func(rh float64) float64 {
+				a, b, c := 0.01, -0.08, 0.01
+				return a*rh*rh*rh + b*rh*rh + c*rh + (1 - a - b - c)
+			}),
+			Geometry{LensProfile: &LensProfile{Distortion: &LensDistortion{Model: LensDistortionModelPTLens, A: 0.01, B: -0.08, C: 0.01, Scale: s32}}},
+		},
+		"lensfun ptlens with APS-C crop": {
+			huginCamera(1.0/1.5, func(rh float64) float64 {
+				a, b, c := 0.02, -0.09, 0.01
+				return a*rh*rh*rh + b*rh*rh + c*rh + (1 - a - b - c)
+			}),
+			Geometry{LensProfile: &LensProfile{Distortion: &LensDistortion{Model: LensDistortionModelPTLens, A: 0.02, B: -0.09, C: 0.01, Scale: s32 / 1.5}}},
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			photo := photographGrid(t, tc.camera)
@@ -447,6 +506,43 @@ func TestVignetteBrightensTheCorners(t *testing.T) {
 	// A corner pixel's center is just inside radius 1, where the gain is 2.
 	if c := level(0, 0); c < 190 || c > 200 {
 		t.Errorf("the corner is %d, want about 200", c)
+	}
+}
+
+func TestVignettePAProfileRestoresUniformGray(t *testing.T) {
+	const w, h = 150, 100
+	const base = 180.0
+	k1, k2, k3 := -0.65, 0.2, -0.05
+	scale := 1.0 / 1.5
+	halfDiag := math.Hypot(w, h) / 2
+
+	src := image.NewGray(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			rv := math.Hypot(float64(x)+0.5-w/2, float64(y)+0.5-h/2) / halfDiag * scale
+			r2 := rv * rv
+			falloff := 1 + k1*r2 + k2*r2*r2 + k3*r2*r2*r2
+			src.SetGray(x, y, color.Gray{Y: uint8(math.Round(base * falloff))})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, src); err != nil {
+		t.Fatal(err)
+	}
+	g := Geometry{LensProfile: &LensProfile{
+		Name:       "Test PA",
+		Vignetting: &LensVignetting{Model: LensVignettingModelPA, K1: k1, K2: k2, K3: k3, Scale: scale},
+	}}
+	out, _ := geometryRender(t, buf.Bytes(), "vig.png", g)
+	img, err := png.Decode(bytes.NewReader(out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	level := func(x, y int) uint8 { return color.GrayModel.Convert(img.At(x, y)).(color.Gray).Y }
+	for _, pt := range [][2]int{{w / 2, h / 2}, {0, 0}, {w - 1, h - 1}, {w / 4, h / 4}} {
+		if got := level(pt[0], pt[1]); math.Abs(float64(got)-base) > 2 {
+			t.Errorf("pixel (%d,%d) = %d, want %.0f ± 2", pt[0], pt[1], got, base)
+		}
 	}
 }
 

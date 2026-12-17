@@ -71,7 +71,9 @@ type Deps struct {
 	Identity    *identityutil.Identity
 	IOSemaphore *iosemutil.Semaphore
 	JobQueue    *jobutil.Queue
-	LoginGuard  *ratelimitutil.LoginGuard
+	// Lensfun matches photo EXIF against external lensfun XML profiles (#4510).
+	Lensfun    *photos.LensfunSource
+	LoginGuard *ratelimitutil.LoginGuard
 	// MapPacks is where the offline map tile pack is downloaded from and
 	// installed to (#4278).
 	MapPacks              *photos.MapPackSource
@@ -108,6 +110,7 @@ func NewDeps() *Deps {
 		SSHSystem:             system.DefaultSSHSystem(),
 		HostnameSystem:        system.DefaultHostnameSystem(),
 		PhotoIndex:            photos.NewIndexControl(),
+		Lensfun:               photos.NewLensfunSource(""),
 		MapPacks:              photos.NewMapPackSource(),
 		Remote:                settings.NewManager(nil),
 	}

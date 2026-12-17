@@ -1328,9 +1328,13 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     (relPath, serial) => PhotoAdjustPage(relPath: relPath, serial: serial),
   );
 
-  /// Opens the perspective and lens editor on the photo showing (#4206).
+  /// Opens the perspective and lens editor on the photo showing (#4206, #4510).
   Future<void> _editGeometry() => _openEditor(
-    (relPath, serial) => PhotoGeometryPage(relPath: relPath, serial: serial),
+    (relPath, serial) => PhotoGeometryPage(
+      relPath: relPath,
+      serial: serial,
+      initialLensProfile: _metadata?.lensProfile,
+    ),
   );
 
   /// Opens the retouch editor on the photo showing (#4207, #4512).

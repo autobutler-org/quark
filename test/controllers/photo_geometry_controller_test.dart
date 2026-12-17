@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/photo_geometry_controller.dart';
+import 'package:quark/models/photo_metadata.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 ui.Image _image() {
@@ -12,14 +13,44 @@ ui.Image _image() {
 }
 
 void main() {
+  PhotoMetadata emptyMetadata({PhotoLensProfile? lensProfile}) => PhotoMetadata(
+    fileName: 'house.jpg',
+    fileSize: 100,
+    mtime: DateTime.fromMillisecondsSinceEpoch(1700000000000),
+    width: 600,
+    height: 400,
+    albums: const [],
+    lensProfile: lensProfile,
+  );
+
+  const sampleProfile = PhotoLensProfile(
+    name: 'Canon EF 16-35mm f/2.8L USM',
+    distortion: PhotoLensDistortion(
+      model: PhotoLensDistortionModel.ptlens,
+      a: 0.016,
+      b: -0.032,
+      c: -0.028,
+      scale: 1.8027756377319946,
+    ),
+    vignetting: PhotoLensVignetting(k1: -0.88, k2: 0.51, k3: -0.37, scale: 1),
+  );
+
   PhotoGeometryController controller({
     String relPath = 'Trip/house.jpg',
+    PhotoLensProfile? initialLensProfile,
+    PhotoLensProfile? metadataLensProfile,
+    Object? metadataError,
     List<Map<String, Object?>>? previews,
     Object? previewError,
     List<Map<String, Object?>>? saves,
   }) => PhotoGeometryController(
     relPath: relPath,
     serial: 'USB1',
+    initialLensProfile: initialLensProfile,
+    loadMetadata: (path, {serial}) async {
+      if (metadataError != null) throw metadataError;
+      return emptyMetadata(lensProfile: metadataLensProfile);
+    },
     loadPreview: (path, geometry, {serial, maxSide = 0}) async {
       previews?.add(geometry);
       if (previewError != null) throw previewError;
@@ -128,6 +159,7 @@ void main() {
       final c = PhotoGeometryController(
         relPath: 'Trip/house.jpg',
         serial: 'USB1',
+        loadMetadata: (path, {serial}) async => emptyMetadata(),
         loadPreview: (path, geometry, {serial, maxSide = 0}) async {
           previews.add(geometry);
           if (shouldFail) throw Exception('network');
@@ -212,4 +244,82 @@ void main() {
     });
     c.dispose();
   });
+
+  test(
+    'starts automatic lens correction on when metadata matches a profile',
+    () async {
+      final previews = <Map<String, Object?>>[];
+      final saves = <Map<String, Object?>>[];
+      final c = controller(
+        metadataLensProfile: sampleProfile,
+        previews: previews,
+        saves: saves,
+      );
+      await c.load();
+
+      expect(c.matchedLensProfile, sampleProfile);
+      expect(c.geometry.lensProfile, sampleProfile);
+      expect(c.hasChanges, isTrue);
+      expect(
+        previews.single,
+        const PhotoGeometry(lensProfile: sampleProfile).toJson(),
+      );
+
+      // Switching to corners keeps the automatic lens profile in lensOnly.
+      c.setGeometry(
+        const PhotoGeometry(vertical: 0.3, lensProfile: sampleProfile),
+      );
+      await pumpEventQueue();
+      c.setTool(PhotoGeometryTool.corners);
+      await pumpEventQueue();
+      expect(
+        previews.last,
+        const PhotoGeometry(lensProfile: sampleProfile).toJson(),
+      );
+
+      await c.save(asCopy: false);
+      expect(
+        (saves.single['geometry'] as Map<String, Object?>)['lensProfile'],
+        sampleProfile.toJson(),
+      );
+
+      // Turning auto lens correction off clears lensProfile.
+      c.setGeometry(const PhotoGeometry());
+      expect(c.geometry.lensProfile, isNull);
+      expect(c.hasChanges, isFalse);
+      c.dispose();
+    },
+  );
+
+  test(
+    'uses initialLensProfile without fetching metadata and tolerates metadata failure',
+    () async {
+      var metadataCalls = 0;
+      final c = PhotoGeometryController(
+        relPath: 'Trip/house.jpg',
+        initialLensProfile: sampleProfile,
+        loadMetadata: (path, {serial}) async {
+          metadataCalls++;
+          return emptyMetadata();
+        },
+        loadPreview: (path, geometry, {serial, maxSide = 0}) async =>
+            Uint8List(1),
+        decode: (_) async => _image(),
+        saveGeometry: (path, geometry, {serial, asCopy = false}) async => path,
+        debounce: Duration.zero,
+      );
+      await c.load();
+      expect(metadataCalls, 0);
+      expect(c.matchedLensProfile, sampleProfile);
+      expect(c.geometry.lensProfile, sampleProfile);
+      c.dispose();
+
+      final fallback = controller(metadataError: Exception('offline'));
+      await fallback.load();
+      expect(fallback.matchedLensProfile, isNull);
+      expect(fallback.image, isNotNull);
+      expect(fallback.previewError, isNull);
+      fallback.dispose();
+    },
+  );
 }

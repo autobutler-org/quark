@@ -3539,6 +3539,36 @@ final List<GalleryEntry> registry = [
           onChanged: (g) =>
               log('PhotoGeometryControls.onChanged ${g.toJson()}'),
         ),
+        const SizedBox(height: 16),
+        // Lens, with an automatic lensfun profile matched.
+        PhotoGeometryControls(
+          geometry: const PhotoGeometry(
+            lensProfile: PhotoLensProfile(
+              name: 'Canon EF 16-35mm f/2.8L USM',
+              distortion: PhotoLensDistortion(
+                model: PhotoLensDistortionModel.ptlens,
+                a: 0.016,
+                b: -0.032,
+                c: -0.028,
+                scale: 1.8027756377319946,
+              ),
+            ),
+          ),
+          matchedLensProfile: const PhotoLensProfile(
+            name: 'Canon EF 16-35mm f/2.8L USM',
+            distortion: PhotoLensDistortion(
+              model: PhotoLensDistortionModel.ptlens,
+              a: 0.016,
+              b: -0.032,
+              c: -0.028,
+              scale: 1.8027756377319946,
+            ),
+          ),
+          tool: PhotoGeometryTool.lens,
+          onToolChanged: (t) => log('PhotoGeometryControls.onToolChanged $t'),
+          onChanged: (g) =>
+              log('PhotoGeometryControls.onChanged ${g.toJson()}'),
+        ),
       ],
     ),
   ),

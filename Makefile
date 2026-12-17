@@ -1048,6 +1048,12 @@ generate/backend/sqlc: ## Generate sqlc files for PostgreSQL
 generate/backend/places: ## Rebuild the offline place-name table from Natural Earth (downloads)
 	./scripts/generate-places.bash
 
+# Not part of generate/backend: downloads the pinned lensfun XML database
+# (CC-BY-SA 3.0) into data/lensfun/ to ship beside the binary (#4510).
+.PHONY: generate/backend/lensfun
+generate/backend/lensfun: ## Refresh the external lensfun XML lens database (downloads)
+	./scripts/generate-lensfun.bash
+
 .PHONY: generate/frontend
 generate/frontend: generate/frontend/icons generate/frontend/quark-icons generate/frontend/sbom generate/frontend/widget-docs generate/frontend/api-explorer ## Generate frontend files
 

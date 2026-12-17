@@ -17,6 +17,7 @@ class PhotoGeometryPage extends StatefulWidget {
   const PhotoGeometryPage({
     required this.relPath,
     this.serial,
+    this.initialLensProfile,
     this.controller,
     super.key,
   });
@@ -26,6 +27,9 @@ class PhotoGeometryPage extends StatefulWidget {
 
   /// The drive's serial, null for the internal one.
   final String? serial;
+
+  /// Pre-resolved lensfun profile from metadata when already loaded (#4510).
+  final PhotoLensProfile? initialLensProfile;
 
   /// Replaces the controller the page makes, for a test.
   final PhotoGeometryController? controller;
@@ -37,7 +41,11 @@ class PhotoGeometryPage extends StatefulWidget {
 class _PhotoGeometryPageState extends State<PhotoGeometryPage> {
   late final PhotoGeometryController _controller =
       widget.controller ??
-      PhotoGeometryController(relPath: widget.relPath, serial: widget.serial);
+      PhotoGeometryController(
+        relPath: widget.relPath,
+        serial: widget.serial,
+        initialLensProfile: widget.initialLensProfile,
+      );
 
   @override
   void initState() {
@@ -102,6 +110,7 @@ class _PhotoGeometryPageState extends State<PhotoGeometryPage> {
                       child: PhotoGeometryControls(
                         geometry: controller.geometry,
                         tool: controller.tool,
+                        matchedLensProfile: controller.matchedLensProfile,
                         onToolChanged: controller.setTool,
                         onChanged: controller.setGeometry,
                       ),

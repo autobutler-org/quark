@@ -1,5 +1,6 @@
 import 'package:quark/models/photo_date.dart';
-import 'package:quark_widgets/quark_widgets.dart' show PhotoAdjustments;
+import 'package:quark_widgets/quark_widgets.dart'
+    show PhotoAdjustments, PhotoLensProfile;
 
 class PhotoExif {
   final DateTime? dateTaken;
@@ -301,6 +302,10 @@ class PhotoMetadata {
   /// Null while it shows the camera's still.
   final PhotoKeyFrame? keyFrame;
 
+  /// The automatic lens correction matched from lensfun for this photo's EXIF
+  /// camera, lens, focal length, and aperture (#4510). Null when none matched.
+  final PhotoLensProfile? lensProfile;
+
   const PhotoMetadata({
     required this.fileName,
     required this.fileSize,
@@ -327,6 +332,7 @@ class PhotoMetadata {
     this.embeddedCaption = '',
     this.canEditCaption = false,
     this.keyFrame,
+    this.lensProfile,
   });
 
   /// The caption the photo shows: the typed one, or else the file's own.
@@ -357,6 +363,8 @@ class PhotoMetadata {
     caption: caption,
     embeddedCaption: embeddedCaption,
     canEditCaption: canEditCaption,
+    keyFrame: keyFrame,
+    lensProfile: lensProfile,
   );
 
   /// Whether an edit was saved over this photo, so it can be reverted.
@@ -414,6 +422,9 @@ class PhotoMetadata {
     canEditCaption: (json['canEditCaption'] as bool?) ?? false,
     keyFrame: json['keyFrame'] != null
         ? PhotoKeyFrame.fromJson(json['keyFrame'] as Map<String, dynamic>)
+        : null,
+    lensProfile: json['lensProfile'] is Map<String, dynamic>
+        ? PhotoLensProfile.fromJson(json['lensProfile'] as Map<String, dynamic>)
         : null,
   );
 }
