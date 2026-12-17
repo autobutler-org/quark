@@ -1,3 +1,5 @@
+// cspell:ignore loomings
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -62,6 +64,69 @@ void main() {
     expect(document.summary?.pages, 12);
     expect(document.summary?.words, 1234);
     expect(document.summary?.warnings, ['2 objects not shown']);
+  });
+
+  test('parses the book additions from an EPUB chapter stream', () {
+    final chapter = QuarkDocument.parse('''
+{"type":"meta","version":1,"format":"epub"}
+{"type":"heading","level":2,"align":"center","anchors":["loomings","old"],"characters":8,"runs":[{"text":"Loomings"}]}
+{"type":"paragraph","anchors":["ref1"],"characters":40,"runs":[{"text":"The whale is a fish."},{"text":"1","locator":{"spine":1,"anchor":"fn1"},"noteRef":true},{"text":"See "},{"text":"its start","locator":{"spine":2}},{"text":"web","link":"https://example.com"}]}
+{"type":"paragraph","quote":2,"note":"fn1","characters":13,"runs":[{"text":"Captain ","smallCaps":true}]}
+{"type":"listItem","ordered":false,"level":0,"marker":"•","align":"right","runs":[{"text":"Item"}]}
+{"type":"sceneBreak","anchors":["break1"]}
+{"type":"end","truncated":false,"words":12,"characters":61,"paragraphs":3,"warnings":[]}
+''');
+
+    expect(chapter.metadata?.format, 'epub');
+    final heading = chapter.blocks[0] as QuarkDocumentHeading;
+    expect(heading.alignment, QuarkDocumentAlignment.center);
+    expect(heading.anchors, ['loomings', 'old']);
+    expect(heading.characters, 8);
+
+    final runs = (chapter.blocks[1] as QuarkDocumentParagraph).runs;
+    expect(runs[1].noteRef, isTrue);
+    expect(
+      runs[1].locator,
+      const QuarkDocumentLocator(spine: 1, anchor: 'fn1'),
+    );
+    expect(runs[1].linkIndex, 0);
+    expect(runs[3].locator, const QuarkDocumentLocator(spine: 2));
+    expect(runs[3].isLink, isTrue);
+    expect(runs[3].linkIndex, 1);
+    expect(runs[4].linkIndex, 2);
+    expect(runs[0].isLink, isFalse);
+
+    final note = chapter.blocks[2] as QuarkDocumentParagraph;
+    expect(note.quote, 2);
+    expect(note.note, 'fn1');
+    expect(note.runs.single.smallCaps, isTrue);
+    expect(
+      (chapter.blocks[3] as QuarkDocumentListItem).alignment,
+      QuarkDocumentAlignment.right,
+    );
+    expect(chapter.blocks[4], isA<QuarkDocumentSceneBreak>());
+    expect(chapter.blocks[4].anchors, ['break1']);
+  });
+
+  test('rejects malformed book additions', () {
+    for (final line in [
+      '{"type":"paragraph","quote":-1,"runs":[]}',
+      '{"type":"paragraph","characters":"9","runs":[]}',
+      '{"type":"paragraph","anchors":[1],"runs":[]}',
+      '{"type":"paragraph","runs":[{"text":"x","locator":3}]}',
+      '{"type":"paragraph","runs":[{"text":"x","locator":{"spine":-1}}]}',
+      '{"type":"paragraph","runs":[{"text":"x","locator":{"anchor":"a"}}]}',
+    ]) {
+      expect(
+        () => QuarkDocument.parse(
+          '{"type":"meta","version":1,"format":"epub"}\n$line\n'
+          '{"type":"end","truncated":false,"words":0,"characters":0,'
+          '"paragraphs":0,"warnings":[]}',
+        ),
+        throwsFormatException,
+        reason: line,
+      );
+    }
   });
 
   test('requires metadata first and a summary last', () {

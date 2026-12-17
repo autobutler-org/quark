@@ -82,7 +82,10 @@ class QuarkDocumentRun {
     this.code = false,
     this.superscript = false,
     this.subscript = false,
+    this.smallCaps = false,
     this.link,
+    this.locator,
+    this.noteRef = false,
     this.linkIndex,
   });
 
@@ -110,16 +113,78 @@ class QuarkDocumentRun {
   /// Whether the text is subscript.
   final bool subscript;
 
-  /// The destination written in the document, or null for plain text.
+  /// Whether the text is set in small capitals.
+  final bool smallCaps;
+
+  /// The web destination written in the document, or null for plain text.
   final String? link;
 
-  /// The link's position in document order, used for its stable key.
+  /// The place inside a book this run links to, or null when it does not.
+  final QuarkDocumentLocator? locator;
+
+  /// Whether the run refers to a note whose body is the blocks whose
+  /// [QuarkDocumentBlock.note] is [locator]'s anchor.
+  final bool noteRef;
+
+  /// The position in document order of a run with a [link] or a [locator],
+  /// used for its stable key.
   final int? linkIndex;
+
+  /// Whether a tap on the run leads somewhere: a web link or a place inside
+  /// the book.
+  bool get isLink => link != null || locator != null;
+}
+
+/// A place inside a book that a link points at: an item of the book's reading
+/// order and an element id in it.
+@immutable
+class QuarkDocumentLocator {
+  /// Creates a locator for [spine], at [anchor] or at its start.
+  const QuarkDocumentLocator({required this.spine, this.anchor = ''});
+
+  /// The index of the chapter in the book's reading order.
+  final int spine;
+
+  /// The element id inside the chapter; empty for its start.
+  final String anchor;
+
+  @override
+  bool operator ==(Object other) =>
+      other is QuarkDocumentLocator &&
+      other.spine == spine &&
+      other.anchor == anchor;
+
+  @override
+  int get hashCode => Object.hash(spine, anchor);
+
+  @override
+  String toString() => 'QuarkDocumentLocator($spine, $anchor)';
 }
 
 /// One displayed block in a document preview.
+///
+/// Every block may carry the marks a book needs: its block-quote depth, the
+/// note it belongs to, the element ids it starts at, and its own character
+/// count.
 sealed class QuarkDocumentBlock {
-  const QuarkDocumentBlock();
+  const QuarkDocumentBlock({
+    this.quote = 0,
+    this.note,
+    this.anchors = const [],
+    this.characters = 0,
+  });
+
+  /// How many block quotes the block sits inside; 0 for none.
+  final int quote;
+
+  /// The id of the note whose body this block belongs to, or null.
+  final String? note;
+
+  /// The element ids that start at this block, which links can target.
+  final List<String> anchors;
+
+  /// The characters of text in this block; 0 when it holds no text.
+  final int characters;
 
   /// Parses one block object independently.
   factory QuarkDocumentBlock.fromJson(Map<String, dynamic> json) =>
@@ -133,6 +198,10 @@ class QuarkDocumentParagraph extends QuarkDocumentBlock {
   const QuarkDocumentParagraph({
     required this.runs,
     this.alignment = QuarkDocumentAlignment.left,
+    super.quote,
+    super.note,
+    super.anchors,
+    super.characters,
   });
 
   /// The runs in source order.
@@ -146,13 +215,24 @@ class QuarkDocumentParagraph extends QuarkDocumentBlock {
 @immutable
 class QuarkDocumentHeading extends QuarkDocumentBlock {
   /// Creates a heading.
-  const QuarkDocumentHeading({required this.level, required this.runs});
+  const QuarkDocumentHeading({
+    required this.level,
+    required this.runs,
+    this.alignment = QuarkDocumentAlignment.left,
+    super.quote,
+    super.note,
+    super.anchors,
+    super.characters,
+  });
 
   /// The heading level, from 1 through 6.
   final int level;
 
   /// The runs in source order.
   final List<QuarkDocumentRun> runs;
+
+  /// The heading's horizontal alignment.
+  final QuarkDocumentAlignment alignment;
 }
 
 /// One ordered or unordered list item.
@@ -164,6 +244,11 @@ class QuarkDocumentListItem extends QuarkDocumentBlock {
     required this.level,
     required this.marker,
     required this.runs,
+    this.alignment = QuarkDocumentAlignment.left,
+    super.quote,
+    super.note,
+    super.anchors,
+    super.characters,
   });
 
   /// Whether this item belongs to an ordered list.
@@ -177,13 +262,22 @@ class QuarkDocumentListItem extends QuarkDocumentBlock {
 
   /// The item's styled text.
   final List<QuarkDocumentRun> runs;
+
+  /// The item's horizontal alignment.
+  final QuarkDocumentAlignment alignment;
 }
 
 /// A table whose cells may span rows and columns and contain blocks.
 @immutable
 class QuarkDocumentTable extends QuarkDocumentBlock {
   /// Creates a table.
-  const QuarkDocumentTable({required this.rows});
+  const QuarkDocumentTable({
+    required this.rows,
+    super.quote,
+    super.note,
+    super.anchors,
+    super.characters,
+  });
 
   /// The rows in source order.
   final List<QuarkDocumentTableRow> rows;
@@ -229,6 +323,10 @@ class QuarkDocumentImage extends QuarkDocumentBlock {
     this.alt = '',
     this.width,
     this.height,
+    super.quote,
+    super.note,
+    super.anchors,
+    super.characters,
   });
 
   /// The package part to hand to the caller's image builder.
@@ -251,7 +349,13 @@ class QuarkDocumentImage extends QuarkDocumentBlock {
 @immutable
 class QuarkDocumentOmitted extends QuarkDocumentBlock {
   /// Creates an omitted-content marker.
-  const QuarkDocumentOmitted({required this.what});
+  const QuarkDocumentOmitted({
+    required this.what,
+    super.quote,
+    super.note,
+    super.anchors,
+    super.characters,
+  });
 
   /// A short name for what was left out.
   final String what;
@@ -261,14 +365,32 @@ class QuarkDocumentOmitted extends QuarkDocumentBlock {
 @immutable
 class QuarkDocumentPageBreak extends QuarkDocumentBlock {
   /// Creates a page boundary.
-  const QuarkDocumentPageBreak();
+  const QuarkDocumentPageBreak({
+    super.quote,
+    super.note,
+    super.anchors,
+    super.characters,
+  });
+}
+
+/// A break between scenes in a book, drawn as a centered ornament.
+@immutable
+class QuarkDocumentSceneBreak extends QuarkDocumentBlock {
+  /// Creates a scene break.
+  const QuarkDocumentSceneBreak({
+    super.quote,
+    super.note,
+    super.anchors,
+    super.characters,
+  });
 }
 
 /// A parsed read-only office document, ready for `QuarkDocumentView`.
 ///
-/// [parse] accepts the NDJSON returned by `/previews/document`. It requires a
-/// `meta` first line and an `end` last line: a stream cut short by an error is
-/// rejected instead of being mistaken for a complete document.
+/// [parse] accepts the NDJSON returned by `/previews/document`, and one book
+/// chapter from `/books/chapter`. It requires a `meta` first line and an `end`
+/// last line: a stream cut short by an error is rejected instead of being
+/// mistaken for a complete document.
 ///
 /// ```dart
 /// final document = QuarkDocument.parse(responseBody);
@@ -362,11 +484,24 @@ class _QuarkDocumentParser {
       );
 
   QuarkDocumentBlock block(Map<String, dynamic> json) {
+    final quote = _optionalInteger(json, 'quote') ?? 0;
+    final characters = _optionalInteger(json, 'characters') ?? 0;
+    if (quote < 0 || characters < 0) {
+      throw const FormatException(
+        'Block quote and characters cannot be negative.',
+      );
+    }
+    final note = _optionalString(json, 'note');
+    final anchors = List<String>.unmodifiable(_strings(json, 'anchors'));
     switch (_string(json, 'type')) {
       case 'paragraph':
         return QuarkDocumentParagraph(
           runs: _runs(json),
           alignment: _alignment(json['align']),
+          quote: quote,
+          note: note,
+          anchors: anchors,
+          characters: characters,
         );
       case 'heading':
         final level = _integer(json, 'level');
@@ -375,7 +510,15 @@ class _QuarkDocumentParser {
             'Heading level must be from 1 through 6: $level',
           );
         }
-        return QuarkDocumentHeading(level: level, runs: _runs(json));
+        return QuarkDocumentHeading(
+          level: level,
+          runs: _runs(json),
+          alignment: _alignment(json['align']),
+          quote: quote,
+          note: note,
+          anchors: anchors,
+          characters: characters,
+        );
       case 'listItem':
         final level = _integer(json, 'level');
         if (level < 0) {
@@ -386,6 +529,11 @@ class _QuarkDocumentParser {
           level: level,
           marker: _string(json, 'marker'),
           runs: _runs(json),
+          alignment: _alignment(json['align']),
+          quote: quote,
+          note: note,
+          anchors: anchors,
+          characters: characters,
         );
       case 'table':
         return QuarkDocumentTable(
@@ -413,6 +561,10 @@ class _QuarkDocumentParser {
               ),
             ),
           ),
+          quote: quote,
+          note: note,
+          anchors: anchors,
+          characters: characters,
         );
       case 'image':
         return QuarkDocumentImage(
@@ -421,11 +573,33 @@ class _QuarkDocumentParser {
           alt: _optionalString(json, 'alt') ?? '',
           width: _optionalNumber(json, 'width'),
           height: _optionalNumber(json, 'height'),
+          quote: quote,
+          note: note,
+          anchors: anchors,
+          characters: characters,
         );
       case 'omitted':
-        return QuarkDocumentOmitted(what: _string(json, 'what'));
+        return QuarkDocumentOmitted(
+          what: _string(json, 'what'),
+          quote: quote,
+          note: note,
+          anchors: anchors,
+          characters: characters,
+        );
       case 'pageBreak':
-        return const QuarkDocumentPageBreak();
+        return QuarkDocumentPageBreak(
+          quote: quote,
+          note: note,
+          anchors: anchors,
+          characters: characters,
+        );
+      case 'sceneBreak':
+        return QuarkDocumentSceneBreak(
+          quote: quote,
+          note: note,
+          anchors: anchors,
+          characters: characters,
+        );
       default:
         throw FormatException('Unknown document block type: ${json['type']}');
     }
@@ -434,6 +608,7 @@ class _QuarkDocumentParser {
   List<QuarkDocumentRun> _runs(Map<String, dynamic> json) => List.unmodifiable(
     _objects(json, 'runs').map((run) {
       final link = _optionalString(run, 'link');
+      final locator = _locator(run['locator']);
       return QuarkDocumentRun(
         text: _string(run, 'text'),
         bold: run['bold'] == true,
@@ -443,11 +618,29 @@ class _QuarkDocumentParser {
         code: run['code'] == true,
         superscript: run['superscript'] == true,
         subscript: run['subscript'] == true,
+        smallCaps: run['smallCaps'] == true,
         link: link,
-        linkIndex: link == null ? null : _nextLinkIndex++,
+        locator: locator,
+        noteRef: run['noteRef'] == true,
+        linkIndex: link == null && locator == null ? null : _nextLinkIndex++,
       );
     }),
   );
+
+  QuarkDocumentLocator? _locator(Object? value) {
+    if (value == null) return null;
+    if (value is! Map<String, dynamic>) {
+      throw const FormatException('Run locator must be an object.');
+    }
+    final spine = _integer(value, 'spine');
+    if (spine < 0) {
+      throw FormatException('Locator spine cannot be negative: $spine');
+    }
+    return QuarkDocumentLocator(
+      spine: spine,
+      anchor: _optionalString(value, 'anchor') ?? '',
+    );
+  }
 
   QuarkDocumentAlignment _alignment(Object? value) => switch (value) {
     null || 'left' => QuarkDocumentAlignment.left,

@@ -6,6 +6,7 @@ import '../core/quark_loader.dart';
 import '../theme/quark_tokens.dart';
 import 'quark_document.dart';
 import 'quark_document_view/document_block.dart';
+import 'quark_document_view/document_text_style.dart';
 import 'quark_document_view/document_truncated_banner.dart';
 
 /// Builds an embedded document image. The caller resolves and loads [image]'s
@@ -73,9 +74,35 @@ class QuarkDocumentView extends StatelessWidget {
     final error = this.error;
     final onRetry = this.onRetry;
     final summary = document.summary;
-    final style = (theme.textTheme.bodyLarge ?? const TextStyle()).copyWith(
+    final textTheme = theme.textTheme;
+    final body = (textTheme.bodyLarge ?? const TextStyle()).copyWith(
       color: tokens.foreground,
       height: 1.5,
+    );
+    final onLinkTap = this.onLinkTap;
+    final text = DocumentTextStyle(
+      body: body,
+      headings: [
+        for (final (level, heading) in [
+          textTheme.headlineMedium,
+          textTheme.headlineSmall,
+          textTheme.titleLarge,
+          textTheme.titleMedium,
+          textTheme.titleSmall,
+          textTheme.titleSmall,
+        ].indexed)
+          (heading ?? body).copyWith(
+            color: level == 5 ? tokens.mutedForeground : tokens.foreground,
+            fontWeight: FontWeight.w600,
+          ),
+      ],
+      linkColor: tokens.primary,
+      mutedColor: tokens.secondaryForeground,
+      onRunTap: onLinkTap == null
+          ? null
+          : (run) {
+              if (run.link case final href?) onLinkTap(href);
+            },
     );
     if (isLoading) return const Center(child: QuarkLoader());
     if (error != null) {
@@ -120,8 +147,7 @@ class QuarkDocumentView extends StatelessWidget {
                     ),
                     child: DocumentBlockView(
                       block: document.blocks[index],
-                      style: style,
-                      onLinkTap: onLinkTap,
+                      text: text,
                       imageBuilder: imageBuilder,
                     ),
                   ),
