@@ -329,3 +329,102 @@ func TestPutThumbnail_PreviewRejections(t *testing.T) {
 		t.Error("a refused preview was stored")
 	}
 }
+
+// putPeaks sends PUT /thumbnails with data as its one "peaks" part.
+func (h thumbnailHarness) putPeaks(t *testing.T, path string, data []byte) *httptest.ResponseRecorder {
+	t.Helper()
+	return h.put(t, path, map[string][]byte{"peaks": data})
+}
+
+// TestThumbnail_ClientPeaksThenPeaks is the loop for a waveform (#4929): an
+// audio file's size=peaks answers 404 with clientRender, since the device
+// decodes no audio; the client PUTs the peaks it measured, and size=peaks
+// then serves them as they were sent, until the file changes.
+func TestThumbnail_ClientPeaksThenPeaks(t *testing.T) {
+	for _, rel := range []string{"memos/memo.wav", "memos/memo.m4a", "memos/memo.opus"} {
+		h := newThumbnailHarness(t)
+		writeUndecodable(t, h.filesDir, rel)
+
+		if !clientRender(t, h.do("/api/v0/thumbnails/"+rel+"?size=peaks")) {
+			t.Fatalf("%s: want clientRender on the peaks 404", rel)
+		}
+
+		peaks := []byte{0, 12, 255, 128, 7}
+		if w := h.putPeaks(t, "/api/v0/thumbnails/"+rel, peaks); w.Code != http.StatusNoContent {
+			t.Fatalf("PUT %s = %d: %s", rel, w.Code, w.Body.String())
+		}
+
+		w := h.do("/api/v0/thumbnails/" + rel + "?size=peaks")
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: got %d, want 200: %s", rel, w.Code, w.Body.String())
+		}
+		if ct := w.Header().Get("Content-Type"); ct != "application/octet-stream" {
+			t.Errorf("%s: Content-Type = %q, want application/octet-stream", rel, ct)
+		}
+		if !bytes.Equal(w.Body.Bytes(), peaks) {
+			t.Errorf("%s: served %v, want %v", rel, w.Body.Bytes(), peaks)
+		}
+
+		later := time.Now().Add(time.Hour)
+		if err := os.Chtimes(filepath.Join(h.filesDir, filepath.FromSlash(rel)), later, later); err != nil {
+			t.Fatal(err)
+		}
+		if !clientRender(t, h.do("/api/v0/thumbnails/"+rel+"?size=peaks")) {
+			t.Errorf("%s: peaks older than their file were served", rel)
+		}
+	}
+}
+
+func TestPutThumbnail_PeaksRejections(t *testing.T) {
+	h := newThumbnailHarness(t)
+	writeUndecodable(t, h.filesDir, "memo.wav")
+	writeUndecodable(t, h.filesDir, "clip.mov")
+
+	for name, tc := range map[string]struct {
+		path  string
+		parts map[string][]byte
+	}{
+		"empty":                   {"/api/v0/thumbnails/memo.wav", map[string][]byte{"peaks": {}}},
+		"over 1024":               {"/api/v0/thumbnails/memo.wav", map[string][]byte{"peaks": make([]byte, 1025)}},
+		"a video has no waveform": {"/api/v0/thumbnails/clip.mov", map[string][]byte{"peaks": {1, 2, 3}}},
+		"audio takes no picture":  {"/api/v0/thumbnails/memo.wav", map[string][]byte{"thumbnail": jpegOf(t, 400, 300)}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if w := h.put(t, tc.path, tc.parts); w.Code != http.StatusBadRequest {
+				t.Errorf("got %d, want 400: %s", w.Code, w.Body.String())
+			}
+		})
+	}
+	if !clientRender(t, h.do("/api/v0/thumbnails/memo.wav?size=peaks")) {
+		t.Error("refused peaks were stored")
+	}
+	if w := h.putPeaks(t, "/api/v0/thumbnails/memo.wav", make([]byte, 1024)); w.Code != http.StatusNoContent {
+		t.Errorf("1024 peaks: got %d, want 204: %s", w.Code, w.Body.String())
+	}
+}
+
+// TestGetThumbnail_PeaksOnlyForAudio: a photo or a video has no waveform,
+// and asking for one is a plain 404, not an invitation to measure.
+func TestGetThumbnail_PeaksOnlyForAudio(t *testing.T) {
+	h := newThumbnailHarness(t)
+	writeUndecodable(t, h.filesDir, "clip.mov")
+	if clientRender(t, h.do("/api/v0/thumbnails/clip.mov?size=peaks")) {
+		t.Error("a video's peaks carry the marker")
+	}
+}
+
+// TestPutThumbnail_PeaksNeedWriteAccess: as with a thumbnail, only a caller
+// who may write the file stores its waveform, while one who may read it
+// gets the marker and keeps the peaks it measured to itself.
+func TestPutThumbnail_PeaksNeedWriteAccess(t *testing.T) {
+	h := newThumbnailHarness(t)
+	writeUndecodable(t, h.filesDir, "shared/memo.wav")
+	h.asUser()
+	h.grant(t, "shared", accessutil.Read)
+	if !clientRender(t, h.do("/api/v0/thumbnails/shared/memo.wav?size=peaks")) {
+		t.Error("a reader should get the marker")
+	}
+	if w := h.putPeaks(t, "/api/v0/thumbnails/shared/memo.wav", []byte{1}); w.Code != http.StatusForbidden {
+		t.Errorf("read only: got %d, want 403", w.Code)
+	}
+}

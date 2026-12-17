@@ -5620,6 +5620,23 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'MusicWaveformScrubber',
+    group: 'Music',
+    // Tap, drag or use the arrow keys; each seek goes to the event panel.
+    build: (context, log) => Padding(
+      padding: const EdgeInsets.all(16),
+      child: MusicWaveformScrubber(
+        peaks: [
+          for (var i = 0; i < 300; i++)
+            ((i * 37) % 100) / 100 * (i % 60 < 45 ? 1 : 0.15),
+        ],
+        position: const Duration(seconds: 42),
+        duration: const Duration(minutes: 2, seconds: 10),
+        onSeek: (to) => log('MusicWaveformScrubber.onSeek($to)'),
+      ),
+    ),
+  ),
+  GalleryEntry(
     name: 'MusicMiniPlayer',
     group: 'Music',
     build: (context, log) => Column(

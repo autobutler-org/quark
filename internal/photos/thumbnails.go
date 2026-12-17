@@ -256,6 +256,14 @@ const sizeClient Size = "client"
 // [SizePreview] as it is, never resized.
 const sizeClientPreview Size = "client-preview"
 
+// sizeClientPeaks keys the waveform peaks a client measured for an audio
+// file (#4929), served as its [SizePeaks] as they are.
+const sizeClientPeaks Size = "client-peaks"
+
+// MaxClientPeaks is the most peaks a client may upload for one file, one
+// byte each: more than a phone or a desktop player has pixels to draw.
+const MaxClientPeaks = 1024
+
 // maxClientThumbnailEdge is the longest side an uploaded thumbnail may have:
 // generous against the 400 clients send, tight enough to refuse a full-size
 // photo passed off as a thumbnail.
@@ -351,9 +359,33 @@ type clientImageLimits struct {
 // and commits it to target, replacing any picture stored before. Nothing is
 // held in memory but the image header.
 func storeClientImage(target string, reader io.Reader, limits clientImageLimits, check func(tmpPath string) error) error {
+	return storeClientFile(target, reader, limits.what, limits.maxBytes, func(tmp *os.File, _ int64) error {
+		cfg, format, err := image.DecodeConfig(tmp)
+		if err != nil || (format != "jpeg" && (format != "png" || !limits.allowPNG)) {
+			if limits.allowPNG {
+				return fmt.Errorf("%w: %s is not a JPEG or PNG", ErrInvalidThumbnail, limits.what)
+			}
+			return fmt.Errorf("%w: %s is not a JPEG", ErrInvalidThumbnail, limits.what)
+		}
+		if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > limits.maxEdge || cfg.Height > limits.maxEdge {
+			return fmt.Errorf("%w: %s %dx%d is over %d on a side",
+				ErrInvalidThumbnail, limits.what, cfg.Width, cfg.Height, limits.maxEdge)
+		}
+		if check != nil {
+			return check(tmp.Name())
+		}
+		return nil
+	})
+}
+
+// storeClientFile streams reader into a temporary file beside target,
+// refusing more than maxBytes, hands the file, rewound, and its length to
+// check, and commits it to target, replacing whatever was stored before.
+// what names it in an error.
+func storeClientFile(target string, reader io.Reader, what string, maxBytes int64, check func(tmp *os.File, n int64) error) error {
 	tmp, err := os.CreateTemp(filepath.Dir(target), filepath.Base(target)+".*.tmp")
 	if err != nil {
-		return fmt.Errorf("create %s temp file: %w", limits.what, err)
+		return fmt.Errorf("create %s temp file: %w", what, err)
 	}
 	tmpPath := tmp.Name()
 	committed := false
@@ -364,38 +396,25 @@ func storeClientImage(target string, reader io.Reader, limits clientImageLimits,
 		}
 	}()
 
-	n, err := io.Copy(tmp, io.LimitReader(reader, limits.maxBytes+1))
+	n, err := io.Copy(tmp, io.LimitReader(reader, maxBytes+1))
 	if err != nil {
-		return fmt.Errorf("write %s: %w", limits.what, err)
+		return fmt.Errorf("write %s: %w", what, err)
 	}
-	if n > limits.maxBytes {
-		return fmt.Errorf("%w: %s larger than %d bytes", ErrInvalidThumbnail, limits.what, limits.maxBytes)
+	if n > maxBytes {
+		return fmt.Errorf("%w: %s larger than %d bytes", ErrInvalidThumbnail, what, maxBytes)
 	}
 	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
-		return fmt.Errorf("rewind %s: %w", limits.what, err)
+		return fmt.Errorf("rewind %s: %w", what, err)
 	}
-	cfg, format, err := image.DecodeConfig(tmp)
-	if err != nil || (format != "jpeg" && (format != "png" || !limits.allowPNG)) {
-		if limits.allowPNG {
-			return fmt.Errorf("%w: %s is not a JPEG or PNG", ErrInvalidThumbnail, limits.what)
-		}
-		return fmt.Errorf("%w: %s is not a JPEG", ErrInvalidThumbnail, limits.what)
-	}
-	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > limits.maxEdge || cfg.Height > limits.maxEdge {
-		return fmt.Errorf("%w: %s %dx%d is over %d on a side",
-			ErrInvalidThumbnail, limits.what, cfg.Width, cfg.Height, limits.maxEdge)
-	}
-	if check != nil {
-		if err := check(tmpPath); err != nil {
-			return err
-		}
+	if err := check(tmp, n); err != nil {
+		return err
 	}
 
 	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close %s: %w", limits.what, err)
+		return fmt.Errorf("close %s: %w", what, err)
 	}
 	if err := os.Rename(tmpPath, target); err != nil {
-		return fmt.Errorf("commit %s: %w", limits.what, err)
+		return fmt.Errorf("commit %s: %w", what, err)
 	}
 	committed = true
 	return nil
@@ -424,7 +443,14 @@ func StoreClientPreview(params StoreClientPreviewParams) (string, error) {
 // served as its preview. Found is false when there is none, or when the file
 // is newer than it and it shows content the file no longer has.
 func FromClientPreview(params FromClientPreviewParams) (FromClientThumbnailResult, error) {
-	source, err := clientImagePath(params.Serial, params.RelPath, sizeClientPreview, params.SourceModTime, params.SourceSize)
+	return fromClientFile(params, sizeClientPreview)
+}
+
+// fromClientFile finds what a client uploaded for a file, size naming which
+// one: [sizeClientPreview] or [sizeClientPeaks]. Found is false when there is
+// none, or when it is older than the file.
+func fromClientFile(params FromClientPreviewParams, size Size) (FromClientThumbnailResult, error) {
+	source, err := clientImagePath(params.Serial, params.RelPath, size, params.SourceModTime, params.SourceSize)
 	if err != nil {
 		return FromClientThumbnailResult{}, err
 	}
@@ -433,12 +459,51 @@ func FromClientPreview(params FromClientPreviewParams) (FromClientThumbnailResul
 		return FromClientThumbnailResult{}, nil
 	}
 	if err != nil {
-		return FromClientThumbnailResult{}, fmt.Errorf("stat client preview: %w", err)
+		return FromClientThumbnailResult{}, fmt.Errorf("stat client %s: %w", size, err)
 	}
 	if info.ModTime().Before(params.SourceModTime) {
 		return FromClientThumbnailResult{}, nil
 	}
 	return FromClientThumbnailResult{Found: true, CachedPath: source, CachedModTime: info.ModTime()}, nil
+}
+
+// TakesClientPeaks reports whether a client may attach waveform peaks to a
+// file (#4929): any audio file the music library knows. The device decodes
+// no audio (#2378), so a waveform is only ever one a client measured.
+func TakesClientPeaks(name string) bool {
+	return music.IsAudioPath(name)
+}
+
+// StoreClientPeaks validates the waveform peaks a client measured for an
+// audio file (#4929), between 1 and [MaxClientPeaks] bytes, one per stretch
+// of the recording, each the loudest sample in it from 0 (silence) to 255
+// (full scale), and caches them, replacing any stored before. They are
+// streamed to disk, never held in memory.
+func StoreClientPeaks(params StoreClientPreviewParams) (string, error) {
+	if !TakesClientPeaks(params.RelPath) {
+		return "", ErrNoClientPeaks
+	}
+	target, err := clientImagePath(params.Serial, params.RelPath, sizeClientPeaks, params.SourceModTime, params.SourceSize)
+	if err != nil {
+		return "", err
+	}
+	err = storeClientFile(target, params.Reader, "peaks", MaxClientPeaks, func(_ *os.File, n int64) error {
+		if n == 0 {
+			return fmt.Errorf("%w: peaks are empty", ErrInvalidThumbnail)
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return target, nil
+}
+
+// FromClientPeaks finds the waveform peaks a client uploaded for an audio
+// file. Found is false when there are none, or when the file is newer than
+// they are.
+func FromClientPeaks(params FromClientPreviewParams) (FromClientThumbnailResult, error) {
+	return fromClientFile(params, sizeClientPeaks)
 }
 
 // StoreClientThumbnail validates a thumbnail a client rendered, a JPEG or a
@@ -769,7 +834,7 @@ func FromClientThumbnail(params FromClientThumbnailParams) (FromClientThumbnailR
 }
 
 func StoreClientThumbnails(params StoreClientThumbnailsParams) error {
-	if !TakesClientThumbnail(params.RelPath) {
+	if !TakesClientThumbnail(params.RelPath) && !TakesClientPeaks(params.RelPath) {
 		return ErrNotMedia
 	}
 	ctx := context.Background()
@@ -805,6 +870,10 @@ func StoreClientThumbnails(params StoreClientThumbnailsParams) error {
 		}
 		switch part.FormName() {
 		case "thumbnail":
+			if !TakesClientThumbnail(params.RelPath) {
+				part.Close()
+				return ErrNotMedia
+			}
 			_, err = StoreClientThumbnail(StoreClientThumbnailParams{
 				Queries:       params.Queries,
 				Serial:        params.Serial,
@@ -817,6 +886,14 @@ func StoreClientThumbnails(params StoreClientThumbnailsParams) error {
 			})
 		case "preview":
 			_, err = StoreClientPreview(StoreClientPreviewParams{
+				Serial:        params.Serial,
+				RelPath:       params.RelPath,
+				SourceModTime: info.ModTime,
+				SourceSize:    info.Size,
+				Reader:        part,
+			})
+		case "peaks":
+			_, err = StoreClientPeaks(StoreClientPreviewParams{
 				Serial:        params.Serial,
 				RelPath:       params.RelPath,
 				SourceModTime: info.ModTime,
@@ -1118,6 +1195,10 @@ const (
 	SizeLg Size = "lg"
 
 	SizePreview Size = "preview"
+
+	// SizePeaks is an audio file's waveform (#4929): the peaks a client
+	// measured and uploaded, served as they were sent.
+	SizePeaks Size = "peaks"
 )
 
 const PreviewLongEdge = 2048
@@ -1135,20 +1216,24 @@ const (
 
 var ErrInvalidThumbnail = errors.New("invalid thumbnail")
 
-var ErrNotMedia = errors.New("only photos, videos, 3D models and PDFs take a client thumbnail")
+var ErrNotMedia = errors.New("only photos, videos, 3D models and PDFs take a client thumbnail, and only audio takes peaks")
 
 // ErrNoCover reports a track or a book with no cover: no library row, a row
 // that names no cover, or a picture no longer where or what the row says.
 var ErrNoCover = errors.New("no cover art")
 
-// ErrNoThumbnail reports a thumbnail upload with neither a "thumbnail" nor a
-// "preview" part in it.
-var ErrNoThumbnail = errors.New(`send the thumbnail as a "thumbnail" part or the preview as a "preview" part`)
+// ErrNoThumbnail reports a thumbnail upload with no "thumbnail", "preview"
+// or "peaks" part in it.
+var ErrNoThumbnail = errors.New(`send the thumbnail as a "thumbnail" part, the preview as a "preview" part or a waveform as a "peaks" part`)
 
 // ErrNoClientPreview reports a preview a client sent for a file whose
 // preview the device makes itself, or which has none: only a HEIC or a video
 // takes one.
 var ErrNoClientPreview = errors.New("only a HEIC or a video takes a client preview")
+
+// ErrNoClientPeaks reports waveform peaks a client sent for a file that is
+// not audio.
+var ErrNoClientPeaks = errors.New("only an audio file takes waveform peaks")
 
 var ErrSourceNotFound = errors.New("file not found")
 
@@ -1340,8 +1425,9 @@ type FromClientThumbnailResult struct {
 	CachedModTime time.Time
 }
 
-// StoreClientThumbnailsParams attaches the "thumbnail" and "preview" parts
-// of a multipart body to an existing file. Other parts are skipped.
+// StoreClientThumbnailsParams attaches the "thumbnail", "preview" and
+// "peaks" parts of a multipart body to an existing file. Other parts are
+// skipped.
 type StoreClientThumbnailsParams struct {
 	Queries db.Querier
 	// Registry holds one namespace per device; the file is found in Serial's.
@@ -1395,6 +1481,8 @@ func ParseSize(raw string) Size {
 		return SizeMd
 	case SizePreview:
 		return SizePreview
+	case SizePeaks:
+		return SizePeaks
 	default:
 		return SizeLg
 	}

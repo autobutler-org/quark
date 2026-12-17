@@ -8261,7 +8261,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
-    callers: ['CodeViewerService.readRange', 'FilesService._downloadBytes', 'FilesService.constructMediaUrl', 'FilesService.downloadFileBytes', 'FilesService.downloadForSending', 'FilesService.downloadOriginalBytes', 'FilesService.downloadToTemporaryFile', 'FilesService.fetchPhotoBytes', 'FilesService.saveFile', 'SlidesService.readImageSize', 'downloadPhotoAsJpeg'],
+    callers: ['AudioPeaksService.measureWav', 'CodeViewerService.readRange', 'FilesService._downloadBytes', 'FilesService.constructMediaUrl', 'FilesService.downloadFileBytes', 'FilesService.downloadForSending', 'FilesService.downloadOriginalBytes', 'FilesService.downloadToTemporaryFile', 'FilesService.fetchPhotoBytes', 'FilesService.saveFile', 'SlidesService.readImageSize', 'downloadPhotoAsJpeg'],
   ),
   ApiEndpoint(
     method: 'GET',
@@ -17583,7 +17583,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['thumbnails'],
     summary: 'Get thumbnail for an image',
-    description: 'Returns a thumbnail for the specified photo, video, 3D model (STL, OBJ, PLY), music track or book (PDF, EPUB, CBZ). A book\'s thumbnail is its cover: the image the books library found in the EPUB, the first page of a CBZ comic, or a Calibre cover.jpg beside the book, always re-encoded as a JPEG; a PDF with neither has the first page a client rendered and uploaded, and without one the 404 carries "clientRender": true; any other book with no cover is a 404. A 3D model\'s thumbnail is only ever one a client uploaded; without one the 404 carries "clientRender": true. A track\'s thumbnail is its cover art, embedded or from its folder as the music library recorded it, and a track with none is a 404. A photo frame\'s display session gets no track\'s cover but the one its account is playing (GET /music/now-playing). A Live Photo given a key photo the caller sees (PUT /photos/key-frame) shows that frame in every size, the preview included. Otherwise a photo or video\'s is resized from the thumbnail a client uploaded for it when there is a fresh one, generated from the file otherwise. When the device cannot render a video or HEIC itself, the 404 body carries "clientRender": true, telling a client that may write the file to render a thumbnail (JPEG, long edge 400) and PUT it to this path. For a video, its "reason" says why the device could not: "unsupported" for a codec it has no decoder for, "unreadable" for a file that does not parse as a video.',
+    description: 'Returns a thumbnail for the specified photo, video, 3D model (STL, OBJ, PLY), music track or book (PDF, EPUB, CBZ). A book\'s thumbnail is its cover: the image the books library found in the EPUB, the first page of a CBZ comic, or a Calibre cover.jpg beside the book, always re-encoded as a JPEG; a PDF with neither has the first page a client rendered and uploaded, and without one the 404 carries "clientRender": true; any other book with no cover is a 404. A 3D model\'s thumbnail is only ever one a client uploaded; without one the 404 carries "clientRender": true. A track\'s thumbnail is its cover art, embedded or from its folder as the music library recorded it, and a track with none is a 404. An audio file\'s size=peaks is its waveform: the peaks a client measured and uploaded, served as application/octet-stream exactly as sent, and without them the 404 carries "clientRender": true, since the device decodes no audio. A photo frame\'s display session gets no track\'s cover but the one its account is playing (GET /music/now-playing). A Live Photo given a key photo the caller sees (PUT /photos/key-frame) shows that frame in every size, the preview included. Otherwise a photo or video\'s is resized from the thumbnail a client uploaded for it when there is a fresh one, generated from the file otherwise. When the device cannot render a video or HEIC itself, the 404 body carries "clientRender": true, telling a client that may write the file to render a thumbnail (JPEG, long edge 400) and PUT it to this path. For a video, its "reason" says why the device could not: "unsupported" for a codec it has no decoder for, "unreadable" for a file that does not parse as a video.',
     parameters: [
       ApiParameter(
         name: 'filePath',
@@ -17602,7 +17602,7 @@ const List<ApiEndpoint> apiEndpoints = [
         name: 'size',
         location: ApiParameterLocation.query,
         type: 'string',
-        description: 'Thumbnail size tier: sm (96px), md (240px), lg (400px), cropped square; or preview, the whole photo uncropped with its long edge at most 2048px, always a JPEG, for a viewer to show before the original. A preview has the file\'s EXIF orientation applied but not the user\'s rotation, which a viewer applies to it as it does to the original. A preview is never made from a client\'s 400px thumbnail: for a HEIC or a video it is the screen-sized rendition a client uploaded (a video\'s is a poster frame), served whole, and without one the 404 carries "clientRender": true, telling a client to PUT one as a "preview" part. Defaults to lg.',
+        description: 'Thumbnail size tier: sm (96px), md (240px), lg (400px), cropped square; or preview, the whole photo uncropped with its long edge at most 2048px, always a JPEG, for a viewer to show before the original. A preview has the file\'s EXIF orientation applied but not the user\'s rotation, which a viewer applies to it as it does to the original. A preview is never made from a client\'s 400px thumbnail: for a HEIC or a video it is the screen-sized rendition a client uploaded (a video\'s is a poster frame), served whole, and without one the 404 carries "clientRender": true, telling a client to PUT one as a "preview" part. For an audio file, peaks is its waveform: up to 1024 bytes, one per equal stretch of the recording in order, each the loudest sample in it from 0 (silence) to 255 (full scale); without one the 404 carries "clientRender": true, telling a client to PUT one as a "peaks" part. Any other file has no peaks. Defaults to lg.',
       ),
       ApiParameter(
         name: 'v',
@@ -17633,28 +17633,34 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
-    callers: ['FilesService._storedPreviewBytes', 'FilesService.constructThumbnailUrl', 'FilesService.fetchPhotoBytes', 'FilesService.probeThumbnail', 'PhotoPreviewService.downloadPreviewBytes', 'PhotoPreviewService.fetchPreviewBytes'],
+    callers: ['AudioPeaksService.fetch', 'FilesService._storedPreviewBytes', 'FilesService.constructThumbnailUrl', 'FilesService.fetchPhotoBytes', 'FilesService.probeThumbnail', 'PhotoPreviewService.downloadPreviewBytes', 'PhotoPreviewService.fetchPreviewBytes'],
   ),
   ApiEndpoint(
     method: 'PUT',
     path: '/api/v0/thumbnails/{filePath}',
     inSwagger: true,
     tags: ['thumbnails'],
-    summary: 'Upload a client-rendered thumbnail or preview for a file',
-    description: 'Stores the thumbnail a client rendered for a photo, video, 3D model (STL, OBJ, PLY) or PDF (its first page), replacing any stored before: a JPEG or PNG with a long edge of 400 and rotation applied, in a part named "thumbnail". The sm, md and lg sizes are resized from it, and a photo\'s thumbnail feeds near-duplicate detection. For a HEIC or a video, a part named "preview" carries a screen-sized rendition (a video\'s poster frame): a JPEG, the whole picture uncropped, its long edge at most 2048 and never upscaled, the file\'s orientation applied and no user rotation; it is served as size=preview. Either part may come alone. Both live in the thumbnail cache, so a move, rename or cache clear drops them and a client renders them again on view. Needs write access on the file.',
+    summary: 'Upload a client-rendered thumbnail, preview or waveform for a file',
+    description: 'Stores the thumbnail a client rendered for a photo, video, 3D model (STL, OBJ, PLY) or PDF (its first page), replacing any stored before: a JPEG or PNG with a long edge of 400 and rotation applied, in a part named "thumbnail". The sm, md and lg sizes are resized from it, and a photo\'s thumbnail feeds near-duplicate detection. For a HEIC or a video, a part named "preview" carries a screen-sized rendition (a video\'s poster frame): a JPEG, the whole picture uncropped, its long edge at most 2048 and never upscaled, the file\'s orientation applied and no user rotation; it is served as size=preview. For an audio file, a part named "peaks" carries its waveform as a client measured it: 1 to 1024 bytes, one per equal stretch of the recording in order, each the loudest sample in it from 0 (silence) to 255 (full scale); it is served as size=peaks. Any part may come alone, and an audio file takes only peaks. All of them live in the thumbnail cache, so a move, rename or cache clear drops them and a client renders them again on view. Needs write access on the file.',
     parameters: [
       ApiParameter(
         name: 'filePath',
         location: ApiParameterLocation.path,
         required: true,
         type: 'string',
-        description: 'Path to the photo, video, 3D model or PDF',
+        description: 'Path to the photo, video, 3D model, PDF or audio file',
       ),
       ApiParameter(
         name: 'serial',
         location: ApiParameterLocation.query,
         type: 'string',
         description: 'Device serial number (for device-specific files)',
+      ),
+      ApiParameter(
+        name: 'peaks',
+        location: ApiParameterLocation.formData,
+        type: 'file',
+        description: 'Waveform peaks of an audio file, 1 to 1024 bytes',
       ),
       ApiParameter(
         name: 'preview',
@@ -17695,7 +17701,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
-    callers: ['FilesService.putThumbnail'],
+    callers: ['AudioPeaksService.upload', 'FilesService.putThumbnail'],
   ),
   ApiEndpoint(
     method: 'GET',

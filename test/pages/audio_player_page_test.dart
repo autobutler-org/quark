@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/audio_bookmarks_controller.dart';
 import 'package:quark/controllers/audio_edit_controller.dart';
+import 'package:quark/controllers/audio_waveform_controller.dart';
 import 'package:quark/controllers/jobs_controller.dart';
 import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
@@ -1011,6 +1013,67 @@ void main() {
       expect(trims, isEmpty);
 
       await finish(tester, player);
+    });
+  });
+
+  // #4929: a recording with a waveform scrubs on it; one without keeps the
+  // progress bar.
+  group('waveform', () {
+    final memo = Uri.http('quark.test', '/api/v0/files/download', {
+      'filePath': 'Memos/memo.wav',
+    });
+
+    Future<FakeMusicEngine> pumpMemo(
+      WidgetTester tester, {
+      required Uint8List? kept,
+    }) async {
+      final platform = FakeMusicEngine();
+      final player = playerFor(
+        tester,
+        canAutoplay: () => false,
+        engine: platform,
+      );
+      final waveform = AudioWaveformController(
+        fetch: (relPath, {serial}) async => kept,
+        measure: (relPath, {serial, canceled}) async => null,
+        upload: (relPath, peaks, {serial}) async {},
+      );
+      addTearDown(waveform.dispose);
+      addTearDown(() => finish(tester, player));
+      await pumpPage(
+        tester,
+        AudioPlayerPage(
+          url: memo,
+          name: 'memo.wav',
+          player: player,
+          loadChapters: (relPath, {serial}) async => const [],
+          waveform: waveform,
+        ),
+      );
+      return platform;
+    }
+
+    testWidgets('a tap on the waveform seeks there', (tester) async {
+      final platform = await pumpMemo(
+        tester,
+        kept: Uint8List.fromList(List.filled(100, 128)),
+      );
+
+      expect(find.byType(MusicWaveformScrubber), findsOneWidget);
+      expect(find.byType(Slider), findsNothing);
+      final rect = tester.getRect(find.byKey(const ValueKey('music_waveform')));
+      await tester.tapAt(rect.centerLeft + Offset(rect.width / 2, 0));
+      await tester.pump();
+
+      // The fake recording is ten seconds long.
+      expect(platform.seeks.last.inMilliseconds, closeTo(5000, 200));
+    });
+
+    testWidgets('a file with no peaks keeps the progress bar', (tester) async {
+      await pumpMemo(tester, kept: null);
+
+      expect(find.byType(MusicWaveformScrubber), findsNothing);
+      expect(find.byType(Slider), findsOneWidget);
     });
   });
 }

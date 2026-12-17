@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/audio_bookmarks_controller.dart';
 import 'package:quark/controllers/audio_edit_controller.dart';
+import 'package:quark/controllers/audio_waveform_controller.dart';
 import 'package:quark/controllers/lyrics_controller.dart';
 import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/controllers/video_chapters_controller.dart';
@@ -53,6 +54,12 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// optional note, kept per account on the Quark. Its speed menu goes up to
 /// 3x, and the speed picked is kept on the device for every long file.
 ///
+/// A recording the Quark keeps a waveform for (#4929) shows it as the
+/// scrubber, tapped or dragged to seek. A WAV with none yet is measured on
+/// this device as it streams, and the waveform handed to the Quark for next
+/// time; any other file keeps the plain progress bar until one is kept. An
+/// [AudioWaveformController] does that.
+///
 /// More options renames the file playing, keeping its extension, and plays
 /// on from the new name; and trims it, with the video viewer's trim bar
 /// under the controls and Save Clip and Cancel in the bar, into a new file
@@ -87,6 +94,10 @@ class AudioPlayerPage extends StatefulWidget {
   /// null. A test passes its own.
   final AudioEditController? edit;
 
+  /// Reads and measures the waveform of the file playing; one talking to
+  /// the Quark when null. A test passes its own.
+  final AudioWaveformController? waveform;
+
   const AudioPlayerPage({
     super.key,
     required this.url,
@@ -98,6 +109,7 @@ class AudioPlayerPage extends StatefulWidget {
     this.loadChapters,
     this.bookmarksFor,
     this.edit,
+    this.waveform,
   });
 
   @override
@@ -111,6 +123,8 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
     fetch: widget.fetchLyrics,
   );
   late final AudioEditController _edit = widget.edit ?? AudioEditController();
+  late final AudioWaveformController _waveform =
+      widget.waveform ?? AudioWaveformController();
 
   /// The chapters of the track shown, null before one is.
   VideoChaptersController? _chapters;
@@ -137,9 +151,10 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
     super.initState();
     _player.open(widget.url, widget.name);
     _shown = _player.track;
-    _loadChapters(_shown);
+    _loadTrack(_shown);
     _player.addListener(_onPlayerChanged);
     _edit.addListener(_onPlayerChanged);
+    _waveform.addListener(_onPlayerChanged);
     // The mini bar sits above the router, and is told once this frame is
     // built rather than in the middle of building it.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -156,13 +171,17 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
       _moved = true;
       widget.onTrackChanged?.call(track);
       if (_showLyrics) _lyrics.load(track);
-      _loadChapters(track);
+      _loadTrack(track);
     }
     if (mounted) setState(() {});
   }
 
-  /// Reads [track]'s chapters in place of the last track's.
-  void _loadChapters(MusicTrack? track) {
+  /// Reads [track]'s chapters and waveform in place of the last track's.
+  void _loadTrack(MusicTrack? track) {
+    _waveform.load(
+      track?.relPath ?? '',
+      serial: track == null ? null : serialOrNull(track.serial),
+    );
     _chapters?.dispose();
     _chapters = track == null
         ? null
@@ -262,6 +281,8 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
     _player.removeListener(_onPlayerChanged);
     _edit.removeListener(_onPlayerChanged);
     if (widget.edit == null) _edit.dispose();
+    _waveform.removeListener(_onPlayerChanged);
+    if (widget.waveform == null) _waveform.dispose();
     _lyrics.dispose();
     _chapters?.dispose();
     _bookmarks?.dispose();
@@ -444,6 +465,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
                       speeds: _player.speeds,
                       onSpeed: _player.setSpeed,
                       showSeekButtons: !_player.isLongAudio,
+                      peaks: _waveform.peaks,
                     )
                   : const SizedBox.shrink(),
               if (player != null && error == null && _player.isLongAudio)

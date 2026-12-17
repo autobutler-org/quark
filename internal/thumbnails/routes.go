@@ -32,6 +32,10 @@ import (
 // uploads one.
 var errModelNeedsClient = errors.New("the device does not draw 3D models")
 
+// errPeaksNeedClient is why an audio file has no waveform until a client
+// measures one and uploads it (#4929).
+var errPeaksNeedClient = errors.New("the device does not decode audio")
+
 // errPDFNeedsClient is why a PDF without a sidecar cover has none until a
 // client renders its first page and uploads it (#4888).
 var errPDFNeedsClient = errors.New("the device does not render PDFs")
@@ -86,6 +90,11 @@ func (r *router) getThumbnail(c *gin.Context) *serverutil.Response {
 		return serverutil.NotFound(fmt.Errorf("no thumbnail for file type %q: %s", fileType, filePath))
 	}
 	isVideo := fileType == storageutil.FileTypeVideo
+	// Only audio has a waveform (#4929).
+	isPeaks := photos.ParseSize(c.Query("size")) == photos.SizePeaks
+	if isPeaks && !isAudio {
+		return serverutil.NotFound(fmt.Errorf("no waveform for %s", filePath))
+	}
 
 	// relPath strips the leading '/' that the wildcard param includes.
 	relPath := strings.TrimPrefix(filePath, "/")
@@ -165,6 +174,9 @@ func (r *router) getThumbnail(c *gin.Context) *serverutil.Response {
 
 	if isBook {
 		return r.getBookCoverThumbnail(c, fsys, serial, relPath, filePath, srcInfo)
+	}
+	if isPeaks {
+		return getClientPeaks(c, filePath, relPath, serial, srcInfo)
 	}
 	if isAudio {
 		return r.getCoverThumbnail(c, fsys, serial, relPath)
@@ -595,6 +607,26 @@ func getClientPreview(c *gin.Context, relPath, serial string, src vfs.FileInfo, 
 	return serveCachedThumbnail(c, result.CachedPath, result.CachedModTime, "image/jpeg", version)
 }
 
+// getClientPeaks serves the waveform peaks a client measured for the audio
+// file src is (#4929), as they were uploaded, or a 404 with clientRender
+// when there are none for this version of it: the device decodes no audio
+// (#2378), so only a client can measure them.
+func getClientPeaks(c *gin.Context, filePath, relPath, serial string, src vfs.FileInfo) *serverutil.Response {
+	result, err := photos.FromClientPeaks(photos.FromClientPreviewParams{
+		Serial:        serial,
+		RelPath:       relPath,
+		SourceModTime: src.ModTime,
+		SourceSize:    src.Size,
+	})
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	if !result.Found {
+		return clientRenderNotFound(filePath, src.ModTime, errPeaksNeedClient)
+	}
+	return serveCachedThumbnail(c, result.CachedPath, result.CachedModTime, "application/octet-stream", "")
+}
+
 // clientRenderNotFound is the 404 for a video or HEIC the device could not
 // render a thumbnail for, marked so a client knows to render one and PUT it.
 func clientRenderNotFound(filePath string, modTime time.Time, cause error) *serverutil.Response {
@@ -620,8 +652,8 @@ func serveCachedThumbnail(c *gin.Context, cachedPath string, cachedModTime time.
 	c.Header("ETag", etag)
 	c.Header("Cache-Control", photos.CacheControl(c.Query("v"), version))
 	c.Header("Content-Type", contentType)
-	// Every entry is an image the device encoded or checked; a browser is
-	// never to read it as anything else.
+	// Every entry is an image the device encoded or checked, or a
+	// waveform's bytes; a browser is never to read it as anything else.
 	c.Header("X-Content-Type-Options", "nosniff")
 
 	if match := c.GetHeader("If-None-Match"); match == etag {
@@ -703,26 +735,27 @@ func (r *router) checkTrashThumbnailAccess(
 var routeOps = map[string]serverutil.OperationSpec{
 	"GET /thumbnails/{filePath}": {
 		Summary:     "Get thumbnail for an image",
-		Description: "Returns a thumbnail for the specified photo, video, 3D model (STL, OBJ, PLY), music track or book (PDF, EPUB, CBZ). A book's thumbnail is its cover: the image the books library found in the EPUB, the first page of a CBZ comic, or a Calibre cover.jpg beside the book, always re-encoded as a JPEG; a PDF with neither has the first page a client rendered and uploaded, and without one the 404 carries \"clientRender\": true; any other book with no cover is a 404. A 3D model's thumbnail is only ever one a client uploaded; without one the 404 carries \"clientRender\": true. A track's thumbnail is its cover art, embedded or from its folder as the music library recorded it, and a track with none is a 404. A photo frame's display session gets no track's cover but the one its account is playing (GET /music/now-playing). A Live Photo given a key photo the caller sees (PUT /photos/key-frame) shows that frame in every size, the preview included. Otherwise a photo or video's is resized from the thumbnail a client uploaded for it when there is a fresh one, generated from the file otherwise. When the device cannot render a video or HEIC itself, the 404 body carries \"clientRender\": true, telling a client that may write the file to render a thumbnail (JPEG, long edge 400) and PUT it to this path. For a video, its \"reason\" says why the device could not: \"unsupported\" for a codec it has no decoder for, \"unreadable\" for a file that does not parse as a video.",
+		Description: "Returns a thumbnail for the specified photo, video, 3D model (STL, OBJ, PLY), music track or book (PDF, EPUB, CBZ). A book's thumbnail is its cover: the image the books library found in the EPUB, the first page of a CBZ comic, or a Calibre cover.jpg beside the book, always re-encoded as a JPEG; a PDF with neither has the first page a client rendered and uploaded, and without one the 404 carries \"clientRender\": true; any other book with no cover is a 404. A 3D model's thumbnail is only ever one a client uploaded; without one the 404 carries \"clientRender\": true. A track's thumbnail is its cover art, embedded or from its folder as the music library recorded it, and a track with none is a 404. An audio file's size=peaks is its waveform: the peaks a client measured and uploaded, served as application/octet-stream exactly as sent, and without them the 404 carries \"clientRender\": true, since the device decodes no audio. A photo frame's display session gets no track's cover but the one its account is playing (GET /music/now-playing). A Live Photo given a key photo the caller sees (PUT /photos/key-frame) shows that frame in every size, the preview included. Otherwise a photo or video's is resized from the thumbnail a client uploaded for it when there is a fresh one, generated from the file otherwise. When the device cannot render a video or HEIC itself, the 404 body carries \"clientRender\": true, telling a client that may write the file to render a thumbnail (JPEG, long edge 400) and PUT it to this path. For a video, its \"reason\" says why the device could not: \"unsupported\" for a codec it has no decoder for, \"unreadable\" for a file that does not parse as a video.",
 		Tags:        []string{"thumbnails"},
 		Params: []serverutil.ParamSpec{
 			{Name: "filePath", In: "path", Required: true, Description: "Path to the image file"},
 			{Name: "serial", In: "query", Description: "Device serial number (for device-specific files)"},
-			{Name: "size", In: "query", Description: "Thumbnail size tier: sm (96px), md (240px), lg (400px), cropped square; or preview, the whole photo uncropped with its long edge at most 2048px, always a JPEG, for a viewer to show before the original. A preview has the file's EXIF orientation applied but not the user's rotation, which a viewer applies to it as it does to the original. A preview is never made from a client's 400px thumbnail: for a HEIC or a video it is the screen-sized rendition a client uploaded (a video's is a poster frame), served whole, and without one the 404 carries \"clientRender\": true, telling a client to PUT one as a \"preview\" part. Defaults to lg.", Enum: []string{"sm", "md", "lg", "preview"}},
+			{Name: "size", In: "query", Description: "Thumbnail size tier: sm (96px), md (240px), lg (400px), cropped square; or preview, the whole photo uncropped with its long edge at most 2048px, always a JPEG, for a viewer to show before the original. A preview has the file's EXIF orientation applied but not the user's rotation, which a viewer applies to it as it does to the original. A preview is never made from a client's 400px thumbnail: for a HEIC or a video it is the screen-sized rendition a client uploaded (a video's is a poster frame), served whole, and without one the 404 carries \"clientRender\": true, telling a client to PUT one as a \"preview\" part. For an audio file, peaks is its waveform: up to 1024 bytes, one per equal stretch of the recording in order, each the loudest sample in it from 0 (silence) to 255 (full scale); without one the 404 carries \"clientRender\": true, telling a client to PUT one as a \"peaks\" part. Any other file has no peaks. Defaults to lg.", Enum: []string{"sm", "md", "lg", "preview", "peaks"}},
 			{Name: "v", In: "query", Description: "The photo's version from the photo listing: its mtime and rotationQuarters joined by a dot, as in 1700000000.1, followed by .k and keyFrameVersion for a Live Photo showing a key photo, as in 1700000000.1.k9f2c. When it is current the response is cacheable as immutable; otherwise it must be revalidated by ETag"},
 		},
 		ResponseType: "image/png",
 		Errors:       []int{304, 404, 500},
 	},
 	"PUT /thumbnails/{filePath}": {
-		Summary:     "Upload a client-rendered thumbnail or preview for a file",
-		Description: "Stores the thumbnail a client rendered for a photo, video, 3D model (STL, OBJ, PLY) or PDF (its first page), replacing any stored before: a JPEG or PNG with a long edge of 400 and rotation applied, in a part named \"thumbnail\". The sm, md and lg sizes are resized from it, and a photo's thumbnail feeds near-duplicate detection. For a HEIC or a video, a part named \"preview\" carries a screen-sized rendition (a video's poster frame): a JPEG, the whole picture uncropped, its long edge at most 2048 and never upscaled, the file's orientation applied and no user rotation; it is served as size=preview. Either part may come alone. Both live in the thumbnail cache, so a move, rename or cache clear drops them and a client renders them again on view. Needs write access on the file.",
+		Summary:     "Upload a client-rendered thumbnail, preview or waveform for a file",
+		Description: "Stores the thumbnail a client rendered for a photo, video, 3D model (STL, OBJ, PLY) or PDF (its first page), replacing any stored before: a JPEG or PNG with a long edge of 400 and rotation applied, in a part named \"thumbnail\". The sm, md and lg sizes are resized from it, and a photo's thumbnail feeds near-duplicate detection. For a HEIC or a video, a part named \"preview\" carries a screen-sized rendition (a video's poster frame): a JPEG, the whole picture uncropped, its long edge at most 2048 and never upscaled, the file's orientation applied and no user rotation; it is served as size=preview. For an audio file, a part named \"peaks\" carries its waveform as a client measured it: 1 to 1024 bytes, one per equal stretch of the recording in order, each the loudest sample in it from 0 (silence) to 255 (full scale); it is served as size=peaks. Any part may come alone, and an audio file takes only peaks. All of them live in the thumbnail cache, so a move, rename or cache clear drops them and a client renders them again on view. Needs write access on the file.",
 		Tags:        []string{"thumbnails"},
 		Params: []serverutil.ParamSpec{
-			{Name: "filePath", In: "path", Required: true, Description: "Path to the photo, video, 3D model or PDF"},
+			{Name: "filePath", In: "path", Required: true, Description: "Path to the photo, video, 3D model, PDF or audio file"},
 			{Name: "serial", In: "query", Description: "Device serial number (for device-specific files)"},
 			{Name: "thumbnail", In: "formData", Type: "file", Description: "Thumbnail JPEG or PNG, long edge 400"},
 			{Name: "preview", In: "formData", Type: "file", Description: "Preview JPEG of a HEIC or video, long edge at most 2048"},
+			{Name: "peaks", In: "formData", Type: "file", Description: "Waveform peaks of an audio file, 1 to 1024 bytes"},
 		},
 		ResponseStatus: 204,
 		ResponseDesc:   "No Content",
@@ -761,7 +794,8 @@ func (r *router) putThumbnail(c *gin.Context) *serverutil.Response {
 	case errors.Is(err, photos.ErrSourceNotFound):
 		return serverutil.NotFound(err)
 	case errors.Is(err, photos.ErrNotMedia), errors.Is(err, photos.ErrNoThumbnail),
-		errors.Is(err, photos.ErrInvalidThumbnail), errors.Is(err, photos.ErrNoClientPreview):
+		errors.Is(err, photos.ErrInvalidThumbnail), errors.Is(err, photos.ErrNoClientPreview),
+		errors.Is(err, photos.ErrNoClientPeaks):
 		return serverutil.BadRequest(err)
 	case err != nil:
 		return serverutil.InternalServerError(err)
@@ -804,9 +838,9 @@ type router struct {
 type clientRenderResponse struct {
 	Error string `json:"error"`
 	// ClientRender tells a client that may write the file to render its
-	// thumbnail (JPEG, long edge 400), or for a size=preview request its
-	// preview (JPEG, long edge at most 2048), and PUT it to
-	// /thumbnails/{filePath}.
+	// thumbnail (JPEG, long edge 400), for a size=preview request its
+	// preview (JPEG, long edge at most 2048), or for a size=peaks request an
+	// audio file's waveform peaks, and PUT it to /thumbnails/{filePath}.
 	ClientRender bool `json:"clientRender"`
 	// ModTime is the file's modification time, so a client can remember a
 	// render that failed for this version of the file and not retry it.

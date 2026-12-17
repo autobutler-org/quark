@@ -1059,9 +1059,11 @@ class FilesService with AuthenticatedService {
   );
 
   /// Uploads a photo or video's client-rendered [thumbnail] for the file at
-  /// [path] (#2379), and a HEIC's or video's screen-sized [preview] (#4470),
-  /// either or both: `PUT /api/v0/thumbnails/{path}`. Used after a resumable
-  /// upload, whose session ends when the file lands, and by the backfill.
+  /// [path] (#2379), a HEIC's or video's screen-sized [preview] (#4470), or
+  /// an audio file's waveform [peaks] (#4929), any of them:
+  /// `PUT /api/v0/thumbnails/{path}`. Used after a resumable upload, whose
+  /// session ends when the file lands, by the backfill, and by the audio
+  /// player once it has measured a recording.
   ///
   /// api: PUT /api/v0/thumbnails/{filePath}
   static Future<void> putThumbnail({
@@ -1069,6 +1071,7 @@ class FilesService with AuthenticatedService {
     String? serial,
     Uint8List? thumbnail,
     Uint8List? preview,
+    Uint8List? peaks,
   }) async {
     final normalized = path.trim().replaceFirst(RegExp(r'^/+'), '');
     final encodedPath = normalized
@@ -1087,6 +1090,8 @@ class FilesService with AuthenticatedService {
       ..files.addAll([
         if (thumbnail != null) thumbnailPart(name, thumbnail),
         if (preview != null) previewPart(name, preview),
+        if (peaks != null)
+          http.MultipartFile.fromBytes('peaks', peaks, filename: name),
       ]);
     final response = await instance.authenticatedSend(request);
     await response.stream.drain<void>();
