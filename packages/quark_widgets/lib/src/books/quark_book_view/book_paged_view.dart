@@ -106,6 +106,7 @@ class BookPagedView extends StatefulWidget {
     required this.showPageControls,
     required this.onActionsRegistered,
     required this.selectionController,
+    this.tapToTurn = true,
     this.highlights = const [],
     this.bookmarks = const [],
     this.selectionActionsBuilder,
@@ -138,6 +139,10 @@ class BookPagedView extends StatefulWidget {
 
   /// Whether visible Previous and Next page buttons are shown.
   final bool showPageControls;
+
+  /// Whether tapping the left or right third of the page turns pages; disabled
+  /// while hands-free auto-advance uses page taps to pause and resume (#4915).
+  final bool tapToTurn;
 
   /// Registers controller callbacks with the parent `QuarkBookView`.
   final void Function(BookPagedActions? actions) onActionsRegistered;
@@ -452,6 +457,13 @@ class _BookPagedViewState extends State<BookPagedView>
         known[entry.key.chapter] = math.max(1, entry.value.pages.length);
       }
     }
+    final leftWords = _pageIndex < paginator.pages.length
+        ? paginator.pages[_pageIndex].wordCount
+        : 0;
+    final rightWords =
+        metrics.twoPages && _pageIndex + 1 < paginator.pages.length
+        ? paginator.pages[_pageIndex + 1].wordCount
+        : 0;
     final next = BookPageMetrics(
       chapter: _chapter,
       pageInChapter: _pageIndex,
@@ -459,6 +471,7 @@ class _BookPagedViewState extends State<BookPagedView>
       chapterComplete: paginator.isComplete,
       spreadSize: metrics.spreadSize,
       knownChapterPages: Map.unmodifiable(known),
+      currentPageWords: leftWords + rightWords,
     );
     if (next == _reportedMetrics) {
       _pendingMetrics = null;
@@ -875,6 +888,7 @@ class _BookPagedViewState extends State<BookPagedView>
       widget.selectionController.clearActiveHighlight();
       return;
     }
+    if (!widget.tapToTurn) return;
     final metrics = _metrics;
     if (metrics == null) return;
     final third = metrics.viewportWidth / 3;

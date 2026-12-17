@@ -1451,3 +1451,47 @@ section in the Aa panel is `QuarkReaderProgressControl` (keys `reader_progress_p
 `reader_progress_chapterTimeLeft`, `reader_progress_bookTimeLeft`, `reader_progress_clock`, and
 `reader_progress_none`). Both the footer preference (`ReaderSettings.progressDisplay`) and the on-device pace
 estimator (`ReadingPaceEstimator`) stay on the device and are never sent to the Quark.
+
+---
+
+### JN-BK-053: Read hands-free with auto page turn and auto-scroll
+
+**Preconditions:** JN-BK-015 and JN-BK-052 pass, with an EPUB open at `/read/<path>` that spans several pages across
+multiple chapters.
+
+**Steps:**
+
+1. Tap the **Auto-advance** play button in the reader's top bar, or open **Aa** → **Page turning** and tap **Start auto
+   page turn** (or **Start auto-scroll** in scrolling mode).
+2. Watch the page move on its own: in paged mode, watch the thin countdown line along the bottom fill and turn the page;
+   in scrolling mode, watch the text move upward steadily.
+3. Tap **Faster** and **Slower** on the compact on-screen control pill.
+4. Touch anywhere on the page to pause; touch the page again to resume.
+5. Open **Aa** → **Page turning**, turn on **Stop at chapter end**, and read to the end of the chapter.
+6. Repeat with reduced motion enabled on the device or browser.
+7. Tap **Stop** on the control pill (or the active stop button in the top bar), or let the book reach its final page.
+
+**Expected result:**
+
+- Auto-advance starts at the reader's own measured pace (`ReadingPaceEstimator`) when enough reading turns have been
+  recorded on this device, and otherwise at the default adult reading pace (`BookReaderConfig.defaultAutoAdvanceWpm`).
+- In paged mode, each page stays on screen for the time needed to read its word count at the chosen words-per-minute
+  speed while a thin countdown line along the bottom shows progress toward the next turn. Under reduced motion, pages
+  turn immediately with no slide animation.
+- In scrolling mode, text moves upward smoothly at the chosen speed; under reduced motion, the view steps one line at a
+  time instead of gliding.
+- The compact on-screen pill offers **Slower**, the current words-per-minute readout, **Faster**, **Pause** /
+  **Resume**, and **Stop**, and fits cleanly without overflow on both a phone and a wide screen.
+- Touching the page pauses auto-advance without accidentally turning the page or toggling the top bar; touching again
+  resumes cleanly from the paused position.
+- With **Stop at chapter end** enabled, hands-free reading stops automatically at the chapter boundary. Reaching the end
+  of the book always stops hands-free reading regardless of that setting.
+- The device screen stays awake while auto-advance is actively running and is allowed to sleep again as soon as it is
+  paused, stopped, or closed.
+
+**Notes:** The top-bar button is `reader_auto_advance`. The Aa **Page turning** section is
+`QuarkReaderPageTurningControl` (keys `reader_auto_advance_toggle` and `reader_stop_at_chapter_end`). The floating
+controls are `QuarkBookAutoAdvanceBar` (keys `book_auto_advance_bar`, `book_auto_advance_slower`,
+`book_auto_advance_speed`, `book_auto_advance_faster`, `book_auto_advance_pause_resume`, and `book_auto_advance_stop`),
+and the paged countdown line is `QuarkBookCountdownLine` (key `book_auto_advance_countdown`). **Stop at chapter end**
+is stored locally on this device in `ReaderSettings.stopAtChapterEnd` and never sent to the Quark.

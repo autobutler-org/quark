@@ -109,4 +109,8 @@ abstract final class ReaderConfig {
   /// choice (#4851).
   static const BookProgressDisplay defaultProgressDisplay =
       BookProgressDisplay.page;
+
+  /// Whether hands-free auto-advance stops at the end of each chapter until
+  /// the reader turns it on (#4915).
+  static const bool defaultStopAtChapterEnd = false;
 }

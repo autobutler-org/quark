@@ -17,6 +17,7 @@ import 'package:quark/models/reading_state.dart';
 import 'package:quark/utils/book_reader_config.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/reader_config.dart';
+import 'package:quark/utils/reading_pace_estimator.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:quark/models/reading_annotation.dart';
 import 'package:quark/utils/book_annotation_anchoring.dart';
@@ -2498,12 +2499,438 @@ void main() {
       expect(notifications, 2);
     });
   });
+
+  group('auto-advance (#4915)', () {
+    const twoChapterBook = BookManifest(
+      title: 'Treasure Island',
+      chapterSizes: [2000, 2000],
+    );
+
+    BookReaderController makeReader({
+      required DateTime Function() clock,
+      required List<bool> wakelockEvents,
+      required _FakeView fakeView,
+      BookReadingMode mode = BookReadingMode.paged,
+      ReaderSettings? storedSettings,
+      List<ReaderSettings?>? keptSettings,
+      ReadingPaceEstimator? paceEstimator,
+    }) => BookReaderController(
+      path: 'books/treasure-island.epub',
+      readingMode: mode,
+      view: fakeView,
+      clock: clock,
+      onReachable: const Stream<void>.empty(),
+      loadLocalPlace: (relPath, {serial}) async => null,
+      saveLocalPlace: (relPath, place, {serial}) async {},
+      deleteLocalPlace: (relPath, {serial}) async {},
+      loadDeviceName: () async => 'Test Device',
+      loadDeviceId: () async => 'device-test',
+      keepScreenOn: wakelockEvents.add,
+      paceEstimator: paceEstimator,
+      loadManifest: (path, {serial}) async => twoChapterBook,
+      loadChapter: (path, index, {serial}) async => _blocks(4),
+      loadReadingState: (relPath, {serial}) async => const ReadingState(),
+      saveReadingState:
+          (
+            relPath, {
+            serial,
+            required locator,
+            required progress,
+            deviceName,
+          }) async => const ReadingState(),
+      loadReaderSettings: () => storedSettings,
+      saveReaderSettings: (settings) async => keptSettings?.add(settings),
+      listBooks: (sort, filters) async => const [],
+      loadFont: (font, {regularOnly = false}) async {},
+    );
+
+    test(
+      'computes turn duration for a page of N words and clamps short pages',
+      () {
+        expect(
+          BookReaderController.turnDurationForWords(
+            wordCount: 100,
+            wordsPerMinute: 200,
+          ),
+          const Duration(seconds: 30),
+        );
+        expect(
+          BookReaderController.turnDurationForWords(
+            wordCount: 250,
+            wordsPerMinute: 250,
+          ),
+          const Duration(seconds: 60),
+        );
+        expect(
+          BookReaderController.turnDurationForWords(
+            wordCount: 50,
+            wordsPerMinute: 300,
+          ),
+          const Duration(seconds: 10),
+        );
+        expect(
+          BookReaderController.turnDurationForWords(
+            wordCount: 0,
+            wordsPerMinute: 250,
+          ),
+          BookReaderConfig.minAutoAdvanceTurnDuration,
+        );
+        expect(
+          BookReaderController.turnDurationForWords(
+            wordCount: 2,
+            wordsPerMinute: 600,
+          ),
+          BookReaderConfig.minAutoAdvanceTurnDuration,
+        );
+      },
+    );
+
+    testWidgets('starts from measured ReadingPaceEstimator pace when enough '
+        'samples exist, otherwise default WPM', (tester) async {
+      var now = DateTime(2026, 12, 17, 20, 0);
+      final wakelock = <bool>[];
+      final fakeView = _FakeView();
+
+      final withoutPace = makeReader(
+        clock: () => now,
+        wakelockEvents: wakelock,
+        fakeView: fakeView,
+      );
+      addTearDown(withoutPace.dispose);
+      await withoutPace.load();
+      expect(
+        withoutPace.autoAdvanceWpm,
+        BookReaderConfig.defaultAutoAdvanceWpm,
+      );
+
+      // Seed 3 active samples at 1800 cpm (= 300 wpm at 6 chars/word).
+      final estimator = ReadingPaceEstimator();
+      for (var i = 0; i < BookReaderConfig.paceMinSamples; i++) {
+        estimator.recordAdvance(
+          charactersRead: 900,
+          elapsed: const Duration(seconds: 30),
+        );
+      }
+      final withPace = makeReader(
+        clock: () => now,
+        wakelockEvents: wakelock,
+        fakeView: fakeView,
+        paceEstimator: estimator,
+      );
+      addTearDown(withPace.dispose);
+      await withPace.load();
+      withPace.startAutoAdvance();
+      expect(withPace.autoAdvanceWpm, 300);
+      withPace.stopAutoAdvance();
+    });
+
+    testWidgets('paged mode turns after page word duration, supports pause '
+        'and resume, and manages wakelock', (tester) async {
+      var now = DateTime(2026, 12, 17, 20, 0);
+      final wakelock = <bool>[];
+      late BookReaderController reader;
+      final fakeView = _FakeView(
+        onNextPage: () {
+          // Simulate landing on page 1 (200 words) of chapter 0.
+          reader.updatePageMetrics(
+            const BookPageMetrics(
+              chapter: 0,
+              pageInChapter: 1,
+              chapterPageCount: 2,
+              chapterComplete: true,
+              currentPageWords: 200,
+            ),
+          );
+        },
+      );
+      reader = makeReader(
+        clock: () => now,
+        wakelockEvents: wakelock,
+        fakeView: fakeView,
+      );
+      addTearDown(reader.dispose);
+      await reader.load();
+
+      // Page 0 has 125 words; at 250 WPM -> 30 seconds.
+      reader.updatePageMetrics(
+        const BookPageMetrics(
+          chapter: 0,
+          pageInChapter: 0,
+          chapterPageCount: 2,
+          chapterComplete: true,
+          currentPageWords: 125,
+        ),
+      );
+      reader.startAutoAdvance();
+      expect(reader.autoAdvanceRunning, isTrue);
+      expect(reader.autoAdvanceTurnDuration, const Duration(seconds: 30));
+      expect(wakelock, [true]);
+
+      // Advance 15 seconds -> 50% progress, no turn yet.
+      now = now.add(const Duration(seconds: 15));
+      await tester.pump(BookReaderConfig.autoAdvanceTickInterval);
+      expect(reader.autoAdvanceProgress, closeTo(0.5, 0.01));
+      expect(fakeView.nextPages, 0);
+
+      // Pause releases wakelock and freezes countdown even as clock moves.
+      reader.pauseAutoAdvance();
+      expect(reader.autoAdvancePaused, isTrue);
+      expect(wakelock, [true, false]);
+      now = now.add(const Duration(minutes: 2));
+      await tester.pump(const Duration(seconds: 5));
+      expect(reader.autoAdvanceProgress, closeTo(0.5, 0.01));
+      expect(fakeView.nextPages, 0);
+
+      // Resume re-acquires wakelock and finishes the remaining 15 seconds.
+      reader.resumeAutoAdvance();
+      expect(reader.autoAdvanceRunning, isTrue);
+      expect(wakelock, [true, false, true]);
+
+      now = now.add(const Duration(seconds: 15));
+      await tester.pump(BookReaderConfig.autoAdvanceTickInterval);
+      expect(fakeView.nextPages, 1);
+      // Now on page 1 (200 words at 250 WPM = 48s), countdown reset to 0.
+      expect(reader.autoAdvanceTurnDuration, const Duration(seconds: 48));
+      expect(reader.autoAdvanceProgress, 0);
+
+      reader.stopAutoAdvance();
+      expect(reader.autoAdvanceActive, isFalse);
+      expect(wakelock, [true, false, true, false]);
+    });
+
+    testWidgets('faster and slower step speed, clamp bounds, and preserve '
+        'countdown progress', (tester) async {
+      var now = DateTime(2026, 12, 17, 20, 0);
+      final wakelock = <bool>[];
+      final fakeView = _FakeView();
+      final reader = makeReader(
+        clock: () => now,
+        wakelockEvents: wakelock,
+        fakeView: fakeView,
+      );
+      addTearDown(reader.dispose);
+      await reader.load();
+      reader.updatePageMetrics(
+        const BookPageMetrics(
+          chapter: 0,
+          pageInChapter: 0,
+          chapterPageCount: 3,
+          chapterComplete: true,
+          currentPageWords: 250,
+        ),
+      );
+
+      reader.startAutoAdvance();
+      expect(reader.autoAdvanceWpm, 250);
+      expect(reader.autoAdvanceTurnDuration, const Duration(seconds: 60));
+
+      // Move to 50% through the page (30s of 60s).
+      now = now.add(const Duration(seconds: 30));
+      await tester.pump(BookReaderConfig.autoAdvanceTickInterval);
+      expect(reader.autoAdvanceProgress, closeTo(0.5, 0.01));
+
+      // Faster steps by autoAdvanceWpmStep and keeps 50% progress.
+      reader.fasterAutoAdvance();
+      expect(
+        reader.autoAdvanceWpm,
+        BookReaderConfig.defaultAutoAdvanceWpm +
+            BookReaderConfig.autoAdvanceWpmStep,
+      );
+      expect(reader.autoAdvanceProgress, closeTo(0.5, 0.01));
+
+      // Slower returns to default.
+      reader.slowerAutoAdvance();
+      expect(reader.autoAdvanceWpm, BookReaderConfig.defaultAutoAdvanceWpm);
+
+      // Clamp at lower and upper bounds.
+      for (var i = 0; i < 40; i++) {
+        reader.slowerAutoAdvance();
+      }
+      expect(reader.autoAdvanceWpm, BookReaderConfig.minAutoAdvanceWpm);
+      expect(reader.canSlowDownAutoAdvance, isFalse);
+
+      for (var i = 0; i < 50; i++) {
+        reader.fasterAutoAdvance();
+      }
+      expect(reader.autoAdvanceWpm, BookReaderConfig.maxAutoAdvanceWpm);
+      expect(reader.canSpeedUpAutoAdvance, isFalse);
+
+      reader.stopAutoAdvance();
+    });
+
+    testWidgets('stops at chapter end when enabled, crosses when disabled, '
+        'and always stops at book end', (tester) async {
+      var now = DateTime(2026, 12, 17, 20, 0);
+      final wakelock = <bool>[];
+      final kept = <ReaderSettings?>[];
+      final fakeView = _FakeView();
+      final reader = makeReader(
+        clock: () => now,
+        wakelockEvents: wakelock,
+        fakeView: fakeView,
+        keptSettings: kept,
+      );
+      addTearDown(reader.dispose);
+      await reader.load();
+
+      // Enable stopAtChapterEnd and sit on the last page of chapter 0.
+      reader.setStopAtChapterEnd(true);
+      expect(kept.last?.stopAtChapterEnd, isTrue);
+      reader.updatePageMetrics(
+        const BookPageMetrics(
+          chapter: 0,
+          pageInChapter: 1,
+          chapterPageCount: 2,
+          chapterComplete: true,
+          currentPageWords: 125,
+        ),
+      );
+      reader.startAutoAdvance();
+
+      now = now.add(const Duration(seconds: 30));
+      await tester.pump(BookReaderConfig.autoAdvanceTickInterval);
+      expect(fakeView.nextPages, 0);
+      expect(reader.autoAdvanceActive, isFalse);
+      expect(wakelock.last, isFalse);
+
+      // Disable stopAtChapterEnd -> crosses from chapter 0 into chapter 1.
+      reader.setStopAtChapterEnd(false);
+      reader.startAutoAdvance();
+      now = now.add(const Duration(seconds: 30));
+      await tester.pump(BookReaderConfig.autoAdvanceTickInterval);
+      expect(fakeView.nextPages, 1);
+      expect(reader.autoAdvanceRunning, isTrue);
+
+      // Move to the last page of the final chapter (chapter 1 of 2) ->
+      // ALWAYS stops at book end even with stopAtChapterEnd false.
+      reader.updatePageMetrics(
+        const BookPageMetrics(
+          chapter: 1,
+          pageInChapter: 1,
+          chapterPageCount: 2,
+          chapterComplete: true,
+          currentPageWords: 125,
+        ),
+      );
+      now = now.add(const Duration(seconds: 30));
+      await tester.pump(BookReaderConfig.autoAdvanceTickInterval);
+      expect(fakeView.nextPages, 1, reason: 'never turns past book end');
+      expect(reader.autoAdvanceActive, isFalse);
+      expect(wakelock.last, isFalse);
+    });
+
+    testWidgets('scrolling mode glides smoothly and steps one line at a time '
+        'under reduced motion, stopping on boundaries', (tester) async {
+      var now = DateTime(2026, 12, 17, 20, 0);
+      final wakelock = <bool>[];
+      var nextStatus = BookScrollStepStatus.scrolled;
+      final fakeView = _FakeView(onScrollBy: (_) => nextStatus);
+      final reader = makeReader(
+        clock: () => now,
+        wakelockEvents: wakelock,
+        fakeView: fakeView,
+        mode: BookReadingMode.scrolling,
+      );
+      addTearDown(reader.dispose);
+      await reader.load();
+
+      // Normal motion: smooth continuous scroll deltas.
+      reader.startAutoAdvance();
+      final expectedPxPerSec = reader.scrollPixelsPerSecondFor(
+        reader.autoAdvanceWpm,
+      );
+      now = now.add(const Duration(milliseconds: 500));
+      await tester.pump(BookReaderConfig.autoAdvanceTickInterval);
+      expect(fakeView.scrollDeltas, hasLength(1));
+      expect(
+        fakeView.scrollDeltas.single,
+        closeTo(expectedPxPerSec * 0.5, 0.1),
+      );
+
+      // Reduced motion: no gliding until a full line has elapsed, then jumps
+      // by exactly one scrollLineHeight.
+      reader.stopAutoAdvance();
+      fakeView.scrollDeltas.clear();
+      reader.setReducedMotion(true);
+      reader.startAutoAdvance();
+
+      final lineHeight = reader.scrollLineHeight;
+      final secondsPerLine = lineHeight / expectedPxPerSec;
+
+      // Half a line elapsed -> zero scroll calls.
+      now = now.add(Duration(milliseconds: (secondsPerLine * 500).floor()));
+      await tester.pump(BookReaderConfig.autoAdvanceTickInterval);
+      expect(fakeView.scrollDeltas, isEmpty);
+
+      // Complete the full line -> steps exactly one line height.
+      now = now.add(Duration(milliseconds: (secondsPerLine * 550).ceil()));
+      await tester.pump(BookReaderConfig.autoAdvanceTickInterval);
+      expect(fakeView.scrollDeltas, hasLength(1));
+      expect(fakeView.scrollDeltas.single, closeTo(lineHeight, 0.01));
+
+      // Chapter end stops scrolling when stopAtChapterEnd is on.
+      reader.setStopAtChapterEnd(true);
+      nextStatus = BookScrollStepStatus.reachedChapterEnd;
+      now = now.add(Duration(milliseconds: (secondsPerLine * 1100).ceil()));
+      await tester.pump(BookReaderConfig.autoAdvanceTickInterval);
+      expect(reader.autoAdvanceActive, isFalse);
+
+      // Book end always stops scrolling even when stopAtChapterEnd is off.
+      reader.setStopAtChapterEnd(false);
+      nextStatus = BookScrollStepStatus.reachedBookEnd;
+      reader.startAutoAdvance();
+      now = now.add(Duration(milliseconds: (secondsPerLine * 1100).ceil()));
+      await tester.pump(BookReaderConfig.autoAdvanceTickInterval);
+      expect(reader.autoAdvanceActive, isFalse);
+      expect(wakelock.last, isFalse);
+    });
+
+    testWidgets('dispose releases wakelock if auto-advance is still running', (
+      tester,
+    ) async {
+      final now = DateTime(2026, 12, 17, 20, 0);
+      final wakelock = <bool>[];
+      final fakeView = _FakeView();
+      final reader = makeReader(
+        clock: () => now,
+        wakelockEvents: wakelock,
+        fakeView: fakeView,
+      );
+      await reader.load();
+
+      reader.startAutoAdvance();
+      expect(wakelock, [true]);
+
+      reader.dispose();
+      expect(wakelock, [true, false]);
+    });
+  });
 }
 
-/// Records the jumps the controller asks of the view.
+/// Records the jumps, page turns, and scroll steps the controller asks of the
+/// view.
 class _FakeView extends QuarkBookViewController {
+  _FakeView({this.onNextPage, this.onScrollBy});
+
+  final void Function()? onNextPage;
+  final BookScrollStepStatus Function(double pixels)? onScrollBy;
+
   final jumps = <BookLocator>[];
+  final scrollDeltas = <double>[];
+  int nextPages = 0;
 
   @override
   void jumpTo(BookLocator locator) => jumps.add(locator);
+
+  @override
+  void nextPage() {
+    nextPages++;
+    onNextPage?.call();
+  }
+
+  @override
+  BookScrollStepStatus scrollBy(double deltaPixels) {
+    scrollDeltas.add(deltaPixels);
+    return onScrollBy?.call(deltaPixels) ?? BookScrollStepStatus.scrolled;
+  }
 }

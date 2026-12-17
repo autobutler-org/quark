@@ -112,4 +112,27 @@ void main() {
       expect(taps, 0);
     },
   );
+
+  testBothViewports('onTap reports a tap anywhere in the region', (
+    tester,
+    size,
+  ) async {
+    var anyTaps = 0;
+    await pumpAt(
+      tester,
+      QuarkBookTapRegion(
+        onCenterTap: () => taps++,
+        onTap: () => anyTaps++,
+        child: const SizedBox.expand(key: ValueKey('page')),
+      ),
+      size: size,
+    );
+    final rect = tester.getRect(find.byKey(const ValueKey('page')));
+
+    await tester.tapAt(Offset(rect.left + rect.width / 6, rect.center.dy));
+    await tester.tapAt(rect.center);
+    await tester.tapAt(Offset(rect.right - rect.width / 6, rect.center.dy));
+    expect(anyTaps, 3);
+    expect(taps, 0, reason: 'onTap takes precedence over onCenterTap');
+  });
 }

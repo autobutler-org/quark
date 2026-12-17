@@ -15,6 +15,7 @@ import '../models/book_locator_range.dart';
 import '../models/book_page_metrics.dart';
 import '../models/book_reader_style.dart';
 import '../models/book_reading_mode.dart';
+import '../models/book_scroll_step_status.dart';
 import '../models/book_selection.dart';
 import '../models/book_selection_action.dart';
 import 'quark_book_view/book_paged_view.dart';
@@ -76,6 +77,12 @@ class QuarkBookViewController {
     return sc.highlightAtGlobalOffset(globalPosition, view.widget.highlights) !=
         null;
   }
+
+  /// Advances scrolling mode downward by [deltaPixels] (moving text upward),
+  /// returning whether a chapter or book boundary was reached (#4915).
+  /// Returns [BookScrollStepStatus.scrolled] in paged mode or when detached.
+  BookScrollStepStatus scrollBy(double deltaPixels) =>
+      _view?._scrollBy(deltaPixels) ?? BookScrollStepStatus.scrolled;
 }
 
 /// A book drawn from block streams, either cut into screen-sized pages
@@ -138,6 +145,7 @@ class QuarkBookView extends StatefulWidget {
     required this.chapterBuilder,
     this.mode = BookReadingMode.paged,
     this.showPageControls = false,
+    this.tapToTurn = true,
     this.style = BookReaderStyle.standard,
     this.isLoading = false,
     this.error,
@@ -211,6 +219,11 @@ class QuarkBookView extends StatefulWidget {
   /// Whether visible previous and next page buttons appear in paged mode, e.g.
   /// while the reader's chrome bars are visible.
   final bool showPageControls;
+
+  /// Whether tapping the left or right third of the page turns pages in paged
+  /// mode; disabled while hands-free auto-advance uses page taps to pause and
+  /// resume (#4915).
+  final bool tapToTurn;
 
   /// How the page looks.
   final BookReaderStyle style;
@@ -311,7 +324,7 @@ class _QuarkBookViewState extends State<QuarkBookView> {
   late final BookSelectionController _selectionController =
       BookSelectionController(onSelectionChanged: widget.onSelectionChanged);
   BookPagedActions? _pagedActions;
-  void Function(BookLocator)? _scrollJump;
+  BookScrollActions? _scrollActions;
 
   @override
   void initState() {
@@ -343,7 +356,7 @@ class _QuarkBookViewState extends State<QuarkBookView> {
     if (widget.mode == BookReadingMode.paged) {
       _pagedActions?.jumpTo(locator);
     } else {
-      _scrollJump?.call(locator);
+      _scrollActions?.jumpTo(locator);
     }
   }
 
@@ -357,6 +370,14 @@ class _QuarkBookViewState extends State<QuarkBookView> {
     if (widget.mode == BookReadingMode.paged) {
       _pagedActions?.previousPage();
     }
+  }
+
+  BookScrollStepStatus _scrollBy(double deltaPixels) {
+    if (widget.mode != BookReadingMode.scrolling) {
+      return BookScrollStepStatus.scrolled;
+    }
+    return _scrollActions?.scrollBy(deltaPixels) ??
+        BookScrollStepStatus.scrolled;
   }
 
   void _handleLocatorChanged(BookLocator locator) {
@@ -418,7 +439,7 @@ class _QuarkBookViewState extends State<QuarkBookView> {
         onImageTap: widget.onImageTap,
         imageBuilder: widget.imageBuilder,
         footer: widget.footer,
-        onJumpRegistered: (jump) => _scrollJump = jump,
+        onActionsRegistered: (actions) => _scrollActions = actions,
         selectionController: _selectionController,
         highlights: widget.highlights,
         bookmarks: widget.bookmarks,
@@ -436,6 +457,7 @@ class _QuarkBookViewState extends State<QuarkBookView> {
       chapterBuilder: widget.chapterBuilder,
       style: widget.style,
       showPageControls: widget.showPageControls,
+      tapToTurn: widget.tapToTurn,
       initialLocator: _currentLocator,
       onLocatorChanged: _handleLocatorChanged,
       onVisibleRangeChanged: widget.onVisibleRangeChanged,

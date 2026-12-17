@@ -37,6 +37,24 @@ import 'package:quark/utils/reading_device_name.dart';
 import 'package:quark/utils/reading_pace_estimator.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark_widgets/quark_widgets.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
+
+/// Turns the device's screen stay-awake lock on or off; [WakelockPlus.toggle]
+/// by default (#4915).
+typedef KeepScreenOnFn = void Function(bool on);
+
+/// Whether hands-free automatic page turning or scrolling is idle, running, or
+/// paused (#4915).
+enum BookAutoAdvanceState {
+  /// Auto-advance is off.
+  idle,
+
+  /// Auto-advance is actively turning pages or scrolling.
+  running,
+
+  /// Auto-advance is active on screen but temporarily paused.
+  paused,
+}
 
 /// Reads a book's manifest; [BookReaderService.manifest] by default.
 typedef LoadBookManifestFn =
@@ -284,6 +302,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     this.annotationRetryDelay = BookReaderConfig.annotationRetryDelay,
     this.annotationRetryAttempts = BookReaderConfig.annotationRetryAttempts,
     this.clock = DateTime.now,
+    this.keepScreenOn = _defaultKeepScreenOn,
     QuarkBookViewController? view,
     this.retryBase = BookReaderConfig.saveRetryBase,
     this.retryCap = BookReaderConfig.saveRetryCap,
@@ -310,6 +329,14 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
 
   static Future<void> _deleteLocalPlace(String relPath, {String? serial}) =>
       ReadingPlaceStore.delete(relPath, serial: serial);
+
+  static void _defaultKeepScreenOn(bool on) {
+    unawaited(
+      WakelockPlus.toggle(enable: on).catchError((Object e) {
+        debugPrint('[book_reader_controller.dart] wakelock error: $e');
+      }),
+    );
+  }
 
   static ReaderSettings? _storedReaderSettings() =>
       AppSettings.instance.readerSettings;
@@ -369,9 +396,13 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   /// How many automatic retries run after a failed annotation save or delete.
   final int annotationRetryAttempts;
 
-  /// The device's clock, which Dark at night and the footer clock follow; a
-  /// test passes its own.
+  /// The device's clock, which Dark at night, the footer clock, and
+  /// auto-advance timing follow; a test passes its own.
   final DateTime Function() clock;
+
+  /// Keeps the screen awake while hands-free auto-advance is running (#4915);
+  /// a test passes a fake to avoid platform channels.
+  final KeepScreenOnFn keepScreenOn;
 
   /// Moves the book's view; the page hands it to `QuarkBookView`.
   final QuarkBookViewController view;
@@ -475,6 +506,17 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   Object? _annotationsLoadError;
   BookNotebookFilter _notebookFilter = BookNotebookFilter.all;
   bool _isExportingNotes = false;
+
+  BookAutoAdvanceState _autoAdvanceState = BookAutoAdvanceState.idle;
+  int? _autoAdvanceWpm;
+  bool _autoAdvanceSpeedCustomized = false;
+  bool _reducedMotion = false;
+  Timer? _autoAdvanceTimer;
+  DateTime? _autoAdvanceLastTickAt;
+  Duration _turnDuration = Duration.zero;
+  Duration _turnElapsed = Duration.zero;
+  double _scrollStepAccumulatorPx = 0;
+  bool _wakelockHeld = false;
 
   /// The device's own text size, as a multiple of the standard size. The
   /// page keeps it current; it sets where the text size starts until the
@@ -1232,6 +1274,353 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   void cycleProgressDisplay() =>
       setProgressDisplay(readerSettings.progressDisplay.next);
 
+  /// Turns stopping hands-free auto-advance at chapter boundaries on or off
+  /// (#4915).
+  void setStopAtChapterEnd(bool stop) =>
+      _choose(readerSettings.copyWith(stopAtChapterEnd: stop));
+
+  /// Updates whether reduced motion is active on this device (#4915). Under
+  /// reduced motion, scrolling mode steps one line at a time rather than
+  /// gliding.
+  void setReducedMotion(bool reduced) {
+    if (_reducedMotion == reduced) return;
+    _reducedMotion = reduced;
+    if (!reduced) _scrollStepAccumulatorPx = 0;
+  }
+
+  /// Whether reduced motion is active for auto-advance behavior (#4915).
+  bool get reducedMotion => _reducedMotion;
+
+  /// Current state of hands-free auto-advance (#4915).
+  BookAutoAdvanceState get autoAdvanceState => _autoAdvanceState;
+
+  /// Whether hands-free auto-advance is active (running or paused) (#4915).
+  bool get autoAdvanceActive => _autoAdvanceState != BookAutoAdvanceState.idle;
+
+  /// Whether hands-free auto-advance is actively advancing (#4915).
+  bool get autoAdvanceRunning =>
+      _autoAdvanceState == BookAutoAdvanceState.running;
+
+  /// Whether hands-free auto-advance is currently paused (#4915).
+  bool get autoAdvancePaused =>
+      _autoAdvanceState == BookAutoAdvanceState.paused;
+
+  /// Active reading speed for hands-free auto-advance in words per minute
+  /// (#4915). Starts from [paceEstimator] when enough samples exist, otherwise
+  /// [BookReaderConfig.defaultAutoAdvanceWpm].
+  int get autoAdvanceWpm => _autoAdvanceWpm ?? _initialAutoAdvanceWpm();
+
+  /// Whether auto-advance speed can be decreased further (#4915).
+  bool get canSlowDownAutoAdvance =>
+      autoAdvanceWpm > BookReaderConfig.minAutoAdvanceWpm;
+
+  /// Whether auto-advance speed can be increased further (#4915).
+  bool get canSpeedUpAutoAdvance =>
+      autoAdvanceWpm < BookReaderConfig.maxAutoAdvanceWpm;
+
+  /// Total reading time computed for the current page in paged mode (#4915).
+  Duration get autoAdvanceTurnDuration =>
+      autoAdvanceActive ? _turnDuration : turnDurationForCurrentPage();
+
+  /// Time remaining before the current page turns automatically (#4915).
+  Duration get autoAdvanceRemaining {
+    final remaining = autoAdvanceTurnDuration - _turnElapsed;
+    return remaining.isNegative ? Duration.zero : remaining;
+  }
+
+  /// Fraction of the current page's auto-turn countdown elapsed, from 0 to 1
+  /// (#4915).
+  double get autoAdvanceProgress {
+    if (!autoAdvanceActive || _turnDuration <= Duration.zero) return 0;
+    return (_turnElapsed.inMicroseconds / _turnDuration.inMicroseconds).clamp(
+      0.0,
+      1.0,
+    );
+  }
+
+  /// Vertical height of one line of text in logical pixels for the current
+  /// reader style, used for reduced-motion line stepping in scrolling mode
+  /// (#4915).
+  double get scrollLineHeight => readerStyle.fontSize * readerStyle.lineHeight;
+
+  /// Smooth vertical scroll speed in logical pixels per second at
+  /// [wordsPerMinute] for the current reader style (#4915).
+  double scrollPixelsPerSecondFor(int wordsPerMinute) {
+    final wpm = wordsPerMinute.clamp(
+      BookReaderConfig.minAutoAdvanceWpm,
+      BookReaderConfig.maxAutoAdvanceWpm,
+    );
+    final charsPerSecond = (wpm * BookReaderConfig.charactersPerWord) / 60.0;
+    final linesPerSecond =
+        charsPerSecond / BookReaderConfig.scrollCharactersPerLine;
+    return linesPerSecond * scrollLineHeight;
+  }
+
+  /// Computes how long to wait on a page of [wordCount] words at
+  /// [wordsPerMinute] words per minute before turning (#4915).
+  static Duration turnDurationForWords({
+    required int wordCount,
+    required int wordsPerMinute,
+  }) {
+    final wpm = wordsPerMinute.clamp(
+      BookReaderConfig.minAutoAdvanceWpm,
+      BookReaderConfig.maxAutoAdvanceWpm,
+    );
+    if (wordCount <= 0) return BookReaderConfig.minAutoAdvanceTurnDuration;
+    final millis = ((wordCount / wpm) * Duration.millisecondsPerMinute).round();
+    final computed = Duration(milliseconds: millis);
+    return computed < BookReaderConfig.minAutoAdvanceTurnDuration
+        ? BookReaderConfig.minAutoAdvanceTurnDuration
+        : computed;
+  }
+
+  /// Computes the turn duration for the currently visible page at
+  /// [autoAdvanceWpm] (#4915).
+  Duration turnDurationForCurrentPage() => turnDurationForWords(
+    wordCount:
+        _pageMetrics?.currentPageWords ?? BookReaderConfig.defaultWordsPerPage,
+    wordsPerMinute: autoAdvanceWpm,
+  );
+
+  int _initialAutoAdvanceWpm() {
+    if (!paceEstimator.hasEnoughData) {
+      return BookReaderConfig.defaultAutoAdvanceWpm;
+    }
+    final measured =
+        (paceEstimator.charactersPerMinute / BookReaderConfig.charactersPerWord)
+            .round();
+    return measured.clamp(
+      BookReaderConfig.minAutoAdvanceWpm,
+      BookReaderConfig.maxAutoAdvanceWpm,
+    );
+  }
+
+  bool get _isAtChapterEnd => _pageMetrics?.isLastPageInChapter ?? false;
+
+  bool get _isAtBookEnd {
+    final metrics = _pageMetrics;
+    if (_manifest == null || chapterCount <= 0 || metrics == null) return false;
+    return metrics.chapter >= chapterCount - 1 && metrics.isLastPageInChapter;
+  }
+
+  void _setWakelock(bool enable) {
+    if (_wakelockHeld == enable) return;
+    _wakelockHeld = enable;
+    keepScreenOn(enable);
+  }
+
+  void _startAutoAdvanceTimer() {
+    _autoAdvanceTimer?.cancel();
+    _autoAdvanceTimer = Timer.periodic(
+      BookReaderConfig.autoAdvanceTickInterval,
+      (_) => _onAutoAdvanceTick(),
+    );
+  }
+
+  void _stopAutoAdvanceTimer() {
+    _autoAdvanceTimer?.cancel();
+    _autoAdvanceTimer = null;
+  }
+
+  /// Starts hands-free auto-advance (auto page turn in paged mode, auto-scroll
+  /// in scrolling mode) and acquires the screen wakelock (#4915).
+  void startAutoAdvance() {
+    if (_manifest == null ||
+        chapterCount <= 0 ||
+        refusal != null ||
+        _error != null) {
+      return;
+    }
+    if (_autoAdvanceState == BookAutoAdvanceState.running) return;
+    if (_autoAdvanceState == BookAutoAdvanceState.paused) {
+      resumeAutoAdvance();
+      return;
+    }
+    _panel = _Panel.none;
+    if (!_autoAdvanceSpeedCustomized) {
+      _autoAdvanceWpm = _initialAutoAdvanceWpm();
+    }
+    _autoAdvanceState = BookAutoAdvanceState.running;
+    _turnDuration = turnDurationForCurrentPage();
+    _turnElapsed = Duration.zero;
+    _scrollStepAccumulatorPx = 0;
+    _autoAdvanceLastTickAt = clock();
+    _setWakelock(true);
+    _startAutoAdvanceTimer();
+    notifyListeners();
+  }
+
+  /// Pauses active auto-advance without leaving hands-free mode, releasing the
+  /// screen wakelock (#4915).
+  void pauseAutoAdvance() {
+    if (_autoAdvanceState != BookAutoAdvanceState.running) return;
+    final now = clock();
+    final last = _autoAdvanceLastTickAt;
+    if (last != null) {
+      final delta = now.difference(last);
+      if (delta > Duration.zero) {
+        if (readingMode == BookReadingMode.paged) {
+          _turnElapsed += delta;
+          if (_turnDuration > Duration.zero && _turnElapsed > _turnDuration) {
+            _turnElapsed = _turnDuration;
+          }
+        } else if (_reducedMotion) {
+          final dtSeconds =
+              delta.inMicroseconds / Duration.microsecondsPerSecond;
+          _scrollStepAccumulatorPx +=
+              scrollPixelsPerSecondFor(autoAdvanceWpm) * dtSeconds;
+        }
+      }
+    }
+    _stopAutoAdvanceTimer();
+    _autoAdvanceLastTickAt = null;
+    _autoAdvanceState = BookAutoAdvanceState.paused;
+    _setWakelock(false);
+    notifyListeners();
+  }
+
+  /// Resumes paused auto-advance and re-acquires the screen wakelock (#4915).
+  void resumeAutoAdvance() {
+    if (_autoAdvanceState != BookAutoAdvanceState.paused) return;
+    _autoAdvanceState = BookAutoAdvanceState.running;
+    _autoAdvanceLastTickAt = clock();
+    _setWakelock(true);
+    _startAutoAdvanceTimer();
+    notifyListeners();
+  }
+
+  /// Toggles between running and paused while auto-advance is active (#4915).
+  void toggleAutoAdvancePause() {
+    if (_autoAdvanceState == BookAutoAdvanceState.running) {
+      pauseAutoAdvance();
+    } else if (_autoAdvanceState == BookAutoAdvanceState.paused) {
+      resumeAutoAdvance();
+    }
+  }
+
+  /// Starts auto-advance when idle, or stops it when running or paused (#4915).
+  void toggleAutoAdvance() {
+    if (autoAdvanceActive) {
+      stopAutoAdvance();
+    } else {
+      startAutoAdvance();
+    }
+  }
+
+  /// Stops auto-advance completely, clears countdown state, and releases the
+  /// screen wakelock (#4915).
+  void stopAutoAdvance() {
+    if (_autoAdvanceState == BookAutoAdvanceState.idle) return;
+    _stopAutoAdvanceTimer();
+    _autoAdvanceLastTickAt = null;
+    _autoAdvanceState = BookAutoAdvanceState.idle;
+    _turnDuration = Duration.zero;
+    _turnElapsed = Duration.zero;
+    _scrollStepAccumulatorPx = 0;
+    _setWakelock(false);
+    notifyListeners();
+  }
+
+  /// Increases auto-advance speed by [BookReaderConfig.autoAdvanceWpmStep],
+  /// clamped to [BookReaderConfig.maxAutoAdvanceWpm] (#4915).
+  void fasterAutoAdvance() =>
+      setAutoAdvanceWpm(autoAdvanceWpm + BookReaderConfig.autoAdvanceWpmStep);
+
+  /// Decreases auto-advance speed by [BookReaderConfig.autoAdvanceWpmStep],
+  /// clamped to [BookReaderConfig.minAutoAdvanceWpm] (#4915).
+  void slowerAutoAdvance() =>
+      setAutoAdvanceWpm(autoAdvanceWpm - BookReaderConfig.autoAdvanceWpmStep);
+
+  /// Sets auto-advance reading speed to [wpm], clamped within the configured
+  /// range (#4915).
+  void setAutoAdvanceWpm(int wpm) {
+    final clamped = wpm.clamp(
+      BookReaderConfig.minAutoAdvanceWpm,
+      BookReaderConfig.maxAutoAdvanceWpm,
+    );
+    if (_autoAdvanceWpm == clamped && _autoAdvanceSpeedCustomized) return;
+    final prevFraction = autoAdvanceProgress;
+    _autoAdvanceWpm = clamped;
+    _autoAdvanceSpeedCustomized = true;
+    if (autoAdvanceActive && readingMode == BookReadingMode.paged) {
+      _turnDuration = turnDurationForCurrentPage();
+      _turnElapsed = Duration(
+        microseconds: (_turnDuration.inMicroseconds * prevFraction).round(),
+      );
+      if (_autoAdvanceState == BookAutoAdvanceState.running) {
+        _autoAdvanceLastTickAt = clock();
+      }
+    }
+    notifyListeners();
+  }
+
+  void _onAutoAdvanceTick() {
+    if (_autoAdvanceState != BookAutoAdvanceState.running) return;
+    final now = clock();
+    final last = _autoAdvanceLastTickAt ?? now;
+    _autoAdvanceLastTickAt = now;
+    final delta = now.difference(last);
+    if (delta <= Duration.zero) return;
+
+    if (readingMode == BookReadingMode.paged) {
+      _tickPaged(delta);
+    } else {
+      _tickScroll(delta);
+    }
+  }
+
+  void _tickPaged(Duration delta) {
+    if (_turnDuration <= Duration.zero) {
+      _turnDuration = turnDurationForCurrentPage();
+    }
+    _turnElapsed += delta;
+    if (_turnElapsed < _turnDuration) {
+      notifyListeners();
+      return;
+    }
+
+    if (_isAtBookEnd) {
+      stopAutoAdvance();
+      return;
+    }
+    if (readerSettings.stopAtChapterEnd && _isAtChapterEnd) {
+      stopAutoAdvance();
+      return;
+    }
+
+    _turnElapsed = Duration.zero;
+    view.nextPage();
+    _turnDuration = turnDurationForCurrentPage();
+    _autoAdvanceLastTickAt = clock();
+    notifyListeners();
+  }
+
+  void _tickScroll(Duration delta) {
+    final dtSeconds = delta.inMicroseconds / Duration.microsecondsPerSecond;
+    final deltaPx = scrollPixelsPerSecondFor(autoAdvanceWpm) * dtSeconds;
+    if (deltaPx <= 0) return;
+
+    final double stepPx;
+    if (_reducedMotion) {
+      _scrollStepAccumulatorPx += deltaPx;
+      final lineHeight = scrollLineHeight;
+      if (lineHeight <= 0 || _scrollStepAccumulatorPx < lineHeight) return;
+      final lines = (_scrollStepAccumulatorPx / lineHeight).floor();
+      _scrollStepAccumulatorPx -= lines * lineHeight;
+      stepPx = lines * lineHeight;
+    } else {
+      stepPx = deltaPx;
+    }
+
+    final status = view.scrollBy(stepPx);
+    if (status == BookScrollStepStatus.reachedBookEnd) {
+      stopAutoAdvance();
+    } else if (status == BookScrollStepStatus.reachedChapterEnd &&
+        readerSettings.stopAtChapterEnd) {
+      stopAutoAdvance();
+    }
+  }
+
   /// Forgets what the person picked, so the page looks as it did the first
   /// time: the default font and boldness, and the text size of
   /// [systemTextScale].
@@ -1239,6 +1628,10 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     _chosen = null;
     _activeStyleId = null;
     _styleError = null;
+    _autoAdvanceSpeedCustomized = false;
+    if (!autoAdvanceActive) {
+      _autoAdvanceWpm = null;
+    }
     _scheduleNight();
     _scheduleClock();
     notifyListeners();
@@ -2204,6 +2597,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   /// cached place. A place that cannot be read from the Quark falls back to
   /// the local cache or the start of the book rather than failing open.
   Future<void> load() async {
+    stopAutoAdvance();
     _scheduleNight();
     _scheduleClock();
     final generation = ++_generation;
@@ -2520,7 +2914,20 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   /// paged mode (#4851).
   void updatePageMetrics(BookPageMetrics metrics) {
     if (_pageMetrics == metrics) return;
+    final pageChanged =
+        _pageMetrics == null ||
+        _pageMetrics!.chapter != metrics.chapter ||
+        _pageMetrics!.pageInChapter != metrics.pageInChapter;
     _pageMetrics = metrics;
+    if (autoAdvanceActive && readingMode == BookReadingMode.paged) {
+      _turnDuration = turnDurationForCurrentPage();
+      if (pageChanged) {
+        _turnElapsed = Duration.zero;
+        if (_autoAdvanceState == BookAutoAdvanceState.running) {
+          _autoAdvanceLastTickAt = clock();
+        }
+      }
+    }
     notifyListeners();
   }
 
@@ -2748,7 +3155,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
       final at = clock();
       final prevLocator = _lastPaceLocator;
       final prevAt = _lastPaceAt;
-      if (prevLocator != null && prevAt != null) {
+      if (!autoAdvanceRunning && prevLocator != null && prevAt != null) {
         final delta = _charactersAdvanced(prevLocator, locator);
         if (delta != null && delta > 0) {
           paceEstimator.recordAdvance(
@@ -2955,8 +3362,10 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
       ConnectionController.instance.removeListener(_onConnectionChanged);
       _watchingConnection = false;
     }
-    // Closing the book saves where it was left.
+    // Closing the book saves where it was left and releases any wakelock.
     unawaited(flush());
+    _stopAutoAdvanceTimer();
+    _setWakelock(false);
     _nightTimer?.cancel();
     _searchDebounceTimer?.cancel();
     _searchGeneration++;

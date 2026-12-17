@@ -46,6 +46,13 @@ class BookPageSlice {
 
   /// Whether this slice continues a block that began on an earlier page.
   bool get isContinuation => startOffset > 0;
+
+  /// Number of words rendered by this slice (#4915).
+  int get wordCount {
+    final sliced = runs;
+    if (sliced != null) return countDocumentRunsWords(sliced);
+    return countDocumentBlockWords(block);
+  }
 }
 
 /// One screen-sized page cut from a single chapter.
@@ -96,7 +103,55 @@ class BookPage {
   /// page follows in the same chapter).
   bool containsBookmark(BookLocator bookmark, {BookLocator? nextPageStart}) =>
       rangeUntil(nextPageStart).contains(bookmark);
+
+  /// Total words rendered across all [slices] on this page (#4915).
+  int get wordCount {
+    var total = 0;
+    for (final slice in slices) {
+      total += slice.wordCount;
+    }
+    return total;
+  }
 }
+
+final RegExp _wordPattern = RegExp(r'\S+');
+
+/// Counts whitespace-delimited words across concatenated styled [runs] so a
+/// single word split across styled spans (such as an italic prefix) counts
+/// once (#4915).
+int countDocumentRunsWords(List<QuarkDocumentRun> runs) {
+  if (runs.isEmpty) return 0;
+  final buffer = StringBuffer();
+  for (final run in runs) {
+    buffer.write(run.text);
+  }
+  return _wordPattern.allMatches(buffer.toString()).length;
+}
+
+/// Counts words in a whole [QuarkDocumentBlock] (#4915).
+int countDocumentBlockWords(QuarkDocumentBlock block) => switch (block) {
+  QuarkDocumentParagraph(:final runs) => countDocumentRunsWords(runs),
+  QuarkDocumentHeading(:final runs) => countDocumentRunsWords(runs),
+  QuarkDocumentListItem(:final runs) => countDocumentRunsWords(runs),
+  QuarkDocumentTable(:final rows) => rows.fold<int>(
+    0,
+    (sum, row) =>
+        sum +
+        row.cells.fold<int>(
+          0,
+          (cellSum, cell) =>
+              cellSum +
+              cell.blocks.fold<int>(
+                0,
+                (blockSum, child) => blockSum + countDocumentBlockWords(child),
+              ),
+        ),
+  ),
+  QuarkDocumentImage() ||
+  QuarkDocumentOmitted() ||
+  QuarkDocumentPageBreak() ||
+  QuarkDocumentSceneBreak() => 0,
+};
 
 /// Cache key for a chapter's paginated layout: chapter, a lightweight content
 /// signature of its blocks, layout-affecting style fields, page dimensions,

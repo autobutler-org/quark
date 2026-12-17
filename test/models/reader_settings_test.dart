@@ -283,4 +283,30 @@ void main() {
       );
     });
   });
+
+  group('page turning (#4915)', () {
+    test('defaults stopAtChapterEnd to false and round-trips through JSON', () {
+      expect(
+        const ReaderSettings().stopAtChapterEnd,
+        ReaderConfig.defaultStopAtChapterEnd,
+      );
+      const enabled = ReaderSettings(stopAtChapterEnd: true);
+      expect(ReaderSettings.fromJson(enabled.toJson()), enabled);
+      expect(const ReaderSettings().copyWith(stopAtChapterEnd: true), enabled);
+      expect(enabled == const ReaderSettings(), isFalse);
+    });
+
+    test('falls back to default for missing or invalid stopAtChapterEnd', () {
+      expect(
+        ReaderSettings.fromJson(const {}).stopAtChapterEnd,
+        ReaderConfig.defaultStopAtChapterEnd,
+      );
+      expect(
+        ReaderSettings.fromJson(const {
+          'stopAtChapterEnd': 'yes',
+        }).stopAtChapterEnd,
+        ReaderConfig.defaultStopAtChapterEnd,
+      );
+    });
+  });
 }

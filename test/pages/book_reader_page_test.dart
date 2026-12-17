@@ -20,6 +20,7 @@ import 'package:quark/models/reading_annotation.dart';
 import 'package:quark/models/reading_state.dart';
 import 'package:quark/pages/book_reader_page.dart';
 import 'package:quark/router.dart';
+import 'package:quark/utils/book_reader_config.dart';
 import 'package:quark/utils/book_selection_actions.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/book_reader/book_reader_body.dart';
@@ -68,6 +69,7 @@ void main() {
     List<Book> library = const [],
     ReaderSettings? stored,
     DateTime Function() clock = DateTime.now,
+    List<bool>? wakelockEvents,
     List<QuarkDocumentBlock> Function(int index) chapter = _chapter,
     SearchBookFn? searchBook,
     void Function(Uri uri)? openExternal,
@@ -122,6 +124,7 @@ void main() {
           },
       loadReaderSettings: () => stored,
       clock: clock,
+      keepScreenOn: (on) => wakelockEvents?.add(on),
       saveReaderSettings: (settings) async => kept?.add(settings),
       listBooks: (sort, filters) async => library,
       loadFont: (font, {regularOnly = false}) async {},
@@ -2193,6 +2196,159 @@ void main() {
       now = DateTime(2026, 12, 17, 21, 43, 0);
       await tester.pump(const Duration(seconds: 15));
       expect(find.text('9:43 PM'), findsOneWidget);
+    });
+  });
+
+  group('Auto-advance (#4915)', () {
+    final topBarButton = find.byKey(const ValueKey('reader_auto_advance'));
+    final aaButton = find.byKey(const ValueKey('reader_settings'));
+    final controlsBar = find.byKey(const ValueKey('book_auto_advance_bar'));
+    final slowerButton = find.byKey(const ValueKey('book_auto_advance_slower'));
+    final fasterButton = find.byKey(const ValueKey('book_auto_advance_faster'));
+    final pauseResumeButton = find.byKey(
+      const ValueKey('book_auto_advance_pause_resume'),
+    );
+    final stopButton = find.byKey(const ValueKey('book_auto_advance_stop'));
+    final countdownLine = find.byKey(
+      const ValueKey('book_auto_advance_countdown'),
+    );
+
+    for (final (label, size) in [
+      ('a phone', const Size(360, 640)),
+      ('a desktop', const Size(1280, 800)),
+    ]) {
+      testWidgets('starts from top bar, shows countdown line and controls, '
+          'and pauses/resumes on page tap on $label', (tester) async {
+        var now = DateTime(2026, 12, 17, 20, 0);
+        final wakelock = <bool>[];
+        await pumpReader(
+          tester,
+          size: size,
+          clock: () => now,
+          wakelockEvents: wakelock,
+        );
+
+        expect(topBarButton, findsOneWidget);
+        expect(controlsBar, findsNothing);
+        expect(countdownLine, findsNothing);
+
+        // Start from top bar action.
+        await tester.tap(topBarButton);
+        await tester.pump();
+        expect(controlsBar, findsOneWidget);
+        expect(countdownLine, findsOneWidget);
+        expect(find.text('250 wpm'), findsOneWidget);
+        expect(wakelock, [true]);
+        expect(tester.takeException(), isNull);
+
+        // Adjust speed faster and slower from on-screen controls.
+        await tester.tap(fasterButton);
+        await tester.pump();
+        expect(find.text('275 wpm'), findsOneWidget);
+
+        await tester.tap(slowerButton);
+        await tester.pump();
+        expect(find.text('250 wpm'), findsOneWidget);
+
+        // Touching the page pauses auto-advance; touching again resumes.
+        final pageView = find.byType(QuarkBookView);
+        final pageTop =
+            tester.getRect(pageView).topCenter + const Offset(0, 48);
+        await tester.tapAt(pageTop);
+        await tester.pump();
+        expect(wakelock, [true, false]);
+        expect(tester.widget<IconButton>(pauseResumeButton).tooltip, 'Resume');
+
+        await tester.tapAt(pageTop);
+        await tester.pump();
+        expect(wakelock, [true, false, true]);
+        expect(tester.widget<IconButton>(pauseResumeButton).tooltip, 'Pause');
+
+        // Stop closes the floating bar and countdown line.
+        await tester.tap(stopButton);
+        await tester.pump();
+        expect(controlsBar, findsNothing);
+        expect(countdownLine, findsNothing);
+        expect(wakelock, [true, false, true, false]);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('starts from Aa panel Page turning section and persists '
+        'Stop at chapter end', (tester) async {
+      var now = DateTime(2026, 12, 17, 20, 0);
+      final kept = <ReaderSettings?>[];
+      final wakelock = <bool>[];
+      await pumpReader(
+        tester,
+        clock: () => now,
+        kept: kept,
+        wakelockEvents: wakelock,
+      );
+
+      await tester.tap(aaButton);
+      await tester.pumpAndSettle();
+
+      final chapterEndSwitch = find.byKey(
+        const ValueKey('reader_stop_at_chapter_end'),
+      );
+      await tester.ensureVisible(chapterEndSwitch);
+      await tester.pumpAndSettle();
+      await tester.tap(chapterEndSwitch);
+      await tester.pumpAndSettle();
+      expect(kept.last?.stopAtChapterEnd, isTrue);
+
+      final startToggle = find.byKey(
+        const ValueKey('reader_auto_advance_toggle'),
+      );
+      await tester.ensureVisible(startToggle);
+      await tester.pumpAndSettle();
+      await tester.tap(startToggle);
+      await tester.pump();
+
+      expect(controlsBar, findsOneWidget);
+      expect(countdownLine, findsOneWidget);
+      expect(wakelock, [true]);
+
+      // Advance clock past the page turn duration -> stops at chapter 0 end
+      // because Stop at chapter end is enabled (chapter 0 is 1 page).
+      now = now.add(const Duration(seconds: 30));
+      await tester.pump(BookReaderConfig.autoAdvanceTickInterval);
+      expect(controlsBar, findsNothing);
+      expect(wakelock, [true, false]);
+    });
+
+    testWidgets('countdown line advances and turns the page automatically', (
+      tester,
+    ) async {
+      var now = DateTime(2026, 12, 17, 20, 0);
+      final wakelock = <bool>[];
+      await pumpReader(
+        tester,
+        size: const Size(360, 640),
+        clock: () => now,
+        wakelockEvents: wakelock,
+      );
+
+      expect(find.text('Chapter 1'), findsOneWidget);
+      await tester.tap(topBarButton);
+      await tester.pump();
+
+      // Advance partway through the turn and confirm countdown line moves.
+      now = now.add(const Duration(seconds: 2));
+      await tester.pump(BookReaderConfig.autoAdvanceTickInterval);
+      final midValue =
+          tester.widget<LinearProgressIndicator>(countdownLine).value ?? 0;
+      expect(midValue, greaterThan(0));
+
+      // Advance past the turn duration -> turns from Chapter 1 to Chapter 2.
+      now = now.add(const Duration(seconds: 30));
+      await tester.pump(BookReaderConfig.autoAdvanceTickInterval);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Chapter 2'), findsOneWidget);
+
+      await tester.tap(stopButton);
+      await tester.pump();
     });
   });
 }
