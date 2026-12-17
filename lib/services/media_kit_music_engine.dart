@@ -17,6 +17,15 @@ import 'package:quark/services/music_engine.dart';
 /// tailnet Quark is reached through the embedded tunnel, so a track from
 /// either plays through a loopback [LocalMediaProxy], which also reports
 /// the Quark's own refusal (a 404 or 401) for the user to read.
+///
+/// The track [setNext] queues goes on libmpv's playlist after the loaded
+/// one, so libmpv plays it without a gap (#4804): `gapless-audio` keeps the
+/// audio output open across the change whenever the two tracks share a
+/// sample format, as an album's do, and `prefetch-playlist` opens the next
+/// track before the one playing ends. FFmpeg drops the encoder
+/// delay and padding the file declares, such as an MP3's LAME header or an
+/// Opus file's pre-skip. The playlist grows by one entry per track played
+/// this way, until the next load starts it over.
 class MediaKitMusicEngine extends ValueNotifier<MusicEngineState>
     implements MusicEngine {
   /// An engine with nothing loaded. [player] makes the libmpv player the
@@ -38,6 +47,7 @@ class MediaKitMusicEngine extends ValueNotifier<MusicEngineState>
   Player? _player;
   LocalMediaProxy? _proxy;
   final _streams = <StreamSubscription<Object?>>[];
+  final _advanced = StreamController<void>.broadcast(sync: true);
   double? _volume;
 
   /// Counts loads, so one overtaken by a later one gives up.
@@ -49,17 +59,41 @@ class MediaKitMusicEngine extends ValueNotifier<MusicEngineState>
   /// The load waiting on libmpv; settled early when overtaken.
   Completer<bool>? _pending;
 
+  /// Where the loaded track sits in libmpv's playlist. The queued one, if
+  /// any, sits right after it.
+  int _index = 0;
+
+  /// The track [setNext] queued, and the proxy it plays through.
+  ({LocalMediaProxy? proxy})? _next;
+
+  /// Counts [setNext] calls, so one overtaken by a later one gives up.
+  int _nextCalls = 0;
+
+  /// Gives up on the queued track while libmpv starts it; null otherwise.
+  Timer? _advancing;
+
+  @override
+  Stream<void> get advanced => _advanced.stream;
+
   Player get _ensurePlayer {
     final existing = _player;
     if (existing != null) return existing;
     final player = _player = _newPlayer();
+    if (player.platform case final NativePlayer native) {
+      // weak is libmpv's default; it is set here because gapless playback
+      // rests on it: the output only reopens when the format changes.
+      unawaited(native.setProperty('gapless-audio', 'weak'));
+      unawaited(native.setProperty('prefetch-playlist', 'yes'));
+    }
     final stream = player.stream;
     _streams.addAll([
-      stream.position.listen(_sync),
+      stream.position.listen(_onPosition),
       stream.duration.listen(_sync),
       stream.playing.listen(_sync),
       stream.completed.listen(_sync),
       stream.rate.listen(_sync),
+      stream.playlist.listen(_sync),
+      stream.error.listen((_) => _failAdvance()),
     ]);
     return player;
   }
@@ -130,8 +164,82 @@ class MediaKitMusicEngine extends ValueNotifier<MusicEngineState>
     }
   }
 
-  /// Lets go of the loaded track's state and proxy, and lets a load still
-  /// waiting on libmpv go; it has been overtaken.
+  @override
+  Future<void> setNext(Uri? source) async {
+    final load = _loads;
+    final set = ++_nextCalls;
+    final player = _player;
+    // While libmpv starts the queued track it is no longer next to replace.
+    if (!_loaded || player == null || _advancing != null) return;
+    final queued = _next;
+    _next = null;
+    try {
+      if (queued != null) {
+        unawaited(queued.proxy?.close());
+        // media_kit runs playlist changes in the order they were asked
+        // for, so this is the entry queued, even if its add has not run.
+        await player.remove(_index + 1);
+      }
+      if (source == null) return;
+      final proxy = mediaNeedsLocalProxy(source)
+          ? await LocalMediaProxy.start(source)
+          : null;
+      if (load != _loads || set != _nextCalls || !_loaded) {
+        await proxy?.close();
+        return;
+      }
+      _next = (proxy: proxy);
+      await player.add(Media((proxy?.localUrl ?? source).toString()));
+    } catch (e) {
+      debugPrint('[media_kit_music_engine.dart] setNext error: $e');
+    }
+  }
+
+  /// A new position is the first sign the queued track is playing, once
+  /// libmpv has moved on to it.
+  void _onPosition(Duration _) {
+    if (_advancing != null) _advance();
+    _sync(null);
+  }
+
+  /// libmpv has started the queued track: it is the loaded one now.
+  void _advance() {
+    final next = _next;
+    _advancing?.cancel();
+    _advancing = null;
+    _next = null;
+    if (next == null) return;
+    _index++;
+    unawaited(_proxy?.close());
+    _proxy = next.proxy;
+    // Speed lasts one track, as it does across a load.
+    final player = _player;
+    if (player != null && player.state.rate != 1) {
+      unawaited(player.setRate(1));
+    }
+    _advanced.add(null);
+  }
+
+  /// The queued track could not start: drop it, and report the track
+  /// before as played to its end, so the caller loads the queued one and
+  /// hears why it cannot play.
+  void _failAdvance() {
+    if (_advancing == null) return;
+    _advancing!.cancel();
+    _advancing = null;
+    unawaited(_next?.proxy?.close());
+    _next = null;
+    final last = value;
+    value = MusicEngineState(
+      position: last.duration,
+      duration: last.duration,
+      completed: true,
+      speed: last.speed,
+    );
+  }
+
+  /// Lets go of the loaded track's state and proxy, and of the queued one,
+  /// and lets a load still waiting on libmpv go; it has been overtaken.
   void _letGo() {
     final pending = _pending;
     if (pending != null && !pending.isCompleted) pending.complete(true);
@@ -139,6 +247,11 @@ class MediaKitMusicEngine extends ValueNotifier<MusicEngineState>
     _loaded = false;
     unawaited(_proxy?.close());
     _proxy = null;
+    _advancing?.cancel();
+    _advancing = null;
+    unawaited(_next?.proxy?.close());
+    _next = null;
+    _index = 0;
     value = const MusicEngineState();
   }
 
@@ -149,11 +262,19 @@ class MediaKitMusicEngine extends ValueNotifier<MusicEngineState>
     await _player?.stop();
   }
 
-  /// Copies the player's state into [value].
+  /// Copies the player's state into [value], except while libmpv starts
+  /// the queued track: the track before stays as it ended until the new
+  /// one plays or fails.
   void _sync(Object? _) {
     final player = _player;
     if (!_loaded || player == null) return;
     final state = player.state;
+    if (_next != null &&
+        _advancing == null &&
+        state.playlist.index == _index + 1) {
+      _advancing = Timer(loadTimeout, _failAdvance);
+    }
+    if (_advancing != null) return;
     value = MusicEngineState(
       position: state.position,
       duration: state.duration,
@@ -163,8 +284,16 @@ class MediaKitMusicEngine extends ValueNotifier<MusicEngineState>
     );
   }
 
+  /// media_kit plays a completed playlist from its first entry, which is
+  /// an earlier track once tracks have played without a gap; seeking to the
+  /// start first plays the loaded track again instead.
   @override
-  Future<void> play() async => _player?.play();
+  Future<void> play() async {
+    final player = _player;
+    if (player == null) return;
+    if (player.state.completed) await player.seek(Duration.zero);
+    await player.play();
+  }
 
   @override
   Future<void> pause() async => _player?.pause();
@@ -192,6 +321,7 @@ class MediaKitMusicEngine extends ValueNotifier<MusicEngineState>
     for (final stream in _streams) {
       unawaited(stream.cancel());
     }
+    unawaited(_advanced.close());
     unawaited(_player?.dispose());
     _player = null;
     super.dispose();

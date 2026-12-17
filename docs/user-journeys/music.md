@@ -1,6 +1,6 @@
 # Music Journeys
 
-<!-- cspell:ignore MPRIS -->
+<!-- cspell:ignore MPRIS iTunSMPB -->
 
 Covers the Music page (`/music/<tab>`): the songs, albums, artists and genres the Quark found in the audio files
 the user can read, search over their tags, and the album and artist pages (#3283). The library is built by a scan
@@ -373,8 +373,8 @@ other.
 
 **Notes:** #4765. The choice is this device's, kept in its app storage; it starts **Off**. The Quark reads the
 values from each song's own tags (`GET /api/v0/music/gain`) and never measures loudness itself. The options are
-keyed `settings_replay_gain_<off|track|album|auto>`. Gapless playback is not part of this: it waits on the
-playback engine decision (#2997).
+keyed `settings_replay_gain_<off|track|album|auto>`. When one song runs straight into the next (JN-MU-019), the
+next song's leveling applies a moment after it starts, not on its first sample.
 
 ---
 
@@ -438,3 +438,34 @@ chapter track alone is not read yet. The row is keyed `audio_player_chapter_bar`
 with notes of up to 500 characters. The speed is kept on the device. The row is keyed
 `audio_player_audiobook_controls`, its buttons `music_audiobook_skip_back`, `music_audiobook_skip_forward`,
 `music_audiobook_sleep`, `music_audiobook_add_bookmark` and `music_audiobook_bookmarks`.
+
+---
+
+### JN-MU-019: Play an album without gaps
+
+**Preconditions:** JN-MU-010's first step passes. The library holds an album whose songs run into each other, a live
+or classical album, as MP3 or Opus files.
+
+**Steps:**
+
+1. Open the album and play its first song. Seek to a few seconds before its end.
+2. Listen as it moves on to the second song.
+3. Queue another song with **Play next**, and seek to the end of the song playing.
+4. Turn repeat to **one**, and seek to the end of the song playing.
+5. Do the same in the browser.
+
+**Expected result:**
+
+- On Android, iOS and Linux, the second song starts on the sample after the first ends, with no silence and no
+  click between them. The player and the mini bar move on to it without showing a load.
+- The song queued with **Play next** follows the song playing the same way. With repeat one, the song starts
+  over without a gap.
+- In the browser there is a short gap between songs: shorter than loading each song at its end, but a gap.
+
+**Notes:** #4804. Native builds play through libmpv, which is handed the next song while one plays and reads it
+ahead (`prefetch-playlist`). FFmpeg drops the encoder delay and padding a file declares, such as an MP3's LAME
+header or an Opus file's pre-skip. An AAC file's delay comes from its MP4 edit list or its iTunes `iTunSMPB`
+tag, both of which FFmpeg's MP4 reader parses. Two songs with different sample rates or channel counts reopen the audio output
+between them, which can leave a short gap. A browser's audio element cannot start a file on a given sample or trim
+encoder padding, so the web only buffers the next song in a second element and starts it when the one before ends.
+**End of chapter** on the sleep timer queues nothing, so playback stops there.

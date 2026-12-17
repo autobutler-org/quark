@@ -62,7 +62,8 @@ class MusicLoadException implements Exception {
 ///
 /// `MusicPlayerController` holds one for its whole life and loads each
 /// track into it, so an engine can keep state across tracks: an audio
-/// filter chain, an audio session, the next track for gapless playback.
+/// filter chain, an audio session, the next track for gapless playback
+/// ([setNext]).
 /// [value] says where it is and notifies on every change.
 ///
 /// Native builds use `MediaKitMusicEngine`, libmpv through `media_kit`. The
@@ -82,6 +83,23 @@ abstract class MusicEngine implements ValueListenable<MusicEngineState> {
   /// [MusicLoadException]. A load overtaken by another, or by [unload],
   /// completes without error and leaves the later one in place.
   Future<void> load(Uri source);
+
+  /// Queues [source] to play straight after the loaded track, in place of
+  /// whatever was queued; null queues nothing (#4804). Loading a track, or
+  /// unloading, drops it.
+  ///
+  /// At the end of the loaded track the engine moves on to it by itself,
+  /// fires [advanced] and then reports it in [value], as if it had been
+  /// loaded and played. Native builds play it without a gap. The web only
+  /// buffers it ahead and starts it when the track before ends, which is
+  /// quicker than loading it then but still leaves a short gap. A queued
+  /// track that cannot start is dropped, and the loaded one completes as
+  /// it would with nothing queued, so the caller loads it and hears why.
+  Future<void> setNext(Uri? source);
+
+  /// Fires each time the engine has moved on by itself to the track
+  /// [setNext] queued, before [value] describes it.
+  Stream<void> get advanced;
 
   /// Stops and lets go of the loaded track.
   Future<void> unload();

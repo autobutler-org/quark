@@ -233,6 +233,19 @@ class PlayQueueController extends ChangeNotifier {
     return [for (final i in wrapped.take(limit)) _context[i]];
   }
 
+  /// The track `next(ended: true)` would return, without moving to it: what
+  /// plays when [current] ends by itself, null when nothing does. The music
+  /// player queues it in its engine, to play without a gap (#4804).
+  MusicTrack? get upNext {
+    _checkOwner();
+    if (_repeat == MusicRepeatMode.one) return _current;
+    if (_queued.isNotEmpty) return _queued.first;
+    if (_position + 1 < _order.length) return _context[_order[_position + 1]];
+    return _repeat == MusicRepeatMode.all && _order.isNotEmpty
+        ? _context[_order.first]
+        : null;
+  }
+
   /// Whether [next] has a track to move to.
   bool get hasNext {
     _checkOwner();
