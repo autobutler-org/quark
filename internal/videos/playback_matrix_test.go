@@ -1,6 +1,6 @@
 package videos
 
-// cspell:words elst mdhd hdlr vide soun moof mvex trak mdia edts
+// cspell:ignore elst mdhd hdlr vide soun moof mvex trak mdia edts ftyp mvhd tkhd minf stbl stsd stts stss stsc stsz stco mdat avcC ctts
 
 import (
 	"bytes"
@@ -238,17 +238,213 @@ func TestPlaybackMatrixMKVTrimHidesItsLeadIn(t *testing.T) {
 // cannot hide a frame, so the clip plays from the keyframe, and
 // actualStartMs says the keyframe rather than the start asked for, so the
 // label matches what every player shows. The clip lasts at least from the
-// keyframe to the end, which a hidden lead-in would not. A TS clip probes up
-// to two frames past its end, whether trimmed or remuxed (#5058), so the
-// upper bound waits on that.
+// keyframe to the end, which a hidden lead-in would not.
+//
+// Because sparseGOPFixture uses 4-frame B-frame pyramids and sprocket cuts by
+// decode time (stts) without re-encoding (#2378), the last kept sample range
+// includes a backward-reference P-frame presented up to two frames past the
+// decode end (three frames past matrixEnd). TS has no movie header, so
+// sprocket's Probe — matching ffprobe — measures to the end of that highest
+// PTS, giving the same +3 frame bound sprocket's own TestTrimIntoTS pins
+// (pkg/sprocket/ts_test.go, #5058).
 func TestPlaybackMatrixTSTrimShowsItsLeadIn(t *testing.T) {
 	result, out := trimInto(t, sparseGOPFixture, "clip.ts")
 	if result.Start != 0 {
 		t.Fatalf("Start = %v, want the keyframe at zero, since a TS shows its lead-in", result.Start)
 	}
-	if got, want := probedDuration(t, out), matrixEnd-frames(1, matrixFPS); got < want {
-		t.Errorf("clip lasts %v, want at least %v: the lead-in from the keyframe is shown", got, want)
+	got := probedDuration(t, out)
+	if minWant := matrixEnd - frames(1, matrixFPS); got < minWant {
+		t.Errorf("clip lasts %v, want at least %v: the lead-in from the keyframe is shown", got, minWant)
 	}
+	if maxWant := matrixEnd + frames(3, matrixFPS); got > maxWant {
+		t.Errorf("clip lasts %v, want at most %v (requested end plus up to 3 frames for B-frame reorder)", got, maxWant)
+	}
+}
+
+// TestPlaybackMatrixNonBFrameTSTrimWithinOneFrame proves the +2..3 frame TS
+// overrun above comes solely from B-frame reordering (and the +21 ms whole-file
+// remux overrun from an audio priming edit list), not from a TS writer or probe
+// error (#5058). With a generated Constrained Baseline (no B-frames, no ctts,
+// no elst) sparse-GOP MP4, both a TS trim and a whole-file TS remux probe
+// within one video frame of the expected duration.
+func TestPlaybackMatrixNonBFrameTSTrimWithinOneFrame(t *testing.T) {
+	const totalFrames = 4 * matrixFPS
+	src := writeNonBFrameMP4(t, totalFrames, 72)
+
+	result, out := trimInto(t, src, "clip.ts")
+	if result.Start != 0 {
+		t.Fatalf("Start = %v, want the keyframe at zero, since a TS shows its lead-in", result.Start)
+	}
+	if got := probedDuration(t, out); !within(got, matrixEnd, matrixFPS) {
+		t.Errorf("non-B-frame TS trim lasts %v, want %v give or take a frame", got, matrixEnd)
+	}
+
+	remuxOut := filepath.Join(t.TempDir(), "whole.ts")
+	if err := Remux(context.Background(), RemuxParams{Source: openFixture(t, src), Output: create(t, remuxOut), Format: "ts"}); err != nil {
+		t.Fatal(err)
+	}
+	wantWhole := probedDuration(t, src)
+	if got := probedDuration(t, remuxOut); !within(got, wantWhole, matrixFPS) {
+		t.Errorf("non-B-frame TS remux lasts %v, want %v give or take a frame", got, wantWhole)
+	}
+}
+
+// baseline128x72AVCC is a Constrained Baseline 128x72 @ 24 fps H.264 avcC
+// record (SPS + PPS) with no B-frames, used by writeNonBFrameMP4.
+var baseline128x72AVCC = []byte{
+	0x01, 0x42, 0xc0, 0x0a, 0xff, 0xe1, 0x00, 0x18,
+	0x67, 0x42, 0xc0, 0x0a, 0xd9, 0x02, 0x0b, 0xf9,
+	0x70, 0x11, 0x00, 0x00, 0x03, 0x00, 0x01, 0x00,
+	0x00, 0x03, 0x00, 0x30, 0x0f, 0x12, 0x26, 0x48,
+	0x01, 0x00, 0x05, 0x68, 0xcb, 0x83, 0xcb, 0x20,
+}
+
+// writeNonBFrameMP4 writes a small synthetic 24 fps H.264 MP4 with no ctts or
+// elst boxes and keyframes every gop frames, returning its path in t.TempDir().
+func writeNonBFrameMP4(t *testing.T, frameCount, gop int) string {
+	t.Helper()
+	const (
+		timescale   = 24000
+		frameDelta  = timescale / matrixFPS
+		sampleBytes = 8
+	)
+	dur := uint32(frameCount * frameDelta)
+
+	identity := func(dst []byte) {
+		binary.BigEndian.PutUint32(dst[0:], 0x00010000)
+		binary.BigEndian.PutUint32(dst[16:], 0x00010000)
+		binary.BigEndian.PutUint32(dst[32:], 0x40000000)
+	}
+
+	mvhdBody := make([]byte, 96)
+	binary.BigEndian.PutUint32(mvhdBody[8:], timescale)
+	binary.BigEndian.PutUint32(mvhdBody[12:], dur)
+	binary.BigEndian.PutUint32(mvhdBody[16:], 0x00010000)
+	binary.BigEndian.PutUint16(mvhdBody[20:], 0x0100)
+	identity(mvhdBody[32:68])
+	binary.BigEndian.PutUint32(mvhdBody[92:], 2)
+
+	tkhdBody := make([]byte, 80)
+	binary.BigEndian.PutUint32(tkhdBody[8:], 1)
+	binary.BigEndian.PutUint32(tkhdBody[16:], dur)
+	identity(tkhdBody[36:72])
+	binary.BigEndian.PutUint32(tkhdBody[72:], 128<<16)
+	binary.BigEndian.PutUint32(tkhdBody[76:], 72<<16)
+
+	mdhdBody := make([]byte, 20)
+	binary.BigEndian.PutUint32(mdhdBody[8:], timescale)
+	binary.BigEndian.PutUint32(mdhdBody[12:], dur)
+	binary.BigEndian.PutUint16(mdhdBody[16:], 0x55c4) // "und"
+
+	hdlrBody := make([]byte, 21)
+	copy(hdlrBody[4:8], "vide")
+
+	avc1Body := make([]byte, 78)
+	binary.BigEndian.PutUint16(avc1Body[6:], 1)
+	binary.BigEndian.PutUint16(avc1Body[24:], 128)
+	binary.BigEndian.PutUint16(avc1Body[26:], 72)
+	binary.BigEndian.PutUint32(avc1Body[28:], 0x00480000)
+	binary.BigEndian.PutUint32(avc1Body[32:], 0x00480000)
+	binary.BigEndian.PutUint16(avc1Body[40:], 1)
+	binary.BigEndian.PutUint16(avc1Body[74:], 0x0018)
+	binary.BigEndian.PutUint16(avc1Body[76:], 0xffff)
+	avc1 := mp4Box("avc1", avc1Body, mp4Box("avcC", baseline128x72AVCC))
+	stsdBody := binary.BigEndian.AppendUint32(nil, 1)
+	stsdBody = append(stsdBody, avc1...)
+
+	sttsBody := make([]byte, 12)
+	binary.BigEndian.PutUint32(sttsBody[0:], 1)
+	binary.BigEndian.PutUint32(sttsBody[4:], uint32(frameCount))
+	binary.BigEndian.PutUint32(sttsBody[8:], frameDelta)
+
+	var syncs []uint32
+	for i := 0; i < frameCount; i += gop {
+		syncs = append(syncs, uint32(i+1))
+	}
+	stssBody := binary.BigEndian.AppendUint32(nil, uint32(len(syncs)))
+	for _, s := range syncs {
+		stssBody = binary.BigEndian.AppendUint32(stssBody, s)
+	}
+
+	stscBody := make([]byte, 16)
+	binary.BigEndian.PutUint32(stscBody[0:], 1)
+	binary.BigEndian.PutUint32(stscBody[4:], 1)
+	binary.BigEndian.PutUint32(stscBody[8:], uint32(frameCount))
+	binary.BigEndian.PutUint32(stscBody[12:], 1)
+
+	stszBody := make([]byte, 8)
+	binary.BigEndian.PutUint32(stszBody[0:], sampleBytes)
+	binary.BigEndian.PutUint32(stszBody[4:], uint32(frameCount))
+
+	ftyp := mp4Box("ftyp", []byte("isom"), make([]byte, 4), []byte("isom"), []byte("avc1"))
+
+	buildMoov := func(mdatPayloadOffset uint32) []byte {
+		stcoBody := make([]byte, 8)
+		binary.BigEndian.PutUint32(stcoBody[0:], 1)
+		binary.BigEndian.PutUint32(stcoBody[4:], mdatPayloadOffset)
+		stbl := mp4Box("stbl",
+			mp4FullBox("stsd", 0, 0, stsdBody),
+			mp4FullBox("stts", 0, 0, sttsBody),
+			mp4FullBox("stss", 0, 0, stssBody),
+			mp4FullBox("stsc", 0, 0, stscBody),
+			mp4FullBox("stsz", 0, 0, stszBody),
+			mp4FullBox("stco", 0, 0, stcoBody),
+		)
+		mdia := mp4Box("mdia",
+			mp4FullBox("mdhd", 0, 0, mdhdBody),
+			mp4FullBox("hdlr", 0, 0, hdlrBody),
+			mp4Box("minf", stbl),
+		)
+		trak := mp4Box("trak", mp4FullBox("tkhd", 0, 3, tkhdBody), mdia)
+		return mp4Box("moov", mp4FullBox("mvhd", 0, 0, mvhdBody), trak)
+	}
+
+	moov := buildMoov(0)
+	moov = buildMoov(uint32(len(ftyp) + len(moov) + 8))
+
+	mdatPayload := make([]byte, 0, frameCount*sampleBytes)
+	for i := range frameCount {
+		if i%gop == 0 {
+			mdatPayload = append(mdatPayload, 0, 0, 0, 4, 0x65, 0x88, 0x84, 0x00)
+		} else {
+			mdatPayload = append(mdatPayload, 0, 0, 0, 4, 0x41, 0x9a, 0x00, 0x00)
+		}
+	}
+	mdat := mp4Box("mdat", mdatPayload)
+
+	var file bytes.Buffer
+	file.Write(ftyp)
+	file.Write(moov)
+	file.Write(mdat)
+
+	p := filepath.Join(t.TempDir(), "non-b-frame.mp4")
+	if err := os.WriteFile(p, file.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// mp4Box wraps parts in a 32-bit ISOBMFF box header of type typ.
+func mp4Box(typ string, parts ...[]byte) []byte {
+	size := 8
+	for _, p := range parts {
+		size += len(p)
+	}
+	out := make([]byte, 8, size)
+	binary.BigEndian.PutUint32(out, uint32(size))
+	copy(out[4:8], typ)
+	for _, p := range parts {
+		out = append(out, p...)
+	}
+	return out
+}
+
+// mp4FullBox wraps body in a FullBox header (version and 24-bit flags).
+func mp4FullBox(typ string, version byte, flags uint32, body []byte) []byte {
+	hdr := make([]byte, 4+len(body))
+	binary.BigEndian.PutUint32(hdr, uint32(version)<<24|flags)
+	copy(hdr[4:], body)
+	return mp4Box(typ, hdr)
 }
 
 // TestPlaybackMatrixMKVRemuxIntoMP4 is the remux row: a Matroska source goes
