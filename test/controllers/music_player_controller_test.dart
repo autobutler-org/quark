@@ -11,19 +11,19 @@ import 'package:quark/models/music_track.dart';
 import 'package:quark/models/playback_position.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/media_session.dart';
+import 'package:quark/services/music_engine.dart';
 import 'package:quark/services/now_playing_reporter.dart';
 import 'package:quark/services/play_history_reporter.dart';
+import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
-import 'package:video_player_platform_interface/video_player_platform_interface.dart';
-
-import '../support/fake_video_player_platform.dart';
+import '../support/fake_music_engine.dart';
 
 /// #4764: the app's one player outlives the page that started it, and
 /// belongs to one sign-in.
 void main() {
   const one = MusicTrack(relPath: 'Music/one.mp3', title: 'One');
   const two = MusicTrack(relPath: 'Music/two.mp3', title: 'Two');
-  late FakeVideoPlayerPlatform platform;
+  late FakeMusicEngine engine;
   late String owner;
   late PlayQueueController queue;
   late MusicPlayerController player;
@@ -43,6 +43,7 @@ void main() {
     LoadPlayback? loadPosition,
     SavePlayback? savePosition,
     ValueNotifier<double>? longAudioSpeed,
+    FakeMusicEngine? withEngine,
   }) => MusicPlayerController(
     queue: queue,
     longAudioSpeed: longAudioSpeed ?? ValueNotifier(1.0),
@@ -58,6 +59,7 @@ void main() {
     canAutoplay: () => canAutoplay,
     mediaUrl: media,
     mediaSession: session,
+    engine: () => withEngine ?? engine,
     playHistoryReporter: (serial, relPath) => PlayHistoryReporter(
       serial: serial,
       relPath: relPath,
@@ -79,8 +81,7 @@ void main() {
   );
 
   setUp(() {
-    platform = FakeVideoPlayerPlatform();
-    VideoPlayerPlatform.instance = platform;
+    engine = FakeMusicEngine();
     owner = 'quark.test\nann-token';
     cleared = 0;
     canAutoplay = false;
@@ -111,8 +112,8 @@ void main() {
     player.togglePlay();
     await settle(tester);
 
-    expect(platform.created, 1);
-    expect(platform.playCalls, 1);
+    expect(engine.loads.length, 1);
+    expect(engine.playCalls, 1);
     expect(player.player, isNotNull);
 
     await player.stop();
@@ -124,11 +125,11 @@ void main() {
     player.open(media(one.relPath), 'one.mp3');
     await settle(tester);
 
-    platform.complete();
+    engine.complete();
     await settle(tester);
 
     expect(player.track, two);
-    expect(platform.created, 2);
+    expect(engine.loads.length, 2);
 
     await player.stop();
     await tester.pump();
@@ -142,7 +143,7 @@ void main() {
     player.open(media(one.relPath), 'one.mp3');
     await settle(tester);
 
-    expect(platform.created, 1);
+    expect(engine.loads.length, 1);
 
     await player.stop();
     await tester.pump();
@@ -157,7 +158,7 @@ void main() {
     await settle(tester);
     await player.player!.seekTo(const Duration(seconds: 3));
     await player.player!.pause();
-    final pauses = platform.pauseCalls;
+    final pauses = engine.pauseCalls;
 
     await player.renamed(
       serial: '',
@@ -169,11 +170,11 @@ void main() {
     expect(player.track?.relPath, 'Music/first.mp3');
     // A tagged title stays; only the file moved.
     expect(player.track?.title, 'One');
-    expect(platform.created, 2);
-    expect(player.player!.dataSource, contains('first.mp3'));
-    expect(platform.seeks.last, const Duration(seconds: 3));
+    expect(engine.loads.length, 2);
+    expect(engine.loads.last.toString(), contains('first.mp3'));
+    expect(engine.seeks.last, const Duration(seconds: 3));
     // It was paused, so it stays paused.
-    expect(platform.pauseCalls, greaterThan(pauses));
+    expect(engine.pauseCalls, greaterThan(pauses));
 
     await player.stop();
     await tester.pump();
@@ -193,7 +194,7 @@ void main() {
     );
     await settle(tester);
 
-    expect(platform.created, 1);
+    expect(engine.loads.length, 1);
     expect(queue.upcoming().single.relPath, 'Music/second.mp3');
 
     await player.stop();
@@ -268,22 +269,22 @@ void main() {
 
     actions.play();
     await settle(tester);
-    expect(platform.playCalls, 1);
+    expect(engine.playCalls, 1);
     expect(player.isPlaying, isTrue);
 
-    final pauses = platform.pauseCalls;
+    final pauses = engine.pauseCalls;
     actions.pause();
     await settle(tester);
-    expect(platform.pauseCalls, pauses + 1);
+    expect(engine.pauseCalls, pauses + 1);
     expect(player.isPlaying, isFalse);
 
     actions.seekTo(const Duration(seconds: 5));
     await settle(tester);
-    expect(platform.seeks.last, const Duration(seconds: 5));
+    expect(engine.seeks.last, const Duration(seconds: 5));
 
     // The next track starts at its beginning, where previous goes back a
     // track rather than to the start of this one.
-    platform.position = Duration.zero;
+    engine.position = Duration.zero;
     actions.next();
     await settle(tester);
     expect(player.track, two);
@@ -305,13 +306,13 @@ void main() {
     player.open(media(one.relPath), 'one.mp3');
     await settle(tester);
     expect(player.isPlaying, isTrue);
-    final pauses = platform.pauseCalls;
+    final pauses = engine.pauseCalls;
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     await settle(tester);
 
-    expect(platform.pauseCalls, pauses);
+    expect(engine.pauseCalls, pauses);
     expect(player.isPlaying, isTrue);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
 
@@ -327,8 +328,7 @@ void main() {
     late PlaybackPosition stored;
 
     void useLength(Duration duration) {
-      platform = FakeVideoPlayerPlatform(duration: duration);
-      VideoPlayerPlatform.instance = platform;
+      engine.duration = duration;
     }
 
     setUp(() {
@@ -358,7 +358,7 @@ void main() {
       await settle(tester);
 
       expect(loads, ['Books/book.mp3']);
-      expect(platform.seeks, [const Duration(minutes: 25)]);
+      expect(engine.seeks, [const Duration(minutes: 25)]);
 
       player.togglePlay();
       await settle(tester);
@@ -395,7 +395,7 @@ void main() {
       await settle(tester);
       player.togglePlay();
       await settle(tester);
-      platform.position = const Duration(minutes: 30);
+      engine.position = const Duration(minutes: 30);
       await tester.pump(const Duration(seconds: 1));
       await player.close();
       await tester.pump();
@@ -418,7 +418,7 @@ void main() {
 
       expect(loads, isEmpty);
       expect(saves, isEmpty);
-      expect(platform.seeks, isEmpty);
+      expect(engine.seeks, isEmpty);
 
       await player.stop();
       await tester.pump();
@@ -432,7 +432,7 @@ void main() {
       await settle(tester);
 
       expect(loads, ['Books/short.m4b']);
-      expect(platform.seeks, [const Duration(minutes: 2)]);
+      expect(engine.seeks, [const Duration(minutes: 2)]);
 
       await player.stop();
       await tester.pump();
@@ -446,7 +446,7 @@ void main() {
       await settle(tester);
 
       expect(loads, ['Books/book.mp3']);
-      expect(platform.seeks, isEmpty);
+      expect(engine.seeks, isEmpty);
 
       await player.stop();
       await tester.pump();
@@ -465,7 +465,7 @@ void main() {
       await settle(tester);
       player.togglePlay();
       await settle(tester);
-      platform.position = const Duration(minutes: 40);
+      engine.position = const Duration(minutes: 40);
       await tester.pump(const Duration(seconds: 1));
 
       owner = 'quark.test\nnull';
@@ -483,8 +483,7 @@ void main() {
 
     setUp(() {
       player.dispose();
-      platform = FakeVideoPlayerPlatform(duration: const Duration(hours: 1));
-      VideoPlayerPlatform.instance = platform;
+      engine.duration = const Duration(hours: 1);
       speed = ValueNotifier(1.5);
       player = makePlayer(longAudioSpeed: speed);
     });
@@ -511,8 +510,7 @@ void main() {
       expect(speed.value, 2.5);
       expect(player.speed, 2.5);
 
-      platform = FakeVideoPlayerPlatform();
-      VideoPlayerPlatform.instance = platform;
+      engine.duration = const Duration(seconds: 10);
       player.next();
       await settle(tester);
       expect(player.isLongAudio, isFalse);
@@ -534,32 +532,31 @@ void main() {
       await openBook(tester);
       expect(session.skips, isTrue);
 
-      platform.position = const Duration(seconds: 10);
+      engine.position = const Duration(seconds: 10);
       player.skipBack();
       await settle(tester);
-      expect(platform.seeks.last, Duration.zero);
+      expect(engine.seeks.last, Duration.zero);
 
       session.actions!.seekForward();
       await settle(tester);
-      expect(platform.seeks.last, const Duration(seconds: 30));
+      expect(engine.seeks.last, const Duration(seconds: 30));
 
       player.seekTo(const Duration(minutes: 59, seconds: 50));
       await settle(tester);
       session.actions!.seekForward();
       await settle(tester);
-      expect(platform.seeks.last, const Duration(hours: 1));
+      expect(engine.seeks.last, const Duration(hours: 1));
 
       session.actions!.seekBackward();
       await settle(tester);
-      expect(platform.seeks.last, const Duration(minutes: 59, seconds: 45));
+      expect(engine.seeks.last, const Duration(minutes: 59, seconds: 45));
 
       await player.stop();
       await tester.pump();
     });
 
     testWidgets('music offers the system no skips', (tester) async {
-      platform = FakeVideoPlayerPlatform();
-      VideoPlayerPlatform.instance = platform;
+      engine.duration = const Duration(seconds: 10);
       queue.playFrom([one], one);
       player.open(media(one.relPath), 'one.mp3');
       await settle(tester);
@@ -619,11 +616,11 @@ void main() {
       canAutoplay = true;
       await openBook(tester);
       player.sleepAt(const Duration(minutes: 5));
-      platform.position = const Duration(minutes: 4);
+      engine.position = const Duration(minutes: 4);
       await tester.pump(const Duration(seconds: 1));
       expect(player.sleepRemaining, const Duration(minutes: 1) * (1 / 1.5));
 
-      platform.position = const Duration(minutes: 5);
+      engine.position = const Duration(minutes: 5);
       await tester.pump(const Duration(seconds: 1));
       await settle(tester);
 
@@ -641,7 +638,7 @@ void main() {
       await openBook(tester, queued: [book, one]);
       player.sleepAt(const Duration(hours: 1));
 
-      platform.complete();
+      engine.complete();
       await settle(tester);
 
       expect(player.track, book);
@@ -669,6 +666,69 @@ void main() {
       await tester.pump();
       expect(player.sleepTimerOn, isFalse);
     });
+  });
+
+  // #4766: the music engine is the player's own, made once and kept.
+  testWidgets('every track plays in the one engine, let go with the player', (
+    tester,
+  ) async {
+    var made = 0;
+    player.dispose();
+    player = MusicPlayerController(
+      queue: queue,
+      canAutoplay: () => true,
+      mediaUrl: media,
+      mediaSession: session,
+      longAudioSpeed: ValueNotifier(1.0),
+      setLongAudioSpeed: (_) async {},
+      engine: () {
+        made++;
+        return engine;
+      },
+    );
+    queue.playFrom([one, two], one);
+    player.open(media(one.relPath), 'one.mp3');
+    await settle(tester);
+    player.next();
+    await settle(tester);
+
+    expect(made, 1);
+    expect(engine.loads, [media(one.relPath), media(two.relPath)]);
+    expect(player.player, same(engine));
+
+    await player.stop();
+    await tester.pump();
+    expect(engine.unloads, 1);
+    expect(player.player, isNull);
+
+    player.dispose();
+    expect(engine.disposed, isTrue);
+    player = makePlayer();
+  });
+
+  testWidgets('a track that cannot load says why', (tester) async {
+    engine.failLoad = true;
+    queue.playFrom([one, two], one);
+    player.open(media(one.relPath), 'one.mp3');
+    await settle(tester);
+
+    expect(player.player, isNull);
+    expect(player.loading, isFalse);
+    expect(player.error, Errors.unsupportedAudioFormat);
+  });
+
+  testWidgets('a load the Quark refused gives the Quark\'s reason', (
+    tester,
+  ) async {
+    player.dispose();
+    player = makePlayer(
+      withEngine: _RefusingEngine('That file is no longer on the Quark.'),
+    );
+    queue.playFrom([one, two], one);
+    player.open(media(one.relPath), 'one.mp3');
+    await settle(tester);
+
+    expect(player.error, 'That file is no longer on the Quark.');
   });
 
   group('volume leveling (#4765)', () {
@@ -700,13 +760,13 @@ void main() {
       player.open(media(one.relPath), 'one.mp3');
       await settle(tester);
 
-      expect(platform.volumes.last, closeTo(0.1, 1e-9));
-      expect(platform.playCalls, 1);
+      expect(engine.volumes.last, closeTo(0.1, 1e-9));
+      expect(engine.playCalls, 1);
 
       player.next();
       await settle(tester);
       expect(
-        platform.volumes.last,
+        engine.volumes.last,
         1,
         reason: 'a quiet track is never turned up past full volume',
       );
@@ -727,11 +787,11 @@ void main() {
 
       mode.value = ReplayGainMode.album;
       await settle(tester);
-      expect(platform.volumes.last, closeTo(0.5012, 1e-4));
+      expect(engine.volumes.last, closeTo(0.5012, 1e-4));
 
       mode.value = ReplayGainMode.off;
       await settle(tester);
-      expect(platform.volumes.last, 1);
+      expect(engine.volumes.last, 1);
       expect(reads, ['Music/one.mp3']);
 
       await player.stop();
@@ -746,11 +806,11 @@ void main() {
       player.toggleMute();
       await settle(tester);
       expect(player.muted, isTrue);
-      expect(platform.volumes.last, 0);
+      expect(engine.volumes.last, 0);
 
       player.toggleMute();
       await settle(tester);
-      expect(platform.volumes.last, closeTo(0.1, 1e-9));
+      expect(engine.volumes.last, closeTo(0.1, 1e-9));
 
       await player.stop();
       await tester.pump();
@@ -767,7 +827,7 @@ void main() {
       await settle(tester);
 
       expect(player.player, isNotNull);
-      expect(platform.volumes.where((v) => v != 1), isEmpty);
+      expect(engine.volumes.where((v) => v != 1), isEmpty);
 
       await player.stop();
       await tester.pump();
@@ -808,5 +868,18 @@ class FakeMediaSession implements MediaSession {
     track = null;
     playing = false;
     cleared = true;
+  }
+}
+
+/// An engine whose every load the Quark refused with [message].
+class _RefusingEngine extends FakeMusicEngine {
+  _RefusingEngine(this.message);
+
+  final String message;
+
+  @override
+  Future<void> load(Uri source) async {
+    loads.add(source);
+    throw MusicLoadException(message);
   }
 }

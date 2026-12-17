@@ -320,7 +320,9 @@ class _VideoSurfaceWithControlsState extends State<VideoSurfaceWithControls> {
                         : () => showChapterSheet(
                             context,
                             chapters,
-                            widget.controller,
+                            player: widget.controller,
+                            position: () => widget.controller.value.position,
+                            onSeek: widget.controller.seekTo,
                           ),
                     isFullscreen: widget.isFullscreen,
                     onToggleFullscreen: () {

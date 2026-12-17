@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark_widgets/quark_widgets.dart';
-import 'package:video_player/video_player.dart';
+import 'package:quark/services/music_engine.dart';
 
 /// The audio player's trim row (#4930): a `TrimBar` over [player]'s
 /// recording, following its position. Dragging a handle moves the clip's
@@ -19,7 +19,7 @@ class AudioTrimPanel extends StatelessWidget {
   });
 
   /// The player whose recording is cut, and which a drag seeks.
-  final VideoPlayerController player;
+  final MusicEngine player;
 
   /// Where the clip starts, as a fraction of the recording.
   final double start;
@@ -40,7 +40,7 @@ class AudioTrimPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<VideoPlayerValue>(
+    return ValueListenableBuilder<MusicEngineState>(
       valueListenable: player,
       builder: (context, value, _) {
         final totalMs = value.duration.inMilliseconds;

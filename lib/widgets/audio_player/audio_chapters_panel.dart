@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/video_chapters_controller.dart';
 import 'package:quark_widgets/quark_widgets.dart';
-import 'package:video_player/video_player.dart';
+import 'package:quark/services/music_engine.dart';
 
 /// The audio player's chapter row: [chapters]' chapter playing at
 /// [player]'s position in a `MusicChapterBar`, whose buttons seek [player]
@@ -21,7 +21,7 @@ class AudioChaptersPanel extends StatelessWidget {
   final VideoChaptersController chapters;
 
   /// The player whose position picks the chapter and which the buttons seek.
-  final VideoPlayerController player;
+  final MusicEngine player;
 
   /// Shows every chapter; null leaves the name doing nothing when tapped.
   final VoidCallback? onOpenList;

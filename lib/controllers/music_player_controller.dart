@@ -11,8 +11,8 @@ import 'package:quark/models/music_track.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/files_service.dart';
-import 'package:quark/services/local_media_proxy.dart';
 import 'package:quark/services/media_session.dart';
+import 'package:quark/services/music_engine.dart';
 import 'package:quark/services/music_service.dart';
 import 'package:quark/services/now_playing_reporter.dart';
 import 'package:quark/services/play_history_reporter.dart';
@@ -21,7 +21,6 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/media_autoplay.dart';
 import 'package:quark/utils/replay_gain.dart';
 import 'package:quark_widgets/quark_widgets.dart';
-import 'package:video_player/video_player.dart';
 
 /// The app's music playback (#4764): one player that outlives every page,
 /// so leaving the full player keeps the music going and the mini player
@@ -66,6 +65,10 @@ import 'package:video_player/video_player.dart';
 /// position, the end of the chapter playing. The timer outlives the page
 /// but not the track: a timer for a position goes with the track it is in.
 ///
+/// The sound comes from a [MusicEngine], the music player's own audio
+/// engine (#4766), which it creates the first time it plays and loads each
+/// track into.
+///
 /// It belongs to one sign-in, as the queue does. When the app signs out,
 /// signs in as someone else or switches Quark, it stops, and the queue is
 /// dropped along with its saved copy, so nothing plays on for the next
@@ -83,7 +86,8 @@ class MusicPlayerController extends ChangeNotifier {
   /// Settings picked, and [loadPosition] and [savePosition] read and store
   /// a long file's resume position, and [longAudioSpeed] and
   /// [setLongAudioSpeed] read and keep the speed long audio plays at on this
-  /// device; a test passes its own of each.
+  /// device, and [engine] makes the audio engine; a test passes its own of
+  /// each.
   MusicPlayerController({
     PlayQueueController? queue,
     NowPlayingReporter Function(String? serial, String relPath)?
@@ -100,6 +104,7 @@ class MusicPlayerController extends ChangeNotifier {
     SavePlayback savePosition = PlaybackPositionService.save,
     ValueListenable<double>? longAudioSpeed,
     Future<void> Function(double speed)? setLongAudioSpeed,
+    MusicEngine Function()? engine,
   }) : _events = events,
        _longAudioSpeed = longAudioSpeed ?? AppSettings.instance.longAudioSpeed,
        _setLongAudioSpeed =
@@ -113,7 +118,8 @@ class MusicPlayerController extends ChangeNotifier {
        _reporter = nowPlayingReporter ?? _defaultReporter,
        _historyReporter = playHistoryReporter ?? _defaultHistoryReporter,
        _mediaUrl = mediaUrl ?? FilesService.constructMediaUrl,
-       _canAutoplay = canAutoplay ?? canAutoplayMedia {
+       _canAutoplay = canAutoplay ?? canAutoplayMedia,
+       _newEngine = engine ?? MusicEngine.new {
     this.queue.addListener(_onQueueChanged);
     _replayGainMode.addListener(_onReplayGainModeChanged);
     _longAudioSpeed.addListener(_onLongAudioSpeedChanged);
@@ -192,6 +198,7 @@ class MusicPlayerController extends ChangeNotifier {
   final SavePlayback _savePosition;
   final ValueListenable<double> _longAudioSpeed;
   final Future<void> Function(double speed) _setLongAudioSpeed;
+  final MusicEngine Function() _newEngine;
   StreamSubscription<FileEvent>? _commands;
 
   /// How much playing time the sleep timer has left, while it counts down.
@@ -205,12 +212,15 @@ class MusicPlayerController extends ChangeNotifier {
   /// Keeps the loaded track's position while it is a long one.
   VideoPlaybackController? _resume;
 
-  VideoPlayerController? _player;
-  LocalMediaProxy? _proxy;
+  /// The engine, made the first time a track plays.
+  MusicEngine? _engine;
+
+  /// Whether [_engine] holds [_loaded], ready to play.
+  bool _ready = false;
   NowPlayingReporter? _nowPlaying;
   PlayHistoryReporter? _playHistory;
 
-  /// The track [_player] is for, while one is loading, loaded or failed.
+  /// The track [_engine] is for, while one is loading, loaded or failed.
   MusicTrack? _loaded;
   bool _loading = false;
   String? _error;
@@ -236,8 +246,8 @@ class MusicPlayerController extends ChangeNotifier {
   /// is loaded only when the user presses play.
   MusicTrack? get track => queue.current;
 
-  /// The player of [track], null until it has loaded.
-  VideoPlayerController? get player => _player;
+  /// The engine playing [track], null until it has loaded.
+  MusicEngine? get player => _ready ? _engine : null;
 
   /// Whether [track] is loading.
   bool get loading => _loading;
@@ -249,11 +259,11 @@ class MusicPlayerController extends ChangeNotifier {
   bool get muted => _muted;
 
   /// Whether [track] is playing now.
-  bool get isPlaying => _player?.value.isPlaying ?? false;
+  bool get isPlaying => player?.value.playing ?? false;
 
   /// How far through [track] playback is, from 0 to 1; 0 until it loads.
   double get progress {
-    final value = _player?.value;
+    final value = player?.value;
     final ms = value?.duration.inMilliseconds ?? 0;
     return ms > 0 ? (value!.position.inMilliseconds / ms).clamp(0.0, 1.0) : 0;
   }
@@ -264,7 +274,7 @@ class MusicPlayerController extends ChangeNotifier {
   bool get isLongAudio => _resume != null;
 
   /// The speed [track] plays at.
-  double get speed => _player?.value.playbackSpeed ?? 1.0;
+  double get speed => player?.value.speed ?? 1.0;
 
   /// The speeds [track] offers.
   List<double> get speeds => isLongAudio ? longAudioSpeeds : musicSpeeds;
@@ -277,7 +287,7 @@ class MusicPlayerController extends ChangeNotifier {
   Duration? get sleepRemaining {
     final at = _sleepAt;
     if (at == null) return _sleepLeft;
-    final left = at - (_player?.value.position ?? Duration.zero);
+    final left = at - (player?.value.position ?? Duration.zero);
     return left.isNegative ? Duration.zero : left * (1 / speed);
   }
 
@@ -321,7 +331,7 @@ class MusicPlayerController extends ChangeNotifier {
     }
     switch (command.action) {
       case MusicCommandAction.toggle:
-        if (_player != null) togglePlay();
+        if (_ready) togglePlay();
       case MusicCommandAction.next:
         if (queue.hasNext) next();
     }
@@ -366,18 +376,18 @@ class MusicPlayerController extends ChangeNotifier {
     required String newRelPath,
   }) async {
     final wasCurrent = queue.isCurrent(relPath, serial);
-    final value = _player?.value;
+    final value = this.player?.value;
     queue.renamed(serial: serial, relPath: relPath, newRelPath: newRelPath);
     final track = queue.current;
     if (!wasCurrent || track == null) return;
     await _play(track);
-    final player = _player;
+    final player = this.player;
     if (player == null || !identical(track, _loaded)) return;
     try {
       if (value != null && value.position > Duration.zero) {
         await player.seekTo(value.position);
       }
-      if (value != null && !value.isPlaying) await player.pause();
+      if (value != null && !value.playing) await player.pause();
     } catch (_) {
       // A player released meanwhile has nowhere to seek.
     }
@@ -400,10 +410,10 @@ class MusicPlayerController extends ChangeNotifier {
   /// Pauses [track], or plays it, loading it first when nothing is loaded,
   /// as after a restart or a track that failed.
   void togglePlay() {
-    final player = _player;
+    final player = this.player;
     final track = queue.current;
     if (player != null) {
-      unawaited(player.value.isPlaying ? player.pause() : player.play());
+      unawaited(player.value.playing ? player.pause() : _start(player));
     } else if (track != null && !_loading) {
       _play(track);
     }
@@ -417,12 +427,12 @@ class MusicPlayerController extends ChangeNotifier {
 
   /// Pauses [track] if it is playing.
   void pause() {
-    if (isPlaying) unawaited(_player!.pause());
+    if (isPlaying) unawaited(player!.pause());
   }
 
   /// Moves playback to [position] in [track], once it has loaded.
   void seekTo(Duration position) {
-    unawaited(_player?.seekTo(position));
+    unawaited(player?.seekTo(position));
   }
 
   /// Moves playback [skipBackBy] back, no further than the start.
@@ -432,7 +442,7 @@ class MusicPlayerController extends ChangeNotifier {
   void skipForward() => _seekBy(skipForwardBy);
 
   void _seekBy(Duration delta) {
-    final value = _player?.value;
+    final value = player?.value;
     if (value == null) return;
     final target = value.position + delta;
     seekTo(
@@ -459,10 +469,10 @@ class MusicPlayerController extends ChangeNotifier {
   }
 
   Future<void> _applySpeed(double speed) async {
-    final player = _player;
-    if (player == null || player.value.playbackSpeed == speed) return;
+    final player = this.player;
+    if (player == null || player.value.speed == speed) return;
     try {
-      await player.setPlaybackSpeed(speed);
+      await player.setSpeed(speed);
     } catch (_) {
       // A player released meanwhile has no speed to set.
     }
@@ -523,16 +533,18 @@ class MusicPlayerController extends ChangeNotifier {
   void next({bool ended = false}) {
     final track = queue.next(ended: ended);
     if (track == null) return;
-    final player = _player;
+    final player = this.player;
     if (ended && queue.repeat == MusicRepeatMode.one && player != null) {
-      // Wait past video_player's own completion pause().then(seekTo(duration))
-      // so seekTo(zero) and the play-history reset happen after the end seek.
+      // Pause, then seek back, then play, each after the one before, so the
+      // play-history reset follows the seek and nothing races the engine's
+      // own handling of the end.
+      final load = _loads;
       player.pause().then((_) {
-        if (_player != player) return;
+        if (load != _loads) return;
         player.seekTo(Duration.zero).then((_) {
-          if (_player != player) return;
+          if (load != _loads) return;
           _playHistory?.reset();
-          player.play();
+          unawaited(_start(player));
         });
       });
       return;
@@ -542,7 +554,7 @@ class MusicPlayerController extends ChangeNotifier {
 
   /// Goes back to this track's start, or, near it, to the track before.
   void previous() {
-    final player = _player;
+    final player = this.player;
     final track = player != null && player.value.position > restartAfter
         ? null
         : queue.previous();
@@ -568,6 +580,7 @@ class MusicPlayerController extends ChangeNotifier {
     _loads++;
     _cancelSleep();
     _releasePlayer();
+    unawaited(_engine?.unload());
     _loaded = null;
     _loading = false;
     _error = null;
@@ -580,19 +593,16 @@ class MusicPlayerController extends ChangeNotifier {
     await nowPlaying?.stop();
   }
 
+  /// Lets go of the loaded track's resume keeper; the engine stays, for the
+  /// next track.
   void _releasePlayer() {
     _resume?.dispose();
     _resume = null;
-    // The player before is let go, not waited on.
-    _player?.removeListener(_onPlayerValue);
-    _player?.dispose();
-    _proxy?.close();
-    _player = null;
-    _proxy = null;
+    _ready = false;
   }
 
-  /// Plays [track] from [url], or the URL it plays from, in a new player in
-  /// place of the one before.
+  /// Plays [track] from [url], or the URL it plays from, in place of the
+  /// track before.
   Future<void> _play(MusicTrack track, {Uri? url}) async {
     final load = ++_loads;
     final serial = track.serial.isEmpty ? null : track.serial;
@@ -626,30 +636,10 @@ class MusicPlayerController extends ChangeNotifier {
     notifyListeners();
     final gainRead = _readGain(track);
 
-    final source = url ?? _mediaUrl(track.relPath, serial: serial);
-    VideoPlayerController? player;
-    LocalMediaProxy? proxy;
+    final engine = _engine ??= _newEngine()..addListener(_onEngineValue);
     try {
-      // A quark on the local network serves a self-signed cert that the
-      // native player refuses. Route through a loopback proxy that terminates
-      // TLS in Dart, where the app's trust exception applies.
-      if (mediaNeedsLocalProxy(source)) {
-        proxy = await LocalMediaProxy.start(source);
-      }
-      // The music plays on with the app in the background or the screen
-      // off; video_player pauses on its own otherwise.
-      player = VideoPlayerController.networkUrl(
-        proxy?.localUrl ?? source,
-        videoPlayerOptions: VideoPlayerOptions(allowBackgroundPlayback: true),
-      );
-      await player.initialize();
+      await engine.load(url ?? _mediaUrl(track.relPath, serial: serial));
     } catch (e) {
-      debugPrint('[music_player_controller.dart] initialize error: $e');
-      await player?.dispose();
-      // If the server answered 404 or 401, say that. Blaming the codec sends
-      // the user off re-encoding a file that was never the problem.
-      final upstreamError = proxy?.lastUpstreamError;
-      await proxy?.close();
       if (load != _loads) return;
       // A track the queue moved on to is what is playing now, even though it
       // cannot: the report says so, rather than the track before.
@@ -661,51 +651,57 @@ class MusicPlayerController extends ChangeNotifier {
         );
       }
       _loading = false;
-      _error = upstreamError?.userMessage ?? Errors.unsupportedAudioFormat;
+      // If the Quark answered 404 or 401, say that rather than blame the
+      // format.
+      _error =
+          (e is MusicLoadException ? e.userMessage : null) ??
+          Errors.unsupportedAudioFormat;
       notifyListeners();
       return;
     }
+    if (load != _loads) return;
 
     // Waits for the track's leveling, so a loud track does not start loud,
     // and for where a long file stopped, so it does not start at the top.
-    final (_, resume) = await (gainRead, _resumeAt(track, player)).wait;
+    final (_, resume) = await (gainRead, _resumeAt(track, engine)).wait;
     if (load != _loads) {
       resume?.dispose();
-      await player.dispose();
-      await proxy?.close();
       return;
     }
     _resume = resume;
 
-    _player = player;
-    _proxy = proxy;
+    _ready = true;
     _loading = false;
     notifyListeners();
-    player.addListener(_onPlayerValue);
     await _applyVolume();
     if (resume != null) await _applySpeed(_longAudioSpeed.value);
 
-    // A play() the browser blocks for lack of a user gesture does not throw;
-    // it leaves the controller in an error state where play does nothing
-    // (#2002). Start playback only when the browser will allow it.
-    if (_canAutoplay()) {
-      try {
-        await player.play();
-      } catch (_) {
-        // A native player that refuses to start leaves the audio paused.
-      }
+    // A play() the browser blocks for lack of a user gesture leaves the
+    // track paused (#2002). Start playback only when the browser will allow
+    // it.
+    if (_canAutoplay()) await _start(engine);
+  }
+
+  /// Plays [engine]'s track; one the platform refuses to start stays
+  /// paused.
+  Future<void> _start(MusicEngine engine) async {
+    try {
+      await engine.play();
+    } catch (_) {
+      // A browser that blocks playback without a press, or a native player
+      // that refuses to start, leaves the audio paused.
     }
   }
 
   /// Reads where [track] stopped when it is long enough to remember, and
-  /// seeks [player] there; returns what keeps its position from now on, null
+  /// seeks [engine] there; returns what keeps its position from now on, null
   /// for a track too short. A read that fails or takes longer than
   /// [resumeWait] starts it from the top.
   Future<VideoPlaybackController?> _resumeAt(
     MusicTrack track,
-    VideoPlayerController player,
+    MusicEngine engine,
   ) async {
-    final duration = player.value.duration;
+    final duration = engine.value.duration;
     if (!remembersPosition(track, duration)) return null;
     final resume = VideoPlaybackController(
       relPath: track.relPath,
@@ -716,7 +712,7 @@ class MusicPlayerController extends ChangeNotifier {
     final at = await resume.load().timeout(resumeWait, onTimeout: () => null);
     if (at != null && at < duration) {
       try {
-        await player.seekTo(at);
+        await engine.seekTo(at);
       } catch (_) {
         // A player released meanwhile has nowhere to seek.
       }
@@ -759,7 +755,7 @@ class MusicPlayerController extends ChangeNotifier {
 
   /// Sets the player's volume: none when muted, else [track]'s leveled.
   Future<void> _applyVolume() async {
-    final player = _player;
+    final player = this.player;
     final track = _loaded;
     if (player == null || track == null || !identical(track, queue.current)) {
       return;
@@ -771,12 +767,7 @@ class MusicPlayerController extends ChangeNotifier {
             gain: identical(_gainTrack, track) ? _gain : null,
             playingAlbum: queue.playingAlbum,
           );
-    if (player.value.volume == volume) return;
-    try {
-      await player.setVolume(volume);
-    } catch (_) {
-      // A player released meanwhile has no volume to set.
-    }
+    await player.setVolume(volume);
   }
 
   void _onReplayGainModeChanged() {
@@ -785,47 +776,43 @@ class MusicPlayerController extends ChangeNotifier {
     unawaited(_readGain(track).then((_) => _applyVolume()));
   }
 
-  void _onPlayerValue() {
-    final value = _player?.value;
+  void _onEngineValue() {
+    final value = player?.value;
     final track = _loaded;
     if (value == null || track == null) return;
     _session.update(
       track: track,
-      playing: value.isPlaying,
+      playing: value.playing,
       position: value.position,
       duration: value.duration,
-      speed: value.playbackSpeed,
+      speed: value.speed,
       skips: isLongAudio,
     );
     _nowPlaying?.update(
       position: value.position,
       duration: value.duration,
-      playing: value.isPlaying,
+      playing: value.playing,
     );
     _playHistory?.update(
       position: value.position,
       duration: value.duration,
-      playing: value.isPlaying,
-      completed: value.isCompleted,
+      playing: value.playing,
+      completed: value.completed,
     );
     unawaited(
-      _resume?.report(
-        value.position,
-        value.duration,
-        isPlaying: value.isPlaying,
-      ),
+      _resume?.report(value.position, value.duration, isPlaying: value.playing),
     );
     final sleepAt = _sleepAt;
     // The player says it completed before its position reaches the end.
-    if (sleepAt != null && (value.position >= sleepAt || value.isCompleted)) {
+    if (sleepAt != null && (value.position >= sleepAt || value.completed)) {
       // The end of the chapter: pause here, and at the end of the file stay
       // rather than move on.
       _sleepAt = null;
-      _ended = _ended || value.isCompleted;
+      _ended = _ended || value.completed;
       pause();
     }
     notifyListeners();
-    if (!value.isCompleted) {
+    if (!value.completed) {
       _ended = false;
     } else if (!_ended) {
       _ended = true;
@@ -846,6 +833,8 @@ class MusicPlayerController extends ChangeNotifier {
     settings.sessionTokenNotifier.removeListener(_onSignInChanged);
     _loads++;
     _releasePlayer();
+    _engine?.removeListener(_onEngineValue);
+    _engine?.dispose();
     _playHistory?.stop();
     unawaited(_nowPlaying?.stop());
     _session.clear();
