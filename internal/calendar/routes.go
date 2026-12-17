@@ -45,6 +45,16 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response: EventListJSON{},
 		Errors:   []int{400, 500},
 	},
+	"GET /calendar/events/search": {
+		Summary:     "Search calendar events",
+		Description: "Finds events of the household calendar and every followed calendar whose title, location or notes contain q, ignoring case (#4825). Returns at most 50 events. For a repeating event, nextOccurrence is its earliest occurrence at or after now and previousOccurrence is its latest one before now, RFC 3339 in UTC (midnight UTC standing for the calendar date for an all-day event). q must be at least 2 characters after trimming whitespace.",
+		Tags:        []string{"calendar"},
+		Params: []serverutil.ParamSpec{
+			{Name: "q", In: "query", Required: true, Description: "Substring to match against title, location and notes (at least 2 characters)"},
+		},
+		Response: SearchResultsJSON{},
+		Errors:   []int{400, 500},
+	},
 	"GET /calendar/followed": {
 		Summary:     "List followed calendars",
 		Description: "Lists every calendar the household follows from an outside address (#4882), by name, with when each was last read and why the last read failed, if it did. The address is returned only to the account that added it: it may carry a secret.",
@@ -285,6 +295,22 @@ type EventListJSON struct {
 	Events []EventJSON `json:"events"`
 }
 
+// SearchResultJSON is one event returned by GET /calendar/events/search (#4825).
+// For a repeating event, NextOccurrence is its earliest occurrence at or after
+// now and PreviousOccurrence is its latest one before now, RFC 3339 in UTC
+// (midnight UTC standing for the calendar date for an all-day event). Both are
+// null for a one-off event, or when no such occurrence exists.
+type SearchResultJSON struct {
+	Event              EventJSON `json:"event"`
+	NextOccurrence     *string   `json:"nextOccurrence"`
+	PreviousOccurrence *string   `json:"previousOccurrence"`
+}
+
+// SearchResultsJSON is the response to a calendar event search.
+type SearchResultsJSON struct {
+	Results []SearchResultJSON `json:"results"`
+}
+
 // eventRequest is the body of a create or an update.
 type eventRequest struct {
 	Title    string `json:"title"`
@@ -476,6 +502,7 @@ type router struct {
 func (r *router) Routes() []*serverutil.Route {
 	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/calendar/events", r.listEvents, serverutil.WithDisplayAccess()),
+		serverutil.ApiRoute("GET", "/calendar/events/search", r.searchEvents),
 		serverutil.ApiRoute("GET", "/calendar/events/:id", r.getEvent),
 		serverutil.ApiRoute("POST", "/calendar/events", r.createEvent),
 		serverutil.ApiRoute("PUT", "/calendar/events/:id", r.updateEvent),

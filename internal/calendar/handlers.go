@@ -254,6 +254,41 @@ func (r *router) listEvents(c *gin.Context) *serverutil.Response {
 	return serverutil.Ok().WithData(EventListJSON{Events: events})
 }
 
+func (r *router) searchEvents(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	result, err := SearchEvents(c.Request.Context(), SearchEventsParams{
+		Queries: r.deps.Database.Queries,
+		Query:   c.Query("q"),
+		Now:     time.Now().UTC(),
+	})
+	if err != nil {
+		return eventError(err)
+	}
+	colors, err := r.personColors(c)
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	caller := apiutil.OptionalCallerID(c)
+	out := make([]SearchResultJSON, 0, len(result.Results))
+	for _, item := range result.Results {
+		entry := SearchResultJSON{
+			Event: toEventJSON(item.Event, caller, colors),
+		}
+		if item.NextOccurrence != nil {
+			s := item.NextOccurrence.UTC().Format(time.RFC3339)
+			entry.NextOccurrence = &s
+		}
+		if item.PreviousOccurrence != nil {
+			s := item.PreviousOccurrence.UTC().Format(time.RFC3339)
+			entry.PreviousOccurrence = &s
+		}
+		out = append(out, entry)
+	}
+	return serverutil.Ok().WithData(SearchResultsJSON{Results: out})
+}
+
 func (r *router) listPeople(c *gin.Context) *serverutil.Response {
 	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
 		return resp

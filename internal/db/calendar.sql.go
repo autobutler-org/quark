@@ -854,6 +854,115 @@ func (q *Queries) ResolveCalendarPeople(ctx context.Context, usernames string) (
 	return items, nil
 }
 
+const searchCalendarEvents = `-- name: SearchCalendarEvents :many
+SELECT
+    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid, calendar_events.for_household,
+    CAST(COALESCE(users.username, '') AS TEXT) AS owner_name,
+    CAST(
+        COALESCE(
+            (
+                SELECT
+                    jsonb_agg(
+                        jsonb_build_object('id', people.id, 'username', people.username)
+                        ORDER BY
+                            people.username
+                    )
+                FROM
+                    calendar_event_people AS event_people
+                    JOIN users AS people ON people.id = event_people.user_id
+                WHERE
+                    event_people.event_id = calendar_events.id
+            ),
+            '[]'::JSONB
+        ) AS TEXT
+    ) AS people,
+    CAST(calendars.url <> '' AS BOOLEAN) AS followed
+FROM
+    calendar_events
+    JOIN calendars ON calendars.id = calendar_events.calendar_id
+    LEFT JOIN users ON users.id = calendar_events.created_by
+WHERE
+    LOWER(calendar_events.title) LIKE CAST($1 AS TEXT) ESCAPE '\'
+    OR LOWER(calendar_events.location) LIKE CAST($1 AS TEXT) ESCAPE '\'
+    OR LOWER(calendar_events.notes) LIKE CAST($1 AS TEXT) ESCAPE '\'
+ORDER BY
+    CASE
+        WHEN calendar_events.repeat != 'none'
+        AND (
+            calendar_events.repeat_until IS NULL
+            OR calendar_events.repeat_until >= CAST($2 AS TEXT)
+        ) THEN 0
+        ELSE 1
+    END,
+    calendar_events.starts_at DESC,
+    calendar_events.id DESC
+LIMIT
+    CAST($3 AS BIGINT)
+`
+
+type SearchCalendarEventsParams struct {
+	Pattern string
+	Today   string
+	Limit   int64
+}
+
+type SearchCalendarEventsRow struct {
+	CalendarEvent CalendarEvent
+	OwnerName     string
+	People        string
+	Followed      bool
+}
+
+// Finds events across the household calendar and every followed calendar whose
+// title, location or notes contain pattern, ignoring case (#4825). pattern is
+// a lowercased LIKE pattern with '\' escaping. Active repeating series and
+// newer events sort ahead of older one-offs so the limit keeps what matters.
+func (q *Queries) SearchCalendarEvents(ctx context.Context, arg SearchCalendarEventsParams) ([]SearchCalendarEventsRow, error) {
+	rows, err := q.db.QueryContext(ctx, searchCalendarEvents, arg.Pattern, arg.Today, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SearchCalendarEventsRow
+	for rows.Next() {
+		var i SearchCalendarEventsRow
+		if err := rows.Scan(
+			&i.CalendarEvent.ID,
+			&i.CalendarEvent.CalendarID,
+			&i.CalendarEvent.Title,
+			&i.CalendarEvent.Notes,
+			&i.CalendarEvent.Location,
+			&i.CalendarEvent.StartsAt,
+			&i.CalendarEvent.EndsAt,
+			&i.CalendarEvent.AllDay,
+			&i.CalendarEvent.TimeZone,
+			&i.CalendarEvent.Repeat,
+			&i.CalendarEvent.ReminderMinutes,
+			&i.CalendarEvent.ColorIndex,
+			&i.CalendarEvent.CreatedAt,
+			&i.CalendarEvent.UpdatedAt,
+			&i.CalendarEvent.CreatedBy,
+			&i.CalendarEvent.RepeatUntil,
+			&i.CalendarEvent.ExcludedStarts,
+			&i.CalendarEvent.ExternalUid,
+			&i.CalendarEvent.ForHousehold,
+			&i.OwnerName,
+			&i.People,
+			&i.Followed,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setCalendarEventsColor = `-- name: SetCalendarEventsColor :exec
 UPDATE calendar_events
 SET

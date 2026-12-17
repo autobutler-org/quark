@@ -3828,6 +3828,40 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/calendar/events/search',
+    inSwagger: true,
+    tags: ['calendar'],
+    summary: 'Search calendar events',
+    description: 'Finds events of the household calendar and every followed calendar whose title, location or notes contain q, ignoring case (#4825). Returns at most 50 events. For a repeating event, nextOccurrence is its earliest occurrence at or after now and previousOccurrence is its latest one before now, RFC 3339 in UTC (midnight UTC standing for the calendar date for an all-day event). q must be at least 2 characters after trimming whitespace.',
+    parameters: [
+      ApiParameter(
+        name: 'q',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'Substring to match against title, location and notes (at least 2 characters)',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/calendar_SearchResultsJSON.json"],"format":"uri","readOnly":true,"type":"string"},"results":{"items":{"additionalProperties":false,"properties":{"event":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/calendar_EventJSON.json"],"format":"uri","readOnly":true,"type":"string"},"allDay":{"type":"boolean"},"autoColor":{"type":"boolean"},"calendarId":{"format":"int64","type":"integer"},"colorIndex":{"format":"int64","type":["integer","null"]},"createdAt":{"type":"string"},"end":{"type":"string"},"excludedStarts":{"items":{"type":"string"},"type":["array","null"]},"forMe":{"type":"boolean"},"household":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"location":{"type":"string"},"mine":{"type":"boolean"},"notes":{"type":"string"},"owner":{"type":"string"},"people":{"items":{"type":"string"},"type":["array","null"]},"readOnly":{"type":"boolean"},"reminderMinutes":{"format":"int64","type":["integer","null"]},"repeat":{"type":"string"},"repeatUntil":{"type":["string","null"]},"start":{"type":"string"},"timeZone":{"type":"string"},"title":{"type":"string"},"updatedAt":{"type":"string"}},"required":["id","calendarId","title","notes","location","start","end","allDay","timeZone","repeat","repeatUntil","reminderMinutes","colorIndex","autoColor","owner","mine","readOnly","people","household","forMe","createdAt","updatedAt"],"type":"object"},"nextOccurrence":{"type":["string","null"]},"previousOccurrence":{"type":["string","null"]}},"required":["event","nextOccurrence","previousOccurrence"],"type":"object"},"type":["array","null"]}},"required":["results"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/calendar/events/{id}',
     inSwagger: true,
     tags: ['calendar'],

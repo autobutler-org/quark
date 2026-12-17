@@ -1290,6 +1290,11 @@ type Querier interface {
 	// a save with it false keeps a finished book finished, and finished_at keeps
 	// the first time it was finished. started_at is the first save's.
 	SaveReadingPlace(ctx context.Context, arg SaveReadingPlaceParams) (ReadingState, error)
+	// Finds events across the household calendar and every followed calendar whose
+	// title, location or notes contain pattern, ignoring case (#4825). pattern is
+	// a lowercased LIKE pattern with '\' escaping. Active repeating series and
+	// newer events sort ahead of older one-offs so the limit keeps what matters.
+	SearchCalendarEvents(ctx context.Context, arg SearchCalendarEventsParams) ([]SearchCalendarEventsRow, error)
 	// SetAlbumAutoAdd sets, pauses, or (with a NULL rule) removes an ordinary
 	// album's auto-add rule (#3568). A collection is left alone: its rules already
 	// choose everything it holds.

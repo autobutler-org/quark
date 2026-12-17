@@ -163,6 +163,55 @@ ORDER BY
     calendar_events.starts_at,
     calendar_events.id;
 
+-- Finds events across the household calendar and every followed calendar whose
+-- title, location or notes contain pattern, ignoring case (#4825). pattern is
+-- a lowercased LIKE pattern with '\' escaping. Active repeating series and
+-- newer events sort ahead of older one-offs so the limit keeps what matters.
+-- name: SearchCalendarEvents :many
+SELECT
+    sqlc.embed(calendar_events),
+    CAST(COALESCE(users.username, '') AS TEXT) AS owner_name,
+    CAST(
+        COALESCE(
+            (
+                SELECT
+                    jsonb_agg(
+                        jsonb_build_object('id', people.id, 'username', people.username)
+                        ORDER BY
+                            people.username
+                    )
+                FROM
+                    calendar_event_people AS event_people
+                    JOIN users AS people ON people.id = event_people.user_id
+                WHERE
+                    event_people.event_id = calendar_events.id
+            ),
+            '[]'::JSONB
+        ) AS TEXT
+    ) AS people,
+    CAST(calendars.url <> '' AS BOOLEAN) AS followed
+FROM
+    calendar_events
+    JOIN calendars ON calendars.id = calendar_events.calendar_id
+    LEFT JOIN users ON users.id = calendar_events.created_by
+WHERE
+    LOWER(calendar_events.title) LIKE CAST(sqlc.arg(pattern) AS TEXT) ESCAPE '\'
+    OR LOWER(calendar_events.location) LIKE CAST(sqlc.arg(pattern) AS TEXT) ESCAPE '\'
+    OR LOWER(calendar_events.notes) LIKE CAST(sqlc.arg(pattern) AS TEXT) ESCAPE '\'
+ORDER BY
+    CASE
+        WHEN calendar_events.repeat != 'none'
+        AND (
+            calendar_events.repeat_until IS NULL
+            OR calendar_events.repeat_until >= CAST(sqlc.arg(today) AS TEXT)
+        ) THEN 0
+        ELSE 1
+    END,
+    calendar_events.starts_at DESC,
+    calendar_events.id DESC
+LIMIT
+    CAST(sqlc.arg('limit') AS BIGINT);
+
 -- name: UpdateCalendarEvent :one
 UPDATE calendar_events
 SET
