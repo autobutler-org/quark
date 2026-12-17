@@ -43,6 +43,7 @@ void main() {
     LoadPlayback? loadPosition,
     SavePlayback? savePosition,
     ValueNotifier<double>? longAudioSpeed,
+    ValueListenable<EqualizerSettings>? equalizer,
     FakeMusicEngine? withEngine,
   }) => MusicPlayerController(
     queue: queue,
@@ -56,6 +57,7 @@ void main() {
         (relPath, {serial, required position, required duration}) async =>
             const PlaybackPosition(),
     replayGainMode: replayGainMode,
+    equalizer: equalizer ?? ValueNotifier(EqualizerSettings.off),
     canAutoplay: () => canAutoplay,
     mediaUrl: media,
     mediaSession: session,
@@ -955,6 +957,37 @@ void main() {
       await tester.pump();
     });
   });
+
+  testWidgets(
+    'gives the engine the equalizer, and every change to it (#4766)',
+    (tester) async {
+      player.dispose();
+      final equalizer = ValueNotifier(EqualizerSettings.off);
+      final bassy = EqualizerSettings(
+        enabled: true,
+        gainsDb: EqualizerPreset.moreBass.gainsDb,
+      );
+      player = makePlayer(equalizer: equalizer);
+      equalizer.value = bassy;
+      expect(engine.equalizers, isEmpty, reason: 'no engine yet');
+
+      queue.playFrom([one, two], one);
+      player.open(media(one.relPath), 'one.mp3');
+      await settle(tester);
+      expect(engine.equalizers, [bassy]);
+
+      equalizer.value = EqualizerSettings.off;
+      await tester.pump();
+      expect(engine.equalizers, [bassy, EqualizerSettings.off]);
+
+      await player.stop();
+      await tester.pump();
+      player.dispose();
+      equalizer.value = bassy;
+      expect(engine.equalizers, hasLength(2), reason: 'not after dispose');
+      player = makePlayer();
+    },
+  );
 }
 
 /// Records what the player tells the system's now-playing session.

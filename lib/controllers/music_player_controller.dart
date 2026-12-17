@@ -50,6 +50,10 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// the player's, so it holds from track to track and unmuting goes back to
 /// the leveled volume.
 ///
+/// The account's equalizer ([AppSettings.musicEqualizer], #4766) goes to the
+/// engine when it is made and again on every change, and applies to
+/// everything it plays, long audio included.
+///
 /// Long audio, an audiobook or a recording of [resumeFrom] or more, or any
 /// `.m4b`, picks up where the signed-in user stopped (#2984): the position
 /// is kept per account on the Quark, beside the videos' (#2985), so it
@@ -92,7 +96,8 @@ class MusicPlayerController extends ChangeNotifier {
   /// Settings picked, and [loadPosition] and [savePosition] read and store
   /// a long file's resume position, and [longAudioSpeed] and
   /// [setLongAudioSpeed] read and keep the speed long audio plays at on this
-  /// device, and [engine] makes the audio engine; a test passes its own of
+  /// device, [equalizer] is the equalizer Settings holds for the account
+  /// (#4766), and [engine] makes the audio engine; a test passes its own of
   /// each.
   MusicPlayerController({
     PlayQueueController? queue,
@@ -110,8 +115,10 @@ class MusicPlayerController extends ChangeNotifier {
     SavePlayback savePosition = PlaybackPositionService.save,
     ValueListenable<double>? longAudioSpeed,
     Future<void> Function(double speed)? setLongAudioSpeed,
+    ValueListenable<EqualizerSettings>? equalizer,
     MusicEngine Function()? engine,
   }) : _events = events,
+       _equalizer = equalizer ?? AppSettings.instance.musicEqualizer,
        _longAudioSpeed = longAudioSpeed ?? AppSettings.instance.longAudioSpeed,
        _setLongAudioSpeed =
            setLongAudioSpeed ?? AppSettings.instance.setLongAudioSpeed,
@@ -129,6 +136,7 @@ class MusicPlayerController extends ChangeNotifier {
     this.queue.addListener(_onQueueChanged);
     _replayGainMode.addListener(_onReplayGainModeChanged);
     _longAudioSpeed.addListener(_onLongAudioSpeedChanged);
+    _equalizer.addListener(_onEqualizerChanged);
   }
 
   /// The app's one player.
@@ -204,6 +212,7 @@ class MusicPlayerController extends ChangeNotifier {
   final SavePlayback _savePosition;
   final ValueListenable<double> _longAudioSpeed;
   final Future<void> Function(double speed) _setLongAudioSpeed;
+  final ValueListenable<EqualizerSettings> _equalizer;
   final MusicEngine Function() _newEngine;
   StreamSubscription<FileEvent>? _commands;
 
@@ -669,6 +678,7 @@ class MusicPlayerController extends ChangeNotifier {
 
   MusicEngine _makeEngine() {
     final engine = _newEngine()..addListener(_onEngineValue);
+    unawaited(engine.setEqualizer(_equalizer.value));
     _advances = engine.advanced.listen((_) => _onAdvanced());
     return engine;
   }
@@ -881,6 +891,12 @@ class MusicPlayerController extends ChangeNotifier {
     unawaited(_readGain(track).then((_) => _applyVolume()));
   }
 
+  /// Gives the engine the equalizer as Settings changes it, which then
+  /// applies to the track playing at once.
+  void _onEqualizerChanged() {
+    unawaited(_engine?.setEqualizer(_equalizer.value));
+  }
+
   void _onEngineValue() {
     final value = player?.value;
     final track = _loaded;
@@ -933,6 +949,7 @@ class MusicPlayerController extends ChangeNotifier {
     queue.removeListener(_onQueueChanged);
     _replayGainMode.removeListener(_onReplayGainModeChanged);
     _longAudioSpeed.removeListener(_onLongAudioSpeedChanged);
+    _equalizer.removeListener(_onEqualizerChanged);
     _cancelSleep();
     final settings = AppSettings.instance;
     settings.activeHostNotifier.removeListener(_onSignInChanged);

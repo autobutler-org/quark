@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:quark/services/music_engine_io.dart'
     if (dart.library.js_interop) 'package:quark/services/music_engine_web.dart';
+import 'package:quark_widgets/quark_widgets.dart' show EqualizerSettings;
 
 /// Where a [MusicEngine] is in its track.
 @immutable
@@ -67,8 +68,8 @@ class MusicLoadException implements Exception {
 /// [value] says where it is and notifies on every change.
 ///
 /// Native builds use `MediaKitMusicEngine`, libmpv through `media_kit`. The
-/// web uses `WebMusicEngine`, an audio element of its own, which a Web
-/// Audio graph can later be put behind.
+/// web uses `WebMusicEngine`, an audio element of its own, behind a Web
+/// Audio graph while the equalizer is in use ([setEqualizer]).
 abstract class MusicEngine implements ValueListenable<MusicEngineState> {
   /// The engine for this platform, made by [create].
   factory MusicEngine() => create();
@@ -118,6 +119,13 @@ abstract class MusicEngine implements ValueListenable<MusicEngineState> {
 
   /// Sets the loudness from 0, silent, to 1, the track as it is.
   Future<void> setVolume(double volume);
+
+  /// Applies [settings] to this and every later track (#4766), with
+  /// [EqualizerSettings.appliedPreampDb] on top of [setVolume]'s loudness,
+  /// so the equalizer never makes a track louder than it was made. The web
+  /// also puts a limiter after it; native builds have none yet, because the
+  /// libmpv builds they ship carry no limiter filter.
+  Future<void> setEqualizer(EqualizerSettings settings);
 
   /// Lets go of everything it holds. It cannot be used afterwards.
   void dispose();

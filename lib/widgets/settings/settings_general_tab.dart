@@ -12,7 +12,7 @@ import 'package:tailnet_flutter/tailnet_flutter.dart';
 
 /// The General tab of Settings (#2350): backend hosts, theme, the high
 /// contrast switch (#2601), the left-handed switch (#1812), the theme color (#2740), the view Calendar opens on
-/// (#2521) with the [morningSummary] under it (#4852), the [newEventReminders] a new event starts with (#4850), the [calendarColor] (#4838), the [calendarAlerts] switch (#4845), the [notifications] switches (#2493), the [photoCache] (#4221), what a HEIC photo downloads as (#4188), [phoneBackup] (#4162), the [photoFolders] (#4172), the [photoMap] (#3557), the [lookBack] switch (#3497), [musicLeveling] (#4765), the auto-refresh interval and demo mode, plus a link to the
+/// (#2521) with the [morningSummary] under it (#4852), the [newEventReminders] a new event starts with (#4850), the [calendarColor] (#4838), the [calendarAlerts] switch (#4845), the [notifications] switches (#2493), the [photoCache] (#4221), what a HEIC photo downloads as (#4188), [phoneBackup] (#4162), the [photoFolders] (#4172), the [photoMap] (#3557), the [lookBack] switch (#3497), [musicLeveling] (#4765), the [musicEqualizer] (#4766), the auto-refresh interval and demo mode, plus a link to the
 /// drives, and last a **This device** section with [thisPhone], this
 /// device's own remote access (#4152). Beta switches live on Quark admin's
 /// Maintenance tab (#2542).
@@ -50,6 +50,7 @@ class SettingsGeneralTab extends StatelessWidget {
     this.photoMap,
     this.lookBack,
     this.musicLeveling,
+    this.musicEqualizer,
     required this.refreshIntervalSeconds,
     required this.onRefreshIntervalChanged,
     required this.demoMode,
@@ -163,6 +164,10 @@ class SettingsGeneralTab extends StatelessWidget {
   /// The section choosing music volume leveling (#4765), shown under
   /// [phoneBackup]; null shows nothing.
   final Widget? musicLeveling;
+
+  /// The music equalizer (#4766), shown under [musicLeveling]; null shows
+  /// nothing, as signed out.
+  final Widget? musicEqualizer;
 
   /// How often pages refresh themselves, in seconds; 0 is off.
   final int refreshIntervalSeconds;
@@ -339,6 +344,7 @@ class SettingsGeneralTab extends StatelessWidget {
         if (lookBack != null) ...[sectionGap, lookBack!],
         if (phoneBackup != null) ...[sectionGap, phoneBackup!],
         if (musicLeveling != null) ...[sectionGap, musicLeveling!],
+        if (musicEqualizer != null) ...[sectionGap, musicEqualizer!],
         sectionGap,
         QuarkSection(
           title: 'Auto-refresh interval',

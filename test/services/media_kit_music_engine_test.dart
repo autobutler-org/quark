@@ -4,6 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:quark/services/media_kit_music_engine.dart';
 import 'package:quark/services/music_engine.dart';
+import 'package:quark/utils/equalizer_audio.dart';
+import 'package:quark_widgets/quark_widgets.dart'
+    show EqualizerPreset, EqualizerSettings;
 
 /// #4804: the native engine queues the next track on libmpv's playlist and
 /// follows libmpv onto it.
@@ -84,6 +87,73 @@ void main() {
     await mpv.moveOn(const Duration(minutes: 1));
     await mpv.tick(const Duration(seconds: 1));
     expect(advances, 0);
+  });
+
+  group('equalizer (#4766)', () {
+    late _FakePlayer eqPlayer;
+    late MediaKitMusicEngine eqEngine;
+    late List<(String, String)> properties;
+    final bassy = EqualizerSettings(
+      enabled: true,
+      gainsDb: EqualizerPreset.moreBass.gainsDb,
+    );
+
+    setUp(() {
+      eqPlayer = _FakePlayer();
+      properties = [];
+      eqEngine = MediaKitMusicEngine(
+        player: () => eqPlayer,
+        setProperty: (player, name, value) async =>
+            properties.add((name, value)),
+      );
+    });
+
+    tearDown(() => eqEngine.dispose());
+
+    List<String> filters() => [
+      for (final (name, value) in properties)
+        if (name == 'af') value,
+    ];
+
+    test('a filter per boosted band, and the preamp in the volume', () async {
+      await eqEngine.setEqualizer(bassy);
+      expect(filters(), isEmpty, reason: 'no player until a track loads');
+
+      await eqEngine.load(one);
+      expect(filters(), [
+        'lavfi-equalizer=f=31:t=o:w=1:g=6.0,'
+            'lavfi-equalizer=f=62:t=o:w=1:g=5.0,'
+            'lavfi-equalizer=f=125:t=o:w=1:g=4.0,'
+            'lavfi-equalizer=f=250:t=o:w=1:g=2.0',
+      ]);
+      // -6 dB to make room for the +6 dB band, on libmpv's cubic scale.
+      expect(eqPlayer.volumes.last, closeTo(79.43, 0.01));
+
+      await eqEngine.setEqualizer(EqualizerSettings.off);
+      expect(filters().last, '', reason: 'off takes every filter out');
+      expect(eqPlayer.volumes.last, 100);
+    });
+
+    test('moving only the preamp leaves the filters alone', () async {
+      await eqEngine.load(one);
+      await eqEngine.setEqualizer(bassy);
+      await eqEngine.setEqualizer(bassy.copyWith(preampDb: -12));
+      expect(filters(), hasLength(1));
+      expect(
+        eqPlayer.volumes.last,
+        closeTo(EqualizerAudio.mpvVolume(EqualizerAudio.linear(-12)), 1e-9),
+      );
+    });
+
+    test('the volume is an amplitude, on libmpv\'s cubic scale', () async {
+      await eqEngine.load(one);
+      await eqEngine.setVolume(0.5);
+      expect(eqPlayer.volumes.last, closeTo(79.37, 0.01));
+      await eqEngine.setVolume(0.5);
+      expect(eqPlayer.volumes, hasLength(1), reason: 'unchanged, not resent');
+      await eqEngine.setVolume(0);
+      expect(eqPlayer.volumes.last, 0);
+    });
   });
 }
 
@@ -184,6 +254,12 @@ class _FakePlayer implements Player {
 
   @override
   Future<void> setRate(double rate) async {}
+
+  /// Every volume the engine set, libmpv's 0 to 100.
+  final volumes = <double>[];
+
+  @override
+  Future<void> setVolume(double volume) async => volumes.add(volume);
 
   @override
   Future<void> stop() async {}
