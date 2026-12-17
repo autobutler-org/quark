@@ -104,6 +104,22 @@ jobs:
     uses: ./.github/workflows/nixos-build.yml
     with:
       build_tag: ${{ github.ref_name }}
+      variant: headless
+      upload: true
+    secrets: inherit
+
+  nixos-build-desktop:
+    needs:
+      - release
+      - release-linux
+    if: success() && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/nixos-build.yml
+    with:
+      build_tag: ${{ github.ref_name }}
+      variant: desktop
       upload: true
     secrets: inherit
 
