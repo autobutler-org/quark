@@ -63,4 +63,24 @@ void main() {
       findsOneWidget,
     );
   });
+
+  // #4857: the switch for everyone's reminders reads and saves the account's
+  // choice beside the new-event reminders.
+  testWidgets('turns on reminders about everyone\'s events', (tester) async {
+    Map<String, dynamic> stored = {};
+    final controller = NewEventRemindersController(
+      loadMySettings: () async => stored,
+      updateMySettings: (change) async => stored = change(stored),
+    );
+    await pump(tester, controller);
+
+    const toggle = ValueKey('settings_remind_everyone');
+    await tester.ensureVisible(find.byKey(toggle));
+    expect(tester.widget<SettingsRow>(find.byKey(toggle)).value, isFalse);
+    await tester.tap(find.byKey(toggle));
+    await tester.pumpAndSettle();
+
+    expect(stored['calendarRemindEveryone'], isTrue);
+    expect(tester.widget<SettingsRow>(find.byKey(toggle)).value, isTrue);
+  });
 }

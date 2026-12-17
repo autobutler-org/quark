@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
+import 'package:quark/controllers/new_event_reminders_controller.dart';
 import 'package:quark/models/calendar_event.dart';
 import 'package:quark/models/calendar_view.dart';
 import 'package:quark/router.dart' show AppRoutes;
@@ -10,6 +11,7 @@ import 'package:quark/services/calendar_alerts_prefs.dart';
 import 'package:quark/services/calendar_service.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/local_alerts.dart';
+import 'package:quark/services/settings_service.dart';
 import 'package:quark/utils/calendar_recurrence.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -19,8 +21,10 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// It schedules a [LocalAlert] for every reminder due in the next
 /// [alertDays] days, and the phone shows each at its time whether or not the
 /// app is open and whether or not it can reach the Quark. The reminders are
-/// the ones the Calendar page's reminder bar would show this account: every
-/// event's but a followed calendar's. Each sync schedules the whole list and
+/// the ones the Calendar page's reminder bar would show this account: those
+/// of the events [CalendarEvent.remindsAccount] reminds it of (#4857), the
+/// events that are for it, or every event when the account asked in Settings
+/// to be reminded of everyone's, and never a followed calendar's. Each sync schedules the whole list and
 /// cancels the alerts it scheduled before that are no longer on it, so an
 /// event moved, deleted or without its reminder any more loses its alert. It
 /// syncs when it starts, when the app comes back to the foreground, when the
@@ -57,6 +61,8 @@ class CalendarAlertsController extends ChangeNotifier {
     Stream<FileEvent> Function() events = _appEvents,
     ValueListenable<String?> Function() session = _appSession,
     bool Function() use24Hour = _defaultUse24Hour,
+    String? Function() username = _appUsername,
+    Future<bool> Function() loadRemindEveryone = _appRemindEveryone,
     DateTime Function() clock = DateTime.now,
   }) : _isSupported = isSupported ?? (() => LocalAlerts.isSupported),
        _listEvents = listEvents,
@@ -69,6 +75,8 @@ class CalendarAlertsController extends ChangeNotifier {
        _events = events,
        _session = session,
        _use24Hour = use24Hour,
+       _username = username,
+       _loadRemindEveryone = loadRemindEveryone,
        _clock = clock;
 
   /// The app's one controller.
@@ -100,6 +108,8 @@ class CalendarAlertsController extends ChangeNotifier {
   final Stream<FileEvent> Function() _events;
   final ValueListenable<String?> Function() _session;
   final bool Function() _use24Hour;
+  final String? Function() _username;
+  final Future<bool> Function() _loadRemindEveryone;
   final DateTime Function() _clock;
 
   StreamSubscription<FileEvent>? _subscription;
@@ -229,7 +239,26 @@ class CalendarAlertsController extends ChangeNotifier {
       today,
       CalendarDates.addDays(today, alertDays + _longestLeadDays + 1),
     );
-    await _replace(alertsFor(events, now, use24Hour: _use24Hour()));
+    await _replace(
+      alertsFor(
+        events,
+        now,
+        account: _username(),
+        everyone: await _remindEveryone(),
+        use24Hour: _use24Hour(),
+      ),
+    );
+  }
+
+  // Without the account's settings, it is reminded of the events that are
+  // for it, which it is in any case.
+  Future<bool> _remindEveryone() async {
+    try {
+      return await _loadRemindEveryone();
+    } catch (e) {
+      debugPrint('[calendar_alerts_controller.dart] Failed to read: $e');
+      return false;
+    }
   }
 
   /// Schedules [alerts] and cancels those scheduled before that are not
@@ -286,10 +315,14 @@ class CalendarAlertsController extends ChangeNotifier {
   }
 
   /// The alerts for [events]' reminders due after [now] and within
-  /// [alertDays] days, the [maxAlerts] soonest, in order.
+  /// [alertDays] days, the [maxAlerts] soonest, in order: those of the events
+  /// [CalendarEvent.remindsAccount] reminds [account] of, all of them with
+  /// [everyone].
   static List<LocalAlert> alertsFor(
     Iterable<CalendarEvent> events,
     DateTime now, {
+    String? account,
+    bool everyone = false,
     bool use24Hour = false,
   }) {
     final today = CalendarDates.dateOnly(now);
@@ -297,7 +330,7 @@ class CalendarAlertsController extends ChangeNotifier {
     final due = [
       // A followed calendar's occurrences come with no reminder.
       for (final item in expandOccurrences(
-        events,
+        events.where((e) => e.remindsAccount(account, everyone: everyone)),
         today,
         CalendarDates.addDays(today, alertDays + _longestLeadDays + 1),
       ))
@@ -369,6 +402,13 @@ class CalendarAlertsController extends ChangeNotifier {
 
   static bool _defaultUse24Hour() =>
       PlatformDispatcher.instance.alwaysUse24HourFormat;
+
+  static String? _appUsername() => AppSettings.instance.username;
+
+  static Future<bool> _appRemindEveryone() async =>
+      NewEventRemindersController.remindsEveryoneIn(
+        await SettingsService.getMySettings(),
+      );
 
   static ValueListenable<String?> _appSession() =>
       AppSettings.instance.sessionTokenNotifier;

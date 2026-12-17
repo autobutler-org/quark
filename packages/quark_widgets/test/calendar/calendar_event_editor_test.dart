@@ -86,6 +86,37 @@ void main() {
     });
   }
 
+  // #4857: with a reminder set, the line above the alert note names whoever
+  // else the reminder goes to, and says nothing when it is only the editor's.
+  testBothViewports('says who else is reminded', (tester, size) async {
+    Widget form(CalendarEventDraft draft) => CalendarEventEditor(
+      draft: draft,
+      people: const ['ada', 'sam'],
+      me: 'ada',
+      onChanged: (_) {},
+      onCancel: () {},
+    );
+    String? line() {
+      final found = find.byKey(const ValueKey('event_remind_who'));
+      return found.evaluate().isEmpty ? null : tester.widget<Text>(found).data;
+    }
+
+    final reminded = _draft.copyWith(reminderMinutes: 15);
+    await pumpAt(tester, form(reminded.copyWith(people: ['sam'])), size: size);
+    expect(line(), 'sam will be reminded.');
+    await pumpAt(tester, form(reminded.copyWith(people: ['ada'])), size: size);
+    expect(line(), isNull);
+    await pumpAt(tester, form(reminded.forEveryone()), size: size);
+    expect(line(), 'Everyone will be reminded.');
+    await pumpAt(
+      tester,
+      form(reminded.copyWith(people: ['sam']).copyWith(clearReminder: true)),
+      size: size,
+    );
+    expect(line(), isNull, reason: 'no reminder, nobody reminded');
+    expect(tester.takeException(), isNull);
+  });
+
   // #2889: the title field is named "Title" whether or not it holds one. Its
   // hint goes quiet once there is a title, which left an edit's field with
   // nothing for a screen reader to call it.

@@ -110,6 +110,9 @@ type ListParams struct {
 	// HiddenCalendars are the followed calendars the account hid, whose
 	// reminders it does not get.
 	HiddenCalendars []int64
+	// RemindEveryone is the account's calendarRemindEveryone setting: its
+	// calendar reminders are every event's, not only those it is for.
+	RemindEveryone bool
 	// Now is the time to judge staleness and quiet hours against.
 	Now time.Time
 	// CameraCards are the camera cards to offer an import from, as
@@ -143,8 +146,8 @@ type ListResult struct {
 // most one immediate ('all') and one digest notification (#3717).
 //
 // TypeCalendarReminder is one per reminder due at Now, as
-// [calendar.DueReminders] decides, for events the account added and events
-// with no owner (#4843), leaving out followed calendars it hid. Quiet hours do not hold it back: the person asked to
+// [calendar.DueReminders] decides, for the events [calendar.Event.Reminds]
+// reminds the account of (#4857), leaving out followed calendars it hid. Quiet hours do not hold it back: the person asked to
 // be reminded at that time.
 func List(ctx context.Context, params ListParams) (ListResult, error) {
 	result := ListResult{Notifications: []Notification{}}
@@ -204,7 +207,7 @@ func List(ctx context.Context, params ListParams) (ListResult, error) {
 		!slices.Contains(params.Disabled, TypeCalendarReminder) {
 		due, err := calendar.DueReminders(ctx, calendar.DueRemindersParams{
 			Queries: params.Queries, UserID: params.UserID,
-			HiddenCalendars: params.HiddenCalendars, Now: params.Now,
+			HiddenCalendars: params.HiddenCalendars, Everyone: params.RemindEveryone, Now: params.Now,
 		})
 		if err != nil {
 			return ListResult{}, fmt.Errorf("list notifications: %w", err)

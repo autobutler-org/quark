@@ -6635,6 +6635,14 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'RemindEveryoneSetting',
+    group: 'Settings',
+    build: (context, log) => RemindEveryoneSetting(
+      enabled: false,
+      onChanged: (on) => log('RemindEveryoneSetting.onChanged($on)'),
+    ),
+  ),
+  GalleryEntry(
     name: 'FeatureFlagTile',
     group: 'Settings',
     build: (context, log) => Column(

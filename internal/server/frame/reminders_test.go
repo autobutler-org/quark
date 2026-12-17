@@ -8,8 +8,9 @@ import (
 )
 
 // A reminder shows from its time until its event starts, or until an all-day event's day ends (#4855), by the app's
-// rule: one not yet due and one whose event has started do not show, nor does a housemate's. Touching a line hands
-// back that one occurrence's key, and a dismissed occurrence stays away.
+// rule: one not yet due and one whose event has started do not show, nor does a housemate's, nor one the person added
+// for someone else; one a housemate added for them does (#4857). Touching a line hands back that one occurrence's key,
+// and a dismissed occurrence stays away.
 func TestRemindersShowWhatIsDue(t *testing.T) {
 	var got struct {
 		Due, AfterDismiss []string
@@ -20,7 +21,7 @@ func TestRemindersShowWhatIsDue(t *testing.T) {
 const agenda = require('./assets/agenda.js');
 let n = 0;
 const ev = (title, start, end, reminderMinutes, more) => Object.assign({ id: ++n, title, start, end, allDay: false,
-  repeat: 'none', mine: true, reminderMinutes }, more);
+  repeat: 'none', mine: true, forMe: true, reminderMinutes }, more);
 const events = [
   ev('Dentist', '2026-12-14T18:15:00Z', '2026-12-14T19:00:00Z', 30),
   ev("Ada's recital", '2026-12-15T02:30:00Z', '2026-12-15T04:00:00Z', 600),
@@ -29,20 +30,23 @@ const events = [
   ev('Vet', '2026-12-15T17:00:00Z', '2026-12-15T18:00:00Z', 1440),
   ev('Bins', '2026-12-14T00:00:00Z', '2026-12-15T00:00:00Z', -540, { allDay: true }),
   ev('Lunch', '2026-12-14T20:00:00Z', '2026-12-14T21:00:00Z', null),
-  ev('Party', '2026-12-14T19:00:00Z', '2026-12-14T23:00:00Z', 120, { mine: false }),
+  ev('Party', '2026-12-14T19:00:00Z', '2026-12-14T23:00:00Z', 120, { mine: false, forMe: false }),
+  ev('Practice', '2026-12-14T19:00:00Z', '2026-12-14T23:00:00Z', 120, { forMe: false }),
+  ev('Checkup', '2026-12-14T19:00:00Z', '2026-12-14T20:00:00Z', 120, { mine: false }),
 ];
 const now = new Date(2026, 11, 14, 10, 0);
 let dismissed = null;
 agenda.remind(document, events, now, [], (key) => { dismissed = key; });
 const due = items('reminders');
 let stopped = false;
-els.reminders.children[3].onclick({ stopPropagation() { stopped = true; } });
+els.reminders.children[4].onclick({ stopPropagation() { stopped = true; } });
 agenda.remind(document, events, now, [dismissed], () => {});
 process.stdout.write(JSON.stringify({ due, dismissed, stopped, afterDismiss: items('reminders') }));`, &got)
 
 	want := []string{
 		"Bins \u00b7 today",
 		"Dentist \u00b7 in 15 minutes",
+		"Checkup \u00b7 in 60 minutes",
 		"Ada's recital \u00b7 today at 6:30 PM",
 		"Vet \u00b7 tomorrow at 9:00 AM",
 	}
@@ -52,7 +56,7 @@ process.stdout.write(JSON.stringify({ due, dismissed, stopped, afterDismiss: ite
 	if !got.Stopped || !strings.HasPrefix(got.Dismissed, "5@") {
 		t.Errorf("touching Vet gave key %q, stopped %v; want Vet's occurrence and no menu", got.Dismissed, got.Stopped)
 	}
-	if want := want[:3]; !reflect.DeepEqual(got.AfterDismiss, want) {
+	if want := want[:4]; !reflect.DeepEqual(got.AfterDismiss, want) {
 		t.Errorf("after dismissing Vet =\n%q\nwant\n%q", got.AfterDismiss, want)
 	}
 }
@@ -104,7 +108,7 @@ setTimeout(() => {
 }
 
 const dueDentist = `[{ id: 1, title: 'Dentist', start: '2026-12-14T18:15:00Z', end: '2026-12-14T19:00:00Z', repeat: 'none',
-  mine: true, reminderMinutes: 30 }]`
+  mine: true, forMe: true, reminderMinutes: 30 }]`
 
 // Over the photos, a due reminder of the person showing runs across the bottom, asked for with their own sign-in.
 // agenda.js loads only because one of their events has a reminder.
@@ -132,7 +136,7 @@ func TestReminderBannerShowsOverThePhotos(t *testing.T) {
 // A person with no events that have a reminder costs the screen no agenda.js, and nothing shows.
 func TestReminderBannerSkipsAgendaWithoutReminders(t *testing.T) {
 	got := reminderScreen(t, `[{ id: 1, title: 'Lunch', start: '2026-12-14T20:00:00Z', end: '2026-12-14T21:00:00Z',
-  repeat: 'none', mine: true, reminderMinutes: null }]`, "")
+  repeat: 'none', mine: true, forMe: true, reminderMinutes: null }]`, "")
 	if len(got.Loaded) != 0 || got.Shown || got.Class != "" {
 		t.Errorf("loaded %q, shown %v, class %q; want nothing", got.Loaded, got.Shown, got.Class)
 	}

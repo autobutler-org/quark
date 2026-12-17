@@ -132,13 +132,17 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
     this.followed
       ..onEventsChanged = _reloadEvents
       ..addListener(notifyListeners);
+    // Whose reminders the bar shows follows the account's choice (#4857).
+    this.newEventReminders.addListener(notifyListeners);
   }
 
   /// The calendars the household follows, and which the signed-in account
   /// hides (#4885). Their events leave every view while hidden.
   final FollowedCalendarsController followed;
 
-  /// The reminder a new event starts with, the account's choice (#4850).
+  /// The account's calendar reminder choices: the reminder a new event
+  /// starts with (#4850), and whether the reminder bar covers everyone's
+  /// events (#4857).
   final NewEventRemindersController newEventReminders;
 
   final ListCalendarEventsFn listEvents;
@@ -450,10 +454,17 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
   ];
 
   /// The soonest reminder that is due and not dismissed, or null.
-  /// It looks [reminderDays] ahead whatever Upcoming has loaded.
+  /// It looks [reminderDays] ahead whatever Upcoming has loaded, and covers
+  /// the events [CalendarEvent.remindsAccount] reminds the signed-in account
+  /// of (#4857): those that are for it, or every one when it asked for
+  /// everyone's in Settings ([NewEventRemindersController.remindEveryone]).
   CalendarEventItem? get dueReminder {
+    final me = currentUsername();
+    final everyone = newEventReminders.remindEveryone;
     for (final item in _expand(
-      _shown(_reminderEvents),
+      _shown(
+        _reminderEvents,
+      ).where((e) => e.remindsAccount(me, everyone: everyone)),
       today,
       CalendarDates.addDays(today, reminderDays),
     )) {

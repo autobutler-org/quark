@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart'
 import 'package:quark/controllers/calendar_controller.dart'
     show ListCalendarEventsFn;
 import 'package:quark/controllers/followed_calendars_controller.dart';
+import 'package:quark/controllers/new_event_reminders_controller.dart';
 import 'package:quark/models/calendar_event.dart';
 import 'package:quark/models/calendar_view.dart';
 import 'package:quark/router.dart';
@@ -19,7 +20,6 @@ import 'package:quark/utils/calendar_recurrence.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-typedef LoadHiddenCalendarsFn = Future<Set<int>> Function();
 typedef ScheduleLocalAlertFn = Future<void> Function(LocalAlert alert);
 typedef CancelLocalAlertFn = Future<void> Function(int id);
 typedef AskLocalAlertsFn = Future<bool> Function();
@@ -39,8 +39,11 @@ typedef SaveMorningSummaryFn =
 /// event someone adds from another device reaches it only once this phone
 /// has opened the app since.
 ///
-/// It lists the events the reminder bar covers: those with a reminder, less
-/// a followed calendar the account hides. All-day ones come first. A day with
+/// It lists the events the reminder bar covers: those with a reminder that
+/// [CalendarEvent.remindsAccount] reminds the account of (#4857), so the
+/// events that are for it, or everyone's when it asked for that in Settings,
+/// less a followed calendar the account hides. Both choices are read from
+/// the account's settings with each plan. All-day ones come first. A day with
 /// none of them gets no alert. Signing out cancels every one.
 ///
 /// Off until turned on, and only on iOS and Android ([isSupported]).
@@ -50,7 +53,8 @@ class MorningSummaryController extends ChangeNotifier
     with SafeNotifier, WidgetsBindingObserver {
   MorningSummaryController({
     this.listEvents = CalendarService.listEvents,
-    this.loadHiddenCalendars = _loadHiddenCalendars,
+    this.loadMySettings = SettingsService.getMySettings,
+    this.username = _username,
     this.scheduleAlert = LocalAlerts.schedule,
     this.cancelAlert = LocalAlerts.cancel,
     this.areAllowed = LocalAlerts.areAllowed,
@@ -74,7 +78,8 @@ class MorningSummaryController extends ChangeNotifier
   static const int idBase = 1000000000;
 
   final ListCalendarEventsFn listEvents;
-  final LoadHiddenCalendarsFn loadHiddenCalendars;
+  final LoadMySettingsFn loadMySettings;
+  final String? Function() username;
   final ScheduleLocalAlertFn scheduleAlert;
   final CancelLocalAlertFn cancelAlert;
   final AskLocalAlertsFn areAllowed;
@@ -90,10 +95,7 @@ class MorningSummaryController extends ChangeNotifier
 
   static bool _use24Hour() => PlatformDispatcher.instance.alwaysUse24HourFormat;
 
-  static Future<Set<int>> _loadHiddenCalendars() async =>
-      FollowedCalendarsController.hiddenIn(
-        await SettingsService.getMySettings(),
-      );
+  static String? _username() => AppSettings.instance.username;
 
   bool _enabled = false;
   int _minuteOfDay = MorningSummaryPrefs.defaultMinuteOfDay;
@@ -231,9 +233,12 @@ class MorningSummaryController extends ChangeNotifier
           today,
           CalendarDates.addDays(today, days),
         );
+        final settings = await _mySettings();
         alerts = planAlerts(
           events: events,
-          hiddenCalendars: await _hiddenCalendars(),
+          hiddenCalendars: FollowedCalendarsController.hiddenIn(settings),
+          account: username(),
+          everyone: NewEventRemindersController.remindsEveryoneIn(settings),
           now: now,
           minuteOfDay: _minuteOfDay,
           use24Hour: use24Hour(),
@@ -257,10 +262,11 @@ class MorningSummaryController extends ChangeNotifier
   }
 
   // Without the account's settings, nothing is hidden: a summary with one
-  // event too many beats one that is missing.
-  Future<Set<int>> _hiddenCalendars() async {
+  // event too many beats one that is missing. It still lists only the events
+  // that are for the account, which it is reminded of in any case.
+  Future<Map<String, dynamic>> _mySettings() async {
     try {
-      return await loadHiddenCalendars();
+      return await loadMySettings();
     } catch (_) {
       return const {};
     }
@@ -273,12 +279,16 @@ class MorningSummaryController extends ChangeNotifier
   /// The alerts for the [days] mornings from [now]'s, at [minuteOfDay]: one
   /// for each morning still ahead whose day holds an event with a reminder.
   /// [events] are the stored events; a followed calendar in
-  /// [hiddenCalendars] is left out.
+  /// [hiddenCalendars] is left out, and so is an event
+  /// [CalendarEvent.remindsAccount] does not remind [account] of, with
+  /// [everyone] their choice to be reminded of everyone's events.
   static List<LocalAlert> planAlerts({
     required Iterable<CalendarEvent> events,
     required Set<int> hiddenCalendars,
     required DateTime now,
     required int minuteOfDay,
+    String? account,
+    bool everyone = false,
     bool use24Hour = false,
   }) {
     final today = CalendarDates.dateOnly(now);
@@ -286,6 +296,7 @@ class MorningSummaryController extends ChangeNotifier
       events.where(
         (e) =>
             e.reminderMinutes != null &&
+            e.remindsAccount(account, everyone: everyone) &&
             !(e.readOnly && hiddenCalendars.contains(e.calendarId)),
       ),
       today,

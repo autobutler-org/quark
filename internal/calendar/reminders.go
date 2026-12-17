@@ -103,12 +103,29 @@ func ListReminders(ctx context.Context, params ListRemindersParams) ([]Reminder,
 	return reminders, nil
 }
 
+// Reminds reports whether account is reminded of the event (#4857): when
+// the event is for it (IsFor: the whole household's, one naming it, or one
+// naming nobody that it added), when the event names nobody and nobody added
+// it (a followed calendar's, or one from before accounts), and with everyone,
+// the account's CalendarRemindEveryone setting, always. The person who added
+// an event for someone else is not reminded of it otherwise. The bell asks it
+// directly; the app's copy is CalendarReminders.reminds in
+// packages/quark_widgets, and the photo frame, which never shows a
+// housemate's event (#3438), is reminded only of those that are for it.
+func (e Event) Reminds(account int64, everyone bool) bool {
+	return everyone || e.IsFor(account) ||
+		(e.OwnerID == 0 && !e.Household && len(e.People) == 0)
+}
+
 // DueRemindersParams asks which reminders UserID has due at Now.
 type DueRemindersParams struct {
 	Queries db.Querier
-	// UserID is the account asking. It gets the reminders of events it
-	// added and of events with no owner.
+	// UserID is the account asking. It gets the reminders Event.Reminds
+	// gives it.
 	UserID int64
+	// Everyone is the account's CalendarRemindEveryone setting (#4857): it
+	// gets every event's reminder, not only those of the events it is for.
+	Everyone bool
 	// HiddenCalendars are the followed calendars the account hid (#4885),
 	// whose reminders it does not get, as the Calendar page does not show
 	// their events.
@@ -149,7 +166,7 @@ func DueReminders(ctx context.Context, params DueRemindersParams) (DueRemindersR
 	}
 	result := DueRemindersResult{Reminders: []Reminder{}, ChangesAt: params.Now.Add(dueLookahead)}
 	for _, r := range all {
-		if (r.Event.OwnerID != params.UserID && r.Event.OwnerID != 0) ||
+		if !r.Event.Reminds(params.UserID, params.Everyone) ||
 			(r.Event.ReadOnly && slices.Contains(params.HiddenCalendars, r.Event.CalendarID)) {
 			continue
 		}

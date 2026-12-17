@@ -418,6 +418,7 @@ export 'src/settings/photo_map_setting.dart';
 export 'src/settings/pinned_apps_picker.dart';
 export 'src/settings/quark_theme_color_picker.dart';
 export 'src/settings/record_list_card.dart';
+export 'src/settings/remind_everyone_setting.dart';
 export 'src/settings/remote_access_diagnostics_panel.dart';
 export 'src/settings/remote_access_panel.dart';
 export 'src/settings/remote_access_setup_view.dart';

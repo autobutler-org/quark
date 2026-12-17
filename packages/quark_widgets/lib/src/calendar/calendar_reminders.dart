@@ -2,9 +2,9 @@ import '../models/calendar_event_item.dart';
 import 'calendar_dates.dart';
 import 'calendar_labels.dart';
 
-/// When a reminder is due, and how a due one is worded: shared by the
-/// Upcoming list, the reminder bar, and the page that decides which bar to
-/// show.
+/// When a reminder is due, who it goes to, and how a due one is worded:
+/// shared by the Upcoming list, the reminder bar, the page that decides which
+/// bar to show, and the event form's reminder row.
 abstract final class CalendarReminders {
   /// The time of day an all-day reminder falls at until a person picks
   /// another, in minutes past midnight: 9 AM.
@@ -46,6 +46,65 @@ abstract final class CalendarReminders {
     final at = item.reminderAt;
     if (at == null || now.isBefore(at)) return false;
     return now.isBefore(item.allDay ? item.end : item.start);
+  }
+
+  /// Whether [account] is reminded of an event (#4857): one that is for it,
+  /// and with [everyone], the account's choice to be reminded of everyone's
+  /// events, every one.
+  ///
+  /// An event is for an account when it is the whole [household]'s, when
+  /// [people] names it, or, naming nobody, when [owner] (who added it) is
+  /// that account. One that names nobody and that nobody added, such as a
+  /// followed calendar's, is everyone's. The person who adds an event for
+  /// someone else is not reminded of it otherwise. One reminder time is
+  /// shared by everyone it reminds.
+  ///
+  /// The Quark's copy of this rule is `Event.Reminds` in
+  /// `internal/calendar`, which the notifications bell and the photo frame
+  /// follow.
+  static bool reminds({
+    required String account,
+    required List<String> people,
+    required bool household,
+    String owner = '',
+    bool everyone = false,
+  }) {
+    if (everyone || household) return true;
+    if (people.isNotEmpty) return people.contains(account);
+    return owner.isEmpty || owner == account;
+  }
+
+  /// The line the event form shows under a reminder when it goes to someone
+  /// other than [me], the person editing: "Sam will be reminded.", "Ada, Sam
+  /// and you will be reminded.", or "Everyone will be reminded." when it
+  /// reminds each of [accounts], the household. Null when it reminds only
+  /// [me], or when [accounts] holds fewer than two, since there is nobody
+  /// else. [people] and [household] are who the event is for, as [reminds]
+  /// reads them; a person's choice to be reminded of everyone's events is
+  /// theirs, so it is not counted.
+  static String? remindedLine({
+    required List<String> accounts,
+    required List<String> people,
+    required bool household,
+    String? me,
+  }) {
+    if (accounts.length < 2) return null;
+    final reminded = [
+      for (final account in accounts)
+        if (reminds(account: account, people: people, household: household))
+          account,
+    ];
+    if (reminded.length == accounts.length) return 'Everyone will be reminded.';
+    final others = [
+      for (final name in reminded)
+        if (name != me) name,
+    ];
+    if (others.isEmpty) return null;
+    final names = [...others, if (reminded.contains(me)) 'you'];
+    final who = names.length == 1
+        ? names.single
+        : '${names.sublist(0, names.length - 1).join(', ')} and ${names.last}';
+    return '$who will be reminded.';
   }
 
   /// A due reminder in a few words: "Starts in 20 min" for a timed event;

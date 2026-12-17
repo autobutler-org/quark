@@ -141,11 +141,19 @@
   // The occurrences whose reminder is due at now, by start, by the app's rule (CalendarReminders.isDue in
   // packages/quark_widgets): from the reminder's time, which counts back from the start, until a timed occurrence
   // starts or an all-day one's last date ends. A reminder is at most a week ahead, so a week and a day covers it.
+  // Only the events that are for the person showing remind them, forMe as the Quark works it out (Event.Reminds in
+  // internal/calendar, #4857): not one they added for someone else, and never a housemate's, even when they asked to
+  // be reminded of everyone's events, since the screen is shared (#3438).
   function due(events, now) {
-    var mine = events.filter(function (e) { return e.mine && e.reminderMinutes != null; });
-    return occurrences(mine, now, new Date(now.getTime() + 8 * DAY)).filter(function (o) {
+    var theirs = events.filter(reminds);
+    return occurrences(theirs, now, new Date(now.getTime() + 8 * DAY)).filter(function (o) {
       return o.start - o.remind * 6e4 <= now && now < (o.allDay ? o.end : o.start);
     });
+  }
+
+  // Whether event's reminder is for the person showing (#4857).
+  function reminds(event) {
+    return event.forMe && event.reminderMinutes != null;
   }
 
   // When a due occurrence is, after its title: "in 15 minutes" within the hour, else "today at 6:30 PM",
@@ -181,7 +189,7 @@
     return list.length;
   }
 
-  var exported = { occurrences: occurrences, range: range, show: show, due: due, remind: remind };
+  var exported = { occurrences: occurrences, range: range, show: show, due: due, remind: remind, reminds: reminds };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = exported;
   } else {

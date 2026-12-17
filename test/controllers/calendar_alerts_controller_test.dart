@@ -46,6 +46,32 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('alertsFor', () {
+    // #4857: a reminder goes to the people its event is for, not to whoever
+    // added it, unless that account asked for everyone's.
+    test('alerts the people an event is for', () {
+      final forSam = CalendarEvent(
+        id: 7,
+        title: "Sam's dentist",
+        start: DateTime(2026, 12, 16, 15).toUtc(),
+        end: DateTime(2026, 12, 16, 16).toUtc(),
+        reminderMinutes: 15,
+        owner: 'ada',
+        people: const ['sam'],
+      );
+      List<String> titles(String account, {bool everyone = false}) => [
+        for (final a in CalendarAlertsController.alertsFor(
+          [forSam],
+          _now,
+          account: account,
+          everyone: everyone,
+        ))
+          a.title,
+      ];
+      expect(titles('sam'), hasLength(1));
+      expect(titles('ada'), isEmpty);
+      expect(titles('ada', everyone: true), hasLength(1));
+    });
+
     test('words a timed reminder and opens its day', () {
       final start = DateTime(2026, 12, 16, 15);
       final alerts = CalendarAlertsController.alertsFor([
@@ -155,6 +181,7 @@ void main() {
     late int asks;
     late CalendarAlertsState stored;
     Object? listError;
+    var remindEveryone = false;
     final built = <CalendarAlertsController>[];
 
     CalendarAlertsController build({bool supported = true}) {
@@ -181,6 +208,8 @@ void main() {
         events: () => events.stream,
         session: () => session,
         use24Hour: () => false,
+        username: () => 'ada',
+        loadRemindEveryone: () async => remindEveryone,
         clock: () => _now,
       );
       built.add(controller);
@@ -196,6 +225,7 @@ void main() {
       pending = {};
       schedules = 0;
       listCalls = 0;
+      remindEveryone = false;
       allowed = true;
       allowAfterAsking = true;
       asks = 0;
@@ -245,6 +275,30 @@ void main() {
         expect(stored.ids, isEmpty);
       },
     );
+
+    // #4857: the account's settings decide whether it hears of everyone's
+    // events.
+    test('alerts someone else\'s event once the account asks for '
+        'everyone\'s', () async {
+      served = [
+        CalendarEvent(
+          id: 2,
+          title: "Sam's dentist",
+          start: DateTime(2026, 12, 16, 15).toUtc(),
+          end: DateTime(2026, 12, 16, 16).toUtc(),
+          reminderMinutes: 15,
+          owner: 'ada',
+          people: const ['sam'],
+        ),
+      ];
+      final alerts = build();
+      await alerts.start();
+      expect(titles(), isEmpty);
+
+      remindEveryone = true;
+      await alerts.sync();
+      expect(titles(), ["Sam's dentist · 3:00 PM"]);
+    });
 
     test('cancels what an earlier run scheduled and no longer wants', () async {
       pending[123] = LocalAlert(
