@@ -198,6 +198,16 @@ func (c *localAPIClient) do(ctx context.Context, method, path string, payload an
 	return respBody, nil
 }
 
+// ProbeTailscaled checks whether the host's tailscaled LocalAPI socket is
+// reachable and returns its BackendState when it answers.
+func ProbeTailscaled(ctx context.Context) (string, error) {
+	st, err := NewManager(nil).localClient().StatusWithoutPeers(ctx)
+	if err != nil {
+		return "", err
+	}
+	return st.BackendState, nil
+}
+
 func (c *localAPIClient) Status(ctx context.Context) (*localStatus, error) {
 	return c.status(ctx, "/localapi/v0/status")
 }

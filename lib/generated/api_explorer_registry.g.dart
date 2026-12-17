@@ -6802,6 +6802,39 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/doctor',
+    inSwagger: true,
+    tags: ['health'],
+    summary: 'Get optional dependency and feature diagnostics',
+    description: 'Reports which optional host software and platform capabilities Quark found, derived per-feature availability, and recommended fixes. Cached in memory; pass refresh=true to force re-probing.',
+    parameters: [
+      ApiParameter(
+        name: 'refresh',
+        location: ApiParameterLocation.query,
+        type: 'boolean',
+        description: 'Force re-probing all checks instead of returning the cached report',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/doctorutil_Report.json"],"format":"uri","readOnly":true,"type":"string"},"checkedAt":{"format":"date-time","type":"string"},"checks":{"items":{"additionalProperties":false,"properties":{"detail":{"type":"string"},"fix":{"additionalProperties":false,"properties":{"command":{"type":"string"},"summary":{"type":"string"},"url":{"type":"string"}},"required":["summary"],"type":"object"},"id":{"type":"string"},"kind":{"enum":["binary","platform","probe","config"],"type":"string"},"name":{"type":"string"},"status":{"enum":["ok","degraded","unavailable"],"type":"string"}},"required":["id","name","kind","status","detail"],"type":"object"},"type":["array","null"]},"features":{"items":{"additionalProperties":false,"properties":{"checks":{"items":{"type":"string"},"type":["array","null"]},"description":{"type":"string"},"id":{"type":"string"},"impact":{"type":"string"},"name":{"type":"string"},"status":{"enum":["ok","degraded","unavailable"],"type":"string"}},"required":["id","name","description","status","impact","checks"],"type":"object"},"type":["array","null"]},"summary":{"additionalProperties":false,"properties":{"degraded":{"format":"int64","type":"integer"},"ok":{"format":"int64","type":"integer"},"unavailable":{"format":"int64","type":"integer"}},"required":["ok","degraded","unavailable"],"type":"object"}},"required":["checkedAt","summary","features","checks"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/events',
     inSwagger: true,
     tags: ['events'],

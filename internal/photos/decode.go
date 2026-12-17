@@ -338,15 +338,22 @@ func IsRawFile(filePath string) bool {
 	return storageutil.IsRawImageExtension(filepath.Ext(filePath))
 }
 
+// FindRawConverter searches PATH for a supported camera RAW converter
+// (dcraw or exiftool) and returns its name and resolved path.
+func FindRawConverter() (name, path string, ok bool) {
+	for _, cmd := range []string{"dcraw", "exiftool"} {
+		if p, err := exec.LookPath(cmd); err == nil {
+			return cmd, p, true
+		}
+	}
+	return "", "", false
+}
+
 // IsRawConverterAvailable returns true if at least one RAW conversion
 // tool is on the PATH. Only a RAW with no embedded preview needs one.
 func IsRawConverterAvailable() bool {
-	for _, cmd := range []string{"dcraw", "exiftool"} {
-		if _, err := exec.LookPath(cmd); err == nil {
-			return true
-		}
-	}
-	return false
+	_, _, ok := FindRawConverter()
+	return ok
 }
 
 // rawViaDcraw extracts the embedded JPEG preview using dcraw -c -e.

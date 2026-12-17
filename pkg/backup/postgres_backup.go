@@ -54,6 +54,18 @@ var pgRunner = pgCommandRunner{
 	connInfo: db.PostgresConnectionInfo,
 }
 
+// FindPostgresTools reports the resolved paths of pg_dump and pg_restore on
+// PATH. Missing tools return an empty string.
+func FindPostgresTools() (pgDump, pgRestore string) {
+	if p, err := pgRunner.lookPath("pg_dump"); err == nil {
+		pgDump = p
+	}
+	if p, err := pgRunner.lookPath("pg_restore"); err == nil {
+		pgRestore = p
+	}
+	return pgDump, pgRestore
+}
+
 // ExportPostgres writes a custom-format pg_dump of liveDB to
 // postgres_backup.dump in targetDir and returns its path. A failed export
 // leaves any previous backup intact.

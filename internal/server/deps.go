@@ -18,6 +18,7 @@ import (
 	"github.com/autobutler-org/quark/internal/system"
 	"github.com/autobutler-org/quark/internal/versions"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/doctorutil"
 	"github.com/autobutler-org/quark/pkg/util/downloadutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/identityutil"
@@ -60,6 +61,7 @@ type Deps struct {
 	ChatRateLimiter *ratelimitutil.Limiter
 	ChatPresence    *chat.PresenceTracker
 	Database        *db.DatabaseSqlc
+	Doctor          *doctorutil.Cache
 	DownloadTokens  *downloadutil.TokenStore
 	EventBus        *eventbus.Bus
 	FeedSync        *feeds.SyncEngine
@@ -94,7 +96,7 @@ type Deps struct {
 // NewDeps creates a Deps struct with in-memory stores, rate limiters, and host
 // system handles initialized and ready to use without a database or disk.
 func NewDeps() *Deps {
-	return &Deps{
+	d := &Deps{
 		UploadSessions:        files.NewSessionStore(files.NewSessionStoreParams{}),
 		DownloadTokens:        downloadutil.NewTokenStore(downloadutil.NewTokenStoreParams{}),
 		PhotoUnlocks:          visibilityutil.NewUnlockStore(visibilityutil.NewUnlockStoreParams{}),
@@ -114,6 +116,16 @@ func NewDeps() *Deps {
 		MapPacks:              photos.NewMapPackSource(),
 		Remote:                settings.NewManager(nil),
 	}
+	d.Doctor = doctorutil.NewCache(doctorutil.NewCacheParams{
+		RunParams: func() doctorutil.RunParams {
+			return doctorutil.RunParams{
+				Lensfun:  d.Lensfun,
+				Settings: d.Settings,
+				Remote:   d.Remote,
+			}
+		},
+	})
+	return d
 }
 
 // DefaultDeps builds the production server dependency bundle connected to the
