@@ -89,7 +89,7 @@ So the viewer hands an HDR photo to the platform's own image view, laid over Flu
 | Platform | HDR today | How, or why not |
 | -------- | --------- | --------------- |
 | Web | Yes, on an HDR screen (`(dynamic-range: high)`) in a browser that renders gain maps, such as Chrome | An `<img>` of the original's bytes through `HtmlElementView`. A HEIC is shown from its JPEG preview, which has no gain map, so it stays SDR. |
-| iOS | No (#4502) | Needs a `UIImageView` with `preferredImageDynamicRange = .high` (iOS 17+) as a platform view. |
+| iOS | Yes, on an HDR screen (`potentialEDRHeadroom > 1`) on iOS 17+ | A `UIImageView` with `preferredImageDynamicRange = .high` as a `UiKitView` platform view. Ultra HDR JPEGs and HDR HEIC originals are decoded natively with their gain map (#4502). |
 | Android | No (#4503) | Needs an `ImageView` platform view and the window's color mode set to HDR (Android 14+). |
 | Linux, macOS, Windows desktop | No | No platform view for images; waits on engine support. |
 
