@@ -227,3 +227,97 @@ three-dot button is `book_menu_<id>` (`book_shelf_menu_<id>` on the shelf) and t
 **Notes:** This is `PUT /api/v0/reading/finished` with `finished: false`, which forgets the user's place in the
 book; bookmarks and notes are kept. The entry is `book_mark_unread_<id>`; the question's buttons are
 `book_unread_confirm` and `book_unread_cancel`.
+
+---
+
+### JN-BK-011: Search the books
+
+**Preconditions:** JN-BK-001 passes, with several books by different authors.
+
+**Steps:**
+
+1. On `/books`, type part of a book's title, an author's name or a series into **Search by title, author or
+   series**, under the app bar.
+2. Clear the field with its **×** button.
+3. Type something no book matches.
+
+**Expected result:**
+
+- After step 1, shortly after typing pauses, only the books whose title, authors or series contain the words show,
+  whatever their case, in the order picked (JN-BK-007). The Continue reading shelf steps aside while searching.
+- After step 2 every book shows again, with the shelf.
+- After step 3 the page reads "No books match", with **Clear search and filters**, which empties the field, turns
+  every filter off and shows every book.
+- The search is kept while Books is open, and starts empty when Books is opened again.
+
+**Notes:** The Quark does the searching, `GET /api/v0/books?q=<words>`, so it covers the whole library, not just
+the books already on screen. One request goes out once typing has paused for 300 ms; a newer search replaces one
+still on its way. The field is `books_search`, its clear button `books_search_clear`, and the no-match button
+`books_clear_filters`.
+
+---
+
+### JN-BK-012: Filter the books by how far the user has read
+
+**Preconditions:** JN-BK-001 passes, with a book never opened, one started and one finished.
+
+**Steps:**
+
+1. On `/books`, tap **Unread**, then **Reading**, then **Finished**, then **All**, in the row of chips under the
+   search field.
+2. With **Reading** picked, type a search (JN-BK-011) and change the order (JN-BK-007).
+
+**Expected result:**
+
+- **Unread** shows only the books never opened, **Reading** the ones started and not finished, **Finished** the
+  finished ones, and **All** every book. The picked chip is tinted.
+- The Continue reading shelf steps aside while any chip but **All** is picked.
+- In step 2 the chip, the search and the order all apply together.
+- On a phone the chips wrap onto a second line rather than running off the screen, and each is easy to tap.
+- The chip is kept while Books is open, and is back to **All** when Books is opened again.
+
+**Notes:** This is `GET /api/v0/books?status=unread|reading|finished`. The chips are `book_filter_all`,
+`book_filter_unread`, `book_filter_reading` and `book_filter_finished`.
+
+---
+
+### JN-BK-013: Show only books or only PDFs
+
+**Preconditions:** JN-BK-001 passes, with at least one `.epub` and one `.pdf`.
+
+**Steps:**
+
+1. On `/books`, tap **More filters** at the end of the chips.
+2. Choose **PDFs**. Open the menu again and choose **Books**, then **All kinds**.
+
+**Expected result:**
+
+- The menu offers **All kinds**, **Books** and **PDFs**, with a check beside the current one.
+- **PDFs** shows only PDF files and **Books** only EPUB books; **All kinds** shows both.
+- While a kind is picked the chip reads **More filters (1)** and is tinted.
+
+**Notes:** This is `GET /api/v0/books?format=pdf|epub`. The chip is `book_filter_more` and the entries
+`book_filter_kind_all`, `book_filter_kind_epub` and `book_filter_kind_pdf`. Comics join this menu when Books
+reads them.
+
+---
+
+### JN-BK-014: Show the books on one drive
+
+**Preconditions:** JN-BK-001 passes, with books on the internal drive and on an attached USB drive.
+
+**Steps:**
+
+1. On `/books`, tap **More filters**.
+2. Under the kinds, choose the USB drive by its name. Open the menu again and choose **All drives**.
+
+**Expected result:**
+
+- The menu lists **All drives**, **Built-in storage** and each attached drive with books on it. With every book on
+  one drive, the menu offers no drive at all.
+- Choosing a drive shows only the books on it, at once, and the chip counts it as on. **All drives** shows every
+  book again.
+
+**Notes:** The Quark's listing has no drive filter; the page narrows the whole library it already fetched. The
+entries are `book_filter_drive_all`, `book_filter_drive_internal` for the internal drive and
+`book_filter_drive_<serial>` for another.

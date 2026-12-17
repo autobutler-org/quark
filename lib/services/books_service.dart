@@ -1,10 +1,13 @@
 import 'dart:convert';
 
 import 'package:quark/models/book.dart';
+import 'package:quark/models/book_filters.dart';
 import 'package:quark/models/book_sort.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark_widgets/quark_widgets.dart'
+    show BookKindFilter, BookStatusFilter;
 
 /// The books API: `GET /api/v0/books`, every PDF and EPUB on every managed
 /// drive that the signed-in user can read, with its title, authors and the
@@ -18,14 +21,35 @@ class BooksService with AuthenticatedService {
   BooksService._();
   static final BooksService instance = BooksService._();
 
-  /// Lists every book in the order [sort], sorted by the Quark.
+  /// Lists every book in the order [sort], sorted by the Quark, narrowed by
+  /// [filters]' search, reading state and kind (#4892). [BookFilters.drive]
+  /// is the caller's to apply; the API has no drive filter.
   ///
   /// api: GET /api/v0/books
-  static Future<List<Book>> list(BookSort sort) async {
+  static Future<List<Book>> list(
+    BookSort sort, [
+    BookFilters filters = const BookFilters(),
+  ]) async {
+    final status = switch (filters.status) {
+      BookStatusFilter.all => null,
+      BookStatusFilter.unread => 'unread',
+      BookStatusFilter.reading => 'reading',
+      BookStatusFilter.finished => 'finished',
+    };
+    final format = switch (filters.kind) {
+      BookKindFilter.all => null,
+      BookKindFilter.epub => 'epub',
+      BookKindFilter.pdf => 'pdf',
+    };
     final response = await instance.authenticatedGet(
       apiBaseUri.replace(
         path: '/api/v0/books',
-        queryParameters: {'sort': sort.id},
+        queryParameters: {
+          'sort': sort.id,
+          if (filters.query.isNotEmpty) 'q': filters.query,
+          'status': ?status,
+          'format': ?format,
+        },
       ),
     );
     if (response.statusCode != 200) {

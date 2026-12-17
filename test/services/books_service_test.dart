@@ -2,9 +2,12 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/book.dart';
+import 'package:quark/models/book_filters.dart';
 import 'package:quark/models/book_sort.dart';
 import 'package:quark/services/books_service.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark_widgets/quark_widgets.dart'
+    show BookKindFilter, BookStatusFilter;
 
 import '../support/fake_quark_http.dart';
 
@@ -52,6 +55,28 @@ void main() {
     expect(book.finished, isFalse);
     expect(book.lastRead, DateTime.utc(2026, 12, 1, 10));
     expect(book.inProgress, isTrue);
+  });
+
+  test('sends the search, reading state and kind to the Quark', () async {
+    answer(200, const []);
+
+    await BooksService.list(
+      BookSort.title,
+      const BookFilters(
+        query: 'dune',
+        status: BookStatusFilter.reading,
+        kind: BookKindFilter.pdf,
+        drive: 'STICK',
+      ),
+    );
+
+    // The drive is not the Quark's to filter.
+    expect(requests.single.url.queryParameters, {
+      'sort': 'title',
+      'q': 'dune',
+      'status': 'reading',
+      'format': 'pdf',
+    });
   });
 
   test('a book with no title of its own is called by its file name', () async {

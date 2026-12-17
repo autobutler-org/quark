@@ -1,15 +1,22 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:quark/models/book.dart';
+import 'package:quark/models/book_filters.dart';
 import 'package:quark/models/book_sort.dart';
 import 'package:quark/models/book_view.dart';
 import 'package:quark/services/books_service.dart';
 import 'package:quark/services/storage_service.dart';
+import 'package:quark/utils/books_config.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
-import 'package:quark_widgets/quark_widgets.dart' show BookItem;
+import 'package:quark_widgets/quark_widgets.dart'
+    show BookDrive, BookItem, BookKindFilter, BookStatusFilter;
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Fetches every book on the Quark, in the order asked for.
-typedef ListBooksFn = Future<List<Book>> Function(BookSort sort);
+/// Fetches the books on the Quark, in the order asked for, narrowed by the
+/// filters' search, reading state and kind.
+typedef ListBooksFn =
+    Future<List<Book>> Function(BookSort sort, BookFilters filters);
 
 /// Fetches the drives the Quark manages, to name the one a book is on.
 typedef ListDrivesFn = Future<List<StorageDevice>> Function();
@@ -37,6 +44,15 @@ typedef SetBookFinishedFn =
 /// It comes from the same listing, which carries each book's last read time,
 /// so it costs no second call. [markFinished] and [markUnread] change a
 /// book's state on the Quark and fetch the books again.
+///
+/// [filters] narrow the library (#4892). The Quark does the searching and
+/// filtering, so it is right however large the library is: [setQuery] waits
+/// for [searchDebounce] of quiet typing before it asks, and [setStatus] and
+/// [setKind] ask at once, taking any search still waiting with them. The
+/// Quark has no drive filter, so [setDrive] narrows the listing it sent,
+/// which is the whole library. While any filter is on, [shelf] is empty.
+/// The filters live as long as the controller, so the page keeps them while
+/// it is open and starts afresh when it is opened again.
 class BooksController extends ChangeNotifier with SafeNotifier {
   /// [listBooks] and [listDrives] default to the real services, so a test
   /// passes fakes.
@@ -44,6 +60,7 @@ class BooksController extends ChangeNotifier with SafeNotifier {
     this.listBooks = BooksService.list,
     this.listDrives = StorageService.listDevices,
     this.setFinished = BooksService.setFinished,
+    this.searchDebounce = BooksConfig.searchDebounce,
   }) {
     _loaded = _load();
   }
@@ -51,6 +68,9 @@ class BooksController extends ChangeNotifier with SafeNotifier {
   final ListBooksFn listBooks;
   final ListDrivesFn listDrives;
   final SetBookFinishedFn setFinished;
+
+  /// How long typing waits before [setQuery] asks the Quark.
+  final Duration searchDebounce;
 
   /// The most books on the Continue reading shelf.
   static const maxShelf = 10;
@@ -69,16 +89,30 @@ class BooksController extends ChangeNotifier with SafeNotifier {
 
   late final Future<void> _loaded;
   SharedPreferences? _prefs;
+  List<Book> _listing = const [];
   List<Book> _books = const [];
   List<BookItem> _items = const [];
   List<BookItem> _shelf = const [];
+  List<BookDrive> _drives = const [];
+  BookFilters _filters = const BookFilters();
+  String? _pendingQuery;
+  Timer? _debounce;
   Object? _error;
   BookSort _sort = BookSort.recent;
   BookView _view = BookView.grid;
   int _generation = 0;
 
-  /// Every book from the last good listing, in [sort] order.
+  /// The books from the last good listing that match [filters], in [sort]
+  /// order.
   List<Book> get books => _books;
+
+  /// What the library is narrowed to.
+  BookFilters get filters => _filters;
+
+  /// The drives the library is on, for the drive filter: empty unless it
+  /// spans more than one. Taken from the last listing no search or filter
+  /// narrowed, so narrowing to one drive's books keeps the choice.
+  List<BookDrive> get drives => _drives;
 
   /// [books] as the package's grid and list draw them, in the same order.
   List<BookItem> get items => _items;
@@ -119,27 +153,106 @@ class BooksController extends ChangeNotifier with SafeNotifier {
     notifyListeners();
   }
 
-  /// Fetches the listing again, in [sort] order.
+  /// Fetches the listing again, in [sort] order, narrowed by [filters]. A
+  /// listing that lands after a newer one began is dropped.
   Future<void> refresh() async {
     await _loaded;
     final generation = ++_generation;
     final sort = _sort;
+    final filters = _filters;
     try {
-      final books = await _named(await listBooks(sort));
+      final books = await _named(await listBooks(sort, filters));
       if (generation != _generation) return;
-      _books = books;
-      _items = [for (final b in books) _item(b)];
-      final reading = [
-        for (final b in books)
-          if (b.inProgress) b,
-      ]..sort((a, b) => b.lastRead!.compareTo(a.lastRead!));
-      _shelf = [for (final b in reading.take(maxShelf)) _item(b)];
+      _listing = books;
+      if (!filters.narrowsListing) {
+        final names = {for (final b in books) b.driveId: b.deviceName};
+        _drives = names.length < 2
+            ? const []
+            : [
+                for (final e in names.entries)
+                  BookDrive(id: e.key, name: e.value),
+              ];
+      }
+      _apply();
       _error = null;
     } catch (e) {
       if (generation != _generation) return;
       _error = e;
     }
     notifyListeners();
+  }
+
+  /// [_listing] narrowed to [filters]' drive, and the shelf when nothing
+  /// narrows it.
+  void _apply() {
+    final drive = _filters.drive;
+    _books = [
+      for (final b in _listing)
+        if (drive == null || b.driveId == drive) b,
+    ];
+    _items = [for (final b in _books) _item(b)];
+    if (_filters.isActive) {
+      _shelf = const [];
+      return;
+    }
+    final reading = [
+      for (final b in _books)
+        if (b.inProgress) b,
+    ]..sort((a, b) => b.lastRead!.compareTo(a.lastRead!));
+    _shelf = [for (final b in reading.take(maxShelf)) _item(b)];
+  }
+
+  /// Searches for [text] once typing has paused for [searchDebounce]; each
+  /// keystroke restarts the wait.
+  void setQuery(String text) {
+    final query = text.trim();
+    _debounce?.cancel();
+    if (query == _filters.query) {
+      _pendingQuery = null;
+      return;
+    }
+    _pendingQuery = query;
+    _debounce = Timer(searchDebounce, () => _setFilters(_filters));
+  }
+
+  /// Keeps the books in the reading state [status].
+  Future<void> setStatus(BookStatusFilter status) =>
+      _setFilters(_filters.copyWith(status: status));
+
+  /// Keeps the books of [kind].
+  Future<void> setKind(BookKindFilter kind) =>
+      _setFilters(_filters.copyWith(kind: kind));
+
+  /// Keeps the books on the drive [drive], a [Book.driveId], or every
+  /// drive's when null. Narrows the listing already here; asks for none.
+  void setDrive(String? drive) {
+    if (drive == _filters.drive) return;
+    _filters = _filters.copyWith(drive: () => drive);
+    _apply();
+    notifyListeners();
+  }
+
+  /// Clears the search and every filter, and fetches the whole library.
+  Future<void> clearFilters() {
+    _pendingQuery = null;
+    return _setFilters(const BookFilters());
+  }
+
+  /// Sets [filters], with any search still waiting, and fetches the books
+  /// again.
+  Future<void> _setFilters(BookFilters filters) async {
+    _debounce?.cancel();
+    final pending = _pendingQuery;
+    _pendingQuery = null;
+    _filters = pending == null ? filters : filters.copyWith(query: pending);
+    notifyListeners();
+    await refresh();
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
   }
 
   /// Puts the books in [sort] order, remembers it, and fetches them again.
