@@ -9695,6 +9695,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
+    callers: ['GoogleDriveImportService.startAuth'],
   ),
   ApiEndpoint(
     method: 'GET',
@@ -9725,6 +9726,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
+    callers: ['GoogleDriveImportService.fetchConfig'],
   ),
   ApiEndpoint(
     method: 'GET',
@@ -9755,6 +9757,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
+    callers: ['GoogleDriveImportService.listImports'],
   ),
   ApiEndpoint(
     method: 'POST',
@@ -9815,6 +9818,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
+    callers: ['GoogleDriveImportService.startImport'],
   ),
   ApiEndpoint(
     method: 'POST',
@@ -9864,6 +9868,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
+    callers: ['GoogleDriveImportService.cancelImport'],
   ),
   ApiEndpoint(
     method: 'POST',
@@ -9918,6 +9923,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
+    callers: ['GoogleDriveImportService.resumeImport'],
   ),
   ApiEndpoint(
     method: 'GET',

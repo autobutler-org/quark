@@ -28,6 +28,7 @@ import 'package:quark/pages/document_viewer_page.dart';
 import 'package:quark/pages/feeds_page.dart';
 import 'package:quark/pages/file_browser_page.dart';
 import 'package:quark/pages/file_viewer_page.dart';
+import 'package:quark/pages/google_drive_import_page.dart';
 import 'package:quark/pages/login_page.dart';
 import 'package:quark/pages/markdown_viewer_page.dart';
 import 'package:quark/pages/gcode_viewer_page.dart';
@@ -369,6 +370,10 @@ class AppRoutes {
   /// and no Quark saved, since saving one is what it does. Not [connect], the
   /// browser pairing link (#3217), which opens in a browser rather than here.
   static const addQuark = ConnectLink.path;
+
+  /// One-time Google Drive library import flow, a drill-down from Settings
+  /// (#3985).
+  static const googleDriveImport = '/settings/google-drive-import';
 
   /// One tab of the Settings page, e.g. settingsTab(SettingsTab.general) →
   /// '/settings/general', where the backend hosts are managed.
@@ -1318,6 +1323,10 @@ final router = GoRouter(
     GoRoute(
       path: AppRoutes.cloudImport,
       builder: (context, state) => const CloudImportPage(),
+    ),
+    GoRoute(
+      path: AppRoutes.googleDriveImport,
+      builder: (context, state) => const GoogleDriveImportPage(),
     ),
     ...tabbedRoutes(
       path: AppRoutes.settings,

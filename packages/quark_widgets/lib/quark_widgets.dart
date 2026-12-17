@@ -495,6 +495,8 @@ export 'src/sheets/sheet_tab_strip.dart';
 export 'src/slideshow/slideshow_music_picker.dart';
 export 'src/slideshow/slideshow_view.dart';
 export 'src/storage/backup_run_picker.dart';
+export 'src/google_drive_import/google_drive_import_models.dart';
+export 'src/google_drive_import/quark_google_drive_import_view.dart';
 export 'src/storage/backup_runs_list.dart';
 export 'src/storage/device_tag.dart';
 export 'src/storage/drive_backup_chip.dart';

@@ -454,6 +454,9 @@ class _SettingsPageState extends State<SettingsPage> {
               onOpenStorage: hasHost
                   ? () => context.go(AppRoutes.adminTab(AdminTab.storage))
                   : null,
+              onOpenGoogleDriveImport: hasHost && settings.sessionToken != null
+                  ? () => context.push(AppRoutes.googleDriveImport)
+                  : null,
               // This device's own remote access (#4152), signed in or not:
               // it is the phone's, not the account's.
               thisPhone: hasHost

@@ -58,6 +58,7 @@ class SettingsGeneralTab extends StatelessWidget {
     required this.onHostsChanged,
     this.onImportCloud,
     this.onOpenStorage,
+    this.onOpenGoogleDriveImport,
     this.thisPhone,
     this.header,
     @visibleForTesting this.runsOnDeviceNode,
@@ -191,6 +192,10 @@ class SettingsGeneralTab extends StatelessWidget {
 
   /// Opens the drives page. Null hides the link, as when no Quark is set.
   final VoidCallback? onOpenStorage;
+
+  /// Opens the Google Drive library import screen (#3985). Null hides the row,
+  /// as when signed out or no Quark is configured.
+  final VoidCallback? onOpenGoogleDriveImport;
 
   /// This device's own remote access switch, under **This device** at the
   /// bottom (#4152). Null leaves the section out, as when no Quark is set.
@@ -409,6 +414,19 @@ class SettingsGeneralTab extends StatelessWidget {
             subtitle: const Text('View, mount and rename drives'),
             chevron: true,
             onTap: onOpenStorage,
+          ),
+        ],
+        if (onOpenGoogleDriveImport != null) ...[
+          const Divider(height: 1),
+          SettingsRow(
+            key: const ValueKey('settings_open_google_drive_import'),
+            leading: const Icon(QuarkIcons.cloud_done_outlined),
+            title: const Text('Import from Google Drive'),
+            subtitle: const Text(
+              'Copy My Drive onto this Quark as a one-time snapshot',
+            ),
+            chevron: true,
+            onTap: onOpenGoogleDriveImport,
           ),
         ],
         if (thisPhone != null) ...[

@@ -10529,6 +10529,71 @@ final List<GalleryEntry> registry = [
       onSelected: (id) => log('SlideshowMusicPicker.onSelected $id'),
     ),
   ),
+  GalleryEntry(
+    name: 'QuarkGoogleDriveImportView',
+    group: 'Google Drive Import',
+    build: (context, log) => QuarkGoogleDriveImportView(
+      isLoading: false,
+      isSubmitting: false,
+      relayConfigured: false,
+      drives: const [
+        GoogleDriveDestinationDrive(
+          serial: '',
+          name: 'Internal drive',
+          isInternal: true,
+          freeBytes: 128 * 1024 * 1024 * 1024,
+        ),
+        GoogleDriveDestinationDrive(
+          serial: 'USB-90C82C65',
+          name: 'Backup USB',
+          isInternal: false,
+          freeBytes: 2 * 1024 * 1024 * 1024 * 1024,
+        ),
+      ],
+      selectedDriveSerial: '',
+      jobs: const [
+        GoogleDriveImportJob(
+          id: 12,
+          name: 'Import Google Drive 2026-12-17',
+          status: 'completed',
+          progress: 1.0,
+          phase: GoogleDriveImportPhase.completed,
+          destinationSerial: '',
+          destinationPath: 'Google Drive 2026-12-17',
+          reportPath: 'Google Drive 2026-12-17/Import report.txt',
+          totalFiles: 140,
+          completedFiles: 138,
+          exportedFiles: 22,
+          skippedFiles: 3,
+          failedFiles: 2,
+          blobBytesTotal: 1500000000,
+          bytesWritten: 1620000000,
+          freeSpaceBytes: 126000000000,
+          message: 'Imported 138 files (22 exported)',
+        ),
+      ],
+      onSelectDrive: (serial) =>
+          log('QuarkGoogleDriveImportView.onSelectDrive $serial'),
+      onStartRelayAuth: () =>
+          log('QuarkGoogleDriveImportView.onStartRelayAuth'),
+      onStartDesktopAuth: (clientId, _) =>
+          log('QuarkGoogleDriveImportView.onStartDesktopAuth $clientId'),
+      onOpenAuthUrl: (url) =>
+          log('QuarkGoogleDriveImportView.onOpenAuthUrl $url'),
+      onCompleteRelayImport: () =>
+          log('QuarkGoogleDriveImportView.onCompleteRelayImport'),
+      onCompleteDesktopImport: (code) =>
+          log('QuarkGoogleDriveImportView.onCompleteDesktopImport $code'),
+      onResetAuth: () => log('QuarkGoogleDriveImportView.onResetAuth'),
+      onResumeJob: (id) => log('QuarkGoogleDriveImportView.onResumeJob $id'),
+      onCancelJob: (id) => log('QuarkGoogleDriveImportView.onCancelJob $id'),
+      onOpenDestinationFolder: (serial, path) => log(
+        'QuarkGoogleDriveImportView.onOpenDestinationFolder $serial/$path',
+      ),
+      onOpenReportFile: (serial, path) =>
+          log('QuarkGoogleDriveImportView.onOpenReportFile $serial/$path'),
+    ),
+  ),
 ];
 
 /// Fake endpoints for the API explorer entries: one per marker.
