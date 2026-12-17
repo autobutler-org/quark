@@ -16,9 +16,15 @@ the package when its page is decoupled.
 ```text
 lib/widgets/
   books/
-    books_body.dart             the Books list: reuses SlidesErrorView, which
-                                opens Settings and writes its sentence with
-                                Errors
+    book_cover_image.dart       a book's cover from the thumbnail cache, for
+                                QuarkBookCover's coverBuilder
+    books_body.dart             the Books grid or list (QuarkBookGrid,
+                                QuarkBookListRow): reuses SlidesErrorView,
+                                which opens Settings and writes its sentence
+                                with Errors
+    books_sort_menu.dart        the bar's sort chip over BookSort
+    books_view_toggle.dart      the bar's grid/list switch, one button on a
+                                phone
   calendar/
     ask_for_calendar_alerts.dart
                                 asks whether this phone should alert for

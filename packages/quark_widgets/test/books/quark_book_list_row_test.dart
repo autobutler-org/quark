@@ -1,0 +1,128 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:quark_widgets/quark_widgets.dart';
+
+import '../support/pump.dart';
+
+/// One book as a list row: its words, its small cover, its height, and the
+/// callback.
+void main() {
+  Widget row(BookItem book, {ValueChanged<BookItem>? onOpen}) => Align(
+    alignment: Alignment.topCenter,
+    child: QuarkBookListRow(book: book, onOpen: onOpen ?? (_) {}),
+  );
+
+  testBothViewports('shows the title, author, drive and progress', (
+    tester,
+    size,
+  ) async {
+    final opened = <String>[];
+    await pumpAt(
+      tester,
+      row(
+        const BookItem(
+          id: 'STICK_pride.epub',
+          title: 'Pride and Prejudice',
+          author: 'Jane Austen',
+          drive: 'Holiday stick',
+          progress: 0.456,
+        ),
+        onOpen: (b) => opened.add(b.id),
+      ),
+      size: size,
+    );
+
+    expect(find.text('Pride and Prejudice'), findsOneWidget);
+    expect(find.text('Jane Austen · Holiday stick'), findsOneWidget);
+    expect(find.text('45% read'), findsOneWidget);
+    expect(find.byKey(const ValueKey('book_cover_progress')), findsOneWidget);
+    expect(
+      tester
+          .getSize(find.byKey(const ValueKey('book_tile_STICK_pride.epub')))
+          .height,
+      greaterThanOrEqualTo(QuarkBookListRow.minHeight),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('book_tile_STICK_pride.epub')));
+    expect(opened, ['STICK_pride.epub']);
+  });
+
+  testBothViewports('a finished PDF says so in words', (tester, size) async {
+    await pumpAt(
+      tester,
+      row(
+        const BookItem(
+          id: 'tax.pdf',
+          title: 'Tax guide',
+          isPdf: true,
+          finished: true,
+        ),
+      ),
+      size: size,
+    );
+
+    expect(find.text('PDF · Finished'), findsOneWidget);
+    // The small cover has no room for the check or the badge.
+    expect(find.byKey(const ValueKey('book_cover_finished')), findsNothing);
+    expect(find.byKey(const ValueKey('book_cover_pdf')), findsNothing);
+  });
+
+  testBothViewports('a book with no cover gets the placeholder', (
+    tester,
+    size,
+  ) async {
+    var asked = false;
+    await pumpAt(
+      tester,
+      Align(
+        alignment: Alignment.topCenter,
+        child: QuarkBookListRow(
+          book: const BookItem(id: 'a', title: 'No cover'),
+          coverBuilder: (_, _) {
+            asked = true;
+            return const SizedBox.shrink();
+          },
+          onOpen: (_) {},
+        ),
+      ),
+      size: size,
+    );
+
+    expect(asked, isFalse);
+    expect(
+      find.byKey(const ValueKey('book_cover_placeholder')),
+      findsOneWidget,
+    );
+  });
+
+  testBothViewports('a long title does not overflow', (tester, size) async {
+    await pumpAt(
+      tester,
+      row(
+        BookItem(
+          id: 'long',
+          title: 'A very long book title ' * 20,
+          author: 'Someone with a long name ' * 10,
+          drive: 'A drive with a long name ' * 5,
+          progress: 0.2,
+          isPdf: true,
+        ),
+      ),
+      size: size,
+    );
+
+    expect(tester.takeException(), isNull);
+  });
+
+  test('a started book never reads as 0% or 100%', () {
+    expect(
+      const BookItem(id: 'a', title: 'a', progress: 0.001).progressLabel,
+      '1% read',
+    );
+    expect(
+      const BookItem(id: 'a', title: 'a', progress: 0.999).progressLabel,
+      '99% read',
+    );
+    expect(const BookItem(id: 'a', title: 'a').progressLabel, '');
+  });
+}

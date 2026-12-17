@@ -1,0 +1,95 @@
+/// One book from `GET /api/v0/books` (#4886): the file it is, what it says
+/// about itself, and how far the signed-in reader has got in it.
+class Book {
+  /// Describes the book at [path] on the drive [deviceSerial].
+  const Book({
+    required this.path,
+    required this.fileName,
+    this.deviceSerial = '',
+    this.deviceName = '',
+    this.title = '',
+    this.authors = const [],
+    this.format = '',
+    this.hasCover = false,
+    this.progress = 0,
+    this.finished = false,
+  });
+
+  /// Reads one entry of the listing.
+  factory Book.fromJson(Map<String, dynamic> json) => Book(
+    path: (json['relPath']?.toString() ?? '').replaceAll(
+      RegExp(r'^/+|/+$'),
+      '',
+    ),
+    fileName: json['fileName']?.toString() ?? '',
+    deviceSerial: json['deviceSerial']?.toString() ?? '',
+    title: json['title']?.toString() ?? '',
+    authors: [
+      for (final a in (json['authors'] as List?) ?? const [])
+        if (a.toString().isNotEmpty) a.toString(),
+    ],
+    format: json['format']?.toString() ?? '',
+    hasCover: json['hasCover'] == true,
+    progress: ((json['progress'] as num?)?.toDouble() ?? 0).clamp(0.0, 1.0),
+    finished: json['finished'] == true,
+  );
+
+  /// The book's path under its drive's files root, without leading or
+  /// trailing slashes.
+  final String path;
+
+  /// The book's file name, the title when it has none of its own.
+  final String fileName;
+
+  /// The drive the book is on; empty for the internal drive.
+  final String deviceSerial;
+
+  /// The drive's name, set only when the books span more than one drive
+  /// (#3980); empty otherwise.
+  final String deviceName;
+
+  /// The title the book gives itself; empty when it gives none.
+  final String title;
+
+  /// Its authors, in the book's order.
+  final List<String> authors;
+
+  /// `epub` or `pdf`.
+  final String format;
+
+  /// Whether the book index found a cover for it.
+  final bool hasCover;
+
+  /// How far the signed-in reader has got, 0 to 1.
+  final double progress;
+
+  /// Whether the signed-in reader has finished it.
+  final bool finished;
+
+  /// What to call the book: its own title, or its file name.
+  String get displayTitle => title.isNotEmpty ? title : fileName;
+
+  /// Whether the book is a PDF.
+  bool get isPdf =>
+      format == 'pdf' ||
+      (format.isEmpty && fileName.toLowerCase().endsWith('.pdf'));
+
+  /// The book's name in keys: its path on the internal drive, and
+  /// `<serial>_<path>` on any other, as the Books rows were keyed before
+  /// (#3712), so existing Probe scripts keep working.
+  String get key => deviceSerial.isEmpty ? path : '${deviceSerial}_$path';
+
+  /// This book, said to be on the drive called [name].
+  Book onDrive(String name) => Book(
+    path: path,
+    fileName: fileName,
+    deviceSerial: deviceSerial,
+    deviceName: name,
+    title: title,
+    authors: authors,
+    format: format,
+    hasCover: hasCover,
+    progress: progress,
+    finished: finished,
+  );
+}

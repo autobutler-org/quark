@@ -4,7 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/books_controller.dart';
-import 'package:quark/models/file_node.dart';
+import 'package:quark/models/book.dart';
+import 'package:quark/models/book_sort.dart';
 import 'package:quark/pages/books_page.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
@@ -16,27 +17,35 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../support/tap_target_guidelines.dart' as tap;
 import '../support/text_scale.dart';
 
-FileNode _node(String path, {int size = 1, String serial = ''}) => FileNode(
-  name: path.split('/').last,
-  size: size,
-  isDir: false,
-  deviceName: '',
-  devicePath: '',
+Book _node(
+  String path, {
+  String serial = '',
+  String title = '',
+  String author = '',
+  double progress = 0,
+}) => Book(
+  path: path,
+  fileName: path.split('/').last,
   deviceSerial: serial,
-  dirPath: path,
+  title: title,
+  authors: [if (author.isNotEmpty) author],
+  progress: progress,
 );
 
-/// The Books page (#1678): every PDF and EPUB the Quark found, its empty and
-/// error states, and opening one in the file viewer.
+/// The Books page (#1678, #4889): every PDF and EPUB the Quark found as a grid
+/// of covers or a list, its order, its empty and error states, and opening
+/// one in the file viewer.
 void main() {
-  late List<FileNode> listing;
+  late List<Book> listing;
   late Object? failure;
+  late List<BookSort> asked;
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     AppSettings.instance.refreshInterval.value = 15;
     listing = [];
     failure = null;
+    asked = [];
   });
 
   Future<GoRouter> visit(
@@ -44,7 +53,8 @@ void main() {
     Stream<FileEvent>? events,
   }) async {
     final controller = BooksController(
-      listBooks: () async {
+      listBooks: (sort) async {
+        asked.add(sort);
         final f = failure;
         if (f != null) throw f;
         return listing;
@@ -113,18 +123,27 @@ void main() {
       await tap.expectTapTargetGuidelines(tester);
     });
 
-    testWidgets('lists books and opens one in the viewer ($name)', (
+    testWidgets('shows a grid of covers and opens one in the viewer ($name)', (
       tester,
     ) async {
       tap.setViewport(tester, size);
       listing = [
-        _node('library/sci fi/Dune.epub', size: 2048),
+        _node(
+          'library/sci fi/Dune.epub',
+          title: 'Dune',
+          author: 'Frank Herbert',
+          progress: 0.3,
+        ),
         _node('Manual.pdf'),
       ];
       final router = await visit(tester);
-      expect(find.text('Dune.epub'), findsOneWidget);
-      expect(find.text('library/sci fi · 2.0 KB'), findsOneWidget);
-      expect(find.text('Manual.pdf'), findsOneWidget);
+      expect(find.byType(QuarkBookGrid), findsOneWidget);
+      expect(find.byType(QuarkBookCover), findsNWidgets(2));
+      // The title and author show on the drawn cover and under it.
+      expect(find.text('Dune'), findsNWidgets(2));
+      expect(find.text('Frank Herbert'), findsNWidgets(2));
+      expect(find.byKey(const ValueKey('book_cover_progress')), findsOneWidget);
+      expect(find.byKey(const ValueKey('book_cover_pdf')), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tap.expectTapTargetGuidelines(tester);
 
@@ -141,19 +160,75 @@ void main() {
       expect(find.text('viewer library/sci fi/Dune.epub'), findsOneWidget);
     });
 
-    // Two drives can hold a book at the same path; each row names its drive
-    // so they tell apart (#3980).
-    testWidgets('names the drive each book is on ($name)', (tester) async {
+    testWidgets('switches to the list and remembers it ($name)', (
+      tester,
+    ) async {
       tap.setViewport(tester, size);
+      listing = [_node('Dune.epub', title: 'Dune', author: 'Frank Herbert')];
+      await visit(tester);
+
+      // A phone's bar has one button that switches to the other view.
+      final narrow = size == tap.narrowViewport;
+      await tester.tap(
+        find.byKey(ValueKey(narrow ? 'books_view_toggle' : 'bar_segment_list')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(QuarkBookGrid), findsNothing);
+      expect(find.byType(QuarkBookListRow), findsOneWidget);
+      expect(find.byKey(const ValueKey('book_tile_Dune.epub')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tap.expectTapTargetGuidelines(tester);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString(BooksController.viewPrefKey), 'list');
+
+      await tester.tap(
+        find.byKey(ValueKey(narrow ? 'books_view_toggle' : 'bar_segment_grid')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(QuarkBookGrid), findsOneWidget);
+      expect(prefs.getString(BooksController.viewPrefKey), 'grid');
+    });
+
+    testWidgets('sorts the books and remembers the order ($name)', (
+      tester,
+    ) async {
+      tap.setViewport(tester, size);
+      listing = [_node('Dune.epub', title: 'Dune')];
+      await visit(tester);
+      expect(asked, [BookSort.recent]);
+
+      await tester.tap(find.byKey(const ValueKey('books_sort')));
+      await tester.pumpAndSettle();
+      for (final s in BookSort.values) {
+        expect(find.byKey(ValueKey('books_sort_${s.id}')), findsOneWidget);
+      }
+      await tester.tap(find.byKey(const ValueKey('books_sort_author')));
+      await tester.pumpAndSettle();
+
+      expect(asked, [BookSort.recent, BookSort.author]);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString(BooksController.sortPrefKey), 'author');
+      expect(tester.takeException(), isNull);
+    });
+
+    // Two drives can hold a book at the same path; each list row names its
+    // drive so they tell apart (#3980).
+    testWidgets('the list names the drive each book is on ($name)', (
+      tester,
+    ) async {
+      tap.setViewport(tester, size);
+      SharedPreferences.setMockInitialValues({
+        BooksController.viewPrefKey: 'list',
+      });
       listing = [
-        _node('shelf.pdf', size: 571),
-        _node('shelf.pdf', size: 571, serial: 'LAB-USB-STICK'),
-        _node('library/Odd.pdf', size: 571, serial: 'GONE'),
+        _node('shelf.pdf', author: 'Ann'),
+        _node('shelf.pdf', author: 'Ann', serial: 'LAB-USB-STICK'),
+        _node('library/Odd.pdf', serial: 'GONE'),
       ];
       await visit(tester);
-      expect(find.text('Built-in storage · 571 B'), findsOneWidget);
-      expect(find.text('Holiday stick · 571 B'), findsOneWidget);
-      expect(find.text('USB drive · library · 571 B'), findsOneWidget);
+      expect(find.text('Ann · Built-in storage'), findsOneWidget);
+      expect(find.text('Ann · Holiday stick'), findsOneWidget);
+      expect(find.text('USB drive'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tap.expectTapTargetGuidelines(tester);
     });
@@ -174,7 +249,7 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('slides_retry')));
     await tester.pumpAndSettle();
-    expect(find.text('Manual.pdf'), findsOneWidget);
+    expect(find.byKey(const ValueKey('book_tile_Manual.pdf')), findsOneWidget);
   });
 
   testWidgets('opens a book on the drive it is on', (tester) async {
@@ -208,7 +283,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
-    expect(find.text('Manual.pdf'), findsOneWidget);
+    expect(find.byKey(const ValueKey('book_tile_Manual.pdf')), findsOneWidget);
   });
 
   // A phone's bar has no refresh slot (#4150), so the bar's refresh is a
@@ -224,7 +299,7 @@ void main() {
     );
     await tester.tap(find.byType(RefreshIconButton));
     await tester.pumpAndSettle();
-    expect(find.text('Manual.pdf'), findsOneWidget);
+    expect(find.byKey(const ValueKey('book_tile_Manual.pdf')), findsOneWidget);
   });
 
   testWidgets('a phone pulls the list down to fetch it again', (tester) async {
@@ -243,7 +318,7 @@ void main() {
       1000,
     );
     await tester.pumpAndSettle();
-    expect(find.text('Manual.pdf'), findsOneWidget);
+    expect(find.byKey(const ValueKey('book_tile_Manual.pdf')), findsOneWidget);
   });
 
   testLargeText('the list fits', (tester, size) async {
