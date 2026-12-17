@@ -436,8 +436,9 @@ type Querier interface {
 	// A running job whose owner has not beaten for lease_seconds belongs to an
 	// instance that is gone. The database's clock is on both sides of the
 	// comparison, so instances need not agree on the time. One that has already
-	// started max_attempts times fails here, so a job that kills its process does
-	// not do it forever; run this before RequeueStaleJobs.
+	// started max_attempts times fails here unless its kind is in resumable_kinds
+	// (for long-running resumable transfers that must survive more than three
+	// restarts or power cuts, #3985); run this before RequeueStaleJobs.
 	FailExhaustedStaleJobs(ctx context.Context, arg FailExhaustedStaleJobsParams) ([]Job, error)
 	// FindFeedEntryByGuidOrHash checks whether a feed already has an entry with
 	// the given GUID or non-empty content_hash so regenerated GUIDs do not insert

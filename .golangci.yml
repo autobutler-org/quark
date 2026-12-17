@@ -95,6 +95,8 @@ linters:
             - "!**/internal/chat/attachments.go"
             - "!**/internal/chat/poll_voters.go"
             - "!**/internal/files/upload.go"
+            # Google Drive OAuth refresh tokens stored under <DataDir>/gdrive-tokens outside FilesDir and backups (#3985).
+            - "!**/internal/gdrive/tokens.go"
             - "!**/internal/photos/decode.go"
             - "!**/internal/photos/duplicates_backup.go"
             # External lensfun XML lens database shipped beside the binary, never user files (#4510).

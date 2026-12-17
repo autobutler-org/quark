@@ -396,6 +396,16 @@ func (v *StorageServiceVFS) FreeSpace(ctx context.Context) (uint64, error) {
 	return hostfs.FreeSpace(ctx, filesDir)
 }
 
+// Append durably appends data to path on this namespace's device. See
+// [Appender].
+func (v *StorageServiceVFS) Append(_ context.Context, path string, data []byte) error {
+	absPath, err := v.resolve(path)
+	if err != nil {
+		return err
+	}
+	return hostfs.Append(absPath, data)
+}
+
 // Copy copies the file at src to dst through Write. See [VFS.Copy].
 func (v *StorageServiceVFS) Copy(ctx context.Context, src, dst string, opts CopyOptions) error {
 	return copyFile(ctx, v, src, v, dst, opts)

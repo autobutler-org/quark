@@ -22,6 +22,7 @@ import (
 	"github.com/autobutler-org/quark/internal/system"
 
 	"github.com/autobutler-org/quark/internal/files"
+	"github.com/autobutler-org/quark/internal/gdrive"
 
 	"github.com/autobutler-org/quark/internal/photos"
 	"github.com/autobutler-org/quark/internal/takeout"
@@ -206,6 +207,13 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			PhotoUnlocks: deps.PhotoUnlocks,
 			Storage:      deps.StorageService,
 			VFSRegistry:  deps.VFSRegistry,
+		}),
+		gdrive.NewRouter(gdrive.Deps{
+			Database:    deps.Database,
+			JobQueue:    deps.JobQueue,
+			Storage:     deps.StorageService,
+			VFSRegistry: deps.VFSRegistry,
+			Service:     deps.GDrive,
 		}),
 	)
 

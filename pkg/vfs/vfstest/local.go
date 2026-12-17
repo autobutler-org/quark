@@ -261,6 +261,15 @@ func (v *LocalVFS) FreeSpace(ctx context.Context) (uint64, error) {
 	return hostfs.FreeSpace(ctx, v.root)
 }
 
+// Append durably appends data to path under the root.
+func (v *LocalVFS) Append(_ context.Context, path string, data []byte) error {
+	absPath, err := v.abs(path)
+	if err != nil {
+		return err
+	}
+	return hostfs.Append(absPath, data)
+}
+
 // Copy copies the file at src to dst through Write.
 func (v *LocalVFS) Copy(ctx context.Context, src, dst string, opts vfs.CopyOptions) error {
 	return vfs.CopyBetween(ctx, v, src, v, dst, opts)

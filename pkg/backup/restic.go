@@ -391,6 +391,7 @@ func (r *ExecResticRunner) Backup(ctx context.Context, target vfs.VFS, req Resti
 		"backup", "--json",
 		"--exclude=" + BackupsDir,
 		"--exclude=" + storageutil.VersionsDirName,
+		"--exclude=" + storageutil.GDriveCheckpointFileName,
 		"--tag", resticTagQuark,
 		"--tag", resticTagRunPref + req.RunFolder,
 		"--tag", metaTag,

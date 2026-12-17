@@ -150,6 +150,14 @@ type Handler struct {
 	// fields such as private photo paths never leave the server while Run
 	// still reads the full stored params from the database.
 	RedactParams func(params json.RawMessage) json.RawMessage
+	// Resumable, when true, keeps a stale job in this kind eligible for
+	// automatic requeueing even after maxAttempts restarts or power cuts
+	// (#3985).
+	Resumable bool
+	// OnCancel, when set, is called after Cancel marks a pending or running
+	// job canceled, so a kind holding external credentials or cleanup state
+	// can clean up even when the job was pending and never started running.
+	OnCancel func(ctx context.Context, jobID int64, params json.RawMessage)
 }
 
 var (
@@ -366,22 +374,29 @@ type CancelResult struct {
 // for a job that is already over.
 func (q *Queue) Cancel(ctx context.Context, params CancelParams) (CancelResult, error) {
 	q.mu.Lock()
-	defer q.mu.Unlock()
 	row, err := q.database.Queries.CancelJob(ctx, params.ID)
 	if errors.Is(err, sql.ErrNoRows) {
+		q.mu.Unlock()
 		if _, getErr := q.getRow(ctx, params.ID); getErr != nil {
 			return CancelResult{}, getErr
 		}
 		return CancelResult{}, ErrJobFinished
 	}
 	if err != nil {
+		q.mu.Unlock()
 		return CancelResult{}, fmt.Errorf("cancel job: %w", err)
 	}
 	if running, ok := q.running[params.ID]; ok {
 		running.cancel()
 	}
+	onCancel := q.handlers[row.Kind].OnCancel
+	rawParams := json.RawMessage(row.Params)
 	job := q.jobFromRowLocked(row)
 	q.publish(eventbus.EventJobCanceled, job)
+	q.mu.Unlock()
+	if onCancel != nil {
+		onCancel(context.WithoutCancel(ctx), row.ID, rawParams)
+	}
 	return CancelResult{Job: job}, nil
 }
 

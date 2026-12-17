@@ -1315,3 +1315,104 @@ func TestRedactParamsHidesSecretsFromResponsesAndEvents(t *testing.T) {
 		}
 	}
 }
+
+// A resumable job kind stays eligible for automatic requeueing past maxAttempts
+// stale restarts or power cuts, while a non-resumable kind still fails (#3985).
+func TestResumableKindSurvivesPastMaxAttempts(t *testing.T) {
+	h := newHarness(t)
+	const resumableKind = "google-drive-import"
+	started := make(chan int64, 4)
+	release := make(chan error, 4)
+	h.queue.Register(RegisterParams{
+		Kind: resumableKind,
+		Handler: Handler{
+			Resumable: true,
+			Run: func(ctx context.Context, _ json.RawMessage, _ func(float64)) error {
+				started <- JobID(ctx)
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case err := <-release:
+					return err
+				}
+			},
+		},
+	})
+
+	ctx := context.Background()
+	enqueued, err := h.queue.Enqueue(ctx, EnqueueParams{
+		Kind:   resumableKind,
+		Name:   "Google Drive import",
+		Params: map[string]string{"relPath": "Google Drive 2026-12-17"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	nonResumable := h.orphan(t, 1, maxAttempts)
+
+	// Simulate the resumable job having already survived maxAttempts + 2
+	// previous crashes with a stale heartbeat.
+	if _, err := h.database.Db.ExecContext(ctx,
+		`UPDATE jobs SET status = 'running', attempts = $1, owner = 'dead-owner', heartbeat_at = NULL WHERE id = $2`,
+		maxAttempts+2, enqueued.Job.ID,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	h.run(t)
+
+	select {
+	case id := <-started:
+		if id != enqueued.Job.ID {
+			t.Fatalf("started job %d, want resumable job %d", id, enqueued.Job.ID)
+		}
+	case <-time.After(testTimeout):
+		t.Fatal("resumable job did not requeue and start past maxAttempts")
+	}
+
+	release <- nil
+	completed := h.waitStatus(t, enqueued.Job.ID, StatusCompleted)
+	if completed.Attempts != maxAttempts+3 {
+		t.Errorf("completed attempts = %d, want %d", completed.Attempts, maxAttempts+3)
+	}
+
+	// Non-resumable orphan still failed as interrupted.
+	failed := h.waitStatus(t, nonResumable.ID, StatusFailed)
+	if failed.Error != interruptedError {
+		t.Errorf("non-resumable orphan error = %q, want %q", failed.Error, interruptedError)
+	}
+}
+
+// Canceling a pending job invokes its Handler's OnCancel cleanup hook (#3985).
+func TestCancelInvokesOnCancelHook(t *testing.T) {
+	h := newHarness(t)
+	called := make(chan int64, 1)
+	h.queue.Register(RegisterParams{
+		Kind: "cleanup-kind",
+		Handler: Handler{
+			Run: func(context.Context, json.RawMessage, func(float64)) error { return nil },
+			OnCancel: func(_ context.Context, id int64, _ json.RawMessage) {
+				called <- id
+			},
+		},
+	})
+	enqueued, err := h.queue.Enqueue(context.Background(), EnqueueParams{
+		Kind:   "cleanup-kind",
+		Name:   "pending cleanup",
+		Params: map[string]string{"k": "v"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.queue.Cancel(context.Background(), CancelParams{ID: enqueued.Job.ID}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case id := <-called:
+		if id != enqueued.Job.ID {
+			t.Fatalf("OnCancel id = %d, want %d", id, enqueued.Job.ID)
+		}
+	case <-time.After(testTimeout):
+		t.Fatal("OnCancel hook was not called")
+	}
+}

@@ -180,3 +180,24 @@ func FreeSpace(ctx context.Context, dir string) (uint64, error) {
 	}
 	return usage.Free, nil
 }
+
+// Append durably appends data to absPath, creating parent directories and the
+// file if needed.
+func Append(absPath string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(absPath), 0o755); err != nil {
+		return MapErr(err)
+	}
+	f, err := os.OpenFile(absPath, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o644)
+	if err != nil {
+		return MapErr(err)
+	}
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return MapErr(err)
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return MapErr(err)
+	}
+	return MapErr(f.Close())
+}

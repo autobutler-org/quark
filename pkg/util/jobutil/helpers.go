@@ -174,11 +174,20 @@ func (q *Queue) beat(ctx context.Context) {
 		}
 	}
 
+	resumableKinds := make([]string, 0)
+	for kind, handler := range q.handlers {
+		if handler.Resumable {
+			resumableKinds = append(resumableKinds, kind)
+		}
+	}
+	slices.Sort(resumableKinds)
+
 	lease := int64(q.leaseDuration.Seconds())
 	failed, err := q.database.Queries.FailExhaustedStaleJobs(ctx, db.FailExhaustedStaleJobsParams{
-		Reason:       interruptedError,
-		MaxAttempts:  maxAttempts,
-		LeaseSeconds: lease,
+		Reason:         interruptedError,
+		MaxAttempts:    maxAttempts,
+		ResumableKinds: db.MarshalStringList(resumableKinds),
+		LeaseSeconds:   lease,
 	})
 	if err != nil && ctx.Err() == nil {
 		log.Printf("[jobs] fail jobs interrupted too often: %v", err)

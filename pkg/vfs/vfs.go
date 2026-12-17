@@ -109,6 +109,12 @@ type SpaceReporter interface {
 	FreeSpace(ctx context.Context) (uint64, error)
 }
 
+// Appender is implemented by namespaces backed by a host directory for
+// append-only logs such as resumable import checkpoints (#3985).
+type Appender interface {
+	Append(ctx context.Context, path string, data []byte) error
+}
+
 // Trasher is implemented by namespaces with a trash: a user delete moves an
 // item there, where it can be listed, restored or deleted for good, and
 // [VFS.Delete] stays the permanent removal (#2641). A trashed item keeps an
