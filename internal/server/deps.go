@@ -12,6 +12,7 @@ import (
 	"github.com/autobutler-org/quark/internal/chat"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/feeds"
+	"github.com/autobutler-org/quark/internal/gdrive"
 	"github.com/autobutler-org/quark/internal/photos"
 	"github.com/autobutler-org/quark/internal/server/middleware"
 	"github.com/autobutler-org/quark/internal/settings"
@@ -65,6 +66,7 @@ type Deps struct {
 	FeedSync        *feeds.SyncEngine
 	FileIndex       *indexutil.FileIndex
 	FileVersions    *versions.Store
+	GDrive          *gdrive.Service
 	HostnameSystem  system.HostnameSystem
 	// Identity is the Quark's server identity key (#3217), nil when it could
 	// not be loaded; the identity routes then answer 503.
@@ -100,6 +102,7 @@ func NewDeps() *Deps {
 		PhotoUnlocks:          visibilityutil.NewUnlockStore(visibilityutil.NewUnlockStoreParams{}),
 		ZipSlots:              downloadutil.NewZipSlots(downloadutil.ZipSlotsParams{}),
 		FileVersions:          versions.NewStore(versions.NewStoreParams{}),
+		GDrive:                gdrive.NewService(gdrive.Config{}),
 		PhotoEdits:            photos.NewEditStore(),
 		PhotoPresets:          photos.NewPresetStore(),
 		AuthRateLimiter:       ratelimitutil.New(),

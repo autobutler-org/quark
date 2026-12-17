@@ -873,3 +873,12 @@ func TestWaitForProbes(t *testing.T) {
 		t.Fatal("probe result not cached after WaitForProbes")
 	}
 }
+
+func TestGDriveCheckpointIsInternalAndNotBackedUp(t *testing.T) {
+	if !IsInternalName(GDriveCheckpointFileName) {
+		t.Fatalf("IsInternalName(%q) = false, want true", GDriveCheckpointFileName)
+	}
+	if IsBackedUpInternalName(GDriveCheckpointFileName) {
+		t.Fatalf("IsBackedUpInternalName(%q) = true, want false", GDriveCheckpointFileName)
+	}
+}

@@ -166,26 +166,34 @@ SET
 WHERE
     status = 'running'
     AND attempts >= $2
+    AND kind NOT IN (SELECT jsonb_array_elements_text(CAST(CAST($3 AS TEXT) AS JSONB)))
     AND (
         heartbeat_at IS NULL
-        OR heartbeat_at < datetime('now', '-' || CAST($3 AS BIGINT) || ' seconds')
+        OR heartbeat_at < datetime('now', '-' || CAST($4 AS BIGINT) || ' seconds')
     )
 RETURNING id, kind, name, status, params, progress, lane, attempts, error, created_at, started_at, finished_at, user_id, detail, owner, heartbeat_at
 `
 
 type FailExhaustedStaleJobsParams struct {
-	Reason       string
-	MaxAttempts  int64
-	LeaseSeconds int64
+	Reason         string
+	MaxAttempts    int64
+	ResumableKinds string
+	LeaseSeconds   int64
 }
 
 // A running job whose owner has not beaten for lease_seconds belongs to an
 // instance that is gone. The database's clock is on both sides of the
 // comparison, so instances need not agree on the time. One that has already
-// started max_attempts times fails here, so a job that kills its process does
-// not do it forever; run this before RequeueStaleJobs.
+// started max_attempts times fails here unless its kind is in resumable_kinds
+// (for long-running resumable transfers that must survive more than three
+// restarts or power cuts, #3985); run this before RequeueStaleJobs.
 func (q *Queries) FailExhaustedStaleJobs(ctx context.Context, arg FailExhaustedStaleJobsParams) ([]Job, error) {
-	rows, err := q.db.QueryContext(ctx, failExhaustedStaleJobs, arg.Reason, arg.MaxAttempts, arg.LeaseSeconds)
+	rows, err := q.db.QueryContext(ctx, failExhaustedStaleJobs,
+		arg.Reason,
+		arg.MaxAttempts,
+		arg.ResumableKinds,
+		arg.LeaseSeconds,
+	)
 	if err != nil {
 		return nil, err
 	}

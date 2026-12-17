@@ -154,8 +154,9 @@ RETURNING *;
 -- A running job whose owner has not beaten for lease_seconds belongs to an
 -- instance that is gone. The database's clock is on both sides of the
 -- comparison, so instances need not agree on the time. One that has already
--- started max_attempts times fails here, so a job that kills its process does
--- not do it forever; run this before RequeueStaleJobs.
+-- started max_attempts times fails here unless its kind is in resumable_kinds
+-- (for long-running resumable transfers that must survive more than three
+-- restarts or power cuts, #3985); run this before RequeueStaleJobs.
 -- name: FailExhaustedStaleJobs :many
 UPDATE jobs
 SET
@@ -165,6 +166,7 @@ SET
 WHERE
     status = 'running'
     AND attempts >= sqlc.arg(max_attempts)
+    AND kind NOT IN (SELECT jsonb_array_elements_text(CAST(CAST(sqlc.arg(resumable_kinds) AS TEXT) AS JSONB)))
     AND (
         heartbeat_at IS NULL
         OR heartbeat_at < datetime('now', '-' || CAST(sqlc.arg(lease_seconds) AS BIGINT) || ' seconds')

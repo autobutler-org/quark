@@ -9080,6 +9080,274 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['FilesService.uploadFilesFromFormData'],
   ),
   ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/gdrive/auth/start',
+    inSwagger: true,
+    tags: ['gdrive'],
+    summary: 'Start Google Drive PKCE OAuth authorization',
+    description: 'Generates a PKCE S256 verifier held strictly on the Quark and returns the Google OAuth 2.0 consent URL requesting drive.readonly. Supports a user-supplied Desktop OAuth client or operator-configured relay mode.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'OAuth mode and Desktop client credentials when not using relay mode',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/gdrive_StartAuthRequest.json"],"format":"uri","readOnly":true,"type":"string"},"clientId":{"type":"string"},"clientSecret":{"type":"string"},"mode":{"type":"string"},"redirectUri":{"type":"string"}},"required":["mode","clientId","clientSecret","redirectUri"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/gdrive_StartAuthResult.json"],"format":"uri","readOnly":true,"type":"string"},"authUrl":{"type":"string"},"mode":{"type":"string"},"redirectUri":{"type":"string"},"state":{"type":"string"}},"required":["state","authUrl","redirectUri","mode"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/gdrive/config',
+    inSwagger: true,
+    tags: ['gdrive'],
+    summary: 'Get Google Drive import configuration and destination drives',
+    description: 'Reports whether operator relay OAuth is configured on this Quark and lists the writable destination drives (internal drive plus attached USB drives) with available free space.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/gdrive_ConfigResponse.json"],"format":"uri","readOnly":true,"type":"string"},"drives":{"items":{"additionalProperties":false,"properties":{"freeBytes":{"format":"int64","minimum":0,"type":"integer"},"isInternal":{"type":"boolean"},"name":{"type":"string"},"serial":{"type":"string"}},"required":["serial","name","isInternal","freeBytes"],"type":"object"},"type":["array","null"]},"relayConfigured":{"type":"boolean"}},"required":["relayConfigured","drives"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/gdrive/imports',
+    inSwagger: true,
+    tags: ['gdrive'],
+    summary: 'List Google Drive import jobs',
+    description: 'Returns the caller\'s google-drive-import jobs newest first, including live progress detail and whether a resume credential is still present.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/gdrive_ImportJobView.json"],"format":"uri","readOnly":true,"type":"string"},"createdAt":{"type":"string"},"detail":{"additionalProperties":false,"properties":{"blobBytesTotal":{"format":"int64","type":"integer"},"bytesWritten":{"format":"int64","type":"integer"},"completedFiles":{"format":"int64","type":"integer"},"currentFile":{"type":"string"},"destinationPath":{"type":"string"},"destinationSerial":{"type":"string"},"exportedFiles":{"format":"int64","type":"integer"},"failedFiles":{"format":"int64","type":"integer"},"freeSpaceBytes":{"format":"int64","minimum":0,"type":"integer"},"message":{"type":"string"},"phase":{"type":"string"},"rateLimited":{"type":"boolean"},"reportPath":{"type":"string"},"requiredBytesEstimate":{"format":"int64","type":"integer"},"skippedFiles":{"format":"int64","type":"integer"},"totalFiles":{"format":"int64","type":"integer"}},"required":["phase","destinationSerial","destinationPath","totalFiles","completedFiles","exportedFiles","skippedFiles","failedFiles","blobBytesTotal","bytesWritten","freeSpaceBytes","requiredBytesEstimate"],"type":"object"},"error":{"type":"string"},"finishedAt":{"type":"string"},"hasToken":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"name":{"type":"string"},"progress":{"format":"double","type":"number"},"startedAt":{"type":"string"},"status":{"type":"string"}},"required":["id","name","status","progress","detail","hasToken","createdAt"],"type":"object"},"type":["array","null"]}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/gdrive/imports',
+    inSwagger: true,
+    tags: ['gdrive'],
+    summary: 'Start a Google Drive library import',
+    description: 'Exchanges the authorization code using the Quark-held PKCE verifier, creates a dated destination folder (Google Drive YYYY-MM-DD) on the selected drive, persists the refresh token outside FilesDir and backups, and queues a resumable google-drive-import job.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'Destination drive, PKCE state, and authorization code or pasted redirect URL',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/gdrive_StartImportRequest.json"],"format":"uri","readOnly":true,"type":"string"},"codeOrRedirectUrl":{"type":"string"},"deviceSerial":{"type":"string"},"state":{"type":"string"},"useRelay":{"type":"boolean"}},"required":["deviceSerial","state","codeOrRedirectUrl","useRelay"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '202',
+        description: 'Google Drive import queued',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/gdrive_ImportJobResponse.json"],"format":"uri","readOnly":true,"type":"string"},"deviceSerial":{"type":"string"},"jobId":{"format":"int64","type":"integer"},"relPath":{"type":"string"}},"required":["jobId","deviceSerial","relPath"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '502',
+        description: 'Bad Gateway',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/gdrive/imports/{id}/cancel',
+    inSwagger: true,
+    tags: ['gdrive'],
+    summary: 'Cancel a Google Drive import and revoke its credential',
+    description: 'Cancels a pending, running, or paused google-drive-import job, revokes the Google OAuth refresh token at Google, and deletes the token file from the Quark while leaving any already-downloaded files in place.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Job ID',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/gdrive_ImportJobView.json"],"format":"uri","readOnly":true,"type":"string"},"createdAt":{"type":"string"},"detail":{"additionalProperties":false,"properties":{"blobBytesTotal":{"format":"int64","type":"integer"},"bytesWritten":{"format":"int64","type":"integer"},"completedFiles":{"format":"int64","type":"integer"},"currentFile":{"type":"string"},"destinationPath":{"type":"string"},"destinationSerial":{"type":"string"},"exportedFiles":{"format":"int64","type":"integer"},"failedFiles":{"format":"int64","type":"integer"},"freeSpaceBytes":{"format":"int64","minimum":0,"type":"integer"},"message":{"type":"string"},"phase":{"type":"string"},"rateLimited":{"type":"boolean"},"reportPath":{"type":"string"},"requiredBytesEstimate":{"format":"int64","type":"integer"},"skippedFiles":{"format":"int64","type":"integer"},"totalFiles":{"format":"int64","type":"integer"}},"required":["phase","destinationSerial","destinationPath","totalFiles","completedFiles","exportedFiles","skippedFiles","failedFiles","blobBytesTotal","bytesWritten","freeSpaceBytes","requiredBytesEstimate"],"type":"object"},"error":{"type":"string"},"finishedAt":{"type":"string"},"hasToken":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"name":{"type":"string"},"progress":{"format":"double","type":"number"},"startedAt":{"type":"string"},"status":{"type":"string"}},"required":["id","name","status","progress","detail","hasToken","createdAt"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/gdrive/imports/{id}/resume',
+    inSwagger: true,
+    tags: ['gdrive'],
+    summary: 'Resume a paused or failed Google Drive import',
+    description: 'Resumes a failed or disk-full-paused google-drive-import job using its existing destination folder, checkpoint, and stored refresh token.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Job ID',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '202',
+        description: 'Google Drive import resumed',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/gdrive_ImportJobView.json"],"format":"uri","readOnly":true,"type":"string"},"createdAt":{"type":"string"},"detail":{"additionalProperties":false,"properties":{"blobBytesTotal":{"format":"int64","type":"integer"},"bytesWritten":{"format":"int64","type":"integer"},"completedFiles":{"format":"int64","type":"integer"},"currentFile":{"type":"string"},"destinationPath":{"type":"string"},"destinationSerial":{"type":"string"},"exportedFiles":{"format":"int64","type":"integer"},"failedFiles":{"format":"int64","type":"integer"},"freeSpaceBytes":{"format":"int64","minimum":0,"type":"integer"},"message":{"type":"string"},"phase":{"type":"string"},"rateLimited":{"type":"boolean"},"reportPath":{"type":"string"},"requiredBytesEstimate":{"format":"int64","type":"integer"},"skippedFiles":{"format":"int64","type":"integer"},"totalFiles":{"format":"int64","type":"integer"}},"required":["phase","destinationSerial","destinationPath","totalFiles","completedFiles","exportedFiles","skippedFiles","failedFiles","blobBytesTotal","bytesWritten","freeSpaceBytes","requiredBytesEstimate"],"type":"object"},"error":{"type":"string"},"finishedAt":{"type":"string"},"hasToken":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"name":{"type":"string"},"progress":{"format":"double","type":"number"},"startedAt":{"type":"string"},"status":{"type":"string"}},"required":["id","name","status","progress","detail","hasToken","createdAt"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
     method: 'GET',
     path: '/api/v0/health',
     inSwagger: true,

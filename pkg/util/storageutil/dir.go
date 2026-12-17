@@ -17,6 +17,12 @@ func IsNotExist(err error) bool {
 	return errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
 }
 
+// IsNoSpace reports whether err indicates the destination filesystem has no
+// space left on the device.
+func IsNoSpace(err error) bool {
+	return errors.Is(err, syscall.ENOSPC)
+}
+
 func getServiceDataDir() string {
 	return "/var/lib/quark/data"
 }

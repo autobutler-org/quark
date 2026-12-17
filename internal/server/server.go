@@ -32,6 +32,7 @@ import (
 	"github.com/autobutler-org/quark/internal/calendar"
 	"github.com/autobutler-org/quark/internal/chat"
 	"github.com/autobutler-org/quark/internal/feeds"
+	"github.com/autobutler-org/quark/internal/gdrive"
 	"github.com/autobutler-org/quark/internal/photos"
 	"github.com/autobutler-org/quark/internal/settings"
 	"github.com/autobutler-org/quark/internal/system"
@@ -191,6 +192,17 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 			Registry:    deps.VFSRegistry,
 			EventBus:    deps.EventBus,
 			IOSemaphore: deps.IOSemaphore.For(iosemutil.Copy),
+		}),
+	})
+	jobs.Register(jobutil.RegisterParams{
+		Kind: gdrive.Kind,
+		Handler: gdrive.NewHandler(gdrive.NewHandlerParams{
+			Database:    deps.Database,
+			Storage:     deps.StorageService,
+			Registry:    deps.VFSRegistry,
+			EventBus:    deps.EventBus,
+			IOSemaphore: deps.IOSemaphore.For(iosemutil.Copy),
+			Service:     deps.GDrive,
 		}),
 	})
 	jobs.Register(jobutil.RegisterParams{
