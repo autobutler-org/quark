@@ -294,13 +294,10 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		}),
 	)
 
+	// A book's cover is a thumbnail too (#4888): the handler narrows each
+	// file kind to the apps it belongs to.
 	mountAppRouters(
-		[]string{authutil.AppFiles, authutil.AppPhotos},
-		playback.NewRouter(playback.Deps{
-			Database:    deps.Database,
-			Storage:     deps.StorageService,
-			VFSRegistry: deps.VFSRegistry,
-		}),
+		[]string{authutil.AppFiles, authutil.AppPhotos, authutil.AppBooks},
 		thumbnails.NewRouter(thumbnails.Deps{
 			Database:     deps.Database,
 			IOSemaphore:  deps.IOSemaphore,
@@ -308,6 +305,15 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			PhotoUnlocks: deps.PhotoUnlocks,
 			Storage:      deps.StorageService,
 			VFSRegistry:  deps.VFSRegistry,
+		}),
+	)
+
+	mountAppRouters(
+		[]string{authutil.AppFiles, authutil.AppPhotos},
+		playback.NewRouter(playback.Deps{
+			Database:    deps.Database,
+			Storage:     deps.StorageService,
+			VFSRegistry: deps.VFSRegistry,
 		}),
 		videos.NewRouter(videos.Deps{
 			Database:     deps.Database,

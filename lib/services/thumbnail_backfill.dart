@@ -6,15 +6,18 @@ import 'package:quark/models/thumbnail_probe.dart';
 import 'package:quark/services/client_thumbnails.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/model_thumbnails.dart';
+import 'package:quark/services/pdf_thumbnails.dart';
 import 'package:quark/utils/client_thumbnail_config.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_kind.dart';
 import 'package:quark_widgets/quark_widgets.dart'
     show QuarkModelMesh, ThumbnailIssue;
 
-/// Renders the thumbnail of a video, HEIC or 3D model the Quark cannot make
-/// one for, when a tile showing it comes up empty or the model is opened,
-/// and uploads it (#2381, #3227).
+/// Renders the thumbnail of a video, HEIC, 3D model or PDF the Quark cannot
+/// make one for, when a tile showing it comes up empty or the model is
+/// opened, and uploads it (#2381, #3227). A PDF's is its first page, its
+/// cover (#4888), rendered once by the first client to ask and served from
+/// the Quark's cache from then on.
 ///
 /// This is how a thumbnail reaches a file no client rendered at upload: one
 /// sent from a browser that could not decode it, extracted from an archive,
@@ -33,7 +36,7 @@ import 'package:quark_widgets/quark_widgets.dart'
 /// (#3559): `unreadable` when the Quark could not parse the file either, and
 /// otherwise a format this device cannot picture. A 3D model that renders
 /// nothing — over the viewer's caps, or not a valid model — records nothing
-/// and keeps its file icon.
+/// and keeps its file icon, as does a PDF that will not open.
 ///
 /// A HEIC or a video also gets a screen-sized preview (#4470), rendered from
 /// the same download as its thumbnail and sent in the same request, and
@@ -52,6 +55,7 @@ class ThumbnailBackfill {
     Uri Function(String path, {String? serial})? mediaUrl,
     Future<Uint8List?> Function(String path, {String? serial})? renderModelFile,
     Future<Uint8List?> Function(QuarkModelMesh mesh)? renderModel,
+    Future<Uint8List?> Function(String path, {String? serial})? renderPdfFile,
     Future<void> Function({
       required String path,
       String? serial,
@@ -71,6 +75,7 @@ class ThumbnailBackfill {
        _mediaUrl = mediaUrl ?? FilesService.constructMediaUrl,
        _renderModelFile = renderModelFile ?? renderModelFileThumbnail,
        _renderModel = renderModel ?? renderModelThumbnail,
+       _renderPdfFile = renderPdfFile ?? renderPdfFileThumbnail,
        _putThumbnail = putThumbnail ?? FilesService.putThumbnail;
 
   /// The app's one backfill, shared by every tile.
@@ -101,6 +106,8 @@ class ThumbnailBackfill {
   final Future<Uint8List?> Function(String path, {String? serial})
   _renderModelFile;
   final Future<Uint8List?> Function(QuarkModelMesh mesh) _renderModel;
+  final Future<Uint8List?> Function(String path, {String? serial})
+  _renderPdfFile;
   final Future<void> Function({
     required String path,
     String? serial,
@@ -184,8 +191,11 @@ class ThumbnailBackfill {
       } catch (e) {
         debugPrint('[thumbnail_backfill.dart] Cannot render $path: $e');
       }
-      // A model the viewer would not draw keeps its icon (#3227).
-      if (thumbnail == null && isRenderedModel(path)) return false;
+      // A model the viewer would not draw keeps its icon (#3227), and a PDF
+      // that will not open gets the cover the client draws (#4888).
+      if (thumbnail == null && (isRenderedModel(path) || isRenderedPdf(path))) {
+        return false;
+      }
       if (thumbnail == null) {
         _failures[key] = probe.reason == 'unreadable'
             ? ThumbnailIssue.unreadable
@@ -212,7 +222,7 @@ class ThumbnailBackfill {
   }
 
   /// The thumbnail of the file at [path] and, for a HEIC or a video, its
-  /// preview, rendered from one download.
+  /// preview, rendered from one download. A model and a PDF have no preview.
   Future<(Uint8List?, Uint8List?)> _render(
     String path,
     String? serial,
@@ -224,6 +234,10 @@ class ThumbnailBackfill {
           ? await _renderModel(mesh)
           : await _renderModelFile(path, serial: serial);
       return (thumbnail, null);
+    }
+    // Read by range, as the viewer reads it: only what page 1 needs.
+    if (isRenderedPdf(name)) {
+      return (await _renderPdfFile(path, serial: serial), null);
     }
     if (fileKindForName(name) == FileKind.video) {
       // Streamed: the platform reads only what the frame needs.

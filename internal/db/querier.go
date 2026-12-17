@@ -444,6 +444,10 @@ type Querier interface {
 	// GetBookAnnotationOwner reads who holds an id and on which book, whatever
 	// the account, so an upsert can tell a new id from one already in use.
 	GetBookAnnotationOwner(ctx context.Context, id string) (GetBookAnnotationOwnerRow, error)
+	// GetBookCover is where the index found a book's cover (#4888): cover_kind
+	// is empty for none, 'package' for a part inside an EPUB, 'sidecar' for Calibre's
+	// cover.jpg beside it.
+	GetBookCover(ctx context.Context, arg GetBookCoverParams) (GetBookCoverRow, error)
 	// The unchanged-file check. A file whose size, mtime and scanner_version still
 	// match its row is not opened. Get is one path; List is every path on a
 	// device, one read for a whole backfill pass.

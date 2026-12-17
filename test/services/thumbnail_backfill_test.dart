@@ -1,3 +1,5 @@
+// cspell:ignore moby
+
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -56,6 +58,7 @@ class _Fake {
         mediaUrl: (path, {serial}) => Uri.parse('https://quark/$path'),
         renderModelFile: (path, {serial}) => _render('model file $path'),
         renderModel: (mesh) => _render('model mesh ${mesh.triangleCount}'),
+        renderPdfFile: (path, {serial}) => _render('pdf file $path'),
         putThumbnail: ({required path, serial, thumbnail, preview}) async {
           if (thumbnail != null) calls.add('put $serial:$path');
           if (preview != null) previewCalls.add('put $serial:$path');
@@ -135,6 +138,45 @@ void main() {
 
       expect(await fake.build().fill(path: 'p/part.stl'), isTrue);
       expect(fake.calls, ['probe p/part.stl']);
+    });
+  });
+
+  group('a PDF (#4888)', () {
+    test('has its first page rendered and uploaded once, then is served from '
+        'the cache', () async {
+      final fake = _Fake();
+      final backfill = fake.build();
+
+      expect(await backfill.fill(path: 'Books/paper.pdf'), isTrue);
+      // The Quark now serves the page it was sent.
+      fake.probes['Books/paper.pdf'] = const ThumbnailProbe(served: true);
+      expect(await backfill.fill(path: 'Books/paper.pdf'), isTrue);
+
+      expect(fake.calls, [
+        'probe Books/paper.pdf',
+        'render pdf file Books/paper.pdf',
+        'put null:Books/paper.pdf',
+        'probe Books/paper.pdf',
+      ]);
+      expect(fake.previewCalls, isEmpty);
+    });
+
+    test('that will not open records nothing and is not tried again', () async {
+      final fake = _Fake()..rendered = null;
+      final backfill = fake.build();
+
+      expect(await backfill.fill(path: 'Books/locked.pdf'), isFalse);
+      expect(backfill.failureFor('Books/locked.pdf'), isNull);
+      expect(await backfill.fill(path: 'Books/locked.pdf'), isFalse);
+      expect(fake.calls.where((c) => c.startsWith('render')), hasLength(1));
+      expect(fake.calls.where((c) => c.startsWith('put')), isEmpty);
+    });
+
+    test('an EPUB is never rendered: its cover is in the file', () async {
+      final fake = _Fake();
+
+      expect(await fake.build().fill(path: 'Books/moby.epub'), isFalse);
+      expect(fake.calls, isEmpty);
     });
   });
 

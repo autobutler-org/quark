@@ -179,6 +179,16 @@ func Prepare(params PrepareParams) (PrepareResult, error) {
 	return result, nil
 }
 
+// statCached is the modification time of the cache entry at cachedPath, and
+// whether there is one.
+func statCached(cachedPath string) (time.Time, bool) {
+	info, err := os.Stat(cachedPath)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return info.ModTime(), true
+}
+
 // OpenCached opens a committed cache entry for the caller to stream. It hands
 // back the *os.File rather than the bytes so the response can be served with
 // http.ServeContent, which brings Content-Length and range support along and
@@ -253,15 +263,16 @@ const maxClientThumbnailEdge = 1024
 
 // NeedsClientRender reports whether a file is one only a client can render a
 // thumbnail for: video, whose H.264 and HEVC frames the device does not
-// decode, HEIC, and a 3D model, which the device does not draw. The device
-// answers a missing thumbnail for these with clientRender set, so a client
-// knows to render one and PUT it.
+// decode, HEIC, a 3D model, which the device does not draw, and a PDF, whose
+// pages it does not render (#4888). The device answers a missing thumbnail
+// for these with clientRender set, so a client knows to render one and PUT
+// it.
 func NeedsClientRender(name string) bool {
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".heic", ".heif":
 		return true
 	}
-	return IsModel(name) || storageutil.DetermineFileTypeFromPath(name) == storageutil.FileTypeVideo
+	return IsModel(name) || IsPDF(name) || storageutil.DetermineFileTypeFromPath(name) == storageutil.FileTypeVideo
 }
 
 // IsModel reports whether a file is a 3D model a client renders a thumbnail
@@ -276,18 +287,19 @@ func IsModel(name string) bool {
 }
 
 // TakesClientThumbnail reports whether a client may attach a thumbnail to a
-// file: a photo, a video or a 3D model.
+// file: a photo, a video, a 3D model, or a PDF, whose thumbnail is its first
+// page (#4888).
 func TakesClientThumbnail(name string) bool {
 	fileType := storageutil.DetermineFileTypeFromPath(name)
-	return fileType == storageutil.FileTypeImage || fileType == storageutil.FileTypeVideo || IsModel(name)
+	return fileType == storageutil.FileTypeImage || fileType == storageutil.FileTypeVideo || IsModel(name) || IsPDF(name)
 }
 
 // TakesClientPreview reports whether a client may attach a screen-sized
 // rendition to a file (#4470): a HEIC or a video, whose preview the device
 // cannot make itself. A photo it can decode has its preview made from the
-// file, and a 3D model has no preview.
+// file, and a 3D model or a PDF has no preview.
 func TakesClientPreview(name string) bool {
-	return NeedsClientRender(name) && !IsModel(name)
+	return NeedsClientRender(name) && !IsModel(name) && !IsPDF(name)
 }
 
 // ClientRenderReason says why the device could not render a video's
@@ -1123,9 +1135,11 @@ const (
 
 var ErrInvalidThumbnail = errors.New("invalid thumbnail")
 
-var ErrNotMedia = errors.New("only photos, videos and 3D models have thumbnails")
+var ErrNotMedia = errors.New("only photos, videos, 3D models and PDFs take a client thumbnail")
 
-var ErrNoCover = errors.New("track has no cover art")
+// ErrNoCover reports a track or a book with no cover: no library row, a row
+// that names no cover, or a picture no longer where or what the row says.
+var ErrNoCover = errors.New("no cover art")
 
 // ErrNoThumbnail reports a thumbnail upload with neither a "thumbnail" nor a
 // "preview" part in it.
