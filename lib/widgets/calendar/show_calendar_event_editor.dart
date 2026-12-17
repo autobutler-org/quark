@@ -38,11 +38,21 @@ Future<void> showCalendarEventEditor(
   final editor = CalendarEditorController(
     draft: draft,
     eventId: eventId,
-    save: (draft, {id}) async {
-      await calendar.save(draft, id: id);
+    save: (draft, {id, scope}) async {
+      if (scope != null && occurrence != null) {
+        await calendar.saveOccurrence(occurrence, draft, scope);
+      } else {
+        await calendar.save(draft, id: id);
+      }
       savedReminder = draft.reminderMinutes != null;
     },
-    delete: calendar.delete,
+    delete: (id, {scope}) async {
+      if (scope != null && occurrence != null) {
+        await calendar.deleteOccurrence(occurrence, scope);
+      } else {
+        await calendar.delete(id);
+      }
+    },
   );
   final span = occurrence == null
       ? null

@@ -36,7 +36,6 @@ class _CalendarEventEditorDemoState extends State<CalendarEventEditorDemo> {
       draft: _draft,
       isNew: widget.isNew,
       people: const ['maya', 'sam', 'robin'],
-      editsSeries: !widget.isNew && _draft.repeat != CalendarRepeat.none,
       timeError: _draft.endsAfterStart
           ? null
           : 'The event has to end after it starts.',

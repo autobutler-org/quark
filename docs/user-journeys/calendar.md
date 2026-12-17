@@ -128,7 +128,10 @@ events under the month (JN-CA-002). An empty date's **Add an event** opens the s
   saving change.
 - **Monthly** keeps the date and skips months without it; **Daily** repeats every date.
 
-**Notes:** Editing a repeating event changes every repeat, and the form says so ("Changes apply to every repeat.").
+**Notes:** Opening an occurrence shows that occurrence's date and times, while the repeat row still describes the
+series. Saving a change to a repeating event asks which occurrences it applies to: **This event**, **This and
+following**, or **All events** (only **This and following** and **All events** when the repeat rule itself changed)
+(JN-CA-006).
 
 ---
 
@@ -144,9 +147,15 @@ events under the month (JN-CA-002). An empty date's **Add an event** opens the s
 
 **Expected result:**
 
-- Tapping **Edit** opens the form as **Edit event** with the event's fields.
-- The change shows once saved; after confirming **Delete** (from the event's details or inside the edit form) the
-  event is gone, every repeat of a repeating event included.
+- Tapping **Edit** opens the form as **Edit event** with the event's fields. Opening an occurrence of a repeating event
+  shows that occurrence's date and times, while the repeat row still describes the series.
+- For a one-off event, saving updates it at once and **Delete** (from the event's details or inside the edit form) asks
+  to confirm before removing it.
+- For a repeating event, saving a change or tapping **Delete** (from the event's details or inside the edit form) asks
+  whether it applies to **This event**, **This and following**, or **All events**, with **Cancel**. If only that day's
+  date or times changed, **This event** is the choice the keyboard starts on; otherwise **This and following** is. If
+  the repeat rule itself changed, only **This and following** and **All events** are offered.
+- The calendar updates at once; if the save or delete fails, an error message says so and the change goes back.
 
 **Notes:** On a phone or tablet the calendar's targets are sized for a finger, 48dp (#2939), so two places open the
 day first, where the event has room to be tapped: an event's line in Month on a tablet (a phone's Month shows dots, and
@@ -371,9 +380,8 @@ finger, are not dragged: the form moves the first, and the Day view has room for
   replaces what Undo can put back.
 - If the save fails, a message says so and the event goes back.
 
-**Notes:** Keyboard resize still changes only the end time (JN-CA-012). Editing the series in the form still
-changes every remaining repeat, and does not shift starts the series already skips. All-day events are not
-dragged.
+**Notes:** Keyboard resize still changes only the end time (JN-CA-012). Editing or deleting a repeating event in the
+form asks the same question (JN-CA-006). All-day events are not dragged.
 
 ---
 

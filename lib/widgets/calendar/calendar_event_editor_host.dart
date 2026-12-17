@@ -13,8 +13,10 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// [CalendarEventEditor] rebuilt on every change, closing itself once a save
 /// or a delete goes through.
 ///
-/// Delete asks first. The form closes on a successful save or delete, and
-/// stays open with the error on a failed one.
+/// Delete asks first: a scope question for a repeating event (#4818), or a
+/// confirmation dialog for a one-off event. Saving a changed repeating event
+/// asks the same scope question. The form closes on a successful save or
+/// delete, and stays open with the error on a failed one.
 ///
 /// For a past event, [photos] holds what was taken during the occurrence
 /// opened (#4830). They show under the title once they arrive, and the form
@@ -58,18 +60,60 @@ class CalendarEventEditorHost extends StatelessWidget {
   /// The signed-in account's username, or null when unknown.
   final String? me;
 
+  Future<void> _save(BuildContext context) async {
+    CalendarSeriesScope? scope;
+    if (editor.needsSaveScope) {
+      scope = await showDialog<CalendarSeriesScope>(
+        context: context,
+        builder: (ctx) => CalendarSeriesScopeDialog(
+          title: editor.draft.title,
+          action: CalendarSeriesAction.edit,
+          initialFocus: editor.defaultSaveScope,
+          onThisEvent: editor.offersThisEventOnSave
+              ? () => Navigator.of(ctx).pop(CalendarSeriesScope.one)
+              : null,
+          onThisAndFollowing: () =>
+              Navigator.of(ctx).pop(CalendarSeriesScope.following),
+          onAllEvents: () => Navigator.of(ctx).pop(CalendarSeriesScope.all),
+          onCancel: () => Navigator.of(ctx).pop(),
+        ),
+      );
+      if (scope == null || !context.mounted) return;
+    }
+    if (await editor.submit(scope: scope) && context.mounted) {
+      Navigator.of(context).pop();
+    }
+  }
+
   Future<void> _delete(BuildContext context) async {
-    final title = editor.draft.title.trim();
-    final confirmed = await confirmDestructive(
-      context,
-      title: title.isEmpty ? 'Delete this event?' : 'Delete $title?',
-      body: editor.editsSeries
-          ? 'Every time it repeats is deleted too.'
-          : 'It is removed from the calendar for everyone.',
-      keyPrefix: 'delete_event',
-    );
-    if (!confirmed) return;
-    if (await editor.remove() && context.mounted) Navigator.of(context).pop();
+    CalendarSeriesScope? scope;
+    if (editor.editsSeries) {
+      scope = await showDialog<CalendarSeriesScope>(
+        context: context,
+        builder: (ctx) => CalendarSeriesScopeDialog(
+          title: editor.draft.title,
+          action: CalendarSeriesAction.delete,
+          onThisEvent: () => Navigator.of(ctx).pop(CalendarSeriesScope.one),
+          onThisAndFollowing: () =>
+              Navigator.of(ctx).pop(CalendarSeriesScope.following),
+          onAllEvents: () => Navigator.of(ctx).pop(CalendarSeriesScope.all),
+          onCancel: () => Navigator.of(ctx).pop(),
+        ),
+      );
+      if (scope == null || !context.mounted) return;
+    } else {
+      final title = editor.draft.title.trim();
+      final confirmed = await confirmDestructive(
+        context,
+        title: title.isEmpty ? 'Delete this event?' : 'Delete $title?',
+        body: 'It is removed from the calendar for everyone.',
+        keyPrefix: 'delete_event',
+      );
+      if (!confirmed || !context.mounted) return;
+    }
+    if (await editor.remove(scope: scope) && context.mounted) {
+      Navigator.of(context).pop();
+    }
   }
 
   @override
@@ -107,19 +151,12 @@ class CalendarEventEditorHost extends StatelessWidget {
         },
         draft: editor.draft,
         isNew: editor.isNew,
-        editsSeries: editor.editsSeries,
         isSaving: editor.isSaving,
         timeError: editor.timeError,
         repeatError: editor.repeatError,
         saveError: editor.saveError,
         onChanged: editor.update,
-        onSave: editor.canSave
-            ? () async {
-                if (await editor.submit() && context.mounted) {
-                  Navigator.of(context).pop();
-                }
-              }
-            : null,
+        onSave: editor.canSave ? () => _save(context) : null,
         onCancel: () => Navigator.of(context).pop(),
         onDelete: editor.isNew ? null : () => _delete(context),
       ),

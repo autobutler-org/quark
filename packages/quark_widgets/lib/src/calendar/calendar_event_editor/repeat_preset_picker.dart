@@ -17,7 +17,6 @@ class RepeatPresetPicker extends StatelessWidget {
     required this.start,
     required this.onChanged,
     this.until,
-    this.editsSeries = false,
     super.key,
   });
 
@@ -33,19 +32,10 @@ class RepeatPresetPicker extends StatelessWidget {
   /// Called with the preset picked.
   final ValueChanged<CalendarRepeat> onChanged;
 
-  /// Whether this edits a saved repeating event, whose changes reach every
-  /// occurrence. Says so beneath the control.
-  final bool editsSeries;
-
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
-    final help = [
-      if (value != CalendarRepeat.none)
-        CalendarLabels.repeatSentence(value, start, until: until),
-      if (editsSeries && value != CalendarRepeat.none)
-        'Changes apply to every repeat.',
-    ].join(' ');
+    final help = CalendarLabels.repeatSentence(value, start, until: until);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

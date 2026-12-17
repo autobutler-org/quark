@@ -36,6 +36,22 @@ typedef MoveCalendarEventFn =
       required DateTime end,
     });
 typedef DeleteCalendarEventFn = Future<void> Function(int id);
+typedef UpdateCalendarEventOccurrenceFn =
+    Future<CalendarOccurrenceChange> Function({
+      required int id,
+      required CalendarSeriesScope scope,
+      required DateTime occurrenceStart,
+      required CalendarEventDraft draft,
+      bool occurrenceAllDay,
+      List<DateTime> excludedStarts,
+    });
+typedef DeleteCalendarEventOccurrenceFn =
+    Future<CalendarOccurrenceChange> Function({
+      required int id,
+      required CalendarSeriesScope scope,
+      required DateTime occurrenceStart,
+      bool occurrenceAllDay,
+    });
 typedef ListCalendarPeopleFn = Future<List<CalendarPerson>> Function();
 typedef LoadCalendarLinkFn = Future<CalendarLink> Function();
 typedef TurnOffCalendarLinkFn = Future<void> Function();
@@ -113,6 +129,8 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
     this.saveEvent = CalendarService.saveEvent,
     this.moveEvent = CalendarService.moveEvent,
     this.deleteEvent = CalendarService.deleteEvent,
+    this.updateEventOccurrence = CalendarService.updateEventOccurrence,
+    this.deleteEventOccurrence = CalendarService.deleteEventOccurrence,
     this.listPeople = CalendarService.listPeople,
     this.loadCalendarLink = CalendarService.calendarLink,
     this.makeCalendarLink = CalendarService.makeCalendarLink,
@@ -149,6 +167,8 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
   final SaveCalendarEventFn saveEvent;
   final MoveCalendarEventFn moveEvent;
   final DeleteCalendarEventFn deleteEvent;
+  final UpdateCalendarEventOccurrenceFn updateEventOccurrence;
+  final DeleteCalendarEventOccurrenceFn deleteEventOccurrence;
 
   /// Reads the calendar link's state (#4872).
   final LoadCalendarLinkFn loadCalendarLink;
@@ -289,9 +309,10 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
   Iterable<CalendarEvent> _shown(Iterable<CalendarEvent> events) sync* {
     final seen = <int>{};
     for (final event in events) {
-      if (_hidden.contains(event.id) || !_shows(event)) continue;
+      final shown = _moved[event.id] ?? event;
+      if (_hidden.contains(event.id) || !_shows(shown)) continue;
       seen.add(event.id);
-      yield _moved[event.id] ?? event;
+      yield shown;
     }
     for (final extra in _pending) {
       if (_hidden.contains(extra.id) ||
@@ -754,6 +775,125 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
     await refresh();
   }
 
+  /// Saves edits to [occurrence] of a repeating event with [scope] (#4818).
+  ///
+  /// Updates the views immediately with the scoped preview and reverts if the
+  /// request fails. Reloads without moving the view on success.
+  Future<void> saveOccurrence(
+    CalendarEventItem occurrence,
+    CalendarEventDraft draft,
+    CalendarSeriesScope scope,
+  ) async {
+    final event = _moved[occurrence.eventId] ?? eventById(occurrence.eventId);
+    if (event == null || event.readOnly) return;
+    final isFirst = _isFirstOccurrence(event, occurrence);
+    final effective = scope == CalendarSeriesScope.following && isFirst
+        ? CalendarSeriesScope.all
+        : scope;
+    final wireDraft = effective == CalendarSeriesScope.all
+        ? _carriedDraftForSeries(event, occurrence, draft)
+        : draft;
+    final wireExcluded = effective == CalendarSeriesScope.all
+        ? _carriedExclusions(event, occurrence, draft)
+        : const <DateTime>[];
+    final preview = _previewSave(
+      event,
+      occurrence,
+      draft,
+      wireDraft,
+      wireExcluded,
+      effective,
+    );
+    _moved[event.id] = preview.series;
+    final pending = preview.created;
+    if (pending != null) _pending.add(pending);
+    notifyListeners();
+    try {
+      await updateEventOccurrence(
+        id: event.id,
+        scope: scope,
+        occurrenceStart: occurrence.start,
+        draft: wireDraft,
+        occurrenceAllDay: event.allDay,
+        excludedStarts: wireExcluded,
+      );
+    } on Object {
+      if (identical(_moved[event.id], preview.series)) _moved.remove(event.id);
+      if (pending != null) _pending.remove(pending);
+      notifyListeners();
+      rethrow;
+    }
+    await refresh();
+    if (identical(_moved[event.id], preview.series)) _moved.remove(event.id);
+    if (pending != null) _pending.remove(pending);
+    notifyListeners();
+  }
+
+  /// Deletes [occurrence] of a repeating event with [scope] (#4818).
+  ///
+  /// Updates the views immediately with the scoped preview and reverts if the
+  /// request fails. Reloads without moving the view on success.
+  Future<void> deleteOccurrence(
+    CalendarEventItem occurrence,
+    CalendarSeriesScope scope,
+  ) async {
+    final event = _moved[occurrence.eventId] ?? eventById(occurrence.eventId);
+    if (event == null || event.readOnly) return;
+    final isFirst = _isFirstOccurrence(event, occurrence);
+    final effective = scope == CalendarSeriesScope.following && isFirst
+        ? CalendarSeriesScope.all
+        : scope;
+    CalendarEvent? previewSeries;
+    switch (effective) {
+      case CalendarSeriesScope.all:
+        _hidden.add(event.id);
+      case CalendarSeriesScope.one:
+        previewSeries = event.copyWith(
+          excludedStarts: [
+            ...event.excludedStarts,
+            _occurrenceInstant(occurrence.start, allDay: event.allDay),
+          ],
+        );
+        _moved[event.id] = previewSeries;
+      case CalendarSeriesScope.following:
+        final day = CalendarDates.dateOnly(occurrence.start);
+        final prev = DateTime.utc(day.year, day.month, day.day - 1);
+        final at = _occurrenceInstant(occurrence.start, allDay: event.allDay);
+        previewSeries = event.copyWith(
+          repeatUntil: prev,
+          excludedStarts: [
+            for (final skipped in event.excludedStarts)
+              if (skipped.toUtc().isBefore(at)) skipped,
+          ],
+        );
+        _moved[event.id] = previewSeries;
+    }
+    notifyListeners();
+    try {
+      await deleteEventOccurrence(
+        id: event.id,
+        scope: scope,
+        occurrenceStart: occurrence.start,
+        occurrenceAllDay: event.allDay,
+      );
+    } on Object {
+      if (previewSeries == null) {
+        _hidden.remove(event.id);
+      } else if (identical(_moved[event.id], previewSeries)) {
+        _moved.remove(event.id);
+      }
+      notifyListeners();
+      rethrow;
+    }
+    await refresh();
+    if (previewSeries == null) {
+      _hidden.remove(event.id);
+    } else if (identical(_moved[event.id], previewSeries)) {
+      _moved.remove(event.id);
+    }
+    notifyListeners();
+  }
+
   /// Moves the occurrence [item] to run from [start] to [end]: a drag or a
   /// key press on a one-off event (#2526).
   ///
@@ -999,17 +1139,215 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
   /// another: as many dates on, at [to]'s time of day. Dates are counted in
   /// UTC, where no day is an hour short.
   static DateTime _carried(DateTime time, DateTime from, DateTime to) {
-    final dates = DateTime.utc(
-      to.year,
-      to.month,
-      to.day,
-    ).difference(DateTime.utc(from.year, from.month, from.day)).inDays;
+    final dates = _daysBetween(from, to);
     return DateTime(
       time.year,
       time.month,
       time.day + dates,
       to.hour,
       to.minute,
+    );
+  }
+
+  /// Whole calendar days from [from]'s date to [to]'s, counted in UTC so a
+  /// daylight saving day is still one day.
+  static int _daysBetween(DateTime from, DateTime to) => DateTime.utc(
+    to.year,
+    to.month,
+    to.day,
+  ).difference(DateTime.utc(from.year, from.month, from.day)).inDays;
+
+  bool _isFirstOccurrence(CalendarEvent event, CalendarEventItem occurrence) =>
+      event.allDay
+      ? CalendarDates.isSameDay(occurrence.start, event.localStart)
+      : _sameMinute(occurrence.start, event.localStart);
+
+  static DateTime _occurrenceInstant(DateTime start, {required bool allDay}) =>
+      allDay ? DateTime.utc(start.year, start.month, start.day) : start.toUtc();
+
+  /// Carries [draft]'s dates and times back onto [event]'s first occurrence
+  /// when saving with [CalendarSeriesScope.all] from a later occurrence.
+  static CalendarEventDraft _carriedDraftForSeries(
+    CalendarEvent event,
+    CalendarEventItem occurrence,
+    CalendarEventDraft draft,
+  ) {
+    final startDeltaDays = _daysBetween(occurrence.start, draft.start);
+    final first = event.localStart;
+    final carriedStart = DateTime(
+      first.year,
+      first.month,
+      first.day + startDeltaDays,
+      draft.start.hour,
+      draft.start.minute,
+    );
+    final spanDays = _daysBetween(draft.start, draft.end);
+    final carriedEnd = DateTime(
+      carriedStart.year,
+      carriedStart.month,
+      carriedStart.day + spanDays,
+      draft.end.hour,
+      draft.end.minute,
+    );
+    return draft.copyWith(start: carriedStart, end: carriedEnd);
+  }
+
+  /// Shifts [starts] by the move from [from] to [to] when [allDay] and
+  /// [repeat] stay unchanged; drops them otherwise.
+  List<DateTime> _carriedExclusions(
+    CalendarEvent event,
+    CalendarEventItem occurrence,
+    CalendarEventDraft draft, {
+    List<DateTime>? starts,
+  }) {
+    final source = starts ?? event.excludedStarts;
+    if (source.isEmpty ||
+        draft.repeat == CalendarRepeat.none ||
+        draft.repeat != event.repeat ||
+        draft.allDay != event.allDay) {
+      return const [];
+    }
+    if (event.allDay) {
+      final delta = _daysBetween(occurrence.start, draft.start);
+      return [
+        for (final s in source) DateTime.utc(s.year, s.month, s.day + delta),
+      ];
+    }
+    return _shift(source, occurrence.start, draft.start);
+  }
+
+  /// What the views show immediately while a scoped edit is in flight.
+  ({CalendarEvent series, CalendarEvent? created}) _previewSave(
+    CalendarEvent event,
+    CalendarEventItem occurrence,
+    CalendarEventDraft draft,
+    CalendarEventDraft wireDraft,
+    List<DateTime> wireExcluded,
+    CalendarSeriesScope scope,
+  ) {
+    switch (scope) {
+      case CalendarSeriesScope.all:
+        return (
+          series: _eventFromDraft(
+            event,
+            wireDraft,
+            id: event.id,
+            excludedStarts: wireExcluded,
+          ),
+          created: null,
+        );
+      case CalendarSeriesScope.one:
+        return (
+          series: event.copyWith(
+            excludedStarts: [
+              ...event.excludedStarts,
+              _occurrenceInstant(occurrence.start, allDay: event.allDay),
+            ],
+          ),
+          created: _eventFromDraft(
+            event,
+            draft.copyWith(repeat: CalendarRepeat.none, clearRepeatUntil: true),
+            id: --_tempId,
+            excludedStarts: const [],
+          ),
+        );
+      case CalendarSeriesScope.following:
+        final day = CalendarDates.dateOnly(occurrence.start);
+        final prev = DateTime.utc(day.year, day.month, day.day - 1);
+        final at = _occurrenceInstant(occurrence.start, allDay: event.allDay);
+        final before = [
+          for (final skipped in event.excludedStarts)
+            if (skipped.toUtc().isBefore(at)) skipped,
+        ];
+        final after = [
+          for (final skipped in event.excludedStarts)
+            if (skipped.toUtc().isAfter(at)) skipped,
+        ];
+        var shiftedAfter = _carriedExclusions(
+          event,
+          occurrence,
+          draft,
+          starts: after,
+        );
+        final until = draft.savedRepeatUntil;
+        if (until != null && shiftedAfter.isNotEmpty) {
+          final untilDate = CalendarDates.dateOnly(until);
+          shiftedAfter = [
+            for (final s in shiftedAfter)
+              if (!CalendarDates.dateOnly(
+                draft.allDay ? DateTime(s.year, s.month, s.day) : s.toLocal(),
+              ).isAfter(untilDate))
+                s,
+          ];
+        }
+        return (
+          series: event.copyWith(repeatUntil: prev, excludedStarts: before),
+          created: _eventFromDraft(
+            event,
+            draft,
+            id: --_tempId,
+            excludedStarts: shiftedAfter,
+          ),
+        );
+    }
+  }
+
+  /// Builds an optimistic [CalendarEvent] from [draft] inheriting metadata
+  /// from [base].
+  CalendarEvent _eventFromDraft(
+    CalendarEvent base,
+    CalendarEventDraft draft, {
+    required int id,
+    required List<DateTime> excludedStarts,
+  }) {
+    final start = draft.allDay
+        ? DateTime.utc(draft.start.year, draft.start.month, draft.start.day)
+        : draft.start.toUtc();
+    final end = draft.allDay
+        ? DateTime.utc(draft.end.year, draft.end.month, draft.end.day)
+        : draft.end.toUtc();
+    final until = draft.savedRepeatUntil;
+    final people = draft.household ? const <String>[] : draft.people;
+    final autoColor = draft.colorIndex == null;
+    final int? colorIndex;
+    if (!autoColor) {
+      colorIndex = draft.colorIndex;
+    } else if (draft.household) {
+      colorIndex = null;
+    } else if (people.length == 1) {
+      colorIndex = personColors[people.first];
+    } else if (people.isEmpty) {
+      colorIndex = personColors[base.owner];
+    } else {
+      colorIndex = null;
+    }
+    final me = currentUsername();
+    final forMe =
+        draft.household ||
+        (people.isEmpty ? base.mine : (me != null && people.contains(me)));
+    return CalendarEvent(
+      id: id,
+      calendarId: base.calendarId,
+      title: draft.title.trim(),
+      notes: draft.notes,
+      location: draft.location.trim(),
+      start: start,
+      end: end,
+      allDay: draft.allDay,
+      timeZone: base.timeZone,
+      repeat: draft.repeat,
+      repeatUntil: until == null
+          ? null
+          : DateTime.utc(until.year, until.month, until.day),
+      excludedStarts: excludedStarts,
+      reminderMinutes: draft.reminderMinutes,
+      colorIndex: colorIndex,
+      autoColor: autoColor,
+      owner: base.owner,
+      mine: base.mine,
+      people: people,
+      household: draft.household,
+      forMe: forMe,
     );
   }
 

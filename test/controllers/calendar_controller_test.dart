@@ -1198,4 +1198,273 @@ void main() {
       expect(later.reminderMinutes, 0);
     });
   });
+
+  group('scoped edit and delete (#4818)', () {
+    late _Server server;
+    late List<Completer<CalendarOccurrenceChange>> updateGates;
+    late List<Completer<CalendarOccurrenceChange>> deleteGates;
+    final updates =
+        <
+          ({
+            int id,
+            CalendarSeriesScope scope,
+            DateTime occurrenceStart,
+            CalendarEventDraft draft,
+            bool occurrenceAllDay,
+            List<DateTime> excludedStarts,
+          })
+        >[];
+    final deletes =
+        <
+          ({
+            int id,
+            CalendarSeriesScope scope,
+            DateTime occurrenceStart,
+            bool occurrenceAllDay,
+          })
+        >[];
+
+    CalendarController opened(List<CalendarEvent> events) {
+      server = _Server(events);
+      return CalendarController(
+        listEvents: server.list,
+        saveEvent: server.save,
+        deleteEvent: server.delete,
+        updateEventOccurrence:
+            ({
+              required id,
+              required scope,
+              required occurrenceStart,
+              required draft,
+              occurrenceAllDay = false,
+              excludedStarts = const [],
+            }) {
+              updates.add((
+                id: id,
+                scope: scope,
+                occurrenceStart: occurrenceStart,
+                draft: draft,
+                occurrenceAllDay: occurrenceAllDay,
+                excludedStarts: excludedStarts,
+              ));
+              final gate = Completer<CalendarOccurrenceChange>();
+              updateGates.add(gate);
+              return gate.future;
+            },
+        deleteEventOccurrence:
+            ({
+              required id,
+              required scope,
+              required occurrenceStart,
+              occurrenceAllDay = false,
+            }) {
+              deletes.add((
+                id: id,
+                scope: scope,
+                occurrenceStart: occurrenceStart,
+                occurrenceAllDay: occurrenceAllDay,
+              ));
+              final gate = Completer<CalendarOccurrenceChange>();
+              deleteGates.add(gate);
+              return gate.future;
+            },
+        canListPeople: () => false,
+        clock: () => _now,
+        newEventReminders: fakeNewEventReminders(),
+        followed: noFollowedCalendars(),
+      );
+    }
+
+    setUp(() {
+      updateGates = [];
+      deleteGates = [];
+      updates.clear();
+      deletes.clear();
+    });
+
+    test('saveOccurrence(one) shows the edited one-off immediately and '
+        'reverts on failure', () async {
+      final calendar = opened([soccer]);
+      await calendar.refresh();
+      final practice = calendar.occurrences.singleWhere((o) => o.eventId == 7);
+      final edited = soccer
+          .toDraft(occurrence: practice)
+          .copyWith(title: 'Indoor practice')
+          .withStartTime(18, 0);
+
+      final saving = calendar.saveOccurrence(
+        practice,
+        edited,
+        CalendarSeriesScope.one,
+      );
+      expect(calendar.occurrences.where((o) => o.eventId == 7), isEmpty);
+      expect(calendar.occurrences.single.title, 'Indoor practice');
+      expect(calendar.occurrences.single.start, DateTime(2026, 10, 1, 18));
+      expect(updates.single.scope, CalendarSeriesScope.one);
+      expect(updates.single.occurrenceStart, practice.start);
+      expect(updates.single.draft.start, DateTime(2026, 10, 1, 18));
+
+      final failure = const ApiException(500, 'save calendar event');
+      updateGates.single.completeError(failure);
+      await expectLater(saving, throwsA(failure));
+      expect(calendar.occurrences.single.eventId, 7);
+      expect(calendar.occurrences.single.title, soccer.title);
+    });
+
+    test('saveOccurrence(following) splits a later occurrence immediately '
+        'without resending old exclusions', () async {
+      final skippedBefore = DateTime(2026, 9, 10, 17, 30).toUtc();
+      final skippedAfter = DateTime(2026, 10, 15, 17, 30).toUtc();
+      final series = soccer.copyWith(
+        excludedStarts: [skippedBefore, skippedAfter],
+      );
+      final calendar = opened([series]);
+      await calendar.show(CalendarView.month, DateTime(2026, 10, 1));
+      final oct8 = calendar.occurrences.firstWhere(
+        (o) => o.start == DateTime(2026, 10, 8, 17, 30),
+      );
+      final edited = series
+          .toDraft(occurrence: oct8)
+          .copyWith(title: 'Fall practice');
+
+      final saving = calendar.saveOccurrence(
+        oct8,
+        edited,
+        CalendarSeriesScope.following,
+      );
+      expect(
+        calendar.occurrences
+            .where((o) => o.start == DateTime(2026, 10, 8, 17, 30))
+            .single
+            .title,
+        'Fall practice',
+      );
+      // Earlier occurrence keeps the original title.
+      expect(
+        calendar.occurrences
+            .where((o) => o.start == DateTime(2026, 10, 1, 17, 30))
+            .single
+            .title,
+        series.title,
+      );
+      // Backend shifts later exclusions only when excludedStarts is empty.
+      expect(updates.single.excludedStarts, isEmpty);
+      expect(updates.single.draft.start, DateTime(2026, 10, 8, 17, 30));
+
+      updateGates.single.complete(CalendarOccurrenceChange(series: series));
+      await saving;
+    });
+
+    test('saveOccurrence(all) from a later occurrence preserves the series '
+        'first date and shifts exclusions', () async {
+      final skipped = DateTime(2026, 10, 8, 17, 30).toUtc();
+      final series = soccer.copyWith(excludedStarts: [skipped]);
+      final calendar = opened([series]);
+      await calendar.refresh();
+      final oct1 = calendar.occurrences.singleWhere((o) => o.eventId == 7);
+      // Move Oct 1 (Thu) 17:30 -> Oct 2 (Fri) 18:00 and rename.
+      final edited = series
+          .toDraft(occurrence: oct1)
+          .copyWith(title: 'Friday soccer')
+          .withStartDate(DateTime(2026, 10, 2))
+          .withStartTime(18, 0);
+
+      final saving = calendar.saveOccurrence(
+        oct1,
+        edited,
+        CalendarSeriesScope.all,
+      );
+      expect(calendar.occurrences.single.title, 'Friday soccer');
+      expect(calendar.occurrences.single.start, DateTime(2026, 10, 2, 18));
+
+      // Wire draft carries back onto the series's Sep 3 start (+1 day -> Sep 4).
+      expect(updates.single.draft.start, DateTime(2026, 9, 4, 18));
+      expect(updates.single.draft.end, DateTime(2026, 9, 4, 19, 30));
+      expect(updates.single.excludedStarts, [
+        DateTime(2026, 10, 9, 18).toUtc(),
+      ]);
+
+      updateGates.single.complete(CalendarOccurrenceChange(series: series));
+      await saving;
+    });
+
+    test('deleteOccurrence(one, following, all) updates immediately and '
+        'reverts on failure', () async {
+      final calendar = opened([soccer]);
+      await calendar.show(CalendarView.month, DateTime(2026, 10, 1));
+      final oct8 = calendar.occurrences.firstWhere(
+        (o) => o.start == DateTime(2026, 10, 8, 17, 30),
+      );
+
+      // Scope one: hides only Oct 8, then reverts on failure.
+      final delOne = calendar.deleteOccurrence(oct8, CalendarSeriesScope.one);
+      expect(
+        calendar.occurrences.where(
+          (o) => o.start == DateTime(2026, 10, 8, 17, 30),
+        ),
+        isEmpty,
+      );
+      expect(
+        calendar.occurrences.where(
+          (o) => o.start == DateTime(2026, 10, 15, 17, 30),
+        ),
+        isNotEmpty,
+      );
+      final failure = const ApiException(500, 'delete calendar event');
+      deleteGates.last.completeError(failure);
+      await expectLater(delOne, throwsA(failure));
+      expect(
+        calendar.occurrences.where(
+          (o) => o.start == DateTime(2026, 10, 8, 17, 30),
+        ),
+        isNotEmpty,
+      );
+
+      // Scope following: keeps earlier occurrences, hides Oct 8 and after.
+      final delFollowing = calendar.deleteOccurrence(
+        oct8,
+        CalendarSeriesScope.following,
+      );
+      expect(
+        calendar.occurrences.where((o) => !o.start.isBefore(oct8.start)),
+        isEmpty,
+      );
+      expect(
+        calendar.occurrences.where((o) => o.start.isBefore(oct8.start)),
+        isNotEmpty,
+      );
+      deleteGates.last.complete(CalendarOccurrenceChange(series: soccer));
+      await delFollowing;
+
+      // Scope all: hides the whole series immediately.
+      final delAll = calendar.deleteOccurrence(oct8, CalendarSeriesScope.all);
+      expect(calendar.occurrences.where((o) => o.eventId == 7), isEmpty);
+      expect(deletes.last.scope, CalendarSeriesScope.all);
+      deleteGates.last.complete(const CalendarOccurrenceChange());
+      await delAll;
+    });
+
+    test('handles all-day repeating occurrence save and delete', () async {
+      final allDayWeekly = CalendarEvent(
+        id: 12,
+        title: 'Trash day',
+        start: DateTime.utc(2026, 9, 3),
+        end: DateTime.utc(2026, 9, 4),
+        allDay: true,
+        repeat: CalendarRepeat.weekly,
+      );
+      final calendar = opened([allDayWeekly]);
+      await calendar.refresh();
+      final oct1 = calendar.occurrences.singleWhere((o) => o.eventId == 12);
+      expect(oct1.start, DateTime(2026, 10, 1));
+
+      final del = calendar.deleteOccurrence(oct1, CalendarSeriesScope.one);
+      expect(calendar.occurrences.where((o) => o.eventId == 12), isEmpty);
+      expect(deletes.single.occurrenceAllDay, isTrue);
+      deleteGates.single.complete(
+        CalendarOccurrenceChange(series: allDayWeekly),
+      );
+      await del;
+    });
+  });
 }

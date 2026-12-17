@@ -69,7 +69,9 @@ lib/widgets/
                                 photos (#4823, #4830)
     calendar_event_editor_host.dart
                                 CalendarEventEditor around a
-                                CalendarEditorController; confirms delete
+                                CalendarEditorController; asks scope for
+                                repeating saves and deletes, confirms one-off
+                                delete
     calendar_import_summary.dart
                                 what an .ics import added and left out, and
                                 why (#4880); data in, but app-side because its

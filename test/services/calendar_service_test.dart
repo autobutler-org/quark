@@ -358,6 +358,125 @@ void main() {
     expect(requests.single.url.path, '/api/v0/calendar/events/14');
   });
 
+  group('scoped occurrence update and delete (#4816, #4818)', () {
+    test('updates an occurrence with PUT and query parameters', () async {
+      answer(200, {
+        'series': vet,
+        'created': {...vet, 'id': 99},
+      });
+      final occurrence = DateTime(2026, 10, 6, 16);
+      final draft = CalendarEventDraft(
+        title: 'Special Vet',
+        start: DateTime(2026, 10, 6, 17),
+        end: DateTime(2026, 10, 6, 18),
+        repeat: CalendarRepeat.weekly,
+      );
+
+      final result = await CalendarService.updateEventOccurrence(
+        id: 14,
+        scope: CalendarSeriesScope.one,
+        occurrenceStart: occurrence,
+        draft: draft,
+      );
+
+      final request = requests.single;
+      expect(request.method, 'PUT');
+      expect(request.url.path, '/api/v0/calendar/events/14/occurrence');
+      expect(request.url.queryParameters['scope'], 'one');
+      expect(
+        request.url.queryParameters['occurrenceStart'],
+        occurrence.toUtc().toIso8601String(),
+      );
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      expect(body['title'], 'Special Vet');
+      expect(result.series?.id, 14);
+      expect(result.created?.id, 99);
+    });
+
+    test('encodes all-day occurrenceStart as midnight UTC', () async {
+      answer(200, {'series': vet});
+
+      await CalendarService.updateEventOccurrence(
+        id: 14,
+        scope: CalendarSeriesScope.following,
+        occurrenceStart: DateTime(2026, 10, 8),
+        occurrenceAllDay: true,
+        draft: CalendarEventDraft.allDayOn(
+          DateTime(2026, 10, 8),
+        ).copyWith(title: 'Holiday', repeat: CalendarRepeat.weekly),
+      );
+
+      expect(
+        requests.single.url.queryParameters['occurrenceStart'],
+        '2026-10-08T00:00:00.000Z',
+      );
+    });
+
+    test('deletes an occurrence with DELETE and parses empty body', () async {
+      answer(200, <String, dynamic>{});
+      final occurrence = DateTime(2026, 10, 6, 16);
+
+      final result = await CalendarService.deleteEventOccurrence(
+        id: 14,
+        scope: CalendarSeriesScope.all,
+        occurrenceStart: occurrence,
+      );
+
+      final request = requests.single;
+      expect(request.method, 'DELETE');
+      expect(request.url.path, '/api/v0/calendar/events/14/occurrence');
+      expect(request.url.queryParameters['scope'], 'all');
+      expect(
+        request.url.queryParameters['occurrenceStart'],
+        occurrence.toUtc().toIso8601String(),
+      );
+      expect(result.series, isNull);
+      expect(result.created, isNull);
+    });
+
+    test('deletes an all-day occurrence with midnight UTC start', () async {
+      answer(200, {'series': vet});
+
+      final result = await CalendarService.deleteEventOccurrence(
+        id: 14,
+        scope: CalendarSeriesScope.one,
+        occurrenceStart: DateTime(2026, 10, 8),
+        occurrenceAllDay: true,
+      );
+
+      expect(
+        requests.single.url.queryParameters['occurrenceStart'],
+        '2026-10-08T00:00:00.000Z',
+      );
+      expect(result.series?.id, 14);
+    });
+
+    test('throws ApiException on non-200 scoped update or delete', () async {
+      answer(500, {'error': 'boom'});
+      await expectLater(
+        CalendarService.updateEventOccurrence(
+          id: 14,
+          scope: CalendarSeriesScope.one,
+          occurrenceStart: DateTime(2026, 10, 6, 16),
+          draft: CalendarEventDraft.at(
+            DateTime(2026, 10, 6, 16),
+          ).copyWith(title: 'Vet'),
+        ),
+        throwsA(isA<ApiException>()),
+      );
+
+      answer(403, {'error': 'read-only'});
+      await expectLater(
+        CalendarService.deleteEventOccurrence(
+          id: 14,
+          scope: CalendarSeriesScope.one,
+          occurrenceStart: DateTime(2026, 10, 6, 16),
+        ),
+        throwsA(isA<ApiException>()),
+      );
+    });
+  });
+
   test('reads the calendar link without the link itself (#4872)', () async {
     answer(200, {
       'enabled': true,

@@ -41,6 +41,9 @@ void main() {
   /// The plumber's visit as the last save left it, or null for as it began.
   Map<String, Object?>? plumberSaved;
 
+  /// Whether the plumber's visit was deleted in a test.
+  var plumberDeleted = false;
+
   /// Whether the household follows School terms, whose sports day is event
   /// 5 (#4885).
   var followsSchool = false;
@@ -107,6 +110,7 @@ void main() {
     updateStatus = 200;
     plumberRepeat = 'none';
     plumberSaved = null;
+    plumberDeleted = false;
     followsSchool = false;
     mySettings = const {};
     household = ['me', 'sam'];
@@ -141,6 +145,25 @@ void main() {
           jsonEncode({'series': series, 'created': ?created}),
           200,
         );
+      }
+      if (request.url.path == '/api/v0/calendar/events/1/occurrence') {
+        if (updateStatus != 200) {
+          return http.Response('{"error":"no"}', updateStatus);
+        }
+        if (request.method == 'DELETE') {
+          final scope = request.url.queryParameters['scope'];
+          if (scope == 'all') {
+            plumberDeleted = true;
+            return http.Response('{}', 200);
+          }
+          return http.Response(jsonEncode({'series': plumber()}), 200);
+        }
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        final series = {...plumber(), ...body};
+        if (request.url.queryParameters['scope'] == 'all') {
+          plumberSaved = series;
+        }
+        return http.Response(jsonEncode({'series': series}), 200);
       }
       if (request.method == 'DELETE' &&
           request.url.path.startsWith('/api/v0/calendar/events/')) {
@@ -187,7 +210,7 @@ void main() {
         return http.Response(
           jsonEncode({
             'events': [
-              plumber(),
+              if (!plumberDeleted) plumber(),
               event(2, 'Soccer practice', 13, owner: 'sam', mine: false),
               if (followsSchool)
                 {
@@ -1339,5 +1362,229 @@ void main() {
       );
       expect(loadedFrom(), DateTime(2026, 8, 30));
     });
+  });
+
+  group('scoped edit and delete in the event form (#4818)', () {
+    testWidgets(
+      'opening a later occurrence shows that occurrence date and times while '
+      'the repeat row describes the series',
+      (tester) async {
+        plumberRepeat = 'weekly';
+        final nextWeek = CalendarDates.addDays(today, 7);
+        final nextWeekKey = CalendarDates.key(nextWeek);
+        await pumpCalendar(
+          tester,
+          AppRoutes.calendarView(CalendarView.day, date: nextWeek),
+          const Size(1280, 800),
+        );
+
+        await tester.tap(find.byKey(ValueKey('calendar_event_1_$nextWeekKey')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('event_details_edit')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Edit event'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('event_start_date')),
+            matching: find.text(CalendarLabels.date(nextWeek)),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('event_end_date')),
+            matching: find.text(CalendarLabels.date(nextWeek)),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            '${CalendarLabels.repeat(CalendarRepeat.weekly, nextWeek)}.',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('Changes apply to every repeat'),
+          findsNothing,
+        );
+      },
+    );
+
+    testWidgets(
+      'editing a repeating event asks scope and calls PUT /occurrence',
+      (tester) async {
+        plumberRepeat = 'weekly';
+        final nextWeek = CalendarDates.addDays(today, 7);
+        final nextWeekKey = CalendarDates.key(nextWeek);
+        await pumpCalendar(
+          tester,
+          AppRoutes.calendarView(CalendarView.day, date: nextWeek),
+          const Size(1280, 800),
+        );
+
+        await tester.tap(find.byKey(ValueKey('calendar_event_1_$nextWeekKey')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('event_details_edit')));
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.byKey(const ValueKey('event_title')),
+          'Annual plumber check',
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('event_save')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('calendar_edit_this')),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.byKey(const ValueKey('calendar_edit_following')),
+              )
+              .autofocus,
+          isTrue,
+        );
+
+        await tester.tap(find.byKey(const ValueKey('calendar_edit_following')));
+        await tester.pumpAndSettle();
+
+        final put = requests.lastWhere(
+          (r) =>
+              r.method == 'PUT' &&
+              r.url.path == '/api/v0/calendar/events/1/occurrence',
+        );
+        expect(put.url.queryParameters['scope'], 'following');
+        expect(
+          put.url.queryParameters['occurrenceStart'],
+          DateTime(
+            nextWeek.year,
+            nextWeek.month,
+            nextWeek.day,
+            9,
+          ).toUtc().toIso8601String(),
+        );
+        expect(jsonDecode(put.body)['title'], 'Annual plumber check');
+        expect(find.byType(CalendarEventEditor), findsNothing);
+      },
+    );
+
+    testWidgets('changing the repeat rule offers only following and all', (
+      tester,
+    ) async {
+      plumberRepeat = 'weekly';
+      await pumpCalendar(
+        tester,
+        AppRoutes.calendarView(CalendarView.day, date: today),
+        const Size(1280, 800),
+      );
+
+      await tester.tap(find.byKey(ValueKey('calendar_event_1_$todayKey')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('event_details_edit')));
+      await tester.pumpAndSettle();
+
+      final daily = find.byKey(const ValueKey('event_repeat_daily'));
+      await tester.ensureVisible(daily);
+      await tester.tap(daily);
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('event_save')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('calendar_edit_this')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('calendar_edit_following')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('calendar_edit_all')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('calendar_edit_cancel')));
+      await tester.pumpAndSettle();
+      expect(
+        requests.where(
+          (r) => r.url.path == '/api/v0/calendar/events/1/occurrence',
+        ),
+        isEmpty,
+      );
+    });
+
+    testWidgets(
+      'deleting a repeating event asks scope and calls DELETE /occurrence',
+      (tester) async {
+        plumberRepeat = 'weekly';
+        await pumpCalendar(
+          tester,
+          AppRoutes.calendarView(CalendarView.day, date: today),
+          const Size(1280, 800),
+        );
+
+        await tester.tap(find.byKey(ValueKey('calendar_event_1_$todayKey')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('event_details_edit')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('event_delete')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('calendar_delete_this')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('calendar_delete_following')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('calendar_delete_all')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const ValueKey('calendar_delete_all')));
+        await tester.pumpAndSettle();
+
+        final del = requests.lastWhere(
+          (r) =>
+              r.method == 'DELETE' &&
+              r.url.path == '/api/v0/calendar/events/1/occurrence',
+        );
+        expect(del.url.queryParameters['scope'], 'all');
+        expect(find.byType(CalendarEventEditor), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'a failed scoped save shows Errors.message and keeps the form open',
+      (tester) async {
+        plumberRepeat = 'weekly';
+        updateStatus = 500;
+        await pumpCalendar(
+          tester,
+          AppRoutes.calendarView(CalendarView.day, date: today),
+          const Size(1280, 800),
+        );
+
+        await tester.tap(find.byKey(ValueKey('calendar_event_1_$todayKey')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('event_details_edit')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('event_title')),
+          'Broken update',
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('event_save')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('calendar_edit_this')));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(CalendarEventEditor), findsOneWidget);
+        expect(
+          find.text(
+            Errors.message(const ApiException(500, ''), 'save the event'),
+          ),
+          findsOneWidget,
+        );
+      },
+    );
   });
 }

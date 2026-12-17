@@ -22,6 +22,7 @@ class CalendarEventDetailsHost extends StatefulWidget {
     required this.occurrence,
     required this.today,
     required this.delete,
+    this.deleteOccurrence,
     required this.onEdit,
     required this.onCopy,
     required this.onClose,
@@ -47,6 +48,13 @@ class CalendarEventDetailsHost extends StatefulWidget {
 
   /// Deletes the stored event by id.
   final Future<void> Function(int id) delete;
+
+  /// Deletes [occurrence] with [scope] for a repeating event (#4818).
+  final Future<void> Function(
+    CalendarEventItem occurrence,
+    CalendarSeriesScope scope,
+  )?
+  deleteOccurrence;
 
   /// Called when Edit is pressed.
   final VoidCallback onEdit;
@@ -97,23 +105,47 @@ class _CalendarEventDetailsHostState extends State<CalendarEventDetailsHost> {
   }
 
   Future<void> _delete(BuildContext context) async {
-    final title = widget.event.title.trim();
-    final confirmed = await confirmDestructive(
-      context,
-      title: title.isEmpty ? 'Delete this event?' : 'Delete $title?',
-      body: widget.event.repeat != CalendarRepeat.none
-          ? 'Every time it repeats is deleted too.'
-          : 'It is removed from the calendar for everyone.',
-      keyPrefix: 'delete_event',
-    );
-    if (!confirmed || !mounted) return;
+    CalendarSeriesScope? scope;
+    final scoped =
+        widget.event.repeat != CalendarRepeat.none &&
+        widget.deleteOccurrence != null;
+    if (scoped) {
+      scope = await showDialog<CalendarSeriesScope>(
+        context: context,
+        builder: (ctx) => CalendarSeriesScopeDialog(
+          title: widget.event.title,
+          action: CalendarSeriesAction.delete,
+          onThisEvent: () => Navigator.of(ctx).pop(CalendarSeriesScope.one),
+          onThisAndFollowing: () =>
+              Navigator.of(ctx).pop(CalendarSeriesScope.following),
+          onAllEvents: () => Navigator.of(ctx).pop(CalendarSeriesScope.all),
+          onCancel: () => Navigator.of(ctx).pop(),
+        ),
+      );
+      if (scope == null || !mounted) return;
+    } else {
+      final title = widget.event.title.trim();
+      final confirmed = await confirmDestructive(
+        context,
+        title: title.isEmpty ? 'Delete this event?' : 'Delete $title?',
+        body: widget.event.repeat != CalendarRepeat.none
+            ? 'Every time it repeats is deleted too.'
+            : 'It is removed from the calendar for everyone.',
+        keyPrefix: 'delete_event',
+      );
+      if (!confirmed || !mounted) return;
+    }
     setState(() {
       _isDeleting = true;
       _deleteError = null;
     });
     var deleted = false;
     try {
-      await widget.delete(widget.event.id);
+      if (scope != null) {
+        await widget.deleteOccurrence!(widget.occurrence, scope);
+      } else {
+        await widget.delete(widget.event.id);
+      }
       deleted = true;
     } catch (e) {
       if (mounted) {

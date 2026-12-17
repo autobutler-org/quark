@@ -69,7 +69,6 @@ class CalendarEventEditor extends StatefulWidget {
     this.onSave,
     this.onDelete,
     this.isNew = true,
-    this.editsSeries = false,
     this.isSaving = false,
     this.timeError,
     this.repeatError,
@@ -101,10 +100,6 @@ class CalendarEventEditor extends StatefulWidget {
   /// Whether this creates an event: titles the form "New event" and focuses
   /// the title.
   final bool isNew;
-
-  /// Whether this edits a saved repeating event, whose changes reach every
-  /// occurrence.
-  final bool editsSeries;
 
   /// Whether a save is in flight: the buttons wait and Save shows a loader.
   final bool isSaving;
@@ -448,7 +443,6 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
                         value: draft.repeat,
                         start: draft.start,
                         until: draft.savedRepeatUntil,
-                        editsSeries: widget.editsSeries,
                         onChanged: (repeat) =>
                             widget.onChanged(draft.copyWith(repeat: repeat)),
                       ),

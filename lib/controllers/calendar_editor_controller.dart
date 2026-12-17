@@ -2,33 +2,46 @@ import 'package:flutter/foundation.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The event form's state while it is open (#1144): the draft, which event it
-/// edits, whether a save is in flight, and the errors to show.
+/// The event form's state while it is open (#1144, #4818): the draft, which
+/// event it edits, whether a save is in flight, which scope question a
+/// repeating event needs, and the errors to show.
 ///
 /// It holds Save off until the draft keeps the rules a person can break: a
 /// title, an end after the start, and a repeat that does not stop before the
-/// first date. It words the last two and any failed save with `Errors`. Saving and deleting go through the functions it is
-/// given, which are `CalendarController.save` and `delete` in the app.
+/// first date. It words the last two and any failed save with `Errors`. Saving
+/// and deleting go through the functions it is given, which are
+/// `CalendarController`'s save and delete methods in the app.
 class CalendarEditorController extends ChangeNotifier {
   CalendarEditorController({
     required CalendarEventDraft draft,
     required this.save,
     required this.delete,
     this.eventId,
-  }) : _draft = draft,
+  }) : _initial = draft,
+       _draft = draft,
        _savedRepeat = eventId == null ? null : draft.repeat;
 
-  /// Saves a draft, as a new event or over [eventId].
-  final Future<void> Function(CalendarEventDraft draft, {int? id}) save;
+  /// Saves a draft, as a new event or over [eventId]. [scope] is set when
+  /// editing a repeating event (#4818).
+  final Future<void> Function(
+    CalendarEventDraft draft, {
+    int? id,
+    CalendarSeriesScope? scope,
+  })
+  save;
 
-  /// Deletes event [eventId].
-  final Future<void> Function(int id) delete;
+  /// Deletes event [eventId]. [scope] is set when deleting a repeating event
+  /// (#4818).
+  final Future<void> Function(int id, {CalendarSeriesScope? scope}) delete;
 
   /// The event edited, or null for a new one.
   final int? eventId;
 
-  /// The repeat the event was saved with, which says whether an edit reaches
-  /// a whole series.
+  /// The draft the form opened with, used to detect what changed.
+  final CalendarEventDraft _initial;
+
+  /// The repeat the event was saved with, which says whether an edit or delete
+  /// targets a repeating series.
   final CalendarRepeat? _savedRepeat;
 
   CalendarEventDraft _draft;
@@ -42,6 +55,46 @@ class CalendarEditorController extends ChangeNotifier {
   /// Whether this edits a saved repeating event.
   bool get editsSeries =>
       _savedRepeat != null && _savedRepeat != CalendarRepeat.none;
+
+  /// Whether the occurrence's start or end changed since opening.
+  bool get dateOrTimeChanged =>
+      _draft.start != _initial.start || _draft.end != _initial.end;
+
+  /// Whether the repeat preset or repeat end date changed since opening.
+  bool get repeatRuleChanged =>
+      _draft.repeat != _initial.repeat ||
+      !_sameDate(_draft.savedRepeatUntil, _initial.savedRepeatUntil);
+
+  bool get _otherFieldsChanged =>
+      _draft.title.trim() != _initial.title.trim() ||
+      _draft.allDay != _initial.allDay ||
+      _draft.reminderMinutes != _initial.reminderMinutes ||
+      _draft.colorIndex != _initial.colorIndex ||
+      _draft.location.trim() != _initial.location.trim() ||
+      _draft.notes != _initial.notes ||
+      _draft.household != _initial.household ||
+      !setEquals(_draft.people.toSet(), _initial.people.toSet()) ||
+      repeatRuleChanged;
+
+  /// Whether any saved field differs from what the form opened with.
+  bool get hasChanges => dateOrTimeChanged || _otherFieldsChanged;
+
+  /// Whether Save should ask which occurrences to change: true when editing a
+  /// saved repeating event with changes (#4818).
+  bool get needsSaveScope => editsSeries && hasChanges;
+
+  /// Whether the Save scope dialog offers "This event": false when the repeat
+  /// rule itself changed, since a single occurrence cannot carry a repeat rule
+  /// (#4818).
+  bool get offersThisEventOnSave => !repeatRuleChanged;
+
+  /// Which choice the Save scope dialog starts focused on for keyboard use:
+  /// "This event" when only that day's date or times changed, otherwise
+  /// "This and following" (#4818).
+  CalendarSeriesScope get defaultSaveScope =>
+      dateOrTimeChanged && !_otherFieldsChanged
+      ? CalendarSeriesScope.one
+      : CalendarSeriesScope.following;
 
   /// Whether Save can be pressed: the draft has a title, ends after it
   /// starts, stops repeating no earlier than its first date, and no save is
@@ -72,18 +125,22 @@ class CalendarEditorController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Saves the draft if it keeps the rules. True when it was saved and the
-  /// form can close.
-  Future<bool> submit() async {
+  /// Saves the draft if it keeps the rules. True when it was saved (or had no
+  /// changes on a repeating event) and the form can close.
+  Future<bool> submit({CalendarSeriesScope? scope}) async {
     if (!canSave) return false;
-    return _run(() => save(_draft, id: eventId), 'save the event');
+    if (editsSeries && !hasChanges) return true;
+    return _run(
+      () => save(_draft, id: eventId, scope: scope),
+      'save the event',
+    );
   }
 
   /// Deletes the event. True when it is gone and the form can close.
-  Future<bool> remove() async {
+  Future<bool> remove({CalendarSeriesScope? scope}) async {
     final id = eventId;
     if (id == null) return false;
-    return _run(() => delete(id), 'delete the event');
+    return _run(() => delete(id, scope: scope), 'delete the event');
   }
 
   Future<bool> _run(Future<void> Function() action, String words) async {
@@ -100,5 +157,10 @@ class CalendarEditorController extends ChangeNotifier {
       _isSaving = false;
       notifyListeners();
     }
+  }
+
+  static bool _sameDate(DateTime? a, DateTime? b) {
+    if (a == null || b == null) return a == b;
+    return CalendarDates.isSameDay(a, b);
   }
 }
