@@ -60,7 +60,9 @@ object PhoneBackupBackground {
         requestNotifications: () -> Unit = {},
     ): MethodChannel {
         val appContext = context.applicationContext
-        val channel = MethodChannel(messenger, CHANNEL)
+        // The app's engine outlives its activity while music plays (#4802), so
+        // an activity made again on it keeps the channel wakes went out on.
+        val channel = (if (isApp) appChannel else null) ?: MethodChannel(messenger, CHANNEL)
         channel.setMethodCallHandler { call, result ->
             handle(call, result, channel, appContext, isApp, requestNotifications)
         }

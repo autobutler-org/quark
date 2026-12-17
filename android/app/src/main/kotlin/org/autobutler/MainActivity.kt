@@ -1,3 +1,4 @@
+// cspell:ignore ryanheise audioservice
 package org.autobutler
 
 import android.Manifest
@@ -5,12 +6,15 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.os.Build
-import io.flutter.embedding.android.FlutterActivity
+import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.util.TimeZone
 
-class MainActivity : FlutterActivity() {
+// AudioServiceActivity shares its Flutter engine with the music player's
+// media service (#4802), so music playing in the background goes on after
+// the activity goes away; the engine goes once neither needs it.
+class MainActivity : AudioServiceActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         // The device's IANA zone, which the app sends with each calendar event
@@ -44,6 +48,7 @@ class MainActivity : FlutterActivity() {
         PhoneBackupBackground.attach(flutterEngine.dartExecutor.binaryMessenger, this, isApp = true) {
             requestNotifications()
         }
+        flutterEngine.addEngineLifecycleListener(EngineGone)
         // The phone's own scheduled alerts, the morning summary's (#4852).
         LocalAlertsChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
     }
@@ -54,9 +59,15 @@ class MainActivity : FlutterActivity() {
     }
 
     // A wake this engine was running never gets its answer once it is gone.
-    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
-        PhoneBackupBackground.detachApp()
-        super.cleanUpFlutterEngine(flutterEngine)
+    // The engine can outlive this activity while music plays, so this waits
+    // for the engine rather than the activity. One object, so a second
+    // activity on the same engine adds nothing.
+    private object EngineGone : FlutterEngine.EngineLifecycleListener {
+        override fun onPreEngineRestart() {}
+
+        override fun onEngineWillDestroy() {
+            PhoneBackupBackground.detachApp()
+        }
     }
 
     // A long background run shows its progress, which Android 13 and later

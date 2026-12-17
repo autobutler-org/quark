@@ -4,7 +4,8 @@ import 'package:quark/services/media_session_io.dart'
     if (dart.library.js_interop) 'package:quark/services/media_session_web.dart';
 
 /// What a [MediaSession] calls when the user presses a system control: a
-/// media key, the browser's media hub, or a headset button.
+/// media key, the browser's media hub, a headset button, or the controls on a
+/// phone's lock screen and notification.
 class MediaSessionActions {
   /// Each action the player answers.
   const MediaSessionActions({
@@ -15,6 +16,8 @@ class MediaSessionActions {
     required this.seekTo,
     required this.seekBackward,
     required this.seekForward,
+    required this.seekBackwardBy,
+    required this.seekForwardBy,
   });
 
   /// Plays the loaded track.
@@ -37,6 +40,13 @@ class MediaSessionActions {
 
   /// Skips forward in a long file, an audiobook's forward 30 seconds.
   final void Function() seekForward;
+
+  /// How far [seekBackward] goes, which the iOS lock screen shows on its
+  /// button.
+  final Duration seekBackwardBy;
+
+  /// How far [seekForward] goes.
+  final Duration seekForwardBy;
 }
 
 /// The system's now-playing session for the music player (#4768): it shows
@@ -44,9 +54,9 @@ class MediaSessionActions {
 /// back to the player.
 ///
 /// On the web it is the browser's Media Session API, which answers hardware
-/// media keys and the browser's and the OS's media controls. Elsewhere it
-/// does nothing yet: the Android and iOS lock screens and Linux MPRIS wait on
-/// the playback engine decision (#2997).
+/// media keys and the browser's and the OS's media controls. In the native
+/// builds it is `audio_service` (#4802): the Android notification and lock
+/// screen, the iOS lock screen and Control Center, and Linux MPRIS.
 abstract class MediaSession {
   /// The session for this platform.
   factory MediaSession() => createMediaSession();

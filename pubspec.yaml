@@ -126,6 +126,13 @@ dependencies:
   # on iOS and Android, and 16 kHz mono WAV on the web, which the trim job
   # cuts by its samples.
   record: ^7.2.0
+  # The music player's system media controls (#4802): the Android media
+  # notification, lock screen and foreground service, and the iOS lock screen
+  # and Control Center, from audio_service; Linux's MPRIS over D-Bus from
+  # audio_service_mpris. Both only show what the media_kit engine plays.
+  # cspell:ignore mpris
+  audio_service: ^0.18.19
+  audio_service_mpris: ^0.2.1
 
 # desktop_drop pinned to upstream's merge commit of MixinNetwork/flutter-plugins#503
 # (the #1831 fix): upstream's web handler called webkitGetAsEntry()! on every
