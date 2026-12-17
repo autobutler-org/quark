@@ -2,8 +2,10 @@ package system_test
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -98,4 +100,59 @@ func TestStreamEvents_CountsPresence(t *testing.T) {
 		t.Fatalf("Close: %v", err)
 	}
 	waitOnline(false)
+}
+
+// TestStreamEvents_ClosesWithServiceRestartOnShutdown verifies that closing
+// EventsDeps.Shutdown sends WebSocket close code 1012 (StatusServiceRestart)
+// to connected clients so they reconnect immediately, drains Background, and
+// rejects new connections with 503 (#2970).
+func TestStreamEvents_ClosesWithServiceRestartOnShutdown(t *testing.T) {
+	shutdownCh := make(chan struct{})
+	var bg sync.WaitGroup
+	engine := testkit.NewTestEngine(
+		testkit.WithSystemPrincipal(),
+		testkit.WithRouter(system.NewEventsRouter(system.EventsDeps{
+			EventBus:   eventbus.New(),
+			Shutdown:   shutdownCh,
+			Background: &bg,
+		})),
+	)
+	srv := testkit.NewServer(t, engine)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	conn, _, err := websocket.Dial(ctx, wsURL(srv, "/api/v0/events"), &websocket.DialOptions{})
+	if err != nil {
+		t.Fatalf("Dial: %v", err)
+	}
+	defer conn.CloseNow()
+
+	close(shutdownCh)
+
+	_, _, err = conn.Read(ctx)
+	if got := websocket.CloseStatus(err); got != websocket.StatusServiceRestart {
+		t.Fatalf("close status = %v (err=%v), want %v (1012)", got, err, websocket.StatusServiceRestart)
+	}
+
+	drained := make(chan struct{})
+	go func() {
+		bg.Wait()
+		close(drained)
+	}()
+	select {
+	case <-drained:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Background WaitGroup did not drain after shutdown closed the WebSocket")
+	}
+
+	// New connections after shutdown begins get 503 instead of upgrading.
+	resp, err := http.Get(srv.URL + "/api/v0/events")
+	if err != nil {
+		t.Fatalf("GET /api/v0/events during shutdown: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("GET /api/v0/events during shutdown = %d, want 503", resp.StatusCode)
+	}
 }

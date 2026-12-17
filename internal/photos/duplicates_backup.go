@@ -25,6 +25,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -918,6 +919,7 @@ func (e *MergeNotFoundError) Unwrap() error { return e.Err }
 // was done with it onto a copy that is kept (#4185).
 type MergeDuplicateParams struct {
 	Ctx          context.Context
+	Background   *sync.WaitGroup
 	Registry     vfs.Registry
 	EventBus     *eventbus.Bus
 	Database     *db.DatabaseSqlc
@@ -1009,12 +1011,13 @@ func MergeDuplicate(params MergeDuplicateParams) error {
 			deletePath, keepPath, params.KeepSerial, txErr)
 	}
 	err = trash.FinishDelete(trash.FinishDeleteParams{
-		Database:  params.Database,
-		EventBus:  params.EventBus,
-		Serial:    params.DeleteSerial,
-		FilePaths: []string{deletePath},
-		Trashed:   trashed,
-		TrashErr:  trashErr,
+		Background: params.Background,
+		Database:   params.Database,
+		EventBus:   params.EventBus,
+		Serial:     params.DeleteSerial,
+		FilePaths:  []string{deletePath},
+		Trashed:    trashed,
+		TrashErr:   trashErr,
 	})
 	if trash.IsDeviceNotFound(err) {
 		return &MergeNotFoundError{Err: err}

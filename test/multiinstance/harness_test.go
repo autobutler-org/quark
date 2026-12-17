@@ -230,13 +230,33 @@ func freePort(t *testing.T) int {
 }
 
 func healthy(base string) bool {
-	resp, err := (&http.Client{Timeout: time.Second}).Get(base + "/api/v0/auth/status")
+	client := &http.Client{Timeout: time.Second}
+	resp, err := client.Get(base + "/api/v0/health/ready")
 	if err != nil {
 		return false
 	}
 	_, _ = io.Copy(io.Discard, resp.Body)
 	_ = resp.Body.Close()
-	return resp.StatusCode == http.StatusOK
+	if resp.StatusCode == http.StatusOK && strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
+		return true
+	}
+	if resp.StatusCode == http.StatusServiceUnavailable {
+		return false
+	}
+	// Older QUARK_PREVIOUS_BINARY releases predate /api/v0/health/ready and
+	// answer 404 (pre-setup without web build), 200 text/html (pre-setup SPA
+	// fallback), or 401 (post-setup auth middleware). Fall back to
+	// /api/v0/auth/status only for those older binaries.
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusOK {
+		fallback, err := client.Get(base + "/api/v0/auth/status")
+		if err != nil {
+			return false
+		}
+		_, _ = io.Copy(io.Discard, fallback.Body)
+		_ = fallback.Body.Close()
+		return fallback.StatusCode == http.StatusOK
+	}
+	return false
 }
 
 // balancer is round-robin with no affinity over the backends that answered
@@ -246,6 +266,7 @@ type balancer struct {
 	mu       sync.Mutex
 	backends []*backend
 	next     atomic.Uint64
+	retries  atomic.Int64
 	server   *httptest.Server
 }
 
@@ -255,13 +276,47 @@ type backend struct {
 	hits    atomic.Int64
 }
 
+// retryTransport fails over an idempotent GET/HEAD whose dial or connection
+// failed before a response arrived onto another healthy backend, matching a
+// standard L7 load balancer (nginx proxy_next_upstream error / Envoy
+// connect-failure) when an older QUARK_PREVIOUS_BINARY closes its listener
+// before the next health probe tick.
+type retryTransport struct {
+	lb   *balancer
+	base http.RoundTripper
+}
+
+func (rt *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := rt.base.RoundTrip(req)
+	if err == nil {
+		return resp, nil
+	}
+	if req.Method != http.MethodGet && req.Method != http.MethodHead {
+		return nil, err
+	}
+	failedHost := req.URL.Host
+	rt.lb.markUnhealthy(failedHost)
+	fallback := rt.lb.pickExcluding(failedHost)
+	if fallback == nil {
+		return nil, err
+	}
+	retryReq := req.Clone(req.Context())
+	retryReq.URL.Scheme = fallback.Scheme
+	retryReq.URL.Host = fallback.Host
+	retryReq.Host = fallback.Host
+	rt.lb.retries.Add(1)
+	return rt.base.RoundTrip(retryReq)
+}
+
 func newBalancer(t *testing.T) *balancer {
 	lb := &balancer{}
+	baseTransport := http.DefaultTransport.(*http.Transport).Clone()
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetURL(lb.pick())
 			r.SetXForwarded()
 		},
+		Transport: &retryTransport{lb: lb, base: baseTransport},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
 			http.Error(w, err.Error(), http.StatusBadGateway)
 		},
@@ -271,6 +326,7 @@ func newBalancer(t *testing.T) *balancer {
 	t.Cleanup(func() {
 		cancel()
 		lb.server.Close()
+		baseTransport.CloseIdleConnections()
 	})
 	go lb.check(ctx)
 	return lb
@@ -302,6 +358,30 @@ func (lb *balancer) pick() *url.URL {
 	b := lb.backends[start%n]
 	b.hits.Add(1)
 	return b.target
+}
+
+func (lb *balancer) markUnhealthy(host string) {
+	lb.mu.Lock()
+	defer lb.mu.Unlock()
+	for _, b := range lb.backends {
+		if b.target.Host == host {
+			b.healthy.Store(false)
+		}
+	}
+}
+
+func (lb *balancer) pickExcluding(host string) *url.URL {
+	lb.mu.Lock()
+	defer lb.mu.Unlock()
+	n := uint64(len(lb.backends))
+	start := lb.next.Add(1)
+	for i := range n {
+		if b := lb.backends[(start+i)%n]; b.target.Host != host && b.healthy.Load() {
+			b.hits.Add(1)
+			return b.target
+		}
+	}
+	return nil
 }
 
 // check health-checks every backend four times a second.

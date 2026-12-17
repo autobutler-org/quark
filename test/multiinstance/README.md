@@ -12,7 +12,8 @@ directory, `tmp`, certificates and logs are its own, and its files directory is 
 The access checks resolve the files root through its symlinks, so the link stands in for a network mount.
 
 The balancer is an `httputil.ReverseProxy` in the test, round-robin over the instances that answered their
-last health check (`/api/v0/auth/status`, four times a second), the way a cloud load balancer behaves.
+last health check (`/api/v0/health/ready`, falling back to `/api/v0/auth/status` for older releases, four
+times a second), the way a cloud load balancer behaves.
 Websockets pass through it. Most cases address the instances directly instead, so "made on one, used on the
 other" never depends on where the balancer happened to send a request.
 
@@ -30,7 +31,8 @@ build under test, and processes need no Docker.
 | `TestChunkedUploadSplitAcrossInstances` | #2967: a chunked upload spread over both | known broken |
 | `TestDownloadTokenAcrossInstances` | #2967: a download token issued by one, used on the other | known broken |
 | `TestLoginLockoutAcrossInstances` | #2967: lockout after as many failures as on one instance | known broken |
-| `TestRollingUpgrade` | #2970: previous release to this build, one instance at a time, under load | known broken |
+| `TestRollingUpgrade` | #2970: previous release to this build, one instance at a time, under load | passes |
+| `TestRollingRestart` | #2970: rolling SIGTERM restart of two instances of this build under load | passes |
 | `TestBalancerSpreadsRequests` | the harness: the balancer reaches every instance | passes |
 
 A known-broken case calls `knownBroken(t, <issue>, err)`. While the case fails it skips, naming the issue;

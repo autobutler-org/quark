@@ -109,14 +109,35 @@ func TestServeWebApp(t *testing.T) {
 	})
 
 	t.Run("a client route gets index.html", func(t *testing.T) {
-		rec := get("/settings/general", map[string]string{"Accept-Encoding": "gzip"})
-		r, err := gzip.NewReader(rec.Body)
-		if err != nil {
-			t.Fatal(err)
+		for _, route := range []string{"/settings/general", "/api-docs"} {
+			rec := get(route, map[string]string{"Accept-Encoding": "gzip"})
+			r, err := gzip.NewReader(rec.Body)
+			if err != nil {
+				t.Fatalf("%s: %v", route, err)
+			}
+			body, _ := io.ReadAll(r)
+			if rec.Code != http.StatusOK || string(body) != index {
+				t.Fatalf("%s: status %d, body %q", route, rec.Code, body)
+			}
 		}
-		body, _ := io.ReadAll(r)
-		if rec.Code != http.StatusOK || string(body) != index {
-			t.Fatalf("status %d, body %q", rec.Code, body)
+	})
+
+	t.Run("unknown /api/ paths return JSON 404 instead of index.html", func(t *testing.T) {
+		for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
+			for _, apiPath := range []string{"/api", "/api/", "/api/unknown", "/api/v0/nonexistent"} {
+				req := httptest.NewRequest(method, apiPath, nil)
+				rec := httptest.NewRecorder()
+				engine.ServeHTTP(rec, req)
+				if rec.Code != http.StatusNotFound {
+					t.Errorf("%s %s: status %d, want 404", method, apiPath, rec.Code)
+				}
+				if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+					t.Errorf("%s %s: Content-Type %q, want application/json", method, apiPath, ct)
+				}
+				if got := strings.TrimSpace(rec.Body.String()); got != `{"error":"not found"}` {
+					t.Errorf("%s %s: body %q, want %q", method, apiPath, got, `{"error":"not found"}`)
+				}
+			}
 		}
 	})
 

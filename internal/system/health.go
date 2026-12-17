@@ -18,6 +18,7 @@ import (
 	"os"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -72,10 +73,38 @@ func (r *healthRouter) getHealth(ctx context.Context, _ *struct{}) (*healthOutpu
 	}, nil
 }
 
+// ProbeJSON is the response for liveness and readiness probes.
+type ProbeJSON struct {
+	Status string `json:"status"`
+}
+
+func (r *healthRouter) getLive(_ context.Context, _ *struct{}) (*probeOutput, error) {
+	return &probeOutput{Body: ProbeJSON{Status: "ok"}}, nil
+}
+
+func (r *healthRouter) getReady(ctx context.Context, _ *struct{}) (*probeOutput, error) {
+	if r.deps.Ready != nil && !r.deps.Ready.Load() {
+		return nil, huma.Error503ServiceUnavailable("server is not ready")
+	}
+	if r.deps.Database == nil || r.deps.Database.Db == nil {
+		return nil, huma.Error503ServiceUnavailable("database is not initialized")
+	}
+	pingCtx, cancel := context.WithTimeout(ctx, databasePingTimeout)
+	defer cancel()
+	if err := r.deps.Database.Db.PingContext(pingCtx); err != nil {
+		slog.Warn("health: readiness probe database ping failed", "error", err)
+		return nil, huma.Error503ServiceUnavailable("database is not answering")
+	}
+	return &probeOutput{Body: ProbeJSON{Status: "ok"}}, nil
+}
+
 // HealthDeps holds the dependencies used by the health healthRouter.
 type HealthDeps struct {
 	Collector *Collector
 	Database  *db.DatabaseSqlc
+	// Ready gates GET /health/ready (#2970): false during startup and once
+	// graceful shutdown starts. Nil skips the lifecycle gate (tests).
+	Ready *atomic.Bool
 }
 
 func NewHealthRouter(deps HealthDeps) serverutil.Router {
@@ -90,6 +119,10 @@ type healthOutput struct {
 	Body HealthJSON
 }
 
+type probeOutput struct {
+	Body ProbeJSON
+}
+
 func (r *healthRouter) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
 		serverutil.HumaRoute(
@@ -101,6 +134,29 @@ func (r *healthRouter) Routes() []*serverutil.Route {
 				Tags:        []string{"health"},
 			},
 			r.getHealth,
+		),
+		serverutil.HumaRoute(
+			huma.Operation{
+				Method:      http.MethodGet,
+				Path:        "/health/live",
+				Summary:     "Liveness probe",
+				Description: "Returns 200 OK as soon as the HTTP listener is accepting connections. Needs no session.",
+				Tags:        []string{"health"},
+			},
+			r.getLive,
+			serverutil.WithAuthExempt(),
+		),
+		serverutil.HumaRoute(
+			huma.Operation{
+				Method:      http.MethodGet,
+				Path:        "/health/ready",
+				Summary:     "Readiness probe",
+				Description: "Returns 200 OK once startup and migrations have completed, the PostgreSQL database answers a ping, and the server is not draining for shutdown; returns 503 Service Unavailable otherwise. Needs no session.",
+				Tags:        []string{"health"},
+				Errors:      []int{http.StatusServiceUnavailable},
+			},
+			r.getReady,
+			serverutil.WithAuthExempt(),
 		),
 	}
 }

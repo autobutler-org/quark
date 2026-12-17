@@ -22,8 +22,10 @@ This file sits in `internal/db/` and not beside the migrations because `migrate.
   and `.down.sql` pairs. `make check/migrations` enforces contiguous numbering above the base branch's highest
   migration and verifies every file stays within a single transaction.
 - **No automatic reset on startup:** an unmanaged schema (tables without `quark_migrations` or
-  `schema_migrations`), a newer schema version than this build carries, or an unsafe durability setting
-  (`fsync = off`, `synchronous_commit = off`, PostgreSQL < 14) stops startup and changes nothing.
+  `schema_migrations`), a dirty legacy `schema_migrations` row, or an unsafe durability setting
+  (`fsync = off`, `synchronous_commit = off`, PostgreSQL < 14) stops startup and changes nothing. A recorded
+  schema version newer than this build's embedded migrations is served as-is without running or resetting
+  migrations so release N can run alongside schema N+1 during rolling upgrades and rollbacks (#2970).
 
 ## Type conventions
 

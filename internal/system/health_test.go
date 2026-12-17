@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"sync/atomic"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db"
@@ -17,7 +18,7 @@ import (
 // newHealthEngine creates a gin engine with the health routes registered.
 // Uses healthutil.Register() which attaches to the default no-op OTel provider —
 // safe for unit tests and avoids real process monitoring.
-func newHealthEngine(t *testing.T, database *db.DatabaseSqlc) *gin.Engine {
+func newHealthEngineWithReady(t *testing.T, database *db.DatabaseSqlc, ready *atomic.Bool) *gin.Engine {
 	t.Helper()
 	collector, err := system.Register()
 	if err != nil {
@@ -26,7 +27,13 @@ func newHealthEngine(t *testing.T, database *db.DatabaseSqlc) *gin.Engine {
 	return testkit.NewTestEngine(testkit.WithRouter(system.NewHealthRouter(system.HealthDeps{
 		Collector: collector,
 		Database:  database,
+		Ready:     ready,
 	})))
+}
+
+func newHealthEngine(t *testing.T, database *db.DatabaseSqlc) *gin.Engine {
+	t.Helper()
+	return newHealthEngineWithReady(t, database, nil)
 }
 
 // TestGetHealth_ResponseShape verifies GET /health returns 200 with all
@@ -114,4 +121,65 @@ func TestGetHealth_ReportsTheDatabase(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestHealthProbes verifies GET /api/v0/health/live and /api/v0/health/ready
+// across startup, ready, draining, and database-down states (#2970).
+func TestHealthProbes(t *testing.T) {
+	t.Run("live answers 200 even when unready and without a database", func(t *testing.T) {
+		var ready atomic.Bool
+		engine := newHealthEngineWithReady(t, nil, &ready)
+		w := testkit.DoGet(engine, "/api/v0/health/live")
+		if w.Code != http.StatusOK {
+			t.Fatalf("GET /health/live = %d: %s", w.Code, w.Body.String())
+		}
+		var body system.ProbeJSON
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || body.Status != "ok" {
+			t.Fatalf("body = %q (err=%v), want status=ok", w.Body.String(), err)
+		}
+	})
+
+	t.Run("ready tracks startup gate, DB ping, and drain flip", func(t *testing.T) {
+		database := dbtest.NewDB(t)
+		var ready atomic.Bool
+		engine := newHealthEngineWithReady(t, database, &ready)
+
+		// Startup: not yet ready -> 503.
+		if w := testkit.DoGet(engine, "/api/v0/health/ready"); w.Code != http.StatusServiceUnavailable {
+			t.Fatalf("GET /health/ready before ready = %d, want 503", w.Code)
+		}
+
+		// Startup complete + DB reachable -> 200.
+		ready.Store(true)
+		w := testkit.DoGet(engine, "/api/v0/health/ready")
+		if w.Code != http.StatusOK {
+			t.Fatalf("GET /health/ready when ready = %d: %s", w.Code, w.Body.String())
+		}
+		var body system.ProbeJSON
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || body.Status != "ok" {
+			t.Fatalf("body = %q (err=%v), want status=ok", w.Body.String(), err)
+		}
+
+		// SIGTERM drain starts -> 503 immediately.
+		ready.Store(false)
+		if w := testkit.DoGet(engine, "/api/v0/health/ready"); w.Code != http.StatusServiceUnavailable {
+			t.Fatalf("GET /health/ready while draining = %d, want 503", w.Code)
+		}
+
+		// Ready flag true again, but DB closed -> 503.
+		ready.Store(true)
+		database.Db.Close()
+		if w := testkit.DoGet(engine, "/api/v0/health/ready"); w.Code != http.StatusServiceUnavailable {
+			t.Fatalf("GET /health/ready with closed DB = %d, want 503", w.Code)
+		}
+	})
+
+	t.Run("ready returns 503 when database is nil", func(t *testing.T) {
+		var ready atomic.Bool
+		ready.Store(true)
+		engine := newHealthEngineWithReady(t, nil, &ready)
+		if w := testkit.DoGet(engine, "/api/v0/health/ready"); w.Code != http.StatusServiceUnavailable {
+			t.Fatalf("GET /health/ready with nil DB = %d, want 503", w.Code)
+		}
+	})
 }

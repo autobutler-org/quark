@@ -211,9 +211,10 @@ func TestConnectToPostgresRefusesWhatItCannotCarryForward(t *testing.T) {
 		wantErr  []string
 	}{
 		{
-			name: "a version this build does not have", migrated: true,
-			arrange: `INSERT INTO quark_migrations (version) VALUES (9999)`,
-			wantErr: []string{"schema version 9999", "does not", "Nothing was changed"},
+			name: "dirty legacy schema_migrations",
+			arrange: `CREATE TABLE schema_migrations (version BIGINT NOT NULL PRIMARY KEY, dirty BOOLEAN NOT NULL);
+				INSERT INTO schema_migrations (version, dirty) VALUES (33, true)`,
+			wantErr: []string{"marked dirty at legacy migration 33", "Nothing was changed"},
 		},
 		{
 			name:    "tables Quark did not make",
@@ -246,6 +247,48 @@ func TestConnectToPostgresRefusesWhatItCannotCarryForward(t *testing.T) {
 				t.Errorf("the refusal changed the database:\n before %s\n after  %s", before, after)
 			}
 		})
+	}
+}
+
+// Release N starting against a database already migrated by release N+1
+// connects cleanly without resetting, dropping, or altering any table or row
+// (#2970).
+func TestConnectToPostgresAllowsNewerSchemaVersion(t *testing.T) {
+	ctx := context.Background()
+	databaseURL := dbtest.PostgresURL(t)
+	database := connectToPostgres(t, databaseURL)
+	user, err := database.Queries.CreateUser(ctx, db.CreateUserParams{Username: "ada"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate release N+1 having applied a newer migration and added a table.
+	conn := rawPostgres(t, databaseURL)
+	if _, err := conn.Exec(`CREATE TABLE future_feature (id BIGINT PRIMARY KEY, note TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(`INSERT INTO future_feature (id, note) VALUES (1, 'from-n-plus-1')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(`INSERT INTO quark_migrations (version) VALUES (9999)`); err != nil {
+		t.Fatal(err)
+	}
+
+	// Now start release N (with fewer embedded migrations) against schema N+1.
+	older := connectToPostgres(t, databaseURL)
+	if _, err := older.Queries.GetUserByID(ctx, user.ID); err != nil {
+		t.Fatalf("existing user lost after starting against newer schema: %v", err)
+	}
+	var note string
+	if err := older.Db.QueryRow(`SELECT note FROM future_feature WHERE id = 1`).Scan(&note); err != nil || note != "from-n-plus-1" {
+		t.Fatalf("future_feature row = %q, %v; want from-n-plus-1", note, err)
+	}
+	var maxVersion int64
+	if err := older.Db.QueryRow(`SELECT MAX(version) FROM quark_migrations`).Scan(&maxVersion); err != nil || maxVersion != 9999 {
+		t.Fatalf("quark_migrations max version = %d (%v), want 9999", maxVersion, err)
 	}
 }
 

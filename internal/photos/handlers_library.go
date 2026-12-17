@@ -558,6 +558,7 @@ func (r *router) mergeDuplicate(c *gin.Context) *serverutil.Response {
 
 	err := MergeDuplicate(MergeDuplicateParams{
 		Ctx:          c.Request.Context(),
+		Background:   r.deps.Background,
 		Registry:     r.deps.VFSRegistry,
 		EventBus:     r.deps.EventBus,
 		Database:     r.deps.Database,

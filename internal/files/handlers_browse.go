@@ -436,6 +436,7 @@ func (r *router) deleteFiles(c *gin.Context) *serverutil.Response {
 		}
 	}
 
+	params.Background = r.deps.Background
 	params.Registry = r.deps.VFSRegistry
 	params.EventBus = r.deps.EventBus
 	params.Database = r.deps.Database

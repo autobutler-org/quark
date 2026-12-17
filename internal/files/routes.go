@@ -22,6 +22,7 @@ import (
 	"mime"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -62,6 +63,7 @@ type ImportWarningJSON struct {
 
 // Deps holds the dependencies for the /api/v0/files router.
 type Deps struct {
+	Background     *sync.WaitGroup
 	Database       *db.DatabaseSqlc
 	DownloadTokens *downloadutil.TokenStore
 	EventBus       *eventbus.Bus

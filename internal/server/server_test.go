@@ -295,3 +295,35 @@ func TestWatchUsbDevicesWith_NilEventsExitsCleanly(t *testing.T) {
 		t.Fatalf("invalidations = %d, want 0", invalidations)
 	}
 }
+
+// TestStartupProbeHandlerAndSwap verifies that the startup handler answers 200
+// on /api/v0/health/live and 503 on /api/v0/health/ready until the full router
+// is swapped in (#2970).
+func TestStartupProbeHandlerAndSwap(t *testing.T) {
+	h := newSwappableHandler(startupProbeHandler())
+
+	do := func(method, path string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(method, path, nil))
+		return rec
+	}
+
+	if rec := do(http.MethodGet, "/api/v0/health/live"); rec.Code != http.StatusOK {
+		t.Fatalf("startup /health/live = %d, want 200", rec.Code)
+	}
+	if rec := do(http.MethodGet, "/api/v0/health/ready"); rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("startup /health/ready = %d, want 503", rec.Code)
+	}
+	if rec := do(http.MethodGet, "/api/v0/files"); rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("startup /files = %d, want 503", rec.Code)
+	}
+
+	h.Swap(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
+	}))
+
+	if rec := do(http.MethodGet, "/api/v0/health/ready"); rec.Code != http.StatusOK {
+		t.Fatalf("swapped /health/ready = %d, want 200", rec.Code)
+	}
+}

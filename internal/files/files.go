@@ -25,6 +25,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -1008,13 +1009,14 @@ const MaxDeleteFiles = 1000
 
 // DeleteFilesParams moves a batch of files to the device's trash.
 type DeleteFilesParams struct {
-	Registry  vfs.Registry
-	EventBus  *eventbus.Bus
-	Database  *db.DatabaseSqlc
-	RootDir   string
-	FilePaths []string
-	Serial    string
-	TrashedBy int64
+	Background *sync.WaitGroup
+	Registry   vfs.Registry
+	EventBus   *eventbus.Bus
+	Database   *db.DatabaseSqlc
+	RootDir    string
+	FilePaths  []string
+	Serial     string
+	TrashedBy  int64
 }
 
 // DeleteFilesResult reports a completed delete.
@@ -1049,13 +1051,14 @@ func DeleteFiles(params DeleteFilesParams) error {
 		TrashedBy: params.TrashedBy,
 	})
 	err = trash.FinishDelete(trash.FinishDeleteParams{
-		Database:  params.Database,
-		EventBus:  params.EventBus,
-		Serial:    params.Serial,
-		RootDir:   params.RootDir,
-		FilePaths: params.FilePaths,
-		Trashed:   trashed,
-		TrashErr:  err,
+		Background: params.Background,
+		Database:   params.Database,
+		EventBus:   params.EventBus,
+		Serial:     params.Serial,
+		RootDir:    params.RootDir,
+		FilePaths:  params.FilePaths,
+		Trashed:    trashed,
+		TrashErr:   err,
 	})
 	if trash.IsDeviceNotFound(err) {
 		return notFound(err)

@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os/signal"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -51,7 +52,47 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const shutdownTimeout = 10 * time.Second
+const shutdownTimeout = 20 * time.Second
+
+// readinessDrainGrace is how long graceful shutdown waits after flipping
+// /api/v0/health/ready to 503 and closing event WebSockets before closing the
+// HTTP listener, giving load balancers time to observe the failed readiness
+// probe and drain traffic (#2970).
+var readinessDrainGrace = time.Second
+
+// swappableHandler delegates requests to its current http.Handler so
+// StartServer can open the HTTP listener and serve liveness (200) / readiness
+// (503) before database migrations and background services finish starting.
+type swappableHandler struct {
+	current atomic.Pointer[http.Handler]
+}
+
+func newSwappableHandler(initial http.Handler) *swappableHandler {
+	h := &swappableHandler{}
+	h.current.Store(&initial)
+	return h
+}
+
+func (h *swappableHandler) Swap(next http.Handler) {
+	h.current.Store(&next)
+}
+
+func (h *swappableHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	(*h.current.Load()).ServeHTTP(w, r)
+}
+
+func startupProbeHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method == http.MethodGet && r.URL.Path == "/api/v0/health/live" {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"status":"ok"}`))
+			return
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"error":"server is starting"}`))
+	})
+}
 
 // serviceRuntime owns the root context and WaitGroup for every background
 // worker started by setupServices so shutdown cancels and drains them cleanly.
@@ -864,56 +905,10 @@ func newEngine() (*gin.Engine, error) {
 }
 
 func StartServer(deps *Deps, opts StartOptions) error {
-	// First, before any worker or upload session can write to it: whatever is
-	// in the data dir's tmp was stranded by a previous run.
-	clearDataTmp("startup")
-
-	// Before any service starts, so a bad flag or pair stops startup at once.
+	// Before opening a listener or touching the database, so a bad TLS flag or
+	// key pair stops startup at once.
 	getCertificate, certFile, err := certificateGetter(opts, storageutil.GetDataDir())
 	if err != nil {
-		return err
-	}
-	deps.Certificate = getCertificate
-	if opts.TLSCert != "" {
-		// A rename must not write a self-signed pair the server never reads.
-		deps.HostnameSystem.RefreshCertificate = func() error { return nil }
-	}
-
-	systemCollector, err := system.Register()
-	if err != nil {
-		return fmt.Errorf("failed to initialize system collector: %w", err)
-	}
-
-	// Root signal-canceled context shared across all background workers,
-	// watchers, periodic maintenance loops, and the HTTP listener.
-	ctx, stopSignals := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stopSignals()
-
-	// Before anything is built on the install: a factory reset, served by this
-	// instance or by another on the same database, restarts this process, so
-	// no cache, index or cached "setup is done" outlives the
-	// install it was built for (#3085).
-	if _, err := watchInstallReset(ctx, deps.Database.Queries, 0, func() {
-		log.Println("[server] this install was factory reset; restarting")
-		admin.ExitForRestart()
-	}); err != nil {
-		return fmt.Errorf("failed to watch for a factory reset: %w", err)
-	}
-
-	rt, err := setupServices(ctx, deps)
-	if err != nil {
-		return fmt.Errorf("failed to setup services: %w", err)
-	}
-	shutdownAll := func() {
-		stopSignals()
-		rt.stop(shutdownTimeout)
-		deps.Remote.Stop()
-		clearDataTmp("shutdown")
-	}
-
-	router, err := newEngine()
-	if err != nil {
-		shutdownAll()
 		return err
 	}
 
@@ -932,6 +927,146 @@ func StartServer(deps *Deps, opts StartOptions) error {
 	// be started later, from the settings API) targets the right port and
 	// protocol instead of guessing.
 	serverutil.SetServingAddr(portNum, !opts.Insecure)
+
+	addr := fmt.Sprintf(":%s", port)
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return fmt.Errorf("failed to bind listener on %s: %w", addr, err)
+	}
+
+	// Bind and serve liveness (200) / readiness (503) immediately so load
+	// balancers and supervisors can probe the instance while migrations and
+	// background services start (#2970).
+	handler := newSwappableHandler(startupProbeHandler())
+	var srv *http.Server
+	var serve func() error
+	if opts.Insecure {
+		log.Println("[server] WARNING: TLS disabled — running in insecure HTTP mode")
+		srv = serverutil.NewHTTPServer(serverutil.NewHTTPServerParams{Handler: handler})
+		serve = func() error { return srv.Serve(ln) }
+	} else {
+		// TLS 1.3 minimum. Go negotiates X25519MLKEM768 hybrid PQC key
+		// exchange in TLS 1.3 sessions with no extra configuration.
+		tlsCfg := &tls.Config{
+			GetCertificate: getCertificate,
+			MinVersion:     tls.VersionTLS13,
+		}
+		// ServeTLS with empty paths takes the certificate from TLSConfig, and
+		// NewHTTPServer offers h2 there, so a browser multiplexes its
+		// requests over one connection instead of opening six (#2755).
+		srv = serverutil.NewHTTPServer(serverutil.NewHTTPServerParams{
+			Handler:   handler,
+			TLSConfig: tlsCfg,
+		})
+		log.Printf("[server] TLS 1.3+ and HTTP/2 enabled — cert: %s", certFile)
+		serve = func() error { return srv.ServeTLS(ln, "", "") }
+	}
+
+	serveErr := make(chan error, 1)
+	go func() {
+		serveErr <- serve()
+	}()
+	closeListener := func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutdownCtx)
+		if err := <-serveErr; err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Printf("[server] HTTP server exit: %v", err)
+		}
+	}
+
+	// Root signal-canceled context shared across all background workers,
+	// watchers, periodic maintenance loops, and the HTTP listener.
+	ctx, stopSignals := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stopSignals()
+
+	// Before any worker or upload session can write to it: whatever is
+	// in the data dir's tmp was stranded by a previous run.
+	clearDataTmp("startup")
+
+	if deps == nil {
+		deps, err = DefaultDeps()
+		if err != nil {
+			closeListener()
+			return fmt.Errorf("failed to initialize dependencies: %w", err)
+		}
+	}
+	if deps.Ready == nil {
+		deps.Ready = &atomic.Bool{}
+	}
+	deps.Ready.Store(false)
+	if deps.Shutdown == nil {
+		deps.Shutdown = make(chan struct{})
+	}
+	var closeShutdownOnce sync.Once
+	signalShutdown := func() {
+		deps.Ready.Store(false)
+		closeShutdownOnce.Do(func() {
+			close(deps.Shutdown)
+		})
+	}
+
+	deps.Certificate = getCertificate
+	if opts.TLSCert != "" {
+		// A rename must not write a self-signed pair the server never reads.
+		deps.HostnameSystem.RefreshCertificate = func() error { return nil }
+	}
+
+	systemCollector, err := system.Register()
+	if err != nil {
+		closeListener()
+		return fmt.Errorf("failed to initialize system collector: %w", err)
+	}
+
+	// Before anything is built on the install: a factory reset, served by this
+	// instance or by another on the same database, restarts this process, so
+	// no cache, index or cached "setup is done" outlives the
+	// install it was built for (#3085).
+	if _, err := watchInstallReset(ctx, deps.Database.Queries, 0, func() {
+		log.Println("[server] this install was factory reset; restarting")
+		admin.ExitForRestart()
+	}); err != nil {
+		closeListener()
+		return fmt.Errorf("failed to watch for a factory reset: %w", err)
+	}
+
+	rt, err := setupServices(ctx, deps)
+	if err != nil {
+		closeListener()
+		return fmt.Errorf("failed to setup services: %w", err)
+	}
+	shutdownAll := func(budget time.Duration) {
+		stopSignals()
+		signalShutdown()
+		rt.stop(budget)
+		deps.Remote.Stop()
+		clearDataTmp("shutdown")
+	}
+
+	router, err := newEngine()
+	if err != nil {
+		closeListener()
+		shutdownAll(shutdownTimeout)
+		return err
+	}
+
+	// IMPORTANT: middleware.Use MUST be called before setupRoutes.
+	// policies is shared by pointer and populated as setupRoutes mounts routers.
+	policies := serverutil.NewRoutePolicies()
+	middleware.Use(router, deps.MiddlewareConfig(policies))
+	if err := setupRoutes(router, systemCollector, deps, policies); err != nil {
+		closeListener()
+		shutdownAll(shutdownTimeout)
+		return fmt.Errorf("failed to set up routes: %w", err)
+	}
+	setupDocsRedirects(router)
+
+	// Publish readiness and swap in the full application router atomically once
+	// startup has finished, unless a shutdown signal already arrived.
+	if ctx.Err() == nil {
+		deps.Ready.Store(true)
+		handler.Swap(router.Handler())
+	}
 
 	// A failure here is recorded by settings.Manager and reported by GET
 	// /settings/remote-access. The setting stays on: the user asked for remote
@@ -953,58 +1088,16 @@ func StartServer(deps *Deps, opts StartOptions) error {
 		}()
 	}
 
-	// IMPORTANT: middleware.Use MUST be called before setupRoutes.
-	// policies is shared by pointer and populated as setupRoutes mounts routers.
-	policies := serverutil.NewRoutePolicies()
-	middleware.Use(router, deps.MiddlewareConfig(policies))
-	if err := setupRoutes(router, systemCollector, deps, policies); err != nil {
-		shutdownAll()
-		return fmt.Errorf("failed to set up routes: %w", err)
-	}
-	setupDocsRedirects(router)
-
-	var srv *http.Server
-	var serve func() error
-	if opts.Insecure {
-		log.Println("[server] WARNING: TLS disabled — running in insecure HTTP mode")
-		srv = serverutil.NewHTTPServer(serverutil.NewHTTPServerParams{Handler: router.Handler()})
-		srv.Addr = fmt.Sprintf(":%s", port)
-		serve = srv.ListenAndServe
-	} else {
-		// TLS 1.3 minimum. Go negotiates X25519MLKEM768 hybrid PQC key
-		// exchange in TLS 1.3 sessions with no extra configuration.
-		tlsCfg := &tls.Config{
-			GetCertificate: getCertificate,
-			MinVersion:     tls.VersionTLS13,
-		}
-
-		addr := fmt.Sprintf(":%s", port)
-		ln, err := net.Listen("tcp", addr)
-		if err != nil {
-			shutdownAll()
-			return fmt.Errorf("failed to bind TLS listener on %s: %w", addr, err)
-		}
-		// ServeTLS with empty paths takes the certificate from TLSConfig, and
-		// NewHTTPServer offers h2 there, so a browser multiplexes its
-		// requests over one connection instead of opening six (#2755).
-		srv = serverutil.NewHTTPServer(serverutil.NewHTTPServerParams{
-			Handler:   router.Handler(),
-			TLSConfig: tlsCfg,
-		})
-
-		log.Printf("[server] TLS 1.3+ and HTTP/2 enabled — cert: %s", certFile)
-		serve = func() error { return srv.ServeTLS(ln, "", "") }
-	}
-
-	serveErr := make(chan error, 1)
-	go func() {
-		serveErr <- serve()
-	}()
-
 	select {
 	case <-ctx.Done():
 		log.Println("[server] shutting down...")
-		shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), shutdownTimeout)
+		stopSignals()
+		signalShutdown()
+		deadline := time.Now().Add(shutdownTimeout)
+		if readinessDrainGrace > 0 {
+			time.Sleep(readinessDrainGrace)
+		}
+		shutdownCtx, cancelShutdown := context.WithDeadline(context.Background(), deadline)
 		defer cancelShutdown()
 		if err := srv.Shutdown(shutdownCtx); err != nil {
 			log.Printf("[server] HTTP shutdown: %v", err)
@@ -1012,10 +1105,11 @@ func StartServer(deps *Deps, opts StartOptions) error {
 		if err := <-serveErr; err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Printf("[server] HTTP server exit: %v", err)
 		}
-		shutdownAll()
+		remaining := max(time.Until(deadline), time.Second)
+		shutdownAll(remaining)
 		return nil
 	case err := <-serveErr:
-		shutdownAll()
+		shutdownAll(shutdownTimeout)
 		if errors.Is(err, http.ErrServerClosed) {
 			return nil
 		}

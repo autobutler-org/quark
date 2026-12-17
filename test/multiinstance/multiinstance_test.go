@@ -422,7 +422,21 @@ func TestRollingUpgrade(t *testing.T) {
 	}
 	c := newCluster(t, 2, previous)
 	next := binary(t)
-	knownBroken(t, 2970, rollingUpgrade(c, next))
+	if err := rollingUpgrade(c, next); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestRollingRestart (#2970): replacing each instance in turn with the current
+// build via SIGTERM under load through the balancer answers every request with
+// zero errors, exercising /api/v0/health/ready and graceful drain even when
+// QUARK_PREVIOUS_BINARY is unset.
+func TestRollingRestart(t *testing.T) {
+	bin := binary(t)
+	c := newCluster(t, 2, bin)
+	if err := rollingUpgrade(c, bin); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func rollingUpgrade(c *cluster, next string) error {

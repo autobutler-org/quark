@@ -137,9 +137,11 @@ func rewriteIndexHTML(raw []byte, fsys fs.FS, prefix string) []byte {
 	return []byte(s)
 }
 
-// serveWebApp serves the web build in fsys: a file when the path names one,
-// 404 for a missing file under buildDirs or stale/invalid /_v/<hash>/ paths,
-// and index.html for every other path so Flutter's router can read the URL.
+// serveWebApp serves the web build in fsys: JSON 404 for unmatched /api/
+// paths (so a newer frontend calling an endpoint an older backend lacks never
+// gets index.html back, #2970), a file when the path names one, 404 for a
+// missing file under buildDirs or stale/invalid /_v/<hash>/ paths, and
+// index.html for every other path so Flutter's router can read the URL.
 //
 // Assets fetched under /_v/<build hash>/... are served with long-lived
 // immutable caching (Cache-Control: public, max-age=31536000, immutable).
@@ -190,6 +192,10 @@ func serveWebApp(fsys fs.FS) gin.HandlerFunc {
 
 	return func(c *gin.Context) {
 		reqPath := strings.TrimPrefix(path.Clean("/"+c.Request.URL.Path), "/")
+		if reqPath == "api" || strings.HasPrefix(reqPath, "api/") {
+			c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
+			return
+		}
 		var (
 			name      string
 			immutable bool

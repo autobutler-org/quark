@@ -99,9 +99,11 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		}),
 		system.NewEventsRouter(system.EventsDeps{
 			AccessCache: deps.AccessCache,
+			Background:  &deps.Background,
 			Database:    deps.Database,
 			EventBus:    deps.EventBus,
 			Presence:    deps.ChatPresence,
+			Shutdown:    deps.Shutdown,
 			Storage:     deps.StorageService,
 		}),
 		system.NewDoctorRouter(system.DoctorDeps{
@@ -110,6 +112,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		system.NewHealthRouter(system.HealthDeps{
 			Collector: systemCollector,
 			Database:  deps.Database,
+			Ready:     deps.Ready,
 		}),
 		system.NewIdentityRouter(system.IdentityDeps{
 			Identity:       deps.Identity,
@@ -162,6 +165,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 	mountAppRouters(
 		[]string{authutil.AppFiles, authutil.AppDocs, authutil.AppSheets, authutil.AppSlides, authutil.AppBooks},
 		files.NewRouter(files.Deps{
+			Background:     &deps.Background,
 			Database:       deps.Database,
 			DownloadTokens: deps.DownloadTokens,
 			EventBus:       deps.EventBus,
@@ -252,6 +256,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			VFSRegistry: deps.VFSRegistry,
 		}),
 		photos.NewRouter(photos.Deps{
+			Background:   &deps.Background,
 			Database:     deps.Database,
 			EventBus:     deps.EventBus,
 			FileIndex:    deps.FileIndex,

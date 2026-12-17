@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"io/fs"
+	"log/slog"
 	"regexp"
 	"slices"
 	"strconv"
@@ -206,7 +207,8 @@ func runMigrationsOnConn(ctx context.Context, conn migrationConn, databaseName, 
 	latestVersion := migrations[len(migrations)-1].Version
 
 	// Check legacy golang-migrate schema_migrations before creating quark_migrations
-	// so a dirty or newer legacy database is refused without touching anything.
+	// so a dirty legacy database is refused without touching anything, and a newer
+	// legacy database is served as-is without creating a partial quark_migrations table.
 	var legacyVersion int64
 	if hasLegacyMigrations {
 		var dirty bool
@@ -223,11 +225,10 @@ func runMigrationsOnConn(ctx context.Context, conn migrationConn, databaseName, 
 					databaseName, target, legacyVersion, legacyVersion)
 			}
 			if legacyVersion > latestVersion {
-				return fmt.Errorf(
-					"the PostgreSQL database %q at %s is at schema version %d, which this build of Quark does not "+
-						"have: it was last opened by a different, probably newer, build. Nothing was changed. Start "+
-						"the build that wrote it, or restore a backup taken before it ran",
-					databaseName, target, legacyVersion)
+				slog.Warn("database schema is newer than this build; serving without migrating",
+					"database", databaseName, "target", target,
+					"schema_version", legacyVersion, "binary_version", latestVersion)
+				return nil
 			}
 		}
 	}
@@ -267,11 +268,13 @@ func runMigrationsOnConn(ctx context.Context, conn migrationConn, databaseName, 
 		return fmt.Errorf("read quark_migrations on %s: %w", target, err)
 	}
 	if maxApplied > latestVersion {
-		return fmt.Errorf(
-			"the PostgreSQL database %q at %s is at schema version %d, which this build of Quark does not "+
-				"have: it was last opened by a different, probably newer, build. Nothing was changed. Start "+
-				"the build that wrote it, or restore a backup taken before it ran",
-			databaseName, target, maxApplied)
+		// Rolling upgrades and rollbacks run release N against a schema already
+		// migrated by release N+1 (#2970). Compatible schema changes let this
+		// build serve safely without touching or resetting the database.
+		slog.Warn("database schema is newer than this build; serving without migrating",
+			"database", databaseName, "target", target,
+			"schema_version", maxApplied, "binary_version", latestVersion)
+		return nil
 	}
 
 	for _, m := range migrations {
