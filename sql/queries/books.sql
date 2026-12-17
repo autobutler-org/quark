@@ -190,3 +190,11 @@ WHERE series <> ''
     AND device_serial IN (SELECT jsonb_array_elements_text(CAST(CAST(sqlc.arg(serials) AS TEXT) AS JSONB)))
 GROUP BY LOWER(series)
 ORDER BY LOWER(series);
+
+-- GetBookCover is where the index found a book's cover (#4888): cover_kind
+-- is empty for none, 'package' for a part inside an EPUB, 'sidecar' for Calibre's
+-- cover.jpg beside it.
+-- name: GetBookCover :one
+SELECT cover_kind, cover_path
+FROM book_library
+WHERE device_serial = sqlc.arg(device_serial) AND rel_path = sqlc.arg(rel_path);

@@ -52,6 +52,10 @@ abstract final class ClientThumbnailConfig {
 bool isRenderedModel(String name) =>
     const {'.stl', '.obj', '.ply'}.contains(fileExtension(name));
 
+/// Whether [name] is a PDF, whose cover a client renders from its first page
+/// (#4888): the Quark renders no PDF.
+bool isRenderedPdf(String name) => fileKindForName(name) == FileKind.pdf;
+
 /// Whether the client renders a thumbnail for [name]: every photo and every
 /// video. A platform that cannot decode one simply renders nothing.
 bool wantsClientThumbnail(String name) {
@@ -70,15 +74,17 @@ bool wantsClientPreview(String name) {
 }
 
 /// Whether [name] is a file only a client can make a thumbnail for: a video,
-/// whose H.264 and HEVC frames the Quark does not decode, a HEIC, or a 3D
-/// model ([isRenderedModel]), which it does not draw. The Quark marks a
-/// missing thumbnail for these with `clientRender` (#2381).
+/// whose H.264 and HEVC frames the Quark does not decode, a HEIC, a 3D model
+/// ([isRenderedModel]), which it does not draw, or a PDF ([isRenderedPdf]),
+/// which it does not render. The Quark marks a missing thumbnail for these
+/// with `clientRender` (#2381).
 bool needsClientRender(String name) {
   final ext = fileExtension(name);
   return ext == '.heic' ||
       ext == '.heif' ||
       fileKindForName(name) == FileKind.video ||
-      isRenderedModel(name);
+      isRenderedModel(name) ||
+      isRenderedPdf(name);
 }
 
 /// The size of a [width] x [height] image scaled so its long edge is at most

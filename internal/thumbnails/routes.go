@@ -32,15 +32,23 @@ import (
 // uploads one.
 var errModelNeedsClient = errors.New("the device does not draw 3D models")
 
+// errPDFNeedsClient is why a PDF without a sidecar cover has none until a
+// client renders its first page and uploads it (#4888).
+var errPDFNeedsClient = errors.New("the device does not render PDFs")
+
 // thumbnailApps returns which app grants authorize a thumbnail for filePath.
 // Photos and videos belong to Files and Photos (as does cover art for the
-// track a display session is playing); 3D models, other audio covers, and
-// unknown extensions require Files (#4115).
+// track a display session is playing), and a book's cover to Files and Books;
+// 3D models, other audio covers, and unknown extensions require Files
+// (#4115).
 func thumbnailApps(filePath string, nowPlaying bool) []string {
 	ext := strings.ToLower(filepath.Ext(filePath))
 	fileType := storageutil.DetermineFileTypeFromPath("file" + ext)
 	if fileType == storageutil.FileTypeImage || fileType == storageutil.FileTypeVideo {
 		return []string{authutil.AppFiles, authutil.AppPhotos}
+	}
+	if photos.IsBook(filePath) {
+		return []string{authutil.AppFiles, authutil.AppBooks}
 	}
 	if nowPlaying && music.IsAudioPath(filePath) {
 		return []string{authutil.AppFiles, authutil.AppPhotos}
@@ -68,7 +76,9 @@ func (r *router) getThumbnail(c *gin.Context) *serverutil.Response {
 	isAudio := music.IsAudioPath(filePath)
 	// A 3D model's thumbnail is one a client rendered (#3227).
 	isModel := photos.IsModel(filePath)
-	if fileType != storageutil.FileTypeImage && fileType != storageutil.FileTypeVideo && !isAudio && !isModel {
+	// A book's thumbnail is its cover (#4888).
+	isBook := photos.IsBook(filePath)
+	if fileType != storageutil.FileTypeImage && fileType != storageutil.FileTypeVideo && !isAudio && !isModel && !isBook {
 		return serverutil.NotFound(fmt.Errorf("no thumbnail for file type %q: %s", fileType, filePath))
 	}
 	isVideo := fileType == storageutil.FileTypeVideo
@@ -114,8 +124,8 @@ func (r *router) getThumbnail(c *gin.Context) *serverutil.Response {
 			return resp
 		}
 	}
-	// A track inside an archive is not in the music library, so it has no cover.
-	if archive.Found && isAudio {
+	// A track or a book inside an archive is in no library, so it has no cover.
+	if archive.Found && (isAudio || isBook) {
 		return serverutil.NotFound(fmt.Errorf("no cover for archive entry: %s", filePath))
 	}
 	// Nothing can PUT a thumbnail for an entry inside an archive.
@@ -142,6 +152,9 @@ func (r *router) getThumbnail(c *gin.Context) *serverutil.Response {
 
 	if isAudio {
 		return r.getCoverThumbnail(c, fsys, serial, relPath)
+	}
+	if isBook {
+		return r.getBookCoverThumbnail(c, fsys, serial, relPath, filePath, srcInfo)
 	}
 
 	// A Live Photo shows the frame of its motion the caller sees as its key
@@ -453,6 +466,73 @@ func (r *router) getCoverThumbnail(c *gin.Context, fsys vfs.VFS, serial, relPath
 	return serveCachedThumbnail(c, prepared.CachedPath, cachedModTime, "image/jpeg", "")
 }
 
+// getBookCoverThumbnail serves a book's cover at the requested size (#4888):
+// the image the library index found in the EPUB or beside the book, decoded
+// and re-encoded as a JPEG. A PDF with none has the first page a client
+// rendered and uploaded, and until then a 404 marked clientRender. Any other
+// book with no cover is a plain 404, and the client draws one. The caller
+// has already checked the caller may read this book.
+func (r *router) getBookCoverThumbnail(
+	c *gin.Context,
+	fsys vfs.VFS,
+	serial, relPath, filePath string,
+	src vfs.FileInfo,
+) *serverutil.Response {
+	size := photos.ParseSize(c.Query("size"))
+	prepared, err := photos.PrepareBookCover(photos.PrepareBookCoverParams{
+		Ctx:        c.Request.Context(),
+		Queries:    r.queries(),
+		FS:         fsys,
+		Serial:     serial,
+		RelPath:    relPath,
+		SrcModTime: src.ModTime,
+		SrcSize:    src.Size,
+		Size:       size,
+	})
+	if err == nil && !prepared.Hit {
+		if sem := r.deps.IOSemaphore.For(iosemutil.Decode); sem != nil {
+			if !sem.AcquireDefault(c.Request.Context()) {
+				slog.Warn("thumbnail: IO semaphore timed out (book cover)",
+					"path", relPath,
+					"available", sem.Available(),
+					"cap", sem.Cap(),
+				)
+				c.Header("Retry-After", "5")
+				c.JSON(http.StatusServiceUnavailable, gin.H{"error": "server busy, please retry"})
+				return nil
+			}
+			defer sem.Release()
+		}
+		var generated photos.GenerateResult
+		generated, err = photos.GenerateBookCover(photos.GenerateBookCoverParams{
+			Ctx:        c.Request.Context(),
+			FS:         fsys,
+			RelPath:    relPath,
+			Cover:      prepared.Cover,
+			Width:      prepared.Width,
+			Height:     prepared.Height,
+			CachedPath: prepared.CachedPath,
+		})
+		prepared.CachedModTime = generated.CachedModTime
+	}
+	if err == nil {
+		// Always a JPEG the device encoded, never the book's own bytes.
+		return serveCachedThumbnail(c, prepared.CachedPath, prepared.CachedModTime, "image/jpeg", "")
+	}
+	if !errors.Is(err, photos.ErrNoCover) && !errors.Is(err, photos.ErrUnsupportedSource) &&
+		!errors.Is(err, photos.ErrImageTooLarge) {
+		return serverutil.InternalServerError(err)
+	}
+	// A PDF has no preview tier: the viewer shows the PDF itself.
+	if !photos.IsPDF(relPath) || size == photos.SizePreview {
+		return serverutil.NotFound(err)
+	}
+	if resp := r.getClientThumbnail(c, relPath, filePath, serial, src, ""); resp != clientThumbnailFallthrough {
+		return resp
+	}
+	return clientRenderNotFound(filePath, src.ModTime, errPDFNeedsClient)
+}
+
 // clientThumbnailFallthrough is returned by getClientThumbnail when the file
 // has no fresh client thumbnail and the caller should generate one.
 var clientThumbnailFallthrough = &serverutil.Response{}
@@ -527,6 +607,9 @@ func serveCachedThumbnail(c *gin.Context, cachedPath string, cachedModTime time.
 	c.Header("ETag", etag)
 	c.Header("Cache-Control", photos.CacheControl(c.Query("v"), version))
 	c.Header("Content-Type", contentType)
+	// Every entry is an image the device encoded or checked; a browser is
+	// never to read it as anything else.
+	c.Header("X-Content-Type-Options", "nosniff")
 
 	if match := c.GetHeader("If-None-Match"); match == etag {
 		c.Status(http.StatusNotModified)
@@ -607,7 +690,7 @@ func (r *router) checkTrashThumbnailAccess(
 var routeOps = map[string]serverutil.OperationSpec{
 	"GET /thumbnails/{filePath}": {
 		Summary:     "Get thumbnail for an image",
-		Description: "Returns a thumbnail for the specified photo, video, 3D model (STL, OBJ, PLY) or music track. A 3D model's thumbnail is only ever one a client uploaded; without one the 404 carries \"clientRender\": true. A track's thumbnail is its cover art, embedded or from its folder as the music library recorded it, and a track with none is a 404. A photo frame's display session gets no track's cover but the one its account is playing (GET /music/now-playing). A Live Photo given a key photo the caller sees (PUT /photos/key-frame) shows that frame in every size, the preview included. Otherwise a photo or video's is resized from the thumbnail a client uploaded for it when there is a fresh one, generated from the file otherwise. When the device cannot render a video or HEIC itself, the 404 body carries \"clientRender\": true, telling a client that may write the file to render a thumbnail (JPEG, long edge 400) and PUT it to this path. For a video, its \"reason\" says why the device could not: \"unsupported\" for a codec it has no decoder for, \"unreadable\" for a file that does not parse as a video.",
+		Description: "Returns a thumbnail for the specified photo, video, 3D model (STL, OBJ, PLY), music track or book (PDF, EPUB). A book's thumbnail is its cover: the image the books library found in the EPUB or in a Calibre cover.jpg beside the book, always re-encoded as a JPEG; a PDF with neither has the first page a client rendered and uploaded, and without one the 404 carries \"clientRender\": true; any other book with no cover is a 404. A 3D model's thumbnail is only ever one a client uploaded; without one the 404 carries \"clientRender\": true. A track's thumbnail is its cover art, embedded or from its folder as the music library recorded it, and a track with none is a 404. A photo frame's display session gets no track's cover but the one its account is playing (GET /music/now-playing). A Live Photo given a key photo the caller sees (PUT /photos/key-frame) shows that frame in every size, the preview included. Otherwise a photo or video's is resized from the thumbnail a client uploaded for it when there is a fresh one, generated from the file otherwise. When the device cannot render a video or HEIC itself, the 404 body carries \"clientRender\": true, telling a client that may write the file to render a thumbnail (JPEG, long edge 400) and PUT it to this path. For a video, its \"reason\" says why the device could not: \"unsupported\" for a codec it has no decoder for, \"unreadable\" for a file that does not parse as a video.",
 		Tags:        []string{"thumbnails"},
 		Params: []serverutil.ParamSpec{
 			{Name: "filePath", In: "path", Required: true, Description: "Path to the image file"},
@@ -620,10 +703,10 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"PUT /thumbnails/{filePath}": {
 		Summary:     "Upload a client-rendered thumbnail or preview for a file",
-		Description: "Stores the thumbnail a client rendered for a photo, video or 3D model (STL, OBJ, PLY), replacing any stored before: a JPEG or PNG with a long edge of 400 and rotation applied, in a part named \"thumbnail\". The sm, md and lg sizes are resized from it, and a photo's thumbnail feeds near-duplicate detection. For a HEIC or a video, a part named \"preview\" carries a screen-sized rendition (a video's poster frame): a JPEG, the whole picture uncropped, its long edge at most 2048 and never upscaled, the file's orientation applied and no user rotation; it is served as size=preview. Either part may come alone. Both live in the thumbnail cache, so a move, rename or cache clear drops them and a client renders them again on view. Needs write access on the file.",
+		Description: "Stores the thumbnail a client rendered for a photo, video, 3D model (STL, OBJ, PLY) or PDF (its first page), replacing any stored before: a JPEG or PNG with a long edge of 400 and rotation applied, in a part named \"thumbnail\". The sm, md and lg sizes are resized from it, and a photo's thumbnail feeds near-duplicate detection. For a HEIC or a video, a part named \"preview\" carries a screen-sized rendition (a video's poster frame): a JPEG, the whole picture uncropped, its long edge at most 2048 and never upscaled, the file's orientation applied and no user rotation; it is served as size=preview. Either part may come alone. Both live in the thumbnail cache, so a move, rename or cache clear drops them and a client renders them again on view. Needs write access on the file.",
 		Tags:        []string{"thumbnails"},
 		Params: []serverutil.ParamSpec{
-			{Name: "filePath", In: "path", Required: true, Description: "Path to the photo, video or 3D model"},
+			{Name: "filePath", In: "path", Required: true, Description: "Path to the photo, video, 3D model or PDF"},
 			{Name: "serial", In: "query", Description: "Device serial number (for device-specific files)"},
 			{Name: "thumbnail", In: "formData", Type: "file", Description: "Thumbnail JPEG or PNG, long edge 400"},
 			{Name: "preview", In: "formData", Type: "file", Description: "Preview JPEG of a HEIC or video, long edge at most 2048"},

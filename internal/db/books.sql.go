@@ -67,6 +67,32 @@ func (q *Queries) DeleteBooksUnder(ctx context.Context, arg DeleteBooksUnderPara
 	return result.RowsAffected()
 }
 
+const getBookCover = `-- name: GetBookCover :one
+SELECT cover_kind, cover_path
+FROM book_library
+WHERE device_serial = $1 AND rel_path = $2
+`
+
+type GetBookCoverParams struct {
+	DeviceSerial string
+	RelPath      string
+}
+
+type GetBookCoverRow struct {
+	CoverKind string
+	CoverPath string
+}
+
+// GetBookCover is where the index found a book's cover (#4888): cover_kind
+// is empty for none, 'package' for a part inside an EPUB, 'sidecar' for Calibre's
+// cover.jpg beside it.
+func (q *Queries) GetBookCover(ctx context.Context, arg GetBookCoverParams) (GetBookCoverRow, error) {
+	row := q.db.QueryRowContext(ctx, getBookCover, arg.DeviceSerial, arg.RelPath)
+	var i GetBookCoverRow
+	err := row.Scan(&i.CoverKind, &i.CoverPath)
+	return i, err
+}
+
 const getBookScanState = `-- name: GetBookScanState :one
 SELECT size, mtime, scanner_version
 FROM book_library
