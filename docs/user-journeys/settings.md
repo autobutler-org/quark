@@ -1083,3 +1083,38 @@ calls answer them 403. Anyone may read which map is installed (`GET /api/v0/phot
 - Step 3 opens `/privacy` even before Terms are accepted or the user has signed in, and Back returns to `/terms`.
 - Step 4 opens `/privacy?section=permissions` positioned at the **Permissions** disclosure section.
 - Step 5 opens `/privacy?section=security` positioned at the **Household Security** disclosure section.
+
+---
+
+### JN-ST-047: Configure a custom subdomain for remote access
+
+**Preconditions:** Logged in as an admin (JN-AUTH-002) with remote access turned on and connected on Quark admin ›
+Network (`/admin/network`).
+
+**Steps:**
+
+1. Under **Remote access**, find the **Custom domain** card.
+2. Type a bare root domain such as `mydomain.com` into **Subdomain**.
+3. Replace it with a subdomain you own such as `home.mydomain.com` and tap **Save**.
+4. Copy the `Name` and `Target` values from the CNAME record instructions and create the `CNAME` record at your DNS
+   provider.
+5. Tap **Check DNS** to verify propagation.
+6. Tap **Clear** to remove the custom subdomain.
+
+**Expected result:**
+
+- Step 2 displays an inline validation message explaining that a subdomain is required (root domains cannot use CNAME)
+  and keeps **Save** disabled.
+- Step 3 normalizes and saves the subdomain, shows the exact `CNAME` record (`Type: CNAME`, `Name: home.mydomain.com`,
+  `Target: <magic-dns-name>`) with copy buttons, and shows the **DNS not propagated yet** badge until DNS updates.
+- Step 5 re-checks live DNS on demand; once propagated, the badge updates to **Verified**, or **Mismatch** if the CNAME
+  points to a different target.
+- Step 6 clears the saved subdomain and returns the card to **Not set**.
+- The card notes that the custom subdomain is tailnet-only and does not expose the Quark to the public internet.
+
+**Notes:**
+
+- Admin-only; non-admin accounts do not see the card, and `/api/v0/settings/custom-domain` answers them 403.
+- On an older Quark that does not serve `/api/v0/settings/custom-domain` (404), the card hides cleanly.
+- Live verification runs on demand (`GET /api/v0/settings/custom-domain`) with a short timeout rather than caching past
+  results, so later DNS changes are detected immediately.

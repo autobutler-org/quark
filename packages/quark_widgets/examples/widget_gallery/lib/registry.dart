@@ -7900,6 +7900,48 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'QuarkCustomDomainCard',
+    group: 'Settings',
+    build: (context, log) => Column(
+      spacing: 16,
+      children: [
+        QuarkCustomDomainCard(
+          status: CustomDomainVerificationStatus.unconfigured,
+          onSave: (domain) => log('QuarkCustomDomainCard.onSave($domain)'),
+        ),
+        QuarkCustomDomainCard(
+          status: CustomDomainVerificationStatus.notPropagated,
+          domain: 'home.mydomain.com',
+          cnameTarget: 'quark-abcd1234.tailnet.ts.net',
+          onSave: (domain) => log('QuarkCustomDomainCard.onSave($domain)'),
+          onClear: () => log('QuarkCustomDomainCard.onClear'),
+          onCheckDns: () => log('QuarkCustomDomainCard.onCheckDns'),
+          onCopy: (text) async => log('QuarkCustomDomainCard.onCopy($text)'),
+        ),
+        QuarkCustomDomainCard(
+          status: CustomDomainVerificationStatus.verified,
+          domain: 'home.mydomain.com',
+          cnameTarget: 'quark-abcd1234.tailnet.ts.net',
+          resolvedTarget: 'quark-abcd1234.tailnet.ts.net',
+          onSave: (domain) => log('QuarkCustomDomainCard.onSave($domain)'),
+          onClear: () => log('QuarkCustomDomainCard.onClear'),
+          onCheckDns: () => log('QuarkCustomDomainCard.onCheckDns'),
+          onCopy: (text) async => log('QuarkCustomDomainCard.onCopy($text)'),
+        ),
+        QuarkCustomDomainCard(
+          status: CustomDomainVerificationStatus.mismatch,
+          domain: 'home.mydomain.com',
+          cnameTarget: 'quark-abcd1234.tailnet.ts.net',
+          resolvedTarget: 'other.example.net',
+          onSave: (domain) => log('QuarkCustomDomainCard.onSave($domain)'),
+          onClear: () => log('QuarkCustomDomainCard.onClear'),
+          onCheckDns: () => log('QuarkCustomDomainCard.onCheckDns'),
+          onCopy: (text) async => log('QuarkCustomDomainCard.onCopy($text)'),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'RemoteAccessPanel',
     group: 'Settings',
     build: (context, log) => Column(

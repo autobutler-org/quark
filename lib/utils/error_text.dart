@@ -302,6 +302,17 @@ abstract final class Errors {
       'Remote access is off on your Quark. An admin can turn it on in '
       'Settings.';
 
+  /// A custom domain rejected by the Quark (400, #1558).
+  static const String customDomainInvalid =
+      'Enter a valid subdomain such as home.mydomain.com.';
+
+  /// A custom domain save failure: [customDomainInvalid] for a bare 400, else
+  /// [message].
+  static String customDomain(Object? error, String action) => switch (error) {
+    ApiException(statusCode: 400) => customDomainInvalid,
+    _ => message(error, action),
+  };
+
   /// The Quark could not reach the catalog of offline maps (#4278): its
   /// internet connection, or the site the maps come from, is down.
   static const String mapCatalogUnreachable =
