@@ -233,12 +233,18 @@ class StorageService with AuthenticatedService {
   // HTTP request is ever in flight at a time (#1022).
   static const _deviceCacheTtl = Duration(seconds: 10);
   static List<StorageDevice>? _cachedDevices;
+  static bool _multiInstance = false;
   static DateTime? _cachedAt;
   static Future<List<StorageDevice>>? _inFlight;
+
+  /// Whether the last `GET /api/v0/storage/devices/status` response reported
+  /// multi-instance mode, where hardware drive controls are disabled (#2969).
+  static bool get isMultiInstance => _multiInstance;
 
   /// Invalidate the device cache immediately (e.g. after mount/rename).
   static void invalidateDeviceCache() {
     _cachedDevices = null;
+    _multiInstance = false;
     _cachedAt = null;
     _inFlight = null;
   }
@@ -278,6 +284,7 @@ class StorageService with AuthenticatedService {
       throw ApiException(response.statusCode, 'Failed to list storage devices');
     }
     final body = jsonDecode(response.body) as Map<String, dynamic>;
+    _multiInstance = body['multiInstance'] as bool? ?? false;
     final devices = body['devices'];
     if (devices == null || devices is! List) return [];
     return devices

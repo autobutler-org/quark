@@ -155,4 +155,42 @@ void main() {
     expect(landed, '/privacy?section=security');
     expect(find.text('privacy'), findsOneWidget);
   });
+
+  testWidgets('explains why remote access is unavailable in multi-instance', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: QuarkTheme.dark(themeColor: QuarkThemeColor.classic),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: RemoteAccessCard(
+              status: const RemoteAccessStatus(
+                available: false,
+                reason: 'multi_instance',
+                enabled: false,
+              ),
+              isLoading: false,
+              isWorking: false,
+              error: null,
+              disconnected: false,
+              isAdmin: true,
+              onRetry: () {},
+              onSetUp: () {},
+              onTurnOff: () {},
+              onTryAgain: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(
+      find.byKey(const ValueKey('remote_access_unavailable')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('multi-instance mode'), findsOneWidget);
+    expect(find.byKey(const ValueKey('remote_access_set_up')), findsNothing);
+    expect(find.byKey(const ValueKey('remote_access_switch')), findsNothing);
+  });
 }

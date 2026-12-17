@@ -26,6 +26,24 @@ void main() {
     expect(controller.error, isNull);
   });
 
+  test('explains why SSH is unavailable in multi-instance mode', () async {
+    final controller = SshAccessController(
+      getStatus: () async => const SshAccessStatus(
+        available: false,
+        reason: 'multi_instance',
+        enabled: false,
+        keys: [],
+      ),
+    );
+    await controller.load();
+    expect(
+      controller.unavailableReason,
+      Errors.sshUnavailable('multi_instance'),
+    );
+    expect(controller.unavailableReason, contains('multi-instance mode'));
+    expect(controller.error, isNull);
+  });
+
   test('a change reloads the status', () async {
     final calls = <String>[];
     var enabled = false;

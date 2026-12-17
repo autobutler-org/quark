@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/storage_service.dart';
+import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/storage_devices/backup_schedule_dialog.dart';
 import 'package:quark/widgets/storage_devices/credentials_dialog.dart';
 import 'package:quark/widgets/storage_devices/eject_drive_dialog.dart';
@@ -399,4 +400,48 @@ void main() {
       },
     );
   });
+
+  testWidgets(
+    'multi-instance mode shows shared-storage explanation and disables hardware actions',
+    (tester) async {
+      StorageService.invalidateDeviceCache();
+      resetSharedHttpClient();
+      sharedHttpClientFactory = () => MockClient((request) async {
+        if (request.url.path == '/api/v0/storage/devices/status') {
+          return http.Response(
+            jsonEncode({
+              'multiInstance': true,
+              'count': 1,
+              'devices': [
+                {
+                  'name': 'Built-in storage',
+                  'isInternal': true,
+                  'mountPoint': '/',
+                  'role': 'default-storage',
+                  'isEnabled': true,
+                },
+              ],
+            }),
+            200,
+          );
+        }
+        return http.Response(jsonEncode({'error': ''}), 404);
+      });
+
+      setViewport(tester, const Size(1280, 800));
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: StorageTab())),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('storage_multi_instance_note')),
+        findsOneWidget,
+      );
+      expect(find.text(Errors.storageHardwareUnavailable), findsOneWidget);
+      expect(find.text('Set Role'), findsNothing);
+      expect(find.text('Mount'), findsNothing);
+      expect(find.text('Eject'), findsNothing);
+    },
+  );
 }

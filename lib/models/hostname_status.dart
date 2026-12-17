@@ -20,12 +20,19 @@ class HostnameStatus {
     advertisedHostname: json['advertisedHostname'] as String? ?? '',
   );
 
+  /// Server reason code when running in multi-instance mode (#2969).
+  static const String multiInstance = 'multi_instance';
+
   /// Whether this Quark can be renamed. False on a Quark that is not the
-  /// installed Linux service.
+  /// installed Linux service or is running in multi-instance mode.
   final bool available;
 
-  /// Why not, when [available] is false: `unsupported_os` or `not_service`.
+  /// Why not, when [available] is false: `unsupported_os`, `not_service`, or
+  /// `multi_instance`.
   final String? reason;
+
+  /// Whether hostname changes are disabled specifically by multi-instance mode.
+  bool get isMultiInstanceUnavailable => !available && reason == multiInstance;
 
   /// The system hostname.
   final String hostname;

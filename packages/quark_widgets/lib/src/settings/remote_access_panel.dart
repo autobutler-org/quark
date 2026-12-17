@@ -23,7 +23,12 @@ import 'remote_access_panel/remote_access_support_id.dart';
 /// Once the Quark has enrolled, on or off, a Support ID row shows its
 /// [household] with a copy button and its [nodeName] below (#4543).
 ///
-/// Key prefixes: `remote_access_retry`, `remote_access_set_up`,
+/// When [unavailableReason] is set, remote access can't be managed on this
+/// Quark (for example in multi-instance mode), and the reason replaces every
+/// control.
+///
+/// Key prefixes: `remote_access_unavailable`, `remote_access_retry`,
+/// `remote_access_set_up`,
 /// `remote_access_member_note`,
 /// `remote_access_switch`, `remote_access_turn_off`,
 /// `remote_access_try_again`, `remote_access_get_help`, and
@@ -49,6 +54,7 @@ class RemoteAccessPanel extends StatelessWidget {
     this.isLoading = false,
     this.isWorking = false,
     this.error,
+    this.unavailableReason,
     this.failure,
     this.failureSteps = const [],
     this.onRetry,
@@ -78,6 +84,9 @@ class RemoteAccessPanel extends StatelessWidget {
   /// Why the state could not be read, in the caller's words, or null. Shown
   /// with a Retry button in place of the panel.
   final String? error;
+
+  /// Why remote access can't be managed here, or null when it can.
+  final String? unavailableReason;
 
   /// What went wrong while [state] is failing, in the caller's words.
   final String? failure;
@@ -118,6 +127,7 @@ class RemoteAccessPanel extends StatelessWidget {
     final tokens = QuarkTokens.of(context);
     final caption = TextStyle(color: tokens.secondaryForeground, fontSize: 13);
     final error = this.error;
+    final unavailableReason = this.unavailableReason;
     final failure = this.failure;
     final busy = isWorking ? const QuarkLoader(size: 20) : null;
     final household = this.household;
@@ -137,6 +147,16 @@ class RemoteAccessPanel extends StatelessWidget {
             icon: const Icon(QuarkIcons.refresh, size: 16),
             label: const Text('Retry'),
           ),
+        ),
+      ];
+    } else if (unavailableReason != null) {
+      children = [
+        ListTile(
+          key: const ValueKey('remote_access_unavailable'),
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(QuarkIcons.info_outline),
+          title: const Text('Remote access'),
+          subtitle: Text(unavailableReason),
         ),
       ];
     } else if (state == RemoteAccessState.off) {
@@ -228,6 +248,7 @@ class RemoteAccessPanel extends StatelessWidget {
             ...children,
             if (!isLoading &&
                 error == null &&
+                unavailableReason == null &&
                 household != null &&
                 onCopySupportId != null)
               RemoteAccessSupportId(

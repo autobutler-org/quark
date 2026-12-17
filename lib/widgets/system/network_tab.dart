@@ -117,7 +117,7 @@ class _NetworkTabState extends State<NetworkTab>
   void _offerRemoteAccessSetup() {
     if (_offeredRemoteAccessSetup || !mounted) return;
     final status = _remoteAccess.status;
-    if (status == null || !status.needsSetup) return;
+    if (status == null || !status.available || !status.needsSetup) return;
     if (!AppSettings.instance.isAdmin.value) return;
     _offeredRemoteAccessSetup = true;
     _setUpRemoteAccess();
@@ -178,42 +178,47 @@ class _NetworkTabState extends State<NetworkTab>
             : null,
         hasHost: AppSettings.instance.activeHost != null,
         isAdmin: isAdmin,
-        remoteAccess: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            ListenableBuilder(
-              listenable: _remoteAccess,
-              builder: (context, _) => RemoteAccessCard(
-                status: _remoteAccess.status,
-                // A refresh keeps the last answer on screen.
-                isLoading:
-                    _remoteAccess.isLoading && _remoteAccess.status == null,
-                isWorking: _remoteAccess.isWorking,
-                error: _remoteAccess.error,
-                disconnected: _disconnected,
-                isAdmin: isAdmin,
-                onRetry: manualRefresh,
-                onSetUp: _setUpRemoteAccess,
-                onTurnOff: _turnOffRemoteAccess,
-                onTryAgain: _retryRemoteAccess,
-              ),
-            ),
-            // Admin-only on the Quark, like the endpoints behind them (#1558, #3613).
-            if (isAdmin) ...[
-              CustomDomainCard(
-                controller: _customDomain,
-                disconnected: _disconnected,
-              ),
-              QuarkRemoteAccessDiagnosticsCard(
-                controller: _diagnostics,
-                appVersion: buildVersionLabel(
-                  version: appBuildName,
-                  buildNumber: appBuildNumber,
-                  sha: gitSha,
+        remoteAccess: ListenableBuilder(
+          listenable: _remoteAccess,
+          builder: (context, _) {
+            final status = _remoteAccess.status;
+            final showDiagnostics =
+                isAdmin && (status == null || status.available);
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                RemoteAccessCard(
+                  status: status,
+                  // A refresh keeps the last answer on screen.
+                  isLoading: _remoteAccess.isLoading && status == null,
+                  isWorking: _remoteAccess.isWorking,
+                  error: _remoteAccess.error,
+                  disconnected: _disconnected,
+                  isAdmin: isAdmin,
+                  onRetry: manualRefresh,
+                  onSetUp: _setUpRemoteAccess,
+                  onTurnOff: _turnOffRemoteAccess,
+                  onTryAgain: _retryRemoteAccess,
                 ),
-              ),
-            ],
-          ],
+                // Admin-only on the Quark, like the endpoints behind them (#1558, #3613).
+                if (isAdmin)
+                  CustomDomainCard(
+                    controller: _customDomain,
+                    disconnected: _disconnected,
+                  ),
+                // Hidden when remote access is unavailable (e.g. multi-instance).
+                if (showDiagnostics)
+                  QuarkRemoteAccessDiagnosticsCard(
+                    controller: _diagnostics,
+                    appVersion: buildVersionLabel(
+                      version: appBuildName,
+                      buildNumber: appBuildNumber,
+                      sha: gitSha,
+                    ),
+                  ),
+              ],
+            );
+          },
         ),
         connectedDevices: ConnectedDevicesCard(
           devices: _devices,

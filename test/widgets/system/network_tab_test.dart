@@ -377,4 +377,28 @@ void main() {
     expect(changes, ['DELETE']);
     expect(find.byKey(const ValueKey('remote_access_set_up')), findsOneWidget);
   });
+
+  testWidgets(
+    'multi-instance mode explains remote access is unavailable and hides diagnostics',
+    (tester) async {
+      await pumpWithStatus(tester, {
+        'available': false,
+        'reason': 'multi_instance',
+        'enabled': false,
+        'connected': false,
+      });
+
+      expect(
+        find.byKey(const ValueKey('remote_access_unavailable')),
+        findsOneWidget,
+      );
+      expect(
+        find.text(Errors.remoteAccessUnavailable('multi_instance')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('remote_access_set_up')), findsNothing);
+      expect(find.byKey(const ValueKey('remote_access_details')), findsNothing);
+      expect(changes, isEmpty);
+    },
+  );
 }

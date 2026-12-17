@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/feature_flags_controller.dart';
 import 'package:quark/models/feature_flag.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/system/maintenance_tab.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -61,6 +62,7 @@ void main() {
   Future<void> pumpTab(
     WidgetTester tester, {
     FeatureFlagsController? featureFlags,
+    bool multiInstance = false,
   }) async {
     setViewport(tester, const Size(1280, 2400));
     await tester.pumpWidget(
@@ -72,6 +74,8 @@ void main() {
             getInstalledVersion: () async => {
               'semver': '0.42.0',
               'gitCommit': 'abcdef123456',
+              'multiInstance': multiInstance,
+              'updatesDisabled': multiInstance,
             },
           ),
         ),
@@ -88,6 +92,22 @@ void main() {
     expect(find.text('0.42.0'), findsOneWidget);
     expect(find.text("What's in this release"), findsOneWidget);
     expect(find.byKey(const ValueKey('updates_managed_note')), findsOneWidget);
+    expect(
+      find.text('OS and Quark updates are managed by NixOS.'),
+      findsOneWidget,
+    );
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('explains container-image updates in multi-instance mode', (
+    tester,
+  ) async {
+    await pumpTab(tester, multiInstance: true);
+
+    expect(find.text('0.42.0'), findsOneWidget);
+    expect(find.byKey(const ValueKey('updates_managed_note')), findsOneWidget);
+    expect(find.text(Errors.updatesManagedByImage), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
   });

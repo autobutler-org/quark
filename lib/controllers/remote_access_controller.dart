@@ -49,6 +49,9 @@ class RemoteAccessController extends ChangeNotifier with SafeNotifier {
   /// What remote access is doing, as the panel shows it.
   RemoteAccessState get state => stateOf(_status);
 
+  /// Why remote access can't be managed on this Quark, or null when it can.
+  String? get unavailableReason => unavailableReasonOf(_status);
+
   /// Whether the status is being read for the first time.
   bool get isLoading => _isLoading;
 
@@ -74,12 +77,21 @@ class RemoteAccessController extends ChangeNotifier with SafeNotifier {
     };
   }
 
+  /// Why remote access can't be managed for [status], or null when available.
+  static String? unavailableReasonOf(RemoteAccessStatus? status) {
+    if (status == null || status.available) return null;
+    return Errors.remoteAccessUnavailable(status.reason);
+  }
+
   /// [status] as a [RemoteAccessState]. On requires enrollment, not only the
   /// stored flag. [RemoteAccessStatus.needsSetup] is off, so the setup sheet
   /// stays reachable (#3611). Connected is a separate fact that can lag a
   /// real on or never arrive (#1815).
   static RemoteAccessState stateOf(RemoteAccessStatus? status) {
-    if (status == null || status.needsSetup || !status.enabled) {
+    if (status == null ||
+        !status.available ||
+        status.needsSetup ||
+        !status.enabled) {
       return RemoteAccessState.off;
     }
     if (status.error != null) return RemoteAccessState.failing;
@@ -156,6 +168,7 @@ class RemoteAccessController extends ChangeNotifier with SafeNotifier {
     final status = _status;
     if (isDisposed ||
         status == null ||
+        !status.available ||
         status.needsSetup ||
         !status.enabled ||
         status.connected) {

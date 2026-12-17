@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/settings/reset_quark_section.dart';
 import 'package:quark/widgets/settings/offline_map_section.dart';
 import 'package:quark/widgets/settings/rescan_music_section.dart';
@@ -26,6 +27,7 @@ class SettingsUpdatesTab extends StatelessWidget {
     required this.isLoadingVersion,
     required this.versionError,
     required this.onOpenReleaseNotes,
+    this.multiInstance = false,
     this.betaFeatures,
     this.header,
     super.key,
@@ -54,6 +56,10 @@ class SettingsUpdatesTab extends StatelessWidget {
 
   /// Opens release notes at the given URL.
   final ValueChanged<String> onOpenReleaseNotes;
+
+  /// Whether the Quark is running in multi-instance mode, where updates are
+  /// managed by deploying a newer container image (#2969).
+  final bool multiInstance;
 
   /// The beta feature switches, under **Beta features** above the reset, for
   /// an admin. Null leaves the section out, as while the Quark has no betas.
@@ -135,7 +141,9 @@ class SettingsUpdatesTab extends StatelessWidget {
                   if (hasHost) ...[
                     SizedBox(height: tokens.spacingSm),
                     Text(
-                      'OS and Quark updates are managed by NixOS.',
+                      multiInstance
+                          ? Errors.updatesManagedByImage
+                          : 'OS and Quark updates are managed by NixOS.',
                       key: const ValueKey('updates_managed_note'),
                       style: Theme.of(context).textTheme.bodySmall,
                     ),

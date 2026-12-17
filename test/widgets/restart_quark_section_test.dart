@@ -64,6 +64,30 @@ void main() {
       expect(button, findsOneWidget);
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets(
+      'multi-instance mode explains why restart is unavailable and disables the button ($label)',
+      (tester) async {
+        await pumpSection(
+          tester,
+          size,
+          const RestartStatus(
+            available: false,
+            reason: RestartStatus.multiInstance,
+          ),
+        );
+        expect(
+          find.byKey(const ValueKey('restart_quark_unavailable')),
+          findsOneWidget,
+        );
+        expect(
+          find.text(Errors.restartUnavailable(RestartStatus.multiInstance)),
+          findsOneWidget,
+        );
+        expect(button, findsOneWidget);
+        expect(tester.widget<FilledButton>(button).onPressed, isNull);
+      },
+    );
   }
 
   testWidgets('asks, restarts, and says when Quark is back', (tester) async {

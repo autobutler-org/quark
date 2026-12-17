@@ -55,6 +55,14 @@ class RestartController extends ChangeNotifier with SafeNotifier {
   /// Whether the Quark can restart itself here. False until it says so.
   bool get isAvailable => _status?.available ?? false;
 
+  /// Explanatory copy when restarting is disabled by multi-instance mode, or
+  /// null otherwise.
+  String? get unavailableReason {
+    final status = _status;
+    if (status == null || !status.isMultiInstanceUnavailable) return null;
+    return Errors.restartUnavailable(status.reason);
+  }
+
   /// Whether the restart request is in flight.
   bool get isWorking => _isWorking;
 

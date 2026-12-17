@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/hostname_controller.dart';
 import 'package:quark/widgets/settings/hostname_field.dart';
+import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The device name section of Settings and of first-boot setup (#2344): a
@@ -54,6 +55,24 @@ class _HostnameSectionState extends State<HostnameSection> {
       listenable: _controller,
       builder: (context, _) {
         final status = _controller.status;
+        final unavailableReason = _controller.unavailableReason;
+        if (unavailableReason != null) {
+          return SettingsCallout(
+            key: const ValueKey('hostname_section'),
+            title: widget.title,
+            child: ListTile(
+              key: const ValueKey('hostname_unavailable'),
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(QuarkIcons.info_outline),
+              title: Text(
+                (status?.hostname ?? '').isEmpty
+                    ? widget.title
+                    : status!.hostname,
+              ),
+              subtitle: Text(unavailableReason),
+            ),
+          );
+        }
         if (status == null || !status.available) {
           return const SizedBox.shrink();
         }

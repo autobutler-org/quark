@@ -1259,7 +1259,7 @@ abstract final class Errors {
       "Sample albums can't be changed in demo mode.";
 
   /// Why SSH access can't be managed on this Quark.
-  /// [reason] is the code `GET /api/v0/ssh/status` sends (#2131).
+  /// [reason] is the code `GET /api/v0/ssh/status` sends (#2131, #2969).
   static String sshUnavailable(String? reason) => switch (reason) {
     'unsupported_os' =>
       'SSH access can only be managed on a Quark running Linux.',
@@ -1268,8 +1268,50 @@ abstract final class Errors {
           'managed here.',
     'no_login_shell' =>
       "The quark account doesn't have a login shell configured.",
+    'multi_instance' =>
+      'SSH access is unavailable in multi-instance mode. Manage host access '
+          'through your infrastructure.',
     _ => "SSH access can't be managed on this Quark.",
   };
+
+  /// Why remote access can't be managed on this Quark (#2969).
+  /// [reason] is the code `GET /api/v0/settings/remote-access` sends.
+  static String remoteAccessUnavailable(String? reason) => switch (reason) {
+    'multi_instance' =>
+      'Remote access is unavailable in multi-instance mode. Route external '
+          'traffic through your load balancer.',
+    _ => "Remote access isn't available on this Quark.",
+  };
+
+  /// Why the device name can't be changed on this Quark (#2969).
+  /// [reason] is the code `GET /api/v0/hostname` sends.
+  static String hostnameUnavailable(String? reason) => switch (reason) {
+    'multi_instance' =>
+      'Device name changes are unavailable in multi-instance mode. Manage '
+          'hostnames through your infrastructure.',
+    _ => "This Quark can't be renamed.",
+  };
+
+  /// Why restarting Quark from Settings is unavailable (#2969).
+  /// [reason] is the code `GET /api/v0/admin/restart` sends.
+  static String restartUnavailable(String? reason) => switch (reason) {
+    'multi_instance' =>
+      'Restarting an individual instance is unavailable in multi-instance '
+          'mode. Restart containers through your orchestrator.',
+    _ => "This Quark can't restart itself.",
+  };
+
+  /// Shown on Quark admin's Storage tab when the server runs in multi-instance
+  /// mode (#2969).
+  static const String storageHardwareUnavailable =
+      'Hardware drive management is unavailable in multi-instance mode. Only '
+      'the configured shared files root is exposed.';
+
+  /// Shown on Quark admin's Maintenance tab when the server runs in
+  /// multi-instance mode (#2969).
+  static const String updatesManagedByImage =
+      'In-app updates are unavailable in multi-instance mode. Update Quark by '
+      'deploying a newer container image.';
 
   /// Session gone. The router sends the user to login on the next navigation;
   /// this is what they read in the meantime.
