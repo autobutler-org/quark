@@ -464,6 +464,7 @@ export 'src/settings/settings_row.dart';
 export 'src/settings/ssh_access_panel.dart';
 export 'src/settings/support_info_dialog.dart';
 export 'src/sharing/share_sheet.dart';
+export 'src/sheets/quark_workbook_view.dart';
 export 'src/sheets/sheet_tab_strip.dart';
 export 'src/slideshow/slideshow_music_picker.dart';
 export 'src/slideshow/slideshow_view.dart';

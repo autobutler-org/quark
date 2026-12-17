@@ -8439,6 +8439,57 @@ final List<GalleryEntry> registry = [
   ),
 
   GalleryEntry(
+    name: 'QuarkWorkbookView',
+    group: 'Sheets',
+    build: (context, log) {
+      final tokens = QuarkTokens.of(context);
+      const tabs = ['Budget', 'Expenses', 'Summary'];
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 16,
+        children: [
+          SizedBox(
+            height: 260,
+            child: QuarkWorkbookView(
+              tabNames: tabs,
+              selectedIndex: 0,
+              onSelectTab: (index) =>
+                  log('QuarkWorkbookView.onSelectTab($index)'),
+              sheetBuilder: (context, index) => Container(
+                color: tokens.card,
+                alignment: Alignment.center,
+                child: Text(
+                  'Sheet preview: ${tabs[index]}',
+                  style: TextStyle(color: tokens.foreground),
+                ),
+              ),
+            ),
+          ),
+          SizedBox(
+            height: 220,
+            child: QuarkWorkbookView(
+              tabNames: const [],
+              selectedIndex: 0,
+              error: 'This file is damaged or not a spreadsheet.',
+              onRetry: () => log('QuarkWorkbookView.onRetry'),
+              sheetBuilder: (_, _) => const SizedBox.shrink(),
+            ),
+          ),
+          SizedBox(
+            height: 160,
+            child: QuarkWorkbookView(
+              tabNames: const [],
+              selectedIndex: 0,
+              isLoading: true,
+              sheetBuilder: (_, _) => const SizedBox.shrink(),
+            ),
+          ),
+        ],
+      );
+    },
+  ),
+
+  GalleryEntry(
     name: 'SheetTabStrip',
     group: 'Sheets',
     build: (context, log) => Column(
