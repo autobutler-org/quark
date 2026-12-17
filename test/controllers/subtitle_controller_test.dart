@@ -248,4 +248,97 @@ void main() {
       );
     },
   );
+
+  test(
+    'embedded tracks parse from JSON, distinguish by id, and explain unavailable picture tracks',
+    () {
+      final embeddedText = SubtitleTrack.fromJson({
+        'relPath': 'Films/Movie.mkv',
+        'name': '',
+        'format': 'vtt',
+        'language': 'en',
+        'default': true,
+        'forced': true,
+        'label': 'Commentary',
+        'embedded': true,
+        'track': 1,
+        'codec': 'srt',
+      });
+      expect(embeddedText.id, 'Films/Movie.mkv#1');
+      expect(embeddedText.isAvailable, isTrue);
+      expect(embeddedText.toOption().id, 'Films/Movie.mkv#1');
+      expect(embeddedText.toOption().label, 'English');
+      expect(embeddedText.toOption().detail, 'Forced · Commentary · In video');
+      expect(embeddedText.toOption().unavailableReason, isNull);
+
+      final embeddedPgs = SubtitleTrack.fromJson({
+        'relPath': 'Films/Movie.mkv',
+        'name': '',
+        'format': '',
+        'language': 'ja',
+        'embedded': true,
+        'track': 2,
+        'codec': 'pgs',
+        'unavailable': true,
+      });
+      expect(embeddedPgs.id, 'Films/Movie.mkv#2');
+      expect(embeddedPgs.isAvailable, isFalse);
+      expect(embeddedPgs.toOption().label, 'Japanese');
+      expect(embeddedPgs.toOption().detail, 'In video');
+      expect(
+        embeddedPgs.toOption().unavailableReason,
+        "Not available — stored as pictures and can't be shown here.",
+      );
+    },
+  );
+
+  test(
+    'remembered language picks embedded text tracks and skips unavailable image tracks',
+    () async {
+      const embeddedPgs = SubtitleTrack(
+        relPath: 'Films/Movie.mkv',
+        name: '',
+        format: '',
+        language: 'en',
+        embedded: true,
+        track: 1,
+        codec: 'pgs',
+        unavailable: true,
+      );
+      const embeddedCommentary = SubtitleTrack(
+        relPath: 'Films/Movie.mkv',
+        name: '',
+        format: 'vtt',
+        language: 'en',
+        label: 'Commentary',
+        embedded: true,
+        track: 2,
+        codec: 'ass',
+      );
+      const embeddedDefault = SubtitleTrack(
+        relPath: 'Films/Movie.mkv',
+        name: '',
+        format: 'vtt',
+        language: 'en',
+        isDefault: true,
+        embedded: true,
+        track: 3,
+        codec: 'srt',
+      );
+      final h = Harness(
+        tracks: const [embeddedPgs, embeddedCommentary, embeddedDefault],
+        preferences: const SubtitlePreferences(language: 'en'),
+      );
+      await h.controller.load();
+      expect(h.controller.selected, embeddedDefault);
+
+      // Selecting an unavailable track leaves current selection untouched.
+      await h.controller.select(embeddedPgs.id);
+      expect(h.controller.selected, embeddedDefault);
+
+      // Switching between two embedded tracks in the same video uses id.
+      await h.controller.select(embeddedCommentary.id);
+      expect(h.controller.selected, embeddedCommentary);
+    },
+  );
 }

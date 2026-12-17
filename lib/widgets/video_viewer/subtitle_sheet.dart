@@ -5,9 +5,10 @@ import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// Opens the video player's subtitle choices in a bottom sheet: Off and each
-/// track beside the video, and the text's size, color and background. Each
-/// pick applies at once and is saved to the account; a failure shows in a
-/// snack bar. The inline and the full-screen player both open it.
+/// subtitle track beside or inside the video, and the text's size, color and
+/// background. Each pick applies at once and is saved to the account; a
+/// failure shows in a snack bar. The inline and the full-screen player both
+/// open it.
 Future<void> showSubtitleSheet(
   BuildContext context,
   SubtitleController subtitles,
@@ -36,7 +37,7 @@ Future<void> showSubtitleSheet(
             return SubtitleSettingsPanel(
               key: const ValueKey('video_subtitle_panel'),
               tracks: [for (final t in subtitles.tracks) t.toOption()],
-              selectedId: subtitles.selected?.relPath,
+              selectedId: subtitles.selected?.id,
               appearance: subtitles.appearance,
               isLoading: subtitles.isLoading,
               error: listError == null

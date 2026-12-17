@@ -92,13 +92,13 @@ func (r *containerReader) element(off, end int64) (ebmlElement, error) {
 	}
 	id, size, unknown, n, ok := ebmlHeader(b)
 	if !ok {
-		return ebmlElement{}, invalid("bad element header")
+		return ebmlElement{}, r.invalid("bad element header")
 	}
 	e := ebmlElement{id: id, start: off + int64(n), unknown: unknown}
 	if unknown {
 		e.size = end - e.start
 	} else if size > uint64(end-e.start) {
-		return ebmlElement{}, invalid("element runs past its parent")
+		return ebmlElement{}, r.invalid("element runs past its parent")
 	} else {
 		e.size = int64(size)
 	}
@@ -109,7 +109,7 @@ func (r *containerReader) element(off, end int64) (ebmlElement, error) {
 // size.
 func (r *containerReader) body(e ebmlElement, limit int64) ([]byte, error) {
 	if e.unknown || e.size > limit {
-		return nil, invalid("element too large")
+		return nil, r.invalid("element too large")
 	}
 	return r.read(e.start, e.size)
 }
@@ -123,7 +123,7 @@ func (r *containerReader) children(b []byte, fn func(id uint32, body []byte) err
 		}
 		id, size, unknown, n, ok := ebmlHeader(b)
 		if !ok || unknown || size > uint64(len(b)-n) {
-			return invalid("bad element")
+			return r.invalid("bad element")
 		}
 		if err := fn(id, b[n:n+int(size)]); err != nil {
 			return err
@@ -145,28 +145,36 @@ func ebmlUint(b []byte) (uint64, bool) {
 	return v, true
 }
 
+// matroskaSegment reads the EBML header and locates the first Segment
+// element. ok is false when the file ends without a Segment.
+func (r *containerReader) matroskaSegment() (ebmlElement, bool, error) {
+	header, err := r.element(0, r.size)
+	if err != nil || header.id != ebmlIDHeader || header.unknown {
+		return ebmlElement{}, false, r.orInvalid(err, "no EBML header")
+	}
+	for off := header.start + header.size; off < r.size; {
+		segment, err := r.element(off, r.size)
+		if err != nil {
+			return ebmlElement{}, false, err
+		}
+		if segment.id == ebmlIDSegment {
+			return segment, true, nil
+		}
+		if segment.unknown {
+			return ebmlElement{}, false, nil
+		}
+		off = segment.start + segment.size
+	}
+	return ebmlElement{}, false, nil
+}
+
 // matroskaChapters walks the Segment's top-level elements for Chapters,
 // following the SeekHead's pointer to it once the clusters start, as a file
 // written with its chapters at the end needs.
 func (r *containerReader) matroskaChapters() ([]Chapter, error) {
-	header, err := r.element(0, r.size)
-	if err != nil || header.id != ebmlIDHeader || header.unknown {
-		return nil, orInvalid(err, "no EBML header")
-	}
-	var segment ebmlElement
-	for off := header.start + header.size; ; off = segment.start + segment.size {
-		if off >= r.size {
-			return []Chapter{}, nil
-		}
-		if segment, err = r.element(off, r.size); err != nil {
-			return nil, err
-		}
-		if segment.id == ebmlIDSegment {
-			break
-		}
-		if segment.unknown {
-			return []Chapter{}, nil
-		}
+	segment, ok, err := r.matroskaSegment()
+	if !ok || err != nil {
+		return []Chapter{}, err
 	}
 	end := segment.start + segment.size
 	seek := int64(-1)
@@ -180,8 +188,12 @@ func (r *containerReader) matroskaChapters() ([]Chapter, error) {
 			return r.matroskaChapterElement(e)
 		case ebmlIDSeekHead:
 			if seek < 0 {
-				if seek, err = r.seekChapters(e, segment); err != nil {
+				positions, err := r.seekElements(e, segment, ebmlIDChapters)
+				if err != nil {
 					return nil, err
+				}
+				if pos, ok := positions[ebmlIDChapters]; ok {
+					seek = pos
 				}
 			}
 		case ebmlIDCluster:
@@ -203,23 +215,25 @@ func (r *containerReader) matroskaChapters() ([]Chapter, error) {
 		return nil, err
 	}
 	if e.id != ebmlIDChapters {
-		return nil, invalid("seek head points past the chapters")
+		return nil, r.invalid("seek head points past the chapters")
 	}
 	return r.matroskaChapterElement(e)
 }
 
-// seekChapters is where the SeekHead says the Chapters element sits, -1 when
-// it does not say. A SeekPosition counts from the start of the Segment's
-// body.
-func (r *containerReader) seekChapters(seekHead, segment ebmlElement) (int64, error) {
+// seekElements returns the file offsets that seekHead records for any element
+// ID in targets. A SeekPosition counts from the start of the Segment's body.
+func (r *containerReader) seekElements(seekHead, segment ebmlElement, targets ...uint32) (map[uint32]int64, error) {
 	b, err := r.body(seekHead, maxSeekHeadBytes)
 	if err != nil {
-		return -1, err
+		return nil, err
 	}
-	chaptersID := binary.BigEndian.AppendUint32(nil, ebmlIDChapters)
-	found := int64(-1)
+	want := make(map[string]uint32, len(targets))
+	for _, id := range targets {
+		want[string(bytes.TrimLeft(binary.BigEndian.AppendUint32(nil, id), "\x00"))] = id
+	}
+	found := map[uint32]int64{}
 	err = r.children(b, func(id uint32, seek []byte) error {
-		if id != ebmlIDSeek || found >= 0 {
+		if id != ebmlIDSeek || len(found) == len(want) {
 			return nil
 		}
 		var target []byte
@@ -234,13 +248,20 @@ func (r *containerReader) seekChapters(seekHead, segment ebmlElement) (int64, er
 			}
 			return nil
 		})
-		if err != nil || !bytes.Equal(target, chaptersID) || !hasPos {
+		if err != nil || !hasPos {
 			return err
 		}
-		if pos >= uint64(segment.size) {
-			return invalid("seek position past the segment")
+		matchID, ok := want[string(target)]
+		if !ok {
+			return nil
 		}
-		found = segment.start + int64(pos)
+		if _, seen := found[matchID]; seen {
+			return nil
+		}
+		if pos >= uint64(segment.size) {
+			return r.invalid("seek position past the segment")
+		}
+		found[matchID] = segment.start + int64(pos)
 		return nil
 	})
 	return found, err
@@ -270,7 +291,7 @@ func (r *containerReader) matroskaChapterElement(e ebmlElement) ([]Chapter, erro
 	}
 	chapters, err := pickMatroskaChapters(editions)
 	if err != nil {
-		return nil, invalid(err.Error())
+		return nil, r.invalid(err.Error())
 	}
 	return chapters, nil
 }
@@ -289,7 +310,7 @@ func (r *containerReader) matroskaEdition(b []byte) (matroskaEdition, error) {
 			edition.isDefault = v != 0
 		case ebmlIDChapterAtom:
 			if len(edition.atoms) == maxChapters {
-				return invalid("too many chapters")
+				return r.invalid("too many chapters")
 			}
 			atom, err := r.matroskaAtom(body)
 			edition.atoms = append(edition.atoms, atom)

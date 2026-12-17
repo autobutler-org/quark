@@ -1091,8 +1091,8 @@ Quark holds an earlier version of it.
 - The Quark stores the state against the file's path, with `GET` and `PUT /api/v0/playback` and
   `PUT /api/v0/playback/watched`. Moving or renaming the video starts it over.
 - A watched video stays watched while it is played again, until **Mark as unwatched**.
-- The **Continue watching** row on the Files landing lists videos left part way (JN-FB-053). Subtitle files
-  beside a video are JN-FB-054. The Videos theater over Movies and TV folders is `videos.md` (#4709); chapters
+- The **Continue watching** row on the Files landing lists videos left part way (JN-FB-053). Subtitles beside
+  or inside a video are JN-FB-054. The Videos theater over Movies and TV folders is `videos.md` (#4709); chapters
   from a file beside a video or inside it and the next episode are JN-VID-005 and JN-VID-006 (#4711, #4742).
 
 ---
@@ -1263,43 +1263,50 @@ Quark holds an earlier version of it. The account can change the file.
 
 ---
 
-### JN-FB-054: Turn on subtitles from a file beside a video
+<!-- cspell:ignore VobSub -->
 
-**Preconditions:** A folder in Files holds `Movie.mp4` and, beside it, `Movie.en.srt` and `Movie.fr.vtt`, each
-with a line a few seconds in. The account has never chosen subtitles.
+### JN-FB-054: Turn on subtitles from beside or inside a video
+
+**Preconditions:** A folder in Files holds `Movie.mp4` with `Movie.en.srt` and `Movie.fr.vtt` beside it, or an
+`.mkv` / `.mp4` carrying embedded subtitle tracks, each with a line a few seconds in. The account has never
+chosen subtitles.
 
 **Steps:**
 
-1. Open `Movie.mp4` (JN-FB-016). Subtitles are off.
+1. Open the video (JN-FB-016). Subtitles are off.
 2. Tap the **Subtitles** button in the player's controls.
 3. In the sheet, tap **English**, then **Large**, **Yellow** and **Box**, and close the sheet.
 4. Play to the first line.
-5. Close the video and open it again, or open another video with a `.en.srt` beside it.
+5. Close the video and open it again, or open another video with an English sidecar or embedded subtitle track.
 6. Open the sheet again and tap **Off**.
 
 **Expected result:**
 
-- The sheet lists **Off**, then **English** and **French**, each with its file name under it, and the size,
-  color and background choices.
+- The sheet lists **Off**, then any subtitle files beside the video (each with its file name under it), then
+  any subtitle tracks stored inside the video (marked **In video**, with any flags or track title), and the
+  size, color and background choices. Picture-based tracks inside the video (such as Blu-ray PGS or DVD VobSub)
+  appear disabled with a plain explanation that they are stored as pictures and cannot be shown here.
 - After step 3 each line shows over the picture while it is spoken, large, yellow, on a dark box, and lifts
   above the controls while they show. It looks and times the same on the web, iOS and Android, and in full
   screen.
 - After step 5 English is on again with the same look: the choice belongs to the account, so it follows it to
-  other devices. Another account starts with subtitles off.
+  other devices and matches either a sidecar file or an embedded text track (skipping unavailable picture
+  tracks). Another account starts with subtitles off.
 - After step 6 no lines show, and the next video opens with subtitles off.
 
 **Notes:**
 
-- A file counts when its name is the video's without the extension, alone or followed by a dot:
+- A sidecar file counts when its name is the video's without the extension, alone or followed by a dot:
   `Movie.srt`, `Movie.en.srt` and `Movie.forced.en.vtt` all belong to `Movie.mp4`; `Movie 2.srt` does not. The
   language comes from the name (`en`, `eng` and `english` are all English; `pt-BR` is Portuguese (BR)). A name
   with no language is listed as **Unknown language**. `forced`, `sdh` and `cc` show under the track's name.
-- `.srt`, `.vtt`, `.ass` and `.ssa` are read. Styling, positions and ASS effects are dropped; the text keeps
-  its line breaks.
-- A subtitle file the account cannot read is not listed. A file over 8 MiB is refused with a snack bar.
-- Subtitles inside the video file are not offered yet: listing them waits on autobutler-org/sprocket#55.
-- The Quark lists the files with `GET /api/v0/playback/subtitles` and serves one with
-  `GET /api/v0/playback/subtitles/file`. The choice is `subtitles` in `/api/v0/settings/me`.
+- Sidecar `.srt`, `.vtt`, `.ass` and `.ssa` files and embedded text tracks in `.mkv`, `.webm` and `.mp4`
+  (SRT/UTF-8, ASS/SSA, WebVTT and `mov_text`) are read; embedded tracks are extracted on demand and streamed
+  as WebVTT. Styling, positions and ASS effects are dropped; the text keeps its line breaks.
+- A subtitle file the account cannot read is not listed. A sidecar file over 8 MiB is refused with a snack bar.
+- The Quark lists both sidecar files and embedded tracks with `GET /api/v0/playback/subtitles` and serves one
+  with `GET /api/v0/playback/subtitles/file` (passing `track` for an embedded track). The choice is `subtitles`
+  in `/api/v0/settings/me`.
 
 ---
 

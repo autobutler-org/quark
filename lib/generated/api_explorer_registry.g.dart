@@ -13718,8 +13718,8 @@ const List<ApiEndpoint> apiEndpoints = [
     path: '/api/v0/playback/subtitles',
     inSwagger: true,
     tags: ['playback'],
-    summary: 'List the subtitle files beside a video',
-    description: 'Returns the subtitle files (.srt, .vtt, .ass, .ssa) in the video\'s folder whose names start with the video\'s name without its extension, alone or followed by a dot (Movie.srt, Movie.en.srt and Movie.forced.en.vtt for Movie.mkv), in name order. language is the language the name carries as an ISO 639-1 code where there is one (en, eng and english are all en; pt-br keeps its region), left out when it carries none. forced and hearingImpaired come from forced, sdh, cc and, after a language, hi in the name; label is the rest of the name\'s tags. Files the caller cannot read are left out. Subtitles inside the video file are not listed. Needs read access on the video.',
+    summary: 'List the subtitle tracks for a video',
+    description: 'Returns the subtitle files (.srt, .vtt, .ass, .ssa) in the video\'s folder whose names start with the video\'s name without its extension, alone or followed by a dot (Movie.srt, Movie.en.srt and Movie.forced.en.vtt for Movie.mkv), in name order, followed by any subtitle tracks stored inside an MP4, Matroska or WebM video in container order. language is an ISO 639-1 code where known (en, eng and english are all en; pt-br keeps its region), left out when unknown. forced, hearingImpaired and default come from the file name or container track flags; label is the rest of the file name\'s tags or the track title. Embedded text tracks (SRT, ASS, SSA, WebVTT, mov_text) carry embedded: true, a 1-based track index, format: vtt and codec, and are streamed as WebVTT by GET /playback/subtitles/file with that track parameter. Image-based or unsupported embedded tracks (such as PGS or VobSub) are listed with unavailable: true and cannot be extracted as text. Sidecar files the caller cannot read are left out. Needs read access on the video.',
     parameters: [
       ApiParameter(
         name: 'relPath',
@@ -13739,7 +13739,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"items":{"additionalProperties":false,"properties":{"forced":{"type":"boolean"},"format":{"type":"string"},"hearingImpaired":{"type":"boolean"},"label":{"type":"string"},"language":{"type":"string"},"name":{"type":"string"},"relPath":{"type":"string"},"size":{"format":"int64","type":"integer"}},"required":["relPath","name","format","forced","hearingImpaired","size"],"type":"object"},"type":["array","null"]}',
+        schema: '{"items":{"additionalProperties":false,"properties":{"codec":{"type":"string"},"default":{"type":"boolean"},"embedded":{"type":"boolean"},"forced":{"type":"boolean"},"format":{"type":"string"},"hearingImpaired":{"type":"boolean"},"label":{"type":"string"},"language":{"type":"string"},"name":{"type":"string"},"relPath":{"type":"string"},"size":{"format":"int64","type":"integer"},"track":{"format":"int64","type":"integer"},"unavailable":{"type":"boolean"}},"required":["relPath","name","format","forced","hearingImpaired","size"],"type":"object"},"type":["array","null"]}',
       ),
       ApiResponse(
         status: '400',
@@ -13764,21 +13764,27 @@ const List<ApiEndpoint> apiEndpoints = [
     path: '/api/v0/playback/subtitles/file',
     inSwagger: true,
     tags: ['playback'],
-    summary: 'Stream a subtitle file',
-    description: 'Streams one subtitle file as it is stored, with range support: text/vtt for .vtt and text/plain for .srt, .ass and .ssa, with no charset, since the file says nothing of its encoding. A path that is not a subtitle file is refused with 400. Needs read access on the file.',
+    summary: 'Stream a subtitle file or embedded subtitle track',
+    description: 'Streams one subtitle track. Without track, streams the sidecar subtitle file at relPath as stored with range support: text/vtt for .vtt and text/plain for .srt, .ass and .ssa, with no charset, since the file says nothing of its encoding; a path that is not a subtitle file is refused with 400. With track set to a 1-based embedded subtitle track index, extracts that text subtitle track from the video at relPath and streams it as UTF-8 WebVTT (text/vtt; charset=utf-8); an image-based or unsupported track is refused with 400, and a missing track or unreadable video is 404. Needs read access on the file.',
     parameters: [
       ApiParameter(
         name: 'relPath',
         location: ApiParameterLocation.query,
         required: true,
         type: 'string',
-        description: 'Files-relative path of the subtitle file, as GET /playback/subtitles lists it',
+        description: 'Files-relative path of the subtitle file, or of the video file when track is set, as GET /playback/subtitles lists it',
       ),
       ApiParameter(
         name: 'deviceSerial',
         location: ApiParameterLocation.query,
         type: 'string',
         description: 'Device serial number; empty for the internal drive',
+      ),
+      ApiParameter(
+        name: 'track',
+        location: ApiParameterLocation.query,
+        type: 'integer',
+        description: '1-based embedded subtitle track index inside the video at relPath; omit for a sidecar subtitle file',
       ),
     ],
     responses: [

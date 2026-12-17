@@ -28,7 +28,7 @@ class SubtitleService with AuthenticatedService {
   static const maxBytes = 8 << 20;
 
   /// The subtitle files beside the video at [relPath] that the user can read,
-  /// in name order.
+  /// followed by any subtitle tracks stored inside the video.
   ///
   /// api: GET /api/v0/playback/subtitles
   static Future<List<SubtitleTrack>> list(
@@ -50,15 +50,16 @@ class SubtitleService with AuthenticatedService {
         .toList(growable: false);
   }
 
-  /// The cues of [track], read from the Quark and parsed here. A file larger
-  /// than [maxBytes] is refused before it is fetched.
+  /// The cues of [track], read from the Quark and parsed here. Sidecar files
+  /// larger than [maxBytes] are refused before they are fetched; embedded text
+  /// tracks are extracted as WebVTT on the server.
   ///
   /// api: GET /api/v0/playback/subtitles/file
   static Future<List<SubtitleCue>> fetchCues(
     SubtitleTrack track, {
     String? serial,
   }) async {
-    if (track.size > maxBytes) {
+    if (!track.embedded && track.size > maxBytes) {
       throw const MessageException(Errors.subtitleTooLarge);
     }
     final response = await instance.authenticatedGet(
@@ -67,6 +68,7 @@ class SubtitleService with AuthenticatedService {
         queryParameters: {
           'relPath': track.relPath,
           'deviceSerial': serial ?? '',
+          if (track.embedded && track.track != null) 'track': '${track.track}',
         },
       ),
     );
@@ -75,7 +77,7 @@ class SubtitleService with AuthenticatedService {
     }
     return parseSubtitles(
       decodeSubtitleBytes(response.bodyBytes),
-      track.format,
+      track.embedded ? 'vtt' : track.format,
     );
   }
 

@@ -117,4 +117,44 @@ void main() {
       SubtitleAppearance(edge: SubtitleEdge.box),
     ]);
   });
+
+  testBothViewports(
+    'unavailable tracks show their explanation and cannot be picked',
+    (tester, size) async {
+      final picked = <String?>[];
+      const unavailableReason =
+          "Not available — stored as pictures and can't be shown here.";
+      await pump(
+        tester,
+        tracks: const [
+          SubtitleTrackOption(id: 'en', label: 'English', detail: 'In video'),
+          SubtitleTrackOption(
+            id: 'ja-pgs',
+            label: 'Japanese',
+            detail: 'In video',
+            unavailableReason: unavailableReason,
+          ),
+        ],
+        selectedId: 'en',
+        onTrackSelected: picked.add,
+        size: size,
+      );
+      expect(find.text('Japanese'), findsOneWidget);
+      expect(find.text(unavailableReason), findsOneWidget);
+      final tile = tester.widget<ListTile>(
+        find.descendant(
+          of: find.byKey(const ValueKey('subtitle_track_ja-pgs')),
+          matching: find.byType(ListTile),
+        ),
+      );
+      expect(tile.enabled, isFalse);
+      expect(tile.selected, isFalse);
+      await tester.tap(
+        find.byKey(const ValueKey('subtitle_track_ja-pgs')),
+        warnIfMissed: false,
+      );
+      expect(picked, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

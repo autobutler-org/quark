@@ -12,10 +12,12 @@ import 'subtitle_settings_panel/subtitle_track_tile.dart';
 /// track), and how its text looks: size, color, and an outline or a box.
 ///
 /// It decides nothing itself: the caller owns the selected track and the
-/// appearance, and is called back with each change. The track list shows a
-/// loader while [isLoading], [error] when the tracks could not be listed, and
-/// a sentence when there are none; Off is always there. Put it in a sheet or
-/// a dialog; it scrolls when it does not fit.
+/// appearance, and is called back with each change. Tracks carrying an
+/// `unavailableReason` are shown disabled with that explanation and cannot be
+/// picked. The track list shows a loader while [isLoading], [error] when the
+/// tracks could not be listed, and a sentence when there are none; Off is
+/// always there. Put it in a sheet or a dialog; it scrolls when it does not
+/// fit.
 ///
 /// Key prefixes: `subtitle_track_off` on Off, `subtitle_track_<id>` on each
 /// track, `subtitle_size_<name>`, `subtitle_color_<name>` and
@@ -96,8 +98,11 @@ class SubtitleSettingsPanel extends StatelessWidget {
                     key: ValueKey('subtitle_track_${track.id}'),
                     label: track.label,
                     detail: track.detail,
-                    selected: selectedId == track.id,
-                    onTap: () => onTrackSelected(track.id),
+                    unavailableReason: track.unavailableReason,
+                    selected: track.isAvailable && selectedId == track.id,
+                    onTap: track.isAvailable
+                        ? () => onTrackSelected(track.id)
+                        : null,
                   ),
                 if (isLoading)
                   Padding(
@@ -118,7 +123,7 @@ class SubtitleSettingsPanel extends StatelessWidget {
                   Padding(
                     padding: EdgeInsets.all(tokens.spacingSm),
                     child: Text(
-                      'No subtitle files beside this video.',
+                      'No subtitles found for this video.',
                       key: const ValueKey('subtitle_tracks_empty'),
                       style: muted,
                     ),

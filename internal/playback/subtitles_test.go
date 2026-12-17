@@ -1,4 +1,4 @@
-// cspell:ignore WEBVTT
+// cspell:ignore WEBVTT sbtl
 
 package playback_test
 
@@ -193,5 +193,113 @@ func TestSubtitles_File(t *testing.T) {
 		if w := h.do(http.MethodGet, "/api/v0/playback/subtitles/file?relPath="+relPath, ""); w.Code != http.StatusNotFound {
 			t.Errorf("bob GET %s = %d %s, want 404", relPath, w.Code, w.Body.String())
 		}
+	}
+}
+
+func TestSubtitles_EmbeddedListAndServe(t *testing.T) {
+	store := testkit.NewSystemStorage(t)
+	ctx := context.Background()
+	database := dbtest.NewDB(t)
+	founder := testkit.CreateUser(t, database, "founder")
+	bob := testkit.CreateUser(t, database, "bob")
+
+	mp4Video := mp4WithSubtitles(true, mp4SubSpec{
+		id:         2,
+		handler:    "sbtl",
+		entryCodec: "tx3g",
+		lang3:      "eng",
+		samples:    []mp4SubSample{{dur: 2000, data: textSample("From MP4")}},
+	})
+	for rel, body := range map[string]string{
+		"Films/Show.mkv":    mkvMultiTrackFixture(),
+		"Films/Show.de.srt": "1\n00:00:01,000 --> 00:00:02,000\nHallo\n",
+		"Films/Clip.mp4":    mp4Video,
+		"Private/Lock.mkv":  mkvMultiTrackFixture(),
+	} {
+		if err := store.Files.Write(ctx, rel, strings.NewReader(body), vfs.WriteOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	testkit.GrantPathAccess(t, database, bob.ID, "Films/Show.mkv", accessutil.Read)
+
+	principal := accessutil.Principal{UserID: founder.ID, IsAdmin: true}
+	h := playbackHarness{
+		queries:   database.Queries,
+		principal: &principal,
+		founder:   principal,
+		user:      accessutil.Principal{UserID: bob.ID},
+		engine: testkit.NewTestEngine(
+			testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return principal }),
+			testkit.WithRouter(playback.NewRouter(playback.Deps{
+				Database:    database,
+				Storage:     store.Service,
+				VFSRegistry: store.Registry,
+			})),
+		),
+	}
+
+	// Listing returns sidecar first, then embedded tracks in container order.
+	w := h.do(http.MethodGet, "/api/v0/playback/subtitles?relPath=Films/Show.mkv", "")
+	var listed []playback.Subtitle
+	if err := json.Unmarshal(w.Body.Bytes(), &listed); w.Code != http.StatusOK || err != nil {
+		t.Fatalf("GET subtitles = %d %s: %v", w.Code, w.Body.String(), err)
+	}
+	if len(listed) != 6 {
+		t.Fatalf("listed %d tracks %+v, want 1 sidecar + 5 embedded", len(listed), listed)
+	}
+	if listed[0].Embedded || listed[0].Name != "Show.de.srt" {
+		t.Errorf("listed[0] = %+v, want sidecar first", listed[0])
+	}
+	if !listed[1].Embedded || listed[1].Track != 1 || listed[1].Language != "en" || listed[1].Format != "vtt" || listed[1].Codec != "srt" || !listed[1].Default {
+		t.Errorf("listed[1] = %+v, want embedded English SRT", listed[1])
+	}
+	if !listed[2].Embedded || listed[2].Track != 2 || listed[2].Language != "fr" || listed[2].Label != "Commentary" || !listed[2].Forced {
+		t.Errorf("listed[2] = %+v, want embedded French ASS Commentary", listed[2])
+	}
+	if !listed[4].Embedded || listed[4].Track != 4 || !listed[4].Unavailable || listed[4].Format != "" || listed[4].Codec != "pgs" {
+		t.Errorf("listed[4] = %+v, want unavailable PGS track", listed[4])
+	}
+
+	// Serving embedded SRT and ASS tracks streams WebVTT.
+	w = h.do(http.MethodGet, "/api/v0/playback/subtitles/file?relPath=Films/Show.mkv&track=1", "")
+	if w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/vtt") || !strings.Contains(w.Body.String(), "Hello there.") {
+		t.Fatalf("GET track 1 = %d %q %q", w.Code, w.Header().Get("Content-Type"), w.Body.String())
+	}
+	w = h.do(http.MethodGet, "/api/v0/playback/subtitles/file?relPath=Films/Show.mkv&track=2", "")
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Bonjour,\nmon ami!") {
+		t.Fatalf("GET track 2 = %d %q", w.Code, w.Body.String())
+	}
+
+	// Serving MP4 embedded track streams WebVTT.
+	w = h.do(http.MethodGet, "/api/v0/playback/subtitles/file?relPath=Films/Clip.mp4&track=1", "")
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "From MP4") {
+		t.Fatalf("GET MP4 track 1 = %d %q", w.Code, w.Body.String())
+	}
+
+	// Unavailable PGS track -> 400; out-of-range -> 404; bad track param -> 400.
+	if w := h.do(http.MethodGet, "/api/v0/playback/subtitles/file?relPath=Films/Show.mkv&track=4", ""); w.Code != http.StatusBadRequest {
+		t.Errorf("GET PGS track = %d, want 400", w.Code)
+	}
+	if w := h.do(http.MethodGet, "/api/v0/playback/subtitles/file?relPath=Films/Show.mkv&track=9", ""); w.Code != http.StatusNotFound {
+		t.Errorf("GET missing track = %d, want 404", w.Code)
+	}
+	for _, bad := range []string{"0", "-1", "abc"} {
+		if w := h.do(http.MethodGet, "/api/v0/playback/subtitles/file?relPath=Films/Show.mkv&track="+bad, ""); w.Code != http.StatusBadRequest {
+			t.Errorf("GET track=%s = %d, want 400", bad, w.Code)
+		}
+	}
+
+	// Access control: bob can read Show.mkv's embedded tracks (not its unreadable sidecar),
+	// and gets 404 on Private/Lock.mkv.
+	principal = h.user
+	w = h.do(http.MethodGet, "/api/v0/playback/subtitles?relPath=Films/Show.mkv", "")
+	if err := json.Unmarshal(w.Body.Bytes(), &listed); w.Code != http.StatusOK || err != nil || len(listed) != 5 || !listed[0].Embedded {
+		t.Fatalf("bob GET Show.mkv subtitles = %d %+v (%v), want 5 embedded tracks only", w.Code, listed, err)
+	}
+	if w := h.do(http.MethodGet, "/api/v0/playback/subtitles/file?relPath=Films/Show.mkv&track=1", ""); w.Code != http.StatusOK {
+		t.Errorf("bob GET Show.mkv track 1 = %d, want 200", w.Code)
+	}
+	if w := h.do(http.MethodGet, "/api/v0/playback/subtitles/file?relPath=Private/Lock.mkv&track=1", ""); w.Code != http.StatusNotFound {
+		t.Errorf("bob GET Private/Lock.mkv track 1 = %d, want 404", w.Code)
 	}
 }

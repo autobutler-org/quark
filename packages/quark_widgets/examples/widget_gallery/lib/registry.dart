@@ -8780,6 +8780,18 @@ final List<GalleryEntry> registry = [
                 label: 'Portuguese (BR)',
                 detail: 'Heist.pt-BR.ass',
               ),
+              SubtitleTrackOption(
+                id: 'embedded-fr',
+                label: 'French',
+                detail: 'In video',
+              ),
+              SubtitleTrackOption(
+                id: 'embedded-pgs',
+                label: 'Japanese',
+                detail: 'In video',
+                unavailableReason:
+                    "Not available — stored as pictures and can't be shown here.",
+              ),
             ],
             selectedId: selected,
             appearance: appearance,

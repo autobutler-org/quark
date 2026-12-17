@@ -24,7 +24,7 @@ type Deps struct {
 }
 
 func NewRouter(deps Deps) serverutil.Router {
-	return &router{deps: deps, embedded: ContainerChapters{}}
+	return &router{deps: deps, embedded: ContainerChapters{}, subtitles: ContainerSubtitles{}}
 }
 
 var routeOps = map[string]serverutil.OperationSpec{
@@ -40,8 +40,8 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Errors:   []int{400, 404, 500},
 	},
 	"GET /playback/subtitles": {
-		Summary:     "List the subtitle files beside a video",
-		Description: "Returns the subtitle files (.srt, .vtt, .ass, .ssa) in the video's folder whose names start with the video's name without its extension, alone or followed by a dot (Movie.srt, Movie.en.srt and Movie.forced.en.vtt for Movie.mkv), in name order. language is the language the name carries as an ISO 639-1 code where there is one (en, eng and english are all en; pt-br keeps its region), left out when it carries none. forced and hearingImpaired come from forced, sdh, cc and, after a language, hi in the name; label is the rest of the name's tags. Files the caller cannot read are left out. Subtitles inside the video file are not listed. Needs read access on the video.",
+		Summary:     "List the subtitle tracks for a video",
+		Description: "Returns the subtitle files (.srt, .vtt, .ass, .ssa) in the video's folder whose names start with the video's name without its extension, alone or followed by a dot (Movie.srt, Movie.en.srt and Movie.forced.en.vtt for Movie.mkv), in name order, followed by any subtitle tracks stored inside an MP4, Matroska or WebM video in container order. language is an ISO 639-1 code where known (en, eng and english are all en; pt-br keeps its region), left out when unknown. forced, hearingImpaired and default come from the file name or container track flags; label is the rest of the file name's tags or the track title. Embedded text tracks (SRT, ASS, SSA, WebVTT, mov_text) carry embedded: true, a 1-based track index, format: vtt and codec, and are streamed as WebVTT by GET /playback/subtitles/file with that track parameter. Image-based or unsupported embedded tracks (such as PGS or VobSub) are listed with unavailable: true and cannot be extracted as text. Sidecar files the caller cannot read are left out. Needs read access on the video.",
 		Tags:        []string{"playback"},
 		Params: []serverutil.ParamSpec{
 			{Name: "relPath", In: "query", Required: true, Description: "Files-relative path of the video"},
@@ -51,12 +51,13 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Errors:   []int{400, 404, 500},
 	},
 	"GET /playback/subtitles/file": {
-		Summary:     "Stream a subtitle file",
-		Description: "Streams one subtitle file as it is stored, with range support: text/vtt for .vtt and text/plain for .srt, .ass and .ssa, with no charset, since the file says nothing of its encoding. A path that is not a subtitle file is refused with 400. Needs read access on the file.",
+		Summary:     "Stream a subtitle file or embedded subtitle track",
+		Description: "Streams one subtitle track. Without track, streams the sidecar subtitle file at relPath as stored with range support: text/vtt for .vtt and text/plain for .srt, .ass and .ssa, with no charset, since the file says nothing of its encoding; a path that is not a subtitle file is refused with 400. With track set to a 1-based embedded subtitle track index, extracts that text subtitle track from the video at relPath and streams it as UTF-8 WebVTT (text/vtt; charset=utf-8); an image-based or unsupported track is refused with 400, and a missing track or unreadable video is 404. Needs read access on the file.",
 		Tags:        []string{"playback"},
 		Params: []serverutil.ParamSpec{
-			{Name: "relPath", In: "query", Required: true, Description: "Files-relative path of the subtitle file, as GET /playback/subtitles lists it"},
+			{Name: "relPath", In: "query", Required: true, Description: "Files-relative path of the subtitle file, or of the video file when track is set, as GET /playback/subtitles lists it"},
 			{Name: "deviceSerial", In: "query", Description: "Device serial number; empty for the internal drive"},
+			{Name: "track", In: "query", Type: "integer", Description: "1-based embedded subtitle track index inside the video at relPath; omit for a sidecar subtitle file"},
 		},
 		ResponseType: "text/plain",
 		Errors:       []int{400, 404, 500},
@@ -158,6 +159,8 @@ type router struct {
 	deps Deps
 	// embedded reads the chapters inside a video with no chapter file.
 	embedded EmbeddedChapterReader
+	// subtitles lists and extracts subtitle tracks stored inside a video.
+	subtitles EmbeddedSubtitleReader
 }
 
 func (r *router) Routes() []*serverutil.Route {
@@ -388,7 +391,53 @@ func (r *router) listSubtitles(c *gin.Context) *serverutil.Response {
 			readable = append(readable, subtitle)
 		}
 	}
+	embedded, err := r.embeddedSubtitles(c, t, video)
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	readable = append(readable, embedded...)
 	return serverutil.Ok().WithData(readable)
+}
+
+// embeddedSubtitles lists the subtitle tracks stored inside the video file,
+// returning none when the file carries none or cannot be read as a container.
+func (r *router) embeddedSubtitles(c *gin.Context, t target, relPath string) ([]Subtitle, error) {
+	file, err := t.fsys.Open(c.Request.Context(), relPath)
+	if errors.Is(err, vfs.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	tracks, err := r.subtitles.ListEmbeddedSubtitles(file, t.info.Size)
+	if errors.Is(err, ErrInvalidSubtitles) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Subtitle, 0, len(tracks))
+	for _, track := range tracks {
+		format := "vtt"
+		if track.Unavailable {
+			format = ""
+		}
+		out = append(out, Subtitle{
+			RelPath:         relPath,
+			Format:          format,
+			Language:        track.Language,
+			Default:         track.Default,
+			Forced:          track.Forced,
+			HearingImpaired: track.HearingImpaired,
+			Label:           track.Label,
+			Embedded:        true,
+			Track:           track.Track,
+			Codec:           track.Codec,
+			Unavailable:     track.Unavailable,
+		})
+	}
+	return out, nil
 }
 
 // errSubtitleNotFound is answered when a subtitle file is absent or
@@ -397,6 +446,13 @@ var errSubtitleNotFound = errors.New("subtitle file not found")
 
 func (r *router) serveSubtitle(c *gin.Context) *serverutil.Response {
 	relPath := c.Query("relPath")
+	if rawTrack := c.Query("track"); rawTrack != "" {
+		track, err := strconv.Atoi(rawTrack)
+		if err != nil || track <= 0 {
+			return serverutil.BadRequest(errors.New("track must be a positive integer"))
+		}
+		return r.serveEmbeddedSubtitle(c, c.Query("deviceSerial"), relPath, track)
+	}
 	format, ok := SubtitleFormat(relPath)
 	if relPath != "" && !ok {
 		return serverutil.BadRequest(errors.New("relPath is not a subtitle file"))
@@ -422,6 +478,43 @@ func (r *router) serveSubtitle(c *gin.Context) *serverutil.Response {
 	c.Header("Content-Type", contentType)
 	c.Header("X-Content-Type-Options", "nosniff")
 	http.ServeContent(c.Writer, c.Request, t.info.Name, t.info.ModTime, file)
+	return nil
+}
+
+// serveEmbeddedSubtitle validates that the requested 1-based subtitle track
+// exists and is extractable as text, then streams it as UTF-8 WebVTT directly
+// to the response writer.
+func (r *router) serveEmbeddedSubtitle(c *gin.Context, deviceSerial, relPath string, track int) *serverutil.Response {
+	t, refusal := r.resolveTarget(c, deviceSerial, relPath)
+	if refusal != nil {
+		return refusal
+	}
+	ctx := c.Request.Context()
+	file, err := t.fsys.Open(ctx, t.relPath)
+	if errors.Is(err, vfs.ErrNotFound) {
+		return serverutil.NotFound(errSubtitleNotFound)
+	}
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	defer file.Close()
+	tracks, err := r.subtitles.ListEmbeddedSubtitles(file, t.info.Size)
+	if errors.Is(err, ErrInvalidSubtitles) {
+		return serverutil.NotFound(errSubtitleNotFound)
+	}
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	if track > len(tracks) {
+		return serverutil.NotFound(errSubtitleNotFound)
+	}
+	if tracks[track-1].Unavailable {
+		return serverutil.BadRequest(ErrTrackUnavailable)
+	}
+	c.Header("Content-Type", "text/vtt; charset=utf-8")
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Status(http.StatusOK)
+	_ = r.subtitles.WriteEmbeddedSubtitle(ctx, c.Writer, file, t.info.Size, track)
 	return nil
 }
 
