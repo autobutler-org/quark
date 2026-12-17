@@ -240,236 +240,179 @@ func TestFilterEventChatPresence(t *testing.T) {
 	}
 }
 
-// TestFilterEventChatReactions passes chat_reaction_changed only to the
-// channel's readers, never to an admin who isn't one (#2426).
-func TestFilterEventChatReactions(t *testing.T) {
+// TestFilterEvent_AudienceOnly checks that audience-scoped chat events reach
+// only members in their audience, never non-members or non-member admins, and
+// omit internal audience lists from serialized JSON (#2426, #3943, #4346).
+func TestFilterEvent_AudienceOnly(t *testing.T) {
 	f := newFixture(t)
 	stranger := f.load(t, accessutil.Principal{UserID: createUser(t, f.database, "carol")})
 	admin := f.load(t, accessutil.Principal{UserID: createUser(t, f.database, "root"), IsAdmin: true})
 	member := f.load(t, accessutil.Principal{UserID: f.userID})
-	removed := eventbus.Event{
-		Kind: eventbus.EventChatReactionChanged,
-		Data: eventbus.ChatReactionChanged{ChannelID: 7, MessageID: 3, ReactionID: 9, Audience: []int64{f.userID}},
-	}
-	for _, tc := range []struct {
-		name   string
-		access accessutil.Access
-		event  eventbus.Event
-		want   bool
+
+	cases := []struct {
+		name     string
+		event    eventbus.Event
+		wantJSON string
 	}{
-		{name: "reader", access: member, event: removed, want: true},
-		{name: "non-member admin", access: admin, event: removed},
-		{name: "non-member", access: stranger, event: removed},
-		{name: "no data", access: member, event: eventbus.Event{Kind: eventbus.EventChatReactionChanged}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := accessutil.FilterEvent(accessutil.FilterEventParams{Access: tc.access, Event: tc.event}); got.Deliver != tc.want {
-				t.Errorf("Deliver = %v, want %v", got.Deliver, tc.want)
+		{
+			name: "chat_reaction_changed",
+			event: eventbus.Event{
+				Kind: eventbus.EventChatReactionChanged,
+				Data: eventbus.ChatReactionChanged{ChannelID: 7, MessageID: 3, ReactionID: 9, Audience: []int64{f.userID}},
+			},
+			wantJSON: `{"kind":"chat_reaction_changed","data":{"channelId":7,"messageId":3,"reactionId":9}}`,
+		},
+		{
+			name: "chat_poll_answers_changed",
+			event: eventbus.Event{
+				Kind: eventbus.EventChatPollAnswersChanged,
+				Data: eventbus.ChatPollAnswersChanged{ChannelID: 7, MessageID: 3, Audience: []int64{f.userID}},
+			},
+			wantJSON: `{"kind":"chat_poll_answers_changed","data":{"channelId":7,"messageId":3}}`,
+		},
+		{
+			name: "chat_branch_changed",
+			event: eventbus.Event{
+				Kind: eventbus.EventChatBranchChanged,
+				Data: eventbus.ChatBranchChanged{ChannelID: 7, MessageID: 3, Audience: []int64{f.userID}},
+			},
+			wantJSON: `{"kind":"chat_branch_changed","data":{"channelId":7,"messageId":3,"replyCount":0}}`,
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			for _, tc := range []struct {
+				name   string
+				access accessutil.Access
+				event  eventbus.Event
+				want   bool
+			}{
+				{name: "reader", access: member, event: c.event, want: true},
+				{name: "non-member admin", access: admin, event: c.event},
+				{name: "non-member", access: stranger, event: c.event},
+				{name: "no data", access: member, event: eventbus.Event{Kind: c.event.Kind}},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					if got := accessutil.FilterEvent(accessutil.FilterEventParams{Access: tc.access, Event: tc.event}); got.Deliver != tc.want {
+						t.Errorf("Deliver = %v, want %v", got.Deliver, tc.want)
+					}
+				})
+			}
+
+			body, err := json.Marshal(c.event)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(body) != c.wantJSON {
+				t.Errorf("event JSON = %s, want %s", body, c.wantJSON)
 			}
 		})
 	}
-
-	body, err := json.Marshal(removed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := `{"kind":"chat_reaction_changed","data":{"channelId":7,"messageId":3,"reactionId":9}}`; string(body) != want {
-		t.Errorf("event JSON = %s, want %s", body, want)
-	}
 }
 
-// TestFilterEventChatPollAnswers passes a poll-answer note only to its
-// audience, and chat_poll_answers_changed carries no answer (#3943).
-func TestFilterEventChatPollAnswers(t *testing.T) {
+// TestFilterEvent_OwnerOnly checks that account-scoped events reach only their
+// owner — never another account, an admin, or system — and omit internal
+// userId fields from serialized JSON (#2424, #3459, #3562, #3714, #3971, #4550, #4730).
+func TestFilterEvent_OwnerOnly(t *testing.T) {
 	f := newFixture(t)
 	stranger := f.load(t, accessutil.Principal{UserID: createUser(t, f.database, "carol")})
 	admin := f.load(t, accessutil.Principal{UserID: createUser(t, f.database, "root"), IsAdmin: true})
-	member := f.load(t, accessutil.Principal{UserID: f.userID})
-	note := eventbus.Event{
-		Kind: eventbus.EventChatPollAnswersChanged,
-		Data: eventbus.ChatPollAnswersChanged{ChannelID: 7, MessageID: 3, Audience: []int64{f.userID}},
-	}
-	for _, tc := range []struct {
-		name   string
-		access accessutil.Access
-		event  eventbus.Event
-		want   bool
-	}{
-		{name: "reader", access: member, event: note, want: true},
-		{name: "non-member admin", access: admin, event: note},
-		{name: "non-member", access: stranger, event: note},
-		{name: "no data", access: member, event: eventbus.Event{Kind: eventbus.EventChatPollAnswersChanged}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := accessutil.FilterEvent(accessutil.FilterEventParams{Access: tc.access, Event: tc.event}); got.Deliver != tc.want {
-				t.Errorf("Deliver = %v, want %v", got.Deliver, tc.want)
-			}
-		})
-	}
-
-	body, err := json.Marshal(note)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := `{"kind":"chat_poll_answers_changed","data":{"channelId":7,"messageId":3}}`; string(body) != want {
-		t.Errorf("event JSON = %s, want %s", body, want)
-	}
-}
-
-// TestFilterEventChatReadMarker passes chat_read_marker_changed only to the
-// account whose marker moved, never to another member or an admin (#2424).
-func TestFilterEventChatReadMarker(t *testing.T) {
-	f := newFixture(t)
-	stranger := f.load(t, accessutil.Principal{UserID: createUser(t, f.database, "carol")})
-	admin := f.load(t, accessutil.Principal{UserID: createUser(t, f.database, "root"), IsAdmin: true})
+	system := f.load(t, accessutil.System)
 	owner := f.load(t, accessutil.Principal{UserID: f.userID})
-	moved := eventbus.Event{
-		Kind: eventbus.EventChatReadMarkerChanged,
-		Data: eventbus.ChatReadMarkerChanged{ChannelID: 7, LastReadMessageID: 3, UnreadCount: 2, UserID: f.userID},
-	}
-	for _, tc := range []struct {
-		name   string
-		access accessutil.Access
-		event  eventbus.Event
-		want   bool
+
+	cases := []struct {
+		name     string
+		event    eventbus.Event
+		wantJSON string
 	}{
-		{name: "owner", access: owner, event: moved, want: true},
-		{name: "another member", access: stranger, event: moved},
-		{name: "admin", access: admin, event: moved},
-		{name: "system", access: f.load(t, accessutil.System), event: moved},
-		{name: "no data", access: owner, event: eventbus.Event{Kind: eventbus.EventChatReadMarkerChanged}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := accessutil.FilterEvent(accessutil.FilterEventParams{Access: tc.access, Event: tc.event}); got.Deliver != tc.want {
-				t.Errorf("Deliver = %v, want %v", got.Deliver, tc.want)
+		{
+			name: "chat_read_marker_changed",
+			event: eventbus.Event{
+				Kind: eventbus.EventChatReadMarkerChanged,
+				Data: eventbus.ChatReadMarkerChanged{ChannelID: 7, LastReadMessageID: 3, UnreadCount: 2, UserID: f.userID},
+			},
+			wantJSON: `{"kind":"chat_read_marker_changed","data":{"channelId":7,"lastReadMessageId":3,"unreadCount":2}}`,
+		},
+		{
+			name: "chat_saved_changed",
+			event: eventbus.Event{
+				Kind: eventbus.EventChatSavedChanged,
+				Data: eventbus.ChatSavedChanged{MessageID: 3, ChannelID: 7, Saved: true, UserID: f.userID},
+			},
+			wantJSON: `{"kind":"chat_saved_changed","data":{"messageId":3,"channelId":7,"saved":true}}`,
+		},
+		{
+			name: "vault_changed",
+			event: eventbus.Event{
+				Kind: eventbus.EventVaultChanged,
+				Data: eventbus.VaultChanged{ItemID: 7, UserID: f.userID},
+			},
+			wantJSON: `{"kind":"vault_changed","data":{"itemId":7}}`,
+		},
+		{
+			name: "feed_changed",
+			event: eventbus.Event{
+				Kind: eventbus.EventFeedChanged,
+				Data: eventbus.FeedChanged{FeedID: 4, UserID: f.userID},
+			},
+			wantJSON: `{"kind":"feed_changed","data":{"feedId":4}}`,
+		},
+		{
+			name: "photo_tags_changed",
+			event: eventbus.Event{
+				Kind: eventbus.EventPhotoTagsChanged,
+				Data: eventbus.PhotoTagsChanged{UserID: f.userID},
+			},
+			wantJSON: `{"kind":"photo_tags_changed","data":{}}`,
+		},
+		{
+			name: "music_command",
+			event: eventbus.Event{
+				Kind: eventbus.EventMusicCommand,
+				Data: eventbus.MusicCommand{Action: "next", RelPath: "music/a.flac", UserID: f.userID},
+			},
+			wantJSON: `{"kind":"music_command","data":{"action":"next","serial":"","relPath":"music/a.flac"}}`,
+		},
+		{
+			name: "upload_session_changed",
+			event: eventbus.Event{
+				Kind: eventbus.EventUploadSessionChanged,
+				Data: eventbus.UploadSessionChanged{SessionID: "abc", UserID: f.userID},
+			},
+			wantJSON: `{"kind":"upload_session_changed","data":{"sessionId":"abc"}}`,
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			for _, tc := range []struct {
+				name   string
+				access accessutil.Access
+				event  eventbus.Event
+				want   bool
+			}{
+				{name: "owner", access: owner, event: c.event, want: true},
+				{name: "another account", access: stranger, event: c.event},
+				{name: "admin", access: admin, event: c.event},
+				{name: "system", access: system, event: c.event},
+				{name: "no data", access: owner, event: eventbus.Event{Kind: c.event.Kind}},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					if got := accessutil.FilterEvent(accessutil.FilterEventParams{Access: tc.access, Event: tc.event}); got.Deliver != tc.want {
+						t.Errorf("Deliver = %v, want %v", got.Deliver, tc.want)
+					}
+				})
+			}
+
+			body, err := json.Marshal(c.event)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(body) != c.wantJSON {
+				t.Errorf("event JSON = %s, want %s", body, c.wantJSON)
 			}
 		})
-	}
-
-	body, err := json.Marshal(moved)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := `{"kind":"chat_read_marker_changed","data":{"channelId":7,"lastReadMessageId":3,"unreadCount":2}}`; string(body) != want {
-		t.Errorf("event JSON = %s, want %s", body, want)
-	}
-}
-
-// TestFilterEventChatSaved passes chat_saved_changed only to the account
-// whose saved list changed, never to another member or an admin (#3562).
-func TestFilterEventChatSaved(t *testing.T) {
-	f := newFixture(t)
-	stranger := f.load(t, accessutil.Principal{UserID: createUser(t, f.database, "carol")})
-	admin := f.load(t, accessutil.Principal{UserID: createUser(t, f.database, "root"), IsAdmin: true})
-	owner := f.load(t, accessutil.Principal{UserID: f.userID})
-	saved := eventbus.Event{
-		Kind: eventbus.EventChatSavedChanged,
-		Data: eventbus.ChatSavedChanged{MessageID: 3, ChannelID: 7, Saved: true, UserID: f.userID},
-	}
-	for _, tc := range []struct {
-		name   string
-		access accessutil.Access
-		event  eventbus.Event
-		want   bool
-	}{
-		{name: "owner", access: owner, event: saved, want: true},
-		{name: "another member", access: stranger, event: saved},
-		{name: "admin", access: admin, event: saved},
-		{name: "system", access: f.load(t, accessutil.System), event: saved},
-		{name: "no data", access: owner, event: eventbus.Event{Kind: eventbus.EventChatSavedChanged}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := accessutil.FilterEvent(accessutil.FilterEventParams{Access: tc.access, Event: tc.event}); got.Deliver != tc.want {
-				t.Errorf("Deliver = %v, want %v", got.Deliver, tc.want)
-			}
-		})
-	}
-
-	body, err := json.Marshal(saved)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := `{"kind":"chat_saved_changed","data":{"messageId":3,"channelId":7,"saved":true}}`; string(body) != want {
-		t.Errorf("event JSON = %s, want %s", body, want)
-	}
-}
-
-// TestFilterEventVaultChanged passes vault_changed only to the account whose
-// vault changed, never to another account or an admin (#3459).
-func TestFilterEventVaultChanged(t *testing.T) {
-	f := newFixture(t)
-	stranger := f.load(t, accessutil.Principal{UserID: createUser(t, f.database, "carol")})
-	admin := f.load(t, accessutil.Principal{UserID: createUser(t, f.database, "root"), IsAdmin: true})
-	owner := f.load(t, accessutil.Principal{UserID: f.userID})
-	changed := eventbus.Event{
-		Kind: eventbus.EventVaultChanged,
-		Data: eventbus.VaultChanged{ItemID: 7, UserID: f.userID},
-	}
-	for _, tc := range []struct {
-		name   string
-		access accessutil.Access
-		event  eventbus.Event
-		want   bool
-	}{
-		{name: "owner", access: owner, event: changed, want: true},
-		{name: "another account", access: stranger, event: changed},
-		{name: "admin", access: admin, event: changed},
-		{name: "system", access: f.load(t, accessutil.System), event: changed},
-		{name: "no data", access: owner, event: eventbus.Event{Kind: eventbus.EventVaultChanged}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := accessutil.FilterEvent(accessutil.FilterEventParams{Access: tc.access, Event: tc.event}); got.Deliver != tc.want {
-				t.Errorf("Deliver = %v, want %v", got.Deliver, tc.want)
-			}
-		})
-	}
-
-	body, err := json.Marshal(changed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := `{"kind":"vault_changed","data":{"itemId":7}}`; string(body) != want {
-		t.Errorf("event JSON = %s, want %s", body, want)
-	}
-}
-
-// TestFilterEventFeedChanged passes feed_changed only to the account whose
-// subscription changed, never to another account or an admin (#3714). The
-// event names the row, never the feed URL.
-func TestFilterEventFeedChanged(t *testing.T) {
-	f := newFixture(t)
-	stranger := f.load(t, accessutil.Principal{UserID: createUser(t, f.database, "carol")})
-	admin := f.load(t, accessutil.Principal{UserID: createUser(t, f.database, "root"), IsAdmin: true})
-	owner := f.load(t, accessutil.Principal{UserID: f.userID})
-	changed := eventbus.Event{
-		Kind: eventbus.EventFeedChanged,
-		Data: eventbus.FeedChanged{FeedID: 4, UserID: f.userID},
-	}
-	for _, tc := range []struct {
-		name   string
-		access accessutil.Access
-		event  eventbus.Event
-		want   bool
-	}{
-		{name: "owner", access: owner, event: changed, want: true},
-		{name: "another account", access: stranger, event: changed},
-		{name: "admin", access: admin, event: changed},
-		{name: "system", access: f.load(t, accessutil.System), event: changed},
-		{name: "no data", access: owner, event: eventbus.Event{Kind: eventbus.EventFeedChanged}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := accessutil.FilterEvent(accessutil.FilterEventParams{Access: tc.access, Event: tc.event}); got.Deliver != tc.want {
-				t.Errorf("Deliver = %v, want %v", got.Deliver, tc.want)
-			}
-		})
-	}
-
-	body, err := json.Marshal(changed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := `{"kind":"feed_changed","data":{"feedId":4}}`; string(body) != want {
-		t.Errorf("event JSON = %s, want %s", body, want)
 	}
 }
 
@@ -627,163 +570,6 @@ func TestFilterEventFeedSynced(t *testing.T) {
 				t.Fatalf("serialized event leaked userId: %s", raw)
 			}
 		})
-	}
-}
-
-// TestFilterEventPhotoTagsChanged passes photo_tags_changed only to the
-// account whose tags changed, never to another account or an admin (#4550).
-func TestFilterEventPhotoTagsChanged(t *testing.T) {
-	f := newFixture(t)
-	stranger := f.load(t, accessutil.Principal{UserID: createUser(t, f.database, "carol")})
-	admin := f.load(t, accessutil.Principal{UserID: createUser(t, f.database, "root"), IsAdmin: true})
-	owner := f.load(t, accessutil.Principal{UserID: f.userID})
-	changed := eventbus.Event{
-		Kind: eventbus.EventPhotoTagsChanged,
-		Data: eventbus.PhotoTagsChanged{UserID: f.userID},
-	}
-	for _, tc := range []struct {
-		name   string
-		access accessutil.Access
-		event  eventbus.Event
-		want   bool
-	}{
-		{name: "owner", access: owner, event: changed, want: true},
-		{name: "another account", access: stranger, event: changed},
-		{name: "admin", access: admin, event: changed},
-		{name: "system", access: f.load(t, accessutil.System), event: changed},
-		{name: "no data", access: owner, event: eventbus.Event{Kind: eventbus.EventPhotoTagsChanged}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := accessutil.FilterEvent(accessutil.FilterEventParams{Access: tc.access, Event: tc.event}); got.Deliver != tc.want {
-				t.Errorf("Deliver = %v, want %v", got.Deliver, tc.want)
-			}
-		})
-	}
-
-	body, err := json.Marshal(changed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := `{"kind":"photo_tags_changed","data":{}}`; string(body) != want {
-		t.Errorf("event JSON = %s, want %s", body, want)
-	}
-}
-
-// TestFilterEventMusicCommand passes music_command only to the account whose
-// player it is for, never to another account or an admin (#4730), and never
-// sends the account's id.
-func TestFilterEventMusicCommand(t *testing.T) {
-	f := newFixture(t)
-	stranger := f.load(t, accessutil.Principal{UserID: createUser(t, f.database, "carol")})
-	admin := f.load(t, accessutil.Principal{UserID: createUser(t, f.database, "root"), IsAdmin: true})
-	owner := f.load(t, accessutil.Principal{UserID: f.userID})
-	command := eventbus.Event{
-		Kind: eventbus.EventMusicCommand,
-		Data: eventbus.MusicCommand{Action: "next", RelPath: "music/a.flac", UserID: f.userID},
-	}
-	for _, tc := range []struct {
-		name   string
-		access accessutil.Access
-		event  eventbus.Event
-		want   bool
-	}{
-		{name: "owner", access: owner, event: command, want: true},
-		{name: "another account", access: stranger, event: command},
-		{name: "admin", access: admin, event: command},
-		{name: "system", access: f.load(t, accessutil.System), event: command},
-		{name: "no data", access: owner, event: eventbus.Event{Kind: eventbus.EventMusicCommand}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := accessutil.FilterEvent(accessutil.FilterEventParams{Access: tc.access, Event: tc.event}); got.Deliver != tc.want {
-				t.Errorf("Deliver = %v, want %v", got.Deliver, tc.want)
-			}
-		})
-	}
-
-	body, err := json.Marshal(command)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := `{"kind":"music_command","data":{"action":"next","serial":"","relPath":"music/a.flac"}}`; string(body) != want {
-		t.Errorf("event JSON = %s, want %s", body, want)
-	}
-}
-
-// TestFilterEventUploadSessionChanged passes upload_session_changed only to
-// the session's owner, never to another account or an admin (#3971): a
-// session is invisible to everyone else on every other route too.
-func TestFilterEventUploadSessionChanged(t *testing.T) {
-	f := newFixture(t)
-	stranger := f.load(t, accessutil.Principal{UserID: createUser(t, f.database, "carol")})
-	admin := f.load(t, accessutil.Principal{UserID: createUser(t, f.database, "root"), IsAdmin: true})
-	owner := f.load(t, accessutil.Principal{UserID: f.userID})
-	changed := eventbus.Event{
-		Kind: eventbus.EventUploadSessionChanged,
-		Data: eventbus.UploadSessionChanged{SessionID: "abc", UserID: f.userID},
-	}
-	for _, tc := range []struct {
-		name   string
-		access accessutil.Access
-		event  eventbus.Event
-		want   bool
-	}{
-		{name: "owner", access: owner, event: changed, want: true},
-		{name: "another account", access: stranger, event: changed},
-		{name: "admin", access: admin, event: changed},
-		{name: "system", access: f.load(t, accessutil.System), event: changed},
-		{name: "no data", access: owner, event: eventbus.Event{Kind: eventbus.EventUploadSessionChanged}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := accessutil.FilterEvent(accessutil.FilterEventParams{Access: tc.access, Event: tc.event}); got.Deliver != tc.want {
-				t.Errorf("Deliver = %v, want %v", got.Deliver, tc.want)
-			}
-		})
-	}
-
-	body, err := json.Marshal(changed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := `{"kind":"upload_session_changed","data":{"sessionId":"abc"}}`; string(body) != want {
-		t.Errorf("event JSON = %s, want %s", body, want)
-	}
-}
-
-// TestFilterEventChatBranch passes chat_branch_changed only to the channel's
-// readers: a non-member admin of a direct message hears nothing (#4346).
-func TestFilterEventChatBranch(t *testing.T) {
-	f := newFixture(t)
-	stranger := f.load(t, accessutil.Principal{UserID: createUser(t, f.database, "carol")})
-	admin := f.load(t, accessutil.Principal{UserID: createUser(t, f.database, "root"), IsAdmin: true})
-	member := f.load(t, accessutil.Principal{UserID: f.userID})
-	emptied := eventbus.Event{
-		Kind: eventbus.EventChatBranchChanged,
-		Data: eventbus.ChatBranchChanged{ChannelID: 7, MessageID: 3, Audience: []int64{f.userID}},
-	}
-	for _, tc := range []struct {
-		name   string
-		access accessutil.Access
-		event  eventbus.Event
-		want   bool
-	}{
-		{name: "reader", access: member, event: emptied, want: true},
-		{name: "non-member admin", access: admin, event: emptied},
-		{name: "non-member", access: stranger, event: emptied},
-		{name: "no data", access: member, event: eventbus.Event{Kind: eventbus.EventChatBranchChanged}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := accessutil.FilterEvent(accessutil.FilterEventParams{Access: tc.access, Event: tc.event}); got.Deliver != tc.want {
-				t.Errorf("Deliver = %v, want %v", got.Deliver, tc.want)
-			}
-		})
-	}
-
-	body, err := json.Marshal(emptied)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := `{"kind":"chat_branch_changed","data":{"channelId":7,"messageId":3,"replyCount":0}}`; string(body) != want {
-		t.Errorf("event JSON = %s, want %s", body, want)
 	}
 }
 

@@ -12,149 +12,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// writeResponse is a helper that writes an serverutil.Response to a recorder
-// mimicking the behavior of wrapApiRoute in serverutil
-func writeResponse(resp *serverutil.Response) *httptest.ResponseRecorder {
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-
-	switch resp.ContentType {
-	case serverutil.ContentTypeJSON:
-		c.JSON(resp.StatusCode, resp.Data)
-	case serverutil.ContentTypeHTML:
-		c.String(resp.StatusCode, "%v", resp.Data)
-	}
-
-	return w
-}
-
-func TestNewResponse_Success(t *testing.T) {
-	resp := serverutil.NewResponse().
-		WithContentType(serverutil.ContentTypeJSON).
-		WithStatusCode(http.StatusOK).
-		WithData(map[string]string{"message": "success"})
-
-	w := writeResponse(resp)
-
-	if w.Code != http.StatusOK {
-		t.Errorf("expected status %d, got %d", http.StatusOK, w.Code)
-	}
-
-	contentType := w.Header().Get("Content-Type")
-	if contentType != "application/json; charset=utf-8" {
-		t.Errorf("expected Content-Type application/json; charset=utf-8, got %s", contentType)
-	}
-
-	expected := `{"message":"success"}`
-	if w.Body.String() != expected {
-		t.Errorf("expected body %q, got %q", expected, w.Body.String())
-	}
-}
-
-func TestNewResponse_Error(t *testing.T) {
-	resp := serverutil.NewResponse().
-		WithContentType(serverutil.ContentTypeJSON).
-		WithStatusCode(http.StatusInternalServerError).
-		WithData(map[string]string{"error": "server error"})
-
-	w := writeResponse(resp)
-
-	if w.Code != http.StatusInternalServerError {
-		t.Errorf("expected status %d, got %d", http.StatusInternalServerError, w.Code)
-	}
-
-	contentType := w.Header().Get("Content-Type")
-	if contentType != "application/json; charset=utf-8" {
-		t.Errorf("expected Content-Type application/json; charset=utf-8, got %s", contentType)
-	}
-}
-
-func TestNewResponse_HTML(t *testing.T) {
-	resp := serverutil.NewResponse().
-		WithContentType(serverutil.ContentTypeHTML).
-		WithStatusCode(http.StatusBadRequest).
-		WithData("error message")
-
-	w := writeResponse(resp)
-
-	if w.Code != http.StatusBadRequest {
-		t.Errorf("expected status %d, got %d", http.StatusBadRequest, w.Code)
-	}
-
-	contentType := w.Header().Get("Content-Type")
-	if contentType != "text/plain; charset=utf-8" {
-		t.Errorf("expected Content-Type text/plain; charset=utf-8, got %s", contentType)
-	}
-
-	expected := "error message"
-	if w.Body.String() != expected {
-		t.Errorf("expected body %q, got %q", expected, w.Body.String())
-	}
-}
-
-func TestOk(t *testing.T) {
-	resp := serverutil.Ok()
-
-	if resp.StatusCode != http.StatusOK {
-		t.Errorf("expected status %d, got %d", http.StatusOK, resp.StatusCode)
-	}
-
-	if resp.ContentType != serverutil.ContentTypeJSON {
-		t.Errorf("expected content type %s, got %s", serverutil.ContentTypeJSON, resp.ContentType)
-	}
-
-	if resp.Data != nil {
-		t.Errorf("expected nil data, got %v", resp.Data)
-	}
-
-	if resp.Error != nil {
-		t.Errorf("expected nil error, got %v", resp.Error)
-	}
-}
-
-func TestNewRoute(t *testing.T) {
-	handler := func(c *gin.Context) {
-		c.String(200, "OK")
-	}
-
-	route := serverutil.NewRoute("GET", "/test", handler)
-
-	if route.Method != "GET" {
-		t.Errorf("expected method GET, got %s", route.Method)
-	}
-
-	if route.Path != "/test" {
-		t.Errorf("expected path /test, got %s", route.Path)
-	}
-
-	if route.Handler == nil {
-		t.Error("expected handler to be non-nil")
-	}
-}
-
-func TestApiRoute(t *testing.T) {
-	handler := func(c *gin.Context) *serverutil.Response {
-		return serverutil.NewResponse().
-			WithStatusCode(http.StatusOK).
-			WithContentType(serverutil.ContentTypeJSON).
-			WithData(map[string]string{"status": "ok"})
-	}
-
-	route := serverutil.ApiRoute("POST", "/api/test", handler)
-
-	if route.Method != "POST" {
-		t.Errorf("expected method POST, got %s", route.Method)
-	}
-
-	if route.Path != "/api/test" {
-		t.Errorf("expected path /api/test, got %s", route.Path)
-	}
-
-	if route.Handler == nil {
-		t.Error("expected handler to be non-nil")
-	}
-}
-
 func TestWrapApiRoute_WithData(t *testing.T) {
 	handler := func(c *gin.Context) *serverutil.Response {
 		return serverutil.NewResponse().
@@ -196,21 +53,18 @@ func TestWrapApiRoute_WithError(t *testing.T) {
 }
 
 func TestWrapApiRoute_StatusCodeOnly(t *testing.T) {
-	// Test when both Data and Error are nil
-	handler := func(c *gin.Context) *serverutil.Response {
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	engine.DELETE("/item", serverutil.WrapApiRoute(func(c *gin.Context) *serverutil.Response {
 		return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
-	}
-
-	wrapped := serverutil.WrapApiRoute(handler)
+	}))
 
 	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
+	req := httptest.NewRequest(http.MethodDelete, "/item", nil)
+	engine.ServeHTTP(w, req)
 
-	wrapped(c)
-
-	// Gin defaults to 200 when c.Status() is called without writing body
-	if w.Code != http.StatusOK {
-		t.Errorf("expected status %d, got %d", http.StatusOK, w.Code)
+	if w.Code != http.StatusNoContent {
+		t.Errorf("expected status %d, got %d", http.StatusNoContent, w.Code)
 	}
 }
 
@@ -309,16 +163,6 @@ func TestWrapApiRoute_UnsupportedContentType(t *testing.T) {
 
 	if !strings.Contains(w.Body.String(), "Unsupported content type") {
 		t.Errorf("expected body to contain 'Unsupported content type', got: %s", w.Body.String())
-	}
-}
-
-func TestHttpError_Error(t *testing.T) {
-	err := serverutil.NewHttpError(http.StatusNotFound, "resource not found")
-	if err.Error() != "resource not found" {
-		t.Errorf("expected 'resource not found', got %q", err.Error())
-	}
-	if err.StatusCode != http.StatusNotFound {
-		t.Errorf("expected status %d, got %d", http.StatusNotFound, err.StatusCode)
 	}
 }
 

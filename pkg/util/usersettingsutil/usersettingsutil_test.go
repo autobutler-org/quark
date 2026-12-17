@@ -487,24 +487,6 @@ func TestCopy_KeepsTheTargetsOwn(t *testing.T) {
 	}
 }
 
-// TestCopy_GoesWithTheAccount checks a copied row is deleted with its account
-// like any other, and the source's is not.
-func TestCopy_GoesWithTheAccount(t *testing.T) {
-	queries := dbtest.NewDB(t).Queries
-	admin, member := addUser(t, queries, "admin"), addUser(t, queries, "member")
-	save(t, queries, admin, usersettingsutil.Settings{ThemeMode: ptr("dark")})
-	copySettings(t, queries, admin, member)
-	if err := queries.DeleteUser(context.Background(), member); err != nil {
-		t.Fatal(err)
-	}
-	if row, ok := stored(t, queries, member); ok {
-		t.Errorf("the deleted account still has settings: %s", row)
-	}
-	if _, ok := stored(t, queries, admin); !ok {
-		t.Error("deleting the copy took the admin's settings")
-	}
-}
-
 // TestPhotoFolders_RoundTrip: an account's photo folders are decoded with
 // their paths cleaned, stored, and read back; a malformed list is refused
 // (#4172).

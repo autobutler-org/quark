@@ -84,9 +84,11 @@ func TestSanitizeQuery(t *testing.T) {
 	cases := map[string]string{
 		"nina simone":  `"nina simone"`,
 		"artist:nina":  "artist:nina",
+		"hel*":         "hel*",
 		`say "hi`:      `"say ""hi"`,
 		`"say hi"`:     `"say hi"`,
 		"(rock OR pop": `"(rock OR pop"`,
+		"":             `""`,
 		"  ":           `""`,
 		"rock AND pop": "rock AND pop",
 	}

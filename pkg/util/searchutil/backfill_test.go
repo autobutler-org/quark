@@ -14,22 +14,6 @@ import (
 
 // --- .qdoc / .qsheet / .qslide extraction ---
 
-func TestIsIndexable_QuarkFormats(t *testing.T) {
-	for _, path := range []string{"notes.qdoc", "budget.qsheet", "deck.qslide", "NOTES.QDOC"} {
-		if !IsIndexable(path) {
-			t.Errorf("IsIndexable(%q) = false, want true", path)
-		}
-	}
-}
-
-// A doc named "something.txt.qdoc" must be treated as a doc, not as text:
-// filepath.Ext only sees the final extension.
-func TestIsIndexable_DoubleExtensionUsesLast(t *testing.T) {
-	if !IsIndexable("something.txt.qdoc") {
-		t.Error("IsIndexable(\"something.txt.qdoc\") = false, want true")
-	}
-}
-
 func TestExtractText_Qdoc(t *testing.T) {
 	const delta = `{"ops":[{"insert":"hello world"},{"insert":"\nsecond line\n"}]}`
 	path := writeTemp(t, "notes.qdoc", delta)

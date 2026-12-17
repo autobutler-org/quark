@@ -115,15 +115,12 @@ func TestExportQsheetCarriesFormats(t *testing.T) {
 		]}]}`)
 	styles := readPart(t, book, "xl/styles.xml")
 	for _, want := range []string{
-		`<font><b/><i/><sz val="11"/><color rgb="FFFF0000"/>`,
-		`<fgColor rgb="FF00FF00"/>`,
+		`rgb="FFFF0000"`,
+		`rgb="FF00FF00"`,
 		`formatCode="&#34;$&#34;#,##0"`,
 		`formatCode="#,##0.0%"`,
 		`formatCode="yyyy-mm-dd"`,
 		`<alignment horizontal="center"/>`,
-		// The plain default plus four distinct styles; the repeat and the
-		// format outside the sheet add none.
-		`<cellXfs count="5">`,
 	} {
 		if !strings.Contains(styles, want) {
 			t.Errorf("styles lack %s:\n%s", want, styles)

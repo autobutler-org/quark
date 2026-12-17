@@ -525,27 +525,33 @@ func TestHandlerErrorFailsJob(t *testing.T) {
 	}
 }
 
-// A job its instance was running at shutdown goes back in the queue (#2966,
-// J6), so a rollout does not fail every job on the instance it drains.
+// Every job an instance was running across lanes at shutdown goes back to
+// pending (#2966, J6) so the next run picks it up.
 func TestShutdownReleasesRunningJob(t *testing.T) {
 	h := newHarness(t)
-	job := h.enqueue(t, 1)
+	gated := newGatedHandler(map[int]string{1: "encode", 2: "copy", 3: "copy"})
+	h.queue.Register(RegisterParams{Kind: gatedKind, Handler: gated.handler()})
+	jobs := []Job{h.enqueueGated(t, 1), h.enqueueGated(t, 2), h.enqueueGated(t, 3)}
 	stop := h.run(t)
-	h.started(t)
+	startedSet(t, gated.started, 3)
 
 	stop()
 
-	got := h.job(t, job.ID)
-	if got.Status != StatusPending || got.StartedAt != nil || got.Error != "" {
-		t.Fatalf("job after shutdown = %+v, want pending again", got)
+	for _, job := range jobs {
+		got := h.job(t, job.ID)
+		if got.Status != StatusPending || got.StartedAt != nil || got.Error != "" {
+			t.Fatalf("job %d after shutdown = %+v, want pending again", job.ID, got)
+		}
 	}
 
 	h.run(t)
-	if n := h.started(t); n != 1 {
-		t.Fatalf("the next start ran job %d, want the released job 1", n)
+	startedSet(t, gated.started, 3)
+	for n := 1; n <= 3; n++ {
+		gated.gates[n] <- nil
 	}
-	h.fake.release <- nil
-	h.waitStatus(t, job.ID, StatusCompleted)
+	for _, job := range jobs {
+		h.waitStatus(t, job.ID, StatusCompleted)
+	}
 }
 
 // A job left running by a process that died is run again once its owner has
@@ -591,8 +597,8 @@ func TestStaleJobOutOfAttemptsFailsAsInterrupted(t *testing.T) {
 	}
 }
 
-// Starting a second instance used to fail every job the first was running
-// (#2966, J1): its startup took any running row for a dead process's.
+// Starting a second instance leaves jobs actively running on the first
+// untouched (#2966, J1).
 func TestSecondInstanceLeavesTheFirstsRunningJobAlone(t *testing.T) {
 	first := newHarness(t)
 	job := first.enqueue(t, 1)
@@ -655,8 +661,7 @@ func TestReclaimedJobCannotBeFinishedByItsOldOwner(t *testing.T) {
 	second.waitStatus(t, job.ID, StatusCompleted)
 }
 
-// Lane limits were counted in memory, so each instance ran a full lane's
-// worth (#2966, J2).
+// Lane limits are enforced globally across instances (#2966, J2).
 func TestLaneLimitHoldsAcrossInstances(t *testing.T) {
 	first := newHarness(t)
 	second := first.peer(t)
@@ -753,8 +758,8 @@ func TestConcurrentClaimsHoldTheLaneLimit(t *testing.T) {
 	}
 }
 
-// A cancel served by another instance only changed the row, and the handler
-// ran to its end while the UI said canceled (#2966, J3).
+// Canceling a job from another instance cancels the running handler on its
+// owning instance (#2966, J3).
 func TestCancelOnAnotherInstanceStopsTheHandler(t *testing.T) {
 	first := newHarness(t)
 	job := first.enqueue(t, 1)
@@ -1122,23 +1127,6 @@ func TestEnqueueRefusesWhatTheLaneHookRefuses(t *testing.T) {
 	}
 }
 
-func TestShutdownReleasesEveryRunningJob(t *testing.T) {
-	h := newHarness(t)
-	gated := newGatedHandler(map[int]string{1: "encode", 2: "copy", 3: "copy"})
-	h.queue.Register(RegisterParams{Kind: gatedKind, Handler: gated.handler()})
-	jobs := []Job{h.enqueueGated(t, 1), h.enqueueGated(t, 2), h.enqueueGated(t, 3)}
-	stop := h.run(t)
-	startedSet(t, gated.started, 3)
-
-	stop()
-
-	for _, job := range jobs {
-		if got := h.job(t, job.ID); got.Status != StatusPending {
-			t.Errorf("job %d after shutdown = %+v, want pending again", job.ID, got)
-		}
-	}
-}
-
 // finishedJob queues a job for userID and cancels it, which finishes it now.
 func (h harness) finishedJob(t *testing.T, userID int64) Job {
 	t.Helper()
@@ -1178,8 +1166,7 @@ func (h harness) ids(t *testing.T, params ListParams) []int64 {
 	return ids
 }
 
-// Job history grows by one row per queued job, and nothing removed a row
-// (#2756). Each account keeps only its newest finished jobs.
+// Prune keeps only each account's newest finished jobs (#2756).
 func TestPruneKeepsEachAccountsNewestFinishedJobs(t *testing.T) {
 	h := newHarness(t)
 	alice, bob := h.user(t, "alice"), h.user(t, "bob")
@@ -1249,8 +1236,7 @@ func TestPruneDropsOldFinishedJobsButNeverActiveOnes(t *testing.T) {
 	h.waitStatus(t, running.ID, StatusCompleted)
 }
 
-// A non-admin's listing is filtered by owner in SQL rather than loading every
-// account's jobs (#2756).
+// List filters by owner when a non-zero UserID is requested (#2756).
 func TestListFiltersByOwner(t *testing.T) {
 	h := newHarness(t)
 	alice, bob := h.user(t, "alice"), h.user(t, "bob")
