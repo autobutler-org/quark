@@ -473,7 +473,8 @@ func TestRenderLargePhotoHeap(t *testing.T) {
 	runtime.ReadMemStats(&before)
 	sampler := &heapSampler{}
 	done := make(chan struct{})
-	go func() {
+	var sampling sync.WaitGroup
+	sampling.Go(func() {
 		tick := time.NewTicker(5 * time.Millisecond)
 		defer tick.Stop()
 		for {
@@ -484,11 +485,14 @@ func TestRenderLargePhotoHeap(t *testing.T) {
 				sampler.sample()
 			}
 		}
-	}()
+	})
 	result, err := photos.Render(photos.RenderParams{
 		Src: file, Format: photos.RenderJPEG, LongEdge: 2048, Dst: sampler, Metadata: photos.MetadataKeepAll,
 	})
+	// A tick already past the select can still be sampling; wait it out
+	// before reading the peak.
 	close(done)
+	sampling.Wait()
 	if err != nil {
 		t.Fatal(err)
 	}

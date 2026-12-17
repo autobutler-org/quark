@@ -652,3 +652,24 @@ func encodeUTF16(s string, littleEndian bool) []byte {
 	}
 	return buf
 }
+
+// TestCachedLookupResolvesTheCacheKey pins that the OPML lookup cache asks
+// its resolver for the same lowercased name it caches under. Hostnames are
+// case-insensitive, so "PUBLIC.EXAMPLE" and "public.example" share one entry;
+// passing the first caller's spelling through let whichever validation worker
+// won the race decide the answer for every spelling.
+func TestCachedLookupResolvesTheCacheKey(t *testing.T) {
+	var asked []string
+	cached := newCachedLookup(func(ctx context.Context, host string) ([]net.IP, error) {
+		asked = append(asked, host)
+		return allowNames("public.example")(ctx, host)
+	})
+	for _, host := range []string{"PUBLIC.EXAMPLE", " Public.Example ", "public.example"} {
+		if _, err := cached(context.Background(), host); err != nil {
+			t.Fatalf("lookup %q: %v", host, err)
+		}
+	}
+	if len(asked) != 1 || asked[0] != "public.example" {
+		t.Fatalf("resolver asked for %q, want one lookup of \"public.example\"", asked)
+	}
+}

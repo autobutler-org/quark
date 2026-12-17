@@ -2,6 +2,7 @@ package jobutil
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -689,6 +690,66 @@ func TestLaneLimitHoldsAcrossInstances(t *testing.T) {
 	startedOn().fake.release <- nil
 	for _, job := range jobs {
 		first.waitStatus(t, job.ID, StatusCompleted)
+	}
+}
+
+// Two instances claiming different jobs in a one-job lane at the same moment
+// each counted no running job, since neither saw the other's uncommitted
+// claim, and both started: TestLaneLimitHoldsAcrossInstances failed on main
+// about one run in fifty. This races the claims head on, many times over.
+func TestConcurrentClaimsHoldTheLaneLimit(t *testing.T) {
+	first := newHarness(t)
+	second := first.peer(t)
+	instances := []harness{first, second}
+	ctx := context.Background()
+	for round := range 40 {
+		ids := map[int64]bool{first.enqueue(t, 2*round).ID: true, first.enqueue(t, 2*round+1).ID: true}
+		pending, err := first.database.Queries.ListPendingJobs(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var candidates []db.ListPendingJobsRow
+		for _, row := range pending {
+			if ids[row.ID] {
+				candidates = append(candidates, row)
+			}
+		}
+		if len(candidates) != 2 {
+			t.Fatalf("round %d: pending = %+v, want the two new jobs", round, candidates)
+		}
+
+		var (
+			wg      sync.WaitGroup
+			mu      sync.Mutex
+			claimed []db.Job
+		)
+		gate := make(chan struct{})
+		for i, h := range instances {
+			wg.Go(func() {
+				<-gate
+				row, err := h.queue.claim(ctx, candidates[i], 1)
+				if errors.Is(err, sql.ErrNoRows) {
+					return
+				}
+				if err != nil {
+					t.Errorf("round %d: claim: %v", round, err)
+					return
+				}
+				mu.Lock()
+				claimed = append(claimed, row)
+				mu.Unlock()
+			})
+		}
+		close(gate)
+		wg.Wait()
+		if len(claimed) != 1 {
+			t.Fatalf("round %d: %d jobs claimed in a lane of one, want 1", round, len(claimed))
+		}
+		if _, err := first.database.Queries.FinishJob(ctx, db.FinishJobParams{
+			Status: string(StatusCompleted), Progress: 1, ID: claimed[0].ID, Owner: claimed[0].Owner,
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

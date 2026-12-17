@@ -28,9 +28,17 @@ WHERE
 ORDER BY
     id;
 
+-- Serializes claims in one kind's lane until the transaction ends. ClaimJob
+-- counts the lane's running jobs, and two instances claiming different rows at
+-- once would each count without the other's claim and both start; taking this
+-- first gives the claim a snapshot that holds every earlier committed claim.
+-- name: LockJobLane :exec
+SELECT pg_advisory_xact_lock(hashtext(sqlc.arg(kind)::TEXT), hashtext(sqlc.arg(lane)::TEXT));
+
 -- Claims a pending job for an instance (#2966). Uses PostgreSQL's
 -- FOR UPDATE SKIP LOCKED so concurrent instances do not block on or double-claim
--- the same pending row, and enforces the lane's running limit.
+-- the same pending row, and enforces the lane's running limit. Run it after
+-- LockJobLane in the same transaction, or the limit only holds per instance.
 -- name: ClaimJob :one
 UPDATE jobs
 SET
