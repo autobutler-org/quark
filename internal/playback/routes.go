@@ -24,7 +24,7 @@ type Deps struct {
 }
 
 func NewRouter(deps Deps) serverutil.Router {
-	return &router{deps: deps}
+	return &router{deps: deps, embedded: ContainerChapters{}}
 }
 
 var routeOps = map[string]serverutil.OperationSpec{
@@ -63,7 +63,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /playback/chapters": {
 		Summary:     "List a video's or audio file's chapters",
-		Description: "Returns the chapters of the chapter file beside the video, in start order: Movie.chapters.xml (Matroska chapter XML, the default edition's visible chapters), Movie.chapters.txt (OGM chapter text) or Movie.chapters.vtt (WebVTT chapters) for Movie.mkv, ignoring case, the first of those that is there. A file over 1 MiB, with more than 1000 chapters, or that cannot be read as its format gives no chapters; so does a video with no chapter file, or one the caller cannot read. Chapters inside a video file are not read. An audio file (an audiobook, say) with no chapter file gives the chapters its own tags carry: ID3 chapter frames in an MP3, or the chapter list of an M4A or M4B. Needs read access on the file.",
+		Description: "Returns the chapters of the chapter file beside the video, in start order: Movie.chapters.xml (Matroska chapter XML, the default edition's visible chapters), Movie.chapters.txt (OGM chapter text) or Movie.chapters.vtt (WebVTT chapters) for Movie.mkv, ignoring case, the first of those that is there. A file over 1 MiB, with more than 1000 chapters, or that cannot be read as its format gives no chapters, as does one the caller cannot read. A video with no chapter file the caller can read gives the chapters stored inside it: an MP4's QuickTime chapter track, else its Nero chapter list, or a Matroska or WebM file's Chapters, the default edition's visible chapters; none when it carries none or they cannot be read. A chapter file beside the video always wins over chapters inside it, so a user can correct them. An audio file (an audiobook, say) with no chapter file gives the chapters its own tags carry: ID3 chapter frames in an MP3, or the chapter list of an M4A or M4B. Needs read access on the file.",
 		Tags:        []string{"playback"},
 		Params: []serverutil.ParamSpec{
 			{Name: "relPath", In: "query", Required: true, Description: "Files-relative path of the video or audio file"},
@@ -156,6 +156,8 @@ var routeOps = map[string]serverutil.OperationSpec{
 
 type router struct {
 	deps Deps
+	// embedded reads the chapters inside a video with no chapter file.
+	embedded EmbeddedChapterReader
 }
 
 func (r *router) Routes() []*serverutil.Route {
@@ -464,7 +466,7 @@ func (r *router) listChapters(c *gin.Context) *serverutil.Response {
 		if music.IsAudioPath(video) {
 			return r.tagChapters(c, t, video)
 		}
-		return none
+		return r.embeddedChapters(c, t, video)
 	}
 	file, err := t.fsys.Open(ctx, relPath)
 	if errors.Is(err, vfs.ErrNotFound) {
@@ -496,6 +498,28 @@ func (r *router) getNext(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 	return serverutil.Ok().WithData(UpNext{Next: next})
+}
+
+// embeddedChapters answers with the chapters stored inside a video file (an
+// MP4's chapter track or chapter list, a Matroska file's Chapters), none when
+// it carries none or they cannot be read.
+func (r *router) embeddedChapters(c *gin.Context, t target, relPath string) *serverutil.Response {
+	file, err := t.fsys.Open(c.Request.Context(), relPath)
+	if errors.Is(err, vfs.ErrNotFound) {
+		return serverutil.Ok().WithData([]Chapter{})
+	}
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	defer file.Close()
+	chapters, err := r.embedded.ReadEmbeddedChapters(file, t.info.Size)
+	if errors.Is(err, ErrInvalidChapters) {
+		return serverutil.Ok().WithData([]Chapter{})
+	}
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(chapters)
 }
 
 // tagChapters answers with the chapters an audio file's own tags carry (ID3

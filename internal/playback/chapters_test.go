@@ -185,20 +185,24 @@ func newChapterHarness(t *testing.T) playbackHarness {
 	founder := testkit.CreateUser(t, database, "founder")
 	user := testkit.CreateUser(t, database, "bob")
 	for rel, body := range map[string]string{
-		"Films/Heist.mkv":             "not really a video",
-		"Films/Heist.chapters.xml":    matroskaChapters,
-		"Films/Heist.chapters.txt":    "CHAPTER01=00:00:09.000\n",
-		"Films/Plain.mp4":             "not really a video",
-		"Films/Broken.mp4":            "not really a video",
-		"Films/Broken.chapters.txt":   "CHAPTER01=not a time\n",
-		"Films/Private.mp4":           "not really a video",
-		"Films/Private.chapters.vtt":  vttChapters,
-		"Films/Readable.mp4":          "not really a video",
-		"Films/Readable.chapters.vtt": vttChapters,
-		"Books/Tagged.m4b":            m4bWithChapters("Prologue", "Part One"),
-		"Books/Sidecar.mp3":           "not really audio",
-		"Books/Sidecar.chapters.txt":  "CHAPTER01=00:00:00.000\nCHAPTER01NAME=From the sidecar\n",
-		"Books/Garbage.mp3":           "not really audio",
+		"Films/Heist.mkv":              "not really a video",
+		"Films/Heist.chapters.xml":     matroskaChapters,
+		"Films/Heist.chapters.txt":     "CHAPTER01=00:00:09.000\n",
+		"Films/Plain.mp4":              "not really a video",
+		"Films/Broken.mp4":             "not really a video",
+		"Films/Broken.chapters.txt":    "CHAPTER01=not a time\n",
+		"Films/Private.mp4":            "not really a video",
+		"Films/Private.chapters.vtt":   vttChapters,
+		"Films/Readable.mp4":           "not really a video",
+		"Films/Readable.chapters.vtt":  vttChapters,
+		"Films/Tracked.mp4":            mp4WithChapterTrack("", "Cold Open", "Act One"),
+		"Films/Edited.mkv":             mkvWithChapters(matroskaFixture),
+		"Films/Corrected.mkv":          mkvWithChapters(matroskaFixture),
+		"Films/Corrected.chapters.txt": "CHAPTER01=00:00:00.000\nCHAPTER01NAME=Fixed by hand\n",
+		"Books/Tagged.m4b":             m4bWithChapters("Prologue", "Part One"),
+		"Books/Sidecar.mp3":            "not really audio",
+		"Books/Sidecar.chapters.txt":   "CHAPTER01=00:00:00.000\nCHAPTER01NAME=From the sidecar\n",
+		"Books/Garbage.mp3":            "not really audio",
 	} {
 		if err := store.Files.Write(ctx, rel, strings.NewReader(body), vfs.WriteOptions{}); err != nil {
 			t.Fatal(err)
@@ -250,6 +254,17 @@ func TestChapters_Route(t *testing.T) {
 		if got := h.chapters(t, relPath); len(got) != 0 {
 			t.Errorf("chapters for %s = %v, want none", relPath, got)
 		}
+	}
+
+	// A video with no chapter file gives the chapters stored inside it.
+	for relPath, want := range map[string]string{"Films/Tracked.mp4": "Cold Open,Act One", "Films/Edited.mkv": "Opening,The Heist"} {
+		if got := strings.Join(h.chapters(t, relPath), ","); got != want {
+			t.Errorf("embedded chapters of %s = %q, want %q", relPath, got, want)
+		}
+	}
+	// A chapter file beside the video wins over the chapters inside it.
+	if got := strings.Join(h.chapters(t, "Films/Corrected.mkv"), ","); got != "Fixed by hand" {
+		t.Errorf("Corrected chapters = %q, want the sidecar's", got)
 	}
 
 	*h.principal = h.user
