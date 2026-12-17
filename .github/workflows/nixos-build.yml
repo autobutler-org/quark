@@ -11,6 +11,15 @@ on:
         description: "Quark release tag to associate with the uploaded image (for example: v1.2.3). Leave empty to use latest release"
         required: false
         type: string
+      variant:
+        description: "Image variant to build (all, headless, or desktop)"
+        required: false
+        type: choice
+        default: all
+        options:
+          - all
+          - headless
+          - desktop
       upload:
         description: "Upload built images to Azure Blob Storage"
         required: false
@@ -21,57 +30,87 @@ on:
       build_tag:
         required: false
         type: string
+      variant:
+        description: "Image variant to build (all, headless, or desktop)"
+        required: false
+        type: string
+        default: headless
       upload:
         required: false
         type: boolean
         default: true
 
 jobs:
-  nixos-build:
-    name: Build NixOS image
-    # errand: group errand, label errand-arm-large. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
-    runs-on: ubuntu-26.04-arm
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        board:
-          - rpi4b
-          - odroidn2
-          - odroidc4
-          - odroidm1s
+  resolve-boards:
+    name: Resolve NixOS boards
+    runs-on: ubuntu-latest
     outputs:
-      build_tag: ${{ steps.resolve-tag.outputs.build_tag }}
+      boards: ${{ steps.resolve.outputs.boards }}
+      build_tag: ${{ steps.resolve.outputs.build_tag }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 1
-
-      - name: Resolve Quark tag
-        id: resolve-tag
+      - name: Resolve Quark tag and board matrix
+        id: resolve
         env:
           INPUT_TAG: ${{ inputs.build_tag }}
+          INPUT_VARIANT: ${{ inputs.variant }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
 
+          case "${INPUT_VARIANT}" in
+            headless)
+              BOARDS='["rpi4b","odroidn2","odroidc4","odroidm1s"]'
+              ;;
+            desktop)
+              BOARDS='["rpi4b-desktop","odroidn2-desktop","odroidc4-desktop","odroidm1s-desktop"]'
+              ;;
+            all)
+              BOARDS='["rpi4b","odroidn2","odroidc4","odroidm1s","rpi4b-desktop","odroidn2-desktop","odroidc4-desktop","odroidm1s-desktop"]'
+              ;;
+            *)
+              echo "Invalid variant '${INPUT_VARIANT}' (expected one of: all, headless, desktop)" >&2
+              exit 1
+              ;;
+          esac
+
           if [ -n "${INPUT_TAG}" ]; then
             TAG="${INPUT_TAG#refs/tags/}"
           else
-            TAG="$(curl -fsSL \
+            TAG="$(curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors \
               -H "Accept: application/vnd.github+json" \
               -H "Authorization: Bearer ${GITHUB_TOKEN}" \
               https://api.github.com/repos/autobutler-org/quark/releases/latest | jq -r '.tag_name')"
           fi
 
           if [ -z "${TAG}" ] || [ "${TAG}" = "null" ]; then
-            echo "Failed to resolve Quark tag"
+            echo "Failed to resolve Quark tag" >&2
             exit 1
           fi
 
+          VERSION="${TAG#v}"
+          TAG="v${VERSION}"
+
+          echo "boards=${BOARDS}" >> "$GITHUB_OUTPUT"
           echo "build_tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "Resolved Quark tag: ${TAG}"
+          echo "Resolved Quark tag: ${TAG} (variant: ${INPUT_VARIANT}, boards: ${BOARDS})"
+
+  nixos-build:
+    name: Build NixOS image
+    needs: resolve-boards
+    # errand: group errand, label errand-arm-large. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        board: ${{ fromJson(needs.resolve-boards.outputs.boards) }}
+    outputs:
+      build_tag: ${{ needs.resolve-boards.outputs.build_tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
 
       - name: Install Nix
         uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
@@ -83,13 +122,13 @@ jobs:
 
       - name: Build NixOS SD image
         env:
-          BUILD_TAG: ${{ steps.resolve-tag.outputs.build_tag }}
+          BUILD_TAG: ${{ needs.resolve-boards.outputs.build_tag }}
           BOARD: ${{ matrix.board }}
         run: |
           set -euo pipefail
 
           VERSION="${BUILD_TAG#v}"
-          CHECKSUMS_URL="https://github.com/autobutler-org/quark/releases/download/${BUILD_TAG}/quark_${VERSION}_checksums.txt"
+          CHECKSUMS_URL="https://github.com/autobutler-org/quark/releases/download/v${VERSION}/quark_${VERSION}_checksums.txt"
           TARBALL_SHA256="$(
             curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors "${CHECKSUMS_URL}" \
               | awk '$2 == "quark_Linux_arm64.tar.gz" { print $1 }'
@@ -101,6 +140,34 @@ jobs:
 
           TARBALL_SRI="$(nix hash convert --hash-algo sha256 --to sri "${TARBALL_SHA256}")"
           echo "Embedding quark v${VERSION} (${TARBALL_SRI})"
+
+          APPIMAGE_TMP=""
+          trap 'rm -f "${APPIMAGE_TMP}"' EXIT
+
+          DESKTOP_OVERRIDE=""
+          if [[ "${BOARD}" == *-desktop ]]; then
+            APPIMAGE_URL="https://github.com/autobutler-org/quark/releases/download/v${VERSION}/quark-v${VERSION}-aarch64.AppImage"
+            APPIMAGE_TMP="$(mktemp "${RUNNER_TEMP:-/tmp}/quark-v${VERSION}-aarch64.XXXXXX.AppImage")"
+            curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors \
+              -o "${APPIMAGE_TMP}" "${APPIMAGE_URL}"
+            APPIMAGE_SHA256="$(sha256sum "${APPIMAGE_TMP}" | awk '{ print $1 }')"
+            if [ -z "${APPIMAGE_SHA256}" ]; then
+              echo "Failed to hash ${APPIMAGE_URL}" >&2
+              exit 1
+            fi
+            APPIMAGE_SRI="$(nix hash convert --hash-algo sha256 --to sri "${APPIMAGE_SHA256}")"
+            nix store add-file --name "quark-v${VERSION}-aarch64.AppImage" "${APPIMAGE_TMP}" >/dev/null 2>&1 || true
+            rm -f "${APPIMAGE_TMP}"
+            echo "Embedding quark-desktop v${VERSION} (${APPIMAGE_SRI})"
+            DESKTOP_OVERRIDE="
+              services.quark-desktop.desktopPackage = pkgs.lib.mkForce (
+                pkgs.callPackage ./nix/packages/quark-desktop.nix {
+                  version = \"${VERSION}\";
+                  hash = \"${APPIMAGE_SRI}\";
+                }
+              );
+            "
+          fi
 
           nix build --impure --out-link result --print-build-logs --expr "
             let
@@ -117,6 +184,7 @@ jobs:
                       hash = \"${TARBALL_SRI}\";
                     }
                   );
+                  ${DESKTOP_OVERRIDE}
                 }
               ];
             }).config.system.build.sdImage
@@ -167,7 +235,7 @@ jobs:
           az storage blob upload-batch \
             --source out/ \
             --destination "https://quarkrelease.blob.core.windows.net/releases" \
-            --destination-path "quark/${{ steps.resolve-tag.outputs.build_tag }}/${{ matrix.board }}" \
+            --destination-path "quark/${{ needs.resolve-boards.outputs.build_tag }}/${{ matrix.board }}" \
             --tier Hot \
             --sas-token "${AZURE_STORAGE_SAS_TOKEN}" \
             --overwrite

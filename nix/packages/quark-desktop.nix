@@ -31,6 +31,7 @@
   libpulseaudio,
   zlib,
   version ? "0.70.0",
+  hash ? null,
   bundleSrc ? null,
 }:
 
@@ -50,6 +51,8 @@ let
     releaseAssets.${stdenv.hostPlatform.system}
       or (throw "quark-desktop: unsupported system ${stdenv.hostPlatform.system}");
 
+  assetHash = if hash != null then hash else asset.hash;
+
   bundle =
     if bundleSrc != null then
       bundleSrc
@@ -59,7 +62,7 @@ let
         inherit version;
         src = fetchurl {
           url = "https://github.com/autobutler-org/quark/releases/download/v${version}/quark-v${version}-${asset.arch}.AppImage";
-          inherit (asset) hash;
+          hash = assetHash;
         };
       };
 

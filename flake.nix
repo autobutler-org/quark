@@ -43,12 +43,19 @@
           )
         );
       mkOdroidSystem =
-        boardModule:
+        {
+          boardModule,
+          desktop ? false,
+        }:
+        let
+          inherit (self) nixosModules;
+          base = if desktop then nixosModules.quark-desktop else nixosModules.quark-appliance;
+        in
         nixpkgs.lib.nixosSystem {
           system = "aarch64-linux";
           specialArgs = { inherit self; };
           modules = [
-            self.nixosModules.quark-appliance
+            base
             boardModule
           ];
         };
@@ -60,6 +67,7 @@
           quark = pkgs.callPackage ./nix/packages/quark.nix { };
           quark-desktop = pkgs.callPackage ./nix/packages/quark-desktop.nix { };
           gxlimg = pkgs.callPackage ./nix/packages/gxlimg.nix { };
+          sdImage = name: self.nixosConfigurations.${name}.config.system.build.sdImage;
         in
         {
           inherit quark quark-desktop gxlimg;
@@ -79,11 +87,14 @@
             boardName = "ODROID-C4";
           };
           uboot-odroidm1s = pkgs.callPackage ./nix/packages/uboot-odroid-m1s.nix { };
-          sd-image-rpi4b = self.nixosConfigurations.rpi4b.config.system.build.sdImage;
-          sd-image-rpi4b-desktop = self.nixosConfigurations.rpi4b-desktop.config.system.build.sdImage;
-          sd-image-odroidn2 = self.nixosConfigurations.odroidn2.config.system.build.sdImage;
-          sd-image-odroidc4 = self.nixosConfigurations.odroidc4.config.system.build.sdImage;
-          sd-image-odroidm1s = self.nixosConfigurations.odroidm1s.config.system.build.sdImage;
+          sd-image-rpi4b = sdImage "rpi4b";
+          sd-image-rpi4b-desktop = sdImage "rpi4b-desktop";
+          sd-image-odroidn2 = sdImage "odroidn2";
+          sd-image-odroidn2-desktop = sdImage "odroidn2-desktop";
+          sd-image-odroidc4 = sdImage "odroidc4";
+          sd-image-odroidc4-desktop = sdImage "odroidc4-desktop";
+          sd-image-odroidm1s = sdImage "odroidm1s";
+          sd-image-odroidm1s-desktop = sdImage "odroidm1s-desktop";
         }
       );
 
@@ -103,9 +114,9 @@
             ./nix/boards/rpi4b.nix
           ];
         };
-        odroidn2 = mkOdroidSystem ./nix/boards/odroidn2.nix;
-        odroidc4 = mkOdroidSystem ./nix/boards/odroidc4.nix;
-        odroidm1s = mkOdroidSystem ./nix/boards/odroidm1s.nix;
+        odroidn2 = mkOdroidSystem { boardModule = ./nix/boards/odroidn2.nix; };
+        odroidc4 = mkOdroidSystem { boardModule = ./nix/boards/odroidc4.nix; };
+        odroidm1s = mkOdroidSystem { boardModule = ./nix/boards/odroidm1s.nix; };
         rpi4b-desktop = nixpkgs.lib.nixosSystem {
           system = "aarch64-linux";
           modules = [
@@ -114,6 +125,18 @@
             self.nixosModules.quark-desktop
             ./nix/boards/rpi4b-desktop.nix
           ];
+        };
+        odroidn2-desktop = mkOdroidSystem {
+          boardModule = ./nix/boards/odroidn2-desktop.nix;
+          desktop = true;
+        };
+        odroidc4-desktop = mkOdroidSystem {
+          boardModule = ./nix/boards/odroidc4-desktop.nix;
+          desktop = true;
+        };
+        odroidm1s-desktop = mkOdroidSystem {
+          boardModule = ./nix/boards/odroidm1s-desktop.nix;
+          desktop = true;
         };
       };
 
