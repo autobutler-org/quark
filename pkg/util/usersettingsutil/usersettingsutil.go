@@ -70,8 +70,10 @@ func (t NotificationType) Valid() bool {
 // short strings, a list of notification types that cannot repeat, up to
 // photoutil.MaxFolderRules photo folders of up to
 // photoutil.MaxFolderRulePathBytes each, up to MaxLookBackDismissed
-// look-back keys of a few bytes each, and up to MaxTripOverrides trip
-// overrides with a name of up to MaxTripNameBytes each.
+// look-back keys of a few bytes each, up to MaxTripOverrides trip
+// overrides with a name of up to MaxTripNameBytes each, and up to
+// MaxReaderStyles saved reading styles with a name of up to
+// MaxReaderStyleNameBytes each.
 const MaxRequestBytes int64 = 256 << 10
 
 // ErrInvalid reports settings that are not well-formed: a body that is not
@@ -172,6 +174,10 @@ type Settings struct {
 	// see KeepsReadingHistory. It is the account's own: Copy leaves it out,
 	// so a new account always starts with reading history on.
 	ReadingHistoryEnabled *bool `json:"readingHistoryEnabled,omitempty"`
+	// ReaderStyles is the saved reading styles this account keeps for Books
+	// (#4863), at most MaxReaderStyles of them. Saved styles travel with the
+	// account across devices while each device keeps its own current settings.
+	ReaderStyles []ReaderStyle `json:"readerStyles,omitempty"`
 }
 
 // KeepsReadingHistory is ReadingHistoryEnabled with its default applied: on
@@ -253,8 +259,9 @@ var PhotoDownloadFormats = []string{"original", "compatible"}
 // radius outside 0 through MaxTripRadiusKm, or trip overrides
 // validateTripOverrides refuses, subtitle choices Subtitles.validate
 // refuses, hidden calendars validateHiddenCalendars refuses, new event
-// reminders NewEventReminders.validate refuses, or a calendar color outside
-// 0 through CalendarColorCount-1.
+// reminders NewEventReminders.validate refuses, a calendar color outside
+// 0 through CalendarColorCount-1, or reading styles validateReaderStyles
+// refuses.
 func (s Settings) Validate() error {
 	if err := s.PhotoFolders.Validate(); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
@@ -290,6 +297,9 @@ func (s Settings) Validate() error {
 		return fmt.Errorf("%w: calendar color %d is outside 0 through %d", ErrInvalid, *c, CalendarColorCount-1)
 	}
 	if err := s.NotificationQuietHours.validate(); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	if err := validateReaderStyles(s.ReaderStyles); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	if s.PhotoDownloadFormat != nil && !slices.Contains(PhotoDownloadFormats, *s.PhotoDownloadFormat) {
