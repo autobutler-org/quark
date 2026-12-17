@@ -707,6 +707,9 @@ ANDROID_KEY_PROPERTIES := android/key.properties
 # GitHub Release assets by regex, so the APK name has to stay predictable across
 # releases -- see docs/android-release.md.
 ANDROID_DIST_DIR ?= build/android-release
+# Play-signed universal APKs downloaded from Google Play land in a separate directory
+# so release uploads can never accidentally pick up the upload-key APK above.
+ANDROID_PLAY_APK_DIR ?= build/android-play-release
 ANDROID_TRACK ?= internal
 
 # .SILENT: at the top of this file means a build prints almost nothing until it finishes.
@@ -909,6 +912,17 @@ publish/frontend/android: ## Upload the Android AAB to Google Play (ANDROID_TRAC
 	scripts/android-publish.bash \
 		--track "$(ANDROID_TRACK)" \
 		$(if $(ANDROID_AAB),--aab "$(ANDROID_AAB)",) \
+		$(if $(ANDROID_PUBLISH_DRY_RUN),--dry-run,)
+
+.PHONY: download/frontend/android/play-apk
+download/frontend/android/play-apk: check/build-name ## Download Play-signed universal APK and SHA-256 checksum
+	echo "==> download/frontend/android/play-apk"
+	scripts/android-download-play-apk.bash \
+		--version "$(BUILD_NAME)" \
+		--version-code "$(ANDROID_BUILD_NUMBER)" \
+		--out-dir "$(ANDROID_PLAY_APK_DIR)" \
+		$(if $(ANDROID_PLAY_POLL_SECONDS),--poll-seconds "$(ANDROID_PLAY_POLL_SECONDS)",) \
+		$(if $(ANDROID_PLAY_EXPECTED_CERT_SHA256),--expected-cert-sha256 "$(ANDROID_PLAY_EXPECTED_CERT_SHA256)",) \
 		$(if $(ANDROID_PUBLISH_DRY_RUN),--dry-run,)
 
 .PHONY: build/frontend/web
@@ -1551,6 +1565,11 @@ check/frontend/test-shards: ## Check CI's app test shards cover every test file 
 check/frontend/web/offline: ## Check the embedded web build loads nothing from Google (CanvasKit, fonts)
 	./scripts/check-web-offline.bash internal/server/public
 
+.PHONY: check/frontend/android/foss
+check/frontend/android/foss: ## Check Android build has no Firebase or Google Play Services dependencies
+	echo "==> check/frontend/android/foss"
+	./scripts/check-android-foss.bash
+
 .PHONY: test/unit/frontend/packages
 test/unit/frontend/packages: $(FRONTEND_PACKAGE_TESTS) ## Run unit tests for every package under packages/
 
@@ -1738,7 +1757,7 @@ test/check/fast: node_modules ## Prove check/fast reads the index and names the 
 check/backend: generate/backend check/format/go check/lint/go check/lint/sqlc check/migrations test/chaos/powercut/base ## Check backend code
 
 .PHONY: check/frontend
-check/frontend: check/format/flutter check/lint/flutter check/frontend/test-shards ## Check frontend code
+check/frontend: check/format/flutter check/lint/flutter check/frontend/test-shards check/frontend/android/foss ## Check frontend code
 
 .PHONY: check/spelling
 check/spelling: node_modules ## Check spelling in code and docs

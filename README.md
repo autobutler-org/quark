@@ -23,6 +23,40 @@ You buy the hardware once. No subscriptions. No data mining. It's yours.
 - **SQLite** — embedded local database
 - **OpenTelemetry** — observability
 
+## Android (Obtainium & direct APK)
+
+Quark's Android app ships with zero Firebase or Google Play Services dependencies and can be installed and auto-updated without Google Play.
+
+### Obtainium (recommended)
+
+[Obtainium](https://obtainium.imranr.dev/) tracks GitHub Releases directly and notifies you when a new version is out:
+
+1. Tap **Add App** in Obtainium.
+2. Set **App Source URL** to `https://github.com/autobutler-org/quark`.
+3. Under **Filter APKs by Regular Expression**, set:
+   ```regex
+   quark-v.*-universal\.apk$
+   ```
+4. Tap **Add** and install.
+
+Each GitHub Release attaches the universal APK generated and signed by Google Play App Signing, so Obtainium and Google Play installs share a single signing lineage and can upgrade across channels without reinstalling.
+
+### Direct APK download & verification
+
+Download `quark-v<version>-universal.apk` and `quark-v<version>-universal.apk.sha256` from [GitHub Releases](https://github.com/autobutler-org/quark/releases), then verify the checksum:
+
+```bash
+sha256sum -c quark-v<version>-universal.apk.sha256
+# macOS:
+shasum -a 256 -c quark-v<version>-universal.apk.sha256
+```
+
+You can also verify the APK's signing certificate (`apksigner verify --print-certs quark-v<version>-universal.apk` or `keytool -printcert -jarfile quark-v<version>-universal.apk`) against Quark's Google Play deployment certificate SHA-256 fingerprint:
+
+```text
+5B:5C:4F:37:61:62:3C:DF:D8:2E:74:A2:2B:80:7C:1E:D1:FB:CB:A6:A7:7C:AD:05:5B:AF:9D:DD:51:AB:37:4E
+```
+
 ## Getting started
 
 **Prerequisites:** Go, Flutter, Make, [air](https://github.com/air-verse/air), sqlc, swag
@@ -107,6 +141,7 @@ make help     # all targets
 - [Dev Onboarding](docs/dev-onboarding.md)
 - [Authentication](docs/auth.md)
 - [Mobile Setup](docs/mobile-setup.md)
+- [Android Release](docs/android-release.md)
 - [Raspberry Pi Setup](os/README.md)
 - [Release Process](docs/release.md)
 - [Contributing](CONTRIBUTING.md)
