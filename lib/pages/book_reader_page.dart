@@ -7,8 +7,10 @@ import 'package:quark/controllers/book_reader_controller.dart';
 import 'package:quark/models/book.dart';
 import 'package:quark/models/reading_annotation.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/utils/book_reader_config.dart';
 import 'package:quark/utils/book_selection_actions.dart';
+import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
@@ -18,6 +20,7 @@ import 'package:quark/widgets/book_reader/book_reader_body.dart';
 import 'package:quark/widgets/book_reader/book_reader_menu.dart';
 import 'package:quark/widgets/book_reader/book_reader_picture.dart';
 import 'package:quark/widgets/book_reader/reader_style_name_dialog.dart';
+import 'package:quark/widgets/chat/show_chat_save_folder.dart';
 import 'package:quark/widgets/layout/file_route_chrome.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -49,13 +52,14 @@ import 'package:url_launcher/url_launcher.dart';
 /// color keeps the reader's place.
 ///
 /// The Contents button beside it opens the book's table of contents
-/// (#4846) the same way, as a [QuarkBookContents], and the Search button opens
-/// in-book search (#4876) as a [QuarkBookSearchResults]. With the bars
-/// showing, a [QuarkBookScrubber] along the bottom moves through the whole
-/// book. After any jump, from the contents, search, the scrubber or a link in
-/// the book, a "Back to …" chip returns to where the reader was, and so does
-/// the system back before it closes the book. A link to the web asks before
-/// opening the browser.
+/// (#4846) the same way, as a [QuarkBookContents], the Search button opens
+/// in-book search (#4876) as a [QuarkBookSearchResults], and the Notebook
+/// button opens the reader's marks in a [QuarkBookNotebook] (#4871) with export
+/// to Files or clipboard. With the bars showing, a [QuarkBookScrubber] along
+/// the bottom moves through the whole book. After any jump, from the contents,
+/// search, notebook, the scrubber or a link in the book, a "Back to …" chip
+/// returns to where the reader was, and so does the system back before it
+/// closes the book. A link to the web asks before opening the browser.
 ///
 /// Closing the book returns to where it was opened from: Books, the folder
 /// in Files, or for a pasted link the folder that holds it. At the end of a
@@ -330,6 +334,30 @@ class _BookReaderPageState extends State<BookReaderPage>
     unawaited(_controller.updateHighlightNote(highlight.id, note));
   }
 
+  Future<void> _copyAllNotes(BuildContext hostContext) =>
+      copyToClipboard(hostContext, _controller.notebookMarkdown);
+
+  Future<void> _saveNotesToFile(BuildContext hostContext) async {
+    if (_controller.isExportingNotes ||
+        !AppSettings.instance.hasApp(AppId.files)) {
+      return;
+    }
+    final folder = await showChatSaveFolderPicker(
+      hostContext,
+      title: 'Save notes to Files',
+      listFiles: _controller.listFiles,
+    );
+    if (folder == null || !mounted) return;
+    try {
+      final fileName = await _controller.exportNotesToFolder(folder);
+      if (!mounted) return;
+      showMessage(context, 'Saved as $fileName');
+    } catch (e) {
+      if (!mounted) return;
+      showMessage(context, Errors.message(e, 'save your notes'));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -374,6 +402,14 @@ class _BookReaderPageState extends State<BookReaderPage>
                     tooltip: 'Search in book',
                     selected: _controller.searchOpen,
                     onPressed: _controller.toggleSearch,
+                  ),
+                if (_controller.refusal == null && _controller.error == null)
+                  QuarkBarIconButton(
+                    key: const ValueKey('reader_notebook'),
+                    icon: QuarkIcons.reader_notebook,
+                    tooltip: 'Notebook',
+                    selected: _controller.notebookOpen,
+                    onPressed: _controller.toggleNotebook,
                   ),
                 if (_controller.refusal == null && _controller.error == null)
                   QuarkBarIconButton(
@@ -518,46 +554,79 @@ class _BookReaderPageState extends State<BookReaderPage>
                       onNext: _controller.nextSearchMatch,
                       onReopen: _controller.openSearch,
                       onDismissSearch: _controller.clearSearch,
-                      page: BookReaderBody(
-                        controller: _controller,
-                        barsVisible: _barsVisible,
-                        hasSelection: _hasSelection,
-                        onToggleBars: _toggleBars,
-                        // A panel or note sheet open takes the scrubber's place.
-                        showScrubber:
-                            _barsVisible &&
-                            !_controller.settingsOpen &&
-                            !_controller.contentsOpen &&
-                            !_controller.searchOpen &&
-                            _controller.openNoteData == null,
-                        onOpenLink: _openLink,
-                        onOpenImage: (image) => _openImage(image, readerTheme),
-                        imageBuilder: widget.imageBuilder,
-                        onDownload: _download,
-                        onOpenWith: kIsWeb ? null : _openWith,
-                        onOpenNext: _openNext,
-                        onSelectionChanged: _handleSelectionChanged,
-                        selectionActionsBuilder: (selection) =>
-                            buildBookSelectionActions(
-                              themedContext,
-                              selection: selection,
-                              onAfterAction: _controller.view.clearSelection,
-                              onSearchInBook: _controller.searchForSelection,
-                              onHighlight: (sel) =>
-                                  unawaited(_controller.addHighlight(sel)),
-                              onNote: (sel) => unawaited(
-                                _addNoteOnSelection(themedContext, sel),
+                      page: QuarkBookNotebook(
+                        isOpen: _controller.notebookOpen,
+                        entries: _controller.notebookEntries,
+                        filter: _controller.notebookFilter,
+                        onFilterChanged: _controller.setNotebookFilter,
+                        onSelect: (entry) =>
+                            unawaited(_controller.goToAnnotation(entry.id)),
+                        onRemove: (entry) =>
+                            unawaited(_controller.removeAnnotation(entry.id)),
+                        onEditNote: (entry, note) => unawaited(
+                          _controller.updateAnnotationNote(entry.id, note),
+                        ),
+                        onClose: _controller.closeNotebook,
+                        onCopyAll: () =>
+                            unawaited(_copyAllNotes(themedContext)),
+                        onSaveToFile: AppSettings.instance.hasApp(AppId.files)
+                            ? () => unawaited(_saveNotesToFile(themedContext))
+                            : null,
+                        isLoading: _controller.annotationsLoading,
+                        isSaving: _controller.isExportingNotes,
+                        error: _controller.annotationsLoadError == null
+                            ? null
+                            : Errors.message(
+                                _controller.annotationsLoadError,
+                                'load your notebook',
                               ),
-                            ),
-                        onEditHighlightNote: (highlight) => unawaited(
-                          _editHighlightNote(themedContext, highlight),
+                        onRetry: _controller.reloadAnnotations,
+                        maxNoteLength: ReadingAnnotation.maxNoteChars,
+                        page: BookReaderBody(
+                          controller: _controller,
+                          barsVisible: _barsVisible,
+                          hasSelection: _hasSelection,
+                          onToggleBars: _toggleBars,
+                          // A panel or note sheet open takes the scrubber's
+                          // place.
+                          showScrubber:
+                              _barsVisible &&
+                              !_controller.settingsOpen &&
+                              !_controller.contentsOpen &&
+                              !_controller.searchOpen &&
+                              !_controller.notebookOpen &&
+                              _controller.openNoteData == null,
+                          onOpenLink: _openLink,
+                          onOpenImage: (image) =>
+                              _openImage(image, readerTheme),
+                          imageBuilder: widget.imageBuilder,
+                          onDownload: _download,
+                          onOpenWith: kIsWeb ? null : _openWith,
+                          onOpenNext: _openNext,
+                          onSelectionChanged: _handleSelectionChanged,
+                          selectionActionsBuilder: (selection) =>
+                              buildBookSelectionActions(
+                                themedContext,
+                                selection: selection,
+                                onAfterAction: _controller.view.clearSelection,
+                                onSearchInBook: _controller.searchForSelection,
+                                onHighlight: (sel) =>
+                                    unawaited(_controller.addHighlight(sel)),
+                                onNote: (sel) => unawaited(
+                                  _addNoteOnSelection(themedContext, sel),
+                                ),
+                              ),
+                          onEditHighlightNote: (highlight) => unawaited(
+                            _editHighlightNote(themedContext, highlight),
+                          ),
+                          onCopyHighlight: (highlight) => unawaited(
+                            copySelectedBookText(themedContext, highlight.text),
+                          ),
+                          dimPictures: settings.dimPictures && darkPage,
+                          onGoBack: _goBackToPreviousPlace,
+                          onDismissResumeNotice:
+                              _controller.dismissResumeNotice,
                         ),
-                        onCopyHighlight: (highlight) => unawaited(
-                          copySelectedBookText(themedContext, highlight.text),
-                        ),
-                        dimPictures: settings.dimPictures && darkPage,
-                        onGoBack: _goBackToPreviousPlace,
-                        onDismissResumeNotice: _controller.dismissResumeNotice,
                       ),
                     ),
                   ),

@@ -20,6 +20,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// is the folder the person picked.
 Future<String?> showChatSaveFolderPicker(
   BuildContext context, {
+  String title = 'Save to my files',
   String? rootPath,
   Future<List<FileNode>> Function(String path)? listFiles,
 }) {
@@ -35,7 +36,8 @@ Future<String?> showChatSaveFolderPicker(
   final list = listFiles ?? (String path) => FilesService.getFiles(path);
   return showDialog<String>(
     context: context,
-    builder: (context) => ChatSaveFolderDialog(rootPath: root, listFiles: list),
+    builder: (context) =>
+        ChatSaveFolderDialog(title: title, rootPath: root, listFiles: list),
   );
 }
 
@@ -49,8 +51,12 @@ class ChatSaveFolderDialog extends StatefulWidget {
   const ChatSaveFolderDialog({
     required this.rootPath,
     required this.listFiles,
+    this.title = 'Save to my files',
     super.key,
   });
+
+  /// Heading shown at the top of the dialog.
+  final String title;
 
   /// Where Up stops, in the file browser's spelling. Empty is the top.
   final String rootPath;
@@ -143,7 +149,7 @@ class _ChatSaveFolderDialogState extends State<ChatSaveFolderDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Save to my files'),
+      title: Text(widget.title),
       content: SizedBox(
         width: 420,
         height: 420,

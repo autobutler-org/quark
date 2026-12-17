@@ -202,6 +202,9 @@ class QuarkIcons {
   /// Margin marker on a passage that carries a note. Filled.
   static const IconData reader_note_filled = Icons.sticky_note_2;
 
+  /// Open a book's notebook of bookmarks, highlights, and notes. Outlined.
+  static const IconData reader_notebook = Icons.collections_bookmark_outlined;
+
   // ── Slide editing ────────────────────────────────────────────────────────────────
   /// The pointer tool that selects, moves and resizes slide elements.
   static const IconData select_tool = Icons.near_me_outlined;

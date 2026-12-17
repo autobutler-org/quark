@@ -1366,3 +1366,48 @@ and showing `Errors.message(error, 'save your highlight')`.
 **Notes:** Notes are stored in the `note` field of a highlight annotation (`PUT /api/v0/reading/annotations/{id}`). The
 margin marker is `book_note_marker_<id>` and the note dialog (`QuarkBookNoteDialog`) uses `book_note_field`,
 `book_note_cancel`, and `book_note_save`.
+
+---
+
+### JN-BK-051: Browse your notebook and export it to Files
+
+**Preconditions:** JN-BK-048, JN-BK-049, and JN-BK-050 pass, with an `.epub` open at `/read/<path>` and an account that
+holds Files.
+
+**Steps:**
+
+1. Mark three things across at least two chapters: bookmark a page, highlight a passage, and add a note to another
+   passage.
+2. Tap the **Notebook** button in the reader's top bar.
+3. Tap **Bookmarks**, **Highlights**, **Notes**, and then **All** in the filter chips.
+4. Tap the edit button on a mark, edit its note in place, and tap **Save**. Tap **Remove** on a mark you no longer
+   want, or add a fourth mark first if you want three exported.
+5. Tap an anchored mark in another chapter, then tap the **Back to …** chip.
+6. Open the notebook again and tap **Copy all**.
+7. Tap **Save as a file**, pick a folder in Files, and tap **Save here**.
+8. Open Files and navigate to the chosen folder; tap `<book title> - notes.md`.
+
+**Expected result:**
+
+- Step 2 opens the notebook as a bottom sheet on a phone and a side panel on a wide screen, showing every mark in
+  reading order grouped under its chapter heading, with its color indicator or bookmark marker, truncated excerpt, and
+  note. Any mark whose text disappeared in a revised edition reads "not found in this edition" and does not jump when
+  tapped. A book with no marks reads "Nothing marked yet".
+- Step 3 narrows the list to bookmarks, highlights, marks carrying a note, and all marks in turn.
+- Step 4 saves the edited note in place without leaving the notebook and removes a deleted mark at once.
+- Step 5 closes the notebook, jumps to the mark's place in the book, and shows the **Back to …** chip; tapping it
+  returns to where the reader was before jumping.
+- Step 6 copies the exported Markdown (title, author, chapters, excerpts, highlight colors, and notes) to the clipboard
+  with a brief **Copied to clipboard** confirmation.
+- Step 7 writes `<book title> - notes.md` into the picked folder through the normal file-creation path and confirms
+  with **Saved as `<book title> - notes.md`**.
+- Step 8 finds `<book title> - notes.md` in Files as an ordinary file the user owns and opens it cleanly in the
+  Markdown viewer.
+
+**Notes:** The bar button is `reader_notebook` (`QuarkBarIconButton`, tooltip "Notebook") and the panel is
+`QuarkBookNotebook` (`book_notebook_panel`, `book_notebook_close`, filter chips `book_notebook_filter_all`,
+`book_notebook_filter_bookmarks`, `book_notebook_filter_highlights`, `book_notebook_filter_notes`, rows
+`book_notebook_entry_<id>`, inline actions `book_notebook_edit_<id>` and `book_notebook_remove_<id>`, inline note
+editor `book_notebook_note_field_<id>`, `book_notebook_note_save_<id>`, `book_notebook_note_cancel_<id>`, and export
+buttons `book_notebook_copy_all` and `book_notebook_save_file`). The Markdown is built by `buildBookNotebookMarkdown`
+and saved via `FilesService.uploadBytes` (`POST /api/v0/files/upload/{rootDir}`, `keepBoth: true`).
