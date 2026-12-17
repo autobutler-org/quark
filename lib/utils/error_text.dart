@@ -1482,6 +1482,19 @@ abstract final class Errors {
   /// Quark, or to say the Quark is not set up yet (#2105).
   static const String invalidCredentials = 'Invalid username or password.';
 
+  /// A 6-digit TOTP authenticator code that did not match or was already used
+  /// during sign-in, setup verification, or disable confirmation (#1341).
+  static const String invalidTotpCode =
+      'That authenticator code is invalid or expired. Try the next code.';
+
+  /// Trying to start or verify TOTP setup when it is already enabled (#1341).
+  static const String totpAlreadyEnabled =
+      'Two-factor authentication is already enabled on this account.';
+
+  /// Trying to disable TOTP when it is not currently enabled (#1341).
+  static const String totpNotEnabled =
+      'Two-factor authentication is not enabled on this account.';
+
   /// A 401 from a Quark the status probe said has no owner account yet.
   ///
   /// There is nothing to mistype a password for, so the credentials sentence

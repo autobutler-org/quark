@@ -7451,6 +7451,33 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'QuarkTotpSetupDialog',
+    group: 'Settings',
+    build: (context, log) => QuarkTotpSetupDialog(
+      otpauthUri:
+          'otpauth://totp/Quark:alice?secret=JBSWY3DPEHPK3PXP'
+          '&issuer=Quark&algorithm=SHA1&digits=6&period=30',
+      secret: 'JBSWY3DPEHPK3PXP',
+      onCopySecret: (value) async =>
+          log('QuarkTotpSetupDialog.onCopySecret($value)'),
+      onVerify: (code) => log('QuarkTotpSetupDialog.onVerify($code)'),
+      onCancel: () => log('QuarkTotpSetupDialog.onCancel'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkTotpChallengeCard',
+    group: 'Settings',
+    build: (context, log) => ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 400),
+      child: QuarkTotpChallengeCard(
+        username: 'alice',
+        onSubmit: (code) => log('QuarkTotpChallengeCard.onSubmit($code)'),
+        onBack: () => log('QuarkTotpChallengeCard.onBack'),
+        onRecover: () => log('QuarkTotpChallengeCard.onRecover'),
+      ),
+    ),
+  ),
+  GalleryEntry(
     name: 'ConnectPhonePanel (expired)',
     group: 'Settings',
     build: (context, log) => ConnectPhonePanel(
