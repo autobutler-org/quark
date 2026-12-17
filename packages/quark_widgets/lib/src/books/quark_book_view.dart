@@ -98,8 +98,26 @@ class QuarkBookView extends StatefulWidget {
     super.key,
   });
 
-  /// The widest the text column grows, so lines stay easy to follow.
-  static const double maxLineWidth = 720;
+  /// The widest a comfortable line grows, in characters, so a wide window
+  /// never stretches a line across the whole monitor (#4856).
+  static const int maxLineCharacters = 70;
+
+  /// The widest the text column grows for [style] under [textScaler]: about
+  /// [maxLineCharacters] wide at the current font size and spacing, narrowed
+  /// by [BookReaderStyle.sideMargin] on each side so wider margins still
+  /// tighten the column on a wide screen.
+  static double maxLineWidthFor(
+    BookReaderStyle style, [
+    TextScaler textScaler = TextScaler.noScaling,
+  ]) {
+    final fontSize = textScaler.scale(style.fontSize);
+    final charWidth =
+        fontSize * 0.5 +
+        math.max(0.0, style.letterSpacing) +
+        math.max(0.0, style.wordSpacing) / 6;
+    final pageCap = maxLineCharacters * charWidth;
+    return math.max(fontSize * 12, pageCap - style.sideMargin * 2);
+  }
 
   /// How long scrolling has to rest before the top locator is reported.
   static const Duration settleDelay = Duration(milliseconds: 300);
@@ -459,6 +477,10 @@ class _QuarkBookViewState extends State<QuarkBookView> {
       onRunTap: hasRunTap ? _onRunTap : null,
     );
 
+    final maxLineWidth = QuarkBookView.maxLineWidthFor(
+      style,
+      MediaQuery.textScalerOf(context),
+    );
     final count = widget.chapterCount;
     final anchorChapter = _anchorChapter;
     final anchorContent = widget.chapterBuilder(anchorChapter);
@@ -515,7 +537,7 @@ class _QuarkBookViewState extends State<QuarkBookView> {
                           : widget.chapterBuilder(chapter),
                       text: textFor(chapter),
                       isLastChapter: chapter == count - 1,
-                      maxWidth: QuarkBookView.maxLineWidth,
+                      maxWidth: maxLineWidth,
                       sideMargin: style.sideMargin,
                       spacing: style.paragraphSpacing,
                       placeholderHeight: _extents[chapter] ?? viewportHeight,

@@ -4,11 +4,13 @@ import 'package:flutter/painting.dart' show FontWeight;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/reader_settings.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark_widgets/quark_widgets.dart'
+    show BookParagraphStyle, BookTextAlign;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/secure_storage.dart';
 
-/// #4853: the book reader's "Text and page" settings are kept on this
+/// #4853, #4856: the book reader's "Text and page" settings are kept on this
 /// device for each person, survive a restart, and are forgotten by a reset.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -16,7 +18,16 @@ void main() {
   setUpAll(mockSecureStorage);
 
   final settings = AppSettings.instance;
-  const large = ReaderSettings(textSize: 34, weight: FontWeight.w600);
+  const large = ReaderSettings(
+    textSize: 34,
+    weight: FontWeight.w600,
+    lineHeight: 1.8,
+    sideMargin: 36,
+    paragraphStyle: BookParagraphStyle.indent,
+    textAlign: BookTextAlign.justify,
+    letterSpacing: 1.2,
+    wordSpacing: 3.5,
+  );
 
   Future<void> load({String? user}) async {
     SharedPreferences.setMockInitialValues({

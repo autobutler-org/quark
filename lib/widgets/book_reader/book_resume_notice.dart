@@ -43,8 +43,8 @@ class BookResumeNotice extends StatelessWidget {
       child: Padding(
         padding: EdgeInsets.all(tokens.spacingMd),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            maxWidth: QuarkBookView.maxLineWidth,
+          constraints: BoxConstraints(
+            maxWidth: QuarkBookView.maxLineWidthFor(BookReaderStyle.standard),
           ),
           child: Material(
             key: const ValueKey('book_resume_notice'),

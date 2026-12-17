@@ -619,6 +619,68 @@ void main() {
       );
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets(
+      'every layout control updates the page and keeps the top paragraph (#4856)',
+      (tester) async {
+        final kept = <ReaderSettings?>[];
+        await pumpReader(
+          tester,
+          size: const Size(360, 640),
+          state: ReadingState(
+            locator: ReadingState.encodeBookLocator(
+              const BookLocator(chapter: 1, block: 2),
+            ),
+          ),
+          settle: false,
+          kept: kept,
+        );
+        final block = find.byKey(const ValueKey('book_block_1_2'));
+        const top = 'Words of chapter 2, part 1.';
+        expect(find.textContaining(top), findsOneWidget);
+        await tester.tap(aa);
+        await tester.pump();
+
+        Future<void> tapLayout(String key) async {
+          final button = find.byKey(ValueKey(key));
+          await tester.ensureVisible(button);
+          await tester.pump();
+          await tester.tap(button);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 50));
+          expect(
+            find.textContaining(top),
+            findsOneWidget,
+            reason: 'after $key',
+          );
+          expect(block, findsOneWidget, reason: 'after $key');
+          final pageRect = tester.getRect(view);
+          expect(
+            tester.getRect(block).top,
+            closeTo(pageRect.top, 32),
+            reason: 'place kept after $key',
+          );
+        }
+
+        await tapLayout('reader_line_spacing_4');
+        await tapLayout('reader_margin_4');
+        await tapLayout('reader_paragraph_indent');
+        await tapLayout('reader_align_justify');
+        await tapLayout('reader_letter_spacing_3');
+        await tapLayout('reader_word_spacing_3');
+
+        final style = tester.widget<QuarkBookView>(view).style;
+        expect(style.lineHeight, 2.0);
+        expect(style.sideMargin, 48);
+        expect(style.paragraphSpacing, 0);
+        expect(style.paragraphIndent, greaterThan(0));
+        expect(style.textAlign, BookTextAlign.justify);
+        expect(style.letterSpacing, greaterThan(0));
+        expect(style.wordSpacing, greaterThan(0));
+        expect(kept, hasLength(6));
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 
   group('Page color (#4859)', () {

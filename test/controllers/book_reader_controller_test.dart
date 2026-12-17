@@ -843,6 +843,46 @@ void main() {
       reader.closeSettings();
       expect(reader.settingsOpen, isFalse);
     });
+
+    test(
+      'layout setters clamp to their tables and update readerStyle (#4856)',
+      () {
+        final reader = open();
+        reader.setLineHeightStep(99);
+        reader.setSideMarginStep(-1);
+        reader.setParagraphStyle(BookParagraphStyle.indent);
+        reader.setTextAlign(BookTextAlign.justify);
+        reader.setLetterSpacingStep(2);
+        reader.setWordSpacingStep(99);
+
+        expect(reader.readerStyle.lineHeight, ReaderConfig.lineHeights.last);
+        expect(reader.readerStyle.sideMargin, ReaderConfig.sideMargins.first);
+        expect(reader.readerStyle.paragraphSpacing, 0);
+        expect(
+          reader.readerStyle.paragraphIndent,
+          ReaderConfig.paragraphFirstLineIndent,
+        );
+        expect(reader.readerStyle.textAlign, BookTextAlign.justify);
+        expect(
+          reader.readerStyle.letterSpacing,
+          ReaderConfig.letterSpacings[2],
+        );
+        expect(reader.readerStyle.wordSpacing, ReaderConfig.wordSpacings.last);
+        expect(kept, hasLength(6));
+
+        reader.resetReaderSettings();
+        expect(reader.readerStyle.lineHeight, ReaderConfig.defaultLineHeight);
+        expect(reader.readerStyle.sideMargin, ReaderConfig.defaultSideMargin);
+        expect(
+          reader.readerStyle.paragraphSpacing,
+          ReaderConfig.paragraphGapSpacing,
+        );
+        expect(reader.readerStyle.paragraphIndent, 0);
+        expect(reader.readerStyle.textAlign, BookTextAlign.left);
+        expect(reader.readerStyle.letterSpacing, 0);
+        expect(reader.readerStyle.wordSpacing, 0);
+      },
+    );
   });
 
   // #4893: the end of the book offers the next in its series.

@@ -2217,6 +2217,25 @@ final List<GalleryEntry> registry = [
             selected: 0,
             onChanged: (step) => log('boldness step $step'),
           ),
+          QuarkReaderLayoutSection(
+            lineSpacingStep: 2,
+            lineSpacingCount: 5,
+            onLineSpacingChanged: (step) => log('line spacing step $step'),
+            marginStep: 2,
+            marginCount: 5,
+            onMarginChanged: (step) => log('margin step $step'),
+            paragraphStyle: BookParagraphStyle.gap,
+            onParagraphStyleChanged: (style) =>
+                log('paragraph style ${style.name}'),
+            textAlign: BookTextAlign.left,
+            onTextAlignChanged: (align) => log('text align ${align.name}'),
+            letterSpacings: const [0, 0.5, 1.2, 2.4],
+            letterSpacingStep: 0,
+            onLetterSpacingChanged: (step) => log('letter spacing step $step'),
+            wordSpacings: const [0, 1.5, 3.5, 6.0],
+            wordSpacingStep: 0,
+            onWordSpacingChanged: (step) => log('word spacing step $step'),
+          ),
           QuarkReaderPageColorControl(
             palettes: QuarkReaderPalettes.of(context).all,
             selected: 'sepia',
@@ -2425,6 +2444,34 @@ final List<GalleryEntry> registry = [
           log('QuarkReaderPdfViewControl.onFitChanged ${fit.name}'),
       onCoverAloneChanged: (value) =>
           log('QuarkReaderPdfViewControl.onCoverAloneChanged $value'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkReaderLayoutSection',
+    group: 'Books',
+    build: (context, log) => QuarkReaderLayoutSection(
+      lineSpacingStep: 2,
+      lineSpacingCount: 5,
+      onLineSpacingChanged: (step) =>
+          log('QuarkReaderLayoutSection.onLineSpacingChanged $step'),
+      marginStep: 2,
+      marginCount: 5,
+      onMarginChanged: (step) =>
+          log('QuarkReaderLayoutSection.onMarginChanged $step'),
+      paragraphStyle: BookParagraphStyle.gap,
+      onParagraphStyleChanged: (style) =>
+          log('QuarkReaderLayoutSection.onParagraphStyleChanged ${style.name}'),
+      textAlign: BookTextAlign.left,
+      onTextAlignChanged: (align) =>
+          log('QuarkReaderLayoutSection.onTextAlignChanged ${align.name}'),
+      letterSpacings: const [0, 0.5, 1.2, 2.4],
+      letterSpacingStep: 1,
+      onLetterSpacingChanged: (step) =>
+          log('QuarkReaderLayoutSection.onLetterSpacingChanged $step'),
+      wordSpacings: const [0, 1.5, 3.5, 6.0],
+      wordSpacingStep: 1,
+      onWordSpacingChanged: (step) =>
+          log('QuarkReaderLayoutSection.onWordSpacingChanged $step'),
     ),
   ),
   GalleryEntry(

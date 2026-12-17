@@ -434,6 +434,49 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   /// bold and italic faces arrive as they load.
   void setFont(BookFont font) => _choose(readerSettings.copyWith(font: font));
 
+  /// Sets the line height to step [step] of [ReaderConfig.lineHeights].
+  void setLineHeightStep(int step) => _choose(
+    readerSettings.copyWith(
+      lineHeight: ReaderConfig
+          .lineHeights[step.clamp(0, ReaderConfig.lineHeights.length - 1)],
+    ),
+  );
+
+  /// Sets the side margin to step [step] of [ReaderConfig.sideMargins].
+  void setSideMarginStep(int step) => _choose(
+    readerSettings.copyWith(
+      sideMargin: ReaderConfig
+          .sideMargins[step.clamp(0, ReaderConfig.sideMargins.length - 1)],
+    ),
+  );
+
+  /// Sets how paragraphs are separated: a gap or an indented first line.
+  void setParagraphStyle(BookParagraphStyle style) =>
+      _choose(readerSettings.copyWith(paragraphStyle: style));
+
+  /// Sets the body text alignment: left or justified.
+  void setTextAlign(BookTextAlign align) =>
+      _choose(readerSettings.copyWith(textAlign: align));
+
+  /// Sets the letter spacing to step [step] of [ReaderConfig.letterSpacings].
+  void setLetterSpacingStep(int step) => _choose(
+    readerSettings.copyWith(
+      letterSpacing:
+          ReaderConfig.letterSpacings[step.clamp(
+            0,
+            ReaderConfig.letterSpacings.length - 1,
+          )],
+    ),
+  );
+
+  /// Sets the word spacing to step [step] of [ReaderConfig.wordSpacings].
+  void setWordSpacingStep(int step) => _choose(
+    readerSettings.copyWith(
+      wordSpacing: ReaderConfig
+          .wordSpacings[step.clamp(0, ReaderConfig.wordSpacings.length - 1)],
+    ),
+  );
+
   /// Forgets what the person picked, so the page looks as it did the first
   /// time: the default font and boldness, and the text size of
   /// [systemTextScale].

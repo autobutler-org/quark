@@ -3,17 +3,43 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/reader_settings.dart';
 import 'package:quark/utils/reader_config.dart';
 import 'package:quark_widgets/quark_widgets.dart'
-    show BookFont, QuarkReaderPalette, QuarkReaderPalettes;
+    show
+        BookFont,
+        BookParagraphStyle,
+        BookTextAlign,
+        QuarkReaderPalette,
+        QuarkReaderPalettes;
 
-/// #4853, #4859: the reader's settings, their steps, what they read back from
+/// #4853, #4856, #4859: the reader's settings, their steps, what they read back from
 /// storage, and the page style they map to.
 void main() {
-  test('the size table has at least twelve steps up to large print', () {
+  test('step tables cover the promised steps and include every default', () {
     expect(ReaderConfig.textSizes.length, greaterThanOrEqualTo(12));
     expect(ReaderConfig.textSizes.last, greaterThanOrEqualTo(48));
     expect(ReaderConfig.textSizes, contains(ReaderConfig.defaultTextSize));
     expect(ReaderConfig.weights, contains(ReaderConfig.defaultWeight));
     expect(ReaderConfig.fonts, contains(ReaderConfig.defaultFont));
+
+    expect(ReaderConfig.lineHeights, hasLength(5));
+    expect(ReaderConfig.lineHeights.first, lessThan(1.4));
+    expect(ReaderConfig.lineHeights.last, 2.0);
+    expect(ReaderConfig.lineHeights, contains(ReaderConfig.defaultLineHeight));
+
+    expect(ReaderConfig.sideMargins, hasLength(5));
+    expect(ReaderConfig.sideMargins, contains(ReaderConfig.defaultSideMargin));
+
+    expect(ReaderConfig.letterSpacings.length, greaterThanOrEqualTo(3));
+    expect(
+      ReaderConfig.letterSpacings,
+      contains(ReaderConfig.defaultLetterSpacing),
+    );
+    expect(ReaderConfig.wordSpacings.length, greaterThanOrEqualTo(3));
+    expect(
+      ReaderConfig.wordSpacings,
+      contains(ReaderConfig.defaultWordSpacing),
+    );
+    expect(ReaderConfig.defaultTextAlign, BookTextAlign.left);
+    expect(ReaderConfig.defaultParagraphStyle, BookParagraphStyle.gap);
   });
 
   test('the first size follows the device text size', () {
@@ -28,17 +54,47 @@ void main() {
       textSize: 43,
       weight: FontWeight.w700,
       font: BookFont.atkinsonHyperlegible,
+      lineHeight: 2.0,
+      sideMargin: 48,
+      paragraphStyle: BookParagraphStyle.indent,
+      textAlign: BookTextAlign.justify,
+      letterSpacing: 1.2,
+      wordSpacing: 3.5,
     );
     expect(ReaderSettings.fromJson(settings.toJson()), settings);
     expect(settings.textSizeStep, ReaderConfig.textSizes.indexOf(43));
     expect(settings.weightStep, 3);
+    expect(settings.lineHeightStep, 4);
+    expect(settings.sideMarginStep, 4);
+    expect(settings.letterSpacingStep, 2);
+    expect(settings.wordSpacingStep, 2);
   });
 
   test('a missing or unknown value takes its default or nearest step', () {
     expect(ReaderSettings.fromJson(const {}), const ReaderSettings());
+    // Stored payload written before #4856 only had textSize and weight.
     expect(
-      ReaderSettings.fromJson(const {'textSize': 'big', 'weight': 650}),
-      const ReaderSettings(weight: FontWeight.w600),
+      ReaderSettings.fromJson(const {'textSize': 24, 'weight': 600}),
+      const ReaderSettings(textSize: 24, weight: FontWeight.w600),
+    );
+    expect(
+      ReaderSettings.fromJson(const {
+        'textSize': 'big',
+        'weight': 650,
+        'lineHeight': 9.0,
+        'sideMargin': -4,
+        'paragraphStyle': 'unknown',
+        'textAlign': 'center',
+        'letterSpacing': 10,
+        'wordSpacing': 1.8,
+      }),
+      const ReaderSettings(
+        weight: FontWeight.w600,
+        lineHeight: 2.0,
+        sideMargin: 8,
+        letterSpacing: 2.4,
+        wordSpacing: 1.5,
+      ),
     );
     expect(ReaderSettings.fromJson(const {'textSize': 500}).textSize, 54);
     // #4854: settings kept before there was a font, or naming one since
@@ -53,17 +109,40 @@ void main() {
     );
   });
 
-  test('maps to the page style', () {
-    final style = bookReaderStyleFor(
+  test('maps to the page style for both paragraph conventions', () {
+    final gapStyle = bookReaderStyleFor(
       const ReaderSettings(
         textSize: 27,
         weight: FontWeight.w500,
         font: BookFont.literata,
+        lineHeight: 1.8,
+        sideMargin: 36,
+        paragraphStyle: BookParagraphStyle.gap,
+        textAlign: BookTextAlign.left,
+        letterSpacing: 0.5,
+        wordSpacing: 1.5,
       ),
     );
-    expect(style.fontFamily, BookFont.literata.fontFamily);
-    expect(style.fontSize, 27);
-    expect(style.fontWeight, FontWeight.w500);
+    expect(gapStyle.fontFamily, BookFont.literata.fontFamily);
+    expect(gapStyle.fontSize, 27);
+    expect(gapStyle.fontWeight, FontWeight.w500);
+    expect(gapStyle.lineHeight, 1.8);
+    expect(gapStyle.sideMargin, 36);
+    expect(gapStyle.paragraphSpacing, ReaderConfig.paragraphGapSpacing);
+    expect(gapStyle.paragraphIndent, 0);
+    expect(gapStyle.textAlign, BookTextAlign.left);
+    expect(gapStyle.letterSpacing, 0.5);
+    expect(gapStyle.wordSpacing, 1.5);
+
+    final indentStyle = bookReaderStyleFor(
+      const ReaderSettings(
+        paragraphStyle: BookParagraphStyle.indent,
+        textAlign: BookTextAlign.justify,
+      ),
+    );
+    expect(indentStyle.paragraphSpacing, 0);
+    expect(indentStyle.paragraphIndent, ReaderConfig.paragraphFirstLineIndent);
+    expect(indentStyle.textAlign, BookTextAlign.justify);
   });
 
   group('page color (#4859)', () {
