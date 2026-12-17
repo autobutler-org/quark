@@ -57,6 +57,10 @@ lib/widgets/
                                 Today, and the view switch folding to a menu
     calendar_body.dart          picks the view to show, with the reminder bar,
                                 load states, and swipe to step
+    calendar_event_details_host.dart
+                                CalendarEventDetails wired to delete
+                                confirmation, household avatars, and past-event
+                                photos (#4823, #4830)
     calendar_event_editor_host.dart
                                 CalendarEventEditor around a
                                 CalendarEditorController; confirms delete
@@ -75,6 +79,10 @@ lib/widgets/
                                 the .ics import (#1151), and the calendars
                                 the household follows (#4885); reads the
                                 controller, the clipboard and the file picker
+    show_calendar_event_details.dart
+                                opens the read-first event details view as a
+                                sheet or a dialog, launching place/link/phone
+                                callbacks via url_launcher (#4823)
     show_calendar_event_editor.dart
                                 opens that form as a sheet or a dialog
     show_calendar_followed_event.dart

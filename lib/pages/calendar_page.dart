@@ -13,6 +13,7 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/widgets/calendar/calendar_bar_bottom.dart';
 import 'package:quark/widgets/calendar/calendar_body.dart';
+import 'package:quark/widgets/calendar/show_calendar_event_details.dart';
 import 'package:quark/widgets/calendar/show_calendar_event_editor.dart';
 import 'package:quark/widgets/calendar/show_calendar_followed_event.dart';
 import 'package:quark/widgets/calendar/show_calendar_print_dialog.dart';
@@ -147,10 +148,11 @@ class _CalendarPageState extends State<CalendarPage>
     _go(view, picked);
   }
 
-  /// Opens [item]: the form for an event of the household's, the read view
-  /// for one of a followed calendar, whose Copy to my calendar opens the
-  /// form on a new event made from it (#4885).
-  Future<void> _edit(CalendarEventItem item) async {
+  /// Opens [item] to read first (#4823): the read-only view for an event of a
+  /// followed calendar (#4885), or `CalendarEventDetails` for a household
+  /// event, where Edit opens the form on the event and Copy opens it as a new
+  /// event with the same fields on the same date.
+  Future<void> _open(CalendarEventItem item) async {
     final event = _calendar.eventById(item.eventId);
     if (event == null) return;
     if (event.readOnly) {
@@ -171,13 +173,29 @@ class _CalendarPageState extends State<CalendarPage>
       }
       return;
     }
-    return showCalendarEventEditor(
+    final action = await showCalendarEventDetails(
       context,
       calendar: _calendar,
-      draft: event.toDraft(),
-      eventId: event.id,
+      event: event,
       occurrence: item,
     );
+    if (!mounted || action == null) return;
+    switch (action) {
+      case CalendarEventDetailsAction.edit:
+        await showCalendarEventEditor(
+          context,
+          calendar: _calendar,
+          draft: event.toDraft(),
+          eventId: event.id,
+          occurrence: item,
+        );
+      case CalendarEventDetailsAction.copy:
+        await showCalendarEventEditor(
+          context,
+          calendar: _calendar,
+          draft: event.toDraft().copyWith(start: item.start, end: item.end),
+        );
+    }
   }
 
   /// Moves [item] to [start] and [end], a drag or a key press on the
@@ -335,7 +353,7 @@ class _CalendarPageState extends State<CalendarPage>
                           _create(_calendar.newAllDayEventOn(day)),
                       onCreateAt: (start) =>
                           _create(_calendar.newEventAt(start)),
-                      onEventTap: _edit,
+                      onEventTap: _open,
                       onEventReschedule: _reschedule,
                       onAddEvent: () => _create(_calendar.newEvent()),
                       onDismissReminder: _calendar.dismissReminder,

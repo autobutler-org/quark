@@ -42,8 +42,7 @@ class RepeatPresetPicker extends StatelessWidget {
     final tokens = QuarkTokens.of(context);
     final help = [
       if (value != CalendarRepeat.none)
-        '${CalendarLabels.repeat(value, start)}'
-            '${until == null ? '' : ' ${CalendarLabels.repeatUntil(until!)}'}.',
+        CalendarLabels.repeatSentence(value, start, until: until),
       if (editsSeries && value != CalendarRepeat.none)
         'Changes apply to every repeat.',
     ].join(' ');

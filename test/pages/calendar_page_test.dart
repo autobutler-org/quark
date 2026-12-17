@@ -481,17 +481,88 @@ void main() {
       expect(tester.widget<FilledButton>(save).onPressed, isNotNull);
     });
 
-    testWidgets('$name: tapping an event opens it for editing', (tester) async {
-      await pumpCalendar(
-        tester,
-        AppRoutes.calendarView(CalendarView.day, date: today),
-        size,
-      );
-      await tester.tap(find.byKey(ValueKey('calendar_event_1_$todayKey')));
-      await tester.pumpAndSettle();
-      expect(find.text('Edit event'), findsOneWidget);
-      expect(find.byKey(const ValueKey('event_delete')), findsOneWidget);
-    });
+    testWidgets(
+      '$name: tapping an event opens details first, then Edit, Copy, and Delete '
+      '(#4823)',
+      (tester) async {
+        await pumpCalendar(
+          tester,
+          AppRoutes.calendarView(CalendarView.day, date: today),
+          size,
+        );
+        await tester.tap(find.byKey(ValueKey('calendar_event_1_$todayKey')));
+        await tester.pumpAndSettle();
+        expect(find.byType(CalendarEventDetails), findsOneWidget);
+        expect(find.byType(CalendarEventEditor), findsNothing);
+        expect(find.text('Added by me'), findsOneWidget);
+
+        // Edit opens today's form for the existing event.
+        await tester.tap(find.byKey(const ValueKey('event_details_edit')));
+        await tester.pumpAndSettle();
+        expect(find.text('Edit event'), findsOneWidget);
+        expect(find.byKey(const ValueKey('event_delete')), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('event_cancel')));
+        await tester.pumpAndSettle();
+
+        // Copy opens the form as a new event with the same fields on the same date.
+        await tester.tap(find.byKey(ValueKey('calendar_event_1_$todayKey')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('event_details_copy')));
+        await tester.pumpAndSettle();
+        final editor = tester.widget<CalendarEventEditor>(
+          find.byType(CalendarEventEditor),
+        );
+        expect(editor.isNew, isTrue);
+        expect(editor.draft.title, 'Plumber visit');
+        expect(editor.draft.start.year, today.year);
+        expect(editor.draft.start.month, today.month);
+        expect(editor.draft.start.day, today.day);
+        await tester.tap(find.byKey(const ValueKey('event_cancel')));
+        await tester.pumpAndSettle();
+
+        // Delete confirms and deletes directly from the details view.
+        await tester.tap(find.byKey(ValueKey('calendar_event_1_$todayKey')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('event_details_delete')));
+        await tester.pumpAndSettle();
+        expect(find.text('Delete Plumber visit?'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('delete_event_confirm')));
+        await tester.pumpAndSettle();
+        expect(
+          requests.where(
+            (r) =>
+                r.method == 'DELETE' &&
+                r.url.path == '/api/v0/calendar/events/1',
+          ),
+          hasLength(1),
+        );
+        expect(find.byType(CalendarEventDetails), findsNothing);
+      },
+    );
+
+    testWidgets(
+      '$name: keyboard Enter on a focused event opens details and Escape closes '
+      '(#4823)',
+      (tester) async {
+        await pumpCalendar(
+          tester,
+          AppRoutes.calendarView(CalendarView.day, date: today),
+          size,
+        );
+        final focus = Focus.of(tester.element(find.text('Plumber visit')));
+        focus.requestFocus();
+        await tester.pump();
+        expect(focus.hasPrimaryFocus, isTrue);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(find.byType(CalendarEventDetails), findsOneWidget);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byType(CalendarEventDetails), findsNothing);
+      },
+    );
   }
 
   testWidgets('a followed event opens to read, and Copy opens a new event '

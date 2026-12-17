@@ -8710,6 +8710,73 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'CalendarEventDetails',
+    group: 'Calendar',
+    build: (context, log) => Wrap(
+      spacing: 24,
+      runSpacing: 24,
+      children: [
+        FramedViewport(
+          width: 480,
+          height: 560,
+          child: Material(
+            child: CalendarEventDetails(
+              event: CalendarEventItem(
+                eventId: 7,
+                title: 'Dentist appointment',
+                start: galleryToday.add(const Duration(days: 1, hours: 15)),
+                end: galleryToday.add(const Duration(days: 1, hours: 16)),
+                colorIndex: 1,
+                location: '123 Oak St, Suite 200',
+                repeat: CalendarRepeat.monthly,
+                reminderMinutes: 60,
+                people: const ['maya', 'sam'],
+              ),
+              today: galleryToday,
+              notes:
+                  'Bring insurance card. Portal: https://clinic.example.com or '
+                  'call (555) 234-5678.',
+              owner: 'maya',
+              onEdit: () => log('CalendarEventDetails.onEdit'),
+              onCopy: () => log('CalendarEventDetails.onCopy'),
+              onDelete: () => log('CalendarEventDetails.onDelete'),
+              onClose: () => log('CalendarEventDetails.onClose'),
+              onOpenPlace: (place) =>
+                  log('CalendarEventDetails.onOpenPlace $place'),
+              onOpenLink: (uri) => log('CalendarEventDetails.onOpenLink $uri'),
+              onCallPhone: (phone) =>
+                  log('CalendarEventDetails.onCallPhone $phone'),
+            ),
+          ),
+        ),
+        FramedViewport(
+          width: 360,
+          height: 520,
+          child: Material(
+            child: CalendarEventDetails(
+              event: CalendarEventItem(
+                eventId: 8,
+                title: 'Winter break',
+                start: galleryToday.add(const Duration(days: 5)),
+                end: galleryToday.add(const Duration(days: 9)),
+                allDay: true,
+                colorIndex: null,
+                reminderMinutes: 900,
+                household: true,
+              ),
+              today: galleryToday,
+              owner: 'sam',
+              onEdit: () => log('CalendarEventDetails.onEdit'),
+              onCopy: () => log('CalendarEventDetails.onCopy'),
+              onDelete: () => log('CalendarEventDetails.onDelete'),
+              onClose: () => log('CalendarEventDetails.onClose'),
+            ),
+          ),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'CalendarEventEditor',
     group: 'Calendar',
     build: (context, log) => Wrap(

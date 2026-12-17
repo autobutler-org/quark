@@ -138,14 +138,15 @@ events under the month (JN-CA-002). An empty date's **Add an event** opens the s
 
 **Steps:**
 
-1. Tap the event.
+1. Tap the event to open its details (JN-CA-025), then tap **Edit**.
 2. Change its title and tap **Save**.
-3. Tap it again, tap **Delete**, and confirm.
+3. Tap the event again, tap **Delete**, and confirm.
 
 **Expected result:**
 
-- The form opens as **Edit event** with the event's fields.
-- The change shows once saved; after the delete the event is gone, every repeat of a repeating event included.
+- Tapping **Edit** opens the form as **Edit event** with the event's fields.
+- The change shows once saved; after confirming **Delete** (from the event's details or inside the edit form) the
+  event is gone, every repeat of a repeating event included.
 
 **Notes:** On a phone or tablet the calendar's targets are sized for a finger, 48dp (#2939), so two places open the
 day first, where the event has room to be tapped: an event's line in Month on a tablet (a phone's Month shows dots, and
@@ -705,3 +706,33 @@ and row says the name in words (#4838).
 
 **Notes:** It names who an event is for; it does not ask them anything (#4835). Moving an event by dragging keeps who
 it is for.
+
+---
+
+### JN-CA-025: Read an event before editing it
+
+**Preconditions:** A household event exists with a place, notes containing a link and a phone number, a repeat, and a
+reminder.
+
+**Steps:**
+
+1. Tap the event in any view (or focus it with the keyboard and press **Enter**).
+2. Tap the place.
+3. Tap the link or phone number in the notes.
+4. Tap **Copy**.
+5. Close the form, open the event again, and press **Escape** or tap **Close**.
+
+**Expected result:**
+
+- The event opens to read first — a bottom sheet on a phone and a dialog on a wider screen — showing in large type:
+  its title and color, when it is in words (for example "Tomorrow, Tue Dec 16 · 3:00 – 4:00 PM", "All day", or
+  "Dec 20 – 23 · All day"), who it is for (when the Quark has more than one account), how it repeats, its reminder,
+  its place, its notes, and who added it ("Added by …"), with **Edit**, **Copy**, **Delete**, and **Close** buttons.
+- Tapping the place opens the device's maps app searching for that text.
+- Tapping a link in the notes opens it in the browser; tapping a phone number hands it to the device's phone app.
+- **Copy** opens the new-event form pre-filled with the event's fields on the same date.
+- **Escape** or **Close** dismisses the view without changing the event.
+- Creating a new event still opens the form directly, and dragging or **Alt**+arrow moves (JN-CA-012) work as before.
+
+**Notes:** Read-first prevents stray taps or keystrokes on a shared household calendar from changing an event by
+accident (#4823). Events from a followed calendar still open read-only with **Copy to my calendar** (JN-CA-020).

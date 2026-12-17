@@ -127,7 +127,7 @@ class CalendarBody extends StatelessWidget {
   /// Creates a timed event from an hour: an empty slot's tap.
   final ValueChanged<DateTime> onCreateAt;
 
-  /// Opens an event in the form.
+  /// Opens an event to read.
   final ValueChanged<CalendarEventItem> onEventTap;
 
   /// Creates an event from an empty Month, Day or Upcoming.
