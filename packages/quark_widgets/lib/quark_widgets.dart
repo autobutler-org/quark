@@ -50,6 +50,7 @@ export 'src/calendar/calendar_color_dialog.dart';
 export 'src/calendar/calendar_dates.dart';
 export 'src/calendar/calendar_empty_notice.dart';
 export 'src/calendar/calendar_event_chip.dart';
+export 'src/calendar/calendar_event_details.dart';
 export 'src/calendar/calendar_event_editor.dart';
 export 'src/calendar/calendar_event_people.dart';
 export 'src/calendar/calendar_event_photo_strip.dart';

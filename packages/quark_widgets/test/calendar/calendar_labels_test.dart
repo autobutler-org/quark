@@ -89,6 +89,109 @@ void main() {
       CalendarLabels.repeatUntil(DateTime(2026, 10, 31)),
       'until Oct 31, 2026',
     );
+    expect(
+      CalendarLabels.repeatSentence(CalendarRepeat.none, morning),
+      isEmpty,
+    );
+    expect(
+      CalendarLabels.repeatSentence(CalendarRepeat.weekly, morning),
+      'Every week on Tuesday.',
+    );
+    expect(
+      CalendarLabels.repeatSentence(
+        CalendarRepeat.weekly,
+        morning,
+        until: DateTime(2026, 10, 31),
+      ),
+      'Every week on Tuesday until Oct 31, 2026.',
+    );
+  });
+
+  test('eventWhen words single-day, relative, all-day and multi-day spans '
+      '(#4823)', () {
+    final today = DateTime(2026, 12, 15);
+    expect(
+      CalendarLabels.eventWhen(
+        DateTime(2026, 12, 16, 15),
+        DateTime(2026, 12, 16, 16),
+        allDay: false,
+        today: today,
+      ),
+      'Tomorrow, Wed Dec 16 · 3:00 – 4:00 PM',
+    );
+    expect(
+      CalendarLabels.eventWhen(
+        DateTime(2026, 12, 16, 15),
+        DateTime(2026, 12, 16, 16),
+        allDay: false,
+        today: today,
+        use24Hour: true,
+      ),
+      'Tomorrow, Wed Dec 16 · 15:00 – 16:00',
+    );
+    expect(
+      CalendarLabels.eventWhen(
+        DateTime(2026, 12, 15, 9),
+        DateTime(2026, 12, 15, 10, 30),
+        allDay: false,
+        today: today,
+      ),
+      'Today, Tue Dec 15 · 9:00 – 10:30 AM',
+    );
+    expect(
+      CalendarLabels.eventWhen(
+        DateTime(2026, 12, 14, 18),
+        DateTime(2026, 12, 14, 19),
+        allDay: false,
+        today: today,
+      ),
+      'Yesterday, Mon Dec 14 · 6:00 – 7:00 PM',
+    );
+    expect(
+      CalendarLabels.eventWhen(
+        DateTime(2026, 12, 23, 14),
+        DateTime(2026, 12, 23, 15),
+        allDay: false,
+        today: today,
+      ),
+      'Wednesday, December 23 · 2:00 – 3:00 PM',
+    );
+    expect(
+      CalendarLabels.eventWhen(
+        DateTime(2027, 1, 5, 10),
+        DateTime(2027, 1, 5, 11),
+        allDay: false,
+        today: today,
+      ),
+      'Tue, Jan 5, 2027 · 10:00 – 11:00 AM',
+    );
+    expect(
+      CalendarLabels.eventWhen(
+        DateTime(2026, 12, 16),
+        DateTime(2026, 12, 17),
+        allDay: true,
+        today: today,
+      ),
+      'Tomorrow, Wed Dec 16 · All day',
+    );
+    expect(
+      CalendarLabels.eventWhen(
+        DateTime(2026, 12, 20),
+        DateTime(2026, 12, 24),
+        allDay: true,
+        today: today,
+      ),
+      'Dec 20 – 23 · All day',
+    );
+    expect(
+      CalendarLabels.eventWhen(
+        DateTime(2026, 12, 28),
+        DateTime(2027, 1, 3),
+        allDay: true,
+        today: today,
+      ),
+      'Dec 28, 2026 – Jan 2, 2027 · All day',
+    );
   });
 
   test('reminders', () {

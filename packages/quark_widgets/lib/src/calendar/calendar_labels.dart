@@ -169,6 +169,59 @@ abstract final class CalendarLabels {
               '${start.day > 28 ? ', skipping months without one' : ''}',
       };
 
+  /// A repeat preset and its optional end date as a sentence, as the event
+  /// form and details view write it: "Every week on Thursday." or "Every week
+  /// on Thursday until Oct 31, 2026.", or empty when [repeat] is none.
+  static String repeatSentence(
+    CalendarRepeat repeat,
+    DateTime start, {
+    DateTime? until,
+  }) => repeat == CalendarRepeat.none
+      ? ''
+      : '${CalendarLabels.repeat(repeat, start)}'
+            '${until == null ? '' : ' ${repeatUntil(until)}'}.';
+
+  /// When an event takes place, in plain words relative to [today] (#4823):
+  /// "Tomorrow, Tue Dec 16 · 3:00 – 4:00 PM" for a timed event,
+  /// "Today, Mon Dec 15 · All day" for a single-day all-day event, and
+  /// "Dec 20 – 23 · All day" for a multi-day all-day event.
+  static String eventWhen(
+    DateTime start,
+    DateTime end, {
+    required bool allDay,
+    required DateTime today,
+    bool use24Hour = false,
+  }) {
+    if (allDay) {
+      final first = CalendarDates.dateOnly(start);
+      final last = CalendarDates.dateOnly(
+        end.isAfter(start)
+            ? end.subtract(const Duration(microseconds: 1))
+            : start,
+      );
+      if (CalendarDates.isSameDay(first, last)) {
+        return '${_relativeDay(first, today)} · All day';
+      }
+      if (first.year == last.year) {
+        final span = range(first, last, short: first.year == today.year);
+        return '$span · All day';
+      }
+      return '${monthShort(first.month)} ${first.day}, ${first.year} – '
+          '${monthShort(last.month)} ${last.day}, ${last.year} · All day';
+    }
+    return '${_relativeDay(start, today)} · '
+        '${timeRange(start, end, use24Hour: use24Hour)}';
+  }
+
+  static String _relativeDay(DateTime day, DateTime today) {
+    final delta = _daysBetween(today, day);
+    if (delta == 0) return 'Today, ${dayShort(day)}';
+    if (delta == 1) return 'Tomorrow, ${dayShort(day)}';
+    if (delta == -1) return 'Yesterday, ${dayShort(day)}';
+    if (day.year == today.year) return dayTitle(day);
+    return date(day);
+  }
+
   /// The last date a series repeats on: "until Oct 31, 2026".
   static String repeatUntil(DateTime last) =>
       'until ${monthShort(last.month)} ${last.day}, ${last.year}';
