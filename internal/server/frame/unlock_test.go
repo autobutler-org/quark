@@ -2,10 +2,12 @@ package frame_test
 
 import (
 	"encoding/json"
+	"net/url"
 	"os/exec"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // unlockRun is what the page did when someone tapped a menu button on a playing slideshow (#4722).
@@ -94,6 +96,31 @@ later(() => {
 	return got
 }
 
+// agendaAsked reports whether the page asked for the calendar's two days. Every mode also asks for the next week to
+// find due reminders (#4855), which is not the calendar loading.
+func agendaAsked(t *testing.T, calls []string) bool {
+	t.Helper()
+	for _, c := range calls {
+		query, ok := strings.CutPrefix(c, "GET /calendar/events?")
+		if !ok {
+			continue
+		}
+		values, err := url.ParseQuery(query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		from, errFrom := time.Parse(time.RFC3339, values.Get("from"))
+		to, errTo := time.Parse(time.RFC3339, values.Get("to"))
+		if errFrom != nil || errTo != nil {
+			t.Fatalf("calendar asked with from %q, to %q", values.Get("from"), values.Get("to"))
+		}
+		if to.Sub(from) <= 50*time.Hour {
+			return true
+		}
+	}
+	return false
+}
+
 func called(calls []string, prefix string) bool {
 	for _, c := range calls {
 		if strings.HasPrefix(c, prefix) {
@@ -169,7 +196,7 @@ func TestCalendarWaitsForAPhone(t *testing.T) {
 	if got.Showing != "signin" || got.Title != "Ask a phone first" {
 		t.Errorf("after Calendar the screen shows %q titled %q, want the phone code", got.Showing, got.Title)
 	}
-	if called(got.Calls, "GET /calendar/events") {
+	if agendaAsked(t, got.Calls) {
 		t.Errorf("the calendar loaded without a phone: %v", got.Calls)
 	}
 }

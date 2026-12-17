@@ -105,9 +105,11 @@ func TestAssetsRevalidateWithAnETag(t *testing.T) {
 // playing's (#4720) took it to about 55 KB; the calendar itself, agenda.js, and the Now playing view, now-playing.js,
 // are left out, because the page loads each only when someone picks it. Asking a phone before leaving the album or
 // signing out, with its help screen (#4722), took it to about 58 KB, and Now playing's play/pause and next (#4730),
-// whose code is in now-playing.js, to about 59 KB. The Flutter client is some 15 MB.
+// whose code is in now-playing.js, to about 59 KB. It was 60 KB until the reminder banner (#4855), which every mode
+// shows and so cannot wait for a pick, took it to about 62 KB; working out which reminders are due is in agenda.js,
+// loaded only once one of the person's events has a reminder. The Flutter client is some 15 MB.
 func TestPageWeightStaysSmall(t *testing.T) {
-	const budget = 60 * 1024
+	const budget = 64 * 1024
 	e := engine()
 	total := 0
 	for _, target := range []string{"/frame", "/frame/frame.js", "/frame/qr.js", "/frame/frame.css", "/frame/manifest.webmanifest"} {

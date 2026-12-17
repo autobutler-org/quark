@@ -105,8 +105,19 @@ button:active { opacity: 0.85; }
 #music-keys { display: flex; gap: var(--space-md); margin-top: var(--space-lg); }
 #music-keys button { min-width: 160px; min-height: 72px; margin: 0; font-size: 28px; }
 #music-idle { max-width: 640px; text-align: center; font-size: 32px; }
+/* A due reminder (#4855): across the bottom in every mode, large enough to read across a room. The slideshow's clock
+   moves to the top out of its way. At night it is as dim as the clock. */
+#reminders { position: absolute; left: 0; right: 0; bottom: 0; margin: 0; padding: var(--space-md) var(--space-xl); list-style: none; background: var(--card); border-top: 4px solid var(--primary); }
+#reminders li { padding: var(--space-sm) 0; font-size: 48px; font-weight: 500; line-height: 1.2; overflow-wrap: break-word; }
+#show.remind:not(.night) #clock { top: var(--space-xl); bottom: auto; }
+#show.night #reminders { background: none; border-color: transparent; color: var(--outline); }
 #menu { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-wrap: wrap; gap: var(--space-md); justify-content: center; padding: var(--space-lg); background: rgba(7, 13, 25, 0.9); border-top: 1px solid var(--border); }
 
+/* The reminder slides up as it appears, unless motion is reduced. */
+@media (prefers-reduced-motion: no-preference) {
+  #reminders { animation: rise 0.4s ease-out; }
+  @keyframes rise { from { transform: translateY(100%); } }
+}
 @media (prefers-reduced-motion: reduce) {
   #show img, #music-fill { transition: none; }
 }

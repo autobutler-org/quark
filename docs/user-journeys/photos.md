@@ -746,8 +746,8 @@ photo frame or a tablet, on the same network as the Quark.
   a HEIC no app has made either for yet is skipped. Videos and other files in the album are skipped.
 - If the Quark cannot be reached, the screen keeps the picture it has, says so at the bottom, and tries again every
   thirty seconds. If the sign-in has ended, the screen goes back to the sign-in form.
-- The menu has **Albums**, **Calendar** (JN-PH-083), **Now playing**, **Show clock**, **Full screen**, **How to
-  leave**, **Sign out** and **Close**, and closes itself after ten seconds. On a shared frame it also has **Someone
+- The menu has **Albums**, **Calendar** (JN-PH-083), **Now playing**, **Show clock**, **Turn off reminders**
+  (JN-PH-086), **Full screen**, **How to leave**, **Sign out** and **Close**, and closes itself after ten seconds. On a shared frame it also has **Someone
   else** (JN-PH-082).
 - **Albums**, **Calendar**, **Now playing** and **Sign out** ask for a phone first (#4722), so a child or a guest
   tapping the picture cannot take the screen off its album. The screen shows a square, and only a phone signed in to
@@ -770,7 +770,7 @@ photo frame or a tablet, on the same network as the Quark.
   left out, `&interval=<seconds>` changes the pace, and `&order=newest` or
   `&order=oldest` plays in date order instead of shuffling. `&night=23-6` changes the dark hours and `&night=off`
   keeps the photos showing all night.
-- The page is plain HTML, CSS and JavaScript with no framework, about 59 KB, so it runs on a screen too weak for the
+- The page is plain HTML, CSS and JavaScript with no framework, about 62 KB, so it runs on a screen too weak for the
   app's web client. It uses the signed-in account, so what it can show is what that account can read.
 - The phone opens the link in its browser, so the browser has to be signed in to Quark too; if it is not, it asks
   for the username and password first and then comes back to the approval.
@@ -3048,8 +3048,8 @@ some made by you and one made by someone else in the household.
 
 **Notes:**
 
-- The calendar part of the page, `agenda.js`, loads only when someone picks **Calendar**, so a screen that only
-  shows photos does not download it.
+- The calendar part of the page, `agenda.js`, loads only when someone picks **Calendar** or one of your events has
+  a reminder (JN-PH-086), so a screen that only shows photos does not download it.
 - Nothing on the calendar moves, so reduced motion changes nothing here.
 - The screen asks the Quark only for today and tomorrow, and a screen signed in from a phone is sent only your own
   events, without their notes.
@@ -3124,3 +3124,40 @@ an album, so there is a next song in the queue.
 - If you already have an album called To-Do, yours keeps its name and the new one is called **To-Do (2)**.
 - **Edit rules** on To-Do shows the same choice under **Arrived on their own**, and any collection can use that rule
   (JN-PH-048).
+
+---
+
+### JN-PH-086: See a calendar reminder on a photo frame
+
+**Preconditions:** A screen showing `/frame` and signed in (JN-PH-026), in any mode: photos, the clock, Calendar
+(JN-PH-083) or Now playing (JN-PH-084). An event of yours today with **Remind me** set to **15 min** (JN-CA-007).
+
+**Steps:**
+
+1. Wait until 15 minutes before the event.
+2. Touch the reminder at the bottom of the screen.
+3. Set another reminder, tap the picture, then **Turn off reminders**.
+
+**Expected result:**
+
+- After step 1, within a minute, a band across the bottom of the screen says "Dentist · in 15 minutes" in large
+  type, readable from across the room, and counts down each minute. An event more than an hour away says when it
+  starts instead, "Ada's recital · today at 6:30 PM", and an all-day event says "today" or "tomorrow". With several
+  due, each has its own line. A clock showing in the corner moves to the top out of the band's way.
+- It makes no sound, and stays until the event starts, then goes by itself. An all-day event's reminder stays until
+  the day ends.
+- After step 2 that reminder goes, for that occurrence only; the next time a repeating event comes round, its
+  reminder shows again. Touching the band does not open the menu.
+- After step 3 no reminder shows on this screen and the menu reads **Turn on reminders**, which brings them back.
+  The choice belongs to the screen, so on a shared frame it holds for everyone.
+- Only your own events' reminders show, never a housemate's, even on a shared frame (JN-PH-082): when someone else
+  is chosen, theirs show instead of yours.
+- At night the band stays, as dim as the night clock, so it does not light up the room.
+
+**Notes:**
+
+- The screen asks the Quark for the coming week of your events every 15 minutes and whenever it changes mode, so a
+  reminder set from a phone shows within 15 minutes. It uses the access a screen already has to your events and
+  works out what is due itself, by the same rule as the bell (JN-NT-008).
+- The calendar part of the page, `agenda.js`, loads only once one of your events has a reminder.
+- Under reduced motion the band appears without sliding up.
