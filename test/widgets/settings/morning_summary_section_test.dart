@@ -15,7 +15,7 @@ void main() {
     MorningSummarySettings stored = (enabled: false, minuteOfDay: 7 * 60 + 30);
     return MorningSummaryController(
       listEvents: (from, to) async => const [],
-      loadHiddenCalendars: () async => const {},
+      loadMySettings: () async => const {},
       scheduleAlert: (alert) async {},
       cancelAlert: (id) async {},
       areAllowed: () async => allowed,

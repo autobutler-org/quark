@@ -65,4 +65,42 @@ void main() {
     expect(c.value, NewEventReminders.defaults);
     expect(c.error, isNotNull);
   });
+
+  // #4857: whether the account is reminded of everyone's events, off until
+  // it says so, saved on its own and left out again when turned off.
+  test('reads and saves remind everyone, keeping the rest', () async {
+    Map<String, dynamic> stored = {'themeColor': 'teal'};
+    final c = NewEventRemindersController(
+      loadMySettings: () async => stored,
+      updateMySettings: (change) async => stored = change(stored),
+    );
+    await c.load();
+    expect(c.remindEveryone, isFalse);
+
+    await c.setRemindEveryone(true);
+    expect(c.remindEveryone, isTrue);
+    expect(stored, {'themeColor': 'teal', 'calendarRemindEveryone': true});
+
+    await c.setTimed(15);
+    expect(stored['calendarRemindEveryone'], isTrue);
+
+    await c.setRemindEveryone(false);
+    expect(stored.containsKey('calendarRemindEveryone'), isFalse);
+    expect(stored['newEventReminders'], {'timed': 15, 'allDay': null});
+
+    stored = {'calendarRemindEveryone': true};
+    await c.load();
+    expect(c.remindEveryone, isTrue);
+  });
+
+  test('a failed remind everyone save turns it back off', () async {
+    final c = NewEventRemindersController(
+      loadMySettings: () async => const {},
+      updateMySettings: (_) async => throw Exception('offline'),
+    );
+    await c.load();
+    await c.setRemindEveryone(true);
+    expect(c.remindEveryone, isFalse);
+    expect(c.error, isNotNull);
+  });
 }

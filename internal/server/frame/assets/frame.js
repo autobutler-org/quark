@@ -955,7 +955,7 @@
           throw new Error();
         }
         var events = result.data.events || [];
-        var any = events.some(function (e) { return e.mine && e.reminderMinutes != null; });
+        var any = events.some(function (e) { return e.forMe && e.reminderMinutes != null; });
         return (any ? loadScript('/frame/agenda.js', 'QuarkAgenda') : Promise.resolve()).then(function () {
           if (state.remindWho === who) {
             state.reminders = any ? events : null;

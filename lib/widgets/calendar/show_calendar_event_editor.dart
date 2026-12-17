@@ -54,6 +54,7 @@ Future<void> showCalendarEventEditor(
     photos: photos,
     alerts: phoneAlerts,
     people: calendar.household,
+    me: calendar.currentUsername(),
     onSeeAllPhotos: occurrence == null
         ? null
         : () {

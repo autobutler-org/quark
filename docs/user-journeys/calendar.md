@@ -178,6 +178,9 @@ directly.
   event's date.
 - A photo frame showing your photos, calendar or music shows it across the bottom of the screen as "Dentist · in 15
   minutes" (JN-PH-086).
+- The reminder goes to the people the event is for (JN-CA-024), not to whoever entered it. When that is someone else,
+  the form says so under the choices: "Sam will be reminded.", "Sam and you will be reminded.", or "Everyone will be
+  reminded." for the whole household's.
 
 **Notes:** An all-day event's reminder is on the day or the day before, at 9 AM until you choose another time: once
 one is set, the time button under the choices opens a time picker, and the time is kept per event (#2522).
@@ -188,6 +191,15 @@ or **1 day before**, and for all-day events **None** or **On the day, 9 AM**. Un
 starts with 1 hour and an all-day event with none. The choice belongs to the account, so a phone and a browser
 agree. It fills in the form only for a new event: editing an event, copying one from a followed calendar, and
 importing an .ics file keep the reminder the event already has.
+
+Who is reminded (#4857): an account is reminded of an event that names it, of an event for the whole household, and
+of an event that names nobody which it added; an event that names nobody and that nobody added, such as a followed
+calendar's, reminds everyone. The person who enters an event for someone else, a daughter adding her father's
+appointment, is not reminded of it unless she is named too or turns on Settings > General > **Also remind me about
+everyone else's events**, under **Remind me before new events**. That switch is off until turned on, belongs to the
+account, and a new account does not get it from the one it was started from. The bell, the reminder bar, phone alerts
+and the morning summary all follow this one rule, with one reminder time shared by everyone the event is for. A photo
+frame shows only the events that are for the person showing, even with the switch on, since the screen is shared.
 
 Phone alerts (#4845) cover the reminders the reminder bar would show this account, due in the next 14 days, the 50
 soonest (iOS keeps 64 waiting per app, and the morning summary, JN-CA-022, takes up to 14). They go through the same
@@ -624,8 +636,8 @@ not dated yet joins the row on a later visit, once the photo index pass or the T
 - At the time, the phone shows "Today: Dentist at 3:00 PM and Ada's recital at 6:30 PM." with up to three events,
   all-day ones first and without a time ("Ada's birthday"), or "Today: 5 things, starting with Dentist at 9:00 AM."
   with more.
-- It lists the events with a reminder, the ones the reminder bar would show, less a followed calendar the account
-  hides. A day with none of them shows nothing.
+- It lists the events with a reminder, the ones the reminder bar would show: those this account is reminded of
+  (JN-CA-007), less a followed calendar the account hides. A day with none of them shows nothing.
 - Tapping the alert opens the calendar's Day view on today.
 - If the phone refuses, the switch stays off and the section says alerts are off for Quark on this phone and how to
   allow them in the phone's Settings.

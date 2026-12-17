@@ -3150,8 +3150,9 @@ an album, so there is a next song in the queue.
   reminder shows again. Touching the band does not open the menu.
 - After step 3 no reminder shows on this screen and the menu reads **Turn on reminders**, which brings them back.
   The choice belongs to the screen, so on a shared frame it holds for everyone.
-- Only your own events' reminders show, never a housemate's, even on a shared frame (JN-PH-082): when someone else
-  is chosen, theirs show instead of yours.
+- Only the reminders of events that are for you show (JN-CA-007), never a housemate's, even on a shared frame
+  (JN-PH-082) and even when you asked to be reminded of everyone's events: when someone else is chosen, theirs show
+  instead of yours. An event you entered for someone else reminds them, not you.
 - At night the band stays, as dim as the night clock, so it does not light up the room.
 
 **Notes:**

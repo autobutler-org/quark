@@ -24,7 +24,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// [alerts] (#4845).
 ///
 /// The **Who** row offers [people], the household, each with their profile
-/// picture (#4835).
+/// picture (#4835). The reminder row names whoever else a reminder goes to,
+/// leaving out [me], the person editing (#4857).
 class CalendarEventEditorHost extends StatelessWidget {
   /// Creates the form for [editor].
   const CalendarEventEditorHost({
@@ -33,6 +34,7 @@ class CalendarEventEditorHost extends StatelessWidget {
     this.onSeeAllPhotos,
     this.alerts,
     this.people = const [],
+    this.me,
     super.key,
   });
 
@@ -52,6 +54,9 @@ class CalendarEventEditorHost extends StatelessWidget {
 
   /// The household, whom the event can be for.
   final List<CalendarPerson> people;
+
+  /// The signed-in account's username, or null when unknown.
+  final String? me;
 
   Future<void> _delete(BuildContext context) async {
     final title = editor.draft.title.trim();
@@ -90,6 +95,7 @@ class CalendarEventEditorHost extends StatelessWidget {
                 onSeeAll: onSeeAllPhotos ?? () {},
               ),
         people: [for (final person in people) person.username],
+        me: me,
         avatarBuilder: (context, name, size) {
           final person = people.firstWhere((p) => p.username == name);
           return UserAvatar(

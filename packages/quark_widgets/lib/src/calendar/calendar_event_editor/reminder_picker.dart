@@ -9,7 +9,9 @@ import 'reminder_choice_chip.dart';
 
 /// The reminder choices as a row of chips, with a line beneath saying where a
 /// reminder shows up: [phoneAlerts]' note, so a phone with alerts on says it
-/// will alert, and one with them off says how to turn them on (#4845).
+/// will alert, and one with them off says how to turn them on (#4845). Above
+/// it, while a reminder is set, [reminded] says who else it goes to, "Sam
+/// will be reminded." (#4857).
 ///
 /// A timed event offers None, At start, 15 min, 1 hour, 1 day and 1 week.
 /// An all-day event counts back from its midnight, so it offers the day itself
@@ -22,7 +24,8 @@ import 'reminder_choice_chip.dart';
 ///
 /// Key prefixes: `event_remind_off`, `event_remind_<minutes>` on each
 /// choice, for example `event_remind_15` and `event_remind_900`, and
-/// `event_remind_time` on an all-day reminder's time button, and
+/// `event_remind_time` on an all-day reminder's time button,
+/// `event_remind_who` on the line naming who is reminded, and
 /// `event_remind_note` on the line beneath.
 class ReminderPicker extends StatelessWidget {
   /// Creates the picker showing [value].
@@ -32,6 +35,7 @@ class ReminderPicker extends StatelessWidget {
     required this.onChanged,
     this.onPickTime,
     this.phoneAlerts = CalendarPhoneAlerts.elsewhere,
+    this.reminded,
     super.key,
   });
 
@@ -51,6 +55,11 @@ class ReminderPicker extends StatelessWidget {
   /// Whether this device alerts when a reminder is due, which picks the line
   /// under the choices.
   final CalendarPhoneAlerts phoneAlerts;
+
+  /// Who the reminder goes to when that is not only the person editing,
+  /// worded by `CalendarReminders.remindedLine`, or null to say nothing.
+  /// Shown only while a reminder is set.
+  final String? reminded;
 
   /// The minutes a timed event offers.
   static const List<int> timedChoices = [0, 15, 60, 1440, 10080];
@@ -121,6 +130,12 @@ class ReminderPicker extends StatelessWidget {
             ),
             semanticLabel: 'Reminder time',
             onPressed: onPickTime,
+          ),
+        if (current != null && reminded != null)
+          Text(
+            reminded!,
+            key: const ValueKey('event_remind_who'),
+            style: TextStyle(fontSize: 12, color: tokens.secondaryForeground),
           ),
         Text(
           phoneAlerts.note,

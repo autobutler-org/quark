@@ -325,3 +325,92 @@ func TestDueReminders(t *testing.T) {
 		t.Errorf("in June = %+v, want none and a look a day later", quiet)
 	}
 }
+
+// TestEventReminds checks who an event's reminder goes to (#4857): the people
+// it is for, the whole household, the account that added one naming nobody,
+// and every account for an event nobody added that names nobody. The account
+// that added an event for someone else is reminded only with everyone.
+func TestEventReminds(t *testing.T) {
+	const parent, child, sibling = 1, 2, 3
+	forChild := calendar.Event{OwnerID: parent, People: []calendar.Person{{ID: child, Username: "child"}}}
+	for _, tc := range []struct {
+		name     string
+		event    calendar.Event
+		account  int64
+		everyone bool
+		want     bool
+	}{
+		{"named", forChild, child, false, true},
+		{"added it for someone else", forChild, parent, false, false},
+		{"added it for someone else, reminded of everyone's", forChild, parent, true, true},
+		{"not named", forChild, sibling, false, false},
+		{"not named, reminded of everyone's", forChild, sibling, true, true},
+		{"household's", calendar.Event{OwnerID: parent, Household: true}, sibling, false, true},
+		{"names nobody, added it", calendar.Event{OwnerID: parent}, parent, false, true},
+		{"names nobody, someone else added it", calendar.Event{OwnerID: parent}, child, false, false},
+		{"names nobody, nobody added it", calendar.Event{}, child, false, true},
+		{"nobody added it, names someone else", calendar.Event{People: []calendar.Person{{ID: child}}}, sibling, false, false},
+		{"added it and named itself too", calendar.Event{OwnerID: parent, People: []calendar.Person{{ID: child}, {ID: parent}}}, parent, false, true},
+	} {
+		if got := tc.event.Reminds(tc.account, tc.everyone); got != tc.want {
+			t.Errorf("%s: Reminds(%d, %v) = %v, want %v", tc.name, tc.account, tc.everyone, got, tc.want)
+		}
+	}
+}
+
+// TestDueRemindersGoToThePeopleAnEventIsFor checks the bell's reminders follow
+// Event.Reminds (#4857): a parent who enters a child's appointment is not
+// reminded of it and the child is, until the parent asks for everyone's.
+func TestDueRemindersGoToThePeopleAnEventIsFor(t *testing.T) {
+	database := dbtest.NewDB(t)
+	q := database.Queries
+	parent := testkit.CreateUser(t, database, "parent").ID
+	child := testkit.CreateUser(t, database, "child").ID
+	sibling := testkit.CreateUser(t, database, "sibling").ID
+	now := at("2026-03-08T12:00:00Z")
+	add := func(title string, people *calendar.People) int64 {
+		t.Helper()
+		input := timed(title, "2026-03-08T12:10:00Z", "2026-03-08T13:00:00Z")
+		input.ReminderMinutes = minutes(15)
+		input.People = people
+		result, err := calendar.CreateEvent(context.Background(), calendar.CreateEventParams{Queries: q, Input: input, CreatedBy: parent})
+		if err != nil {
+			t.Fatalf("CreateEvent(%q): %v", title, err)
+		}
+		return result.Event.ID
+	}
+	dentist := add("Dentist", &calendar.People{Usernames: []string{"child"}})
+	dinner := add("Dinner", &calendar.People{Household: true})
+	errand := add("Errand", nil)
+
+	due := func(user int64, everyone bool) []int64 {
+		t.Helper()
+		result, err := calendar.DueReminders(context.Background(), calendar.DueRemindersParams{
+			Queries: q, UserID: user, Everyone: everyone, Now: now,
+		})
+		if err != nil {
+			t.Fatalf("DueReminders: %v", err)
+		}
+		var ids []int64
+		for _, r := range result.Reminders {
+			ids = append(ids, r.Event.ID)
+		}
+		slices.Sort(ids)
+		return ids
+	}
+	for _, tc := range []struct {
+		who      string
+		user     int64
+		everyone bool
+		want     []int64
+	}{
+		{"child", child, false, []int64{dentist, dinner}},
+		{"parent", parent, false, []int64{dinner, errand}},
+		{"parent reminded of everyone's", parent, true, []int64{dentist, dinner, errand}},
+		{"sibling", sibling, false, []int64{dinner}},
+	} {
+		if got := due(tc.user, tc.everyone); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: due = %v, want %v", tc.who, got, tc.want)
+		}
+	}
+}

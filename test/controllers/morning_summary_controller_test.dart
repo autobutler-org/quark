@@ -16,6 +16,8 @@ CalendarEvent _timed(
   int? reminder = 30,
   int calendarId = 0,
   bool readOnly = false,
+  String owner = '',
+  List<String> people = const [],
 }) => CalendarEvent(
   id: id,
   title: title,
@@ -24,6 +26,8 @@ CalendarEvent _timed(
   reminderMinutes: reminder,
   calendarId: calendarId,
   readOnly: readOnly,
+  owner: owner,
+  people: people,
 );
 
 CalendarEvent _allDay(int id, String title, DateTime date) => CalendarEvent(
@@ -68,21 +72,27 @@ void main() {
     now = _now;
   });
 
-  MorningSummaryController controller({Set<int> hidden = const {}}) =>
-      MorningSummaryController(
-        listEvents: (from, to) async => events,
-        loadHiddenCalendars: () async => hidden,
-        scheduleAlert: phone.schedule,
-        cancelAlert: phone.cancel,
-        areAllowed: () async => phone.allowed,
-        requestPermission: phone.request,
-        loadSettings: () async => stored,
-        saveSettings: (settings) async => stored = settings,
-        isSignedIn: () => signedIn,
-        use24Hour: () => false,
-        isSupported: () => true,
-        clock: () => now,
-      );
+  MorningSummaryController controller({
+    Set<int> hidden = const {},
+    bool remindEveryone = false,
+  }) => MorningSummaryController(
+    listEvents: (from, to) async => events,
+    loadMySettings: () async => {
+      'hiddenCalendars': [...hidden],
+      'calendarRemindEveryone': ?(remindEveryone ? true : null),
+    },
+    username: () => 'ada',
+    scheduleAlert: phone.schedule,
+    cancelAlert: phone.cancel,
+    areAllowed: () async => phone.allowed,
+    requestPermission: phone.request,
+    loadSettings: () async => stored,
+    saveSettings: (settings) async => stored = settings,
+    isSignedIn: () => signedIn,
+    use24Hour: () => false,
+    isSupported: () => true,
+    clock: () => now,
+  );
 
   test('a day with no events gets no alert', () async {
     await controller().plan();
@@ -177,6 +187,30 @@ void main() {
     expect(phone.scheduled[_today]!.body, 'Today: Dentist at 3:00 PM.');
   });
 
+  // #4857: the summary lists what the account is reminded of: not an event
+  // it added for someone else, until it asks for everyone's.
+  test('lists the events that are for the account', () async {
+    events = [
+      _timed(1, 'Dentist', DateTime(2026, 12, 16, 15), people: ['ada']),
+      _timed(
+        2,
+        "Sam's practice",
+        DateTime(2026, 12, 16, 17),
+        owner: 'ada',
+        people: ['sam'],
+      ),
+    ];
+
+    await controller().plan();
+    expect(phone.scheduled[_today]!.body, 'Today: Dentist at 3:00 PM.');
+
+    await controller(remindEveryone: true).plan();
+    expect(
+      phone.scheduled[_today]!.body,
+      "Today: Dentist at 3:00 PM and Sam's practice at 5:00 PM.",
+    );
+  });
+
   test('a morning already past is not scheduled', () async {
     now = DateTime(2026, 12, 16, 8);
     events = [
@@ -227,7 +261,7 @@ void main() {
     final summary = MorningSummaryController(
       listEvents: (from, to) async =>
           reachable ? events : throw Exception('offline'),
-      loadHiddenCalendars: () async => const {},
+      loadMySettings: () async => const {},
       scheduleAlert: phone.schedule,
       cancelAlert: phone.cancel,
       areAllowed: () async => true,

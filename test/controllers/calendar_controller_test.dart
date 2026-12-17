@@ -79,18 +79,20 @@ class _Server {
 
   Future<void> delete(int id) async => deleted.add(id);
 
-  CalendarController controller({List<CalendarPerson> household = const []}) =>
-      CalendarController(
-        listEvents: list,
-        saveEvent: save,
-        deleteEvent: delete,
-        listPeople: () async => household,
-        canListPeople: () => household.isNotEmpty,
-        currentUsername: () => 'maya',
-        clock: () => _now,
-        newEventReminders: fakeNewEventReminders(),
-        followed: noFollowedCalendars(),
-      );
+  CalendarController controller({
+    List<CalendarPerson> household = const [],
+    Map<String, dynamic> settings = const {},
+  }) => CalendarController(
+    listEvents: list,
+    saveEvent: save,
+    deleteEvent: delete,
+    listPeople: () async => household,
+    canListPeople: () => household.isNotEmpty,
+    currentUsername: () => 'maya',
+    clock: () => _now,
+    newEventReminders: fakeNewEventReminders(settings),
+    followed: noFollowedCalendars(),
+  );
 }
 
 void main() {
@@ -415,6 +417,30 @@ void main() {
     expect(due?.eventId, 14);
     c.dismissReminder(due!);
     expect(c.dueReminder, isNull);
+  });
+
+  // #4857: the bar shows the reminders of the events that are for the
+  // account, not one it added for someone else, until it asks for everyone's.
+  test('a due reminder is for the people its event is for', () async {
+    final forSam = _event(
+      14,
+      DateTime(2026, 9, 29, 16),
+      const Duration(minutes: 45),
+      reminder: 30,
+      owner: 'maya',
+      mine: true,
+      people: ['sam'],
+      forMe: false,
+    );
+    final c = _Server([forSam]).controller();
+    await c.refresh();
+    expect(c.dueReminder, isNull);
+
+    final everyone = _Server([
+      forSam,
+    ]).controller(settings: {'calendarRemindEveryone': true});
+    await everyone.refresh();
+    expect(everyone.dueReminder?.eventId, 14);
   });
 
   test('a failed load keeps the error for the page to word', () async {

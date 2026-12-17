@@ -4,10 +4,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/new_event_reminders_controller.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The Settings choice of the reminder a new calendar event starts with
-/// (#4850): reads the account's choice and saves each pick through
-/// [NewEventRemindersController], and renders `NewEventReminderSetting` with
-/// the error under it when a load or save fails.
+/// The Settings choices of the account's calendar reminders: the reminder a
+/// new event starts with (#4850) and whether it is reminded of everyone's
+/// events (#4857). Reads the account's choices and saves each pick through
+/// [NewEventRemindersController], and renders `NewEventReminderSetting` and
+/// `RemindEveryoneSetting` with the error under them when a load or save
+/// fails.
 ///
 /// App-coupled: the controller calls the Quark. Shown while signed in, since
 /// the choice belongs to the account.
@@ -64,6 +66,11 @@ class NewEventReminderSettingSectionState
               allDay: c.value.allDay,
               onTimedChanged: editable ? c.setTimed : null,
               onAllDayChanged: editable ? c.setAllDay : null,
+            ),
+            SizedBox(height: QuarkTokens.of(context).spacingMd),
+            RemindEveryoneSetting(
+              enabled: c.remindEveryone,
+              onChanged: editable ? c.setRemindEveryone : null,
             ),
             if (error != null)
               Text(

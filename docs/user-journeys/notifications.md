@@ -225,8 +225,10 @@ damaged (JN-SD-022).
   Calendar page's reminder bar uses, so the two always agree. The Calendar page keeps its own bar.
 - Derived, not stored: there is nothing to dismiss. Turn the type off under **Calendar reminders** (JN-NT-004).
   Quiet hours do not hold a calendar reminder back.
-- An account gets reminders for events it added and events with no owner, never another account's. A followed
-  calendar it hid on the Calendar page (#4885) sends it none.
+- An account gets the reminders of the events it is reminded of (#4857, JN-CA-007): those that name it, those for the
+  whole household, those that name nobody which it added, and those that name nobody which nobody added. An event it
+  added for someone else reminds that person, not it, unless it turned on **Also remind me about everyone else's
+  events** in Settings > General. A followed calendar it hid on the Calendar page (#4885) sends it none.
 - The entry carries `eventId`, `eventTitle`, `startsAt` and `allDay`. The answer's `refreshAt` says when the list next
   changes, and the app asks again then; it also asks on `calendar_changed`.
 - Keys: `notification_tile_calendar_reminder_<eventId>_<start in ms>`, `notification_toggle_calendar_reminder`.

@@ -70,4 +70,84 @@ void main() {
       }
     }
   });
+
+  group('reminds (#4857)', () {
+    bool reminds(
+      String account, {
+      List<String> people = const [],
+      bool household = false,
+      String owner = '',
+      bool everyone = false,
+    }) => CalendarReminders.reminds(
+      account: account,
+      people: people,
+      household: household,
+      owner: owner,
+      everyone: everyone,
+    );
+
+    test('reminds the people an event names, not who added it', () {
+      expect(reminds('sam', people: ['sam'], owner: 'ada'), isTrue);
+      expect(reminds('ada', people: ['sam'], owner: 'ada'), isFalse);
+      expect(reminds('bo', people: ['sam'], owner: 'ada'), isFalse);
+      expect(reminds('ada', people: ['sam', 'ada'], owner: 'ada'), isTrue);
+    });
+
+    test('reminds everyone of a household event', () {
+      expect(reminds('bo', household: true, owner: 'ada'), isTrue);
+    });
+
+    test('an event naming nobody reminds who added it, or everyone when '
+        'nobody did', () {
+      expect(reminds('ada', owner: 'ada'), isTrue);
+      expect(reminds('sam', owner: 'ada'), isFalse);
+      expect(reminds('sam'), isTrue);
+    });
+
+    test('asking for everyone\'s events reminds of every one', () {
+      expect(
+        reminds('ada', people: ['sam'], owner: 'ada', everyone: true),
+        isTrue,
+      );
+      expect(reminds('bo', owner: 'ada', everyone: true), isTrue);
+    });
+  });
+
+  group('remindedLine (#4857)', () {
+    String? line(
+      List<String> people, {
+      bool household = false,
+      String? me = 'ada',
+    }) => CalendarReminders.remindedLine(
+      accounts: const ['ada', 'bo', 'sam'],
+      people: people,
+      household: household,
+      me: me,
+    );
+
+    test('names whoever else is reminded', () {
+      expect(line(['sam']), 'sam will be reminded.');
+      expect(line(['bo', 'sam']), 'bo and sam will be reminded.');
+      expect(line(['sam', 'ada']), 'sam and you will be reminded.');
+      expect(line(['bo', 'sam'], me: null), 'bo and sam will be reminded.');
+    });
+
+    test('says everyone when the whole household is reminded', () {
+      expect(line(const [], household: true), 'Everyone will be reminded.');
+      expect(line(['ada', 'bo', 'sam']), 'Everyone will be reminded.');
+    });
+
+    test('says nothing when only the person editing is reminded', () {
+      expect(line(['ada']), isNull);
+      expect(
+        CalendarReminders.remindedLine(
+          accounts: const ['ada'],
+          people: const ['ada'],
+          household: false,
+          me: 'ada',
+        ),
+        isNull,
+      );
+    });
+  });
 }

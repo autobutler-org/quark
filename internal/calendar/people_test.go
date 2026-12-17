@@ -15,6 +15,7 @@ import (
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
+	"github.com/autobutler-org/quark/pkg/util/usersettingsutil"
 	"github.com/gin-gonic/gin"
 )
 
@@ -242,7 +243,8 @@ func TestListPeople(t *testing.T) {
 }
 
 // A photo frame lists the events its account is for as well as the ones it
-// created, and still nobody else's (#4719).
+// created, and still nobody else's (#4719), even when the account asked to be
+// reminded of everyone's events (#4857): a frame is a shared screen.
 func TestDisplaySessionListsEventsForItsAccount(t *testing.T) {
 	ctx := context.Background()
 	database := dbtest.NewDB(t)
@@ -265,6 +267,12 @@ func TestDisplaySessionListsEventsForItsAccount(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if _, err := usersettingsutil.Save(ctx, usersettingsutil.SaveParams{
+		Queries: database.Queries, UserID: ann.ID,
+		Settings: usersettingsutil.Settings{CalendarRemindEveryone: true},
+	}); err != nil {
+		t.Fatal(err)
 	}
 	display, err := authutil.NewDisplaySession(ctx, database.Queries, ann.ID)
 	if err != nil {

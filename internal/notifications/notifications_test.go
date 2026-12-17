@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/autobutler-org/quark/internal/calendar"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/notifications"
@@ -254,5 +255,50 @@ func TestListNotifications_MemberGetsFeedWithoutAdminBackupsAndHonorsMute(t *tes
 	}
 	if got := h.list(t, "member"); len(got) != 0 {
 		t.Fatalf("member notifications when muted = %+v, want none", got)
+	}
+}
+
+// TestListNotifications_CalendarReminderGoesToWhoTheEventIsFor checks the
+// bell reminds the person an event is for, not the account that added it,
+// until that account turns on calendarRemindEveryone in its own settings
+// (#4857).
+func TestListNotifications_CalendarReminderGoesToWhoTheEventIsFor(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	start := time.Now().Add(10 * time.Minute)
+	reminder := 30
+	if _, err := calendar.CreateEvent(ctx, calendar.CreateEventParams{
+		Queries: h.queries, CreatedBy: h.adminID,
+		Input: calendar.EventInput{
+			Title: "Member's dentist", Start: start, End: start.Add(time.Hour), ReminderMinutes: &reminder,
+			People: &calendar.People{Usernames: []string{"member"}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	reminders := func(user string) []string {
+		t.Helper()
+		var titles []string
+		for _, n := range h.list(t, user) {
+			if n.Type == notifications.TypeCalendarReminder {
+				titles = append(titles, n.EventTitle)
+			}
+		}
+		return titles
+	}
+	if got := reminders("member"); len(got) != 1 {
+		t.Errorf("member's reminders = %v, want the dentist", got)
+	}
+	if got := reminders("admin"); len(got) != 0 {
+		t.Errorf("admin's reminders = %v, want none: the event is not theirs", got)
+	}
+	if _, err := usersettingsutil.Save(ctx, usersettingsutil.SaveParams{
+		Queries: h.queries, UserID: h.adminID,
+		Settings: usersettingsutil.Settings{CalendarRemindEveryone: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := reminders("admin"); len(got) != 1 {
+		t.Errorf("admin's reminders with everyone's on = %v, want the dentist", got)
 	}
 }

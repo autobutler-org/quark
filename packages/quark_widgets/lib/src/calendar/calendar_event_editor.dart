@@ -38,14 +38,16 @@ import 'calendar_reminders.dart';
 /// The **Who** row (#4835) offers Everyone and each of [people], more than
 /// one allowed, with pictures from [avatarBuilder] or initials without it. It
 /// is left out when [people] holds one name or none: there is nobody to
-/// choose between.
+/// choose between. While a reminder is set, a line under its choices says
+/// who else it goes to, "Sam will be reminded." (#4857), when that is not
+/// only [me].
 ///
 /// Key prefixes: `event_title`, `event_who_everyone`, `event_who_<username>`,
 /// `event_all_day`, `event_start_date`,
 /// `event_start_time`, `event_end_date`, `event_end_time`,
 /// `event_repeat_<preset>`, `event_repeat_ends_never`, `event_repeat_ends_on`,
 /// `event_repeat_until`, `event_remind_<minutes|off>`, `event_remind_time`,
-/// `event_remind_note`, `event_color_<index>`, `event_color_auto`,
+/// `event_remind_who`, `event_remind_note`, `event_color_<index>`, `event_color_auto`,
 /// `event_location`, `event_notes`, `event_save`, `event_cancel`,
 /// `event_delete` and `event_close`.
 ///
@@ -76,6 +78,7 @@ class CalendarEventEditor extends StatefulWidget {
     this.phoneAlerts = CalendarPhoneAlerts.elsewhere,
     this.people = const [],
     this.avatarBuilder,
+    this.me,
     super.key,
   });
 
@@ -130,6 +133,10 @@ class CalendarEventEditor extends StatefulWidget {
   /// initials.
   final Widget Function(BuildContext context, String name, double size)?
   avatarBuilder;
+
+  /// The username of the person editing, whom the reminder row does not
+  /// name; null names everyone it reminds.
+  final String? me;
 
   /// At this width and above, at the regular text size, the labels sit
   /// beside their fields. It grows with the text size.
@@ -482,6 +489,12 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
                         value: draft.reminderMinutes,
                         allDay: draft.allDay,
                         phoneAlerts: widget.phoneAlerts,
+                        reminded: CalendarReminders.remindedLine(
+                          accounts: widget.people,
+                          people: draft.people,
+                          household: draft.household,
+                          me: widget.me,
+                        ),
                         onPickTime: draft.reminderMinutes == null
                             ? null
                             : () => _pickReminderTime(draft.reminderMinutes!),

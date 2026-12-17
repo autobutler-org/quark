@@ -162,6 +162,11 @@ type Settings struct {
 	// chose, and it takes one from the order accounts were made. It is the
 	// account's own: Copy leaves it out.
 	CalendarColor *int `json:"calendarColor,omitempty"`
+	// CalendarRemindEveryone has this account reminded of every calendar
+	// event's reminder, not only of the events it is for (#4857). Off unless
+	// the account turned it on, and the account's own: Copy leaves it out,
+	// so nobody gets it from the account they were started from.
+	CalendarRemindEveryone bool `json:"calendarRemindEveryone,omitempty"`
 }
 
 // CalendarColorCount is how many colors CalendarColor picks from: the
@@ -417,7 +422,9 @@ func Save(ctx context.Context, params SaveParams) (SaveResult, error) {
 // nothing, so the target keeps following the Quark, and a target that already
 // has settings keeps them. The row goes over as stored, fields a newer build
 // wrote included, all but the calendar color, which is the source's own: the
-// new account takes its own from the order accounts were made (#4838).
+// new account takes its own from the order accounts were made (#4838), and
+// all but CalendarRemindEveryone, which nobody gets unless they turn it on
+// (#4857).
 func Copy(ctx context.Context, params CopyParams) (CopyResult, error) {
 	stored, err := params.Queries.GetUserSettings(ctx, params.FromUserID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -436,6 +443,7 @@ func Copy(ctx context.Context, params CopyParams) (CopyResult, error) {
 		return CopyResult{}, fmt.Errorf("parse user settings: %w", err)
 	}
 	delete(fields, "calendarColor")
+	delete(fields, "calendarRemindEveryone")
 	copied, err := json.Marshal(fields)
 	if err != nil {
 		return CopyResult{}, fmt.Errorf("marshal user settings: %w", err)

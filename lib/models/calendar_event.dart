@@ -154,6 +154,20 @@ class CalendarEvent {
   /// Whether it is for [username]: the household's, or one of [whose].
   bool isFor(String username) => household || whose.contains(username);
 
+  /// Whether [account] is reminded of it (#4857), by
+  /// [CalendarReminders.reminds]: when it is for them, when it names nobody
+  /// and has no [owner], or always with [everyone], their choice to be
+  /// reminded of everyone's events. Phone alerts, the morning summary and the
+  /// reminder bar all ask this.
+  bool remindsAccount(String? account, {bool everyone = false}) =>
+      CalendarReminders.reminds(
+        account: account ?? '',
+        people: people,
+        household: household,
+        owner: owner,
+        everyone: everyone,
+      );
+
   /// The first occurrence's start on the local clock: midnight on its date
   /// for an all-day event, wherever the viewer is.
   DateTime get localStart =>
