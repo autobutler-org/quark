@@ -208,11 +208,16 @@ func occurrences(e Event, from, to time.Time) []Occurrence {
 	for k := firstStep(e.Repeat, first, from.In(zone)); ; k++ {
 		start, exists := occurrenceStart(e.Repeat, first, k)
 		year, month, day := start.Date()
+		dateUTC := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
 		if !start.Before(to) ||
-			(e.RepeatUntil != nil && time.Date(year, month, day, 0, 0, 0, 0, time.UTC).After(*e.RepeatUntil)) {
+			(e.RepeatUntil != nil && dateUTC.After(*e.RepeatUntil)) {
 			break
 		}
-		if exists && !start.Before(from) && !isExcluded(e.ExcludedStarts, start) {
+		excludedKey := start
+		if e.AllDay {
+			excludedKey = dateUTC
+		}
+		if exists && !start.Before(from) && !isExcluded(e.ExcludedStarts, excludedKey) {
 			end := start.Add(length)
 			if e.AllDay {
 				// The same number of dates, whatever their length in hours.

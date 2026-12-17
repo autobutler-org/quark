@@ -3,7 +3,9 @@ package calendar_test
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"os"
 	"slices"
 	"testing"
 	"time"
@@ -412,5 +414,81 @@ func TestDueRemindersGoToThePeopleAnEventIsFor(t *testing.T) {
 		if got := due(tc.user, tc.everyone); !slices.Equal(got, tc.want) {
 			t.Errorf("%s: due = %v, want %v", tc.who, got, tc.want)
 		}
+	}
+}
+
+type recurrenceFixture struct {
+	Cases []recurrenceCase `json:"cases"`
+}
+
+type recurrenceCase struct {
+	Name           string          `json:"name"`
+	Suites         []string        `json:"suites"`
+	Event          recurrenceEvent `json:"event"`
+	Range          recurrenceRange `json:"range"`
+	ExpectedStarts []string        `json:"expectedStarts"`
+}
+
+type recurrenceEvent struct {
+	Start          string   `json:"start"`
+	End            string   `json:"end"`
+	AllDay         bool     `json:"allDay"`
+	Repeat         string   `json:"repeat"`
+	RepeatUntil    *string  `json:"repeatUntil"`
+	ExcludedStarts []string `json:"excludedStarts"`
+	TimeZone       string   `json:"timeZone"`
+}
+
+type recurrenceRange struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+func TestExpandEventSharedRecurrenceCases(t *testing.T) {
+	raw, err := os.ReadFile("testdata/recurrence_cases.json")
+	if err != nil {
+		t.Fatalf("read recurrence fixture: %v", err)
+	}
+	var fixture recurrenceFixture
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatalf("parse recurrence fixture: %v", err)
+	}
+	seen := map[string]bool{}
+	ran := 0
+	for _, tc := range fixture.Cases {
+		if tc.Name == "" || seen[tc.Name] {
+			t.Fatalf("duplicate or empty case name %q", tc.Name)
+		}
+		seen[tc.Name] = true
+		for _, suite := range tc.Suites {
+			if suite != "go" && suite != "dart" && suite != "frame" {
+				t.Fatalf("case %q names unknown suite %q", tc.Name, suite)
+			}
+		}
+		if !slices.Contains(tc.Suites, "go") {
+			continue
+		}
+		ran++
+		t.Run(tc.Name, func(t *testing.T) {
+			e := calendar.Event{
+				Title:    tc.Name,
+				Start:    at(tc.Event.Start),
+				End:      at(tc.Event.End),
+				AllDay:   tc.Event.AllDay,
+				Repeat:   calendar.Repeat(tc.Event.Repeat),
+				TimeZone: tc.Event.TimeZone,
+			}
+			if tc.Event.RepeatUntil != nil {
+				e.RepeatUntil = dayPtr(*tc.Event.RepeatUntil)
+			}
+			for _, s := range tc.Event.ExcludedStarts {
+				e.ExcludedStarts = append(e.ExcludedStarts, at(s))
+			}
+			starts, _ := expand(t, e, tc.Range.From, tc.Range.To)
+			equal(t, "starts", starts, tc.ExpectedStarts)
+		})
+	}
+	if ran == 0 {
+		t.Fatal("no shared recurrence cases ran for go")
 	}
 }

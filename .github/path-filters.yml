@@ -82,6 +82,8 @@ frontend:
   - test/**
   # test/web_index_html_test.dart reads web/index.html.
   - web/**
+  # test/utils/calendar_recurrence_test.dart reads the shared recurrence fixture.
+  - internal/calendar/testdata/recurrence_cases.json
 # ci-image.yml: the CI job images and the versions they read.
 ci_image:
   - ci/**
