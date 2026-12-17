@@ -777,10 +777,10 @@ func MoveFile(params MoveFileParams) error {
 			log.Printf("quark: move cleanup: carry favorites, album items and rotations from %q to %q: %v",
 				params.OldFilePath, params.NewFilePath, err)
 		}
-		// Each account's place in a book follows it (#4847).
+		// Each account's place and marks in a book follow it (#4847, #4868).
 		if err := reading.MovePath(context.WithoutCancel(params.Ctx), params.Database.Queries,
 			params.OldDeviceSerial, params.OldFilePath, params.NewDeviceSerial, params.NewFilePath); err != nil {
-			log.Printf("quark: move cleanup: carry reading state from %q to %q: %v",
+			log.Printf("quark: move cleanup: carry reading state and book marks from %q to %q: %v",
 				params.OldFilePath, params.NewFilePath, err)
 		}
 		// Each account's photo folders follow a folder moved or renamed

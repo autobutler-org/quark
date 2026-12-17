@@ -13402,6 +13402,136 @@ const List<ApiEndpoint> apiEndpoints = [
     ],
   ),
   ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/reading/annotations',
+    inSwagger: true,
+    tags: ['reading'],
+    summary: 'List the caller\'s bookmarks and highlights in a book',
+    description: 'Returns the caller\'s own bookmarks and highlights in the book, with their notes, in reading order: by where each starts, then by when it was made. Another account\'s marks are never listed. Needs read access on the book.',
+    parameters: [
+      ApiParameter(
+        name: 'relPath',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'Files-relative path of the book',
+      ),
+      ApiParameter(
+        name: 'deviceSerial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Device serial number; empty for the internal drive',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/reading_Annotation.json"],"format":"uri","readOnly":true,"type":"string"},"color":{"type":"string"},"createdAt":{"type":"string"},"deviceSerial":{"type":"string"},"endLocator":{"type":"string"},"excerpt":{"type":"string"},"id":{"type":"string"},"kind":{"type":"string"},"note":{"type":"string"},"progress":{"format":"double","type":"number"},"relPath":{"type":"string"},"startLocator":{"type":"string"},"updatedAt":{"type":"string"}},"required":["id","deviceSerial","relPath","kind","startLocator","endLocator","progress","excerpt","note","color","createdAt","updatedAt"],"type":"object"},"type":["array","null"]}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/reading/annotations/{id}',
+    inSwagger: true,
+    tags: ['reading'],
+    summary: 'Create or replace one of the caller\'s bookmarks or highlights',
+    description: 'Stores a mark under the UUID the client made for it, so a mark made with no connection keeps its id. A bookmark needs a start locator and a highlight a start and an end; both are the reader\'s own spelling, up to 512 bytes each. The excerpt holds at most 1,000 characters and the note 10,000. The color is yellow, green, blue or pink, yellow when absent. An id already used by another account, or for a mark in another book, is a 409, as is a new mark in a book already holding 10,000 of the caller\'s. Needs read access on the book.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'string',
+        description: 'The mark\'s UUID, made by the client',
+      ),
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'Book reference and the mark\'s kind, locators, progress, excerpt, note and color',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/reading_AnnotationRequest.json"],"format":"uri","readOnly":true,"type":"string"},"color":{"type":"string"},"deviceSerial":{"type":"string"},"endLocator":{"type":"string"},"excerpt":{"type":"string"},"kind":{"type":"string"},"note":{"type":"string"},"progress":{"format":"double","type":"number"},"relPath":{"type":"string"},"startLocator":{"type":"string"}},"required":["relPath","deviceSerial","kind","startLocator","endLocator","progress","excerpt","note","color"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/reading_Annotation.json"],"format":"uri","readOnly":true,"type":"string"},"color":{"type":"string"},"createdAt":{"type":"string"},"deviceSerial":{"type":"string"},"endLocator":{"type":"string"},"excerpt":{"type":"string"},"id":{"type":"string"},"kind":{"type":"string"},"note":{"type":"string"},"progress":{"format":"double","type":"number"},"relPath":{"type":"string"},"startLocator":{"type":"string"},"updatedAt":{"type":"string"}},"required":["id","deviceSerial","relPath","kind","startLocator","endLocator","progress","excerpt","note","color","createdAt","updatedAt"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'DELETE',
+    path: '/api/v0/reading/annotations/{id}',
+    inSwagger: true,
+    tags: ['reading'],
+    summary: 'Delete one of the caller\'s bookmarks or highlights',
+    description: 'Deletes the mark and its note. An id the caller holds no mark under, another account\'s mark included, is a 404.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'string',
+        description: 'The mark\'s UUID',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '204',
+        description: 'No Content',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
     method: 'PUT',
     path: '/api/v0/reading/finished',
     inSwagger: true,
