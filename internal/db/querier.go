@@ -41,6 +41,9 @@ type Querier interface {
 	// For the import of user-settings/: keeps settings already there, and skips a
 	// file whose account is gone.
 	AddUserSettings(ctx context.Context, arg AddUserSettingsParams) error
+	// ApproveAuthPendingCode approves a waiting display code once if its unlock
+	// mode matches and it has not expired.
+	ApproveAuthPendingCode(ctx context.Context, arg ApproveAuthPendingCodeParams) (string, error)
 	// ArchiveReadingDaysUnder keeps every account's past reading seconds for a
 	// deleted book, or every book under a deleted folder, under the book's last
 	// known title so past totals never shrink and a new file placed at the same
@@ -110,7 +113,11 @@ type Querier interface {
 	// other than exclude_kind, so automatic updates can defer while backups,
 	// conversions, or other background tasks are in flight (#3113).
 	CountActiveJobsExcludingKind(ctx context.Context, excludeKind string) (int64, error)
+	// CountActiveUploadSessions counts in-flight sessions overall and for user_id.
+	CountActiveUploadSessions(ctx context.Context, userID int64) (CountActiveUploadSessionsRow, error)
 	CountAlbumItems(ctx context.Context, albumID int64) (int64, error)
+	// CountAuthPendingCodes counts active pending codes of one kind.
+	CountAuthPendingCodes(ctx context.Context, kind string) (int64, error)
 	CountBookAnnotations(ctx context.Context, arg CountBookAnnotationsParams) (int64, error)
 	// CountBookCollectionItems counts every item, books not indexed or not readable
 	// included: what the per-collection limit bounds.
@@ -148,6 +155,8 @@ type Querier interface {
 	// Followed calendars (#4882). A followed calendar is a calendars row with a
 	// url; the household's own calendar has none.
 	CountFollowedCalendarsByUser(ctx context.Context, addedBy sql.NullInt64) (int64, error)
+	// CountLoginGuardRecords returns the total number of failure records stored.
+	CountLoginGuardRecords(ctx context.Context) (int64, error)
 	CountMusicTracks(ctx context.Context, arg CountMusicTracksParams) (int64, error)
 	// CountOtherAccounts counts the active and disabled accounts other than one.
 	// Pending requests are not accounts yet, so they do not count.
@@ -257,6 +266,8 @@ type Querier interface {
 	// everything under it when the path is a folder. substr rather than LIKE, as
 	// DeletePhotoFromAllAlbums does.
 	DeleteAlbumExclusionsUnder(ctx context.Context, arg DeleteAlbumExclusionsUnderParams) error
+	// DeleteAuthPendingCode removes a claimed or expired pending code.
+	DeleteAuthPendingCode(ctx context.Context, pollHash string) error
 	// DeleteBook drops the one row for a file, nothing under it: a backfill's
 	// unseen rows.
 	DeleteBook(ctx context.Context, arg DeleteBookParams) error
@@ -306,10 +317,16 @@ type Querier interface {
 	DeleteChatSavedMessagesInChannel(ctx context.Context, arg DeleteChatSavedMessagesInChannelParams) error
 	DeleteConnectedDevice(ctx context.Context, id int64) error
 	DeleteDeviceRole(ctx context.Context, deviceSerial string) error
+	// DeleteDownloadToken revokes or ends a download token.
+	DeleteDownloadToken(ctx context.Context, tokenHash string) error
 	// DeleteEmptyPhotoEdit deletes a photo's row once it holds no edit, after a
 	// revert cleared the last one.
 	DeleteEmptyPhotoEdit(ctx context.Context, arg DeleteEmptyPhotoEditParams) error
+	// DeleteExpiredAuthPendingCodes removes expired codes of one kind.
+	DeleteExpiredAuthPendingCodes(ctx context.Context, arg DeleteExpiredAuthPendingCodesParams) error
 	DeleteExpiredSessions(ctx context.Context) error
+	// DeleteExpiredUploadGroupReservations removes expired group reservations.
+	DeleteExpiredUploadGroupReservations(ctx context.Context, now time.Time) error
 	// DeleteFavoritesUnder drops the favorite for a deleted path, and every
 	// favorite under it when the path is a folder, for every account.
 	DeleteFavoritesUnder(ctx context.Context, arg DeleteFavoritesUnderParams) error
@@ -331,6 +348,8 @@ type Querier interface {
 	// folder at path, everything under it, in one statement (#2754).
 	DeleteIndexedPath(ctx context.Context, arg DeleteIndexedPathParams) (int64, error)
 	DeleteIndexedSerial(ctx context.Context, serial string) error
+	// DeleteLoginGuardRecord clears a pair's failure record after a good sign-in.
+	DeleteLoginGuardRecord(ctx context.Context, keyHash string) error
 	// DeleteMusicTrack drops the one row for a file, nothing under it: a
 	// backfill's unseen rows.
 	DeleteMusicTrack(ctx context.Context, arg DeleteMusicTrackParams) error
@@ -450,6 +469,12 @@ type Querier interface {
 	// Makes sure a periodic task has a row for ClaimMaintenanceRun to take, dated
 	// so that a task that has never run is due.
 	EnsureMaintenanceRun(ctx context.Context, name string) error
+	// EvictLoginGuardRecords drops the oldest idle records first, then the lockouts
+	// closest to expiring, keeping the failure table bounded under spray attacks.
+	EvictLoginGuardRecords(ctx context.Context, arg EvictLoginGuardRecordsParams) error
+	// ExpireUploadSessions marks every active session past its deadline expired
+	// and returns the staged filenames to delete from disk.
+	ExpireUploadSessions(ctx context.Context, now time.Time) ([]ExpireUploadSessionsRow, error)
 	// A running job whose owner has not beaten for lease_seconds belongs to an
 	// instance that is gone. The database's clock is on both sides of the
 	// comparison, so instances need not agree on the time. One that has already
@@ -465,6 +490,9 @@ type Querier interface {
 	// was still unwinding keeps the canceled status Cancel gave it, and only by
 	// its owner, so a reclaimed job is settled by the instance that reran it.
 	FinishJob(ctx context.Context, arg FinishJobParams) (Job, error)
+	// FinishUploadSession records a terminal session state and orders it in the
+	// user's finished list.
+	FinishUploadSession(ctx context.Context, arg FinishUploadSessionParams) error
 	// The backup holding a target device's lock (#3084): idx_jobs_backup_target
 	// allows one pending or running snapshot backup per target.
 	GetActiveBackupJob(ctx context.Context, targetDeviceSerial string) (Job, error)
@@ -477,6 +505,9 @@ type Querier interface {
 	// A pending or running restore reading from a backup drive (#4044): deleting
 	// one of the drive's runs waits for it.
 	GetActiveRestoreJob(ctx context.Context, backupSerial string) (Job, error)
+	// GetActiveUploadSessionForUpdate locks one owner's active session row for a
+	// chunk append, describe, cancel, or commit transition.
+	GetActiveUploadSessionForUpdate(ctx context.Context, arg GetActiveUploadSessionForUpdateParams) (GetActiveUploadSessionForUpdateRow, error)
 	// Album reads and writes are scoped to the owning account (#1912): another
 	// account's album id reads as missing. The CAST keeps the nullable user_id
 	// column (014) a plain id parameter.
@@ -491,6 +522,8 @@ type Querier interface {
 	GetAlbumItem(ctx context.Context, arg GetAlbumItemParams) (PhotoAlbumItem, error)
 	GetAllDeviceNames(ctx context.Context) ([]GetAllDeviceNamesRow, error)
 	GetAllDeviceRoles(ctx context.Context) ([]GetAllDeviceRolesRow, error)
+	// GetAuthPendingCodeForUpdate locks a pending code row for atomic claim.
+	GetAuthPendingCodeForUpdate(ctx context.Context, arg GetAuthPendingCodeForUpdateParams) (AuthPendingCode, error)
 	// GetBookAnnotationOwner reads who holds an id and on which book, whatever
 	// the account, so an upsert can tell a new id from one already in use.
 	GetBookAnnotationOwner(ctx context.Context, id string) (GetBookAnnotationOwnerRow, error)
@@ -544,6 +577,9 @@ type Querier interface {
 	GetDefaultCalendar(ctx context.Context) (Calendar, error)
 	GetDeviceName(ctx context.Context, deviceSerial string) (string, error)
 	GetDeviceRole(ctx context.Context, deviceSerial string) (string, error)
+	// GetDownloadTokenForUpdate locks a download token row for validation and
+	// atomic consume/revocation.
+	GetDownloadTokenForUpdate(ctx context.Context, tokenHash string) (DownloadToken, error)
 	GetFavoritesAlbum(ctx context.Context, userID int64) (PhotoAlbum, error)
 	// GetFeed returns one of an account's subscriptions. Another account's id
 	// finds nothing.
@@ -562,6 +598,11 @@ type Querier interface {
 	GetGroup(ctx context.Context, id int64) (Group, error)
 	GetInstallID(ctx context.Context) (string, error)
 	GetJob(ctx context.Context, id int64) (Job, error)
+	// GetLoginGuardRecordForUpdate locks one lockout record for increment.
+	GetLoginGuardRecordForUpdate(ctx context.Context, keyHash string) (LoginGuardRecord, error)
+	// GetLoginGuardRecords returns the lockout records for a pair, IP, and account
+	// digest set.
+	GetLoginGuardRecords(ctx context.Context, arg GetLoginGuardRecordsParams) ([]LoginGuardRecord, error)
 	// GetMusicTrack is the one row for a file. Cover art reads its cover_source
 	// and cover_key: where the picture comes from and its hash, which keys the
 	// thumbnail cache.
@@ -615,6 +656,8 @@ type Querier interface {
 	// never been approved, and a disabled one was turned off.
 	GetSession(ctx context.Context, token string) (GetSessionRow, error)
 	GetSetting(ctx context.Context, key string) (string, error)
+	// GetUploadGroupReservation returns an active group reservation if present.
+	GetUploadGroupReservation(ctx context.Context, arg GetUploadGroupReservationParams) (UploadGroupReservation, error)
 	GetUserByID(ctx context.Context, id int64) (User, error)
 	GetUserByUsername(ctx context.Context, username string) (User, error)
 	// GetUserChatKeys returns an account's whole chat identity row, wrapped
@@ -647,20 +690,32 @@ type Querier interface {
 	// An instance's heartbeat: every job it is still running, which it compares
 	// with what it has in memory to learn of one canceled or reclaimed elsewhere.
 	HeartbeatJobs(ctx context.Context, owner string) ([]int64, error)
+	// InsertAuthPendingCode records a pending display sign-in or connect code.
+	InsertAuthPendingCode(ctx context.Context, arg InsertAuthPendingCodeParams) error
 	// InsertChatChannelJoin records an account's first key version unless it
 	// already has one: a member's join point never moves while they stay.
 	InsertChatChannelJoin(ctx context.Context, arg InsertChatChannelJoinParams) error
 	// InsertChatKeyGrant stores a grant unless the account already has one for
 	// that version: the first grant wins.
 	InsertChatKeyGrant(ctx context.Context, arg InsertChatKeyGrantParams) error
+	// InsertDownloadToken stores a newly issued download token hash.
+	InsertDownloadToken(ctx context.Context, arg InsertDownloadTokenParams) error
 	// InsertFeedEntryIfAbsent stores a new entry when (feed_id, guid) is not yet
 	// present, returning the inserted id or sql.ErrNoRows on conflict.
 	InsertFeedEntryIfAbsent(ctx context.Context, arg InsertFeedEntryIfAbsentParams) (int64, error)
 	// InsertFeedEntryImage records a rewritten remote image URL under an entry's
 	// deterministic proxy key.
 	InsertFeedEntryImage(ctx context.Context, arg InsertFeedEntryImageParams) error
+	// InsertUploadSession records a newly opened resumable upload session.
+	InsertUploadSession(ctx context.Context, arg InsertUploadSessionParams) error
 	InsertUserAppGrant(ctx context.Context, arg InsertUserAppGrantParams) error
 	IsFavorite(ctx context.Context, arg IsFavoriteParams) (bool, error)
+	// Login lockout records and known sign-in addresses shared across instances
+	// (#2967, S8). Keys are SHA-256 hex digests; no plaintext username or IP is
+	// persisted.
+	// IsLoginGuardKnown reports whether an account/address digest has a live
+	// known-address exemption.
+	IsLoginGuardKnown(ctx context.Context, arg IsLoginGuardKnownParams) (bool, error)
 	IsUserAdmin(ctx context.Context, username string) (int64, error)
 	ListAccountRequestHistory(ctx context.Context, limit int64) ([]ListAccountRequestHistoryRow, error)
 	// ListAccountsMissingHome names every active account that does not own its
@@ -674,6 +729,15 @@ type Querier interface {
 	// batches for user_id newest-first (#3717).
 	ListActiveFeedNotificationBatches(ctx context.Context, userID int64) ([]FeedNotificationBatch, error)
 	ListActiveSessionsForUser(ctx context.Context, userID int64) ([]Session, error)
+	// ListActiveStagedNamesForSerial returns the staged basenames currently owned
+	// by active sessions on one device, so orphan reaping never deletes a live file.
+	ListActiveStagedNamesForSerial(ctx context.Context, serial string) ([]string, error)
+	// ListActiveUploadGroupReservationsInDir lists non-expired group reservations
+	// in one destination directory.
+	ListActiveUploadGroupReservationsInDir(ctx context.Context, arg ListActiveUploadGroupReservationsInDirParams) ([]UploadGroupReservation, error)
+	// ListActiveUploadSessionsForUser lists an account's in-flight sessions, oldest
+	// first.
+	ListActiveUploadSessionsForUser(ctx context.Context, userID int64) ([]ListActiveUploadSessionsForUserRow, error)
 	// ListActiveUserChatPublicKeys is every active account's published keys.
 	ListActiveUserChatPublicKeys(ctx context.Context) ([]ListActiveUserChatPublicKeysRow, error)
 	// ListActiveUsers lists the accounts a file or folder can be shared with
@@ -890,6 +954,9 @@ type Querier interface {
 	// ListFinishedBooksInRange returns the books an account finished within
 	// [from_time, to_time_exclusive), most recently finished first.
 	ListFinishedBooksInRange(ctx context.Context, arg ListFinishedBooksInRangeParams) ([]ListFinishedBooksInRangeRow, error)
+	// ListFinishedUploadSessionsForUser lists an account's recently ended sessions,
+	// newest first.
+	ListFinishedUploadSessionsForUser(ctx context.Context, arg ListFinishedUploadSessionsForUserParams) ([]ListFinishedUploadSessionsForUserRow, error)
 	ListFollowedCalendars(ctx context.Context) ([]ListFollowedCalendarsRow, error)
 	// ListGroupMembers lists every membership with the member's username, for
 	// ListGroups to fold into its groups.
@@ -1086,6 +1153,12 @@ type Querier interface {
 	// read anything, so a second one waits under busy_timeout, where a
 	// transaction that read first fails as soon as it tries to write.
 	LockActiveAdmins(ctx context.Context) error
+	// Pending display sign-in codes (S16) and phone connect codes (S17) shared
+	// across instances (#2967). Only SHA-256 hex digests of codes and poll tokens
+	// are persisted.
+	// LockAuthPendingCodes serializes creation per kind so the pending cap holds
+	// across concurrent instances.
+	LockAuthPendingCodes(ctx context.Context, kind string) error
 	// LockChatChannel changes nothing: it is a no-op UPDATE run for the row lock it
 	// takes, as the first statement of a transaction that changes a channel's
 	// members (#3171). PostgreSQL makes a second such transaction on the channel
@@ -1117,9 +1190,19 @@ type Querier interface {
 	// LockReadingDay serializes concurrent increments for one account's day so the
 	// per-day 24-hour cap cannot be exceeded by racing requests.
 	LockReadingDay(ctx context.Context, arg LockReadingDayParams) error
+	// LockUploadGroups serializes group number reservations within one target
+	// directory across concurrent instances.
+	LockUploadGroups(ctx context.Context, dirKey string) error
+	// Resumable upload sessions and group number reservations shared across
+	// instances (#2967, S1, S2).
+	// LockUploadSessionsAdmit serializes session admission so per-user and overall
+	// session caps hold across concurrent instances.
+	LockUploadSessionsAdmit(ctx context.Context) error
 	// MarkAllFeedEntriesRead marks matching unread entries read in a single
 	// statement while preserving existing starred flags and read_at timestamps.
 	MarkAllFeedEntriesRead(ctx context.Context, arg MarkAllFeedEntriesReadParams) (int64, error)
+	// MarkDownloadTokenConsumed marks a token started and increments in_flight.
+	MarkDownloadTokenConsumed(ctx context.Context, arg MarkDownloadTokenConsumedParams) error
 	// Each account's archive and private collection (#3499). A row only ever
 	// changes the view of the account that wrote it.
 	MarkPhotoVisibility(ctx context.Context, arg MarkPhotoVisibilityParams) error
@@ -1231,6 +1314,8 @@ type Querier interface {
 	// Drops peers not seen since the cutoff, and every peer past the newest keep
 	// by last_seen_at, so the table holds at most keep rows (#2756).
 	PruneConnectedDevices(ctx context.Context, arg PruneConnectedDevicesParams) (int64, error)
+	// PruneExpiredFinishedUploadSessions drops finished sessions past their max age.
+	PruneExpiredFinishedUploadSessions(ctx context.Context, cutoff time.Time) error
 	// PruneFeedEntriesByAge deletes entries older than cutoff for a feed while
 	// exempting entries starred by any account.
 	PruneFeedEntriesByAge(ctx context.Context, arg PruneFeedEntriesByAgeParams) (int64, error)
@@ -1241,6 +1326,9 @@ type Querier interface {
 	// past each owner's newest keep, so job history is bounded per account
 	// (#2756). Pending and running jobs are never touched.
 	PruneFinishedJobs(ctx context.Context, arg PruneFinishedJobsParams) (int64, error)
+	// PruneFinishedUploadSessionsForUser keeps at most limit finished sessions
+	// newer than cutoff for one account.
+	PruneFinishedUploadSessionsForUser(ctx context.Context, arg PruneFinishedUploadSessionsForUserParams) error
 	// ReassignOwnerRows gives an heir every path one user owns, before that user
 	// is deleted and ON DELETE CASCADE drops the rest of their rows (#1909). A
 	// path the heir already has a row on becomes theirs to own. The WHERE clause
@@ -1263,6 +1351,9 @@ type Querier interface {
 	RecordFollowedCalendarSuccess(ctx context.Context, arg RecordFollowedCalendarSuccessParams) error
 	// Play history (#3284): per-user counts and timestamps of played tracks.
 	RecordMusicPlay(ctx context.Context, arg RecordMusicPlayParams) error
+	// RedeemAuthPendingCode atomically consumes a live connect code and returns
+	// the session id that issued it.
+	RedeemAuthPendingCode(ctx context.Context, arg RedeemAuthPendingCodeParams) (string, error)
 	// RegisterPhotoBackupDevice finds or makes the row for one of an account's
 	// devices (#3569). The platform follows what the device says now.
 	RegisterPhotoBackupDevice(ctx context.Context, arg RegisterPhotoBackupDeviceParams) (PhotoBackupDevice, error)
@@ -1271,6 +1362,8 @@ type Querier interface {
 	// hash that was verified matches, so a key changed in the meantime is never
 	// overwritten.
 	RehashAuthKey(ctx context.Context, arg RehashAuthKeyParams) error
+	// ReleaseDownloadToken decrements in_flight and refreshes the idle window.
+	ReleaseDownloadToken(ctx context.Context, arg ReleaseDownloadTokenParams) error
 	// Puts a job its owner was running back in the queue, for an instance that
 	// is shutting down: another one, or this one's next start, runs it again.
 	ReleaseJob(ctx context.Context, arg ReleaseJobParams) (Job, error)
@@ -1413,6 +1506,9 @@ type Querier interface {
 	// how many words that phrase had, as the client said, 0 when it did not (#3183).
 	SetRecoveryKey(ctx context.Context, arg SetRecoveryKeyParams) error
 	SetSetting(ctx context.Context, arg SetSettingParams) error
+	// SetUploadSessionState toggles an active session between uploading and
+	// committing.
+	SetUploadSessionState(ctx context.Context, arg SetUploadSessionStateParams) error
 	SetUserAdmin(ctx context.Context, arg SetUserAdminParams) error
 	// SetUserCredentials replaces what an account signs in with: the auth key a
 	// recovery sets, and the salt it was derived with (#2430). It clears the
@@ -1437,6 +1533,16 @@ type Querier interface {
 	// with what is under it, so zero means the index holds no such folder.
 	SumIndexedFolder(ctx context.Context, arg SumIndexedFolderParams) (SumIndexedFolderRow, error)
 	SumIndexedSerial(ctx context.Context, serial string) (SumIndexedSerialRow, error)
+	// Single-download tokens shared across instances (#2967, S3).
+	// Only the SHA-256 hex digest of each token is stored.
+	// SweepDownloadTokens removes tokens that expired unused or sat idle past the
+	// idle window with no request in flight.
+	SweepDownloadTokens(ctx context.Context, arg SweepDownloadTokensParams) error
+	// SweepLoginGuardKnown deletes expired known-address exemptions.
+	SweepLoginGuardKnown(ctx context.Context, now time.Time) error
+	// SweepLoginGuardRecords deletes unlocked records older than the failure reset
+	// window.
+	SweepLoginGuardRecords(ctx context.Context, arg SweepLoginGuardRecordsParams) error
 	// TagChatPollAnswer swaps an anonymous answer's user_id for its voter tag.
 	TagChatPollAnswer(ctx context.Context, arg TagChatPollAnswerParams) error
 	// TombstoneChatMessage wipes a message's ciphertext and marks it deleted,
@@ -1469,6 +1575,9 @@ type Querier interface {
 	// The owner guard keeps an instance whose job was reclaimed from writing to a
 	// run that is no longer its own.
 	UpdateJobProgress(ctx context.Context, arg UpdateJobProgressParams) (int64, error)
+	// UpdateUploadSessionOffset advances a session's committed byte offset after
+	// appending a chunk.
+	UpdateUploadSessionOffset(ctx context.Context, arg UpdateUploadSessionOffsetParams) error
 	// UpdateVaultItem replaces one of an account's items. Another account's id
 	// updates nothing and returns no row.
 	UpdateVaultItem(ctx context.Context, arg UpdateVaultItemParams) (VaultItem, error)
@@ -1512,6 +1621,11 @@ type Querier interface {
 	// ('0' is the byte after '/'), so the (serial, dir, name) index serves it as a
 	// range on both engines.
 	UpsertIndexedEntry(ctx context.Context, arg UpsertIndexedEntryParams) error
+	// UpsertLoginGuardKnown records a known account/address digest with a 30-day
+	// expiry.
+	UpsertLoginGuardKnown(ctx context.Context, arg UpsertLoginGuardKnownParams) error
+	// UpsertLoginGuardRecord stores an updated failure count and lockout deadline.
+	UpsertLoginGuardRecord(ctx context.Context, arg UpsertLoginGuardRecordParams) error
 	// Music library cache (#2982). pkg/util/musicutil is the caller. Search is
 	// FTS5 (SQLite only, #2958) and is raw SQL there, not a query here.
 	//
@@ -1542,6 +1656,8 @@ type Querier interface {
 	UpsertPhotoKeyFrame(ctx context.Context, arg UpsertPhotoKeyFrameParams) error
 	UpsertPhotoRotation(ctx context.Context, arg UpsertPhotoRotationParams) error
 	UpsertPlaybackState(ctx context.Context, arg UpsertPlaybackStateParams) error
+	// UpsertUploadGroupReservation creates or refreshes a group number reservation.
+	UpsertUploadGroupReservation(ctx context.Context, arg UpsertUploadGroupReservationParams) error
 	// UpsertUserChatKeys creates or replaces an account's chat identity row.
 	// created_at survives a replace, so it dates the account's first key.
 	UpsertUserChatKeys(ctx context.Context, arg UpsertUserChatKeysParams) (UserChatKey, error)

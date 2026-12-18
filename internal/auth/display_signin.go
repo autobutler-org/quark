@@ -1,8 +1,10 @@
 package auth
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base32"
 	"encoding/hex"
 	"errors"
@@ -13,6 +15,7 @@ import (
 	"time"
 
 	"github.com/autobutler-org/quark/internal/apiutil"
+	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
@@ -51,6 +54,10 @@ const (
 	// displayCodeBytes and displayPollTokenBytes size the two secrets.
 	displayCodeBytes      = 20
 	displayPollTokenBytes = 32
+	// pendingKindDisplay and pendingKindConnect partition auth_pending_codes so
+	// display sign-ins and connect codes never cross or share caps (#2967).
+	pendingKindDisplay = "display"
+	pendingKindConnect = "connect"
 )
 
 var (
@@ -83,10 +90,14 @@ type pendingDisplaySignIn struct {
 
 // displaySignIns holds the screens waiting for a phone, keyed by the hash of
 // their poll token. Only hashes are kept, so nothing here is a usable secret.
+// When backed by db, rows live in PostgreSQL (auth_pending_codes) so approval,
+// claiming and connect-code redemption work across instances (#2967, S16/S17).
 //
 // The same store, as its own instance, holds the connect codes a signed-in
 // browser shows a phone (#2345); see issue and redeem.
 type displaySignIns struct {
+	db     *db.DatabaseSqlc
+	kind   string
 	mu     sync.Mutex
 	byPoll map[string]*pendingDisplaySignIn
 	byCode map[string]string
@@ -98,9 +109,21 @@ func newDisplaySignIns() *displaySignIns {
 	return newSignInStore(displaySignInTTL)
 }
 
-// newSignInStore returns an empty store whose entries last ttl.
+// newSignInStore returns an empty in-memory store whose entries last ttl.
 func newSignInStore(ttl time.Duration) *displaySignIns {
+	return newDBSignInStore(ttl, pendingKindDisplay, nil)
+}
+
+// newDBSignInStore returns a store backed by database when non-nil, falling
+// back to memory when database is nil.
+func newDBSignInStore(ttl time.Duration, kind string, database *db.DatabaseSqlc) *displaySignIns {
+	var backed *db.DatabaseSqlc
+	if database != nil && database.Db != nil {
+		backed = database
+	}
 	return &displaySignIns{
+		db:     backed,
+		kind:   kind,
 		byPoll: map[string]*pendingDisplaySignIn{},
 		byCode: map[string]string{},
 		now:    time.Now,
@@ -144,6 +167,20 @@ func (s *displaySignIns) issue(userID int64, sessionID string) (string, error) {
 // redeem returns the session that issued token and forgets it, so a token
 // redeems once.
 func (s *displaySignIns) redeem(token string) (string, error) {
+	if s.db != nil {
+		sessionID, err := s.db.Queries.RedeemAuthPendingCode(context.Background(), db.RedeemAuthPendingCodeParams{
+			PollHash: secretHash(token),
+			Kind:     s.kind,
+			Now:      s.now().UTC(),
+		})
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", errDisplayCodeInvalid
+		}
+		if err != nil {
+			return "", err
+		}
+		return sessionID, nil
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pruneLocked(s.now())
@@ -169,6 +206,46 @@ func (s *displaySignIns) begin(pending pendingDisplaySignIn) (code, pollToken st
 	code = displayCodeEncoding.EncodeToString(codeBytes)
 	pollToken = hex.EncodeToString(pollBytes)
 
+	if s.db != nil {
+		ctx := context.Background()
+		now := s.now().UTC()
+		var full bool
+		if err := db.InTx(ctx, s.db.Db, func(q db.Querier) error {
+			if err := q.LockAuthPendingCodes(ctx, s.kind); err != nil {
+				return err
+			}
+			if err := q.DeleteExpiredAuthPendingCodes(ctx, db.DeleteExpiredAuthPendingCodesParams{
+				Kind: s.kind,
+				Now:  now,
+			}); err != nil {
+				return err
+			}
+			count, err := q.CountAuthPendingCodes(ctx, s.kind)
+			if err != nil {
+				return err
+			}
+			if count >= maxPendingDisplaySignIns {
+				full = true
+				return nil
+			}
+			return q.InsertAuthPendingCode(ctx, db.InsertAuthPendingCodeParams{
+				PollHash:   secretHash(pollToken),
+				Kind:       s.kind,
+				CodeHash:   secretHash(code),
+				ApprovedBy: pending.approvedBy,
+				Unlock:     pending.unlock,
+				SessionID:  pending.session,
+				ExpiresAt:  now.Add(s.ttl),
+			})
+		}); err != nil {
+			return "", "", err
+		}
+		if full {
+			return "", "", errDisplaySignInsFull
+		}
+		return code, pollToken, nil
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
@@ -185,6 +262,19 @@ func (s *displaySignIns) begin(pending pendingDisplaySignIn) (code, pollToken st
 // approve gives the screen showing code to userID. A code approves once, and
 // only as what it was started as: unlock must match.
 func (s *displaySignIns) approve(code string, userID int64, unlock bool) error {
+	if s.db != nil {
+		_, err := s.db.Queries.ApproveAuthPendingCode(context.Background(), db.ApproveAuthPendingCodeParams{
+			UserID:   userID,
+			Kind:     s.kind,
+			CodeHash: secretHash(strings.ToLower(strings.TrimSpace(code))),
+			Now:      s.now().UTC(),
+			Unlock:   unlock,
+		})
+		if errors.Is(err, sql.ErrNoRows) {
+			return errDisplayCodeInvalid
+		}
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pruneLocked(s.now())
@@ -204,6 +294,56 @@ func (s *displaySignIns) approve(code string, userID int64, unlock bool) error {
 // whether the code was an unlock, and forgets it; the account is 0 while no
 // phone has approved it yet.
 func (s *displaySignIns) claim(pollToken string) (int64, bool, error) {
+	if s.db != nil {
+		ctx := context.Background()
+		pollHash := secretHash(pollToken)
+		now := s.now().UTC()
+		var (
+			approvedBy int64
+			unlock     bool
+			invalid    bool
+		)
+		if err := db.InTx(ctx, s.db.Db, func(q db.Querier) error {
+			row, err := q.GetAuthPendingCodeForUpdate(ctx, db.GetAuthPendingCodeForUpdateParams{
+				PollHash: pollHash,
+				Kind:     s.kind,
+			})
+			if errors.Is(err, sql.ErrNoRows) {
+				invalid = true
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if !now.Before(row.ExpiresAt) {
+				if err := q.DeleteAuthPendingCode(ctx, pollHash); err != nil {
+					return err
+				}
+				invalid = true
+				return nil
+			}
+			if row.SessionID != "" {
+				invalid = true
+				return nil
+			}
+			if row.ApprovedBy == 0 {
+				unlock = row.Unlock
+				return nil
+			}
+			if err := q.DeleteAuthPendingCode(ctx, pollHash); err != nil {
+				return err
+			}
+			approvedBy = row.ApprovedBy
+			unlock = row.Unlock
+			return nil
+		}); err != nil {
+			return 0, false, err
+		}
+		if invalid {
+			return 0, false, errDisplayCodeInvalid
+		}
+		return approvedBy, unlock, nil
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pruneLocked(s.now())

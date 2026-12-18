@@ -24,6 +24,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 )
 
@@ -40,18 +41,23 @@ const DefaultIdleWindow = 10 * time.Minute
 // bound to a different path or serial.
 var ErrInvalidToken = errors.New("invalid or expired download token")
 
-// TokenStore holds the tokens issued whose download has not ended. It lives in
-// memory only: a restart drops every token.
+// TokenStore holds the tokens issued whose download has not ended. When backed
+// by Database, hashed tokens live in PostgreSQL so any instance can honor a
+// token issued by another (#2967); when Database is nil, tokens live in memory.
 type TokenStore struct {
+	db     *db.DatabaseSqlc
 	mu     sync.Mutex
 	tokens map[string]token
 	ttl    time.Duration
 	now    func() time.Time
 }
 
-// NewTokenStoreParams configures a store. The zero value is the production
-// configuration; tests pin the clock.
+// NewTokenStoreParams configures a store. The zero value is the in-memory
+// configuration; production passes Database and tests pin the clock.
 type NewTokenStoreParams struct {
+	// Database, when set, persists hashed tokens in PostgreSQL so tokens work
+	// across instances (#2967). Nil keeps tokens in memory.
+	Database *db.DatabaseSqlc
 	// TTL overrides DefaultTokenTTL. Zero means the default.
 	TTL time.Duration
 	// Now overrides time.Now.
@@ -69,7 +75,11 @@ func NewTokenStore(params NewTokenStoreParams) *TokenStore {
 	if now == nil {
 		now = time.Now
 	}
-	return &TokenStore{tokens: make(map[string]token), ttl: ttl, now: now}
+	var database *db.DatabaseSqlc
+	if params.Database != nil && params.Database.Db != nil {
+		database = params.Database
+	}
+	return &TokenStore{db: database, tokens: make(map[string]token), ttl: ttl, now: now}
 }
 
 // IssueTokenParams names who is downloading and what.

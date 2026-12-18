@@ -324,6 +324,12 @@ const PhotoSignatureFileName = ".quark-photo-signature.json"
 // (#3985). Listings and backups skip it; deleting the import folder removes it.
 const GDriveCheckpointFileName = ".quark-gdrive-checkpoint.jsonl"
 
+// UploadStagingDirName is the hidden directory under the files root where
+// resumable uploads stage partial files when backed by a shared database so
+// multiple instances share one staging area on the same filesystem (#2967).
+// It is not backed up: partial uploads are ephemeral until committed.
+const UploadStagingDirName = ".quark-uploads"
+
 // IsBackedUpInternalName reports whether an internal directory holds files a
 // backup must copy even though every listing hides it: a kept original is the
 // only copy of the camera's bytes (#4163). A version store is not: it is
@@ -334,12 +340,12 @@ func IsBackedUpInternalName(name string) bool {
 
 // IsInternalName reports whether a directory entry is Quark's own bookkeeping
 // rather than user content: the old hidden trash, a file's version store or
-// a folder's version retention, an edited photo's kept original, an account's photo presets or saved signature, a Google Drive import checkpoint, or a write still in flight. The trash itself sits beside FilesDir now (#2173),
+// a folder's version retention, an edited photo's kept original, an account's photo presets or saved signature, a Google Drive import checkpoint, the shared upload staging directory, or a write still in flight. The trash itself sits beside FilesDir now (#2173),
 // but trashed items are still addressed as `.trash/...`, so the name stays
 // reserved, and an old trash is hidden until its first use moves it out. Every
 // other dotfile is the user's — a `.env` they uploaded must stay visible.
 func IsInternalName(name string) bool {
-	return name == TrashPathPrefix || name == VersionsDirName || name == VersionPolicyFileName || name == OriginalsDirName || name == PhotoPresetsFileName || name == PhotoSignatureFileName || name == GDriveCheckpointFileName || strings.HasPrefix(name, WriteTempPrefix)
+	return name == TrashPathPrefix || name == VersionsDirName || name == VersionPolicyFileName || name == OriginalsDirName || name == PhotoPresetsFileName || name == PhotoSignatureFileName || name == GDriveCheckpointFileName || name == UploadStagingDirName || strings.HasPrefix(name, WriteTempPrefix)
 }
 
 // NumberedName is fileName with _(n) before its extension: NumberedName("a.txt",
