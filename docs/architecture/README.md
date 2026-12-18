@@ -22,6 +22,7 @@ repository root; everything here expands on it. Diagrams are Mermaid, so GitHub 
 | [Styling](styling.md)                 | design tokens, the theme, and what keeps pages visually consistent |
 | [Build and tooling](tooling.md)       | code generation, checks, how the knowledge base stays true     |
 | [Video playback matrix](video-playback-matrix.md) | how trimmed and remuxed clips hide their lead-in, and what each player shows |
+| [Read-only documents](read-only-documents.md) | read-only document, presentation, workbook, and Markdown viewers, previews API, and document properties |
 | [Music library](music-library.md)    | scan, tags, cover art, and search for local music              |
 | [STEP and IGES](cad-formats.md)       | how CAD files would reach the 3D model viewer: the mesh hand-off and where tessellation runs |
 | [PostgreSQL for development](postgres-dev.md) | the local instance and the `DB_BACKEND` switch         |
