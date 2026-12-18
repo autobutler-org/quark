@@ -85,4 +85,38 @@ abstract final class BookReaderConfig {
   /// minute; faster advances (such as jumping via search or rapid flipping)
   /// are ignored rather than skewing the pace (#4851).
   static const double maxCharactersPerMinute = 6000;
+
+  /// Average characters per word used to convert between characters per minute
+  /// (from `ReadingPaceEstimator`) and words per minute (#4915). Matches
+  /// [defaultCharactersPerMinute] (1500 cpm = 250 wpm).
+  static const double charactersPerWord = 6.0;
+
+  /// Default auto-advance reading speed in words per minute when the reader
+  /// has not yet established a measured pace (#4915).
+  static const int defaultAutoAdvanceWpm = 250;
+
+  /// Slowest allowed auto-advance reading speed in words per minute (#4915).
+  static const int minAutoAdvanceWpm = 50;
+
+  /// Fastest allowed auto-advance reading speed in words per minute (#4915).
+  static const int maxAutoAdvanceWpm = 800;
+
+  /// Words-per-minute step applied by each slower or faster tap (#4915).
+  static const int autoAdvanceWpmStep = 25;
+
+  /// Fallback word count for a page when paginated metrics have not yet
+  /// reported one (#4915).
+  static const int defaultWordsPerPage = 250;
+
+  /// Shortest time auto-advance stays on a single page (for example an
+  /// illustration-only page) before turning (#4915).
+  static const Duration minAutoAdvanceTurnDuration = Duration(seconds: 2);
+
+  /// Tick interval driving the paged countdown line and smooth auto-scroll
+  /// (#4915).
+  static const Duration autoAdvanceTickInterval = Duration(milliseconds: 50);
+
+  /// Approximate characters per line used to translate words per minute into
+  /// vertical scroll speed in scrolling mode (#4915).
+  static const double scrollCharactersPerLine = 60.0;
 }

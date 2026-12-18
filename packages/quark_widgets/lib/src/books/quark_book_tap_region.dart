@@ -5,7 +5,9 @@ import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Reports a tap in the middle third of [child], the way a reader taps the
-/// middle of a page to show or hide the bars around a book.
+/// middle of a page to show or hide the bars around a book. When [onTap] is
+/// supplied, a tap anywhere in [child] calls [onTap] instead (for example to
+/// pause and resume hands-free reading, #4915).
 ///
 /// It watches raw pointer events rather than joining the gesture arena, so
 /// the text under it keeps every gesture of its own: selecting text, a link,
@@ -13,7 +15,8 @@ import 'package:material_ui/material_ui.dart';
 /// press, or is joined by a second finger is not a tap. A mouse counts only
 /// with its primary button.
 ///
-/// The left and right thirds are left alone, for turning pages.
+/// The left and right thirds are left alone when [onTap] is null, for turning
+/// pages.
 ///
 /// Key prefixes: none; it draws nothing of its own.
 ///
@@ -24,24 +27,31 @@ import 'package:material_ui/material_ui.dart';
 /// );
 /// ```
 class QuarkBookTapRegion extends StatefulWidget {
-  /// Creates a region that reports a tap in the middle third of [child].
+  /// Creates a region that reports a tap in the middle third of [child], or
+  /// anywhere in [child] when [onTap] is provided.
   const QuarkBookTapRegion({
     required this.child,
     required this.onCenterTap,
     this.shouldIgnoreTap,
+    this.onTap,
     super.key,
   });
 
   /// What is drawn, and tapped through.
   final Widget child;
 
-  /// Called after a tap lands in the middle third; null reports nothing.
+  /// Called after a tap lands in the middle third when [onTap] is null; null
+  /// reports nothing.
   final VoidCallback? onCenterTap;
 
   /// Optional predicate checked with the global tap position before calling
   /// [onCenterTap]; returning true leaves the tap to an inner control (such as
   /// tapping a highlight).
   final bool Function(Offset globalPosition)? shouldIgnoreTap;
+
+  /// Called after a tap lands anywhere in [child]; takes precedence over
+  /// [onCenterTap] while non-null.
+  final VoidCallback? onTap;
 
   /// Marks [child] so a tap on it (such as a picture or a button inside the
   /// page) does not also trigger [onCenterTap].
@@ -86,11 +96,17 @@ class _QuarkBookTapRegionState extends State<QuarkBookTapRegion> {
     final pointer = _pointer;
     _cancel();
     if (pointer != event.pointer) return;
-    final onCenterTap = widget.onCenterTap;
     final box = context.findRenderObject();
-    if (onCenterTap == null || box is! RenderBox || !box.hasSize) return;
+    if (box is! RenderBox || !box.hasSize) return;
     if ((event.localPosition - _down).distance > kTouchSlop) return;
     if (widget.shouldIgnoreTap?.call(event.position) ?? false) return;
+    final onTap = widget.onTap;
+    if (onTap != null) {
+      onTap();
+      return;
+    }
+    final onCenterTap = widget.onCenterTap;
+    if (onCenterTap == null) return;
     final third = box.size.width / 3;
     final x = event.localPosition.dx;
     if (x < third || x > third * 2) return;

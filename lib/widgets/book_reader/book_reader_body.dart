@@ -153,6 +153,7 @@ class BookReaderBody extends StatelessWidget {
     final tokens = QuarkTokens.of(context);
     final reading =
         !controller.isLoading && error == null && controller.chapterCount > 0;
+    final autoAdvance = controller.autoAdvanceActive;
     final backTo = controller.backChapterName;
     final notice = controller.isLoading || error != null
         ? null
@@ -173,10 +174,15 @@ class BookReaderBody extends StatelessWidget {
     final view = QuarkBookTapRegion(
       // Only a book on screen without an active text selection hides the bar;
       // a tap while selecting or tapping a highlight leaves chrome alone.
+      // While auto-advance is active, tapping anywhere on the page pauses or
+      // resumes it cleanly (#4915).
       onCenterTap: controller.isLoading || error != null || hasSelection
           ? null
           : onToggleBars,
       shouldIgnoreTap: controller.view.hitTestsInteractiveMark,
+      onTap: reading && autoAdvance && !hasSelection
+          ? controller.toggleAutoAdvancePause
+          : null,
       child: MediaQuery.withNoTextScaling(
         child: QuarkBookView(
           // The view reads where it opens only when it is made, so each book
@@ -185,7 +191,8 @@ class BookReaderBody extends StatelessWidget {
           chapterCount: controller.chapterCount,
           chapterBuilder: _chapter,
           mode: controller.readingMode,
-          showPageControls: barsVisible,
+          showPageControls: barsVisible && !autoAdvance,
+          tapToTurn: !autoAdvance,
           style: controller.readerStyle,
           isLoading: controller.isLoading,
           error: error == null ? null : Errors.message(error, 'open the book'),
@@ -234,7 +241,7 @@ class BookReaderBody extends StatelessWidget {
           child: Stack(
             children: [
               Positioned.fill(child: view),
-              if (reading && backTo != null && openNote == null)
+              if (reading && backTo != null && openNote == null && !autoAdvance)
                 Positioned(
                   left: tokens.spacingMd,
                   right: tokens.spacingMd,
@@ -288,9 +295,36 @@ class BookReaderBody extends StatelessWidget {
                     ],
                   ),
                 ),
+              if (reading && autoAdvance)
+                Positioned(
+                  left: tokens.spacingMd,
+                  right: tokens.spacingMd,
+                  bottom: tokens.spacingMd,
+                  child: Center(
+                    child: QuarkBookAutoAdvanceBar(
+                      wordsPerMinute: controller.autoAdvanceWpm,
+                      isPaused: controller.autoAdvancePaused,
+                      onSlower: controller.canSlowDownAutoAdvance
+                          ? controller.slowerAutoAdvance
+                          : null,
+                      onFaster: controller.canSpeedUpAutoAdvance
+                          ? controller.fasterAutoAdvance
+                          : null,
+                      onTogglePause: controller.toggleAutoAdvancePause,
+                      onStop: controller.stopAutoAdvance,
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
+        if (reading &&
+            autoAdvance &&
+            controller.readingMode == BookReadingMode.paged)
+          QuarkBookCountdownLine(
+            progress: controller.autoAdvanceProgress,
+            isPaused: controller.autoAdvancePaused,
+          ),
         if (reading && showScrubber)
           DecoratedBox(
             decoration: BoxDecoration(

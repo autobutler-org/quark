@@ -1298,5 +1298,86 @@ void main() {
       greaterThan(initial.chapterPageCount),
     );
     expect(reported.last.knownChapterPages[0], reported.last.chapterPageCount);
+    expect(reported.last.currentPageWords, greaterThan(0));
+  });
+
+  testWidgets('reports exact word count on the visible page and honors '
+      'tapToTurn', (tester) async {
+    final controller = QuarkBookViewController();
+    final reported = <BookPageMetrics>[];
+    final twoParagraphs = [
+      const QuarkDocumentParagraph(
+        runs: [
+          QuarkDocumentRun(text: 'One two '),
+          QuarkDocumentRun(text: 'un', italic: true),
+          QuarkDocumentRun(text: 'broken four.'),
+        ],
+        characters: 23,
+      ),
+    ];
+
+    await pumpAt(
+      tester,
+      MediaQuery(
+        data: const MediaQueryData(disableAnimations: true),
+        child: QuarkBookView(
+          chapterCount: 2,
+          chapterBuilder: (c) => BookChapterLoaded(twoParagraphs),
+          controller: controller,
+          tapToTurn: false,
+          onPageMetricsChanged: reported.add,
+        ),
+      ),
+      size: narrowViewport,
+    );
+    await tester.pumpAndSettle();
+
+    // "One", "two", "unbroken" (styled split of one word), "four." = 4 words.
+    expect(reported.last.currentPageWords, 4);
+    expect(reported.last.isLastPageInChapter, isTrue);
+
+    // Tapping the right third does not turn the page while tapToTurn is false.
+    await tester.tapAt(const Offset(340, 300));
+    await tester.pumpAndSettle();
+    expect(reported.last.chapter, 0);
+  });
+
+  testWidgets('scrolling mode scrollBy advances and reports book end', (
+    tester,
+  ) async {
+    final controller = QuarkBookViewController();
+    final blocks = [
+      for (var i = 0; i < 12; i++)
+        QuarkDocumentParagraph(
+          runs: [
+            QuarkDocumentRun(
+              text:
+                  'Scrolling paragraph $i has enough text to make the chapter '
+                  'taller than the viewport so scrollBy can move forward.',
+            ),
+          ],
+          characters: 115,
+        ),
+    ];
+
+    await pumpAt(
+      tester,
+      QuarkBookView(
+        chapterCount: 1,
+        mode: BookReadingMode.scrolling,
+        chapterBuilder: (_) => BookChapterLoaded(blocks),
+        controller: controller,
+      ),
+      size: narrowViewport,
+    );
+    await tester.pumpAndSettle();
+
+    final firstStep = controller.scrollBy(40);
+    await tester.pump();
+    expect(firstStep, BookScrollStepStatus.scrolled);
+
+    final toEnd = controller.scrollBy(10000);
+    await tester.pump();
+    expect(toEnd, BookScrollStepStatus.reachedBookEnd);
   });
 }

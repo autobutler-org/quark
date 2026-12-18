@@ -5,7 +5,6 @@ import 'package:quark/widgets/layout/chrome_app_bar.dart';
 import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
 import 'package:quark/widgets/layout/embedded_file_viewer_header.dart';
 import 'package:quark/widgets/layout/leave_pop_scope.dart';
-import 'package:quark_widgets/quark_widgets.dart';
 
 /// The scaffold of a viewer or editor opened at its own file URL (the code,
 /// Markdown, plaintext and 3D model pages): the file name as the title, a
@@ -96,11 +95,10 @@ class FileRouteChrome extends StatelessWidget {
               title: Text(dirty ? '$shown •' : shown),
               leading: BackButton(onPressed: canPop ? context.pop : leave),
               actions: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: QuarkTokens.of(context).spacingSm,
-                  children: actions,
-                ),
+                // Bar controls carry their own margin inside their 48dp touch
+                // target (#2605), so extra spacing here would overflow a 360dp
+                // phone bar once a viewer adds several actions.
+                Row(mainAxisSize: MainAxisSize.min, children: actions),
               ],
             )
           : null,

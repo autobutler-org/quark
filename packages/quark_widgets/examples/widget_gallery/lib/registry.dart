@@ -2470,6 +2470,14 @@ final List<GalleryEntry> registry = [
             selected: BookProgressDisplay.page,
             onChanged: (display) => log('progress ${display.name}'),
           ),
+          QuarkReaderPageTurningControl(
+            active: false,
+            stopAtChapterEnd: false,
+            wordsPerMinute: 250,
+            onToggleAutoAdvance: () => log('page turning toggle'),
+            onStopAtChapterEndChanged: (stop) =>
+                log('stop at chapter end $stop'),
+          ),
         ],
         onReset: () => log('QuarkReaderSettingsSheet.onReset'),
         onClose: () => log('QuarkReaderSettingsSheet.onClose'),
@@ -2785,6 +2793,79 @@ final List<GalleryEntry> registry = [
       selected: BookProgressDisplay.chapterTimeLeft,
       onChanged: (display) =>
           log('QuarkReaderProgressControl.onChanged ${display.name}'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkReaderPageTurningControl',
+    group: 'Books',
+    build: (context, log) {
+      var active = false;
+      var stopAtChapterEnd = false;
+      return StatefulBuilder(
+        builder: (context, setState) => QuarkReaderPageTurningControl(
+          active: active,
+          stopAtChapterEnd: stopAtChapterEnd,
+          wordsPerMinute: 250,
+          onToggleAutoAdvance: () {
+            setState(() => active = !active);
+            log('QuarkReaderPageTurningControl.onToggleAutoAdvance -> $active');
+          },
+          onStopAtChapterEndChanged: (value) {
+            setState(() => stopAtChapterEnd = value);
+            log(
+              'QuarkReaderPageTurningControl.onStopAtChapterEndChanged $value',
+            );
+          },
+        ),
+      );
+    },
+  ),
+  GalleryEntry(
+    name: 'QuarkBookAutoAdvanceBar',
+    group: 'Books',
+    build: (context, log) {
+      var wpm = 250;
+      var paused = false;
+      return StatefulBuilder(
+        builder: (context, setState) => Center(
+          child: QuarkBookAutoAdvanceBar(
+            wordsPerMinute: wpm,
+            isPaused: paused,
+            onSlower: wpm > 50
+                ? () {
+                    setState(() => wpm -= 25);
+                    log('QuarkBookAutoAdvanceBar.onSlower -> $wpm');
+                  }
+                : null,
+            onFaster: wpm < 800
+                ? () {
+                    setState(() => wpm += 25);
+                    log('QuarkBookAutoAdvanceBar.onFaster -> $wpm');
+                  }
+                : null,
+            onTogglePause: () {
+              setState(() => paused = !paused);
+              log('QuarkBookAutoAdvanceBar.onTogglePause -> paused=$paused');
+            },
+            onStop: () => log('QuarkBookAutoAdvanceBar.onStop'),
+          ),
+        ),
+      );
+    },
+  ),
+  GalleryEntry(
+    name: 'QuarkBookCountdownLine',
+    group: 'Books',
+    build: (context, log) => const Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 16,
+      children: [
+        Text('Running (65%)'),
+        QuarkBookCountdownLine(progress: 0.65),
+        Text('Paused (65%)'),
+        QuarkBookCountdownLine(progress: 0.65, isPaused: true),
+      ],
     ),
   ),
   GalleryEntry(

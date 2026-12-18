@@ -16,6 +16,7 @@ class BookPageMetrics {
     required this.chapterComplete,
     this.spreadSize = 1,
     this.knownChapterPages = const {},
+    this.currentPageWords = 0,
   });
 
   /// The current chapter's zero-based spine index.
@@ -40,6 +41,14 @@ class BookPageMetrics {
   /// style and viewport size, keyed by spine index.
   final Map<int, int> knownChapterPages;
 
+  /// Total words rendered across the currently visible page or two-page spread
+  /// (#4915).
+  final int currentPageWords;
+
+  /// Whether the visible page or spread reaches the end of [chapter].
+  bool get isLastPageInChapter =>
+      chapterComplete && pageInChapter + spreadSize >= chapterPageCount;
+
   @override
   bool operator ==(Object other) =>
       other is BookPageMetrics &&
@@ -48,6 +57,7 @@ class BookPageMetrics {
       other.chapterPageCount == chapterPageCount &&
       other.chapterComplete == chapterComplete &&
       other.spreadSize == spreadSize &&
+      other.currentPageWords == currentPageWords &&
       mapEquals(other.knownChapterPages, knownChapterPages);
 
   @override
@@ -57,6 +67,7 @@ class BookPageMetrics {
     chapterPageCount,
     chapterComplete,
     spreadSize,
+    currentPageWords,
     Object.hashAllUnordered(
       knownChapterPages.entries.map((e) => Object.hash(e.key, e.value)),
     ),

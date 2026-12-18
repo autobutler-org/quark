@@ -14,6 +14,7 @@ import '../../models/book_highlight_color.dart';
 import '../../models/book_locator.dart';
 import '../../models/book_locator_range.dart';
 import '../../models/book_reader_style.dart';
+import '../../models/book_scroll_step_status.dart';
 import '../../models/book_selection.dart';
 import '../../models/book_selection_action.dart';
 import '../../theme/quark_tokens.dart';
@@ -24,6 +25,13 @@ import 'book_chapter_sliver.dart';
 import 'book_selection_controller.dart';
 import 'book_selection_overlay.dart';
 import 'book_selection_scope.dart';
+
+/// Callbacks a `BookScrollView` registers with its parent `QuarkBookView` so
+/// `QuarkBookViewController` can drive it.
+typedef BookScrollActions = ({
+  void Function(BookLocator locator) jumpTo,
+  BookScrollStepStatus Function(double deltaPixels) scrollBy,
+});
 
 /// How far inside the viewport's top and bottom edges the scrolling view looks
 /// for a block: a sliver growing upward does not hit-test its exact top edge.
@@ -43,7 +51,7 @@ class BookScrollView extends StatefulWidget {
     required this.chapterCount,
     required this.chapterBuilder,
     required this.style,
-    required this.onJumpRegistered,
+    required this.onActionsRegistered,
     required this.selectionController,
     this.highlights = const [],
     this.bookmarks = const [],
@@ -74,8 +82,8 @@ class BookScrollView extends StatefulWidget {
   /// The reader's text and margin style.
   final BookReaderStyle style;
 
-  /// Registers the jump callback with the parent `QuarkBookView`.
-  final void Function(void Function(BookLocator)? jump) onJumpRegistered;
+  /// Registers jump and auto-scroll callbacks with the parent `QuarkBookView`.
+  final void Function(BookScrollActions? actions) onActionsRegistered;
 
   /// Coordinates active text selection across slices in this scrolling surface.
   final BookSelectionController selectionController;
@@ -160,6 +168,7 @@ class _BookScrollViewState extends State<BookScrollView> {
   BookLocatorRange? _visibleRange;
   (int, int)? _needed;
   bool _checkScheduled = false;
+  int? _lastAutoScrollChapter;
 
   @override
   void initState() {
@@ -168,7 +177,7 @@ class _BookScrollViewState extends State<BookScrollView> {
     _anchorChapter = _clampChapter(initial?.chapter ?? 0);
     _anchorBlock = initial?.block ?? 0;
     _pendingOffset = initial?.offset ?? 0;
-    widget.onJumpRegistered(_jumpTo);
+    widget.onActionsRegistered((jumpTo: _jumpTo, scrollBy: _scrollBy));
     _scroll.addListener(_onScroll);
   }
 
@@ -186,7 +195,7 @@ class _BookScrollViewState extends State<BookScrollView> {
 
   @override
   void dispose() {
-    widget.onJumpRegistered(null);
+    widget.onActionsRegistered(null);
     _settle?.cancel();
     _scroll.dispose();
     super.dispose();
@@ -198,6 +207,7 @@ class _BookScrollViewState extends State<BookScrollView> {
   void _jumpTo(BookLocator locator) {
     widget.selectionController.clear();
     widget.selectionController.clearActiveHighlight();
+    _lastAutoScrollChapter = null;
     setState(() {
       _anchorChapter = _clampChapter(locator.chapter);
       _anchorBlock = locator.block;
@@ -206,6 +216,66 @@ class _BookScrollViewState extends State<BookScrollView> {
     });
     if (_scroll.hasClients) _scroll.jumpTo(0);
     _onScroll();
+  }
+
+  BookScrollStepStatus _scrollBy(double deltaPixels) {
+    if (!_scroll.hasClients || deltaPixels <= 0) {
+      return BookScrollStepStatus.scrolled;
+    }
+    final topHit = _hitAt(_edge);
+    if (topHit != null) {
+      _reportHitLocator(topHit);
+      final prevChapter = _lastAutoScrollChapter;
+      if (prevChapter != null && topHit.locator.chapter > prevChapter) {
+        _lastAutoScrollChapter = topHit.locator.chapter;
+        return BookScrollStepStatus.reachedChapterEnd;
+      }
+    }
+    final chapterBefore =
+        topHit?.locator.chapter ?? _lastAutoScrollChapter ?? _anchorChapter;
+    final nextHit = _hitAt(_edge + deltaPixels);
+
+    final position = _scroll.position;
+    final current = position.pixels;
+    final maxExtent = position.maxScrollExtent;
+    final target = math.min(current + deltaPixels, maxExtent);
+    if (target > current) _scroll.jumpTo(target);
+
+    final lastChapter = widget.chapterCount - 1;
+    final lastLoaded =
+        lastChapter >= 0 &&
+        widget.chapterBuilder(lastChapter) is BookChapterLoaded;
+    if (lastLoaded && target >= maxExtent - 0.5) {
+      _lastAutoScrollChapter = lastChapter;
+      return BookScrollStepStatus.reachedBookEnd;
+    }
+    if (nextHit != null && nextHit.locator.chapter > chapterBefore) {
+      _lastAutoScrollChapter = nextHit.locator.chapter;
+      return BookScrollStepStatus.reachedChapterEnd;
+    }
+    _lastAutoScrollChapter = chapterBefore;
+    return BookScrollStepStatus.scrolled;
+  }
+
+  void _reportHitLocator(_Hit hit) {
+    final chapter = widget.chapterBuilder(hit.locator.chapter);
+    if (chapter is! BookChapterLoaded) return;
+    final blocks = chapter.blocks;
+    final characters = hit.locator.block < blocks.length
+        ? blocks[hit.locator.block].characters
+        : 0;
+    final fraction = hit.height > 0
+        ? (-hit.top / hit.height).clamp(0.0, 1.0)
+        : 0.0;
+    final locator = BookLocator(
+      chapter: hit.locator.chapter,
+      block: hit.locator.block,
+      offset: (fraction * characters).round(),
+    );
+    if (locator != _reported) {
+      _reported = locator;
+      widget.onLocatorChanged?.call(locator);
+    }
   }
 
   void _keepTopBlock() {
@@ -321,24 +391,10 @@ class _BookScrollViewState extends State<BookScrollView> {
     }
     final hit = _hitAt(_edge);
     if (hit == null) return;
+    _lastAutoScrollChapter = null;
     final chapter = widget.chapterBuilder(hit.locator.chapter);
     if (chapter is! BookChapterLoaded) return;
-    final blocks = chapter.blocks;
-    final characters = hit.locator.block < blocks.length
-        ? blocks[hit.locator.block].characters
-        : 0;
-    final fraction = hit.height > 0
-        ? (-hit.top / hit.height).clamp(0.0, 1.0)
-        : 0.0;
-    final locator = BookLocator(
-      chapter: hit.locator.chapter,
-      block: hit.locator.block,
-      offset: (fraction * characters).round(),
-    );
-    if (locator != _reported) {
-      _reported = locator;
-      widget.onLocatorChanged?.call(locator);
-    }
+    _reportHitLocator(hit);
     if (hit.locator.chapter == _anchorChapter &&
         hit.locator.block == _anchorBlock) {
       return;
@@ -552,44 +608,53 @@ class _BookScrollViewState extends State<BookScrollView> {
                           },
                         ),
                   },
-                  child: Scrollable(
-                    controller: _scroll,
-                    viewportBuilder: (context, offset) => Viewport(
-                      key: _viewportKey,
-                      offset: offset,
-                      center: centerKey,
-                      slivers: [
-                        for (final (key, chapter, from, to, reversed) in specs)
-                          BookChapterSliver(
-                            key: key,
-                            chapter: chapter,
-                            content: chapter == anchorChapter
-                                ? anchorContent
-                                : widget.chapterBuilder(chapter),
-                            text: bookDocumentTextStyle(
-                              style: style,
-                              tokens: tokens,
-                              textTheme: textTheme,
-                              linkKeyPrefix: 'book_link_${chapter}_',
-                              onRunTap: widget.onRunTap,
+                  child: NotificationListener<ScrollStartNotification>(
+                    onNotification: (notification) {
+                      if (notification.dragDetails != null) {
+                        _lastAutoScrollChapter = null;
+                      }
+                      return false;
+                    },
+                    child: Scrollable(
+                      controller: _scroll,
+                      viewportBuilder: (context, offset) => Viewport(
+                        key: _viewportKey,
+                        offset: offset,
+                        center: centerKey,
+                        slivers: [
+                          for (final (key, chapter, from, to, reversed)
+                              in specs)
+                            BookChapterSliver(
+                              key: key,
+                              chapter: chapter,
+                              content: chapter == anchorChapter
+                                  ? anchorContent
+                                  : widget.chapterBuilder(chapter),
+                              text: bookDocumentTextStyle(
+                                style: style,
+                                tokens: tokens,
+                                textTheme: textTheme,
+                                linkKeyPrefix: 'book_link_${chapter}_',
+                                onRunTap: widget.onRunTap,
+                              ),
+                              isLastChapter: chapter == count - 1,
+                              maxWidth: maxLineWidth,
+                              sideMargin: style.sideMargin,
+                              spacing: style.paragraphSpacing,
+                              placeholderHeight:
+                                  _extents[chapter] ?? viewportHeight,
+                              from: from,
+                              to: to,
+                              reversed: reversed,
+                              imageBuilder: widget.imageBuilder,
+                              onImageTap: widget.onImageTap,
+                              onRetry: onRetryChapter == null
+                                  ? null
+                                  : () => onRetryChapter(chapter),
                             ),
-                            isLastChapter: chapter == count - 1,
-                            maxWidth: maxLineWidth,
-                            sideMargin: style.sideMargin,
-                            spacing: style.paragraphSpacing,
-                            placeholderHeight:
-                                _extents[chapter] ?? viewportHeight,
-                            from: from,
-                            to: to,
-                            reversed: reversed,
-                            imageBuilder: widget.imageBuilder,
-                            onImageTap: widget.onImageTap,
-                            onRetry: onRetryChapter == null
-                                ? null
-                                : () => onRetryChapter(chapter),
-                          ),
-                        if (footer != null) SliverToBoxAdapter(child: footer),
-                      ],
+                          if (footer != null) SliverToBoxAdapter(child: footer),
+                        ],
+                      ),
                     ),
                   ),
                 ),

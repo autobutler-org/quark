@@ -48,6 +48,7 @@ class ReaderSettings {
     this.wordSpacing = ReaderConfig.defaultWordSpacing,
     this.highlightColor = BookHighlightColor.yellow,
     this.progressDisplay = ReaderConfig.defaultProgressDisplay,
+    this.stopAtChapterEnd = ReaderConfig.defaultStopAtChapterEnd,
   });
 
   /// The settings a book opens with before the reader picks anything: the
@@ -148,6 +149,10 @@ class ReaderSettings {
       progressDisplay:
           BookProgressDisplay.parse(json['progressDisplay']) ??
           ReaderConfig.defaultProgressDisplay,
+      stopAtChapterEnd: flag(
+        'stopAtChapterEnd',
+        ReaderConfig.defaultStopAtChapterEnd,
+      ),
     );
   }
 
@@ -231,6 +236,9 @@ class ReaderSettings {
 
   /// What the quiet reading progress footer shows (#4851).
   final BookProgressDisplay progressDisplay;
+
+  /// Whether hands-free auto-advance stops at chapter boundaries (#4915).
+  final bool stopAtChapterEnd;
 
   /// The index in [ReaderConfig.textSizes] nearest [textSize].
   int get textSizeStep => nearestStep(ReaderConfig.textSizes, textSize);
@@ -318,6 +326,7 @@ class ReaderSettings {
     'wordSpacing': wordSpacing,
     'highlightColor': highlightColor.name,
     'progressDisplay': progressDisplay.name,
+    'stopAtChapterEnd': stopAtChapterEnd,
   };
 
   /// A copy with the given fields replaced. [pageColor] is a function so
@@ -342,6 +351,7 @@ class ReaderSettings {
     double? wordSpacing,
     BookHighlightColor? highlightColor,
     BookProgressDisplay? progressDisplay,
+    bool? stopAtChapterEnd,
   }) => ReaderSettings(
     textSize: textSize ?? this.textSize,
     weight: weight ?? this.weight,
@@ -362,6 +372,7 @@ class ReaderSettings {
     wordSpacing: wordSpacing ?? this.wordSpacing,
     highlightColor: highlightColor ?? this.highlightColor,
     progressDisplay: progressDisplay ?? this.progressDisplay,
+    stopAtChapterEnd: stopAtChapterEnd ?? this.stopAtChapterEnd,
   );
 
   @override
@@ -385,10 +396,11 @@ class ReaderSettings {
       other.letterSpacing == letterSpacing &&
       other.wordSpacing == wordSpacing &&
       other.highlightColor == highlightColor &&
-      other.progressDisplay == progressDisplay;
+      other.progressDisplay == progressDisplay &&
+      other.stopAtChapterEnd == stopAtChapterEnd;
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     textSize,
     weight,
     pageColor,
@@ -408,7 +420,8 @@ class ReaderSettings {
     wordSpacing,
     highlightColor,
     progressDisplay,
-  );
+    stopAtChapterEnd,
+  ]);
 
   /// The index of the value in [steps] nearest [value]; the lower one on a
   /// tie.

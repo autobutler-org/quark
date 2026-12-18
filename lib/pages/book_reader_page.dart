@@ -127,10 +127,16 @@ class _BookReaderPageState extends State<BookReaderPage>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // Read here, not in build, so a change of device text size rebuilds the
-    // page with the new starting size.
+    // Read here, not in build, so a change of device text size, brightness, or
+    // reduced motion rebuilds the page with the current settings.
     _controller.systemTextScale = MediaQuery.textScalerOf(context).scale(1);
     _controller.appBrightness = Theme.of(context).brightness;
+    _controller.setReducedMotion(reduceMotionOf(context));
+  }
+
+  @override
+  void didChangeAccessibilityFeatures() {
+    if (mounted) _controller.setReducedMotion(reduceMotionOf(context));
   }
 
   @override
@@ -190,8 +196,9 @@ class _BookReaderPageState extends State<BookReaderPage>
       builder: (dialogContext) => ConfirmDeleteDialog(
         title: 'Reset text and page?',
         body:
-            'Text size, boldness, page color, font, layout and progress go '
-            'back to how they were the first time you opened a book.',
+            'Text size, boldness, page color, font, layout, progress and page '
+            'turning go back to how they were the first time you opened a '
+            'book.',
         keyPrefix: 'reader_reset',
         confirmLabel: 'Reset',
         destructive: false,
@@ -387,6 +394,18 @@ class _BookReaderPageState extends State<BookReaderPage>
               actions: [
                 if (_controller.refusal == null && _controller.error == null)
                   QuarkBarIconButton(
+                    key: const ValueKey('reader_auto_advance'),
+                    icon: _controller.autoAdvanceActive
+                        ? QuarkIcons.stop
+                        : QuarkIcons.play_arrow,
+                    tooltip: _controller.autoAdvanceActive
+                        ? 'Stop auto-advance'
+                        : 'Auto-advance',
+                    selected: _controller.autoAdvanceActive,
+                    onPressed: _controller.toggleAutoAdvance,
+                  ),
+                if (_controller.refusal == null && _controller.error == null)
+                  QuarkBarIconButton(
                     key: const ValueKey('reader_bookmark'),
                     icon: _controller.isCurrentPageBookmarked
                         ? QuarkIcons.reader_bookmark_filled
@@ -525,6 +544,15 @@ class _BookReaderPageState extends State<BookReaderPage>
                       selected: settings.progressDisplay,
                       onChanged: _controller.setProgressDisplay,
                     ),
+                    QuarkReaderPageTurningControl(
+                      active: _controller.autoAdvanceActive,
+                      stopAtChapterEnd: settings.stopAtChapterEnd,
+                      mode: _controller.readingMode,
+                      wordsPerMinute: _controller.autoAdvanceWpm,
+                      onToggleAutoAdvance: _controller.toggleAutoAdvance,
+                      onStopAtChapterEndChanged:
+                          _controller.setStopAtChapterEnd,
+                    ),
                   ],
                   page: QuarkBookContents(
                     isOpen: _controller.contentsOpen,
@@ -591,15 +619,16 @@ class _BookReaderPageState extends State<BookReaderPage>
                           barsVisible: _barsVisible,
                           hasSelection: _hasSelection,
                           onToggleBars: _toggleBars,
-                          // A panel or note sheet open takes the scrubber's
-                          // place.
+                          // A panel, note sheet, or active auto-advance takes
+                          // the scrubber's place.
                           showScrubber:
                               _barsVisible &&
                               !_controller.settingsOpen &&
                               !_controller.contentsOpen &&
                               !_controller.searchOpen &&
                               !_controller.notebookOpen &&
-                              _controller.openNoteData == null,
+                              _controller.openNoteData == null &&
+                              !_controller.autoAdvanceActive,
                           onOpenLink: _openLink,
                           onOpenImage: (image) =>
                               _openImage(image, readerTheme),
