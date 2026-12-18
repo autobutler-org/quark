@@ -14,6 +14,7 @@ import 'package:quark/models/book_collection.dart';
 import 'package:quark/models/book_filters.dart';
 import 'package:quark/models/book_group.dart';
 import 'package:quark/models/book_sort.dart';
+import 'package:quark/models/reading_goals.dart';
 import 'package:quark/models/reading_state.dart';
 import 'package:quark/models/reading_stats.dart';
 import 'package:quark/pages/books_page.dart';
@@ -77,9 +78,12 @@ void main() {
   // The reader's insights on the fake Quark.
   late ReadingStats insightsStats;
   late bool keepReadingHistory;
+  late ReadingGoals readingGoals;
   late Object? insightsFailure;
+  late Object? goalsSaveFailure;
   late int clearHistoryCalls;
   late List<bool> savedKeepHistory;
+  late List<ReadingGoals> savedReadingGoals;
 
   setUp(() {
     picked = [];
@@ -93,9 +97,12 @@ void main() {
     collectionBooks = {};
     insightsStats = const ReadingStats();
     keepReadingHistory = true;
+    readingGoals = const ReadingGoals();
     insightsFailure = null;
+    goalsSaveFailure = null;
     clearHistoryCalls = 0;
     savedKeepHistory = [];
+    savedReadingGoals = [];
     SharedPreferences.setMockInitialValues({});
     AppSettings.instance.refreshInterval.value = 15;
     listing = [];
@@ -151,6 +158,14 @@ void main() {
       saveKeepHistory: (enabled) async {
         savedKeepHistory.add(enabled);
         keepReadingHistory = enabled;
+      },
+      loadGoals: () async => readingGoals,
+      saveGoals: (goals) async {
+        final err = goalsSaveFailure;
+        if (err != null) throw err;
+        savedReadingGoals.add(goals);
+        readingGoals = goals;
+        return goals;
       },
       clearHistory: () async {
         clearHistoryCalls++;
@@ -1445,5 +1460,183 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Your reading will show up here.'), findsOneWidget);
     });
+  });
+
+  group('reading goals (#4919)', () {
+    for (final (name, size) in [
+      ('narrow', tap.narrowViewport),
+      ('wide', tap.wideViewport),
+    ]) {
+      testWidgets(
+        'shows daily ring, yearly X of Y books, and quiet reached note ($name)',
+        (tester) async {
+          tap.setViewport(tester, size);
+          readingGoals = const ReadingGoals(dailyMinutes: 30, yearlyBooks: 12);
+          insightsStats = ReadingStats(
+            from: '2026-01-01',
+            to: '2026-12-16',
+            days: const [ReadingDayTotal(day: '2026-12-16', seconds: 1800)],
+            currentStreakDays: 1,
+            longestStreakDays: 1,
+            finishedBooks: [
+              for (var i = 0; i < 7; i++)
+                FinishedBookEntry(
+                  relPath: 'books/book-$i.epub',
+                  name: 'book-$i.epub',
+                  title: 'Book $i',
+                  finishedAt: DateTime.utc(2026, 2 + i, 1),
+                ),
+            ],
+          );
+
+          await visit(
+            tester,
+            initialLocation: AppRoutes.booksTab(BooksTab.insights),
+          );
+
+          expect(
+            find.byKey(const ValueKey('books_reading_goals_card')),
+            findsOneWidget,
+          );
+          expect(find.byType(QuarkReadingGoalRing), findsOneWidget);
+          expect(find.text('30 of 30 min'), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey('reading_daily_goal_reached')),
+            findsOneWidget,
+          );
+          expect(find.text('Daily goal reached.'), findsOneWidget);
+          expect(find.text('7 of 12 books'), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey('reading_yearly_goal_progress')),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+          await tap.expectTapTargetGuidelines(tester);
+        },
+      );
+    }
+
+    testWidgets(
+      'sets, edits, validates, and clears goals from the Insights page',
+      (tester) async {
+        tap.setViewport(tester, tap.wideViewport);
+        insightsStats = const ReadingStats(
+          from: '2026-01-01',
+          to: '2026-12-16',
+          days: [ReadingDayTotal(day: '2026-12-16', seconds: 900)],
+          currentStreakDays: 1,
+          longestStreakDays: 1,
+        );
+
+        await visit(
+          tester,
+          initialLocation: AppRoutes.booksTab(BooksTab.insights),
+        );
+
+        // Both goals start off.
+        expect(find.byType(QuarkReadingGoalRing), findsNothing);
+        expect(
+          find.byKey(const ValueKey('reading_daily_goal_reached')),
+          findsNothing,
+        );
+
+        // Open dialog and validate out-of-range input.
+        await tester.tap(
+          find.byKey(const ValueKey('books_insights_edit_goals')),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('reading_goals_daily_field')),
+          '0',
+        );
+        await tester.tap(find.byKey(const ValueKey('reading_goals_save')));
+        await tester.pumpAndSettle();
+        expect(find.text(Errors.dailyReadingGoalRange), findsOneWidget);
+        expect(savedReadingGoals, isEmpty);
+
+        // Save valid daily and yearly goals.
+        await tester.enterText(
+          find.byKey(const ValueKey('reading_goals_daily_field')),
+          '30',
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('reading_goals_yearly_field')),
+          '12',
+        );
+        await tester.tap(find.byKey(const ValueKey('reading_goals_save')));
+        await tester.pumpAndSettle();
+
+        expect(savedReadingGoals, [
+          const ReadingGoals(dailyMinutes: 30, yearlyBooks: 12),
+        ]);
+        expect(find.byType(QuarkReadingGoalRing), findsOneWidget);
+        expect(find.text('15 of 30 min'), findsOneWidget);
+        // Partial progress does not show the completion acknowledgment.
+        expect(
+          find.byKey(const ValueKey('reading_daily_goal_reached')),
+          findsNothing,
+        );
+        expect(find.text('0 of 12 books'), findsOneWidget);
+
+        // Clear both goals via the inline clear buttons.
+        await tester.tap(
+          find.byKey(const ValueKey('books_insights_edit_goals')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('reading_goals_daily_clear')),
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('reading_goals_yearly_clear')),
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('reading_goals_save')));
+        await tester.pumpAndSettle();
+
+        expect(savedReadingGoals.last, const ReadingGoals());
+        expect(find.byType(QuarkReadingGoalRing), findsNothing);
+        expect(find.text('0 of 12 books'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'surfaces save errors through Errors.message and lets empty state set goals',
+      (tester) async {
+        tap.setViewport(tester, tap.narrowViewport);
+        await visit(
+          tester,
+          initialLocation: AppRoutes.booksTab(BooksTab.insights),
+        );
+
+        expect(find.text('Your reading will show up here.'), findsOneWidget);
+        await tester.tap(
+          find.byKey(const ValueKey('books_insights_set_goals_empty')),
+        );
+        await tester.pumpAndSettle();
+
+        goalsSaveFailure = const ApiException(500);
+        await tester.enterText(
+          find.byKey(const ValueKey('reading_goals_daily_field')),
+          '20',
+        );
+        await tester.tap(find.byKey(const ValueKey('reading_goals_save')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(
+            Errors.message(const ApiException(500), 'save your reading goals'),
+          ),
+          findsOneWidget,
+        );
+
+        goalsSaveFailure = null;
+        await tester.tap(find.byKey(const ValueKey('reading_goals_save')));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(QuarkReadingGoalRing), findsOneWidget);
+        expect(find.text('0 of 20 min'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

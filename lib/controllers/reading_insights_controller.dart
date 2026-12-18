@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:quark/models/book.dart';
+import 'package:quark/models/reading_goals.dart';
 import 'package:quark/models/reading_stats.dart';
 import 'package:quark/services/reading_state_service.dart';
 import 'package:quark/services/settings_service.dart';
@@ -26,13 +27,21 @@ typedef LoadKeepReadingHistoryFn = Future<bool> Function();
 /// [SettingsService.setMyReadingHistoryEnabled] by default.
 typedef SaveKeepReadingHistoryFn = Future<void> Function(bool enabled);
 
+/// Reads the reader's optional daily and yearly reading goals;
+/// [SettingsService.getMyReadingGoals] by default.
+typedef LoadReadingGoalsFn = Future<ReadingGoals> Function();
+
+/// Saves the reader's optional daily and yearly reading goals;
+/// [SettingsService.setMyReadingGoals] by default.
+typedef SaveReadingGoalsFn = Future<ReadingGoals> Function(ReadingGoals goals);
+
 /// Clock provider for date-range calculations; [DateTime.now] by default.
 typedef InsightsClockFn = DateTime Function();
 
-/// State behind the Books page's Insights tab (#4918): the last 7 days of
-/// reading bars, current and longest streaks, books finished this year,
-/// per-book reading time, and the "Keep my reading history" / "Clear my
-/// reading history" settings.
+/// State behind the Books page's Insights tab (#4918, #4919): the last 7 days
+/// of reading bars, current and longest streaks, books finished this year,
+/// per-book reading time, optional daily/yearly reading goals, and the
+/// "Keep my reading history" / "Clear my reading history" settings.
 class ReadingInsightsController extends ChangeNotifier with SafeNotifier {
   /// Every service call is a parameter so tests pass fakes with an injected
   /// clock.
@@ -41,6 +50,8 @@ class ReadingInsightsController extends ChangeNotifier with SafeNotifier {
     this.clearHistory = ReadingStateService.clearHistory,
     this.loadKeepHistory = SettingsService.getMyReadingHistoryEnabled,
     this.saveKeepHistory = SettingsService.setMyReadingHistoryEnabled,
+    this.loadGoals = SettingsService.getMyReadingGoals,
+    this.saveGoals = SettingsService.setMyReadingGoals,
     this.now = DateTime.now,
   });
 
@@ -48,15 +59,20 @@ class ReadingInsightsController extends ChangeNotifier with SafeNotifier {
   final ClearReadingHistoryFn clearHistory;
   final LoadKeepReadingHistoryFn loadKeepHistory;
   final SaveKeepReadingHistoryFn saveKeepHistory;
+  final LoadReadingGoalsFn loadGoals;
+  final SaveReadingGoalsFn saveGoals;
   final InsightsClockFn now;
 
   ReadingStats _stats = const ReadingStats();
   List<ReadingDayItem> _weekDays = const [];
   int _weekTotalSeconds = 0;
+  int _todaySeconds = 0;
   List<FinishedBookEntry> _finishedThisYear = const [];
   bool _keepHistory = true;
   bool _savingKeepHistory = false;
   bool _clearingHistory = false;
+  ReadingGoals _goals = const ReadingGoals();
+  bool _savingGoals = false;
   bool _loaded = false;
   Object? _error;
   int _generation = 0;
@@ -73,6 +89,12 @@ class ReadingInsightsController extends ChangeNotifier with SafeNotifier {
   /// Total reading seconds across [weekDays].
   int get weekTotalSeconds => _weekTotalSeconds;
 
+  /// Reading seconds recorded for today.
+  int get todaySeconds => _todaySeconds;
+
+  /// Whole reading minutes completed today.
+  int get todayMinutes => _todaySeconds ~/ 60;
+
   /// Formatted total reading time for [weekDays], e.g. `2h 15m` or `0 min`.
   String get weekTotalLabel => formatReadingDuration(_weekTotalSeconds);
 
@@ -85,6 +107,55 @@ class ReadingInsightsController extends ChangeNotifier with SafeNotifier {
   /// Books finished during the current calendar year, most recently finished
   /// first.
   List<FinishedBookEntry> get finishedThisYear => _finishedThisYear;
+
+  /// Optional daily and yearly reading goals (#4919); both off until set.
+  ReadingGoals get goals => _goals;
+
+  /// Optional daily reading goal in minutes, or `null` when off.
+  int? get dailyGoalMinutes => _goals.dailyMinutes;
+
+  /// Optional yearly reading goal in books, or `null` when off.
+  int? get yearlyGoalBooks => _goals.yearlyBooks;
+
+  /// Fraction (`0.0..1.0`) of today's daily reading goal completed, or `null`
+  /// when no daily goal is set.
+  double? get dailyGoalProgress {
+    final target = _goals.dailyMinutes;
+    if (target == null || target <= 0) return null;
+    return (todayMinutes / target).clamp(0.0, 1.0);
+  }
+
+  /// Whether today's reading has met or exceeded [dailyGoalMinutes].
+  bool get dailyGoalReached {
+    final target = _goals.dailyMinutes;
+    return target != null && target > 0 && todayMinutes >= target;
+  }
+
+  /// Fraction (`0.0..1.0`) of this year's book goal completed, or `null` when
+  /// no yearly goal is set.
+  double? get yearlyGoalProgress {
+    final target = _goals.yearlyBooks;
+    if (target == null || target <= 0) return null;
+    return (_finishedThisYear.length / target).clamp(0.0, 1.0);
+  }
+
+  /// Whether finished books this year have met or exceeded [yearlyGoalBooks].
+  bool get yearlyGoalReached {
+    final target = _goals.yearlyBooks;
+    return target != null && target > 0 && _finishedThisYear.length >= target;
+  }
+
+  /// Formatted yearly goal progress, e.g. `"7 of 12 books"`, or `null` when no
+  /// yearly goal is set.
+  String? get yearlyGoalLabel {
+    final target = _goals.yearlyBooks;
+    if (target == null || target <= 0) return null;
+    final unit = target == 1 ? 'book' : 'books';
+    return '${_finishedThisYear.length} of $target $unit';
+  }
+
+  /// Whether a reading-goals save is currently in flight.
+  bool get savingGoals => _savingGoals;
 
   /// Whether `"Keep my reading history"` is on (default true).
   bool get keepHistory => _keepHistory;
@@ -164,11 +235,17 @@ class ReadingInsightsController extends ChangeNotifier with SafeNotifier {
         (value) => value,
         onError: (Object _) => null,
       );
+      final goalsFuture = loadGoals().then<ReadingGoals?>(
+        (value) => value,
+        onError: (Object _) => null,
+      );
       final stats = await statsFuture;
       final keep = await keepFuture;
+      final goals = await goalsFuture;
       if (generation != _generation) return;
       _stats = stats;
       if (keep != null) _keepHistory = keep;
+      if (goals != null) _goals = goals;
       _recompute(today);
       _error = null;
     } catch (e) {
@@ -190,6 +267,20 @@ class ReadingInsightsController extends ChangeNotifier with SafeNotifier {
       _keepHistory = enabled;
     } finally {
       _savingKeepHistory = false;
+      notifyListeners();
+    }
+  }
+
+  /// Saves [next] reading goals to `/settings/me`.
+  /// Throws on failure while keeping the previous goals intact.
+  Future<void> setGoals(ReadingGoals next) async {
+    if (_savingGoals || next == _goals) return;
+    _savingGoals = true;
+    notifyListeners();
+    try {
+      _goals = await saveGoals(next);
+    } finally {
+      _savingGoals = false;
       notifyListeners();
     }
   }
@@ -235,6 +326,7 @@ class ReadingInsightsController extends ChangeNotifier with SafeNotifier {
         ),
       );
     }
+    _todaySeconds = secondsByDay[formatReadingDay(today)] ?? 0;
     _weekDays = List.unmodifiable(days);
     _weekTotalSeconds = weekSeconds;
     _finishedThisYear = List.unmodifiable([
