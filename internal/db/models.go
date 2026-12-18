@@ -122,6 +122,8 @@ type CalendarEvent struct {
 	RepeatWeekdays  sql.NullString
 	RepeatMonthlyBy string
 	Kind            string
+	DeletedAt       sql.NullTime
+	DeletedBy       sql.NullInt64
 }
 
 type CalendarEventPerson struct {

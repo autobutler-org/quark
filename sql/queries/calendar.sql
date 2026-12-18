@@ -90,6 +90,7 @@ FROM
     LEFT JOIN users ON users.id = calendar_events.created_by
 WHERE
     calendar_events.id = sqlc.arg(id)
+    AND calendar_events.deleted_at IS NULL
 LIMIT
     1;
 
@@ -121,6 +122,7 @@ FROM
     LEFT JOIN users ON users.id = calendar_events.created_by
 WHERE
     calendar_events.calendar_id = sqlc.arg(calendar_id)
+    AND calendar_events.deleted_at IS NULL
 ORDER BY
     calendar_events.starts_at,
     calendar_events.id;
@@ -158,7 +160,8 @@ FROM
     JOIN calendars ON calendars.id = calendar_events.calendar_id
     LEFT JOIN users ON users.id = calendar_events.created_by
 WHERE
-    calendar_events.starts_at < sqlc.arg(range_end)
+    calendar_events.deleted_at IS NULL
+    AND calendar_events.starts_at < sqlc.arg(range_end)
     AND (
         calendar_events.repeat != 'none'
         OR calendar_events.ends_at > sqlc.arg(range_start)
@@ -203,9 +206,12 @@ FROM
     JOIN calendars ON calendars.id = calendar_events.calendar_id
     LEFT JOIN users ON users.id = calendar_events.created_by
 WHERE
-    LOWER(calendar_events.title) LIKE CAST(sqlc.arg(pattern) AS TEXT) ESCAPE '\'
-    OR LOWER(calendar_events.location) LIKE CAST(sqlc.arg(pattern) AS TEXT) ESCAPE '\'
-    OR LOWER(calendar_events.notes) LIKE CAST(sqlc.arg(pattern) AS TEXT) ESCAPE '\'
+    calendar_events.deleted_at IS NULL
+    AND (
+        LOWER(calendar_events.title) LIKE CAST(sqlc.arg(pattern) AS TEXT) ESCAPE '\'
+        OR LOWER(calendar_events.location) LIKE CAST(sqlc.arg(pattern) AS TEXT) ESCAPE '\'
+        OR LOWER(calendar_events.notes) LIKE CAST(sqlc.arg(pattern) AS TEXT) ESCAPE '\'
+    )
 ORDER BY
     CASE
         WHEN calendar_events.repeat != 'none'
@@ -243,6 +249,7 @@ SET
     updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE
     id = sqlc.arg(id)
+    AND deleted_at IS NULL
 RETURNING *;
 
 -- A second import of an event writes the file's copy over what the file
@@ -267,12 +274,96 @@ SET
     external_uid = sqlc.arg(external_uid),
     updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE
-    id = sqlc.arg(id);
+    id = sqlc.arg(id)
+    AND deleted_at IS NULL;
 
+-- Hard-deletes a calendar event (followed calendar refreshes and iCalendar
+-- cancellations). User deletes go through SoftDeleteCalendarEvent (#4828).
 -- name: DeleteCalendarEvent :execrows
 DELETE FROM calendar_events
 WHERE
     id = sqlc.arg(id);
+
+-- Marks a household calendar event deleted so it can be undone or restored for
+-- 30 days (#4828).
+-- name: SoftDeleteCalendarEvent :execrows
+UPDATE calendar_events
+SET
+    deleted_at = CURRENT_TIMESTAMP,
+    deleted_by = sqlc.arg(deleted_by)
+WHERE
+    id = sqlc.arg(id)
+    AND deleted_at IS NULL;
+
+-- Brings a soft-deleted event back as it was (#4828). If a re-import has since
+-- taken its external_uid on the same calendar, the restored event drops the
+-- UID so both can live side by side.
+-- name: RestoreCalendarEvent :execrows
+UPDATE calendar_events AS target
+SET
+    deleted_at = NULL,
+    deleted_by = NULL,
+    external_uid = CASE
+        WHEN target.external_uid <> ''
+        AND EXISTS (
+            SELECT
+                1
+            FROM
+                calendar_events AS live
+            WHERE
+                live.calendar_id = target.calendar_id
+                AND live.external_uid = target.external_uid
+                AND live.deleted_at IS NULL
+                AND live.id <> target.id
+        ) THEN ''
+        ELSE target.external_uid
+    END
+WHERE
+    target.id = sqlc.arg(id)
+    AND target.deleted_at IS NOT NULL;
+
+-- Soft-deleted events, newest deleted first, with who deleted each (#4828).
+-- name: ListDeletedCalendarEvents :many
+SELECT
+    sqlc.embed(calendar_events),
+    CAST(COALESCE(owner_user.username, '') AS TEXT) AS owner_name,
+    CAST(COALESCE(deleted_by_user.username, '') AS TEXT) AS deleted_by_name,
+    CAST(
+        COALESCE(
+            (
+                SELECT
+                    jsonb_agg(
+                        jsonb_build_object('id', people.id, 'username', people.username)
+                        ORDER BY
+                            people.username
+                    )
+                FROM
+                    calendar_event_people AS event_people
+                    JOIN users AS people ON people.id = event_people.user_id
+                WHERE
+                    event_people.event_id = calendar_events.id
+            ),
+            '[]'::JSONB
+        ) AS TEXT
+    ) AS people,
+    CAST(calendars.url <> '' AS BOOLEAN) AS followed
+FROM
+    calendar_events
+    JOIN calendars ON calendars.id = calendar_events.calendar_id
+    LEFT JOIN users AS owner_user ON owner_user.id = calendar_events.created_by
+    LEFT JOIN users AS deleted_by_user ON deleted_by_user.id = calendar_events.deleted_by
+WHERE
+    calendar_events.deleted_at IS NOT NULL
+ORDER BY
+    calendar_events.deleted_at DESC,
+    calendar_events.id DESC;
+
+-- Permanently removes events deleted before cutoff (30 days ago) (#4828).
+-- name: PurgeDeletedCalendarEvents :execrows
+DELETE FROM calendar_events
+WHERE
+    deleted_at IS NOT NULL
+    AND deleted_at < CAST(sqlc.arg(cutoff) AS TIMESTAMPTZ);
 
 -- Followed calendars (#4882). A followed calendar is a calendars row with a
 -- url; the household's own calendar has none.

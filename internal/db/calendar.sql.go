@@ -8,6 +8,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"time"
 )
 
 const addCalendarEventPeople = `-- name: AddCalendarEventPeople :exec
@@ -109,7 +110,7 @@ VALUES
         $19,
         $20
     )
-RETURNING id, calendar_id, title, notes, location, starts_at, ends_at, all_day, time_zone, repeat, reminder_minutes, color_index, created_at, updated_at, created_by, repeat_until, excluded_starts, external_uid, for_household, repeat_interval, repeat_weekdays, repeat_monthly_by, kind
+RETURNING id, calendar_id, title, notes, location, starts_at, ends_at, all_day, time_zone, repeat, reminder_minutes, color_index, created_at, updated_at, created_by, repeat_until, excluded_starts, external_uid, for_household, repeat_interval, repeat_weekdays, repeat_monthly_by, kind, deleted_at, deleted_by
 `
 
 type CreateCalendarEventParams struct {
@@ -183,6 +184,8 @@ func (q *Queries) CreateCalendarEvent(ctx context.Context, arg CreateCalendarEve
 		&i.RepeatWeekdays,
 		&i.RepeatMonthlyBy,
 		&i.Kind,
+		&i.DeletedAt,
+		&i.DeletedBy,
 	)
 	return i, err
 }
@@ -239,6 +242,8 @@ WHERE
     id = $1
 `
 
+// Hard-deletes a calendar event (followed calendar refreshes and iCalendar
+// cancellations). User deletes go through SoftDeleteCalendarEvent (#4828).
 func (q *Queries) DeleteCalendarEvent(ctx context.Context, id int64) (int64, error) {
 	result, err := q.db.ExecContext(ctx, deleteCalendarEvent, id)
 	if err != nil {
@@ -265,7 +270,7 @@ func (q *Queries) DeleteFollowedCalendar(ctx context.Context, id int64) (int64, 
 
 const getCalendarEvent = `-- name: GetCalendarEvent :one
 SELECT
-    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid, calendar_events.for_household, calendar_events.repeat_interval, calendar_events.repeat_weekdays, calendar_events.repeat_monthly_by, calendar_events.kind,
+    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid, calendar_events.for_household, calendar_events.repeat_interval, calendar_events.repeat_weekdays, calendar_events.repeat_monthly_by, calendar_events.kind, calendar_events.deleted_at, calendar_events.deleted_by,
     CAST(COALESCE(users.username, '') AS TEXT) AS owner_name,
     CAST(
         COALESCE(
@@ -292,6 +297,7 @@ FROM
     LEFT JOIN users ON users.id = calendar_events.created_by
 WHERE
     calendar_events.id = $1
+    AND calendar_events.deleted_at IS NULL
 LIMIT
     1
 `
@@ -334,6 +340,8 @@ func (q *Queries) GetCalendarEvent(ctx context.Context, id int64) (GetCalendarEv
 		&i.CalendarEvent.RepeatWeekdays,
 		&i.CalendarEvent.RepeatMonthlyBy,
 		&i.CalendarEvent.Kind,
+		&i.CalendarEvent.DeletedAt,
+		&i.CalendarEvent.DeletedBy,
 		&i.OwnerName,
 		&i.People,
 		&i.Followed,
@@ -416,7 +424,7 @@ func (q *Queries) GetFollowedCalendar(ctx context.Context, id int64) (GetFollowe
 
 const listCalendarEvents = `-- name: ListCalendarEvents :many
 SELECT
-    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid, calendar_events.for_household, calendar_events.repeat_interval, calendar_events.repeat_weekdays, calendar_events.repeat_monthly_by, calendar_events.kind,
+    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid, calendar_events.for_household, calendar_events.repeat_interval, calendar_events.repeat_weekdays, calendar_events.repeat_monthly_by, calendar_events.kind, calendar_events.deleted_at, calendar_events.deleted_by,
     CAST(COALESCE(users.username, '') AS TEXT) AS owner_name,
     CAST(
         COALESCE(
@@ -441,6 +449,7 @@ FROM
     LEFT JOIN users ON users.id = calendar_events.created_by
 WHERE
     calendar_events.calendar_id = $1
+    AND calendar_events.deleted_at IS NULL
 ORDER BY
     calendar_events.starts_at,
     calendar_events.id
@@ -486,6 +495,8 @@ func (q *Queries) ListCalendarEvents(ctx context.Context, calendarID int64) ([]L
 			&i.CalendarEvent.RepeatWeekdays,
 			&i.CalendarEvent.RepeatMonthlyBy,
 			&i.CalendarEvent.Kind,
+			&i.CalendarEvent.DeletedAt,
+			&i.CalendarEvent.DeletedBy,
 			&i.OwnerName,
 			&i.People,
 		); err != nil {
@@ -504,7 +515,7 @@ func (q *Queries) ListCalendarEvents(ctx context.Context, calendarID int64) ([]L
 
 const listCalendarEventsInRange = `-- name: ListCalendarEventsInRange :many
 SELECT
-    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid, calendar_events.for_household, calendar_events.repeat_interval, calendar_events.repeat_weekdays, calendar_events.repeat_monthly_by, calendar_events.kind,
+    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid, calendar_events.for_household, calendar_events.repeat_interval, calendar_events.repeat_weekdays, calendar_events.repeat_monthly_by, calendar_events.kind, calendar_events.deleted_at, calendar_events.deleted_by,
     CAST(COALESCE(users.username, '') AS TEXT) AS owner_name,
     CAST(
         COALESCE(
@@ -530,7 +541,8 @@ FROM
     JOIN calendars ON calendars.id = calendar_events.calendar_id
     LEFT JOIN users ON users.id = calendar_events.created_by
 WHERE
-    calendar_events.starts_at < $1
+    calendar_events.deleted_at IS NULL
+    AND calendar_events.starts_at < $1
     AND (
         calendar_events.repeat != 'none'
         OR calendar_events.ends_at > $2
@@ -595,6 +607,8 @@ func (q *Queries) ListCalendarEventsInRange(ctx context.Context, arg ListCalenda
 			&i.CalendarEvent.RepeatWeekdays,
 			&i.CalendarEvent.RepeatMonthlyBy,
 			&i.CalendarEvent.Kind,
+			&i.CalendarEvent.DeletedAt,
+			&i.CalendarEvent.DeletedBy,
 			&i.OwnerName,
 			&i.People,
 			&i.Followed,
@@ -657,6 +671,104 @@ func (q *Queries) ListCalendarPersonColors(ctx context.Context) ([]ListCalendarP
 			&i.Username,
 			&i.Status,
 			&i.CalendarColor,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDeletedCalendarEvents = `-- name: ListDeletedCalendarEvents :many
+SELECT
+    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid, calendar_events.for_household, calendar_events.repeat_interval, calendar_events.repeat_weekdays, calendar_events.repeat_monthly_by, calendar_events.kind, calendar_events.deleted_at, calendar_events.deleted_by,
+    CAST(COALESCE(owner_user.username, '') AS TEXT) AS owner_name,
+    CAST(COALESCE(deleted_by_user.username, '') AS TEXT) AS deleted_by_name,
+    CAST(
+        COALESCE(
+            (
+                SELECT
+                    jsonb_agg(
+                        jsonb_build_object('id', people.id, 'username', people.username)
+                        ORDER BY
+                            people.username
+                    )
+                FROM
+                    calendar_event_people AS event_people
+                    JOIN users AS people ON people.id = event_people.user_id
+                WHERE
+                    event_people.event_id = calendar_events.id
+            ),
+            '[]'::JSONB
+        ) AS TEXT
+    ) AS people,
+    CAST(calendars.url <> '' AS BOOLEAN) AS followed
+FROM
+    calendar_events
+    JOIN calendars ON calendars.id = calendar_events.calendar_id
+    LEFT JOIN users AS owner_user ON owner_user.id = calendar_events.created_by
+    LEFT JOIN users AS deleted_by_user ON deleted_by_user.id = calendar_events.deleted_by
+WHERE
+    calendar_events.deleted_at IS NOT NULL
+ORDER BY
+    calendar_events.deleted_at DESC,
+    calendar_events.id DESC
+`
+
+type ListDeletedCalendarEventsRow struct {
+	CalendarEvent CalendarEvent
+	OwnerName     string
+	DeletedByName string
+	People        string
+	Followed      bool
+}
+
+// Soft-deleted events, newest deleted first, with who deleted each (#4828).
+func (q *Queries) ListDeletedCalendarEvents(ctx context.Context) ([]ListDeletedCalendarEventsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDeletedCalendarEvents)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDeletedCalendarEventsRow
+	for rows.Next() {
+		var i ListDeletedCalendarEventsRow
+		if err := rows.Scan(
+			&i.CalendarEvent.ID,
+			&i.CalendarEvent.CalendarID,
+			&i.CalendarEvent.Title,
+			&i.CalendarEvent.Notes,
+			&i.CalendarEvent.Location,
+			&i.CalendarEvent.StartsAt,
+			&i.CalendarEvent.EndsAt,
+			&i.CalendarEvent.AllDay,
+			&i.CalendarEvent.TimeZone,
+			&i.CalendarEvent.Repeat,
+			&i.CalendarEvent.ReminderMinutes,
+			&i.CalendarEvent.ColorIndex,
+			&i.CalendarEvent.CreatedAt,
+			&i.CalendarEvent.UpdatedAt,
+			&i.CalendarEvent.CreatedBy,
+			&i.CalendarEvent.RepeatUntil,
+			&i.CalendarEvent.ExcludedStarts,
+			&i.CalendarEvent.ExternalUid,
+			&i.CalendarEvent.ForHousehold,
+			&i.CalendarEvent.RepeatInterval,
+			&i.CalendarEvent.RepeatWeekdays,
+			&i.CalendarEvent.RepeatMonthlyBy,
+			&i.CalendarEvent.Kind,
+			&i.CalendarEvent.DeletedAt,
+			&i.CalendarEvent.DeletedBy,
+			&i.OwnerName,
+			&i.DeletedByName,
+			&i.People,
+			&i.Followed,
 		); err != nil {
 			return nil, err
 		}
@@ -781,6 +893,22 @@ func (q *Queries) ListFollowedCalendars(ctx context.Context) ([]ListFollowedCale
 	return items, nil
 }
 
+const purgeDeletedCalendarEvents = `-- name: PurgeDeletedCalendarEvents :execrows
+DELETE FROM calendar_events
+WHERE
+    deleted_at IS NOT NULL
+    AND deleted_at < CAST($1 AS TIMESTAMPTZ)
+`
+
+// Permanently removes events deleted before cutoff (30 days ago) (#4828).
+func (q *Queries) PurgeDeletedCalendarEvents(ctx context.Context, cutoff time.Time) (int64, error) {
+	result, err := q.db.ExecContext(ctx, purgeDeletedCalendarEvents, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const recordFollowedCalendarFailure = `-- name: RecordFollowedCalendarFailure :exec
 UPDATE calendars
 SET
@@ -886,9 +1014,45 @@ func (q *Queries) ResolveCalendarPeople(ctx context.Context, usernames string) (
 	return items, nil
 }
 
+const restoreCalendarEvent = `-- name: RestoreCalendarEvent :execrows
+UPDATE calendar_events AS target
+SET
+    deleted_at = NULL,
+    deleted_by = NULL,
+    external_uid = CASE
+        WHEN target.external_uid <> ''
+        AND EXISTS (
+            SELECT
+                1
+            FROM
+                calendar_events AS live
+            WHERE
+                live.calendar_id = target.calendar_id
+                AND live.external_uid = target.external_uid
+                AND live.deleted_at IS NULL
+                AND live.id <> target.id
+        ) THEN ''
+        ELSE target.external_uid
+    END
+WHERE
+    target.id = $1
+    AND target.deleted_at IS NOT NULL
+`
+
+// Brings a soft-deleted event back as it was (#4828). If a re-import has since
+// taken its external_uid on the same calendar, the restored event drops the
+// UID so both can live side by side.
+func (q *Queries) RestoreCalendarEvent(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, restoreCalendarEvent, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const searchCalendarEvents = `-- name: SearchCalendarEvents :many
 SELECT
-    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid, calendar_events.for_household, calendar_events.repeat_interval, calendar_events.repeat_weekdays, calendar_events.repeat_monthly_by, calendar_events.kind,
+    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid, calendar_events.for_household, calendar_events.repeat_interval, calendar_events.repeat_weekdays, calendar_events.repeat_monthly_by, calendar_events.kind, calendar_events.deleted_at, calendar_events.deleted_by,
     CAST(COALESCE(users.username, '') AS TEXT) AS owner_name,
     CAST(
         COALESCE(
@@ -914,9 +1078,12 @@ FROM
     JOIN calendars ON calendars.id = calendar_events.calendar_id
     LEFT JOIN users ON users.id = calendar_events.created_by
 WHERE
-    LOWER(calendar_events.title) LIKE CAST($1 AS TEXT) ESCAPE '\'
-    OR LOWER(calendar_events.location) LIKE CAST($1 AS TEXT) ESCAPE '\'
-    OR LOWER(calendar_events.notes) LIKE CAST($1 AS TEXT) ESCAPE '\'
+    calendar_events.deleted_at IS NULL
+    AND (
+        LOWER(calendar_events.title) LIKE CAST($1 AS TEXT) ESCAPE '\'
+        OR LOWER(calendar_events.location) LIKE CAST($1 AS TEXT) ESCAPE '\'
+        OR LOWER(calendar_events.notes) LIKE CAST($1 AS TEXT) ESCAPE '\'
+    )
 ORDER BY
     CASE
         WHEN calendar_events.repeat != 'none'
@@ -982,6 +1149,8 @@ func (q *Queries) SearchCalendarEvents(ctx context.Context, arg SearchCalendarEv
 			&i.CalendarEvent.RepeatWeekdays,
 			&i.CalendarEvent.RepeatMonthlyBy,
 			&i.CalendarEvent.Kind,
+			&i.CalendarEvent.DeletedAt,
+			&i.CalendarEvent.DeletedBy,
 			&i.OwnerName,
 			&i.People,
 			&i.Followed,
@@ -1018,6 +1187,31 @@ func (q *Queries) SetCalendarEventsColor(ctx context.Context, arg SetCalendarEve
 	return err
 }
 
+const softDeleteCalendarEvent = `-- name: SoftDeleteCalendarEvent :execrows
+UPDATE calendar_events
+SET
+    deleted_at = CURRENT_TIMESTAMP,
+    deleted_by = $1
+WHERE
+    id = $2
+    AND deleted_at IS NULL
+`
+
+type SoftDeleteCalendarEventParams struct {
+	DeletedBy sql.NullInt64
+	ID        int64
+}
+
+// Marks a household calendar event deleted so it can be undone or restored for
+// 30 days (#4828).
+func (q *Queries) SoftDeleteCalendarEvent(ctx context.Context, arg SoftDeleteCalendarEventParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, softDeleteCalendarEvent, arg.DeletedBy, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const updateCalendarEvent = `-- name: UpdateCalendarEvent :one
 UPDATE calendar_events
 SET
@@ -1041,7 +1235,8 @@ SET
     updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE
     id = $18
-RETURNING id, calendar_id, title, notes, location, starts_at, ends_at, all_day, time_zone, repeat, reminder_minutes, color_index, created_at, updated_at, created_by, repeat_until, excluded_starts, external_uid, for_household, repeat_interval, repeat_weekdays, repeat_monthly_by, kind
+    AND deleted_at IS NULL
+RETURNING id, calendar_id, title, notes, location, starts_at, ends_at, all_day, time_zone, repeat, reminder_minutes, color_index, created_at, updated_at, created_by, repeat_until, excluded_starts, external_uid, for_household, repeat_interval, repeat_weekdays, repeat_monthly_by, kind, deleted_at, deleted_by
 `
 
 type UpdateCalendarEventParams struct {
@@ -1111,6 +1306,8 @@ func (q *Queries) UpdateCalendarEvent(ctx context.Context, arg UpdateCalendarEve
 		&i.RepeatWeekdays,
 		&i.RepeatMonthlyBy,
 		&i.Kind,
+		&i.DeletedAt,
+		&i.DeletedBy,
 	)
 	return i, err
 }
@@ -1135,6 +1332,7 @@ SET
     updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE
     id = $15
+    AND deleted_at IS NULL
 `
 
 type UpdateCalendarEventFromICalParams struct {

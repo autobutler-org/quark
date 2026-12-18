@@ -105,7 +105,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"DELETE /calendar/events/{id}": {
 		Summary:     "Delete a calendar event",
-		Description: "Deletes an event, every occurrence of a repeating one included, and tells every open client it changed. An event of a followed calendar is read-only and is a 403.",
+		Description: "Soft-deletes an event, every occurrence of a repeating one included, recording when and by whom so it can be undone or restored for 30 days (#4828), and tells every open client it changed. An event of a followed calendar is read-only and is a 403.",
 		Tags:        []string{"calendar"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Event ID"},
@@ -124,6 +124,23 @@ var routeOps = map[string]serverutil.OperationSpec{
 		},
 		Response: OccurrenceChangeJSON{},
 		Errors:   []int{400, 403, 404, 500},
+	},
+	"GET /calendar/events/deleted": {
+		Summary:     "List recently deleted calendar events",
+		Description: "Lists soft-deleted household calendar events kept for the 30-day recovery window (#4828), newest deleted first, with who deleted each and when. Anyone who can see the calendar can list and restore them.",
+		Tags:        []string{"calendar"},
+		Response:    DeletedEventListJSON{},
+		Errors:      []int{500},
+	},
+	"POST /calendar/events/{id}/restore": {
+		Summary:     "Restore a deleted calendar event",
+		Description: "Restores a soft-deleted household calendar event as it was (#4828) and tells every open client the calendar changed. Returns 404 when the event does not exist or is not deleted. Anyone who can see the calendar can restore it.",
+		Tags:        []string{"calendar"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Event ID"},
+		},
+		Response: EventJSON{},
+		Errors:   []int{400, 404, 500},
 	},
 	"GET /calendar/events/{id}": {
 		Summary:     "Get a calendar event",
@@ -320,6 +337,22 @@ type SearchResultJSON struct {
 // SearchResultsJSON is the response to a calendar event search.
 type SearchResultsJSON struct {
 	Results []SearchResultJSON `json:"results"`
+}
+
+// DeletedEventJSON is a soft-deleted calendar event in Recently deleted
+// (#4828): the event itself plus when and by whom it was deleted.
+type DeletedEventJSON struct {
+	EventJSON
+	// DeletedAt is when the event was deleted, RFC 3339 in UTC.
+	DeletedAt string `json:"deletedAt"`
+	// DeletedBy is the username of the account that deleted the event, or
+	// empty when unknown or the account was removed.
+	DeletedBy string `json:"deletedBy"`
+}
+
+// DeletedEventListJSON is the response to GET /calendar/events/deleted.
+type DeletedEventListJSON struct {
+	Events []DeletedEventJSON `json:"events"`
 }
 
 // eventRequest is the body of a create or an update.
@@ -525,11 +558,13 @@ func (r *router) Routes() []*serverutil.Route {
 	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/calendar/events", r.listEvents, serverutil.WithDisplayAccess()),
 		serverutil.ApiRoute("GET", "/calendar/events/search", r.searchEvents),
+		serverutil.ApiRoute("GET", "/calendar/events/deleted", r.listDeletedEvents),
 		serverutil.ApiRoute("GET", "/calendar/events/:id", r.getEvent),
 		serverutil.ApiRoute("POST", "/calendar/events", r.createEvent),
 		serverutil.ApiRoute("PUT", "/calendar/events/:id", r.updateEvent),
 		serverutil.ApiRoute("PUT", "/calendar/events/:id/occurrence", r.updateEventOccurrence),
 		serverutil.ApiRoute("POST", "/calendar/events/:id/move", r.moveEvent),
+		serverutil.ApiRoute("POST", "/calendar/events/:id/restore", r.restoreEvent),
 		serverutil.ApiRoute("DELETE", "/calendar/events/:id", r.deleteEvent),
 		serverutil.ApiRoute("DELETE", "/calendar/events/:id/occurrence", r.deleteEventOccurrence),
 		serverutil.ApiRoute("GET", "/calendar/people", r.listPeople),
@@ -721,6 +756,15 @@ func toEventJSON(e Event, caller int64, colors map[int64]int) EventJSON {
 		Kind:            string(e.Kind),
 		CreatedAt:       e.CreatedAt.UTC().Format(time.RFC3339),
 		UpdatedAt:       e.UpdatedAt.UTC().Format(time.RFC3339),
+	}
+}
+
+// toDeletedEventJSON converts a soft-deleted event for Recently deleted.
+func toDeletedEventJSON(e DeletedEvent, caller int64, colors map[int64]int) DeletedEventJSON {
+	return DeletedEventJSON{
+		EventJSON: toEventJSON(e.Event, caller, colors),
+		DeletedAt: e.DeletedAt.UTC().Format(time.RFC3339),
+		DeletedBy: e.DeletedByName,
 	}
 }
 

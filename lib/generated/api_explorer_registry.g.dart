@@ -4027,6 +4027,26 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/calendar/events/deleted',
+    inSwagger: true,
+    tags: ['calendar'],
+    summary: 'List recently deleted calendar events',
+    description: 'Lists soft-deleted household calendar events kept for the 30-day recovery window (#4828), newest deleted first, with who deleted each and when. Anyone who can see the calendar can list and restore them.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/calendar_DeletedEventListJSON.json"],"format":"uri","readOnly":true,"type":"string"},"events":{"items":{"additionalProperties":false,"properties":{"allDay":{"type":"boolean"},"autoColor":{"type":"boolean"},"calendarId":{"format":"int64","type":"integer"},"colorIndex":{"format":"int64","type":["integer","null"]},"createdAt":{"type":"string"},"deletedAt":{"type":"string"},"deletedBy":{"type":"string"},"end":{"type":"string"},"excludedStarts":{"items":{"type":"string"},"type":["array","null"]},"forMe":{"type":"boolean"},"household":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"kind":{"type":"string"},"location":{"type":"string"},"mine":{"type":"boolean"},"notes":{"type":"string"},"owner":{"type":"string"},"people":{"items":{"type":"string"},"type":["array","null"]},"readOnly":{"type":"boolean"},"reminderMinutes":{"format":"int64","type":["integer","null"]},"repeat":{"type":"string"},"repeatInterval":{"format":"int64","type":"integer"},"repeatMonthlyBy":{"type":"string"},"repeatUntil":{"type":["string","null"]},"repeatWeekdays":{"items":{"type":"string"},"type":["array","null"]},"start":{"type":"string"},"timeZone":{"type":"string"},"title":{"type":"string"},"updatedAt":{"type":"string"}},"required":["deletedAt","deletedBy","id","calendarId","title","notes","location","start","end","allDay","timeZone","repeat","repeatInterval","repeatUntil","reminderMinutes","colorIndex","autoColor","owner","mine","readOnly","people","household","forMe","createdAt","updatedAt"],"type":"object"},"type":["array","null"]}},"required":["events"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/calendar/events/search',
     inSwagger: true,
     tags: ['calendar'],
@@ -4157,7 +4177,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['calendar'],
     summary: 'Delete a calendar event',
-    description: 'Deletes an event, every occurrence of a repeating one included, and tells every open client it changed. An event of a followed calendar is read-only and is a 403.',
+    description: 'Soft-deletes an event, every occurrence of a repeating one included, recording when and by whom so it can be undone or restored for 30 days (#4828), and tells every open client it changed. An event of a followed calendar is read-only and is a 403.',
     parameters: [
       ApiParameter(
         name: 'id',
@@ -4369,6 +4389,45 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['CalendarService.deleteEventOccurrence'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/calendar/events/{id}/restore',
+    inSwagger: true,
+    tags: ['calendar'],
+    summary: 'Restore a deleted calendar event',
+    description: 'Restores a soft-deleted household calendar event as it was (#4828) and tells every open client the calendar changed. Returns 404 when the event does not exist or is not deleted. Anyone who can see the calendar can restore it.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Event ID',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/calendar_EventJSON.json"],"format":"uri","readOnly":true,"type":"string"},"allDay":{"type":"boolean"},"autoColor":{"type":"boolean"},"calendarId":{"format":"int64","type":"integer"},"colorIndex":{"format":"int64","type":["integer","null"]},"createdAt":{"type":"string"},"end":{"type":"string"},"excludedStarts":{"items":{"type":"string"},"type":["array","null"]},"forMe":{"type":"boolean"},"household":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"kind":{"type":"string"},"location":{"type":"string"},"mine":{"type":"boolean"},"notes":{"type":"string"},"owner":{"type":"string"},"people":{"items":{"type":"string"},"type":["array","null"]},"readOnly":{"type":"boolean"},"reminderMinutes":{"format":"int64","type":["integer","null"]},"repeat":{"type":"string"},"repeatInterval":{"format":"int64","type":"integer"},"repeatMonthlyBy":{"type":"string"},"repeatUntil":{"type":["string","null"]},"repeatWeekdays":{"items":{"type":"string"},"type":["array","null"]},"start":{"type":"string"},"timeZone":{"type":"string"},"title":{"type":"string"},"updatedAt":{"type":"string"}},"required":["id","calendarId","title","notes","location","start","end","allDay","timeZone","repeat","repeatInterval","repeatUntil","reminderMinutes","colorIndex","autoColor","owner","mine","readOnly","people","household","forMe","createdAt","updatedAt"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
   ),
   ApiEndpoint(
     method: 'GET',

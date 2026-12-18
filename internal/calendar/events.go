@@ -89,6 +89,11 @@ const (
 	MaxRepeatInterval = 99
 	// MaxPeople is how many accounts one event may name (#4833).
 	MaxPeople = 100
+	// DeletedRetentionDays is how long a soft-deleted event is kept before
+	// Quark permanently removes it (#4828). Not configurable.
+	DeletedRetentionDays = 30
+	// DeletedRetention is DeletedRetentionDays as a duration.
+	DeletedRetention = DeletedRetentionDays * 24 * time.Hour
 )
 
 // ErrInvalidEvent reports an event that breaks one of the rules above. It is
@@ -267,6 +272,19 @@ func occasionName(kind EventKind, title string) string {
 	return trimmed
 }
 
+// DeletedEvent is a soft-deleted calendar event in Recently deleted (#4828),
+// carrying the event itself plus who deleted it and when.
+type DeletedEvent struct {
+	Event
+	// DeletedAt is when the event was soft-deleted, in UTC.
+	DeletedAt time.Time
+	// DeletedByID is the account that deleted the event, or 0 if unknown or
+	// the account was deleted.
+	DeletedByID int64
+	// DeletedByName is that account's username, or empty.
+	DeletedByName string
+}
+
 // IsFor reports whether the event is for account: the whole household's, one
 // that names it, or, naming nobody, one it created (#4833).
 func (e Event) IsFor(account int64) bool {
@@ -441,21 +459,31 @@ func UpdateEvent(ctx context.Context, params UpdateEventParams) (UpdateEventResu
 	return UpdateEventResult(got), err
 }
 
-// DeleteEventParams deletes an event, every occurrence of it included.
+// DeleteEventParams soft-deletes an event, every occurrence of it included.
 type DeleteEventParams struct {
 	Queries db.Querier
 	ID      int64
+	// DeletedBy is the account deleting the event; 0 for none.
+	DeletedBy int64
 }
 
 // DeleteEventResult is empty: a delete either happened or returned an error.
 
-// DeleteEvent deletes the event. A missing event is sql.ErrNoRows, and one
-// of a followed calendar ErrReadOnlyEvent.
+// DeleteEvent marks the event deleted so it can be undone or restored for
+// DeletedRetentionDays (30) days (#4828). A missing or already-deleted event
+// is sql.ErrNoRows, and one of a followed calendar ErrReadOnlyEvent.
 func DeleteEvent(ctx context.Context, params DeleteEventParams) error {
 	if err := requireWritable(ctx, params.Queries, params.ID); err != nil {
 		return err
 	}
-	n, err := params.Queries.DeleteCalendarEvent(ctx, params.ID)
+	var deletedBy sql.NullInt64
+	if params.DeletedBy != 0 {
+		deletedBy = sql.NullInt64{Int64: params.DeletedBy, Valid: true}
+	}
+	n, err := params.Queries.SoftDeleteCalendarEvent(ctx, db.SoftDeleteCalendarEventParams{
+		ID:        params.ID,
+		DeletedBy: deletedBy,
+	})
 	if err != nil {
 		return err
 	}
@@ -463,6 +491,93 @@ func DeleteEvent(ctx context.Context, params DeleteEventParams) error {
 		return sql.ErrNoRows
 	}
 	return nil
+}
+
+// ListDeletedEventsParams lists soft-deleted calendar events.
+type ListDeletedEventsParams struct {
+	Queries db.Querier
+}
+
+// ListDeletedEventsResult carries the soft-deleted events, newest deleted first.
+type ListDeletedEventsResult struct {
+	Events []DeletedEvent
+}
+
+// ListDeletedEvents returns every soft-deleted calendar event, newest deleted
+// first, with who deleted each (#4828).
+func ListDeletedEvents(ctx context.Context, params ListDeletedEventsParams) (ListDeletedEventsResult, error) {
+	rows, err := params.Queries.ListDeletedCalendarEvents(ctx)
+	if err != nil {
+		return ListDeletedEventsResult{}, err
+	}
+	events := make([]DeletedEvent, 0, len(rows))
+	for _, row := range rows {
+		event, err := fromRow(row.CalendarEvent, row.OwnerName, row.People)
+		if err != nil {
+			return ListDeletedEventsResult{}, err
+		}
+		event.ReadOnly = row.Followed
+		events = append(events, DeletedEvent{
+			Event:         event,
+			DeletedAt:     row.CalendarEvent.DeletedAt.Time,
+			DeletedByID:   row.CalendarEvent.DeletedBy.Int64,
+			DeletedByName: row.DeletedByName,
+		})
+	}
+	return ListDeletedEventsResult{Events: events}, nil
+}
+
+// RestoreEventParams brings a soft-deleted calendar event back.
+type RestoreEventParams struct {
+	Queries db.Querier
+	ID      int64
+}
+
+// RestoreEventResult carries the restored event.
+type RestoreEventResult struct {
+	Event Event
+}
+
+// RestoreEvent brings a soft-deleted calendar event back as it was (#4828).
+// A missing or not-deleted event is sql.ErrNoRows.
+func RestoreEvent(ctx context.Context, params RestoreEventParams) (RestoreEventResult, error) {
+	n, err := params.Queries.RestoreCalendarEvent(ctx, params.ID)
+	if err != nil {
+		return RestoreEventResult{}, err
+	}
+	if n == 0 {
+		return RestoreEventResult{}, sql.ErrNoRows
+	}
+	got, err := GetEvent(ctx, GetEventParams(params))
+	return RestoreEventResult(got), err
+}
+
+// PurgeDeletedEventsParams permanently removes soft-deleted events older than
+// DeletedRetention.
+type PurgeDeletedEventsParams struct {
+	Queries db.Querier
+	// Now overrides time.Now for tests; nil uses time.Now.
+	Now func() time.Time
+}
+
+// PurgeDeletedEventsResult counts how many expired deleted events were removed.
+type PurgeDeletedEventsResult struct {
+	Purged int64
+}
+
+// PurgeDeletedEvents permanently removes calendar events deleted more than
+// DeletedRetentionDays (30) days ago (#4828).
+func PurgeDeletedEvents(ctx context.Context, params PurgeDeletedEventsParams) (PurgeDeletedEventsResult, error) {
+	now := params.Now
+	if now == nil {
+		now = time.Now
+	}
+	cutoff := now().UTC().Add(-DeletedRetention)
+	n, err := params.Queries.PurgeDeletedCalendarEvents(ctx, cutoff)
+	if err != nil {
+		return PurgeDeletedEventsResult{}, err
+	}
+	return PurgeDeletedEventsResult{Purged: n}, nil
 }
 
 // How much of a repeating event a drag, edit or delete affects (#3215, #4816).
@@ -531,6 +646,8 @@ type DeleteEventOccurrenceParams struct {
 	ID              int64
 	Scope           string
 	OccurrenceStart time.Time
+	// DeletedBy is the user ID that deleted the series; 0 leaves deleted_by unset.
+	DeletedBy int64
 }
 
 // DeleteEventOccurrence applies Scope to delete an event or part of a series
@@ -2032,7 +2149,7 @@ func deleteEventOccurrence(ctx context.Context, q db.Querier, params DeleteEvent
 		}
 		fallthrough
 	default:
-		if err := DeleteEvent(ctx, DeleteEventParams{Queries: q, ID: event.ID}); err != nil {
+		if err := DeleteEvent(ctx, DeleteEventParams{Queries: q, ID: event.ID, DeletedBy: params.DeletedBy}); err != nil {
 			return OccurrenceChangeResult{}, err
 		}
 		return OccurrenceChangeResult{}, nil

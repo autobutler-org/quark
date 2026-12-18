@@ -286,6 +286,8 @@ type Querier interface {
 	// DeleteBooksUnder drops the book at rel_path, and every book under it when
 	// rel_path is a folder.
 	DeleteBooksUnder(ctx context.Context, arg DeleteBooksUnderParams) (int64, error)
+	// Hard-deletes a calendar event (followed calendar refreshes and iCalendar
+	// cancellations). User deletes go through SoftDeleteCalendarEvent (#4828).
 	DeleteCalendarEvent(ctx context.Context, id int64) (int64, error)
 	DeleteCalendarLinkKey(ctx context.Context, userID int64) error
 	DeleteChatAttachment(ctx context.Context, id string) error
@@ -926,6 +928,8 @@ type Querier interface {
 	ListChatSavedMessagesBefore(ctx context.Context, arg ListChatSavedMessagesBeforeParams) ([]ListChatSavedMessagesBeforeRow, error)
 	ListChildAlbums(ctx context.Context, parentID sql.NullInt64) ([]PhotoAlbum, error)
 	ListConnectedDevices(ctx context.Context) ([]ConnectedDevice, error)
+	// Soft-deleted events, newest deleted first, with who deleted each (#4828).
+	ListDeletedCalendarEvents(ctx context.Context) ([]ListDeletedCalendarEventsRow, error)
 	// ListDueFeeds returns subscriptions that have never been scheduled or whose
 	// next_fetch_at is at or before now, oldest due first.
 	ListDueFeeds(ctx context.Context, now time.Time) ([]Feed, error)
@@ -1329,6 +1333,8 @@ type Querier interface {
 	// PruneFinishedUploadSessionsForUser keeps at most limit finished sessions
 	// newer than cutoff for one account.
 	PruneFinishedUploadSessionsForUser(ctx context.Context, arg PruneFinishedUploadSessionsForUserParams) error
+	// Permanently removes events deleted before cutoff (30 days ago) (#4828).
+	PurgeDeletedCalendarEvents(ctx context.Context, cutoff time.Time) (int64, error)
 	// ReassignOwnerRows gives an heir every path one user owns, before that user
 	// is deleted and ON DELETE CASCADE drops the rest of their rows (#1909). A
 	// path the heir already has a row on becomes theirs to own. The WHERE clause
@@ -1387,6 +1393,10 @@ type Querier interface {
 	// The accounts a calendar event may name (#4833), found by username. A
 	// pending account is not one yet.
 	ResolveCalendarPeople(ctx context.Context, usernames string) ([]ResolveCalendarPeopleRow, error)
+	// Brings a soft-deleted event back as it was (#4828). If a re-import has since
+	// taken its external_uid on the same calendar, the restored event drops the
+	// UID so both can live side by side.
+	RestoreCalendarEvent(ctx context.Context, id int64) (int64, error)
 	// Resets a failed job so it runs again, in the lane its kind picked again.
 	// The status guard makes a second, racing retry match no row. created_at is
 	// left alone.
@@ -1529,6 +1539,9 @@ type Querier interface {
 	SetUserStatus(ctx context.Context, arg SetUserStatusParams) (int64, error)
 	// SignChatChannelEvent attaches the actor's signature to an event, once.
 	SignChatChannelEvent(ctx context.Context, arg SignChatChannelEventParams) (int64, error)
+	// Marks a household calendar event deleted so it can be undone or restored for
+	// 30 days (#4828).
+	SoftDeleteCalendarEvent(ctx context.Context, arg SoftDeleteCalendarEventParams) (int64, error)
 	// SumIndexedFolder totals the folder at path. entries counts its own row
 	// with what is under it, so zero means the index holds no such folder.
 	SumIndexedFolder(ctx context.Context, arg SumIndexedFolderParams) (SumIndexedFolderRow, error)

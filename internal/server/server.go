@@ -520,6 +520,29 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 		runPeriodically(ctx, deps.Database.Queries, "auto-update-check", 5*time.Minute, checkDueUpdate)
 	})
 
+	// Permanently remove calendar events soft-deleted more than 30 days ago,
+	// hourly (#4828).
+	rt.goLoop(func() {
+		purge := func() {
+			if deps.Database == nil {
+				return
+			}
+			taskCtx, taskCancel := context.WithTimeout(ctx, 30*time.Second)
+			defer taskCancel()
+			res, err := calendar.PurgeDeletedEvents(taskCtx, calendar.PurgeDeletedEventsParams{
+				Queries: deps.Database.Queries,
+			})
+			if err != nil && ctx.Err() == nil {
+				log.Printf("[calendar] deleted event purge failed: %v", err)
+				return
+			}
+			if res.Purged > 0 {
+				log.Printf("[calendar] purged %d expired deleted event(s)", res.Purged)
+			}
+		}
+		runPeriodically(ctx, deps.Database.Queries, "calendar-deleted-purge", time.Hour, purge)
+	})
+
 	return rt, nil
 }
 
