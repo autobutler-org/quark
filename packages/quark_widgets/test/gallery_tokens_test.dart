@@ -46,6 +46,16 @@ final QuarkTokens _markerTokens = QuarkTokens.dark.copyWith(
   householdEventColor: const Color(0xFF111E1E),
 );
 
+/// Distinct marker colors for [QuarkReaderHighlightColors], matching no shipped
+/// palette literal so reader widgets that read highlight colors from the active
+/// theme pass while hardcoded highlight fills still fail.
+const List<Color> _markerReaderHighlights = [
+  Color(0xFF111F1F),
+  Color(0xFF112020),
+  Color(0xFF112121),
+  Color(0xFF112222),
+];
+
 /// Gallery entries whose registry fixture supplies colored-box fake photo or
 /// video frames (not widget chrome), so bare [ColoredBox] fills in those
 /// fixtures are skipped while text, icons, borders and decorations are still
@@ -92,7 +102,8 @@ bool _isExemptSubtree(Widget widget) =>
     widget is SubtitleOverlay ||
     widget is LiveBadge ||
     widget is QuarkReaderPageColorControl ||
-    widget is QuarkReaderStylesSection;
+    widget is QuarkReaderStylesSection ||
+    widget is QuarkBookHighlightMenu;
 
 int _rgb(Color color) => color.toARGB32() & 0x00FFFFFF;
 
@@ -125,6 +136,7 @@ Set<int> _allowedRgb(QuarkTokens tokens, ThemeData theme) {
       tokens.success,
       ...tokens.eventColors,
       tokens.householdEventColor,
+      ...?theme.extension<QuarkReaderHighlightColors>()?.highlights,
       scheme.primary,
       scheme.onPrimary,
       scheme.primaryContainer,
@@ -177,7 +189,13 @@ Set<int> _allowedRgb(QuarkTokens tokens, ThemeData theme) {
 /// Holds every gallery entry to the token-color rule: widgets read colors from
 /// [QuarkTokens] and the theme derived from it rather than hardcoding literals.
 void main() {
-  final theme = QuarkTheme.from(_markerTokens, Brightness.dark);
+  final baseTheme = QuarkTheme.from(_markerTokens, Brightness.dark);
+  final theme = baseTheme.copyWith(
+    extensions: [
+      ...baseTheme.extensions.values,
+      const QuarkReaderHighlightColors(highlights: _markerReaderHighlights),
+    ],
+  );
   final allowed = _allowedRgb(_markerTokens, theme);
   const rootKey = ValueKey('gallery_tokens_root');
 

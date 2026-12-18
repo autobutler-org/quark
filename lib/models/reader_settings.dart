@@ -46,6 +46,7 @@ class ReaderSettings {
     this.textAlign = ReaderConfig.defaultTextAlign,
     this.letterSpacing = ReaderConfig.defaultLetterSpacing,
     this.wordSpacing = ReaderConfig.defaultWordSpacing,
+    this.highlightColor = BookHighlightColor.yellow,
   });
 
   /// The settings a book opens with before the reader picks anything: the
@@ -138,6 +139,11 @@ class ReaderSettings {
         ReaderConfig.wordSpacings,
         ReaderConfig.defaultWordSpacing,
       ),
+      highlightColor: BookHighlightColor.parse(
+        json['highlightColor'] is String
+            ? json['highlightColor']! as String
+            : null,
+      ),
     );
   }
 
@@ -215,6 +221,9 @@ class ReaderSettings {
 
   /// Extra space between words in logical pixels.
   final double wordSpacing;
+
+  /// The highlight color last picked by the reader (#4870).
+  final BookHighlightColor highlightColor;
 
   /// The index in [ReaderConfig.textSizes] nearest [textSize].
   int get textSizeStep => nearestStep(ReaderConfig.textSizes, textSize);
@@ -300,6 +309,7 @@ class ReaderSettings {
     'textAlign': textAlign.name,
     'letterSpacing': letterSpacing,
     'wordSpacing': wordSpacing,
+    'highlightColor': highlightColor.name,
   };
 
   /// A copy with the given fields replaced. [pageColor] is a function so
@@ -322,6 +332,7 @@ class ReaderSettings {
     BookTextAlign? textAlign,
     double? letterSpacing,
     double? wordSpacing,
+    BookHighlightColor? highlightColor,
   }) => ReaderSettings(
     textSize: textSize ?? this.textSize,
     weight: weight ?? this.weight,
@@ -340,6 +351,7 @@ class ReaderSettings {
     textAlign: textAlign ?? this.textAlign,
     letterSpacing: letterSpacing ?? this.letterSpacing,
     wordSpacing: wordSpacing ?? this.wordSpacing,
+    highlightColor: highlightColor ?? this.highlightColor,
   );
 
   @override
@@ -361,7 +373,8 @@ class ReaderSettings {
       other.paragraphStyle == paragraphStyle &&
       other.textAlign == textAlign &&
       other.letterSpacing == letterSpacing &&
-      other.wordSpacing == wordSpacing;
+      other.wordSpacing == wordSpacing &&
+      other.highlightColor == highlightColor;
 
   @override
   int get hashCode => Object.hash(
@@ -382,6 +395,7 @@ class ReaderSettings {
     textAlign,
     letterSpacing,
     wordSpacing,
+    highlightColor,
   );
 
   /// The index of the value in [steps] nearest [value]; the lower one on a

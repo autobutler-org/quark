@@ -2268,6 +2268,85 @@ final List<GalleryEntry> registry = [
     },
   ),
   GalleryEntry(
+    name: 'QuarkBookHighlightMenu',
+    group: 'Books',
+    // Floating highlight edit menu rendered inline and anchored beside a
+    // highlighted passage under the active theme.
+    build: (context, log) {
+      final tokens = QuarkTokens.of(context);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 16,
+        children: [
+          QuarkBookHighlightMenu(
+            selectedColor: BookHighlightColor.yellow,
+            onColorSelected: (c) =>
+                log('QuarkBookHighlightMenu(inline).color(${c.name})'),
+            onNote: () => log('QuarkBookHighlightMenu(inline).note'),
+            onCopy: () => log('QuarkBookHighlightMenu(inline).copy'),
+            onRemove: () => log('QuarkBookHighlightMenu(inline).remove'),
+          ),
+          SizedBox(
+            height: 200,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: tokens.background,
+                border: Border.all(color: tokens.border),
+              ),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Positioned(
+                    left: 24,
+                    top: 130,
+                    width: 160,
+                    height: 28,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: tokens.primary.withValues(alpha: 0.25),
+                      ),
+                      child: Center(
+                        child: Text(
+                          'Highlighted passage',
+                          style: TextStyle(color: tokens.foreground),
+                        ),
+                      ),
+                    ),
+                  ),
+                  QuarkBookHighlightMenu(
+                    selectedColor: BookHighlightColor.green,
+                    hasNote: true,
+                    anchorRect: const Rect.fromLTWH(24, 130, 160, 28),
+                    onColorSelected: (c) => log(
+                      'QuarkBookHighlightMenu(anchored).color(${c.name})',
+                    ),
+                    onNote: () => log('QuarkBookHighlightMenu(anchored).note'),
+                    onCopy: () => log('QuarkBookHighlightMenu(anchored).copy'),
+                    onRemove: () =>
+                        log('QuarkBookHighlightMenu(anchored).remove'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+    },
+  ),
+  GalleryEntry(
+    name: 'QuarkBookNoteDialog',
+    group: 'Books',
+    // Dialog for adding or editing a note on a highlighted passage.
+    build: (context, log) => QuarkBookNoteDialog(
+      excerpt:
+          'Call me Ishmael. Some years ago, never mind how long precisely.',
+      initialNote: 'Opening line of the novel.',
+      highlightColor: BookHighlightColor.yellow,
+      onSave: (note) => log('QuarkBookNoteDialog.save($note)'),
+      onCancel: () => log('QuarkBookNoteDialog.cancel'),
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkBookTapRegion',
     group: 'Books',
     // Tap the middle third of the page to log a center tap; the sides and

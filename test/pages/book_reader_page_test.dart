@@ -14,6 +14,7 @@ import 'package:quark/models/book_manifest.dart';
 import 'package:quark/models/book_search_page.dart';
 import 'package:quark/models/local_reading_place.dart';
 import 'package:quark/models/reader_settings.dart';
+import 'package:quark/models/reading_annotation.dart';
 import 'package:quark/models/reading_state.dart';
 import 'package:quark/pages/book_reader_page.dart';
 import 'package:quark/router.dart';
@@ -70,10 +71,14 @@ void main() {
     void Function(Uri uri)? openExternal,
     List<({String locator, double progress, String? deviceName})>? saved,
     QuarkDocumentImageBuilder? imageBuilder,
+    List<ReadingAnnotation> initialAnnotations = const [],
+    Future<ReadingAnnotation> Function(ReadingAnnotation)? saveAnnotation,
+    Future<void> Function(String id)? deleteAnnotation,
   }) async {
     setViewport(tester, size);
     const path = 'books/treasure-island.epub';
     var cached = localPlace;
+    var nextId = 0;
     final reachable = StreamController<void>.broadcast();
     addTearDown(reachable.close);
     final controller = BookReaderController(
@@ -114,6 +119,11 @@ void main() {
       saveReaderSettings: (settings) async => kept?.add(settings),
       listBooks: (sort, filters) async => library,
       loadFont: (font, {regularOnly = false}) async {},
+      listAnnotations: (relPath, {serial}) async => initialAnnotations,
+      saveAnnotation: saveAnnotation ?? (annotation) async => annotation,
+      deleteAnnotation: deleteAnnotation ?? (id) async {},
+      generateId: () => '00000000-0000-4000-8000-00000000000${++nextId}',
+      annotationRetryDelay: Duration.zero,
     );
     addTearDown(controller.dispose);
     final router = GoRouter(
@@ -1343,9 +1353,15 @@ void main() {
           find.byKey(const ValueKey('book_selection_action_search_web')),
           findsOneWidget,
         );
-        // No placeholder entries for future tickets.
-        expect(find.text('Highlight'), findsNothing);
-        expect(find.text('Note'), findsNothing);
+        expect(
+          find.byKey(const ValueKey('book_selection_action_highlight')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('book_selection_action_note')),
+          findsOneWidget,
+        );
+        // No placeholder entries for future tickets (#4879, #4876).
         expect(find.text('Look up'), findsNothing);
 
         await tester.tap(
@@ -1645,5 +1661,164 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+  });
+
+  group('Bookmarks, highlights, and notes (#4870)', () {
+    Offset wordCenter(WidgetTester tester, String word) {
+      final blockFinder = find.byKey(const ValueKey('book_block_0_1'));
+      final paragraph = tester
+          .renderObjectList<RenderParagraph>(
+            find.descendant(of: blockFinder, matching: find.byType(RichText)),
+          )
+          .first;
+      final plain = paragraph.text.toPlainText();
+      final index = plain.indexOf(word);
+      expect(index, greaterThanOrEqualTo(0));
+      final boxes = paragraph.getBoxesForSelection(
+        TextSelection(baseOffset: index, extentOffset: index + word.length),
+      );
+      final box = boxes.first;
+      return paragraph.localToGlobal(
+        Offset((box.left + box.right) / 2, (box.top + box.bottom) / 2),
+      );
+    }
+
+    testWidgets(
+      'Bookmark bar button marks and removes the mark from the current page with a corner ribbon',
+      (tester) async {
+        final saved = <ReadingAnnotation>[];
+        final deleted = <String>[];
+        await pumpReader(
+          tester,
+          size: const Size(360, 640),
+          saveAnnotation: (annotation) async {
+            saved.add(annotation);
+            return annotation;
+          },
+          deleteAnnotation: (id) async => deleted.add(id),
+        );
+
+        final bookmarkButton = find.byKey(const ValueKey('reader_bookmark'));
+        expect(bookmarkButton, findsOneWidget);
+        expect(find.byTooltip('Bookmark this page'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('book_bookmark_ribbon')),
+          findsNothing,
+        );
+
+        await tester.tap(bookmarkButton);
+        await tester.pumpAndSettle();
+        expect(saved, hasLength(1));
+        expect(saved.single.kind, ReadingAnnotationKind.bookmark);
+        expect(
+          find.byKey(const ValueKey('book_bookmark_ribbon')),
+          findsOneWidget,
+        );
+
+        await tester.tap(bookmarkButton);
+        await tester.pumpAndSettle();
+        expect(deleted, [saved.single.id]);
+        expect(
+          find.byKey(const ValueKey('book_bookmark_ribbon')),
+          findsNothing,
+        );
+      },
+    );
+
+    testWidgets(
+      'Highlight, recolor, add note with margin marker, and remove from the edit menu at 360dp',
+      (tester) async {
+        final saved = <ReadingAnnotation>[];
+        final deleted = <String>[];
+        await pumpReader(
+          tester,
+          size: const Size(360, 640),
+          saveAnnotation: (annotation) async {
+            saved.add(annotation);
+            return annotation;
+          },
+          deleteAnnotation: (id) async => deleted.add(id),
+        );
+
+        // Select "chapter" and tap Highlight.
+        final target = wordCenter(tester, 'chapter');
+        await tester.longPressAt(target);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('book_selection_action_highlight')),
+        );
+        await tester.pumpAndSettle();
+        expect(saved, hasLength(1));
+        final id = saved.single.id;
+        expect(saved.single.color, BookHighlightColor.yellow);
+
+        // Tap the highlighted word: edit menu opens on screen without hiding
+        // the top bar.
+        await tester.tapAt(target);
+        await tester.pumpAndSettle();
+        final editMenu = find.byKey(const ValueKey('book_highlight_menu'));
+        expect(editMenu, findsOneWidget);
+        expect(find.byType(AppBar), findsOneWidget);
+        final menuRect = tester.getRect(editMenu);
+        expect(menuRect.left, greaterThanOrEqualTo(0));
+        expect(menuRect.right, lessThanOrEqualTo(360));
+
+        // Recolor to green.
+        await tester.tap(
+          find.byKey(const ValueKey('book_highlight_color_green')),
+        );
+        await tester.pumpAndSettle();
+        expect(saved.last.color, BookHighlightColor.green);
+
+        // Tap Note, type a note, save -> margin marker appears.
+        await tester.tap(
+          find.byKey(const ValueKey('book_highlight_action_note')),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('book_note_field')),
+          'Key detail',
+        );
+        await tester.tap(find.byKey(const ValueKey('book_note_save')));
+        await tester.pumpAndSettle();
+        expect(saved.last.note, 'Key detail');
+        expect(find.byKey(ValueKey('book_note_marker_$id')), findsOneWidget);
+
+        // Tap highlight again and remove it.
+        await tester.tapAt(target);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('book_highlight_action_remove')),
+        );
+        await tester.pumpAndSettle();
+        expect(deleted, [id]);
+        expect(find.byKey(ValueKey('book_note_marker_$id')), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'surfaces Errors.message when saving a highlight fails after retries',
+      (tester) async {
+        await pumpReader(
+          tester,
+          size: const Size(360, 640),
+          saveAnnotation: (_) => Future.error(const ApiException(500)),
+        );
+
+        await tester.longPressAt(wordCenter(tester, 'chapter'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('book_selection_action_highlight')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(
+            Errors.message(const ApiException(500), 'save your highlight'),
+          ),
+          findsOneWidget,
+        );
+      },
+    );
   });
 }

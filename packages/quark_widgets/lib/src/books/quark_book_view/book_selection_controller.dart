@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../models/book_highlight.dart';
 import '../../models/book_locator.dart';
 import '../../models/book_locator_range.dart';
 import '../../models/book_selection.dart';
@@ -45,6 +46,37 @@ class BookSelectionGeometry {
   int get hashCode => Object.hash(selectionRect, startCaret, endCaret);
 }
 
+/// Measured position for one margin note marker in overlay coordinates.
+@immutable
+class BookNoteMarkerGeometry {
+  /// Creates margin-marker geometry for [highlight].
+  const BookNoteMarkerGeometry({
+    required this.highlight,
+    required this.firstLineRect,
+    required this.sliceBounds,
+  });
+
+  /// The highlight that carries the note.
+  final BookHighlight highlight;
+
+  /// The first visible line rect of [highlight] in overlay coordinates.
+  final Rect firstLineRect;
+
+  /// The text slice's bounds in overlay coordinates, used to place the marker
+  /// in the margin beside the column.
+  final Rect sliceBounds;
+
+  @override
+  bool operator ==(Object other) =>
+      other is BookNoteMarkerGeometry &&
+      other.highlight == highlight &&
+      other.firstLineRect == firstLineRect &&
+      other.sliceBounds == sliceBounds;
+
+  @override
+  int get hashCode => Object.hash(highlight, firstLineRect, sliceBounds);
+}
+
 /// Registration interface implemented by each mounted `BookSelectableSlice`.
 abstract interface class BookSelectionSliceHandle {
   /// Chapter index of this slice.
@@ -63,6 +95,9 @@ abstract interface class BookSelectionSliceHandle {
   /// laid out.
   Rect? globalBounds();
 
+  /// Bounding box of the slice's `RenderParagraph` in [ancestor] coordinates.
+  Rect? boundsIn(RenderBox ancestor);
+
   /// Resolves [global] to the nearest character [BookLocator] in this slice.
   BookLocator? locatorAtGlobalOffset(Offset global);
 
@@ -73,6 +108,10 @@ abstract interface class BookSelectionSliceHandle {
   /// coordinates.
   List<Rect> selectionRectsIn(RenderBox ancestor, BookLocatorRange range);
 
+  /// Returns all highlight rects for [range] inside this slice, in global
+  /// screen coordinates.
+  List<Rect> globalRectsForRange(BookLocatorRange range);
+
   /// Returns the caret rect for [locator] in [ancestor] coordinates, or null if
   /// [locator] does not belong to this slice.
   Rect? caretRectIn(
@@ -82,8 +121,8 @@ abstract interface class BookSelectionSliceHandle {
   });
 }
 
-/// Coordinates active text selection across mounted `BookSelectableSlice`s in
-/// both paged and scrolling modes of `QuarkBookView`.
+/// Coordinates active text selection and tapped highlight state across mounted
+/// `BookSelectableSlice`s in both paged and scrolling modes of `QuarkBookView`.
 class BookSelectionController extends ChangeNotifier {
   /// Creates a selection controller that notifies [onSelectionChanged] whenever
   /// the selected range or text changes.
@@ -93,8 +132,14 @@ class BookSelectionController extends ChangeNotifier {
   /// long-press will snap to when selecting a word.
   static const double _wordHitTolerance = 20;
 
+  /// Extra vertical padding applied when hit-testing taps on saved highlights.
+  static const double _highlightTapPadding = 4;
+
   /// Called whenever [selection] changes to a new value or clears to null.
   ValueChanged<BookSelection?>? onSelectionChanged;
+
+  /// Called when mounted slices change so overlays can refresh marker geometry.
+  VoidCallback? onSlicesChanged;
 
   final Set<BookSelectionSliceHandle> _slices = {};
 
@@ -102,6 +147,7 @@ class BookSelectionController extends ChangeNotifier {
   BookLocator? _extent;
   BookSelection? _selection;
   bool _isDragging = false;
+  String? _activeHighlightId;
 
   /// The active non-collapsed selection, or null when nothing is selected.
   BookSelection? get selection => _selection;
@@ -112,14 +158,41 @@ class BookSelectionController extends ChangeNotifier {
   /// Whether the reader is currently dragging a selection or handle.
   bool get isDragging => _isDragging;
 
+  /// The id of the highlight whose edit menu is currently open, or null.
+  String? get activeHighlightId => _activeHighlightId;
+
+  /// Whether a highlight edit menu is currently open.
+  bool get hasActiveHighlight => _activeHighlightId != null;
+
   /// Registers a mounted slice so hit-testing and overlay geometry can see it.
   void registerSlice(BookSelectionSliceHandle slice) {
-    _slices.add(slice);
+    if (_slices.add(slice)) onSlicesChanged?.call();
   }
 
   /// Removes a slice when it unmounts (for example on page turn or scroll).
   void unregisterSlice(BookSelectionSliceHandle slice) {
-    _slices.remove(slice);
+    if (_slices.remove(slice)) onSlicesChanged?.call();
+  }
+
+  /// Opens (or switches) the highlight edit menu for [highlightId], clearing
+  /// any active text selection.
+  void selectHighlight(String highlightId) {
+    if (_selection != null || _isDragging) {
+      _anchor = null;
+      _extent = null;
+      _isDragging = false;
+      _setSelection(null);
+    }
+    if (_activeHighlightId == highlightId) return;
+    _activeHighlightId = highlightId;
+    notifyListeners();
+  }
+
+  /// Dismisses the active highlight edit menu, if any.
+  void clearActiveHighlight() {
+    if (_activeHighlightId == null) return;
+    _activeHighlightId = null;
+    notifyListeners();
   }
 
   /// Selects the word under [global] and enters drag mode so moving the finger
@@ -133,6 +206,7 @@ class BookSelectionController extends ChangeNotifier {
     final text = extractBookSelectionText(range, chapterBuilder);
     if (text.isEmpty) return false;
 
+    _activeHighlightId = null;
     _anchor = range.start;
     _extent = range.end;
     _isDragging = true;
@@ -145,6 +219,7 @@ class BookSelectionController extends ChangeNotifier {
   bool startDragAt(Offset global, BookChapterBuilder chapterBuilder) {
     final locator = locatorAtGlobalOffset(global);
     if (locator == null) return false;
+    _activeHighlightId = null;
     _anchor = locator;
     _extent = locator;
     _isDragging = true;
@@ -216,6 +291,77 @@ class BookSelectionController extends ChangeNotifier {
     _extent = null;
     _isDragging = false;
     _setSelection(null);
+  }
+
+  /// Returns the saved [BookHighlight] under [global], or null if the point
+  /// does not land on any visible highlight.
+  BookHighlight? highlightAtGlobalOffset(
+    Offset global,
+    List<BookHighlight> highlights,
+  ) {
+    if (highlights.isEmpty) return null;
+    for (final slice in _slices) {
+      final bounds = slice.globalBounds();
+      if (bounds == null ||
+          !bounds.inflate(_highlightTapPadding).contains(global)) {
+        continue;
+      }
+      for (final highlight in highlights) {
+        final rects = slice.globalRectsForRange(highlight.range);
+        for (final rect in rects) {
+          if (rect.inflate(_highlightTapPadding).contains(global)) {
+            return highlight;
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  /// Computes the bounding box covering [range] in [overlayBox] coordinates, or
+  /// null if none of [range] is currently visible.
+  Rect? computeRangeRect(RenderBox overlayBox, BookLocatorRange range) {
+    if (!overlayBox.hasSize || !overlayBox.attached) return null;
+    Rect? union;
+    for (final slice in _orderedSlices()) {
+      final rects = slice.selectionRectsIn(overlayBox, range);
+      for (final rect in rects) {
+        union = union == null ? rect : union.expandToInclude(rect);
+      }
+    }
+    return union;
+  }
+
+  /// Computes margin note marker positions for every visible highlight carrying
+  /// a note.
+  List<BookNoteMarkerGeometry> computeNoteMarkers(
+    RenderBox overlayBox,
+    List<BookHighlight> highlights,
+  ) {
+    if (highlights.isEmpty || !overlayBox.hasSize || !overlayBox.attached) {
+      return const [];
+    }
+    final ordered = _orderedSlices();
+    final markers = <BookNoteMarkerGeometry>[];
+    for (final highlight in highlights) {
+      if (!highlight.hasNote) continue;
+      for (final slice in ordered) {
+        final rects = slice.selectionRectsIn(overlayBox, highlight.range);
+        if (rects.isEmpty) continue;
+        final sliceBounds = slice.boundsIn(overlayBox);
+        if (sliceBounds == null) continue;
+        markers.add(
+          BookNoteMarkerGeometry(
+            highlight: highlight,
+            firstLineRect: rects.first,
+            sliceBounds: sliceBounds,
+          ),
+        );
+        // One margin marker per note, beside its first visible line.
+        break;
+      }
+    }
+    return markers;
   }
 
   /// Resolves [global] to the nearest character [BookLocator] across all

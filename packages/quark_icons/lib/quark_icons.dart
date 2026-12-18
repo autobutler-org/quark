@@ -187,6 +187,21 @@ class QuarkIcons {
   /// Open a book's table of contents.
   static const IconData reader_contents = Icons.toc;
 
+  /// Bookmark the current page in a book. Outlined.
+  static const IconData reader_bookmark = Icons.bookmark_border;
+
+  /// A page already bookmarked in a book, and the ribbon in its corner. Filled.
+  static const IconData reader_bookmark_filled = Icons.bookmark;
+
+  /// Highlight a selected passage in a book. Outlined.
+  static const IconData reader_highlight = Icons.border_color_outlined;
+
+  /// Add or edit a note on a passage in a book. Outlined.
+  static const IconData reader_note = Icons.sticky_note_2_outlined;
+
+  /// Margin marker on a passage that carries a note. Filled.
+  static const IconData reader_note_filled = Icons.sticky_note_2;
+
   // ── Slide editing ────────────────────────────────────────────────────────────────
   /// The pointer tool that selects, moves and resizes slide elements.
   static const IconData select_tool = Icons.near_me_outlined;

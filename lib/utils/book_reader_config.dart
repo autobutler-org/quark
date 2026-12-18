@@ -47,4 +47,12 @@ abstract final class BookReaderConfig {
 
   /// Longest query `GET /api/v0/books/search` accepts (in characters).
   static const int maxSearchQuery = 100;
+
+  /// How long to wait before automatically retrying a failed annotation save or
+  /// delete (#4870).
+  static const Duration annotationRetryDelay = Duration(milliseconds: 500);
+
+  /// How many automatic retries run after a failed annotation save or delete
+  /// before rolling back and telling the reader.
+  static const int annotationRetryAttempts = 2;
 }

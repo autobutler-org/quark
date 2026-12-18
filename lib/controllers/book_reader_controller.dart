@@ -14,14 +14,17 @@ import 'package:quark/models/local_reading_place.dart';
 import 'package:quark/models/reader_settings.dart';
 import 'package:quark/models/reader_style.dart';
 import 'package:quark/models/book_sort.dart';
+import 'package:quark/models/reading_annotation.dart';
 import 'package:quark/models/reading_state.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/book_reader_service.dart';
 import 'package:quark/services/books_service.dart';
 import 'package:quark/services/events_service.dart';
+import 'package:quark/services/reading_annotations_service.dart';
 import 'package:quark/services/reading_place_store.dart';
 import 'package:quark/services/reading_state_service.dart';
 import 'package:quark/services/settings_service.dart';
+import 'package:quark/utils/book_annotation_anchoring.dart';
 import 'package:quark/utils/book_reader_config.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/reader_config.dart';
@@ -112,6 +115,24 @@ typedef SearchBookFn =
       String? serial,
       String? cursor,
     });
+
+/// Lists the reader's bookmarks and highlights in a book;
+/// [ReadingAnnotationsService.list] by default.
+typedef ListAnnotationsFn =
+    Future<List<ReadingAnnotation>> Function(String relPath, {String? serial});
+
+/// Creates or replaces a bookmark or highlight;
+/// [ReadingAnnotationsService.upsert] by default.
+typedef SaveAnnotationFn =
+    Future<ReadingAnnotation> Function(ReadingAnnotation annotation);
+
+/// Deletes one of the reader's bookmarks or highlights;
+/// [ReadingAnnotationsService.delete] by default.
+typedef DeleteAnnotationFn = Future<void> Function(String id);
+
+/// Generates a client UUID for a new bookmark or highlight;
+/// [generateAnnotationId] by default.
+typedef GenerateAnnotationIdFn = String Function();
 
 /// Quiet, non-blocking notice shown when a book opens at a newer place saved
 /// on a different device (#4849), with [previousLocator] for **Go back**.
@@ -231,8 +252,14 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     this.generateStyleId,
     this.listBooks = BooksService.list,
     this.loadFont = BookFonts.load,
+    this.listAnnotations = ReadingAnnotationsService.list,
+    this.saveAnnotation = ReadingAnnotationsService.upsert,
+    this.deleteAnnotation = ReadingAnnotationsService.delete,
+    this.generateId = generateAnnotationId,
     this.saveDelay = BookReaderConfig.saveDelay,
     this.searchDebounce = BookReaderConfig.searchDebounce,
+    this.annotationRetryDelay = BookReaderConfig.annotationRetryDelay,
+    this.annotationRetryAttempts = BookReaderConfig.annotationRetryAttempts,
     this.clock = DateTime.now,
     QuarkBookViewController? view,
     this.retryBase = BookReaderConfig.saveRetryBase,
@@ -294,12 +321,22 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   final String Function()? generateStyleId;
   final ListBooksFn listBooks;
   final LoadBookFontFn loadFont;
+  final ListAnnotationsFn listAnnotations;
+  final SaveAnnotationFn saveAnnotation;
+  final DeleteAnnotationFn deleteAnnotation;
+  final GenerateAnnotationIdFn generateId;
 
   /// How long the reader rests on a place before it is saved.
   final Duration saveDelay;
 
   /// How long typing pauses before an in-book search request runs.
   final Duration searchDebounce;
+
+  /// How long to wait before retrying a failed annotation save or delete.
+  final Duration annotationRetryDelay;
+
+  /// How many automatic retries run after a failed annotation save or delete.
+  final int annotationRetryAttempts;
 
   /// The device's clock, which Dark at night follows; a test passes its own.
   final DateTime Function() clock;
@@ -382,6 +419,14 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   BookLocatorRange? _highlightedRange;
   int _searchGeneration = 0;
   Timer? _searchDebounceTimer;
+
+  // Bookmarks and highlights (#4870), with re-anchoring and optimistic retries.
+  List<ReadingAnnotation> _annotations = const [];
+  final _anchors = <String, ResolvedHighlightAnchor>{};
+  final _annotationMutations = <String, int>{};
+  int _mutationSeq = 0;
+  BookLocatorRange? _visibleRange;
+  String? _annotationError;
 
   /// The device's own text size, as a multiple of the standard size. The
   /// page keeps it current; it sets where the text size starts until the
@@ -1204,10 +1249,398 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   /// The chapter the reader is in.
   int get currentChapter => (_here ?? _startLocator)?.chapter ?? 0;
 
+  /// Where the reader currently sits in the book.
+  BookLocator get currentLocator => _here ?? _startLocator ?? _bookStart;
+
   /// How far through the book the reader is, from 0 to 1.
-  double get progress => progressAt(_here ?? _startLocator ?? _bookStart);
+  double get progress => progressAt(currentLocator);
 
   static const _bookStart = BookLocator(chapter: 0);
+
+  /// The last highlight color the reader chose, defaulting to yellow.
+  BookHighlightColor get lastHighlightColor => readerSettings.highlightColor;
+
+  /// Every bookmark and highlight stored for this book, in reading order.
+  List<ReadingAnnotation> get annotations => _annotations;
+
+  /// Highlights ready to be drawn by `QuarkBookView` (anchored, re-anchored,
+  /// or pending chapter load).
+  List<BookHighlight> get highlights => [
+    for (final annotation in _annotations)
+      if (annotation.kind == ReadingAnnotationKind.highlight)
+        ?_highlightFor(annotation),
+  ];
+
+  /// Bookmark locators ready to be drawn by `QuarkBookView`.
+  List<BookLocator> get bookmarks => [
+    for (final annotation in _annotations)
+      if (annotation.kind == ReadingAnnotationKind.bookmark)
+        ?annotation.startBookLocator,
+  ];
+
+  /// Highlights whose excerpts could not be found in this edition of the book,
+  /// kept rather than silently dropped so the notebook can list them.
+  List<ReadingAnnotation> get unanchoredAnnotations => [
+    for (final annotation in _annotations)
+      if (annotation.kind == ReadingAnnotationKind.highlight &&
+          anchorStatusOf(annotation.id) == AnnotationAnchorStatus.unanchored)
+        annotation,
+  ];
+
+  /// Anchor resolution state for the annotation with [id].
+  AnnotationAnchorStatus anchorStatusOf(String id) =>
+      _anchors[id]?.status ?? AnnotationAnchorStatus.pending;
+
+  /// The visible locator range last reported by `QuarkBookView`, or null before
+  /// the first layout.
+  BookLocatorRange? get visibleRange => _visibleRange;
+
+  /// The bookmark on the currently visible page, or null if the current page is
+  /// not bookmarked.
+  ReadingAnnotation? get currentPageBookmark {
+    final range = _visibleRange;
+    final here = currentLocator;
+    for (final annotation in _annotations) {
+      if (annotation.kind != ReadingAnnotationKind.bookmark) continue;
+      final loc = annotation.startBookLocator;
+      if (loc == null) continue;
+      if (range != null) {
+        if (range.contains(loc)) return annotation;
+      } else if (loc.chapter == here.chapter && loc.block == here.block) {
+        return annotation;
+      }
+    }
+    return null;
+  }
+
+  /// Whether the currently visible page carries a bookmark.
+  bool get isCurrentPageBookmarked => currentPageBookmark != null;
+
+  /// Latest user-facing error from an annotation save or delete that failed
+  /// even after automatic retries, or null when none is pending.
+  String? get annotationError => _annotationError;
+
+  /// Clears [annotationError] once the page has surfaced it.
+  void clearAnnotationError() {
+    if (_annotationError == null) return;
+    _annotationError = null;
+  }
+
+  /// Records the locator range currently visible on screen so
+  /// [isCurrentPageBookmarked] matches the rendered page.
+  void setVisibleRange(BookLocatorRange range) {
+    if (_visibleRange == range) return;
+    final wasBookmarked = isCurrentPageBookmarked;
+    _visibleRange = range;
+    if (isCurrentPageBookmarked != wasBookmarked) notifyListeners();
+  }
+
+  BookHighlight? _highlightFor(ReadingAnnotation annotation) {
+    final anchor = _anchors[annotation.id];
+    if (anchor != null) {
+      if (anchor.status == AnnotationAnchorStatus.unanchored) return null;
+      final range = anchor.range;
+      if (range == null) return null;
+      return BookHighlight(
+        id: annotation.id,
+        range: range,
+        color: annotation.color,
+        note: annotation.note,
+        text: annotation.excerpt,
+      );
+    }
+    final range = annotation.bookLocatorRange;
+    if (range == null) return null;
+    return BookHighlight(
+      id: annotation.id,
+      range: range,
+      color: annotation.color,
+      note: annotation.note,
+      text: annotation.excerpt,
+    );
+  }
+
+  /// Bookmarks the current page, or removes the mark if this page is already
+  /// bookmarked (#4870).
+  Future<void> toggleBookmark() async {
+    final existing = currentPageBookmark;
+    if (existing != null) {
+      await removeAnnotation(existing.id);
+      return;
+    }
+    final loc = _visibleRange?.start ?? currentLocator;
+    final excerpt = _excerptAt(loc);
+    final now = clock().toUtc();
+    final created = ReadingAnnotation(
+      id: generateId(),
+      deviceSerial: serial ?? '',
+      relPath: path,
+      kind: ReadingAnnotationKind.bookmark,
+      startLocator: ReadingState.encodeBookLocator(loc),
+      progress: progressAt(loc),
+      excerpt: excerpt,
+      createdAt: now,
+      updatedAt: now,
+    );
+    await _saveOptimistic(
+      created,
+      previous: null,
+      failureAction: 'save your bookmark',
+    );
+  }
+
+  /// Highlights [selection] immediately in [color] (or [lastHighlightColor])
+  /// with an optional [note], retrying automatically if saving fails (#4870).
+  Future<ReadingAnnotation?> addHighlight(
+    BookSelection selection, {
+    BookHighlightColor? color,
+    String note = '',
+  }) async {
+    final picked = color ?? lastHighlightColor;
+    if (color != null && color != readerSettings.highlightColor) {
+      _choose(readerSettings.copyWith(highlightColor: color));
+    }
+    final trimmedNote = clampAnnotationRunes(
+      note.trim(),
+      ReadingAnnotation.maxNoteChars,
+    );
+    final now = clock().toUtc();
+    final created = ReadingAnnotation(
+      id: generateId(),
+      deviceSerial: serial ?? '',
+      relPath: path,
+      kind: ReadingAnnotationKind.highlight,
+      startLocator: ReadingState.encodeBookLocator(selection.range.start),
+      endLocator: ReadingState.encodeBookLocator(selection.range.end),
+      progress: progressAt(selection.range.start),
+      excerpt: clampAnnotationRunes(
+        selection.text,
+        ReadingAnnotation.maxExcerptChars,
+      ),
+      note: trimmedNote,
+      color: picked,
+      createdAt: now,
+      updatedAt: now,
+    );
+    final ok = await _saveOptimistic(
+      created,
+      previous: null,
+      failureAction: trimmedNote.isNotEmpty
+          ? 'save your note'
+          : 'save your highlight',
+    );
+    return ok ? _findAnnotation(created.id) ?? created : null;
+  }
+
+  /// Changes the color of highlight [id] to [color] and remembers [color] for
+  /// future highlights (#4870).
+  Future<void> recolorHighlight(String id, BookHighlightColor color) async {
+    if (color != readerSettings.highlightColor) {
+      _choose(readerSettings.copyWith(highlightColor: color));
+    }
+    final existing = _findAnnotation(id);
+    if (existing == null || existing.color == color) return;
+    final updated = existing.copyWith(color: color, updatedAt: clock().toUtc());
+    await _saveOptimistic(
+      updated,
+      previous: existing,
+      failureAction: 'save your highlight',
+    );
+  }
+
+  /// Sets or clears the note on highlight [id] (#4870).
+  Future<void> updateHighlightNote(String id, String note) async {
+    final existing = _findAnnotation(id);
+    if (existing == null) return;
+    final trimmed = clampAnnotationRunes(
+      note.trim(),
+      ReadingAnnotation.maxNoteChars,
+    );
+    if (existing.note == trimmed) return;
+    final updated = existing.copyWith(
+      note: trimmed,
+      updatedAt: clock().toUtc(),
+    );
+    await _saveOptimistic(
+      updated,
+      previous: existing,
+      failureAction: 'save your note',
+    );
+  }
+
+  /// Removes bookmark or highlight [id] optimistically, retrying automatically
+  /// on failure (#4870).
+  Future<void> removeAnnotation(String id) async {
+    final existing = _findAnnotation(id);
+    if (existing == null) return;
+    final generation = _generation;
+    final version = ++_mutationSeq;
+    _annotationMutations[id] = version;
+
+    _annotations = [
+      for (final item in _annotations)
+        if (item.id != id) item,
+    ];
+    _anchors.remove(id);
+    notifyListeners();
+
+    final action = existing.kind == ReadingAnnotationKind.bookmark
+        ? 'remove your bookmark'
+        : 'remove your highlight';
+    try {
+      await _withRetry(
+        () async {
+          try {
+            await deleteAnnotation(id);
+          } on ApiException catch (e) {
+            // Already deleted on another device: treat as gone.
+            if (e.statusCode != 404) rethrow;
+          }
+        },
+        generation: generation,
+        annotationId: id,
+        version: version,
+      );
+    } catch (e) {
+      if (generation != _generation || _annotationMutations[id] != version) {
+        return;
+      }
+      _upsertLocal(existing);
+      _annotationError = Errors.message(e, action);
+      notifyListeners();
+    }
+  }
+
+  Future<bool> _saveOptimistic(
+    ReadingAnnotation next, {
+    required ReadingAnnotation? previous,
+    required String failureAction,
+  }) async {
+    final generation = _generation;
+    final version = ++_mutationSeq;
+    _annotationMutations[next.id] = version;
+    _upsertLocal(next);
+    notifyListeners();
+
+    try {
+      final stored = await _withRetry(
+        () => saveAnnotation(next),
+        generation: generation,
+        annotationId: next.id,
+        version: version,
+      );
+      if (generation != _generation ||
+          _annotationMutations[next.id] != version) {
+        return true;
+      }
+      _upsertLocal(stored);
+      notifyListeners();
+      return true;
+    } catch (e) {
+      if (generation != _generation ||
+          _annotationMutations[next.id] != version) {
+        return false;
+      }
+      if (previous != null) {
+        _upsertLocal(previous);
+      } else {
+        _annotations = [
+          for (final item in _annotations)
+            if (item.id != next.id) item,
+        ];
+        _anchors.remove(next.id);
+      }
+      _annotationError = Errors.message(e, failureAction);
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<T> _withRetry<T>(
+    Future<T> Function() action, {
+    required int generation,
+    required String annotationId,
+    required int version,
+  }) async {
+    final totalAttempts = math.max(1, annotationRetryAttempts + 1);
+    Object? lastError;
+    StackTrace? lastStack;
+    for (var attempt = 0; attempt < totalAttempts; attempt++) {
+      try {
+        return await action();
+      } catch (e, stack) {
+        lastError = e;
+        lastStack = stack;
+        final canRetry =
+            attempt + 1 < totalAttempts &&
+            generation == _generation &&
+            _annotationMutations[annotationId] == version;
+        if (!canRetry) break;
+        if (annotationRetryDelay > Duration.zero) {
+          await Future<void>.delayed(annotationRetryDelay);
+        }
+        if (generation != _generation ||
+            _annotationMutations[annotationId] != version) {
+          break;
+        }
+      }
+    }
+    Error.throwWithStackTrace(lastError!, lastStack!);
+  }
+
+  ReadingAnnotation? _findAnnotation(String id) {
+    for (final item in _annotations) {
+      if (item.id == id) return item;
+    }
+    return null;
+  }
+
+  void _upsertLocal(ReadingAnnotation annotation) {
+    final list = [
+      for (final item in _annotations)
+        if (item.id != annotation.id) item,
+      annotation,
+    ]..sort(_compareAnnotations);
+    _annotations = list;
+    _resolveAnchorFor(annotation);
+  }
+
+  static int _compareAnnotations(ReadingAnnotation a, ReadingAnnotation b) {
+    final byProgress = a.progress.compareTo(b.progress);
+    if (byProgress != 0) return byProgress;
+    final aTime = a.createdAt;
+    final bTime = b.createdAt;
+    if (aTime != null && bTime != null) return aTime.compareTo(bTime);
+    return a.id.compareTo(b.id);
+  }
+
+  void _resolveAllAnchors() {
+    _anchors.clear();
+    for (final annotation in _annotations) {
+      _resolveAnchorFor(annotation);
+    }
+  }
+
+  void _resolveAnchorFor(ReadingAnnotation annotation) {
+    if (annotation.kind != ReadingAnnotationKind.highlight) {
+      _anchors.remove(annotation.id);
+      return;
+    }
+    _anchors[annotation.id] = resolveHighlightAnchor(
+      annotation,
+      _chapters,
+      chapterCount: _manifest?.chapterCount,
+    );
+  }
+
+  String _excerptAt(BookLocator locator) {
+    final blocks = _chapters[locator.chapter];
+    if (blocks == null || locator.block >= blocks.length) return '';
+    final plain = annotationBlockPlainText(blocks[locator.block]);
+    if (plain.isEmpty) return '';
+    final from = locator.offset.clamp(0, plain.length);
+    return clampAnnotationRunes(plain.substring(from).trim(), 200);
+  }
 
   /// Where each chapter starts, from 0 to 1, measured in the chapters'
   /// sizes; evenly spaced when the book gives no sizes.
@@ -1400,6 +1833,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
       if (generation == _generation) {
         _chapters[chapter] = blocks;
         _release();
+        _resolveAllAnchors();
       }
       return blocks;
     } catch (_) {
@@ -1524,10 +1958,15 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     _searchGeneration++;
     _searchQuery = '';
     _resetSearchResults();
+    _annotations = const [];
+    _anchors.clear();
+    _annotationMutations.clear();
+    _visibleRange = null;
+    _annotationError = null;
     notifyListeners();
-
-    // Fetch server state, local cache, and device identity beside the manifest
-    // so the first page shown is already reconciled.
+    // Fetch server state, local cache, annotations, and device identity beside
+    // the manifest so the first page shown is already reconciled; a place or
+    // mark list that cannot be read never blocks opening the book.
     final serverFuture = loadReadingState(
       path,
       serial: serial,
@@ -1536,6 +1975,11 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
       path,
       serial: serial,
     ).then<LocalReadingPlace?>((place) => place, onError: (Object _) => null);
+    final marks = listAnnotations(path, serial: serial)
+        .then<List<ReadingAnnotation>>(
+          (list) => list,
+          onError: (Object _) => const <ReadingAnnotation>[],
+        );
     final deviceNameFuture = _ensureDeviceName();
     final deviceIdFuture = _ensureDeviceId();
     final font = _loadFont(readerSettings.font);
@@ -1547,6 +1991,8 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
       final manifest = await loadManifest(path, serial: serial);
       final serverState = await serverFuture;
       final localEntry = await localFuture;
+      final loadedMarks = List<ReadingAnnotation>.of(await marks)
+        ..sort(_compareAnnotations);
       final deviceName = await deviceNameFuture;
       final deviceId = await deviceIdFuture;
       await font;
@@ -1672,6 +2118,8 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
         _pending = null;
         _pendingLocal = null;
       }
+      _annotations = loadedMarks;
+      _resolveAllAnchors();
     } catch (e) {
       if (generation != _generation || isDisposed) return;
       _error = e;
@@ -1761,6 +2209,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
       if (generation != _generation) return;
       _chapters[index] = blocks;
       _release();
+      _resolveAllAnchors();
     } catch (e) {
       if (generation != _generation) return;
       _failed[index] = e;

@@ -9,6 +9,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../document_view/quark_document.dart';
 import '../../document_view/quark_document_view.dart';
 import '../../models/book_chapter.dart';
+import '../../models/book_highlight.dart';
+import '../../models/book_highlight_color.dart';
 import '../../models/book_locator.dart';
 import '../../models/book_locator_range.dart';
 import '../../models/book_reader_style.dart';
@@ -17,6 +19,7 @@ import '../../models/book_selection_action.dart';
 import '../../theme/quark_tokens.dart';
 import '../book_document_text_style.dart';
 import '../quark_book_view.dart';
+import 'book_bookmark_ribbon.dart';
 import 'book_chapter_sliver.dart';
 import 'book_selection_controller.dart';
 import 'book_selection_overlay.dart';
@@ -42,10 +45,17 @@ class BookScrollView extends StatefulWidget {
     required this.style,
     required this.onJumpRegistered,
     required this.selectionController,
+    this.highlights = const [],
+    this.bookmarks = const [],
     this.selectionActionsBuilder,
     this.highlightedRange,
+    this.onHighlightColorChanged,
+    this.onHighlightNoteTap,
+    this.onHighlightCopy,
+    this.onHighlightRemove,
     this.initialLocator,
     this.onLocatorChanged,
+    this.onVisibleRangeChanged,
     this.onChaptersNeeded,
     this.onRetryChapter,
     this.onRunTap,
@@ -70,6 +80,13 @@ class BookScrollView extends StatefulWidget {
   /// Coordinates active text selection across slices in this scrolling surface.
   final BookSelectionController selectionController;
 
+  /// Saved highlights drawn behind matching text blocks.
+  final List<BookHighlight> highlights;
+
+  /// Saved bookmark locators; when any falls in the visible viewport, a ribbon
+  /// shows in the top corner.
+  final List<BookLocator> bookmarks;
+
   /// Builds actions for `QuarkBookSelectionMenu` when text is selected.
   final List<BookSelectionAction> Function(BookSelection selection)?
   selectionActionsBuilder;
@@ -77,11 +94,27 @@ class BookScrollView extends StatefulWidget {
   /// An active search match highlighted on the page, or null for none.
   final BookLocatorRange? highlightedRange;
 
+  /// Called when the reader picks a new color in the highlight edit menu.
+  final void Function(BookHighlight highlight, BookHighlightColor color)?
+  onHighlightColorChanged;
+
+  /// Called when the reader taps Note on a highlight or its margin marker.
+  final ValueChanged<BookHighlight>? onHighlightNoteTap;
+
+  /// Called when the reader taps Copy in the highlight edit menu.
+  final ValueChanged<BookHighlight>? onHighlightCopy;
+
+  /// Called when the reader taps Remove in the highlight edit menu.
+  final ValueChanged<BookHighlight>? onHighlightRemove;
+
   /// Starting locator; null opens at the start of chapter 0.
   final BookLocator? initialLocator;
 
   /// Reports the locator at the top of the viewport once scrolling settles.
   final ValueChanged<BookLocator>? onLocatorChanged;
+
+  /// Reports the visible locator range as scrolling moves.
+  final ValueChanged<BookLocatorRange>? onVisibleRangeChanged;
 
   /// Reports the chapter window `[first, last]` on or next to the screen.
   final void Function(int first, int last)? onChaptersNeeded;
@@ -124,6 +157,7 @@ class _BookScrollViewState extends State<BookScrollView> {
 
   Timer? _settle;
   BookLocator? _reported;
+  BookLocatorRange? _visibleRange;
   (int, int)? _needed;
   bool _checkScheduled = false;
 
@@ -163,6 +197,7 @@ class _BookScrollViewState extends State<BookScrollView> {
 
   void _jumpTo(BookLocator locator) {
     widget.selectionController.clear();
+    widget.selectionController.clearActiveHighlight();
     setState(() {
       _anchorChapter = _clampChapter(locator.chapter);
       _anchorBlock = locator.block;
@@ -206,9 +241,22 @@ class _BookScrollViewState extends State<BookScrollView> {
     _recordExtents(viewport);
     _settlePending();
     final size = viewport.size;
-    final top = _hitAt(_edge)?.locator.chapter;
-    final bottom = _hitAt(size.height - _edge)?.locator.chapter ?? top;
-    if (top == null || bottom == null) return;
+    final topHit = _hitAt(_edge);
+    final bottomHit = _hitAt(size.height - _edge) ?? topHit;
+    if (topHit == null || bottomHit == null) return;
+    final visible = BookLocatorRange.normalized(
+      topHit.locator,
+      BookLocator(
+        chapter: bottomHit.locator.chapter,
+        block: bottomHit.locator.block + 1,
+      ),
+    );
+    if (visible != _visibleRange) {
+      setState(() => _visibleRange = visible);
+      widget.onVisibleRangeChanged?.call(visible);
+    }
+    final top = topHit.locator.chapter;
+    final bottom = bottomHit.locator.chapter;
     final needed = (
       math.max(0, math.min(top, bottom) - 1),
       math.min(widget.chapterCount - 1, math.max(top, bottom) + 1),
@@ -328,6 +376,22 @@ class _BookScrollViewState extends State<BookScrollView> {
   void _onTapUp(TapUpDetails details) {
     if (widget.selectionController.hasSelection) {
       widget.selectionController.clear();
+      return;
+    }
+    final hit = widget.selectionController.highlightAtGlobalOffset(
+      details.globalPosition,
+      widget.highlights,
+    );
+    if (hit != null) {
+      if (widget.selectionController.activeHighlightId == hit.id) {
+        widget.selectionController.clearActiveHighlight();
+      } else {
+        widget.selectionController.selectHighlight(hit.id);
+      }
+      return;
+    }
+    if (widget.selectionController.hasActiveHighlight) {
+      widget.selectionController.clearActiveHighlight();
     }
   }
 
@@ -435,9 +499,20 @@ class _BookScrollViewState extends State<BookScrollView> {
           _sliverChapters = [for (final spec in specs) spec.$2];
           final onRetryChapter = widget.onRetryChapter;
           final footer = widget.footer;
+          final activeRange =
+              _visibleRange ??
+              BookLocatorRange(
+                start: BookLocator(chapter: anchorChapter, block: anchorBlock),
+                end: BookLocator(
+                  chapter: anchorChapter,
+                  block: anchorBlock + 1,
+                ),
+              );
+          final isBookmarked = widget.bookmarks.any(activeRange.contains);
           return BookSelectionScope(
             controller: widget.selectionController,
             highlightedRange: widget.highlightedRange,
+            highlights: widget.highlights,
             child: Stack(
               fit: StackFit.expand,
               children: [
@@ -518,10 +593,23 @@ class _BookScrollViewState extends State<BookScrollView> {
                     ),
                   ),
                 ),
+                if (isBookmarked)
+                  PositionedDirectional(
+                    top: 0,
+                    end: tokens.spacingMd,
+                    child: const BookBookmarkRibbon(
+                      key: ValueKey('book_bookmark_ribbon'),
+                    ),
+                  ),
                 BookSelectionOverlay(
                   controller: widget.selectionController,
                   chapterBuilder: widget.chapterBuilder,
+                  highlights: widget.highlights,
                   actionsBuilder: widget.selectionActionsBuilder,
+                  onHighlightColorChanged: widget.onHighlightColorChanged,
+                  onHighlightNoteTap: widget.onHighlightNoteTap,
+                  onHighlightCopy: widget.onHighlightCopy,
+                  onHighlightRemove: widget.onHighlightRemove,
                   scrollController: _scroll,
                 ),
               ],

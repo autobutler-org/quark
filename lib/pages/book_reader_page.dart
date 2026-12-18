@@ -1,12 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/book_reader_controller.dart';
 import 'package:quark/models/book.dart';
+import 'package:quark/models/reading_annotation.dart';
 import 'package:quark/router.dart';
 import 'package:quark/utils/book_reader_config.dart';
 import 'package:quark/utils/book_selection_actions.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark/utils/reader_config.dart';
@@ -112,6 +116,7 @@ class _BookReaderPageState extends State<BookReaderPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _controller.addListener(_onControllerChanged);
     _controller.load();
   }
 
@@ -132,6 +137,7 @@ class _BookReaderPageState extends State<BookReaderPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _controller.removeListener(_onControllerChanged);
     if (widget.controller == null) _controller.dispose();
     super.dispose();
   }
@@ -139,6 +145,13 @@ class _BookReaderPageState extends State<BookReaderPage>
   void _goBackToPreviousPlace() {
     final target = _controller.goBackToPreviousPlace();
     if (target != null) _controller.view.jumpTo(target);
+  }
+
+  void _onControllerChanged() {
+    final message = _controller.annotationError;
+    if (message == null || !mounted) return;
+    _controller.clearAnnotationError();
+    showMessage(context, message);
   }
 
   void _toggleBars() {
@@ -280,6 +293,43 @@ class _BookReaderPageState extends State<BookReaderPage>
     );
   }
 
+  Future<void> _addNoteOnSelection(
+    BuildContext dialogHostContext,
+    BookSelection selection,
+  ) async {
+    final note = await showDialog<String>(
+      context: dialogHostContext,
+      builder: (dialogContext) => QuarkBookNoteDialog(
+        excerpt: selection.text,
+        highlightColor: _controller.lastHighlightColor,
+        maxLength: ReadingAnnotation.maxNoteChars,
+        onSave: (value) => Navigator.of(dialogContext).pop(value),
+        onCancel: () => Navigator.of(dialogContext).pop(),
+      ),
+    );
+    if (note == null || !mounted) return;
+    unawaited(_controller.addHighlight(selection, note: note));
+  }
+
+  Future<void> _editHighlightNote(
+    BuildContext dialogHostContext,
+    BookHighlight highlight,
+  ) async {
+    final note = await showDialog<String>(
+      context: dialogHostContext,
+      builder: (dialogContext) => QuarkBookNoteDialog(
+        excerpt: highlight.text,
+        initialNote: highlight.note,
+        highlightColor: highlight.color,
+        maxLength: ReadingAnnotation.maxNoteChars,
+        onSave: (value) => Navigator.of(dialogContext).pop(value),
+        onCancel: () => Navigator.of(dialogContext).pop(),
+      ),
+    );
+    if (note == null || !mounted) return;
+    unawaited(_controller.updateHighlightNote(highlight.id, note));
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -294,195 +344,221 @@ class _BookReaderPageState extends State<BookReaderPage>
         final readerTheme = palette?.themeOver(appTheme) ?? appTheme;
         return Theme(
           data: readerTheme,
-          child: FileRouteChrome(
-            filePath: widget.filePath,
-            deviceSerial: widget.deviceSerial,
-            title: _controller.title,
-            showBar: _barsVisible,
-            hasDownloadAction: true,
-            backStep: _controller.openNoteData != null
-                ? _controller.closeNote
-                : _controller.canGoBack
-                ? _controller.goBack
-                : null,
-            actions: [
-              if (_controller.refusal == null && _controller.error == null)
-                QuarkBarIconButton(
-                  key: const ValueKey('reader_search'),
-                  icon: QuarkIcons.search,
-                  tooltip: 'Search in book',
-                  selected: _controller.searchOpen,
-                  onPressed: _controller.toggleSearch,
+          child: Builder(
+            builder: (themedContext) => FileRouteChrome(
+              filePath: widget.filePath,
+              deviceSerial: widget.deviceSerial,
+              title: _controller.title,
+              showBar: _barsVisible,
+              hasDownloadAction: true,
+              backStep: _controller.openNoteData != null
+                  ? _controller.closeNote
+                  : _controller.canGoBack
+                  ? _controller.goBack
+                  : null,
+              actions: [
+                if (_controller.refusal == null && _controller.error == null)
+                  QuarkBarIconButton(
+                    key: const ValueKey('reader_bookmark'),
+                    icon: _controller.isCurrentPageBookmarked
+                        ? QuarkIcons.reader_bookmark_filled
+                        : QuarkIcons.reader_bookmark,
+                    tooltip: 'Bookmark this page',
+                    selected: _controller.isCurrentPageBookmarked,
+                    onPressed: _controller.toggleBookmark,
+                  ),
+                if (_controller.refusal == null && _controller.error == null)
+                  QuarkBarIconButton(
+                    key: const ValueKey('reader_search'),
+                    icon: QuarkIcons.search,
+                    tooltip: 'Search in book',
+                    selected: _controller.searchOpen,
+                    onPressed: _controller.toggleSearch,
+                  ),
+                if (_controller.refusal == null && _controller.error == null)
+                  QuarkBarIconButton(
+                    key: const ValueKey('reader_contents'),
+                    icon: QuarkIcons.reader_contents,
+                    tooltip: 'Contents',
+                    selected: _controller.contentsOpen,
+                    onPressed: _controller.toggleContents,
+                  ),
+                if (_controller.refusal == null && _controller.error == null)
+                  QuarkBarIconButton(
+                    key: const ValueKey('reader_settings'),
+                    icon: QuarkIcons.reader_text_settings,
+                    tooltip: 'Text and page',
+                    selected: _controller.settingsOpen,
+                    onPressed: _controller.toggleSettings,
+                  ),
+                BookReaderMenu(
+                  onDownload: _download,
+                  onOpenWith: kIsWeb ? null : _openWith,
                 ),
-              if (_controller.refusal == null && _controller.error == null)
-                QuarkBarIconButton(
-                  key: const ValueKey('reader_contents'),
-                  icon: QuarkIcons.reader_contents,
-                  tooltip: 'Contents',
-                  selected: _controller.contentsOpen,
-                  onPressed: _controller.toggleContents,
-                ),
-              if (_controller.refusal == null && _controller.error == null)
-                QuarkBarIconButton(
-                  key: const ValueKey('reader_settings'),
-                  icon: QuarkIcons.reader_text_settings,
-                  tooltip: 'Text and page',
-                  selected: _controller.settingsOpen,
-                  onPressed: _controller.toggleSettings,
-                ),
-              BookReaderMenu(
-                onDownload: _download,
-                onOpenWith: kIsWeb ? null : _openWith,
-              ),
-            ],
-            body: SafeArea(
-              top: !_barsVisible,
-              child: QuarkReaderSettingsSheet(
-                isOpen: _controller.settingsOpen,
-                onClose: _controller.closeSettings,
-                onReset: _confirmReset,
-                sections: [
-                  QuarkReaderStylesSection(
-                    styles: [
-                      for (final style in _controller.allStyles)
-                        style.toItem(palettes),
-                    ],
-                    selectedId: _controller.selectedStyleId,
-                    isEdited: _controller.isActiveStyleEdited,
-                    isBusy: _controller.isSavingStyle,
-                    atLimit: !_controller.canSaveMoreStyles,
-                    error: _controller.styleError == null
-                        ? null
-                        : Errors.message(
-                            _controller.styleError,
-                            'save your styles',
-                          ),
-                    onSelect: _controller.applyStyle,
-                    onSaveAsStyle: _controller.canSaveMoreStyles
-                        ? _saveStyle
-                        : null,
-                    onUpdateSelected: _controller.canUpdateActiveStyle
-                        ? _controller.updateActiveStyle
-                        : null,
-                    onRename: _renameStyle,
-                    onDelete: _confirmDeleteStyle,
-                  ),
-                  QuarkReaderTextSizeControl(
-                    step: _controller.readerSettings.textSizeStep,
-                    stepCount: ReaderConfig.textSizes.length,
-                    onChanged: _controller.setTextSizeStep,
-                  ),
-                  QuarkReaderBoldnessControl(
-                    weights: ReaderConfig.weights,
-                    selected: _controller.readerSettings.weightStep,
-                    onChanged: _controller.setWeightStep,
-                  ),
-                  QuarkReaderFontControl(
-                    fonts: ReaderConfig.fonts,
-                    selected: settings.font,
-                    onChanged: _controller.setFont,
-                  ),
-                  QuarkReaderLayoutSection(
-                    lineSpacingStep: _controller.readerSettings.lineHeightStep,
-                    lineSpacingCount: ReaderConfig.lineHeights.length,
-                    onLineSpacingChanged: _controller.setLineHeightStep,
-                    marginStep: _controller.readerSettings.sideMarginStep,
-                    marginCount: ReaderConfig.sideMargins.length,
-                    onMarginChanged: _controller.setSideMarginStep,
-                    paragraphStyle: _controller.readerSettings.paragraphStyle,
-                    onParagraphStyleChanged: _controller.setParagraphStyle,
-                    textAlign: _controller.readerSettings.textAlign,
-                    onTextAlignChanged: _controller.setTextAlign,
-                    letterSpacings: ReaderConfig.letterSpacings,
-                    letterSpacingStep:
-                        _controller.readerSettings.letterSpacingStep,
-                    onLetterSpacingChanged: _controller.setLetterSpacingStep,
-                    wordSpacings: ReaderConfig.wordSpacings,
-                    wordSpacingStep: _controller.readerSettings.wordSpacingStep,
-                    onWordSpacingChanged: _controller.setWordSpacingStep,
-                  ),
-                  QuarkReaderPageColorControl(
-                    palettes: palettes.all,
-                    selected: settings.pageColor,
-                    onChanged: _controller.setPageColor,
-                    customPage: settings.customPage,
-                    customText: settings.customText,
-                    onCustomPageChanged: _controller.setCustomPage,
-                    onCustomTextChanged: _controller.setCustomText,
-                    dimPictures: settings.dimPictures,
-                    onDimPicturesChanged: _controller.setDimPictures,
-                  ),
-                  QuarkReaderNightControl(
-                    enabled: settings.darkAtNight,
-                    start: settings.nightStartTime,
-                    end: settings.nightEndTime,
-                    nightLabel: palettes.byId(settings.nightColor)?.label ?? '',
-                    onEnabledChanged: _controller.setDarkAtNight,
-                    onStartChanged: _controller.setNightStart,
-                    onEndChanged: _controller.setNightEnd,
-                  ),
-                ],
-                page: QuarkBookContents(
-                  isOpen: _controller.contentsOpen,
-                  entries: _controller.contents,
-                  currentChapter: _controller.currentChapter,
-                  onSelect: _controller.goToEntry,
-                  onClose: _controller.closeContents,
-                  page: QuarkBookSearchResults(
-                    isOpen: _controller.searchOpen,
-                    query: _controller.searchQuery,
-                    results: _controller.searchHits,
-                    hasSearched: _controller.hasSearched,
-                    isLoading: _controller.isSearching,
-                    isLoadingMore: _controller.isLoadingMoreSearch,
-                    hasMore: _controller.hasMoreSearch,
-                    error: _controller.searchError == null
-                        ? null
-                        : Errors.message(
-                            _controller.searchError,
-                            'search this book',
-                          ),
-                    activeIndex: _controller.activeSearchIndex,
-                    minQueryLength: BookReaderConfig.minSearchQuery,
-                    onQueryChanged: _controller.setSearchQuery,
-                    onQuerySubmitted: _controller.submitSearch,
-                    onSelect: _controller.selectSearchHit,
-                    onLoadMore: _controller.loadMoreSearchResults,
-                    onRetry: _controller.retrySearch,
-                    onClose: _controller.closeSearch,
-                    onPrevious: _controller.previousSearchMatch,
-                    onNext: _controller.nextSearchMatch,
-                    onReopen: _controller.openSearch,
-                    onDismissSearch: _controller.clearSearch,
-                    page: BookReaderBody(
-                      controller: _controller,
-                      barsVisible: _barsVisible,
-                      hasSelection: _hasSelection,
-                      onToggleBars: _toggleBars,
-                      // A panel or note sheet open takes the scrubber's place.
-                      showScrubber:
-                          _barsVisible &&
-                          !_controller.settingsOpen &&
-                          !_controller.contentsOpen &&
-                          !_controller.searchOpen &&
-                          _controller.openNoteData == null,
-                      onOpenLink: _openLink,
-                      onOpenImage: (image) => _openImage(image, readerTheme),
-                      imageBuilder: widget.imageBuilder,
-                      onDownload: _download,
-                      onOpenWith: kIsWeb ? null : _openWith,
-                      onOpenNext: _openNext,
-                      onSelectionChanged: _handleSelectionChanged,
-                      selectionActionsBuilder: (selection) =>
-                          buildBookSelectionActions(
-                            context,
-                            selection: selection,
-                            onAfterAction: _controller.view.clearSelection,
-                            onSearchInBook: _controller.searchForSelection,
-                          ),
-                      dimPictures: settings.dimPictures && darkPage,
-                      onGoBack: _goBackToPreviousPlace,
-                      onDismissResumeNotice: _controller.dismissResumeNotice,
+              ],
+              body: SafeArea(
+                top: !_barsVisible,
+                child: QuarkReaderSettingsSheet(
+                  isOpen: _controller.settingsOpen,
+                  onClose: _controller.closeSettings,
+                  onReset: _confirmReset,
+                  sections: [
+                    QuarkReaderStylesSection(
+                      styles: [
+                        for (final style in _controller.allStyles)
+                          style.toItem(palettes),
+                      ],
+                      selectedId: _controller.selectedStyleId,
+                      isEdited: _controller.isActiveStyleEdited,
+                      isBusy: _controller.isSavingStyle,
+                      atLimit: !_controller.canSaveMoreStyles,
+                      error: _controller.styleError == null
+                          ? null
+                          : Errors.message(
+                              _controller.styleError,
+                              'save your styles',
+                            ),
+                      onSelect: _controller.applyStyle,
+                      onSaveAsStyle: _controller.canSaveMoreStyles
+                          ? _saveStyle
+                          : null,
+                      onUpdateSelected: _controller.canUpdateActiveStyle
+                          ? _controller.updateActiveStyle
+                          : null,
+                      onRename: _renameStyle,
+                      onDelete: _confirmDeleteStyle,
+                    ),
+                    QuarkReaderTextSizeControl(
+                      step: _controller.readerSettings.textSizeStep,
+                      stepCount: ReaderConfig.textSizes.length,
+                      onChanged: _controller.setTextSizeStep,
+                    ),
+                    QuarkReaderBoldnessControl(
+                      weights: ReaderConfig.weights,
+                      selected: _controller.readerSettings.weightStep,
+                      onChanged: _controller.setWeightStep,
+                    ),
+                    QuarkReaderFontControl(
+                      fonts: ReaderConfig.fonts,
+                      selected: settings.font,
+                      onChanged: _controller.setFont,
+                    ),
+                    QuarkReaderLayoutSection(
+                      lineSpacingStep:
+                          _controller.readerSettings.lineHeightStep,
+                      lineSpacingCount: ReaderConfig.lineHeights.length,
+                      onLineSpacingChanged: _controller.setLineHeightStep,
+                      marginStep: _controller.readerSettings.sideMarginStep,
+                      marginCount: ReaderConfig.sideMargins.length,
+                      onMarginChanged: _controller.setSideMarginStep,
+                      paragraphStyle: _controller.readerSettings.paragraphStyle,
+                      onParagraphStyleChanged: _controller.setParagraphStyle,
+                      textAlign: _controller.readerSettings.textAlign,
+                      onTextAlignChanged: _controller.setTextAlign,
+                      letterSpacings: ReaderConfig.letterSpacings,
+                      letterSpacingStep:
+                          _controller.readerSettings.letterSpacingStep,
+                      onLetterSpacingChanged: _controller.setLetterSpacingStep,
+                      wordSpacings: ReaderConfig.wordSpacings,
+                      wordSpacingStep:
+                          _controller.readerSettings.wordSpacingStep,
+                      onWordSpacingChanged: _controller.setWordSpacingStep,
+                    ),
+                    QuarkReaderPageColorControl(
+                      palettes: palettes.all,
+                      selected: settings.pageColor,
+                      onChanged: _controller.setPageColor,
+                      customPage: settings.customPage,
+                      customText: settings.customText,
+                      onCustomPageChanged: _controller.setCustomPage,
+                      onCustomTextChanged: _controller.setCustomText,
+                      dimPictures: settings.dimPictures,
+                      onDimPicturesChanged: _controller.setDimPictures,
+                    ),
+                    QuarkReaderNightControl(
+                      enabled: settings.darkAtNight,
+                      start: settings.nightStartTime,
+                      end: settings.nightEndTime,
+                      nightLabel:
+                          palettes.byId(settings.nightColor)?.label ?? '',
+                      onEnabledChanged: _controller.setDarkAtNight,
+                      onStartChanged: _controller.setNightStart,
+                      onEndChanged: _controller.setNightEnd,
+                    ),
+                  ],
+                  page: QuarkBookContents(
+                    isOpen: _controller.contentsOpen,
+                    entries: _controller.contents,
+                    currentChapter: _controller.currentChapter,
+                    onSelect: _controller.goToEntry,
+                    onClose: _controller.closeContents,
+                    page: QuarkBookSearchResults(
+                      isOpen: _controller.searchOpen,
+                      query: _controller.searchQuery,
+                      results: _controller.searchHits,
+                      hasSearched: _controller.hasSearched,
+                      isLoading: _controller.isSearching,
+                      isLoadingMore: _controller.isLoadingMoreSearch,
+                      hasMore: _controller.hasMoreSearch,
+                      error: _controller.searchError == null
+                          ? null
+                          : Errors.message(
+                              _controller.searchError,
+                              'search this book',
+                            ),
+                      activeIndex: _controller.activeSearchIndex,
+                      minQueryLength: BookReaderConfig.minSearchQuery,
+                      onQueryChanged: _controller.setSearchQuery,
+                      onQuerySubmitted: _controller.submitSearch,
+                      onSelect: _controller.selectSearchHit,
+                      onLoadMore: _controller.loadMoreSearchResults,
+                      onRetry: _controller.retrySearch,
+                      onClose: _controller.closeSearch,
+                      onPrevious: _controller.previousSearchMatch,
+                      onNext: _controller.nextSearchMatch,
+                      onReopen: _controller.openSearch,
+                      onDismissSearch: _controller.clearSearch,
+                      page: BookReaderBody(
+                        controller: _controller,
+                        barsVisible: _barsVisible,
+                        hasSelection: _hasSelection,
+                        onToggleBars: _toggleBars,
+                        // A panel or note sheet open takes the scrubber's place.
+                        showScrubber:
+                            _barsVisible &&
+                            !_controller.settingsOpen &&
+                            !_controller.contentsOpen &&
+                            !_controller.searchOpen &&
+                            _controller.openNoteData == null,
+                        onOpenLink: _openLink,
+                        onOpenImage: (image) => _openImage(image, readerTheme),
+                        imageBuilder: widget.imageBuilder,
+                        onDownload: _download,
+                        onOpenWith: kIsWeb ? null : _openWith,
+                        onOpenNext: _openNext,
+                        onSelectionChanged: _handleSelectionChanged,
+                        selectionActionsBuilder: (selection) =>
+                            buildBookSelectionActions(
+                              themedContext,
+                              selection: selection,
+                              onAfterAction: _controller.view.clearSelection,
+                              onSearchInBook: _controller.searchForSelection,
+                              onHighlight: (sel) =>
+                                  unawaited(_controller.addHighlight(sel)),
+                              onNote: (sel) => unawaited(
+                                _addNoteOnSelection(themedContext, sel),
+                              ),
+                            ),
+                        onEditHighlightNote: (highlight) => unawaited(
+                          _editHighlightNote(themedContext, highlight),
+                        ),
+                        onCopyHighlight: (highlight) => unawaited(
+                          copySelectedBookText(themedContext, highlight.text),
+                        ),
+                        dimPictures: settings.dimPictures && darkPage,
+                        onGoBack: _goBackToPreviousPlace,
+                        onDismissResumeNotice: _controller.dismissResumeNotice,
+                      ),
                     ),
                   ),
                 ),

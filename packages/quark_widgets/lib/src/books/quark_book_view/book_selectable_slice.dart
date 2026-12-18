@@ -1,23 +1,27 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../document_view/quark_document.dart';
 import '../../document_view/quark_document_view/document_run_text.dart';
+import '../../models/book_highlight.dart';
 import '../../models/book_locator.dart';
 import '../../models/book_locator_range.dart';
+import '../../theme/quark_reader_palette.dart';
 import '../../theme/quark_tokens.dart';
 import 'book_selection_controller.dart';
 import 'book_selection_scope.dart';
 import 'book_selection_text.dart';
 
-/// Paints the active selection and search-match highlights behind a
+/// Paints saved passage highlights, search-match highlights, and the active
+/// selection fill behind a
 /// `BookSelectableSlice`'s text.
 ///
 /// Painting behind the child ensures opaque reader palette selection colors
-/// (such as `QuarkReaderPalettes.standard.sepia.selection`) never obscure the
-/// foreground text.
+/// (such as `QuarkReaderPalettes.standard.sepia.selection`) and palette
+/// highlight tokens never obscure the foreground text.
 class BookSliceHighlightPainter extends CustomPainter {
   /// Creates a highlight painter listening directly to [controller].
   BookSliceHighlightPainter({
@@ -26,12 +30,14 @@ class BookSliceHighlightPainter extends CustomPainter {
     required this.rectsForRange,
     this.highlightedRange,
     this.highlightColor,
+    this.highlights = const [],
+    this.highlightColors = const [],
   }) : super(repaint: controller);
 
   /// Selection controller whose changes trigger a lightweight repaint.
   final BookSelectionController controller;
 
-  /// Selection highlight fill color from the active reader palette / theme.
+  /// Selection fill color from the active reader palette / theme.
   final Color color;
 
   /// Active search match range to highlight, or null for none.
@@ -40,11 +46,34 @@ class BookSliceHighlightPainter extends CustomPainter {
   /// Fill color used for [highlightedRange].
   final Color? highlightColor;
 
+  /// Saved highlights intersecting or near this slice.
+  final List<BookHighlight> highlights;
+
+  /// Four palette highlight colors in `BookHighlightColor` order.
+  final List<Color> highlightColors;
+
   /// Resolves the slice's local highlight rects for a locator range.
   final List<Rect> Function(BookLocatorRange range) rectsForRange;
 
+  static const Radius _highlightRadius = Radius.circular(2);
+
   @override
   void paint(Canvas canvas, Size size) {
+    if (highlights.isNotEmpty && highlightColors.isNotEmpty) {
+      for (final highlight in highlights) {
+        final rects = rectsForRange(highlight.range);
+        if (rects.isEmpty) continue;
+        final paint = Paint()
+          ..color =
+              highlightColors[highlight.color.index % highlightColors.length];
+        for (final rect in rects) {
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(rect, _highlightRadius),
+            paint,
+          );
+        }
+      }
+    }
     final match = highlightedRange;
     final matchColor = highlightColor;
     if (match != null && matchColor != null) {
@@ -53,7 +82,7 @@ class BookSliceHighlightPainter extends CustomPainter {
         final paint = Paint()..color = matchColor;
         for (final rect in rects) {
           canvas.drawRRect(
-            RRect.fromRectAndRadius(rect, const Radius.circular(2)),
+            RRect.fromRectAndRadius(rect, _highlightRadius),
             paint,
           );
         }
@@ -75,6 +104,8 @@ class BookSliceHighlightPainter extends CustomPainter {
       oldDelegate.color != color ||
       oldDelegate.highlightedRange != highlightedRange ||
       oldDelegate.highlightColor != highlightColor ||
+      !listEquals(oldDelegate.highlights, highlights) ||
+      !listEquals(oldDelegate.highlightColors, highlightColors) ||
       oldDelegate.rectsForRange != rectsForRange;
 }
 
@@ -124,6 +155,7 @@ class BookSelectableSlice extends StatefulWidget {
 class _BookSelectableSliceState extends State<BookSelectableSlice>
     implements BookSelectionSliceHandle {
   BookSelectionController? _controller;
+  List<BookHighlight> _highlights = const [];
   late String _plainText;
   late int _endOffset;
 
@@ -148,7 +180,9 @@ class _BookSelectableSliceState extends State<BookSelectableSlice>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final next = BookSelectionScope.maybeOf(context);
+    final scope = BookSelectionScope.maybeOfScope(context);
+    final next = scope?.controller;
+    _highlights = scope?.highlights ?? const [];
     if (next != _controller) {
       _controller?.unregisterSlice(this);
       _controller = next;
@@ -290,14 +324,11 @@ class _BookSelectableSliceState extends State<BookSelectableSlice>
     return (localStart, localEnd);
   }
 
-  List<Rect> _localHighlightRects(BookLocatorRange range) {
+  List<Rect> _rectsForRange(BookLocatorRange range, {RenderBox? ancestor}) {
     final localRange = _localRangeFor(range);
     if (localRange == null) return const [];
     final paragraph = _findRunTextParagraph();
-    final selfBox = context.findRenderObject();
-    if (paragraph == null || selfBox is! RenderBox || !selfBox.hasSize) {
-      return const [];
-    }
+    if (paragraph == null) return const [];
     final pStart = _blockOffsetToParagraphIndex(localRange.$1, isEnd: false);
     final pEnd = _blockOffsetToParagraphIndex(localRange.$2, isEnd: true);
     if (pEnd <= pStart) return const [];
@@ -305,16 +336,22 @@ class _BookSelectableSliceState extends State<BookSelectableSlice>
       TextSelection(baseOffset: pStart, extentOffset: pEnd),
     );
     if (boxes.isEmpty) return const [];
-    final delta = paragraph.localToGlobal(Offset.zero, ancestor: selfBox);
+    final origin = paragraph.localToGlobal(Offset.zero, ancestor: ancestor);
     return [
       for (final box in boxes)
         Rect.fromLTRB(
-          box.left + delta.dx,
-          box.top + delta.dy,
-          box.right + delta.dx,
-          box.bottom + delta.dy,
+          box.left + origin.dx,
+          box.top + origin.dy,
+          box.right + origin.dx,
+          box.bottom + origin.dy,
         ),
     ];
+  }
+
+  List<Rect> _localHighlightRects(BookLocatorRange range) {
+    final selfBox = context.findRenderObject();
+    if (selfBox is! RenderBox || !selfBox.hasSize) return const [];
+    return _rectsForRange(range, ancestor: selfBox);
   }
 
   @override
@@ -324,6 +361,18 @@ class _BookSelectableSliceState extends State<BookSelectableSlice>
     final topLeft = paragraph.localToGlobal(Offset.zero);
     return topLeft & paragraph.size;
   }
+
+  @override
+  Rect? boundsIn(RenderBox ancestor) {
+    final paragraph = _findRunTextParagraph();
+    if (paragraph == null) return null;
+    final topLeft = paragraph.localToGlobal(Offset.zero, ancestor: ancestor);
+    return topLeft & paragraph.size;
+  }
+
+  @override
+  List<Rect> globalRectsForRange(BookLocatorRange range) =>
+      _rectsForRange(range);
 
   @override
   BookLocator? locatorAtGlobalOffset(Offset global) {
@@ -369,29 +418,8 @@ class _BookSelectableSliceState extends State<BookSelectableSlice>
   }
 
   @override
-  List<Rect> selectionRectsIn(RenderBox ancestor, BookLocatorRange range) {
-    final localRange = _localRangeFor(range);
-    if (localRange == null) return const [];
-    final paragraph = _findRunTextParagraph();
-    if (paragraph == null) return const [];
-    final pStart = _blockOffsetToParagraphIndex(localRange.$1, isEnd: false);
-    final pEnd = _blockOffsetToParagraphIndex(localRange.$2, isEnd: true);
-    if (pEnd <= pStart) return const [];
-    final boxes = paragraph.getBoxesForSelection(
-      TextSelection(baseOffset: pStart, extentOffset: pEnd),
-    );
-    if (boxes.isEmpty) return const [];
-    final delta = paragraph.localToGlobal(Offset.zero, ancestor: ancestor);
-    return [
-      for (final box in boxes)
-        Rect.fromLTRB(
-          box.left + delta.dx,
-          box.top + delta.dy,
-          box.right + delta.dx,
-          box.bottom + delta.dy,
-        ),
-    ];
-  }
+  List<Rect> selectionRectsIn(RenderBox ancestor, BookLocatorRange range) =>
+      _rectsForRange(range, ancestor: ancestor);
 
   @override
   Rect? caretRectIn(
@@ -452,12 +480,21 @@ class _BookSelectableSliceState extends State<BookSelectableSlice>
         Theme.of(context).textSelectionTheme.selectionColor ??
         tokens.primary.withValues(alpha: 0.25);
     final highlightedRange = BookSelectionScope.maybeHighlightOf(context);
+    final sliceHighlights = [
+      for (final highlight in _highlights)
+        if (_localRangeFor(highlight.range) != null) highlight,
+    ];
+    final highlightColors = sliceHighlights.isEmpty
+        ? const <Color>[]
+        : QuarkReaderPalette.highlightsOf(context);
     return CustomPaint(
       painter: BookSliceHighlightPainter(
         controller: controller,
         color: selectionColor,
         highlightedRange: highlightedRange,
         highlightColor: tokens.warning.withValues(alpha: 0.35),
+        highlights: sliceHighlights,
+        highlightColors: highlightColors,
         rectsForRange: _localHighlightRects,
       ),
       child: widget.child,

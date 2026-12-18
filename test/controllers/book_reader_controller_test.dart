@@ -16,6 +16,8 @@ import 'package:quark/utils/book_reader_config.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/reader_config.dart';
 import 'package:quark_widgets/quark_widgets.dart';
+import 'package:quark/models/reading_annotation.dart';
+import 'package:quark/utils/book_annotation_anchoring.dart';
 
 List<QuarkDocumentBlock> _blocks(int count) => [
   for (var i = 0; i < count; i++)
@@ -1625,6 +1627,329 @@ void main() {
         reader.setSearchQuery('');
         expect(reader.searchHits, isEmpty);
         expect(reader.hasSearched, isFalse);
+      },
+    );
+  });
+  group('bookmarks, highlights, and notes (#4870)', () {
+    late List<ReadingAnnotation> remoteAnnotations;
+    late List<ReadingAnnotation> savedAnnotations;
+    late List<String> deletedIds;
+    late List<ReaderSettings?> keptSettings;
+    late ReaderSettings? storedSettings;
+    late int saveFailuresRemaining;
+    late int deleteFailuresRemaining;
+    late int idCounter;
+
+    List<QuarkDocumentBlock> proseChapter(int index) => [
+      QuarkDocumentParagraph(
+        runs: [
+          QuarkDocumentRun(
+            text:
+                'Chapter $index opens with Call me Ishmael on a cold morning.',
+          ),
+        ],
+        characters: 58,
+      ),
+      QuarkDocumentParagraph(
+        runs: [
+          QuarkDocumentRun(
+            text: 'Second paragraph has another memorable passage here.',
+          ),
+        ],
+        characters: 52,
+      ),
+      QuarkDocumentParagraph(
+        runs: [
+          QuarkDocumentRun(
+            text: 'Third paragraph repeats Call me Ishmael near the end.',
+          ),
+        ],
+        characters: 53,
+      ),
+    ];
+
+    setUp(() {
+      remoteAnnotations = [];
+      savedAnnotations = [];
+      deletedIds = [];
+      keptSettings = [];
+      storedSettings = null;
+      saveFailuresRemaining = 0;
+      deleteFailuresRemaining = 0;
+      idCounter = 0;
+    });
+
+    BookReaderController openAnnotationsController({
+      List<QuarkDocumentBlock> Function(int index)? chapterLoader,
+      int retryAttempts = 2,
+    }) {
+      final reader = BookReaderController(
+        path: 'books/treasure-island.epub',
+        loadManifest: (path, {serial}) async => const BookManifest(
+          title: 'Treasure Island',
+          chapterSizes: [100, 100, 100],
+        ),
+        loadChapter: (path, index, {serial}) async =>
+            (chapterLoader ?? proseChapter)(index),
+        loadReadingState: (relPath, {serial}) async => const ReadingState(),
+        saveReadingState:
+            (
+              relPath, {
+              serial,
+              required locator,
+              required progress,
+              deviceName,
+            }) async => const ReadingState(),
+        loadReaderSettings: () => storedSettings,
+        saveReaderSettings: (settings) async => keptSettings.add(settings),
+        loadFont: (font, {regularOnly = false}) async {},
+        listAnnotations: (relPath, {serial}) async => remoteAnnotations,
+        saveAnnotation: (annotation) async {
+          if (saveFailuresRemaining > 0) {
+            saveFailuresRemaining--;
+            throw const ApiException(500);
+          }
+          savedAnnotations.add(annotation);
+          return annotation;
+        },
+        deleteAnnotation: (id) async {
+          if (deleteFailuresRemaining > 0) {
+            deleteFailuresRemaining--;
+            throw const ApiException(500);
+          }
+          deletedIds.add(id);
+        },
+        generateId: () => '00000000-0000-4000-8000-00000000000${++idCounter}',
+        annotationRetryDelay: Duration.zero,
+        annotationRetryAttempts: retryAttempts,
+      );
+      addTearDown(reader.dispose);
+      return reader;
+    }
+
+    test(
+      'adds, recolors, annotates, and removes a highlight optimistically',
+      () async {
+        final reader = openAnnotationsController();
+        await reader.load();
+        reader.keepChapters(0, 0);
+        await pumpEventQueue();
+
+        final selection = BookSelection(
+          range: BookLocatorRange(
+            start: const BookLocator(chapter: 0, block: 0, offset: 26),
+            end: const BookLocator(chapter: 0, block: 0, offset: 41),
+          ),
+          text: 'Call me Ishmael',
+        );
+
+        // Add: immediately visible optimistically in default yellow.
+        final addFuture = reader.addHighlight(selection);
+        expect(reader.highlights, hasLength(1));
+        expect(reader.highlights.single.color, BookHighlightColor.yellow);
+        final added = await addFuture;
+        expect(added, isNotNull);
+        expect(savedAnnotations, hasLength(1));
+        expect(savedAnnotations.single.color, BookHighlightColor.yellow);
+
+        // Recolor: updates mark and remembers green as last color used.
+        await reader.recolorHighlight(added!.id, BookHighlightColor.green);
+        expect(reader.highlights.single.color, BookHighlightColor.green);
+        expect(reader.lastHighlightColor, BookHighlightColor.green);
+        expect(keptSettings.last?.highlightColor, BookHighlightColor.green);
+
+        // Next highlight inherits the last color used (green).
+        final secondSelection = BookSelection(
+          range: BookLocatorRange(
+            start: const BookLocator(chapter: 0, block: 1, offset: 0),
+            end: const BookLocator(chapter: 0, block: 1, offset: 16),
+          ),
+          text: 'Second paragraph',
+        );
+        final second = await reader.addHighlight(secondSelection);
+        expect(second?.color, BookHighlightColor.green);
+
+        // Annotate: adds, edits, and clears note on the first highlight.
+        await reader.updateHighlightNote(added.id, '  Great opening line  ');
+        expect(
+          reader.highlights.firstWhere((h) => h.id == added.id).note,
+          'Great opening line',
+        );
+        expect(savedAnnotations.last.note, 'Great opening line');
+
+        await reader.updateHighlightNote(added.id, '');
+        expect(
+          reader.highlights.firstWhere((h) => h.id == added.id).hasNote,
+          isFalse,
+        );
+
+        // Remove: disappears immediately and deletes on server.
+        final removeFuture = reader.removeAnnotation(added.id);
+        expect(reader.highlights, hasLength(1));
+        await removeFuture;
+        expect(deletedIds, [added.id]);
+        expect(reader.annotationError, isNull);
+      },
+    );
+
+    test('toggles a page bookmark on and off for the visible range', () async {
+      final reader = openAnnotationsController();
+      await reader.load();
+      reader.setVisibleRange(
+        BookLocatorRange(
+          start: const BookLocator(chapter: 0, block: 0),
+          end: const BookLocator(chapter: 0, block: 2),
+        ),
+      );
+      expect(reader.isCurrentPageBookmarked, isFalse);
+
+      await reader.toggleBookmark();
+      expect(reader.isCurrentPageBookmarked, isTrue);
+      expect(reader.bookmarks, [const BookLocator(chapter: 0, block: 0)]);
+      expect(savedAnnotations.single.kind, ReadingAnnotationKind.bookmark);
+
+      // Moving to another page shows not bookmarked.
+      reader.setVisibleRange(
+        BookLocatorRange(
+          start: const BookLocator(chapter: 1, block: 0),
+          end: const BookLocator(chapter: 1, block: 2),
+        ),
+      );
+      expect(reader.isCurrentPageBookmarked, isFalse);
+
+      // Returning to page 0 shows bookmarked again, and tapping toggles off.
+      reader.setVisibleRange(
+        BookLocatorRange(
+          start: const BookLocator(chapter: 0, block: 0),
+          end: const BookLocator(chapter: 0, block: 2),
+        ),
+      );
+      expect(reader.isCurrentPageBookmarked, isTrue);
+      await reader.toggleBookmark();
+      expect(reader.isCurrentPageBookmarked, isFalse);
+      expect(reader.bookmarks, isEmpty);
+      expect(deletedIds, hasLength(1));
+    });
+
+    test(
+      'retries automatically after a failed save and succeeds without error',
+      () async {
+        saveFailuresRemaining = 2; // Fails first two tries, succeeds on 3rd.
+        final reader = openAnnotationsController(retryAttempts: 2);
+        await reader.load();
+
+        final selection = BookSelection(
+          range: BookLocatorRange(
+            start: const BookLocator(chapter: 0, block: 0, offset: 0),
+            end: const BookLocator(chapter: 0, block: 0, offset: 9),
+          ),
+          text: 'Chapter 0',
+        );
+        final saved = await reader.addHighlight(selection);
+        expect(saved, isNotNull);
+        expect(reader.highlights, hasLength(1));
+        expect(savedAnnotations, hasLength(1));
+        expect(reader.annotationError, isNull);
+      },
+    );
+
+    test(
+      'rolls back and reports Errors.message when every retry fails',
+      () async {
+        saveFailuresRemaining = 5;
+        final reader = openAnnotationsController(retryAttempts: 2);
+        await reader.load();
+
+        final selection = BookSelection(
+          range: BookLocatorRange(
+            start: const BookLocator(chapter: 0, block: 0, offset: 0),
+            end: const BookLocator(chapter: 0, block: 0, offset: 9),
+          ),
+          text: 'Chapter 0',
+        );
+        final saved = await reader.addHighlight(selection);
+        expect(saved, isNull);
+        expect(reader.highlights, isEmpty);
+        expect(
+          reader.annotationError,
+          Errors.message(const ApiException(500), 'save your highlight'),
+        );
+        reader.clearAnnotationError();
+        expect(reader.annotationError, isNull);
+      },
+    );
+
+    test(
+      're-anchors a moved highlight to the nearest match and keeps unanchored marks rather than dropping them',
+      () async {
+        final shifted = ReadingAnnotation(
+          id: '11111111-1111-4111-8111-111111111111',
+          relPath: 'books/treasure-island.epub',
+          kind: ReadingAnnotationKind.highlight,
+          // Stored locator points at block 2 offset 0 (which no longer matches),
+          // closest to block 2's occurrence of "Call me Ishmael".
+          startLocator: ReadingState.encodeBookLocator(
+            const BookLocator(chapter: 0, block: 2, offset: 0),
+          ),
+          endLocator: ReadingState.encodeBookLocator(
+            const BookLocator(chapter: 0, block: 2, offset: 15),
+          ),
+          progress: 0.2,
+          excerpt: 'Call me Ishmael',
+          color: BookHighlightColor.blue,
+        );
+        final missing = ReadingAnnotation(
+          id: '22222222-2222-4222-8222-222222222222',
+          relPath: 'books/treasure-island.epub',
+          kind: ReadingAnnotationKind.highlight,
+          startLocator: ReadingState.encodeBookLocator(
+            const BookLocator(chapter: 0, block: 0, offset: 0),
+          ),
+          endLocator: ReadingState.encodeBookLocator(
+            const BookLocator(chapter: 0, block: 0, offset: 12),
+          ),
+          progress: 0.3,
+          excerpt: 'Removed in revised edition',
+          note: 'Still keep this note',
+          color: BookHighlightColor.pink,
+        );
+        remoteAnnotations = [shifted, missing];
+
+        final reader = openAnnotationsController();
+        await reader.load();
+        reader.keepChapters(0, 0);
+        await pumpEventQueue();
+
+        // Shifted highlight re-anchored to block 2's occurrence (closest to its
+        // stored block 2 locator) rather than block 0's occurrence.
+        expect(
+          reader.anchorStatusOf(shifted.id),
+          AnnotationAnchorStatus.reAnchored,
+        );
+        expect(reader.highlights, hasLength(1));
+        expect(reader.highlights.single.id, shifted.id);
+        expect(reader.highlights.single.range.start.block, 2);
+        expect(
+          reader.highlights.single.range.start.offset,
+          'Third paragraph repeats '.length,
+        );
+        expect(
+          reader.highlights.single.range.end.offset,
+          'Third paragraph repeats Call me Ishmael'.length,
+        );
+
+        // Missing excerpt is kept in annotations & unanchoredAnnotations rather
+        // than silently dropped.
+        expect(
+          reader.anchorStatusOf(missing.id),
+          AnnotationAnchorStatus.unanchored,
+        );
+        expect(reader.annotations, hasLength(2));
+        expect(reader.unanchoredAnnotations.map((a) => a.id), [missing.id]);
+        expect(
+          ResolvedHighlightAnchor.notFoundLabel,
+          'not found in this edition',
+        );
       },
     );
   });

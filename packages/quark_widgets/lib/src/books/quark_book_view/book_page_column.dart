@@ -13,6 +13,7 @@ import '../../document_view/quark_document_view/document_table.dart';
 import '../../document_view/quark_document_view/document_text_style.dart';
 import '../../theme/quark_tokens.dart';
 import '../quark_book_tap_region.dart';
+import 'book_bookmark_ribbon.dart';
 import 'book_page.dart';
 import 'book_selectable_slice.dart';
 import 'book_selection_text.dart';
@@ -38,6 +39,8 @@ class BookPageColumn extends StatelessWidget {
     this.onImageTap,
     this.footer,
     this.registerSelection = true,
+    this.isBookmarked = false,
+    this.bookmarkRibbonKey,
     super.key,
   });
 
@@ -75,8 +78,16 @@ class BookPageColumn extends StatelessWidget {
   /// (false for an outgoing spread sliding out during a page turn).
   final bool registerSelection;
 
+  /// Whether this page carries a bookmark, drawing a small ribbon in its top
+  /// corner.
+  final bool isBookmarked;
+
+  /// Optional key on the corner bookmark ribbon when [isBookmarked] is true.
+  final Key? bookmarkRibbonKey;
+
   @override
   Widget build(BuildContext context) {
+    final tokens = QuarkTokens.of(context);
     final footer = this.footer;
     final body = ConstrainedBox(
       constraints: BoxConstraints(maxWidth: maxWidth + sideMargin * 2),
@@ -96,9 +107,21 @@ class BookPageColumn extends StatelessWidget {
         ),
       ),
     );
-    return Align(
+    final pageWidget = Align(
       alignment: Alignment.topCenter,
       child: footer == null ? body : SingleChildScrollView(child: body),
+    );
+    if (!isBookmarked) return pageWidget;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        pageWidget,
+        PositionedDirectional(
+          top: 0,
+          end: tokens.spacingMd,
+          child: BookBookmarkRibbon(key: bookmarkRibbonKey),
+        ),
+      ],
     );
   }
 

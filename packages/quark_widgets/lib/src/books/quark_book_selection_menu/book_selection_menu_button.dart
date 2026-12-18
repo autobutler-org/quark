@@ -12,6 +12,7 @@ class BookSelectionMenuButton extends StatelessWidget {
   const BookSelectionMenuButton({
     required this.action,
     required this.tokens,
+    this.keyPrefix = 'book_selection_action_',
     super.key,
   });
 
@@ -21,6 +22,9 @@ class BookSelectionMenuButton extends StatelessWidget {
   /// The resolved tokens (from the active theme or reader palette).
   final QuarkTokens tokens;
 
+  /// Prefix placed before `action.id` on the button's `ValueKey`.
+  final String keyPrefix;
+
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
@@ -28,7 +32,7 @@ class BookSelectionMenuButton extends StatelessWidget {
     return Material(
       type: MaterialType.transparency,
       child: InkWell(
-        key: ValueKey('book_selection_action_${action.id}'),
+        key: ValueKey('$keyPrefix${action.id}'),
         onTap: action.onPressed,
         borderRadius: radius,
         focusColor: tokens.focus.withValues(alpha: 0.16),

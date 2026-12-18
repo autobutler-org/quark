@@ -11,6 +11,8 @@ import '../../document_view/quark_document.dart';
 import '../../document_view/quark_document_view.dart';
 import '../../layout/quark_bar_icon_button.dart';
 import '../../models/book_chapter.dart';
+import '../../models/book_highlight.dart';
+import '../../models/book_highlight_color.dart';
 import '../../models/book_locator.dart';
 import '../../models/book_locator_range.dart';
 import '../../models/book_reader_style.dart';
@@ -42,6 +44,8 @@ class _SpreadSnapshot {
     required this.chapter,
     required this.leftPage,
     required this.rightPage,
+    required this.leftNextStart,
+    required this.rightNextStart,
     required this.twoPages,
     required this.showFooter,
   });
@@ -49,6 +53,8 @@ class _SpreadSnapshot {
   final int chapter;
   final BookPage? leftPage;
   final BookPage? rightPage;
+  final BookLocator? leftNextStart;
+  final BookLocator? rightNextStart;
   final bool twoPages;
   final bool showFooter;
 }
@@ -99,10 +105,17 @@ class BookPagedView extends StatefulWidget {
     required this.showPageControls,
     required this.onActionsRegistered,
     required this.selectionController,
+    this.highlights = const [],
+    this.bookmarks = const [],
     this.selectionActionsBuilder,
     this.highlightedRange,
+    this.onHighlightColorChanged,
+    this.onHighlightNoteTap,
+    this.onHighlightCopy,
+    this.onHighlightRemove,
     this.initialLocator,
     this.onLocatorChanged,
+    this.onVisibleRangeChanged,
     this.onChaptersNeeded,
     this.onRetryChapter,
     this.onRunTap,
@@ -130,6 +143,12 @@ class BookPagedView extends StatefulWidget {
   /// Coordinates active text selection across slices and page turns.
   final BookSelectionController selectionController;
 
+  /// Saved highlights drawn behind matching text slices.
+  final List<BookHighlight> highlights;
+
+  /// Saved bookmark locators; any page containing one shows a corner ribbon.
+  final List<BookLocator> bookmarks;
+
   /// Builds actions for `QuarkBookSelectionMenu` when text is selected.
   final List<BookSelectionAction> Function(BookSelection selection)?
   selectionActionsBuilder;
@@ -137,11 +156,27 @@ class BookPagedView extends StatefulWidget {
   /// An active search match highlighted on the page, or null for none.
   final BookLocatorRange? highlightedRange;
 
+  /// Called when the reader picks a new color in the highlight edit menu.
+  final void Function(BookHighlight highlight, BookHighlightColor color)?
+  onHighlightColorChanged;
+
+  /// Called when the reader taps Note on a highlight or its margin marker.
+  final ValueChanged<BookHighlight>? onHighlightNoteTap;
+
+  /// Called when the reader taps Copy in the highlight edit menu.
+  final ValueChanged<BookHighlight>? onHighlightCopy;
+
+  /// Called when the reader taps Remove in the highlight edit menu.
+  final ValueChanged<BookHighlight>? onHighlightRemove;
+
   /// Starting locator; null opens at the start of chapter 0.
   final BookLocator? initialLocator;
 
   /// Called when the user moves to a new page or jumps to a locator.
   final ValueChanged<BookLocator>? onLocatorChanged;
+
+  /// Called with the visible spread's locator range whenever it changes.
+  final ValueChanged<BookLocatorRange>? onVisibleRangeChanged;
 
   /// Called with the chapter window `[first, last]` on or next to the screen.
   final void Function(int first, int last)? onChaptersNeeded;
@@ -209,6 +244,9 @@ class _BookPagedViewState extends State<BookPagedView>
 
   _PageMetrics? _metrics;
   BookLocator? _reported;
+  BookLocatorRange? _reportedVisibleRange;
+  BookLocatorRange? _pendingVisibleRange;
+  bool _visibleRangeNotifyScheduled = false;
   (int, int)? _needed;
   bool _chunkScheduled = false;
   bool _chaptersNotifyScheduled = false;
@@ -370,6 +408,25 @@ class _BookPagedViewState extends State<BookPagedView>
     widget.onLocatorChanged?.call(locator);
   }
 
+  void _scheduleVisibleRange(BookLocatorRange range) {
+    if (range == _reportedVisibleRange ||
+        widget.onVisibleRangeChanged == null) {
+      return;
+    }
+    _pendingVisibleRange = range;
+    if (_visibleRangeNotifyScheduled) return;
+    _visibleRangeNotifyScheduled = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _visibleRangeNotifyScheduled = false;
+      if (!mounted) return;
+      final pending = _pendingVisibleRange;
+      _pendingVisibleRange = null;
+      if (pending == null || pending == _reportedVisibleRange) return;
+      _reportedVisibleRange = pending;
+      widget.onVisibleRangeChanged?.call(pending);
+    });
+  }
+
   BookPageLayoutKey _layoutKey(
     int chapter,
     List<QuarkDocumentBlock> blocks,
@@ -490,6 +547,7 @@ class _BookPagedViewState extends State<BookPagedView>
   void _jumpTo(BookLocator locator) {
     _cancelEdgeTurn();
     widget.selectionController.clear();
+    widget.selectionController.clearActiveHighlight();
     final targetChapter = _clampChapter(locator.chapter);
     final metrics = _metrics;
     _slideController.stop();
@@ -560,10 +618,22 @@ class _BookPagedViewState extends State<BookPagedView>
             _pageIndex + 1 < paginator.pages.length
         ? paginator.pages[_pageIndex + 1]
         : null;
+    final leftNextStart =
+        paginator != null && _pageIndex + 1 < paginator.pages.length
+        ? paginator.pages[_pageIndex + 1].startLocator
+        : null;
+    final rightNextStart =
+        paginator != null &&
+            right != null &&
+            _pageIndex + 2 < paginator.pages.length
+        ? paginator.pages[_pageIndex + 2].startLocator
+        : null;
     return _SpreadSnapshot(
       chapter: _chapter,
       leftPage: left,
       rightPage: right,
+      leftNextStart: leftNextStart,
+      rightNextStart: rightNextStart,
       twoPages: metrics.twoPages,
       showFooter: _shouldShowFooter(metrics, paginator),
     );
@@ -573,6 +643,7 @@ class _BookPagedViewState extends State<BookPagedView>
     final metrics = _metrics;
     if (metrics == null) return;
     if (!preserveSelection) widget.selectionController.clear();
+    widget.selectionController.clearActiveHighlight();
     final spreadSize = metrics.spreadSize;
     final currentPaginator = _loadedPaginator(_chapter, metrics);
 
@@ -643,6 +714,7 @@ class _BookPagedViewState extends State<BookPagedView>
     final metrics = _metrics;
     if (metrics == null) return;
     if (!preserveSelection) widget.selectionController.clear();
+    widget.selectionController.clearActiveHighlight();
     final spreadSize = metrics.spreadSize;
 
     int targetChapter;
@@ -728,6 +800,22 @@ class _BookPagedViewState extends State<BookPagedView>
   void _onTapUp(TapUpDetails details) {
     if (widget.selectionController.hasSelection) {
       widget.selectionController.clear();
+      return;
+    }
+    final hit = widget.selectionController.highlightAtGlobalOffset(
+      details.globalPosition,
+      widget.highlights,
+    );
+    if (hit != null) {
+      if (widget.selectionController.activeHighlightId == hit.id) {
+        widget.selectionController.clearActiveHighlight();
+      } else {
+        widget.selectionController.selectHighlight(hit.id);
+      }
+      return;
+    }
+    if (widget.selectionController.hasActiveHighlight) {
+      widget.selectionController.clearActiveHighlight();
       return;
     }
     final metrics = _metrics;
@@ -890,6 +978,11 @@ class _BookPagedViewState extends State<BookPagedView>
       widget.selectionController.clear();
       return KeyEventResult.handled;
     }
+    if (key == LogicalKeyboardKey.escape &&
+        widget.selectionController.hasActiveHighlight) {
+      widget.selectionController.clearActiveHighlight();
+      return KeyEventResult.handled;
+    }
     if (key == LogicalKeyboardKey.arrowRight ||
         key == LogicalKeyboardKey.pageDown) {
       _nextPage();
@@ -955,11 +1048,17 @@ class _BookPagedViewState extends State<BookPagedView>
     );
   }
 
+  bool _pageHasBookmark(BookPage page, BookLocator? nextPageStart) => widget
+      .bookmarks
+      .any((b) => page.containsBookmark(b, nextPageStart: nextPageStart));
+
   Widget _buildSpreadWidget({
     required _PageMetrics metrics,
     required int chapter,
     required BookPage? leftPage,
     required BookPage? rightPage,
+    required BookLocator? leftNextStart,
+    required BookLocator? rightNextStart,
     required bool twoPages,
     required bool showFooter,
     required BookChapter chapterContent,
@@ -990,27 +1089,38 @@ class _BookPagedViewState extends State<BookPagedView>
 
     final activeFooter = showFooter ? widget.footer : null;
 
-    Widget column(BookPage page, Key key, {Widget? columnFooter}) =>
-        BookPageColumn(
-          key: key,
-          page: page,
-          text: text,
-          maxWidth: metrics.maxLineWidth,
-          sideMargin: style.sideMargin,
-          verticalPadding: metrics.verticalPadding,
-          paragraphSpacing: style.paragraphSpacing,
-          pageHeight: metrics.pageHeight,
-          imageBuilder: widget.imageBuilder,
-          onImageTap: widget.onImageTap,
-          footer: columnFooter,
-          registerSelection: registerSelection,
-        );
+    Widget column(
+      BookPage page,
+      Key key, {
+      BookLocator? nextPageStart,
+      Key? ribbonKey,
+      Widget? columnFooter,
+    }) => BookPageColumn(
+      key: key,
+      page: page,
+      text: text,
+      maxWidth: metrics.maxLineWidth,
+      sideMargin: style.sideMargin,
+      verticalPadding: metrics.verticalPadding,
+      paragraphSpacing: style.paragraphSpacing,
+      pageHeight: metrics.pageHeight,
+      imageBuilder: widget.imageBuilder,
+      onImageTap: widget.onImageTap,
+      footer: columnFooter,
+      registerSelection: registerSelection,
+      isBookmarked: _pageHasBookmark(page, nextPageStart),
+      bookmarkRibbonKey: ribbonKey,
+    );
 
     if (!twoPages) {
       return SizedBox.expand(
         child: column(
           leftPage,
           const ValueKey('book_page_0'),
+          nextPageStart: leftNextStart,
+          ribbonKey: registerSelection
+              ? const ValueKey('book_bookmark_ribbon')
+              : null,
           columnFooter: activeFooter,
         ),
       );
@@ -1020,7 +1130,16 @@ class _BookPagedViewState extends State<BookPagedView>
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(child: column(leftPage, const ValueKey('book_page_0'))),
+          Expanded(
+            child: column(
+              leftPage,
+              const ValueKey('book_page_0'),
+              nextPageStart: leftNextStart,
+              ribbonKey: registerSelection
+                  ? const ValueKey('book_bookmark_ribbon')
+                  : null,
+            ),
+          ),
           SizedBox(
             width: metrics.columnGap,
             child: Padding(
@@ -1039,6 +1158,10 @@ class _BookPagedViewState extends State<BookPagedView>
                 ? column(
                     rightPage,
                     const ValueKey('book_page_1'),
+                    nextPageStart: rightNextStart,
+                    ribbonKey: registerSelection
+                        ? const ValueKey('book_bookmark_ribbon_1')
+                        : null,
                     columnFooter: activeFooter,
                   )
                 : activeFooter == null
@@ -1085,6 +1208,8 @@ class _BookPagedViewState extends State<BookPagedView>
             final chapterContent = widget.chapterBuilder(_chapter);
             BookPage? leftPage;
             BookPage? rightPage;
+            BookLocator? leftNextStart;
+            BookLocator? rightNextStart;
             bool showFooter = false;
             _activeLayouts.clear();
 
@@ -1129,9 +1254,21 @@ class _BookPagedViewState extends State<BookPagedView>
                 );
               }
               leftPage = paginator.pages[_pageIndex];
+              if (_pageIndex + 1 < paginator.pages.length) {
+                leftNextStart = paginator.pages[_pageIndex + 1].startLocator;
+              }
               if (metrics.twoPages && _pageIndex + 1 < paginator.pages.length) {
                 rightPage = paginator.pages[_pageIndex + 1];
+                if (_pageIndex + 2 < paginator.pages.length) {
+                  rightNextStart = paginator.pages[_pageIndex + 2].startLocator;
+                }
               }
+              final spreadEnd = rightPage != null
+                  ? rightPage.rangeUntil(rightNextStart).end
+                  : leftPage.rangeUntil(leftNextStart).end;
+              _scheduleVisibleRange(
+                BookLocatorRange(start: leftPage.startLocator, end: spreadEnd),
+              );
               showFooter = _shouldShowFooter(metrics, paginator);
               _scheduleBackgroundChunk();
             } else {
@@ -1143,6 +1280,8 @@ class _BookPagedViewState extends State<BookPagedView>
               chapter: _chapter,
               leftPage: leftPage,
               rightPage: rightPage,
+              leftNextStart: leftNextStart,
+              rightNextStart: rightNextStart,
               twoPages: metrics.twoPages,
               showFooter: showFooter,
               chapterContent: chapterContent,
@@ -1156,6 +1295,8 @@ class _BookPagedViewState extends State<BookPagedView>
                 chapter: outgoing.chapter,
                 leftPage: outgoing.leftPage,
                 rightPage: outgoing.rightPage,
+                leftNextStart: outgoing.leftNextStart,
+                rightNextStart: outgoing.rightNextStart,
                 twoPages: outgoing.twoPages,
                 showFooter: outgoing.showFooter,
                 chapterContent: widget.chapterBuilder(outgoing.chapter),
@@ -1258,6 +1399,7 @@ class _BookPagedViewState extends State<BookPagedView>
             return BookSelectionScope(
               controller: widget.selectionController,
               highlightedRange: widget.highlightedRange,
+              highlights: widget.highlights,
               child: Stack(
                 fit: StackFit.expand,
                 children: [
@@ -1287,7 +1429,12 @@ class _BookPagedViewState extends State<BookPagedView>
                   BookSelectionOverlay(
                     controller: widget.selectionController,
                     chapterBuilder: widget.chapterBuilder,
+                    highlights: widget.highlights,
                     actionsBuilder: widget.selectionActionsBuilder,
+                    onHighlightColorChanged: widget.onHighlightColorChanged,
+                    onHighlightNoteTap: widget.onHighlightNoteTap,
+                    onHighlightCopy: widget.onHighlightCopy,
+                    onHighlightRemove: widget.onHighlightRemove,
                     onHandleDragUpdate: _checkEdgeTurn,
                     onHandleDragEnd: _cancelEdgeTurn,
                   ),

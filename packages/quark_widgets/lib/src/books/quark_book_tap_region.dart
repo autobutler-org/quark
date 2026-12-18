@@ -28,6 +28,7 @@ class QuarkBookTapRegion extends StatefulWidget {
   const QuarkBookTapRegion({
     required this.child,
     required this.onCenterTap,
+    this.shouldIgnoreTap,
     super.key,
   });
 
@@ -36,6 +37,11 @@ class QuarkBookTapRegion extends StatefulWidget {
 
   /// Called after a tap lands in the middle third; null reports nothing.
   final VoidCallback? onCenterTap;
+
+  /// Optional predicate checked with the global tap position before calling
+  /// [onCenterTap]; returning true leaves the tap to an inner control (such as
+  /// tapping a highlight).
+  final bool Function(Offset globalPosition)? shouldIgnoreTap;
 
   /// Marks [child] so a tap on it (such as a picture or a button inside the
   /// page) does not also trigger [onCenterTap].
@@ -84,6 +90,7 @@ class _QuarkBookTapRegionState extends State<QuarkBookTapRegion> {
     final box = context.findRenderObject();
     if (onCenterTap == null || box is! RenderBox || !box.hasSize) return;
     if ((event.localPosition - _down).distance > kTouchSlop) return;
+    if (widget.shouldIgnoreTap?.call(event.position) ?? false) return;
     final third = box.size.width / 3;
     final x = event.localPosition.dx;
     if (x < third || x > third * 2) return;
