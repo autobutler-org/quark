@@ -60,8 +60,10 @@ func TestDisplaySessionListsOnlyItsOwnEvents(t *testing.T) {
 
 	for _, r := range []struct{ method, path string }{
 		{http.MethodGet, "/api/v0/calendar/events/search?q=dentist"},
+		{http.MethodGet, "/api/v0/calendar/events/deleted"},
 		{http.MethodGet, "/api/v0/calendar/events/1"},
 		{http.MethodPost, "/api/v0/calendar/events"},
+		{http.MethodPost, "/api/v0/calendar/events/1/restore"},
 		{http.MethodDelete, "/api/v0/calendar/events/1"},
 		{http.MethodGet, "/api/v0/calendar/ical"},
 		{http.MethodGet, "/api/v0/calendar/ical/link"},
@@ -71,5 +73,17 @@ func TestDisplaySessionListsOnlyItsOwnEvents(t *testing.T) {
 		if w := testkit.DoBearer(engine, r.method, r.path, display, nil); w.Code != http.StatusForbidden {
 			t.Errorf("display %s %s = %d, want 403", r.method, r.path, w.Code)
 		}
+	}
+
+	// Soft-deleting Ann's event removes it from the photo frame's list too (#4828).
+	if err := DeleteEvent(ctx, DeleteEventParams{Queries: database.Queries, ID: got[0].ID, DeletedBy: ann.ID}); err != nil {
+		t.Fatal(err)
+	}
+	w = testkit.DoBearer(engine, http.MethodGet, list, display, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("display lists events after delete = %d %s, want 200", w.Code, w.Body.String())
+	}
+	if after := decode[EventListJSON](t, w).Events; len(after) != 0 {
+		t.Errorf("display after soft delete got %+v, want none", after)
 	}
 }

@@ -210,6 +210,7 @@ join. `path_access.level` is `read`, `write` or `owner`, and each row names exac
 | `097_reading_days`     | `reading_days`: each account's daily reading seconds per book, preserving deleted books under their last known title (#4917) |
 | `100_calendar_repeat_rules` | `yearly` repeat and `repeat_interval`, `repeat_weekdays`, `repeat_monthly_by` columns on `calendar_events` (#4814) |
 | `101_calendar_event_kind` | `kind` column on `calendar_events`: ordinary (`''`), `birthday` or `anniversary` (#4820) |
+| `102_calendar_soft_delete` | `deleted_at` and `deleted_by` on `calendar_events`: 30-day soft delete and restore (#4828) |
 
 `music_tracks` (#2982) is a cache built from audio files, not a record: every column is derived, and a rescan
 rebuilds it. `music_tracks_fts` is its FTS5 mirror and exists only on SQLite, like `file_content_fts`, whose
@@ -310,6 +311,14 @@ form and occurrence age/year labels do not guess from titles; ordinary events st
 yearly events whose starting year is `starts_at`'s year with no separate column: when the year is omitted, `starts_at`
 uses the Gregorian leap sentinel year `1604` so February 29 stays valid across PostgreSQL, Go, Dart, JavaScript and
 iCalendar.
+
+Deleting a household calendar event sets `deleted_at` and `deleted_by` on `calendar_events` instead of removing the
+row (#4828). Every normal read — range listing, single read, iCalendar export and import, reminders, and photo frame
+display — filters to `deleted_at IS NULL`, and the unique index on `(calendar_id, external_uid)` is partial over
+`deleted_at IS NULL` so re-importing an `.ics` file brings a deleted event back as new. Anyone who can see the
+calendar can list deleted events (`GET /calendar/events/deleted`) and restore one (`POST /calendar/events/{id}/restore`)
+within 30 days; an hourly `calendar-deleted-purge` maintenance loop permanently removes rows deleted more than 30 days
+ago. Deleting an account clears `deleted_by` (`ON DELETE SET NULL`) and leaves the deleted event.
 
 `photo_tags` (#3567) is the words an account types onto photos, and `photo_tag_items` says which photos carry
 each one: a pointer by `(device_serial, rel_path)`, like an album item. Nothing is read from the image and the file

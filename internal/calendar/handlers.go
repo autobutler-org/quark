@@ -57,8 +57,9 @@ func (r *router) deleteEvent(c *gin.Context) *serverutil.Response {
 	}
 
 	if err := DeleteEvent(c.Request.Context(), DeleteEventParams{
-		Queries: r.deps.Database.Queries,
-		ID:      id,
+		Queries:   r.deps.Database.Queries,
+		ID:        id,
+		DeletedBy: apiutil.OptionalCallerID(c),
 	}); err != nil {
 		return eventError(err)
 	}
@@ -84,11 +85,57 @@ func (r *router) deleteEventOccurrence(c *gin.Context) *serverutil.Response {
 		ID:              id,
 		Scope:           scope,
 		OccurrenceStart: occurrence,
+		DeletedBy:       apiutil.OptionalCallerID(c),
 	})
 	if err != nil {
 		return eventError(err)
 	}
 	return r.occurrenceChangeResponse(c, id, result)
+}
+
+func (r *router) listDeletedEvents(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	result, err := ListDeletedEvents(c.Request.Context(), ListDeletedEventsParams{
+		Queries: r.deps.Database.Queries,
+	})
+	if err != nil {
+		return eventError(err)
+	}
+	colors, err := r.personColors(c)
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	caller := apiutil.OptionalCallerID(c)
+	events := make([]DeletedEventJSON, 0, len(result.Events))
+	for _, e := range result.Events {
+		events = append(events, toDeletedEventJSON(e, caller, colors))
+	}
+	return serverutil.Ok().WithData(DeletedEventListJSON{Events: events})
+}
+
+func (r *router) restoreEvent(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	id, ok := eventID(c)
+	if !ok {
+		return serverutil.BadRequest(errBadID)
+	}
+	result, err := RestoreEvent(c.Request.Context(), RestoreEventParams{
+		Queries: r.deps.Database.Queries,
+		ID:      id,
+	})
+	if err != nil {
+		return eventError(err)
+	}
+	r.publishChanged(id)
+	colors, err := r.personColors(c)
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(toEventJSON(result.Event, apiutil.OptionalCallerID(c), colors))
 }
 
 func (r *router) exportICal(c *gin.Context) *serverutil.Response {
