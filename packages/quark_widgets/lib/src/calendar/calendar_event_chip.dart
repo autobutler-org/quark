@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:quark_icons/quark_icons.dart';
 
 import '../models/calendar_event_item.dart';
 import '../theme/quark_tokens.dart';
@@ -24,7 +25,8 @@ import 'calendar_text_metrics.dart';
 /// ([barHeightOf]); a list that stacks chips sizes its rows by the same.
 ///
 /// Key prefixes: `calendar_event_<item.key>` on the chip, for example
-/// `calendar_event_7_2026-09-29`.
+/// `calendar_event_7_2026-09-29`, and `calendar_private_<item.key>` on the
+/// lock icon of a private event (#4840).
 ///
 /// ```dart
 /// CalendarEventChip(
@@ -86,7 +88,11 @@ class CalendarEventChip extends StatelessWidget {
 
     return Semantics(
       button: onTap != null,
-      label: '${item.title}, ${item.allDay ? 'all day' : time}',
+      label: [
+        item.title,
+        if (item.allDay) 'all day' else time,
+        if (item.isPrivate) 'only you can see this',
+      ].join(', '),
       excludeSemantics: true,
       // Excluding the child's semantics drops its tap too, so the node
       // carries its own, or a screen reader cannot press it (#2603).
@@ -129,6 +135,15 @@ class CalendarEventChip extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 6),
+                  ],
+                  if (item.isPrivate) ...[
+                    Icon(
+                      QuarkIcons.lock_outline,
+                      key: ValueKey('calendar_private_${item.key}'),
+                      size: dense ? 11 : 13,
+                      color: tokens.secondaryForeground,
+                    ),
+                    SizedBox(width: dense ? 2 : 4),
                   ],
                   Expanded(
                     child: Text(

@@ -36,6 +36,7 @@ class _CalendarEventEditorDemoState extends State<CalendarEventEditorDemo> {
       draft: _draft,
       isNew: widget.isNew,
       people: const ['maya', 'sam', 'robin'],
+      me: 'maya',
       timeError: _draft.endsAfterStart
           ? null
           : 'The event has to end after it starts.',
@@ -52,7 +53,8 @@ class _CalendarEventEditorDemoState extends State<CalendarEventEditorDemo> {
         widget.log(
           'onChanged ${draft.savedTitle} ${draft.savedStart}–${draft.savedEnd}'
           ' repeat ${CalendarLabels.repeatSummary(draft.repeat, draft.start, interval: draft.repeatInterval, weekdays: draft.repeatWeekdays, monthlyBy: draft.repeatMonthlyBy, until: draft.savedRepeatUntil)}'
-          ' for ${draft.household ? 'everyone' : draft.people}',
+          ' for ${draft.household ? 'everyone' : draft.people}'
+          '${draft.isPrivate ? ' (private)' : ''}',
         );
         setState(() => _draft = draft);
       },

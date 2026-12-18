@@ -49,6 +49,12 @@ void main() {
   /// 5 (#4885).
   var followsSchool = false;
 
+  /// Whether event 1 (Plumber visit) is private (#4840).
+  var plumberPrivate = false;
+
+  /// Whether an unowned legacy event (id 6) is included (#4840).
+  var includeUnowned = false;
+
   /// The account's own settings, as `GET /settings/me` answers (#4850).
   Map<String, Object?> mySettings = const {};
 
@@ -73,9 +79,11 @@ void main() {
     String owner = 'me',
     bool mine = true,
     String repeat = 'none',
+    bool isPrivate = false,
   }) => {
     'owner': owner,
     'mine': mine,
+    'private': isPrivate,
     'id': id,
     'calendarId': 1,
     'title': title,
@@ -91,7 +99,14 @@ void main() {
   };
 
   Map<String, Object?> plumber() =>
-      plumberSaved ?? event(1, 'Plumber visit', 9, repeat: plumberRepeat);
+      plumberSaved ??
+      event(
+        1,
+        'Plumber visit',
+        9,
+        repeat: plumberRepeat,
+        isPrivate: plumberPrivate,
+      );
 
   Future<void> clearHosts() async {
     while (settings.hosts.isNotEmpty) {
@@ -116,6 +131,8 @@ void main() {
     plumberSaved = null;
     plumberDeleted = false;
     followsSchool = false;
+    plumberPrivate = false;
+    includeUnowned = false;
     mySettings = const {};
     household = ['me', 'sam'];
     deletedEvents = <Map<String, Object?>>[];
@@ -247,6 +264,8 @@ void main() {
                   'calendarId': 3,
                   'readOnly': true,
                 },
+              if (includeUnowned)
+                event(6, 'Legacy event', 16, owner: '', mine: false),
             ],
           }),
           200,
@@ -1844,5 +1863,87 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+  });
+
+  group('private events (#4840)', () {
+    testWidgets(
+      'shows lock icon on private event, shows Only you can see this in editor, and turns it off',
+      (tester) async {
+        plumberPrivate = true;
+        await pumpCalendar(
+          tester,
+          AppRoutes.calendarView(CalendarView.day),
+          const Size(1280, 800),
+        );
+        expect(
+          find.byKey(ValueKey('calendar_private_1_$todayKey')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(ValueKey('calendar_private_2_$todayKey')),
+          findsNothing,
+        );
+
+        await tester.tap(find.byKey(ValueKey('calendar_event_1_$todayKey')));
+        await tester.pumpAndSettle();
+        expect(find.text('Only you can see this'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('event_details_edit')));
+        await tester.pumpAndSettle();
+        expect(find.text('Only you can see this'), findsOneWidget);
+        expect(find.text('Only I can see this'), findsOneWidget);
+        final toggle = find.byKey(const ValueKey('event_private'));
+        expect(tester.widget<Switch>(toggle).value, isTrue);
+
+        await tester.ensureVisible(toggle);
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('event_save')));
+        await tester.pumpAndSettle();
+
+        final put = requests.lastWhere(
+          (r) => r.method == 'PUT' && r.url.path == '/api/v0/calendar/events/1',
+        );
+        final body = jsonDecode(put.body) as Map<String, dynamic>;
+        expect(body['private'], isFalse);
+        expect(
+          find.byKey(ValueKey('calendar_private_1_$todayKey')),
+          findsNothing,
+        );
+      },
+    );
+
+    testWidgets(
+      'hides privacy switch on another account event and disables it on unowned event',
+      (tester) async {
+        includeUnowned = true;
+        await pumpCalendar(
+          tester,
+          AppRoutes.calendarView(CalendarView.day),
+          const Size(1280, 800),
+        );
+
+        // Event 2 is owned by sam: privacy switch is hidden.
+        await tester.tap(find.byKey(ValueKey('calendar_event_2_$todayKey')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('event_details_edit')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('event_private')), findsNothing);
+        await tester.tap(find.byKey(const ValueKey('event_close')));
+        await tester.pumpAndSettle();
+
+        // Event 6 has no owner: privacy switch is disabled with note.
+        await tester.tap(find.byKey(ValueKey('calendar_event_6_$todayKey')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('event_details_edit')));
+        await tester.pumpAndSettle();
+        final toggle = find.byKey(const ValueKey('event_private'));
+        expect(toggle, findsOneWidget);
+        expect(tester.widget<Switch>(toggle).onChanged, isNull);
+        expect(
+          find.text("Events with no owner can't be private."),
+          findsOneWidget,
+        );
+      },
+    );
   });
 }

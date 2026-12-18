@@ -7,6 +7,7 @@ import 'calendar_event_chip.dart';
 import 'calendar_event_details/event_details_actions.dart';
 import 'calendar_event_details/event_details_line.dart';
 import 'calendar_event_details/event_details_notes.dart';
+import 'calendar_event_editor/event_private_notice.dart';
 import 'calendar_event_details/event_details_place.dart';
 import 'calendar_event_people.dart';
 import 'calendar_labels.dart';
@@ -221,6 +222,7 @@ class CalendarEventDetails extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: tokens.spacingMd,
               children: [
+                if (event.isPrivate) const EventPrivateNotice(),
                 EventDetailsLine(
                   icon: event.allDay
                       ? QuarkIcons.calendar_month_outlined

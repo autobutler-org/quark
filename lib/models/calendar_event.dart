@@ -41,6 +41,7 @@ class CalendarEvent {
     this.household = false,
     this.forMe = false,
     this.kind = CalendarEventKind.event,
+    this.isPrivate = false,
   });
 
   factory CalendarEvent.fromJson(Map<String, dynamic> json) {
@@ -85,6 +86,7 @@ class CalendarEvent {
       // A Quark from before #4833 does not say: an event was its creator's.
       forMe: json['forMe'] as bool? ?? json['mine'] as bool? ?? false,
       kind: kindFromWire(json['kind'] as String?),
+      isPrivate: json['private'] as bool? ?? false,
     );
   }
 
@@ -166,6 +168,9 @@ class CalendarEvent {
   /// Whether this is an ordinary event, a birthday or an anniversary (#4820).
   final CalendarEventKind kind;
 
+  /// Whether only its owner can see or change this event (#4840).
+  final bool isPrivate;
+
   /// The usernames it is for as the calendar shows them: [people], or its
   /// [owner] when it names nobody, and empty for the [household] or an event
   /// with neither.
@@ -190,6 +195,7 @@ class CalendarEvent {
         household: household,
         owner: owner,
         everyone: everyone,
+        isPrivate: isPrivate,
       );
 
   /// The first occurrence's start on the local clock: midnight on its date
@@ -236,6 +242,7 @@ class CalendarEvent {
     household: household,
     forMe: forMe,
     kind: kind,
+    isPrivate: isPrivate,
   );
 
   /// A copy with the given fields replaced. [clearRepeatUntil] drops the
@@ -274,6 +281,7 @@ class CalendarEvent {
     household: household,
     forMe: forMe,
     kind: kind,
+    isPrivate: isPrivate,
   );
 
   /// The event as the editor opens it, or at [occurrence]'s local dates and
@@ -305,6 +313,7 @@ class CalendarEvent {
     occasionYear: kind.isSpecial && localStart.year != CalendarEventKind.noYear
         ? '${localStart.year}'
         : '',
+    isPrivate: isPrivate,
   );
 
   /// Reads the wire name of an event kind (#4820); absent, empty or unknown is
@@ -492,6 +501,7 @@ class CalendarEvent {
       // Sending them replaces who the event is for (#4833).
       'people': draft.household ? const <String>[] : draft.people,
       'household': draft.household,
+      'private': draft.isPrivate,
     };
   }
 }

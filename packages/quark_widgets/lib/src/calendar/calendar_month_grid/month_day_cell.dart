@@ -137,7 +137,7 @@ class _MonthDayCellState extends State<MonthDayCell> {
 
     // A dense cell draws no titles, so its label is where they are read.
     final titles = dense && count > 0
-        ? ': ${widget.events.map((e) => e.title).join(', ')}'
+        ? ': ${widget.events.map((e) => e.isPrivate ? '${e.title} (only you can see this)' : e.title).join(', ')}'
         : '';
     final label =
         '${CalendarLabels.dayTitle(widget.day)}, '

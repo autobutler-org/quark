@@ -31,6 +31,7 @@ class CalendarEventItem {
     this.people = const [],
     this.household = false,
     this.kind = CalendarEventKind.event,
+    this.isPrivate = false,
   });
 
   /// The stored event this is an occurrence of.
@@ -94,6 +95,10 @@ class CalendarEventItem {
   /// anniversary (#4820).
   final CalendarEventKind kind;
 
+  /// Whether only its owner can see this event (#4840). Every calendar view
+  /// marks a private event with a lock icon.
+  final bool isPrivate;
+
   /// Unique for this occurrence: the event id and the date it starts on, for
   /// example `7_2026-09-29`. Every calendar widget builds its keys from it.
   String get key => '${eventId}_${CalendarDates.key(start)}';
@@ -119,6 +124,7 @@ class CalendarEventItem {
         people: people,
         household: household,
         kind: kind,
+        isPrivate: isPrivate,
       );
 
   /// When this occurrence's reminder is due, or null without one.
@@ -162,7 +168,8 @@ class CalendarEventItem {
       other.readOnly == readOnly &&
       listEquals(other.people, people) &&
       other.household == household &&
-      other.kind == kind;
+      other.kind == kind &&
+      other.isPrivate == isPrivate;
 
   @override
   int get hashCode => Object.hash(
@@ -183,5 +190,6 @@ class CalendarEventItem {
     Object.hashAll(people),
     household,
     kind,
+    isPrivate,
   );
 }

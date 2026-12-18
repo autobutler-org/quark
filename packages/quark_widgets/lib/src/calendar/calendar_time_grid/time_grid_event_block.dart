@@ -21,7 +21,8 @@ import 'time_grid_event_semantics.dart';
 /// A [preview] block is the one a drag in flight draws where the event would
 /// land: lifted off the timeline, and keyed apart from the event itself.
 ///
-/// Key prefixes: `calendar_event_<item.key>` on the block, or
+/// Key prefixes: `calendar_event_<item.key>` on the block,
+/// `calendar_private_<item.key>` on a private event's lock icon (#4840), or
 /// `calendar_drag_preview` on a [preview].
 class TimeGridEventBlock extends StatelessWidget {
   /// Creates the block for [item], [height] pixels tall.
@@ -96,6 +97,7 @@ class TimeGridEventBlock extends StatelessWidget {
         range,
         if (item.location.isNotEmpty) item.location,
         if (forWhom.isNotEmpty) forWhom,
+        if (item.isPrivate) 'only you can see this',
       ].join(', '),
       hint: reader?.hint,
       customSemanticsActions: reader?.actions,
@@ -129,6 +131,13 @@ class TimeGridEventBlock extends StatelessWidget {
                 ? Row(
                     spacing: tokens.spacingSm,
                     children: [
+                      if (item.isPrivate)
+                        Icon(
+                          QuarkIcons.lock_outline,
+                          key: ValueKey('calendar_private_${item.key}'),
+                          size: 13,
+                          color: tokens.secondaryForeground,
+                        ),
                       Flexible(child: title),
                       Flexible(
                         child: Text(
@@ -158,7 +167,25 @@ class TimeGridEventBlock extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       spacing: 1,
                       children: [
-                        title,
+                        if (item.isPrivate)
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            spacing: narrow ? 2 : 4,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.only(top: 1.5),
+                                child: Icon(
+                                  QuarkIcons.lock_outline,
+                                  key: ValueKey('calendar_private_${item.key}'),
+                                  size: narrow ? 11 : 13,
+                                  color: tokens.secondaryForeground,
+                                ),
+                              ),
+                              Flexible(child: title),
+                            ],
+                          )
+                        else
+                          title,
                         if (!narrow)
                           Text(
                             range,

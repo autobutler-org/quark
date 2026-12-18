@@ -29,6 +29,8 @@ Future<bool> showCalendarEventEditor(
   required CalendarController calendar,
   required CalendarEventDraft draft,
   int? eventId,
+  bool isOwner = true,
+  bool hasOwner = true,
   CalendarEventItem? occurrence,
   TakenSpanController Function(DateTime from, DateTime to) photosBetween =
       _photosBetween,
@@ -40,6 +42,9 @@ Future<bool> showCalendarEventEditor(
   final editor = CalendarEditorController(
     draft: draft,
     eventId: eventId,
+    isOwner: isOwner,
+    hasOwner: hasOwner,
+    me: calendar.currentUsername(),
     save: (draft, {id, scope}) async {
       if (scope != null && occurrence != null) {
         await calendar.saveOccurrence(occurrence, draft, scope);

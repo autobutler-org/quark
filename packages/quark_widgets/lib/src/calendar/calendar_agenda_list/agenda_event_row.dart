@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:quark_icons/quark_icons.dart';
 
 import '../../models/calendar_event_item.dart';
 import '../../models/calendar_repeat.dart';
@@ -19,8 +20,8 @@ import '../calendar_text_metrics.dart';
 /// where a narrow week's columns broke titles in the middle of a word
 /// (#4231).
 ///
-/// Key prefixes: none of its own; the list keys it
-/// `calendar_agenda_<item.key>`.
+/// Key prefixes: `calendar_private_<item.key>` on a private event's lock icon
+/// (#4840); the list keys the row `calendar_agenda_<item.key>`.
 class AgendaEventRow extends StatelessWidget {
   /// Creates the row for [item].
   const AgendaEventRow({required this.item, this.onTap, super.key});
@@ -77,6 +78,7 @@ class AgendaEventRow extends StatelessWidget {
         if (item.location.isNotEmpty) item.location,
         if (repeatText.isNotEmpty) repeatText,
         if (forWhom.isNotEmpty) forWhom,
+        if (item.isPrivate) 'only you can see this',
       ].join(', '),
       excludeSemantics: true,
       // Excluding the child's semantics drops its tap too, so the node
@@ -139,16 +141,30 @@ class AgendaEventRow extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.center,
                       spacing: 2,
                       children: [
-                        Text(
-                          item.title,
-                          maxLines: 1,
-                          softWrap: false,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w500,
-                            color: tokens.foreground,
-                          ),
+                        Row(
+                          spacing: 6,
+                          children: [
+                            if (item.isPrivate)
+                              Icon(
+                                QuarkIcons.lock_outline,
+                                key: ValueKey('calendar_private_${item.key}'),
+                                size: 15,
+                                color: tokens.secondaryForeground,
+                              ),
+                            Expanded(
+                              child: Text(
+                                item.title,
+                                maxLines: 1,
+                                softWrap: false,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w500,
+                                  color: tokens.foreground,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                         if (meta.isNotEmpty)
                           Text(

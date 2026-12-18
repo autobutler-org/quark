@@ -64,6 +64,7 @@ List<CalendarEventItem> expandOccurrences(
           people: showPeople ? event.whose : const [],
           household: event.household,
           kind: event.kind,
+          isPrivate: event.isPrivate,
         ),
       );
     }

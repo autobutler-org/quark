@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:quark_icons/quark_icons.dart';
 
 import '../../models/calendar_event_item.dart';
 import '../../theme/quark_tokens.dart';
@@ -13,7 +14,8 @@ import '../calendar_event_chip.dart';
 /// it is a tap on the cell. It scales down rather than overflow when large
 /// text leaves the "+N" wider than the cell.
 ///
-/// Key prefixes: `calendar_dot_<item.key>` on each mark and
+/// Key prefixes: `calendar_dot_<item.key>` on each mark,
+/// `calendar_private_<item.key>` on a private event's lock icon (#4840), and
 /// `calendar_more_<dateKey>` on the "+N".
 class MonthDayDots extends StatelessWidget {
   /// Creates the marks for [events] on the date keyed [dateKey].
@@ -50,16 +52,28 @@ class MonthDayDots extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               for (final item in events.take(maxDots))
-                Container(
-                  key: ValueKey('calendar_dot_${item.key}'),
-                  margin: const EdgeInsets.symmetric(horizontal: 1.5),
-                  width: item.allDay ? 10 : 6,
-                  height: 6,
-                  decoration: BoxDecoration(
-                    color: eventColor(tokens, item.colorIndex),
-                    borderRadius: BorderRadius.circular(3),
+                if (item.isPrivate)
+                  Padding(
+                    key: ValueKey('calendar_dot_${item.key}'),
+                    padding: const EdgeInsets.symmetric(horizontal: 1),
+                    child: Icon(
+                      QuarkIcons.lock_outline,
+                      key: ValueKey('calendar_private_${item.key}'),
+                      size: 10,
+                      color: eventColor(tokens, item.colorIndex),
+                    ),
+                  )
+                else
+                  Container(
+                    key: ValueKey('calendar_dot_${item.key}'),
+                    margin: const EdgeInsets.symmetric(horizontal: 1.5),
+                    width: item.allDay ? 10 : 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: eventColor(tokens, item.colorIndex),
+                      borderRadius: BorderRadius.circular(3),
+                    ),
                   ),
-                ),
               if (extra > 0)
                 Padding(
                   key: ValueKey('calendar_more_$dateKey'),

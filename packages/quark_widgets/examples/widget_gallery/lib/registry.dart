@@ -10081,6 +10081,21 @@ final List<GalleryEntry> registry = [
             ),
           ),
         ),
+        FramedViewport(
+          width: 480,
+          height: 700,
+          child: Material(
+            child: CalendarEventEditorDemo(
+              initial: CalendarEventDraft.at(DateTime(2026, 9, 29, 12))
+                  .copyWith(
+                    title: 'Surprise party planning',
+                    people: const ['maya'],
+                    isPrivate: true,
+                  ),
+              log: log,
+            ),
+          ),
+        ),
       ],
     ),
   ),
