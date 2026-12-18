@@ -1,6 +1,6 @@
 package books
 
-// cspell:ignore epubutil txtbookutil
+// cspell:ignore epubutil mobiutil txtbookutil
 
 import (
 	"bytes"
@@ -19,6 +19,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/docreadutil"
 	"github.com/autobutler-org/quark/pkg/util/epubutil"
 	"github.com/autobutler-org/quark/pkg/util/fb2util"
+	"github.com/autobutler-org/quark/pkg/util/mobiutil"
 	"github.com/autobutler-org/quark/pkg/util/txtbookutil"
 	"golang.org/x/text/unicode/norm"
 )
@@ -91,6 +92,8 @@ type SearchParams struct {
 	Book   *epubutil.Book
 	// FB2 is set instead of Book when searching a FictionBook file.
 	FB2 *fb2util.Book
+	// Mobi is set instead of Book when searching a Kindle file.
+	Mobi *mobiutil.Book
 	// TXT is set instead of Book when searching a plain-text file.
 	TXT *txtbookutil.Book
 	// Query is the phrase, matched ignoring case, accents and how white
@@ -146,6 +149,15 @@ func SearchBook(params SearchParams) (SearchResult, error) {
 			func(ctx context.Context, spine int, out io.Writer) error {
 				_, err := fb2util.WriteChapter(fb2util.ChapterParams{
 					Ctx: ctx, Source: params.Source, Size: params.Size, Book: params.FB2, Spine: spine, Out: out,
+				})
+				return err
+			},
+		)
+	case params.Mobi != nil:
+		return searchChapters(params.Ctx, params.Query, params.Cursor, chapterTitles(len(params.Mobi.Spine), params.Mobi.Contents),
+			func(ctx context.Context, spine int, out io.Writer) error {
+				_, err := mobiutil.WriteChapter(mobiutil.ChapterParams{
+					Ctx: ctx, Source: params.Source, Size: params.Size, Book: params.Mobi, Spine: spine, Out: out,
 				})
 				return err
 			},
@@ -212,7 +224,7 @@ func searchChapters(
 		s.startChapter(spine)
 		writeErr := writeChapter(ctx, spine, s)
 		switch {
-		case s.stopped, writeErr == nil, errors.Is(writeErr, epubutil.ErrNoChapter), errors.Is(writeErr, fb2util.ErrNoChapter), errors.Is(writeErr, txtbookutil.ErrNoChapter):
+		case s.stopped, writeErr == nil, isNoChapter(writeErr):
 		case ctx.Err() != nil:
 			// The scan ran out of time partway: answer what it found, and
 			// continue after the last block it searched, unless it searched

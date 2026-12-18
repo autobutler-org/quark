@@ -11,6 +11,10 @@ void main() {
     expect(fileKindForName('notes.qdoc'), FileKind.qdoc);
     expect(fileKindForName('deck.odp'), FileKind.slideshow);
     expect(fileKindForName('DECK.ODP'), FileKind.slideshow);
+    expect(fileKindForName('novel.epub'), FileKind.epub);
+    expect(fileKindForName('novel.mobi'), FileKind.epub);
+    expect(fileKindForName('novel.azw3'), FileKind.epub);
+    expect(fileKindForName('NOVEL.AZW'), FileKind.epub);
     expect(fileKindForName('backup.tar.gz'), FileKind.archive);
     expect(fileKindForName('Makefile'), FileKind.generic);
   });

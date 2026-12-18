@@ -3144,7 +3144,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['books'],
     summary: 'List books',
-    description: 'Lists the PDF, EPUB, FB2, CBZ, and audiobook books on every managed drive that the caller can read, with each book\'s title, authors, series, format, whether it has a cover, and the caller\'s own reading or listening state. deviceSerial is empty for the internal drive. With limit, the response carries the next page\'s cursor in the X-Quark-Next-Cursor header, absent on the last page; without limit every book comes on one page. A drive whose library is still being built for the first time lists its books by file name on the first page, titled from the file name, unsorted against the rest and only when status is empty or unread.',
+    description: 'Lists the PDF, EPUB, FB2, CBZ, Kindle (MOBI, AZW3, AZW), and audiobook books on every managed drive that the caller can read, with each book\'s title, authors, series, format, whether it has a cover, and the caller\'s own reading or listening state. deviceSerial is empty for the internal drive. With limit, the response carries the next page\'s cursor in the X-Quark-Next-Cursor header, absent on the last page; without limit every book comes on one page. A drive whose library is still being built for the first time lists its books by file name on the first page, titled from the file name, unsorted against the rest and only when status is empty or unread.',
     parameters: [
       ApiParameter(
         name: 'sort',

@@ -225,6 +225,10 @@ const _kindByExtension = {
   // `.zip` in [fileKindForName].
   '.fb2': FileKind.epub,
   '.fbz': FileKind.epub,
+  // Kindle books the book reader opens (#4907).
+  '.mobi': FileKind.epub,
+  '.azw3': FileKind.epub,
+  '.azw': FileKind.epub,
   // .xlsm is .xlsx with macros attached. The legacy binary .xls is not OOXML
   // and has no reader, so it stays generic (#1741).
   '.xlsx': FileKind.xlsx,

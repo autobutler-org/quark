@@ -1,6 +1,6 @@
 package books
 
-// cspell:ignore cbzutil epubutil txtbookutil
+// cspell:ignore cbzutil
 
 import (
 	"context"
@@ -16,12 +16,9 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/cbzutil"
 	"github.com/autobutler-org/quark/pkg/util/docreadutil"
-	"github.com/autobutler-org/quark/pkg/util/epubutil"
-	"github.com/autobutler-org/quark/pkg/util/fb2util"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
-	"github.com/autobutler-org/quark/pkg/util/txtbookutil"
 	"github.com/gin-gonic/gin"
 )
 
@@ -84,7 +81,7 @@ func (r *router) getChapter(c *gin.Context) *serverutil.Response {
 		// The status is committed; the missing end line tells the client.
 		slog.Warn("books: chapter stream stopped partway", "path", c.Query("path"), "index", index, "err", err)
 		return nil
-	case errors.Is(err, epubutil.ErrNoChapter), errors.Is(err, fb2util.ErrNoChapter), errors.Is(err, txtbookutil.ErrNoChapter):
+	case isNoChapter(err):
 		return serverutil.NotFound(errors.New("the book has no such chapter"))
 	}
 	if refusal := refusalFor(err); refusal != nil {
@@ -118,7 +115,7 @@ func (r *router) searchBook(c *gin.Context) *serverutil.Response {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), searchDeadline)
 	defer cancel()
 	result, err := SearchBook(SearchParams{
-		Ctx: ctx, Source: opened.Source, Size: opened.Size, Book: opened.EPUB, FB2: opened.FB2, TXT: opened.TXT,
+		Ctx: ctx, Source: opened.Source, Size: opened.Size, Book: opened.EPUB, FB2: opened.FB2, Mobi: opened.Mobi, TXT: opened.TXT,
 		Query: c.Query("q"), Cursor: c.Query("cursor"),
 	})
 	switch {
@@ -148,7 +145,7 @@ func (r *router) getPart(c *gin.Context) *serverutil.Response {
 	}
 	defer r.closeBook(c, opened)
 	img, err := opened.OpenImage(part)
-	if errors.Is(err, epubutil.ErrNoImage) || errors.Is(err, fb2util.ErrNoImage) {
+	if isNoImage(err) {
 		return serverutil.NotFound(errors.New("the book has no such picture"))
 	}
 	if refusal := refusalFor(err); refusal != nil {
@@ -161,8 +158,8 @@ func (r *router) getPart(c *gin.Context) *serverutil.Response {
 	defer func() { _ = img.Reader.Close() }()
 	// The decoding is done; sending the picture holds no Decode slot.
 	opened.release()
-	// The length is left unset: the zip's declared size is the book's own
-	// number, and the read is capped at MaxImageBytes whatever it says.
+	// The length is left unset: the container's declared size is the book's
+	// own number, and the read is capped at MaxImageBytes whatever it says.
 	c.DataFromReader(http.StatusOK, -1, img.Image.MediaType, img.Reader, partSecurityHeaders)
 	return nil
 }
@@ -258,14 +255,14 @@ func openErrorResponse(relPath string, err error) *serverutil.Response {
 	return serverutil.InternalServerError(err)
 }
 
-// openBook checks that the caller may read the EPUB, FB2, or plain-text book
-// the request's path and serial name, takes a Decode slot while the book is
-// read, and opens it. A response is returned when the request is refused. The
-// Decode slot is held until closeBook.
+// openBook checks that the caller may read the EPUB, FB2, Kindle, or plain-text
+// book the request's path and serial name, takes a Decode slot while the book
+// is read, and opens it. A response is returned when the request is refused.
+// The Decode slot is held until closeBook.
 func (r *router) openBook(c *gin.Context) (openedBook, *serverutil.Response) {
 	relPath, serial, release, resp := r.authorizeReaderAccess(c, func(relPath string, fileType storageutil.FileType) bool {
-		return fileType == storageutil.FileTypeEpub || fileType == storageutil.FileTypeFB2 || isPlainTextBook(relPath)
-	}, "only an EPUB, FB2, or plain text file can be opened in the reader")
+		return fileType == storageutil.FileTypeEpub || fileType == storageutil.FileTypeFB2 || fileType == storageutil.FileTypeMobi || isPlainTextBook(relPath)
+	}, "only an EPUB, FB2, Kindle, or plain text file can be opened in the reader")
 	if resp != nil {
 		return openedBook{}, resp
 	}

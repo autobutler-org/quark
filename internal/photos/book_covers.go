@@ -29,11 +29,11 @@ func IsPDF(name string) bool {
 }
 
 // IsBook reports whether a file is a book whose thumbnail is its cover: a PDF,
-// an EPUB, a FictionBook (FB2), a CBZ comic, or a single-file audiobook (.m4b
-// or an audio file directly in an Audiobooks/Books root).
+// an EPUB, a FictionBook (FB2), a Kindle book (.mobi, .azw3, .azw), a CBZ comic,
+// or a single-file audiobook (.m4b or an audio file directly in an Audiobooks/Books root).
 func IsBook(name string) bool {
 	ft := storageutil.DetermineFileTypeFromPath(name)
-	return ft == storageutil.FileTypePDF || ft == storageutil.FileTypeEpub || ft == storageutil.FileTypeFB2 || ft == storageutil.FileTypeCBZ ||
+	return ft == storageutil.FileTypePDF || ft == storageutil.FileTypeEpub || ft == storageutil.FileTypeFB2 || ft == storageutil.FileTypeMobi || ft == storageutil.FileTypeCBZ ||
 		audiobookutil.IsM4B(name) || audiobookutil.IsSingleFileAudiobook(name)
 }
 
