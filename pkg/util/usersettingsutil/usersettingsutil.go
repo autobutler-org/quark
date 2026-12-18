@@ -178,7 +178,24 @@ type Settings struct {
 	// (#4863), at most MaxReaderStyles of them. Saved styles travel with the
 	// account across devices while each device keeps its own current settings.
 	ReaderStyles []ReaderStyle `json:"readerStyles,omitempty"`
+	// ReadingDailyGoalMinutes is this account's optional daily reading goal in
+	// minutes (#4919), 1 through MaxReadingDailyGoalMinutes. Nil means no
+	// daily goal is set. It is the account's own: Copy leaves it out, so a new
+	// account starts with goals off.
+	ReadingDailyGoalMinutes *int `json:"readingDailyGoalMinutes,omitempty"`
+	// ReadingYearlyGoalBooks is this account's optional yearly reading goal in
+	// books (#4919), 1 through MaxReadingYearlyGoalBooks. Nil means no yearly
+	// goal is set. It is the account's own: Copy leaves it out, so a new
+	// account starts with goals off.
+	ReadingYearlyGoalBooks *int `json:"readingYearlyGoalBooks,omitempty"`
 }
+
+// MaxReadingDailyGoalMinutes is the longest ReadingDailyGoalMinutes accepts:
+// one full day.
+const MaxReadingDailyGoalMinutes = 1440
+
+// MaxReadingYearlyGoalBooks is the highest ReadingYearlyGoalBooks accepts.
+const MaxReadingYearlyGoalBooks = 1000
 
 // KeepsReadingHistory is ReadingHistoryEnabled with its default applied: on
 // unless the account turned it off (#4917).
@@ -260,8 +277,9 @@ var PhotoDownloadFormats = []string{"original", "compatible"}
 // validateTripOverrides refuses, subtitle choices Subtitles.validate
 // refuses, hidden calendars validateHiddenCalendars refuses, new event
 // reminders NewEventReminders.validate refuses, a calendar color outside
-// 0 through CalendarColorCount-1, or reading styles validateReaderStyles
-// refuses.
+// 0 through CalendarColorCount-1, reading styles validateReaderStyles refuses,
+// a daily reading goal outside 1 through MaxReadingDailyGoalMinutes, or a
+// yearly reading goal outside 1 through MaxReadingYearlyGoalBooks.
 func (s Settings) Validate() error {
 	if err := s.PhotoFolders.Validate(); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
@@ -315,6 +333,12 @@ func (s Settings) Validate() error {
 	}
 	if n := s.RefreshIntervalSeconds; n != nil && (*n < 0 || *n > MaxRefreshIntervalSeconds) {
 		return fmt.Errorf("%w: refresh interval %d is outside 0 through %d seconds", ErrInvalid, *n, MaxRefreshIntervalSeconds)
+	}
+	if m := s.ReadingDailyGoalMinutes; m != nil && (*m < 1 || *m > MaxReadingDailyGoalMinutes) {
+		return fmt.Errorf("%w: daily reading goal %d is outside 1 through %d minutes", ErrInvalid, *m, MaxReadingDailyGoalMinutes)
+	}
+	if b := s.ReadingYearlyGoalBooks; b != nil && (*b < 1 || *b > MaxReadingYearlyGoalBooks) {
+		return fmt.Errorf("%w: yearly reading goal %d is outside 1 through %d books", ErrInvalid, *b, MaxReadingYearlyGoalBooks)
 	}
 	for i, t := range s.DisabledNotifications {
 		if !t.Valid() {
@@ -445,7 +469,9 @@ func Save(ctx context.Context, params SaveParams) (SaveResult, error) {
 // wrote included, all but the calendar color, which is the source's own: the
 // new account takes its own from the order accounts were made (#4838),
 // CalendarRemindEveryone, which nobody gets unless they turn it on (#4857),
-// and ReadingHistoryEnabled, which is the account's own privacy choice (#4917).
+// ReadingHistoryEnabled, which is the account's own privacy choice (#4917),
+// and ReadingDailyGoalMinutes and ReadingYearlyGoalBooks, which start off for
+// each new account (#4919).
 func Copy(ctx context.Context, params CopyParams) (CopyResult, error) {
 	stored, err := params.Queries.GetUserSettings(ctx, params.FromUserID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -466,6 +492,8 @@ func Copy(ctx context.Context, params CopyParams) (CopyResult, error) {
 	delete(fields, "calendarColor")
 	delete(fields, "calendarRemindEveryone")
 	delete(fields, "readingHistoryEnabled")
+	delete(fields, "readingDailyGoalMinutes")
+	delete(fields, "readingYearlyGoalBooks")
 	copied, err := json.Marshal(fields)
 	if err != nil {
 		return CopyResult{}, fmt.Errorf("marshal user settings: %w", err)

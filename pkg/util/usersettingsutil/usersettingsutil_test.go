@@ -582,3 +582,94 @@ func TestReadingHistorySettings(t *testing.T) {
 		t.Errorf("copied settings = %+v, want %+v with KeepsReadingHistory() == true", got, want)
 	}
 }
+
+// TestReadingGoalsSettings checks daily and yearly reading goals start off,
+// accept 1..MaxReadingDailyGoalMinutes and 1..MaxReadingYearlyGoalBooks, clear
+// back to omitted on nil/unset, refuse out-of-range or mistyped values, and
+// are left out by Copy (#4919).
+func TestReadingGoalsSettings(t *testing.T) {
+	queries := dbtest.NewDB(t).Queries
+	admin, member := addUser(t, queries, "admin"), addUser(t, queries, "member")
+
+	for _, settings := range []usersettingsutil.Settings{
+		{ReadingDailyGoalMinutes: ptr(1), ReadingYearlyGoalBooks: ptr(1)},
+		{ReadingDailyGoalMinutes: ptr(30), ReadingYearlyGoalBooks: ptr(12)},
+		{
+			ReadingDailyGoalMinutes: ptr(usersettingsutil.MaxReadingDailyGoalMinutes),
+			ReadingYearlyGoalBooks:  ptr(usersettingsutil.MaxReadingYearlyGoalBooks),
+		},
+	} {
+		save(t, queries, admin, settings)
+		if got := load(t, queries, admin); !reflect.DeepEqual(got, settings) {
+			t.Errorf("Load = %+v, want %+v", got, settings)
+		}
+	}
+
+	// Clearing via null or omission removes the stored fields.
+	for _, body := range []string{
+		`{"themeMode":"dark"}`,
+		`{"themeMode":"dark","readingDailyGoalMinutes":null,"readingYearlyGoalBooks":null}`,
+	} {
+		decoded, err := usersettingsutil.Decode(strings.NewReader(body))
+		if err != nil {
+			t.Fatalf("Decode(%s): %v", body, err)
+		}
+		if decoded.ReadingDailyGoalMinutes != nil || decoded.ReadingYearlyGoalBooks != nil {
+			t.Errorf("Decode(%s) = %+v, want nil goals", body, decoded)
+		}
+		save(t, queries, admin, decoded)
+		row, _ := stored(t, queries, admin)
+		for _, field := range []string{"readingDailyGoalMinutes", "readingYearlyGoalBooks"} {
+			if strings.Contains(row, field) {
+				t.Errorf("cleared settings still store %s: %s", field, row)
+			}
+		}
+	}
+
+	// Copy leaves out both goals while keeping other settings.
+	save(t, queries, admin, usersettingsutil.Settings{
+		ThemeMode:               ptr("dark"),
+		ReadingDailyGoalMinutes: ptr(25),
+		ReadingYearlyGoalBooks:  ptr(24),
+	})
+	if !copySettings(t, queries, admin, member) {
+		t.Fatal("Copy reported nothing copied")
+	}
+	if got, want := load(t, queries, member), (usersettingsutil.Settings{ThemeMode: ptr("dark")}); !reflect.DeepEqual(got, want) {
+		t.Errorf("copied settings = %+v, want %+v", got, want)
+	}
+
+	// Out-of-range and mistyped values are refused by Decode and Save.
+	fresh := addUser(t, queries, "fresh")
+	for _, tc := range []struct {
+		body     string
+		settings usersettingsutil.Settings
+	}{
+		{`{"readingDailyGoalMinutes":0}`, usersettingsutil.Settings{ReadingDailyGoalMinutes: ptr(0)}},
+		{`{"readingDailyGoalMinutes":-15}`, usersettingsutil.Settings{ReadingDailyGoalMinutes: ptr(-15)}},
+		{`{"readingDailyGoalMinutes":1441}`, usersettingsutil.Settings{ReadingDailyGoalMinutes: ptr(usersettingsutil.MaxReadingDailyGoalMinutes + 1)}},
+		{`{"readingYearlyGoalBooks":0}`, usersettingsutil.Settings{ReadingYearlyGoalBooks: ptr(0)}},
+		{`{"readingYearlyGoalBooks":-3}`, usersettingsutil.Settings{ReadingYearlyGoalBooks: ptr(-3)}},
+		{`{"readingYearlyGoalBooks":1001}`, usersettingsutil.Settings{ReadingYearlyGoalBooks: ptr(usersettingsutil.MaxReadingYearlyGoalBooks + 1)}},
+	} {
+		if got, err := usersettingsutil.Decode(strings.NewReader(tc.body)); !errors.Is(err, usersettingsutil.ErrInvalid) {
+			t.Errorf("Decode(%s) = %+v, %v; want ErrInvalid", tc.body, got, err)
+		}
+		if _, err := usersettingsutil.Save(context.Background(), usersettingsutil.SaveParams{Queries: queries, UserID: fresh, Settings: tc.settings}); !errors.Is(err, usersettingsutil.ErrInvalid) {
+			t.Errorf("Save(%s) = %v, want ErrInvalid", tc.body, err)
+		}
+		if row, ok := stored(t, queries, fresh); ok {
+			t.Errorf("a refused save of %s stored %s", tc.body, row)
+		}
+	}
+	for _, body := range []string{
+		`{"readingDailyGoalMinutes":15.5}`,
+		`{"readingDailyGoalMinutes":"30"}`,
+		`{"readingYearlyGoalBooks":12.5}`,
+		`{"readingYearlyGoalBooks":"12"}`,
+	} {
+		if _, err := usersettingsutil.Decode(strings.NewReader(body)); !errors.Is(err, usersettingsutil.ErrInvalid) {
+			t.Errorf("Decode(%s) = %v, want ErrInvalid", body, err)
+		}
+	}
+}
