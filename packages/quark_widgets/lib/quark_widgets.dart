@@ -270,6 +270,7 @@ export 'src/models/book_reader_style_item.dart';
 export 'src/models/calendar_day_events.dart';
 export 'src/models/calendar_event_draft.dart';
 export 'src/models/calendar_event_item.dart';
+export 'src/models/calendar_event_kind.dart';
 export 'src/models/calendar_person_color_item.dart';
 export 'src/models/calendar_print_layout.dart';
 export 'src/models/calendar_repeat.dart';

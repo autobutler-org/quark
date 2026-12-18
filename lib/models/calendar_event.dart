@@ -40,6 +40,7 @@ class CalendarEvent {
     this.people = const [],
     this.household = false,
     this.forMe = false,
+    this.kind = CalendarEventKind.event,
   });
 
   factory CalendarEvent.fromJson(Map<String, dynamic> json) {
@@ -83,6 +84,7 @@ class CalendarEvent {
       household: json['household'] as bool? ?? false,
       // A Quark from before #4833 does not say: an event was its creator's.
       forMe: json['forMe'] as bool? ?? json['mine'] as bool? ?? false,
+      kind: kindFromWire(json['kind'] as String?),
     );
   }
 
@@ -161,6 +163,9 @@ class CalendarEvent {
   /// shows.
   final bool forMe;
 
+  /// Whether this is an ordinary event, a birthday or an anniversary (#4820).
+  final CalendarEventKind kind;
+
   /// The usernames it is for as the calendar shows them: [people], or its
   /// [owner] when it names nobody, and empty for the [household] or an event
   /// with neither.
@@ -230,6 +235,7 @@ class CalendarEvent {
     people: people,
     household: household,
     forMe: forMe,
+    kind: kind,
   );
 
   /// A copy with the given fields replaced. [clearRepeatUntil] drops the
@@ -267,30 +273,55 @@ class CalendarEvent {
     people: people,
     household: household,
     forMe: forMe,
+    kind: kind,
   );
 
   /// The event as the editor opens it, or at [occurrence]'s local dates and
   /// times when editing a specific occurrence of a repeating event (#4818).
-  CalendarEventDraft toDraft({CalendarEventItem? occurrence}) =>
-      CalendarEventDraft(
-        title: title,
-        start: occurrence?.start ?? localStart,
-        end: occurrence?.end ?? localEnd,
-        allDay: allDay,
-        repeat: repeat,
-        repeatInterval: repeatInterval,
-        repeatWeekdays: repeatWeekdays,
-        repeatMonthlyBy: repeatMonthlyBy,
-        repeatUntil: localRepeatUntil,
-        reminderMinutes: reminderMinutes,
-        colorIndex: autoColor ? null : colorIndex,
-        location: location,
-        notes: notes,
-        // Saved back, an event that named nobody names its creator: the same
-        // thing, said out loud.
-        people: whose,
-        household: household,
-      );
+  /// Special occasions keep their stored starting date (the birth or
+  /// anniversary year, or [CalendarEventKind.noYear]) for the short form
+  /// (#4820).
+  CalendarEventDraft toDraft({
+    CalendarEventItem? occurrence,
+  }) => CalendarEventDraft(
+    title: kind.isSpecial ? CalendarLabels.occasionName(kind, title) : title,
+    start: kind.isSpecial ? localStart : (occurrence?.start ?? localStart),
+    end: kind.isSpecial ? localEnd : (occurrence?.end ?? localEnd),
+    allDay: allDay,
+    repeat: repeat,
+    repeatInterval: repeatInterval,
+    repeatWeekdays: repeatWeekdays,
+    repeatMonthlyBy: repeatMonthlyBy,
+    repeatUntil: localRepeatUntil,
+    reminderMinutes: reminderMinutes,
+    colorIndex: autoColor ? null : colorIndex,
+    location: location,
+    notes: notes,
+    // Saved back, an event that named nobody names its creator: the same
+    // thing, said out loud.
+    people: whose,
+    household: household,
+    kind: kind,
+    occasionYear: kind.isSpecial && localStart.year != CalendarEventKind.noYear
+        ? '${localStart.year}'
+        : '',
+  );
+
+  /// Reads the wire name of an event kind (#4820); absent, empty or unknown is
+  /// [CalendarEventKind.event].
+  static CalendarEventKind kindFromWire(String? name) => switch (name) {
+    'birthday' => CalendarEventKind.birthday,
+    'anniversary' => CalendarEventKind.anniversary,
+    _ => CalendarEventKind.event,
+  };
+
+  /// Wire name for [kind]: empty string for an ordinary event, `"birthday"` or
+  /// `"anniversary"` otherwise.
+  static String kindToWire(CalendarEventKind kind) => switch (kind) {
+    CalendarEventKind.event => '',
+    CalendarEventKind.birthday => 'birthday',
+    CalendarEventKind.anniversary => 'anniversary',
+  };
 
   /// Reads the wire name of a repeat cadence; null or empty is
   /// [CalendarRepeat.none], and an unrecognized value is
@@ -433,14 +464,17 @@ class CalendarEvent {
     final until = draft.savedRepeatUntil;
     final weekdays = draft.savedRepeatWeekdays;
     final monthlyBy = draft.savedRepeatMonthlyBy;
+    final start = draft.savedStart;
+    final end = draft.savedEnd;
     return {
-      'title': draft.title.trim(),
+      'title': draft.savedTitle,
       'notes': draft.notes,
       'location': draft.location.trim(),
-      'start': wire(draft.start),
-      'end': wire(draft.end),
+      'start': wire(start),
+      'end': wire(end),
       'allDay': draft.allDay,
       'timeZone': timeZone,
+      if (draft.kind.isSpecial) 'kind': kindToWire(draft.kind),
       'repeat': draft.repeat.name,
       'repeatInterval': draft.savedRepeatInterval,
       if (weekdays.isNotEmpty)

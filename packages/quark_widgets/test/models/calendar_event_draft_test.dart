@@ -195,4 +195,71 @@ void main() {
       CalendarMonthlyBy.weekday,
     );
   });
+
+  // #4820: birthdays and anniversaries.
+  test('birthday and anniversary drafts keep all-day yearly defaults and '
+      'validate optional years (#4820)', () {
+    final birthday = vet.withKind(CalendarEventKind.birthday);
+    expect(birthday.kind, CalendarEventKind.birthday);
+    expect(birthday.allDay, isTrue);
+    expect(birthday.repeat, CalendarRepeat.yearly);
+    expect(birthday.repeatInterval, 1);
+    expect(birthday.reminderMinutes, CalendarReminders.defaultOccasionMinutes);
+    expect(birthday.occasionYear, '');
+    expect(birthday.savedStart, DateTime(CalendarEventKind.noYear, 9, 29));
+    expect(birthday.savedEnd, DateTime(CalendarEventKind.noYear, 9, 30));
+    expect(birthday.hasValidYear, isTrue);
+
+    final named = birthday.copyWith(title: 'Ada').withOccasionYear('2018');
+    expect(named.savedTitle, "Ada's birthday");
+    expect(named.savedStart, DateTime(2018, 9, 29));
+    expect(named.savedEnd, DateTime(2018, 9, 30));
+    expect(named.yearIssue, isNull);
+
+    // Switching birthday -> anniversary keeps name, date, year and reminder.
+    final anniversary = named
+        .copyWith(title: 'Sam and Lee', reminderMinutes: 900)
+        .withKind(CalendarEventKind.anniversary);
+    expect(anniversary.savedTitle, "Sam and Lee's anniversary");
+    expect(anniversary.occasionYear, '2018');
+    expect(anniversary.reminderMinutes, 900);
+
+    // Invalid partial year is flagged without losing the selected date.
+    final partial = named.withOccasionYear('201');
+    expect(partial.yearIssue, CalendarYearIssue.invalid);
+    expect(partial.hasValidYear, isFalse);
+
+    // Feb 29 with no year or a leap year is valid; with a non-leap year is not.
+    final feb29NoYear = birthday.withOccasionMonthDay(2, 29);
+    expect(feb29NoYear.start, DateTime(CalendarEventKind.noYear, 2, 29));
+    expect(feb29NoYear.yearIssue, isNull);
+
+    final feb29NonLeap = feb29NoYear.withOccasionYear('2025');
+    expect(feb29NonLeap.start.month, 2);
+    expect(feb29NonLeap.start.day, 29);
+    expect(feb29NonLeap.yearIssue, CalendarYearIssue.notLeapYear);
+
+    final feb29Leap = feb29NonLeap.withOccasionYear('2020');
+    expect(feb29Leap.yearIssue, isNull);
+    expect(feb29Leap.savedStart, DateTime(2020, 2, 29));
+
+    // Switching March 31 -> April clamps day to 30.
+    final apr = birthday
+        .withOccasionMonthDay(3, 31)
+        .withOccasionMonthDay(4, 31);
+    expect(apr.start.month, 4);
+    expect(apr.start.day, 30);
+
+    // Switching back to ordinary event avoids leaking sentinel year 1604.
+    final back = feb29NoYear.withKind(
+      CalendarEventKind.event,
+      fallbackYear: 2026,
+    );
+    expect(back.kind, CalendarEventKind.event);
+    expect(back.allDay, isFalse);
+    expect(back.repeat, CalendarRepeat.none);
+    expect(back.start.year, 2026);
+    expect(back.start.month, 2);
+    expect(back.start.day, 28);
+  });
 }

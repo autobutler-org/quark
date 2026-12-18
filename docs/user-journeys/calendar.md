@@ -747,3 +747,27 @@ reminder.
 
 **Notes:** Read-first prevents stray taps or keystrokes on a shared household calendar from changing an event by
 accident (#4823). Events from a followed calendar still open read-only with **Copy to my calendar** (JN-CA-020).
+
+---
+
+### JN-CA-026: Add a birthday or anniversary
+
+**Preconditions:** Signed in, on the Calendar page.
+
+**Steps:**
+
+1. Tap **New event** (on a phone, the **+** button).
+2. Tap **Birthday** (or **Anniversary**) beside **Event**.
+3. Type the name ("Ada", or "Sam and Lee"), pick the month and day, and optionally enter a four-digit year under **Year (optional)**.
+4. Leave **Remind me** on **On the day, 9 AM** or choose another reminder, then tap **Save**.
+5. Tap the saved birthday or anniversary on the calendar, then tap **Edit**.
+
+**Expected result:**
+
+- Picking **Birthday** or **Anniversary** opens the short form with three fields — **Whose**, **Date**, and **Year (optional)** — plus **Remind me** starting at **On the day, 9 AM**, and no times, place, repeat, color or notes rows.
+- Saving stores an all-day yearly event titled "Ada's birthday" (or "Sam and Lee's anniversary"), starting in the given year when one was entered.
+- When a year was given, each later occurrence shows the age or year count across every calendar view, reminders, the notifications bell and the photo frame: "Ada turns 8", "Sam and Lee, 40 years" ("1 year" on the first anniversary). When no year was given (or on the starting year itself), it shows the title.
+- A birthday on February 29 shows on February 28 in non-leap years; entering a non-leap year with February 29 says "February 29 is only in leap years." and holds Save off.
+- Opening a saved birthday or anniversary to edit reopens the short form, not the full event form, with the name and year (when known) filled in and Delete available.
+
+**Notes:** A birthday or anniversary name is plain text, with no contacts list or link to accounts (#4820). Yearly all-day events imported from an `.ics` file (JN-CA-015) stay ordinary events; Quark does not guess birthdays from imported titles.

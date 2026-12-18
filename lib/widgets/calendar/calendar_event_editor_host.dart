@@ -66,7 +66,7 @@ class CalendarEventEditorHost extends StatelessWidget {
       scope = await showDialog<CalendarSeriesScope>(
         context: context,
         builder: (ctx) => CalendarSeriesScopeDialog(
-          title: editor.draft.title,
+          title: editor.draft.savedTitle,
           action: CalendarSeriesAction.edit,
           initialFocus: editor.defaultSaveScope,
           onThisEvent: editor.offersThisEventOnSave
@@ -91,7 +91,7 @@ class CalendarEventEditorHost extends StatelessWidget {
       scope = await showDialog<CalendarSeriesScope>(
         context: context,
         builder: (ctx) => CalendarSeriesScopeDialog(
-          title: editor.draft.title,
+          title: editor.draft.savedTitle,
           action: CalendarSeriesAction.delete,
           onThisEvent: () => Navigator.of(ctx).pop(CalendarSeriesScope.one),
           onThisAndFollowing: () =>
@@ -102,7 +102,7 @@ class CalendarEventEditorHost extends StatelessWidget {
       );
       if (scope == null || !context.mounted) return;
     } else {
-      final title = editor.draft.title.trim();
+      final title = editor.draft.savedTitle;
       final confirmed = await confirmDestructive(
         context,
         title: title.isEmpty ? 'Delete this event?' : 'Delete $title?',
@@ -154,6 +154,7 @@ class CalendarEventEditorHost extends StatelessWidget {
         isSaving: editor.isSaving,
         timeError: editor.timeError,
         repeatError: editor.repeatError,
+        yearError: editor.yearError,
         saveError: editor.saveError,
         onChanged: editor.update,
         onSave: editor.canSave ? () => _save(context) : null,

@@ -69,7 +69,7 @@ class EditorFieldRow extends StatelessWidget {
       spacing: 12,
       children: [
         SizedBox(
-          width: MediaQuery.textScalerOf(context).scale(104),
+          width: MediaQuery.textScalerOf(context).scale(116),
           child: Padding(
             padding: EdgeInsets.only(top: alignTop ? 9 : 0),
             child: text,

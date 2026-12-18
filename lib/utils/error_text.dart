@@ -805,6 +805,15 @@ abstract final class Errors {
   static const String calendarRepeatEndsBeforeStart =
       "The repeat can't end before the event starts.";
 
+  /// A birthday or anniversary whose optional year is not four digits in the
+  /// supported range (#4820).
+  static const String calendarInvalidYear =
+      'Enter a four-digit year, or leave it blank.';
+
+  /// A birthday or anniversary on February 29 with a non-leap year (#4820).
+  static const String calendarNotLeapYear =
+      'February 29 is only in leap years.';
+
   /// A file or folder name that is nothing but spaces, or nothing at all.
   static const String nameBlank = "The name can't be blank.";
 

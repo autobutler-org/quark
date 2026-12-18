@@ -1,6 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 
 import '../calendar/calendar_dates.dart';
+import '../calendar/calendar_labels.dart';
+import '../calendar/calendar_reminders.dart';
+import 'calendar_event_kind.dart';
 import 'calendar_repeat.dart';
 
 /// An event as `CalendarEventEditor` edits it: every field a person sets,
@@ -33,6 +38,8 @@ class CalendarEventDraft {
     this.notes = '',
     this.people = const [],
     this.household = false,
+    this.kind = CalendarEventKind.event,
+    this.occasionYear = '',
   });
 
   /// A blank timed event from [start], an hour long, reminded
@@ -109,6 +116,68 @@ class CalendarEventDraft {
   /// Whether it is for the whole household, people who join later
   /// included, in place of any names.
   final bool household;
+
+  /// Whether this is an ordinary event, a birthday or an anniversary (#4820).
+  final CalendarEventKind kind;
+
+  /// The text in the short form's "Year (optional)" field for a birthday or
+  /// anniversary (#4820); empty when the year is omitted.
+  final String occasionYear;
+
+  /// The title stored on the Quark: `"[Name]'s birthday"` or
+  /// `"[Name]'s anniversary"` for those kinds, or the trimmed title otherwise.
+  String get savedTitle =>
+      kind.isSpecial ? CalendarLabels.occasionTitle(kind, title) : title.trim();
+
+  /// The four-digit starting year parsed from [occasionYear], or null when
+  /// blank, ordinary, or outside
+  /// `[CalendarEventKind.minYear, CalendarEventKind.maxYear]`.
+  int? get parsedOccasionYear {
+    if (!kind.isSpecial) return null;
+    final trimmed = occasionYear.trim();
+    if (trimmed.length != 4) return null;
+    final year = int.tryParse(trimmed);
+    if (year == null ||
+        year < CalendarEventKind.minYear ||
+        year > CalendarEventKind.maxYear) {
+      return null;
+    }
+    return year;
+  }
+
+  /// Why [occasionYear] cannot be saved, or null when it is blank or valid.
+  CalendarYearIssue? get yearIssue {
+    if (!kind.isSpecial) return null;
+    final trimmed = occasionYear.trim();
+    if (trimmed.isEmpty) return null;
+    final year = parsedOccasionYear;
+    if (year == null) return CalendarYearIssue.invalid;
+    if (start.month == DateTime.february &&
+        start.day == 29 &&
+        !CalendarDates.isLeapYear(year)) {
+      return CalendarYearIssue.notLeapYear;
+    }
+    return null;
+  }
+
+  /// Whether [occasionYear] is blank or a valid year for [start]'s month and
+  /// day. Always true for ordinary events.
+  bool get hasValidYear => yearIssue == null;
+
+  /// The local start stored on the Quark: for a birthday or anniversary, its
+  /// month and day in the entered year or [CalendarEventKind.noYear] when left
+  /// blank; for an ordinary event, [start].
+  DateTime get savedStart {
+    if (!kind.isSpecial) return start;
+    final year = yearIssue == null
+        ? (parsedOccasionYear ?? CalendarEventKind.noYear)
+        : CalendarEventKind.noYear;
+    return DateTime(year, start.month, start.day);
+  }
+
+  /// The local exclusive end stored on the Quark.
+  DateTime get savedEnd =>
+      kind.isSpecial ? CalendarDates.addDays(savedStart, 1) : end;
 
   /// The last date an all-day draft covers, or [end] for a timed one.
   DateTime get lastDate => allDay ? CalendarDates.addDays(end, -1) : end;
@@ -201,6 +270,8 @@ class CalendarEventDraft {
     String? notes,
     List<String>? people,
     bool? household,
+    CalendarEventKind? kind,
+    String? occasionYear,
   }) => CalendarEventDraft(
     start: start ?? this.start,
     end: end ?? this.end,
@@ -219,7 +290,89 @@ class CalendarEventDraft {
     notes: notes ?? this.notes,
     people: people ?? this.people,
     household: household ?? this.household,
+    kind: kind ?? this.kind,
+    occasionYear: occasionYear ?? this.occasionYear,
   );
+
+  /// Switches the draft between ordinary event, birthday and anniversary
+  /// (#4820). Switching into a birthday or anniversary makes it an all-day
+  /// yearly event with a 9 AM on-the-day reminder and an optional blank year.
+  /// Switching back to an ordinary event uses [fallbackYear] (or the current
+  /// year) so the sentinel year never leaks into an ordinary event.
+  CalendarEventDraft withKind(CalendarEventKind next, {int? fallbackYear}) {
+    if (next == kind) return this;
+    if (next.isSpecial) {
+      if (kind.isSpecial) return copyWith(kind: next);
+      final date = DateTime(CalendarEventKind.noYear, start.month, start.day);
+      return copyWith(
+        kind: next,
+        start: date,
+        end: CalendarDates.addDays(date, 1),
+        allDay: true,
+        repeat: CalendarRepeat.yearly,
+        repeatInterval: 1,
+        repeatWeekdays: const [],
+        repeatMonthlyBy: CalendarMonthlyBy.date,
+        clearRepeatUntil: true,
+        reminderMinutes: CalendarReminders.defaultOccasionMinutes,
+        location: '',
+        notes: '',
+        occasionYear: '',
+      );
+    }
+    final year = fallbackYear ?? DateTime.now().year;
+    final day = math.min(
+      start.day,
+      CalendarDates.daysInMonth(year, start.month),
+    );
+    final moved = DateTime(year, start.month, day, 9);
+    return copyWith(
+      kind: CalendarEventKind.event,
+      start: moved,
+      end: moved.add(const Duration(hours: 1)),
+      allDay: false,
+      repeat: CalendarRepeat.none,
+      repeatInterval: 1,
+      repeatWeekdays: const [],
+      repeatMonthlyBy: CalendarMonthlyBy.date,
+      clearRepeatUntil: true,
+      clearReminder: true,
+      occasionYear: '',
+    );
+  }
+
+  /// Sets the month and day of a birthday or anniversary draft (#4820),
+  /// clamping [day] to the month's maximum (29 for February so leap birthdays
+  /// are always selectable).
+  CalendarEventDraft withOccasionMonthDay(int month, int day) {
+    final maxDay = CalendarDates.daysInMonth(CalendarEventKind.noYear, month);
+    final clampedDay = day.clamp(1, maxDay);
+    final parsed = parsedOccasionYear;
+    final year =
+        parsed != null &&
+            (month != DateTime.february ||
+                clampedDay != 29 ||
+                CalendarDates.isLeapYear(parsed))
+        ? parsed
+        : CalendarEventKind.noYear;
+    final nextStart = DateTime(year, month, clampedDay);
+    return copyWith(start: nextStart, end: CalendarDates.addDays(nextStart, 1));
+  }
+
+  /// Updates the raw text of the optional year field on a birthday or
+  /// anniversary draft (#4820), keeping [start] on [CalendarEventKind.noYear]
+  /// while blank or invalid so February 29 is never lost.
+  CalendarEventDraft withOccasionYear(String text) {
+    final next = copyWith(occasionYear: text);
+    final targetYear = next.yearIssue == null
+        ? (next.parsedOccasionYear ?? CalendarEventKind.noYear)
+        : CalendarEventKind.noYear;
+    final nextStart = DateTime(targetYear, start.month, start.day);
+    return next.copyWith(
+      start: nextStart,
+      end: CalendarDates.addDays(nextStart, 1),
+    );
+  }
 
   /// Sets one of the quick repeat choices (clearing custom weekdays and
   /// positional monthly choices).
@@ -412,7 +565,9 @@ class CalendarEventDraft {
       other.location == location &&
       other.notes == notes &&
       listEquals(other.people, people) &&
-      other.household == household;
+      other.household == household &&
+      other.kind == kind &&
+      other.occasionYear == occasionYear;
 
   @override
   int get hashCode => Object.hash(
@@ -431,5 +586,7 @@ class CalendarEventDraft {
     notes,
     Object.hashAll(people),
     household,
+    kind,
+    occasionYear,
   );
 }

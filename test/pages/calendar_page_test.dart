@@ -1587,4 +1587,97 @@ void main() {
       },
     );
   });
+
+  // #4820: creating and editing a birthday from the Calendar page.
+  group('birthdays and anniversaries (#4820)', () {
+    for (final (name, size) in [
+      ('phone', const Size(390, 844)),
+      ('desktop', const Size(1280, 800)),
+    ]) {
+      testWidgets('$name: New event creates a birthday with the short form', (
+        tester,
+      ) async {
+        await pumpCalendar(
+          tester,
+          AppRoutes.calendarView(
+            CalendarView.month,
+            date: DateTime(2027, 5, 10),
+          ),
+          size,
+        );
+        await tester.tap(find.byKey(const ValueKey('calendar_new_event')));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('event_kind_birthday')));
+        await tester.pumpAndSettle();
+        expect(find.text('New birthday'), findsOneWidget);
+        expect(find.byKey(const ValueKey('event_location')), findsNothing);
+        expect(find.byKey(const ValueKey('event_repeat_none')), findsNothing);
+
+        await tester.enterText(
+          find.byKey(const ValueKey('event_occasion_name')),
+          'Ada',
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('event_occasion_year')),
+          '2018',
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('event_save')));
+        await tester.pumpAndSettle();
+
+        final post = requests.singleWhere((q) => q.method == 'POST');
+        final body = jsonDecode(post.body) as Map<String, dynamic>;
+        expect(body['title'], "Ada's birthday");
+        expect(body['kind'], 'birthday');
+        expect(body['allDay'], isTrue);
+        expect(body['repeat'], 'yearly');
+        expect(body['reminderMinutes'], -540);
+        expect(body['start'], '2018-05-10T00:00:00.000Z');
+        expect(body['end'], '2018-05-11T00:00:00.000Z');
+      });
+
+      testWidgets(
+        '$name: saved birthday displays age and reopens the short form on tap',
+        (tester) async {
+          final birthYear = today.year - 8;
+          final birthDay = DateTime.utc(birthYear, today.month, today.day);
+          plumberSaved = {
+            'owner': 'me',
+            'mine': true,
+            'forMe': true,
+            'id': 1,
+            'calendarId': 1,
+            'title': "Ada's birthday",
+            'notes': '',
+            'location': '',
+            'start': birthDay.toIso8601String(),
+            'end': birthDay.add(const Duration(days: 1)).toIso8601String(),
+            'allDay': true,
+            'timeZone': '',
+            'repeat': 'yearly',
+            'reminderMinutes': -540,
+            'colorIndex': 0,
+            'kind': 'birthday',
+          };
+          await pumpCalendar(
+            tester,
+            AppRoutes.calendarView(CalendarView.day, date: today),
+            size,
+          );
+          expect(find.text('Ada turns 8'), findsOneWidget);
+
+          await tester.tap(find.byKey(ValueKey('calendar_event_1_$todayKey')));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const ValueKey('event_details_edit')));
+          await tester.pumpAndSettle();
+          expect(find.text('Edit birthday'), findsOneWidget);
+          expect(find.text('Ada'), findsOneWidget);
+          expect(find.text('$birthYear'), findsOneWidget);
+          expect(find.byKey(const ValueKey('event_location')), findsNothing);
+          expect(find.byKey(const ValueKey('event_repeat_none')), findsNothing);
+        },
+      );
+    }
+  });
 }

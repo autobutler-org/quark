@@ -1,3 +1,4 @@
+import '../models/calendar_event_kind.dart';
 import '../models/calendar_repeat.dart';
 import 'calendar_dates.dart';
 import 'calendar_reminders.dart';
@@ -429,6 +430,72 @@ abstract final class CalendarLabels {
               ).difference(CalendarDates.dateOnly(from)).inHours /
               24)
           .round();
+
+  /// The stored title for a birthday or anniversary made from [name] (#4820):
+  /// `"[Name]'s birthday"` or `"[Name]'s anniversary"`, or empty when [name] is
+  /// blank. An ordinary event keeps its trimmed title.
+  static String occasionTitle(CalendarEventKind kind, String name) {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return '';
+    return switch (kind) {
+      CalendarEventKind.event => trimmed,
+      CalendarEventKind.birthday => "$trimmed's birthday",
+      CalendarEventKind.anniversary => "$trimmed's anniversary",
+    };
+  }
+
+  /// Extracts the person or couple name from a stored birthday or anniversary
+  /// title (`"[Name]'s birthday"` / `"[Name]'s anniversary"`) (#4820).
+  static String occasionName(CalendarEventKind kind, String title) {
+    final trimmed = title.trim();
+    final noun = switch (kind) {
+      CalendarEventKind.event => '',
+      CalendarEventKind.birthday => 'birthday',
+      CalendarEventKind.anniversary => 'anniversary',
+    };
+    if (noun.isEmpty) return trimmed;
+    final lower = trimmed.toLowerCase();
+    for (final suffix in [
+      "'s $noun",
+      '\u2019s $noun',
+      "' $noun",
+      '\u2019 $noun',
+    ]) {
+      if (lower.endsWith(suffix)) {
+        return trimmed.substring(0, trimmed.length - suffix.length).trim();
+      }
+    }
+    return trimmed;
+  }
+
+  /// The display title for an occurrence of a calendar event in
+  /// [occurrenceYear], given its [kind], stored [title] and [seriesStartYear]
+  /// (#4820).
+  ///
+  /// When [kind] is birthday or anniversary, [seriesStartYear] is known (not
+  /// [CalendarEventKind.noYear]), and `occurrenceYear - seriesStartYear` is
+  /// positive, returns `"[Name] turns [age]"` or `"[Name], [count] year(s)"`.
+  /// Otherwise returns [title] unchanged.
+  static String occurrenceTitle({
+    required CalendarEventKind kind,
+    required String title,
+    required int seriesStartYear,
+    required int occurrenceYear,
+  }) {
+    if (!kind.isSpecial || seriesStartYear == CalendarEventKind.noYear) {
+      return title;
+    }
+    final count = occurrenceYear - seriesStartYear;
+    if (count <= 0) return title;
+    final name = occasionName(kind, title);
+    if (name.isEmpty) return title;
+    return switch (kind) {
+      CalendarEventKind.event => title,
+      CalendarEventKind.birthday => '$name turns $count',
+      CalendarEventKind.anniversary =>
+        count == 1 ? '$name, 1 year' : '$name, $count years',
+    };
+  }
 
   /// Whom an event is for, in words (#4835): "For everyone" for the
   /// [household], "For Ada", "For Ada and Sam" or "For Ada, Sam and Lee",

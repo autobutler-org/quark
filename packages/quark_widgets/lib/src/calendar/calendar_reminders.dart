@@ -10,6 +10,10 @@ abstract final class CalendarReminders {
   /// another, in minutes past midnight: 9 AM.
   static const int defaultAllDayMinuteOfDay = 9 * 60;
 
+  /// The default reminder for a new birthday or anniversary (#4820): 9 AM on
+  /// the day itself (`-540`).
+  static const int defaultOccasionMinutes = -defaultAllDayMinuteOfDay;
+
   /// The least and most reminder minutes an all-day event may store, the
   /// bounds the Quark enforces: 11:59 PM on the day itself, back to the
   /// midnight a week before.
