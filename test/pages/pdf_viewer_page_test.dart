@@ -1,17 +1,19 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:quark/controllers/pdf_reader_controller.dart';
+import 'package:quark/models/pdf_view_settings.dart';
 import 'package:quark/models/reading_state.dart';
 import 'package:quark/pages/pdf_viewer_page.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/widgets/book_reader/book_resume_notice.dart';
+import 'package:quark/widgets/pdf_viewer/pdf_view_layout.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 import '../support/fake_file_picker_platform.dart';
@@ -20,8 +22,18 @@ import '../support/tap_target_guidelines.dart' show setViewport;
 // pdfrx draws the pages on every platform (#4902). These run off web, so
 // "Open in the browser's viewer" is never offered here.
 void main() {
+  /// The view kept on this device for each orientation, and every view kept.
+  late Map<Orientation, PdfViewSettings> views;
+  late List<(Orientation, PdfViewSettings)> kept;
+
+  setUp(() {
+    views = {};
+    kept = [];
+  });
+
   /// A reader whose services are fakes: a saved place on page 3 of a PDF
-  /// last read on [savedOn], seen from a device called "This phone".
+  /// last read on [savedOn], seen from a device called "This phone", with
+  /// its view kept in [views].
   PdfReaderController reader({
     String path = 'papers/report.pdf',
     String? serial,
@@ -29,6 +41,12 @@ void main() {
   }) => PdfReaderController(
     path: path,
     serial: serial,
+    loadViewSettings: (orientation) =>
+        views[orientation] ?? const PdfViewSettings(),
+    saveViewSettings: (orientation, settings) async {
+      views[orientation] = settings;
+      kept.add((orientation, settings));
+    },
     loadReadingState: (relPath, {serial}) async => ReadingState(
       locator: '{"page":3,"y":0.25}',
       progress: 0.3,
@@ -300,6 +318,177 @@ void main() {
         await tester.pumpWidget(const SizedBox());
       });
     }
+  });
+
+  // #4903: one page, two pages or scrolling, fitted whole or to the width.
+  group('View panel', () {
+    PdfViewerParams params(WidgetTester tester) =>
+        tester.widget<PdfViewer>(find.byType(PdfViewer)).params;
+
+    /// Taps the panel's control under [key], scrolled into view: on a
+    /// phone the panel takes half the height and scrolls.
+    Future<void> tapPanel(WidgetTester tester, String key) async {
+      await tester.ensureVisible(find.byKey(ValueKey(key)));
+      await tester.pump();
+      await tester.tap(find.byKey(ValueKey(key)));
+      await tester.pump();
+    }
+
+    Future<void> openView(WidgetTester tester) async {
+      await tester.tap(find.byKey(const ValueKey('reader_settings')));
+      await tester.pump();
+    }
+
+    testWidgets('opens from the Aa button with the View section', (
+      tester,
+    ) async {
+      await pumpViewer(tester);
+      expect(find.byType(QuarkReaderPdfViewControl), findsNothing);
+
+      await openView(tester);
+      expect(find.byType(QuarkReaderPdfViewControl), findsOneWidget);
+      // Only what applies to a PDF: no text size or font.
+      expect(find.byType(QuarkReaderTextSizeControl), findsNothing);
+      expect(find.byType(QuarkReaderFontControl), findsNothing);
+      // The panel takes the scrubber's place.
+      expect(find.byType(QuarkBookScrubber), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('reader_settings_close')));
+      await tester.pump();
+      expect(find.byType(QuarkReaderPdfViewControl), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('scrolls a page-wide column until something is picked', (
+      tester,
+    ) async {
+      await pumpViewer(tester);
+      expect(params(tester).paging, isNull);
+      expect(
+        params(tester).layoutStrategy,
+        const SequentialPagesLayout(fitMode: PdfFitMode.fill),
+      );
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('each mode lays the pages out with pdfrx, and is kept', (
+      tester,
+    ) async {
+      setViewport(tester, const Size(360, 640));
+      await pumpViewer(tester);
+      await openView(tester);
+
+      await tapPanel(tester, 'reader_pdf_fit_wholePage');
+      await tapPanel(tester, 'reader_pdf_mode_onePage');
+      await tester.pump();
+      expect(params(tester).paging, isNotNull);
+      expect(
+        params(tester).layoutStrategy,
+        const SequentialPagesLayout(
+          scrollDirection: Axis.horizontal,
+          fitMode: PdfFitMode.fit,
+        ),
+      );
+
+      await tapPanel(tester, 'reader_pdf_mode_twoPages');
+      await tester.pump();
+      expect(params(tester).paging, isNotNull);
+      expect(
+        (params(tester).layoutStrategy as PdfTwoPagesLayout).coverAlone,
+        isTrue,
+      );
+
+      await tapPanel(tester, 'reader_pdf_cover_alone');
+      await tester.pump();
+      expect(
+        (params(tester).layoutStrategy as PdfTwoPagesLayout).coverAlone,
+        isFalse,
+      );
+
+      await tapPanel(tester, 'reader_pdf_mode_scrolling');
+      await tester.pump();
+      expect(params(tester).paging, isNull);
+
+      expect(kept.map((each) => each.$1).toSet(), {Orientation.portrait});
+      expect(
+        views[Orientation.portrait],
+        const PdfViewSettings(fit: PdfPageFit.wholePage, coverAlone: false),
+      );
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('upright and sideways each keep their own view', (
+      tester,
+    ) async {
+      views[Orientation.landscape] = const PdfViewSettings(
+        mode: PdfViewMode.twoPages,
+      );
+      setViewport(tester, const Size(1280, 800));
+      await pumpViewer(tester);
+      expect(params(tester).layoutStrategy, isA<PdfTwoPagesLayout>());
+
+      setViewport(tester, const Size(800, 1280));
+      await tester.pump();
+      expect(params(tester).paging, isNull);
+      expect(params(tester).layoutStrategy, isNot(isA<PdfTwoPagesLayout>()));
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('the keys turn pages only while pages turn', (tester) async {
+      await pumpViewer(tester);
+      final context = tester.element(find.byType(PdfViewer));
+      bool? press(LogicalKeyboardKey key) =>
+          params(tester).onKey!(const PdfViewerKeyHandlerParams(), key, true);
+
+      // Scrolling leaves every key to pdfrx.
+      expect(press(LogicalKeyboardKey.arrowRight), isNull);
+
+      await openView(tester);
+      await tapPanel(tester, 'reader_pdf_mode_onePage');
+      await tester.pump();
+      for (final key in [
+        LogicalKeyboardKey.arrowRight,
+        LogicalKeyboardKey.arrowLeft,
+        LogicalKeyboardKey.pageDown,
+        LogicalKeyboardKey.pageUp,
+        LogicalKeyboardKey.space,
+      ]) {
+        expect(press(key), isTrue, reason: '$key');
+      }
+      expect(press(LogicalKeyboardKey.home), isNull);
+      expect(context.mounted, isTrue);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('reset puts the view back to a page-wide column', (
+      tester,
+    ) async {
+      views[Orientation.portrait] = const PdfViewSettings(
+        mode: PdfViewMode.onePage,
+        fit: PdfPageFit.wholePage,
+      );
+      setViewport(tester, const Size(360, 640));
+      await pumpViewer(tester);
+      await openView(tester);
+      await tapPanel(tester, 'reader_reset');
+      await tester.pump();
+      expect(views[Orientation.portrait], const PdfViewSettings());
+      expect(params(tester).paging, isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('the Aa button meets the tap target guidelines', (
+      tester,
+    ) async {
+      await pumpViewer(tester);
+      final button = tester.getSize(
+        find.byKey(const ValueKey('reader_settings')),
+      );
+      expect(button.width, greaterThanOrEqualTo(48));
+      expect(button.height, greaterThanOrEqualTo(48));
+      expect(find.byTooltip('View'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
   });
 
   // #4715: a saved version is bytes in memory with no path behind it.

@@ -11,15 +11,26 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// number, a [QuarkLoader] while it opens, and a sentence when it cannot.
 ///
 /// [onViewerReady] runs once the pages are laid out: the PDF reader moves to
-/// the reader's saved place there (#4902).
+/// the reader's saved place there (#4902). The PDF reader's view (#4903)
+/// sets [layoutStrategy] and [paging], and turns pages from [onGeneralTap]
+/// and [onKey]; left out, the pages scroll in one column.
 ///
-/// Build it once per viewer: pdfrx compares its builders by identity, so
-/// fresh closures on every rebuild would read as changed parameters.
+/// Build it once per viewer, and again only when the view changes: pdfrx
+/// compares its builders by identity, so fresh closures on every rebuild
+/// would read as changed parameters.
 PdfViewerParams pdfViewerParams(
   PdfViewerController controller, {
   PdfViewerReadyCallback? onViewerReady,
+  PdfPageLayoutStrategy layoutStrategy = const SequentialPagesLayout(),
+  PdfPaging? paging,
+  PdfViewerGeneralTapHandler? onGeneralTap,
+  PdfViewerOnKeyCallback? onKey,
 }) => PdfViewerParams(
   onViewerReady: onViewerReady,
+  layoutStrategy: layoutStrategy,
+  paging: paging,
+  onGeneralTap: onGeneralTap,
+  onKey: onKey,
   // pdfrx's default moves a fifth of what the wheel asked for, which reads
   // as a stuck page next to any other scrolling surface.
   scrollByMouseWheel: 1,

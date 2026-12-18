@@ -1,14 +1,28 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show Orientation;
 import 'package:quark/controllers/book_reader_controller.dart'
     show LoadDeviceNameFn, LoadReadingStateFn, SaveReadingStateFn;
 import 'package:quark/models/pdf_locator.dart';
+import 'package:quark/models/pdf_view_settings.dart';
 import 'package:quark/models/reading_state.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/reading_state_service.dart';
 import 'package:quark/utils/book_reader_config.dart';
 import 'package:quark/utils/reading_device_name.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
+import 'package:quark_widgets/quark_widgets.dart' show PdfPageFit, PdfViewMode;
+
+/// Reads how PDFs are laid out in an orientation;
+/// [AppSettings.pdfViewSettings] by default.
+typedef LoadPdfViewSettingsFn =
+    PdfViewSettings Function(Orientation orientation);
+
+/// Keeps how PDFs are laid out in an orientation;
+/// [AppSettings.setPdfViewSettings] by default.
+typedef SavePdfViewSettingsFn =
+    Future<void> Function(Orientation orientation, PdfViewSettings settings);
 
 /// State behind the PDF reader for the PDF at [path] (#4902): where it
 /// opens, where the reader is now, and the notice that says it opened where
@@ -25,6 +39,11 @@ import 'package:quark/utils/safe_set_state_mixin.dart';
 /// waiting. The progress saved is the page over the page count, which the
 /// library shows. Every service call is a parameter, so a test passes
 /// fakes.
+///
+/// [viewSettings] are how the pages are laid out (#4903), kept on this
+/// device apart for each [orientation], which the page keeps current. The
+/// "View" panel opens with [toggleSettings]; changing the view keeps the
+/// reader's [page].
 class PdfReaderController extends ChangeNotifier with SafeNotifier {
   /// Creates the state for the PDF at [path] on the drive [serial], null
   /// for the internal drive.
@@ -35,7 +54,17 @@ class PdfReaderController extends ChangeNotifier with SafeNotifier {
     this.saveReadingState = ReadingStateService.save,
     this.loadDeviceName = readingDeviceName,
     this.saveDelay = BookReaderConfig.saveDelay,
+    this.loadViewSettings = _storedViewSettings,
+    this.saveViewSettings = _storeViewSettings,
   });
+
+  static PdfViewSettings _storedViewSettings(Orientation orientation) =>
+      AppSettings.instance.pdfViewSettings(orientation);
+
+  static Future<void> _storeViewSettings(
+    Orientation orientation,
+    PdfViewSettings settings,
+  ) => AppSettings.instance.setPdfViewSettings(orientation, settings);
 
   /// The PDF's files-relative path.
   final String path;
@@ -49,6 +78,66 @@ class PdfReaderController extends ChangeNotifier with SafeNotifier {
 
   /// How long the reader rests on a place before it is saved.
   final Duration saveDelay;
+
+  final LoadPdfViewSettingsFn loadViewSettings;
+  final SavePdfViewSettingsFn saveViewSettings;
+
+  Orientation _orientation = Orientation.portrait;
+  late PdfViewSettings _view = loadViewSettings(_orientation);
+  bool _settingsOpen = false;
+
+  /// The screen's orientation, which picks the [viewSettings] in use. The
+  /// page keeps it current.
+  Orientation get orientation => _orientation;
+  set orientation(Orientation value) {
+    if (value == _orientation) return;
+    _orientation = value;
+    _view = loadViewSettings(value);
+    notifyListeners();
+  }
+
+  /// How the pages are laid out in the current [orientation].
+  PdfViewSettings get viewSettings => _view;
+
+  /// Whether the "View" panel is open.
+  bool get settingsOpen => _settingsOpen;
+
+  /// Opens the "View" panel, or closes it when it is open.
+  void toggleSettings() {
+    _settingsOpen = !_settingsOpen;
+    notifyListeners();
+  }
+
+  /// Closes the "View" panel.
+  void closeSettings() {
+    if (!_settingsOpen) return;
+    _settingsOpen = false;
+    notifyListeners();
+  }
+
+  /// Lays the pages out as [mode].
+  void setViewMode(PdfViewMode mode) => _setView(_view.copyWith(mode: mode));
+
+  /// Sizes each page by [fit].
+  void setPageFit(PdfPageFit fit) => _setView(_view.copyWith(fit: fit));
+
+  /// Whether the first page stands alone in two-page mode.
+  void setCoverAlone(bool alone) => _setView(_view.copyWith(coverAlone: alone));
+
+  /// Puts the view back to its defaults, a column scrolled at the page's
+  /// width.
+  void resetView() => _setView(const PdfViewSettings());
+
+  void _setView(PdfViewSettings view) {
+    if (view == _view) return;
+    _view = view;
+    notifyListeners();
+    unawaited(
+      saveViewSettings(_orientation, view).catchError((Object e) {
+        debugPrint('PdfReaderController: could not keep the view: $e');
+      }),
+    );
+  }
 
   bool _isLoading = true;
   PdfLocator? _start;

@@ -2413,6 +2413,21 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'QuarkReaderPdfViewControl',
+    group: 'Books',
+    build: (context, log) => QuarkReaderPdfViewControl(
+      mode: PdfViewMode.twoPages,
+      fit: PdfPageFit.wholePage,
+      coverAlone: true,
+      onModeChanged: (mode) =>
+          log('QuarkReaderPdfViewControl.onModeChanged ${mode.name}'),
+      onFitChanged: (fit) =>
+          log('QuarkReaderPdfViewControl.onFitChanged ${fit.name}'),
+      onCoverAloneChanged: (value) =>
+          log('QuarkReaderPdfViewControl.onCoverAloneChanged $value'),
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkReaderPageColorControl',
     group: 'Books',
     // Your own is chosen so its colors show; this pair is too close, so the
