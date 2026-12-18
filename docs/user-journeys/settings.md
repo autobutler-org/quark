@@ -13,8 +13,8 @@ unknown tab lands on General too. Old links to Settings' former tabs still work:
 
 | Tab | URL | Holds |
 | --- | --- | --- |
-| **General** | `/settings/general` | Backend hosts, theme, left-handed mode, theme color, the view Calendar opens on ([JN-CA-011](calendar.md)), each person's calendar color ([JN-CA-023](calendar.md)), auto-refresh interval, demo mode, a link to the drives, and last **This device**: this device's own remote access |
-| **Account** | `/settings/account` | Profile picture, **Quark opens on**, Sign out, your sessions, then an **Account and data** row at the bottom that leads to Delete account |
+| **General** | `/settings/general` | Backend hosts, theme, left-handed mode, theme color, the view Calendar opens on ([JN-CA-011](calendar.md)), each person's calendar color ([JN-CA-023](calendar.md)), auto-refresh interval, demo mode, **Import from cloud provider** ([JN-ST-048](#jn-st-048-import-data-from-google-takeout-via-the-cloud-import-wizard)), a link to the drives, and last **This device**: this device's own remote access |
+| **Account** | `/settings/account` | Profile picture, **Quark opens on**, Sign out, your sessions, then an **Account and data** row at the bottom that leads to **Import from cloud provider** and Delete account |
 | **About** | `/settings/about` | The app's version, Help & Support, Terms of Service, Privacy Policy, API Explorer, data attributions, and the software bill of materials |
 
 Quark admin's admin-only tabs that took in the rest (#4152):
@@ -1118,3 +1118,50 @@ Network (`/admin/network`).
 - On an older Quark that does not serve `/api/v0/settings/custom-domain` (404), the card hides cleanly.
 - Live verification runs on demand (`GET /api/v0/settings/custom-domain`) with a short timeout rather than caching past
   results, so later DNS changes are detected immediately.
+
+---
+
+### JN-ST-048: Import data from Google Takeout via the cloud import wizard
+
+**Preconditions:** User is logged in (JN-AUTH-002) and has downloaded one or more Google Takeout `.zip` archives (`takeout-...-001.zip`, `takeout-...-002.zip`, and so on).
+
+**Steps:**
+
+1. Navigate to `/settings/general` and tap **Import from cloud provider** (or open `/settings/account`, tap **Account and data**, and tap **Import from cloud provider**).
+2. On Step 1 (**Choose provider**), select **Google Takeout** and tap **Next: Export instructions**.
+3. On Step 2 (**Export instructions**), review the numbered steps, optionally tap **Open Google Takeout** to open `takeout.google.com`, read the multi-zip tip, and tap **Next: Choose files**.
+4. On Step 3 (**Upload & import**), confirm or pick the destination storage drive (internal storage by default) and the dated destination folder (such as `Google Takeout 2026-12-17`).
+5. Drag and drop the `.zip` archives into the drop zone or tap **Choose .zip files** to queue multiple parts, review the upfront disclosure describing sidecar date preservation, sidecar cleanup, deduplication, and album creation, and tap **Start import**.
+6. Wait on Step 4 while the archives upload and the Google Takeout import job runs.
+7. Once complete, tap **Open in Photos**, **Open in Files**, or **Import more**.
+
+**Expected result:**
+
+- Step 1 opens `/settings/import` with a back button and shows six selectable providers: Google Takeout, Apple iCloud, Amazon Photos, Microsoft OneDrive, Dropbox, and Other .zip archive.
+- Step 3 lists each queued `.zip` with its human-readable size and a remove button, warns if any non-zip file is dropped or picked, and explains Google Takeout handling before starting.
+- Step 4 streams large archives in chunks with file count and byte/percent progress, then dispatches the Quark's Google Takeout importer (`POST /api/v0/photos/takeout-imports`) and tracks the job's live progress.
+- When finished, Step 4 shows the destination folder (`<folder>/Google Photos`) and offers **Open in Photos**, **Open in Files**, and **Import more**.
+
+**Notes:**
+
+- Even if the user picks **Other .zip archive** (or another provider), archives named `takeout-*.zip` or containing a `Takeout/` folder or JSON sidecars alongside photos are detected automatically and dispatched through the Google Takeout importer (#904).
+
+---
+
+### JN-ST-049: Import archives from Apple iCloud, Amazon Photos, OneDrive, Dropbox, or another zip
+
+**Preconditions:** User is logged in (JN-AUTH-002) and has downloaded one or more `.zip` archives from Apple iCloud, Amazon Photos, Microsoft OneDrive, Dropbox, or another cloud service.
+
+**Steps:**
+
+1. Open `/settings/import` from Settings -> General or Settings -> Account -> Account and data.
+2. Select the matching provider (for example **Apple iCloud** or **Microsoft OneDrive**) and tap **Next: Export instructions**.
+3. Read the provider-specific export steps and tap **Next: Choose files**.
+4. Choose the destination drive and dated folder, queue one or more `.zip` archives, review the provider handling disclosure, and tap **Start import**.
+5. Wait for upload and sequential extraction to finish, then tap **Open in Files** or **Open in Photos**.
+
+**Expected result:**
+
+- Each `.zip` archive uploads into the chosen destination folder and extracts in order with per-archive progress.
+- Apple iCloud archives preserve HEIC originals and paired Live Photos; OneDrive, Dropbox, Amazon Photos, and generic zips keep their folder hierarchy.
+- If one archive fails to extract, already-extracted archives remain intact, the error is shown clearly, and tapping **Try again** retries only the archives that did not finish.

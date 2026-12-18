@@ -646,6 +646,21 @@ abstract final class Errors {
               '$formats files.';
   }
 
+  /// Files chosen or dropped in the cloud import wizard that are not `.zip`
+  /// archives (#904).
+  static String notZipArchives(int count) => count == 1
+      ? "1 file isn't a .zip archive, so it wasn't added."
+      : "$count files aren't .zip archives, so they weren't added.";
+
+  /// Destination folder name in the cloud import wizard that contains path
+  /// separators or parent-directory traversal (#904).
+  static const String invalidImportFolderName =
+      "Folder names can't contain slashes or '..'.";
+
+  /// Cloud import canceled by the user or from the Jobs queue (#904).
+  static const String cloudImportCanceled =
+      'The import was canceled before it finished.';
+
   /// [failed] of the [total] books added from the Books page did not reach
   /// the Quark (#4900). [reason] is the upload's own sentence for the first
   /// one, already written for a user, when it has one.

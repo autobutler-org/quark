@@ -145,6 +145,7 @@ List<PendingUpload> _uploadsFromInput(web.HTMLInputElement input) {
       PendingUpload(
         relativeDir: relativeDir,
         name: name,
+        sizeBytes: file.size,
         build: () async {
           try {
             // Only ever reached below the chunking threshold — a large file

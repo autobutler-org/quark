@@ -448,6 +448,9 @@ class _SettingsPageState extends State<SettingsPage> {
               demoMode: _demoMode,
               onDemoModeChanged: _setDemoMode,
               onHostsChanged: _load,
+              onImportCloud: hasHost && settings.sessionToken != null
+                  ? () => context.push(AppRoutes.cloudImport)
+                  : null,
               onOpenStorage: hasHost
                   ? () => context.go(AppRoutes.adminTab(AdminTab.storage))
                   : null,
