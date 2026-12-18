@@ -22,11 +22,13 @@ import (
 	"log/slog"
 	"net/http"
 	"path"
+	"sync"
 	"time"
 )
 
 // Deps holds the dependencies for the /api/v0/photos router.
 type Deps struct {
+	Background  *sync.WaitGroup
 	Database    *db.DatabaseSqlc
 	EventBus    *eventbus.Bus
 	FileIndex   *indexutil.FileIndex

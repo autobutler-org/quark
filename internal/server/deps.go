@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/autobutler-org/quark/internal/chat"
@@ -89,13 +90,19 @@ type Deps struct {
 	PhotoIndex            *photos.IndexControl
 	PhotoPresets          *photos.PresetStore
 	PhotoUnlocks          *visibilityutil.UnlockStore
-	Remote                *settings.Manager
-	Settings              *settingsutil.Store
-	SSHSystem             system.SSHSystem
-	StorageService        *storageutil.StorageService
-	UploadSessions        *files.SessionStore
-	VFSRegistry           vfs.Registry
-	ZipSlots              *downloadutil.ZipSlots
+	// Ready gates GET /api/v0/health/ready (#2970): false during startup and
+	// once graceful shutdown begins. Nil skips the lifecycle gate in unit tests.
+	Ready  *atomic.Bool
+	Remote *settings.Manager
+	// Shutdown is closed when StartServer begins graceful shutdown so open
+	// /api/v0/events WebSockets close with StatusServiceRestart (1012).
+	Shutdown       chan struct{}
+	Settings       *settingsutil.Store
+	SSHSystem      system.SSHSystem
+	StorageService *storageutil.StorageService
+	UploadSessions *files.SessionStore
+	VFSRegistry    vfs.Registry
+	ZipSlots       *downloadutil.ZipSlots
 }
 
 // NewDeps creates a Deps struct with in-memory stores, rate limiters, and host

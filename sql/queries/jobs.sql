@@ -15,7 +15,12 @@ WHERE
 LIMIT
     1;
 
--- The pending jobs, oldest first, for the dispatcher to pick from by lane.
+-- The pending jobs of the given kinds, oldest first, for the dispatcher to
+-- pick from by lane. Filtering to kinds this instance registered keeps an
+-- older build from claiming and failing a job kind added by a newer release
+-- during a rolling upgrade (#2970, J5).
+-- Kinds travels as a JSON array in TEXT (db.MarshalStringList) rather than
+-- TEXT[] so sqlc's database/sql backend does not import github.com/lib/pq.
 -- name: ListPendingJobs :many
 SELECT
     id,
@@ -25,6 +30,7 @@ FROM
     jobs
 WHERE
     status = 'pending'
+    AND kind IN (SELECT jsonb_array_elements_text(CAST(CAST(sqlc.arg(kinds) AS TEXT) AS JSONB)))
 ORDER BY
     id;
 

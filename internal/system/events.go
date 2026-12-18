@@ -13,16 +13,22 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"net/http"
+	"sync"
 )
 
 // EventsDeps holds the dependencies required by the /api/v0/events eventsRouter.
 type EventsDeps struct {
 	AccessCache *accessutil.Cache
+	Background  *sync.WaitGroup
 	Database    *db.DatabaseSqlc
 	EventBus    *eventbus.Bus
 	// Presence counts each account's live sockets for chat presence
 	// (#4636). Nil counts nothing.
 	Presence *chat.PresenceTracker
+	// Shutdown is closed when the server begins graceful shutdown (#2970).
+	// Open event sockets close with websocket.StatusServiceRestart (1012) so
+	// clients reconnect immediately. Nil disables shutdown notifications.
+	Shutdown <-chan struct{}
 	Storage  *storageutil.StorageService
 }
 
@@ -81,6 +87,16 @@ func (r *eventsRouter) streamEvents(c *gin.Context) {
 		c.Status(http.StatusInternalServerError)
 		return
 	}
+	select {
+	case <-r.deps.Shutdown:
+		c.Status(http.StatusServiceUnavailable)
+		return
+	default:
+	}
+	if r.deps.Background != nil {
+		r.deps.Background.Add(1)
+		defer r.deps.Background.Done()
+	}
 
 	// Subscribe before loading, so a change committed after the load is
 	// still heard and reloads it. The subscriber ID only has to be unique
@@ -118,6 +134,9 @@ func (r *eventsRouter) streamEvents(c *gin.Context) {
 	ctx := conn.CloseRead(c.Request.Context())
 	for {
 		select {
+		case <-r.deps.Shutdown:
+			_ = conn.Close(websocket.StatusServiceRestart, "server restarting")
+			return
 		case <-ctx.Done():
 			return
 		case evt, ok := <-ch:

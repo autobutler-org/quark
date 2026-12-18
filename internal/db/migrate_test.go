@@ -358,29 +358,45 @@ func TestMigrateRunner_Refusals(t *testing.T) {
 		}
 	})
 
-	t.Run("newer legacy schema_migrations version", func(t *testing.T) {
+	t.Run("allows newer legacy schema_migrations version without modifying schema", func(t *testing.T) {
 		conn := &fakeMigrationConn{
 			schema:              "public",
 			hasLegacyMigrations: true,
 			hasAnyTable:         true,
 			legacyVersion:       9999,
 		}
-		err := runMigrationsOnConn(context.Background(), conn, "quark", "127.0.0.1:5432", migs)
-		if err == nil || !strings.Contains(err.Error(), "schema version 9999") {
-			t.Fatalf("err = %v, want newer version refusal", err)
+		if err := runMigrationsOnConn(context.Background(), conn, "quark", "127.0.0.1:5432", migs); err != nil {
+			t.Fatalf("unexpected error for newer legacy schema: %v", err)
+		}
+		if conn.hasQuarkMigrations {
+			t.Error("newer legacy schema created quark_migrations table")
+		}
+		if len(conn.executedSQL) != 0 || conn.txCommitted != 0 {
+			t.Errorf("executed SQL %v (txCommitted=%d), want no-op", conn.executedSQL, conn.txCommitted)
+		}
+		if !conn.locked || !conn.unlocked {
+			t.Errorf("advisory lock lifecycle: locked=%v unlocked=%v", conn.locked, conn.unlocked)
 		}
 	})
 
-	t.Run("newer quark_migrations version", func(t *testing.T) {
+	t.Run("allows newer quark_migrations version without modifying schema", func(t *testing.T) {
 		conn := &fakeMigrationConn{
 			schema:             "public",
 			hasQuarkMigrations: true,
 			hasAnyTable:        true,
-			appliedVersions:    []int64{32, 33, 9999},
+			appliedVersions:    []int64{32, 33, 34},
 		}
-		err := runMigrationsOnConn(context.Background(), conn, "quark", "127.0.0.1:5432", migs)
-		if err == nil || !strings.Contains(err.Error(), "schema version 9999") {
-			t.Fatalf("err = %v, want newer version refusal", err)
+		if err := runMigrationsOnConn(context.Background(), conn, "quark", "127.0.0.1:5432", migs); err != nil {
+			t.Fatalf("unexpected error for newer quark_migrations schema: %v", err)
+		}
+		if len(conn.executedSQL) != 0 || conn.txCommitted != 0 {
+			t.Errorf("executed SQL %v (txCommitted=%d), want no-op", conn.executedSQL, conn.txCommitted)
+		}
+		if !slices.Equal(conn.appliedVersions, []int64{32, 33, 34}) {
+			t.Errorf("appliedVersions = %v, want [32 33 34] untouched", conn.appliedVersions)
+		}
+		if !conn.locked || !conn.unlocked {
+			t.Errorf("advisory lock lifecycle: locked=%v unlocked=%v", conn.locked, conn.unlocked)
 		}
 	})
 }

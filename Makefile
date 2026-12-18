@@ -1927,9 +1927,10 @@ test/db/postgres: check/db internal/server/public/stub.txt ## Check the database
 MIGRATION_BASE_REF ?= origin/main
 
 .PHONY: check/migrations
-check/migrations: ## Check migration numbers and that each migration stays in one transaction (MIGRATION_BASE_REF=origin/main)
+check/migrations: ## Check migration numbers, transactions, and backward compatibility (MIGRATION_BASE_REF=origin/main)
 	./scripts/check-migration-numbers.bash "$(MIGRATION_BASE_REF)"
 	./scripts/check-migration-transactions.bash
+	./scripts/check-migration-compatibility.bash "$(MIGRATION_BASE_REF)"
 
 # Not part of `make check`: it builds two binaries. CI runs it in check-backend.
 .PHONY: check/log-upload

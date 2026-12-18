@@ -537,6 +537,7 @@ FROM
     jobs
 WHERE
     status = 'pending'
+    AND kind IN (SELECT jsonb_array_elements_text(CAST(CAST($1 AS TEXT) AS JSONB)))
 ORDER BY
     id
 `
@@ -547,9 +548,14 @@ type ListPendingJobsRow struct {
 	Lane string
 }
 
-// The pending jobs, oldest first, for the dispatcher to pick from by lane.
-func (q *Queries) ListPendingJobs(ctx context.Context) ([]ListPendingJobsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listPendingJobs)
+// The pending jobs of the given kinds, oldest first, for the dispatcher to
+// pick from by lane. Filtering to kinds this instance registered keeps an
+// older build from claiming and failing a job kind added by a newer release
+// during a rolling upgrade (#2970, J5).
+// Kinds travels as a JSON array in TEXT (db.MarshalStringList) rather than
+// TEXT[] so sqlc's database/sql backend does not import github.com/lib/pq.
+func (q *Queries) ListPendingJobs(ctx context.Context, kinds string) ([]ListPendingJobsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingJobs, kinds)
 	if err != nil {
 		return nil, err
 	}

@@ -391,11 +391,16 @@ See #1705: `io.ReadAll` on a 4 GiB zip asked for ~12 GiB of heap and returned a
 When a change genuinely needs the database:
 
 1. Add the migration pair in `internal/db/migrations/` — `NNN_description.up.sql` and
-   `NNN_description.down.sql` (golang-migrate) — and the pair with the same number in
-   `internal/db/migrations_postgres/`.
-2. Add or edit the query in `sql/queries/`.
-3. Run `make generate/backend/sqlc` and commit what it regenerates in `internal/db/` and `internal/db/pgdb/`.
-4. Run `make serve/postgres` and `make test/db/postgres`.
+   `NNN_description.down.sql`.
+2. Keep every migration backward-compatible with the previous release (expand-contract, #2970):
+   during a rolling upgrade, release N serves against the schema migrated by release N+1. Add new
+   tables or columns first, backfill and switch reads/writes, and only drop or rename obsolete
+   objects in a subsequent release once the previous release no longer references them. When a
+   later-release cleanup legitimately drops or renames an object, document why in the `.up.sql`
+   with `-- compatible-with-previous-release: <reason>`.
+3. Add or edit the query in `sql/queries/`.
+4. Run `make generate/backend/sqlc` and commit what it regenerates in `internal/db/`.
+5. Run `make serve/postgres` and `make test/db/postgres`.
 ### OS image changes are a last resort
 
 - Change the NixOS appliance image definitions (`flake.nix`, `nix/`) only as an absolute last resort. Before
@@ -518,16 +523,17 @@ changes the file tree — upload, move, delete, new folder, conversion, restore 
   packages, and direct `os` imports stay out of domain handlers and user-file code so filesystem access goes
   through `pkg/vfs`. A new exception goes on the allowlist in `.golangci.yml` with its reason, never behind
   a `//nolint`.
-- **`scripts/check-migration-numbers.bash`** and **`scripts/check-migration-transactions.bash`**
+- **`scripts/check-migration-numbers.bash`**, **`scripts/check-migration-transactions.bash`**, and
+  **`scripts/check-migration-compatibility.bash`**
   (`make check/migrations`, its own CI job). The first fails when a migration under `internal/db/migrations/`
   is numbered at or below the base branch's highest, when two migrations share a number, when the numbers have
-  a gap in them, or when an `.up.sql` has no `.down.sql` or vice versa. golang-migrate records one integer per
-  database and applies only what sits above it, so a migration merged below `main`'s highest is silently
-  skipped on every device that has already upgraded (#1537). Number a new migration above `main`'s highest,
-  and renumber it again if `main` moves past it before the PR merges. The second fails when a migration
-  commits on its own (`BEGIN`, `COMMIT`, `ROLLBACK`, `VACUUM`, `ATTACH`, or `PRAGMA writable_schema`).
-  Startup decides a dirty flag by replaying that one transaction, so a file that commits in the middle makes
-  the replay a lie. `044_millisecond_timestamps` is the shipped exception.
+  a gap in them, or when an `.up.sql` has no `.down.sql` or vice versa. Number a new migration above `main`'s
+  highest, and renumber it again if `main` moves past it before the PR merges (#1537). The second fails when
+  a migration commits on its own (`BEGIN`, `COMMIT`, `ROLLBACK`, `VACUUM`, `ATTACH`, or `PRAGMA writable_schema`),
+  breaking single-transaction atomicity. The third fails when any newly added `.up.sql` migration contains
+  `DROP TABLE`, `DROP COLUMN`, `RENAME COLUMN`, or `RENAME TO` without a
+  `-- compatible-with-previous-release: <reason>` comment explaining why the previous release can still run
+  against the new schema during a rolling upgrade (#2970).
 - **Every package carries a package doc comment** — never on an sqlc-generated file, which is why
   `internal/db`'s sits in `database.go`. A new package ships with one, or revive's `package-comments` fails
   lint.

@@ -65,11 +65,7 @@ func Cmd() *cobra.Command {
 			if migration.Action != db.AutoMigrateNoOp {
 				fmt.Println(migration.Summary())
 			}
-			deps, err := server.DefaultDeps()
-			if err != nil {
-				return fmt.Errorf("failed to initialize dependencies: %w", err)
-			}
-			if err := server.StartServer(deps, server.StartOptions{Insecure: insecure, TLSCert: tlsCert, TLSKey: tlsKey}); err != nil {
+			if err := server.StartServer(nil, server.StartOptions{Insecure: insecure, TLSCert: tlsCert, TLSKey: tlsKey}); err != nil {
 				return fmt.Errorf("failed to start server: %w", err)
 			}
 			return nil

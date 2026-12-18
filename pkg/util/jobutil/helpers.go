@@ -215,7 +215,11 @@ func (q *Queue) beat(ctx context.Context) {
 func (q *Queue) startNext(ctx context.Context, jobs *sync.WaitGroup) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	pending, err := q.database.Queries.ListPendingJobs(ctx)
+	if len(q.handlers) == 0 {
+		return false
+	}
+	kindsJSON := db.MarshalStringList(slices.Sorted(maps.Keys(q.handlers)))
+	pending, err := q.database.Queries.ListPendingJobs(ctx, kindsJSON)
 	if err != nil {
 		if ctx.Err() == nil {
 			log.Printf("[jobs] list pending jobs: %v", err)
@@ -227,15 +231,17 @@ func (q *Queue) startNext(ctx context.Context, jobs *sync.WaitGroup) bool {
 		busy[running.lane]++
 	}
 	for _, candidate := range pending {
-		lane := laneKey{kind: candidate.Kind, lane: candidate.Lane}
-		// A job whose kind or lane is no longer registered gets a slot of one,
-		// and fails when it runs rather than waiting forever.
-		limit := 1
-		if handler, ok := q.handlers[candidate.Kind]; ok {
-			if n, known := handler.limit(candidate.Lane); known {
-				limit = n
-			}
+		// Leave job kinds or lanes this build does not know pending so a newer
+		// instance can pick them up during a rolling upgrade (#2970, J5).
+		handler, ok := q.handlers[candidate.Kind]
+		if !ok {
+			continue
 		}
+		limit, known := handler.limit(candidate.Lane)
+		if !known {
+			continue
+		}
+		lane := laneKey{kind: candidate.Kind, lane: candidate.Lane}
 		if busy[lane] >= limit {
 			continue
 		}

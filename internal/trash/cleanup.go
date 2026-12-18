@@ -6,6 +6,7 @@ import (
 	"log"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/reading"
@@ -16,13 +17,14 @@ import (
 
 // FinishDeleteParams describes post-trash access row updates and async DB/event cleanup.
 type FinishDeleteParams struct {
-	Database  *db.DatabaseSqlc
-	EventBus  *eventbus.Bus
-	Serial    string
-	RootDir   string
-	FilePaths []string
-	Trashed   TrashResult
-	TrashErr  error
+	Background *sync.WaitGroup
+	Database   *db.DatabaseSqlc
+	EventBus   *eventbus.Bus
+	Serial     string
+	RootDir    string
+	FilePaths  []string
+	Trashed    TrashResult
+	TrashErr   error
 }
 
 // FinishDelete moves access rows for trashed items into the trash, returns any
@@ -54,7 +56,7 @@ func FinishDelete(params FinishDeleteParams) error {
 		relPaths[i] = filepath.ToSlash(filepath.Join(params.RootDir, p))
 	}
 
-	go func() {
+	cleanup := func() {
 		bus.Publish(eventbus.Event{Kind: eventbus.EventTrashChanged, DeviceSerial: serial})
 		for _, p := range relPaths {
 			bus.Publish(eventbus.Event{
@@ -140,7 +142,12 @@ func FinishDelete(params FinishDeleteParams) error {
 				log.Printf("quark: delete cleanup: remove photo hashes for %q (serial=%q): %v", p, serial, err)
 			}
 		}
-	}()
+	}
+	if params.Background != nil {
+		params.Background.Go(cleanup)
+	} else {
+		go cleanup()
+	}
 
 	return nil
 }

@@ -1054,8 +1054,13 @@ type Querier interface {
 	// first, as ListPathAccessOnAncestors orders them. The CAST gives sqlc a type
 	// for the COALESCE.
 	ListPathOwners(ctx context.Context) ([]ListPathOwnersRow, error)
-	// The pending jobs, oldest first, for the dispatcher to pick from by lane.
-	ListPendingJobs(ctx context.Context) ([]ListPendingJobsRow, error)
+	// The pending jobs of the given kinds, oldest first, for the dispatcher to
+	// pick from by lane. Filtering to kinds this instance registered keeps an
+	// older build from claiming and failing a job kind added by a newer release
+	// during a rolling upgrade (#2970, J5).
+	// Kinds travels as a JSON array in TEXT (db.MarshalStringList) rather than
+	// TEXT[] so sqlc's database/sql backend does not import github.com/lib/pq.
+	ListPendingJobs(ctx context.Context, kinds string) ([]ListPendingJobsRow, error)
 	ListPhotoBackupDevices(ctx context.Context, userID int64) ([]PhotoBackupDevice, error)
 	// ListPhotoCaptionTexts is the caption every photo shows: the typed one, or
 	// the one its file carries when nobody has typed one. Search matches it in

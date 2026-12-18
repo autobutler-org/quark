@@ -709,7 +709,7 @@ func TestConcurrentClaimsHoldTheLaneLimit(t *testing.T) {
 	ctx := context.Background()
 	for round := range 40 {
 		ids := map[int64]bool{first.enqueue(t, 2*round).ID: true, first.enqueue(t, 2*round+1).ID: true}
-		pending, err := first.database.Queries.ListPendingJobs(ctx)
+		pending, err := first.database.Queries.ListPendingJobs(ctx, db.MarshalStringList([]string{testKind}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1469,4 +1469,49 @@ func TestHasActiveJobsAndUpdateDetail(t *testing.T) {
 	if active, err := h.queue.HasActiveOtherJobs(ctx, "auto-update"); err != nil || active {
 		t.Fatalf("HasActiveOtherJobs (all completed) = %v, %v; want false", active, err)
 	}
+}
+
+// During a rolling upgrade, release N must never claim and fail a job kind
+// introduced by release N+1: unknown kinds stay pending until an instance that
+// registered them picks them up (#2970, J5).
+func TestUnknownJobKindLeftPending(t *testing.T) {
+	older := newHarness(t)
+	ctx := context.Background()
+
+	// Insert a pending job of a kind only a newer release knows.
+	futureRow, err := older.database.Queries.CreateJob(ctx, db.CreateJobParams{
+		Kind:   "future-kind",
+		Name:   "from release N+1",
+		Params: `{}`,
+		Lane:   "",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	knownJob := older.enqueue(t, 1)
+
+	older.run(t)
+	older.fake.release <- nil
+	older.waitStatus(t, knownJob.ID, StatusCompleted)
+
+	// The older instance finished its known job and never touched future-kind.
+	got, err := older.queue.Get(ctx, GetParams{ID: futureRow.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Job.Status != StatusPending || got.Job.Attempts != 0 {
+		t.Fatalf("future job on older instance = status %s attempts %d, want pending attempts 0",
+			got.Job.Status, got.Job.Attempts)
+	}
+
+	// Now a newer instance that knows future-kind starts and completes it.
+	newer := older.peer(t)
+	newer.queue.Register(RegisterParams{
+		Kind: "future-kind",
+		Handler: Handler{
+			Run: func(_ context.Context, _ json.RawMessage, _ func(float64)) error { return nil },
+		},
+	})
+	newer.run(t)
+	newer.waitStatus(t, futureRow.ID, StatusCompleted)
 }
