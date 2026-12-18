@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
@@ -63,6 +64,9 @@ void main() {
 
   /// Soft-deleted events answered by `GET /calendar/events/deleted` (#4828).
   var deletedEvents = <Map<String, Object?>>[];
+
+  /// Custom handler for `GET /calendar/events/search` (#4825).
+  Future<http.Response> Function(String query)? searchResponder;
 
   /// Today at [hour], in UTC as the Quark sends it.
   String todayAt(int hour) => DateTime(
@@ -136,6 +140,7 @@ void main() {
     mySettings = const {};
     household = ['me', 'sam'];
     deletedEvents = <Map<String, Object?>>[];
+    searchResponder = null;
     resetSharedHttpClient();
     sharedHttpClientFactory = () => MockClient((request) async {
       requests.add(request);
@@ -248,6 +253,13 @@ void main() {
           }),
           200,
         );
+      }
+      if (request.url.path == '/api/v0/calendar/events/search') {
+        final q = request.url.queryParameters['q'] ?? '';
+        if (searchResponder != null) {
+          return searchResponder!(q);
+        }
+        return http.Response(jsonEncode({'results': const []}), 200);
       }
       if (request.url.path == '/api/v0/calendar/events') {
         if (request.method == 'POST') {
@@ -1941,6 +1953,232 @@ void main() {
         expect(tester.widget<Switch>(toggle).onChanged, isNull);
         expect(
           find.text("Events with no owner can't be private."),
+          findsOneWidget,
+        );
+      },
+    );
+  });
+
+  group('calendar search (#4825)', () {
+    final futureDay = CalendarDates.addDays(today, 10);
+    final pastDay = CalendarDates.addDays(today, -15);
+    final futureDayKey = CalendarDates.key(futureDay);
+    final pastDayKey = CalendarDates.key(pastDay);
+
+    Map<String, Object?> atDay(
+      int id,
+      String title,
+      DateTime day,
+      int hour, {
+      String location = '',
+    }) => {
+      'owner': 'me',
+      'mine': true,
+      'id': id,
+      'calendarId': 1,
+      'title': title,
+      'notes': '',
+      'location': location,
+      'start': DateTime(
+        day.year,
+        day.month,
+        day.day,
+        hour,
+      ).toUtc().toIso8601String(),
+      'end': DateTime(
+        day.year,
+        day.month,
+        day.day,
+        hour + 1,
+      ).toUtc().toIso8601String(),
+      'allDay': false,
+      'timeZone': '',
+      'repeat': 'none',
+      'reminderMinutes': null,
+      'colorIndex': 1,
+    };
+
+    for (final (name, size) in [
+      ('wide', const Size(1280, 800)),
+      ('narrow', narrowViewport),
+    ]) {
+      testWidgets(
+        '$name: searches, groups results, keeps query in URL and jumps to day',
+        (tester) async {
+          searchResponder = (q) async => http.Response(
+            jsonEncode({
+              'results': [
+                {
+                  'event': atDay(
+                    41,
+                    'Boiler inspection',
+                    futureDay,
+                    14,
+                    location: 'Basement',
+                  ),
+                  'nextOccurrence': null,
+                  'previousOccurrence': null,
+                },
+                {
+                  'event': atDay(
+                    42,
+                    'Boiler service',
+                    pastDay,
+                    10,
+                    location: 'Utility room',
+                  ),
+                  'nextOccurrence': null,
+                  'previousOccurrence': null,
+                },
+              ],
+            }),
+            200,
+          );
+
+          final router = await pumpCalendar(
+            tester,
+            AppRoutes.calendarView(CalendarView.week, date: today),
+            size,
+          );
+
+          final searchButton = find.byKey(const ValueKey('calendar_search'));
+          expect(searchButton, findsOneWidget);
+          expect(
+            tester.widget<QuarkBarIconButton>(searchButton).tooltip,
+            'Search',
+          );
+
+          await tester.tap(searchButton);
+          await tester.pumpAndSettle();
+
+          await tester.enterText(
+            find.byKey(const ValueKey('calendar_search_field')),
+            'boiler',
+          );
+          await tester.pump();
+          expect(
+            router.routeInformationProvider.value.uri.queryParameters['q'],
+            'boiler',
+          );
+
+          // Wait past the 300ms debounce.
+          await tester.pump(const Duration(milliseconds: 350));
+          await tester.pumpAndSettle();
+
+          expect(find.text('Coming up'), findsOneWidget);
+          expect(find.text('Earlier'), findsOneWidget);
+          expect(find.text('Boiler inspection'), findsOneWidget);
+          expect(find.text('Basement'), findsOneWidget);
+          expect(find.text('Boiler service'), findsOneWidget);
+          expect(find.text('Utility room'), findsOneWidget);
+          expect(
+            find.textContaining(CalendarLabels.date(futureDay)),
+            findsOneWidget,
+          );
+          expect(
+            find.textContaining(CalendarLabels.date(pastDay)),
+            findsOneWidget,
+          );
+
+          // Tapping a result closes search and navigates to its day.
+          await tester.tap(
+            find.byKey(ValueKey('calendar_search_result_42_$pastDayKey')),
+          );
+          await tester.pumpAndSettle();
+
+          final landed = router.routeInformationProvider.value.uri;
+          expect(landed.path, '/calendar/day');
+          expect(landed.queryParameters['date'], pastDayKey);
+          expect(landed.queryParameters['q'], isNull);
+          expect(
+            find.byKey(const ValueKey('calendar_search_field')),
+            findsNothing,
+          );
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
+    testWidgets('restores search from URL query on reload', (tester) async {
+      searchResponder = (q) async => http.Response(
+        jsonEncode({
+          'results': [
+            {
+              'event': atDay(
+                51,
+                'Eye appointment',
+                futureDay,
+                11,
+                location: 'Clinic',
+              ),
+              'nextOccurrence': null,
+              'previousOccurrence': null,
+            },
+          ],
+        }),
+        200,
+      );
+
+      await pumpCalendar(
+        tester,
+        AppRoutes.calendarView(CalendarView.week, date: today, query: 'eye'),
+        const Size(1280, 800),
+      );
+
+      expect(
+        find.byKey(const ValueKey('calendar_search_field')),
+        findsOneWidget,
+      );
+      expect(find.text('Eye appointment'), findsOneWidget);
+      expect(
+        find.byKey(ValueKey('calendar_search_result_51_$futureDayKey')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets(
+      'shows QuarkLoader while searching, empty copy, and Errors copy',
+      (tester) async {
+        final pending = Completer<http.Response>();
+        searchResponder = (_) => pending.future;
+
+        await pumpCalendar(
+          tester,
+          AppRoutes.calendarView(CalendarView.week, date: today),
+          const Size(1280, 800),
+        );
+
+        await tester.tap(find.byKey(const ValueKey('calendar_search')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('calendar_search_field')),
+          'nothing',
+        );
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pump();
+
+        expect(find.byType(QuarkLoader), findsOneWidget);
+
+        pending.complete(http.Response(jsonEncode({'results': const []}), 200));
+        await tester.pumpAndSettle();
+        expect(find.text('No events match'), findsOneWidget);
+
+        // Now trigger an error and check Errors.message copy.
+        searchResponder = (_) async => http.Response('{"error":"boom"}', 500);
+        await tester.enterText(
+          find.byKey(const ValueKey('calendar_search_field')),
+          'broken',
+        );
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(
+            Errors.message(
+              ApiException(500, 'search the calendar'),
+              'search the calendar',
+            ),
+          ),
           findsOneWidget,
         );
       },

@@ -88,6 +88,7 @@ export 'src/calendar/calendar_print_dialog.dart';
 export 'src/calendar/calendar_reminder_banner.dart';
 export 'src/calendar/calendar_phone_alerts.dart';
 export 'src/calendar/calendar_reminders.dart';
+export 'src/calendar/calendar_search_results.dart';
 export 'src/calendar/calendar_time_grid.dart';
 export 'src/calendar/calendar_upcoming_list.dart';
 export 'src/calendar/followed_calendar_list.dart';

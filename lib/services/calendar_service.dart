@@ -5,6 +5,7 @@ import 'package:quark/models/calendar_event.dart';
 import 'package:quark/models/calendar_link.dart';
 import 'package:quark/models/calendar_move.dart';
 import 'package:quark/models/calendar_person.dart';
+import 'package:quark/models/calendar_search_result.dart';
 import 'package:quark/models/deleted_calendar_event.dart';
 import 'package:quark/models/followed_calendar.dart';
 import 'package:quark/models/ical_import_result.dart';
@@ -49,6 +50,24 @@ class CalendarService with AuthenticatedService {
     final data = json.decode(response.body) as Map<String, dynamic>;
     return (data['events'] as List<dynamic>? ?? const [])
         .map((e) => CalendarEvent.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// Searches the household calendar and every followed calendar for events
+  /// whose title, location or notes contain [query], ignoring case (#4825).
+  ///
+  /// api: GET /api/v0/calendar/events/search
+  static Future<List<CalendarSearchResult>> searchEvents(String query) async {
+    final uri = _apiUri(
+      '/calendar/events/search',
+    ).replace(queryParameters: {'q': query.trim()});
+    final response = await instance.authenticatedGet(uri);
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'search the calendar');
+    }
+    final data = json.decode(response.body) as Map<String, dynamic>;
+    return (data['results'] as List<dynamic>? ?? const [])
+        .map((r) => CalendarSearchResult.fromJson(r as Map<String, dynamic>))
         .toList();
   }
 

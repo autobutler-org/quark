@@ -87,6 +87,9 @@ lib/widgets/
                                 CalendarPrintDialog over what is on show,
                                 then the printout (#4867); reads the
                                 controller, the fonts and the print dialog
+    calendar_search_bar.dart    the search strip under the Calendar bar
+                                (#4825): QuarkSearchField requesting focus on
+                                open, synced with the URL query parameter
     calendar_swipe_detector.dart
                                 the sideways swipe that steps a span, by
                                 distance or fling
