@@ -11,6 +11,7 @@ import 'calendar_demo_data.dart';
 import 'widgets/album_sidebar_demo.dart';
 import 'widgets/album_tree_demo.dart';
 import 'widgets/book_view_demo.dart';
+import 'widgets/comic_view_demo.dart';
 import 'widgets/calendar_event_editor_demo.dart';
 import 'widgets/collection_rules_form_demo.dart';
 import 'widgets/chat_demo_data.dart';
@@ -2344,6 +2345,48 @@ final List<GalleryEntry> registry = [
       highlightColor: BookHighlightColor.yellow,
       onSave: (note) => log('QuarkBookNoteDialog.save($note)'),
       onCancel: () => log('QuarkBookNoteDialog.cancel'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkComicView',
+    group: 'Books',
+    build: (context, log) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 16,
+      children: [
+        ComicViewDemo(log: log),
+        const Text('Loading'),
+        SizedBox(
+          height: 160,
+          child: QuarkComicView(
+            pageCount: 0,
+            isLoading: true,
+            pageBuilder: (_, _) => const SizedBox.shrink(),
+          ),
+        ),
+        const Text('Failed to open'),
+        SizedBox(
+          height: 220,
+          child: QuarkComicView(
+            pageCount: 0,
+            error: "Couldn't open the comic.",
+            onRetry: () => log('QuarkComicView.onRetry'),
+            pageBuilder: (_, _) => const SizedBox.shrink(),
+          ),
+        ),
+        const Text('Reduced motion'),
+        MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: SizedBox(
+            height: 200,
+            child: QuarkComicView(
+              pageCount: 2,
+              pageBuilder: (context, page) =>
+                  Center(child: Text('Still page ${page + 1}')),
+            ),
+          ),
+        ),
+      ],
     ),
   ),
   GalleryEntry(

@@ -15,7 +15,14 @@ class BooksConfig {
   /// dot: the formats `internal/books` reads, and the `format` the listing
   /// filters on. The file picker offers only these, and Add books turns away
   /// any other file.
-  static const List<String> extensions = ['epub', 'pdf', 'mobi', 'azw3', 'azw'];
+  static const List<String> extensions = [
+    'epub',
+    'pdf',
+    'mobi',
+    'azw3',
+    'azw',
+    'cbz',
+  ];
 
   /// Whether [fileName] ends in one of [extensions], in any case.
   static bool isBook(String fileName) {

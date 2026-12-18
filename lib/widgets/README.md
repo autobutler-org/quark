@@ -32,6 +32,13 @@ lib/widgets/
                                 Errors.bookRefusal with Download and Open with
     book_resume_notice.dart     quiet non-blocking notice when a book opens at
                                 a newer place from another device, with Go back
+    comic_reader_body.dart      the CBZ comic reader's surface (#4909):
+                                QuarkComicView fed from ComicReaderController,
+                                disconnected view, or refusal
+    comic_reader_layout_menu.dart
+                                the bar's Page layout menu for ComicLayoutMode
+    comic_reader_page_view.dart one comic page image from memory bytes, loader,
+                                or error with Retry
   books/
     add_to_collection_sheet.dart
                                 the Add to collection sheet over the

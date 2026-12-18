@@ -638,9 +638,12 @@ abstract final class Errors {
   /// formats it takes, from [BooksConfig.extensions].
   static String notBooks(int count) {
     final names = [for (final e in BooksConfig.extensions) e.toUpperCase()];
-    final formats = names.length <= 2
-        ? names.join(' or ')
-        : '${names.sublist(0, names.length - 1).join(', ')} or ${names.last}';
+    final formats = switch (names.length) {
+      0 => '',
+      1 => names.first,
+      2 => '${names[0]} or ${names[1]}',
+      _ => '${names.sublist(0, names.length - 1).join(', ')}, or ${names.last}',
+    };
     return count == 1
         ? "1 file isn't a book, so it wasn't added. Books are $formats files."
         : "$count files aren't books, so they weren't added. Books are "

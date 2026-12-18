@@ -1797,3 +1797,69 @@ Kindle file exist somewhere in Files.
 `GET /api/v0/books/search` serve unprotected Kindle files through `pkg/util/mobiutil` using the same NDJSON block
 stream as EPUB. A Kindle header with a non-zero encryption type answers `unreadable.code` `protected` on the manifest
 and HTTP 422 `protected` on chapter, part, and search requests.
+
+---
+
+### JN-BK-064: Read a comic
+
+**Preconditions:** User is logged in. A `.cbz` comic with numbered image pages (`page1.jpg`, `page2.jpg`, …, `page10.jpg`) exists in Files.
+
+**Steps:**
+
+1. Open `/books` and locate the comic (its cover is its first page in natural order).
+2. Tap the comic to open it at `/read/<path>`.
+3. Turn pages by tapping the outer thirds, swiping horizontally, or pressing `Right`/`Space`/`PageDown` and `Left`/`Shift+Space`/`PageUp`.
+4. Double-tap or pinch to zoom in, drag to pan, and tap an outer third while zoomed in.
+5. Open the **Page layout** menu and switch between **Single page**, **Fit width**, **Two pages**, and **Continuous**.
+
+**Expected result:**
+
+- Pages appear in natural order (`page2` before `page10`), with any non-image archive entries skipped.
+- Single page fits one page to the screen; tapping the middle third hides and restores the top bar.
+- While zoomed in, outer-third turn taps are ignored so dragging pans the zoomed page; double-tapping again returns to 1x zoom.
+- **Fit width** fits the page to the viewport width with vertical scrolling.
+- **Two pages** shows the cover (page 1) alone, then pairs of pages side by side on wide screens (falling back to single page on narrow screens).
+- **Continuous** scrolls vertically through pages as a continuous strip.
+- The next page is preloaded ahead; any image exceeding the stated byte limit is refused before client decoding.
+
+**Notes:** The manifest comes from `GET /api/v0/books/comic` and each page streams from `GET /api/v0/books/comic/page`. The layout menu is `comic_layout_menu` with entries `comic_layout_singlePage`, `comic_layout_fitWidth`, `comic_layout_twoPage`, and `comic_layout_continuous`.
+
+---
+
+### JN-BK-065: Switch a comic to right-to-left
+
+**Preconditions:** JN-BK-064 passes.
+
+**Steps:**
+
+1. Open a `.cbz` comic whose `ComicInfo.xml` has `<Manga>Yes</Manga>` (or `<Manga>YesAndRightToLeft</Manga>`).
+2. Open a regular left-to-right `.cbz` comic and tap the **Right to left** button in the top bar.
+3. Turn pages by tapping the left third, swiping right, and viewing a two-page spread on a wide screen.
+
+**Expected result:**
+
+- A comic marked as manga in `ComicInfo.xml` opens with **Right to left** on by default.
+- Tapping **Right to left** toggles right-to-left reading order on or off for any comic.
+- With right-to-left on, tapping the left third and swiping right advance to the next page, tapping the right third and swiping left go back, and two-page spreads place the earlier page on the right and the later page on the left (with the cover still alone).
+
+**Notes:** The toggle button is `comic_rtl_toggle`.
+
+---
+
+### JN-BK-066: Resume a comic where the user left off
+
+**Preconditions:** JN-BK-064 passes, with a multi-page `.cbz` comic.
+
+**Steps:**
+
+1. Open the comic from `/books` and turn forward several pages (e.g. to page 4).
+2. Pause briefly or close the comic with the back button.
+3. Reopen the same comic from `/books` (or from the **Continue reading** shelf).
+
+**Expected result:**
+
+- Turning pages saves the comic's page locator (`{"page": 3}`) and progress through `PUT /api/v0/reading`.
+- Reopening the comic restores the saved page directly instead of starting back at the cover.
+- The comic's progress bar updates in the library and appears on **Continue reading** until the final page is reached.
+
+**Notes:** Reading state uses the same `GET`/`PUT /api/v0/reading` endpoints as EPUB books, authorized by the Books or Files app grant.

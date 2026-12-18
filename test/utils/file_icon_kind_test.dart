@@ -10,6 +10,7 @@ void main() {
     FileKind.text,
     FileKind.code,
     FileKind.epub,
+    FileKind.cbz,
     FileKind.generic,
   };
 

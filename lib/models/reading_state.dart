@@ -92,6 +92,24 @@ class ReadingState {
     'block': locator.block,
     'offset': locator.offset,
   });
+
+  /// The comic reader's 0-based page index in [locator], or null when [locator]
+  /// does not hold a valid comic page locator (`{"page": N}`).
+  int? get comicPage {
+    if (locator.isEmpty) return null;
+    try {
+      final json = jsonDecode(locator);
+      if (json is! Map<String, dynamic>) return null;
+      final page = json['page'];
+      if (page is! int || page < 0) return null;
+      return page;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  /// Encodes a 0-based comic page index as [comicPage] reads it.
+  static String encodeComicPage(int page) => jsonEncode({'page': page});
 }
 
 /// One entry of `GET /api/v0/reading/recent`: a book the signed-in reader has

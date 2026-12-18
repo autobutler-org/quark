@@ -21,6 +21,7 @@ enum FileKind {
   docx,
   slideshow,
   epub,
+  cbz,
   xlsx,
   csv,
   archive,
@@ -41,6 +42,7 @@ String fileKindLabel(FileKind kind) => switch (kind) {
   FileKind.pdf => 'PDF',
   FileKind.slideshow => 'Presentation',
   FileKind.epub => 'Book',
+  FileKind.cbz => 'Comic',
   FileKind.archive => 'Archive',
   FileKind.generic => 'File',
 };
@@ -63,6 +65,7 @@ QuarkFileKind fileIconKind(FileKind kind) => switch (kind) {
   FileKind.text ||
   FileKind.code ||
   FileKind.epub ||
+  FileKind.cbz ||
   FileKind.generic => QuarkFileKind.generic,
 };
 
@@ -229,6 +232,7 @@ const _kindByExtension = {
   '.mobi': FileKind.epub,
   '.azw3': FileKind.epub,
   '.azw': FileKind.epub,
+  '.cbz': FileKind.cbz,
   // .xlsm is .xlsx with macros attached. The legacy binary .xls is not OOXML
   // and has no reader, so it stays generic (#1741).
   '.xlsx': FileKind.xlsx,
@@ -313,7 +317,6 @@ const _kindByExtension = {
   '.txz': FileKind.archive,
   '.zst': FileKind.archive,
   '.tzst': FileKind.archive,
-  '.cbz': FileKind.archive,
   '.cb7': FileKind.archive,
   '.jar': FileKind.archive,
   '.apk': FileKind.archive,
