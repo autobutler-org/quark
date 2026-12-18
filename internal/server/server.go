@@ -237,6 +237,11 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 		}),
 	})
 	jobs.Register(jobutil.RegisterParams{Kind: musicRescanKind, Handler: ingestion.music.rescanHandler()})
+	updater := deps.ensureAutoUpdater()
+	jobs.Register(jobutil.RegisterParams{
+		Kind:    system.AutoUpdateKind,
+		Handler: updater.JobHandler(),
+	})
 
 	rt := &serviceRuntime{
 		cancel:    cancel,
@@ -497,6 +502,22 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 			}
 		}
 		runPeriodically(ctx, deps.Database.Queries, "calendar-follow-sync", 5*time.Minute, syncDue)
+	})
+
+	// Check whether an automatic Quark update is due during the admin's quiet
+	// hour (#3113). The job itself defers while uploads, backups, or other
+	// background jobs are running.
+	rt.goLoop(func() {
+		checkDueUpdate := func() {
+			taskCtx, taskCancel := context.WithTimeout(ctx, time.Minute)
+			defer taskCancel()
+			if res, err := updater.Tick(taskCtx); err != nil && ctx.Err() == nil {
+				log.Printf("[updates] scheduled update check failed: %v", err)
+			} else if res.Action == system.TickEnqueued {
+				log.Printf("[updates] queued scheduled automatic update job %d", res.JobID)
+			}
+		}
+		runPeriodically(ctx, deps.Database.Queries, "auto-update-check", 5*time.Minute, checkDueUpdate)
 	})
 
 	return rt, nil

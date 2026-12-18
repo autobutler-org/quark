@@ -285,3 +285,26 @@ WHERE
     AND kind IN (SELECT jsonb_array_elements_text(CAST(CAST(sqlc.arg(kinds) AS TEXT) AS JSONB)))
 ORDER BY
     id DESC;
+
+-- CountActiveJobsExcludingKind counts pending and running jobs of every kind
+-- other than exclude_kind, so automatic updates can defer while backups,
+-- conversions, or other background tasks are in flight (#3113).
+-- name: CountActiveJobsExcludingKind :one
+SELECT
+    COUNT(*)
+FROM
+    jobs
+WHERE
+    status IN ('pending', 'running')
+    AND kind != sqlc.arg(exclude_kind);
+
+-- CountActiveJobsByKind counts pending and running jobs of one kind, so
+-- automatic update checks do not queue duplicate runs (#3113).
+-- name: CountActiveJobsByKind :one
+SELECT
+    COUNT(*)
+FROM
+    jobs
+WHERE
+    status IN ('pending', 'running')
+    AND kind = sqlc.arg(kind);

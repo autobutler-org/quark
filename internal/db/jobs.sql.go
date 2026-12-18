@@ -111,6 +111,45 @@ func (q *Queries) ClaimJob(ctx context.Context, arg ClaimJobParams) (Job, error)
 	return i, err
 }
 
+const countActiveJobsByKind = `-- name: CountActiveJobsByKind :one
+SELECT
+    COUNT(*)
+FROM
+    jobs
+WHERE
+    status IN ('pending', 'running')
+    AND kind = $1
+`
+
+// CountActiveJobsByKind counts pending and running jobs of one kind, so
+// automatic update checks do not queue duplicate runs (#3113).
+func (q *Queries) CountActiveJobsByKind(ctx context.Context, kind string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countActiveJobsByKind, kind)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countActiveJobsExcludingKind = `-- name: CountActiveJobsExcludingKind :one
+SELECT
+    COUNT(*)
+FROM
+    jobs
+WHERE
+    status IN ('pending', 'running')
+    AND kind != $1
+`
+
+// CountActiveJobsExcludingKind counts pending and running jobs of every kind
+// other than exclude_kind, so automatic updates can defer while backups,
+// conversions, or other background tasks are in flight (#3113).
+func (q *Queries) CountActiveJobsExcludingKind(ctx context.Context, excludeKind string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countActiveJobsExcludingKind, excludeKind)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createJob = `-- name: CreateJob :one
 INSERT INTO
     jobs (kind, name, params, lane, user_id)

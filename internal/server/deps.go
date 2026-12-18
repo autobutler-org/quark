@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"crypto/tls"
 	"fmt"
 	"log"
@@ -81,6 +82,8 @@ type Deps struct {
 	// MapPacks is where the offline map tile pack is downloaded from and
 	// installed to (#4278).
 	MapPacks              *photos.MapPackSource
+	OTASystem             system.OTASystem
+	AutoUpdater           *system.AutoUpdater
 	PairDeviceRateLimiter *ratelimitutil.Limiter
 	PhotoEdits            *photos.EditStore
 	PhotoIndex            *photos.IndexControl
@@ -114,6 +117,7 @@ func NewDeps() *Deps {
 		PairDeviceRateLimiter: ratelimitutil.NewWithRate(settings.PairDeviceRate, settings.PairDeviceBurst),
 		SSHSystem:             system.DefaultSSHSystem(),
 		HostnameSystem:        system.DefaultHostnameSystem(),
+		OTASystem:             system.DefaultOTASystem(),
 		PhotoIndex:            photos.NewIndexControl(),
 		Lensfun:               photos.NewLensfunSource(""),
 		MapPacks:              photos.NewMapPackSource(),
@@ -177,7 +181,36 @@ func DefaultDeps() (*Deps, error) {
 		EventBus: deps.EventBus,
 	})
 	deps.IOSemaphore = iosemutil.New()
+	deps.AutoUpdater = deps.ensureAutoUpdater()
 	return deps.WithChatPresence(ChatPresenceGrace), nil
+}
+
+// ensureAutoUpdater returns d.AutoUpdater or constructs one wired to d's
+// settings, job queue, event bus, upload store, and OTASystem (#3113).
+func (d *Deps) ensureAutoUpdater() *system.AutoUpdater {
+	if d.AutoUpdater != nil {
+		return d.AutoUpdater
+	}
+	var activeUploads func() int
+	if d.UploadSessions != nil {
+		activeUploads = d.UploadSessions.ActiveCount
+	}
+	var hasActiveJobs func(context.Context) (bool, error)
+	if d.JobQueue != nil {
+		q := d.JobQueue
+		hasActiveJobs = func(ctx context.Context) (bool, error) {
+			return q.HasActiveOtherJobs(ctx, system.AutoUpdateKind)
+		}
+	}
+	d.AutoUpdater = system.NewAutoUpdater(system.AutoUpdaterParams{
+		Settings:      d.Settings,
+		JobQueue:      d.JobQueue,
+		EventBus:      d.EventBus,
+		OTASystem:     d.OTASystem,
+		ActiveUploads: activeUploads,
+		HasActiveJobs: hasActiveJobs,
+	})
+	return d.AutoUpdater
 }
 
 // WithChatPresence gives d a chat presence tracker (#4636) over its database

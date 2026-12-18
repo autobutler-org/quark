@@ -725,7 +725,8 @@ func FilterEvent(params FilterEventParams) FilterEventResult {
 		return FilterEventResult{Event: evt, Deliver: true}
 	case eventbus.EventBackupStarted, eventbus.EventBackupProgress, eventbus.EventBackupCompleted,
 		eventbus.EventBackupFailed, eventbus.EventBackupDeleted, eventbus.EventBackupScheduleChanged,
-		eventbus.EventDevicesChanged:
+		eventbus.EventDevicesChanged, eventbus.EventAutoUpdateSettingsChanged,
+		eventbus.EventAutoUpdateStatusChanged:
 		return FilterEventResult{}
 	case eventbus.EventMove:
 		oldReadable, newReadable := readable(evt.Path), readable(evt.NewPath)

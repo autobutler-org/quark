@@ -528,6 +528,10 @@ func (r *router) uploadFilesNested(c *gin.Context, rootDir string) *serverutil.R
 	if err != nil {
 		return serverutil.NotFound(errNoDevice)
 	}
+	if r.deps.UploadSessions != nil {
+		done := r.deps.UploadSessions.BeginDirectUpload()
+		defer done()
+	}
 	written, err := WriteMultipartVFS(WriteMultipartParams{
 		Ctx:        c.Request.Context(),
 		FS:         fsys,

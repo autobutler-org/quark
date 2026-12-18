@@ -17962,6 +17962,121 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['TrashService.restore'],
   ),
   ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/updates/check',
+    inSwagger: true,
+    tags: ['updates'],
+    summary: 'Check for updates now',
+    description: 'Queues an update check job through the same busy-aware, signed NixOS OTA update path used by scheduled automatic updates. Defers while uploads, backups, or other background jobs are running. Admin-only.',
+    responses: [
+      ApiResponse(
+        status: '202',
+        description: 'Accepted',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/system_CheckUpdateResponse.json"],"format":"uri","readOnly":true,"type":"string"},"jobId":{"format":"int64","type":"integer"}},"required":["jobId"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/updates/settings',
+    inSwagger: true,
+    tags: ['updates'],
+    summary: 'Update automatic update settings',
+    description: 'Turns automatic Quark updates on or off and optionally sets the local quiet hour (0-23). Publishes auto_update_settings_changed. Admin-only.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'Automatic update settings',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/system_UpdateSettingsBody.json"],"format":"uri","readOnly":true,"type":"string"},"enabled":{"type":["boolean","null"]},"quietHour":{"format":"int64","type":"integer"}},"required":["enabled"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/system_UpdateStatusResponse.json"],"format":"uri","readOnly":true,"type":"string"},"available":{"type":"boolean"},"busy":{"type":"boolean"},"consecutiveFailures":{"format":"int64","type":"integer"},"enabled":{"type":"boolean"},"installedVersion":{"type":"string"},"lastCheckedAt":{"type":"string"},"lastGoodVerifiedAt":{"type":"string"},"lastGoodVersion":{"type":"string"},"message":{"type":"string"},"nextRetryAt":{"type":"string"},"quietHour":{"format":"int64","type":"integer"},"reason":{"type":"string"},"rolledBack":{"type":"boolean"},"stagedVersion":{"type":"string"},"state":{"type":"string"}},"required":["available","enabled","quietHour","state","message","installedVersion","rolledBack","consecutiveFailures","busy"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/updates/status',
+    inSwagger: true,
+    tags: ['updates'],
+    summary: 'Get automatic update status',
+    description: 'Reports whether automatic updates are available on this Quark, the saved on/off and quiet-hour settings, any staged or rolled-back release, failure backoff timing, and a plain-language status message. Admin-only.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/system_UpdateStatusResponse.json"],"format":"uri","readOnly":true,"type":"string"},"available":{"type":"boolean"},"busy":{"type":"boolean"},"consecutiveFailures":{"format":"int64","type":"integer"},"enabled":{"type":"boolean"},"installedVersion":{"type":"string"},"lastCheckedAt":{"type":"string"},"lastGoodVerifiedAt":{"type":"string"},"lastGoodVersion":{"type":"string"},"message":{"type":"string"},"nextRetryAt":{"type":"string"},"quietHour":{"format":"int64","type":"integer"},"reason":{"type":"string"},"rolledBack":{"type":"boolean"},"stagedVersion":{"type":"string"},"state":{"type":"string"}},"required":["available","enabled","quietHour","state","message","installedVersion","rolledBack","consecutiveFailures","busy"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
     method: 'PUT',
     path: '/api/v0/users/me/avatar',
     inSwagger: true,

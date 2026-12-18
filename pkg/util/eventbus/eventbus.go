@@ -48,6 +48,16 @@ const (
 	// admins only.
 	EventDevicesChanged EventKind = "devices_changed"
 
+	// EventAutoUpdateSettingsChanged fires when an admin changes automatic
+	// update settings (enabled or quiet hour) (#3113). Data is an
+	// AutoUpdateSettingsChanged; Path is empty. Reaches admins only.
+	EventAutoUpdateSettingsChanged EventKind = "auto_update_settings_changed"
+
+	// EventAutoUpdateStatusChanged fires when an automatic update run starts,
+	// defers, stages an update, finishes, or fails (#3113). Data is an
+	// AutoUpdateStatusChanged; Path is empty. Reaches admins only.
+	EventAutoUpdateStatusChanged EventKind = "auto_update_status_changed"
+
 	// Background job lifecycle (jobutil). Data is the jobutil.Job as it stands
 	// after the change; Path is empty. A job that changes the file tree also
 	// publishes the file event for what it changed.
@@ -455,6 +465,20 @@ type BackupScheduleChanged struct {
 	// DeviceSerial is the backup drive whose schedule changed, "" for
 	// built-in storage.
 	DeviceSerial string `json:"deviceSerial"`
+}
+
+// AutoUpdateSettingsChanged is the data of an auto_update_settings_changed event (#3113).
+type AutoUpdateSettingsChanged struct {
+	Enabled   bool `json:"enabled"`
+	QuietHour int  `json:"quietHour"`
+}
+
+// AutoUpdateStatusChanged is the data of an auto_update_status_changed event (#3113).
+type AutoUpdateStatusChanged struct {
+	State   string `json:"state"`
+	Message string `json:"message"`
+	Version string `json:"version,omitempty"`
+	JobID   int64  `json:"jobId,omitempty"`
 }
 
 // BackupChecked is the data of a backup_checked event.

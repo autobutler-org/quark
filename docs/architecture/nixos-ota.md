@@ -24,13 +24,13 @@ Signed closure pull eliminates the U-Boot EFI FAT rename risk on Amlogic and Roc
 flowchart TD
   CI["CI (.github/workflows/nixos-ota-publish.yml)"] -->|"1. Sign closure & push to nixos/cache/"| Blob["Azure Blob: quarkrelease/releases/nixos/"]
   CI -->|"2. Sign latest.json with Ed25519 & push"| Blob
-  Timer["quark-ota-update.timer"] --> Update["quark-ota-update.service"]
+  Scheduler["Quark auto-update scheduler (quiet hour + busy check)"] -->|"D-Bus StartUnit (polkit)"| Update["quark-ota-update.service"]
   Update -->|"3. Fetch latest.json + latest.json.sig"| Verify["ssh-keygen -Y verify + store path regex"]
   Verify -->|"Valid & not current / failed-toplevel"| Pull["nix copy --from cacheUrl (require-sigs = true)"]
   Pull --> Stage["Write pending.json + nix-env --set + switch-to-configuration boot"]
   Stage -->|"autoReboot = true or next reboot"| Boot["Boot target_toplevel"]
   Boot --> Health["quark-ota-healthcheck.service"]
-  Health -->|"quark.service active & /api/v0/health healthy=true"| Bless["Write last-good.json & clear pending.json"]
+  Health -->|"quark.service active & /api/v0/auth/status 200"| Bless["Write last-good.json & clear pending.json"]
   Health -->|"Timeout / mismatch"| Rollback["Record failed-toplevel, restore previous_toplevel, reboot or switch"]
 ```
 
@@ -59,10 +59,10 @@ When `services.quark-appliance.ota.enable = true`:
 
 ## Atomic Staging, Health Check, and Rollback
 
-State lives under `/var/lib/quark/ota/` (`0750 root:root`):
+State lives under `/var/lib/quark/ota/` (`0750 root:quark`, state files `0640 root:quark`), so unprivileged `quark.service` can read update status without being able to write or forge state files. A scoped polkit rule lets `quark` start and stop `quark-ota-update.service` over systemd D-Bus. By default (`services.quark-appliance.ota.schedule = null`), no static `daily` timer runs; `quark.service` schedules updates according to the admin's automatic-update setting and quiet hour, deferring while uploads, backups, or other background jobs are active. Setting `ota.schedule` explicitly still enables `quark-ota-update.timer` when desired.
 
 - **`pending.json`**: Written atomically (`mktemp`, `chmod 0640`, `sync`, `mv -f`) with `previous_toplevel`, `target_toplevel`, and `target_version` before mutating `/nix/var/nix/profiles/system` and running `"$toplevel/bin/switch-to-configuration" boot`. If staging fails, `pending.json` is cleared and the profile is restored.
-- **Post-boot verification (`quark-ota-healthcheck.service`)**: Ordered `after = [ "quark.service" ]` and `wants = [ "quark.service" ]`, and pulled into `multi-user.target`. If `pending.json` is absent, it exits `0` immediately. Otherwise it verifies `/run/current-system` matches `target_toplevel` and polls `systemctl is-active --quiet quark.service` plus `https://127.0.0.1:${httpsPort}/api/v0/health` for `"healthy":true` up to `healthTimeoutSeconds` (default `120`).
+- **Post-boot verification (`quark-ota-healthcheck.service`)**: Ordered `after = [ "quark.service" ]` and `wants = [ "quark.service" ]`, and pulled into `multi-user.target`. If `pending.json` is absent, it exits `0` immediately. Otherwise it verifies `/run/current-system` matches `target_toplevel` and polls `systemctl is-active --quiet quark.service` plus `https://127.0.0.1:${httpsPort}/api/v0/auth/status` (which is auth-exempt and queries PostgreSQL, so it works on configured appliances as well as fresh ones) up to `healthTimeoutSeconds` (default `120`).
 - **Blessing**: Once healthy, it atomically writes `last-good.json` (`toplevel`, `version`, `verified_at`) and deletes `pending.json`.
 - **Rollback & boot-loop prevention**: On health-check timeout or boot-target mismatch, it atomically writes `target_toplevel` to `failed-toplevel`, deletes `pending.json`, restores `/nix/var/nix/profiles/system` to `previous_toplevel`, runs `"$previous_toplevel/bin/switch-to-configuration" boot`, and either calls `systemctl --no-block reboot` (`rollbackAction = "reboot"`, default) or switches live (`rollbackAction = "switch"`). Subsequent runs of `quark-ota-update.service` skip any manifest whose `toplevel` matches `failed-toplevel` until a newer release is published.
 

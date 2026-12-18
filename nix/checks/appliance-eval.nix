@@ -44,8 +44,26 @@ let
     ];
   };
 
+  otaStaticTimerSystem = nixpkgs.lib.nixosSystem {
+    inherit system;
+    modules = [
+      self.nixosModules.quark-appliance
+      baseTestConfig
+      {
+        services.quark-appliance.ota = {
+          enable = true;
+          board = "rpi4b";
+          manifestPublicKey = testManifestPubKey;
+          trustedPublicKeys = [ testCachePubKey ];
+          schedule = "daily";
+        };
+      }
+    ];
+  };
+
   cfg = minimalSystem.config;
   otaCfg = otaSystem.config;
+  otaStaticTimerCfg = otaStaticTimerSystem.config;
 
   boards = [
     "rpi4b"
@@ -113,8 +131,10 @@ assert
 assert
   otaCfg.services.quark-appliance.ota.cacheUrl
   == "https://quarkrelease.blob.core.windows.net/releases/nixos/cache";
+assert otaCfg.services.quark-appliance.ota.schedule == null;
 assert otaCfg.systemd.services ? quark-ota-update;
-assert otaCfg.systemd.timers ? quark-ota-update;
+assert !(otaCfg.systemd.timers ? quark-ota-update);
+assert otaStaticTimerCfg.systemd.timers ? quark-ota-update;
 assert otaCfg.systemd.services ? quark-ota-healthcheck;
 assert otaCfg.systemd.services.quark-ota-update.serviceConfig.Type == "oneshot";
 assert otaCfg.systemd.services.quark-ota-healthcheck.serviceConfig.Type == "oneshot";
@@ -123,7 +143,8 @@ assert builtins.elem "quark.service" otaCfg.systemd.services.quark-ota-healthche
 assert builtins.elem testCachePubKey otaCfg.nix.settings.trusted-public-keys;
 assert builtins.elem "nix-command" otaCfg.nix.settings.experimental-features;
 assert otaCfg.nix.settings.require-sigs;
-assert builtins.elem "d /var/lib/quark/ota 0750 root root -" otaCfg.systemd.tmpfiles.rules;
+assert builtins.elem "d /var/lib/quark/ota 0750 root quark -" otaCfg.systemd.tmpfiles.rules;
+assert nixpkgs.lib.hasInfix "\"quark-ota-update.service\"" otaCfg.security.polkit.extraConfig;
 assert otaCfg.services.quark-appliance.enforcePatentFreeClosure;
 assert
   otaCfg.system.forbiddenDependenciesRegexes == [
