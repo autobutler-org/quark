@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/book_reader_controller.dart';
+import 'package:quark/controllers/reading_time_tracker.dart';
 import 'package:material_ui/material_ui.dart' show Color, FontWeight, TimeOfDay;
 import 'package:quark/models/book.dart';
 import 'package:quark/models/book_manifest.dart';
@@ -14,6 +15,7 @@ import 'package:quark/models/file_node.dart';
 import 'package:quark/models/local_reading_place.dart';
 import 'package:quark/models/reader_settings.dart';
 import 'package:quark/models/reading_state.dart';
+import 'package:quark/models/reading_stats.dart';
 import 'package:quark/utils/book_reader_config.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/reader_config.dart';
@@ -3186,6 +3188,78 @@ void main() {
       expect(reader.isMarkingFinished, isFalse);
     });
   });
+
+  test(
+    'wires active reading time tracking across load, activity, pause, and dispose',
+    () async {
+      var trackerClock = DateTime(2026, 12, 16, 18, 0, 0);
+      final recorded = <int>[];
+      final tracker = ReadingTimeTracker(
+        relPath: 'books/treasure-island.epub',
+        title: () => 'Treasure Island',
+        now: () => trackerClock,
+        batchInterval: Duration.zero,
+        persistPending: false,
+        loadHistoryEnabled: () async => true,
+        recordTime:
+            (
+              relPath, {
+              serial,
+              required day,
+              required seconds,
+              title = '',
+            }) async {
+              recorded.add(seconds);
+              return RecordedReadingTime(
+                day: day,
+                relPath: relPath,
+                title: title,
+                addedSeconds: seconds,
+                bookSeconds: seconds,
+                daySeconds: seconds,
+              );
+            },
+      );
+      final reader = BookReaderController(
+        path: 'books/treasure-island.epub',
+        loadManifest: (path, {serial}) async => manifest,
+        loadChapter: (path, index, {serial}) async => _blocks(2),
+        loadReadingState: (relPath, {serial}) async => const ReadingState(),
+        saveReadingState:
+            (
+              relPath, {
+              serial,
+              required locator,
+              required progress,
+              deviceName,
+            }) async => const ReadingState(),
+        loadLocalPlace: (relPath, {serial}) async => null,
+        saveLocalPlace: (relPath, place, {serial}) async {},
+        deleteLocalPlace: (relPath, {serial}) async {},
+        loadDeviceName: () async => 'Test tablet',
+        loadDeviceId: () async => 'device-test',
+        onReachable: reachable.stream,
+        readingTime: tracker,
+      );
+
+      await reader.load();
+      await pumpEventQueue();
+
+      trackerClock = trackerClock.add(const Duration(seconds: 35));
+      reader.onAppLifecycleStateChanged(AppLifecycleState.paused);
+      await pumpEventQueue();
+      expect(recorded, [35]);
+
+      // Time while paused is ignored; resuming and closing flushes active time.
+      trackerClock = trackerClock.add(const Duration(minutes: 3));
+      reader.onAppLifecycleStateChanged(AppLifecycleState.resumed);
+      trackerClock = trackerClock.add(const Duration(seconds: 20));
+      reader.recordReadingActivity();
+      reader.dispose();
+      await pumpEventQueue();
+      expect(recorded, [35, 20]);
+    },
+  );
 }
 
 /// Records the jumps, page turns, and scroll steps the controller asks of the

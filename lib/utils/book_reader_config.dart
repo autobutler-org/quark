@@ -119,4 +119,16 @@ abstract final class BookReaderConfig {
   /// Approximate characters per line used to translate words per minute into
   /// vertical scroll speed in scrolling mode (#4915).
   static const double scrollCharactersPerLine = 60.0;
+
+  /// How long a reader can stay on one place without turning a page or
+  /// scrolling before active reading time stops counting (#4918).
+  static const Duration readingIdleCutoff = Duration(minutes: 2);
+
+  /// How often accumulated active reading time is sent to the Quark in small
+  /// batches while a book is open (#4918).
+  static const Duration readingTimeBatchInterval = Duration(seconds: 30);
+
+  /// Maximum seconds sent in one `POST /api/v0/reading/time` request, matching
+  /// the Quark's per-call clamp (#4917, #4918).
+  static const int readingTimeMaxBatchSeconds = 600;
 }

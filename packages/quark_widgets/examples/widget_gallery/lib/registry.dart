@@ -7084,6 +7084,60 @@ final List<GalleryEntry> registry = [
     },
   ),
   GalleryEntry(
+    name: 'QuarkReadingWeekBars',
+    group: 'Books',
+    build: (context, log) => const QuarkReadingWeekBars(
+      days: [
+        ReadingDayItem(key: '2026-12-10', label: 'Thu', minutes: 25),
+        ReadingDayItem(key: '2026-12-11', label: 'Fri', minutes: 45),
+        ReadingDayItem(key: '2026-12-12', label: 'Sat', minutes: 0),
+        ReadingDayItem(key: '2026-12-13', label: 'Sun', minutes: 60),
+        ReadingDayItem(key: '2026-12-14', label: 'Mon', minutes: 15),
+        ReadingDayItem(key: '2026-12-15', label: 'Tue', minutes: 30),
+        ReadingDayItem(
+          key: '2026-12-16',
+          label: 'Wed',
+          minutes: 40,
+          isToday: true,
+        ),
+      ],
+      totalLabel: '3h 35m',
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkReadingStreakTile',
+    group: 'Books',
+    build: (context, log) =>
+        const QuarkReadingStreakTile(currentDays: 4, longestDays: 14),
+  ),
+  GalleryEntry(
+    name: 'QuarkFinishedBooksRow',
+    group: 'Books',
+    build: (context, log) => QuarkFinishedBooksRow(
+      books: const [
+        BookItem(
+          id: 'dune.epub',
+          title: 'Dune',
+          author: 'Frank Herbert',
+          finished: true,
+        ),
+        BookItem(
+          id: 'earthsea.epub',
+          title: 'A Wizard of Earthsea',
+          author: 'Ursula K. Le Guin',
+          finished: true,
+        ),
+        BookItem(
+          id: 'manual.pdf',
+          title: 'Field Guide',
+          isPdf: true,
+          finished: true,
+        ),
+      ],
+      onOpen: (book) => log('QuarkFinishedBooksRow.onOpen(${book.id})'),
+    ),
+  ),
+  GalleryEntry(
     name: 'AlbumGridTile',
     group: 'Music',
     build: (context, log) => SizedBox(

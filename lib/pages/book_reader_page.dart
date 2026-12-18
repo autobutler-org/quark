@@ -677,60 +677,72 @@ class _BookReaderPageState extends State<BookReaderPage>
                                     ),
                               onRetry: _controller.reloadAnnotations,
                               maxNoteLength: ReadingAnnotation.maxNoteChars,
-                              page: BookReaderBody(
-                                controller: _controller,
-                                barsVisible: barsVisible,
-                                hasSelection: _hasSelection,
-                                onToggleBars: _toggleBars,
-                                // A panel, note sheet, or active auto-advance takes
-                                // the scrubber's place.
-                                showScrubber:
-                                    barsVisible &&
-                                    !_controller.settingsOpen &&
-                                    !_controller.contentsOpen &&
-                                    !_controller.searchOpen &&
-                                    !_controller.notebookOpen &&
-                                    _controller.openNoteData == null &&
-                                    !_controller.autoAdvanceActive,
-                                onOpenLink: _openLink,
-                                onOpenImage: (image) =>
-                                    _openImage(image, readerTheme),
-                                imageBuilder: widget.imageBuilder,
-                                onDownload: _download,
-                                onOpenWith: kIsWeb ? null : _openWith,
-                                onOpenNext: _openNext,
-                                onMarkFinished: _markFinished,
-                                onBackToBooks: _backToBooks,
-                                onSelectionChanged: _handleSelectionChanged,
-                                selectionActionsBuilder: (selection) =>
-                                    buildBookSelectionActions(
+                              page: NotificationListener<ScrollUpdateNotification>(
+                                onNotification: (_) {
+                                  _controller.recordReadingActivity();
+                                  return false;
+                                },
+                                child: BookReaderBody(
+                                  controller: _controller,
+                                  barsVisible: barsVisible,
+                                  hasSelection: _hasSelection,
+                                  onToggleBars: _toggleBars,
+                                  // A panel, note sheet, or active auto-advance takes
+                                  // the scrubber's place.
+                                  showScrubber:
+                                      barsVisible &&
+                                      !_controller.settingsOpen &&
+                                      !_controller.contentsOpen &&
+                                      !_controller.searchOpen &&
+                                      !_controller.notebookOpen &&
+                                      _controller.openNoteData == null &&
+                                      !_controller.autoAdvanceActive,
+                                  onOpenLink: _openLink,
+                                  onOpenImage: (image) =>
+                                      _openImage(image, readerTheme),
+                                  imageBuilder: widget.imageBuilder,
+                                  onDownload: _download,
+                                  onOpenWith: kIsWeb ? null : _openWith,
+                                  onOpenNext: _openNext,
+                                  onMarkFinished: _markFinished,
+                                  onBackToBooks: _backToBooks,
+                                  onSelectionChanged: _handleSelectionChanged,
+                                  selectionActionsBuilder: (selection) =>
+                                      buildBookSelectionActions(
+                                        themedContext,
+                                        selection: selection,
+                                        onAfterAction:
+                                            _controller.view.clearSelection,
+                                        onSearchInBook:
+                                            _controller.searchForSelection,
+                                        onHighlight: (sel) => unawaited(
+                                          _controller.addHighlight(sel),
+                                        ),
+                                        onNote: (sel) => unawaited(
+                                          _addNoteOnSelection(
+                                            themedContext,
+                                            sel,
+                                          ),
+                                        ),
+                                      ),
+                                  onEditHighlightNote: (highlight) => unawaited(
+                                    _editHighlightNote(
                                       themedContext,
-                                      selection: selection,
-                                      onAfterAction:
-                                          _controller.view.clearSelection,
-                                      onSearchInBook:
-                                          _controller.searchForSelection,
-                                      onHighlight: (sel) => unawaited(
-                                        _controller.addHighlight(sel),
-                                      ),
-                                      onNote: (sel) => unawaited(
-                                        _addNoteOnSelection(themedContext, sel),
-                                      ),
+                                      highlight,
                                     ),
-                                onEditHighlightNote: (highlight) => unawaited(
-                                  _editHighlightNote(themedContext, highlight),
-                                ),
-                                onCopyHighlight: (highlight) => unawaited(
-                                  copySelectedBookText(
-                                    themedContext,
-                                    highlight.text,
                                   ),
+                                  onCopyHighlight: (highlight) => unawaited(
+                                    copySelectedBookText(
+                                      themedContext,
+                                      highlight.text,
+                                    ),
+                                  ),
+                                  dimPictures: settings.dimPictures && darkPage,
+                                  onGoBack: _goBackToPreviousPlace,
+                                  onDismissResumeNotice:
+                                      _controller.dismissResumeNotice,
+                                  palette: palette,
                                 ),
-                                dimPictures: settings.dimPictures && darkPage,
-                                onGoBack: _goBackToPreviousPlace,
-                                onDismissResumeNotice:
-                                    _controller.dismissResumeNotice,
-                                palette: palette,
                               ),
                             ),
                           ),

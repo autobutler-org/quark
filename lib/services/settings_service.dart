@@ -360,6 +360,20 @@ class SettingsService with AuthenticatedService {
 
   static const _lookBackEnabledKey = 'lookBackEnabled';
 
+  /// Whether the signed-in account records daily reading time (#4917, #4918):
+  /// on unless it turned it off.
+  static Future<bool> getMyReadingHistoryEnabled() async =>
+      (await getMySettings())[_readingHistoryEnabledKey] != false;
+
+  /// Turns daily reading time recording on or off for the signed-in account
+  /// (#4917, #4918).
+  static Future<void> setMyReadingHistoryEnabled(bool enabled) =>
+      updateMySettings(
+        (current) => {...current, _readingHistoryEnabledKey: enabled},
+      );
+
+  static const _readingHistoryEnabledKey = 'readingHistoryEnabled';
+
   /// Awaits [save], one of the `setMy…` calls, for a caller with nowhere to
   /// show a failed save to the account: it is logged, and the change stays
   /// on this device.
