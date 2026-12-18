@@ -5042,12 +5042,19 @@ final List<GalleryEntry> registry = [
         runSpacing: 12,
         children: [
           // The two thumbnail chips, then the viewer control looking around
-          // and showing the plain image.
+          // (with and without phone motion) and showing the plain image.
           const PanoramaBadge(kind: PanoramaKind.panorama),
           const PanoramaBadge(kind: PanoramaKind.sphere),
           PanoramaBadge(
             kind: PanoramaKind.sphere,
             onViewFlatChanged: (flat) => log('onViewFlatChanged($flat)'),
+            onMotionLookChanged: (on) => log('onMotionLookChanged($on)'),
+          ),
+          PanoramaBadge(
+            kind: PanoramaKind.sphere,
+            motionLook: true,
+            onViewFlatChanged: (flat) => log('onViewFlatChanged($flat)'),
+            onMotionLookChanged: (on) => log('onMotionLookChanged($on)'),
           ),
           PanoramaBadge(
             kind: PanoramaKind.panorama,

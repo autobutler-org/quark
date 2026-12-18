@@ -53,6 +53,9 @@ class MainActivity : AudioServiceActivity() {
         LocalAlertsChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
         // Native ImageView platform view and window HDR mode for HDR photos (#4503).
         HdrPhotoChannel.register(flutterEngine, this)
+        // Gyroscope stream for moving the phone to look around in panoramas and
+        // 360 photos (#4506).
+        GyroscopeChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {

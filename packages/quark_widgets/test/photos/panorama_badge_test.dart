@@ -1,3 +1,5 @@
+import 'dart:ui' show Tristate;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -80,5 +82,107 @@ void main() {
     expect(find.text('Look around'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('panorama_badge_view_flat')));
     expect(changes, [false]);
+  });
+
+  testWidgets('hides motion look without a callback or while viewing flat', (
+    tester,
+  ) async {
+    await pumpAt(
+      tester,
+      PanoramaBadge(kind: PanoramaKind.sphere, onViewFlatChanged: (_) {}),
+    );
+    expect(
+      find.byKey(const ValueKey('panorama_badge_motion_look')),
+      findsNothing,
+    );
+
+    await pumpAt(
+      tester,
+      PanoramaBadge(
+        kind: PanoramaKind.sphere,
+        viewFlat: true,
+        onViewFlatChanged: (_) {},
+        onMotionLookChanged: (_) {},
+      ),
+    );
+    expect(
+      find.byKey(const ValueKey('panorama_badge_motion_look')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('offers Move phone to look around toggle and reports state', (
+    tester,
+  ) async {
+    final changes = <bool>[];
+    final semantics = tester.ensureSemantics();
+    try {
+      await pumpAt(
+        tester,
+        PanoramaBadge(
+          kind: PanoramaKind.sphere,
+          motionLook: false,
+          onViewFlatChanged: (_) {},
+          onMotionLookChanged: changes.add,
+        ),
+      );
+
+      final toggle = find.byKey(const ValueKey('panorama_badge_motion_look'));
+      expect(toggle, findsOneWidget);
+      expect(find.byTooltip('Move phone to look around'), findsOneWidget);
+      expect(
+        tester.getSemantics(toggle).flagsCollection.isToggled,
+        Tristate.isFalse,
+      );
+
+      await tester.tap(toggle);
+      expect(changes, [true]);
+
+      await pumpAt(
+        tester,
+        PanoramaBadge(
+          kind: PanoramaKind.sphere,
+          motionLook: true,
+          onViewFlatChanged: (_) {},
+          onMotionLookChanged: changes.add,
+        ),
+      );
+      expect(
+        tester.getSemantics(toggle).flagsCollection.isToggled,
+        Tristate.isTrue,
+      );
+      await tester.tap(toggle);
+      expect(changes, [true, false]);
+    } finally {
+      semantics.dispose();
+    }
+  });
+
+  testBothViewports('fits with motion look toggle without overflow', (
+    tester,
+    size,
+  ) async {
+    await pumpAt(
+      tester,
+      Align(
+        alignment: Alignment.topRight,
+        child: PanoramaBadge(
+          kind: PanoramaKind.sphere,
+          onViewFlatChanged: (_) {},
+          onMotionLookChanged: (_) {},
+        ),
+      ),
+      size: size,
+    );
+
+    expect(
+      find.byKey(const ValueKey('panorama_badge_motion_look')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('panorama_badge_view_flat')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
   });
 }

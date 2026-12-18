@@ -102,6 +102,12 @@ class PhotoArea extends StatefulWidget {
   /// Called with the flat state the badge's toggle asks for.
   final ValueChanged<bool>? onViewFlatChanged;
 
+  /// Whether moving the phone to look around is currently active (#4506).
+  final bool motionLook;
+
+  /// Called when the user toggles phone motion look; null hides the control.
+  final ValueChanged<bool>? onMotionLookChanged;
+
   const PhotoArea({
     super.key,
     required this.currentPhoto,
@@ -128,6 +134,8 @@ class PhotoArea extends StatefulWidget {
     this.panoramaKind,
     this.viewFlat = false,
     this.onViewFlatChanged,
+    this.motionLook = false,
+    this.onMotionLookChanged,
   });
 
   @override
@@ -246,26 +254,32 @@ class _PhotoAreaState extends State<PhotoArea> {
               if ((widget.isHdr || panoramaKind != null) && !widget.loading)
                 Positioned(
                   top: 12,
+                  left: 12,
                   right: 12,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      if (widget.isHdr)
-                        HdrBadge(
-                          on: widget.hdrOn,
-                          onToggle: widget.onToggleHdr,
-                          unavailableMessage: hdrUnavailableMessage,
-                        ),
-                      if (widget.isHdr && panoramaKind != null)
-                        const SizedBox(height: 8),
-                      if (panoramaKind != null)
-                        PanoramaBadge(
-                          kind: panoramaKind,
-                          viewFlat: widget.viewFlat,
-                          onViewFlatChanged: widget.onViewFlatChanged,
-                        ),
-                    ],
+                  child: Align(
+                    alignment: Alignment.topRight,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        if (widget.isHdr)
+                          HdrBadge(
+                            on: widget.hdrOn,
+                            onToggle: widget.onToggleHdr,
+                            unavailableMessage: hdrUnavailableMessage,
+                          ),
+                        if (widget.isHdr && panoramaKind != null)
+                          const SizedBox(height: 8),
+                        if (panoramaKind != null)
+                          PanoramaBadge(
+                            kind: panoramaKind,
+                            viewFlat: widget.viewFlat,
+                            onViewFlatChanged: widget.onViewFlatChanged,
+                            motionLook: widget.motionLook,
+                            onMotionLookChanged: widget.onMotionLookChanged,
+                          ),
+                      ],
+                    ),
                   ),
                 ),
             ],

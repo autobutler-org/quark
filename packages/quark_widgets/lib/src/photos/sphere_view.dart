@@ -1,3 +1,4 @@
+import 'dart:async' show StreamSubscription;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -11,7 +12,9 @@ import '../theme/reduce_motion.dart';
 import 'sphere_view/sphere_painter.dart';
 
 /// A 360 photo seen from inside its sphere: drag to look around, all the way
-/// round, pinch or scroll the mouse wheel to zoom.
+/// round, pinch or scroll the mouse wheel to zoom, and optionally feed
+/// [lookDeltas] from a device gyroscope so turning the phone turns the view
+/// too. Dragging and [lookDeltas] add together.
 ///
 /// The image is equirectangular, the shape a Photo Sphere, an Insta360 or a
 /// Ricoh Theta writes: twice as wide as tall, longitude across and latitude
@@ -46,6 +49,7 @@ class SphereView extends StatefulWidget {
     required this.image,
     this.coverTop = 0,
     this.coverBottom = 1,
+    this.lookDeltas,
     this.semanticLabel,
     super.key,
   });
@@ -59,6 +63,10 @@ class SphereView extends StatefulWidget {
 
   /// How far down the full sphere the image ends, from 0 to 1.
   final double coverBottom;
+
+  /// Optional stream of incremental `(dYaw, dPitch)` camera deltas in radians,
+  /// such as from a phone's gyroscope; null disables motion look.
+  final Stream<Offset>? lookDeltas;
 
   /// What a screen reader says the photo is; null leaves it unnamed.
   final String? semanticLabel;
@@ -100,6 +108,7 @@ class SphereViewState extends State<SphereView>
   ui.Image? _image;
   ImageStream? _stream;
   late final ImageStreamListener _listener = ImageStreamListener(_onImage);
+  StreamSubscription<Offset>? _lookSub;
 
   /// The turn still left from a drag that ended moving, in radians a second.
   Offset _spin = Offset.zero;
@@ -114,6 +123,7 @@ class SphereViewState extends State<SphereView>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _subscribeLookDeltas();
   }
 
   @override
@@ -131,6 +141,9 @@ class SphereViewState extends State<SphereView>
       _pitch = 0;
       _resolve();
     }
+    if (oldWidget.lookDeltas != widget.lookDeltas) {
+      _subscribeLookDeltas();
+    }
   }
 
   @override
@@ -142,10 +155,18 @@ class SphereViewState extends State<SphereView>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _lookSub?.cancel();
     _ticker.dispose();
     _stream?.removeListener(_listener);
     _image?.dispose();
     super.dispose();
+  }
+
+  void _subscribeLookDeltas() {
+    _lookSub?.cancel();
+    _lookSub = widget.lookDeltas?.listen(
+      (delta) => _applyAngles(delta.dx, delta.dy),
+    );
   }
 
   void _resolve() {
@@ -174,11 +195,16 @@ class SphereViewState extends State<SphereView>
   void _look(Offset delta) {
     final size = context.size ?? Size.zero;
     final perPixel = _radiansPerPixel(size);
+    _applyAngles(-delta.dx * perPixel, delta.dy * perPixel);
+  }
+
+  void _applyAngles(double dYaw, double dPitch) {
+    if (dYaw == 0 && dPitch == 0) return;
     // Within the sphere: never past straight up or straight down.
     const limit = math.pi / 2 - 0.01;
     setState(() {
-      _yaw = (_yaw - delta.dx * perPixel + math.pi) % (2 * math.pi) - math.pi;
-      _pitch = (_pitch + delta.dy * perPixel).clamp(-limit, limit);
+      _yaw = (_yaw + dYaw + math.pi) % (2 * math.pi) - math.pi;
+      _pitch = (_pitch + dPitch).clamp(-limit, limit);
     });
   }
 

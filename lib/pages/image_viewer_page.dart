@@ -27,6 +27,7 @@ import 'package:quark/services/files_service.dart';
 import 'package:quark/services/photo_visibility_service.dart';
 import 'package:quark/services/private_photo_purge.dart';
 import 'package:quark/services/favorites_service.dart';
+import 'package:quark/services/gyroscope_service.dart';
 import 'package:quark/services/thumbnail_cache_manager.dart';
 import 'package:quark/services/video_frames.dart';
 import 'package:quark/utils/clipboard_utils.dart';
@@ -234,6 +235,11 @@ class ImageViewerPage extends StatefulWidget {
   })
   savePhotoCaption;
 
+  /// Optional gyroscope source for moving the phone to look around in
+  /// panoramas and 360 photos (#4506). Defaults to [GyroscopeService.instance].
+  @visibleForTesting
+  final GyroscopeSource? gyroscope;
+
   const ImageViewerPage({
     super.key,
     this.bytes,
@@ -262,6 +268,7 @@ class ImageViewerPage extends StatefulWidget {
     this.photoTags,
     this.getPhotoMetadata = FilesService.getPhotoMetadata,
     this.savePhotoCaption = FilesService.savePhotoCaption,
+    this.gyroscope,
   });
 
   /// Pushes the video player for [url] over the viewer.
@@ -348,6 +355,15 @@ class _ImageViewerPageState extends State<ImageViewerPage>
   // than looked around in (#4192). Every photo opens looking around.
   bool _viewFlat = false;
 
+  // Whether the device has a gyroscope and the user turned phone-motion look
+  // on for the photo on screen (#4506). Always off by default.
+  bool _gyroAvailable = false;
+  bool _motionLook = false;
+  Stream<Offset>? _lookDeltas;
+
+  GyroscopeSource get _gyroscope =>
+      widget.gyroscope ?? GyroscopeService.instance;
+
   // The motion of the Live Photo on screen.
   late final LivePhotoController _live;
   // Whether the photo on screen was stepped to, which earns its motion hint,
@@ -407,6 +423,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
 
     _initPrefs();
     unawaited(_refreshHdrCapability());
+    unawaited(_checkGyroscope());
     _prefetchNeighbors();
     if (_currentBytes == null) _loadOwnBytes();
   }
@@ -421,6 +438,17 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     if (nowSupported == wasSupported) return;
     setState(() {});
     if (_canShowHdr && _hdrOn) unawaited(_loadHdrSource());
+  }
+
+  Future<void> _checkGyroscope() async {
+    final available = await _gyroscope.isAvailable();
+    if (!mounted || !available) return;
+    setState(() => _gyroAvailable = true);
+  }
+
+  void _setMotionLook(bool enabled) {
+    _motionLook = enabled && _gyroAvailable;
+    _lookDeltas = _motionLook ? (_lookDeltas ?? _gyroscope.lookDeltas()) : null;
   }
 
   /// Downloads the photo for a viewer opened without its bytes. A failure
@@ -507,6 +535,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
 
   @override
   void dispose() {
+    _setMotionLook(false);
     _route?.animation?.removeStatusListener(_onRouteAnimation);
     _live
       ..removeListener(_onLiveChanged)
@@ -756,6 +785,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
         _loading = false;
         _metadata = null;
         _viewFlat = false;
+        _setMotionLook(false);
         _isFavorite = false;
         _rotationQuarters = 0;
         _rotationValue = Tween<double>(begin: 0, end: 0).animate(_rotationAnim);
@@ -791,6 +821,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       _loading = false;
       _metadata = null;
       _viewFlat = false;
+      _setMotionLook(false);
       _isFavorite = false;
       _rotationQuarters = 0;
       _rotationValue = Tween<double>(begin: 0, end: 0).animate(_rotationAnim);
@@ -1285,7 +1316,10 @@ class _ImageViewerPageState extends State<ImageViewerPage>
         (newQuarters == 0 ? math.pi * 2 : 0); // always animate forward
 
     // Optimistically apply the rotation in the UI.
-    setState(() => _rotationQuarters = newQuarters);
+    setState(() {
+      _rotationQuarters = newQuarters;
+      _setMotionLook(false);
+    });
     _rotationValue = Tween<double>(
       begin: oldAngle,
       end: newAngle,
@@ -1828,6 +1862,9 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     // it opens flat.
     final projection = _rotationQuarters == 0 ? metadata?.projection : null;
     final lookingAround = projection != null && !_viewFlat;
+    final lookDeltas = lookingAround && _motionLook && _gyroAvailable
+        ? _lookDeltas
+        : null;
     // Only an account that can write to the photo changes where it was
     // taken (#4175).
     final canEditLocation =
@@ -1943,6 +1980,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
               bytes: bytes,
               projection: projection,
               name: _currentName,
+              lookDeltas: lookDeltas,
             )
           : bytes != null
           ? CurrentPhoto(
@@ -2012,7 +2050,14 @@ class _ImageViewerPageState extends State<ImageViewerPage>
           ? PanoramaKind.sphere
           : PanoramaKind.panorama,
       viewFlat: _viewFlat,
-      onViewFlatChanged: (flat) => setState(() => _viewFlat = flat),
+      onViewFlatChanged: (flat) => setState(() {
+        _viewFlat = flat;
+        if (flat) _setMotionLook(false);
+      }),
+      motionLook: _motionLook,
+      onMotionLookChanged: _gyroAvailable
+          ? (on) => setState(() => _setMotionLook(on))
+          : null,
     );
     // The photo is the one item on screen, so a right-click anywhere on it
     // opens its menu, at the pointer (#2276).
