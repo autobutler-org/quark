@@ -1,0 +1,15 @@
+{"type":"meta","version":1,"format":"fb2"}
+{"type":"heading","level":2,"anchors":["ch1"],"characters":9,"runs":[{"text":"Chapter 1"}]}
+{"type":"heading","level":2,"characters":13,"runs":[{"text":"The Departure"}]}
+{"type":"heading","level":3,"align":"center","characters":13,"runs":[{"text":"At the Harbor"}]}
+{"type":"paragraph","anchors":["p1"],"characters":63,"runs":[{"text":"It was "},{"text":"bitterly ","italic":true},{"text":"cold","bold":true},{"text":"1","locator":{"spine":3,"anchor":"n1"},"noteRef":true},{"text":", with "},{"text":"ice","code":true},{"text":" and "},{"text":"rain","strike":true},{"text":" H"},{"text":"2","subscript":true},{"text":"O"},{"text":"*","superscript":true},{"text":". See "},{"text":"next","locator":{"spine":2,"anchor":"ch2"}},{"text":" or "},{"text":"map","link":"https://example.com"},{"text":"."}]}
+{"type":"paragraph","runs":[]}
+{"type":"image","part":"map.png","alt":"Map of the coast"}
+{"type":"heading","level":3,"anchors":["poem1"],"characters":15,"runs":[{"text":"Song of the Ice"}]}
+{"type":"paragraph","characters":40,"runs":[{"text":"White lies the snow,\nCold blows the "},{"text":"wind","italic":true},{"text":"."}]}
+{"type":"paragraph","characters":34,"runs":[{"text":"Far from the shore,\nNo road behind."}]}
+{"type":"paragraph","align":"right","characters":6,"runs":[{"text":"Sailor"}]}
+{"type":"paragraph","quote":1,"characters":18,"runs":[{"text":"The sea remembers."}]}
+{"type":"paragraph","align":"right","quote":1,"characters":7,"runs":[{"text":"Logbook"}]}
+{"type":"table","anchors":["t1"],"rows":[{"cells":[{"colSpan":2,"rowSpan":1,"blocks":[{"type":"paragraph","characters":4,"runs":[{"text":"Ship","bold":true}]}]},{"colSpan":1,"rowSpan":1,"blocks":[{"type":"paragraph","characters":4,"runs":[{"text":"Crew","bold":true}]}]}]},{"cells":[{"colSpan":1,"rowSpan":1,"blocks":[{"type":"paragraph","characters":6,"runs":[{"text":"Aurora"}]}]},{"colSpan":1,"rowSpan":1,"blocks":[{"type":"paragraph","characters":4,"runs":[{"text":"Bark"}]}]},{"colSpan":1,"rowSpan":1,"blocks":[{"type":"paragraph","align":"right","characters":2,"runs":[{"text":"12"}]}]}]}]}
+{"type":"end","truncated":false,"words":49,"characters":238,"paragraphs":15,"warnings":[]}

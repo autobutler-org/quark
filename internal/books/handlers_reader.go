@@ -17,6 +17,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/cbzutil"
 	"github.com/autobutler-org/quark/pkg/util/docreadutil"
 	"github.com/autobutler-org/quark/pkg/util/epubutil"
+	"github.com/autobutler-org/quark/pkg/util/fb2util"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
@@ -55,7 +56,7 @@ func (r *router) getManifest(c *gin.Context) *serverutil.Response {
 		return resp
 	}
 	defer r.closeBook(c, opened)
-	return serverutil.Ok().WithData(Manifest(opened.Book))
+	return serverutil.Ok().WithData(opened.Manifest())
 }
 
 func (r *router) getChapter(c *gin.Context) *serverutil.Response {
@@ -68,20 +69,13 @@ func (r *router) getChapter(c *gin.Context) *serverutil.Response {
 		return resp
 	}
 	defer r.closeBook(c, opened)
-	if refusal := Unreadable(opened.Book); refusal != nil {
+	if refusal := opened.Unreadable(); refusal != nil {
 		return refusalResponse(refusal)
 	}
 
 	ctx, cancel := context.WithTimeout(c.Request.Context(), readDeadline)
 	defer cancel()
-	_, err = epubutil.WriteChapter(epubutil.ChapterParams{
-		Ctx:    ctx,
-		Source: opened.Source,
-		Size:   opened.Size,
-		Book:   opened.Book,
-		Spine:  index,
-		Out:    streamWriter{c: c, contentType: docreadutil.NDJSONContentType},
-	})
+	_, err = opened.WriteChapter(ctx, index, streamWriter{c: c, contentType: docreadutil.NDJSONContentType}, docreadutil.Limits{})
 	switch {
 	case err == nil:
 		return nil
@@ -89,7 +83,7 @@ func (r *router) getChapter(c *gin.Context) *serverutil.Response {
 		// The status is committed; the missing end line tells the client.
 		slog.Warn("books: chapter stream stopped partway", "path", c.Query("path"), "index", index, "err", err)
 		return nil
-	case errors.Is(err, epubutil.ErrNoChapter):
+	case errors.Is(err, epubutil.ErrNoChapter), errors.Is(err, fb2util.ErrNoChapter):
 		return serverutil.NotFound(errors.New("the book has no such chapter"))
 	}
 	if refusal := refusalFor(err); refusal != nil {
@@ -116,14 +110,14 @@ func (r *router) searchBook(c *gin.Context) *serverutil.Response {
 		return resp
 	}
 	defer r.closeBook(c, opened)
-	if refusal := Unreadable(opened.Book); refusal != nil {
+	if refusal := opened.Unreadable(); refusal != nil {
 		return refusalResponse(refusal)
 	}
 
 	ctx, cancel := context.WithTimeout(c.Request.Context(), searchDeadline)
 	defer cancel()
 	result, err := SearchBook(SearchParams{
-		Ctx: ctx, Source: opened.Source, Size: opened.Size, Book: opened.Book,
+		Ctx: ctx, Source: opened.Source, Size: opened.Size, Book: opened.EPUB, FB2: opened.FB2,
 		Query: c.Query("q"), Cursor: c.Query("cursor"),
 	})
 	switch {
@@ -152,8 +146,8 @@ func (r *router) getPart(c *gin.Context) *serverutil.Response {
 		return resp
 	}
 	defer r.closeBook(c, opened)
-	img, err := epubutil.OpenImage(epubutil.ImageParams{Source: opened.Source, Size: opened.Size, Book: opened.Book, Part: part})
-	if errors.Is(err, epubutil.ErrNoImage) {
+	img, err := opened.OpenImage(part)
+	if errors.Is(err, epubutil.ErrNoImage) || errors.Is(err, fb2util.ErrNoImage) {
 		return serverutil.NotFound(errors.New("the book has no such picture"))
 	}
 	if refusal := refusalFor(err); refusal != nil {
@@ -167,8 +161,7 @@ func (r *router) getPart(c *gin.Context) *serverutil.Response {
 	// The decoding is done; sending the picture holds no Decode slot.
 	opened.release()
 	// The length is left unset: the zip's declared size is the book's own
-	// number, and the read is capped at epubutil.MaxImageBytes whatever it
-	// says.
+	// number, and the read is capped at MaxImageBytes whatever it says.
 	c.DataFromReader(http.StatusOK, -1, img.Image.MediaType, img.Reader, partSecurityHeaders)
 	return nil
 }
@@ -217,13 +210,13 @@ func (r *router) getComicPage(c *gin.Context) *serverutil.Response {
 
 // authorizeReaderAccess validates path, file type, app grants, and path read
 // access, then acquires a Decode slot before opening a book or comic.
-func (r *router) authorizeReaderAccess(c *gin.Context, expected storageutil.FileType, wrongTypeErr string) (relPath, serial string, release func(), refusal *serverutil.Response) {
+func (r *router) authorizeReaderAccess(c *gin.Context, wrongTypeErr string, allowed ...storageutil.FileType) (relPath, serial string, release func(), refusal *serverutil.Response) {
 	relPath, serial = c.Query("path"), c.Query("serial")
 	if relPath == "" {
 		return "", "", nil, serverutil.BadRequest(errors.New("path query parameter is required"))
 	}
 	fileType := storageutil.DetermineFileTypeFromPath(relPath)
-	if fileType != expected {
+	if !slices.Contains(allowed, fileType) {
 		return "", "", nil, serverutil.BadRequest(errors.New(wrongTypeErr))
 	}
 	// An account granted Books but not Files reaches the books Books
@@ -263,25 +256,25 @@ func openErrorResponse(relPath string, err error) *serverutil.Response {
 	return serverutil.InternalServerError(err)
 }
 
-// openBook checks that the caller may read the EPUB the request's path and
-// serial name, takes a Decode slot while the book's package document is
-// read, and opens it. A response is returned when the request is refused.
-// The Decode slot is held until closeBook.
+// openBook checks that the caller may read the EPUB or FB2 the request's path
+// and serial name, takes a Decode slot while the book is read, and opens it. A
+// response is returned when the request is refused. The Decode slot is held
+// until closeBook.
 func (r *router) openBook(c *gin.Context) (openedBook, *serverutil.Response) {
-	relPath, serial, release, resp := r.authorizeReaderAccess(c, storageutil.FileTypeEpub, "only an EPUB can be opened in the reader")
+	relPath, serial, release, resp := r.authorizeReaderAccess(c, "only an EPUB or FB2 book can be opened in the reader", storageutil.FileTypeEpub, storageutil.FileTypeFB2)
 	if resp != nil {
 		return openedBook{}, resp
 	}
-	opened, err := OpenEPUB(OpenEPUBParams{Ctx: c.Request.Context(), Registry: r.deps.VFSRegistry, Serial: serial, Path: relPath})
+	opened, err := OpenBook(OpenEPUBParams{Ctx: c.Request.Context(), Registry: r.deps.VFSRegistry, Serial: serial, Path: relPath})
 	if err == nil {
-		return openedBook{OpenEPUBResult: opened, release: sync.OnceFunc(release)}, nil
+		return openedBook{OpenedBookResult: opened, release: sync.OnceFunc(release)}, nil
 	}
 	release()
 	return openedBook{}, openErrorResponse(relPath, err)
 }
 
 func (r *router) openComic(c *gin.Context) (openedComic, *serverutil.Response) {
-	relPath, serial, release, resp := r.authorizeReaderAccess(c, storageutil.FileTypeCBZ, "only a CBZ can be opened in the comic reader")
+	relPath, serial, release, resp := r.authorizeReaderAccess(c, "only a CBZ can be opened in the comic reader", storageutil.FileTypeCBZ)
 	if resp != nil {
 		return openedComic{}, resp
 	}
@@ -295,7 +288,7 @@ func (r *router) openComic(c *gin.Context) (openedComic, *serverutil.Response) {
 
 // openedBook is a book a request opened and the Decode slot it holds.
 type openedBook struct {
-	OpenEPUBResult
+	OpenedBookResult
 	// release gives the Decode slot back; a second call does nothing.
 	release func()
 }

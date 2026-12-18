@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0" xmlns:l="http://www.w3.org/1999/xlink">
+  <description>
+    <title-info>
+      <genre>adventure</genre>
+      <author>
+        <first-name>Ivan</first-name>
+        <middle-name>Sergeevich</middle-name>
+        <last-name>Petrov</last-name>
+      </author>
+      <author>
+        <nickname>N. Borealis</nickname>
+      </author>
+      <book-title>Northern Tales</book-title>
+      <annotation>
+        <p>Stories from the <emphasis>far</emphasis> north.</p>
+        <p>Collected in winter.</p>
+      </annotation>
+      <date value="1905-11-01">1905</date>
+      <coverpage>
+        <image l:href="#cover.png"/>
+      </coverpage>
+      <lang>en</lang>
+      <sequence name="Arctic Chronicles" number="2"/>
+    </title-info>
+    <document-info>
+      <id>fb2-northern-tales-001</id>
+    </document-info>
+    <publish-info>
+      <publisher>Polar Press</publisher>
+      <year>1905</year>
+      <isbn>978-0-123456-47-2</isbn>
+    </publish-info>
+  </description>
+  <body>
+    <section id="part1">
+      <title>
+        <p>Part I</p>
+      </title>
+      <epigraph>
+        <p>Winter reveals what summer hides.</p>
+        <text-author>Old Proverb</text-author>
+      </epigraph>
+      <section id="ch1">
+        <title>
+          <p>Chapter 1</p>
+          <p>The Departure</p>
+        </title>
+        <subtitle>At the Harbor</subtitle>
+        <p id="p1">It was <emphasis>bitterly</emphasis> <strong>cold</strong><a l:href="#n1" type="note">1</a>, with <code>ice</code> and <strikethrough>rain</strikethrough> H<sub>2</sub>O<sup>*</sup>. See <a l:href="#ch2">next</a> or <a l:href="https://example.com">map</a>.</p>
+        <empty-line/>
+        <image l:href="#map.png" alt="Map of the coast"/>
+        <poem id="poem1">
+          <title>
+            <p>Song of the Ice</p>
+          </title>
+          <stanza>
+            <v>White lies the snow,</v>
+            <v>Cold blows the <emphasis>wind</emphasis>.</v>
+          </stanza>
+          <stanza>
+            <v>Far from the shore,</v>
+            <v>No road behind.</v>
+          </stanza>
+          <text-author>Sailor</text-author>
+        </poem>
+        <cite>
+          <p>The sea remembers.</p>
+          <text-author>Logbook</text-author>
+        </cite>
+        <table id="t1">
+          <tr>
+            <th colspan="2">Ship</th>
+            <th>Crew</th>
+          </tr>
+          <tr>
+            <td>Aurora</td>
+            <td>Bark</td>
+            <td align="right">12</td>
+          </tr>
+        </table>
+      </section>
+      <section id="ch2">
+        <title>
+          <p>Chapter 2</p>
+        </title>
+        <p>The sails caught the wind.</p>
+      </section>
+    </section>
+  </body>
+  <body name="notes">
+    <title>
+      <p>Notes</p>
+    </title>
+    <section id="n1">
+      <title>
+        <p>1</p>
+      </title>
+      <p>Below <emphasis>minus forty</emphasis> degrees.</p>
+    </section>
+  </body>
+  <binary id="cover.png" content-type="image/png">
+    iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==
+  </binary>
+  <binary id="map.png" content-type="image/png">
+    iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==
+  </binary>
+</FictionBook>

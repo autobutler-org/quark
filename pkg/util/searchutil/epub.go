@@ -13,6 +13,7 @@ import (
 
 	"github.com/autobutler-org/quark/pkg/util/docreadutil"
 	"github.com/autobutler-org/quark/pkg/util/epubutil"
+	"github.com/autobutler-org/quark/pkg/util/fb2util"
 )
 
 // maxBookChapters bounds the chapters of one book read for its text. Every
@@ -61,6 +62,41 @@ func extractEPUB(ctx context.Context, src io.ReaderAt, size int64) string {
 		}
 		// A chapter that is an image, too large or malformed is skipped;
 		// the rest of the book still reads.
+	}
+	return sink.text.String()
+}
+
+// isFB2Name reports whether name carries an FB2 extension (.fb2, .fb2.zip, or .fbz).
+func isFB2Name(name string) bool {
+	lower := strings.ToLower(name)
+	return strings.HasSuffix(lower, ".fb2") || strings.HasSuffix(lower, ".fb2.zip") || strings.HasSuffix(lower, ".fbz")
+}
+
+// extractFB2 returns the text of the FB2 held by src, size bytes long: its
+// title and authors, then its chapters in reading order, at most
+// MaxExtractBytes in all.
+func extractFB2(ctx context.Context, src io.ReaderAt, size int64) string {
+	book, err := fb2util.Open(src, size)
+	if err != nil {
+		return ""
+	}
+	sink := &bookText{max: MaxExtractBytes}
+	sink.add(book.Metadata.Title)
+	for _, a := range book.Metadata.Authors {
+		sink.add(a.Name)
+	}
+	for i := range min(len(book.Spine), maxBookChapters) {
+		if sink.full() || ctx.Err() != nil {
+			break
+		}
+		sink.line.Reset()
+		result, err := fb2util.WriteChapter(fb2util.ChapterParams{
+			Ctx: ctx, Source: src, Size: size, Book: book, Spine: i, Out: sink,
+			Limits: docreadutil.Limits{MaxOutputBytes: 2*int64(sink.remaining()) + 4<<10},
+		})
+		if errors.Is(err, errBookFull) || (err == nil && result.Truncated) {
+			break
+		}
 	}
 	return sink.text.String()
 }

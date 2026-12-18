@@ -15,6 +15,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/audiobookutil"
 	"github.com/autobutler-org/quark/pkg/util/cbzutil"
 	"github.com/autobutler-org/quark/pkg/util/epubutil"
+	"github.com/autobutler-org/quark/pkg/util/fb2util"
 	"github.com/autobutler-org/quark/pkg/util/officezip"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -55,6 +56,7 @@ type Format string
 // The formats [ReadMetadata] reads.
 const (
 	FormatEPUB      Format = "epub"
+	FormatFB2       Format = "fb2"
 	FormatPDF       Format = "pdf"
 	FormatCBZ       Format = "cbz"
 	FormatAudiobook Format = "audiobook"
@@ -138,6 +140,8 @@ func ReadMetadata(ctx context.Context, fsys vfs.VFS, p string) (Metadata, error)
 	switch {
 	case ft == storageutil.FileTypeEpub:
 		m.Format = FormatEPUB
+	case ft == storageutil.FileTypeFB2:
+		m.Format = FormatFB2
 	case ft == storageutil.FileTypePDF:
 		m.Format = FormatPDF
 	case ft == storageutil.FileTypeCBZ:
@@ -160,6 +164,13 @@ func ReadMetadata(ctx context.Context, fsys vfs.VFS, p string) (Metadata, error)
 	switch m.Format {
 	case FormatEPUB:
 		if book, err := epubutil.Open(f, size); err == nil {
+			m.apply(book.Metadata)
+			if book.Cover != "" {
+				m.Cover = Cover{Kind: CoverPackage, Path: book.Cover}
+			}
+		}
+	case FormatFB2:
+		if book, err := fb2util.Open(f, size); err == nil {
 			m.apply(book.Metadata)
 			if book.Cover != "" {
 				m.Cover = Cover{Kind: CoverPackage, Path: book.Cover}
@@ -194,7 +205,7 @@ func ReadMetadata(ctx context.Context, fsys vfs.VFS, p string) (Metadata, error)
 		}
 	}
 
-	return finalizeMetadata(m, strings.TrimSuffix(path.Base(p), path.Ext(p))), nil
+	return finalizeMetadata(m, bookStem(path.Base(p))), nil
 }
 
 // readAudiobookFolderMetadata reads metadata for a one-book-per-folder
@@ -428,7 +439,7 @@ func readSidecar(ctx context.Context, fsys vfs.VFS, p string, m *Metadata) {
 	if err != nil || len(entries) > sidecarListLimit {
 		return
 	}
-	stem := strings.TrimSuffix(path.Base(p), path.Ext(p))
+	stem := bookStem(path.Base(p))
 	var opf, cover *vfs.FileInfo
 	for i, e := range entries {
 		switch {
@@ -437,7 +448,7 @@ func readSidecar(ctx context.Context, fsys vfs.VFS, p string, m *Metadata) {
 			opf = &entries[i]
 		case e.Name == sidecarCover:
 			cover = &entries[i]
-		case isBook(e.Name) && strings.TrimSuffix(e.Name, path.Ext(e.Name)) != stem:
+		case isBook(e.Name) && bookStem(e.Name) != stem:
 			return
 		}
 	}
@@ -479,6 +490,26 @@ func ReadCover(ctx context.Context, fsys vfs.VFS, p string, cover Cover) ([]byte
 		size, err := f.Seek(0, io.SeekEnd)
 		if err != nil {
 			return nil, fmt.Errorf("sizing %s: %w", p, err)
+		}
+		if storageutil.DetermineFileTypeFromPath(p) == storageutil.FileTypeFB2 {
+			book, err := fb2util.Open(f, size)
+			if err != nil {
+				return nil, fmt.Errorf("reading %s: %w", p, err)
+			}
+			img, err := fb2util.OpenImage(fb2util.ImageParams{
+				Source: f, Size: size, Book: book, Part: cover.Path, MaxBytes: MaxCoverBytes,
+			})
+			if errors.Is(err, fb2util.ErrNoImage) {
+				return nil, ErrNoCover
+			}
+			if errors.Is(err, fb2util.ErrTooLarge) {
+				return nil, ErrCoverTooLarge
+			}
+			if err != nil {
+				return nil, fmt.Errorf("reading %s: %w", cover.Path, err)
+			}
+			defer func() { _ = img.Reader.Close() }()
+			return readCoverBytes(img.Reader)
 		}
 		pkg, err := officezip.Open(f, size, officezip.Limits{
 			MaxEntries:   epubutil.MaxEntries,
@@ -611,3 +642,13 @@ func sortName(name string) string {
 
 // clip caps a field at maxFieldBytes.
 func clip(s string) string { return epubutil.Clip(s, maxFieldBytes) }
+
+// bookStem strips a book file name's extension, including the compound
+// ".fb2.zip" suffix.
+func bookStem(name string) string {
+	lower := strings.ToLower(name)
+	if strings.HasSuffix(lower, ".fb2.zip") {
+		return name[:len(name)-len(".fb2.zip")]
+	}
+	return strings.TrimSuffix(name, path.Ext(name))
+}

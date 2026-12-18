@@ -124,6 +124,9 @@ type SearchResult struct {
 // IsIndexable reports whether the file at path is eligible for content
 // extraction based on its extension. It does not read the file.
 func IsIndexable(path string) bool {
+	if isFB2Name(path) {
+		return true
+	}
 	ext := strings.ToLower(filepath.Ext(path))
 	return extractableExtensions[ext]
 }

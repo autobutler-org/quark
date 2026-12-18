@@ -156,7 +156,7 @@ final _fileNamePattern = RegExp(
   r'(?<![\w/\\.-])[\w-][\w.-]*\.(?:'
   'jpe?g|png|gif|heic|heif|webp|tiff?|bmp|dng|raw|cr2|cr3|nef|arw|orf|rw2|'
   'mp4|mov|m4v|mkv|avi|webm|3gp|mp3|m4a|flac|wav|ogg|opus|aac|'
-  'pdf|docx?|xlsx?|pptx?|odt|ods|odp|txt|md|csv|rtf|epub|mobi|cbz|'
+  'pdf|docx?|xlsx?|pptx?|odt|ods|odp|txt|md|csv|rtf|epub|fb2|fbz|mobi|cbz|'
   'zip|tar|gz|tgz|7z|rar|json|xml|html?|ics|vcf|eml|stl|gcode|'
   r'qdoc|qsheet|qslide)\b',
   caseSensitive: false,

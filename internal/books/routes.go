@@ -59,7 +59,7 @@ const NextCursorHeader = "X-Quark-Next-Cursor"
 var routeOps = map[string]serverutil.OperationSpec{
 	"GET /books": {
 		Summary: "List books",
-		Description: "Lists the PDF, EPUB, CBZ, and audiobook books on every managed drive that the caller can read, with each book's title, authors, series, format, " +
+		Description: "Lists the PDF, EPUB, FB2, CBZ, and audiobook books on every managed drive that the caller can read, with each book's title, authors, series, format, " +
 			"whether it has a cover, and the caller's own reading or listening state. deviceSerial is empty for the internal drive. " +
 			"With limit, the response carries the next page's cursor in the " + NextCursorHeader + " header, absent on the last page; " +
 			"without limit every book comes on one page. " +
@@ -70,7 +70,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 			{Name: "sort", In: "query", Enum: []string{string(SortRecent), string(SortTitle), string(SortAuthor), string(SortAdded)}, Description: "recent is last read, then newest added; added is newest first. title when absent"},
 			{Name: "q", In: "query", Description: "Keeps books whose title, authors or series contain this, without case"},
 			{Name: "status", In: "query", Enum: []string{string(StatusUnread), string(StatusReading), string(StatusFinished)}, Description: "Keeps books in this reading state for the caller"},
-			{Name: "format", In: "query", Enum: []string{string(FormatEPUB), string(FormatPDF), string(FormatCBZ), string(FormatAudiobook)}, Description: "Keeps books of this format"},
+			{Name: "format", In: "query", Enum: []string{string(FormatEPUB), string(FormatFB2), string(FormatPDF), string(FormatCBZ), string(FormatAudiobook)}, Description: "Keeps books of this format"},
 			{Name: "limit", In: "query", Type: "integer", Description: "Most books on the page, 1 to 500. Every book when absent"},
 			{Name: "cursor", In: "query", Description: "The " + NextCursorHeader + " of the page before, with the same sort"},
 		},
@@ -107,11 +107,11 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Errors:   []int{400, 404, 500},
 	},
 	"GET /books/manifest": {
-		Summary: "Get an EPUB's manifest",
-		Description: "Answers what an EPUB says about itself and how it reads, short of its text: its metadata, table of contents, " +
-			"its spine (the reading order) with each part's uncompressed size, its layout, and its cover picture's part. " +
+		Summary: "Get a book's manifest",
+		Description: "Answers what an EPUB or FB2 book says about itself and how it reads, short of its text: its metadata, table of contents, " +
+			"its spine (the reading order) with each part's size, its layout, and its cover picture's part. " +
 			"A protected or fixed-layout book still answers, with unreadable naming why the reader cannot show its chapters: " +
-			"code protected or fixedLayout. A file that is not a readable EPUB is a 422 whose code is malformed or tooLarge. " +
+			"code protected or fixedLayout. A file that is not a readable book is a 422 whose code is malformed or tooLarge. " +
 			"A drive that is not plugged in is a 404 storage device not found. Needs read access on the book.",
 		Tags:     []string{"books"},
 		Params:   bookParams,
@@ -122,8 +122,8 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Errors: []int{400, 404, 500, 503},
 	},
 	"GET /books/chapter": {
-		Summary: "Stream an EPUB chapter",
-		Description: "Streams one chapter of an EPUB's spine as NDJSON, one document block per line, as GET /previews/document does: " +
+		Summary: "Stream a book chapter",
+		Description: "Streams one chapter of an EPUB or FB2 book's spine as NDJSON, one document block per line, as GET /previews/document does: " +
 			"a meta line, the blocks, then an end line, always last; a stream without one was cut off. " +
 			"A picture block names its part for GET /books/part. Nothing the book holds is executed or fetched. " +
 			"A protected or fixed-layout book is a 422 whose code is protected or fixedLayout, as is a book that is not readable " +
@@ -140,10 +140,10 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Errors: []int{400, 404, 500, 503},
 	},
 	"GET /books/part": {
-		Summary: "Get a picture from inside an EPUB",
-		Description: "Streams one picture an EPUB's manifest lists as a PNG, JPEG, GIF or WebP, with that content type, nosniff, " +
+		Summary: "Get a picture from inside a book",
+		Description: "Streams one picture an EPUB or FB2 holds as a PNG, JPEG, GIF or WebP, with that content type, nosniff, " +
 			"and a sandboxing Content-Security-Policy. Anything else the book holds, an SVG, a stylesheet, a chapter, is a 404: " +
-			"this is not a way into the zip. A picture past 32 MiB, or the pictures of a protected book, are a 422 with the code. " +
+			"this is not a way into the container. A picture past 32 MiB, or the pictures of a protected book, are a 422 with the code. " +
 			"Needs read access on the book.",
 		Tags: []string{"books"},
 		Params: append(append([]serverutil.ParamSpec{}, bookParams...),
@@ -156,8 +156,8 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Errors: []int{400, 404, 500, 503},
 	},
 	"GET /books/search": {
-		Summary: "Search inside an EPUB",
-		Description: "Finds every place a phrase occurs in an EPUB's chapters, in reading order, ignoring case, accents and how white space is spelled. " +
+		Summary: "Search inside a book",
+		Description: "Finds every place a phrase occurs in an EPUB or FB2 book's chapters, in reading order, ignoring case, accents and how white space is spelled. " +
 			"It reads the chapters as GET /books/chapter streams them, so it finds what the reader shows; table cells and picture captions are not searched. " +
 			"Each hit carries its locator (spine index, block of that chapter's stream counted from 0 without the meta and end lines, " +
 			"and offset into the block's runs' text), its length, the title of the chapter it falls under, and a snippet with the match's offsets inside it. " +
@@ -207,7 +207,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 
 // bookParams name the book the reader routes read.
 var bookParams = []serverutil.ParamSpec{
-	{Name: "path", In: "query", Required: true, Description: "The EPUB's files-relative path"},
+	{Name: "path", In: "query", Required: true, Description: "The book's files-relative path"},
 	{Name: "serial", In: "query", Description: "The drive's serial; empty for the internal drive"},
 }
 
@@ -250,7 +250,7 @@ type BookJSON struct {
 	Series       string   `json:"series"`
 	// SeriesIndex is the book's number in its series; 0 when it has none.
 	SeriesIndex float64 `json:"seriesIndex"`
-	// Format is epub, pdf, cbz, or audiobook.
+	// Format is epub, fb2, pdf, cbz, or audiobook.
 	Format   string `json:"format"`
 	HasCover bool   `json:"hasCover"`
 	// Progress is the caller's, 0 to 1.
@@ -309,9 +309,9 @@ func (r *router) listBooks(c *gin.Context) *serverutil.Response {
 		Cursor: c.Query("cursor"),
 	}
 	switch params.Format {
-	case "", FormatEPUB, FormatPDF, FormatCBZ, FormatAudiobook:
+	case "", FormatEPUB, FormatFB2, FormatPDF, FormatCBZ, FormatAudiobook:
 	default:
-		return serverutil.BadRequest(errors.New("format must be epub, pdf, cbz, or audiobook"))
+		return serverutil.BadRequest(errors.New("format must be epub, fb2, pdf, cbz, or audiobook"))
 	}
 	if raw := c.Query("limit"); raw != "" {
 		limit, err := strconv.Atoi(raw)
@@ -400,7 +400,7 @@ func (r *router) booksByFile(ctx context.Context, access accessutil.Access, d dr
 			return nil, err
 		}
 		for _, book := range found.Books {
-			title := strings.TrimSuffix(book.Name, path.Ext(book.Name))
+			title := bookStem(book.Name)
 			fileType := storageutil.DetermineFileTypeFromPath(book.Name)
 			format := FormatPDF
 			switch {
@@ -408,6 +408,8 @@ func (r *router) booksByFile(ctx context.Context, access accessutil.Access, d dr
 				format = FormatEPUB
 			case fileType == storageutil.FileTypeCBZ:
 				format = FormatCBZ
+			case fileType == storageutil.FileTypeFB2:
+				format = FormatFB2
 			case audiobookutil.IsM4B(book.Name):
 				format = FormatAudiobook
 			}

@@ -33,4 +33,17 @@ void main() {
       QuarkFileKind.folder,
     );
   });
+
+  test('FB2 variants classify as books, including compound .fb2.zip', () {
+    for (final name in [
+      'novel.fb2',
+      'novel.fbz',
+      'novel.fb2.zip',
+      'NOVEL.FB2.ZIP',
+    ]) {
+      expect(fileKindForName(name), FileKind.epub, reason: name);
+      expect(fileKindLabel(fileKindForName(name)), 'Book', reason: name);
+    }
+    expect(fileKindForName('plain.zip'), FileKind.archive);
+  });
 }

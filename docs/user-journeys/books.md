@@ -1713,3 +1713,25 @@ layer.
 - Step 3 opens the Search panel pre-populated with the selected text and runs an on-device search immediately (or opens
   web search / the system share sheet).
 - Step 4 selects nothing and opens no selection menu.
+
+---
+
+### JN-BK-061: Read a FictionBook (FB2)
+
+**Preconditions:** User is logged in with Books (or Files) access. At least one `.fb2`, `.fb2.zip`, or `.fbz` file exists in Files, including one with a cover image, nested sections, a poem, a footnote, and a non-UTF-8 encoding such as `windows-1251`.
+
+**Steps:**
+
+1. Open `/books` and locate the FictionBook file (plain `.fb2`, `.fb2.zip`, or `.fbz`).
+2. Tap the book to open it in the reader at `/read/<path>`.
+3. Scroll through its nested sections, poems, epigraphs, citations, tables, and embedded pictures.
+4. Search inside the book or open **About this book** to inspect its series, authors, and annotation.
+
+**Expected result:**
+
+- The book appears in the library with its title, authors, series and sequence number, annotation description, and embedded cover thumbnail, decoded cleanly even when the XML declares `windows-1251` or another non-UTF-8 encoding.
+- Tapping the book opens it in the book reader at `/read/<path>` using the same manifest, chapter stream, and picture endpoints as EPUB.
+- Nested `<section>` titles populate the table of contents and chapter headings; `<epigraph>` and `<cite>` render as quotes; `<poem>` stanzas keep their verse line breaks; `<empty-line/>` inserts vertical spacing; tables and embedded `<binary>` pictures stream on demand without buffering the whole file or picture.
+- Note bodies from `<body name="notes">` are linked from footnote references for pop-up footnote display.
+
+**Notes:** `GET /api/v0/books` accepts `format=fb2` alongside `epub`, `pdf`, `cbz`, and `audiobook`, and `GET /api/v0/books/manifest`, `/chapter`, `/part`, and `/search` all accept `.fb2`, `.fb2.zip`, and `.fbz` under the Books app grant (`#4121`, `#4908`).

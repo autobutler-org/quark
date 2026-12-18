@@ -128,6 +128,8 @@ const (
 	FormatRTF Format = "rtf"
 	// FormatEPUB is one chapter of an EPUB, read by [ConvertXHTML].
 	FormatEPUB Format = "epub"
+	// FormatFB2 is one chapter of a FictionBook (FB2) file.
+	FormatFB2 Format = "fb2"
 )
 
 // Output chooses what [Convert] writes.

@@ -18,6 +18,7 @@ import (
 
 	"github.com/autobutler-org/quark/pkg/util/docreadutil"
 	"github.com/autobutler-org/quark/pkg/util/epubutil"
+	"github.com/autobutler-org/quark/pkg/util/fb2util"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -79,7 +80,7 @@ type SearchHit struct {
 	MatchEnd   int    `json:"matchEnd"`
 }
 
-// SearchParams names a book opened by [OpenEPUB] and what to find in it.
+// SearchParams names a book opened by [OpenEPUB] or [OpenBook] and what to find in it.
 type SearchParams struct {
 	// Ctx ends the scan; when it ends with a deadline the hits so far are
 	// answered with a cursor to continue from.
@@ -87,6 +88,8 @@ type SearchParams struct {
 	Source io.ReaderAt
 	Size   int64
 	Book   *epubutil.Book
+	// FB2 is set instead of Book when searching a FictionBook file.
+	FB2 *fb2util.Book
 	// Query is the phrase, matched ignoring case, accents and how white
 	// space is spelled.
 	Query string
@@ -127,7 +130,14 @@ func SearchBook(params SearchParams) (SearchResult, error) {
 	if err != nil {
 		return SearchResult{}, err
 	}
-	from, err := parseSearchCursor(params.Cursor, len(params.Book.Spine))
+	var spineLen int
+	var contents []epubutil.ContentsEntry
+	if params.FB2 != nil {
+		spineLen, contents = len(params.FB2.Spine), params.FB2.Contents
+	} else {
+		spineLen, contents = len(params.Book.Spine), params.Book.Contents
+	}
+	from, err := parseSearchCursor(params.Cursor, spineLen)
 	if err != nil {
 		return SearchResult{}, err
 	}
@@ -137,22 +147,29 @@ func SearchBook(params SearchParams) (SearchResult, error) {
 	}
 	s := &scanner{
 		query:  query,
-		titles: chapterTitles(params.Book),
+		titles: chapterTitles(spineLen, contents),
 		from:   from,
 		result: SearchResult{Hits: []SearchHit{}},
 	}
-	for spine, opened := from.Spine, 0; spine < len(params.Book.Spine) && !s.stopped; spine++ {
+	for spine, opened := from.Spine, 0; spine < spineLen && !s.stopped; spine++ {
 		if opened == maxSearchChapters || s.scanned >= maxSearchScanBytes {
 			s.stopAt(SearchLocator{Spine: spine})
 			break
 		}
 		opened++
 		s.startChapter(spine)
-		_, err := epubutil.WriteChapter(epubutil.ChapterParams{
-			Ctx: ctx, Source: params.Source, Size: params.Size, Book: params.Book, Spine: spine, Out: s,
-		})
+		var writeErr error
+		if params.FB2 != nil {
+			_, writeErr = fb2util.WriteChapter(fb2util.ChapterParams{
+				Ctx: ctx, Source: params.Source, Size: params.Size, Book: params.FB2, Spine: spine, Out: s,
+			})
+		} else {
+			_, writeErr = epubutil.WriteChapter(epubutil.ChapterParams{
+				Ctx: ctx, Source: params.Source, Size: params.Size, Book: params.Book, Spine: spine, Out: s,
+			})
+		}
 		switch {
-		case s.stopped, err == nil, errors.Is(err, epubutil.ErrNoChapter):
+		case s.stopped, writeErr == nil, errors.Is(writeErr, epubutil.ErrNoChapter), errors.Is(writeErr, fb2util.ErrNoChapter):
 		case ctx.Err() != nil:
 			// The scan ran out of time partway: answer what it found, and
 			// continue after the last block it searched, unless it searched
@@ -161,10 +178,10 @@ func SearchBook(params SearchParams) (SearchResult, error) {
 				return SearchResult{}, ctx.Err()
 			}
 			s.stopAt(SearchLocator{Spine: spine, Block: s.block})
-		case refusalFor(err) != nil:
-			slog.Warn("books: search skipped a chapter it could not read", "spine", spine, "err", err)
+		case refusalFor(writeErr) != nil:
+			slog.Warn("books: search skipped a chapter it could not read", "spine", spine, "err", writeErr)
 		default:
-			return SearchResult{}, err
+			return SearchResult{}, writeErr
 		}
 	}
 	return s.result, nil
@@ -200,9 +217,9 @@ func (l SearchLocator) cursor() string {
 // chapterTitles names each spine index by the contents entry it falls
 // under: the first entry that points at it, or else the one before it in
 // reading order, so a chapter split over several parts keeps its title.
-func chapterTitles(book *epubutil.Book) []string {
-	titles := make([]string, len(book.Spine))
-	named := make([]bool, len(book.Spine))
+func chapterTitles(spineLen int, contents []epubutil.ContentsEntry) []string {
+	titles := make([]string, spineLen)
+	named := make([]bool, spineLen)
 	var walk func([]epubutil.ContentsEntry)
 	walk = func(entries []epubutil.ContentsEntry) {
 		for _, e := range entries {
@@ -212,7 +229,7 @@ func chapterTitles(book *epubutil.Book) []string {
 			walk(e.Children)
 		}
 	}
-	walk(book.Contents)
+	walk(contents)
 	for i := 1; i < len(titles); i++ {
 		if !named[i] {
 			titles[i] = titles[i-1]

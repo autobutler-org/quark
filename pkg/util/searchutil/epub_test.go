@@ -1,6 +1,6 @@
 package searchutil
 
-// cspell:ignore epubutil oebps idref itemref rootfile rootfiles Ishmael moby Melville Pequod Loomings
+// cspell:ignore epubutil oebps idref itemref rootfile rootfiles Ishmael moby Melville Pequod Loomings Petrov
 
 import (
 	"archive/zip"
@@ -251,6 +251,43 @@ func TestExtractText_FiftyMegabyteChapterStopsAtTheCap(t *testing.T) {
 	}
 	if peak > 16<<20 {
 		t.Errorf("held %d MiB of heap at its peak", peak>>20)
+	}
+}
+
+func TestExtractText_FB2(t *testing.T) {
+	raw := []byte(`<?xml version="1.0" encoding="utf-8"?><FictionBook><description><title-info>` +
+		`<author><first-name>Ivan</first-name><last-name>Petrov</last-name></author>` +
+		`<book-title>Northern Tales</book-title></title-info></description>` +
+		`<body><section><title><p>Chapter 1</p></title><p>Snow fell softly.</p></section></body></FictionBook>`)
+
+	var zipBuf bytes.Buffer
+	zw := zip.NewWriter(&zipBuf)
+	w, err := zw.Create("tales.fb2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write(raw); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	want := "Northern Tales\nIvan Petrov\nChapter 1\nSnow fell softly."
+	for _, tc := range []struct {
+		name string
+		data []byte
+	}{
+		{"tales.fb2", raw},
+		{"tales.fb2.zip", zipBuf.Bytes()},
+		{"tales.fbz", zipBuf.Bytes()},
+	} {
+		if !IsIndexable(tc.name) {
+			t.Errorf("IsIndexable(%q) = false, want true", tc.name)
+		}
+		if got := ExtractText(tc.name, bytes.NewReader(tc.data)); got != want {
+			t.Errorf("ExtractText(%q) = %q, want %q", tc.name, got, want)
+		}
 	}
 }
 

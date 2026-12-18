@@ -1,0 +1,5 @@
+{"type":"meta","version":1,"format":"fb2"}
+{"type":"heading","level":1,"characters":5,"runs":[{"text":"Notes"}]}
+{"type":"heading","level":2,"note":"n1","anchors":["n1"],"characters":1,"runs":[{"text":"1"}]}
+{"type":"paragraph","note":"n1","characters":26,"runs":[{"text":"Below "},{"text":"minus forty ","italic":true},{"text":"degrees."}]}
+{"type":"end","truncated":false,"words":6,"characters":32,"paragraphs":3,"warnings":[]}
