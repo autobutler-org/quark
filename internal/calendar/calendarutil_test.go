@@ -118,7 +118,58 @@ func TestCreateEventRules(t *testing.T) {
 		{"no start", with(ok, func(e *calendar.EventInput) { e.Start = time.Time{} }), false},
 		{"ends when it starts", with(ok, func(e *calendar.EventInput) { e.End = e.Start }), false},
 		{"ends before it starts", with(ok, func(e *calendar.EventInput) { e.End = e.Start.Add(-time.Minute) }), false},
-		{"unknown repeat", with(ok, func(e *calendar.EventInput) { e.Repeat = "yearly" }), false},
+		{"unknown repeat", with(ok, func(e *calendar.EventInput) { e.Repeat = "hourly" }), false},
+		{"yearly", with(ok, func(e *calendar.EventInput) { e.Repeat = calendar.RepeatYearly }), true},
+		{"yearly lasting 60 days", with(allDay, func(e *calendar.EventInput) {
+			e.Repeat = calendar.RepeatYearly
+			e.End = e.Start.AddDate(0, 0, 60)
+		}), true},
+		{"every 2 years lasting over 365 days", with(allDay, func(e *calendar.EventInput) {
+			e.Repeat = calendar.RepeatYearly
+			e.RepeatInterval = 2
+			e.End = e.Start.AddDate(0, 0, 366)
+		}), false},
+		{"interval at cap", with(ok, func(e *calendar.EventInput) {
+			e.Repeat = calendar.RepeatDaily
+			e.RepeatInterval = calendar.MaxRepeatInterval
+		}), true},
+		{"interval past cap", with(ok, func(e *calendar.EventInput) {
+			e.Repeat = calendar.RepeatDaily
+			e.RepeatInterval = calendar.MaxRepeatInterval + 1
+		}), false},
+		{"negative interval", with(ok, func(e *calendar.EventInput) {
+			e.Repeat = calendar.RepeatDaily
+			e.RepeatInterval = -1
+		}), false},
+		{"weekly chosen weekdays", with(ok, func(e *calendar.EventInput) {
+			e.Repeat = calendar.RepeatWeekly
+			e.RepeatWeekdays = []time.Weekday{time.Thursday, time.Tuesday}
+		}), true},
+		{"weekly chosen weekdays longer than shortest gap", with(allDay, func(e *calendar.EventInput) {
+			e.Repeat = calendar.RepeatWeekly
+			e.RepeatWeekdays = []time.Weekday{time.Monday, time.Tuesday}
+			e.End = e.Start.AddDate(0, 0, 2)
+		}), false},
+		{"weekly chosen weekdays on daily", with(ok, func(e *calendar.EventInput) {
+			e.Repeat = calendar.RepeatDaily
+			e.RepeatWeekdays = []time.Weekday{time.Monday}
+		}), false},
+		{"monthly by weekday", with(ok, func(e *calendar.EventInput) {
+			e.Repeat = calendar.RepeatMonthly
+			e.RepeatMonthlyBy = calendar.MonthlyByWeekday
+		}), true},
+		{"monthly by last weekday", with(ok, func(e *calendar.EventInput) {
+			e.Repeat = calendar.RepeatMonthly
+			e.RepeatMonthlyBy = calendar.MonthlyByLastWeekday
+		}), true},
+		{"monthly by position on weekly", with(ok, func(e *calendar.EventInput) {
+			e.Repeat = calendar.RepeatWeekly
+			e.RepeatMonthlyBy = calendar.MonthlyByWeekday
+		}), false},
+		{"unknown monthly by", with(ok, func(e *calendar.EventInput) {
+			e.Repeat = calendar.RepeatMonthly
+			e.RepeatMonthlyBy = "first"
+		}), false},
 		{"color out of range", with(ok, func(e *calendar.EventInput) { e.ColorIndex = color(calendar.ColorCount) }), false},
 		{"negative color", with(ok, func(e *calendar.EventInput) { e.ColorIndex = color(-1) }), false},
 		{"all day off midnight", with(allDay, func(e *calendar.EventInput) { e.Start = e.Start.Add(time.Hour) }), false},
@@ -238,6 +289,82 @@ func TestListEventsSkipsSeriesOutsideRange(t *testing.T) {
 	// A week far in the future still holds every weekly series.
 	check("a week in 2099", list("2099-01-05T00:00:00Z", "2099-01-12T00:00:00Z"),
 		[]calendar.Event{daily, wednesdays, mondays, sunday}, []calendar.Event{twentieth, firstLocal})
+}
+
+func TestListEventsExtendedRepeatRules(t *testing.T) {
+	q := dbtest.NewDB(t).Queries
+
+	yearlyOct := create(t, q, calendar.EventInput{
+		Title: "Anniversary", Start: at("2020-10-15T12:00:00Z"), End: at("2020-10-15T13:00:00Z"),
+		Repeat: calendar.RepeatYearly,
+	})
+	leapDay := create(t, q, calendar.EventInput{
+		Title: "Leap birthday", Start: at("2024-02-29T00:00:00Z"), End: at("2024-03-01T00:00:00Z"),
+		AllDay: true, Repeat: calendar.RepeatYearly,
+	})
+	biweekly := create(t, q, calendar.EventInput{
+		Title: "Biweekly sync", Start: at("2026-09-07T10:00:00Z"), End: at("2026-09-07T11:00:00Z"),
+		Repeat: calendar.RepeatWeekly, RepeatInterval: 2,
+	})
+	tueThu := create(t, q, calendar.EventInput{
+		Title: "Gym", Start: at("2026-09-01T07:00:00Z"), End: at("2026-09-01T08:00:00Z"),
+		Repeat: calendar.RepeatWeekly, RepeatWeekdays: []time.Weekday{time.Tuesday, time.Thursday},
+	})
+	firstMon := create(t, q, calendar.EventInput{
+		Title: "Board", Start: at("2026-01-05T09:00:00Z"), End: at("2026-01-05T10:00:00Z"),
+		Repeat: calendar.RepeatMonthly, RepeatMonthlyBy: calendar.MonthlyByWeekday,
+	})
+	lastFri := create(t, q, calendar.EventInput{
+		Title: "Retro", Start: at("2026-01-30T16:00:00Z"), End: at("2026-01-30T17:00:00Z"),
+		Repeat: calendar.RepeatMonthly, RepeatMonthlyBy: calendar.MonthlyByLastWeekday,
+	})
+
+	list := func(from, to string) map[int64]bool {
+		t.Helper()
+		result, err := calendar.ListEvents(context.Background(), calendar.ListEventsParams{Queries: q, From: at(from), To: at(to)})
+		if err != nil {
+			t.Fatalf("ListEvents: %v", err)
+		}
+		got := map[int64]bool{}
+		for _, e := range result.Events {
+			got[e.ID] = true
+		}
+		return got
+	}
+
+	// Non-leap Feb 28 2026 lists the Feb 29 yearly birthday, and skips October's anniversary.
+	feb28 := list("2026-02-28T00:00:00Z", "2026-03-01T00:00:00Z")
+	if !feb28[leapDay.ID] || feb28[yearlyOct.ID] {
+		t.Errorf("Feb 28 2026: leap=%v oct=%v, want leap only", feb28[leapDay.ID], feb28[yearlyOct.ID])
+	}
+
+	// Off-week Monday Sep 14 2026 skips biweekly (runs Sep 7 & Sep 21), Tue/Thu, first Monday (Sep 7) and last Friday (Sep 25).
+	offWeek := list("2026-09-14T00:00:00Z", "2026-09-14T12:00:00Z")
+	if offWeek[biweekly.ID] || offWeek[firstMon.ID] || offWeek[lastFri.ID] {
+		t.Errorf("Sep 14 morning: biweekly=%v firstMon=%v lastFri=%v, want all absent", offWeek[biweekly.ID], offWeek[firstMon.ID], offWeek[lastFri.ID])
+	}
+
+	// On-week Monday Sep 21 2026 lists biweekly.
+	if onWeek := list("2026-09-21T00:00:00Z", "2026-09-22T00:00:00Z"); !onWeek[biweekly.ID] {
+		t.Errorf("Sep 21: biweekly missing")
+	}
+
+	// First Monday Oct 5 2026 lists firstMon, skips lastFri.
+	oct5 := list("2026-10-05T00:00:00Z", "2026-10-06T00:00:00Z")
+	if !oct5[firstMon.ID] || oct5[lastFri.ID] {
+		t.Errorf("Oct 5: firstMon=%v lastFri=%v, want firstMon only", oct5[firstMon.ID], oct5[lastFri.ID])
+	}
+
+	// Thursday Oct 15 2026 lists anniversary and Tue/Thu gym.
+	oct15 := list("2026-10-15T00:00:00Z", "2026-10-16T00:00:00Z")
+	if !oct15[yearlyOct.ID] || !oct15[tueThu.ID] {
+		t.Errorf("Oct 15: yearly=%v tueThu=%v, want both", oct15[yearlyOct.ID], oct15[tueThu.ID])
+	}
+
+	// Last Friday Oct 30 2026 lists lastFri.
+	if oct30 := list("2026-10-30T00:00:00Z", "2026-10-31T00:00:00Z"); !oct30[lastFri.ID] {
+		t.Errorf("Oct 30: lastFri missing")
+	}
 }
 
 func TestListEventsRange(t *testing.T) {

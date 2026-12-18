@@ -157,6 +157,28 @@ func eventICalLines(e Event) []string {
 	}
 	if e.Repeat != RepeatNone {
 		rule := "RRULE:FREQ=" + strings.ToUpper(string(e.Repeat))
+		if e.RepeatInterval > 1 {
+			rule += fmt.Sprintf(";INTERVAL=%d", e.RepeatInterval)
+		}
+		switch e.Repeat {
+		case RepeatWeekly:
+			if len(e.RepeatWeekdays) > 0 {
+				days := make([]string, len(e.RepeatWeekdays))
+				for i, wd := range e.RepeatWeekdays {
+					days[i] = icalWeekday(wd)
+				}
+				rule += ";BYDAY=" + strings.Join(days, ",")
+			}
+		case RepeatMonthly:
+			first := eventFirstInZone(e, eventZone(e.TimeZone))
+			switch e.RepeatMonthlyBy {
+			case MonthlyByWeekday:
+				nth := (first.Day()-1)/7 + 1
+				rule += fmt.Sprintf(";BYDAY=%d%s", nth, icalWeekday(first.Weekday()))
+			case MonthlyByLastWeekday:
+				rule += ";BYDAY=-1" + icalWeekday(first.Weekday())
+			}
+		}
 		if u := e.RepeatUntil; u != nil && e.AllDay {
 			rule += ";UNTIL=" + u.Format(icalDate)
 		} else if u != nil {
@@ -431,9 +453,12 @@ func toICalEvent(raw rawEvent, calendarZone string) icalEvent {
 		event.skip = SkipUnreadable
 		return event
 	}
-	zoneName := calendarZone
-	if tz := dtstart.params["TZID"]; tz != "" && isIANAZone(tz) {
-		zoneName = tz
+	zoneName := ""
+	if !allDay {
+		zoneName = calendarZone
+		if tz := dtstart.params["TZID"]; tz != "" && isIANAZone(tz) {
+			zoneName = tz
+		}
 	}
 
 	// An all-day event lasts a day unless it says otherwise; a timed one
@@ -469,12 +494,16 @@ func toICalEvent(raw rawEvent, calendarZone string) icalEvent {
 		if allDay {
 			firstStart = time.Date(start.Year(), start.Month(), start.Day(), 0, 0, 0, 0, zone)
 		}
-		repeat, until, skip := parseRRule(p.value, firstStart)
+		parsed, skip := parseRRule(p.value, firstStart)
 		if skip != "" {
 			event.skip = skip
 			return event
 		}
-		input.Repeat, input.RepeatUntil = repeat, until
+		input.Repeat = parsed.repeat
+		input.RepeatInterval = parsed.interval
+		input.RepeatWeekdays = parsed.weekdays
+		input.RepeatMonthlyBy = parsed.monthlyBy
+		input.RepeatUntil = parsed.until
 	}
 	for _, p := range props["EXDATE"] {
 		for _, value := range strings.Split(p.value, ",") {
@@ -589,62 +618,274 @@ func parseICalDuration(value string) (time.Duration, bool) {
 // well inside a time.Duration.
 const maxDurationField = 1_000_000
 
-// parseRRule maps an RRULE onto a preset, and its UNTIL or COUNT onto the
-// last date, for the series whose first occurrence starts at first, in the
-// event's zone. A rule the presets cannot express is SkipRepeat, and one
-// whose UNTIL or COUNT cannot be read SkipUnreadable.
-func parseRRule(rule string, first time.Time) (Repeat, *time.Time, SkipReason) {
+// parsedRRule is an iCalendar RRULE mapped onto Quark's repeat fields.
+type parsedRRule struct {
+	repeat    Repeat
+	interval  int
+	weekdays  []time.Weekday
+	monthlyBy MonthlyBy
+	until     *time.Time
+}
+
+// icalWeekday returns the RFC 5545 two-letter weekday code for wd.
+func icalWeekday(wd time.Weekday) string {
+	return strings.ToUpper(wd.String()[:2])
+}
+
+// parseICalWeekday parses an RFC 5545 two-letter weekday code (MO..SU).
+func parseICalWeekday(code string) (time.Weekday, bool) {
+	switch code {
+	case "MO":
+		return time.Monday, true
+	case "TU":
+		return time.Tuesday, true
+	case "WE":
+		return time.Wednesday, true
+	case "TH":
+		return time.Thursday, true
+	case "FR":
+		return time.Friday, true
+	case "SA":
+		return time.Saturday, true
+	case "SU":
+		return time.Sunday, true
+	default:
+		return 0, false
+	}
+}
+
+// parsePositionalICalWeekday parses a monthly BYDAY entry such as "1MO",
+// "+2TU", "-1FR", or an unprefixed "MO". hasPos is true when a numeric prefix
+// was present.
+func parsePositionalICalWeekday(token string) (pos int, hasPos bool, wd time.Weekday, ok bool) {
+	if len(token) < 2 {
+		return 0, false, 0, false
+	}
+	wd, ok = parseICalWeekday(token[len(token)-2:])
+	if !ok {
+		return 0, false, 0, false
+	}
+	prefix := token[:len(token)-2]
+	if prefix == "" {
+		return 0, false, wd, true
+	}
+	n, err := strconv.Atoi(prefix)
+	if err != nil {
+		return 0, false, 0, false
+	}
+	return n, true, wd, true
+}
+
+// parseRRule maps an RRULE onto Quark's repeat presets, and its UNTIL or COUNT
+// onto the last date, for the series whose first occurrence starts at first,
+// in the event's zone. A rule the presets cannot express is SkipRepeat, and
+// one whose INTERVAL, UNTIL or COUNT cannot be read is SkipUnreadable.
+func parseRRule(rule string, first time.Time) (parsedRRule, SkipReason) {
 	parts := map[string]string{}
 	for _, part := range strings.Split(strings.ToUpper(rule), ";") {
 		key, value, _ := strings.Cut(part, "=")
 		parts[key] = value
 	}
-	repeat := map[string]Repeat{"DAILY": RepeatDaily, "WEEKLY": RepeatWeekly, "MONTHLY": RepeatMonthly}[parts["FREQ"]]
+	repeat := map[string]Repeat{
+		"DAILY":   RepeatDaily,
+		"WEEKLY":  RepeatWeekly,
+		"MONTHLY": RepeatMonthly,
+		"YEARLY":  RepeatYearly,
+	}[parts["FREQ"]]
 	if repeat == "" {
-		return "", nil, SkipRepeat
+		return parsedRRule{}, SkipRepeat
 	}
-	weekday := strings.ToUpper(first.Weekday().String()[:2])
-	for key, value := range parts {
-		switch {
-		case key == "FREQ", key == "WKST", key == "UNTIL", key == "COUNT":
-		case key == "INTERVAL" && value == "1":
-		case key == "BYDAY" && repeat == RepeatWeekly && value == weekday:
-		case key == "BYMONTHDAY" && repeat == RepeatMonthly && value == strconv.Itoa(first.Day()):
+
+	parsed := parsedRRule{repeat: repeat, interval: 1}
+	if value, ok := parts["INTERVAL"]; ok {
+		n, err := strconv.Atoi(value)
+		if err != nil || n < 1 {
+			return parsedRRule{}, SkipUnreadable
+		}
+		if n > MaxRepeatInterval {
+			return parsedRRule{}, SkipRepeat
+		}
+		parsed.interval = n
+	}
+
+	for key := range parts {
+		switch key {
+		case "FREQ", "INTERVAL", "WKST", "UNTIL", "COUNT", "BYDAY", "BYSETPOS", "BYMONTHDAY", "BYMONTH":
 		default:
-			return "", nil, SkipRepeat
+			return parsedRRule{}, SkipRepeat
 		}
 	}
+
+	_, hasByDay := parts["BYDAY"]
+	_, hasBySetPos := parts["BYSETPOS"]
+	_, hasByMonthDay := parts["BYMONTHDAY"]
+	_, hasByMonth := parts["BYMONTH"]
+
+	switch repeat {
+	case RepeatDaily:
+		if hasByDay || hasBySetPos || hasByMonthDay || hasByMonth {
+			return parsedRRule{}, SkipRepeat
+		}
+	case RepeatWeekly:
+		if hasBySetPos || hasByMonthDay || hasByMonth {
+			return parsedRRule{}, SkipRepeat
+		}
+		if hasByDay {
+			var weekdays []time.Weekday
+			for _, token := range strings.Split(parts["BYDAY"], ",") {
+				wd, ok := parseICalWeekday(token)
+				if !ok {
+					return parsedRRule{}, SkipRepeat
+				}
+				weekdays = append(weekdays, wd)
+			}
+			normalized, err := normalizeWeekdays(RepeatWeekly, weekdays)
+			if err != nil || len(normalized) == 0 {
+				return parsedRRule{}, SkipRepeat
+			}
+			// A single BYDAY matching the start's own weekday is plain weekly.
+			if len(normalized) > 1 || normalized[0] != first.Weekday() {
+				parsed.weekdays = normalized
+			}
+		}
+	case RepeatMonthly:
+		if hasByMonth {
+			return parsedRRule{}, SkipRepeat
+		}
+		switch {
+		case !hasByDay:
+			if hasBySetPos {
+				return parsedRRule{}, SkipRepeat
+			}
+			if hasByMonthDay && parts["BYMONTHDAY"] != strconv.Itoa(first.Day()) {
+				return parsedRRule{}, SkipRepeat
+			}
+		default:
+			if hasByMonthDay || strings.Contains(parts["BYDAY"], ",") {
+				return parsedRRule{}, SkipRepeat
+			}
+			pos, hasPos, wd, ok := parsePositionalICalWeekday(parts["BYDAY"])
+			if !ok || wd != first.Weekday() {
+				return parsedRRule{}, SkipRepeat
+			}
+			if hasBySetPos {
+				if hasPos || strings.Contains(parts["BYSETPOS"], ",") {
+					return parsedRRule{}, SkipRepeat
+				}
+				n, err := strconv.Atoi(parts["BYSETPOS"])
+				if err != nil {
+					return parsedRRule{}, SkipRepeat
+				}
+				pos, hasPos = n, true
+			}
+			if !hasPos {
+				return parsedRRule{}, SkipRepeat
+			}
+			switch {
+			case pos == -1 && isLastWeekdayOfMonth(first):
+				parsed.monthlyBy = MonthlyByLastWeekday
+			case pos >= 1 && pos <= 5 && (first.Day()-1)/7+1 == pos:
+				parsed.monthlyBy = MonthlyByWeekday
+			default:
+				return parsedRRule{}, SkipRepeat
+			}
+		}
+	case RepeatYearly:
+		if hasByDay || hasBySetPos {
+			return parsedRRule{}, SkipRepeat
+		}
+		if hasByMonth && parts["BYMONTH"] != strconv.Itoa(int(first.Month())) {
+			return parsedRRule{}, SkipRepeat
+		}
+		if hasByMonthDay && parts["BYMONTHDAY"] != strconv.Itoa(first.Day()) {
+			return parsedRRule{}, SkipRepeat
+		}
+	}
+
 	zone := first.Location()
 	if value, ok := parts["UNTIL"]; ok {
 		t, isDate, err := parseICalTime(icalProperty{value: value}, zone)
 		if err != nil {
-			return "", nil, SkipUnreadable
+			return parsedRRule{}, SkipUnreadable
 		}
 		if !isDate {
 			t = calendarDate(t, zone)
 		}
-		return repeat, &t, ""
+		parsed.until = &t
+		return parsed, ""
 	}
 	if value, ok := parts["COUNT"]; ok {
 		count, err := strconv.Atoi(value)
 		if err != nil || count < 1 {
-			return "", nil, SkipUnreadable
+			return parsedRRule{}, SkipUnreadable
 		}
 		if count > maxICalCount {
-			return repeat, nil, ""
+			return parsed, ""
 		}
-		// COUNT counts occurrences that exist: a monthly series skips a
-		// month without its day.
-		for k := 0; ; k++ {
-			if start, exists := occurrenceStart(repeat, first, k); exists {
+		parsed.until = nthOccurrenceDate(parsed, first, count)
+		return parsed, ""
+	}
+	return parsed, ""
+}
+
+// nthOccurrenceDate returns the calendar date (midnight UTC) of the count-th
+// existing occurrence of rule starting from first, or nil if it falls past
+// year 9999 (which the four-digit stored date format cannot represent).
+func nthOccurrenceDate(rule parsedRRule, first time.Time, count int) *time.Time {
+	zone := first.Location()
+	fy, fm, fd := first.Date()
+	hour, minute, second := first.Clock()
+	interval := max(rule.interval, 1)
+	finish := func(start time.Time) *time.Time {
+		last := calendarDate(start, zone)
+		if last.Year() > 9999 {
+			return nil
+		}
+		return &last
+	}
+	switch rule.repeat {
+	case RepeatDaily:
+		return finish(time.Date(fy, fm, fd+(count-1)*interval, hour, minute, second, 0, zone))
+	case RepeatWeekly:
+		weekdays := effectiveWeekdays(rule.weekdays, first.Weekday())
+		firstOffset := isoWeekdayOffset(first.Weekday())
+		for w := 0; ; w++ {
+			for _, wd := range weekdays {
+				delta := w*interval*7 + (isoWeekdayOffset(wd) - firstOffset)
+				if delta < 0 {
+					continue
+				}
+				start := time.Date(fy, fm, fd+delta, hour, minute, second, 0, zone)
+				if start.Year() > 9999 {
+					return nil
+				}
 				if count--; count == 0 {
-					last := calendarDate(start, zone)
-					return repeat, &last, ""
+					return finish(start)
 				}
 			}
 		}
+	case RepeatMonthly:
+		for k := 0; ; k++ {
+			ty, tm, td, exists := monthlyOccurrenceDate(first, k*interval, rule.monthlyBy)
+			if ty > 9999 {
+				return nil
+			}
+			if !exists {
+				continue
+			}
+			if count--; count == 0 {
+				return finish(time.Date(ty, tm, td, hour, minute, second, 0, zone))
+			}
+		}
+	case RepeatYearly:
+		ty, tm, td := yearlyOccurrenceDate(first, (count-1)*interval)
+		if ty > 9999 {
+			return nil
+		}
+		return finish(time.Date(ty, tm, td, hour, minute, second, 0, zone))
+	default:
+		return finish(first)
 	}
-	return repeat, nil, ""
 }
 
 // truncateRunes cuts s to at most limit runes.
@@ -658,9 +899,9 @@ func truncateRunes(s string, limit int) string {
 // icalContent is what an import writes of an event, compared to tell an
 // update from an event already as the file has it.
 type icalContent struct {
-	title, notes, location, startsAt, endsAt, timeZone, repeat string
-	allDay                                                     int64
-	repeatUntil, excludedStarts                                sql.NullString
+	title, notes, location, startsAt, endsAt, timeZone, repeat, repeatMonthlyBy string
+	allDay, repeatInterval                                                      int64
+	repeatWeekdays, repeatUntil, excludedStarts                                 sql.NullString
 }
 
 // icalStored is an event already on the calendar, as an import sees it.
@@ -711,8 +952,9 @@ func storeICalEvents(ctx context.Context, q db.Querier, events []icalEvent, crea
 			key: e.ExternalUid,
 			content: icalContent{
 				title: e.Title, notes: e.Notes, location: e.Location, startsAt: e.StartsAt, endsAt: e.EndsAt,
-				timeZone: e.TimeZone, repeat: e.Repeat, allDay: e.AllDay, repeatUntil: e.RepeatUntil,
-				excludedStarts: e.ExcludedStarts,
+				timeZone: e.TimeZone, repeat: e.Repeat, repeatInterval: e.RepeatInterval,
+				repeatWeekdays: e.RepeatWeekdays, repeatMonthlyBy: e.RepeatMonthlyBy,
+				allDay: e.AllDay, repeatUntil: e.RepeatUntil, excludedStarts: e.ExcludedStarts,
 			},
 		})
 	}
@@ -748,7 +990,9 @@ func storeICalEvents(ctx context.Context, q db.Querier, events []icalEvent, crea
 		insert.ExternalUid = key
 		content := icalContent{
 			title: insert.Title, notes: insert.Notes, location: insert.Location, startsAt: insert.StartsAt,
-			endsAt: insert.EndsAt, timeZone: insert.TimeZone, repeat: insert.Repeat, allDay: insert.AllDay,
+			endsAt: insert.EndsAt, timeZone: insert.TimeZone, repeat: insert.Repeat,
+			repeatInterval: insert.RepeatInterval, repeatWeekdays: insert.RepeatWeekdays,
+			repeatMonthlyBy: insert.RepeatMonthlyBy, allDay: insert.AllDay,
 			repeatUntil: insert.RepeatUntil, excludedStarts: insert.ExcludedStarts,
 		}
 		legacy := legacyKey{insert.Title, insert.StartsAt, insert.EndsAt, insert.AllDay}
@@ -777,8 +1021,9 @@ func storeICalEvents(ctx context.Context, q db.Querier, events []icalEvent, crea
 			if err := q.UpdateCalendarEventFromICal(ctx, db.UpdateCalendarEventFromICalParams{
 				ID: stored.id, Title: insert.Title, Notes: insert.Notes, Location: insert.Location,
 				StartsAt: insert.StartsAt, EndsAt: insert.EndsAt, AllDay: insert.AllDay, TimeZone: insert.TimeZone,
-				Repeat: insert.Repeat, RepeatUntil: insert.RepeatUntil, ExcludedStarts: insert.ExcludedStarts,
-				ExternalUid: key,
+				Repeat: insert.Repeat, RepeatInterval: insert.RepeatInterval, RepeatWeekdays: insert.RepeatWeekdays,
+				RepeatMonthlyBy: insert.RepeatMonthlyBy, RepeatUntil: insert.RepeatUntil,
+				ExcludedStarts: insert.ExcludedStarts, ExternalUid: key,
 			}); err != nil {
 				return result, err
 			}

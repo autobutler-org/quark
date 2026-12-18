@@ -252,3 +252,63 @@ func TestMoveFollowingSplitsOnTheEventsOwnDay(t *testing.T) {
 		})
 	}
 }
+
+func TestMoveExtendedRepeatRules(t *testing.T) {
+	database := dbtest.NewDB(t)
+	owner := makeUser(t, database.Queries)
+
+	// Every 2 weeks on Tuesday & Thursday.
+	biweekly := create(t, database.Queries, calendar.EventInput{
+		Title: "Gym", Start: at("2026-09-01T09:00:00Z"), End: at("2026-09-01T10:00:00Z"),
+		TimeZone: "UTC", Repeat: calendar.RepeatWeekly, RepeatInterval: 2,
+		RepeatWeekdays: []time.Weekday{time.Tuesday, time.Thursday},
+	})
+
+	// Move "all" forward by 1 day (Tue -> Wed): weekdays shift Tue/Thu -> Wed/Fri.
+	all := moveSeries(t, database, biweekly.ID, calendar.MoveAllEvents,
+		"2026-09-15T09:00:00Z", "2026-09-16T10:00:00Z", "2026-09-16T11:00:00Z")
+	if all.Series.RepeatInterval != 2 || len(all.Series.RepeatWeekdays) != 2 ||
+		all.Series.RepeatWeekdays[0] != time.Wednesday || all.Series.RepeatWeekdays[1] != time.Friday {
+		t.Errorf("move all weekdays = %v interval=%d, want [Wed Fri] interval=2", all.Series.RepeatWeekdays, all.Series.RepeatInterval)
+	}
+
+	// Move "following" from Sep 16 -> Sep 17 (+1 day): new series keeps interval 2 and shifts Wed/Fri -> Thu/Sat.
+	follow := moveSeries(t, database, biweekly.ID, calendar.MoveFollowing,
+		"2026-09-16T10:00:00Z", "2026-09-17T11:00:00Z", "2026-09-17T12:00:00Z")
+	if follow.Created == nil || follow.Created.Repeat != calendar.RepeatWeekly || follow.Created.RepeatInterval != 2 ||
+		len(follow.Created.RepeatWeekdays) != 2 || follow.Created.RepeatWeekdays[0] != time.Thursday || follow.Created.RepeatWeekdays[1] != time.Saturday {
+		t.Fatalf("move following created = %+v, want interval=2 weekdays=[Thu Sat]", follow.Created)
+	}
+
+	// Move "one" produces a clean one-off with default repeat fields.
+	one := moveSeries(t, database, follow.Created.ID, calendar.MoveThisEvent,
+		"2026-10-01T11:00:00Z", "2026-10-02T12:00:00Z", "2026-10-02T13:00:00Z")
+	if one.Created == nil || one.Created.Repeat != calendar.RepeatNone || one.Created.RepeatInterval != 1 ||
+		len(one.Created.RepeatWeekdays) != 0 || one.Created.RepeatMonthlyBy != calendar.MonthlyByDate {
+		t.Errorf("move one created = %+v, want clean one-off", one.Created)
+	}
+
+	// Monthly last Friday: moving to another last weekday keeps last_weekday; moving to a non-last switches to weekday.
+	lastFri, err := calendar.CreateEvent(context.Background(), calendar.CreateEventParams{
+		Queries: database.Queries,
+		Input: calendar.EventInput{
+			Title: "Retro", Start: at("2026-01-30T16:00:00Z"), End: at("2026-01-30T17:00:00Z"),
+			TimeZone: "UTC", Repeat: calendar.RepeatMonthly, RepeatInterval: 1,
+			RepeatMonthlyBy: calendar.MonthlyByLastWeekday,
+		},
+		CreatedBy: owner,
+	})
+	if err != nil {
+		t.Fatalf("CreateEvent: %v", err)
+	}
+	stillLast := moveSeries(t, database, lastFri.Event.ID, calendar.MoveFollowing,
+		"2026-02-27T16:00:00Z", "2026-02-26T16:00:00Z", "2026-02-26T17:00:00Z")
+	if stillLast.Created == nil || stillLast.Created.RepeatMonthlyBy != calendar.MonthlyByLastWeekday {
+		t.Errorf("moved to last Thursday = %+v, want last_weekday kept", stillLast.Created)
+	}
+	notLast := moveSeries(t, database, stillLast.Created.ID, calendar.MoveFollowing,
+		"2026-03-26T16:00:00Z", "2026-03-12T16:00:00Z", "2026-03-12T17:00:00Z")
+	if notLast.Created == nil || notLast.Created.RepeatMonthlyBy != calendar.MonthlyByWeekday {
+		t.Errorf("moved to 2nd Thursday = %+v, want switched to weekday", notLast.Created)
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"io"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -22,13 +23,28 @@ import (
 // Repeat is how an event repeats: never, or a simple preset.
 type Repeat string
 
-// The repeat presets. Weekly keeps the weekday of the first occurrence and
-// monthly its day of the month; a month without that day is skipped.
+// The repeat presets. Weekly keeps the weekday of the first occurrence unless
+// RepeatWeekdays names a set of weekdays, monthly keeps its day of the month
+// (skipping months without it) unless RepeatMonthlyBy picks a weekday position,
+// and yearly repeats on the same month and day (with February 29 falling on
+// February 28 in non-leap years).
 const (
 	RepeatNone    Repeat = "none"
 	RepeatDaily   Repeat = "daily"
 	RepeatWeekly  Repeat = "weekly"
 	RepeatMonthly Repeat = "monthly"
+	RepeatYearly  Repeat = "yearly"
+)
+
+// MonthlyBy is how a monthly series picks its day in each month (#4814): by
+// the start's day of the month (default), by its ordinal weekday (first
+// Monday, fourth Thursday), or by the last such weekday of the month.
+type MonthlyBy string
+
+const (
+	MonthlyByDate        MonthlyBy = ""
+	MonthlyByWeekday     MonthlyBy = "weekday"
+	MonthlyByLastWeekday MonthlyBy = "last_weekday"
 )
 
 // The limits an event is held to.
@@ -50,6 +66,8 @@ const (
 	MaxListRange = 400 * 24 * time.Hour
 	// MaxExcludedStarts is how many occurrence starts one series may skip.
 	MaxExcludedStarts = 100
+	// MaxRepeatInterval caps "every N" repeats (#4814).
+	MaxRepeatInterval = 99
 	// MaxPeople is how many accounts one event may name (#4833).
 	MaxPeople = 100
 )
@@ -77,6 +95,19 @@ type EventInput struct {
 	TimeZone string
 	// Repeat is RepeatNone when empty.
 	Repeat Repeat
+	// RepeatInterval is how many periods (days, weeks, months or years) pass
+	// between occurrences, 1 to MaxRepeatInterval (#4814). Zero defaults to 1,
+	// and a one-off event stores 1.
+	RepeatInterval int
+	// RepeatWeekdays are the weekdays a weekly series repeats on (#4814).
+	// Empty repeats on the first occurrence's weekday. Only valid for
+	// RepeatWeekly; dropped on a one-off event.
+	RepeatWeekdays []time.Weekday
+	// RepeatMonthlyBy chooses whether a monthly series repeats by day of
+	// month (MonthlyByDate), by ordinal weekday (MonthlyByWeekday) or by the
+	// last such weekday (MonthlyByLastWeekday) (#4814). Only valid for
+	// RepeatMonthly; dropped on a one-off event.
+	RepeatMonthlyBy MonthlyBy
 	// RepeatUntil is the last date an occurrence may start on, inclusive:
 	// midnight UTC standing for that calendar date, like an all-day date. Nil
 	// repeats forever. It must not fall before the first occurrence's date,
@@ -115,16 +146,19 @@ type Person struct {
 
 // Event is a stored event, or the first occurrence of a repeating one.
 type Event struct {
-	ID         int64
-	CalendarID int64
-	Title      string
-	Notes      string
-	Location   string
-	Start      time.Time
-	End        time.Time
-	AllDay     bool
-	TimeZone   string
-	Repeat     Repeat
+	ID              int64
+	CalendarID      int64
+	Title           string
+	Notes           string
+	Location        string
+	Start           time.Time
+	End             time.Time
+	AllDay          bool
+	TimeZone        string
+	Repeat          Repeat
+	RepeatInterval  int
+	RepeatWeekdays  []time.Weekday
+	RepeatMonthlyBy MonthlyBy
 	// RepeatUntil is the series' last date, or nil when it repeats forever.
 	RepeatUntil     *time.Time
 	ReminderMinutes *int
@@ -540,8 +574,8 @@ type SkipReason string
 // The reasons an import leaves an event out. A client words them; the
 // Quark sends the code.
 const (
-	// SkipRepeat is a rule the repeat presets cannot express: yearly, an
-	// interval, more than the start's own weekday or day of the month.
+	// SkipRepeat is a rule the repeat presets cannot express: hourly, an
+	// interval over 99, multiple BYMONTHDAY values, or a yearly BYDAY rule.
 	SkipRepeat SkipReason = "repeat"
 	// SkipCancelled is an event the file marks cancelled that is not on the
 	// calendar to remove.
@@ -611,8 +645,8 @@ func (r ImportICalResult) Changed() bool {
 // deleted. An event with no such match that has the title, start, end and
 // all-day flag of an event without a UID is that event, so a file
 // imported before UIDs were kept does not duplicate; it takes the UID. A rule
-// the presets cannot express (yearly, an interval, more than the start's own
-// weekday or day of the month), a cancelled event with no match and one that
+// the presets cannot express (hourly, intervals over 99, multi-date
+// BYMONTHDAY, or yearly BYDAY), a cancelled event with no match and one that
 // cannot be read are skipped and counted by SkipReason (#4880). An added
 // event's first display alarm timed from its start, within what a reminder
 // allows, is its reminder. A modified occurrence (RECURRENCE-ID) is
@@ -645,9 +679,10 @@ const storedTimeLayout = "2006-01-02T15:04:05Z"
 // sit an hour from the app's local one across a daylight saving change.
 const untilSlack = 2 * 24 * time.Hour
 
-// longestOccurrence is the most an occurrence can last: a monthly event's
-// shortest gap, 28 days.
-const longestOccurrence = 28 * 24 * time.Hour
+// longestOccurrence is the most one occurrence of a repeating event can last:
+// a year (365 days), which keeps ListCalendarEventsInRange's cutoff and
+// DueReminders' look-back bounded inside MaxListRange.
+const longestOccurrence = 365 * 24 * time.Hour
 
 // invalid wraps ErrInvalidEvent with the rule that failed.
 func invalid(rule string) error {
@@ -663,8 +698,35 @@ func validate(input EventInput) (EventInput, error) {
 	if input.Repeat == "" {
 		input.Repeat = RepeatNone
 	}
+	if !isKnownRepeat(input.Repeat) {
+		return input, invalid("repeat must be none, daily, weekly, monthly or yearly")
+	}
 	if input.Repeat == RepeatNone {
 		input.RepeatUntil = nil
+		input.RepeatMonthlyBy = MonthlyByDate
+	}
+	if input.RepeatInterval < 0 || input.RepeatInterval > MaxRepeatInterval {
+		return input, invalid(fmt.Sprintf("repeatInterval must be between 1 and %d", MaxRepeatInterval))
+	}
+	if input.Repeat == RepeatNone || input.RepeatInterval == 0 {
+		input.RepeatInterval = 1
+	}
+	weekdays, err := normalizeWeekdays(input.Repeat, input.RepeatWeekdays)
+	if err != nil {
+		return input, err
+	}
+	input.RepeatWeekdays = weekdays
+	if input.RepeatMonthlyBy == "date" {
+		input.RepeatMonthlyBy = MonthlyByDate
+	}
+	switch input.RepeatMonthlyBy {
+	case MonthlyByDate:
+	case MonthlyByWeekday, MonthlyByLastWeekday:
+		if input.Repeat != RepeatMonthly {
+			return input, invalid("repeatMonthlyBy is only allowed for monthly repeats")
+		}
+	default:
+		return input, invalid("repeatMonthlyBy must be date, weekday or last_weekday")
 	}
 	excluded, err := normalizeExclusions(input.Repeat, input.AllDay, input.ExcludedStarts)
 	if err != nil {
@@ -697,12 +759,14 @@ func validate(input EventInput) (EventInput, error) {
 		return input, invalid("an all-day event starts and ends at midnight")
 	}
 
-	interval, ok := repeatInterval(input.Repeat)
-	if !ok {
-		return input, invalid("repeat must be none, daily, weekly or monthly")
-	}
-	if interval > 0 && input.End.Sub(input.Start) > interval {
-		return input, invalid("a repeating event must end before it repeats")
+	if gap := shortestRepeatGap(input.Repeat, input.RepeatInterval, input.RepeatWeekdays); gap > 0 {
+		duration := input.End.Sub(input.Start)
+		if duration > gap {
+			return input, invalid("a repeating event must end before it repeats")
+		}
+		if duration > longestOccurrence {
+			return input, invalid("a repeating event can last at most 365 days")
+		}
 	}
 
 	if until := input.RepeatUntil; until != nil {
@@ -790,28 +854,47 @@ func isMidnight(t time.Time) bool {
 	return t.Equal(t.Truncate(24 * time.Hour))
 }
 
-// repeatInterval is the shortest gap between two occurrences of a preset, which
-// an occurrence may not outlast: zero for RepeatNone, and false for a preset
-// that does not exist. A month is taken at its shortest, 28 days.
-func repeatInterval(repeat Repeat) (time.Duration, bool) {
+// isKnownRepeat reports whether repeat is one of the valid presets.
+func isKnownRepeat(repeat Repeat) bool {
 	switch repeat {
-	case RepeatNone:
-		return 0, true
-	case RepeatDaily:
-		return 24 * time.Hour, true
-	case RepeatWeekly:
-		return 7 * 24 * time.Hour, true
-	case RepeatMonthly:
-		return 28 * 24 * time.Hour, true
+	case RepeatNone, RepeatDaily, RepeatWeekly, RepeatMonthly, RepeatYearly:
+		return true
 	default:
-		return 0, false
+		return false
+	}
+}
+
+// shortestRepeatGap is the shortest gap between two occurrences of a series,
+// which an occurrence may not outlast, or zero for RepeatNone. A month is
+// taken at its shortest (28 days) and a year at 365 days.
+func shortestRepeatGap(repeat Repeat, interval int, weekdays []time.Weekday) time.Duration {
+	const day = 24 * time.Hour
+	n := time.Duration(max(interval, 1))
+	switch repeat {
+	case RepeatDaily:
+		return n * day
+	case RepeatWeekly:
+		if len(weekdays) <= 1 {
+			return n * 7 * day
+		}
+		minDays := 7*max(interval, 1) - isoWeekdayOffset(weekdays[len(weekdays)-1]) + isoWeekdayOffset(weekdays[0])
+		for i := 0; i+1 < len(weekdays); i++ {
+			minDays = min(minDays, isoWeekdayOffset(weekdays[i+1])-isoWeekdayOffset(weekdays[i]))
+		}
+		return time.Duration(minDays) * day
+	case RepeatMonthly:
+		return n * 28 * day
+	case RepeatYearly:
+		return n * 365 * day
+	default:
+		return 0
 	}
 }
 
 // occursIn reports whether an occurrence of e overlaps [from, to). The
-// occurrences are stepped in UTC, where the app steps them in local time: a
-// daylight saving change moves one by an hour or two, which the caller's
-// day of padding absorbs. A one-off event is its own only occurrence.
+// occurrences are stepped in the event's zone (or UTC when it has none), and
+// the caller's day of padding absorbs a viewer's local-zone shift. A one-off
+// event is its own only occurrence.
 func occursIn(e Event, from, to time.Time) bool {
 	length := e.End.Sub(e.Start)
 	if last, ok := lastStart(e); ok && last.Before(to) {
@@ -820,22 +903,76 @@ func occursIn(e Event, from, to time.Time) bool {
 	overlaps := func(start time.Time) bool {
 		return start.Before(to) && start.Add(length).After(from)
 	}
+	if e.Repeat == RepeatNone {
+		return overlaps(e.Start)
+	}
+	zone := eventZone(e.TimeZone)
+	first := eventFirstInZone(e, zone)
+	earliest := from.Add(-length).In(zone)
+	interval := max(e.RepeatInterval, 1)
+	fy, fm, fd := first.Date()
+	hour, minute, second := first.Clock()
+
 	switch e.Repeat {
-	case RepeatDaily, RepeatWeekly:
-		step, _ := repeatInterval(e.Repeat)
-		// Skip whole steps that end before from; an occurrence is never
-		// longer than its step, so the next two decide it.
-		k := time.Duration(0)
-		if behind := from.Sub(e.Start) - length; behind > 0 {
-			k = behind / step
+	case RepeatDaily:
+		for k := firstDailyStep(first, earliest, interval); ; k++ {
+			start := time.Date(fy, fm, fd+k*interval, hour, minute, second, 0, zone)
+			if !start.Before(to) {
+				return false
+			}
+			if overlaps(start) {
+				return true
+			}
 		}
-		start := e.Start.Add(k * step)
-		return overlaps(start) || overlaps(start.Add(step))
+	case RepeatWeekly:
+		weekdays := effectiveWeekdays(e.RepeatWeekdays, first.Weekday())
+		firstOffset := isoWeekdayOffset(first.Weekday())
+		for w := firstWeeklyStep(first, earliest, interval); ; w++ {
+			for _, wd := range weekdays {
+				delta := w*interval*7 + (isoWeekdayOffset(wd) - firstOffset)
+				if delta < 0 {
+					continue
+				}
+				start := time.Date(fy, fm, fd+delta, hour, minute, second, 0, zone)
+				if !start.Before(to) {
+					return false
+				}
+				if overlaps(start) {
+					return true
+				}
+			}
+		}
 	case RepeatMonthly:
-		// Start a month before from's: an occurrence is shorter than a month,
-		// so none earlier reaches it.
-		for k := max(monthsBetween(e.Start, from)-1, 0); ; k++ {
-			start := monthlyOccurrence(e.Start, k)
+		for k := firstMonthlyStep(first, earliest, interval); ; k++ {
+			if e.RepeatMonthlyBy == MonthlyByDate {
+				start := clampedMonthlyOccurrence(first, k*interval)
+				if !start.Before(to) {
+					return false
+				}
+				if overlaps(start) {
+					return true
+				}
+				continue
+			}
+			ty, tm, td, exists := monthlyOccurrenceDate(first, k*interval, e.RepeatMonthlyBy)
+			if !exists {
+				if !time.Date(ty, tm, 1, 0, 0, 0, 0, zone).Before(to) {
+					return false
+				}
+				continue
+			}
+			start := time.Date(ty, tm, td, hour, minute, second, 0, zone)
+			if !start.Before(to) {
+				return false
+			}
+			if overlaps(start) {
+				return true
+			}
+		}
+	case RepeatYearly:
+		for k := firstYearlyStep(first, earliest, interval); ; k++ {
+			ty, tm, td := yearlyOccurrenceDate(first, k*interval)
+			start := time.Date(ty, tm, td, hour, minute, second, 0, zone)
 			if !start.Before(to) {
 				return false
 			}
@@ -862,21 +999,22 @@ func lastStart(e Event) (time.Time, bool) {
 	return e.RepeatUntil.Add(untilSlack), true
 }
 
-// monthsBetween counts the calendar months from a's to b's, in UTC.
+// monthsBetween counts the calendar months from a's to b's.
 func monthsBetween(a, b time.Time) int {
 	return (b.Year()-a.Year())*12 + int(b.Month()) - int(a.Month())
 }
 
-// monthlyOccurrence is the start of the occurrence k months after first. A
-// month without first's day takes its last day instead of being skipped as
-// the app skips it: the app counts days in local time, where the UTC 31st may
-// be the 1st, so the UTC month's end stands in for an occurrence that may
-// exist there.
-func monthlyOccurrence(first time.Time, k int) time.Time {
-	month := time.Date(first.Year(), first.Month()+time.Month(k), 1,
-		first.Hour(), first.Minute(), first.Second(), 0, time.UTC)
-	day := min(first.Day(), month.AddDate(0, 1, -1).Day())
-	return month.AddDate(0, 0, day-1)
+// clampedMonthlyOccurrence is the start of the occurrence m months after first.
+// A month without first's day takes its last day instead of being skipped as
+// expansion skips it: when an event has no zone, the app counts days in local
+// time, where the UTC 31st may be the 1st, so the month's end stands in for an
+// occurrence that may exist there.
+func clampedMonthlyOccurrence(first time.Time, m int) time.Time {
+	loc := first.Location()
+	month := time.Date(first.Year(), first.Month()+time.Month(m), 1,
+		first.Hour(), first.Minute(), first.Second(), 0, loc)
+	day := min(first.Day(), daysInMonth(month.Year(), month.Month()))
+	return time.Date(month.Year(), month.Month(), day, first.Hour(), first.Minute(), first.Second(), 0, loc)
 }
 
 // formatTime writes t as calendar_events stores it.
@@ -937,6 +1075,9 @@ func createParams(calendarID int64, input EventInput) db.CreateCalendarEventPara
 		AllDay:          boolInt(input.AllDay),
 		TimeZone:        input.TimeZone,
 		Repeat:          string(input.Repeat),
+		RepeatInterval:  int64(input.RepeatInterval),
+		RepeatWeekdays:  nullWeekdays(input.RepeatWeekdays),
+		RepeatMonthlyBy: string(input.RepeatMonthlyBy),
 		RepeatUntil:     nullTime(input.RepeatUntil),
 		ReminderMinutes: nullMinutes(input.ReminderMinutes),
 		ColorIndex:      nullColor(input.ColorIndex),
@@ -956,6 +1097,9 @@ func updateParams(id int64, input EventInput) db.UpdateCalendarEventParams {
 		AllDay:          boolInt(input.AllDay),
 		TimeZone:        input.TimeZone,
 		Repeat:          string(input.Repeat),
+		RepeatInterval:  int64(input.RepeatInterval),
+		RepeatWeekdays:  nullWeekdays(input.RepeatWeekdays),
+		RepeatMonthlyBy: string(input.RepeatMonthlyBy),
 		RepeatUntil:     nullTime(input.RepeatUntil),
 		ReminderMinutes: nullMinutes(input.ReminderMinutes),
 		ColorIndex:      nullColor(input.ColorIndex),
@@ -992,6 +1136,10 @@ func fromRow(row db.CalendarEvent, ownerName, people string) (Event, error) {
 	if err != nil {
 		return Event{}, fmt.Errorf("event %d: %w", row.ID, err)
 	}
+	weekdays, err := parseWeekdays(row.RepeatWeekdays)
+	if err != nil {
+		return Event{}, fmt.Errorf("event %d: %w", row.ID, err)
+	}
 	var named []Person
 	if err := json.Unmarshal([]byte(people), &named); err != nil {
 		return Event{}, fmt.Errorf("event %d people: %w", row.ID, err)
@@ -1007,6 +1155,9 @@ func fromRow(row db.CalendarEvent, ownerName, people string) (Event, error) {
 		AllDay:           row.AllDay == 1,
 		TimeZone:         row.TimeZone,
 		Repeat:           Repeat(row.Repeat),
+		RepeatInterval:   max(int(row.RepeatInterval), 1),
+		RepeatWeekdays:   weekdays,
+		RepeatMonthlyBy:  MonthlyBy(row.RepeatMonthlyBy),
 		RepeatUntil:      until,
 		ReminderMinutes:  reminder,
 		ColorIndex:       colorOf(row.ColorIndex),
@@ -1086,6 +1237,117 @@ func setPeople(ctx context.Context, q db.Querier, id int64, ids []int64) error {
 		return err
 	}
 	return q.AddCalendarEventPeople(ctx, db.AddCalendarEventPeopleParams{EventID: id, UserIds: string(encoded)})
+}
+
+// WeekdayName returns the canonical lowercase wire name for wd ("mon".."sun").
+func WeekdayName(wd time.Weekday) string {
+	switch wd {
+	case time.Monday:
+		return "mon"
+	case time.Tuesday:
+		return "tue"
+	case time.Wednesday:
+		return "wed"
+	case time.Thursday:
+		return "thu"
+	case time.Friday:
+		return "fri"
+	case time.Saturday:
+		return "sat"
+	case time.Sunday:
+		return "sun"
+	default:
+		return ""
+	}
+}
+
+// ParseWeekday reads a canonical weekday name ("mon".."sun").
+func ParseWeekday(name string) (time.Weekday, bool) {
+	switch name {
+	case "mon":
+		return time.Monday, true
+	case "tue":
+		return time.Tuesday, true
+	case "wed":
+		return time.Wednesday, true
+	case "thu":
+		return time.Thursday, true
+	case "fri":
+		return time.Friday, true
+	case "sat":
+		return time.Saturday, true
+	case "sun":
+		return time.Sunday, true
+	default:
+		return 0, false
+	}
+}
+
+// isoWeekdayOffset maps Monday..Sunday to 0..6, matching RFC 5545's default
+// week start (WKST=MO).
+func isoWeekdayOffset(wd time.Weekday) int {
+	return (int(wd) + 6) % 7
+}
+
+// normalizeWeekdays checks weekdays against repeat and returns them
+// deduplicated in canonical Monday..Sunday order.
+func normalizeWeekdays(repeat Repeat, weekdays []time.Weekday) ([]time.Weekday, error) {
+	if repeat == RepeatNone || len(weekdays) == 0 {
+		return nil, nil
+	}
+	if repeat != RepeatWeekly {
+		return nil, invalid("repeatWeekdays is only allowed for weekly repeats")
+	}
+	var seen [7]bool
+	for _, wd := range weekdays {
+		if wd < time.Sunday || wd > time.Saturday {
+			return nil, invalid("repeatWeekdays must contain valid weekdays")
+		}
+		seen[isoWeekdayOffset(wd)] = true
+	}
+	out := make([]time.Weekday, 0, len(weekdays))
+	for i, present := range seen {
+		if present {
+			out = append(out, time.Weekday((i+1)%7))
+		}
+	}
+	return out, nil
+}
+
+// nullWeekdays is the column value for a weekly series' chosen weekdays.
+func nullWeekdays(weekdays []time.Weekday) sql.NullString {
+	if len(weekdays) == 0 {
+		return sql.NullString{}
+	}
+	names := make([]string, len(weekdays))
+	for i, wd := range weekdays {
+		names[i] = WeekdayName(wd)
+	}
+	raw, err := json.Marshal(names)
+	if err != nil {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: string(raw), Valid: true}
+}
+
+// parseWeekdays reads the repeat_weekdays column back. NULL is no explicit set.
+func parseWeekdays(raw sql.NullString) ([]time.Weekday, error) {
+	if !raw.Valid || raw.String == "" {
+		return nil, nil
+	}
+	var names []string
+	if err := json.Unmarshal([]byte(raw.String), &names); err != nil {
+		return nil, fmt.Errorf("repeat weekdays: %w", err)
+	}
+	out := make([]time.Weekday, 0, len(names))
+	for _, name := range names {
+		wd, ok := ParseWeekday(name)
+		if !ok {
+			return nil, fmt.Errorf("repeat weekday %q: unknown", name)
+		}
+		out = append(out, wd)
+	}
+	return out, nil
 }
 
 // normalizeExclusions returns starts canonicalized to UTC seconds, sorted and
@@ -1212,6 +1474,9 @@ func moveOne(ctx context.Context, q db.Querier, event Event, params MoveEventPar
 	oneOff.Start = params.Start
 	oneOff.End = params.End
 	oneOff.Repeat = RepeatNone
+	oneOff.RepeatInterval = 1
+	oneOff.RepeatWeekdays = nil
+	oneOff.RepeatMonthlyBy = MonthlyByDate
 	oneOff.RepeatUntil = nil
 	oneOff.ExcludedStarts = nil
 	created, err := CreateEvent(ctx, CreateEventParams{Queries: q, Input: oneOff, CreatedBy: event.OwnerID})
@@ -1223,7 +1488,8 @@ func moveOne(ctx context.Context, q db.Querier, event Event, params MoveEventPar
 
 // moveFollowing ends the series the day before the occurrence and starts a
 // new series at the dropped time. Exclusions on or after the occurrence move
-// with it, shifted by the same amount.
+// with it, shifted by the same amount, and chosen weekdays shift when moved
+// across whole days.
 func moveFollowing(ctx context.Context, q db.Querier, event Event, params MoveEventParams, loc *time.Location) (MoveEventResult, error) {
 	before, after := splitExclusions(event.ExcludedStarts, params.OccurrenceStart)
 	until := dayBefore(params.OccurrenceStart, loc)
@@ -1239,6 +1505,8 @@ func moveFollowing(ctx context.Context, q db.Querier, event Event, params MoveEv
 	next.Start = params.Start
 	next.End = params.End
 	next.ExcludedStarts = shiftStarts(after, params.OccurrenceStart, params.Start, loc)
+	next.RepeatWeekdays = shiftWeekdays(event.RepeatWeekdays, dayDelta(params.OccurrenceStart, params.Start, event.AllDay, loc))
+	next.RepeatMonthlyBy = movedMonthlyBy(event.RepeatMonthlyBy, next.Start, event.AllDay, loc)
 	if event.RepeatUntil != nil {
 		kept := *event.RepeatUntil
 		if startDate := calendarDate(params.Start, loc); startDate.After(kept) {
@@ -1254,12 +1522,15 @@ func moveFollowing(ctx context.Context, q db.Querier, event Event, params MoveEv
 }
 
 // moveAll carries the series' own start and end as far as the occurrence
-// moved, and shifts every exclusion with them.
+// moved, shifts every exclusion with them, and shifts chosen weekdays by the
+// same whole-day offset.
 func moveAll(ctx context.Context, q db.Querier, event Event, params MoveEventParams, loc *time.Location) (MoveEventResult, error) {
 	input := inputFrom(event)
 	input.Start = carried(event.Start, params.OccurrenceStart, params.Start, loc)
 	input.End = carried(event.End, occurrenceEnd(event, params.OccurrenceStart), params.End, loc)
 	input.ExcludedStarts = shiftStarts(event.ExcludedStarts, params.OccurrenceStart, params.Start, loc)
+	input.RepeatWeekdays = shiftWeekdays(event.RepeatWeekdays, dayDelta(params.OccurrenceStart, params.Start, event.AllDay, loc))
+	input.RepeatMonthlyBy = movedMonthlyBy(event.RepeatMonthlyBy, input.Start, event.AllDay, loc)
 	updated, err := UpdateEvent(ctx, UpdateEventParams{Queries: q, ID: event.ID, Input: input})
 	if err != nil {
 		return MoveEventResult{}, err
@@ -1280,12 +1551,62 @@ func inputFrom(event Event) EventInput {
 		AllDay:          event.AllDay,
 		TimeZone:        event.TimeZone,
 		Repeat:          event.Repeat,
+		RepeatInterval:  event.RepeatInterval,
+		RepeatWeekdays:  slices.Clone(event.RepeatWeekdays),
+		RepeatMonthlyBy: event.RepeatMonthlyBy,
 		RepeatUntil:     event.RepeatUntil,
 		ReminderMinutes: event.ReminderMinutes,
 		ColorIndex:      event.ColorIndex,
 		ExcludedStarts:  event.ExcludedStarts,
 		People:          peopleOf(event),
 	}
+}
+
+// eventCalendarDate is t's calendar date at midnight UTC: its stored UTC date
+// for an all-day event, or its local date in loc for a timed event.
+func eventCalendarDate(t time.Time, allDay bool, loc *time.Location) time.Time {
+	if allDay {
+		t = t.UTC()
+		return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
+	}
+	y, m, d := t.In(loc).Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+}
+
+// dayDelta counts whole calendar days from from's date to to's date.
+func dayDelta(from, to time.Time, allDay bool, loc *time.Location) int {
+	a := eventCalendarDate(from, allDay, loc)
+	b := eventCalendarDate(to, allDay, loc)
+	return int((b.Unix() - a.Unix()) / 86400)
+}
+
+// shiftWeekdays rotates weekdays forward by days (which may be negative).
+func shiftWeekdays(weekdays []time.Weekday, days int) []time.Weekday {
+	if len(weekdays) == 0 || days%7 == 0 {
+		return slices.Clone(weekdays)
+	}
+	shift := ((days % 7) + 7) % 7
+	out := make([]time.Weekday, len(weekdays))
+	for i, wd := range weekdays {
+		out[i] = time.Weekday((int(wd) + shift) % 7)
+	}
+	return out
+}
+
+// isLastWeekdayOfMonth reports whether date is the last occurrence of its
+// weekday in its month.
+func isLastWeekdayOfMonth(date time.Time) bool {
+	return date.AddDate(0, 0, 7).Month() != date.Month()
+}
+
+// movedMonthlyBy keeps MonthlyByLastWeekday only while the moved start is
+// still the last occurrence of its weekday in its month; otherwise it becomes
+// MonthlyByWeekday so the moved start stays part of the series.
+func movedMonthlyBy(by MonthlyBy, newStart time.Time, allDay bool, loc *time.Location) MonthlyBy {
+	if by == MonthlyByLastWeekday && !isLastWeekdayOfMonth(eventCalendarDate(newStart, allDay, loc)) {
+		return MonthlyByWeekday
+	}
+	return by
 }
 
 // carried is subject moved as far as from went to to: the same number of
@@ -1501,6 +1822,9 @@ func updateOneOccurrence(ctx context.Context, q db.Querier, event Event, occurre
 	}
 	oneOff := input
 	oneOff.Repeat = RepeatNone
+	oneOff.RepeatInterval = 0
+	oneOff.RepeatWeekdays = nil
+	oneOff.RepeatMonthlyBy = ""
 	oneOff.RepeatUntil = nil
 	oneOff.ExcludedStarts = nil
 	if oneOff.People == nil {
@@ -1535,9 +1859,17 @@ func updateFollowingOccurrences(ctx context.Context, q db.Querier, event Event, 
 		next.Repeat = RepeatNone
 	}
 	if next.Repeat == RepeatNone {
+		next.RepeatInterval = 0
+		next.RepeatWeekdays = nil
+		next.RepeatMonthlyBy = ""
 		next.RepeatUntil = nil
 		next.ExcludedStarts = nil
-	} else if len(next.ExcludedStarts) == 0 && next.Repeat == event.Repeat && next.AllDay == event.AllDay {
+	} else if len(next.ExcludedStarts) == 0 &&
+		next.Repeat == event.Repeat &&
+		next.AllDay == event.AllDay &&
+		max(next.RepeatInterval, 1) == max(event.RepeatInterval, 1) &&
+		slices.Equal(next.RepeatWeekdays, event.RepeatWeekdays) &&
+		next.RepeatMonthlyBy == event.RepeatMonthlyBy {
 		shifted := shiftStarts(after, occurrenceStart, next.Start, loc)
 		if next.RepeatUntil != nil {
 			nextLoc := time.UTC

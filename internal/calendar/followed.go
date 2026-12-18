@@ -601,6 +601,9 @@ func sameStoredEvent(row db.CalendarEvent, want db.CreateCalendarEventParams) bo
 		row.AllDay == want.AllDay &&
 		row.TimeZone == want.TimeZone &&
 		row.Repeat == want.Repeat &&
+		row.RepeatInterval == want.RepeatInterval &&
+		row.RepeatWeekdays == want.RepeatWeekdays &&
+		row.RepeatMonthlyBy == want.RepeatMonthlyBy &&
 		row.RepeatUntil == want.RepeatUntil &&
 		row.ReminderMinutes == want.ReminderMinutes &&
 		row.ColorIndex == want.ColorIndex &&

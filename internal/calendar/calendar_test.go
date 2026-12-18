@@ -574,3 +574,68 @@ func TestScopedUpdateAndDeleteRoutes(t *testing.T) {
 	default:
 	}
 }
+
+func TestEventExtendedRepeatRulesAPI(t *testing.T) {
+	engine, _ := newCalendarEngine(t)
+
+	// Omitting the new fields keeps existing behavior (repeatInterval defaults to 1, optional fields omitted).
+	w := do(engine, http.MethodPost, "/api/v0/calendar/events",
+		`{"title":"Walk","start":"2026-10-01T08:00:00Z","end":"2026-10-01T08:30:00Z","repeat":"daily"}`)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("legacy create = %d %s, want 201", w.Code, w.Body.String())
+	}
+	legacy := decode[EventJSON](t, w)
+	if legacy.RepeatInterval != 1 || len(legacy.RepeatWeekdays) != 0 || legacy.RepeatMonthlyBy != "" {
+		t.Errorf("legacy = %+v, want interval 1 and no weekdays/monthlyBy", legacy)
+	}
+
+	// Weekly with interval and unsorted/duplicate weekdays normalizes to canonical Mon..Sun order.
+	w = do(engine, http.MethodPost, "/api/v0/calendar/events",
+		`{"title":"Gym","start":"2026-10-06T09:00:00Z","end":"2026-10-06T10:00:00Z","repeat":"weekly","repeatInterval":2,"repeatWeekdays":["thu","tue","thu"]}`)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("weekly create = %d %s, want 201", w.Code, w.Body.String())
+	}
+	gym := decode[EventJSON](t, w)
+	if gym.Repeat != "weekly" || gym.RepeatInterval != 2 || len(gym.RepeatWeekdays) != 2 ||
+		gym.RepeatWeekdays[0] != "tue" || gym.RepeatWeekdays[1] != "thu" {
+		t.Errorf("gym = %+v, want weekly interval 2 [tue thu]", gym)
+	}
+
+	// Yearly and monthly by position round-trip.
+	w = do(engine, http.MethodPost, "/api/v0/calendar/events",
+		`{"title":"Retro","start":"2026-11-27T16:00:00Z","end":"2026-11-27T17:00:00Z","repeat":"monthly","repeatInterval":3,"repeatMonthlyBy":"last_weekday"}`)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("monthly create = %d %s, want 201", w.Code, w.Body.String())
+	}
+	retro := decode[EventJSON](t, w)
+	if retro.Repeat != "monthly" || retro.RepeatInterval != 3 || retro.RepeatMonthlyBy != "last_weekday" {
+		t.Errorf("retro = %+v, want monthly interval 3 last_weekday", retro)
+	}
+
+	w = do(engine, http.MethodPost, "/api/v0/calendar/events",
+		`{"title":"Birthday","start":"2024-02-29T00:00:00Z","end":"2024-03-01T00:00:00Z","allDay":true,"repeat":"yearly"}`)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("yearly create = %d %s, want 201", w.Code, w.Body.String())
+	}
+	birthday := decode[EventJSON](t, w)
+	if birthday.Repeat != "yearly" || birthday.RepeatInterval != 1 {
+		t.Errorf("birthday = %+v, want yearly interval 1", birthday)
+	}
+
+	const base = `"title":"x","start":"2026-10-01T09:00:00Z","end":"2026-10-01T10:00:00Z"`
+	for name, body := range map[string]string{
+		"zero interval":       `{` + base + `,"repeat":"daily","repeatInterval":0}`,
+		"interval past 99":    `{` + base + `,"repeat":"daily","repeatInterval":100}`,
+		"string interval":     `{` + base + `,"repeat":"daily","repeatInterval":"2"}`,
+		"unknown weekday":     `{` + base + `,"repeat":"weekly","repeatWeekdays":["invalid"]}`,
+		"weekdays on daily":   `{` + base + `,"repeat":"daily","repeatWeekdays":["mon"]}`,
+		"monthlyBy on weekly": `{` + base + `,"repeat":"weekly","repeatMonthlyBy":"weekday"}`,
+		"unknown monthlyBy":   `{` + base + `,"repeat":"monthly","repeatMonthlyBy":"second"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if w := do(engine, http.MethodPost, "/api/v0/calendar/events", body); w.Code != http.StatusBadRequest {
+				t.Errorf("%s = %d %s, want 400", name, w.Code, w.Body.String())
+			}
+		})
+	}
+}

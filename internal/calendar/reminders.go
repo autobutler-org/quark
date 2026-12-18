@@ -35,10 +35,13 @@ type ExpandEventParams struct {
 // [From, To), following the app's rules (lib/utils/calendar_recurrence.dart)
 // in the event's time zone rather than a viewer's. Every occurrence keeps the
 // first one's local time of day, so 9 AM stays 9 AM on both sides of a
-// daylight saving change. Weekly keeps the weekday, monthly keeps the day of
-// the month and skips months without it, and a series stops after its
-// RepeatUntil date on the zone's calendar. A one-off event is its own only
-// occurrence.
+// daylight saving change. Daily, weekly, monthly and yearly step by
+// RepeatInterval (default 1); weekly uses RepeatWeekdays (Monday-based weeks)
+// or the start's weekday; monthly keeps the day of the month (skipping months
+// without it) or a weekday position (RepeatMonthlyBy); yearly repeats on the
+// same month and day with February 29 falling on February 28 in non-leap
+// years; and a series stops after its RepeatUntil date on the zone's calendar.
+// A one-off event is its own only occurrence.
 //
 // A timed reminder is ReminderMinutes before the start. An all-day one counts
 // back from midnight on the clock, so 9 AM on the day is 9 AM on a 23-hour
@@ -197,39 +200,99 @@ func earliest(a, b time.Time) time.Time {
 // occurrences is ExpandEvent without the range rules.
 func occurrences(e Event, from, to time.Time) []Occurrence {
 	zone := eventZone(e.TimeZone)
-	first := e.Start.In(zone)
-	if e.AllDay {
-		// Its stored date is midnight UTC; the day begins at the zone's.
-		first = time.Date(e.Start.Year(), e.Start.Month(), e.Start.Day(), 0, 0, 0, 0, zone)
-	}
+	first := eventFirstInZone(e, zone)
 	length := e.End.Sub(e.Start)
+	allDayDays := int(length / (24 * time.Hour))
+	interval := max(e.RepeatInterval, 1)
+	fromLocal := from.In(zone)
+	fy, fm, fd := first.Date()
+	hour, minute, second := first.Clock()
 
 	var result []Occurrence
-	for k := firstStep(e.Repeat, first, from.In(zone)); ; k++ {
-		start, exists := occurrenceStart(e.Repeat, first, k)
+	emit := func(start time.Time) (stop bool) {
 		year, month, day := start.Date()
 		dateUTC := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
-		if !start.Before(to) ||
-			(e.RepeatUntil != nil && dateUTC.After(*e.RepeatUntil)) {
-			break
+		if !start.Before(to) || (e.RepeatUntil != nil && dateUTC.After(*e.RepeatUntil)) {
+			return true
 		}
 		excludedKey := start
 		if e.AllDay {
 			excludedKey = dateUTC
 		}
-		if exists && !start.Before(from) && !isExcluded(e.ExcludedStarts, excludedKey) {
+		if !start.Before(from) && !isExcluded(e.ExcludedStarts, excludedKey) {
 			end := start.Add(length)
 			if e.AllDay {
 				// The same number of dates, whatever their length in hours.
-				end = start.AddDate(0, 0, int(length/(24*time.Hour)))
+				end = start.AddDate(0, 0, allDayDays)
 			}
 			result = append(result, Occurrence{Start: start, End: end, ReminderAt: reminderAt(e, start)})
 		}
-		if e.Repeat == RepeatNone {
-			break
+		return false
+	}
+
+	switch e.Repeat {
+	case RepeatDaily:
+		for k := firstDailyStep(first, fromLocal, interval); ; k++ {
+			if emit(time.Date(fy, fm, fd+k*interval, hour, minute, second, 0, zone)) {
+				break
+			}
 		}
+	case RepeatWeekly:
+		weekdays := effectiveWeekdays(e.RepeatWeekdays, first.Weekday())
+		firstOffset := isoWeekdayOffset(first.Weekday())
+		for w := firstWeeklyStep(first, fromLocal, interval); ; w++ {
+			done := false
+			for _, wd := range weekdays {
+				delta := w*interval*7 + (isoWeekdayOffset(wd) - firstOffset)
+				if delta < 0 {
+					continue
+				}
+				if emit(time.Date(fy, fm, fd+delta, hour, minute, second, 0, zone)) {
+					done = true
+					break
+				}
+			}
+			if done {
+				break
+			}
+		}
+	case RepeatMonthly:
+		for k := firstMonthlyStep(first, fromLocal, interval); ; k++ {
+			ty, tm, td, exists := monthlyOccurrenceDate(first, k*interval, e.RepeatMonthlyBy)
+			if !exists {
+				monthStart := time.Date(ty, tm, 1, 0, 0, 0, 0, zone)
+				monthStartUTC := time.Date(ty, tm, 1, 0, 0, 0, 0, time.UTC)
+				if !monthStart.Before(to) || (e.RepeatUntil != nil && monthStartUTC.After(*e.RepeatUntil)) {
+					break
+				}
+				continue
+			}
+			if emit(time.Date(ty, tm, td, hour, minute, second, 0, zone)) {
+				break
+			}
+		}
+	case RepeatYearly:
+		for k := firstYearlyStep(first, fromLocal, interval); ; k++ {
+			ty, tm, td := yearlyOccurrenceDate(first, k*interval)
+			if emit(time.Date(ty, tm, td, hour, minute, second, 0, zone)) {
+				break
+			}
+		}
+	default:
+		emit(first)
 	}
 	return result
+}
+
+// eventFirstInZone returns the event's first occurrence start in zone. An
+// all-day event's stored date is midnight UTC; its day begins at zone's
+// midnight.
+func eventFirstInZone(e Event, zone *time.Location) time.Time {
+	if e.AllDay {
+		u := e.Start.UTC()
+		return time.Date(u.Year(), u.Month(), u.Day(), 0, 0, 0, 0, zone)
+	}
+	return e.Start.In(zone)
 }
 
 // eventZone is the zone an event's occurrences are stepped in: its own, or
@@ -242,36 +305,117 @@ func eventZone(name string) *time.Location {
 	return time.UTC
 }
 
-// firstStep is a step of the series beginning at first that starts before
-// from, close enough that the range is reached without walking the series.
-func firstStep(repeat Repeat, first, from time.Time) int {
-	switch repeat {
-	case RepeatDaily, RepeatWeekly:
-		// A day short: a step on the clock can run hours past its length.
-		step, _ := repeatInterval(repeat)
-		return int(max(from.Sub(first)-24*time.Hour, 0) / step)
-	case RepeatMonthly:
-		return max(monthsBetween(first, from)-1, 0)
-	default:
+// calendarDaysBetween counts whole calendar days from a's date to b's date,
+// independent of daylight saving transitions and safe from Duration overflow.
+func calendarDaysBetween(a, b time.Time) int {
+	ay, am, ad := a.Date()
+	by, bm, bd := b.Date()
+	aDate := time.Date(ay, am, ad, 0, 0, 0, 0, time.UTC)
+	bDate := time.Date(by, bm, bd, 0, 0, 0, 0, time.UTC)
+	return int((bDate.Unix() - aDate.Unix()) / 86400)
+}
+
+// firstDailyStep returns a step k >= 0 such that occurrence k falls on a date
+// before from's, jumping directly to the query range without walking.
+func firstDailyStep(first, from time.Time, interval int) int {
+	days := calendarDaysBetween(first, from)
+	if days <= 1 {
 		return 0
+	}
+	return (days - 1) / interval
+}
+
+// firstWeeklyStep returns a week-group index w >= 0 whose prior group ended at
+// least two calendar days before from's date.
+func firstWeeklyStep(first, from time.Time, interval int) int {
+	days := calendarDaysBetween(first, from) + isoWeekdayOffset(first.Weekday())
+	if days <= 1 {
+		return 0
+	}
+	return (days - 1) / (interval * 7)
+}
+
+// firstMonthlyStep returns a month-group index k >= 0 before from's month.
+func firstMonthlyStep(first, from time.Time, interval int) int {
+	months := monthsBetween(first, from)
+	if months <= 1 {
+		return 0
+	}
+	return (months - 1) / interval
+}
+
+// firstYearlyStep returns a year-group index k >= 0 before from's year.
+func firstYearlyStep(first, from time.Time, interval int) int {
+	years := from.Year() - first.Year()
+	if years <= 1 {
+		return 0
+	}
+	return (years - 1) / interval
+}
+
+// effectiveWeekdays returns weekdays deduplicated in canonical Monday..Sunday
+// order, falling back to fallback when empty.
+func effectiveWeekdays(weekdays []time.Weekday, fallback time.Weekday) []time.Weekday {
+	if len(weekdays) == 0 {
+		return []time.Weekday{fallback}
+	}
+	var seen [7]bool
+	for _, wd := range weekdays {
+		if wd >= time.Sunday && wd <= time.Saturday {
+			seen[isoWeekdayOffset(wd)] = true
+		}
+	}
+	out := make([]time.Weekday, 0, len(weekdays))
+	for i, present := range seen {
+		if present {
+			out = append(out, time.Weekday((i+1)%7))
+		}
+	}
+	if len(out) == 0 {
+		return []time.Weekday{fallback}
+	}
+	return out
+}
+
+// daysInMonth returns the number of days in (year, month).
+func daysInMonth(year int, month time.Month) int {
+	return time.Date(year, month+1, 0, 0, 0, 0, 0, time.UTC).Day()
+}
+
+// monthlyOccurrenceDate computes the calendar date of a monthly series'
+// occurrence monthsAhead months after first, and whether that month has one.
+func monthlyOccurrenceDate(first time.Time, monthsAhead int, by MonthlyBy) (year int, month time.Month, day int, exists bool) {
+	target := time.Date(first.Year(), first.Month()+time.Month(monthsAhead), 1, 0, 0, 0, 0, time.UTC)
+	ty, tm := target.Year(), target.Month()
+	days := daysInMonth(ty, tm)
+	switch by {
+	case MonthlyByWeekday:
+		nth := (first.Day()-1)/7 + 1
+		firstWD := target.Weekday()
+		td := 1 + (int(first.Weekday())-int(firstWD)+7)%7 + (nth-1)*7
+		if td > days {
+			return ty, tm, 0, false
+		}
+		return ty, tm, td, true
+	case MonthlyByLastWeekday:
+		lastWD := time.Date(ty, tm, days, 0, 0, 0, 0, time.UTC).Weekday()
+		td := days - (int(lastWD)-int(first.Weekday())+7)%7
+		return ty, tm, td, true
+	default:
+		if first.Day() > days {
+			return ty, tm, 0, false
+		}
+		return ty, tm, first.Day(), true
 	}
 }
 
-// occurrenceStart is the start of the occurrence k steps after first, at
-// first's time of day in its zone, and whether that occurrence exists: a
-// month without first's day has none, and its start is rolled into the next.
-func occurrenceStart(repeat Repeat, first time.Time, k int) (time.Time, bool) {
-	year, month, day := first.Date()
-	switch repeat {
-	case RepeatDaily:
-		day += k
-	case RepeatWeekly:
-		day += 7 * k
-	case RepeatMonthly:
-		month += time.Month(k)
-	}
-	start := time.Date(year, month, day, first.Hour(), first.Minute(), first.Second(), 0, first.Location())
-	return start, start.Day() == first.Day() || repeat != RepeatMonthly
+// yearlyOccurrenceDate computes the calendar date of a yearly series'
+// occurrence yearsAhead years after first. February 29 falls on February 28 in
+// non-leap years (#4814).
+func yearlyOccurrenceDate(first time.Time, yearsAhead int) (year int, month time.Month, day int) {
+	ty := first.Year() + yearsAhead
+	tm := first.Month()
+	return ty, tm, min(first.Day(), daysInMonth(ty, tm))
 }
 
 // reminderAt is when the reminder of e's occurrence at start falls, or nil

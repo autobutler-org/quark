@@ -56,17 +56,17 @@ func TestICalImport(t *testing.T) {
 func TestICalImportSaysWhatItLeftOut(t *testing.T) {
 	engine, _ := newCalendarEngine(t)
 	body := "BEGIN:VCALENDAR\r\n" +
-		"BEGIN:VEVENT\r\nUID:b@example.com\r\nDTSTART;VALUE=DATE:20261015\r\nRRULE:FREQ=YEARLY\r\nSUMMARY:Birthday\r\nEND:VEVENT\r\n" +
+		"BEGIN:VEVENT\r\nUID:b@example.com\r\nDTSTART;VALUE=DATE:20261015\r\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=3TH\r\nSUMMARY:Autumn dinner\r\nEND:VEVENT\r\n" +
 		"BEGIN:VEVENT\r\nUID:c@example.com\r\nSUMMARY:No start\r\nEND:VEVENT\r\n" +
 		"BEGIN:VEVENT\r\nUID:d@example.com\r\nDTSTART:20261017T150000Z\r\nSTATUS:CANCELLED\r\nSUMMARY:Off\r\nEND:VEVENT\r\n" +
 		"END:VCALENDAR\r\n"
 	w := do(engine, http.MethodPost, "/api/v0/calendar/ical", body)
 	got := decode[ImportICalJSON](t, w)
-	birthday := "2026-10-15T00:00:00Z"
+	dinner := "2026-10-15T00:00:00Z"
 	want := ImportICalJSON{
 		Skipped: 3, SkippedBy: ICalSkippedJSON{Repeat: 1, Cancelled: 1, Unreadable: 1},
 		LeftOut: []LeftOutJSON{
-			{Reason: "repeat", Title: "Birthday", Start: &birthday, AllDay: true},
+			{Reason: "repeat", Title: "Autumn dinner", Start: &dinner, AllDay: true},
 			{Reason: "unreadable", Title: "No start"},
 		},
 	}
