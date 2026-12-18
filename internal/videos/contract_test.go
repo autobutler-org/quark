@@ -293,7 +293,8 @@ func TestContractMetadataErrors(t *testing.T) {
 }
 
 // formatsOf is the formats GET /videos/transcode/formats answers query with,
-// each checked to carry exactly its format and label.
+// each checked to carry its format, its label, and only the documented
+// optional drop-disclosure fields when converting drops content.
 func (h harness) formatsOf(t *testing.T, query string) []string {
 	t.Helper()
 	w := h.get("/api/v0/videos/transcode/formats" + query)
@@ -304,11 +305,33 @@ func (h harness) formatsOf(t *testing.T, query string) []string {
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || len(body) != 1 || body["formats"] == nil {
 		t.Fatalf("formats body %s is not {formats: [...]}: %v", w.Body.String(), err)
 	}
+	allowedKeys := map[string]bool{
+		"format":      true,
+		"label":       true,
+		"drops":       true,
+		"keeps":       true,
+		"dropWarning": true,
+		"keptSummary": true,
+	}
 	got := []string{}
 	for _, f := range body["formats"] {
 		format, _ := f["format"].(string)
-		if want := videos.Format(format).Label(); want == "" || f["label"] != want || len(f) != 2 {
-			t.Errorf("format entry %v, want exactly format and its label %q", f, want)
+		want := videos.Format(format).Label()
+		if want == "" || f["label"] != want {
+			t.Errorf("format entry %v, want format and its label %q", f, want)
+		}
+		for k := range f {
+			if !allowedKeys[k] {
+				t.Errorf("format entry %v has unexpected key %q", f, k)
+			}
+		}
+		if len(f) > 2 {
+			if _, hasDrops := f["drops"]; !hasDrops {
+				t.Errorf("format entry %v has extra fields without drops", f)
+			}
+			if _, hasWarning := f["dropWarning"]; !hasWarning {
+				t.Errorf("format entry %v has extra fields without dropWarning", f)
+			}
 		}
 		got = append(got, format)
 	}
