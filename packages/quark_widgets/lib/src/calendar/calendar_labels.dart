@@ -157,17 +157,74 @@ abstract final class CalendarLabels {
     return '${time(start, use24Hour: use24Hour)} – $endLabel';
   }
 
-  /// A repeat preset in plain words, from the first occurrence [start]:
-  /// "Every week on Tuesday", "Every month on the 29th".
-  static String repeat(CalendarRepeat repeat, DateTime start) =>
-      switch (repeat) {
-        CalendarRepeat.none => 'Does not repeat',
-        CalendarRepeat.daily => 'Every day',
-        CalendarRepeat.weekly => 'Every week on ${weekday(start.weekday)}',
-        CalendarRepeat.monthly =>
-          'Every month on the ${_ordinal(start.day)}'
-              '${start.day > 28 ? ', skipping months without one' : ''}',
-      };
+  /// A repeat rule in plain words, from the first occurrence [start]:
+  /// "Every week on Tuesday", "Every 2 weeks on Tuesday and Thursday",
+  /// "Every month on the first Monday", "Every year on March 4".
+  static String repeat(
+    CalendarRepeat repeat,
+    DateTime start, {
+    int interval = 1,
+    List<int> weekdays = const [],
+    CalendarMonthlyBy monthlyBy = CalendarMonthlyBy.date,
+  }) {
+    final n = interval < 1 ? 1 : interval;
+    switch (repeat) {
+      case CalendarRepeat.none:
+        return 'Does not repeat';
+      case CalendarRepeat.unknown:
+        return "Repeats in a way this version can't show";
+      case CalendarRepeat.daily:
+        return n == 1 ? 'Every day' : 'Every $n days';
+      case CalendarRepeat.weekly:
+        final days = _canonicalWeekdays(weekdays);
+        final names = [
+          for (final wd in days.isEmpty ? [start.weekday] : days) weekday(wd),
+        ];
+        final prefix = n == 1 ? 'Every week' : 'Every $n weeks';
+        return '$prefix on ${_joinWithAnd(names)}';
+      case CalendarRepeat.monthly:
+        final prefix = n == 1 ? 'Every month' : 'Every $n months';
+        return switch (monthlyBy) {
+          CalendarMonthlyBy.date =>
+            '$prefix on the ${_ordinal(start.day)}'
+                '${start.day > 28 ? ', skipping months without one' : ''}',
+          CalendarMonthlyBy.weekday => _monthlyWeekdaySentence(prefix, start),
+          CalendarMonthlyBy.lastWeekday =>
+            '$prefix on the last ${weekday(start.weekday)}',
+        };
+      case CalendarRepeat.yearly:
+        final prefix = n == 1 ? 'Every year' : 'Every $n years';
+        final leap = start.month == DateTime.february && start.day == 29
+            ? ', or February 28 in non-leap years'
+            : '';
+        return '$prefix on ${month(start.month)} ${start.day}$leap';
+    }
+  }
+
+  /// The full repeat rule in plain words, with its last date when it has one:
+  /// "Every 2 weeks on Tuesday and Thursday until Oct 31, 2026".
+  static String repeatSummary(
+    CalendarRepeat repeat,
+    DateTime start, {
+    int interval = 1,
+    List<int> weekdays = const [],
+    CalendarMonthlyBy monthlyBy = CalendarMonthlyBy.date,
+    DateTime? until,
+  }) {
+    final base = CalendarLabels.repeat(
+      repeat,
+      start,
+      interval: interval,
+      weekdays: weekdays,
+      monthlyBy: monthlyBy,
+    );
+    if (repeat == CalendarRepeat.none ||
+        repeat == CalendarRepeat.unknown ||
+        until == null) {
+      return base;
+    }
+    return '$base ${repeatUntil(until)}';
+  }
 
   /// A repeat preset and its optional end date as a sentence, as the event
   /// form and details view write it: "Every week on Thursday." or "Every week
@@ -175,11 +232,13 @@ abstract final class CalendarLabels {
   static String repeatSentence(
     CalendarRepeat repeat,
     DateTime start, {
+    int interval = 1,
+    List<int> weekdays = const [],
+    CalendarMonthlyBy monthlyBy = CalendarMonthlyBy.date,
     DateTime? until,
   }) => repeat == CalendarRepeat.none
       ? ''
-      : '${CalendarLabels.repeat(repeat, start)}'
-            '${until == null ? '' : ' ${repeatUntil(until)}'}.';
+      : '${repeatSummary(repeat, start, interval: interval, weekdays: weekdays, monthlyBy: monthlyBy, until: until)}.';
 
   /// When an event takes place, in plain words relative to [today] (#4823):
   /// "Tomorrow, Tue Dec 16 · 3:00 – 4:00 PM" for a timed event,
@@ -226,12 +285,41 @@ abstract final class CalendarLabels {
   static String repeatUntil(DateTime last) =>
       'until ${monthShort(last.month)} ${last.day}, ${last.year}';
 
-  /// A repeat preset's one-word name: "Weekly".
+  /// A repeat cadence's plain-English choice label: "Does not repeat",
+  /// "Every day", "Every week", "Every month", "Every year".
   static String repeatShort(CalendarRepeat repeat) => switch (repeat) {
-    CalendarRepeat.none => 'Never',
-    CalendarRepeat.daily => 'Daily',
-    CalendarRepeat.weekly => 'Weekly',
-    CalendarRepeat.monthly => 'Monthly',
+    CalendarRepeat.none => 'Does not repeat',
+    CalendarRepeat.daily => 'Every day',
+    CalendarRepeat.weekly => 'Every week',
+    CalendarRepeat.monthly => 'Every month',
+    CalendarRepeat.yearly => 'Every year',
+    CalendarRepeat.unknown => 'Repeats',
+  };
+
+  /// The unit noun for "Every [n] [unit]": "day"/"days", "week"/"weeks",
+  /// "month"/"months", "year"/"years".
+  static String repeatUnit(CalendarRepeat repeat, int count) {
+    final singular = count == 1;
+    return switch (repeat) {
+      CalendarRepeat.daily => singular ? 'day' : 'days',
+      CalendarRepeat.weekly => singular ? 'week' : 'weeks',
+      CalendarRepeat.monthly => singular ? 'month' : 'months',
+      CalendarRepeat.yearly => singular ? 'year' : 'years',
+      CalendarRepeat.none || CalendarRepeat.unknown => '',
+    };
+  }
+
+  /// The monthly repeat choice label for [by] on [start]: "on day 15",
+  /// "on the second Tuesday", or "on the last Friday".
+  static String repeatMonthlyChoice(
+    CalendarMonthlyBy by,
+    DateTime start,
+  ) => switch (by) {
+    CalendarMonthlyBy.date => 'on day ${start.day}',
+    CalendarMonthlyBy.weekday =>
+      'on the ${_ordinalWord(CalendarDates.weekdayOccurrenceInMonth(start))} '
+          '${weekday(start.weekday)}',
+    CalendarMonthlyBy.lastWeekday => 'on the last ${weekday(start.weekday)}',
   };
 
   /// When a reminder fires, relative to its event: "15 min before",
@@ -353,6 +441,35 @@ abstract final class CalendarLabels {
       [...final rest, final last] => 'For ${rest.join(', ')} and $last',
     };
   }
+
+  static String _monthlyWeekdaySentence(String prefix, DateTime start) {
+    final nth = CalendarDates.weekdayOccurrenceInMonth(start);
+    final skip = nth == 5 ? ', skipping months without one' : '';
+    return '$prefix on the ${_ordinalWord(nth)} ${weekday(start.weekday)}$skip';
+  }
+
+  static List<int> _canonicalWeekdays(List<int> weekdays) {
+    final seen = <int>{};
+    for (final wd in weekdays) {
+      if (wd >= DateTime.monday && wd <= DateTime.sunday) seen.add(wd);
+    }
+    return seen.toList()..sort();
+  }
+
+  static String _joinWithAnd(List<String> items) => switch (items) {
+    [] => '',
+    [final one] => one,
+    [...final rest, final last] => '${rest.join(', ')} and $last',
+  };
+
+  static String _ordinalWord(int n) => switch (n) {
+    1 => 'first',
+    2 => 'second',
+    3 => 'third',
+    4 => 'fourth',
+    5 => 'fifth',
+    _ => _ordinal(n),
+  };
 
   static String _ordinal(int n) {
     if (n >= 11 && n <= 13) return '${n}th';

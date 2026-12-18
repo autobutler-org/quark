@@ -332,4 +332,42 @@ void main() {
     expect(tester.takeException(), isNull);
     semantics.dispose();
   });
+
+  // #4815: List rows use the same plain-English repeat words as Upcoming and
+  // the event form.
+  testBothViewports('a repeating row shows its plain-English repeat rule', (
+    tester,
+    size,
+  ) async {
+    final repeating = CalendarEventItem(
+      eventId: 20,
+      title: 'Board meeting',
+      start: DateTime(2026, 11, 17, 10),
+      end: DateTime(2026, 11, 17, 11),
+      location: 'Library',
+      repeat: CalendarRepeat.monthly,
+      repeatMonthlyBy: CalendarMonthlyBy.weekday,
+      repeatUntil: DateTime(2027, 6, 1),
+    );
+    final days = [
+      CalendarDayEvents(day: _today, events: [repeating]),
+    ];
+    final semantics = tester.ensureSemantics();
+    await pumpAt(tester, _list(days: days), size: size);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Library · Every month on the third Tuesday until Jun 1, 2027'),
+      findsOneWidget,
+    );
+    expect(
+      find.bySemanticsLabel(
+        RegExp(
+          'Board meeting.*Every month on the third Tuesday until Jun 1, 2027',
+        ),
+      ),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    semantics.dispose();
+  });
 }

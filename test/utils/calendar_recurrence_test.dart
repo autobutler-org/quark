@@ -230,6 +230,19 @@ void main() {
     );
   });
 
+  test('an unknown repeat still shows on its first date alone (#4815)', () {
+    final unknown = _timed(
+      99,
+      DateTime(2026, 9, 10, 9),
+      const Duration(hours: 1),
+      repeat: CalendarRepeat.unknown,
+    );
+    final items = expandOccurrences([unknown], september.$1, september.$2);
+    expect(items, hasLength(1));
+    expect(items.single.start, DateTime(2026, 9, 10, 9));
+    expect(items.single.repeat, CalendarRepeat.unknown);
+  });
+
   group('shared recurrence cases', () {
     final raw = File(
       'internal/calendar/testdata/recurrence_cases.json',
@@ -270,6 +283,9 @@ void main() {
         final rawExcluded =
             (rawEvent['excludedStarts'] as List<dynamic>? ?? const [])
                 .cast<String>();
+        final rawWeekdays =
+            (rawEvent['repeatWeekdays'] as List<dynamic>? ?? const [])
+                .cast<String>();
         final event = CalendarEvent(
           id: 1,
           title: name,
@@ -282,6 +298,15 @@ void main() {
           allDay: allDay,
           timeZone: timeZone,
           repeat: CalendarEvent.repeatFromWire(rawEvent['repeat'] as String?),
+          repeatInterval: rawEvent['repeatInterval'] as int? ?? 1,
+          repeatWeekdays: [
+            for (final wd in rawWeekdays) CalendarEvent.weekdayFromWire(wd)!,
+          ],
+          repeatMonthlyBy:
+              CalendarEvent.monthlyByFromWire(
+                rawEvent['repeatMonthlyBy'] as String?,
+              ) ??
+              CalendarMonthlyBy.date,
           repeatUntil: rawUntil == null
               ? null
               : DateTime.parse(rawUntil).toUtc(),

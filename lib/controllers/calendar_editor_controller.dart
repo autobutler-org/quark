@@ -60,9 +60,15 @@ class CalendarEditorController extends ChangeNotifier {
   bool get dateOrTimeChanged =>
       _draft.start != _initial.start || _draft.end != _initial.end;
 
-  /// Whether the repeat preset or repeat end date changed since opening.
+  /// Whether the repeat rule or repeat end date changed since opening.
   bool get repeatRuleChanged =>
       _draft.repeat != _initial.repeat ||
+      _draft.repeatInterval != _initial.repeatInterval ||
+      !listEquals(
+        CalendarEventDraft.canonicalWeekdays(_draft.repeatWeekdays),
+        CalendarEventDraft.canonicalWeekdays(_initial.repeatWeekdays),
+      ) ||
+      _draft.repeatMonthlyBy != _initial.repeatMonthlyBy ||
       !_sameDate(_draft.savedRepeatUntil, _initial.savedRepeatUntil);
 
   bool get _otherFieldsChanged =>
@@ -96,10 +102,11 @@ class CalendarEditorController extends ChangeNotifier {
       ? CalendarSeriesScope.one
       : CalendarSeriesScope.following;
 
-  /// Whether Save can be pressed: the draft has a title, ends after it
-  /// starts, stops repeating no earlier than its first date, and no save is
-  /// in flight.
+  /// Whether Save can be pressed: the draft's repeat is known, it has a title,
+  /// ends after it starts, stops repeating no earlier than its first date, and
+  /// no save is in flight.
   bool get canSave =>
+      !_draft.hasUnknownRepeat &&
       _draft.title.trim().isNotEmpty &&
       _draft.endsAfterStart &&
       _draft.repeatEndsInTime &&
@@ -118,8 +125,10 @@ class CalendarEditorController extends ChangeNotifier {
   /// A failed save's or delete's sentence, or null.
   String? get saveError => _saveError;
 
-  /// Takes the form's latest draft.
+  /// Takes the form's latest draft. An event with an unknown repeat cannot be
+  /// edited in place so its rule is never silently dropped (#4815).
   void update(CalendarEventDraft draft) {
+    if (_draft.hasUnknownRepeat) return;
     _draft = draft;
     _saveError = null;
     notifyListeners();

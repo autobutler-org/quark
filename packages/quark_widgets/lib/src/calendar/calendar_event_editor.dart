@@ -45,7 +45,12 @@ import 'calendar_reminders.dart';
 /// Key prefixes: `event_title`, `event_who_everyone`, `event_who_<username>`,
 /// `event_all_day`, `event_start_date`,
 /// `event_start_time`, `event_end_date`, `event_end_time`,
-/// `event_repeat_<preset>`, `event_repeat_ends_never`, `event_repeat_ends_on`,
+/// `event_repeat_<preset>`, `event_repeat_custom`, `event_repeat_every_less`,
+/// `event_repeat_every_value`, `event_repeat_every_more`,
+/// `event_repeat_unit_<unit>`, `event_repeat_weekday_<mon..sun>`,
+/// `event_repeat_monthly_<date|weekday|last_weekday>`,
+/// `event_repeat_summary`, `event_repeat_unknown`,
+/// `event_repeat_ends_never`, `event_repeat_ends_on`,
 /// `event_repeat_until`, `event_remind_<minutes|off>`, `event_remind_time`,
 /// `event_remind_who`, `event_remind_note`, `event_color_<index>`, `event_color_auto`,
 /// `event_location`, `event_notes`, `event_save`, `event_cancel`,
@@ -151,6 +156,7 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
   late final TextEditingController _notes = TextEditingController(
     text: widget.draft.notes,
   );
+  bool _customRepeatOpen = false;
 
   @override
   void didUpdateWidget(CalendarEventEditor old) {
@@ -237,6 +243,7 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
     final draft = widget.draft;
     final use24Hour = MediaQuery.alwaysUse24HourFormatOf(context);
     final busy = widget.isSaving;
+    final saveAction = busy || draft.hasUnknownRepeat ? null : widget.onSave;
     final errorStyle = TextStyle(fontSize: 12, color: tokens.error);
 
     return LayoutBuilder(
@@ -441,13 +448,42 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
                       alignTop: true,
                       child: RepeatPresetPicker(
                         value: draft.repeat,
+                        interval: draft.repeatInterval,
+                        weekdays: draft.repeatWeekdays,
+                        monthlyBy: draft.repeatMonthlyBy,
                         start: draft.start,
                         until: draft.savedRepeatUntil,
-                        onChanged: (repeat) =>
-                            widget.onChanged(draft.copyWith(repeat: repeat)),
+                        customOpen: _customRepeatOpen || draft.isCustomRepeat,
+                        onPresetSelected: (repeat, interval) {
+                          if (_customRepeatOpen) {
+                            setState(() => _customRepeatOpen = false);
+                          }
+                          widget.onChanged(
+                            draft.withRepeatPreset(repeat, interval: interval),
+                          );
+                        },
+                        onCustomSelected: () {
+                          setState(() => _customRepeatOpen = true);
+                          if (draft.repeat == CalendarRepeat.none) {
+                            widget.onChanged(
+                              draft.withRepeatPreset(CalendarRepeat.weekly),
+                            );
+                          }
+                        },
+                        onIntervalChanged: (interval) => widget.onChanged(
+                          draft.withRepeatInterval(interval),
+                        ),
+                        onUnitChanged: (unit) =>
+                            widget.onChanged(draft.withRepeatUnit(unit)),
+                        onWeekdayToggled: (wd) => widget.onChanged(
+                          draft.withRepeatWeekdayToggled(wd),
+                        ),
+                        onMonthlyByChanged: (by) =>
+                            widget.onChanged(draft.withRepeatMonthlyBy(by)),
                       ),
                     ),
-                    if (draft.repeat != CalendarRepeat.none)
+                    if (draft.repeat != CalendarRepeat.none &&
+                        !draft.hasUnknownRepeat)
                       EditorFieldRow(
                         label: 'Repeat ends',
                         wide: wide,
@@ -614,7 +650,7 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
                           if (wide)
                             FilledButton(
                               key: const ValueKey('event_save'),
-                              onPressed: busy ? null : widget.onSave,
+                              onPressed: saveAction,
                               child: busy
                                   ? const QuarkLoader(size: 18)
                                   : const Text('Save'),
@@ -623,7 +659,7 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
                             Expanded(
                               child: FilledButton(
                                 key: const ValueKey('event_save'),
-                                onPressed: busy ? null : widget.onSave,
+                                onPressed: saveAction,
                                 child: busy
                                     ? const QuarkLoader(size: 18)
                                     : const Text('Save'),

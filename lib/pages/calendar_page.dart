@@ -205,8 +205,9 @@ class _CalendarPageState extends State<CalendarPage>
     DateTime start,
     DateTime end,
   ) async {
-    // A followed calendar's events are not the household's to move.
-    if (item.readOnly) return;
+    // A followed calendar's events and events with unknown repeats are not
+    // moved on the timeline.
+    if (item.readOnly || item.repeat == CalendarRepeat.unknown) return;
     if (item.repeat != CalendarRepeat.none) {
       final scope = await showDialog<CalendarSeriesScope>(
         context: context,

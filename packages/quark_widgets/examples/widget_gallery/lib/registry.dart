@@ -9745,6 +9745,8 @@ final List<GalleryEntry> registry = [
                   .copyWith(
                     title: 'Piano lesson',
                     repeat: CalendarRepeat.weekly,
+                    repeatInterval: 2,
+                    repeatWeekdays: const [DateTime.tuesday, DateTime.thursday],
                     reminderMinutes: 15,
                     people: const ['robin'],
                   ),

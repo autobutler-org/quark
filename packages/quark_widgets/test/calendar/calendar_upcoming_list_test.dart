@@ -78,10 +78,10 @@ void main() {
     await pumpAt(tester, _list(), size: size);
     expect(find.textContaining('Today'), findsOneWidget);
     expect(find.textContaining('Tomorrow'), findsOneWidget);
-    expect(find.textContaining('Thursday'), findsOneWidget);
+    expect(find.textContaining('Thursday · October 1'), findsOneWidget);
     expect(find.textContaining('Friday'), findsNothing);
     expect(find.text('All day'), findsOneWidget);
-    expect(find.textContaining('Weekly'), findsOneWidget);
+    expect(find.textContaining('Every week on Thursday'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -106,7 +106,52 @@ void main() {
       ),
       size: size,
     );
-    expect(find.textContaining('Weekly until Nov 26, 2026'), findsOneWidget);
+    expect(
+      find.textContaining('Every week on Thursday until Nov 26, 2026'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testBothViewports('shows custom repeat rules in plain English (#4815)', (
+    tester,
+    size,
+  ) async {
+    final custom = CalendarEventItem(
+      eventId: 40,
+      title: 'PT session',
+      start: DateTime(2026, 10, 1, 10),
+      end: DateTime(2026, 10, 1, 11),
+      repeat: CalendarRepeat.weekly,
+      repeatInterval: 2,
+      repeatWeekdays: const [DateTime.tuesday, DateTime.thursday],
+      repeatUntil: DateTime(2026, 12, 31),
+    );
+    final birthday = CalendarEventItem(
+      eventId: 41,
+      title: 'Anniversary',
+      start: DateTime(2026, 10, 2),
+      end: DateTime(2026, 10, 3),
+      allDay: true,
+      repeat: CalendarRepeat.yearly,
+    );
+    await pumpAt(
+      tester,
+      _list(
+        days: [
+          CalendarDayEvents(day: DateTime(2026, 10, 1), events: [custom]),
+          CalendarDayEvents(day: DateTime(2026, 10, 2), events: [birthday]),
+        ],
+      ),
+      size: size,
+    );
+    expect(
+      find.textContaining(
+        'Every 2 weeks on Tuesday and Thursday until Dec 31, 2026',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Every year on October 2'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

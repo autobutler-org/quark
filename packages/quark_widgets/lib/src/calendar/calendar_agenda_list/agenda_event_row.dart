@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/calendar_event_item.dart';
+import '../../models/calendar_repeat.dart';
 import '../../theme/quark_tokens.dart';
 import '../calendar_event_chip.dart';
 import '../calendar_event_people.dart';
@@ -10,8 +11,8 @@ import '../calendar_labels.dart';
 import '../calendar_text_metrics.dart';
 
 /// One event in `CalendarAgendaList`: its times, a bar in its color, its
-/// title on one line, where it is, and whose it is as avatars at the end
-/// (#4835).
+/// title on one line, where it is, how it repeats in plain English (#4815),
+/// and whose it is as avatars at the end (#4835).
 ///
 /// The times' column widens with the text size, so a large text setting
 /// never cuts a time off (#4869). The title never wraps: a long one ends in an ellipsis on its one line,
@@ -46,6 +47,20 @@ class AgendaEventRow extends StatelessWidget {
       fontFeatures: const [FontFeature.tabularFigures()],
     );
 
+    final repeatText = item.repeat == CalendarRepeat.none
+        ? ''
+        : CalendarLabels.repeatSummary(
+            item.repeat,
+            item.start,
+            interval: item.repeatInterval,
+            weekdays: item.repeatWeekdays,
+            monthlyBy: item.repeatMonthlyBy,
+            until: item.repeatUntil,
+          );
+    final meta = [
+      if (item.location.isNotEmpty) item.location,
+      if (repeatText.isNotEmpty) repeatText,
+    ];
     final forWhom = CalendarLabels.forPeople(
       item.people,
       household: item.household,
@@ -60,6 +75,7 @@ class AgendaEventRow extends StatelessWidget {
         else
           CalendarLabels.timeRange(item.start, item.end, use24Hour: use24Hour),
         if (item.location.isNotEmpty) item.location,
+        if (repeatText.isNotEmpty) repeatText,
         if (forWhom.isNotEmpty) forWhom,
       ].join(', '),
       excludeSemantics: true,
@@ -134,9 +150,9 @@ class AgendaEventRow extends StatelessWidget {
                             color: tokens.foreground,
                           ),
                         ),
-                        if (item.location.isNotEmpty)
+                        if (meta.isNotEmpty)
                           Text(
-                            item.location,
+                            meta.join(' · '),
                             maxLines: 1,
                             softWrap: false,
                             overflow: TextOverflow.ellipsis,

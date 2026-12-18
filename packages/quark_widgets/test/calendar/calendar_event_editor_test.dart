@@ -410,7 +410,9 @@ void main() {
     expect(find.text('Repeat ends'), findsOneWidget);
     expect(find.byKey(const ValueKey('event_repeat_until')), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('event_repeat_ends_on')));
+    final endsOn = find.byKey(const ValueKey('event_repeat_ends_on'));
+    await tester.ensureVisible(endsOn);
+    await tester.tap(endsOn);
     // On a date starts a month after the first occurrence.
     expect(h.changed?.repeatUntil, DateTime(2026, 10, 17));
     expect(h.changed?.repeat, CalendarRepeat.weekly);
@@ -422,7 +424,9 @@ void main() {
       findsOneWidget,
     );
 
-    await tester.tap(find.byKey(const ValueKey('event_repeat_ends_never')));
+    final endsNever = find.byKey(const ValueKey('event_repeat_ends_never'));
+    await tester.ensureVisible(endsNever);
+    await tester.tap(endsNever);
     expect(h.changed?.repeatUntil, isNull);
     expect(tester.takeException(), isNull);
   });
@@ -687,6 +691,246 @@ void main() {
           tester.getTopRight(find.byKey(ValueKey('event_who_$name'))).dx,
           lessThanOrEqualTo(right),
           reason: name,
+        );
+      }
+      await expectHoldsTogether(tester, size);
+    });
+  });
+
+  // #4815: yearly, every-N, weekday and positional monthly repeats.
+  group('repeat choices (#4815)', () {
+    testBothViewports('offers all seven plain-English choices and no jargon', (
+      tester,
+      size,
+    ) async {
+      final h = _Harness();
+      await pumpAt(tester, h.editor(), size: size);
+      for (final label in [
+        'Does not repeat',
+        'Every day',
+        'Every week',
+        'Every 2 weeks',
+        'Every month',
+        'Every year',
+        'Custom',
+      ]) {
+        expect(find.text(label), findsOneWidget);
+      }
+
+      // Tap Every 2 weeks.
+      final biweekly = find.byKey(const ValueKey('event_repeat_biweekly'));
+      await tester.ensureVisible(biweekly);
+      await tester.tap(biweekly);
+      expect(h.changed?.repeat, CalendarRepeat.weekly);
+      expect(h.changed?.repeatInterval, 2);
+
+      // Tap Every year.
+      final yearly = find.byKey(const ValueKey('event_repeat_yearly'));
+      await tester.ensureVisible(yearly);
+      await tester.tap(yearly);
+      expect(h.changed?.repeat, CalendarRepeat.yearly);
+      expect(h.changed?.repeatInterval, 1);
+
+      await pumpAt(
+        tester,
+        h.editor(
+          draft: _draft.copyWith(
+            start: DateTime(2026, 3, 4, 16),
+            end: DateTime(2026, 3, 4, 17),
+            repeat: CalendarRepeat.yearly,
+          ),
+        ),
+        size: size,
+      );
+      expect(find.text('Every year on March 4.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testBothViewports('Custom opens one inline step for weekly and monthly', (
+      tester,
+      size,
+    ) async {
+      final h = _Harness();
+      // Start on a Thursday (Sep 17, 2026 = third Thursday).
+      await pumpAt(tester, h.editor(), size: size);
+
+      final custom = find.byKey(const ValueKey('event_repeat_custom'));
+      await tester.ensureVisible(custom);
+      await tester.tap(custom);
+      await tester.pump();
+      expect(h.changed?.repeat, CalendarRepeat.weekly);
+
+      await pumpAt(tester, h.editor(draft: h.changed), size: size);
+      // Increment interval to 2.
+      final more = find.byKey(const ValueKey('event_repeat_every_more'));
+      await tester.ensureVisible(more);
+      await tester.tap(more);
+      expect(h.changed?.repeatInterval, 2);
+
+      // Toggle Tuesday alongside Thursday.
+      await pumpAt(tester, h.editor(draft: h.changed), size: size);
+      final tue = find.byKey(const ValueKey('event_repeat_weekday_tue'));
+      await tester.ensureVisible(tue);
+      await tester.tap(tue);
+      expect(h.changed?.repeatWeekdays, [DateTime.tuesday, DateTime.thursday]);
+
+      await pumpAt(tester, h.editor(draft: h.changed), size: size);
+      expect(
+        find.text('Every 2 weeks on Tuesday and Thursday.'),
+        findsOneWidget,
+      );
+
+      // Switch to months and pick positional weekday.
+      final unitMonth = find.byKey(const ValueKey('event_repeat_unit_monthly'));
+      await tester.ensureVisible(unitMonth);
+      await tester.tap(unitMonth);
+      expect(h.changed?.repeat, CalendarRepeat.monthly);
+
+      await pumpAt(tester, h.editor(draft: h.changed), size: size);
+      expect(find.text('on day 17'), findsOneWidget);
+      expect(find.text('on the third Thursday'), findsOneWidget);
+      final byWeekday = find.byKey(
+        const ValueKey('event_repeat_monthly_weekday'),
+      );
+      await tester.ensureVisible(byWeekday);
+      await tester.tap(byWeekday);
+      expect(h.changed?.repeatMonthlyBy, CalendarMonthlyBy.weekday);
+
+      await pumpAt(tester, h.editor(draft: h.changed), size: size);
+      expect(
+        find.text('Every 2 months on the third Thursday.'),
+        findsOneWidget,
+      );
+
+      // Verify zero rule jargon in the visible UI.
+      for (final text in tester.widgetList<Text>(find.byType(Text))) {
+        final copy = (text.data ?? '').toLowerCase();
+        expect(copy, isNot(contains('interval')));
+        expect(copy, isNot(contains('rrule')));
+        expect(copy, isNot(contains('byday')));
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testBothViewports(
+      'monthly last weekday appears when start is last in month',
+      (tester, size) async {
+        final lastFri = CalendarEventDraft(
+          title: 'Retro',
+          start: DateTime(2026, 11, 27, 17),
+          end: DateTime(2026, 11, 27, 18),
+          repeat: CalendarRepeat.monthly,
+          repeatMonthlyBy: CalendarMonthlyBy.lastWeekday,
+        );
+        await pumpAt(tester, _Harness().editor(draft: lastFri), size: size);
+        expect(find.text('on the last Friday'), findsOneWidget);
+        expect(find.text('Every month on the last Friday.'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testBothViewports('unknown repeat cannot be edited or saved over', (
+      tester,
+      size,
+    ) async {
+      final unknown = _draft.copyWith(repeat: CalendarRepeat.unknown);
+      final h = _Harness();
+      await pumpAt(tester, h.editor(draft: unknown), size: size);
+      expect(
+        find.byKey(const ValueKey('event_repeat_unknown')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('event_repeat_none')), findsNothing);
+      expect(find.text('Repeat ends'), findsNothing);
+      final save = tester.widget<ButtonStyleButton>(
+        find.byKey(const ValueKey('event_save')),
+      );
+      expect(save.onPressed, isNull);
+      expect(tester.takeException(), isNull);
+    });
+
+    testTextScales('custom weekly repeat fits without horizontal scroll', (
+      tester,
+      size,
+    ) async {
+      final customWeekly = _draft.copyWith(
+        repeat: CalendarRepeat.weekly,
+        repeatInterval: 2,
+        repeatWeekdays: const [DateTime.tuesday, DateTime.thursday],
+        repeatUntil: DateTime(2026, 12, 31),
+      );
+      await pumpAt(
+        tester,
+        shown(_Harness().editor(draft: customWeekly), size),
+        size: size,
+      );
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is Scrollable &&
+              w.axisDirection == AxisDirection.right &&
+              w.restorationId != 'editable',
+        ),
+        findsNothing,
+      );
+      final right = tester.getTopRight(find.byType(CalendarEventEditor)).dx;
+      for (final key in [
+        'event_repeat_none',
+        'event_repeat_daily',
+        'event_repeat_weekly',
+        'event_repeat_biweekly',
+        'event_repeat_monthly',
+        'event_repeat_yearly',
+        'event_repeat_custom',
+        'event_repeat_every_more',
+        'event_repeat_unit_yearly',
+        'event_repeat_weekday_sun',
+      ]) {
+        expect(
+          tester.getTopRight(find.byKey(ValueKey(key))).dx,
+          lessThanOrEqualTo(right),
+          reason: key,
+        );
+      }
+      await expectHoldsTogether(tester, size);
+    });
+
+    testTextScales('custom monthly repeat fits without horizontal scroll', (
+      tester,
+      size,
+    ) async {
+      final customMonthly = CalendarEventDraft(
+        title: 'Team retro',
+        start: DateTime(2026, 11, 27, 17),
+        end: DateTime(2026, 11, 27, 18),
+        repeat: CalendarRepeat.monthly,
+        repeatInterval: 2,
+        repeatMonthlyBy: CalendarMonthlyBy.lastWeekday,
+      );
+      await pumpAt(
+        tester,
+        shown(_Harness().editor(draft: customMonthly), size),
+        size: size,
+      );
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is Scrollable &&
+              w.axisDirection == AxisDirection.right &&
+              w.restorationId != 'editable',
+        ),
+        findsNothing,
+      );
+      final right = tester.getTopRight(find.byType(CalendarEventEditor)).dx;
+      for (final key in [
+        'event_repeat_monthly_date',
+        'event_repeat_monthly_weekday',
+        'event_repeat_monthly_last_weekday',
+      ]) {
+        expect(
+          tester.getTopRight(find.byKey(ValueKey(key))).dx,
+          lessThanOrEqualTo(right),
+          reason: key,
         );
       }
       await expectHoldsTogether(tester, size);

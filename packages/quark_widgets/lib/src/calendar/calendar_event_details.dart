@@ -132,6 +132,9 @@ class CalendarEventDetails extends StatelessWidget {
     final repeat = CalendarLabels.repeatSentence(
       event.repeat,
       event.start,
+      interval: event.repeatInterval,
+      weekdays: event.repeatWeekdays,
+      monthlyBy: event.repeatMonthlyBy,
       until: event.repeatUntil,
     );
     final reminder = event.reminderMinutes == null

@@ -13,6 +13,7 @@
 
   var DAY = 864e5;
   var MAX = 1000;
+  var WEEKDAYS = { mon: 0, tue: 1, wed: 2, thu: 3, fri: 4, sat: 5, sun: 6 };
 
   function date(d) {
     return new Date(d.getFullYear(), d.getMonth(), d.getDate());
@@ -20,12 +21,21 @@
 
   // n dates later at the same wall-clock time, across a daylight saving change too.
   function addDays(d, n) {
-    return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, d.getHours(), d.getMinutes());
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, d.getHours(), d.getMinutes(), d.getSeconds());
   }
 
   // Whole dates from a's date to b's.
   function days(a, b) {
     return Math.round((Date.UTC(b.getFullYear(), b.getMonth(), b.getDate()) - Date.UTC(a.getFullYear(), a.getMonth(), a.getDate())) / DAY);
+  }
+
+  function daysInMonth(y, m) {
+    return new Date(y, m + 1, 0).getDate();
+  }
+
+  // Monday = 0 .. Sunday = 6, matching RFC 5545 WKST=MO.
+  function isoWeekday(d) {
+    return (d.getDay() + 6) % 7;
   }
 
   // An all-day time is midnight UTC standing for a calendar date; a timed one is an instant.
@@ -34,46 +44,152 @@
     return allDay ? new Date(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate()) : t;
   }
 
+  // Parses repeatWeekdays into deduplicated Monday..Sunday offsets (0..6), or null when unrecognized.
+  function parseWeekdays(raw, repeat) {
+    if (!raw || !raw.length) {
+      return [];
+    }
+    if (repeat !== 'weekly') {
+      return null;
+    }
+    var seen = {};
+    var out = [];
+    for (var i = 0; i < raw.length; i += 1) {
+      var off = WEEKDAYS[raw[i]];
+      if (off == null) {
+        return null;
+      }
+      if (!seen[off]) {
+        seen[off] = true;
+        out.push(off);
+      }
+    }
+    return out.sort(function (a, b) { return a - b; });
+  }
+
+  // Day of month (1..31) for a monthly series starting at first in (y, m), or 0 when that month has none.
+  function monthlyDay(first, y, m, by) {
+    var dim = daysInMonth(y, m);
+    if (by === 'weekday') {
+      var nth = Math.floor((first.getDate() - 1) / 7) + 1;
+      var firstWD = new Date(y, m, 1).getDay();
+      var td = 1 + (first.getDay() - firstWD + 7) % 7 + (nth - 1) * 7;
+      return td > dim ? 0 : td;
+    }
+    if (by === 'last_weekday') {
+      var lastWD = new Date(y, m, dim).getDay();
+      return dim - (lastWD - first.getDay() + 7) % 7;
+    }
+    return first.getDate() > dim ? 0 : first.getDate();
+  }
+
   // The occurrences of events that touch [from, to), in local time, by start. The same rules as the app's
-  // lib/utils/calendar_recurrence.dart: every occurrence keeps the first one's wall-clock time, weekly keeps the
-  // weekday, monthly keeps the day of the month and skips months without it, a last date stops the series after
-  // that date, and a skipped start is left out.
+  // lib/utils/calendar_recurrence.dart: every occurrence keeps the first one's wall-clock time; daily, weekly,
+  // monthly and yearly step by repeatInterval; weekly uses repeatWeekdays (Monday-based weeks) or the start's
+  // weekday; monthly keeps the day of the month (skipping months without it) or a weekday position; yearly
+  // maps Feb 29 to Feb 28 in non-leap years; a last date stops the series after that date; a skipped start is
+  // left out; and an unknown repeat rule still shows at its first date alone.
   function occurrences(events, from, to) {
     var out = [];
     events.forEach(function (e) {
       var first = local(e.start, e.allDay);
       var last = local(e.end, e.allDay);
-      var repeats = e.repeat === 'daily' || e.repeat === 'weekly' || e.repeat === 'monthly';
+      var r = e.repeat || 'none';
+      var interval = e.repeatInterval == null || e.repeatInterval === 0 ? 1 : e.repeatInterval;
+      var validInterval = typeof interval === 'number' && interval >= 1 && interval <= 99 && Math.floor(interval) === interval;
+      var weekdays = parseWeekdays(e.repeatWeekdays, r);
+      var monthlyBy = e.repeatMonthlyBy === 'date' ? '' : (e.repeatMonthlyBy || '');
+      var validMonthly = monthlyBy === '' || (r === 'monthly' && (monthlyBy === 'weekday' || monthlyBy === 'last_weekday'));
+      var repeats = (r === 'daily' || r === 'weekly' || r === 'monthly' || r === 'yearly') &&
+        validInterval && weekdays !== null && validMonthly;
       var until = repeats && e.repeatUntil ? addDays(local(e.repeatUntil, true), 1) : to;
       var stop = until < to ? until : to;
-      var step = e.repeat === 'daily' ? 1 : e.repeat === 'weekly' ? 7 : 31;
-      var behind = days(first, from) - days(first, last) - 1;
+      var spanDays = days(first, last) + 1;
+      var behind = days(first, from) - spanDays;
       var skipped = (e.excludedStarts || []).map(function (s) {
         return e.allDay ? local(s, true).getTime() : Math.floor(Date.parse(s) / 1000);
       });
-      var k = repeats && behind > 0 ? Math.floor(behind / step) : 0;
-      for (var n = 0; n < MAX; n += 1, k += 1) {
-        var start = e.repeat === 'monthly' ?
-          new Date(first.getFullYear(), first.getMonth() + k, first.getDate(), first.getHours(), first.getMinutes()) :
-          addDays(first, k * step);
-        if (e.repeat === 'monthly' && start.getDate() !== first.getDate()) {
-          // No February 30th: that month has no occurrence, but a later one might.
-          if (new Date(first.getFullYear(), first.getMonth() + k, 1) > stop) {
-            break;
-          }
-          continue;
-        }
-        if (repeats && start >= stop) {
-          break;
-        }
+      function emit(start) {
         var end = e.allDay ? addDays(start, days(first, last)) : new Date(start.getTime() + (last - first));
         var key = e.allDay ? start.getTime() : Math.floor(start.getTime() / 1000);
         if (skipped.indexOf(key) < 0 && end > from && start < to) {
           out.push({ title: e.title, location: e.location, start: start, end: end, allDay: e.allDay, id: e.id,
             remind: e.reminderMinutes });
         }
-        if (!repeats) {
-          break;
+      }
+      if (!repeats) {
+        emit(first);
+        return;
+      }
+      var k, n, start, earliest;
+      if (r === 'daily') {
+        k = behind > 0 ? Math.floor(behind / interval) : 0;
+        for (n = 0; n < MAX; n += 1, k += 1) {
+          start = addDays(first, k * interval);
+          if (start >= stop) {
+            break;
+          }
+          emit(start);
+        }
+      } else if (r === 'weekly') {
+        var firstOff = isoWeekday(first);
+        var active = weekdays.length ? weekdays : [firstOff];
+        var weekBehind = behind + firstOff;
+        var w = weekBehind > 0 ? Math.floor(weekBehind / (interval * 7)) : 0;
+        var emitted = 0;
+        var done = false;
+        for (; emitted < MAX && !done; w += 1) {
+          for (var i = 0; i < active.length; i += 1) {
+            var delta = w * interval * 7 + (active[i] - firstOff);
+            if (delta < 0) {
+              continue;
+            }
+            start = addDays(first, delta);
+            if (start >= stop) {
+              done = true;
+              break;
+            }
+            emit(start);
+            emitted += 1;
+            if (emitted >= MAX) {
+              break;
+            }
+          }
+        }
+      } else if (r === 'monthly') {
+        earliest = addDays(from, -spanDays);
+        var months = (earliest.getFullYear() - first.getFullYear()) * 12 + (earliest.getMonth() - first.getMonth());
+        k = months > 1 ? Math.floor((months - 1) / interval) : 0;
+        for (n = 0; n < MAX; n += 1, k += 1) {
+          var targetMonth = new Date(first.getFullYear(), first.getMonth() + k * interval, 1);
+          var td = monthlyDay(first, targetMonth.getFullYear(), targetMonth.getMonth(), monthlyBy);
+          if (!td) {
+            if (targetMonth >= stop) {
+              break;
+            }
+            continue;
+          }
+          start = new Date(targetMonth.getFullYear(), targetMonth.getMonth(), td,
+            first.getHours(), first.getMinutes(), first.getSeconds());
+          if (start >= stop) {
+            break;
+          }
+          emit(start);
+        }
+      } else if (r === 'yearly') {
+        earliest = addDays(from, -spanDays);
+        var years = earliest.getFullYear() - first.getFullYear();
+        k = years > 1 ? Math.floor((years - 1) / interval) : 0;
+        for (n = 0; n < MAX; n += 1, k += 1) {
+          var ty = first.getFullYear() + k * interval;
+          var tm = first.getMonth();
+          var dim = daysInMonth(ty, tm);
+          var yd = first.getDate() < dim ? first.getDate() : dim;
+          start = new Date(ty, tm, yd, first.getHours(), first.getMinutes(), first.getSeconds());
+          if (start >= stop) {
+            break;
+          }
+          emit(start);
         }
       }
     });
