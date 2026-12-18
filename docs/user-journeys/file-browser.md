@@ -1225,7 +1225,9 @@ Quark holds an earlier version of it. The account can change the file.
 - **Compare** opens "Compare · notes.md": the version's lines that are gone are marked `−` on red, the lines
   the file has now are marked `+` on green, and a few unchanged lines sit around each change. Longer unchanged
   runs fold into one "N unchanged lines" row. The header names both sides and counts the lines removed and
-  added. A version that matches the file says there are no differences.
+  added. A version that matches the file says there are no differences. When at least two versions exist,
+  **Compare two versions** lets you pick any two saved versions and compares them the same way, with the earlier
+  version first.
 - For a picture or an SVG, **Compare** shows the version and the file side by side on a wide screen, stacked on a
   phone, each with pinch and scroll zoom. A PDF is shown the same way, each side scrolling on its own.
 - For a Quark doc, sheet or slides, **Compare** diffs their text: a doc's paragraphs; a sheet's tab names and

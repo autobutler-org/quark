@@ -86,6 +86,10 @@ void main() {
     await pumpView(tester, size: size, items: const []);
 
     expect(find.byKey(const ValueKey('text_diff_same')), findsOneWidget);
+    expect(
+      find.text('No differences. Both versions hold the same text.'),
+      findsOneWidget,
+    );
     expect(find.textContaining('removed'), findsNothing);
     expect(tester.takeException(), isNull);
   });

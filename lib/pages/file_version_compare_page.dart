@@ -2,9 +2,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/widgets/layout/chrome_app_bar.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// A saved version of a file compared with what the file holds now (#2992):
-/// a line diff for text, code, CSV and Quark documents, or the two side by
-/// side for images and PDFs (#4715).
+/// Two versions of a file compared (#2992, #3155) — either a saved version
+/// against what the file holds now, or two saved versions against each other:
+/// a line diff for text, code, CSV, Quark and office documents, or the two
+/// side by side for images, SVG and PDFs (#4715).
 ///
 /// It is a drill-down pushed from the version history sheet and is read-only:
 /// it holds the two sides' content, not a path, so nothing here can write to
@@ -15,16 +16,19 @@ class FileVersionComparePage extends StatelessWidget {
     required this.name,
     required this.versionLabel,
     required List<TextDiffLine> this.lines,
+    this.afterLabel = nowLabel,
     super.key,
   }) : before = null,
        after = null;
 
-  /// Shows [before], the version, next to [after], the file now.
+  /// Shows [before], the earlier version, next to [after], the later version
+  /// or the file now.
   const FileVersionComparePage.sideBySide({
     required this.name,
     required this.versionLabel,
     required Widget this.before,
     required Widget this.after,
+    this.afterLabel = nowLabel,
     super.key,
   }) : lines = null;
 
@@ -34,16 +38,20 @@ class FileVersionComparePage extends StatelessWidget {
   /// The file's name, in the app bar.
   final String name;
 
-  /// What the saved version is called: its name or when it was saved.
+  /// What the earlier side is called: its name or when it was saved.
   final String versionLabel;
+
+  /// What the later side is called: [nowLabel] for the live file, or the
+  /// second saved version's name and time.
+  final String afterLabel;
 
   /// The line diff, for a text comparison; null side by side.
   final List<TextDiffLine>? lines;
 
-  /// The version drawn, side by side; null for text.
+  /// The earlier side drawn, side by side; null for text.
   final Widget? before;
 
-  /// The live file drawn, side by side; null for text.
+  /// The later side drawn, side by side; null for text.
   final Widget? after;
 
   @override
@@ -56,11 +64,11 @@ class FileVersionComparePage extends StatelessWidget {
             ? TextDiffView(
                 lines: lines,
                 beforeLabel: versionLabel,
-                afterLabel: nowLabel,
+                afterLabel: afterLabel,
               )
             : SideBySideCompare(
                 beforeLabel: versionLabel,
-                afterLabel: nowLabel,
+                afterLabel: afterLabel,
                 before: before!,
                 after: after!,
               ),

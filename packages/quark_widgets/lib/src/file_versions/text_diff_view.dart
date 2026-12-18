@@ -93,8 +93,7 @@ class TextDiffView extends StatelessWidget {
               ? Padding(
                   padding: EdgeInsets.all(tokens.spacingLg),
                   child: Text(
-                    'No differences. This version holds the same text as '
-                    'the file does now.',
+                    'No differences. Both versions hold the same text.',
                     key: const ValueKey('text_diff_same'),
                     textAlign: TextAlign.center,
                     style: muted,
