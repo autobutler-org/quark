@@ -6,6 +6,7 @@ import 'package:quark/models/music_album.dart';
 import 'package:quark/models/music_artist.dart';
 import 'package:quark/models/music_genre.dart';
 import 'package:quark/models/music_history_entry.dart';
+import 'package:quark/models/music_playlist.dart';
 import 'package:quark/models/music_status.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/services/events_service.dart';
@@ -64,6 +65,7 @@ void main() {
         if (f != null) throw f;
         return sort == MusicHistorySort.recent ? recentHistory : mostHistory;
       },
+      listPlaylists: () async => const [],
       status: () async => const MusicStatus(trackCount: 2),
       search: (query) async {
         final f = searchFailure;
@@ -113,6 +115,7 @@ void main() {
         ],
         listHistory: ({sort = MusicHistorySort.recent, limit}) async =>
             const [],
+        listPlaylists: () async => const [],
         status: () async => const MusicStatus(trackCount: 1),
         events: events.stream,
       );
@@ -218,6 +221,7 @@ void main() {
       listArtists: () async => const [],
       listGenres: () async => const [],
       listHistory: ({sort = MusicHistorySort.recent, limit}) async => const [],
+      listPlaylists: () async => const [],
       status: () async => MusicStatus(scanJobId: scansQueued > 0 ? 4 : null),
       rescan: () async => scansQueued++,
       events: events.stream,
@@ -266,5 +270,43 @@ void main() {
     expect(controller.tracks, hasLength(2));
     expect(controller.recentlyPlayed.single.track.title, 'So What');
     expect(controller.mostPlayed.single.playCount, 3);
+  });
+
+  test('creates, renames, and deletes playlists', () async {
+    final stored = <MusicPlaylistSummary>[];
+    final controller = MusicController(
+      listTracks: ({albumKey, artist, genre}) async => const [],
+      listAlbums: ({artist}) async => const [],
+      listArtists: () async => const [],
+      listGenres: () async => const [],
+      listHistory: ({sort = MusicHistorySort.recent, limit}) async => const [],
+      listPlaylists: () async => List.of(stored),
+      createPlaylist: (name, {tracks}) async {
+        stored.add(MusicPlaylistSummary(name: name, trackCount: 0));
+        return MusicPlaylist(name: name);
+      },
+      updatePlaylist: (name, {newName, tracks}) async {
+        final idx = stored.indexWhere((p) => p.name == name);
+        if (idx >= 0 && newName != null) {
+          stored[idx] = MusicPlaylistSummary(name: newName, trackCount: 0);
+        }
+        return MusicPlaylist(name: newName ?? name);
+      },
+      deletePlaylist: (name) async {
+        stored.removeWhere((p) => p.name == name);
+      },
+      status: () async => const MusicStatus(trackCount: 0),
+      events: events.stream,
+    );
+    addTearDown(controller.dispose);
+
+    expect(await controller.createPlaylist('Road Trip'), isNull);
+    expect(controller.playlists.map((p) => p.name), ['Road Trip']);
+
+    expect(await controller.renamePlaylist('Road Trip', 'Mix'), isNull);
+    expect(controller.playlists.map((p) => p.name), ['Mix']);
+
+    expect(await controller.deletePlaylist('Mix'), isNull);
+    expect(controller.playlists, isEmpty);
   });
 }

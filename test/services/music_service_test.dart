@@ -363,4 +363,77 @@ void main() {
     expect(requests.last.url.queryParameters, {'sort': 'most', 'limit': '10'});
     expect(most, isEmpty);
   });
+
+  test('playlists CRUD and track append hit the playlist endpoints', () async {
+    answer(200, {
+      'playlists': [
+        {
+          'name': 'Road Trip',
+          'trackCount': 2,
+          'missingCount': 1,
+          'durationMs': 120000,
+          'coverSerial': '',
+          'coverPath': 'shared/a.flac',
+          'updatedAt': '2026-05-01T10:00:00Z',
+        },
+      ],
+    });
+    final list = await MusicService.listPlaylists();
+    expect(requests.last.method, 'GET');
+    expect(requests.last.url.path, '/api/v0/music/playlists');
+    expect(list.single.name, 'Road Trip');
+    expect(list.single.missingCount, 1);
+
+    answer(201, {
+      'name': 'Road Trip',
+      'trackCount': 1,
+      'missingCount': 0,
+      'durationMs': 60000,
+      'tracks': [
+        {
+          'serial': '',
+          'relPath': 'shared/a.flac',
+          'rawPath': '../../../shared/a.flac',
+          'missing': false,
+          'title': 'Alpha',
+          'artist': 'Ann',
+          'durationMs': 60000,
+        },
+      ],
+    });
+    final created = await MusicService.createPlaylist(
+      'Road Trip',
+      tracks: const [(serial: '', relPath: 'shared/a.flac')],
+    );
+    expect(requests.last.method, 'POST');
+    expect(requests.last.url.path, '/api/v0/music/playlists');
+    expect(created.tracks.single.title, 'Alpha');
+
+    answer(200, {'name': 'Road Trip', 'trackCount': 1, 'tracks': []});
+    await MusicService.getPlaylist('Road Trip');
+    expect(requests.last.method, 'GET');
+    expect(requests.last.url.path, '/api/v0/music/playlists/Road%20Trip');
+
+    answer(200, {'name': 'Highway', 'trackCount': 1, 'tracks': []});
+    final updated = await MusicService.updatePlaylist(
+      'Road Trip',
+      newName: 'Highway',
+      tracks: const [(serial: '', relPath: 'shared/a.flac')],
+    );
+    expect(requests.last.method, 'PUT');
+    expect(requests.last.url.path, '/api/v0/music/playlists/Road%20Trip');
+    expect(updated.name, 'Highway');
+
+    answer(200, {'name': 'Highway', 'trackCount': 2, 'tracks': []});
+    await MusicService.addTracksToPlaylist('Highway', const [
+      (serial: '', relPath: 'shared/b.flac'),
+    ]);
+    expect(requests.last.method, 'POST');
+    expect(requests.last.url.path, '/api/v0/music/playlists/Highway/tracks');
+
+    answer(204, null);
+    await MusicService.deletePlaylist('Highway');
+    expect(requests.last.method, 'DELETE');
+    expect(requests.last.url.path, '/api/v0/music/playlists/Highway');
+  });
 }

@@ -852,6 +852,22 @@ abstract final class Errors {
       ? albumNameTaken
       : message(error, action);
 
+  /// A playlist name another of the account's playlists already uses, ignoring
+  /// case: the Quark's 409 for creating or renaming a playlist (#4371).
+  static const String playlistNameTaken =
+      'You already have a playlist with that name.';
+
+  /// A playlist name the Quark refused as empty or unsafe (400, #4371).
+  static const String playlistNameInvalid = "That playlist name can't be used.";
+
+  /// A failed playlist create, rename or update. A 409 gets
+  /// [playlistNameTaken] and a 400 gets [playlistNameInvalid].
+  static String playlist(Object? error, String action) => switch (error) {
+    ApiException(statusCode: 409) => playlistNameTaken,
+    ApiException(statusCode: 400) => playlistNameInvalid,
+    _ => message(error, action),
+  };
+
   /// A photo edit preset name another of the account's presets has, ignoring
   /// case: the Quark's 409 for saving or renaming a preset (#4205).
   static const String presetNameTaken =

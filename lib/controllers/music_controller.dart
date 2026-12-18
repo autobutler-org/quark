@@ -5,6 +5,7 @@ import 'package:quark/models/music_album.dart';
 import 'package:quark/models/music_artist.dart';
 import 'package:quark/models/music_genre.dart';
 import 'package:quark/models/music_history_entry.dart';
+import 'package:quark/models/music_playlist.dart';
 import 'package:quark/models/music_status.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/services/events_service.dart';
@@ -27,6 +28,21 @@ typedef ListMusicHistoryFn =
     Future<List<MusicHistoryEntry>> Function({
       MusicHistorySort sort,
       int? limit,
+    });
+
+/// Creates a user playlist with optional initial [tracks].
+typedef CreateMusicPlaylistFn =
+    Future<MusicPlaylist> Function(
+      String name, {
+      List<MusicPlaylistTrackRef>? tracks,
+    });
+
+/// Updates a playlist's name and/or ordered tracks.
+typedef UpdateMusicPlaylistEntryFn =
+    Future<MusicPlaylist> Function(
+      String name, {
+      String? newName,
+      List<MusicPlaylistTrackRef>? tracks,
     });
 
 /// State behind the Music pages (#3283): the library's songs, albums,
@@ -58,6 +74,12 @@ class MusicController extends ChangeNotifier with SafeNotifier {
     Future<MusicStatus> Function() status = MusicService.status,
     Future<void> Function() rescan = MusicService.rescan,
     ListMusicHistoryFn listHistory = MusicService.listHistory,
+    Future<List<MusicPlaylistSummary>> Function() listPlaylists =
+        MusicService.listPlaylists,
+    CreateMusicPlaylistFn createPlaylist = MusicService.createPlaylist,
+    UpdateMusicPlaylistEntryFn updatePlaylist = MusicService.updatePlaylist,
+    Future<void> Function(String name) deletePlaylist =
+        MusicService.deletePlaylist,
     Stream<FileEvent>? events,
     this.searchDelay = const Duration(milliseconds: 300),
   }) : _listTracks = listTracks,
@@ -67,7 +89,11 @@ class MusicController extends ChangeNotifier with SafeNotifier {
        _search = search,
        _status = status,
        _rescan = rescan,
-       _listHistory = listHistory {
+       _listHistory = listHistory,
+       _listPlaylists = listPlaylists,
+       _createPlaylist = createPlaylist,
+       _updatePlaylist = updatePlaylist,
+       _deletePlaylist = deletePlaylist {
     _events = (events ?? EventsService.instance.events).listen((event) {
       if (event.kind == 'music_library_changed' || event.kind == 'resync') {
         refresh();
@@ -95,6 +121,10 @@ class MusicController extends ChangeNotifier with SafeNotifier {
   final Future<MusicStatus> Function() _status;
   final Future<void> Function() _rescan;
   final ListMusicHistoryFn _listHistory;
+  final Future<List<MusicPlaylistSummary>> Function() _listPlaylists;
+  final CreateMusicPlaylistFn _createPlaylist;
+  final UpdateMusicPlaylistEntryFn _updatePlaylist;
+  final Future<void> Function(String name) _deletePlaylist;
   late final StreamSubscription<FileEvent> _events;
   Timer? _searchTimer;
 
@@ -102,6 +132,7 @@ class MusicController extends ChangeNotifier with SafeNotifier {
   List<MusicAlbum> _albums = const [];
   List<MusicArtist> _artists = const [];
   List<MusicGenre> _genres = const [];
+  List<MusicPlaylistSummary> _playlists = const [];
   List<MusicHistoryEntry> _recentlyPlayed = const [];
   List<MusicHistoryEntry> _mostPlayed = const [];
   MusicStatus? _statusValue;
@@ -126,6 +157,10 @@ class MusicController extends ChangeNotifier with SafeNotifier {
   /// The genres, without blank-named ones. Listed only for the whole
   /// library.
   List<MusicGenre> get genres => _genres;
+
+  /// The signed-in user's `.m3u8` playlists. Listed only for the whole
+  /// library.
+  List<MusicPlaylistSummary> get playlists => _playlists;
 
   /// The user's most recently played tracks. Listed only for the whole library.
   List<MusicHistoryEntry> get recentlyPlayed => _recentlyPlayed;
@@ -161,6 +196,7 @@ class MusicController extends ChangeNotifier with SafeNotifier {
   Future<void> refresh() async {
     Future<List<MusicHistoryEntry>?>? recentFuture;
     Future<List<MusicHistoryEntry>?>? mostFuture;
+    Future<List<MusicPlaylistSummary>?>? playlistsFuture;
     if (_isLibrary) {
       recentFuture = _listHistory(
         sort: MusicHistorySort.recent,
@@ -170,6 +206,10 @@ class MusicController extends ChangeNotifier with SafeNotifier {
         sort: MusicHistorySort.most,
         limit: historyLimit,
       ).then<List<MusicHistoryEntry>?>((v) => v, onError: (_) => null);
+      playlistsFuture = _listPlaylists().then<List<MusicPlaylistSummary>?>(
+        (v) => v,
+        onError: (_) => null,
+      );
     }
     try {
       final results = await Future.wait<Object?>([
@@ -208,6 +248,58 @@ class MusicController extends ChangeNotifier with SafeNotifier {
     if (mostFuture != null) {
       final most = await mostFuture;
       if (most != null) _mostPlayed = most;
+    }
+    if (playlistsFuture != null) {
+      final playlists = await playlistsFuture;
+      if (playlists != null) _playlists = playlists;
+    }
+    notifyListeners();
+  }
+
+  /// Creates a new playlist named [name] and refreshes the playlists list.
+  /// Returns the thrown error on failure, or null.
+  Future<Object?> createPlaylist(
+    String name, {
+    List<MusicPlaylistTrackRef>? tracks,
+  }) async {
+    try {
+      await _createPlaylist(name, tracks: tracks);
+    } catch (e) {
+      return e;
+    }
+    await _refreshPlaylists();
+    return null;
+  }
+
+  /// Renames the playlist [name] to [newName] and refreshes the list.
+  /// Returns the thrown error on failure, or null.
+  Future<Object?> renamePlaylist(String name, String newName) async {
+    try {
+      await _updatePlaylist(name, newName: newName);
+    } catch (e) {
+      return e;
+    }
+    await _refreshPlaylists();
+    return null;
+  }
+
+  /// Deletes the playlist [name] and refreshes the list.
+  /// Returns the thrown error on failure, or null.
+  Future<Object?> deletePlaylist(String name) async {
+    try {
+      await _deletePlaylist(name);
+    } catch (e) {
+      return e;
+    }
+    await _refreshPlaylists();
+    return null;
+  }
+
+  Future<void> _refreshPlaylists() async {
+    try {
+      _playlists = await _listPlaylists();
+    } catch (_) {
+      return;
     }
     notifyListeners();
   }

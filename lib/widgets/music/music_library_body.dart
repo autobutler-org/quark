@@ -11,21 +11,23 @@ import 'package:quark/widgets/music/music_genre_filter.dart';
 import 'package:quark/widgets/music/music_genre_list.dart';
 import 'package:quark/widgets/music/music_history_sections.dart';
 import 'package:quark/widgets/music/music_load_state.dart';
+import 'package:quark/widgets/music/music_playlist_list.dart';
 import 'package:quark/widgets/music/music_track_list.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// Everything under the Music app bar (#3283): the search field, then either
-/// the search results, or the library in four tabs — Songs, Albums, Artists
-/// and Genres. A library with no tracks shows [MusicLibraryEmptyState]
-/// instead, "scanning" while the Quark's scan is under way.
+/// Everything under the Music app bar (#3283, #4371): the search field, then
+/// either the search results, or the library in five tabs — Songs, Albums,
+/// Artists, Genres, and Playlists. A library with no tracks shows
+/// [MusicLibraryEmptyState] instead, "scanning" while the Quark's scan is
+/// under way.
 ///
 /// It reads [controller] and changes nothing: every action calls back.
 ///
 /// Key prefixes: `music_search` and `music_search_clear` on the field, from
 /// [FileTypeSearchBar]; the package widgets' `music_track_<path>`,
-/// `music_album_<albumKey>`, `music_artist_<name>` and `music_genre_<name>`;
-/// [MusicGenreFilter]'s `music_genre_filter`; and `music_scan` on the empty
-/// state's scan button.
+/// `music_album_<albumKey>`, `music_artist_<name>`, `music_genre_<name>`, and
+/// `music_playlist_<name>`; [MusicGenreFilter]'s `music_genre_filter`;
+/// `music_new_playlist`; and `music_scan` on the empty state's scan button.
 class MusicLibraryBody extends StatelessWidget {
   /// Shows [controller]'s library on [tab].
   const MusicLibraryBody({
@@ -43,6 +45,12 @@ class MusicLibraryBody extends StatelessWidget {
     required this.onArtistTap,
     required this.onGenreTap,
     required this.onClearGenre,
+    this.onPlaylistTap,
+    this.onCreatePlaylist,
+    this.onRenamePlaylist,
+    this.onDeletePlaylist,
+    this.onAddTrackToPlaylist,
+    this.onAddAlbumToPlaylist,
     this.onScan,
     super.key,
   });
@@ -91,6 +99,24 @@ class MusicLibraryBody extends StatelessWidget {
   /// Called when the genre filter on Songs is cleared.
   final VoidCallback onClearGenre;
 
+  /// Called with the name of the playlist tapped on the Playlists tab.
+  final ValueChanged<String>? onPlaylistTap;
+
+  /// Called when the user taps "New playlist" on the Playlists tab.
+  final VoidCallback? onCreatePlaylist;
+
+  /// Called with the playlist name chosen to rename.
+  final ValueChanged<String>? onRenamePlaylist;
+
+  /// Called with the playlist name chosen to delete.
+  final ValueChanged<String>? onDeletePlaylist;
+
+  /// Called when "Add to playlist" is picked from a track's context menu.
+  final ValueChanged<MusicTrack>? onAddTrackToPlaylist;
+
+  /// Called when "Add to playlist" is picked from an album's context menu.
+  final ValueChanged<MusicAlbum>? onAddAlbumToPlaylist;
+
   /// Queues a scan from the empty state. Null, for anyone but an admin,
   /// hides the button.
   final VoidCallback? onScan;
@@ -138,7 +164,11 @@ class MusicLibraryBody extends StatelessWidget {
                   error: c.error,
                   action: 'load your music',
                   onRetry: onRetry,
-                  child: status != null && status.trackCount == 0
+                  child:
+                      status != null &&
+                          status.trackCount == 0 &&
+                          c.playlists.isEmpty &&
+                          tab != MusicTab.playlists
                       ? CustomScrollView(
                           physics: const AlwaysScrollableScrollPhysics(),
                           slivers: [
@@ -162,6 +192,7 @@ class MusicLibraryBody extends StatelessWidget {
                                 tracks: c.tracks,
                                 onTap: onTrackTap,
                                 onEditInfo: onEditTrackInfo,
+                                onAddToPlaylist: onAddTrackToPlaylist,
                                 header: genre != null
                                     ? MusicGenreFilter(
                                         genre: genre,
@@ -186,6 +217,7 @@ class MusicLibraryBody extends StatelessWidget {
                                 albums: c.albums,
                                 onTap: onAlbumTap,
                                 onEditInfo: onEditAlbumInfo,
+                                onAddToPlaylist: onAddAlbumToPlaylist,
                               ),
                             ),
                             QuarkTab(
@@ -200,6 +232,18 @@ class MusicLibraryBody extends StatelessWidget {
                               child: MusicGenreList(
                                 genres: c.genres,
                                 onTap: onGenreTap,
+                              ),
+                            ),
+                            QuarkTab(
+                              label: 'Playlists',
+                              child: MusicPlaylistList(
+                                playlists: c.playlists,
+                                onTap: (name) => onPlaylistTap?.call(name),
+                                onCreate: () => onCreatePlaylist?.call(),
+                                onRename: (name) =>
+                                    onRenamePlaylist?.call(name),
+                                onDelete: (name) =>
+                                    onDeletePlaylist?.call(name),
                               ),
                             ),
                           ],

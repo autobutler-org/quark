@@ -13,16 +13,16 @@ import 'music_track_item.dart';
 /// [onTap]; the caller decides whether that opens a player, changes a queue,
 /// or does nothing. A null callback leaves the row inert.
 ///
-/// With [onPlayNext], [onAddToQueue], [onEditInfo], or [editInfoDisabledReason]
-/// set, the row opens a context menu on right-click, long-press, or its
-/// trailing menu button. When [onEditInfo] is null and [editInfoDisabledReason]
-/// is set, "Edit info" appears disabled with [editInfoDisabledReason] as its
-/// tooltip.
+/// With [onPlayNext], [onAddToQueue], [onAddToPlaylist], [onEditInfo], or
+/// [editInfoDisabledReason] set, the row opens a context menu on right-click,
+/// long-press, or its trailing menu button. When [onEditInfo] is null and
+/// [editInfoDisabledReason] is set, "Edit info" appears disabled with
+/// [editInfoDisabledReason] as its tooltip.
 ///
 /// Key prefixes: `music_track_<path>` on the row, `music_track_menu_<path>`
 /// on its menu button, and `music_track_play_next_<path>`,
-/// `music_track_add_to_queue_<path>`, and `music_track_edit_info_<path>` on
-/// the menu's rows.
+/// `music_track_add_to_queue_<path>`, `music_track_add_to_playlist_<path>`,
+/// and `music_track_edit_info_<path>` on the menu's rows.
 ///
 /// ```dart
 /// TrackListTile(
@@ -31,6 +31,7 @@ import 'music_track_item.dart';
 ///   onTap: openTrack,
 ///   onPlayNext: queue.playNext,
 ///   onAddToQueue: queue.addToQueue,
+///   onAddToPlaylist: openAddToPlaylist,
 ///   onEditInfo: editTrackInfo,
 /// );
 /// ```
@@ -42,6 +43,7 @@ class TrackListTile extends StatelessWidget {
     this.onTap,
     this.onPlayNext,
     this.onAddToQueue,
+    this.onAddToPlaylist,
     this.onEditInfo,
     this.editInfoDisabledReason,
     super.key,
@@ -64,6 +66,10 @@ class TrackListTile extends StatelessWidget {
   /// "Add to queue" out of the menu.
   final ValueChanged<MusicTrackItem>? onAddToQueue;
 
+  /// Called with [item] to add it to a user playlist. Null leaves "Add to
+  /// playlist" out of the menu.
+  final ValueChanged<MusicTrackItem>? onAddToPlaylist;
+
   /// Called with [item] to open its metadata editor. Null leaves "Edit info"
   /// out unless [editInfoDisabledReason] is provided.
   final ValueChanged<MusicTrackItem>? onEditInfo;
@@ -75,6 +81,7 @@ class TrackListTile extends StatelessWidget {
   List<QuarkMenuEntry> _menuEntries() {
     final onPlayNext = this.onPlayNext;
     final onAddToQueue = this.onAddToQueue;
+    final onAddToPlaylist = this.onAddToPlaylist;
     final onEditInfo = this.onEditInfo;
     final disabledReason = editInfoDisabledReason;
     return [
@@ -91,6 +98,13 @@ class TrackListTile extends StatelessWidget {
           icon: QuarkIcons.playlist_add,
           label: 'Add to queue',
           onSelected: () => onAddToQueue(item),
+        ),
+      if (onAddToPlaylist != null)
+        QuarkMenuEntry(
+          key: ValueKey('music_track_add_to_playlist_${item.path}'),
+          icon: QuarkIcons.queue_music,
+          label: 'Add to playlist',
+          onSelected: () => onAddToPlaylist(item),
         ),
       if (onEditInfo != null || disabledReason != null)
         QuarkMenuEntry(

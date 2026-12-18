@@ -118,6 +118,23 @@ void main() {
     expect(find.text('Play next'), findsNothing);
   });
 
+  testWidgets('offers add to playlist when callback is set', (tester) async {
+    final added = <MusicTrackItem>[];
+    await pumpAt(
+      tester,
+      TrackListTile(item: track, onAddToPlaylist: added.add),
+    );
+
+    await tester.tap(find.byKey(ValueKey('music_track_menu_${track.path}')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(ValueKey('music_track_add_to_playlist_${track.path}')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(added.single.path, track.path);
+  });
+
   testWidgets('has no menu without queue callbacks', (tester) async {
     await pumpAt(tester, TrackListTile(item: track, onTap: (_) {}));
 

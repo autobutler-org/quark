@@ -1012,9 +1012,13 @@ void main() {
 
   // #3283: Music's tabs each have a URL, and an album or artist deep-links.
   group('music routes', () {
-    const details = ['/music/albums/:albumKey', '/music/artists/:name'];
+    const details = [
+      '/music/albums/:albumKey',
+      '/music/artists/:name',
+      '/music/playlists/:name',
+    ];
 
-    test('the app declares the tabs and both detail pages', () {
+    test('the app declares the tabs and detail pages', () {
       final paths = router.configuration.routes.whereType<GoRoute>().map(
         (route) => route.path,
       );
@@ -1024,7 +1028,12 @@ void main() {
         '/music/albums',
         '/music/artists',
         '/music/genres',
+        '/music/playlists',
       ]);
+      expect(
+        AppRoutes.musicPlaylist('Road Trip'),
+        '/music/playlists/Road%20Trip',
+      );
     });
 
     /// The app's music route paths, each building a stand-in naming its

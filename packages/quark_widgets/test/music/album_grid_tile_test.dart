@@ -52,6 +52,43 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testBothViewports('offers add to playlist from card context menu', (
+    tester,
+    size,
+  ) async {
+    final added = <String>[];
+    await pumpAt(
+      tester,
+      Center(
+        child: SizedBox(
+          width: 220,
+          child: AlbumGridTile(
+            albumKey: 'kind-of-blue',
+            title: 'Kind of Blue',
+            albumArtist: 'Miles Davis',
+            year: 1959,
+            trackCount: 5,
+            onTap: (_) {},
+            onAddToPlaylist: added.add,
+          ),
+        ),
+      ),
+      size: size,
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey('music_album_menu_kind-of-blue')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('music_album_add_to_playlist_kind-of-blue')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(added, ['kind-of-blue']);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final (brightness, tokens) in [
     (Brightness.dark, QuarkTokens.dark),
     (Brightness.light, QuarkTokens.light),
@@ -97,6 +134,49 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(edited, ['kind-of-blue']);
+  });
+
+  testWidgets('offers both Add to playlist and Edit info in one menu', (
+    tester,
+  ) async {
+    final added = <String>[];
+    final edited = <String>[];
+    await pumpAt(
+      tester,
+      Center(
+        child: SizedBox(
+          width: 220,
+          child: AlbumGridTile(
+            albumKey: 'kind-of-blue',
+            title: 'Kind of Blue',
+            albumArtist: 'Miles Davis',
+            year: 1959,
+            trackCount: 5,
+            onTap: (_) {},
+            onAddToPlaylist: added.add,
+            onEditInfo: edited.add,
+          ),
+        ),
+      ),
+    );
+
+    final menu = find.byKey(const ValueKey('music_album_menu_kind-of-blue'));
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('music_album_add_to_playlist_kind-of-blue')),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('music_album_edit_info_kind-of-blue')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(added, ['kind-of-blue']);
     expect(edited, ['kind-of-blue']);
   });
 }
