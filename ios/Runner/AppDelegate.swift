@@ -23,6 +23,10 @@ import UserNotifications
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     let messenger = engineBridge.applicationRegistrar.messenger()
     AppChannels.register(messenger: messenger)
+    // Native UIImageView platform view that renders HDR gain maps on iOS 17+ (#4502).
+    engineBridge.applicationRegistrar.register(
+      HdrPhotoViewFactory(),
+      withId: "org.autobutler.quark/hdr_photo_view")
     PhoneBackupBackground.shared.attach(messenger: messenger, isApp: true)
     LocalAlerts.shared.attach(messenger: messenger)
   }
@@ -113,6 +117,21 @@ enum AppChannels {
         UIDevice.current.isBatteryMonitoringEnabled = true
         let state = UIDevice.current.batteryState
         result(state == .charging || state == .full)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    // Whether the active display supports extended dynamic range for HDR photos (#4502).
+    FlutterMethodChannel(
+      name: "org.autobutler.quark/hdr_photo",
+      binaryMessenger: messenger
+    ).setMethodCallHandler { call, result in
+      switch call.method {
+      case "screenShowsHdr":
+        result(HdrPhotoDisplay.screenShowsHdr)
+      case "setHdrMode":
+        // Window-level HDR mode is Android-only; iOS configures dynamic range per UIImageView.
+        result(nil)
       default:
         result(FlutterMethodNotImplemented)
       }
@@ -274,5 +293,74 @@ final class LocalAlerts: NSObject, UNUserNotificationCenterDelegate {
       DispatchQueue.main.async { UIApplication.shared.open(url) }
     }
     completionHandler()
+  }
+}
+
+/// Checks whether the active iOS display can render extended dynamic range (#4502).
+enum HdrPhotoDisplay {
+  static var screenShowsHdr: Bool {
+    guard #available(iOS 17.0, *) else { return false }
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    let screen =
+      scenes.first { $0.activationState == .foregroundActive }?.screen
+      ?? scenes.first?.screen
+      ?? UIScreen.main
+    return screen.potentialEDRHeadroom > 1.0
+  }
+}
+
+/// Creates native UIImageView platform views that apply HDR gain maps on iOS 17+ (#4502).
+final class HdrPhotoViewFactory: NSObject, FlutterPlatformViewFactory {
+  func create(
+    withFrame frame: CGRect,
+    viewIdentifier viewId: Int64,
+    arguments args: Any?
+  ) -> FlutterPlatformView {
+    HdrPhotoPlatformView(frame: frame, arguments: args)
+  }
+
+  func createArgsCodec() -> FlutterMessageCodec & NSObjectProtocol {
+    FlutterStandardMessageCodec.sharedInstance()
+  }
+}
+
+/// Hosts a non-interactive UIImageView configured for high dynamic range, decoding
+/// the photo's original bytes asynchronously so Flutter's SDR image stays visible
+/// until the HDR image is ready (#4502).
+final class HdrPhotoPlatformView: NSObject, FlutterPlatformView {
+  private let imageView: UIImageView
+
+  init(frame: CGRect, arguments args: Any?) {
+    let view = UIImageView(frame: frame)
+    view.contentMode = .scaleAspectFit
+    view.isUserInteractionEnabled = false
+    view.clipsToBounds = true
+    view.backgroundColor = .clear
+    view.isHidden = true
+    if #available(iOS 17.0, *) {
+      view.preferredImageDynamicRange = .high
+    }
+    self.imageView = view
+    super.init()
+
+    guard
+      let params = args as? [String: Any],
+      let typedData = params["bytes"] as? FlutterStandardTypedData
+    else {
+      return
+    }
+    let data = typedData.data
+    DispatchQueue.global(qos: .userInitiated).async { [weak view] in
+      guard let image = UIImage(data: data) else { return }
+      DispatchQueue.main.async {
+        guard let view = view else { return }
+        view.image = image
+        view.isHidden = false
+      }
+    }
+  }
+
+  func view() -> UIView {
+    imageView
   }
 }

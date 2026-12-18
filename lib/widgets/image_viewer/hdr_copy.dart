@@ -1,8 +1,16 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 
 /// What the viewer's HDR badge says where it cannot switch the photo to HDR:
-/// a browser on an SDR screen, a HEIC the browser cannot show, or an app
-/// build, whose engine draws no HDR yet (#4193).
-const String hdrUnavailableMessage = kIsWeb
-    ? 'This photo is HDR. This screen or browser shows it in SDR.'
-    : 'This photo is HDR. This device shows it in SDR for now.';
+/// a browser on an SDR screen, a HEIC the browser cannot show, an SDR iPhone
+/// or iOS before 17 (#4502), or a platform whose viewer draws no HDR yet
+/// (#4193).
+String get hdrUnavailableMessage {
+  if (kIsWeb) {
+    return 'This photo is HDR. This screen or browser shows it in SDR.';
+  }
+  if (defaultTargetPlatform == TargetPlatform.iOS) {
+    return 'This photo is HDR. This screen shows it in SDR.';
+  }
+  return 'This photo is HDR. This device shows it in SDR for now.';
+}

@@ -197,9 +197,24 @@ class ImageViewerPage extends StatefulWidget {
   /// screen. Null leaves Slideshow out of the menu (#4358).
   final void Function(int startIndex)? onSlideshow;
 
-  /// Whether this screen can show a photo's HDR gain map; by default, asks
-  /// the browser, and says no off web, where Flutter draws no HDR (#4193).
+  /// Whether this screen can show a photo's HDR gain map; by default, reads
+  /// the browser's media query or the cached mobile display capability
+  /// (#4193, #4502).
   final bool Function() screenShowsHdr;
+
+  /// Refreshes [screenShowsHdr] asynchronously from the native display when
+  /// needed (such as iOS 17+ EDR headroom, #4502).
+  final Future<bool> Function() refreshScreenShowsHdr;
+
+  /// Whether this platform's HDR photo layer can decode original HEIC bytes
+  /// directly with their gain map (#4502).
+  final bool Function() supportsHdrHeic;
+
+  /// Downloads the unconverted original file bytes for an HDR HEIC photo so
+  /// the native HDR layer receives the gain map without replacing the JPEG
+  /// preview Flutter renders (#4502).
+  final Future<Uint8List?> Function(String relPath, {String? serial})
+  loadHdrOriginal;
 
   /// A tags controller to use instead of the viewer's own, for a test. The
   /// viewer disposes it either way.
@@ -241,6 +256,9 @@ class ImageViewerPage extends StatefulWidget {
     this.onClose,
     this.onSlideshow,
     this.screenShowsHdr = hdr_layer.screenShowsHdr,
+    this.refreshScreenShowsHdr = hdr_layer.refreshScreenShowsHdr,
+    this.supportsHdrHeic = hdr_layer.supportsHdrHeic,
+    this.loadHdrOriginal = FilesService.downloadOriginalBytes,
     this.photoTags,
     this.getPhotoMetadata = FilesService.getPhotoMetadata,
     this.savePhotoCaption = FilesService.savePhotoCaption,
@@ -271,6 +289,12 @@ class _ImageViewerPageState extends State<ImageViewerPage>
   late bool _showingOriginal;
   // The original's download for the photo on screen, while it runs.
   Future<void>? _loadingOriginal;
+  // Original HEIC bytes carrying the gain map for [HdrPhotoLayer], kept
+  // separate from [_currentBytes] so Flutter keeps decoding the JPEG preview
+  // (#4502).
+  Uint8List? _hdrOriginalBytes;
+  // The HDR HEIC original download for the photo on screen, while it runs.
+  Future<void>? _loadingHdrOriginal;
   String? _loadError;
   late String _currentName;
   late String? _currentRelPath;
@@ -382,8 +406,21 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     _rotationValue = Tween<double>(begin: 0, end: 0).animate(_rotationAnim);
 
     _initPrefs();
+    unawaited(_refreshHdrCapability());
     _prefetchNeighbors();
     if (_currentBytes == null) _loadOwnBytes();
+  }
+
+  /// Queries the platform's HDR display capability once on open and loads the
+  /// HDR source if the current photo qualifies once the answer arrives (#4502).
+  Future<void> _refreshHdrCapability() async {
+    final wasSupported = widget.screenShowsHdr();
+    await widget.refreshScreenShowsHdr();
+    if (!mounted) return;
+    final nowSupported = widget.screenShowsHdr();
+    if (nowSupported == wasSupported) return;
+    setState(() {});
+    if (_canShowHdr && _hdrOn) unawaited(_loadHdrSource());
   }
 
   /// Downloads the photo for a viewer opened without its bytes. A failure
@@ -710,6 +747,8 @@ class _ImageViewerPageState extends State<ImageViewerPage>
         _currentBytes = bytes;
         _showingOriginal = widget.loadOriginal == null;
         _loadingOriginal = null;
+        _hdrOriginalBytes = null;
+        _loadingHdrOriginal = null;
         _currentName = name;
         _currentRelPath = relPath;
         _currentSerial = serial;
@@ -743,6 +782,8 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       _currentIndex = index;
       _currentVideo = video;
       _currentBytes = null;
+      _hdrOriginalBytes = null;
+      _loadingHdrOriginal = null;
       _loadError = null;
       _currentName = video.name;
       _currentRelPath = null;
@@ -948,7 +989,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
         ).animate(_rotationAnim);
       });
       // The gain map is only in the original, not in a preview.
-      if (_canShowHdr && _hdrOn) unawaited(_loadOriginal());
+      if (_canShowHdr && _hdrOn) unawaited(_loadHdrSource());
       final embedded = meta.motionVideo;
       final motionUrl = _motionUrlOf(meta, relPath);
       if (motionUrl == null) {
@@ -1128,20 +1169,55 @@ class _ImageViewerPageState extends State<ImageViewerPage>
 
   bool get _isDesktop => MediaQuery.sizeOf(context).width >= 600;
 
+  bool get _isCurrentHeic => heicImageExtensions.contains(
+    fileExtension(_currentRelPath ?? _currentName),
+  );
+
   /// Whether the photo on screen is HDR and this screen can show it so. A
-  /// HEIC is shown from its stored JPEG preview, which has no gain map.
+  /// HEIC is shown from its stored JPEG preview, which has no gain map, so
+  /// only platforms that decode the original HEIC in [HdrPhotoLayer] show it
+  /// in HDR (#4502).
   bool get _canShowHdr =>
       (_metadata?.hdr ?? false) &&
-      !heicImageExtensions.contains(
-        fileExtension(_currentRelPath ?? _currentName),
-      ) &&
+      (!_isCurrentHeic || widget.supportsHdrHeic()) &&
       widget.screenShowsHdr();
+
+  /// Loads whichever original bytes carry the HDR gain map for the photo on
+  /// screen: the unconverted HEIC into [_hdrOriginalBytes] without replacing
+  /// the JPEG preview, or the original file via [_loadOriginal].
+  Future<void> _loadHdrSource() =>
+      _isCurrentHeic ? _loadHdrOriginal() : _loadOriginal();
+
+  /// Downloads the original HEIC bytes for [HdrPhotoLayer] without touching
+  /// [_currentBytes], which stays the JPEG preview Flutter renders (#4502).
+  Future<void> _loadHdrOriginal() {
+    final relPath = _currentRelPath;
+    if (!_isCurrentHeic || _hdrOriginalBytes != null || relPath == null) {
+      return Future.value();
+    }
+    if (_loadingHdrOriginal != null) return _loadingHdrOriginal!;
+    final serial = _currentSerial;
+    late final Future<void> request;
+    request = () async {
+      try {
+        final bytes = await widget.loadHdrOriginal(relPath, serial: serial);
+        if (!mounted || bytes == null) return;
+        if (relPath != _currentRelPath || serial != _currentSerial) return;
+        setState(() => _hdrOriginalBytes = bytes);
+      } catch (e) {
+        debugPrint('ImageViewerPage: failed to load the HDR original: $e');
+      } finally {
+        if (_loadingHdrOriginal == request) _loadingHdrOriginal = null;
+      }
+    }();
+    return _loadingHdrOriginal = request;
+  }
 
   /// Switches HDR photos between HDR and SDR, fetching the original that
   /// carries the gain map when it is not on screen yet.
   void _toggleHdr() {
     setState(() => _hdrOn = !_hdrOn);
-    if (_hdrOn) unawaited(_loadOriginal());
+    if (_hdrOn) unawaited(_loadHdrSource());
   }
 
   /// Shows or hides the photo's details: the sidebar on a desktop, the
@@ -1399,6 +1475,8 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       setState(() {
         _currentBytes = bytes;
         _showingOriginal = true;
+        _hdrOriginalBytes = null;
+        _loadingHdrOriginal = null;
       });
     }
     await _loadMetadataForCurrent();
@@ -1869,12 +1947,18 @@ class _ImageViewerPageState extends State<ImageViewerPage>
           : bytes != null
           ? CurrentPhoto(
               bytes: bytes,
+              hdrBytes: _isCurrentHeic ? _hdrOriginalBytes : null,
               rotation: _rotationValue,
               zoomController: _zoomController,
               zoomedIn: _zoomedIn,
               live: _live,
               keyPhoto: _keyPhotoImage,
-              showHdr: canShowHdr && _hdrOn && _showingOriginal,
+              showHdr:
+                  canShowHdr &&
+                  _hdrOn &&
+                  (_isCurrentHeic
+                      ? _hdrOriginalBytes != null
+                      : _showingOriginal),
               onDoubleTapDown: (at) => _doubleTapAt = at,
               onDoubleTap: _toggleZoom,
             )

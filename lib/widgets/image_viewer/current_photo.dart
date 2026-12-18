@@ -42,8 +42,14 @@ class CurrentPhoto extends StatelessWidget {
   final ImageProvider? keyPhoto;
 
   /// Whether to draw the photo in HDR over the SDR still: true only where
-  /// [screenShowsHdr] says yes and [bytes] are an HDR original.
+  /// [screenShowsHdr] says yes and the bytes handed to [HdrPhotoLayer] are an
+  /// HDR original.
   final bool showHdr;
+
+  /// The photo's original bytes to hand to [HdrPhotoLayer] when they differ
+  /// from [bytes], such as an HDR HEIC whose base image is its JPEG preview
+  /// (#4502). When null, [HdrPhotoLayer] draws [bytes].
+  final Uint8List? hdrBytes;
 
   /// Called with the point a double-tap's second tap went down on.
   final ValueChanged<Offset> onDoubleTapDown;
@@ -60,6 +66,7 @@ class CurrentPhoto extends StatelessWidget {
     this.live,
     this.keyPhoto,
     this.showHdr = false,
+    this.hdrBytes,
     required this.onDoubleTapDown,
     required this.onDoubleTap,
   });
@@ -133,7 +140,9 @@ class CurrentPhoto extends StatelessWidget {
                 ),
                 if (showHdr)
                   Positioned.fill(
-                    child: IgnorePointer(child: HdrPhotoLayer(bytes: bytes)),
+                    child: IgnorePointer(
+                      child: HdrPhotoLayer(bytes: hdrBytes ?? bytes),
+                    ),
                   ),
                 Positioned.fill(child: KeyPhotoLayer(image: keyPhoto)),
                 if (live != null)
