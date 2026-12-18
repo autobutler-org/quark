@@ -346,3 +346,45 @@ func TestListNotifications_BirthdayAndAnniversaryAgeTitle(t *testing.T) {
 		t.Errorf("reminder titles = %v, want %v", titles, want)
 	}
 }
+
+// TestListNotifications_PrivateEventRemindsOnlyOwner checks that a private
+// calendar event never appears in another account's notifications — including
+// an admin with calendarRemindEveryone enabled (#4840).
+func TestListNotifications_PrivateEventRemindsOnlyOwner(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	start := time.Now().Add(10 * time.Minute)
+	reminder := 30
+	truth := true
+	if _, err := calendar.CreateEvent(ctx, calendar.CreateEventParams{
+		Queries: h.queries, CreatedBy: h.memberID,
+		Input: calendar.EventInput{
+			Title: "Secret interview", Start: start, End: start.Add(time.Hour),
+			ReminderMinutes: &reminder, Private: &truth,
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := usersettingsutil.Save(ctx, usersettingsutil.SaveParams{
+		Queries: h.queries, UserID: h.adminID,
+		Settings: usersettingsutil.Settings{CalendarRemindEveryone: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	reminders := func(user string) []string {
+		t.Helper()
+		var titles []string
+		for _, n := range h.list(t, user) {
+			if n.Type == notifications.TypeCalendarReminder {
+				titles = append(titles, n.EventTitle)
+			}
+		}
+		return titles
+	}
+	if got := reminders("member"); len(got) != 1 || got[0] != "Secret interview" {
+		t.Errorf("member reminders = %v, want Secret interview", got)
+	}
+	if got := reminders("admin"); len(got) != 0 {
+		t.Errorf("admin reminders = %v, want none for member's private event", got)
+	}
+}

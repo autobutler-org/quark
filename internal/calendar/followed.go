@@ -516,7 +516,7 @@ type applyCounts struct {
 // are ignored, and every event takes the calendar's color.
 func applyFollowedEvents(ctx context.Context, q db.Querier, calendarID int64, colorIndex int, events []icalEvent) (applyCounts, error) {
 	var counts applyCounts
-	rows, err := q.ListCalendarEvents(ctx, calendarID)
+	rows, err := q.ListCalendarEvents(ctx, db.ListCalendarEventsParams{CalendarID: calendarID})
 	if err != nil {
 		return counts, err
 	}
@@ -561,7 +561,7 @@ func applyFollowedEvents(ctx context.Context, q db.Querier, calendarID int64, co
 		if seen[key] {
 			continue
 		}
-		if _, err := q.DeleteCalendarEvent(ctx, old.ID); err != nil {
+		if _, err := q.DeleteCalendarEvent(ctx, db.DeleteCalendarEventParams{ID: old.ID}); err != nil {
 			return counts, err
 		}
 		counts.removed++

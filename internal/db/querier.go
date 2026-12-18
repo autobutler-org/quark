@@ -288,7 +288,7 @@ type Querier interface {
 	DeleteBooksUnder(ctx context.Context, arg DeleteBooksUnderParams) (int64, error)
 	// Hard-deletes a calendar event (followed calendar refreshes and iCalendar
 	// cancellations). User deletes go through SoftDeleteCalendarEvent (#4828).
-	DeleteCalendarEvent(ctx context.Context, id int64) (int64, error)
+	DeleteCalendarEvent(ctx context.Context, arg DeleteCalendarEventParams) (int64, error)
 	DeleteCalendarLinkKey(ctx context.Context, userID int64) error
 	DeleteChatAttachment(ctx context.Context, id string) error
 	// DeleteChatAttachmentsByMessage drops the rows a deleted message bound.
@@ -549,7 +549,7 @@ type Querier interface {
 	// the accounts the event is for as a JSON array of {id, username} (#4833),
 	// and whether the event belongs to a followed calendar, which makes it
 	// read-only (#4882).
-	GetCalendarEvent(ctx context.Context, id int64) (GetCalendarEventRow, error)
+	GetCalendarEvent(ctx context.Context, arg GetCalendarEventParams) (GetCalendarEventRow, error)
 	// The account's calendar link key, for Sync (#4872). No row means the account
 	// never had a link; a row with a NULL selector is one whose old link stopped
 	// working when keys arrived.
@@ -810,8 +810,9 @@ type Querier interface {
 	// is the caller's to check: a non-admin pages through this in batches and
 	// keeps the books it can read.
 	ListBooks(ctx context.Context, arg ListBooksParams) ([]ListBooksRow, error)
-	// Every event of a calendar, for the iCalendar export and import (#1151).
-	ListCalendarEvents(ctx context.Context, calendarID int64) ([]ListCalendarEventsRow, error)
+	// Every event of a calendar visible to viewer_id, for the iCalendar export
+	// and import (#1151, #4840).
+	ListCalendarEvents(ctx context.Context, arg ListCalendarEventsParams) ([]ListCalendarEventsRow, error)
 	// A one-off event is listed when it overlaps [range_start, range_end). A
 	// repeating event is listed when its series starts before range_end and has
 	// not ended before ended_before (#2535), since any of its occurrences may fall
@@ -929,7 +930,7 @@ type Querier interface {
 	ListChildAlbums(ctx context.Context, parentID sql.NullInt64) ([]PhotoAlbum, error)
 	ListConnectedDevices(ctx context.Context) ([]ConnectedDevice, error)
 	// Soft-deleted events, newest deleted first, with who deleted each (#4828).
-	ListDeletedCalendarEvents(ctx context.Context) ([]ListDeletedCalendarEventsRow, error)
+	ListDeletedCalendarEvents(ctx context.Context, viewerID int64) ([]ListDeletedCalendarEventsRow, error)
 	// ListDueFeeds returns subscriptions that have never been scheduled or whose
 	// next_fetch_at is at or before now, oldest due first.
 	ListDueFeeds(ctx context.Context, now time.Time) ([]Feed, error)
@@ -973,6 +974,10 @@ type Querier interface {
 	// grants (#2016). Like ListAccountsMissingHome it keys on the row rather than
 	// the directory, and it spells the path the way grouputil does.
 	ListGroupsMissingFolder(ctx context.Context) ([]ListGroupsMissingFolderRow, error)
+	// External UIDs held by private events not visible to viewer_id, so an
+	// iCalendar import by another account avoids colliding with
+	// idx_calendar_events_external_uid without reading those events (#4840).
+	ListHiddenCalendarExternalUIDs(ctx context.Context, arg ListHiddenCalendarExternalUIDsParams) ([]string, error)
 	// ListInProgressPlayback returns an account's started, unwatched videos, the
 	// most recently played first, for the "Continue watching" row (#2985).
 	ListInProgressPlayback(ctx context.Context, arg ListInProgressPlaybackParams) ([]PlaybackState, error)
@@ -1396,7 +1401,7 @@ type Querier interface {
 	// Brings a soft-deleted event back as it was (#4828). If a re-import has since
 	// taken its external_uid on the same calendar, the restored event drops the
 	// UID so both can live side by side.
-	RestoreCalendarEvent(ctx context.Context, id int64) (int64, error)
+	RestoreCalendarEvent(ctx context.Context, arg RestoreCalendarEventParams) (int64, error)
 	// Resets a failed job so it runs again, in the lane its kind picked again.
 	// The status guard makes a second, racing retry match no row. created_at is
 	// left alone.

@@ -438,7 +438,8 @@ On PostgreSQL a run holds neither the files nor their MACs.
 On an install whose main database is PostgreSQL, the database is backed up by the operator's own PostgreSQL
 backups (`pg_dump`, or a managed service's backups), and Quark's snapshot backup covers the files only. A run
 there holds the drive folders and `backup_manifest.json`, and no `chat_backup.db`, `vault_items_backup.db` or
-`library_backup.db`: the chat, the vault, albums and favorites are rows in that database, and its backups carry them
+`library_backup.db`: the chat, the vault, albums, favorites and the calendar — private calendar events included
+(#4840, #3988) — are rows in that database, and its backups carry them
 with everything else in it, accounts included. `ExportChat`, `ImportChat`, `ExportVault`, `ImportVault`,
 `ExportLibrary` and `ImportLibrary` return `ErrDatabaseBackedUpSeparately` and write nothing. Every run is a new folder, so a run taken on PostgreSQL never carries an export an earlier SQLite run
 wrote; that run keeps its own. [Running Quark in a container](../container.md#backup-and-restore) has the procedure.

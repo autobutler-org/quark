@@ -29,6 +29,9 @@ var ErrInvalidSearchQuery error = serverutil.NewHttpError(
 type SearchEventsParams struct {
 	Queries db.Querier
 	Query   string
+	// ViewerID is the signed-in caller; private events owned by anyone else
+	// are excluded (#4840).
+	ViewerID int64
 	// Now anchors next and previous occurrences for repeating events; zero
 	// uses the current UTC time.
 	Now time.Time
@@ -84,8 +87,9 @@ func SearchEvents(ctx context.Context, params SearchEventsParams) (SearchEventsR
 	rows, err := params.Queries.SearchCalendarEvents(ctx, db.SearchCalendarEventsParams{
 		Pattern: searchLikePattern(trimmed),
 		// A day of slack keeps series whose RepeatUntil is today in another time zone.
-		Today: formatTime(now.UTC().Truncate(24 * time.Hour).Add(-24 * time.Hour)),
-		Limit: int64(limit),
+		Today:    formatTime(now.UTC().Truncate(24 * time.Hour).Add(-24 * time.Hour)),
+		ViewerID: params.ViewerID,
+		Limit:    int64(limit),
 	})
 	if err != nil {
 		return SearchEventsResult{}, err

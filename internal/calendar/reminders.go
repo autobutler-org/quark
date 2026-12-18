@@ -62,17 +62,20 @@ type Reminder struct {
 	Occurrence Occurrence
 }
 
-// ListRemindersParams lists the reminders falling due in [From, To).
+// ListRemindersParams lists the reminders visible to ViewerID (0 sees only
+// public events) falling due in [From, To).
 type ListRemindersParams struct {
-	Queries db.Querier
-	From    time.Time
-	To      time.Time
+	Queries  db.Querier
+	From     time.Time
+	To       time.Time
+	ViewerID int64
 }
 
 // ListRemindersResult carries the reminders, by when they fall due.
 
-// ListReminders lists every reminder on the default calendar that falls due
-// in [From, To), expanding repeating events as ExpandEvent does. It does not
+// ListReminders lists every reminder visible to ViewerID that falls due
+// in [From, To), expanding repeating events as ExpandEvent does. Private
+// events are included only for their owner (#4840). It does not
 // know which were already sent: the caller asks for each span of time once.
 func ListReminders(ctx context.Context, params ListRemindersParams) ([]Reminder,
 
@@ -84,7 +87,7 @@ func ListReminders(ctx context.Context, params ListRemindersParams) ([]Reminder,
 	// an all-day one's; the second day covers a date read in its own zone.
 	const day = 24 * time.Hour
 	events, err := listEvents(ctx, params.Queries,
-		params.From.Add(-2*day), params.To.Add(MaxReminderMinutes*time.Minute+2*day))
+		params.From.Add(-2*day), params.To.Add(MaxReminderMinutes*time.Minute+2*day), params.ViewerID)
 	if err != nil {
 		return nil, err
 	}
@@ -116,6 +119,9 @@ func ListReminders(ctx context.Context, params ListRemindersParams) ([]Reminder,
 // packages/quark_widgets, and the photo frame, which never shows a
 // housemate's event (#3438), is reminded only of those that are for it.
 func (e Event) Reminds(account int64, everyone bool) bool {
+	if !e.VisibleTo(account) {
+		return false
+	}
 	return everyone || e.IsFor(account) ||
 		(e.OwnerID == 0 && !e.Household && len(e.People) == 0)
 }
@@ -160,9 +166,10 @@ func DueReminders(ctx context.Context, params DueRemindersParams) (DueRemindersR
 	// all-day date read in its own zone.
 	furthestBack := MaxReminderMinutes*time.Minute + longestOccurrence + 24*time.Hour
 	all, err := ListReminders(ctx, ListRemindersParams{
-		Queries: params.Queries,
-		From:    params.Now.Add(-furthestBack),
-		To:      params.Now.Add(dueLookahead),
+		Queries:  params.Queries,
+		From:     params.Now.Add(-furthestBack),
+		To:       params.Now.Add(dueLookahead),
+		ViewerID: params.UserID,
 	})
 	if err != nil {
 		return DueRemindersResult{}, err
