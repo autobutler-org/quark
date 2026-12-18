@@ -9,6 +9,16 @@ enum BookTextAlign {
   justify,
 }
 
+/// How consecutive paragraphs are separated in a book: blank space between
+/// them or an indented first line.
+enum BookParagraphStyle {
+  /// Blank space after each paragraph, with a flush-left first line.
+  gap,
+
+  /// No blank space between paragraphs, with each first line indented.
+  indent,
+}
+
 /// Everything about how a book's page looks in `QuarkBookView`.
 ///
 /// Sizes are logical pixels before the system text size applies, so a reader

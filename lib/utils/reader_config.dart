@@ -1,7 +1,8 @@
 import 'package:flutter/painting.dart' show FontWeight;
-import 'package:quark_widgets/quark_widgets.dart' show BookFont;
+import 'package:quark_widgets/quark_widgets.dart'
+    show BookFont, BookParagraphStyle, BookTextAlign;
 
-/// The book reader's "Text and page" choices (#4853, #4859): each setting's
+/// The book reader's "Text and page" choices (#4853, #4856, #4859): each setting's
 /// steps and where it starts. `ReaderSettings` holds a reader's picks; this
 /// class says what there is to pick from.
 abstract final class ReaderConfig {
@@ -63,4 +64,44 @@ abstract final class ReaderConfig {
 
   /// The font a book opens in.
   static const BookFont defaultFont = BookFont.newsreader;
+
+  /// Five line-height multiples from tight to double (#4856).
+  static const List<double> lineHeights = [1.2, 1.4, 1.6, 1.8, 2.0];
+
+  /// The line height a book opens at.
+  static const double defaultLineHeight = 1.6;
+
+  /// Five side-margin steps in logical pixels, narrowest first (#4856).
+  static const List<double> sideMargins = [8, 16, 24, 36, 48];
+
+  /// The side margin a book opens at.
+  static const double defaultSideMargin = 24;
+
+  /// The paragraph convention a book opens at: blank space between paragraphs.
+  static const BookParagraphStyle defaultParagraphStyle =
+      BookParagraphStyle.gap;
+
+  /// Space after each paragraph when [BookParagraphStyle.gap] is chosen.
+  static const double paragraphGapSpacing = 14;
+
+  /// First-line indent in ems when [BookParagraphStyle.indent] is chosen.
+  static const double paragraphFirstLineIndent = 1.5;
+
+  /// The text alignment a book opens at: left stays default until hyphenation
+  /// exists (#4858).
+  static const BookTextAlign defaultTextAlign = BookTextAlign.left;
+
+  /// Extra letter-spacing steps in logical pixels, for dyslexia and low-vision
+  /// comfort (#4856).
+  static const List<double> letterSpacings = [0, 0.5, 1.2, 2.4];
+
+  /// The letter spacing a book opens at.
+  static const double defaultLetterSpacing = 0;
+
+  /// Extra word-spacing steps in logical pixels, for dyslexia and low-vision
+  /// comfort (#4856).
+  static const List<double> wordSpacings = [0, 1.5, 3.5, 6.0];
+
+  /// The word spacing a book opens at.
+  static const double defaultWordSpacing = 0;
 }

@@ -40,6 +40,12 @@ class ReaderSettings {
     this.nightColor = ReaderConfig.defaultNightColor,
     this.dimPictures = ReaderConfig.defaultDimPictures,
     this.font = ReaderConfig.defaultFont,
+    this.lineHeight = ReaderConfig.defaultLineHeight,
+    this.sideMargin = ReaderConfig.defaultSideMargin,
+    this.paragraphStyle = ReaderConfig.defaultParagraphStyle,
+    this.textAlign = ReaderConfig.defaultTextAlign,
+    this.letterSpacing = ReaderConfig.defaultLetterSpacing,
+    this.wordSpacing = ReaderConfig.defaultWordSpacing,
   });
 
   /// The settings a book opens with before the reader picks anything: the
@@ -56,8 +62,6 @@ class ReaderSettings {
   /// Reads settings stored by [toJson]. A missing or unreadable field takes
   /// its default.
   factory ReaderSettings.fromJson(Map<String, Object?> json) {
-    final size = json['textSize'];
-    final weight = json['weight'];
     final page = switch (json['pageColor']) {
       final String id
           when id == QuarkReaderPalette.customId ||
@@ -80,14 +84,16 @@ class ReaderSettings {
     };
     final font = json['font'];
     return ReaderSettings(
-      textSize: size is num
-          ? ReaderConfig.textSizes[nearestStep(
-              ReaderConfig.textSizes,
-              size.toDouble(),
+      textSize: _snap(
+        json['textSize'],
+        ReaderConfig.textSizes,
+        ReaderConfig.defaultTextSize,
+      ),
+      weight: json['weight'] is num
+          ? ReaderConfig.weights[nearestStep(
+              _weightValues,
+              (json['weight']! as num).toDouble(),
             )]
-          : ReaderConfig.defaultTextSize,
-      weight: weight is num
-          ? ReaderConfig.weights[nearestStep(_weightValues, weight.toDouble())]
           : ReaderConfig.defaultWeight,
       pageColor: page,
       customPage: color('customPage', QuarkReaderPalette.defaultCustomPage),
@@ -102,7 +108,52 @@ class ReaderSettings {
       font: font is String
           ? BookFont.values.asNameMap()[font] ?? ReaderConfig.defaultFont
           : ReaderConfig.defaultFont,
+      lineHeight: _snap(
+        json['lineHeight'],
+        ReaderConfig.lineHeights,
+        ReaderConfig.defaultLineHeight,
+      ),
+      sideMargin: _snap(
+        json['sideMargin'],
+        ReaderConfig.sideMargins,
+        ReaderConfig.defaultSideMargin,
+      ),
+      paragraphStyle: _enumByName(
+        json['paragraphStyle'],
+        BookParagraphStyle.values,
+        ReaderConfig.defaultParagraphStyle,
+      ),
+      textAlign: _enumByName(
+        json['textAlign'],
+        BookTextAlign.values,
+        ReaderConfig.defaultTextAlign,
+      ),
+      letterSpacing: _snap(
+        json['letterSpacing'],
+        ReaderConfig.letterSpacings,
+        ReaderConfig.defaultLetterSpacing,
+      ),
+      wordSpacing: _snap(
+        json['wordSpacing'],
+        ReaderConfig.wordSpacings,
+        ReaderConfig.defaultWordSpacing,
+      ),
     );
+  }
+
+  static double _snap(Object? raw, List<double> table, double fallback) =>
+      raw is num ? table[nearestStep(table, raw.toDouble())] : fallback;
+
+  static T _enumByName<T extends Enum>(
+    Object? raw,
+    List<T> values,
+    T fallback,
+  ) {
+    if (raw is! String) return fallback;
+    for (final value in values) {
+      if (value.name == raw) return value;
+    }
+    return fallback;
   }
 
   static const int _minutesPerDay = 24 * 60;
@@ -146,6 +197,24 @@ class ReaderSettings {
 
   /// The font books are drawn in.
   final BookFont font;
+
+  /// The line height as a multiple of [textSize].
+  final double lineHeight;
+
+  /// The margin on each side of the text column in logical pixels.
+  final double sideMargin;
+
+  /// Whether paragraphs are separated by a gap or an indented first line.
+  final BookParagraphStyle paragraphStyle;
+
+  /// The alignment of paragraphs the book does not align itself.
+  final BookTextAlign textAlign;
+
+  /// Extra space between letters in logical pixels.
+  final double letterSpacing;
+
+  /// Extra space between words in logical pixels.
+  final double wordSpacing;
 
   /// The index in [ReaderConfig.textSizes] nearest [textSize].
   int get textSizeStep => nearestStep(ReaderConfig.textSizes, textSize);
@@ -198,6 +267,20 @@ class ReaderSettings {
     return palettes.byId(pageColor);
   }
 
+  /// The index in [ReaderConfig.lineHeights] nearest [lineHeight].
+  int get lineHeightStep => nearestStep(ReaderConfig.lineHeights, lineHeight);
+
+  /// The index in [ReaderConfig.sideMargins] nearest [sideMargin].
+  int get sideMarginStep => nearestStep(ReaderConfig.sideMargins, sideMargin);
+
+  /// The index in [ReaderConfig.letterSpacings] nearest [letterSpacing].
+  int get letterSpacingStep =>
+      nearestStep(ReaderConfig.letterSpacings, letterSpacing);
+
+  /// The index in [ReaderConfig.wordSpacings] nearest [wordSpacing].
+  int get wordSpacingStep =>
+      nearestStep(ReaderConfig.wordSpacings, wordSpacing);
+
   /// The settings as a JSON object for storage.
   Map<String, Object> toJson() => {
     'textSize': textSize,
@@ -211,6 +294,12 @@ class ReaderSettings {
     'nightColor': nightColor,
     'dimPictures': dimPictures,
     'font': font.name,
+    'lineHeight': lineHeight,
+    'sideMargin': sideMargin,
+    'paragraphStyle': paragraphStyle.name,
+    'textAlign': textAlign.name,
+    'letterSpacing': letterSpacing,
+    'wordSpacing': wordSpacing,
   };
 
   /// A copy with the given fields replaced. [pageColor] is a function so
@@ -227,6 +316,12 @@ class ReaderSettings {
     String? nightColor,
     bool? dimPictures,
     BookFont? font,
+    double? lineHeight,
+    double? sideMargin,
+    BookParagraphStyle? paragraphStyle,
+    BookTextAlign? textAlign,
+    double? letterSpacing,
+    double? wordSpacing,
   }) => ReaderSettings(
     textSize: textSize ?? this.textSize,
     weight: weight ?? this.weight,
@@ -239,6 +334,12 @@ class ReaderSettings {
     nightColor: nightColor ?? this.nightColor,
     dimPictures: dimPictures ?? this.dimPictures,
     font: font ?? this.font,
+    lineHeight: lineHeight ?? this.lineHeight,
+    sideMargin: sideMargin ?? this.sideMargin,
+    paragraphStyle: paragraphStyle ?? this.paragraphStyle,
+    textAlign: textAlign ?? this.textAlign,
+    letterSpacing: letterSpacing ?? this.letterSpacing,
+    wordSpacing: wordSpacing ?? this.wordSpacing,
   );
 
   @override
@@ -254,7 +355,13 @@ class ReaderSettings {
       other.nightEnd == nightEnd &&
       other.nightColor == nightColor &&
       other.dimPictures == dimPictures &&
-      other.font == font;
+      other.font == font &&
+      other.lineHeight == lineHeight &&
+      other.sideMargin == sideMargin &&
+      other.paragraphStyle == paragraphStyle &&
+      other.textAlign == textAlign &&
+      other.letterSpacing == letterSpacing &&
+      other.wordSpacing == wordSpacing;
 
   @override
   int get hashCode => Object.hash(
@@ -269,6 +376,12 @@ class ReaderSettings {
     nightColor,
     dimPictures,
     font,
+    lineHeight,
+    sideMargin,
+    paragraphStyle,
+    textAlign,
+    letterSpacing,
+    wordSpacing,
   );
 
   /// The index of the value in [steps] nearest [value]; the lower one on a
@@ -288,4 +401,15 @@ BookReaderStyle bookReaderStyleFor(ReaderSettings settings) => BookReaderStyle(
   fontFamily: settings.font.fontFamily,
   fontSize: settings.textSize,
   fontWeight: settings.weight,
+  lineHeight: settings.lineHeight,
+  sideMargin: settings.sideMargin,
+  paragraphSpacing: settings.paragraphStyle == BookParagraphStyle.gap
+      ? ReaderConfig.paragraphGapSpacing
+      : 0,
+  paragraphIndent: settings.paragraphStyle == BookParagraphStyle.indent
+      ? ReaderConfig.paragraphFirstLineIndent
+      : 0,
+  textAlign: settings.textAlign,
+  letterSpacing: settings.letterSpacing,
+  wordSpacing: settings.wordSpacing,
 );

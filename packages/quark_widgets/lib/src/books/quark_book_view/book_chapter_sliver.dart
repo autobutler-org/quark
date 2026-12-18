@@ -99,20 +99,27 @@ class BookChapterSliver extends StatelessWidget {
     final end = (to ?? blocks.length).clamp(0, blocks.length);
     final start = from.clamp(0, end);
     final onImageTap = this.onImageTap;
+    // Indented paragraphs set spacing to 0, but chapter breaks, the end of
+    // the book, and non-paragraph blocks still need room to breathe.
+    final breakUnit = spacing > 0 ? spacing : (text.body.fontSize ?? 20) * 0.7;
     return SliverList.builder(
       itemCount: end - start,
       itemBuilder: (context, index) {
         final n = reversed ? end - 1 - index : start + index;
         final block = blocks[n];
+        final isBodyParagraph =
+            block is QuarkDocumentParagraph && block.quote == 0;
         return BookBlockFrame(
           key: ValueKey('book_block_${chapter}_$n'),
           locator: BookLocator(chapter: chapter, block: n),
           maxWidth: maxWidth,
           sideMargin: sideMargin,
-          topGap: n == 0 ? (chapter == 0 ? spacing : spacing * 4) : 0,
+          topGap: n == 0 ? (chapter == 0 ? breakUnit : breakUnit * 4) : 0,
           bottomGap: isLastChapter && n == blocks.length - 1
-              ? spacing * 4
-              : spacing,
+              ? breakUnit * 4
+              : isBodyParagraph
+              ? spacing
+              : breakUnit,
           onTap:
               onImageTap != null &&
                   block is QuarkDocumentImage &&

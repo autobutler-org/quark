@@ -1046,3 +1046,38 @@ Cross-chapter endnotes fetch their chapter on demand without scrolling the page.
 **Notes:** The viewer is `QuarkBookPictureViewer` over Flutter's `InteractiveViewer`, reusing the cached
 `BookReaderPicture` without the dimming `Opacity` wrapper. The keys are `book_picture_viewer`, `book_picture_close`,
 `book_picture_interactive`, and `book_picture_caption`.
+
+---
+
+### JN-BK-041: Adjust line spacing, margins, paragraphs, alignment and spacing
+
+**Preconditions:** JN-BK-025 passes.
+
+**Steps:**
+
+1. Open an EPUB and scroll partway into a chapter, then tap the **Aa** button in the reader's top bar.
+2. Scroll to **Layout** and pick a wider step under **Line spacing** and **Margins**.
+3. Under **Paragraphs**, switch from **Gap** to **Indent**.
+4. Under **Alignment**, switch from **Left** to **Justified**.
+5. Pick a wider step under **Letter spacing** and **Word spacing**.
+6. Close the panel and open another EPUB on a wide window and on a phone.
+7. Tap **Aa**, then **Reset to defaults** and **Reset**.
+
+**Expected result:**
+
+- Every control previews its effect visually (spaced lines, page margins, paragraph shapes, alignment icons, and
+  spaced letter and word samples) and lays out cleanly on a phone and in the desktop side panel.
+- Each change re-lays out the page live while keeping the paragraph at the top of the screen in place.
+- **Line spacing** offers five steps from tight to double; **Margins** offers five steps. On a wide screen the text
+  column stays capped at a comfortable line length of about 70 characters for the current text size, while on a phone
+  it fills the width inside the chosen margins.
+- **Indent** removes the blank gap between consecutive paragraphs and indents the first line of each; **Gap** restores
+  the gap with flush-left first lines.
+- **Left** is the default alignment; **Justified** straightens both edges of body paragraphs.
+- **Letter spacing** and **Word spacing** open up the space between letters and between words for easier reading.
+- The layout choices apply to every book for this account on this device and survive a restart. Reset restores all of
+  them to their defaults along with text size and boldness.
+
+**Notes:** Stored in the account's personal slot of `AppSettings` alongside text size and boldness; never sent to the
+Quark. The keys are `reader_line_spacing_<n>`, `reader_margin_<n>`, `reader_paragraph_gap`, `reader_paragraph_indent`,
+`reader_align_left`, `reader_align_justify`, `reader_letter_spacing_<n>`, and `reader_word_spacing_<n>`.

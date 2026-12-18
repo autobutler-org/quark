@@ -160,8 +160,8 @@ class _BookReaderPageState extends State<BookReaderPage>
       builder: (dialogContext) => ConfirmDeleteDialog(
         title: 'Reset text and page?',
         body:
-            'Text size, boldness, page color and font go back to how they were '
-            'the first time you opened a book.',
+            'Text size, boldness, page color, font and layout go back to how '
+            'they were the first time you opened a book.',
         keyPrefix: 'reader_reset',
         confirmLabel: 'Reset',
         destructive: false,
@@ -294,6 +294,25 @@ class _BookReaderPageState extends State<BookReaderPage>
                     fonts: ReaderConfig.fonts,
                     selected: settings.font,
                     onChanged: _controller.setFont,
+                  ),
+                  QuarkReaderLayoutSection(
+                    lineSpacingStep: _controller.readerSettings.lineHeightStep,
+                    lineSpacingCount: ReaderConfig.lineHeights.length,
+                    onLineSpacingChanged: _controller.setLineHeightStep,
+                    marginStep: _controller.readerSettings.sideMarginStep,
+                    marginCount: ReaderConfig.sideMargins.length,
+                    onMarginChanged: _controller.setSideMarginStep,
+                    paragraphStyle: _controller.readerSettings.paragraphStyle,
+                    onParagraphStyleChanged: _controller.setParagraphStyle,
+                    textAlign: _controller.readerSettings.textAlign,
+                    onTextAlignChanged: _controller.setTextAlign,
+                    letterSpacings: ReaderConfig.letterSpacings,
+                    letterSpacingStep:
+                        _controller.readerSettings.letterSpacingStep,
+                    onLetterSpacingChanged: _controller.setLetterSpacingStep,
+                    wordSpacings: ReaderConfig.wordSpacings,
+                    wordSpacingStep: _controller.readerSettings.wordSpacingStep,
+                    onWordSpacingChanged: _controller.setWordSpacingStep,
                   ),
                   QuarkReaderPageColorControl(
                     palettes: palettes.all,

@@ -547,4 +547,134 @@ void main() {
     expect(_topBlock(tester), (1, 4));
     expect(tester.hasRunningAnimations, isFalse);
   });
+
+  testWidgets(
+    'caps the text column on a wide screen and fills a phone (#4856)',
+    (tester) async {
+      double paragraphWidth() => tester
+          .getSize(
+            find
+                .descendant(
+                  of: find.byKey(const ValueKey('book_block_0_1')),
+                  matching: find.byType(Text),
+                )
+                .first,
+          )
+          .width;
+
+      // 1280-wide desktop at default size: capped around 70 characters.
+      await _pumpBook(tester, wideViewport);
+      final wideDefault = paragraphWidth();
+      expect(
+        wideDefault,
+        moreOrLessEquals(
+          QuarkBookView.maxLineWidthFor(BookReaderStyle.standard),
+          epsilon: 1,
+        ),
+      );
+      expect(wideDefault, lessThan(wideViewport.width * 0.65));
+
+      // Wider side margins tighten the column on desktop too.
+      await _pumpBook(
+        tester,
+        wideViewport,
+        style: BookReaderStyle.standard.copyWith(sideMargin: 48),
+      );
+      expect(paragraphWidth(), lessThan(wideDefault));
+
+      // Larger font size scales the ~70-character cap up proportionally.
+      await _pumpBook(
+        tester,
+        wideViewport,
+        style: BookReaderStyle.standard.copyWith(fontSize: 32),
+      );
+      expect(paragraphWidth(), greaterThan(wideDefault));
+
+      // 360-wide phone at default size: fills the width minus both side margins.
+      await _pumpBook(tester, narrowViewport);
+      expect(
+        paragraphWidth(),
+        moreOrLessEquals(
+          narrowViewport.width - BookReaderStyle.standard.sideMargin * 2,
+          epsilon: 1,
+        ),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('applies every layout property from BookReaderStyle (#4856)', (
+    tester,
+  ) async {
+    const custom = BookReaderStyle(
+      lineHeight: 2.0,
+      sideMargin: 40,
+      paragraphSpacing: 0,
+      paragraphIndent: 1.5,
+      textAlign: BookTextAlign.justify,
+      letterSpacing: 1.2,
+      wordSpacing: 3.5,
+    );
+    await _pumpBook(tester, narrowViewport, style: custom);
+
+    final blockFinder = find.byKey(const ValueKey('book_block_0_1'));
+    final text = tester.widget<Text>(
+      find.descendant(of: blockFinder, matching: find.byType(Text)).first,
+    );
+    expect(text.textAlign, TextAlign.justify);
+    expect(text.textSpan?.style?.height, 2.0);
+    expect(text.textSpan?.style?.letterSpacing, 1.2);
+    expect(text.textSpan?.style?.wordSpacing, 3.5);
+    expect(
+      tester
+          .getSize(
+            find.descendant(of: blockFinder, matching: find.byType(Text)).first,
+          )
+          .width,
+      moreOrLessEquals(narrowViewport.width - 80, epsilon: 1),
+    );
+
+    // Indented mode adds a first-line indent box of 1.5 * fontSize = 30px.
+    final indent = tester.getRect(
+      find
+          .descendant(
+            of: blockFinder,
+            matching: find.byWidgetPredicate(
+              (widget) => widget is SizedBox && (widget.width ?? 0) > 0,
+            ),
+          )
+          .first,
+    );
+    expect(indent.width, moreOrLessEquals(30, epsilon: 1));
+    expect(tester.takeException(), isNull);
+  });
+
+  testBothViewports(
+    'keeps the reader place across every layout change (#4856)',
+    (tester, size) async {
+      await _pumpBook(tester, size);
+      await tester.drag(find.byType(QuarkBookView), const Offset(0, -2000));
+      await _settle(tester);
+      final before = _topBlock(tester)!;
+
+      final styles = [
+        BookReaderStyle.standard.copyWith(lineHeight: 2.0),
+        BookReaderStyle.standard.copyWith(sideMargin: 48),
+        BookReaderStyle.standard.copyWith(
+          paragraphSpacing: 0,
+          paragraphIndent: 1.5,
+        ),
+        BookReaderStyle.standard.copyWith(textAlign: BookTextAlign.justify),
+        BookReaderStyle.standard.copyWith(letterSpacing: 2.4),
+        BookReaderStyle.standard.copyWith(wordSpacing: 6.0),
+        BookReaderStyle.standard,
+      ];
+      for (final style in styles) {
+        await _pumpBook(tester, size, style: style);
+        await tester.pump();
+        expect(_topBlock(tester), before);
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
