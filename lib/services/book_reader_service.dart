@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/models/book_manifest.dart';
+import 'package:quark/models/book_search_page.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/book_reader_config.dart';
@@ -71,6 +72,31 @@ class BookReaderService with AuthenticatedService {
       }
     }
     return compute(_parseChapter, bytes.takeBytes());
+  }
+
+  /// Searches inside an EPUB for [query], continuing from [cursor] when
+  /// paging through results (#4874, #4876).
+  ///
+  /// api: GET /api/v0/books/search
+  static Future<BookSearchPage> search(
+    String path,
+    String query, {
+    String? serial,
+    String? cursor,
+  }) async {
+    final response = await instance.authenticatedGet(
+      _uri('/api/v0/books/search', path, serial, {
+        'q': query,
+        if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
+      }),
+    );
+    if (response.statusCode != 200) {
+      throwBookApiError(response.statusCode, response.body, 'search this book');
+    }
+    final decoded = jsonDecode(response.body);
+    return BookSearchPage.fromJson(
+      decoded is Map<String, dynamic> ? decoded : const {},
+    );
   }
 
   /// Where the picture [part] inside the book is fetched from. An image

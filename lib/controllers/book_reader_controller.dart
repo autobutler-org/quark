@@ -9,6 +9,7 @@ import 'package:quark/models/book.dart';
 import 'package:quark/models/book_filters.dart';
 import 'package:material_ui/material_ui.dart' show Brightness, Color, TimeOfDay;
 import 'package:quark/models/book_manifest.dart';
+import 'package:quark/models/book_search_page.dart';
 import 'package:quark/models/local_reading_place.dart';
 import 'package:quark/models/reader_settings.dart';
 import 'package:quark/models/reader_style.dart';
@@ -103,6 +104,15 @@ typedef LoadReaderStylesFn = Future<List<ReaderStyle>> Function();
 typedef SaveReaderStylesFn =
     Future<List<ReaderStyle>> Function(List<ReaderStyle> styles);
 
+/// Searches inside a book; [BookReaderService.search] by default.
+typedef SearchBookFn =
+    Future<BookSearchPage> Function(
+      String path,
+      String query, {
+      String? serial,
+      String? cursor,
+    });
+
 /// Quiet, non-blocking notice shown when a book opens at a newer place saved
 /// on a different device (#4849), with [previousLocator] for **Go back**.
 @immutable
@@ -192,12 +202,21 @@ class BookNote {
 /// moving the page underneath; a missing note falls back to [followLink].
 /// [goToOpenNote] closes the sheet and jumps to the note's full place via
 /// [followLink].
+///
+/// In-book search (#4876) is ephemeral: nothing is saved to settings or the
+/// Quark. [setSearchQuery] debounces queries, [submitSearch] and
+/// [searchForSelection] run immediately, a newer query cancels any in-flight
+/// request, [loadMoreSearchResults] fetches subsequent pages via `nextCursor`,
+/// [selectSearchHit] jumps with a highlighted match and "Back to…" history,
+/// and [nextSearchMatch] / [previousSearchMatch] step through matches with
+/// wrap-around.
 class BookReaderController extends ChangeNotifier with SafeNotifier {
   BookReaderController({
     required this.path,
     this.serial,
     this.loadManifest = BookReaderService.manifest,
     this.loadChapter = BookReaderService.chapter,
+    this.searchBook = BookReaderService.search,
     this.loadReadingState = ReadingStateService.get,
     this.saveReadingState = ReadingStateService.save,
     this.loadLocalPlace = _readLocalPlace,
@@ -213,6 +232,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     this.listBooks = BooksService.list,
     this.loadFont = BookFonts.load,
     this.saveDelay = BookReaderConfig.saveDelay,
+    this.searchDebounce = BookReaderConfig.searchDebounce,
     this.clock = DateTime.now,
     QuarkBookViewController? view,
     this.retryBase = BookReaderConfig.saveRetryBase,
@@ -259,6 +279,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
 
   final LoadBookManifestFn loadManifest;
   final LoadBookChapterFn loadChapter;
+  final SearchBookFn searchBook;
   final LoadReadingStateFn loadReadingState;
   final SaveReadingStateFn saveReadingState;
   final LoadLocalReadingPlaceFn loadLocalPlace;
@@ -276,6 +297,9 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
 
   /// How long the reader rests on a place before it is saved.
   final Duration saveDelay;
+
+  /// How long typing pauses before an in-book search request runs.
+  final Duration searchDebounce;
 
   /// The device's clock, which Dark at night follows; a test passes its own.
   final DateTime Function() clock;
@@ -345,6 +369,19 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   // fetches for cross-chapter notes.
   BookNote? _openNote;
   int _noteRequest = 0;
+
+  // Ephemeral in-book search state (#4876).
+  String _searchQuery = '';
+  List<BookSearchHit> _searchHits = const [];
+  String? _searchNextCursor;
+  bool _isSearching = false;
+  bool _isLoadingMoreSearch = false;
+  bool _hasSearched = false;
+  Object? _searchError;
+  int? _activeSearchIndex;
+  BookLocatorRange? _highlightedRange;
+  int _searchGeneration = 0;
+  Timer? _searchDebounceTimer;
 
   /// The device's own text size, as a multiple of the standard size. The
   /// page keeps it current; it sets where the text size starts until the
@@ -416,6 +453,36 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   /// The footnote or endnote open over the page, or null when none is.
   BookNote? get openNoteData => _openNote;
 
+  /// Whether the in-book search panel is open.
+  bool get searchOpen => _panel == _Panel.search;
+
+  /// The current in-book search query.
+  String get searchQuery => _searchQuery;
+
+  /// Matches loaded so far for [searchQuery], in reading order.
+  List<BookSearchHit> get searchHits => List.unmodifiable(_searchHits);
+
+  /// Whether the initial page of in-book search results is loading.
+  bool get isSearching => _isSearching;
+
+  /// Whether an additional page of in-book search results is loading.
+  bool get isLoadingMoreSearch => _isLoadingMoreSearch;
+
+  /// Whether more search result pages remain on the server.
+  bool get hasMoreSearch => _searchNextCursor != null;
+
+  /// Whether a search has completed for the current query.
+  bool get hasSearched => _hasSearched;
+
+  /// What the latest search request failed with, or null.
+  Object? get searchError => _searchError;
+
+  /// Zero-based index of the currently active match in [searchHits], or null.
+  int? get activeSearchIndex => _activeSearchIndex;
+
+  /// Locator range of the active search match highlighted on the page, or null.
+  BookLocatorRange? get highlightedRange => _highlightedRange;
+
   /// How the person likes their books to look: what they picked, or the
   /// starting settings for [systemTextScale].
   ReaderSettings get readerSettings =>
@@ -449,6 +516,304 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
 
   /// Closes the table of contents.
   void closeContents() => _close(_Panel.contents);
+
+  /// Opens the in-book search panel, or closes it when it is open.
+  void toggleSearch() => _toggle(_Panel.search);
+
+  /// Opens the in-book search panel without toggling it closed.
+  void openSearch() {
+    if (_panel == _Panel.search) return;
+    _panel = _Panel.search;
+    _openNote = null;
+    _noteRequest++;
+    notifyListeners();
+  }
+
+  /// Closes the in-book search panel without forgetting loaded results or the
+  /// active match.
+  void closeSearch() => _close(_Panel.search);
+
+  /// Updates the in-book search query and schedules a debounced search.
+  ///
+  /// Clearing or shortening the query below [BookReaderConfig.minSearchQuery]
+  /// cancels any in-flight search and clears previous results.
+  void setSearchQuery(String query) {
+    _searchQuery = query;
+    _searchDebounceTimer?.cancel();
+    final trimmed = query.trim();
+    if (trimmed.runes.length < BookReaderConfig.minSearchQuery) {
+      _searchGeneration++;
+      _resetSearchResults();
+      notifyListeners();
+      return;
+    }
+    notifyListeners();
+    _searchDebounceTimer = Timer(
+      searchDebounce,
+      () => unawaited(_runSearch(trimmed)),
+    );
+  }
+
+  /// Immediately searches for [query] (or the current [searchQuery]), canceling
+  /// any pending debounce or in-flight search.
+  Future<void> submitSearch([String? query]) {
+    _searchDebounceTimer?.cancel();
+    if (query != null) _searchQuery = query;
+    return _runSearch(_searchQuery.trim());
+  }
+
+  /// Opens the in-book search panel pre-populated with [selectedText] and runs
+  /// the search immediately (#4866, #4876).
+  Future<void> searchForSelection(String selectedText) {
+    _searchDebounceTimer?.cancel();
+    var normalized = selectedText.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (normalized.runes.length > BookReaderConfig.maxSearchQuery) {
+      normalized = String.fromCharCodes(
+        normalized.runes.take(BookReaderConfig.maxSearchQuery),
+      );
+    }
+    _panel = _Panel.search;
+    _searchQuery = normalized;
+    return _runSearch(normalized);
+  }
+
+  /// Loads the next page of search results when [hasMoreSearch] is true.
+  Future<void> loadMoreSearchResults() async {
+    final cursor = _searchNextCursor;
+    if (cursor == null || _isSearching || _isLoadingMoreSearch) return;
+    final searchGen = _searchGeneration;
+    final bookGen = _generation;
+    final trimmed = _clampedSearchQuery(_searchQuery);
+    _isLoadingMoreSearch = true;
+    _searchError = null;
+    notifyListeners();
+    try {
+      String? next = cursor;
+      List<BookSearchHit> added = const [];
+      do {
+        final page = await searchBook(
+          path,
+          trimmed,
+          serial: serial,
+          cursor: next,
+        );
+        if (searchGen != _searchGeneration || bookGen != _generation) return;
+        added = _resolveHitChapters(page.hits);
+        next = _nonEmptyCursor(page.nextCursor);
+      } while (added.isEmpty && next != null);
+      _searchHits = [..._searchHits, ...added];
+      _searchNextCursor = next;
+    } catch (e) {
+      if (searchGen != _searchGeneration || bookGen != _generation) return;
+      _searchError = e;
+    } finally {
+      if (searchGen == _searchGeneration && bookGen == _generation) {
+        _isLoadingMoreSearch = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  /// Retries the failed search or pagination request.
+  Future<void> retrySearch() => _searchHits.isNotEmpty && hasMoreSearch
+      ? loadMoreSearchResults()
+      : submitSearch();
+
+  /// Closes the search panel, jumps to match [index], highlights it on the
+  /// page, and records the reader's prior place for the "Back to…" chip.
+  Future<void> selectSearchHit(int index) async {
+    if (index < 0 || index >= _searchHits.length) return;
+    _panel = _Panel.none;
+    await _goToSearchHit(index);
+  }
+
+  /// Steps to the next match without reopening the search results panel,
+  /// loading the next page if needed and wrapping from the last match to the
+  /// first.
+  Future<void> nextSearchMatch() async {
+    if (_searchHits.isEmpty) return;
+    final current = _activeSearchIndex;
+    if (current == null) {
+      await _goToSearchHit(0);
+      return;
+    }
+    var next = current + 1;
+    if (next >= _searchHits.length) {
+      if (hasMoreSearch) {
+        await loadMoreSearchResults();
+        if (next >= _searchHits.length) next = 0;
+      } else {
+        next = 0;
+      }
+    }
+    await _goToSearchHit(next);
+  }
+
+  /// Steps to the previous match without reopening the search results panel,
+  /// wrapping from the first match to the last loaded match.
+  Future<void> previousSearchMatch() async {
+    if (_searchHits.isEmpty) return;
+    final current = _activeSearchIndex;
+    final prev = current == null || current <= 0
+        ? _searchHits.length - 1
+        : current - 1;
+    await _goToSearchHit(prev);
+  }
+
+  /// Clears the search query, results, active highlight, and closes the search
+  /// panel if open.
+  void clearSearch() {
+    _searchDebounceTimer?.cancel();
+    _searchGeneration++;
+    _searchQuery = '';
+    _resetSearchResults();
+    if (_panel == _Panel.search) _panel = _Panel.none;
+    notifyListeners();
+  }
+
+  void _resetSearchResults() {
+    _searchHits = const [];
+    _searchNextCursor = null;
+    _isSearching = false;
+    _isLoadingMoreSearch = false;
+    _hasSearched = false;
+    _searchError = null;
+    _activeSearchIndex = null;
+    _highlightedRange = null;
+  }
+
+  Future<void> _runSearch(String trimmed) async {
+    final searchGen = ++_searchGeneration;
+    final bookGen = _generation;
+    if (trimmed.runes.length < BookReaderConfig.minSearchQuery) {
+      _resetSearchResults();
+      notifyListeners();
+      return;
+    }
+    final query = _clampedSearchQuery(trimmed);
+    _resetSearchResults();
+    _isSearching = true;
+    notifyListeners();
+    try {
+      String? cursor;
+      List<BookSearchHit> hits = const [];
+      do {
+        final page = await searchBook(
+          path,
+          query,
+          serial: serial,
+          cursor: cursor,
+        );
+        if (searchGen != _searchGeneration || bookGen != _generation) return;
+        hits = _resolveHitChapters(page.hits);
+        cursor = _nonEmptyCursor(page.nextCursor);
+      } while (hits.isEmpty && cursor != null);
+      _searchHits = hits;
+      _searchNextCursor = cursor;
+      _hasSearched = true;
+    } catch (e) {
+      if (searchGen != _searchGeneration || bookGen != _generation) return;
+      _searchError = e;
+    } finally {
+      if (searchGen == _searchGeneration && bookGen == _generation) {
+        _isSearching = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<void> _goToSearchHit(int index) async {
+    if (index < 0 || index >= _searchHits.length) return;
+    final hit = _searchHits[index];
+    if (hit.locator.chapter < 0 || hit.locator.chapter >= chapterCount) return;
+    final generation = _generation;
+    final searchGen = _searchGeneration;
+    final recordOrigin = _activeSearchIndex == null || _history.isEmpty;
+    final from = _here ?? _startLocator ?? _bookStart;
+    final blocks = await _blocksFor(hit.locator.chapter);
+    if (generation != _generation || searchGen != _searchGeneration) return;
+    final range = _rangeForHit(hit, blocks);
+    if (recordOrigin) {
+      _history.add(from);
+      if (_history.length > BookReaderConfig.keptJumps) _history.removeAt(0);
+    }
+    _activeSearchIndex = index;
+    _highlightedRange = range;
+    _landing = range.start;
+    _here = range.start;
+    view.jumpTo(range.start);
+    notifyListeners();
+  }
+
+  List<BookSearchHit> _resolveHitChapters(List<BookSearchHit> hits) {
+    final names = chapterNames;
+    return [
+      for (final hit in hits)
+        if (hit.chapter.isEmpty && hit.locator.chapter < names.length)
+          hit.copyWith(chapter: names[hit.locator.chapter])
+        else
+          hit,
+    ];
+  }
+
+  static String? _nonEmptyCursor(String? cursor) =>
+      cursor != null && cursor.isNotEmpty ? cursor : null;
+
+  static String _clampedSearchQuery(String query) {
+    final trimmed = query.trim();
+    if (trimmed.runes.length <= BookReaderConfig.maxSearchQuery) return trimmed;
+    return String.fromCharCodes(
+      trimmed.runes.take(BookReaderConfig.maxSearchQuery),
+    );
+  }
+
+  static BookLocatorRange _rangeForHit(
+    BookSearchHit hit,
+    List<QuarkDocumentBlock>? blocks,
+  ) {
+    final chapter = hit.locator.chapter;
+    final blockIndex = hit.locator.block;
+    var startOffset = hit.locator.offset;
+    var endOffset = hit.locator.offset + math.max<int>(1, hit.length);
+    if (blocks != null && blockIndex >= 0 && blockIndex < blocks.length) {
+      final plain = _blockPlainText(blocks[blockIndex]);
+      if (plain.isNotEmpty) {
+        startOffset = BookSearchHit.utf16OffsetForRune(
+          plain,
+          hit.locator.offset,
+        );
+        endOffset = BookSearchHit.utf16OffsetForRune(
+          plain,
+          hit.locator.offset + hit.length,
+        );
+        if (endOffset < startOffset) endOffset = startOffset;
+      }
+    }
+    return BookLocatorRange(
+      start: BookLocator(
+        chapter: chapter,
+        block: blockIndex,
+        offset: startOffset,
+      ),
+      end: BookLocator(chapter: chapter, block: blockIndex, offset: endOffset),
+    );
+  }
+
+  static String _blockPlainText(QuarkDocumentBlock block) {
+    final runs = switch (block) {
+      QuarkDocumentParagraph(:final runs) ||
+      QuarkDocumentHeading(:final runs) ||
+      QuarkDocumentListItem(:final runs) => runs,
+      _ => null,
+    };
+    if (runs == null || runs.isEmpty) return '';
+    if (runs.length == 1) return runs.first.text;
+    final buffer = StringBuffer();
+    for (final run in runs) {
+      buffer.write(run.text);
+    }
+    return buffer.toString();
+  }
 
   // One panel at a time: opening one closes the other, and any open note.
   void _toggle(_Panel panel) {
@@ -1155,6 +1520,10 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     _askedNext = false;
     _openNote = null;
     _noteRequest++;
+    _searchDebounceTimer?.cancel();
+    _searchGeneration++;
+    _searchQuery = '';
+    _resetSearchResults();
     notifyListeners();
 
     // Fetch server state, local cache, and device identity beside the manifest
@@ -1632,10 +2001,12 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     // Closing the book saves where it was left.
     unawaited(flush());
     _nightTimer?.cancel();
+    _searchDebounceTimer?.cancel();
+    _searchGeneration++;
     _generation++;
     super.dispose();
   }
 }
 
 /// The panel open beside the page.
-enum _Panel { none, settings, contents }
+enum _Panel { none, settings, contents, search }

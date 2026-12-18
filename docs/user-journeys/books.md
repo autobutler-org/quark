@@ -1230,6 +1230,48 @@ with a table wider than the screen.
 
 **Notes:** `QuarkBookView` reports the selection as a `BookSelection` (`BookLocatorRange` + plain text) through
 `onSelectionChanged` and draws `QuarkBookSelectionMenu` (`book_selection_menu`, entries `book_selection_action_copy`,
-`book_selection_action_search_web`, and on iOS/Android `book_selection_action_share`; handles
-`book_selection_handle_start` and `book_selection_handle_end`). Highlight, Note, Look up, and Search in book join this
-menu in #4870, #4879, and #4876.
+`book_selection_action_search_in_book`, `book_selection_action_search_web`, and on iOS/Android
+`book_selection_action_share`; handles `book_selection_handle_start` and `book_selection_handle_end`). Highlight, Note,
+and Look up join this menu in #4870 and #4879.
+
+---
+
+### JN-BK-047: Find a word or phrase in the book
+
+**Preconditions:** JN-BK-015 passes, with an EPUB open at `/read/<path>` that spans multiple chapters.
+
+**Steps:**
+
+1. Tap the **Search in book** button in the reader's top bar (`reader_search`).
+2. Type a word or phrase that occurs several times across chapters and submit or pause typing.
+3. Scroll to the bottom of a long result list (for a word with more than 200 occurrences).
+4. Tap a result in the list.
+5. Tap **Next match** (`book_search_next`) and **Previous match** (`book_search_previous`) in the match bar, stepping
+   past the last and first matches.
+6. Tap the **Back to …** chip (`book_back`) to return to where you were reading.
+7. Clear the search and enter a word that does not appear in the book.
+8. Close search, select a word in the text (JN-BK-046), and choose **Search in book** from the selection menu.
+
+**Expected result:**
+
+- Step 1 opens the search panel as a bottom sheet on a phone and a side panel on a wide screen, with a search input
+  (`book_search_field`).
+- Step 2 lists matches grouped under their chapter titles, each showing a snippet with the matched text in bold. While
+  more pages remain on the Quark, the count reads `200+ matches` (or `<n>+ matches`).
+- Step 3 loads further pages seamlessly as the list scrolls until the final page arrives and the exact match count
+  shows.
+- Step 4 closes the search panel, jumps to that location with the match highlighted on the page (in both paged and
+  scrolling modes), shows the **Back to …** chip from JN-BK-018, and shows the compact match navigation bar above the
+  page.
+- Step 5 steps forward and backward through matches without reopening the results list, wrapping cleanly between the
+  last and first matches.
+- Step 6 returns to where the reader was before jumping to the search results.
+- Step 7 shows **No matches** (`book_search_empty`).
+- Step 8 opens the search panel pre-populated with the selected text and runs the search immediately.
+- Nothing is remembered when the book is closed: there is no search history.
+
+**Notes:** Searches run on the Quark via `GET /api/v0/books/search` (#4874) with cursor pagination. Starting a newer
+query cancels any in-flight request. `QuarkBookSearchResults` owns keys `book_search_panel`, `book_search_close`,
+`book_search_field`, `book_search_clear`, `book_search_count`, `book_search_chapter_<n>`, `book_search_result_<n>`,
+`book_search_empty`, `book_search_error`, `book_search_retry`, `book_search_stepper`, `book_search_reopen`,
+`book_search_previous`, `book_search_next`, and `book_search_dismiss`.

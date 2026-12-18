@@ -12,7 +12,8 @@ import 'book_selection_controller.dart';
 import 'book_selection_scope.dart';
 import 'book_selection_text.dart';
 
-/// Paints the active selection highlight behind a `BookSelectableSlice`'s text.
+/// Paints the active selection and search-match highlights behind a
+/// `BookSelectableSlice`'s text.
 ///
 /// Painting behind the child ensures opaque reader palette selection colors
 /// (such as `QuarkReaderPalettes.standard.sepia.selection`) never obscure the
@@ -23,19 +24,41 @@ class BookSliceHighlightPainter extends CustomPainter {
     required this.controller,
     required this.color,
     required this.rectsForRange,
+    this.highlightedRange,
+    this.highlightColor,
   }) : super(repaint: controller);
 
   /// Selection controller whose changes trigger a lightweight repaint.
   final BookSelectionController controller;
 
-  /// Highlight fill color from the active reader palette / theme.
+  /// Selection highlight fill color from the active reader palette / theme.
   final Color color;
 
-  /// Resolves the slice's local highlight rects for the active range.
+  /// Active search match range to highlight, or null for none.
+  final BookLocatorRange? highlightedRange;
+
+  /// Fill color used for [highlightedRange].
+  final Color? highlightColor;
+
+  /// Resolves the slice's local highlight rects for a locator range.
   final List<Rect> Function(BookLocatorRange range) rectsForRange;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final match = highlightedRange;
+    final matchColor = highlightColor;
+    if (match != null && matchColor != null) {
+      final rects = rectsForRange(match);
+      if (rects.isNotEmpty) {
+        final paint = Paint()..color = matchColor;
+        for (final rect in rects) {
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(rect, const Radius.circular(2)),
+            paint,
+          );
+        }
+      }
+    }
     final selection = controller.selection;
     if (selection == null) return;
     final rects = rectsForRange(selection.range);
@@ -50,6 +73,8 @@ class BookSliceHighlightPainter extends CustomPainter {
   bool shouldRepaint(BookSliceHighlightPainter oldDelegate) =>
       oldDelegate.controller != controller ||
       oldDelegate.color != color ||
+      oldDelegate.highlightedRange != highlightedRange ||
+      oldDelegate.highlightColor != highlightColor ||
       oldDelegate.rectsForRange != rectsForRange;
 }
 
@@ -426,10 +451,13 @@ class _BookSelectableSliceState extends State<BookSelectableSlice>
     final selectionColor =
         Theme.of(context).textSelectionTheme.selectionColor ??
         tokens.primary.withValues(alpha: 0.25);
+    final highlightedRange = BookSelectionScope.maybeHighlightOf(context);
     return CustomPaint(
       painter: BookSliceHighlightPainter(
         controller: controller,
         color: selectionColor,
+        highlightedRange: highlightedRange,
+        highlightColor: tokens.warning.withValues(alpha: 0.35),
         rectsForRange: _localHighlightRects,
       ),
       child: widget.child,

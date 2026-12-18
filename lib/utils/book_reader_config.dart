@@ -38,4 +38,13 @@ abstract final class BookReaderConfig {
   /// The most jumps remembered for going back, so a long session of
   /// following links does not grow without bound.
   static const int keptJumps = 20;
+
+  /// How long typing pauses before an in-book search request goes out (#4876).
+  static const Duration searchDebounce = Duration(milliseconds: 300);
+
+  /// Shortest query `GET /api/v0/books/search` accepts (in characters).
+  static const int minSearchQuery = 2;
+
+  /// Longest query `GET /api/v0/books/search` accepts (in characters).
+  static const int maxSearchQuery = 100;
 }

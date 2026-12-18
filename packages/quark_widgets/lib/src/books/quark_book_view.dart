@@ -9,6 +9,7 @@ import '../document_view/quark_document.dart';
 import '../document_view/quark_document_view.dart';
 import '../models/book_chapter.dart';
 import '../models/book_locator.dart';
+import '../models/book_locator_range.dart';
 import '../models/book_reader_style.dart';
 import '../models/book_reading_mode.dart';
 import '../models/book_selection.dart';
@@ -125,6 +126,7 @@ class QuarkBookView extends StatefulWidget {
     this.onImageTap,
     this.onSelectionChanged,
     this.selectionActionsBuilder,
+    this.highlightedRange,
     this.imageBuilder,
     this.footer,
     super.key,
@@ -225,6 +227,9 @@ class QuarkBookView extends StatefulWidget {
   /// selection; null or an empty list leaves the menu hidden.
   final List<BookSelectionAction> Function(BookSelection selection)?
   selectionActionsBuilder;
+
+  /// An active search match highlighted on the page, or null for none.
+  final BookLocatorRange? highlightedRange;
 
   /// Builds a picture from its package part; null shows its alt text.
   final QuarkDocumentImageBuilder? imageBuilder;
@@ -351,6 +356,7 @@ class _QuarkBookViewState extends State<QuarkBookView> {
         onJumpRegistered: (jump) => _scrollJump = jump,
         selectionController: _selectionController,
         selectionActionsBuilder: widget.selectionActionsBuilder,
+        highlightedRange: widget.highlightedRange,
       );
     }
 
@@ -370,6 +376,7 @@ class _QuarkBookViewState extends State<QuarkBookView> {
       onActionsRegistered: (actions) => _pagedActions = actions,
       selectionController: _selectionController,
       selectionActionsBuilder: widget.selectionActionsBuilder,
+      highlightedRange: widget.highlightedRange,
     );
   }
 }

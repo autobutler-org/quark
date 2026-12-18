@@ -8,6 +8,7 @@ import 'package:quark/controllers/book_reader_controller.dart';
 import 'package:material_ui/material_ui.dart' show Color, FontWeight, TimeOfDay;
 import 'package:quark/models/book.dart';
 import 'package:quark/models/book_manifest.dart';
+import 'package:quark/models/book_search_page.dart';
 import 'package:quark/models/local_reading_place.dart';
 import 'package:quark/models/reader_settings.dart';
 import 'package:quark/models/reading_state.dart';
@@ -1317,6 +1318,315 @@ void main() {
       expect(reader.openNoteData, isNull);
       expect(reader.contentsOpen, isTrue);
     });
+  });
+
+  group('in-book search (#4876)', () {
+    const book = BookManifest(
+      title: 'Treasure Island',
+      chapterSizes: [100, 100, 100, 100],
+      contents: [
+        BookContentsEntry(title: 'Cover', chapter: 0),
+        BookContentsEntry(title: 'The Old Sea-dog', chapter: 1),
+        BookContentsEntry(title: 'Black Dog', chapter: 2),
+        BookContentsEntry(title: 'The Black Spot', chapter: 3),
+      ],
+    );
+
+    BookSearchHit hit({
+      required int chapter,
+      int block = 1,
+      int offset = 0,
+      int length = 8,
+      String title = '',
+      String snippet = 'buried treasure here',
+    }) => BookSearchHit(
+      locator: BookLocator(chapter: chapter, block: block, offset: offset),
+      length: length,
+      chapter: title,
+      snippet: snippet,
+      matchStart: 7,
+      matchEnd: 15,
+    );
+
+    test('BookSearchPage.fromJson parses hits and optional nextCursor', () {
+      final page = BookSearchPage.fromJson({
+        'hits': [
+          {
+            'locator': {'spine': 2, 'block': 4, 'offset': 9},
+            'length': 5,
+            'chapter': 'Black Dog',
+            'snippet': 'some match text',
+            'matchStart': 5,
+            'matchEnd': 10,
+          },
+        ],
+        'nextCursor': '2.4.14',
+      });
+      expect(page.nextCursor, '2.4.14');
+      expect(page.hits, [
+        const BookSearchHit(
+          locator: BookLocator(chapter: 2, block: 4, offset: 9),
+          length: 5,
+          chapter: 'Black Dog',
+          snippet: 'some match text',
+          matchStart: 5,
+          matchEnd: 10,
+        ),
+      ]);
+
+      final last = BookSearchPage.fromJson({'hits': []});
+      expect(last.hits, isEmpty);
+      expect(last.nextCursor, isNull);
+    });
+
+    test('pages through results via nextCursor until the last page', () async {
+      final calls = <(String query, String? cursor)>[];
+      final reader = BookReaderController(
+        path: 'books/treasure-island.epub',
+        loadManifest: (_, {serial}) async => book,
+        loadChapter: (_, index, {serial}) async => _blocks(10),
+        loadReadingState: (_, {serial}) async => const ReadingState(),
+        loadFont: (_, {regularOnly = false}) async {},
+        searchBook: (_, query, {serial, cursor}) async {
+          calls.add((query, cursor));
+          if (cursor == null) {
+            return BookSearchPage(
+              hits: [
+                hit(chapter: 1, block: 1, title: 'The Old Sea-dog'),
+                hit(chapter: 1, block: 3, title: ''),
+              ],
+              nextCursor: '1.3.8',
+            );
+          }
+          if (cursor == '1.3.8') {
+            // Simulates a scan-budget page with 0 hits and a cursor.
+            return const BookSearchPage(hits: [], nextCursor: '2.0.0');
+          }
+          return BookSearchPage(
+            hits: [hit(chapter: 2, block: 0, title: 'Black Dog')],
+          );
+        },
+      );
+      addTearDown(reader.dispose);
+      await reader.load();
+
+      await reader.submitSearch('treasure');
+      expect(reader.searchHits.length, 2);
+      // Empty hit chapter falls back to controller's chapterNames.
+      expect(reader.searchHits[1].chapter, 'The Old Sea-dog');
+      expect(reader.hasMoreSearch, isTrue);
+      expect(reader.hasSearched, isTrue);
+
+      await reader.loadMoreSearchResults();
+      expect(reader.searchHits.length, 3);
+      expect(reader.searchHits[2].chapter, 'Black Dog');
+      expect(reader.hasMoreSearch, isFalse);
+      expect(calls, [
+        ('treasure', null),
+        ('treasure', '1.3.8'),
+        ('treasure', '2.0.0'),
+      ]);
+    });
+
+    test('a new query cancels an older in-flight search', () async {
+      final first = Completer<BookSearchPage>();
+      final second = Completer<BookSearchPage>();
+      final reader = BookReaderController(
+        path: 'books/treasure-island.epub',
+        loadManifest: (_, {serial}) async => book,
+        loadChapter: (_, index, {serial}) async => _blocks(10),
+        loadReadingState: (_, {serial}) async => const ReadingState(),
+        loadFont: (_, {regularOnly = false}) async {},
+        searchBook: (_, query, {serial, cursor}) {
+          if (query == 'first') return first.future;
+          return second.future;
+        },
+      );
+      addTearDown(reader.dispose);
+      await reader.load();
+
+      final pendingFirst = reader.submitSearch('first');
+      final pendingSecond = reader.submitSearch('second');
+
+      second.complete(
+        BookSearchPage(hits: [hit(chapter: 2, title: 'Black Dog')]),
+      );
+      await pendingSecond;
+      expect(reader.searchHits.single.chapter, 'Black Dog');
+      expect(reader.isSearching, isFalse);
+
+      // Late arrival from the canceled query must not overwrite the newer one.
+      first.complete(
+        BookSearchPage(
+          hits: [hit(chapter: 0, title: 'Cover')],
+          nextCursor: '0.1.5',
+        ),
+      );
+      await pendingFirst;
+      expect(reader.searchHits.single.chapter, 'Black Dog');
+      expect(reader.hasMoreSearch, isFalse);
+      expect(reader.searchError, isNull);
+    });
+
+    test(
+      'selectSearchHit jumps with highlight and back chip; next and previous wrap cleanly',
+      () async {
+        final view = _FakeView();
+        final savedSettings = <ReaderSettings?>[];
+        final reader = BookReaderController(
+          path: 'books/treasure-island.epub',
+          view: view,
+          loadManifest: (_, {serial}) async => book,
+          loadChapter: (_, index, {serial}) async => [
+            QuarkDocumentParagraph(
+              runs: [const QuarkDocumentRun(text: 'Intro block')],
+              characters: 11,
+            ),
+            QuarkDocumentParagraph(
+              // Include a supplementary emoji before the match to test
+              // Unicode code-point to UTF-16 conversion.
+              runs: [const QuarkDocumentRun(text: '🏴‍☠️ buried treasure')],
+              characters: 19,
+            ),
+          ],
+          loadReadingState: (_, {serial}) async => const ReadingState(),
+          saveReaderSettings: (s) async => savedSettings.add(s),
+          loadFont: (_, {regularOnly = false}) async {},
+          searchBook: (_, query, {serial, cursor}) async => BookSearchPage(
+            hits: [
+              // In '🏴‍☠️ buried treasure':
+              // code points: 🏴(0) ZWJ(1) ☠(2) VS16(3) ' '(4) b(5)..d(10) ' '(11) t(12)..e(19)
+              hit(chapter: 1, block: 1, offset: 12, length: 8, title: 'Sea'),
+              hit(chapter: 2, block: 0, offset: 0, length: 5, title: 'Black'),
+              hit(chapter: 3, block: 0, offset: 6, length: 5, title: 'Spot'),
+            ],
+          ),
+        );
+        addTearDown(reader.dispose);
+        await reader.load();
+
+        reader.openSearch();
+        expect(reader.searchOpen, isTrue);
+        await reader.submitSearch('treasure');
+        expect(reader.searchHits.length, 3);
+
+        // Select first match: closes panel, jumps, highlights, records back chip.
+        await reader.selectSearchHit(0);
+        expect(reader.searchOpen, isFalse);
+        expect(reader.activeSearchIndex, 0);
+        expect(reader.canGoBack, isTrue);
+        expect(reader.backChapterName, 'Cover');
+        // 🏴 is a surrogate pair (2 UTF-16 units), so rune offset 12 -> UTF-16 13.
+        expect(
+          reader.highlightedRange,
+          BookLocatorRange(
+            start: const BookLocator(chapter: 1, block: 1, offset: 13),
+            end: const BookLocator(chapter: 1, block: 1, offset: 21),
+          ),
+        );
+        expect(
+          view.jumps.last,
+          const BookLocator(chapter: 1, block: 1, offset: 13),
+        );
+
+        // Previous at index 0 wraps to last match (index 2).
+        await reader.previousSearchMatch();
+        expect(reader.searchOpen, isFalse);
+        expect(reader.activeSearchIndex, 2);
+        expect(
+          view.jumps.last,
+          const BookLocator(chapter: 3, block: 0, offset: 6),
+        );
+        // Original reading place stays as the back destination.
+        expect(reader.backChapterName, 'Cover');
+
+        // Next at last match (index 2) wraps back to index 0.
+        await reader.nextSearchMatch();
+        expect(reader.activeSearchIndex, 0);
+
+        // Next advances to index 1.
+        await reader.nextSearchMatch();
+        expect(reader.activeSearchIndex, 1);
+        expect(
+          view.jumps.last,
+          const BookLocator(chapter: 2, block: 0, offset: 0),
+        );
+
+        // Go back returns to chapter 0 where the reader started.
+        reader.goBack();
+        expect(view.jumps.last, const BookLocator(chapter: 0));
+
+        // Clear search wipes results and highlight without touching settings.
+        reader.clearSearch();
+        expect(reader.searchQuery, isEmpty);
+        expect(reader.searchHits, isEmpty);
+        expect(reader.activeSearchIndex, isNull);
+        expect(reader.highlightedRange, isNull);
+        expect(savedSettings, isEmpty);
+      },
+    );
+
+    test(
+      'searchForSelection opens search panel, normalizes whitespace, and runs immediately',
+      () async {
+        final queries = <String>[];
+        final reader = BookReaderController(
+          path: 'books/treasure-island.epub',
+          loadManifest: (_, {serial}) async => book,
+          loadChapter: (_, index, {serial}) async => _blocks(4),
+          loadReadingState: (_, {serial}) async => const ReadingState(),
+          loadFont: (_, {regularOnly = false}) async {},
+          searchBook: (_, query, {serial, cursor}) async {
+            queries.add(query);
+            return BookSearchPage(hits: [hit(chapter: 1, title: 'Sea')]);
+          },
+        );
+        addTearDown(reader.dispose);
+        await reader.load();
+
+        await reader.searchForSelection('  buried\n  treasure  ');
+        expect(reader.searchOpen, isTrue);
+        expect(reader.searchQuery, 'buried treasure');
+        expect(queries, ['buried treasure']);
+        expect(reader.searchHits.length, 1);
+      },
+    );
+
+    test(
+      'debounced setSearchQuery skips short queries and cancels prior results',
+      () async {
+        final queries = <String>[];
+        final reader = BookReaderController(
+          path: 'books/treasure-island.epub',
+          searchDebounce: const Duration(milliseconds: 20),
+          loadManifest: (_, {serial}) async => book,
+          loadChapter: (_, index, {serial}) async => _blocks(4),
+          loadReadingState: (_, {serial}) async => const ReadingState(),
+          loadFont: (_, {regularOnly = false}) async {},
+          searchBook: (_, query, {serial, cursor}) async {
+            queries.add(query);
+            return BookSearchPage(hits: [hit(chapter: 1, title: 'Sea')]);
+          },
+        );
+        addTearDown(reader.dispose);
+        await reader.load();
+
+        reader.setSearchQuery('t');
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+        expect(queries, isEmpty);
+        expect(reader.hasSearched, isFalse);
+
+        reader.setSearchQuery('tr');
+        reader.setSearchQuery('treasure');
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+        expect(queries, ['treasure']);
+        expect(reader.searchHits.length, 1);
+
+        reader.setSearchQuery('');
+        expect(reader.searchHits, isEmpty);
+        expect(reader.hasSearched, isFalse);
+      },
+    );
   });
 }
 

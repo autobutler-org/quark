@@ -10,6 +10,7 @@ import '../../document_view/quark_document.dart';
 import '../../document_view/quark_document_view.dart';
 import '../../models/book_chapter.dart';
 import '../../models/book_locator.dart';
+import '../../models/book_locator_range.dart';
 import '../../models/book_reader_style.dart';
 import '../../models/book_selection.dart';
 import '../../models/book_selection_action.dart';
@@ -42,6 +43,7 @@ class BookScrollView extends StatefulWidget {
     required this.onJumpRegistered,
     required this.selectionController,
     this.selectionActionsBuilder,
+    this.highlightedRange,
     this.initialLocator,
     this.onLocatorChanged,
     this.onChaptersNeeded,
@@ -71,6 +73,9 @@ class BookScrollView extends StatefulWidget {
   /// Builds actions for `QuarkBookSelectionMenu` when text is selected.
   final List<BookSelectionAction> Function(BookSelection selection)?
   selectionActionsBuilder;
+
+  /// An active search match highlighted on the page, or null for none.
+  final BookLocatorRange? highlightedRange;
 
   /// Starting locator; null opens at the start of chapter 0.
   final BookLocator? initialLocator;
@@ -432,6 +437,7 @@ class _BookScrollViewState extends State<BookScrollView> {
           final footer = widget.footer;
           return BookSelectionScope(
             controller: widget.selectionController,
+            highlightedRange: widget.highlightedRange,
             child: Stack(
               fit: StackFit.expand,
               children: [
