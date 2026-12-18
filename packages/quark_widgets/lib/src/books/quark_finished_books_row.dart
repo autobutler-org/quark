@@ -5,15 +5,18 @@ import '../theme/quark_tokens.dart';
 import 'quark_finished_books_row/finished_book_tile.dart';
 
 /// A "This year" card showing the covers of [books] finished this year along
-/// with their count (#4918).
+/// with their count (#4918), or `"X of Y books"` progress when [goalBooks] is
+/// set (#4919).
 ///
 /// The covers scroll horizontally so any number of finished books fits narrow
 /// and wide viewports alike. When [books] is empty, a quiet empty line is
-/// shown under the heading and `0 books` count. Tapping a book calls [onOpen]
-/// when provided.
+/// shown under the heading and `0 books` count (or `0 of Y books` when
+/// [goalBooks] is set). Tapping a book calls [onOpen] when provided.
 ///
 /// Key prefixes: `finished_books_row` on the card, `finished_books_count` on
-/// the count label, and `finished_book_tile_<id>` on each book tile.
+/// the count label, `finished_books_goal_progress` on the yearly goal progress
+/// bar when [goalBooks] is set, and `finished_book_tile_<id>` on each book
+/// tile.
 ///
 /// ```dart
 /// QuarkFinishedBooksRow(
@@ -26,6 +29,7 @@ class QuarkFinishedBooksRow extends StatelessWidget {
   /// Shows [books] finished this year under [title].
   const QuarkFinishedBooksRow({
     required this.books,
+    this.goalBooks,
     this.title = 'This year',
     this.emptyLabel = 'No books finished this year yet.',
     this.onOpen,
@@ -38,6 +42,10 @@ class QuarkFinishedBooksRow extends StatelessWidget {
 
   /// Books finished this year, most recently finished first.
   final List<BookItem> books;
+
+  /// Optional yearly reading goal in books. When positive, the header shows
+  /// `"X of Y books"` alongside a progress bar.
+  final int? goalBooks;
 
   /// The card heading, `This year` by default.
   final String title;
@@ -55,7 +63,10 @@ class QuarkFinishedBooksRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     final count = books.length;
-    final countLabel = count == 1 ? '1 book' : '$count books';
+    final goal = goalBooks != null && goalBooks! > 0 ? goalBooks : null;
+    final countLabel = goal != null
+        ? '$count of $goal ${goal == 1 ? 'book' : 'books'}'
+        : (count == 1 ? '1 book' : '$count books');
     return DecoratedBox(
       key: const ValueKey('finished_books_row'),
       decoration: BoxDecoration(
@@ -95,6 +106,17 @@ class QuarkFinishedBooksRow extends StatelessWidget {
                 ),
               ],
             ),
+            if (goal != null) ...[
+              SizedBox(height: tokens.spacingSm),
+              LinearProgressIndicator(
+                key: const ValueKey('finished_books_goal_progress'),
+                value: (count / goal).clamp(0.0, 1.0),
+                minHeight: 6,
+                borderRadius: BorderRadius.circular(tokens.radiusSm),
+                backgroundColor: tokens.border,
+                color: count >= goal ? tokens.success : tokens.primary,
+              ),
+            ],
             SizedBox(height: tokens.spacingMd),
             if (books.isEmpty)
               Text(

@@ -1974,3 +1974,37 @@ to the background or the book closes, and retried locally if a send fails. The I
 
 **Notes:** Calls `DELETE /api/v0/reading/history`. The menu item is `books_insights_clear_history` and the dialog
 buttons are `reading_history_clear_confirm` and `reading_history_clear_cancel`.
+
+---
+
+### JN-BK-071: Set optional reading goals
+
+**Preconditions:** JN-BK-068 passes, or the user opens `/books/insights` before recording any reading.
+
+**Steps:**
+
+1. On `/books/insights`, confirm neither reading goal is active by default.
+2. Tap **Set goals** (or **Set reading goals** on an empty Insights tab, or open **Settings** in the top bar and
+   choose **Reading goals**).
+3. Enter `30` for **Daily goal (minutes)** and `12` for **Yearly goal (books)**, then tap **Save**.
+4. Read a book until today's reading reaches 30 minutes, then return to `/books/insights`.
+5. Tap **Edit** on the **Reading goals** card, clear both fields using their clear buttons, and tap **Save**.
+
+**Expected result:**
+
+- Both goals start off; no ring or yearly target appears until the reader sets one.
+- Entering a value outside 1–1440 minutes or 1–1000 books keeps the dialog open with a plain range error.
+- After step 3, **Reading goals** shows today's circular progress ring (`X of 30 min`) and this year's progress
+  (`X of 12 books`) with a progress bar. Today's ring fills smoothly as reading accumulates, or snaps directly to its
+  current fill when reduced motion is enabled.
+- After step 4, once today's reading meets or exceeds the daily goal, the card shows a small, quiet
+  "Daily goal reached." acknowledgment on the Insights page, with no popup, sound, reminder, or notification.
+- After step 5, both goals return to off and the ring and yearly progress bar disappear.
+
+**Notes:** Stored per account on `PUT /api/v0/settings/me` as `readingDailyGoalMinutes` (1–1440) and
+`readingYearlyGoalBooks` (1–1000), both omitted when off and excluded when copying settings to new accounts. The keys
+are `books_reading_goals_card`, `books_insights_edit_goals`, `books_insights_set_goals_empty`,
+`books_insights_goals_menu_item`, `reading_goal_ring`, `reading_goal_ring_value`, `reading_daily_goal_summary`,
+`reading_daily_goal_reached`, `reading_yearly_goal_summary`, `reading_yearly_goal_progress`,
+`reading_goals_daily_field`, `reading_goals_daily_clear`, `reading_goals_yearly_field`, `reading_goals_yearly_clear`,
+`reading_goals_cancel`, and `reading_goals_save`.

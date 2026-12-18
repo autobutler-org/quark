@@ -7084,6 +7084,28 @@ final List<GalleryEntry> registry = [
     },
   ),
   GalleryEntry(
+    name: 'QuarkReadingGoalRing',
+    group: 'Books',
+    build: (context, log) => Wrap(
+      spacing: 24,
+      runSpacing: 16,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        const QuarkReadingGoalRing(completedMinutes: 0, goalMinutes: 30),
+        const QuarkReadingGoalRing(completedMinutes: 18, goalMinutes: 30),
+        const QuarkReadingGoalRing(completedMinutes: 30, goalMinutes: 30),
+        // The reduced-motion variant: snaps directly to its fill without sweeping.
+        MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: const QuarkReadingGoalRing(
+            completedMinutes: 20,
+            goalMinutes: 30,
+          ),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkReadingWeekBars',
     group: 'Books',
     build: (context, log) => const QuarkReadingWeekBars(

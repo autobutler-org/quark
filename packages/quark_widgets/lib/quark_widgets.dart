@@ -66,6 +66,7 @@ export 'src/books/quark_reader_settings_sheet.dart';
 export 'src/books/quark_reader_styles_section.dart';
 export 'src/books/quark_reader_text_size_control.dart';
 export 'src/books/quark_reader_tips.dart';
+export 'src/books/quark_reading_goal_ring.dart';
 export 'src/books/quark_reading_ruler.dart';
 export 'src/books/quark_reading_streak_tile.dart';
 export 'src/books/quark_reading_week_bars.dart';

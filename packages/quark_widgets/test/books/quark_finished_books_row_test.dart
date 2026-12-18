@@ -87,8 +87,33 @@ void main() {
     await pumpAt(tester, const QuarkFinishedBooksRow(books: []));
     expect(find.text('0 books'), findsOneWidget);
     expect(find.text('No books finished this year yet.'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('finished_books_goal_progress')),
+      findsNothing,
+    );
     expect(tester.takeException(), isNull);
   });
+
+  testBothViewports(
+    'shows X of Y books and progress bar when goalBooks is set',
+    (tester, size) async {
+      await pumpAt(
+        tester,
+        const Padding(
+          padding: EdgeInsets.all(16),
+          child: QuarkFinishedBooksRow(books: _finished, goalBooks: 12),
+        ),
+        size: size,
+      );
+
+      expect(find.text('3 of 12 books'), findsOneWidget);
+      final bar = tester.widget<LinearProgressIndicator>(
+        find.byKey(const ValueKey('finished_books_goal_progress')),
+      );
+      expect(bar.value, closeTo(0.25, 0.001));
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   for (final (label, brightness, tokens) in [
     ('dark', Brightness.dark, QuarkTokens.dark),

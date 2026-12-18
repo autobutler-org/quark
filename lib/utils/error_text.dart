@@ -1652,6 +1652,14 @@ abstract final class Errors {
   /// The Quark answered, and what it said maps to copy worth the difference.
   /// Anything unmapped falls back to [couldNot] — a vague-but-true sentence
   /// beats a guess about a status the backend may not even return.
+  /// A daily reading goal outside 1 through 1440 minutes (#4919).
+  static const String dailyReadingGoalRange =
+      'Enter a whole number from 1 to 1440 minutes, or leave blank to turn off.';
+
+  /// A yearly reading goal outside 1 through 1000 books (#4919).
+  static const String yearlyReadingGoalRange =
+      'Enter a whole number from 1 to 1000 books, or leave blank to turn off.';
+
   static String _forStatus(int statusCode, String action) =>
       switch (statusCode) {
         401 => sessionExpired,

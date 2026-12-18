@@ -6,6 +6,7 @@ import 'package:quark/models/photo_download_format.dart';
 import 'package:quark/models/photo_folders.dart';
 import 'package:quark/models/photo_map.dart';
 import 'package:quark/models/reader_style.dart';
+import 'package:quark/models/reading_goals.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -373,6 +374,31 @@ class SettingsService with AuthenticatedService {
       );
 
   static const _readingHistoryEnabledKey = 'readingHistoryEnabled';
+
+  /// The signed-in account's optional daily and yearly reading goals (#4919).
+  /// Both are `null` (off) until set.
+  static Future<ReadingGoals> getMyReadingGoals() async =>
+      ReadingGoals.fromSettings(await getMySettings());
+
+  /// Saves [goals] to `/settings/me`, removing a goal's key when `null` so it
+  /// clears back to off, while keeping every other setting intact (#4919).
+  static Future<ReadingGoals> setMyReadingGoals(ReadingGoals goals) async {
+    final saved = await updateMySettings((current) {
+      final next = Map<String, dynamic>.from(current);
+      if (goals.dailyMinutes != null) {
+        next[ReadingGoals.dailyMinutesKey] = goals.dailyMinutes;
+      } else {
+        next.remove(ReadingGoals.dailyMinutesKey);
+      }
+      if (goals.yearlyBooks != null) {
+        next[ReadingGoals.yearlyBooksKey] = goals.yearlyBooks;
+      } else {
+        next.remove(ReadingGoals.yearlyBooksKey);
+      }
+      return next;
+    });
+    return ReadingGoals.fromSettings(saved);
+  }
 
   /// Awaits [save], one of the `setMy…` calls, for a caller with nowhere to
   /// show a failed save to the account: it is logged, and the change stays

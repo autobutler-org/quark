@@ -1,21 +1,25 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/widgets/books/books_reading_goals_card.dart';
 import 'package:quark/widgets/books/reading_insights_current_book_card.dart';
 import 'package:quark/widgets/slides/slides_error_view.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The Books page's Insights tab (#4918): shows the reader's week of reading
-/// bars, current and longest streaks, books finished this year, time spent in
-/// the current book, and a plain privacy note stating that only the reader can
-/// see their reading history.
+/// The Books page's Insights tab (#4918, #4919): shows optional daily and
+/// yearly reading goals, the reader's week of reading bars, current and
+/// longest streaks, books finished this year, time spent in the current book,
+/// and a plain privacy note stating that only the reader can see their reading
+/// history.
 ///
 /// Every state scrolls so a phone, whose bar has no refresh button, can pull
 /// down to refresh (#4150).
 ///
 /// Key prefixes: `books_insights_privacy_note` on the privacy note,
-/// `books_insights_history_off` on the paused-history notice, plus the keys of
-/// [QuarkReadingWeekBars], [QuarkReadingStreakTile], [QuarkFinishedBooksRow],
-/// and [ReadingInsightsCurrentBookCard].
+/// `books_insights_history_off` on the paused-history notice,
+/// `books_insights_set_goals_empty` on the empty-state goal button, plus the
+/// keys of [BooksReadingGoalsCard], [QuarkReadingWeekBars],
+/// [QuarkReadingStreakTile], [QuarkFinishedBooksRow], and
+/// [ReadingInsightsCurrentBookCard].
 class BooksInsightsBody extends StatelessWidget {
   /// Shows the insights view or its loading, error, or empty state.
   const BooksInsightsBody({
@@ -29,6 +33,12 @@ class BooksInsightsBody extends StatelessWidget {
     required this.longestStreakDays,
     required this.finishedBooks,
     required this.onRetry,
+    this.todayMinutes = 0,
+    this.dailyGoalMinutes,
+    this.dailyGoalReached = false,
+    this.yearlyGoalBooks,
+    this.savingGoals = false,
+    this.onEditGoals,
     this.currentBook,
     this.currentBookSeconds = 0,
     this.estimatedTimeLeft,
@@ -76,6 +86,24 @@ class BooksInsightsBody extends StatelessWidget {
   /// Called by the error view's retry button.
   final VoidCallback onRetry;
 
+  /// Whole reading minutes completed today.
+  final int todayMinutes;
+
+  /// Optional daily reading goal in minutes; `null` when off.
+  final int? dailyGoalMinutes;
+
+  /// Whether today's reading has met or exceeded [dailyGoalMinutes].
+  final bool dailyGoalReached;
+
+  /// Optional yearly reading goal in books; `null` when off.
+  final int? yearlyGoalBooks;
+
+  /// Whether a reading-goals save is currently in flight.
+  final bool savingGoals;
+
+  /// Called when the reader chooses to set or edit reading goals.
+  final VoidCallback? onEditGoals;
+
   /// Most recently read unfinished book, or null when none is in progress.
   final BookItem? currentBook;
 
@@ -104,7 +132,8 @@ class BooksInsightsBody extends StatelessWidget {
     }
 
     final tokens = QuarkTokens.of(context);
-    if (!hasReading) {
+    final hasGoals = dailyGoalMinutes != null || yearlyGoalBooks != null;
+    if (!hasReading && !hasGoals) {
       return CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
@@ -121,6 +150,14 @@ class BooksInsightsBody extends StatelessWidget {
                       : 'Reading history is off. Turn it on in Settings to '
                             'record new reading time.',
                 ),
+                if (onEditGoals != null) ...[
+                  SizedBox(height: tokens.spacingSm),
+                  OutlinedButton(
+                    key: const ValueKey('books_insights_set_goals_empty'),
+                    onPressed: savingGoals ? null : onEditGoals,
+                    child: const Text('Set reading goals'),
+                  ),
+                ],
                 SizedBox(height: tokens.spacingSm),
                 Center(
                   child: ConstrainedBox(
@@ -141,6 +178,7 @@ class BooksInsightsBody extends StatelessWidget {
     }
 
     final activeBook = currentBook;
+    final editGoals = onEditGoals;
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: EdgeInsets.all(tokens.spacingMd),
@@ -158,6 +196,16 @@ class BooksInsightsBody extends StatelessWidget {
                     text:
                         'Reading history is off. New reading time is not '
                         'being recorded.',
+                  ),
+                if (editGoals != null)
+                  BooksReadingGoalsCard(
+                    todayMinutes: todayMinutes,
+                    dailyGoalMinutes: dailyGoalMinutes,
+                    dailyGoalReached: dailyGoalReached,
+                    finishedThisYearCount: finishedBooks.length,
+                    yearlyGoalBooks: yearlyGoalBooks,
+                    onEditGoals: editGoals,
+                    isBusy: savingGoals,
                   ),
                 QuarkReadingWeekBars(
                   days: weekDays,

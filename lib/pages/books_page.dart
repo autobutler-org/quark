@@ -28,6 +28,7 @@ import 'package:quark/widgets/books/books_insights_body.dart';
 import 'package:quark/widgets/books/books_insights_menu.dart';
 import 'package:quark/widgets/books/books_sort_menu.dart';
 import 'package:quark/widgets/books/books_view_toggle.dart';
+import 'package:quark/widgets/books/reading_goals_dialog.dart';
 import 'package:quark/widgets/device_upload_picker.dart';
 import 'package:quark/widgets/file_browser/upload_conflict_prompt.dart';
 import 'package:quark/widgets/file_type_search_bar.dart';
@@ -414,6 +415,14 @@ class _BooksPageState extends State<BooksPage>
         : BookCoverImage(path: group.coverPath, serial: group.coverSerial);
   }
 
+  Future<void> _editReadingGoals() async {
+    await ReadingGoalsDialog.show(
+      context,
+      initial: _insights.goals,
+      onSave: _insights.setGoals,
+    );
+  }
+
   Future<void> _toggleKeepHistory(bool enabled) async {
     try {
       await _insights.setKeepHistory(enabled);
@@ -563,7 +572,10 @@ class _BooksPageState extends State<BooksPage>
               BooksInsightsMenu(
                 keepHistory: _insights.keepHistory,
                 isBusy:
-                    _insights.savingKeepHistory || _insights.clearingHistory,
+                    _insights.savingKeepHistory ||
+                    _insights.clearingHistory ||
+                    _insights.savingGoals,
+                onEditGoals: _editReadingGoals,
                 onToggleKeepHistory: _toggleKeepHistory,
                 onClearHistory: _confirmClearHistory,
               ),
@@ -686,6 +698,12 @@ class _BooksPageState extends State<BooksPage>
                     currentStreakDays: _insights.currentStreakDays,
                     longestStreakDays: _insights.longestStreakDays,
                     finishedBooks: _insights.finishedItems(_controller.books),
+                    todayMinutes: _insights.todayMinutes,
+                    dailyGoalMinutes: _insights.dailyGoalMinutes,
+                    dailyGoalReached: _insights.dailyGoalReached,
+                    yearlyGoalBooks: _insights.yearlyGoalBooks,
+                    savingGoals: _insights.savingGoals,
+                    onEditGoals: _editReadingGoals,
                     currentBook: currentShelfItem,
                     currentBookSeconds: currentBookSeconds,
                     onRetry: manualRefresh,

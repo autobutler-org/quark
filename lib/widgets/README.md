@@ -62,9 +62,23 @@ lib/widgets/
                                 QuarkBookListRow): reuses SlidesErrorView,
                                 which opens Settings and writes its sentence
                                 with Errors
+    books_insights_body.dart    the Insights tab body (#4918, #4919): optional
+                                reading goals, weekly bars, streaks, right-now
+                                book, finished books this year, privacy note,
+                                and SlidesErrorView
+    books_insights_menu.dart    the Insights bar's Settings menu: reading goals,
+                                Keep my reading history, and Clear history
+    books_reading_goals_card.dart
+                                daily goal ring with quiet completion note and
+                                yearly `"X of Y books"` progress on Insights
     books_sort_menu.dart        the bar's sort chip over BookSort
     books_view_toggle.dart      the bar's grid/list switch, one button on a
                                 phone
+    reading_goals_dialog.dart   sets, edits, or clears daily and yearly reading
+                                goals; validates and words failures with Errors
+    reading_insights_current_book_card.dart
+                                the Right now card on Insights, formatting
+                                active reading time with reading_duration
   calendar/
     ask_for_calendar_alerts.dart
                                 asks whether this phone should alert for
