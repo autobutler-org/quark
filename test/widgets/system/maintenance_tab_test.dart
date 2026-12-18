@@ -96,6 +96,10 @@ void main() {
       find.text('OS and Quark updates are managed by NixOS.'),
       findsOneWidget,
     );
+    expect(
+      find.byKey(const ValueKey('maintenance_open_updates')),
+      findsOneWidget,
+    );
 
     await tester.pumpWidget(const SizedBox());
   });

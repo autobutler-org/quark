@@ -42,6 +42,10 @@ abstract final class JobKinds {
   /// Removing the versions a folder's new retention no longer keeps (#4713).
   static const String versionRetention = 'version-retention';
 
+  /// Checking for and staging an automatic or admin-triggered Quark update
+  /// (#3113).
+  static const String autoUpdate = 'auto-update';
+
   /// Every kind above, for a listing that shows them all.
   static const List<String> all = [
     videoTranscode,
@@ -56,6 +60,7 @@ abstract final class JobKinds {
     googleDriveImport,
     cameraImport,
     versionRetention,
+    autoUpdate,
   ];
 }
 

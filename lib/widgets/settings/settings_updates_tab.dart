@@ -27,6 +27,7 @@ class SettingsUpdatesTab extends StatelessWidget {
     required this.isLoadingVersion,
     required this.versionError,
     required this.onOpenReleaseNotes,
+    this.onOpenUpdates,
     this.multiInstance = false,
     this.betaFeatures,
     this.header,
@@ -56,6 +57,10 @@ class SettingsUpdatesTab extends StatelessWidget {
 
   /// Opens release notes at the given URL.
   final ValueChanged<String> onOpenReleaseNotes;
+
+  /// Opens the Admin > Maintenance > Updates screen (#3113). Null hides the
+  /// drill-down row.
+  final VoidCallback? onOpenUpdates;
 
   /// Whether the Quark is running in multi-instance mode, where updates are
   /// managed by deploying a newer container image (#2969).
@@ -146,6 +151,21 @@ class SettingsUpdatesTab extends StatelessWidget {
                           : 'OS and Quark updates are managed by NixOS.',
                       key: const ValueKey('updates_managed_note'),
                       style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                  if (hasHost && isAdmin && onOpenUpdates != null) ...[
+                    SizedBox(height: tokens.spacingSm),
+                    Divider(height: 1, color: tokens.border),
+                    SettingsRow(
+                      key: const ValueKey('maintenance_open_updates'),
+                      leading: const Icon(QuarkIcons.update),
+                      title: const Text('Automatic updates'),
+                      subtitle: const Text(
+                        'Turn automatic updates on or off, pick a quiet time, '
+                        'and check update status',
+                      ),
+                      chevron: true,
+                      onTap: onOpenUpdates,
                     ),
                   ],
                 ],

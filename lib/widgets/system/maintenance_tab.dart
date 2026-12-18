@@ -1,7 +1,9 @@
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/feature_flags_controller.dart';
 import 'package:quark/pages/settings_page.dart'
     show buildVersionLabel, releaseNotesUrl, shortGitSha;
+import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
@@ -160,6 +162,7 @@ class _MaintenanceTabState extends State<MaintenanceTab>
         isLoadingVersion: _installedVersion == null && _versionError == null,
         versionError: _versionError,
         onOpenReleaseNotes: _openReleaseNotes,
+        onOpenUpdates: () => context.push(AppRoutes.adminUpdates),
         betaFeatures: _features.flags.isEmpty
             ? null
             : BetaFeaturesList(
