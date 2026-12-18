@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:quark/models/pdf_view_settings.dart';
+import 'package:quark/utils/pdf_margin_trim.dart';
 import 'package:quark/widgets/pdf_viewer/pdf_view_layout.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -148,6 +149,107 @@ void main() {
 
     test('a tap turns nothing while the pages scroll', () {
       expect(turn(280, paged: false), 0);
+    });
+  });
+
+  group('margin trimming layout (#4904)', () {
+    final trim = PdfMarginTrim(
+      odd: const PdfPageBounds(
+        left: 0.20,
+        top: 0.10,
+        right: 0.90,
+        bottom: 0.90,
+      ),
+      even: const PdfPageBounds(
+        left: 0.10,
+        top: 0.10,
+        right: 0.80,
+        bottom: 0.90,
+      ),
+      outlierPages: const {1},
+    );
+
+    PdfPageLayout resolve(
+      PdfViewSettings view,
+      Size viewport, {
+      PdfMarginTrim? marginTrim,
+      bool paged = false,
+    }) => pdfLayoutFor(view, trim: marginTrim).resolve(
+      PdfPageLayoutContext(
+        pages: [for (var n = 1; n <= 5; n++) _Page(n)],
+        viewport: viewport,
+        paged: paged,
+      ),
+    );
+
+    test('scales and centers asymmetric odd and even ink blocks while showing '
+        'outlier pages whole', () {
+      const view = PdfViewSettings(
+        mode: PdfViewMode.scrolling,
+        fit: PdfPageFit.pageWidth,
+        trimMargins: true,
+      );
+      final untrimmed = resolve(
+        view.copyWith(trimMargins: false),
+        tall,
+        marginTrim: trim,
+      );
+      final trimmed = resolve(view, tall, marginTrim: trim);
+
+      expect(trimmed.documentSize.width, closeTo(tall.width, 0.5));
+
+      // Page 1 is an outlier: shown whole inside the viewport.
+      final p1 = trimmed.pageLayouts[0];
+      expect(p1.left, greaterThanOrEqualTo(0));
+      expect(p1.right, lessThanOrEqualTo(tall.width));
+
+      // Page 2 (even, left=0.10..0.80) and Page 3 (odd, left=0.20..0.90) are
+      // scaled up wider than the untrimmed page so their ink fills the width.
+      final p2 = trimmed.pageLayouts[1];
+      final p3 = trimmed.pageLayouts[2];
+      expect(p2.width, greaterThan(untrimmed.pageLayouts[1].width * 1.3));
+      expect(p3.width, greaterThan(untrimmed.pageLayouts[2].width * 1.3));
+      // Asymmetric margins shift differently so both ink rects align cleanly.
+      expect(p2.left, isNot(closeTo(p3.left, 5)));
+      final ink2 = pdfTrimmedInkRect(p2, trim.even!);
+      final ink3 = pdfTrimmedInkRect(p3, trim.odd!);
+      expect(ink2.left, closeTo(ink3.left, 0.5));
+      expect(ink2.right, closeTo(ink3.right, 0.5));
+      expect(ink2.left, greaterThanOrEqualTo(0));
+      expect(ink2.right, lessThanOrEqualTo(tall.width));
+
+      // Pages never overlap vertically while scrolling.
+      for (var i = 1; i < trimmed.pageLayouts.length; i++) {
+        expect(
+          trimmed.pageLayouts[i].top,
+          greaterThan(trimmed.pageLayouts[i - 1].bottom),
+        );
+      }
+    });
+
+    test('two-page trimmed layout crops outer borders without spine overlap', () {
+      const view = PdfViewSettings(
+        mode: PdfViewMode.twoPages,
+        fit: PdfPageFit.pageWidth,
+        coverAlone: true,
+        trimMargins: true,
+      );
+      final untrimmed = resolve(
+        view.copyWith(trimMargins: false),
+        wide,
+        marginTrim: trim,
+        paged: true,
+      );
+      final trimmed = resolve(view, wide, marginTrim: trim, paged: true);
+
+      // Pages 2 and 3 face each other: outer margins extend past viewport,
+      // inner spine stays non-overlapping, and pages scale larger than untrimmed.
+      final leftPage = trimmed.pageLayouts[1];
+      final rightPage = trimmed.pageLayouts[2];
+      expect(leftPage.left, lessThan(0));
+      expect(rightPage.right, greaterThan(wide.width));
+      expect(leftPage.right, lessThan(rightPage.left));
+      expect(leftPage.width, greaterThan(untrimmed.pageLayouts[1].width));
     });
   });
 }

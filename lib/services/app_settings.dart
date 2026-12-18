@@ -21,8 +21,10 @@ import 'package:quark/models/reader_settings.dart';
 import 'package:quark/models/server_identity.dart';
 import 'package:quark/services/local_trust.dart';
 import 'package:quark/services/photo_disk_cache.dart';
+import 'package:quark/utils/book_reader_config.dart';
 import 'package:quark/utils/emulator_loopback.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/pdf_margin_trim.dart';
 import 'package:quark/utils/photo_disk_cache_config.dart';
 import 'package:quark/utils/session_cookie.dart';
 import 'package:quark_widgets/quark_widgets.dart'
@@ -685,10 +687,14 @@ class AppSettings {
   static const _readerSettingsKey = 'readerSettings';
 
   /// Holds [pdfViewSettings] device-wide: a JSON object with one entry per
-  /// orientation name, as a string.
+  /// orientation name plus shared pageColor and trimMargins, as a string.
   static const _pdfViewSettingsKey = 'pdfViewSettings';
   static const _readerTipsSeenKey = 'readerTipsSeen';
   static const _pdfReaderTipsSeenKey = 'pdfReaderTipsSeen';
+
+  /// Holds measured per-book [PdfMarginTrim] entries device-wide (#4904): a
+  /// JSON object mapping book key -> trim JSON.
+  static const _pdfMarginTrimsKey = 'pdfMarginTrims';
   static const _photoPreviewCacheBytesKey = 'photoPreviewCacheBytes';
   // The photo map's, landing app's, and pinned apps' fields of a [_personalSettings] slot, never device-wide.
   static const _photoMapEnabledKey = 'photoMapEnabled';
@@ -2308,24 +2314,34 @@ class AppSettings {
     await _persistPersonalSettings();
   }
 
-  /// How PDFs are laid out on this device in [orientation] (#4903): the
-  /// mode, the fit, and whether the cover stands alone. Upright and sideways
-  /// are kept apart, so a tablet can read one page held upright and two
-  /// held sideways. Before anything is picked, the defaults.
+  /// How PDFs are shown on this device in [orientation] (#4903, #4904): the
+  /// mode, the fit, and whether the cover stands alone (kept apart for upright
+  /// and sideways), plus page color and margin trimming (shared across
+  /// orientations). Before anything is picked, the defaults.
   PdfViewSettings pdfViewSettings(Orientation orientation) {
-    final entry = _storedPdfViewSettings[orientation.name];
-    return entry is Map
-        ? PdfViewSettings.fromJson(entry.cast())
-        : const PdfViewSettings();
+    final stored = _storedPdfViewSettings;
+    final entry = stored[orientation.name];
+    final merged = <String, Object?>{
+      if (entry is Map) ...entry.cast<String, Object?>(),
+      if (stored.containsKey('pageColor')) 'pageColor': stored['pageColor'],
+      if (stored.containsKey('trimMargins'))
+        'trimMargins': stored['trimMargins'],
+    };
+    return merged.isEmpty
+        ? const PdfViewSettings()
+        : PdfViewSettings.fromJson(merged);
   }
 
-  /// Keeps [settings] as the [pdfViewSettings] for [orientation].
+  /// Keeps [settings] as the [pdfViewSettings] for [orientation], sharing
+  /// page color and margin trimming across orientations.
   Future<void> setPdfViewSettings(
     Orientation orientation,
     PdfViewSettings settings,
   ) async {
     final stored = _storedPdfViewSettings
-      ..[orientation.name] = settings.toJson();
+      ..[orientation.name] = settings.toJson()
+      ..['pageColor'] = settings.pageColor.name
+      ..['trimMargins'] = settings.trimMargins;
     await _prefs?.setString(_pdfViewSettingsKey, jsonEncode(stored));
   }
 
@@ -2382,6 +2398,32 @@ class AppSettings {
       slot[key] = true;
     }
     await _persistPersonalSettings();
+  }
+
+  /// The cached margin trim measured on this device for [bookKey] (#4904), or
+  /// null if this PDF has not been measured yet.
+  PdfMarginTrim? pdfMarginTrim(String bookKey) =>
+      PdfMarginTrim.fromJson(_storedPdfMarginTrims[bookKey]);
+
+  /// Keeps [trim] as the cached margin trim for [bookKey] on this device,
+  /// evicting the oldest entries past [BookReaderConfig.maxCachedPdfMarginTrims].
+  Future<void> setPdfMarginTrim(String bookKey, PdfMarginTrim trim) async {
+    final stored = _storedPdfMarginTrims
+      ..remove(bookKey)
+      ..[bookKey] = trim.toJson();
+    while (stored.length > BookReaderConfig.maxCachedPdfMarginTrims) {
+      stored.remove(stored.keys.first);
+    }
+    await _prefs?.setString(_pdfMarginTrimsKey, jsonEncode(stored));
+  }
+
+  Map<String, Object?> get _storedPdfMarginTrims {
+    try {
+      final json = jsonDecode(_prefs?.getString(_pdfMarginTrimsKey) ?? '{}');
+      return json is Map ? Map<String, Object?>.of(json.cast()) : {};
+    } on FormatException {
+      return {};
+    }
   }
 
   /// [speed] within the 0.5 to 3 long audio plays at.

@@ -10,6 +10,7 @@ import 'package:quark/models/reading_state.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/reading_state_service.dart';
 import 'package:quark/utils/book_reader_config.dart';
+import 'package:quark/utils/pdf_margin_trim.dart';
 import 'package:quark/utils/pdf_reader_utils.dart';
 import 'package:quark/utils/reading_device_name.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
@@ -24,6 +25,15 @@ typedef LoadPdfViewSettingsFn =
 /// [AppSettings.setPdfViewSettings] by default.
 typedef SavePdfViewSettingsFn =
     Future<void> Function(Orientation orientation, PdfViewSettings settings);
+
+/// Reads the cached margin trim for a PDF on this device (#4904);
+/// [AppSettings.pdfMarginTrim] by default.
+typedef LoadPdfMarginTrimFn = PdfMarginTrim? Function(String bookKey);
+
+/// Keeps the measured margin trim for a PDF on this device (#4904);
+/// [AppSettings.setPdfMarginTrim] by default.
+typedef SavePdfMarginTrimFn =
+    Future<void> Function(String bookKey, PdfMarginTrim trim);
 
 /// Loads a PDF's table of contents entries; backed by `PdfDocument.loadOutline`
 /// when attached to a live viewer.
@@ -45,7 +55,8 @@ typedef JumpToPdfMatchFn = Future<void> Function(PdfSearchMatch match);
 
 /// State behind the PDF reader for the PDF at [path] (#4902, #4905): where it
 /// opens, where the reader is now, the resume notice, outline contents, jump
-/// history ("Back to page…"), and on-device search.
+/// history ("Back to page…"), on-device search, and the measured margin trim
+/// (#4904).
 ///
 /// [load] reads the reader's saved place, kept on the Quark through the
 /// reading API (#4847), so every device opens the PDF on the same page.
@@ -82,6 +93,8 @@ class PdfReaderController extends ChangeNotifier with SafeNotifier {
     this.saveDelay = BookReaderConfig.saveDelay,
     this.loadViewSettings = _storedViewSettings,
     this.saveViewSettings = _storeViewSettings,
+    this.loadMarginTrim = _storedMarginTrim,
+    this.saveMarginTrim = _storeMarginTrim,
     this.searchDebounce = BookReaderConfig.searchDebounce,
     this.loadOutline,
     this.searchPdf,
@@ -102,6 +115,16 @@ class PdfReaderController extends ChangeNotifier with SafeNotifier {
     PdfViewSettings settings,
   ) => AppSettings.instance.setPdfViewSettings(orientation, settings);
 
+  static PdfMarginTrim? _storedMarginTrim(String bookKey) =>
+      AppSettings.instance.pdfMarginTrim(bookKey);
+
+  static Future<void> _storeMarginTrim(String bookKey, PdfMarginTrim trim) =>
+      AppSettings.instance.setPdfMarginTrim(bookKey, trim);
+
+  /// The device-local cache key for this PDF's margin trim (#4904).
+  String get marginTrimKey =>
+      '${AppSettings.instance.activeHost ?? ''}\u0000${serial ?? ''}\u0000$path';
+
   /// The PDF's files-relative path.
   final String path;
 
@@ -117,9 +140,12 @@ class PdfReaderController extends ChangeNotifier with SafeNotifier {
 
   final LoadPdfViewSettingsFn loadViewSettings;
   final SavePdfViewSettingsFn saveViewSettings;
+  final LoadPdfMarginTrimFn loadMarginTrim;
+  final SavePdfMarginTrimFn saveMarginTrim;
 
   Orientation _orientation = Orientation.portrait;
   late PdfViewSettings _view = loadViewSettings(_orientation);
+  late PdfMarginTrim? _marginTrim = loadMarginTrim(marginTrimKey);
 
   /// The screen's orientation, which picks the [viewSettings] in use. The
   /// page keeps it current.
@@ -152,8 +178,39 @@ class PdfReaderController extends ChangeNotifier with SafeNotifier {
   /// Whether the first page stands alone in two-page mode.
   void setCoverAlone(bool alone) => _setView(_view.copyWith(coverAlone: alone));
 
+  /// Recolors the PDF pages as [color] (#4904).
+  void setPageColor(PdfPageColor color) =>
+      _setView(_view.copyWith(pageColor: color));
+
+  /// Turns white-margin trimming on or off (#4904).
+  void setTrimMargins(bool trim) => _setView(_view.copyWith(trimMargins: trim));
+
+  /// The measured margin trim for this PDF, or null until measured off the
+  /// first frame (#4904).
+  PdfMarginTrim? get marginTrim => _marginTrim;
+
+  /// Records [trim] measured for this PDF and caches it on this device.
+  void setMarginTrim(PdfMarginTrim trim) {
+    if (trim == _marginTrim) return;
+    _marginTrim = trim;
+    notifyListeners();
+    unawaited(
+      saveMarginTrim(marginTrimKey, trim).catchError((Object e) {
+        debugPrint('PdfReaderController: could not cache margin trim: $e');
+      }),
+    );
+  }
+
+  /// Marks [pageNumber] (1-based) as an outlier page (such as a full-page
+  /// figure or title page) so it is shown whole, updating the on-device cache.
+  void markOutlierPage(int pageNumber) {
+    final current = _marginTrim;
+    if (current == null || current.outlierPages.contains(pageNumber)) return;
+    setMarginTrim(current.withOutlier(pageNumber));
+  }
+
   /// Puts the view back to its defaults, a column scrolled at the page's
-  /// width.
+  /// width in original colors without trimming margins.
   void resetView() => _setView(const PdfViewSettings());
 
   void _setView(PdfViewSettings view) {

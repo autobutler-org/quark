@@ -131,4 +131,57 @@ abstract final class BookReaderConfig {
   /// Maximum seconds sent in one `POST /api/v0/reading/time` request, matching
   /// the Quark's per-call clamp (#4917, #4918).
   static const int readingTimeMaxBatchSeconds = 600;
+
+  /// How many pages of a PDF are sampled at low resolution to measure its
+  /// text margins (#4904). For a shorter PDF every page is sampled; for a
+  /// longer one, evenly spaced left/right page pairs across the interior.
+  static const int pdfMarginSamplePages = 16;
+
+  /// Longest side in pixels used when rendering a sample PDF page to find its
+  /// ink bounds. Small enough to run quickly off the first frame on a phone,
+  /// yet fine enough to locate margins to within ~1% of the page.
+  static const int pdfMarginRenderMaxDimension = 180;
+
+  /// Relative Rec. 709 luminance (`0.0` black to `1.0` white) below which an
+  /// opaque rendered pixel counts as ink rather than white/off-white paper.
+  static const double pdfMarginInkLuminanceThreshold = 0.92;
+
+  /// Minimum alpha channel (`0..255`) for a rendered pixel to count as ink.
+  static const int pdfMarginMinAlpha = 16;
+
+  /// Minimum fraction of a page's pixels that must be ink for the page to
+  /// count as non-blank. A blank page returns no ink bounds.
+  static const double pdfMarginBlankInkFraction = 0.0005;
+
+  /// Cumulative fraction of a page's total ink skipped from each edge when
+  /// locating its ink box, so a tiny stray speck in a margin does not pull
+  /// the bounds out toward the paper edge.
+  static const double pdfMarginEdgeInkQuantile = 0.005;
+
+  /// Lower/upper quantile across sampled pages of the same side (left-hand or
+  /// right-hand) when computing the book's robust trim box, so one page with
+  /// a stray mark or wide figure does not ruin the rest of the book.
+  static const double pdfMarginSampleQuantile = 0.20;
+
+  /// Small breathing room kept around the measured ink box on each side, as a
+  /// fraction of the page's width or height, so letters do not touch the edge
+  /// of the screen.
+  static const double pdfMarginTrimPadding = 0.015;
+
+  /// Minimum fraction of a page's width or height that must be trimmed away
+  /// before trimming is applied; negligible borders are left untrimmed.
+  static const double pdfMarginMinTrimFraction = 0.03;
+
+  /// How far past the book's trim box (as a fraction of page width or height)
+  /// a page's ink may reach before that page is treated as an outlier (a
+  /// full-page figure or cover) and shown whole.
+  static const double pdfMarginOutlierOverflow = 0.04;
+
+  /// If both a page's ink width and ink height are smaller than this fraction
+  /// of the book's trim box, the page is treated as a sparse outlier (such as
+  /// a title page or half-title) and shown whole.
+  static const double pdfMarginOutlierMinRatio = 0.45;
+
+  /// The most PDFs whose measured margin trims are kept cached on this device.
+  static const int maxCachedPdfMarginTrims = 200;
 }
