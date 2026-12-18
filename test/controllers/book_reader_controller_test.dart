@@ -1,6 +1,7 @@
 // cspell:ignore Moby Loomings
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +10,7 @@ import 'package:material_ui/material_ui.dart' show Color, FontWeight, TimeOfDay;
 import 'package:quark/models/book.dart';
 import 'package:quark/models/book_manifest.dart';
 import 'package:quark/models/book_search_page.dart';
+import 'package:quark/models/file_node.dart';
 import 'package:quark/models/local_reading_place.dart';
 import 'package:quark/models/reader_settings.dart';
 import 'package:quark/models/reading_state.dart';
@@ -1950,6 +1952,274 @@ void main() {
           ResolvedHighlightAnchor.notFoundLabel,
           'not found in this edition',
         );
+      },
+    );
+  });
+
+  group('Notebook and export (#4871)', () {
+    const richManifest = BookManifest(
+      title: 'Treasure Island',
+      authors: ['Robert Louis Stevenson'],
+      chapterSizes: [100, 100, 100],
+      contents: [
+        BookContentsEntry(title: 'The Old Sea-dog', chapter: 0),
+        BookContentsEntry(title: 'Black Dog', chapter: 1),
+        BookContentsEntry(title: 'The Black Spot', chapter: 2),
+      ],
+    );
+
+    test('BookManifest.fromJson parses metadata.authors', () {
+      final parsed = BookManifest.fromJson({
+        'metadata': {
+          'title': 'Good Omens',
+          'authors': [
+            {'name': 'Terry Pratchett'},
+            {'name': '  '},
+            {'name': 'Neil Gaiman'},
+          ],
+        },
+        'spine': [
+          {'size': 100},
+        ],
+      });
+      expect(parsed.title, 'Good Omens');
+      expect(parsed.authors, ['Terry Pratchett', 'Neil Gaiman']);
+    });
+
+    test(
+      'builds reading-order notebookEntries with chapter titles and unanchored '
+      'labels, and jumps with back-chip history',
+      () async {
+        final view = _FakeView();
+        final ch0Mark = ReadingAnnotation(
+          id: 'bm-0',
+          relPath: 'books/treasure-island.epub',
+          kind: ReadingAnnotationKind.bookmark,
+          startLocator: ReadingState.encodeBookLocator(
+            const BookLocator(chapter: 0, block: 0, offset: 0),
+          ),
+          progress: 0.05,
+          excerpt: 'Paragraph 0',
+        );
+        final ch2Mark = ReadingAnnotation(
+          id: 'hl-2',
+          relPath: 'books/treasure-island.epub',
+          kind: ReadingAnnotationKind.highlight,
+          startLocator: ReadingState.encodeBookLocator(
+            const BookLocator(chapter: 2, block: 0, offset: 0),
+          ),
+          endLocator: ReadingState.encodeBookLocator(
+            const BookLocator(chapter: 2, block: 0, offset: 11),
+          ),
+          progress: 0.67,
+          excerpt: 'Paragraph 0',
+          note: 'Chapter 3 mark',
+          color: BookHighlightColor.green,
+        );
+        final lostMark = ReadingAnnotation(
+          id: 'hl-lost',
+          relPath: 'books/treasure-island.epub',
+          kind: ReadingAnnotationKind.highlight,
+          startLocator: ReadingState.encodeBookLocator(
+            const BookLocator(chapter: 0, block: 0, offset: 0),
+          ),
+          endLocator: ReadingState.encodeBookLocator(
+            const BookLocator(chapter: 0, block: 0, offset: 5),
+          ),
+          progress: 0.1,
+          excerpt: 'Text that no longer exists in this edition',
+          color: BookHighlightColor.blue,
+        );
+
+        final reader = BookReaderController(
+          path: 'books/treasure-island.epub',
+          view: view,
+          loadManifest: (path, {serial}) async => richManifest,
+          loadChapter: (path, index, {serial}) async => _blocks(2),
+          loadReadingState: (relPath, {serial}) async => const ReadingState(),
+          saveReadingState:
+              (
+                relPath, {
+                serial,
+                required locator,
+                required progress,
+                deviceName,
+              }) async => const ReadingState(),
+          loadReaderSettings: () => null,
+          saveReaderSettings: (_) async {},
+          listBooks: (sort, filters) async => const [],
+          loadFont: (font, {regularOnly = false}) async {},
+          listAnnotations: (relPath, {serial}) async => [
+            ch2Mark,
+            lostMark,
+            ch0Mark,
+          ],
+          saveAnnotation: (a) async => a,
+          deleteAnnotation: (_) async {},
+          annotationRetryDelay: Duration.zero,
+        );
+        addTearDown(reader.dispose);
+
+        await reader.load();
+        reader.keepChapters(0, 0);
+        await pumpEventQueue();
+
+        final entries = reader.notebookEntries;
+        expect(entries.map((e) => e.id), ['bm-0', 'hl-lost', 'hl-2']);
+        expect(entries[0].chapterTitle, 'The Old Sea-dog');
+        expect(entries[1].unanchoredLabel, 'not found in this edition');
+        expect(entries[2].chapterTitle, 'The Black Spot');
+
+        reader.toggleNotebook();
+        expect(reader.notebookOpen, isTrue);
+
+        // Unanchored mark does not jump or close notebook.
+        await reader.goToAnnotation('hl-lost');
+        expect(reader.notebookOpen, isTrue);
+        expect(view.jumps, isEmpty);
+
+        // Anchored mark closes notebook, jumps, and records Back chip state.
+        await reader.goToAnnotation('hl-2');
+        expect(reader.notebookOpen, isFalse);
+        expect(view.jumps, [
+          const BookLocator(chapter: 2, block: 0, offset: 0),
+        ]);
+        expect(reader.canGoBack, isTrue);
+        expect(reader.backChapterName, 'The Old Sea-dog');
+
+        reader.goBack();
+        expect(view.jumps.last, const BookLocator(chapter: 0));
+      },
+    );
+
+    test(
+      'records annotation load error without failing book open and reloads on retry',
+      () async {
+        var shouldFail = true;
+        final reader = BookReaderController(
+          path: 'books/treasure-island.epub',
+          loadManifest: (path, {serial}) async => richManifest,
+          loadChapter: (path, index, {serial}) async => _blocks(1),
+          loadReadingState: (relPath, {serial}) async => const ReadingState(),
+          saveReadingState:
+              (
+                relPath, {
+                serial,
+                required locator,
+                required progress,
+                deviceName,
+              }) async => const ReadingState(),
+          loadReaderSettings: () => null,
+          saveReaderSettings: (_) async {},
+          listBooks: (sort, filters) async => const [],
+          loadFont: (font, {regularOnly = false}) async {},
+          listAnnotations: (relPath, {serial}) async {
+            if (shouldFail) throw const ApiException(500);
+            return [
+              ReadingAnnotation(
+                id: 'bm-1',
+                relPath: relPath,
+                kind: ReadingAnnotationKind.bookmark,
+                startLocator: ReadingState.encodeBookLocator(
+                  const BookLocator(chapter: 0),
+                ),
+                progress: 0,
+                excerpt: 'Paragraph 0',
+              ),
+            ];
+          },
+          saveAnnotation: (a) async => a,
+          deleteAnnotation: (_) async {},
+          annotationRetryDelay: Duration.zero,
+        );
+        addTearDown(reader.dispose);
+
+        await reader.load();
+        expect(reader.error, isNull);
+        expect(reader.annotationsLoadError, isA<ApiException>());
+        expect(reader.notebookEntries, isEmpty);
+
+        shouldFail = false;
+        await reader.reloadAnnotations();
+        expect(reader.annotationsLoadError, isNull);
+        expect(reader.notebookEntries.map((e) => e.id), ['bm-1']);
+      },
+    );
+
+    test(
+      'edits a note on a bookmark or highlight and exports Markdown to Files',
+      () async {
+        final saved = <ReadingAnnotation>[];
+        final uploads =
+            <({String folder, String name, String content, bool keepBoth})>[];
+        final bm = ReadingAnnotation(
+          id: 'bm-1',
+          relPath: 'books/treasure-island.epub',
+          kind: ReadingAnnotationKind.bookmark,
+          startLocator: ReadingState.encodeBookLocator(
+            const BookLocator(chapter: 0),
+          ),
+          progress: 0.1,
+          excerpt: 'Opening line',
+        );
+        final reader = BookReaderController(
+          path: 'books/treasure-island.epub',
+          loadManifest: (path, {serial}) async => richManifest,
+          loadChapter: (path, index, {serial}) async => _blocks(1),
+          loadReadingState: (relPath, {serial}) async => const ReadingState(),
+          saveReadingState:
+              (
+                relPath, {
+                serial,
+                required locator,
+                required progress,
+                deviceName,
+              }) async => const ReadingState(),
+          loadReaderSettings: () => null,
+          saveReaderSettings: (_) async {},
+          listBooks: (sort, filters) async => const [],
+          loadFont: (font, {regularOnly = false}) async {},
+          listAnnotations: (relPath, {serial}) async => [bm],
+          saveAnnotation: (a) async {
+            saved.add(a);
+            return a;
+          },
+          deleteAnnotation: (_) async {},
+          listFiles: (_) async => const <FileNode>[],
+          uploadBytes:
+              (
+                folder,
+                name,
+                bytes, {
+                serial,
+                overwrite = false,
+                keepBoth = false,
+              }) async {
+                uploads.add((
+                  folder: folder,
+                  name: name,
+                  content: utf8.decode(bytes),
+                  keepBoth: keepBoth,
+                ));
+                return ['/$folder/$name'];
+              },
+          annotationRetryDelay: Duration.zero,
+        );
+        addTearDown(reader.dispose);
+
+        await reader.load();
+        await reader.updateAnnotationNote('bm-1', 'Bookmark note');
+        expect(saved.single.note, 'Bookmark note');
+
+        final fileName = await reader.exportNotesToFolder('/Notes');
+        expect(fileName, 'Treasure Island - notes.md');
+        expect(uploads, hasLength(1));
+        expect(uploads.single.folder, 'Notes');
+        expect(uploads.single.name, 'Treasure Island - notes.md');
+        expect(uploads.single.keepBoth, isTrue);
+        expect(uploads.single.content, contains('# Treasure Island'));
+        expect(uploads.single.content, contains('By Robert Louis Stevenson'));
+        expect(uploads.single.content, contains('Bookmark note'));
       },
     );
   });

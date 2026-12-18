@@ -2590,6 +2590,63 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'QuarkBookNotebook',
+    group: 'Books',
+    // Narrow the window under 600 to see the phone's bottom sheet.
+    build: (context, log) {
+      var filter = BookNotebookFilter.all;
+      return StatefulBuilder(
+        builder: (context, setState) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 16,
+          children: [
+            SizedBox(
+              height: 520,
+              child: QuarkBookNotebook(
+                isOpen: true,
+                page: const Center(child: Text('The page of the book')),
+                entries: _galleryNotebookEntries,
+                filter: filter,
+                onFilterChanged: (next) {
+                  setState(() => filter = next);
+                  log('QuarkBookNotebook.filter(${next.name})');
+                },
+                onSelect: (entry) =>
+                    log('QuarkBookNotebook.onSelect(${entry.id})'),
+                onRemove: (entry) =>
+                    log('QuarkBookNotebook.onRemove(${entry.id})'),
+                onEditNote: (entry, note) =>
+                    log('QuarkBookNotebook.onEditNote(${entry.id}, $note)'),
+                onClose: () => log('QuarkBookNotebook.onClose'),
+                onCopyAll: () => log('QuarkBookNotebook.onCopyAll'),
+                onSaveToFile: () => log('QuarkBookNotebook.onSaveToFile'),
+              ),
+            ),
+            const Text('Empty notebook'),
+            SizedBox(
+              height: 360,
+              child: QuarkBookNotebook(
+                isOpen: true,
+                page: const Center(child: Text('The page of the book')),
+                entries: const [],
+                filter: BookNotebookFilter.all,
+                onFilterChanged: (next) =>
+                    log('QuarkBookNotebook(empty).filter(${next.name})'),
+                onSelect: (_) {},
+                onRemove: (_) {},
+                onEditNote: (_, _) {},
+                onClose: () => log('QuarkBookNotebook(empty).onClose'),
+                onCopyAll: () => log('QuarkBookNotebook(empty).onCopyAll'),
+                onSaveToFile: () =>
+                    log('QuarkBookNotebook(empty).onSaveToFile'),
+              ),
+            ),
+          ],
+        ),
+      );
+    },
+  ),
+  GalleryEntry(
     name: 'QuarkBookScrubber',
     group: 'Books',
     // Drag the thumb to see the label follow; letting go, a tap on the
@@ -11551,5 +11608,44 @@ const _gallerySearchHits = [
     snippet: 'The treasure chart lay folded inside the oilskin packet.',
     matchStart: 4,
     matchEnd: 12,
+  ),
+];
+
+/// Sample marks the `QuarkBookNotebook` entry shows.
+const _galleryNotebookEntries = [
+  BookNotebookEntry(
+    id: 'bm-1',
+    kind: BookNotebookEntryKind.bookmark,
+    chapterTitle: 'The Old Sea-dog',
+    excerpt: 'The Squire, the Doctor, and the rest of these gentlemen…',
+    note: 'Re-read the opening paragraph.',
+    locationLabel: '4%',
+  ),
+  BookNotebookEntry(
+    id: 'hl-1',
+    kind: BookNotebookEntryKind.highlight,
+    chapterTitle: 'The Old Sea-dog',
+    excerpt:
+        'Fifteen men on the dead man’s chest — Yo-ho-ho, and a bottle of rum!',
+    color: BookHighlightColor.yellow,
+    locationLabel: '12%',
+  ),
+  BookNotebookEntry(
+    id: 'hl-2',
+    kind: BookNotebookEntryKind.highlight,
+    chapterTitle: 'Black Dog',
+    excerpt:
+        'He was a pale, tallowy creature, wanting two fingers of the left hand.',
+    note: 'First appearance of Black Dog.',
+    color: BookHighlightColor.green,
+    locationLabel: '24%',
+  ),
+  BookNotebookEntry(
+    id: 'hl-3',
+    kind: BookNotebookEntryKind.highlight,
+    chapterTitle: 'The Black Spot',
+    excerpt: 'Passage from an older edition no longer present in this file.',
+    color: BookHighlightColor.blue,
+    unanchoredLabel: 'not found in this edition',
   ),
 ];

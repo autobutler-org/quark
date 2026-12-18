@@ -28,14 +28,15 @@ enum BookRefusalCode {
 }
 
 /// What the reader needs to know about an EPUB before its first page: its
-/// title, the size of each chapter in reading order, its table of contents,
-/// and whether it can be shown at all (#4839, #4842, #4846).
+/// title, authors, the size of each chapter in reading order, its table of
+/// contents, and whether it can be shown at all (#4839, #4842, #4846, #4871).
 @immutable
 class BookManifest {
   /// Creates a manifest; [chapterSizes] has one entry per spine item.
   const BookManifest({
     required this.title,
     required this.chapterSizes,
+    this.authors = const [],
     this.contents = const [],
     this.unreadable,
   });
@@ -50,6 +51,9 @@ class BookManifest {
       title: metadata is Map<String, dynamic>
           ? (metadata['title'] as String? ?? '').trim()
           : '',
+      authors: metadata is Map<String, dynamic>
+          ? _authors(metadata['authors'])
+          : const [],
       chapterSizes: [
         for (final item in spine is List ? spine : const <Object?>[])
           if (item is Map<String, dynamic>)
@@ -67,6 +71,9 @@ class BookManifest {
   /// The book's own title; empty when it names none.
   final String title;
 
+  /// The book's authors from its metadata; empty when it names none.
+  final List<String> authors;
+
   /// Each chapter's uncompressed size in bytes, in reading order. The
   /// reader's progress through the book is measured in these.
   final List<int> chapterSizes;
@@ -79,6 +86,18 @@ class BookManifest {
 
   /// The number of chapters in reading order.
   int get chapterCount => chapterSizes.length;
+
+  /// Reads `metadata.authors`: each element's trimmed `name`, dropping blanks.
+  static List<String> _authors(Object? json) => [
+    for (final item in json is List ? json : const <Object?>[])
+      if (switch (item) {
+            {'name': final String name} => name.trim(),
+            final String name => name.trim(),
+            _ => '',
+          }
+          case final name when name.isNotEmpty)
+        name,
+  ];
 
   /// Reads the manifest's `contents`: each entry's title, the spine index it
   /// points at (-1 for none), the fragment inside it, and its children.

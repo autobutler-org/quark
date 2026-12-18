@@ -1,6 +1,7 @@
 // cspell:ignore Moby Loomings OEBPS
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
@@ -12,6 +13,7 @@ import 'package:quark/controllers/book_reader_controller.dart';
 import 'package:quark/models/book.dart';
 import 'package:quark/models/book_manifest.dart';
 import 'package:quark/models/book_search_page.dart';
+import 'package:quark/models/file_node.dart';
 import 'package:quark/models/local_reading_place.dart';
 import 'package:quark/models/reader_settings.dart';
 import 'package:quark/models/reading_annotation.dart';
@@ -72,8 +74,12 @@ void main() {
     List<({String locator, double progress, String? deviceName})>? saved,
     QuarkDocumentImageBuilder? imageBuilder,
     List<ReadingAnnotation> initialAnnotations = const [],
+    Future<List<ReadingAnnotation>> Function(String relPath, {String? serial})?
+    listAnnotations,
     Future<ReadingAnnotation> Function(ReadingAnnotation)? saveAnnotation,
     Future<void> Function(String id)? deleteAnnotation,
+    ListBookExportFilesFn? listFiles,
+    UploadBookNotesFn? uploadBytes,
   }) async {
     setViewport(tester, size);
     const path = 'books/treasure-island.epub';
@@ -119,9 +125,21 @@ void main() {
       saveReaderSettings: (settings) async => kept?.add(settings),
       listBooks: (sort, filters) async => library,
       loadFont: (font, {regularOnly = false}) async {},
-      listAnnotations: (relPath, {serial}) async => initialAnnotations,
+      listAnnotations:
+          listAnnotations ?? (relPath, {serial}) async => initialAnnotations,
       saveAnnotation: saveAnnotation ?? (annotation) async => annotation,
       deleteAnnotation: deleteAnnotation ?? (id) async {},
+      listFiles: listFiles ?? (_) async => const <FileNode>[],
+      uploadBytes:
+          uploadBytes ??
+          (
+            folder,
+            name,
+            bytes, {
+            serial,
+            overwrite = false,
+            keepBoth = false,
+          }) async => [name],
       generateId: () => '00000000-0000-4000-8000-00000000000${++nextId}',
       annotationRetryDelay: Duration.zero,
     );
@@ -1816,6 +1834,244 @@ void main() {
           find.text(
             Errors.message(const ApiException(500), 'save your highlight'),
           ),
+          findsOneWidget,
+        );
+      },
+    );
+  });
+
+  group('Notebook and export (#4871)', () {
+    const manifestWithAuthors = BookManifest(
+      title: 'Treasure Island',
+      authors: ['Robert Louis Stevenson'],
+      chapterSizes: [100, 100, 100],
+      contents: [
+        BookContentsEntry(title: 'The Old Sea-dog', chapter: 0),
+        BookContentsEntry(title: 'Black Dog', chapter: 1),
+        BookContentsEntry(title: 'The Black Spot', chapter: 2),
+      ],
+    );
+
+    final bookmarkCh1 = ReadingAnnotation(
+      id: 'bm-ch1',
+      relPath: 'books/treasure-island.epub',
+      kind: ReadingAnnotationKind.bookmark,
+      startLocator: ReadingState.encodeBookLocator(
+        const BookLocator(chapter: 0, block: 1, offset: 0),
+      ),
+      progress: 0.05,
+      excerpt: 'Words of chapter 1, part 0.',
+      note: 'Opening bookmark note',
+    );
+
+    final highlightCh3 = ReadingAnnotation(
+      id: 'hl-ch3',
+      relPath: 'books/treasure-island.epub',
+      kind: ReadingAnnotationKind.highlight,
+      startLocator: ReadingState.encodeBookLocator(
+        const BookLocator(chapter: 2, block: 1, offset: 0),
+      ),
+      endLocator: ReadingState.encodeBookLocator(
+        const BookLocator(chapter: 2, block: 1, offset: 26),
+      ),
+      progress: 0.72,
+      excerpt: 'Words of chapter 3, part 0.',
+      color: BookHighlightColor.green,
+    );
+
+    testWidgets(
+      'jumping from the notebook opens the mark and shows the Back chip',
+      (tester) async {
+        await pumpReader(
+          tester,
+          size: const Size(1280, 800),
+          manifest: () async => manifestWithAuthors,
+          initialAnnotations: [bookmarkCh1, highlightCh3],
+        );
+
+        await tester.tap(find.byKey(const ValueKey('reader_notebook')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('book_notebook_panel')),
+          findsOneWidget,
+        );
+        expect(find.text('The Old Sea-dog'), findsOneWidget);
+        expect(find.text('The Black Spot'), findsOneWidget);
+
+        await tester.tap(
+          find.byKey(const ValueKey('book_notebook_entry_hl-ch3')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('book_notebook_panel')), findsNothing);
+        expect(find.text('Back to The Old Sea-dog'), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('book_back')));
+        await tester.pumpAndSettle();
+        expect(find.text('Back to The Old Sea-dog'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'edits a note in place and removes a mark from the notebook on a phone',
+      (tester) async {
+        final saved = <ReadingAnnotation>[];
+        final deleted = <String>[];
+        await pumpReader(
+          tester,
+          size: const Size(360, 640),
+          manifest: () async => manifestWithAuthors,
+          initialAnnotations: [bookmarkCh1, highlightCh3],
+          saveAnnotation: (a) async {
+            saved.add(a);
+            return a;
+          },
+          deleteAnnotation: (id) async => deleted.add(id),
+        );
+
+        await tester.tap(find.byKey(const ValueKey('reader_notebook')));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        // Edit note in place on bookmarkCh1.
+        await tester.tap(
+          find.byKey(const ValueKey('book_notebook_edit_bm-ch1')),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('book_notebook_note_field_bm-ch1')),
+          'Updated bookmark thought',
+        );
+        final saveNoteButton = find.byKey(
+          const ValueKey('book_notebook_note_save_bm-ch1'),
+        );
+        await tester.ensureVisible(saveNoteButton);
+        await tester.pumpAndSettle();
+        await tester.tap(saveNoteButton);
+        await tester.pumpAndSettle();
+
+        expect(saved.last.id, 'bm-ch1');
+        expect(saved.last.note, 'Updated bookmark thought');
+        expect(find.text('Updated bookmark thought'), findsOneWidget);
+
+        // Remove bookmarkCh1.
+        final removeButton = find.byKey(
+          const ValueKey('book_notebook_remove_bm-ch1'),
+        );
+        await tester.ensureVisible(removeButton);
+        await tester.pumpAndSettle();
+        await tester.tap(removeButton);
+        await tester.pumpAndSettle();
+
+        expect(deleted, ['bm-ch1']);
+        expect(
+          find.byKey(const ValueKey('book_notebook_entry_bm-ch1')),
+          findsNothing,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Copy all puts the exported Markdown on the clipboard and Save as a file '
+      'writes <book title> - notes.md into the chosen Files folder',
+      (tester) async {
+        String? clipboardText;
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (call) async {
+            if (call.method == 'Clipboard.setData') {
+              clipboardText = (call.arguments as Map)['text'] as String?;
+            }
+            return null;
+          },
+        );
+        addTearDown(
+          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            SystemChannels.platform,
+            null,
+          ),
+        );
+
+        final uploaded =
+            <({String folder, String name, String content, bool keepBoth})>[];
+        await pumpReader(
+          tester,
+          size: const Size(1280, 800),
+          manifest: () async => manifestWithAuthors,
+          initialAnnotations: [bookmarkCh1, highlightCh3],
+          listFiles: (path) async {
+            if (path.isEmpty) {
+              return [
+                const FileNode(
+                  name: 'Reading Notes',
+                  size: 0,
+                  isDir: true,
+                  deviceName: 'Internal',
+                  devicePath: '',
+                  deviceSerial: '',
+                  dirPath: '',
+                  fileType: 'folder',
+                ),
+              ];
+            }
+            return const [];
+          },
+          uploadBytes:
+              (
+                folder,
+                name,
+                bytes, {
+                serial,
+                overwrite = false,
+                keepBoth = false,
+              }) async {
+                uploaded.add((
+                  folder: folder,
+                  name: name,
+                  content: utf8.decode(bytes),
+                  keepBoth: keepBoth,
+                ));
+                return ['/$folder/$name'];
+              },
+        );
+
+        await tester.tap(find.byKey(const ValueKey('reader_notebook')));
+        await tester.pumpAndSettle();
+
+        // Copy all puts the exact exported Markdown on the clipboard.
+        await tester.tap(find.byKey(const ValueKey('book_notebook_copy_all')));
+        await tester.pumpAndSettle();
+        expect(clipboardText, isNotNull);
+        expect(clipboardText, contains('# Treasure Island'));
+        expect(clipboardText, contains('By Robert Louis Stevenson'));
+        expect(clipboardText, contains('## The Old Sea-dog'));
+        expect(clipboardText, contains('Opening bookmark note'));
+        expect(clipboardText, contains('## The Black Spot'));
+        expect(clipboardText, contains('*Green highlight*'));
+
+        // Save as a file opens the folder picker, drills into Reading Notes,
+        // and writes the exact same Markdown to "Treasure Island - notes.md".
+        await tester.tap(find.byKey(const ValueKey('book_notebook_save_file')));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('folder_picker_row__Reading Notes')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('folder_picker_select')));
+        await tester.pumpAndSettle();
+
+        expect(uploaded, hasLength(1));
+        expect(uploaded.single.folder, 'Reading Notes');
+        expect(uploaded.single.name, 'Treasure Island - notes.md');
+        expect(uploaded.single.keepBoth, isTrue);
+        expect(uploaded.single.content, clipboardText);
+        // Advance past the queued "Copied to clipboard" snackbar.
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Saved as Treasure Island - notes.md'),
           findsOneWidget,
         );
       },
