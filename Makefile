@@ -1393,6 +1393,20 @@ test/perf/summary: ## Render the Markdown performance summary
 	python3 ./test/performance/render_summary.py \
 		$(foreach dir,$(PERF_SUMMARY_WRK_DIRS),--wrk-dir $(dir))
 
+VIDEO_PERF_OUTPUT_DIR ?= $(CURDIR)/test-results/performance/video
+VIDEO_PERF_BASELINE_ENFORCE ?= 1
+
+.PHONY: test/perf/video/gate
+test/perf/video/gate: ## Run the fast unit tests for the video performance harness and gate
+	$(GO) test -race -count=1 -v ./test/performance/video/...
+
+.PHONY: test/perf/video
+test/perf/video: check/db ## Run the ARM64 video performance suite (large containers, thumbnail bursts, trim, soak)
+	mkdir -p "$(VIDEO_PERF_OUTPUT_DIR)"
+	$(DB_ENV) VIDEO_PERF_OUTPUT_DIR="$(VIDEO_PERF_OUTPUT_DIR)" \
+		VIDEO_PERF_BASELINE_ENFORCE="$(VIDEO_PERF_BASELINE_ENFORCE)" \
+		$(GO) test -tags perfvideo -count=1 -timeout 20m -v -run TestVideoPerformanceSuite ./test/performance/video/
+
 # Simulated clients per level, run in order against one server (#2507).
 STRESS_USERS ?= 100,500,2000
 STRESS_DURATION ?= 30s

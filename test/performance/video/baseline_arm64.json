@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "targetArch": "arm64",
+  "status": "uninitialized",
+  "notes": "Baseline thresholds for #3414. Null fields establish initial measurements on the first ARM64 nightly run; populate and update only via human-approved PR.",
+  "probe": {
+    "mp4_faststart_2gib": {
+      "p95Ms": null,
+      "peakRssBytes": null
+    },
+    "mp4_moov_end_2gib": {
+      "p95Ms": null,
+      "peakRssBytes": null
+    },
+    "mpegts_2gib": {
+      "p95Ms": null,
+      "peakRssBytes": null
+    }
+  },
+  "thumbnailBurst": {
+    "c1": {
+      "p95Ms": null,
+      "peakRssBytes": null
+    },
+    "c2": {
+      "p95Ms": null,
+      "peakRssBytes": null
+    },
+    "c4": {
+      "p95Ms": null,
+      "peakRssBytes": null
+    },
+    "c8": {
+      "p95Ms": null,
+      "peakRssBytes": null
+    }
+  },
+  "trimConcurrent": {
+    "p95Ms": null,
+    "peakRssBytes": null
+  },
+  "overallPeakRssBytes": null
+}

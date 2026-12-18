@@ -1,0 +1,79 @@
+name: Video Performance (ARM64)
+
+# Nightly and manual ARM64 video performance harness (#3414). PR CI keeps
+# existing x86 unit and integration tests only.
+on:
+  schedule:
+    - cron: "0 8 * * *"
+  workflow_dispatch:
+    inputs:
+      enforce_baseline:
+        description: "Enforce committed ARM64 baseline regression thresholds when populated"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  video-perf-arm64:
+    # errand: group errand, label errand-arm-large. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:19
+        env:
+          POSTGRES_USER: quark
+          POSTGRES_PASSWORD: quark
+          POSTGRES_DB: quark
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U quark -d quark"
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 30
+    env:
+      QUARK_DATABASE_URL: postgres://quark:quark@127.0.0.1:5432/quark?sslmode=disable
+      VIDEO_PERF_BASELINE_ENFORCE: ${{ inputs.enforce_baseline == false && '0' || '1' }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # errand: remove on errand-arm-large; ci-backend carries Go.
+      - name: Setup go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Run video performance harness unit tests
+        run: |
+          make test/perf/video/gate
+
+      - name: Run ARM64 video performance suite
+        run: |
+          make test/perf/video
+
+      - name: Publish video performance summary
+        if: always()
+        run: |
+          if [ -f test-results/performance/video/summary.md ]; then
+            cat test-results/performance/video/summary.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### ARM64 Video Performance Summary" >> "$GITHUB_STEP_SUMMARY"
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "_No summary.md was produced._" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload video performance artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: video-perf-arm64-results
+          path: test-results/performance/video/
+          if-no-files-found: warn
