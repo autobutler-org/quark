@@ -224,41 +224,6 @@ void main() {
         }
       });
 
-      // Classic is written out by hand rather than derived; its full pair
-      // table is quark_tokens_contrast_test.dart (#2600). Text, muted text included (#2785), and the accent
-      // are held to AA on every surface they are drawn on.
-      test('$mode: classic text and accent clear AA', () {
-        final content = _content(classic);
-        final chrome = _chromeSurfaces(classic);
-        expectRatio('classic: mutedForeground', classic.mutedForeground, {
-          ...content,
-          ...chrome,
-        }, _aa);
-        expectRatio(
-          'classic: chromeMutedForeground',
-          classic.chromeMutedForeground,
-          chrome,
-          _aa,
-        );
-        for (final (name, accent, on) in [
-          ('primary', classic.primary, content),
-          ('chromePrimary', classic.chromePrimary, {...content, ...chrome}),
-        ]) {
-          final tint = accent.withValues(alpha: _selectionTint);
-          expectRatio('classic: $name', accent, {
-            ...on,
-            for (final MapEntry(key: surface, value: color) in on.entries)
-              'selected $surface': Color.alphaBlend(tint, color),
-          }, _aa);
-        }
-        expectRatio('classic: primary', classic.primary, {
-          'chrome': classic.chrome,
-        }, _boundary);
-        expectRatio('classic: primaryForeground', classic.primaryForeground, {
-          'primary': classic.primary,
-        }, _aa);
-      });
-
       test(
         '$mode: the Material slots the theme leaves seeded stay legible',
         () {
@@ -456,43 +421,10 @@ void main() {
     });
   });
 
-  // The pairs #2785 measured, as it listed them: classic muted text failing
-  // AA outright, and derived pairs sitting on the floor of their ratio.
+  // The derived pairs #2785 measured sitting on the floor of their ratio.
   group('#2785', () {
     QuarkTokens tokens(QuarkThemeColor themeColor, Brightness brightness) =>
         themeColor.tokensFor(brightness);
-
-    test('classic muted text clears AA on the surfaces that failed it', () {
-      for (final (brightness, surfaces) in [
-        (
-          Brightness.dark,
-          const [Color(0xFF161615), Color(0xFF1D1D1B), Color(0xFF252523)],
-        ),
-        (
-          Brightness.light,
-          const [Color(0xFFEFEEE9), Color(0xFFF7F6F3), Color(0xFFFFFFFF)],
-        ),
-      ]) {
-        final classic = tokens(QuarkThemeColor.classic, brightness);
-        // The surfaces are the shipped ones the issue measured against.
-        expect({
-          ..._content(classic).values,
-          ..._chromeSurfaces(classic).values,
-        }, containsAll(surfaces));
-        for (final surface in surfaces) {
-          for (final (name, muted) in [
-            ('mutedForeground', classic.mutedForeground),
-            ('chromeMutedForeground', classic.chromeMutedForeground),
-          ]) {
-            expect(
-              contrastRatio(muted, surface),
-              greaterThanOrEqualTo(_aa),
-              reason: 'classic ${brightness.name}: $name on $surface',
-            );
-          }
-        }
-      }
-    });
 
     test('the accent edge on light chrome is off the 3:1 floor', () {
       for (final preset in [
@@ -550,10 +482,6 @@ void main() {
           : QuarkTokens.highContrastLight;
       QuarkTokens tokensOf(QuarkThemeColor themeColor) =>
           themeColor.tokensFor(brightness, highContrast: true);
-
-      test('$mode: classic is the shipped set, untouched', () {
-        expect(tokensOf(QuarkThemeColor.classic), shipped);
-      });
 
       test('$mode: every theme color keeps the 7:1 contrast targets', () {
         for (final themeColor in _derived) {

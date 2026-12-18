@@ -70,226 +70,225 @@ Future<void> _doubleTap(WidgetTester tester, Finder finder) async {
 }
 
 void main() {
-  for (final (name, size) in [('narrow', narrow), ('wide', wide)]) {
-    group('resize ($name)', () {
-      testWidgets('dragging a column edge resizes it as one undo step', (
-        tester,
-      ) async {
-        final controller = await _pumpSheet(tester, size);
-        final before = tester.getSize(cellAt(0, 0)).width;
+  const size = wide;
+  group('resize', () {
+    testWidgets('dragging a column edge resizes it as one undo step', (
+      tester,
+    ) async {
+      final controller = await _pumpSheet(tester, size);
+      final before = tester.getSize(cellAt(0, 0)).width;
 
-        await _drag(tester, _key('col_resize_0'), const Offset(60, 0));
+      await _drag(tester, _key('col_resize_0'), const Offset(60, 0));
 
-        expect(controller.columnWidths[0], closeTo(before + 60, 1));
-        expect(tester.getSize(cellAt(0, 0)).width, closeTo(before + 60, 1));
-        controller.undo();
-        await tester.pump();
-        expect(controller.columnWidths[0], before);
-      });
-
-      testWidgets('dragging a row edge resizes it', (tester) async {
-        final controller = await _pumpSheet(tester, size);
-
-        await _drag(tester, _key('row_resize_1'), const Offset(0, 30));
-
-        expect(controller.rowHeights[1], closeTo(70, 1));
-        expect(tester.getSize(cellAt(1, 0)).height, closeTo(70, 1));
-      });
-
-      testWidgets('double-clicking an edge fits the content', (tester) async {
-        final controller = await _pumpSheet(tester, size);
-        controller.updateCell(
-          2,
-          1,
-          DataCell('a value far too long for a hundred pixels'),
-        );
-        await tester.pump();
-
-        await _doubleTap(tester, _key('col_resize_1'));
-
-        expect(controller.columnWidths[1], greaterThan(150));
-      });
-
-      testWidgets('every handle has a tooltip', (tester) async {
-        await _pumpSheet(tester, size);
-        expect(
-          find.descendant(
-            of: _key('col_resize_0'),
-            matching: find.byWidgetPredicate(
-              (w) =>
-                  w is Tooltip &&
-                  w.message == 'Drag to resize the column, double-click to fit',
-            ),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(
-            of: _key('row_resize_0'),
-            matching: find.byWidgetPredicate(
-              (w) =>
-                  w is Tooltip &&
-                  w.message == 'Drag to resize the row, double-click to fit',
-            ),
-          ),
-          findsOneWidget,
-        );
-      });
-
-      testWidgets('a selected header grows a finger-sized handle', (
-        tester,
-      ) async {
-        final controller = await _pumpSheet(tester, size);
-        expect(tester.getSize(_key('col_resize_1')).width, lessThan(24));
-
-        await tester.tap(_key('col_header_1'));
-        await tester.pump();
-        expect(tester.getSize(_key('col_resize_1')).width, 24);
-
-        await _drag(
-          tester,
-          _key('col_resize_1'),
-          const Offset(50, 0),
-          kind: PointerDeviceKind.touch,
-        );
-        expect(controller.columnWidths[1], closeTo(150, 1));
-
-        await tester.tap(_key('row_num_3'));
-        await tester.pumpAndSettle();
-        expect(tester.getSize(_key('row_resize_3')).height, 24);
-      });
+      expect(controller.columnWidths[0], closeTo(before + 60, 1));
+      expect(tester.getSize(cellAt(0, 0)).width, closeTo(before + 60, 1));
+      controller.undo();
+      await tester.pump();
+      expect(controller.columnWidths[0], before);
     });
 
-    group('freeze ($name)', () {
-      testWidgets('frozen rows stay put while the body scrolls', (
-        tester,
-      ) async {
-        final controller = await _pumpSheet(tester, size);
-        controller.setFrozenRows(1);
-        await tester.pump();
-        final frozenTop = tester.getTopLeft(cellAt(0, 1)).dy;
-        final bodyTop = tester.getTopLeft(cellAt(8, 1)).dy;
+    testWidgets('dragging a row edge resizes it', (tester) async {
+      final controller = await _pumpSheet(tester, size);
 
-        await tester.drag(cellAt(8, 1), const Offset(0, -200));
-        await tester.pumpAndSettle();
+      await _drag(tester, _key('row_resize_1'), const Offset(0, 30));
 
-        expect(tester.getTopLeft(cellAt(0, 1)).dy, frozenTop);
-        expect(tester.getTopLeft(cellAt(8, 1)).dy, lessThan(bodyTop));
-        expect(
-          tester.getTopLeft(_key('row_num_9')).dy,
-          tester.getTopLeft(cellAt(9, 1)).dy,
-          reason: 'the row numbers scroll with the body',
-        );
-        expect(_key('frozen_rows_divider'), findsOneWidget);
-        expect(_key('frozen_columns_divider'), findsNothing);
-      });
+      expect(controller.rowHeights[1], closeTo(70, 1));
+      expect(tester.getSize(cellAt(1, 0)).height, closeTo(70, 1));
+    });
 
-      testWidgets('frozen columns stay put while the body scrolls sideways', (
-        tester,
-      ) async {
-        final controller = await _pumpSheet(tester, size);
-        controller.setFrozenColumns(1);
-        await tester.pump();
-        final frozenLeft = tester.getTopLeft(cellAt(1, 0)).dx;
-        final bodyLeft = tester.getTopLeft(cellAt(1, 2)).dx;
+    testWidgets('double-clicking an edge fits the content', (tester) async {
+      final controller = await _pumpSheet(tester, size);
+      controller.updateCell(
+        2,
+        1,
+        DataCell('a value far too long for a hundred pixels'),
+      );
+      await tester.pump();
 
-        await tester.drag(cellAt(1, 2), const Offset(-150, 0));
-        await tester.pumpAndSettle();
+      await _doubleTap(tester, _key('col_resize_1'));
 
-        expect(tester.getTopLeft(cellAt(1, 0)).dx, frozenLeft);
-        expect(tester.getTopLeft(cellAt(1, 2)).dx, lessThan(bodyLeft));
-        expect(
-          tester.getTopLeft(_key('col_header_2')).dx,
-          tester.getTopLeft(cellAt(1, 2)).dx,
-          reason: 'the column headers scroll with the body',
-        );
-        expect(_key('frozen_columns_divider'), findsOneWidget);
-      });
+      expect(controller.columnWidths[1], greaterThan(150));
+    });
 
-      testWidgets('scrolling the frozen columns scrolls the body with them', (
-        tester,
-      ) async {
-        final controller = await _pumpSheet(tester, size);
-        controller.setFrozenColumns(1);
-        await tester.pump();
-
-        await tester.drag(cellAt(5, 0), const Offset(0, -120));
-        await tester.pumpAndSettle();
-
-        expect(
-          tester.getTopLeft(cellAt(5, 0)).dy,
-          tester.getTopLeft(cellAt(5, 3)).dy,
-        );
-      });
-
-      testWidgets('a mouse drag across the freeze line selects by cell', (
-        tester,
-      ) async {
-        final controller = await _pumpSheet(tester, size);
-        controller
-          ..setFrozenRows(1)
-          ..setFrozenColumns(1);
-        await tester.pump();
-        await tester.drag(cellAt(6, 2), const Offset(-100, -150));
-        await tester.pumpAndSettle();
-
-        final gesture = await tester.startGesture(
-          tester.getCenter(cellAt(0, 0)),
-          kind: PointerDeviceKind.mouse,
-        );
-        await gesture.moveTo(tester.getCenter(cellAt(8, 3)));
-        await tester.pump();
-        await gesture.up();
-        await tester.pump();
-
-        expect(controller.selection.highlightedRow, 0);
-        expect(controller.selection.highlightedCol, 0);
-        expect(controller.selection.extentRow, 8);
-        expect(controller.selection.extentCol, 3);
-      });
-
-      testWidgets('the freeze menu freezes rows up to the selection', (
-        tester,
-      ) async {
-        final controller = await _pumpSheet(tester, size, controlBar: true);
-        await tester.tap(cellAt(1, 1));
-        await tester.pump();
-
-        await tester.ensureVisible(_key('data_sheet_freeze'));
-        await tester.tap(_key('data_sheet_freeze'));
-        await tester.pumpAndSettle();
-        await tester.tap(_key('freeze_rows_selection'));
-        await tester.pumpAndSettle();
-        expect(controller.frozenRows, 2);
-
-        await tester.tap(_key('data_sheet_freeze'));
-        await tester.pumpAndSettle();
-        await tester.tap(_key('freeze_columns_1'));
-        await tester.pumpAndSettle();
-        expect(controller.frozenColumns, 1);
-
-        expect(
-          find.byWidgetPredicate(
-            (w) => w is Tooltip && w.message == 'Freeze rows and columns',
+    testWidgets('every handle has a tooltip', (tester) async {
+      await _pumpSheet(tester, size);
+      expect(
+        find.descendant(
+          of: _key('col_resize_0'),
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is Tooltip &&
+                w.message == 'Drag to resize the column, double-click to fit',
           ),
-          findsOneWidget,
-        );
-      });
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: _key('row_resize_0'),
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is Tooltip &&
+                w.message == 'Drag to resize the row, double-click to fit',
+          ),
+        ),
+        findsOneWidget,
+      );
+    });
+  });
 
-      testWidgets('freezing more than fits leaves room to scroll', (
+  group('freeze', () {
+    testWidgets('frozen rows stay put while the body scrolls', (tester) async {
+      final controller = await _pumpSheet(tester, size);
+      controller.setFrozenRows(1);
+      await tester.pump();
+      final frozenTop = tester.getTopLeft(cellAt(0, 1)).dy;
+      final bodyTop = tester.getTopLeft(cellAt(8, 1)).dy;
+
+      await tester.drag(cellAt(8, 1), const Offset(0, -200));
+      await tester.pumpAndSettle();
+
+      expect(tester.getTopLeft(cellAt(0, 1)).dy, frozenTop);
+      expect(tester.getTopLeft(cellAt(8, 1)).dy, lessThan(bodyTop));
+      expect(
+        tester.getTopLeft(_key('row_num_9')).dy,
+        tester.getTopLeft(cellAt(9, 1)).dy,
+        reason: 'the row numbers scroll with the body',
+      );
+      expect(_key('frozen_rows_divider'), findsOneWidget);
+      expect(_key('frozen_columns_divider'), findsNothing);
+    });
+
+    testWidgets('frozen columns stay put while the body scrolls sideways', (
+      tester,
+    ) async {
+      final controller = await _pumpSheet(tester, size);
+      controller.setFrozenColumns(1);
+      await tester.pump();
+      final frozenLeft = tester.getTopLeft(cellAt(1, 0)).dx;
+      final bodyLeft = tester.getTopLeft(cellAt(1, 2)).dx;
+
+      await tester.drag(cellAt(1, 2), const Offset(-150, 0));
+      await tester.pumpAndSettle();
+
+      expect(tester.getTopLeft(cellAt(1, 0)).dx, frozenLeft);
+      expect(tester.getTopLeft(cellAt(1, 2)).dx, lessThan(bodyLeft));
+      expect(
+        tester.getTopLeft(_key('col_header_2')).dx,
+        tester.getTopLeft(cellAt(1, 2)).dx,
+        reason: 'the column headers scroll with the body',
+      );
+      expect(_key('frozen_columns_divider'), findsOneWidget);
+    });
+
+    testWidgets('scrolling the frozen columns scrolls the body with them', (
+      tester,
+    ) async {
+      final controller = await _pumpSheet(tester, size);
+      controller.setFrozenColumns(1);
+      await tester.pump();
+
+      await tester.drag(cellAt(5, 0), const Offset(0, -120));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.getTopLeft(cellAt(5, 0)).dy,
+        tester.getTopLeft(cellAt(5, 3)).dy,
+      );
+    });
+
+    testWidgets('a mouse drag across the freeze line selects by cell', (
+      tester,
+    ) async {
+      final controller = await _pumpSheet(tester, size);
+      controller
+        ..setFrozenRows(1)
+        ..setFrozenColumns(1);
+      await tester.pump();
+      await tester.drag(cellAt(6, 2), const Offset(-100, -150));
+      await tester.pumpAndSettle();
+
+      final gesture = await tester.startGesture(
+        tester.getCenter(cellAt(0, 0)),
+        kind: PointerDeviceKind.mouse,
+      );
+      await gesture.moveTo(tester.getCenter(cellAt(8, 3)));
+      await tester.pump();
+      await gesture.up();
+      await tester.pump();
+
+      expect(controller.selection.highlightedRow, 0);
+      expect(controller.selection.highlightedCol, 0);
+      expect(controller.selection.extentRow, 8);
+      expect(controller.selection.extentCol, 3);
+    });
+
+    testWidgets('the freeze menu freezes rows up to the selection', (
+      tester,
+    ) async {
+      final controller = await _pumpSheet(tester, size, controlBar: true);
+      await tester.tap(cellAt(1, 1));
+      await tester.pump();
+
+      await tester.ensureVisible(_key('data_sheet_freeze'));
+      await tester.tap(_key('data_sheet_freeze'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('freeze_rows_selection'));
+      await tester.pumpAndSettle();
+      expect(controller.frozenRows, 2);
+
+      await tester.tap(_key('data_sheet_freeze'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('freeze_columns_1'));
+      await tester.pumpAndSettle();
+      expect(controller.frozenColumns, 1);
+
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is Tooltip && w.message == 'Freeze rows and columns',
+        ),
+        findsOneWidget,
+      );
+    });
+  });
+
+  for (final (name, viewport) in [('narrow', narrow), ('wide', wide)]) {
+    testWidgets('a selected header grows a finger-sized handle ($name)', (
+      tester,
+    ) async {
+      final controller = await _pumpSheet(tester, viewport);
+      expect(tester.getSize(_key('col_resize_1')).width, lessThan(24));
+
+      await tester.tap(_key('col_header_1'));
+      await tester.pump();
+      expect(tester.getSize(_key('col_resize_1')).width, 24);
+
+      await _drag(
         tester,
-      ) async {
-        final controller = await _pumpSheet(tester, size);
-        controller
-          ..setFrozenRows(40)
-          ..setFrozenColumns(20);
-        await tester.pump();
+        _key('col_resize_1'),
+        const Offset(50, 0),
+        kind: PointerDeviceKind.touch,
+      );
+      expect(controller.columnWidths[1], closeTo(150, 1));
 
-        expect(tester.takeException(), isNull);
-        final divider = tester.getTopLeft(_key('frozen_rows_divider')).dy;
-        final sheetBottom = tester.getBottomLeft(find.byType(DataSheet)).dy;
-        expect(divider, lessThan(sheetBottom));
-      });
+      await tester.tap(_key('row_num_3'));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(_key('row_resize_3')).height, 24);
+    });
+
+    testWidgets('freezing more than fits leaves room to scroll ($name)', (
+      tester,
+    ) async {
+      final controller = await _pumpSheet(tester, viewport);
+      controller
+        ..setFrozenRows(40)
+        ..setFrozenColumns(20);
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+      final divider = tester.getTopLeft(_key('frozen_rows_divider')).dy;
+      final sheetBottom = tester.getBottomLeft(find.byType(DataSheet)).dy;
+      expect(divider, lessThan(sheetBottom));
     });
   }
 }

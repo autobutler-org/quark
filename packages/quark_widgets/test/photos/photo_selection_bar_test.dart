@@ -27,8 +27,6 @@ void main() {
   });
 
   testWidgets('keeps the action flush with the right edge', (tester) async {
-    // The bar trades its Spacers for spaceBetween so the button can give up
-    // label width on a narrow phone; this pins the wide layout it replaced.
     await pumpAt(
       tester,
       PhotoSelectionBar(selectedCount: 3, onAddToAlbum: () {}),

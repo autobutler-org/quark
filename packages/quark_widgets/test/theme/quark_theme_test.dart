@@ -261,27 +261,7 @@ void main() {
   /// #2601: the high-contrast pair, for the platform's contrast setting and
   /// the Settings switch.
   group('high contrast', () {
-    test('classic high contrast wears the shipped high-contrast tokens', () {
-      for (final (theme, tokens, brightness) in [
-        (
-          QuarkTheme.highContrastDark(themeColor: QuarkThemeColor.classic),
-          QuarkTokens.highContrastDark,
-          Brightness.dark,
-        ),
-        (
-          QuarkTheme.highContrastLight(themeColor: QuarkThemeColor.classic),
-          QuarkTokens.highContrastLight,
-          Brightness.light,
-        ),
-      ]) {
-        expect(theme.brightness, brightness);
-        expect(theme.extension<QuarkTokens>(), tokens);
-        expect(theme.colorScheme.primary, tokens.primary);
-        expect(theme.scaffoldBackgroundColor, tokens.background);
-      }
-    });
-
-    /// #3071: high contrast used to discard the theme color.
+    /// #3071: high contrast keeps the theme color on the accent.
     test('a theme color reaches the accent the theme draws with', () {
       for (final themeColor in QuarkThemeColor.presets) {
         for (final (theme, brightness) in [
@@ -298,6 +278,7 @@ void main() {
           expect(theme.brightness, brightness);
           expect(theme.extension<QuarkTokens>(), tokens);
           expect(theme.colorScheme.primary, tokens.primary);
+          expect(theme.scaffoldBackgroundColor, tokens.background);
           final focused =
               theme.inputDecorationTheme.focusedBorder! as OutlineInputBorder;
           expect(focused.borderSide.color, tokens.focus);

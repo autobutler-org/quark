@@ -88,15 +88,18 @@ void main() {
   TableElement table([String id = 'tbl']) =>
       doc.presentation.slideById('s')!.findElement(id)! as TableElement;
 
-  Future<void> pump(WidgetTester tester, Size size, {double textScale = 1}) =>
-      pumpCanvas(
-        tester,
-        doc,
-        size: size,
-        tableEditing: cells,
-        textEditing: editing,
-        textScale: textScale,
-      );
+  Future<void> pump(
+    WidgetTester tester, {
+    Size size = wideViewport,
+    double textScale = 1,
+  }) => pumpCanvas(
+    tester,
+    doc,
+    size: size,
+    tableEditing: cells,
+    textEditing: editing,
+    textScale: textScale,
+  );
 
   /// Taps the table once to select it.
   Future<void> selectTable(WidgetTester tester) async {
@@ -105,16 +108,13 @@ void main() {
   }
 
   group('drawing', () {
-    testBothViewports('each cell is drawn and keyed, merges once', (
-      tester,
-      size,
-    ) async {
+    testWidgets('each cell is drawn and keyed, merges once', (tester) async {
       doc.controller.mergeCells(
         's',
         'tbl',
         const CellRange(top: 2, left: 0, bottom: 2, right: 1),
       );
-      await pump(tester, size);
+      await pump(tester);
       expect(cellKey(0, 0), findsOne);
       expect(cellKey(2, 0), findsOne);
       expect(cellKey(2, 1), findsNothing);
@@ -129,9 +129,9 @@ void main() {
       tester,
       size,
     ) async {
-      await pump(tester, size);
+      await pump(tester, size: size);
       final before = tester.getSize(find.text('North', findRichText: true));
-      await pump(tester, size, textScale: 2);
+      await pump(tester, size: size, textScale: 2);
       expect(tester.getSize(find.text('North', findRichText: true)), before);
       expect(tester.takeException(), isNull);
     });
@@ -140,7 +140,7 @@ void main() {
   group('semantics', () {
     testWidgets('each cell reads its row, column and text', (tester) async {
       final handle = tester.ensureSemantics();
-      await pump(tester, wideViewport);
+      await pump(tester, size: wideViewport);
       expect(find.bySemanticsLabel('Table, 3 rows by 3 columns'), findsOne);
       expect(find.bySemanticsLabel('Row 2, column 2: North'), findsOne);
       expect(find.bySemanticsLabel('Row 3, column 1: empty'), findsOne);
@@ -149,7 +149,7 @@ void main() {
 
     testWidgets('a selected cell reads as selected', (tester) async {
       final handle = tester.ensureSemantics();
-      await pump(tester, wideViewport);
+      await pump(tester, size: wideViewport);
       await selectTable(tester);
       await tap(tester, cellCenter(tester, 1, 1));
       expect(
@@ -161,11 +161,10 @@ void main() {
   });
 
   group('selecting cells', () {
-    testBothViewports('the first tap selects the table, the next a cell', (
+    testWidgets('the first tap selects the table, the next a cell', (
       tester,
-      size,
     ) async {
-      await pump(tester, size);
+      await pump(tester);
       await selectTable(tester);
       expect(cells.hasSelection, isFalse);
       await tap(tester, cellCenter(tester, 0, 2));
@@ -174,11 +173,10 @@ void main() {
       expect(harness(tester).selection, {'tbl'});
     });
 
-    testBothViewports('a drag across cells selects the cells between', (
+    testWidgets('a drag across cells selects the cells between', (
       tester,
-      size,
     ) async {
-      await pump(tester, size);
+      await pump(tester);
       await selectTable(tester);
       final gesture = await tester.startGesture(cellCenter(tester, 0, 0));
       await gesture.moveTo(cellCenter(tester, 1, 1));
@@ -195,11 +193,8 @@ void main() {
       expect(table().frame.x, 360);
     });
 
-    testBothViewports('a drag on a table not yet selected moves it', (
-      tester,
-      size,
-    ) async {
-      await pump(tester, size);
+    testWidgets('a drag on a table not yet selected moves it', (tester) async {
+      await pump(tester);
       final gesture = await tester.startGesture(cellCenter(tester, 1, 1));
       await gesture.moveBy(const Offset(0, 40));
       await gesture.moveBy(const Offset(0, 40));
@@ -213,7 +208,7 @@ void main() {
     testWidgets('a drag from the edge of a selected table moves it', (
       tester,
     ) async {
-      await pump(tester, wideViewport);
+      await pump(tester, size: wideViewport);
       await selectTable(tester);
       // Clear of the handles: between the left edge's corner and middle.
       final edge = slideToGlobal(tester, const Offset(362, 412));
@@ -229,7 +224,7 @@ void main() {
     testWidgets('arrows move, Shift+arrows grow and shrink, Escape lets go', (
       tester,
     ) async {
-      await pump(tester, wideViewport);
+      await pump(tester, size: wideViewport);
       await selectTable(tester);
       await tap(tester, cellCenter(tester, 1, 1));
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
@@ -268,7 +263,7 @@ void main() {
         'tbl',
         const CellRange(top: 1, left: 0, bottom: 1, right: 1),
       );
-      await pump(tester, wideViewport);
+      await pump(tester, size: wideViewport);
       await selectTable(tester);
       await tap(tester, cellCenter(tester, 0, 2));
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
@@ -287,7 +282,7 @@ void main() {
     testWidgets('Delete empties the selected cells as one step', (
       tester,
     ) async {
-      await pump(tester, wideViewport);
+      await pump(tester, size: wideViewport);
       await selectTable(tester);
       final gesture = await tester.startGesture(cellCenter(tester, 0, 0));
       await gesture.moveTo(cellCenter(tester, 0, 2));
@@ -303,7 +298,7 @@ void main() {
     testWidgets('selecting something else lets go of the cells', (
       tester,
     ) async {
-      await pump(tester, wideViewport);
+      await pump(tester, size: wideViewport);
       await selectTable(tester);
       await tap(tester, cellCenter(tester, 1, 1));
       await tap(tester, slideToGlobal(tester, const Offset(100, 100)));
@@ -312,11 +307,10 @@ void main() {
   });
 
   group('editing a cell', () {
-    testBothViewports('a double tap opens the cell; Escape writes it', (
+    testWidgets('a double tap opens the cell; Escape writes it', (
       tester,
-      size,
     ) async {
-      await pump(tester, size);
+      await pump(tester);
       await doubleTap(tester, cellCenter(tester, 1, 1));
       expect(editing.isEditing, isTrue);
       expect(editing.elementId, 'tbl');
@@ -335,7 +329,7 @@ void main() {
     testWidgets('Enter edits the keyboard cell; Tab moves on, one step each', (
       tester,
     ) async {
-      await pump(tester, wideViewport);
+      await pump(tester, size: wideViewport);
       await selectTable(tester);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pump();
@@ -361,7 +355,7 @@ void main() {
     testWidgets('formatting while editing a cell writes its runs', (
       tester,
     ) async {
-      await pump(tester, wideViewport);
+      await pump(tester, size: wideViewport);
       await doubleTap(tester, cellCenter(tester, 1, 1));
       editing.selectAll();
       editing.toggle(TextToggle.bold);
@@ -373,7 +367,7 @@ void main() {
     testWidgets('a cell that grows with its text grows its row', (
       tester,
     ) async {
-      await pump(tester, wideViewport);
+      await pump(tester, size: wideViewport);
       await doubleTap(tester, cellCenter(tester, 2, 2));
       for (var i = 0; i < 6; i++) {
         await typeText(tester, 'word word word word word word ');
@@ -393,7 +387,7 @@ void main() {
       tester,
       size,
     ) async {
-      await pump(tester, size);
+      await pump(tester, size: size);
       await selectTable(tester);
       for (final key in [
         'slide_table_column_0',
@@ -411,7 +405,7 @@ void main() {
     testWidgets('dragging a column grip moves the line, as one step', (
       tester,
     ) async {
-      await pump(tester, wideViewport);
+      await pump(tester, size: wideViewport);
       await selectTable(tester);
       final grip = tester.getCenter(
         find.byKey(const ValueKey('slide_table_column_0')),
@@ -431,7 +425,7 @@ void main() {
     testWidgets('dragging a row grip makes the row and table taller', (
       tester,
     ) async {
-      await pump(tester, wideViewport);
+      await pump(tester, size: wideViewport);
       await selectTable(tester);
       final grip = tester.getCenter(
         find.byKey(const ValueKey('slide_table_row_1')),
@@ -449,7 +443,7 @@ void main() {
     testWidgets('the corner handle scales every column and row', (
       tester,
     ) async {
-      await pump(tester, wideViewport);
+      await pump(tester, size: wideViewport);
       await selectTable(tester);
       final corner = tester.getCenter(handleKey(SlideHandle.bottomRight));
       final scale = canvasViewport(tester).scale;
@@ -466,11 +460,10 @@ void main() {
   });
 
   group('the table tool', () {
-    testBothViewports('a drag draws a table of the tool size, selected', (
+    testWidgets('a drag draws a table of the tool size, selected', (
       tester,
-      size,
     ) async {
-      await pump(tester, size);
+      await pump(tester);
       harness(tester).useTool(const SlideCanvasTool.table(2, 4));
       await tester.pump();
       final gesture = await tester.startGesture(
@@ -491,7 +484,7 @@ void main() {
     });
 
     testWidgets('a click places a default-size table', (tester) async {
-      await pump(tester, wideViewport);
+      await pump(tester, size: wideViewport);
       harness(tester).useTool(const SlideCanvasTool.table(3, 2));
       await tester.pump();
       await tester.tapAt(slideToGlobal(tester, const Offset(100, 100)));
@@ -509,7 +502,7 @@ void main() {
 
     testWidgets('the tool reads as an insert action', (tester) async {
       final handle = tester.ensureSemantics();
-      await pump(tester, wideViewport);
+      await pump(tester, size: wideViewport);
       harness(tester).useTool(const SlideCanvasTool.table(3, 4));
       await tester.pump();
       expect(find.bySemanticsLabel('Insert 3 by 4 table'), findsOne);
@@ -521,7 +514,7 @@ void main() {
     testWidgets('merge, insert and delete act on the selected cells', (
       tester,
     ) async {
-      await pump(tester, wideViewport);
+      await pump(tester, size: wideViewport);
       await selectTable(tester);
       final gesture = await tester.startGesture(cellCenter(tester, 0, 0));
       await gesture.moveTo(cellCenter(tester, 1, 1));

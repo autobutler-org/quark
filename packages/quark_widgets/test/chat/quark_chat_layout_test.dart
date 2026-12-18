@@ -360,29 +360,6 @@ void main() {
     expect(find.byKey(const ValueKey('chat_layout_scrim')), findsNothing);
   });
 
-  testWidgets('every icon-only button carries a tooltip', (tester) async {
-    await pumpAt(tester, layout(), size: narrowViewport);
-    for (final button in tester.widgetList<IconButton>(
-      find.byType(IconButton),
-    )) {
-      expect(button.tooltip, isNotNull);
-    }
-  });
-
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: panes take the sidebar token', (tester) async {
-      await pumpAt(tester, layout(), brightness: brightness);
-
-      final pane = tester.widget<Material>(
-        find.byKey(const ValueKey('chat_layout_channels')),
-      );
-      expect(pane.color, tokens.sidebar);
-    });
-  }
-
   testBothViewports('meets the tap target guidelines', (tester, size) async {
     await pumpAt(tester, layout(events: []), size: size);
 

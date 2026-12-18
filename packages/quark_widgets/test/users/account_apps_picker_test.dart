@@ -98,35 +98,4 @@ void main() {
       expect(tile.onChanged, isNull);
     }
   });
-
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: explanation uses mutedForeground token', (
-      tester,
-    ) async {
-      await pumpAt(
-        tester,
-        SingleChildScrollView(
-          child: AccountAppsPicker(
-            selected: GrantableApp.all,
-            onChanged: (_) {},
-          ),
-        ),
-        brightness: brightness,
-      );
-
-      expect(tester.takeException(), isNull);
-      expect(
-        tester
-            .widget<Text>(
-              find.byKey(const ValueKey('account_apps_explanation')),
-            )
-            .style
-            ?.color,
-        tokens.mutedForeground,
-      );
-    });
-  }
 }

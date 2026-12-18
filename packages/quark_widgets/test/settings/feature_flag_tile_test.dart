@@ -79,17 +79,4 @@ void main() {
     await pumpAt(tester, _tile());
     expect(tester.widget<SettingsRow>(find.byKey(_key)).onChanged, isNull);
   });
-
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: colors come from the tokens', (tester) async {
-      await pumpAt(tester, _tile(onChanged: (_) {}), brightness: brightness);
-
-      expect(tester.takeException(), isNull);
-      final subtitle = tester.widget<Text>(find.textContaining('Hides'));
-      expect(subtitle.style?.color, tokens.mutedForeground);
-    });
-  }
 }

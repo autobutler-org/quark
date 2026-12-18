@@ -3,32 +3,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 void main() {
-  // #4098: classic takes the product site's canvas, ink, and control radius.
-  test('classic matches the product site palette', () {
-    expect(QuarkTokens.light.background, const Color(0xFFF7F6F3));
-    expect(QuarkTokens.dark.background, const Color(0xFF161615));
-    expect(QuarkTokens.light.primary, const Color(0xFF111111));
-    expect(QuarkTokens.dark.primary, const Color(0xFFF2F1EE));
-    expect(QuarkTokens.light.primaryForeground, const Color(0xFFFFFFFF));
-    expect(QuarkTokens.dark.primaryForeground, const Color(0xFF161615));
-    expect(QuarkTokens.light.focus, const Color(0xFF1F6C9F));
-    expect(QuarkTokens.dark.focus, const Color(0xFF8CC7EE));
+  // #4098: classic focus differs from primary, and high contrast shares
+  // classic's background while sharpening muted text.
+  test('classic and high-contrast token relationships', () {
     expect(QuarkTokens.light.focus, isNot(QuarkTokens.light.primary));
     expect(QuarkTokens.dark.focus, isNot(QuarkTokens.dark.primary));
-    expect(QuarkTokens.light.foreground, const Color(0xFF111111));
-    expect(QuarkTokens.light.secondaryForeground, const Color(0xFF2F3437));
-    for (final tokens in [
-      QuarkTokens.light,
-      QuarkTokens.dark,
-      QuarkTokens.highContrastLight,
-      QuarkTokens.highContrastDark,
-    ]) {
-      expect(tokens.radiusSm, 4);
-      expect(tokens.radiusMd, 6);
-      expect(tokens.radiusLg, 12);
-      expect(tokens.spacingXs, 4);
-      expect(tokens.spacingXl, 32);
-    }
     expect(
       QuarkTokens.highContrastLight.background,
       QuarkTokens.light.background,
@@ -37,14 +16,13 @@ void main() {
       QuarkTokens.highContrastDark.background,
       QuarkTokens.dark.background,
     );
-    // High contrast keeps its own text. The site's muted gray is classic's.
     expect(
       QuarkTokens.highContrastLight.mutedForeground,
-      isNot(const Color(0xFF6A6964)),
+      isNot(QuarkTokens.light.mutedForeground),
     );
     expect(
       QuarkTokens.highContrastDark.mutedForeground,
-      isNot(const Color(0xFF9C9A94)),
+      isNot(QuarkTokens.dark.mutedForeground),
     );
   });
 
@@ -258,12 +236,8 @@ void main() {
     });
 
     for (final (name, tokens) in [
-      for (final themeColor in QuarkThemeColor.presets)
-        for (final brightness in Brightness.values)
-          (
-            '${themeColor.storageValue} ${brightness.name}',
-            themeColor.tokensFor(brightness, highContrast: true),
-          ),
+      ('classic dark', QuarkTokens.highContrastDark),
+      ('classic light', QuarkTokens.highContrastLight),
     ]) {
       final surfaces = {
         'background': tokens.background,

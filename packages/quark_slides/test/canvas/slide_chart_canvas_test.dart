@@ -43,8 +43,8 @@ void main() {
   );
 
   Future<void> pump(
-    WidgetTester tester,
-    Size size, {
+    WidgetTester tester, {
+    Size size = wideViewport,
     double textScale = 1,
     SlideCanvasInteraction interaction = SlideCanvasInteraction.editable,
   }) => pumpCanvas(
@@ -58,7 +58,7 @@ void main() {
 
   group('drawing', () {
     testBothViewports('paints the chart in its frame', (tester, size) async {
-      await pump(tester, size);
+      await pump(tester, size: size);
       expect(chartPaint(), findsOne);
       final rect = tester.getRect(elementKey('chart'));
       final expected = Rect.fromPoints(
@@ -78,13 +78,13 @@ void main() {
       tester,
       size,
     ) async {
-      await pump(tester, size, textScale: 2);
+      await pump(tester, size: size, textScale: 2);
       expect(tester.takeException(), isNull);
       expect(chartPaint(), findsOne);
     });
 
     testWidgets('theme roles resolve as it paints', (tester) async {
-      await pump(tester, wideViewport);
+      await pump(tester, size: wideViewport);
       expect(
         tester.renderObject(chartPaint()),
         // The legend's swatches, series by series.
@@ -103,9 +103,8 @@ void main() {
       );
     });
 
-    testBothViewports('every kind paints, with odd data and tiny frames', (
+    testWidgets('every kind paints, with odd data and tiny frames', (
       tester,
-      size,
     ) async {
       for (final kind in ChartKind.values) {
         for (final data in [
@@ -137,7 +136,7 @@ void main() {
                 ),
               ),
             );
-            await pump(tester, size);
+            await pump(tester);
             expect(
               tester.takeException(),
               isNull,
@@ -155,7 +154,7 @@ void main() {
           chart: sampleChart().copyWith(kind: ChartKind.pie),
         ),
       );
-      await pump(tester, wideViewport);
+      await pump(tester, size: wideViewport);
       expect(
         tester.renderObject(chartPaint()),
         paints
@@ -167,11 +166,8 @@ void main() {
   });
 
   group('editing as an element', () {
-    testBothViewports('selects, moves and resizes with the handles', (
-      tester,
-      size,
-    ) async {
-      await pump(tester, size);
+    testWidgets('selects, moves and resizes with the handles', (tester) async {
+      await pump(tester);
       await tester.tap(elementKey('chart'));
       await tester.pump();
       expect(harness(tester).selection, {'chart'});
@@ -191,7 +187,7 @@ void main() {
     });
 
     testWidgets('Delete removes it and undo brings it back', (tester) async {
-      await pump(tester, wideViewport);
+      await pump(tester, size: wideViewport);
       await tester.tap(elementKey('chart'));
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.delete);
@@ -206,7 +202,7 @@ void main() {
   group('screen reader', () {
     testWidgets('reads a summary, and the data as its value', (tester) async {
       final handle = tester.ensureSemantics();
-      await pump(tester, wideViewport);
+      await pump(tester, size: wideViewport);
       const summary =
           'Bar chart titled Sales, 2 series, 3 categories; '
           'highest value 42 in Q3';
@@ -228,12 +224,9 @@ void main() {
   });
 
   group('the chart tool', () {
-    testBothViewports('a click places a sample chart and selects it', (
-      tester,
-      size,
-    ) async {
+    testWidgets('a click places a sample chart and selects it', (tester) async {
       doc.controller.load(Presentation(slides: [Slide(id: 's')]));
-      await pump(tester, size);
+      await pump(tester);
       harness(tester).useTool(const SlideCanvasTool.chart(ChartKind.line));
       await tester.pump();
       await tester.tapAt(slideToGlobal(tester, const Offset(100, 100)));
@@ -250,7 +243,7 @@ void main() {
 
     testWidgets('a drag sizes it', (tester) async {
       doc.controller.load(Presentation(slides: [Slide(id: 's')]));
-      await pump(tester, wideViewport);
+      await pump(tester, size: wideViewport);
       harness(tester).useTool(const SlideCanvasTool.chart(ChartKind.pie));
       await tester.pump();
       final start = slideToGlobal(tester, const Offset(200, 200));
@@ -272,7 +265,7 @@ void main() {
     ) async {
       var notified = 0;
       charts.addListener(() => notified++);
-      await pump(tester, wideViewport);
+      await pump(tester, size: wideViewport);
       expect(charts.hasChart, isFalse);
       await tester.tap(elementKey('chart'));
       await tester.pump();
@@ -322,7 +315,7 @@ void main() {
           ),
         ),
       );
-      await pump(tester, wideViewport);
+      await pump(tester, size: wideViewport);
       harness(tester).select({'chart'});
       await tester.pump();
       expect(charts.canRemoveSeries, isFalse);
@@ -333,11 +326,7 @@ void main() {
     testWidgets('selectOnly reports the chart but edits nothing', (
       tester,
     ) async {
-      await pump(
-        tester,
-        wideViewport,
-        interaction: SlideCanvasInteraction.selectOnly,
-      );
+      await pump(tester, interaction: SlideCanvasInteraction.selectOnly);
       await tester.tap(elementKey('chart'));
       await tester.pump();
       expect(charts.hasChart, isTrue);

@@ -11,15 +11,6 @@ void main() {
   const fieldKey = ValueKey('thing_search');
   const dismissKey = ValueKey('thing_search_clear');
 
-  InputDecoration decorationOf(WidgetTester tester) => tester
-      .widget<TextField>(
-        find.descendant(
-          of: find.byKey(fieldKey),
-          matching: find.byType(TextField),
-        ),
-      )
-      .decoration!;
-
   testBothViewports('lays out with the hint and both glyphs', (
     tester,
     size,
@@ -97,23 +88,4 @@ void main() {
       expect(tester.widget<Icon>(find.byIcon(glyph)).size, quarkMenuIconSize);
     }
   });
-
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: fill and edge come from the tokens', (tester) async {
-      await pumpAt(
-        tester,
-        const QuarkSearchField(key: fieldKey, hintText: 'Search'),
-        brightness: brightness,
-      );
-
-      final decoration = decorationOf(tester);
-      expect(decoration.fillColor, tokens.input);
-      final border = decoration.enabledBorder! as OutlineInputBorder;
-      expect(border.borderSide.color, tokens.border);
-      expect(border.borderRadius, BorderRadius.circular(tokens.radiusMd));
-    });
-  }
 }

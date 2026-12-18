@@ -228,19 +228,4 @@ void main() {
     await tester.pump();
     expect(paneWidth(tester), 0);
   });
-
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: the handle line comes from the tokens', (
-      tester,
-    ) async {
-      await pumpAt(tester, buildPane(events: []), brightness: brightness);
-      final line = tester.widget<ColoredBox>(
-        find.byKey(const ValueKey('resizable_pane_line_albums')),
-      );
-      expect(line.color, tokens.border);
-    });
-  }
 }

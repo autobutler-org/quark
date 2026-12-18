@@ -5,13 +5,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 import '../support/pump.dart';
 
-/// #1637: away from the Quark's network the app used to show whatever
-/// connection error came back. These pin the replacement — the plain
-/// statement, the troubleshooting steps, and the fact that neither shape ever
-/// renders an exception.
-///
-/// Moved here with the widgets from the app's own test suite, where the state
-/// used to read the host address out of `AppSettings` instead of taking it in.
+/// #1637: verifies the disconnected view and banner render plain copy,
+/// troubleshooting steps, and never expose raw exceptions.
 void main() {
   group('QuarkDisconnectedView', () {
     testWidgets('states plainly that the app is not connected and lists '

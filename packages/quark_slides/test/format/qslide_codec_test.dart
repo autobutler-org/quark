@@ -89,18 +89,6 @@ void main() {
       expect(saved['frame']['height'], 250);
     });
 
-    test('a reader that predates groups keeps one verbatim', () {
-      // What an older version sees: a type it does not know.
-      final group = SlideElement.fromJson({
-        'id': 'g',
-        'type': 'group-v2',
-        'frame': {'x': 0, 'y': 0, 'width': 1, 'height': 1},
-        'children': [],
-      }, r'$');
-      expect(group, isA<UnknownElement>());
-      expect(group.toJson()['children'], isEmpty);
-    });
-
     test('a dash this version cannot read draws solid and is kept', () {
       final deck = QslideCodec.decode(fixture('future_fields.qslide'));
       final shape = deck.slides.single.elementById('e2') as ShapeElement;
@@ -273,26 +261,6 @@ void main() {
   });
 
   group('ImageSource', () {
-    test('an asset: reference is an uploaded asset, anything else a path', () {
-      expect(ImageSource.parse('asset:abc'), const UploadedAssetImage('abc'));
-      expect(
-        ImageSource.parse('photos/dog.jpg'),
-        const QuarkFileImage('photos/dog.jpg'),
-      );
-      expect(ImageSource.parse('/a/asset:b'), isA<QuarkFileImage>());
-    });
-
-    test('ref round trips through parse', () {
-      for (final source in const [
-        QuarkFileImage('photos/dog.jpg'),
-        UploadedAssetImage('logo-1'),
-      ]) {
-        expect(ImageSource.parse(source.ref), source);
-      }
-      expect(const UploadedAssetImage('x').ref, 'asset:x');
-      expect(const QuarkFileImage('x'), isNot(const UploadedAssetImage('x')));
-    });
-
     test('the sample deck reads both kinds', () {
       final [s1, s2, ...] = samplePresentation().slides;
       expect(

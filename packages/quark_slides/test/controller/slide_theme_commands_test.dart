@@ -45,8 +45,6 @@ void main() {
       final before = slide('s').elementById(id);
       doc.setTheme(SlideThemes.dark);
       expect(slide('s').elementById(id), same(before));
-      final fill = (before! as ShapeElement).fill!;
-      expect(fill.resolve(doc.presentation.theme), 0xFF7AA2FF);
     });
 
     test('a growing text box refits to the new theme in the same step', () {

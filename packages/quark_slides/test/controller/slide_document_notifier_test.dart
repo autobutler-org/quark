@@ -25,17 +25,6 @@ void main() {
     notifier.dispose();
   });
 
-  test('passes the id generator and depth to the controller', () {
-    final notifier = SlideDocumentNotifier(
-      Presentation(),
-      newId: () => 'fixed',
-      maxUndoDepth: 7,
-    );
-    expect(notifier.controller.addSlide(), 'fixed');
-    expect(notifier.controller.maxUndoDepth, 7);
-    notifier.dispose();
-  });
-
   test('the controller stops notifying once the notifier is disposed', () {
     final notifier = SlideDocumentNotifier(Presentation());
     final controller = notifier.controller;

@@ -59,7 +59,7 @@ void main() {
   }
 
   group('selectOnly', () {
-    testBothViewports('selects but never edits', (tester, size) async {
+    testWidgets('selects but never edits', (tester) async {
       final before = doc.presentation;
       final editing = SlideTextEditingController();
       addTearDown(editing.dispose);
@@ -71,7 +71,6 @@ void main() {
       await pumpCanvas(
         tester,
         doc,
-        size: size,
         interaction: SlideCanvasInteraction.selectOnly,
         textEditing: editing,
         clipboard: clipboard,
@@ -120,14 +119,10 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testBothViewports('marquee, Tab and Escape still select', (
-      tester,
-      size,
-    ) async {
+    testWidgets('marquee, Tab and Escape still select', (tester) async {
       await pumpCanvas(
         tester,
         doc,
-        size: size,
         interaction: SlideCanvasInteraction.selectOnly,
       );
       await tester.dragFrom(

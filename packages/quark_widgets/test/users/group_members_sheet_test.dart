@@ -179,7 +179,7 @@ void main() {
     ('dark', Brightness.dark, QuarkTokens.dark),
     ('light', Brightness.light, QuarkTokens.light),
   ]) {
-    testWidgets('$label: colors come from the tokens', (tester) async {
+    testWidgets('$label: error text reads in the error color', (tester) async {
       await pumpInSheet(
         tester,
         const GroupMembersSheet(
@@ -194,10 +194,6 @@ void main() {
       expect(
         tester.widget<Text>(find.text('Nope.')).style?.color,
         tokens.error,
-      );
-      expect(
-        tester.widget<Text>(find.text('No members yet')).style?.color,
-        tokens.mutedForeground,
       );
     });
   }

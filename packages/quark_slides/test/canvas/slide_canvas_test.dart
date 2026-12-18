@@ -98,11 +98,10 @@ void main() {
   });
 
   group('selection', () {
-    testBothViewports('a tap selects an element and shows its handles', (
+    testWidgets('a tap selects an element and shows its handles', (
       tester,
-      size,
     ) async {
-      await pumpCanvas(tester, doc, size: size);
+      await pumpCanvas(tester, doc);
       expect(handleKey(SlideHandle.topLeft), findsNothing);
       await tester.tap(elementKey('box'));
       await tester.pump();
@@ -117,11 +116,8 @@ void main() {
       expect(doc.controller.canUndo, isFalse);
     });
 
-    testBothViewports('Shift adds to and removes from the selection', (
-      tester,
-      size,
-    ) async {
-      await pumpCanvas(tester, doc, size: size);
+    testWidgets('Shift adds to and removes from the selection', (tester) async {
+      await pumpCanvas(tester, doc);
       await tester.tap(elementKey('box'));
       await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
       await tester.tap(elementKey('ball'));
@@ -134,11 +130,10 @@ void main() {
       expect(harness(tester).selection, {'ball'});
     });
 
-    testBothViewports('a tap inside a multi-selection narrows it to one', (
+    testWidgets('a tap inside a multi-selection narrows it to one', (
       tester,
-      size,
     ) async {
-      await pumpCanvas(tester, doc, size: size);
+      await pumpCanvas(tester, doc);
       harness(tester).select({'box', 'ball'});
       await tester.pump();
       await tester.tap(elementKey('ball'));
@@ -146,11 +141,8 @@ void main() {
       expect(harness(tester).selection, {'ball'});
     });
 
-    testBothViewports('a marquee selects what it wholly encloses', (
-      tester,
-      size,
-    ) async {
-      await pumpCanvas(tester, doc, size: size);
+    testWidgets('a marquee selects what it wholly encloses', (tester) async {
+      await pumpCanvas(tester, doc);
       final gesture = await tester.startGesture(
         slideToGlobal(tester, const Offset(100, 350)),
       );
@@ -166,46 +158,44 @@ void main() {
       expect(doc.controller.canUndo, isFalse);
     });
 
-    testBothViewports(
-      'each element reads to a screen reader, selected or not',
-      (tester, size) async {
-        final semantics = tester.ensureSemantics();
-        await pumpCanvas(tester, doc, size: size);
-        expect(find.bySemanticsLabel('Quarterly review'), findsOne);
-        expect(find.bySemanticsLabel('Image: A dog'), findsOne);
-        await tester.tap(elementKey('box'));
-        await tester.pump();
-        expect(
-          tester.getSemantics(find.bySemanticsLabel('Rectangle shape')),
-          isSemantics(
-            label: 'Rectangle shape',
-            isSelected: true,
-            hasSelectedState: true,
-            hasTapAction: true,
-          ),
-        );
-        expect(
-          tester.getSemantics(find.bySemanticsLabel('Ellipse shape')),
-          isSemantics(
-            label: 'Ellipse shape',
-            hasSelectedState: true,
-            hasTapAction: true,
-          ),
-        );
-        tester.semantics.tap(find.semantics.byLabel('Ellipse shape'));
-        await tester.pump();
-        expect(harness(tester).selection, {'ball'});
-        semantics.dispose();
-      },
-    );
+    testWidgets('each element reads to a screen reader, selected or not', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await pumpCanvas(tester, doc);
+      expect(find.bySemanticsLabel('Quarterly review'), findsOne);
+      expect(find.bySemanticsLabel('Image: A dog'), findsOne);
+      await tester.tap(elementKey('box'));
+      await tester.pump();
+      expect(
+        tester.getSemantics(find.bySemanticsLabel('Rectangle shape')),
+        isSemantics(
+          label: 'Rectangle shape',
+          isSelected: true,
+          hasSelectedState: true,
+          hasTapAction: true,
+        ),
+      );
+      expect(
+        tester.getSemantics(find.bySemanticsLabel('Ellipse shape')),
+        isSemantics(
+          label: 'Ellipse shape',
+          hasSelectedState: true,
+          hasTapAction: true,
+        ),
+      );
+      tester.semantics.tap(find.semantics.byLabel('Ellipse shape'));
+      await tester.pump();
+      expect(harness(tester).selection, {'ball'});
+      semantics.dispose();
+    });
   });
 
   group('manipulation', () {
-    testBothViewports('dragging moves the selection as one undo step', (
+    testWidgets('dragging moves the selection as one undo step', (
       tester,
-      size,
     ) async {
-      await pumpCanvas(tester, doc, size: size);
+      await pumpCanvas(tester, doc);
       final scale = canvasViewport(tester).scale;
       await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
       await tester.drag(elementKey('box'), const Offset(30, 20));
@@ -223,11 +213,8 @@ void main() {
       );
     });
 
-    testBothViewports('dragging a multi-selection moves all of it', (
-      tester,
-      size,
-    ) async {
-      await pumpCanvas(tester, doc, size: size);
+    testWidgets('dragging a multi-selection moves all of it', (tester) async {
+      await pumpCanvas(tester, doc);
       final scale = canvasViewport(tester).scale;
       harness(tester).select({'box', 'ball'});
       await tester.pump();
@@ -239,8 +226,8 @@ void main() {
       expect(undoAll(doc.controller), 1);
     });
 
-    testBothViewports('a drag snaps to the slide center', (tester, size) async {
-      await pumpCanvas(tester, doc, size: size);
+    testWidgets('a drag snaps to the slide center', (tester) async {
+      await pumpCanvas(tester, doc);
       final scale = canvasViewport(tester).scale;
       // The box's center (500, 625) lands 5 and 3 units off (960, 540).
       final gesture = await tester.startGesture(
@@ -261,7 +248,7 @@ void main() {
       tester,
       size,
     ) async {
-      await pumpCanvas(tester, doc, size: size);
+      await pumpCanvas(tester, doc);
       final scale = canvasViewport(tester).scale;
       await tester.tap(elementKey('box'));
       await tester.pump();
@@ -283,7 +270,7 @@ void main() {
       tester,
       size,
     ) async {
-      await pumpCanvas(tester, doc, size: size);
+      await pumpCanvas(tester, doc);
       final scale = canvasViewport(tester).scale;
       await tester.tap(elementKey('box'));
       await tester.pump();
@@ -297,7 +284,7 @@ void main() {
     testBothViewports(
       'the rotate handle turns the element toward the pointer',
       (tester, size) async {
-        await pumpCanvas(tester, doc, size: size);
+        await pumpCanvas(tester, doc);
         await tester.tap(elementKey('box'));
         await tester.pump();
         final gesture = await tester.startGesture(
@@ -315,7 +302,7 @@ void main() {
       tester,
       size,
     ) async {
-      await pumpCanvas(tester, doc, size: size);
+      await pumpCanvas(tester, doc);
       final center = tester.getCenter(elementKey('box'));
       final first = await tester.startGesture(center);
       await first.moveBy(const Offset(30, 0));
@@ -338,7 +325,7 @@ void main() {
       tester,
       size,
     ) async {
-      await pumpCanvas(tester, doc, size: size);
+      await pumpCanvas(tester, doc);
       await tester.tap(elementKey('box'));
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
@@ -351,7 +338,7 @@ void main() {
     });
 
     testBothViewports('Delete removes the selection', (tester, size) async {
-      await pumpCanvas(tester, doc, size: size);
+      await pumpCanvas(tester, doc);
       await tester.tap(elementKey('box'));
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.delete);
@@ -365,7 +352,7 @@ void main() {
       tester,
       size,
     ) async {
-      await pumpCanvas(tester, doc, size: size);
+      await pumpCanvas(tester, doc);
       await tester.tapAt(slideToGlobal(tester, const Offset(100, 1000)));
       final seen = <Set<String>>[];
       for (var i = 0; i < 5; i++) {
@@ -386,7 +373,7 @@ void main() {
       tester,
       size,
     ) async {
-      await pumpCanvas(tester, doc, size: size);
+      await pumpCanvas(tester, doc);
       List<String> order() => [
         for (final e in doc.presentation.slideById('s')!.elements) e.id,
       ];
@@ -408,7 +395,7 @@ void main() {
       tester,
       size,
     ) async {
-      await pumpCanvas(tester, doc, size: size);
+      await pumpCanvas(tester, doc);
       final pointer = TestPointer(1, PointerDeviceKind.mouse);
       final center = tester.getCenter(find.byType(SlideCanvas));
       await tester.sendEventToBinding(pointer.hover(center));

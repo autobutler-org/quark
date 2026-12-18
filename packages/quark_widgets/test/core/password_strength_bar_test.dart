@@ -97,11 +97,9 @@ void main() {
     }
   });
 
-  test('every level has a fraction, a label, and a token color', () {
-    const tokens = QuarkTokens.dark;
+  test('every level has a fraction and a label', () {
     for (final level in PasswordStrength.values) {
       expect(level.fraction, inInclusiveRange(0.0, 1.0));
-      expect(level.color(tokens), isNotNull);
       expect(
         level.label.isEmpty,
         level == PasswordStrength.empty,

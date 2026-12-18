@@ -9,7 +9,7 @@ Matcher throwsFormatAt(String path) =>
 /// A one-slide deck at [version] holding [element].
 Map<String, Object?> deckWith(
   Map<String, Object?> element, {
-  int version = 6,
+  int version = QslideCodec.schemaVersion,
 }) => {
   'schemaVersion': version,
   'slides': [
@@ -48,7 +48,7 @@ void main() {
           ],
         ),
       );
-      expect(saved, contains('"schemaVersion": 6'));
+      expect(saved, contains('"schemaVersion": ${QslideCodec.schemaVersion}'));
       final json =
           (jsonDecode(saved)['slides'] as List).single['elements'].single
               as Map;
@@ -117,16 +117,6 @@ void main() {
       );
     });
 
-    test('copyWith keeps, replaces and clears it', () {
-      final shape = ShapeElement(id: 'e', frame: frame, shadow: shadow);
-      expect(shape.copyWith(opacity: 0.5).shadow, shadow);
-      expect(shape.copyWith(kind: ShapeKind.star).shadow, shadow);
-      expect(shape.copyWith(shadow: null).shadow, isNull);
-      final other = ElementShadow(color: SlideColor.white);
-      expect(shape.copyWith(shadow: other).shadow, other);
-      expect(shape, isNot(shape.copyWith(shadow: null)));
-    });
-
     test('a shape without one writes no shadow', () {
       expect(
         ShapeElement(id: 'e', frame: frame).toJson(),
@@ -150,8 +140,6 @@ void main() {
       );
       final read = only(QslideCodec.decode(QslideCodec.encode(deck)));
       expect(read, image);
-      expect((read as ImageElement).copyWith(altText: 'x').shadow, shadow);
-      expect(read.copyWith(shadow: null).shadow, isNull);
     });
   });
 

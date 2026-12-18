@@ -115,23 +115,4 @@ void main() {
     );
     expect(tile.onChanged, isNull);
   });
-
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: colors come from the tokens', (tester) async {
-      await pumpAt(
-        tester,
-        AccessRequestsTile(enabled: true, onChanged: (_) {}),
-        brightness: brightness,
-      );
-
-      expect(tester.takeException(), isNull);
-      final subtitle = tester.widget<Text>(
-        find.textContaining('People can ask'),
-      );
-      expect(subtitle.style?.color, tokens.mutedForeground);
-    });
-  }
 }

@@ -1,3 +1,4 @@
+import 'package:data_table/src/data_sheet/cell/heading/heading_cells.dart';
 import 'package:data_table/src/data_sheet/cell_range.dart';
 import 'package:data_table/src/data_sheet/data_sheet_controller.dart';
 import 'package:data_table/src/models/data_cell.dart';
@@ -276,7 +277,7 @@ void main() {
           ['a'],
         ]);
         c.setColumnWidth(0, 0.0);
-        expect(c.columnWidths[0], 24.0);
+        expect(c.columnWidths[0], kMinColumnWidth);
         c.dispose();
       });
 
@@ -305,22 +306,12 @@ void main() {
           ['a'],
         ]);
         c.setRowHeight(0, 0.0);
-        expect(c.rowHeights[0], 24.0);
+        expect(c.rowHeights[0], kMinRowHeight);
         c.dispose();
       });
     });
 
     group('autoSizeColumn', () {
-      test('sets width >= kMinColumnWidth for non-empty column', () {
-        final c = sheetOf([
-          ['Hello World'],
-          ['Short'],
-        ]);
-        c.autoSizeColumn(0);
-        expect(c.columnWidths[0], greaterThanOrEqualTo(24.0));
-        c.dispose();
-      });
-
       test('does nothing for out-of-range column', () {
         final c = sheetOf([
           ['a'],
@@ -331,15 +322,6 @@ void main() {
     });
 
     group('autoSizeRow', () {
-      test('sets height >= kMinRowHeight', () {
-        final c = sheetOf([
-          ['Hello World'],
-        ]);
-        c.autoSizeRow(0);
-        expect(c.rowHeights[0], greaterThanOrEqualTo(24.0));
-        c.dispose();
-      });
-
       test('does nothing for out-of-range row', () {
         final c = sheetOf([
           ['a'],

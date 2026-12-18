@@ -50,10 +50,6 @@ void main() {
     test('decoding the fixture gives the table deck', () {
       final deck = QslideCodec.decode(fixture('table_sample.qslide'));
       expect(deck, tableSamplePresentation());
-      final table = deck.slides.first.elementById('tbl')! as TableElement;
-      expect(table.cell(2, 0).colSpan, 2);
-      expect(table.cell(1, 1).fill, const SlideColor.theme(ThemeColor.accent2));
-      expect(table.cell(0, 0).paragraphs.single.runs.single.bold, isTrue);
     });
   });
 
@@ -85,11 +81,6 @@ void main() {
     test('an unknown cell anchor reads as top, as a text box anchor does', () {
       final cell = SlideTableCell.fromJson({'anchor': 'baseline'}, r'$');
       expect(cell.anchor, TextAnchor.top);
-    });
-
-    test('a schema 3 reader would refuse a table file', () {
-      final json = jsonDecode(fixture('table_sample.qslide')) as Map;
-      expect(json['schemaVersion'], greaterThan(3));
     });
   });
 

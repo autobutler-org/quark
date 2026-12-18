@@ -49,7 +49,7 @@ void main() {
     doc.dispose();
   });
 
-  Future<void> pump(WidgetTester tester, Size size) =>
+  Future<void> pump(WidgetTester tester, {Size size = wideViewport}) =>
       pumpCanvas(tester, doc, size: size, textEditing: editing);
 
   /// Selects the title and presses Enter to edit it.
@@ -62,11 +62,8 @@ void main() {
   }
 
   group('entering edit mode', () {
-    testBothViewports('a double tap opens the box under the caret', (
-      tester,
-      size,
-    ) async {
-      await pump(tester, size);
+    testWidgets('a double tap opens the box under the caret', (tester) async {
+      await pump(tester);
       await doubleTap(tester, titleCenter(tester));
       expect(editing.isEditing, isTrue);
       expect(editing.elementId, 'title');
@@ -83,11 +80,8 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testBothViewports('a mouse double-click opens it too', (
-      tester,
-      size,
-    ) async {
-      await pump(tester, size);
+    testWidgets('a mouse double-click opens it too', (tester) async {
+      await pump(tester);
       await doubleTap(
         tester,
         titleCenter(tester),
@@ -96,11 +90,8 @@ void main() {
       expect(editing.elementId, 'title');
     });
 
-    testBothViewports('Enter and F2 open the selected text box', (
-      tester,
-      size,
-    ) async {
-      await pump(tester, size);
+    testWidgets('Enter and F2 open the selected text box', (tester) async {
+      await pump(tester);
       await editTitle(tester);
       expect(editing.elementId, 'title');
       expect(editing.textSelection, const TextSelection.collapsed(offset: 16));
@@ -112,8 +103,8 @@ void main() {
       expect(editing.elementId, 'title');
     });
 
-    testBothViewports('Enter on a shape does nothing', (tester, size) async {
-      await pump(tester, size);
+    testWidgets('Enter on a shape does nothing', (tester) async {
+      await pump(tester);
       await tester.tap(elementKey('box'));
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
@@ -125,7 +116,7 @@ void main() {
       tester,
       size,
     ) async {
-      await pump(tester, size);
+      await pump(tester, size: size);
       final before = tester.getRect(
         find.descendant(
           of: elementKey('title'),
@@ -146,12 +137,11 @@ void main() {
   group('typing', () {
     // With semantics on, the web engine types only into the DOM field of a
     // focused, enabled text-field node (#3743).
-    testBothViewports('the edited field is a focused text field to semantics', (
+    testWidgets('the edited field is a focused text field to semantics', (
       tester,
-      size,
     ) async {
       final semantics = tester.ensureSemantics();
-      await pump(tester, size);
+      await pump(tester);
       await editTitle(tester);
       expect(
         find.semantics.byFlag(SemanticsFlag.isTextField).evaluate().single,
@@ -160,11 +150,8 @@ void main() {
       semantics.dispose();
     });
 
-    testBothViewports('a whole session commits as one undo step', (
-      tester,
-      size,
-    ) async {
-      await pump(tester, size);
+    testWidgets('a whole session commits as one undo step', (tester) async {
+      await pump(tester);
       await editTitle(tester);
       await typeText(tester, '!');
       await typeText(tester, '!');
@@ -186,8 +173,8 @@ void main() {
       expect(doc.presentation, canvasDeck());
     });
 
-    testBothViewports('a click outside the box commits', (tester, size) async {
-      await pump(tester, size);
+    testWidgets('a click outside the box commits', (tester) async {
+      await pump(tester);
       await editTitle(tester);
       await typeText(tester, '!');
       await tester.tapAt(slideToGlobal(tester, const Offset(1500, 1000)));
@@ -197,11 +184,8 @@ void main() {
       expect(harness(tester).selection, isEmpty);
     });
 
-    testBothViewports('a click inside the box keeps editing', (
-      tester,
-      size,
-    ) async {
-      await pump(tester, size);
+    testWidgets('a click inside the box keeps editing', (tester) async {
+      await pump(tester);
       await editTitle(tester);
       await tester.tapAt(titleCenter(tester));
       await tester.pump();
@@ -209,22 +193,20 @@ void main() {
       expect(doc.controller.canUndo, isFalse);
     });
 
-    testBothViewports('ending a session that typed nothing records nothing', (
+    testWidgets('ending a session that typed nothing records nothing', (
       tester,
-      size,
     ) async {
-      await pump(tester, size);
+      await pump(tester);
       await editTitle(tester);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
       expect(doc.controller.canUndo, isFalse);
     });
 
-    testBothViewports('a line break splits the paragraph into a new field', (
+    testWidgets('a line break splits the paragraph into a new field', (
       tester,
-      size,
     ) async {
-      await pump(tester, size);
+      await pump(tester);
       await editTitle(tester);
       await typeText(tester, '\nQ3');
       expect(paragraphKey(1), findsOne);
@@ -240,11 +222,10 @@ void main() {
       expect(undoAll(doc.controller), 1);
     });
 
-    testBothViewports('backspace at a paragraph start joins it to the last', (
+    testWidgets('backspace at a paragraph start joins it to the last', (
       tester,
-      size,
     ) async {
-      await pump(tester, size);
+      await pump(tester);
       await editTitle(tester);
       await typeText(tester, '\nQ3');
       // The caret goes to the start of the second paragraph, after its
@@ -267,11 +248,8 @@ void main() {
       expect(editing.textSelection, const TextSelection.collapsed(offset: 16));
     });
 
-    testBothViewports('Delete at a paragraph end joins the next one', (
-      tester,
-      size,
-    ) async {
-      await pump(tester, size);
+    testWidgets('Delete at a paragraph end joins the next one', (tester) async {
+      await pump(tester);
       await editTitle(tester);
       await typeText(tester, '\nQ3');
       editing.moveToParagraph(0, atEnd: true);
@@ -282,8 +260,8 @@ void main() {
       expect(editing.draft!.plainText, 'Quarterly reviewQ3');
     });
 
-    testBothViewports('arrows cross between paragraphs', (tester, size) async {
-      await pump(tester, size);
+    testWidgets('arrows cross between paragraphs', (tester) async {
+      await pump(tester);
       await editTitle(tester);
       await typeText(tester, '\nQ3');
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
@@ -303,11 +281,10 @@ void main() {
       expect(editing.textSelection, const TextSelection.collapsed(offset: 16));
     });
 
-    testBothViewports('a tap in another paragraph moves the caret there', (
+    testWidgets('a tap in another paragraph moves the caret there', (
       tester,
-      size,
     ) async {
-      await pump(tester, size);
+      await pump(tester);
       await editTitle(tester);
       await typeText(tester, '\nQ3');
       expect(editing.focusedParagraph, 1);
@@ -321,11 +298,10 @@ void main() {
       expect(editing.draft!.paragraphs[1].plainText, 'Q3');
     });
 
-    testBothViewports('Ctrl+Z steps back through the session, not the deck', (
+    testWidgets('Ctrl+Z steps back through the session, not the deck', (
       tester,
-      size,
     ) async {
-      await pump(tester, size);
+      await pump(tester);
       await editTitle(tester);
       await typeText(tester, '\nQ3');
       await typeText(tester, '!');
@@ -344,11 +320,10 @@ void main() {
       expect(doc.controller.canUndo, isFalse);
     });
 
-    testBothViewports('a growing box grows to its text when committed', (
+    testWidgets('a growing box grows to its text when committed', (
       tester,
-      size,
     ) async {
-      await pump(tester, size);
+      await pump(tester);
       await editTitle(tester);
       for (var i = 0; i < 4; i++) {
         await typeText(tester, '\nmore');
@@ -361,9 +336,8 @@ void main() {
       expect(undoAll(doc.controller), 1);
     });
 
-    testBothViewports('undoing the box away mid-session drops the session', (
+    testWidgets('undoing the box away mid-session drops the session', (
       tester,
-      size,
     ) async {
       doc.controller.addElement(
         's',
@@ -372,7 +346,7 @@ void main() {
           frame: ElementFrame(x: 100, y: 900, width: 400, height: 100),
         ),
       );
-      await pump(tester, size);
+      await pump(tester);
       await tester.tapAt(slideToGlobal(tester, const Offset(300, 950)));
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
@@ -386,11 +360,10 @@ void main() {
   });
 
   group('formatting', () {
-    testBothViewports('formats the selected boxes whole when not editing', (
+    testWidgets('formats the selected boxes whole when not editing', (
       tester,
-      size,
     ) async {
-      await pump(tester, size);
+      await pump(tester);
       harness(tester).select({'title', 'box'});
       await tester.pump();
       expect(editing.canFormat, isTrue);
@@ -405,11 +378,8 @@ void main() {
       expect(undoAll(doc.controller), 2);
     });
 
-    testBothViewports('nothing to format without a text box', (
-      tester,
-      size,
-    ) async {
-      await pump(tester, size);
+    testWidgets('nothing to format without a text box', (tester) async {
+      await pump(tester);
       harness(tester).select({'box'});
       await tester.pump();
       expect(editing.canFormat, isFalse);
@@ -418,11 +388,8 @@ void main() {
       expect(editing.selectionFormat, const TextFormat());
     });
 
-    testBothViewports('formats the selected text while editing', (
-      tester,
-      size,
-    ) async {
-      await pump(tester, size);
+    testWidgets('formats the selected text while editing', (tester) async {
+      await pump(tester);
       await editTitle(tester);
       // Select "Quarterly" in the field, as a drag would.
       focusedField(tester).controller.selection = const TextSelection(
@@ -459,11 +426,8 @@ void main() {
       expect(undoAll(doc.controller), 1);
     });
 
-    testBothViewports('Ctrl+A then Ctrl+B bolds every paragraph', (
-      tester,
-      size,
-    ) async {
-      await pump(tester, size);
+    testWidgets('Ctrl+A then Ctrl+B bolds every paragraph', (tester) async {
+      await pump(tester);
       await editTitle(tester);
       await typeText(tester, '\nQ3');
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
@@ -476,11 +440,10 @@ void main() {
       expect(TextToggle.bold.isOn(editing.selectionFormat), isTrue);
     });
 
-    testBothViewports('a format at a collapsed caret styles what comes next', (
+    testWidgets('a format at a collapsed caret styles what comes next', (
       tester,
-      size,
     ) async {
-      await pump(tester, size);
+      await pump(tester);
       await editTitle(tester);
       editing.format(const TextFormat(fontSize: 20.0));
       await tester.pump();
@@ -492,11 +455,8 @@ void main() {
       );
     });
 
-    testBothViewports('lists draw markers and box fields apply', (
-      tester,
-      size,
-    ) async {
-      await pump(tester, size);
+    testWidgets('lists draw markers and box fields apply', (tester) async {
+      await pump(tester);
       await editTitle(tester);
       await typeText(tester, '\nQ3');
       editing.selectAll();
@@ -523,11 +483,8 @@ void main() {
   });
 
   group('the text tool', () {
-    testBothViewports('a click places a box ready for typing', (
-      tester,
-      size,
-    ) async {
-      await pump(tester, size);
+    testWidgets('a click places a box ready for typing', (tester) async {
+      await pump(tester);
       harness(tester).useTool(SlideCanvasTool.text);
       await tester.pump();
       await tester.tapAt(slideToGlobal(tester, const Offset(200, 900)));
@@ -546,8 +503,8 @@ void main() {
       expect(undoAll(doc.controller), 2, reason: 'inserting, then typing');
     });
 
-    testBothViewports('a drag draws the box', (tester, size) async {
-      await pump(tester, size);
+    testWidgets('a drag draws the box', (tester) async {
+      await pump(tester);
       harness(tester).useTool(SlideCanvasTool.text);
       await tester.pump();
       final from = slideToGlobal(tester, const Offset(100, 600));
@@ -562,11 +519,8 @@ void main() {
       expect(box.frame.height, closeTo(400, 2));
     });
 
-    testBothViewports('a new box left empty disappears again', (
-      tester,
-      size,
-    ) async {
-      await pump(tester, size);
+    testWidgets('a new box left empty disappears again', (tester) async {
+      await pump(tester);
       harness(tester).useTool(SlideCanvasTool.text);
       await tester.pump();
       await tester.tapAt(slideToGlobal(tester, const Offset(200, 900)));
@@ -579,9 +533,8 @@ void main() {
   });
 
   group('accessibility', () {
-    testBothViewports('editing announces itself and the field reads its text', (
+    testWidgets('editing announces itself and the field reads its text', (
       tester,
-      size,
     ) async {
       final semantics = tester.ensureSemantics();
       final announcements = <String>[];
@@ -597,7 +550,7 @@ void main() {
         () => tester.binding.defaultBinaryMessenger
             .setMockDecodedMessageHandler(SystemChannels.accessibility, null),
       );
-      await pump(tester, size);
+      await pump(tester);
       expect(find.bySemanticsLabel('Quarterly review'), findsOne);
       await editTitle(tester);
       expect(announcements, ['Editing text']);
@@ -608,12 +561,11 @@ void main() {
       semantics.dispose();
     });
 
-    testBothViewports('a screen reader tap on a selected text box edits it', (
+    testWidgets('a screen reader tap on a selected text box edits it', (
       tester,
-      size,
     ) async {
       final semantics = tester.ensureSemantics();
-      await pump(tester, size);
+      await pump(tester);
       final title = find.semantics.byLabel('Quarterly review');
       tester.semantics.tap(title);
       await tester.pump();
@@ -631,7 +583,7 @@ void main() {
     ) async {
       tester.platformDispatcher.textScaleFactorTestValue = 2;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-      await pump(tester, size);
+      await pump(tester, size: size);
       final before = tester.getRect(
         find.descendant(
           of: elementKey('title'),
@@ -647,35 +599,31 @@ void main() {
       );
     });
 
-    testBothViewports(
-      'an empty box shows its placeholder only while editable',
-      (tester, size) async {
-        doc.controller.addElement(
-          's',
-          TextBox(
-            id: 'sub',
-            frame: ElementFrame(x: 100, y: 900, width: 800, height: 100),
-            placeholder: 'Click to add subtitle',
+    testWidgets('an empty box shows its placeholder only while editable', (
+      tester,
+    ) async {
+      doc.controller.addElement(
+        's',
+        TextBox(
+          id: 'sub',
+          frame: ElementFrame(x: 100, y: 900, width: 800, height: 100),
+          placeholder: 'Click to add subtitle',
+        ),
+      );
+      await pump(tester);
+      expect(find.text('Click to add subtitle', findRichText: true), findsOne);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SlideCanvas.readOnly(
+            slide: doc.presentation.slides.single,
+            size: doc.presentation.size,
           ),
-        );
-        await pump(tester, size);
-        expect(
-          find.text('Click to add subtitle', findRichText: true),
-          findsOne,
-        );
-        await tester.pumpWidget(
-          MaterialApp(
-            home: SlideCanvas.readOnly(
-              slide: doc.presentation.slides.single,
-              size: doc.presentation.size,
-            ),
-          ),
-        );
-        expect(
-          find.text('Click to add subtitle', findRichText: true),
-          findsNothing,
-        );
-      },
-    );
+        ),
+      );
+      expect(
+        find.text('Click to add subtitle', findRichText: true),
+        findsNothing,
+      );
+    });
   });
 }

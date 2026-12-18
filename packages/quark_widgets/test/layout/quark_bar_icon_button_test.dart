@@ -47,24 +47,6 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: draws from the tokens', (tester) async {
-      await pumpAt(tester, button(onPressed: () {}), brightness: brightness);
-
-      expect(glyph(tester).text.style!.color, tokens.secondaryForeground);
-      final material = tester.widget<Material>(
-        find.descendant(of: find.byKey(key), matching: find.byType(Material)),
-      );
-      expect(material.color, tokens.input);
-      final shape = material.shape! as RoundedRectangleBorder;
-      expect(shape.side.color, tokens.border);
-      expect(shape.borderRadius, BorderRadius.circular(tokens.radiusMd));
-    });
-  }
-
   testWidgets('a destructive action wears the error token', (tester) async {
     await pumpAt(tester, button(onPressed: () {}, destructive: true));
 

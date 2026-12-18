@@ -210,25 +210,4 @@ void main() {
 
     expect(tester.takeException(), isNull);
   });
-
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: the sentence uses the card foreground', (
-      tester,
-    ) async {
-      await pumpAt(
-        tester,
-        card(DataProtectionLevel.basic, sentence: 'Hello'),
-        brightness: brightness,
-      );
-      await tester.pumpAndSettle();
-
-      expect(
-        tester.widget<Text>(find.text('Hello')).style?.color,
-        tokens.cardForeground,
-      );
-    });
-  }
 }

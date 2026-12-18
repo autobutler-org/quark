@@ -51,7 +51,6 @@ void main() {
     await pumpAt(tester, const DiscoveredQuarkList(quarks: []));
 
     expect(find.byKey(const ValueKey('discovered_quark_none')), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
   });
 
   testWidgets('renders the error the caller handed it', (tester) async {

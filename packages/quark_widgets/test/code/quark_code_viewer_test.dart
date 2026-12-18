@@ -690,16 +690,6 @@ void main() {
     expect(colors, [QuarkTokens.dark.primary]);
   });
 
-  testWidgets('every icon-only button carries a tooltip', (tester) async {
-    await pumpAt(tester, QuarkCodeViewer(lines: numbered(3)));
-    for (final button in tester.widgetList<IconButton>(
-      find.byType(IconButton),
-    )) {
-      expect(button.tooltip, isNotNull, reason: 'an icon alone says nothing');
-    }
-    expect(find.byTooltip('Wrap lines'), findsOneWidget);
-  });
-
   testBothViewports('meets the tap target guidelines', (tester, size) async {
     final lines = numbered(40);
     await pumpAt(

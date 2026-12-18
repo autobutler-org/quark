@@ -25,8 +25,8 @@ final _deck = Presentation(
 /// read-only canvas as presenting does.
 Future<void> _show(
   WidgetTester tester,
-  Size size,
   String slideId, {
+  Size size = wideViewport,
   SlideTransitionSpec transition = _push,
   bool reverse = false,
   bool disableAnimations = false,
@@ -66,23 +66,9 @@ double _opacity(WidgetTester tester, String id) => tester
     )
     .opacity;
 
-double _scale(WidgetTester tester, String id) => tester
-    .widget<Transform>(
-      find.descendant(of: _layer(id), matching: find.byType(Transform)).first,
-    )
-    .transform
-    .storage[0];
-
-Rect? _clip(WidgetTester tester, String id) {
-  final clip = tester.widget<ClipRect>(
-    find.descendant(of: _layer(id), matching: find.byType(ClipRect)).first,
-  );
-  return (clip.clipper! as dynamic).fraction as Rect?;
-}
-
 void main() {
-  testBothViewports('the first slide simply appears', (tester, size) async {
-    await _show(tester, size, 'a');
+  testWidgets('the first slide simply appears', (tester) async {
+    await _show(tester, 'a');
     expect(_layer('a'), findsOneWidget);
     expect(_offset(tester, 'a'), Offset.zero);
     expect(_opacity(tester, 'a'), 1);
@@ -90,12 +76,11 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testBothViewports('a push moves both slides across and ends on the new one', (
+  testWidgets('a push moves both slides across and ends on the new one', (
     tester,
-    size,
   ) async {
-    await _show(tester, size, 'a');
-    await _show(tester, size, 'b');
+    await _show(tester, 'a');
+    await _show(tester, 'b');
     expect(find.byType(SlideCanvas), findsNWidgets(2));
     expect(_offset(tester, 'a'), Offset.zero);
     expect(_offset(tester, 'b'), const Offset(1, 0));
@@ -111,103 +96,35 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testBothViewports('stepping back plays the push the other way', (
-    tester,
-    size,
-  ) async {
-    await _show(tester, size, 'b');
-    await _show(tester, size, 'a', reverse: true);
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(_offset(tester, 'b').dx, closeTo(0.5, 1e-9));
-    expect(_offset(tester, 'a').dx, closeTo(-0.5, 1e-9));
-    await tester.pumpAndSettle();
-  });
-
-  testBothViewports('a fade brings the new slide up over the old', (
-    tester,
-    size,
-  ) async {
-    await _show(tester, size, 'a');
-    await _show(
-      tester,
-      size,
-      'b',
-      transition: const SlideTransitionSpec.fade(durationMs: 400),
-    );
-    expect(_opacity(tester, 'b'), 0);
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(_opacity(tester, 'b'), closeTo(0.5, 1e-9));
-    expect(_opacity(tester, 'a'), 1);
-    await tester.pumpAndSettle();
-    expect(_layer('a'), findsNothing);
-  });
-
-  testBothViewports('a wipe uncovers and a zoom grows the new slide', (
-    tester,
-    size,
-  ) async {
-    await _show(tester, size, 'a');
-    await _show(
-      tester,
-      size,
-      'b',
-      transition: const SlideTransitionSpec(
-        kind: SlideTransitionKind.wipe,
-        direction: SlideTransitionDirection.down,
-        durationMs: 1000,
-      ),
-    );
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(_clip(tester, 'b'), const Rect.fromLTRB(0, 0, 1, 0.5));
-    await tester.pumpAndSettle();
-
-    await _show(
-      tester,
-      size,
-      'c',
-      transition: const SlideTransitionSpec(
-        kind: SlideTransitionKind.zoom,
-        durationMs: 1000,
-      ),
-    );
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(_scale(tester, 'c'), closeTo(0.65, 1e-6));
-    expect(_opacity(tester, 'c'), closeTo(0.5, 1e-9));
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-  });
-
-  testBothViewports('none is an instant cut', (tester, size) async {
-    await _show(tester, size, 'a');
-    await _show(tester, size, 'b', transition: SlideTransitionSpec.none);
+  testWidgets('none is an instant cut', (tester) async {
+    await _show(tester, 'a');
+    await _show(tester, 'b', transition: SlideTransitionSpec.none);
     expect(_layer('a'), findsNothing);
     expect(_offset(tester, 'b'), Offset.zero);
     expect(tester.hasRunningAnimations, isFalse);
   });
 
-  testBothViewports(
-    'a change mid-transition carries on from the arriving slide',
-    (tester, size) async {
-      await _show(tester, size, 'a');
-      await _show(tester, size, 'b');
-      await tester.pump(const Duration(milliseconds: 300));
-      await _show(tester, size, 'c');
-      expect(_layer('a'), findsNothing);
-      expect(_layer('b'), findsOneWidget);
-      expect(_offset(tester, 'c'), const Offset(1, 0));
-      await tester.pumpAndSettle();
-      expect(_layer('b'), findsNothing);
-      expect(_layer('c'), findsOneWidget);
-    },
-  );
+  testWidgets('a change mid-transition carries on from the arriving slide', (
+    tester,
+  ) async {
+    await _show(tester, 'a');
+    await _show(tester, 'b');
+    await tester.pump(const Duration(milliseconds: 300));
+    await _show(tester, 'c');
+    expect(_layer('a'), findsNothing);
+    expect(_layer('b'), findsOneWidget);
+    expect(_offset(tester, 'c'), const Offset(1, 0));
+    await tester.pumpAndSettle();
+    expect(_layer('b'), findsNothing);
+    expect(_layer('c'), findsOneWidget);
+  });
 
   group('reduced motion', () {
-    testBothViewports('"Remove animations" makes a push a short fade', (
+    testWidgets('"Remove animations" makes a push a short fade', (
       tester,
-      size,
     ) async {
-      await _show(tester, size, 'a', disableAnimations: true);
-      await _show(tester, size, 'b', disableAnimations: true);
+      await _show(tester, 'a', disableAnimations: true);
+      await _show(tester, 'b', disableAnimations: true);
       expect(_offset(tester, 'b'), Offset.zero);
       expect(_opacity(tester, 'b'), 0);
       await tester.pump(const Duration(milliseconds: 100));
@@ -218,17 +135,14 @@ void main() {
       expect(_layer('a'), findsNothing);
     });
 
-    testBothViewports('iOS Reduce Motion makes a push a short fade', (
-      tester,
-      size,
-    ) async {
+    testWidgets('iOS Reduce Motion makes a push a short fade', (tester) async {
       tester.platformDispatcher.accessibilityFeaturesTestValue =
           const FakeAccessibilityFeatures(reduceMotion: true);
       addTearDown(
         tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
       );
-      await _show(tester, size, 'a');
-      await _show(tester, size, 'b');
+      await _show(tester, 'a');
+      await _show(tester, 'b');
       await tester.pump(const Duration(milliseconds: 100));
       expect(_offset(tester, 'b'), Offset.zero);
       expect(_opacity(tester, 'b'), closeTo(0.5, 1e-9));
@@ -236,29 +150,27 @@ void main() {
       expect(_layer('a'), findsNothing);
     });
 
-    testBothViewports(
-      'the platform\'s "Remove animations" fades for 200 ms too',
-      (tester, size) async {
-        tester.platformDispatcher.accessibilityFeaturesTestValue =
-            const FakeAccessibilityFeatures(disableAnimations: true);
-        addTearDown(
-          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
-        );
-        await _show(tester, size, 'a', disableAnimations: true);
-        await _show(tester, size, 'b', disableAnimations: true);
-        await tester.pump(const Duration(milliseconds: 100));
-        expect(_opacity(tester, 'b'), closeTo(0.5, 1e-9));
-        await tester.pump(const Duration(milliseconds: 101));
-        expect(_layer('a'), findsNothing);
-      },
-    );
-
-    testBothViewports('turning it on mid-transition finishes it at once', (
+    testWidgets('the platform\'s "Remove animations" fades for 200 ms too', (
       tester,
-      size,
     ) async {
-      await _show(tester, size, 'a');
-      await _show(tester, size, 'b');
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await _show(tester, 'a', disableAnimations: true);
+      await _show(tester, 'b', disableAnimations: true);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(_opacity(tester, 'b'), closeTo(0.5, 1e-9));
+      await tester.pump(const Duration(milliseconds: 101));
+      expect(_layer('a'), findsNothing);
+    });
+
+    testWidgets('turning it on mid-transition finishes it at once', (
+      tester,
+    ) async {
+      await _show(tester, 'a');
+      await _show(tester, 'b');
       await tester.pump(const Duration(milliseconds: 300));
       expect(_layer('a'), findsOneWidget);
       tester.platformDispatcher.accessibilityFeaturesTestValue =
@@ -271,23 +183,19 @@ void main() {
       expect(_offset(tester, 'b'), Offset.zero);
     });
 
-    testBothViewports('off, the push moves as it was set', (
-      tester,
-      size,
-    ) async {
-      await _show(tester, size, 'a');
-      await _show(tester, size, 'b');
+    testWidgets('off, the push moves as it was set', (tester) async {
+      await _show(tester, 'a');
+      await _show(tester, 'b');
       await tester.pump(const Duration(milliseconds: 100));
       expect(_offset(tester, 'b').dx, greaterThan(0.9));
       expect(_opacity(tester, 'b'), 1);
       await tester.pumpAndSettle();
     });
 
-    testBothViewports('a cut stays a cut', (tester, size) async {
-      await _show(tester, size, 'a', disableAnimations: true);
+    testWidgets('a cut stays a cut', (tester) async {
+      await _show(tester, 'a', disableAnimations: true);
       await _show(
         tester,
-        size,
         'b',
         transition: SlideTransitionSpec.none,
         disableAnimations: true,

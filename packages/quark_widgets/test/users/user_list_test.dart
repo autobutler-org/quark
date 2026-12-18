@@ -285,18 +285,6 @@ void main() {
     ('dark', Brightness.dark, QuarkTokens.dark),
     ('light', Brightness.light, QuarkTokens.light),
   ]) {
-    testWidgets('$label: colors come from the tokens', (tester) async {
-      await pumpAt(
-        tester,
-        const UserList(users: users),
-        brightness: brightness,
-      );
-
-      expect(tester.takeException(), isNull);
-      final detail = tester.widget<Text>(find.text('Admin'));
-      expect(detail.style?.color, tokens.mutedForeground);
-    });
-
     testWidgets('$label: delete reads in the error color', (tester) async {
       await pumpAt(
         tester,

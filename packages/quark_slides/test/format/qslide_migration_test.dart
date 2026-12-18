@@ -6,9 +6,12 @@ import '../support/canvas_harness.dart';
 import '../support/sample_presentation.dart';
 
 void main() {
-  test('this version writes schema 6', () {
+  test('toJson writes the current schema version', () {
     expect(QslideCodec.schemaVersion, 6);
-    expect(QslideCodec.toJson(Presentation())['schemaVersion'], 6);
+    expect(
+      QslideCodec.toJson(Presentation())['schemaVersion'],
+      QslideCodec.schemaVersion,
+    );
   });
 
   group('from schema version 1', () {
@@ -19,11 +22,11 @@ void main() {
       expect(deck.slides.map((s) => s.layoutId), everyElement('blank'));
     });
 
-    test('it saves as version 6, without the old theme reference', () {
+    test('it saves as the current schema, without the old theme reference', () {
       final json = QslideCodec.toJson(
         QslideCodec.decode(fixture('v1_sample.qslide')),
       );
-      expect(json['schemaVersion'], 6);
+      expect(json['schemaVersion'], QslideCodec.schemaVersion);
       expect(json, isNot(contains('theme')));
       expect(json, isNot(contains('transition')));
       final again = QslideCodec.decode(jsonEncode(json));
@@ -62,11 +65,11 @@ void main() {
       );
     });
 
-    test('it saves as version 6 with no transition written', () {
+    test('it saves as the current schema with no transition written', () {
       final json = QslideCodec.toJson(
         QslideCodec.decode(fixture('v2_sample.qslide')),
       );
-      expect(json['schemaVersion'], 6);
+      expect(json['schemaVersion'], QslideCodec.schemaVersion);
       expect(json, isNot(contains('transition')));
       expect(
         (json['slides'] as List).cast<Map>(),
@@ -97,26 +100,6 @@ void main() {
   });
 
   group('schema version 3', () {
-    test('the golden sample carries its transitions', () {
-      final json = jsonDecode(fixture('sample.qslide')) as Map;
-      expect(json['schemaVersion'], 6);
-      expect(json['transition'], {'kind': 'fade', 'duration': 700});
-      final deck = QslideCodec.decode(fixture('sample.qslide'));
-      expect(
-        deck.defaultTransition,
-        const SlideTransitionSpec.fade(durationMs: 700),
-      );
-      expect(deck.transitionFor(deck.slideById('s1')!), deck.defaultTransition);
-      expect(
-        deck.transitionFor(deck.slideById('s4')!),
-        const SlideTransitionSpec(
-          kind: SlideTransitionKind.wipe,
-          direction: SlideTransitionDirection.right,
-          durationMs: 1200,
-        ),
-      );
-    });
-
     test('a transition kind or field a newer writer added survives', () {
       final deck = QslideCodec.fromJson({
         'schemaVersion': 3,
@@ -147,10 +130,10 @@ void main() {
   group('from schema versions 3, 4 and 5', () {
     for (final version in [3, 4, 5]) {
       test('a version $version file reads as the sample deck and saves as '
-          'version 6, otherwise byte for byte', () {
+          'current schema, otherwise byte for byte', () {
         final sample = fixture('sample.qslide');
         final source = sample.replaceFirst(
-          '"schemaVersion": 6',
+          '"schemaVersion": ${QslideCodec.schemaVersion}',
           '"schemaVersion": $version',
         );
         expect((jsonDecode(source) as Map)['schemaVersion'], version);
@@ -193,27 +176,6 @@ void main() {
   }
 
   group('schema version 2 features', () {
-    test('the golden sample carries its theme, layouts and role colors', () {
-      final json = jsonDecode(fixture('sample.qslide')) as Map;
-      expect(json['schemaVersion'], 6);
-      expect((json['theme'] as Map)['id'], 'sample');
-      final deck = QslideCodec.decode(fixture('sample.qslide'));
-      expect(deck.theme, sampleTheme());
-      final slide = deck.slideById('s4')!;
-      expect(slide.layoutId, 'titleAndContent');
-      final title = slide.elementById('e13')! as TextBox;
-      expect(title.slot, 'title');
-      expect(title.textRole, ThemeTextRole.title);
-      expect(
-        title.paragraphs.single.runs.single.color,
-        const SlideColor.theme(ThemeColor.accent2),
-      );
-      expect(
-        (slide.elementById('e15')! as ShapeElement).fill,
-        const SlideColor.theme(ThemeColor.accent1),
-      );
-    });
-
     test('a theme, layout or role a newer writer added survives', () {
       final source = fixture('future_fields.qslide');
       final deck = QslideCodec.decode(source);

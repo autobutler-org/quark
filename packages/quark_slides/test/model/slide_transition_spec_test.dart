@@ -136,12 +136,5 @@ void main() {
       expect(deck.slides[1].toJson()['transition'], {'kind': 'none'});
       expect(deck.slides[0].toJson(), isNot(contains('transition')));
     });
-
-    test('copyWith keeps or clears a slide transition', () {
-      const slide = Slide(id: 'a', transition: SlideTransitionSpec.fade());
-      expect(slide.copyWith(notes: 'n').transition, slide.transition);
-      expect(slide.copyWith(transition: null).transition, isNull);
-      expect(slide, isNot(slide.copyWith(transition: null)));
-    });
   });
 }

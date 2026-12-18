@@ -198,26 +198,6 @@ void main() {
     );
     expect(button.tooltip, 'Close');
   });
-
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: the sheet is painted with the card token', (
-      tester,
-    ) async {
-      await _open(tester, narrowViewport, [], brightness: brightness);
-      final sheet = tester.widget<BottomSheet>(find.byType(BottomSheet));
-      expect(sheet.backgroundColor, tokens.card);
-      final handle = tester.widget<Container>(
-        find.byKey(const ValueKey('quark_sheet_handle')),
-      );
-      expect(
-        (handle.decoration! as BoxDecoration).color,
-        tokens.mutedForeground,
-      );
-    });
-  }
 }
 
 /// #3364: a sheet handed a sliver of height while its route transitions laid

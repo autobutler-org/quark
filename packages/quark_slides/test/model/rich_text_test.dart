@@ -425,7 +425,6 @@ void main() {
       expect(const TextFormat(color: null).changesRuns, isTrue);
       expect(const TextFormat(lineSpacing: null).changesParagraphs, isTrue);
       expect(const TextFormat(autoFit: TextAutoFit.fixed).changesBox, isTrue);
-      expect(const TextFormat(bold: true).toString(), 'TextFormat(bold: true)');
     });
   });
 

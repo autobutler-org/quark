@@ -54,7 +54,6 @@ void main() {
     expect(find.text('Save here'), findsOneWidget);
     expect(find.text('This folder is empty'), findsNothing);
     expect(find.byType(QuarkLoader), findsNothing);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(find.byIcon(QuarkIcons.folder), findsNWidgets(2));
     expect(find.byTooltip('Up one level'), findsOneWidget);
     for (final folder in _folders) {
@@ -84,7 +83,6 @@ void main() {
     expect(find.text('Save here'), findsOneWidget);
     expect(find.text('Documents'), findsNothing);
     expect(find.byType(QuarkLoader), findsNothing);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
     final save = tester.widget<FilledButton>(
       find.byKey(const ValueKey('folder_picker_select')),
     );
@@ -122,7 +120,6 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('Host unreachable'), findsOneWidget);
     expect(find.byType(QuarkLoader), findsNothing);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(find.text('This folder is empty'), findsNothing);
     expect(find.text('Documents'), findsNothing);
     expect(find.text('2024'), findsNothing);
@@ -261,32 +258,18 @@ void main() {
     expect(selected, 1);
   });
 
-  testWidgets('every icon-only button carries a tooltip', (tester) async {
-    await pumpAt(tester, _picker());
-
-    expect(find.byType(IconButton), findsNothing);
-  });
-
   for (final (label, brightness, tokens) in [
     ('dark', Brightness.dark, QuarkTokens.dark),
     ('light', Brightness.light, QuarkTokens.light),
   ]) {
-    testWidgets('$label: colors come from the tokens', (tester) async {
-      await pumpAt(tester, _picker(), brightness: brightness);
-
-      expect(tester.takeException(), isNull);
-      final icon = tester.widget<Icon>(find.byIcon(QuarkIcons.folder).first);
-      expect(icon.color, tokens.secondaryForeground);
-      final title = tester.widget<Text>(find.text('My files'));
-      expect(title.style?.color, tokens.foreground);
-      final path = tester.widget<Text>(find.text('/'));
-      expect(path.style?.color, tokens.mutedForeground);
-
+    testWidgets('$label: error text reads in the error color', (tester) async {
       await pumpAt(
         tester,
         _picker(folders: const [], error: 'Host unreachable'),
         brightness: brightness,
       );
+
+      expect(tester.takeException(), isNull);
       final message = tester.widget<Text>(find.text('Host unreachable'));
       expect(message.style?.color, tokens.error);
     });

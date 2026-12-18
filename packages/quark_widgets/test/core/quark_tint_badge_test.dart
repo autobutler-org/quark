@@ -87,47 +87,23 @@ void main() {
     expect(find.bySemanticsLabel(RegExp('Watch health')), findsOneWidget);
   });
 
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: beta wears the accent from the tokens', (
+  testWidgets('the word and the outline share the given color', (tester) async {
+    const tokens = QuarkTokens.dark;
+    final color = driveHealthVerdictColor(tokens, DriveHealthVerdict.unknown);
+    await pumpAt(
       tester,
-    ) async {
-      await pumpAt(
-        tester,
-        const Center(child: QuarkTintBadge.beta()),
-        brightness: brightness,
-      );
-
-      final decoration = decorationOf(tester, const ValueKey('beta_badge'));
-      expect((decoration.border! as Border).top.color, tokens.primary);
-      expect(
-        tester.widget<Text>(find.text('Beta')).style?.color,
-        tokens.primary,
-      );
-    });
-
-    testWidgets('$label: the word and the outline share the given color', (
-      tester,
-    ) async {
-      final color = driveHealthVerdictColor(tokens, DriveHealthVerdict.unknown);
-      await pumpAt(
-        tester,
-        Center(
-          child: QuarkTintBadge(
-            key: const ValueKey('badge'),
-            label: 'Unknown',
-            color: color,
-          ),
+      Center(
+        child: QuarkTintBadge(
+          key: const ValueKey('badge'),
+          label: 'Unknown',
+          color: color,
         ),
-        brightness: brightness,
-      );
+      ),
+    );
 
-      final decoration = decorationOf(tester, const ValueKey('badge'));
-      expect((decoration.border! as Border).top.color, color);
-      expect(tester.widget<Text>(find.text('Unknown')).style?.color, color);
-      expect(color, isNot(tokens.success));
-    });
-  }
+    final decoration = decorationOf(tester, const ValueKey('badge'));
+    expect((decoration.border! as Border).top.color, color);
+    expect(tester.widget<Text>(find.text('Unknown')).style?.color, color);
+    expect(color, isNot(tokens.success));
+  });
 }

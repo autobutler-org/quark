@@ -37,14 +37,13 @@ void main() {
         expect(table.rows[1].cells[1].value, 'd');
       });
 
-      test('returns empty table when rows key is missing', () {
-        final table = DataTable.fromJson({});
-        expect(table.rows, isEmpty);
-      });
-
-      test('returns empty table when rows is null', () {
-        final table = DataTable.fromJson({'rows': null});
-        expect(table.rows, isEmpty);
+      test('returns empty table when rows key is missing or null', () {
+        for (final json in <Map<String, dynamic>>[
+          {},
+          {'rows': null},
+        ]) {
+          expect(DataTable.fromJson(json).rows, isEmpty);
+        }
       });
     });
   });

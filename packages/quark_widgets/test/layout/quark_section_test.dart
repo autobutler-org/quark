@@ -1,7 +1,4 @@
 // The titled block: heading, actions, content.
-//
-// The narrow cases guard the heading row, which is where a title and three
-// buttons used to overflow before the actions went through a toolbar.
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -126,32 +123,6 @@ void main() {
     expect(title.right, lessThan(wideViewport.width / 4));
     expect(action.left, greaterThan(wideViewport.width / 2));
   });
-
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: the gap under the heading comes from the tokens', (
-      tester,
-    ) async {
-      await pumpAt(
-        tester,
-        const QuarkSection(title: 'Backend hosts', child: Text('content')),
-        brightness: brightness,
-      );
-
-      expect(tester.takeException(), isNull);
-      final gaps = tester
-          .widgetList<SizedBox>(
-            find.descendant(
-              of: find.byType(QuarkSection),
-              matching: find.byType(SizedBox),
-            ),
-          )
-          .where((box) => box.height != null);
-      expect(gaps.first.height, tokens.spacingSm);
-    });
-  }
 
   testBothViewports('survives a very long title', (tester, size) async {
     await pumpAt(

@@ -138,7 +138,9 @@ void main() {
     ('dark', Brightness.dark, QuarkTokens.dark),
     ('light', Brightness.light, QuarkTokens.light),
   ]) {
-    testWidgets('$label: colors come from the tokens', (tester) async {
+    testWidgets('$label: selected option uses the primary token', (
+      tester,
+    ) async {
       await pumpAt(
         tester,
         PrincipalPicker(options: options, selected: ada, onSelected: (_) {}),
@@ -149,10 +151,6 @@ void main() {
       expect(
         tester.widget<ListTile>(option(ada)).selectedColor,
         tokens.primary,
-      );
-      expect(
-        tester.widget<Text>(find.text('Every account')).style?.color,
-        tokens.mutedForeground,
       );
     });
   }

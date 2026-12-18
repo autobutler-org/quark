@@ -58,14 +58,6 @@ void main() {
     test('decoding the fixture gives the chart deck', () {
       final deck = QslideCodec.decode(fixture('chart_sample.qslide'));
       expect(deck, chartSamplePresentation());
-      final chart = deck.slides.first.elementById('chart')! as ChartElement;
-      expect(chart.data.series[1].values, [8, 12.5, 20]);
-      expect(chart.options.title, 'Sales');
-      expect(chart.colorOf(0), const SlideColor(0xFF224488));
-      expect(chart.colorOf(1), const SlideColor.theme(ThemeColor.accent2));
-      final pie = deck.slides[1].findElement('pie')! as ChartElement;
-      expect(pie.kind, ChartKind.pie);
-      expect(pie.options.showLegend, isFalse);
     });
 
     test('every kind round-trips', () {

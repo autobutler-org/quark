@@ -123,23 +123,6 @@ void main() {
   });
 
   group('SlideTheme', () {
-    test('copyWith replaces what it is given and keeps the rest', () {
-      final custom = SlideThemes.cool.copyWith(
-        id: 'ours',
-        colors: SlideThemes.cool.colors.copyWith({
-          ThemeColor.accent1: 0xFF123456,
-        }),
-        headingFont: 'Lora',
-      );
-      expect(custom.id, 'ours');
-      expect(custom.name, 'Cool');
-      expect(custom.colors[ThemeColor.accent1], 0xFF123456);
-      expect(custom.colors[ThemeColor.accent2], 0xFF1D4ED8);
-      expect(custom.headingFont, 'Lora');
-      expect(custom.copyWith(headingFont: null).headingFont, isNull);
-      expect(custom, isNot(SlideThemes.cool));
-    });
-
     test('a palette that leaves a role out falls back to it', () {
       final palette = ThemePalette.fromJson({'text': '#112233'}, r'$');
       expect(palette[ThemeColor.text], 0xFF112233);

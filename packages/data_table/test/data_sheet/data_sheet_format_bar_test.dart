@@ -92,101 +92,6 @@ void main() {
         expect(c.formats, isEmpty);
       });
 
-      testWidgets('sets a fill and a text color from the palette', (
-        tester,
-      ) async {
-        final c = await _pump(tester, size);
-        c.selection.setHighlighted(0, 1);
-        await tester.pump();
-        await _openSubmenu(tester, size, 'format_fill');
-        await tester.tap(_key('format_fill_3'));
-        await tester.pumpAndSettle();
-        expect(
-          c.formatAt(0, 1).fillColor,
-          DataSheetPalette.fill[3].color.toARGB32(),
-        );
-        await _openSubmenu(tester, size, 'format_text_color');
-        await tester.tap(_key('format_text_color_1'));
-        await tester.pumpAndSettle();
-        expect(
-          _cellText(tester, 0, 1).style?.color,
-          DataSheetPalette.text[1].color,
-        );
-        await _openSubmenu(tester, size, 'format_text_color');
-        await tester.tap(_key('format_text_color_none'));
-        await tester.pumpAndSettle();
-        expect(c.formatAt(0, 1).textColor, isNull);
-      });
-
-      testWidgets('aligns, and choosing it again restores the default', (
-        tester,
-      ) async {
-        final c = await _pump(tester, size);
-        c.selection.setHighlighted(0, 1);
-        await tester.pump();
-        Future<void> center() async {
-          if (size == narrow) await _openSubmenu(tester, size, 'format_align');
-          await tester.tap(_key('format_align_center'));
-          await tester.pumpAndSettle();
-        }
-
-        await center();
-        expect(_cellText(tester, 0, 1).textAlign, TextAlign.center);
-        await center();
-        expect(c.formatAt(0, 1).align, isNull);
-      });
-
-      testWidgets('number formats change what cells show, not their values', (
-        tester,
-      ) async {
-        final c = await _pump(tester, size);
-        c.selection.selectRange(0, 0, 0, 2);
-        await tester.pump();
-        await _openSubmenu(tester, size, 'format_number');
-        await tester.tap(_key('format_number_currency'));
-        await tester.pumpAndSettle();
-        expect(find.text(r'$1,234.50'), findsOneWidget);
-        expect(find.text(r'$2,469.00'), findsOneWidget);
-        expect(find.text('text'), findsOneWidget);
-        expect(c.cellAt(0, 0).value, '1234.5');
-        expect(c.cellAt(0, 2).value, '=A1*2');
-
-        await _openMenuIfNarrow(tester, size);
-        await tester.tap(_key('format_decimals_decrease'));
-        await tester.pumpAndSettle();
-        expect(find.text(r'$1,234.5'), findsOneWidget);
-
-        c.selection.setHighlighted(1, 0);
-        await tester.pump();
-        await _openSubmenu(tester, size, 'format_number');
-        await tester.tap(_key('format_number_percent'));
-        await tester.pumpAndSettle();
-        expect(find.text('25.00%'), findsOneWidget);
-
-        c.selection.setHighlighted(2, 0);
-        await tester.pump();
-        await _openSubmenu(tester, size, 'format_number');
-        await tester.tap(_key('format_number_date'));
-        await tester.pumpAndSettle();
-        expect(find.text('2025-01-01'), findsOneWidget);
-      });
-
-      testWidgets('clear formatting keeps the values', (tester) async {
-        final c = await _pump(tester, size);
-        c.selection.setHighlighted(0, 0);
-        c.applyFormat(
-          c.selection.range!,
-          (f) => f.withBold(true).withNumberFormat(CellNumberFormat.currency),
-        );
-        await tester.pump();
-        expect(find.text(r'$1,234.50'), findsOneWidget);
-        await _openMenuIfNarrow(tester, size);
-        await tester.tap(_key('format_clear'));
-        await tester.pumpAndSettle();
-        expect(c.formats, isEmpty);
-        expect(_cellText(tester, 0, 0).data, '1234.5');
-      });
-
       testWidgets('every toolbar control has a tooltip', (tester) async {
         final c = await _pump(tester, size);
         c.selection.setHighlighted(0, 0);
@@ -217,6 +122,100 @@ void main() {
       });
     });
   }
+
+  group('DataSheetFormatBar actions', () {
+    testWidgets('sets a fill and a text color from the palette', (
+      tester,
+    ) async {
+      final c = await _pump(tester, wide);
+      c.selection.setHighlighted(0, 1);
+      await tester.pump();
+      await _openSubmenu(tester, wide, 'format_fill');
+      await tester.tap(_key('format_fill_3'));
+      await tester.pumpAndSettle();
+      expect(
+        c.formatAt(0, 1).fillColor,
+        DataSheetPalette.fill[3].color.toARGB32(),
+      );
+      await _openSubmenu(tester, wide, 'format_text_color');
+      await tester.tap(_key('format_text_color_1'));
+      await tester.pumpAndSettle();
+      expect(
+        _cellText(tester, 0, 1).style?.color,
+        DataSheetPalette.text[1].color,
+      );
+      await _openSubmenu(tester, wide, 'format_text_color');
+      await tester.tap(_key('format_text_color_none'));
+      await tester.pumpAndSettle();
+      expect(c.formatAt(0, 1).textColor, isNull);
+    });
+
+    testWidgets('aligns, and choosing it again restores the default', (
+      tester,
+    ) async {
+      final c = await _pump(tester, wide);
+      c.selection.setHighlighted(0, 1);
+      await tester.pump();
+      Future<void> center() async {
+        await tester.tap(_key('format_align_center'));
+        await tester.pumpAndSettle();
+      }
+
+      await center();
+      expect(_cellText(tester, 0, 1).textAlign, TextAlign.center);
+      await center();
+      expect(c.formatAt(0, 1).align, isNull);
+    });
+
+    testWidgets('number formats change what cells show, not their values', (
+      tester,
+    ) async {
+      final c = await _pump(tester, wide);
+      c.selection.selectRange(0, 0, 0, 2);
+      await tester.pump();
+      await _openSubmenu(tester, wide, 'format_number');
+      await tester.tap(_key('format_number_currency'));
+      await tester.pumpAndSettle();
+      expect(find.text(r'$1,234.50'), findsOneWidget);
+      expect(find.text(r'$2,469.00'), findsOneWidget);
+      expect(find.text('text'), findsOneWidget);
+      expect(c.cellAt(0, 0).value, '1234.5');
+      expect(c.cellAt(0, 2).value, '=A1*2');
+
+      await tester.tap(_key('format_decimals_decrease'));
+      await tester.pumpAndSettle();
+      expect(find.text(r'$1,234.5'), findsOneWidget);
+
+      c.selection.setHighlighted(1, 0);
+      await tester.pump();
+      await _openSubmenu(tester, wide, 'format_number');
+      await tester.tap(_key('format_number_percent'));
+      await tester.pumpAndSettle();
+      expect(find.text('25.00%'), findsOneWidget);
+
+      c.selection.setHighlighted(2, 0);
+      await tester.pump();
+      await _openSubmenu(tester, wide, 'format_number');
+      await tester.tap(_key('format_number_date'));
+      await tester.pumpAndSettle();
+      expect(find.text('2025-01-01'), findsOneWidget);
+    });
+
+    testWidgets('clear formatting keeps the values', (tester) async {
+      final c = await _pump(tester, wide);
+      c.selection.setHighlighted(0, 0);
+      c.applyFormat(
+        c.selection.range!,
+        (f) => f.withBold(true).withNumberFormat(CellNumberFormat.currency),
+      );
+      await tester.pump();
+      expect(find.text(r'$1,234.50'), findsOneWidget);
+      await tester.tap(_key('format_clear'));
+      await tester.pumpAndSettle();
+      expect(c.formats, isEmpty);
+      expect(_cellText(tester, 0, 0).data, '1234.5');
+    });
+  });
 
   testWidgets('a fill shows under the cell text', (tester) async {
     final c = await _pump(tester, wide);

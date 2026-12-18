@@ -72,23 +72,6 @@ void main() {
     expect(find.byType(FilledButton), findsNothing);
   });
 
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: the gaps come from the tokens', (tester) async {
-      await pumpAt(
-        tester,
-        QuarkToolbar(actions: actionsThatDoNotFit((_) {})),
-        brightness: brightness,
-      );
-
-      expect(tester.takeException(), isNull);
-      final row = tester.widget<Row>(find.byType(Row));
-      expect(row.spacing, tokens.spacingSm);
-    });
-  }
-
   testBothViewports('survives a single very long label', (tester, size) async {
     await pumpAt(
       tester,

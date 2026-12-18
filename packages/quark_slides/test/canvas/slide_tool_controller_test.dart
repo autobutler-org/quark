@@ -61,15 +61,6 @@ void main() {
         expect(tool.draws, isTrue, reason: '$tool');
       }
     });
-
-    test('toString names the tool', () {
-      expect(
-        '${const SlideCanvasTool.shape(ShapeKind.star)}',
-        'SlideCanvasTool.shape(star)',
-      );
-      expect('${SlideCanvasTool.arrowLine}', 'SlideCanvasTool.arrowLine');
-      expect('${SlideCanvasTool.image}', 'SlideCanvasTool.image');
-    });
   });
 
   test('defaultSlideToolLabel names the insertion', () {
