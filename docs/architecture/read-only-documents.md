@@ -2,16 +2,8 @@
 
 <!-- cspell:ignore gcode mtxutil -->
 
-**Status: proposal; the document reader and viewer have landed, the other viewers have not.** Built:
-Markdown (#3175), the office zip reader, the DOCX and DOCM reader, ODT, RTF, package-part
-images in the slides package, the document and part previews API, the document view widget, and the document
-viewer page at `/document/<path>` with Open as Quark doc (#3265). The unused ODS, legacy XLS, and ODP
-readers (`odsutil`, `xlsutil`, `odputil`) were deleted in #4594. Not built yet: document properties in the
-viewers, the presentation and workbook viewer pages, and the Markdown SVG and alert gaps. This is the design for #2987 under epic #2994. Markdown has already
-shipped (#3175), so this page records that choice and does not reopen it. For everything else it sets out the
-decisions that need the owner's call: where documents are parsed, how a word-processing document is drawn, how a
-shared zip reader is factored, and which reader opens legacy `.xls`. It recommends one option for each, then splits
-the work into sub-tickets that can land one at a time. The sub-tickets are not filed until the options are chosen.
+**Status: built for DOCX/DOCM/ODT/RTF, Markdown, PPTX/PPTM/PPSX, XLSX/XLSM, and document properties.** Shipped:
+Markdown (`/markdown/<path>`, #3175, with Mermaid diagrams in #4523, SVG images, GitHub alerts, and client-side word/character counts in #3275), the bounded `officezip` reader, the DOCX/DOCM, ODT, and RTF readers (`pkg/util/docreadutil`), package-part images in `quark_slides`, the previews API (`/previews/document`, `/previews/part`, `/previews/properties`, `/previews/sheet`, `/previews/slides`), `QuarkDocumentView` and `QuarkDocumentProperties`, the document viewer at `/document/<path>` with Open as Quark doc (#3265), the presentation viewer at `/presentation/<path>` with Present and Open as Quark slides (#3268), the read-only `DataSheet` and workbook viewer at `/workbook/<path>` with Open as Quark sheet (#3272), and document properties in all four viewers plus office files on `GenericFileViewerPage` alongside `.odp` classification (#3275). The unused ODS, legacy XLS, and ODP readers (`odsutil`, `xlsutil`, `odputil`) were removed in #4594, so `.odp`, `.ods`, and `.xls` currently open on `GenericFileViewerPage` (with ODF `meta.xml` properties shown for `.odp` and `.ods`). The sections below preserve the original #2987 design record and trade-offs.
 
 ## What the issue asks for
 

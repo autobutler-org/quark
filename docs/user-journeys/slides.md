@@ -602,7 +602,7 @@ same drive as the presentation (`photos/cover.jpg`).
   in the editor on the same drive.
 - The entry is offered only on PowerPoint files the Quark can import: not on a legacy `.ppt`, a folder, or a file
   inside an archive.
-- Tapping the PowerPoint file itself still opens it in the generic viewer, as before.
+- Tapping a `.pptx`, `.pptm`, or `.ppsx` file opens it in the read-only presentation viewer (JN-SL-043); `.odp` and legacy binary `.ppt` open in the generic viewer (JN-FB-019).
 - **Open as presentation** is always in that menu for a PowerPoint file. It is not behind a switch.
 
 ---
@@ -941,3 +941,34 @@ earlier version of it.
 - A presentation on a USB drive keeps no versions, so the editor offers no **Version history** for it.
 - A view-only presentation can open the history and preview or compare versions; a restore is refused and says so
   in the sheet.
+
+---
+
+### JN-SL-043: Read a PowerPoint presentation, present it, open it as Quark slides, and inspect its properties
+
+**Preconditions:** User is logged in with the Files app grant, and a `.pptx`, `.pptm`, or `.ppsx` file exists on the quark.
+
+**Steps:**
+
+1. Tap the presentation in Files, or navigate directly to `/presentation/<path>` (or `/view/<path>`, which redirects there).
+2. Step between slides with the previous and next controls (or the left thumbnail strip on a wide window), and toggle speaker notes.
+3. If the import-warnings banner appears, dismiss it.
+4. Tap **Properties** (the info icon button) in the app bar.
+5. Close the sheet and tap **Present** in the app bar, then leave the presenter.
+6. Tap **Open as Quark slides** in the app bar (when the account holds the Slides app grant).
+7. Tap **Download** in the app bar.
+
+**Expected result:**
+
+- The read-only presentation viewer (`PresentationViewerPage`) opens at `/presentation/<path>` (keeping `?serial=<device-serial>` and optional `?slide=<N>`) and renders the deck on `SlideCanvas.readOnly` with a "Slide N of M" counter, previous/next controls, a thumbnail strip on wide windows, and a speaker notes toggle.
+- When the server reported skipped or simplified items (`X-Quark-Import-Warnings`), a dismissible notice appears at the top.
+- **Properties** opens a bottom sheet showing saved metadata from `GET /api/v0/previews/properties` with the viewer's parsed slide count taking precedence, labeled "Counts from this preview.". If loading fails, a plain error message and **Retry** are shown.
+- **Present** opens the full-window presenter at `/slides/<path>/present?slide=<N>` using the already-loaded deck, starting on the active slide.
+- **Open as Quark slides** imports the deck into a sibling `.qslide` without changing the original; if anything was left out, a summary dialog offers **Open** or **Not now** before opening the editor (back returns to `/presentation/<path>`).
+- **Download** saves the original file.
+
+**Notes:**
+
+- **Open as Quark slides** is hidden when the account does not hold the Slides app grant.
+- Macros in `.pptm` files are never opened.
+- OpenDocument `.odp` files are classified as Presentations in Files and open on `GenericFileViewerPage` at `/view/<path>`, where embedded ODF `meta.xml` properties are displayed (JN-FB-059). Backend ODP slide preview (`#3274`) has not shipped yet, and legacy binary `.ppt` has no reader and stays on the generic viewer.

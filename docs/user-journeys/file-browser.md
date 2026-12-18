@@ -380,7 +380,7 @@ JN-FB-013).
 
 ### JN-FB-019: Open a generic/unsupported file (native open)
 
-**Preconditions:** A file of a type without a dedicated viewer (e.g. `.pptx`) exists in Files.
+**Preconditions:** A file of a type without a dedicated viewer (e.g. `.bin`, `.odp`, `.ods`, `.ppt`, or `.xls`) exists in Files.
 
 **Steps:**
 
@@ -389,11 +389,11 @@ JN-FB-013).
 
 **Expected result:**
 
-- The generic viewer opens at the file's `/view/<path>` URL, showing its name and type.
+- The generic viewer opens at the file's `/view/<path>` URL, showing its name, type, and size (plus embedded document properties for supported office formats; see JN-FB-059).
 - **Download** saves the file to the device. **Open with…** hands it to the OS native handler.
 - If no handler is available, a clear error or fallback message is shown.
 
-**Notes:** A `.pdf` has its own viewer (JN-FB-045), and an `.epub` opens in the book reader (JN-BK-015).
+**Notes:** A `.pdf` has its own viewer (JN-FB-045), an `.epub` opens in the book reader (JN-BK-015), and Word/ODT/RTF, PowerPoint (`.pptx`, `.pptm`, `.ppsx`), Excel (`.xlsx`, `.xlsm`), and Markdown files open in their read-only viewers (JN-FB-059).
 
 ---
 
@@ -1022,8 +1022,9 @@ is signed in on a computer's web browser and on a phone.
 - A saved version of a PDF (JN-FB-046) shows its pages with none of the reader around it, and nothing to
   download.
 - A PDF inside an archive (JN-FB-020) still downloads; it has no viewer there.
-- Excel and PowerPoint files still open in the generic viewer (JN-FB-019). A Word document has a viewer of its
-  own (JN-FB-050), and an EPUB opens in the book reader (JN-BK-015).
+- `.odp`, `.ods`, legacy `.ppt`, and legacy `.xls` open in the generic viewer (JN-FB-019, JN-FB-059). Word, ODT,
+  and RTF documents (JN-FB-050, JN-DOC-007), PowerPoint presentations (JN-SL-043), and Excel workbooks (JN-SH-007)
+  each have a read-only viewer of their own, and an EPUB opens in the book reader (JN-BK-015).
 
 ---
 
@@ -1158,6 +1159,8 @@ Quark holds an earlier version of it.
 - When the copy could not hold everything, a message lists what was left out before it opens, with **Open** and
   **Not now**.
 - When a `.qdoc` of that name is already there, the app asks first: **Open existing**, **Replace** or **Cancel**.
+- **Properties** (info icon button) opens a bottom sheet showing the document's saved metadata with the viewer's
+  parsed word and character counts taking precedence (JN-FB-059).
 - **Download** saves the original file to the device.
 - A document that cannot be read shows a "Couldn't open the document" message with **Retry**. **Download**
   still works.
@@ -1458,3 +1461,34 @@ pages in a column, so a swipe up or down turns them and a tall page scrolls to i
 turn with an up or down swipe. With reduced motion on, pages and zoom jump rather than slide. The view is kept on
 the device, not on the Quark. The keys are `reader_settings` on the button, `reader_pdf_mode_<mode>`,
 `reader_pdf_fit_<fit>` and `reader_pdf_cover_alone` in the panel.
+
+---
+
+### JN-FB-059: Open read-only office and Markdown viewers and inspect document properties
+
+**Preconditions:** User is logged in with the Files app grant. Files holds a `.docx`/`.odt`/`.rtf` document, a `.pptx`/`.pptm`/`.ppsx` presentation, an `.xlsx`/`.xlsm` workbook, a `.md` Markdown file, an `.odp` or `.ods` file, and a non-office file (such as `.bin` or `.iso`).
+
+**Steps:**
+
+1. Tap each file in Files (or navigate to its `/view/<path>` URL) to confirm which viewer opens.
+2. In `/document/<path>`, `/presentation/<path>`, `/workbook/<path>`, and `/markdown/<path>`, tap **Properties** (the info icon button) in the app bar.
+3. Open an `.odp` or `.ods` file on `/view/<path>` (`GenericFileViewerPage`) and read the details card below the action buttons.
+4. Open a non-office file (such as `.bin` or `.iso`) on `/view/<path>`.
+
+**Expected result:**
+
+- Each file kind routes to its matching viewer:
+  - `.docx`, `.docm`, `.odt`, and `.rtf` open at `/document/<path>` (`DocumentViewerPage`, JN-DOC-007).
+  - `.pptx`, `.pptm`, and `.ppsx` open at `/presentation/<path>` (`PresentationViewerPage`, JN-SL-043).
+  - `.xlsx` and `.xlsm` open at `/workbook/<path>` (`WorkbookViewerPage`, JN-SH-007).
+  - `.md` and `.markdown` open at `/markdown/<path>` (`MarkdownViewerPage`, with **Source**/**Rendered**, **Edit**, and **Properties**).
+  - `.odp` (classified as a Presentation), `.ods`, office templates (`.dotx`, `.dotm`, `.potx`, `.xltx`, `.xltm`, `.ott`, `.otp`, `.ots`), legacy binary `.ppt`/`.xls`, and unclassified files stay on `/view/<path>` (`GenericFileViewerPage`).
+- In `/document/<path>`, `/presentation/<path>`, and `/workbook/<path>`, **Properties** opens a bottom sheet backed by `GET /api/v0/previews/properties` that shows saved metadata (title, author, subject, created/modified dates, application, saved pages) and overlays the viewer's parsed counts (words/characters, slides, or sheets), labeled "Counts from this preview.", with loading, plain-error, and **Retry** states.
+- In `/markdown/<path>`, **Properties** opens the same sheet showing word and character counts computed locally from the Markdown already loaded, labeled "Counts from this preview.", without calling `/api/v0/previews/properties`.
+- On `GenericFileViewerPage`, office files supported by `GET /api/v0/previews/properties` (including `.odp` and `.ods`) display non-empty embedded metadata rows beneath **Download** and **Open with…**, labeled "Counts as last saved in <application>." (or "Counts as last saved."), with loading, error, and **Retry** states.
+- Non-office files on `GenericFileViewerPage` make no properties request and show only file details, **Download**, and **Open with…**.
+
+**Notes:**
+
+- Files has no separate global file-info panel; document properties appear only in the four viewers' **Properties** sheets and in `GenericFileViewerPage`'s details section.
+- In wide-screen Tree split view (JN-FB-056), the same viewers and generic fallback render inside the embedded right pane.
