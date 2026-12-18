@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
+import 'package:quark/controllers/document_properties_mixin.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/previews_service.dart';
+import 'package:quark/utils/document_properties_files.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -25,23 +27,30 @@ typedef ConvertDocumentFn =
 /// The Quark does the reading: [load] asks for the block stream and holds
 /// what comes back, and [convert] asks for the `.qdoc`. Both calls are
 /// parameters, so a test passes fakes.
-class DocumentViewerController extends ChangeNotifier with SafeNotifier {
+class DocumentViewerController extends ChangeNotifier
+    with SafeNotifier, DocumentPropertiesMixin {
   DocumentViewerController({
     required this.path,
     this.serial,
     this.loadDocument = PreviewsService.document,
     this.convertDocument = FilesService.convertDocumentToQdoc,
+    this.readProperties = PreviewsService.properties,
   });
 
   /// The file's files-relative path.
+  @override
   final String path;
 
   /// The device the file is on, null for the internal drive.
+  @override
   final String? serial;
 
   final LoadDocumentFn loadDocument;
 
   final ConvertDocumentFn convertDocument;
+
+  @override
+  final LoadDocumentPropertiesFn readProperties;
 
   QuarkDocument _document = const QuarkDocument.empty();
   bool _isLoading = true;
@@ -64,6 +73,19 @@ class DocumentViewerController extends ChangeNotifier with SafeNotifier {
 
   /// Whether there is a document to convert: one that loaded.
   bool get canConvert => !_isLoading && _error == null && !_isConverting;
+
+  @override
+  DocumentProperties mergeProperties(DocumentProperties saved) {
+    final summary = _document.summary;
+    if (summary == null) return saved;
+    return mergeParsedProperties(
+      saved,
+      title: _document.metadata?.title,
+      pages: summary.pages,
+      words: summary.words,
+      characters: summary.characters,
+    );
+  }
 
   /// Reads the document, dropping what was read before.
   Future<void> load() async {

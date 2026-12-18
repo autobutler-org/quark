@@ -7,6 +7,7 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
+import 'package:quark/widgets/document_properties_sheet.dart';
 import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
 import 'package:quark/widgets/layout/file_route_chrome.dart';
 import 'package:quark/widgets/presentation_viewer/presentation_imported_dialog.dart';
@@ -27,7 +28,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// original file.
 ///
 /// Keys: `presentation_viewer_present`, `presentation_viewer_open_as_slides`,
-/// and `presentation_viewer_download`.
+/// `presentation_viewer_properties`, and `presentation_viewer_download`.
 class PresentationViewerPage extends StatefulWidget {
   /// The file's files-relative path.
   final String filePath;
@@ -149,6 +150,13 @@ class _PresentationViewerPageState extends State<PresentationViewerPage> {
               tooltip: 'Open as Quark slides',
               onPressed: _controller.canImport ? _importAsSlides : null,
             ),
+          QuarkBarIconButton(
+            key: const ValueKey('presentation_viewer_properties'),
+            icon: QuarkIcons.info_outline,
+            tooltip: 'Properties',
+            onPressed: () =>
+                showControllerPropertiesSheet(context, _controller),
+          ),
           QuarkBarIconButton(
             key: const ValueKey('presentation_viewer_download'),
             icon: QuarkIcons.download_outlined,

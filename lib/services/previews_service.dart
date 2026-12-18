@@ -155,6 +155,32 @@ class PreviewsService {
     (await _read('/api/v0/previews/sheet', path, serial, version)).bytes,
   );
 
+  /// Reads what the office document at [path] says about itself (title, author,
+  /// subject, dates, application, and last saved counts) from its metadata
+  /// entry (#3275).
+  ///
+  /// Only the small metadata part is read (OOXML `docProps`, ODF `meta.xml`,
+  /// RTF `\info`), never the body. A refused request throws an [ApiException],
+  /// or [DriveNotConnected] when the file's drive is unplugged.
+  ///
+  /// api: GET /api/v0/previews/properties
+  static Future<DocumentProperties> properties(
+    String path, {
+    String? serial,
+  }) async {
+    final response = await _read(
+      '/api/v0/previews/properties',
+      path,
+      serial,
+      null,
+    );
+    final root = jsonDecode(utf8.decode(response.bytes, allowMalformed: true));
+    if (root is! Map<String, dynamic>) {
+      throw const FormatException('Not a document properties object');
+    }
+    return DocumentProperties.fromJson(root);
+  }
+
   /// The body and lowercased headers [endpoint] answers for [path], whole, up
   /// to [DocumentViewerConfig.maxPreviewBytes].
   ///

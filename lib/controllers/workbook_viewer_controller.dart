@@ -1,8 +1,11 @@
 import 'package:flutter/foundation.dart';
+import 'package:quark/controllers/document_properties_mixin.dart';
 import 'package:quark/models/qsheet_tab.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/previews_service.dart';
+import 'package:quark/utils/document_properties_files.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
+import 'package:quark_widgets/quark_widgets.dart';
 
 /// Reads a workbook preview as `.qsheet` JSON bytes; [PreviewsService.sheet]
 /// by default.
@@ -21,18 +24,22 @@ typedef ConvertWorkbookFn =
 /// The Quark does the reading: [load] asks for the streamed `.qsheet` preview
 /// and decodes its tabs through [QsheetTab.decodeAll], and [convert] asks for
 /// the sibling `.qsheet`. Both calls are parameters, so a test passes fakes.
-class WorkbookViewerController extends ChangeNotifier with SafeNotifier {
+class WorkbookViewerController extends ChangeNotifier
+    with SafeNotifier, DocumentPropertiesMixin {
   WorkbookViewerController({
     required this.path,
     this.serial,
     this.loadWorkbook = PreviewsService.sheet,
     this.convertWorkbook = FilesService.convertXlsxToQsheet,
+    this.readProperties = PreviewsService.properties,
   });
 
   /// The file's files-relative path.
+  @override
   final String path;
 
   /// The device the file is on, null for the internal drive.
+  @override
   final String? serial;
 
   /// Fetches the `.qsheet` preview bytes for [path].
@@ -41,7 +48,12 @@ class WorkbookViewerController extends ChangeNotifier with SafeNotifier {
   /// Converts [path] into a sibling `.qsheet` and returns its path.
   final ConvertWorkbookFn convertWorkbook;
 
+  /// Fetches saved document properties for [path].
+  @override
+  final LoadDocumentPropertiesFn readProperties;
+
   List<QsheetTab> _tabs = const [];
+  bool _hasLoaded = false;
   int _selectedIndex = 0;
   bool _isLoading = true;
   Object? _error;
@@ -74,6 +86,10 @@ class WorkbookViewerController extends ChangeNotifier with SafeNotifier {
   /// already converting.
   bool get canConvert => !_isLoading && _error == null && !_isConverting;
 
+  @override
+  DocumentProperties mergeProperties(DocumentProperties saved) =>
+      _hasLoaded ? mergeParsedProperties(saved, sheets: _tabs.length) : saved;
+
   /// Loads (or reloads) the workbook, discarding stale responses from earlier
   /// calls.
   Future<void> load() async {
@@ -87,6 +103,7 @@ class WorkbookViewerController extends ChangeNotifier with SafeNotifier {
       final decoded = QsheetTab.decodeAll(bytes);
       _disposeTabs(_tabs);
       _tabs = decoded;
+      _hasLoaded = true;
       _selectedIndex = 0;
     } catch (e) {
       if (generation != _generation) return;

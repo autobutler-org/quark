@@ -23,6 +23,12 @@ void main() {
     }
   });
 
+  test('.odp is a Presentation in file_kind but stays off the presentation '
+      'viewer until backend ODP preview lands (#3274, #3275)', () {
+    expect(fileKindForName('deck.odp'), FileKind.slideshow);
+    expect(opensInPresentationViewer('deck.odp'), isFalse);
+  });
+
   test('legacy binary .ppt stays generic', () {
     expect(fileKindForName('legacy.ppt'), FileKind.generic);
   });

@@ -6,6 +6,7 @@ import 'package:quark/router.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/markdown_viewer_files.dart';
 import 'package:quark/widgets/code_viewer/code_viewer_body.dart';
+import 'package:quark/widgets/document_properties_sheet.dart';
 import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
 import 'package:quark/widgets/layout/file_route_chrome.dart';
 import 'package:quark/widgets/markdown_viewer/markdown_viewer_body.dart';
@@ -145,6 +146,19 @@ class _MarkdownViewerPageState extends State<MarkdownViewerPage> {
                           from: GoRouterState.of(context).uri.toString(),
                         ),
                       ),
+          ),
+          QuarkBarIconButton(
+            key: const ValueKey('markdown_viewer_properties'),
+            icon: QuarkIcons.info_outline,
+            tooltip: 'Properties',
+            onPressed: () => showDocumentPropertiesSheet(
+              context,
+              listenable: _controller,
+              properties: () => _controller.properties,
+              isLoading: () => _controller.isLoading,
+              error: () => _controller.error,
+              onRetry: _controller.load,
+            ),
           ),
         ],
         body: _controller.showSource

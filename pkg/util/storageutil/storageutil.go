@@ -205,9 +205,12 @@ func DetermineFileTypeFromPath(filePath string) FileType {
 	switch ext {
 	case ".pdf":
 		return FileTypePDF
-	// Every format the read-only presentation viewer opens (#3268). Legacy
-	// binary .ppt has no reader, so it stays generic.
-	case ".pptx", ".pptm", ".ppsx":
+	// Presentation formats: PowerPoint (.pptx, .pptm, .ppsx) opens in the
+	// read-only presentation viewer (#3268); .odp is classified as a slideshow
+	// (#3275) and stays on the generic viewer with document properties until
+	// backend ODP slide preview (#3274) lands. Legacy binary .ppt has no reader,
+	// so it stays generic.
+	case ".pptx", ".pptm", ".ppsx", ".odp":
 		return FileTypeSlideshow
 	// SVG is XML, not a raster codec: it cannot be decoded, resized into a
 	// thumbnail, or converted to JPEG the way the formats below can, so it

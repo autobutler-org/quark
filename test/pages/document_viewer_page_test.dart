@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/document_properties_mixin.dart';
 import 'package:quark/controllers/document_viewer_controller.dart';
 import 'package:quark/pages/document_viewer_page.dart';
 import 'package:quark/router.dart';
@@ -49,6 +52,7 @@ void main() {
     WidgetTester tester, {
     LoadDocumentFn? loadDocument,
     ConvertDocumentFn? convertDocument,
+    LoadDocumentPropertiesFn? readProperties,
     Size size = const Size(1280, 800),
   }) async {
     setViewport(tester, size);
@@ -64,6 +68,16 @@ void main() {
             conversions.add(overwrite);
             return clean;
           },
+      readProperties:
+          readProperties ??
+          (path, {serial}) async => const DocumentProperties(
+            author: 'Ada Lovelace',
+            pages: 2,
+            words: 99,
+            characters: 500,
+            application: 'LibreOffice Writer',
+            countsSource: 'saved',
+          ),
     );
     addTearDown(controller.dispose);
     Widget stub(String name, GoRouterState state) =>
@@ -315,4 +329,86 @@ void main() {
       expect(openAsDoc, findsOneWidget);
     },
   );
+
+  group('Properties sheet (#3275)', () {
+    final propertiesButton = find.byKey(
+      const ValueKey('document_viewer_properties'),
+    );
+
+    testWidgets('opens sheet with loading, parsed counts over saved, and '
+        'saved metadata', (tester) async {
+      final pending = Completer<DocumentProperties>();
+      await pumpViewer(
+        tester,
+        readProperties: (path, {serial}) => pending.future,
+      );
+
+      expect(propertiesButton, findsOneWidget);
+      expect(
+        tester.widget<QuarkBarIconButton>(propertiesButton).tooltip,
+        'Properties',
+      );
+
+      await tester.tap(propertiesButton);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.byType(QuarkDocumentProperties), findsOneWidget);
+      expect(find.byType(QuarkLoader), findsOneWidget);
+
+      pending.complete(
+        const DocumentProperties(
+          author: 'Ada Lovelace',
+          pages: 2,
+          words: 99,
+          characters: 500,
+          application: 'LibreOffice Writer',
+          countsSource: 'saved',
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Ada Lovelace'), findsOneWidget);
+      expect(find.text('CV'), findsOneWidget);
+      expect(find.text('2'), findsOneWidget);
+      // Prefers parsed counts (8 words, 40 chars) over saved (99, 500).
+      expect(find.text('8'), findsOneWidget);
+      expect(find.text('40'), findsOneWidget);
+      expect(find.text('99'), findsNothing);
+      expect(find.text('Counts from this preview.'), findsOneWidget);
+    });
+
+    testWidgets('shows plain error copy and retries on failure', (
+      tester,
+    ) async {
+      var attempts = 0;
+      await pumpViewer(
+        tester,
+        readProperties: (path, {serial}) async {
+          attempts++;
+          if (attempts == 1) {
+            throw Exception('GET /previews/properties: boom');
+          }
+          return const DocumentProperties(
+            author: 'Ada Lovelace',
+            countsSource: 'saved',
+          );
+        },
+      );
+
+      await tester.tap(propertiesButton);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(Errors.message(Exception('boom'), 'load the properties')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('boom'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('document_properties_retry')));
+      await tester.pumpAndSettle();
+
+      expect(attempts, 2);
+      expect(find.text('Ada Lovelace'), findsOneWidget);
+    });
+  });
 }

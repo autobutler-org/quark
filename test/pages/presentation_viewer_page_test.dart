@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/document_properties_mixin.dart';
 import 'package:quark/controllers/presentation_viewer_controller.dart';
 import 'package:quark/controllers/slides_controller.dart';
 import 'package:quark/pages/presentation_viewer_page.dart';
@@ -69,6 +72,7 @@ void main() {
     WidgetTester tester, {
     LoadPresentationPreviewFn? loadSlides,
     ImportPowerPointFn? importPowerPoint,
+    LoadDocumentPropertiesFn? readProperties,
     int warnings = 0,
     int startIndex = 0,
     Size size = const Size(1280, 800),
@@ -91,6 +95,15 @@ void main() {
             importedPaths.add(path);
             return cleanImport;
           },
+      readProperties:
+          readProperties ??
+          (path, {serial}) async => const DocumentProperties(
+            title: 'Quarterly Update',
+            author: 'Ada Lovelace',
+            slides: 99,
+            application: 'Microsoft PowerPoint',
+            countsSource: 'saved',
+          ),
     );
     addTearDown(controller.dispose);
     final router = GoRouter(
@@ -396,4 +409,89 @@ void main() {
       expect(selected, [('talks/deck.qslide', '')]);
     },
   );
+
+  group('Properties sheet (#3275)', () {
+    final propertiesButton = find.byKey(
+      const ValueKey('presentation_viewer_properties'),
+    );
+
+    testWidgets('shows loading then merges parsed slide count over saved', (
+      tester,
+    ) async {
+      final pending = Completer<DocumentProperties>();
+      await pumpViewer(
+        tester,
+        readProperties: (path, {serial}) => pending.future,
+      );
+
+      expect(propertiesButton, findsOneWidget);
+      expect(
+        tester.widget<QuarkBarIconButton>(propertiesButton).tooltip,
+        'Properties',
+      );
+
+      await tester.tap(propertiesButton);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.byType(QuarkDocumentProperties), findsOneWidget);
+      expect(find.byType(QuarkLoader), findsOneWidget);
+
+      pending.complete(
+        const DocumentProperties(
+          title: 'Quarterly Update',
+          author: 'Ada Lovelace',
+          slides: 99,
+          application: 'Microsoft PowerPoint',
+          countsSource: 'saved',
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Quarterly Update'), findsOneWidget);
+      expect(find.text('Ada Lovelace'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('document_property_slides')),
+          matching: find.text('2'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('99'), findsNothing);
+      expect(find.text('Counts from this preview.'), findsOneWidget);
+    });
+
+    testWidgets('shows plain error copy and retries on failure', (
+      tester,
+    ) async {
+      var attempts = 0;
+      await pumpViewer(
+        tester,
+        readProperties: (path, {serial}) async {
+          attempts++;
+          if (attempts == 1) {
+            throw Exception('GET /previews/properties: boom');
+          }
+          return const DocumentProperties(
+            author: 'Ada Lovelace',
+            countsSource: 'saved',
+          );
+        },
+      );
+
+      await tester.tap(propertiesButton);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(Errors.message(Exception('boom'), 'load the properties')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('boom'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('document_properties_retry')));
+      await tester.pumpAndSettle();
+
+      expect(attempts, 2);
+      expect(find.text('Ada Lovelace'), findsOneWidget);
+    });
+  });
 }

@@ -8,6 +8,7 @@ import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark/utils/workbook_viewer_files.dart';
+import 'package:quark/widgets/document_properties_sheet.dart';
 import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
 import 'package:quark/widgets/layout/file_route_chrome.dart';
 import 'package:quark/widgets/workbook_viewer/workbook_convert_conflict_dialog.dart';
@@ -25,7 +26,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// reader chooses between opening it and replacing it with a fresh copy.
 /// Download saves the original file.
 ///
-/// Keys: `workbook_viewer_open_as_sheet` and `workbook_viewer_download`.
+/// Keys: `workbook_viewer_open_as_sheet`, `workbook_viewer_properties`, and
+/// `workbook_viewer_download`.
 class WorkbookViewerPage extends StatefulWidget {
   /// The file's files-relative path.
   final String filePath;
@@ -141,6 +143,13 @@ class _WorkbookViewerPageState extends State<WorkbookViewerPage> {
               tooltip: 'Open as Quark sheet',
               onPressed: _controller.canConvert ? _convert : null,
             ),
+          QuarkBarIconButton(
+            key: const ValueKey('workbook_viewer_properties'),
+            icon: QuarkIcons.info_outline,
+            tooltip: 'Properties',
+            onPressed: () =>
+                showControllerPropertiesSheet(context, _controller),
+          ),
           QuarkBarIconButton(
             key: const ValueKey('workbook_viewer_download'),
             icon: QuarkIcons.download_outlined,

@@ -9,6 +9,8 @@ void main() {
     expect(fileKindForName('BEACH.JPG'), FileKind.image);
     expect(fileKindForName('budget.xlsm'), FileKind.xlsx);
     expect(fileKindForName('notes.qdoc'), FileKind.qdoc);
+    expect(fileKindForName('deck.odp'), FileKind.slideshow);
+    expect(fileKindForName('DECK.ODP'), FileKind.slideshow);
     expect(fileKindForName('backup.tar.gz'), FileKind.archive);
     expect(fileKindForName('Makefile'), FileKind.generic);
   });
