@@ -211,6 +211,7 @@ join. `path_access.level` is `read`, `write` or `owner`, and each row names exac
 | `100_calendar_repeat_rules` | `yearly` repeat and `repeat_interval`, `repeat_weekdays`, `repeat_monthly_by` columns on `calendar_events` (#4814) |
 | `101_calendar_event_kind` | `kind` column on `calendar_events`: ordinary (`''`), `birthday` or `anniversary` (#4820) |
 | `102_calendar_soft_delete` | `deleted_at` and `deleted_by` on `calendar_events`: 30-day soft delete and restore (#4828) |
+| `103_calendar_private` | `private` on `calendar_events`: events visible only to their owner (#4840) |
 
 `music_tracks` (#2982) is a cache built from audio files, not a record: every column is derived, and a rescan
 rebuilds it. `music_tracks_fts` is its FTS5 mirror and exists only on SQLite, like `file_content_fts`, whose
@@ -319,6 +320,14 @@ display — filters to `deleted_at IS NULL`, and the unique index on `(calendar_
 calendar can list deleted events (`GET /calendar/events/deleted`) and restore one (`POST /calendar/events/{id}/restore`)
 within 30 days; an hourly `calendar-deleted-purge` maintenance loop permanently removes rows deleted more than 30 days
 ago. Deleting an account clears `deleted_by` (`ON DELETE SET NULL`) and leaves the deleted event.
+
+`private` on `calendar_events` (#4840) makes an event exist only for its owner (`created_by`): every read, list,
+iCalendar export/subscription link, import, reminder, photo frame display session, recently deleted list/restore, and
+write path excludes it for every other account, admins included, answering single-event reads and writes with `404`.
+An event with no owner, or one for the household or naming anyone besides its owner, cannot be private. Deleting an
+owner sets `created_by` to `NULL` while leaving `private` true, so an orphaned private event stays hidden from everyone
+rather than becoming public. Database backups (`pg_dump` and bundles) hold private calendar events in `calendar_events`
+like everything else, unchanged (#3988).
 
 `photo_tags` (#3567) is the words an account types onto photos, and `photo_tag_items` says which photos carry
 each one: a pointer by `(device_serial, rel_path)`, like an album item. Nothing is read from the image and the file

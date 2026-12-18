@@ -185,8 +185,9 @@ const (
 	EventResync EventKind = "resync"
 
 	// EventCalendarChanged fires when a calendar event is created, updated
-	// or deleted. Data is the event's id; Path is empty. The calendar is
-	// shared by every account (#1144), so every client hears it.
+	// or deleted. Data is the event's id (or 0 for batch/followed/private
+	// changes, so no private event detail leaks, #4840); Path is empty. Every
+	// client hears it and fetches again what it may see.
 	EventCalendarChanged EventKind = "calendar_changed"
 
 	// EventMusicLibraryChanged fires when the music library's rows on a device

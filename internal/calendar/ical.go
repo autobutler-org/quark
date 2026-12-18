@@ -931,9 +931,23 @@ func storeICalEvents(ctx context.Context, q db.Querier, events []icalEvent, crea
 	if err != nil {
 		return result, err
 	}
-	rows, err := q.ListCalendarEvents(ctx, calendar.ID)
+	rows, err := q.ListCalendarEvents(ctx, db.ListCalendarEventsParams{
+		CalendarID: calendar.ID,
+		ViewerID:   createdBy,
+	})
 	if err != nil {
 		return result, err
+	}
+	hiddenUIDs, err := q.ListHiddenCalendarExternalUIDs(ctx, db.ListHiddenCalendarExternalUIDsParams{
+		CalendarID: calendar.ID,
+		ViewerID:   createdBy,
+	})
+	if err != nil {
+		return result, err
+	}
+	hiddenUID := make(map[string]bool, len(hiddenUIDs))
+	for _, uid := range hiddenUIDs {
+		hiddenUID[uid] = true
 	}
 	byKey := map[string]icalStored{}
 	byLegacy := map[legacyKey]icalStored{}
@@ -971,7 +985,10 @@ func storeICalEvents(ctx context.Context, q db.Querier, events []icalEvent, crea
 		stored, found := byKey[key]
 		found = found && hasKey
 		if event.skip == SkipCancelled && found {
-			if _, err := q.DeleteCalendarEvent(ctx, stored.id); err != nil {
+			if _, err := q.DeleteCalendarEvent(ctx, db.DeleteCalendarEventParams{
+				ID:       stored.id,
+				ViewerID: createdBy,
+			}); err != nil {
 				return result, err
 			}
 			delete(byKey, key)
@@ -987,7 +1004,14 @@ func storeICalEvents(ctx context.Context, q db.Querier, events []icalEvent, crea
 			continue
 		}
 		insert := createParams(calendar.ID, input)
-		insert.ExternalUid = key
+		insertKey := key
+		if hiddenUID[insertKey] {
+			// Another account holds a private event with this external UID;
+			// drop the UID on the new copy rather than colliding or revealing
+			// that private event (#4840).
+			insertKey = ""
+		}
+		insert.ExternalUid = insertKey
 		content := icalContent{
 			title: insert.Title, notes: insert.Notes, location: insert.Location, startsAt: insert.StartsAt,
 			endsAt: insert.EndsAt, timeZone: insert.TimeZone, repeat: insert.Repeat,
@@ -1014,7 +1038,7 @@ func storeICalEvents(ctx context.Context, q db.Querier, events []icalEvent, crea
 			}
 			stored.id = created.ID
 			result.Imported++
-		case stored.key == key && stored.content == content:
+		case stored.key == insertKey && stored.content == content:
 			result.Unchanged++
 			continue
 		default:
@@ -1023,7 +1047,7 @@ func storeICalEvents(ctx context.Context, q db.Querier, events []icalEvent, crea
 				StartsAt: insert.StartsAt, EndsAt: insert.EndsAt, AllDay: insert.AllDay, TimeZone: insert.TimeZone,
 				Repeat: insert.Repeat, RepeatInterval: insert.RepeatInterval, RepeatWeekdays: insert.RepeatWeekdays,
 				RepeatMonthlyBy: insert.RepeatMonthlyBy, RepeatUntil: insert.RepeatUntil,
-				ExcludedStarts: insert.ExcludedStarts, ExternalUid: key,
+				ExcludedStarts: insert.ExcludedStarts, ExternalUid: insertKey, ViewerID: createdBy,
 			}); err != nil {
 				return result, err
 			}
@@ -1035,7 +1059,7 @@ func storeICalEvents(ctx context.Context, q db.Querier, events []icalEvent, crea
 			}
 		}
 		// A file that repeats an event stores it once too.
-		remember(icalStored{id: stored.id, key: key, content: content})
+		remember(icalStored{id: stored.id, key: insertKey, content: content})
 	}
 	// A file that carries a series carries all its changed occurrences: one
 	// stored that the file no longer has, say because the series moved and
@@ -1045,7 +1069,10 @@ func storeICalEvents(ctx context.Context, q db.Querier, events []icalEvent, crea
 		if recurrenceID == nil || !series[uid] || inFile[key] {
 			continue
 		}
-		if _, err := q.DeleteCalendarEvent(ctx, stored.id); err != nil {
+		if _, err := q.DeleteCalendarEvent(ctx, db.DeleteCalendarEventParams{
+			ID:       stored.id,
+			ViewerID: createdBy,
+		}); err != nil {
 			return result, err
 		}
 		result.Removed++

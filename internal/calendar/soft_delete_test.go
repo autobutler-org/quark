@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
@@ -269,7 +270,7 @@ func TestICalReimportAfterSoftDeleteCreatesNewEvent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetDefaultCalendar: %v", err)
 	}
-	events, err := database.Queries.ListCalendarEvents(ctx, cal.ID)
+	events, err := database.Queries.ListCalendarEvents(ctx, db.ListCalendarEventsParams{CalendarID: cal.ID, ViewerID: alice.ID})
 	if err != nil || len(events) != 1 {
 		t.Fatalf("stored = %d, %v, want 1", len(events), err)
 	}
@@ -293,7 +294,7 @@ func TestICalReimportAfterSoftDeleteCreatesNewEvent(t *testing.T) {
 		t.Errorf("second import = %+v, want Imported=1 Updated=0 Unchanged=0", secondImport)
 	}
 
-	live, err := database.Queries.ListCalendarEvents(ctx, cal.ID)
+	live, err := database.Queries.ListCalendarEvents(ctx, db.ListCalendarEventsParams{CalendarID: cal.ID, ViewerID: alice.ID})
 	if err != nil || len(live) != 1 || live[0].CalendarEvent.ID == originalID {
 		t.Fatalf("live after reimport = %+v, %v, want 1 new event with id != %d", live, err, originalID)
 	}

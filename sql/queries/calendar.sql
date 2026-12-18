@@ -30,7 +30,8 @@ INSERT INTO
         excluded_starts,
         external_uid,
         for_household,
-        kind
+        kind,
+        private
     )
 VALUES
     (
@@ -53,7 +54,8 @@ VALUES
         sqlc.arg(excluded_starts),
         sqlc.arg(external_uid),
         sqlc.arg(for_household),
-        sqlc.arg(kind)
+        sqlc.arg(kind),
+        sqlc.arg(private)
     )
 RETURNING *;
 
@@ -91,10 +93,18 @@ FROM
 WHERE
     calendar_events.id = sqlc.arg(id)
     AND calendar_events.deleted_at IS NULL
+    AND (
+        NOT calendar_events.private
+        OR (
+            CAST(sqlc.arg(viewer_id) AS BIGINT) > 0
+            AND calendar_events.created_by = CAST(sqlc.arg(viewer_id) AS BIGINT)
+        )
+    )
 LIMIT
     1;
 
--- Every event of a calendar, for the iCalendar export and import (#1151).
+-- Every event of a calendar visible to viewer_id, for the iCalendar export
+-- and import (#1151, #4840).
 -- name: ListCalendarEvents :many
 SELECT
     sqlc.embed(calendar_events),
@@ -123,9 +133,36 @@ FROM
 WHERE
     calendar_events.calendar_id = sqlc.arg(calendar_id)
     AND calendar_events.deleted_at IS NULL
+    AND (
+        NOT calendar_events.private
+        OR (
+            CAST(sqlc.arg(viewer_id) AS BIGINT) > 0
+            AND calendar_events.created_by = CAST(sqlc.arg(viewer_id) AS BIGINT)
+        )
+    )
 ORDER BY
     calendar_events.starts_at,
     calendar_events.id;
+
+-- External UIDs held by private events not visible to viewer_id, so an
+-- iCalendar import by another account avoids colliding with
+-- idx_calendar_events_external_uid without reading those events (#4840).
+-- name: ListHiddenCalendarExternalUIDs :many
+SELECT
+    external_uid
+FROM
+    calendar_events
+WHERE
+    calendar_id = sqlc.arg(calendar_id)
+    AND deleted_at IS NULL
+    AND external_uid <> ''
+    AND private
+    AND (
+        created_by IS NULL
+        OR created_by != CAST(sqlc.arg(viewer_id) AS BIGINT)
+    )
+ORDER BY
+    external_uid;
 
 -- A one-off event is listed when it overlaps [range_start, range_end). A
 -- repeating event is listed when its series starts before range_end and has
@@ -170,6 +207,13 @@ WHERE
         calendar_events.repeat_until IS NULL
         OR calendar_events.repeat_until >= CAST(sqlc.arg(ended_before) AS TEXT)
     )
+    AND (
+        NOT calendar_events.private
+        OR (
+            CAST(sqlc.arg(viewer_id) AS BIGINT) > 0
+            AND calendar_events.created_by = CAST(sqlc.arg(viewer_id) AS BIGINT)
+        )
+    )
 ORDER BY
     calendar_events.starts_at,
     calendar_events.id;
@@ -212,6 +256,13 @@ WHERE
         OR LOWER(calendar_events.location) LIKE CAST(sqlc.arg(pattern) AS TEXT) ESCAPE '\'
         OR LOWER(calendar_events.notes) LIKE CAST(sqlc.arg(pattern) AS TEXT) ESCAPE '\'
     )
+    AND (
+        NOT calendar_events.private
+        OR (
+            CAST(sqlc.arg(viewer_id) AS BIGINT) > 0
+            AND calendar_events.created_by = CAST(sqlc.arg(viewer_id) AS BIGINT)
+        )
+    )
 ORDER BY
     CASE
         WHEN calendar_events.repeat != 'none'
@@ -246,10 +297,18 @@ SET
     excluded_starts = sqlc.arg(excluded_starts),
     for_household = sqlc.arg(for_household),
     kind = sqlc.arg(kind),
+    private = sqlc.arg(private),
     updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE
     id = sqlc.arg(id)
     AND deleted_at IS NULL
+    AND (
+        NOT private
+        OR (
+            CAST(sqlc.arg(viewer_id) AS BIGINT) > 0
+            AND created_by = CAST(sqlc.arg(viewer_id) AS BIGINT)
+        )
+    )
 RETURNING *;
 
 -- A second import of an event writes the file's copy over what the file
@@ -275,14 +334,28 @@ SET
     updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE
     id = sqlc.arg(id)
-    AND deleted_at IS NULL;
+    AND deleted_at IS NULL
+    AND (
+        NOT private
+        OR (
+            CAST(sqlc.arg(viewer_id) AS BIGINT) > 0
+            AND created_by = CAST(sqlc.arg(viewer_id) AS BIGINT)
+        )
+    );
 
 -- Hard-deletes a calendar event (followed calendar refreshes and iCalendar
 -- cancellations). User deletes go through SoftDeleteCalendarEvent (#4828).
 -- name: DeleteCalendarEvent :execrows
 DELETE FROM calendar_events
 WHERE
-    id = sqlc.arg(id);
+    id = sqlc.arg(id)
+    AND (
+        NOT private
+        OR (
+            CAST(sqlc.arg(viewer_id) AS BIGINT) > 0
+            AND created_by = CAST(sqlc.arg(viewer_id) AS BIGINT)
+        )
+    );
 
 -- Marks a household calendar event deleted so it can be undone or restored for
 -- 30 days (#4828).
@@ -293,7 +366,14 @@ SET
     deleted_by = sqlc.arg(deleted_by)
 WHERE
     id = sqlc.arg(id)
-    AND deleted_at IS NULL;
+    AND deleted_at IS NULL
+    AND (
+        NOT private
+        OR (
+            CAST(sqlc.arg(viewer_id) AS BIGINT) > 0
+            AND created_by = CAST(sqlc.arg(viewer_id) AS BIGINT)
+        )
+    );
 
 -- Brings a soft-deleted event back as it was (#4828). If a re-import has since
 -- taken its external_uid on the same calendar, the restored event drops the
@@ -320,7 +400,14 @@ SET
     END
 WHERE
     target.id = sqlc.arg(id)
-    AND target.deleted_at IS NOT NULL;
+    AND target.deleted_at IS NOT NULL
+    AND (
+        NOT target.private
+        OR (
+            CAST(sqlc.arg(viewer_id) AS BIGINT) > 0
+            AND target.created_by = CAST(sqlc.arg(viewer_id) AS BIGINT)
+        )
+    );
 
 -- Soft-deleted events, newest deleted first, with who deleted each (#4828).
 -- name: ListDeletedCalendarEvents :many
@@ -354,6 +441,13 @@ FROM
     LEFT JOIN users AS deleted_by_user ON deleted_by_user.id = calendar_events.deleted_by
 WHERE
     calendar_events.deleted_at IS NOT NULL
+    AND (
+        NOT calendar_events.private
+        OR (
+            CAST(sqlc.arg(viewer_id) AS BIGINT) > 0
+            AND calendar_events.created_by = CAST(sqlc.arg(viewer_id) AS BIGINT)
+        )
+    )
 ORDER BY
     calendar_events.deleted_at DESC,
     calendar_events.id DESC;

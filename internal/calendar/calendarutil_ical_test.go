@@ -281,7 +281,7 @@ func storedEvents(t *testing.T, q db.Querier) []db.CalendarEvent {
 	if err != nil {
 		t.Fatalf("GetDefaultCalendar: %v", err)
 	}
-	rows, err := q.ListCalendarEvents(ctx, cal.ID)
+	rows, err := q.ListCalendarEvents(ctx, db.ListCalendarEventsParams{CalendarID: cal.ID})
 	if err != nil {
 		t.Fatalf("ListCalendarEvents: %v", err)
 	}

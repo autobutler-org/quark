@@ -39,7 +39,7 @@ func (r *router) createEvent(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return eventError(err)
 	}
-	r.publishChanged(result.Event.ID)
+	r.publishEventChanged(result.Event.ID, result.Event.Private)
 	colors, err := r.personColors(c)
 	if err != nil {
 		return serverutil.InternalServerError(err)
@@ -56,14 +56,24 @@ func (r *router) deleteEvent(c *gin.Context) *serverutil.Response {
 		return serverutil.BadRequest(errBadID)
 	}
 
-	if err := DeleteEvent(c.Request.Context(), DeleteEventParams{
-		Queries:   r.deps.Database.Queries,
-		ID:        id,
-		DeletedBy: apiutil.OptionalCallerID(c),
+	caller := apiutil.OptionalCallerID(c)
+	var wasPrivate bool
+	if err := db.InTx(c.Request.Context(), r.deps.Database.Db, func(q db.Querier) error {
+		got, err := GetEvent(c.Request.Context(), GetEventParams{Queries: q, ID: id, ViewerID: caller})
+		if err != nil {
+			return err
+		}
+		wasPrivate = got.Event.Private
+		return DeleteEvent(c.Request.Context(), DeleteEventParams{
+			Queries:   q,
+			ID:        id,
+			CallerID:  caller,
+			DeletedBy: caller,
+		})
 	}); err != nil {
 		return eventError(err)
 	}
-	r.publishChanged(id)
+	r.publishEventChanged(id, wasPrivate)
 	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
 }
 
@@ -83,6 +93,7 @@ func (r *router) deleteEventOccurrence(c *gin.Context) *serverutil.Response {
 	result, err := DeleteEventOccurrence(c.Request.Context(), DeleteEventOccurrenceParams{
 		Database:        r.deps.Database,
 		ID:              id,
+		CallerID:        apiutil.OptionalCallerID(c),
 		Scope:           scope,
 		OccurrenceStart: occurrence,
 		DeletedBy:       apiutil.OptionalCallerID(c),
@@ -97,8 +108,10 @@ func (r *router) listDeletedEvents(c *gin.Context) *serverutil.Response {
 	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
 		return resp
 	}
+	caller := apiutil.OptionalCallerID(c)
 	result, err := ListDeletedEvents(c.Request.Context(), ListDeletedEventsParams{
-		Queries: r.deps.Database.Queries,
+		Queries:  r.deps.Database.Queries,
+		ViewerID: caller,
 	})
 	if err != nil {
 		return eventError(err)
@@ -107,7 +120,6 @@ func (r *router) listDeletedEvents(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	caller := apiutil.OptionalCallerID(c)
 	events := make([]DeletedEventJSON, 0, len(result.Events))
 	for _, e := range result.Events {
 		events = append(events, toDeletedEventJSON(e, caller, colors))
@@ -123,19 +135,21 @@ func (r *router) restoreEvent(c *gin.Context) *serverutil.Response {
 	if !ok {
 		return serverutil.BadRequest(errBadID)
 	}
+	caller := apiutil.OptionalCallerID(c)
 	result, err := RestoreEvent(c.Request.Context(), RestoreEventParams{
-		Queries: r.deps.Database.Queries,
-		ID:      id,
+		Queries:  r.deps.Database.Queries,
+		ID:       id,
+		ViewerID: caller,
 	})
 	if err != nil {
 		return eventError(err)
 	}
-	r.publishChanged(id)
+	r.publishEventChanged(id, result.Event.Private)
 	colors, err := r.personColors(c)
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	return serverutil.Ok().WithData(toEventJSON(result.Event, apiutil.OptionalCallerID(c), colors))
+	return serverutil.Ok().WithData(toEventJSON(result.Event, caller, colors))
 }
 
 func (r *router) exportICal(c *gin.Context) *serverutil.Response {
@@ -145,8 +159,9 @@ func (r *router) exportICal(c *gin.Context) *serverutil.Response {
 	c.Header("Content-Type", "text/calendar; charset=utf-8")
 	c.Header("Content-Disposition", `attachment; filename="quark.ics"`)
 	_, err := ExportICal(c.Request.Context(), ExportICalParams{
-		Queries: r.deps.Database.Queries,
-		Writer:  c.Writer,
+		Queries:  r.deps.Database.Queries,
+		Writer:   c.Writer,
+		ViewerID: apiutil.OptionalCallerID(c),
 	})
 	if err != nil && !c.Writer.Written() {
 		c.Writer.Header().Del("Content-Disposition")
@@ -166,9 +181,11 @@ func (r *router) getEvent(c *gin.Context) *serverutil.Response {
 		return serverutil.BadRequest(errBadID)
 	}
 
+	caller := apiutil.OptionalCallerID(c)
 	result, err := GetEvent(c.Request.Context(), GetEventParams{
-		Queries: r.deps.Database.Queries,
-		ID:      id,
+		Queries:  r.deps.Database.Queries,
+		ID:       id,
+		ViewerID: caller,
 	})
 	if err != nil {
 		return eventError(err)
@@ -177,7 +194,7 @@ func (r *router) getEvent(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	return serverutil.Ok().WithData(toEventJSON(result.Event, apiutil.OptionalCallerID(c), colors))
+	return serverutil.Ok().WithData(toEventJSON(result.Event, caller, colors))
 }
 
 func (r *router) getCalendarLink(c *gin.Context) *serverutil.Response {
@@ -269,10 +286,12 @@ func (r *router) listEvents(c *gin.Context) *serverutil.Response {
 		return serverutil.BadRequest(err)
 	}
 
+	caller := apiutil.OptionalCallerID(c)
 	result, err := ListEvents(c.Request.Context(), ListEventsParams{
-		Queries: r.deps.Database.Queries,
-		From:    from,
-		To:      to,
+		Queries:  r.deps.Database.Queries,
+		From:     from,
+		To:       to,
+		ViewerID: caller,
 	})
 	if err != nil {
 		return eventError(err)
@@ -282,7 +301,6 @@ func (r *router) listEvents(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	caller := apiutil.OptionalCallerID(c)
 	display := apiutil.IsDisplaySession(c)
 	events := make([]EventJSON, 0, len(result.Events))
 	for _, e := range result.Events {
@@ -306,9 +324,10 @@ func (r *router) searchEvents(c *gin.Context) *serverutil.Response {
 		return resp
 	}
 	result, err := SearchEvents(c.Request.Context(), SearchEventsParams{
-		Queries: r.deps.Database.Queries,
-		Query:   c.Query("q"),
-		Now:     time.Now().UTC(),
+		Queries:  r.deps.Database.Queries,
+		Query:    c.Query("q"),
+		ViewerID: apiutil.OptionalCallerID(c),
+		Now:      time.Now().UTC(),
 	})
 	if err != nil {
 		return eventError(err)
@@ -425,9 +444,11 @@ func (r *router) moveEvent(c *gin.Context) *serverutil.Response {
 		return serverutil.BadRequest(err)
 	}
 
+	caller := apiutil.OptionalCallerID(c)
 	result, err := MoveEvent(c.Request.Context(), MoveEventParams{
 		Database:        r.deps.Database,
 		ID:              id,
+		CallerID:        caller,
 		Scope:           req.Scope,
 		OccurrenceStart: occurrence,
 		Start:           start,
@@ -436,12 +457,11 @@ func (r *router) moveEvent(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return eventError(err)
 	}
-	r.publishChanged(id)
+	r.publishEventChanged(id, result.Series.Private)
 	colors, err := r.personColors(c)
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	caller := apiutil.OptionalCallerID(c)
 	body := MoveJSON{Series: toEventJSON(result.Series, caller, colors)}
 	if result.Created != nil {
 		created := toEventJSON(*result.Created, caller, colors)
@@ -467,21 +487,22 @@ func (r *router) updateEvent(c *gin.Context) *serverutil.Response {
 		return serverutil.BadRequest(err)
 	}
 
+	caller := apiutil.OptionalCallerID(c)
 	var result UpdateEventResult
 	err = db.InTx(c.Request.Context(), r.deps.Database.Db, func(q db.Querier) error {
 		var err error
-		result, err = UpdateEvent(c.Request.Context(), UpdateEventParams{Queries: q, ID: id, Input: input})
+		result, err = UpdateEvent(c.Request.Context(), UpdateEventParams{Queries: q, ID: id, CallerID: caller, Input: input})
 		return err
 	})
 	if err != nil {
 		return eventError(err)
 	}
-	r.publishChanged(id)
+	r.publishEventChanged(id, result.Event.Private || result.WasPrivate)
 	colors, err := r.personColors(c)
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	return serverutil.Ok().WithData(toEventJSON(result.Event, apiutil.OptionalCallerID(c), colors))
+	return serverutil.Ok().WithData(toEventJSON(result.Event, caller, colors))
 }
 
 func (r *router) updateEventOccurrence(c *gin.Context) *serverutil.Response {
@@ -508,6 +529,7 @@ func (r *router) updateEventOccurrence(c *gin.Context) *serverutil.Response {
 	result, err := UpdateEventOccurrence(c.Request.Context(), UpdateEventOccurrenceParams{
 		Database:        r.deps.Database,
 		ID:              id,
+		CallerID:        apiutil.OptionalCallerID(c),
 		Scope:           scope,
 		OccurrenceStart: occurrence,
 		Input:           input,
@@ -532,7 +554,10 @@ func parseOccurrenceQuery(c *gin.Context) (string, time.Time, error) {
 }
 
 func (r *router) occurrenceChangeResponse(c *gin.Context, id int64, result OccurrenceChangeResult) *serverutil.Response {
-	r.publishChanged(id)
+	isPrivate := result.WasPrivate ||
+		(result.Series != nil && result.Series.Private) ||
+		(result.Created != nil && result.Created.Private)
+	r.publishEventChanged(id, isPrivate)
 	var body OccurrenceChangeJSON
 	if result.Series != nil || result.Created != nil {
 		colors, err := r.personColors(c)

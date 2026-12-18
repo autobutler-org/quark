@@ -105,6 +105,10 @@ var ErrInvalidEvent error = serverutil.NewHttpError(http.StatusBadRequest, "inva
 // change anyway.
 var ErrReadOnlyEvent error = serverutil.NewHttpError(http.StatusForbidden, "events from a followed calendar cannot be changed")
 
+// ErrPrivateNotOwner refuses turning private on or off on an event the caller
+// does not own (#4840).
+var ErrPrivateNotOwner error = serverutil.NewHttpError(http.StatusForbidden, "only the event's owner can make it private")
+
 // EventInput is what a caller sets on an event, for a create or an update.
 type EventInput struct {
 	Title    string
@@ -150,11 +154,16 @@ type EventInput struct {
 	People *People
 	// Kind marks a birthday or anniversary (#4820); empty is an ordinary event.
 	Kind EventKind
+	// Private restricts the event so only its owner can see or change it
+	// (#4840). Nil defaults to false on a create and keeps the event's value
+	// on an update.
+	Private *bool
 }
 
 // People is who an event is for (#4833): nobody in particular, some
 // accounts, or the whole household. Naming someone is a label and a filter,
-// not a permission: every account still sees and edits every event.
+// not a permission: every account still sees and edits every non-private event
+// (privacy is per event via Private, #4840).
 type People struct {
 	// Household is the whole household, accounts made later included. It
 	// takes the place of Usernames, which it drops.
@@ -215,6 +224,16 @@ type Event struct {
 	People []Person
 	// Kind marks a birthday or anniversary (#4820); empty is an ordinary event.
 	Kind EventKind
+	// Private restricts the event so it exists only for OwnerID (#4840).
+	Private bool
+}
+
+// VisibleTo reports whether account may see the event (#4840): public events
+// are visible to everyone; private events exist only for their owner, with no
+// exception for admins. An unowned private event (owner deleted) is visible to
+// nobody.
+func (e Event) VisibleTo(account int64) bool {
+	return !e.Private || (e.OwnerID != 0 && e.OwnerID == account)
 }
 
 // OccurrenceTitle is the display title for an occurrence of e starting at
@@ -286,9 +305,10 @@ type DeletedEvent struct {
 }
 
 // IsFor reports whether the event is for account: the whole household's, one
-// that names it, or, naming nobody, one it created (#4833).
+// that names it, or, naming nobody, one it created (#4833). A private event is
+// never for anyone besides its owner.
 func (e Event) IsFor(account int64) bool {
-	if account == 0 {
+	if account == 0 || !e.VisibleTo(account) {
 		return false
 	}
 	if e.Household {
@@ -324,8 +344,12 @@ func CreateEvent(ctx context.Context, params CreateEventParams) (CreateEventResu
 	if err != nil {
 		return CreateEventResult{}, err
 	}
+	private := input.Private != nil && *input.Private
 	household, people, err := resolvePeople(ctx, params.Queries, input.People)
 	if err != nil {
+		return CreateEventResult{}, err
+	}
+	if err := checkPrivate(private, params.CreatedBy, household, people); err != nil {
 		return CreateEventResult{}, err
 	}
 	calendar, err := params.Queries.GetDefaultCalendar(ctx)
@@ -334,6 +358,7 @@ func CreateEvent(ctx context.Context, params CreateEventParams) (CreateEventResu
 	}
 	insert := createParams(calendar.ID, input)
 	insert.ForHousehold = household
+	insert.Private = private
 	if params.CreatedBy != 0 {
 		insert.CreatedBy = sql.NullInt64{Int64: params.CreatedBy, Valid: true}
 	}
@@ -346,14 +371,15 @@ func CreateEvent(ctx context.Context, params CreateEventParams) (CreateEventResu
 	}
 	// Read it back for the owner's and people's names, which the insert
 	// cannot return.
-	got, err := GetEvent(ctx, GetEventParams{Queries: params.Queries, ID: row.ID})
+	got, err := GetEvent(ctx, GetEventParams{Queries: params.Queries, ID: row.ID, ViewerID: params.CreatedBy})
 	return CreateEventResult(got), err
 }
 
-// GetEventParams reads one event.
+// GetEventParams reads one event visible to ViewerID (0 sees only public events).
 type GetEventParams struct {
-	Queries db.Querier
-	ID      int64
+	Queries  db.Querier
+	ID       int64
+	ViewerID int64
 }
 
 // GetEventResult carries the event.
@@ -361,9 +387,13 @@ type GetEventResult struct {
 	Event Event
 }
 
-// GetEvent reads one event. A missing one is sql.ErrNoRows.
+// GetEvent reads one event. A missing event, or a private event owned by
+// another account, is sql.ErrNoRows.
 func GetEvent(ctx context.Context, params GetEventParams) (GetEventResult, error) {
-	row, err := params.Queries.GetCalendarEvent(ctx, params.ID)
+	row, err := params.Queries.GetCalendarEvent(ctx, db.GetCalendarEventParams{
+		ID:       params.ID,
+		ViewerID: params.ViewerID,
+	})
 	if err != nil {
 		return GetEventResult{}, err
 	}
@@ -372,21 +402,23 @@ func GetEvent(ctx context.Context, params GetEventParams) (GetEventResult, error
 	return GetEventResult{Event: event}, err
 }
 
-// requireWritable is sql.ErrNoRows for a missing event and ErrReadOnlyEvent
-// for one of a followed calendar.
-func requireWritable(ctx context.Context, q db.Querier, id int64) error {
-	got, err := GetEvent(ctx, GetEventParams{Queries: q, ID: id})
+// requireWritable is sql.ErrNoRows for a missing event (or a private event not
+// owned by callerID) and ErrReadOnlyEvent for one of a followed calendar.
+func requireWritable(ctx context.Context, q db.Querier, id, callerID int64) error {
+	got, err := GetEvent(ctx, GetEventParams{Queries: q, ID: id, ViewerID: callerID})
 	if err == nil && got.Event.ReadOnly {
 		return ErrReadOnlyEvent
 	}
 	return err
 }
 
-// ListEventsParams lists the events that may have an occurrence in [From, To).
+// ListEventsParams lists the events visible to ViewerID (0 sees only public
+// events) that may have an occurrence in [From, To).
 type ListEventsParams struct {
-	Queries db.Querier
-	From    time.Time
-	To      time.Time
+	Queries  db.Querier
+	From     time.Time
+	To       time.Time
+	ViewerID int64
 }
 
 // ListEventsResult carries the events, by start.
@@ -397,15 +429,16 @@ type ListEventsResult struct {
 // ListEvents lists, across the household's calendar and every followed one,
 // the one-off events overlapping [From, To) and every
 // repeating event with an occurrence there, however long ago its series began
-// (#2535); a series that ended before the range is left out. The range is widened by a day each way so an all-day event, whose
-// date means midnight wherever it is read, is not missed at the edges, and so
-// a series the app expands in local time is not missed either; the app
-// narrows it again.
+// (#2535); a series that ended before the range is left out. Private events
+// are returned only to their owner (#4840). The range is widened by a day each
+// way so an all-day event, whose date means midnight wherever it is read, is
+// not missed at the edges, and so a series the app expands in local time is
+// not missed either; the app narrows it again.
 func ListEvents(ctx context.Context, params ListEventsParams) (ListEventsResult, error) {
 	if err := checkRange(params.From, params.To); err != nil {
 		return ListEventsResult{}, err
 	}
-	events, err := listEvents(ctx, params.Queries, params.From, params.To)
+	events, err := listEvents(ctx, params.Queries, params.From, params.To, params.ViewerID)
 	return ListEventsResult{Events: events}, err
 }
 
@@ -413,32 +446,48 @@ func ListEvents(ctx context.Context, params ListEventsParams) (ListEventsResult,
 // the whole series, exclusions included. One occurrence moves through
 // MoveEvent, which keeps this row and stores the new time beside it. The
 // owner stays the account that created it, whoever edits it. Input.People nil
-// keeps the event's people, so an app that does not send them loses none.
+// keeps the event's people, and Input.Private nil keeps its privacy, so an app
+// that does not send them loses none.
 type UpdateEventParams struct {
-	Queries db.Querier
-	ID      int64
-	Input   EventInput
+	Queries  db.Querier
+	ID       int64
+	CallerID int64
+	Input    EventInput
 }
 
-// UpdateEventResult carries the updated event.
+// UpdateEventResult carries the updated event and whether it was private before
+// the update.
 type UpdateEventResult struct {
-	Event Event
+	Event      Event
+	WasPrivate bool
 }
 
 // UpdateEvent validates Input and replaces the event's fields with it. A
-// missing event is sql.ErrNoRows, and one of a followed calendar
-// ErrReadOnlyEvent.
+// missing event, or a private event owned by another account, is sql.ErrNoRows,
+// and one of a followed calendar ErrReadOnlyEvent.
 func UpdateEvent(ctx context.Context, params UpdateEventParams) (UpdateEventResult, error) {
 	input, err := validate(params.Input)
 	if err != nil {
 		return UpdateEventResult{}, err
 	}
-	current, err := GetEvent(ctx, GetEventParams{Queries: params.Queries, ID: params.ID})
+	current, err := GetEvent(ctx, GetEventParams{Queries: params.Queries, ID: params.ID, ViewerID: params.CallerID})
 	if err != nil {
 		return UpdateEventResult{}, err
 	}
 	if current.Event.ReadOnly {
 		return UpdateEventResult{}, ErrReadOnlyEvent
+	}
+	private := current.Event.Private
+	if input.Private != nil {
+		private = *input.Private
+	}
+	if private != current.Event.Private {
+		if current.Event.OwnerID == 0 {
+			return UpdateEventResult{}, invalid("an event with no owner cannot be private")
+		}
+		if current.Event.OwnerID != params.CallerID {
+			return UpdateEventResult{}, ErrPrivateNotOwner
+		}
 	}
 	if input.People == nil {
 		input.People = peopleOf(current.Event)
@@ -447,42 +496,54 @@ func UpdateEvent(ctx context.Context, params UpdateEventParams) (UpdateEventResu
 	if err != nil {
 		return UpdateEventResult{}, err
 	}
+	if err := checkPrivate(private, current.Event.OwnerID, household, people); err != nil {
+		return UpdateEventResult{}, err
+	}
 	update := updateParams(params.ID, input)
 	update.ForHousehold = household
+	update.Private = private
+	update.ViewerID = params.CallerID
 	if _, err := params.Queries.UpdateCalendarEvent(ctx, update); err != nil {
 		return UpdateEventResult{}, err
 	}
 	if err := setPeople(ctx, params.Queries, params.ID, people); err != nil {
 		return UpdateEventResult{}, err
 	}
-	got, err := GetEvent(ctx, GetEventParams{Queries: params.Queries, ID: params.ID})
-	return UpdateEventResult(got), err
+	got, err := GetEvent(ctx, GetEventParams{Queries: params.Queries, ID: params.ID, ViewerID: params.CallerID})
+	return UpdateEventResult{Event: got.Event, WasPrivate: current.Event.Private}, err
 }
 
 // DeleteEventParams soft-deletes an event, every occurrence of it included.
 type DeleteEventParams struct {
-	Queries db.Querier
-	ID      int64
-	// DeletedBy is the account deleting the event; 0 for none.
+	Queries  db.Querier
+	ID       int64
+	CallerID int64
+	// DeletedBy is the account deleting the event; falls back to CallerID when 0.
 	DeletedBy int64
 }
 
 // DeleteEventResult is empty: a delete either happened or returned an error.
 
 // DeleteEvent marks the event deleted so it can be undone or restored for
-// DeletedRetentionDays (30) days (#4828). A missing or already-deleted event
-// is sql.ErrNoRows, and one of a followed calendar ErrReadOnlyEvent.
+// DeletedRetentionDays (30) days (#4828). A missing or already-deleted event,
+// or a private event owned by another account (#4840), is sql.ErrNoRows, and
+// one of a followed calendar ErrReadOnlyEvent.
 func DeleteEvent(ctx context.Context, params DeleteEventParams) error {
-	if err := requireWritable(ctx, params.Queries, params.ID); err != nil {
+	if err := requireWritable(ctx, params.Queries, params.ID, params.CallerID); err != nil {
 		return err
 	}
+	deletedByID := params.DeletedBy
+	if deletedByID == 0 {
+		deletedByID = params.CallerID
+	}
 	var deletedBy sql.NullInt64
-	if params.DeletedBy != 0 {
-		deletedBy = sql.NullInt64{Int64: params.DeletedBy, Valid: true}
+	if deletedByID != 0 {
+		deletedBy = sql.NullInt64{Int64: deletedByID, Valid: true}
 	}
 	n, err := params.Queries.SoftDeleteCalendarEvent(ctx, db.SoftDeleteCalendarEventParams{
 		ID:        params.ID,
 		DeletedBy: deletedBy,
+		ViewerID:  params.CallerID,
 	})
 	if err != nil {
 		return err
@@ -493,9 +554,11 @@ func DeleteEvent(ctx context.Context, params DeleteEventParams) error {
 	return nil
 }
 
-// ListDeletedEventsParams lists soft-deleted calendar events.
+// ListDeletedEventsParams lists soft-deleted calendar events visible to
+// ViewerID (0 sees only public deleted events).
 type ListDeletedEventsParams struct {
-	Queries db.Querier
+	Queries  db.Querier
+	ViewerID int64
 }
 
 // ListDeletedEventsResult carries the soft-deleted events, newest deleted first.
@@ -503,10 +566,10 @@ type ListDeletedEventsResult struct {
 	Events []DeletedEvent
 }
 
-// ListDeletedEvents returns every soft-deleted calendar event, newest deleted
-// first, with who deleted each (#4828).
+// ListDeletedEvents returns every soft-deleted calendar event visible to
+// ViewerID, newest deleted first, with who deleted each (#4828, #4840).
 func ListDeletedEvents(ctx context.Context, params ListDeletedEventsParams) (ListDeletedEventsResult, error) {
-	rows, err := params.Queries.ListDeletedCalendarEvents(ctx)
+	rows, err := params.Queries.ListDeletedCalendarEvents(ctx, params.ViewerID)
 	if err != nil {
 		return ListDeletedEventsResult{}, err
 	}
@@ -529,8 +592,9 @@ func ListDeletedEvents(ctx context.Context, params ListDeletedEventsParams) (Lis
 
 // RestoreEventParams brings a soft-deleted calendar event back.
 type RestoreEventParams struct {
-	Queries db.Querier
-	ID      int64
+	Queries  db.Querier
+	ID       int64
+	ViewerID int64
 }
 
 // RestoreEventResult carries the restored event.
@@ -539,9 +603,13 @@ type RestoreEventResult struct {
 }
 
 // RestoreEvent brings a soft-deleted calendar event back as it was (#4828).
-// A missing or not-deleted event is sql.ErrNoRows.
+// A missing, not-deleted, or another account's private event (#4840) is
+// sql.ErrNoRows.
 func RestoreEvent(ctx context.Context, params RestoreEventParams) (RestoreEventResult, error) {
-	n, err := params.Queries.RestoreCalendarEvent(ctx, params.ID)
+	n, err := params.Queries.RestoreCalendarEvent(ctx, db.RestoreCalendarEventParams{
+		ID:       params.ID,
+		ViewerID: params.ViewerID,
+	})
 	if err != nil {
 		return RestoreEventResult{}, err
 	}
@@ -605,8 +673,9 @@ const (
 // delete, plus the one-off or new series when the change created one. Series
 // is nil when the operation deleted the series itself (#4816).
 type OccurrenceChangeResult struct {
-	Series  *Event
-	Created *Event
+	Series     *Event
+	Created    *Event
+	WasPrivate bool
 }
 
 // UpdateEventOccurrenceParams changes one occurrence of event ID, that
@@ -615,6 +684,7 @@ type OccurrenceChangeResult struct {
 type UpdateEventOccurrenceParams struct {
 	Database        *db.DatabaseSqlc
 	ID              int64
+	CallerID        int64
 	Scope           string
 	OccurrenceStart time.Time
 	Input           EventInput
@@ -644,6 +714,7 @@ func UpdateEventOccurrence(ctx context.Context, params UpdateEventOccurrencePara
 type DeleteEventOccurrenceParams struct {
 	Database        *db.DatabaseSqlc
 	ID              int64
+	CallerID        int64
 	Scope           string
 	OccurrenceStart time.Time
 	// DeletedBy is the user ID that deleted the series; 0 leaves deleted_by unset.
@@ -674,6 +745,7 @@ func DeleteEventOccurrence(ctx context.Context, params DeleteEventOccurrencePara
 type MoveEventParams struct {
 	Database        *db.DatabaseSqlc
 	ID              int64
+	CallerID        int64
 	Scope           string
 	OccurrenceStart time.Time
 	Start           time.Time
@@ -706,10 +778,12 @@ func MoveEvent(ctx context.Context, params MoveEventParams) (MoveEventResult, er
 // no BEGIN:VCALENDAR.
 var ErrInvalidICal = errors.New("not an iCalendar file")
 
-// ExportICalParams writes the default calendar to Writer.
+// ExportICalParams writes the events of the default calendar visible to
+// ViewerID (0 exports only public events) to Writer.
 type ExportICalParams struct {
-	Queries db.Querier
-	Writer  io.Writer
+	Queries  db.Querier
+	Writer   io.Writer
+	ViewerID int64
 }
 
 // ExportICalResult counts the events written.
@@ -717,10 +791,11 @@ type ExportICalResult struct {
 	Events int
 }
 
-// ExportICal writes the default calendar to Writer as an RFC 5545 VCALENDAR,
-// one VEVENT per stored event, streamed event by event. Each event's UID is
-// stable, so a subscribing app updates an event rather than adding it again.
-// A series' preset becomes its RRULE and its skipped starts EXDATEs.
+// ExportICal writes the default calendar's events visible to ViewerID to Writer
+// as an RFC 5545 VCALENDAR, one VEVENT per stored event, streamed event by
+// event. Private events are included only for their owner (#4840). Each event's
+// UID is stable, so a subscribing app updates an event rather than adding it
+// again. A series' preset becomes its RRULE and its skipped starts EXDATEs.
 // An event's reminder becomes a display VALARM at the same lead time; colors
 // are not exported.
 func ExportICal(ctx context.Context, params ExportICalParams) (ExportICalResult, error) {
@@ -728,7 +803,10 @@ func ExportICal(ctx context.Context, params ExportICalParams) (ExportICalResult,
 	if err != nil {
 		return ExportICalResult{}, err
 	}
-	rows, err := params.Queries.ListCalendarEvents(ctx, calendar.ID)
+	rows, err := params.Queries.ListCalendarEvents(ctx, db.ListCalendarEventsParams{
+		CalendarID: calendar.ID,
+		ViewerID:   params.ViewerID,
+	})
 	if err != nil {
 		return ExportICalResult{}, err
 	}
@@ -1018,7 +1096,7 @@ func checkRange(from, to time.Time) error {
 
 // listEvents is ListEvents without the range rules, which ListReminders has
 // already applied to a narrower range than the one it reads.
-func listEvents(ctx context.Context, queries db.Querier, from, to time.Time) ([]Event, error) {
+func listEvents(ctx context.Context, queries db.Querier, from, to time.Time, viewerID int64) ([]Event, error) {
 	from, to = from.Add(-24*time.Hour), to.Add(24*time.Hour)
 	rows, err := queries.ListCalendarEventsInRange(ctx, db.ListCalendarEventsInRangeParams{
 		RangeStart: formatTime(from),
@@ -1027,6 +1105,7 @@ func listEvents(ctx context.Context, queries db.Querier, from, to time.Time) ([]
 		// occurrence may start a day or two past its end date and last up to
 		// a month.
 		EndedBefore: formatTime(from.Add(-untilSlack - longestOccurrence)),
+		ViewerID:    viewerID,
 	})
 	if err != nil {
 		return nil, err
@@ -1390,7 +1469,29 @@ func fromRow(row db.CalendarEvent, ownerName, people string) (Event, error) {
 		Household:        row.ForHousehold,
 		People:           named,
 		Kind:             EventKind(row.Kind),
+		Private:          row.Private,
 	}, nil
+}
+
+// checkPrivate enforces the private-event invariants (#4840): a private event
+// must have an owner and cannot be for the whole household or any other
+// account (naming nobody or only its own owner is allowed).
+func checkPrivate(private bool, ownerID int64, household bool, peopleIDs []int64) error {
+	if !private {
+		return nil
+	}
+	if ownerID == 0 {
+		return invalid("an event with no owner cannot be private")
+	}
+	if household {
+		return invalid("a private event cannot be for other people")
+	}
+	for _, id := range peopleIDs {
+		if id != ownerID {
+			return invalid("a private event cannot be for other people")
+		}
+	}
+	return nil
 }
 
 // peopleOf is the People input that keeps who event is for.
@@ -1643,7 +1744,7 @@ func moveEvent(ctx context.Context, q db.Querier, params MoveEventParams) (MoveE
 	if err := checkMove(params); err != nil {
 		return MoveEventResult{}, err
 	}
-	got, err := GetEvent(ctx, GetEventParams{Queries: q, ID: params.ID})
+	got, err := GetEvent(ctx, GetEventParams{Queries: q, ID: params.ID, ViewerID: params.CallerID})
 	if err != nil {
 		return MoveEventResult{}, err
 	}
@@ -1686,7 +1787,7 @@ func checkMove(params MoveEventParams) error {
 func moveOne(ctx context.Context, q db.Querier, event Event, params MoveEventParams) (MoveEventResult, error) {
 	input := inputFrom(event)
 	input.ExcludedStarts = append(append([]time.Time{}, event.ExcludedStarts...), params.OccurrenceStart)
-	updated, err := UpdateEvent(ctx, UpdateEventParams{Queries: q, ID: event.ID, Input: input})
+	updated, err := UpdateEvent(ctx, UpdateEventParams{Queries: q, ID: event.ID, CallerID: params.CallerID, Input: input})
 	if err != nil {
 		return MoveEventResult{}, err
 	}
@@ -1717,7 +1818,7 @@ func moveFollowing(ctx context.Context, q db.Querier, event Event, params MoveEv
 	input := inputFrom(event)
 	input.RepeatUntil = &until
 	input.ExcludedStarts = before
-	updated, err := UpdateEvent(ctx, UpdateEventParams{Queries: q, ID: event.ID, Input: input})
+	updated, err := UpdateEvent(ctx, UpdateEventParams{Queries: q, ID: event.ID, CallerID: params.CallerID, Input: input})
 	if err != nil {
 		return MoveEventResult{}, err
 	}
@@ -1752,17 +1853,18 @@ func moveAll(ctx context.Context, q db.Querier, event Event, params MoveEventPar
 	input.ExcludedStarts = shiftStarts(event.ExcludedStarts, params.OccurrenceStart, params.Start, loc)
 	input.RepeatWeekdays = shiftWeekdays(event.RepeatWeekdays, dayDelta(params.OccurrenceStart, params.Start, event.AllDay, loc))
 	input.RepeatMonthlyBy = movedMonthlyBy(event.RepeatMonthlyBy, input.Start, event.AllDay, loc)
-	updated, err := UpdateEvent(ctx, UpdateEventParams{Queries: q, ID: event.ID, Input: input})
+	updated, err := UpdateEvent(ctx, UpdateEventParams{Queries: q, ID: event.ID, CallerID: params.CallerID, Input: input})
 	if err != nil {
 		return MoveEventResult{}, err
 	}
 	return MoveEventResult{Series: updated.Event}, nil
 }
 
-// inputFrom copies the fields a move keeps, who the event is for included, so
-// a one-off or a new series names the same people (#4833). The caller
-// replaces the ones that change.
+// inputFrom copies the fields a move keeps, who the event is for and whether
+// it is private included, so a one-off or a new series keeps them (#4833,
+// #4840). The caller replaces the ones that change.
 func inputFrom(event Event) EventInput {
+	private := event.Private
 	return EventInput{
 		Title:           event.Title,
 		Notes:           event.Notes,
@@ -1781,6 +1883,7 @@ func inputFrom(event Event) EventInput {
 		ExcludedStarts:  event.ExcludedStarts,
 		People:          peopleOf(event),
 		Kind:            event.Kind,
+		Private:         &private,
 	}
 }
 
@@ -1981,12 +2084,12 @@ func normalizeScope(scope string) (string, error) {
 // loadScopedTarget loads a writable event for a scoped update or delete,
 // validates scope and occurrenceStart, and returns the effective scope (always
 // ScopeAll for a one-off event).
-func loadScopedTarget(ctx context.Context, q db.Querier, id int64, rawScope string, occurrenceStart time.Time) (Event, string, error) {
+func loadScopedTarget(ctx context.Context, q db.Querier, id, callerID int64, rawScope string, occurrenceStart time.Time) (Event, string, error) {
 	scope, err := normalizeScope(rawScope)
 	if err != nil {
 		return Event{}, "", err
 	}
-	got, err := GetEvent(ctx, GetEventParams{Queries: q, ID: id})
+	got, err := GetEvent(ctx, GetEventParams{Queries: q, ID: id, ViewerID: callerID})
 	if err != nil {
 		return Event{}, "", err
 	}
@@ -2012,33 +2115,33 @@ func loadScopedTarget(ctx context.Context, q db.Querier, id int64, rawScope stri
 
 // updateEventOccurrence is UpdateEventOccurrence without the transaction.
 func updateEventOccurrence(ctx context.Context, q db.Querier, params UpdateEventOccurrenceParams) (OccurrenceChangeResult, error) {
-	event, scope, err := loadScopedTarget(ctx, q, params.ID, params.Scope, params.OccurrenceStart)
+	event, scope, err := loadScopedTarget(ctx, q, params.ID, params.CallerID, params.Scope, params.OccurrenceStart)
 	if err != nil {
 		return OccurrenceChangeResult{}, err
 	}
 	switch scope {
 	case ScopeOne:
-		return updateOneOccurrence(ctx, q, event, params.OccurrenceStart, params.Input)
+		return updateOneOccurrence(ctx, q, event, params.CallerID, params.OccurrenceStart, params.Input)
 	case ScopeFollowing:
 		if !sameInstant(params.OccurrenceStart, event.Start) {
-			return updateFollowingOccurrences(ctx, q, event, params.OccurrenceStart, params.Input)
+			return updateFollowingOccurrences(ctx, q, event, params.CallerID, params.OccurrenceStart, params.Input)
 		}
 		fallthrough
 	default:
-		updated, err := UpdateEvent(ctx, UpdateEventParams{Queries: q, ID: event.ID, Input: params.Input})
+		updated, err := UpdateEvent(ctx, UpdateEventParams{Queries: q, ID: event.ID, CallerID: params.CallerID, Input: params.Input})
 		if err != nil {
 			return OccurrenceChangeResult{}, err
 		}
-		return OccurrenceChangeResult{Series: &updated.Event}, nil
+		return OccurrenceChangeResult{Series: &updated.Event, WasPrivate: updated.WasPrivate}, nil
 	}
 }
 
 // updateOneOccurrence skips occurrenceStart on the series and stores the
 // changed fields as a one-off owned by the series' owner.
-func updateOneOccurrence(ctx context.Context, q db.Querier, event Event, occurrenceStart time.Time, input EventInput) (OccurrenceChangeResult, error) {
+func updateOneOccurrence(ctx context.Context, q db.Querier, event Event, callerID int64, occurrenceStart time.Time, input EventInput) (OccurrenceChangeResult, error) {
 	seriesInput := inputFrom(event)
 	seriesInput.ExcludedStarts = append(append([]time.Time{}, event.ExcludedStarts...), occurrenceStart)
-	updated, err := UpdateEvent(ctx, UpdateEventParams{Queries: q, ID: event.ID, Input: seriesInput})
+	updated, err := UpdateEvent(ctx, UpdateEventParams{Queries: q, ID: event.ID, CallerID: callerID, Input: seriesInput})
 	if err != nil {
 		return OccurrenceChangeResult{}, err
 	}
@@ -2053,23 +2156,27 @@ func updateOneOccurrence(ctx context.Context, q db.Querier, event Event, occurre
 	if oneOff.People == nil {
 		oneOff.People = peopleOf(event)
 	}
+	if oneOff.Private == nil {
+		private := event.Private
+		oneOff.Private = &private
+	}
 	created, err := CreateEvent(ctx, CreateEventParams{Queries: q, Input: oneOff, CreatedBy: event.OwnerID})
 	if err != nil {
 		return OccurrenceChangeResult{}, err
 	}
-	return OccurrenceChangeResult{Series: &updated.Event, Created: &created.Event}, nil
+	return OccurrenceChangeResult{Series: &updated.Event, Created: &created.Event, WasPrivate: event.Private}, nil
 }
 
 // updateFollowingOccurrences ends the series the day before occurrenceStart
 // and creates a new series owned by the series' owner with the changed fields.
-func updateFollowingOccurrences(ctx context.Context, q db.Querier, event Event, occurrenceStart time.Time, input EventInput) (OccurrenceChangeResult, error) {
+func updateFollowingOccurrences(ctx context.Context, q db.Querier, event Event, callerID int64, occurrenceStart time.Time, input EventInput) (OccurrenceChangeResult, error) {
 	loc := occurrenceZone(event)
 	before, after := splitExclusions(event.ExcludedStarts, occurrenceStart)
 	until := dayBefore(occurrenceStart, loc)
 	seriesInput := inputFrom(event)
 	seriesInput.RepeatUntil = &until
 	seriesInput.ExcludedStarts = before
-	updated, err := UpdateEvent(ctx, UpdateEventParams{Queries: q, ID: event.ID, Input: seriesInput})
+	updated, err := UpdateEvent(ctx, UpdateEventParams{Queries: q, ID: event.ID, CallerID: callerID, Input: seriesInput})
 	if err != nil {
 		return OccurrenceChangeResult{}, err
 	}
@@ -2077,6 +2184,10 @@ func updateFollowingOccurrences(ctx context.Context, q db.Querier, event Event, 
 	next := input
 	if next.People == nil {
 		next.People = peopleOf(event)
+	}
+	if next.Private == nil {
+		private := event.Private
+		next.Private = &private
 	}
 	if next.Repeat == "" {
 		next.Repeat = RepeatNone
@@ -2115,12 +2226,12 @@ func updateFollowingOccurrences(ctx context.Context, q db.Querier, event Event, 
 	if err != nil {
 		return OccurrenceChangeResult{}, err
 	}
-	return OccurrenceChangeResult{Series: &updated.Event, Created: &created.Event}, nil
+	return OccurrenceChangeResult{Series: &updated.Event, Created: &created.Event, WasPrivate: event.Private}, nil
 }
 
 // deleteEventOccurrence is DeleteEventOccurrence without the transaction.
 func deleteEventOccurrence(ctx context.Context, q db.Querier, params DeleteEventOccurrenceParams) (OccurrenceChangeResult, error) {
-	event, scope, err := loadScopedTarget(ctx, q, params.ID, params.Scope, params.OccurrenceStart)
+	event, scope, err := loadScopedTarget(ctx, q, params.ID, params.CallerID, params.Scope, params.OccurrenceStart)
 	if err != nil {
 		return OccurrenceChangeResult{}, err
 	}
@@ -2128,11 +2239,11 @@ func deleteEventOccurrence(ctx context.Context, q db.Querier, params DeleteEvent
 	case ScopeOne:
 		seriesInput := inputFrom(event)
 		seriesInput.ExcludedStarts = append(append([]time.Time{}, event.ExcludedStarts...), params.OccurrenceStart)
-		updated, err := UpdateEvent(ctx, UpdateEventParams{Queries: q, ID: event.ID, Input: seriesInput})
+		updated, err := UpdateEvent(ctx, UpdateEventParams{Queries: q, ID: event.ID, CallerID: params.CallerID, Input: seriesInput})
 		if err != nil {
 			return OccurrenceChangeResult{}, err
 		}
-		return OccurrenceChangeResult{Series: &updated.Event}, nil
+		return OccurrenceChangeResult{Series: &updated.Event, WasPrivate: event.Private}, nil
 	case ScopeFollowing:
 		if !sameInstant(params.OccurrenceStart, event.Start) {
 			loc := occurrenceZone(event)
@@ -2141,17 +2252,17 @@ func deleteEventOccurrence(ctx context.Context, q db.Querier, params DeleteEvent
 			seriesInput := inputFrom(event)
 			seriesInput.RepeatUntil = &until
 			seriesInput.ExcludedStarts = before
-			updated, err := UpdateEvent(ctx, UpdateEventParams{Queries: q, ID: event.ID, Input: seriesInput})
+			updated, err := UpdateEvent(ctx, UpdateEventParams{Queries: q, ID: event.ID, CallerID: params.CallerID, Input: seriesInput})
 			if err != nil {
 				return OccurrenceChangeResult{}, err
 			}
-			return OccurrenceChangeResult{Series: &updated.Event}, nil
+			return OccurrenceChangeResult{Series: &updated.Event, WasPrivate: event.Private}, nil
 		}
 		fallthrough
 	default:
-		if err := DeleteEvent(ctx, DeleteEventParams{Queries: q, ID: event.ID, DeletedBy: params.DeletedBy}); err != nil {
+		if err := DeleteEvent(ctx, DeleteEventParams{Queries: q, ID: event.ID, CallerID: params.CallerID, DeletedBy: params.DeletedBy}); err != nil {
 			return OccurrenceChangeResult{}, err
 		}
-		return OccurrenceChangeResult{}, nil
+		return OccurrenceChangeResult{WasPrivate: event.Private}, nil
 	}
 }

@@ -124,6 +124,7 @@ type CalendarEvent struct {
 	Kind            string
 	DeletedAt       sql.NullTime
 	DeletedBy       sql.NullInt64
+	Private         bool
 }
 
 type CalendarEventPerson struct {
