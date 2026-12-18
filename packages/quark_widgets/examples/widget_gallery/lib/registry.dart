@@ -9888,6 +9888,38 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'CalendarDeletedEventsList',
+    group: 'Calendar',
+    build: (context, log) => SizedBox(
+      width: 440,
+      height: 360,
+      child: CalendarDeletedEventsList(
+        events: [
+          CalendarDeletedEventItem(
+            id: 101,
+            title: 'Piano lesson',
+            start: DateTime(2026, 9, 29, 16),
+            end: DateTime(2026, 9, 29, 16, 45),
+            repeat: CalendarRepeat.weekly,
+            deletedAt: galleryNow.subtract(const Duration(hours: 2)),
+            deletedBy: 'sam',
+          ),
+          CalendarDeletedEventItem(
+            id: 102,
+            title: 'School holiday',
+            start: DateTime(2026, 10, 5),
+            end: DateTime(2026, 10, 6),
+            allDay: true,
+            deletedAt: galleryNow.subtract(const Duration(days: 3)),
+            deletedBy: 'ada',
+          ),
+        ],
+        now: galleryNow,
+        onRestore: (id) => log('CalendarDeletedEventsList.onRestore($id)'),
+      ),
+    ),
+  ),
+  GalleryEntry(
     name: 'CalendarColorDialog',
     group: 'Calendar',
     build: (context, log) => CalendarColorDialog(

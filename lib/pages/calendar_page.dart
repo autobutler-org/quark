@@ -12,6 +12,7 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/widgets/calendar/calendar_bar_bottom.dart';
 import 'package:quark/widgets/calendar/calendar_body.dart';
+import 'package:quark/widgets/calendar/show_calendar_deleted_events.dart';
 import 'package:quark/widgets/calendar/show_calendar_event_details.dart';
 import 'package:quark/widgets/calendar/show_calendar_event_editor.dart';
 import 'package:quark/widgets/calendar/show_calendar_followed_event.dart';
@@ -179,9 +180,10 @@ class _CalendarPageState extends State<CalendarPage>
       occurrence: item,
     );
     if (!mounted || action == null) return;
+    var deleted = action == CalendarEventDetailsAction.deleted;
     switch (action) {
       case CalendarEventDetailsAction.edit:
-        await showCalendarEventEditor(
+        deleted = await showCalendarEventEditor(
           context,
           calendar: _calendar,
           draft: event.toDraft(occurrence: item),
@@ -193,6 +195,22 @@ class _CalendarPageState extends State<CalendarPage>
           context,
           calendar: _calendar,
           draft: event.toDraft().copyWith(start: item.start, end: item.end),
+        );
+      case CalendarEventDetailsAction.deleted:
+        break;
+    }
+    if (deleted && mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: const Text('Deleted'),
+            action: SnackBarAction(
+              key: const ValueKey('calendar_delete_undo'),
+              label: 'Undo',
+              onPressed: _undoKey,
+            ),
+          ),
         );
     }
   }
@@ -264,17 +282,19 @@ class _CalendarPageState extends State<CalendarPage>
     }
   }
 
-  /// Puts the last move back. Ctrl+Z and the snackbar's Undo both call it.
+  /// Puts the last move or delete back. Ctrl+Z and the snackbar's Undo both
+  /// call it.
   void _undoKey() => unawaited(_undo());
 
   Future<void> _undo() async {
     if (!mounted) return;
+    final action = _calendar.isDeleteUndo ? 'undo the delete' : 'undo the move';
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     try {
       await _calendar.undo();
     } catch (e) {
       if (mounted) {
-        showMessage(context, Errors.message(e, 'undo the move'));
+        showMessage(context, Errors.message(e, action));
       }
     }
   }
@@ -303,6 +323,10 @@ class _CalendarPageState extends State<CalendarPage>
                 _go(view, _calendar.anchor, mine: false, person: name);
             void onPrint() =>
                 showCalendarPrintDialog(context, calendar: _calendar);
+            void onSync() =>
+                showCalendarSyncDialog(context, calendar: _calendar);
+            void onRecentlyDeleted() =>
+                showCalendarDeletedEvents(context, calendar: _calendar);
             return QuarkPageScaffold(
               title: 'Calendar',
               icon: QuarkIcons.calendar_month_outlined,
@@ -374,19 +398,36 @@ class _CalendarPageState extends State<CalendarPage>
                 onRefresh: manualRefresh,
                 isRefreshing: isRefreshing,
                 actions: [
-                  if (phone)
-                    QuarkBarMenuButton(
-                      buttonKey: const ValueKey('calendar_more'),
-                      icon: QuarkIcons.more_horiz_rounded,
-                      label: 'More',
-                      tooltip: 'More',
-                      menuChildren: [
+                  if (!phone) ...[
+                    QuarkBarChip(
+                      key: const ValueKey('calendar_new_event'),
+                      icon: QuarkIcons.add,
+                      label: 'New event',
+                      onPressed: () => _create(_calendar.newEvent()),
+                    ),
+                    QuarkBarChip(
+                      key: const ValueKey('calendar_sync'),
+                      icon: QuarkIcons.cloud_sync_outlined,
+                      label: 'Sync',
+                      onPressed: onSync,
+                    ),
+                    QuarkBarIconButton(
+                      key: const ValueKey('calendar_print'),
+                      icon: QuarkIcons.print_outlined,
+                      tooltip: 'Print',
+                      onPressed: onPrint,
+                    ),
+                  ],
+                  QuarkBarMenuButton(
+                    buttonKey: const ValueKey('calendar_more'),
+                    icon: QuarkIcons.more_horiz_rounded,
+                    label: 'More',
+                    tooltip: 'More',
+                    menuChildren: [
+                      if (phone) ...[
                         MenuItemButton(
                           key: const ValueKey('calendar_sync'),
-                          onPressed: () => showCalendarSyncDialog(
-                            context,
-                            calendar: _calendar,
-                          ),
+                          onPressed: onSync,
                           child: quarkMenuLabel(
                             leading: const Icon(QuarkIcons.cloud_sync_outlined),
                             label: const Text('Sync'),
@@ -401,28 +442,16 @@ class _CalendarPageState extends State<CalendarPage>
                           ),
                         ),
                       ],
-                    )
-                  else ...[
-                    QuarkBarChip(
-                      key: const ValueKey('calendar_new_event'),
-                      icon: QuarkIcons.add,
-                      label: 'New event',
-                      onPressed: () => _create(_calendar.newEvent()),
-                    ),
-                    QuarkBarChip(
-                      key: const ValueKey('calendar_sync'),
-                      icon: QuarkIcons.cloud_sync_outlined,
-                      label: 'Sync',
-                      onPressed: () =>
-                          showCalendarSyncDialog(context, calendar: _calendar),
-                    ),
-                    QuarkBarIconButton(
-                      key: const ValueKey('calendar_print'),
-                      icon: QuarkIcons.print_outlined,
-                      tooltip: 'Print',
-                      onPressed: onPrint,
-                    ),
-                  ],
+                      MenuItemButton(
+                        key: const ValueKey('calendar_recently_deleted'),
+                        onPressed: onRecentlyDeleted,
+                        child: quarkMenuLabel(
+                          leading: const Icon(QuarkIcons.delete_outline),
+                          label: const Text('Recently deleted'),
+                        ),
+                      ),
+                    ],
+                  ),
                 ],
                 bottom: CalendarBarBottom(
                   view: view,

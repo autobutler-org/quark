@@ -771,3 +771,49 @@ accident (#4823). Events from a followed calendar still open read-only with **Co
 - Opening a saved birthday or anniversary to edit reopens the short form, not the full event form, with the name and year (when known) filled in and Delete available.
 
 **Notes:** A birthday or anniversary name is plain text, with no contacts list or link to accounts (#4820). Yearly all-day events imported from an `.ics` file (JN-CA-015) stay ordinary events; Quark does not guess birthdays from imported titles.
+
+---
+
+### JN-CA-027: Undo deleting an event
+
+**Preconditions:** Signed in, on the Calendar page, with an event on the household calendar.
+
+**Steps:**
+
+1. Tap the event, tap **Delete**, and confirm.
+2. Tap **Undo** on the "Deleted" message, or press **Ctrl+Z** (**Cmd+Z** on a Mac).
+
+**Expected result:**
+
+- After confirming, the view closes, the event disappears from the calendar, and a message says "Deleted" with **Undo**.
+- Tapping **Undo** or pressing **Ctrl+Z** (**Cmd+Z** on a Mac) brings the event back as it was, including its repeats,
+  reminder, people, notes and location, and updates every open client.
+- A later move or delete replaces what **Undo** puts back; earlier deleted events can still be restored from
+  **Recently deleted** (JN-CA-028).
+
+**Notes:** Deleting an event keeps it in **Recently deleted** for 30 days instead of removing it immediately (#4828).
+While deleted, it is excluded from every calendar view, reminders, the iCalendar link and download, and photo frames.
+
+---
+
+### JN-CA-028: Restore an event from Recently deleted
+
+**Preconditions:** Signed in, on the Calendar page.
+
+**Steps:**
+
+1. Open **More** in the Calendar bar and tap **Recently deleted**.
+2. Find a deleted event and tap **Restore**.
+
+**Expected result:**
+
+- **Recently deleted** opens as a bottom sheet on a phone and a dialog on a wider screen, noting that deleted events
+  are kept for 30 days.
+- When nothing was deleted in the last 30 days, it shows "Nothing deleted in the last 30 days."
+- Deleted events are listed newest-deleted first; each row shows the event's title, when the event was, who deleted it
+  and when, and a **Restore** button (there is no permanent delete button; deleted events age out automatically after
+  30 days).
+- Anyone who can see the calendar can see and restore any deleted event.
+- Tapping **Restore** removes the row from **Recently deleted** and puts the event back on the calendar for everyone.
+
+**Notes:** Re-importing an `.ics` file treats a soft-deleted event as absent and adds it as a new event (#4828).

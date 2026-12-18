@@ -12,6 +12,7 @@ import 'package:quark/models/calendar_link.dart';
 import 'package:quark/models/calendar_move.dart';
 import 'package:quark/models/calendar_person.dart';
 import 'package:quark/models/calendar_view.dart';
+import 'package:quark/models/deleted_calendar_event.dart';
 import 'package:quark/models/ical_import_result.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/calendar_service.dart';
@@ -52,6 +53,9 @@ typedef DeleteCalendarEventOccurrenceFn =
       required DateTime occurrenceStart,
       bool occurrenceAllDay,
     });
+typedef ListDeletedCalendarEventsFn =
+    Future<List<DeletedCalendarEvent>> Function();
+typedef RestoreCalendarEventFn = Future<CalendarEvent> Function(int id);
 typedef ListCalendarPeopleFn = Future<List<CalendarPerson>> Function();
 typedef LoadCalendarLinkFn = Future<CalendarLink> Function();
 typedef TurnOffCalendarLinkFn = Future<void> Function();
@@ -131,6 +135,8 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
     this.deleteEvent = CalendarService.deleteEvent,
     this.updateEventOccurrence = CalendarService.updateEventOccurrence,
     this.deleteEventOccurrence = CalendarService.deleteEventOccurrence,
+    this.listDeletedEvents = CalendarService.listDeletedEvents,
+    this.restoreEvent = CalendarService.restoreEvent,
     this.listPeople = CalendarService.listPeople,
     this.loadCalendarLink = CalendarService.calendarLink,
     this.makeCalendarLink = CalendarService.makeCalendarLink,
@@ -169,6 +175,12 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
   final DeleteCalendarEventFn deleteEvent;
   final UpdateCalendarEventOccurrenceFn updateEventOccurrence;
   final DeleteCalendarEventOccurrenceFn deleteEventOccurrence;
+
+  /// Lists soft-deleted events kept for 30 days (#4828).
+  final ListDeletedCalendarEventsFn listDeletedEvents;
+
+  /// Restores a soft-deleted event by id (#4828).
+  final RestoreCalendarEventFn restoreEvent;
 
   /// Reads the calendar link's state (#4872).
   final LoadCalendarLinkFn loadCalendarLink;
@@ -253,8 +265,12 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
   // Ids for [_pending] events. Negative, so they never match a stored id.
   int _tempId = 0;
 
-  // The last completed move. The next move replaces it: undo is one step.
-  _UndoMove? _undo;
+  // The last completed move or delete. The next one replaces it: undo is one
+  // step.
+  _UndoStep? _undo;
+
+  /// Whether the pending undo step is a delete rather than a move.
+  bool get isDeleteUndo => _undo is _UndoDelete;
 
   // The last save a move queued, so the next one waits its turn.
   Future<void> _saves = Future.value();
@@ -1011,39 +1027,51 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
     }
   }
 
-  /// Puts the last [reschedule] or [move] back: the series as it was, and
-  /// the created event deleted when there was one. Does nothing when there
-  /// is nothing to put back. Throws what the save or the delete threw.
+  /// Puts the last [reschedule], [move], or [delete] back: for a move, the
+  /// series as it was and the created event deleted when there was one; for a
+  /// delete, the event restored (#4828). Does nothing when there is nothing to
+  /// put back. Throws what the save, delete, or restore threw.
   Future<void> undo() async {
     final step = _undo;
     if (step == null) return;
     _undo = null;
-    final created = step.createdId;
-    if (created != null) _hidden.add(created);
-    _moved[step.series.id] = step.series;
-    _pending.clear();
-    notifyListeners();
-    try {
-      await saveEvent(
-        step.series.toDraft(),
-        id: step.series.id,
-        excludedStarts: step.series.excludedStarts,
-      );
-      if (created != null) await deleteEvent(created);
-    } on Object {
-      _hidden.remove(created);
-      if (identical(_moved[step.series.id], step.series)) {
-        _moved.remove(step.series.id);
-      }
-      _undo = step;
-      rethrow;
-    } finally {
-      await refresh();
-      _hidden.clear();
-      if (identical(_moved[step.series.id], step.series)) {
-        _moved.remove(step.series.id);
-      }
-      notifyListeners();
+    switch (step) {
+      case _UndoMove(:final series, :final createdId):
+        if (createdId != null) _hidden.add(createdId);
+        _moved[series.id] = series;
+        _pending.clear();
+        notifyListeners();
+        try {
+          await saveEvent(
+            series.toDraft(),
+            id: series.id,
+            excludedStarts: series.excludedStarts,
+          );
+          if (createdId != null) await deleteEvent(createdId);
+        } on Object {
+          _hidden.remove(createdId);
+          if (identical(_moved[series.id], series)) {
+            _moved.remove(series.id);
+          }
+          _undo = step;
+          rethrow;
+        } finally {
+          await refresh();
+          _hidden.clear();
+          if (identical(_moved[series.id], series)) {
+            _moved.remove(series.id);
+          }
+          notifyListeners();
+        }
+      case _UndoDelete(:final eventId):
+        try {
+          await restoreEvent(eventId);
+        } on Object {
+          _undo = step;
+          rethrow;
+        } finally {
+          await refresh();
+        }
     }
   }
 
@@ -1422,9 +1450,20 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
     );
   }
 
-  /// Deletes event [id] and reloads. Throws what the delete threw.
+  /// Deletes event [id] and reloads. Records it as the step [undo] restores
+  /// (#4828). Throws what the delete threw.
   Future<void> delete(int id) async {
     await deleteEvent(id);
+    _undo = _UndoDelete(id);
+    await refresh();
+  }
+
+  /// Reloads after event [id] is restored from Recently deleted (#4828) and
+  /// clears a matching pending delete undo so Ctrl+Z does not retry it.
+  Future<void> onEventRestored(int id) async {
+    if (_undo case _UndoDelete(:final eventId) when eventId == id) {
+      _undo = null;
+    }
     await refresh();
   }
 
@@ -1498,9 +1537,14 @@ class _Lookahead {
   bool get complete => !end.isBefore(until);
 }
 
+/// One undoable calendar action: either a move or a delete (#4828).
+sealed class _UndoStep {
+  const _UndoStep();
+}
+
 /// The last completed move, so one undo can put the series back and delete
 /// the event the move created.
-class _UndoMove {
+class _UndoMove extends _UndoStep {
   const _UndoMove(this.series, this.createdId);
 
   /// The series as it was before the move.
@@ -1508,4 +1552,12 @@ class _UndoMove {
 
   /// The one-off or new series the move created, or null.
   final int? createdId;
+}
+
+/// The last completed delete, so one undo can restore the event.
+class _UndoDelete extends _UndoStep {
+  const _UndoDelete(this.eventId);
+
+  /// The soft-deleted event's server id.
+  final int eventId;
 }

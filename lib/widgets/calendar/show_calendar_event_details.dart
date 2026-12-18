@@ -18,6 +18,9 @@ enum CalendarEventDetailsAction {
 
   /// Open the event form pre-filled as a new event with the same fields.
   copy,
+
+  /// The event was deleted from the details view (#4828).
+  deleted,
 }
 
 /// Opens an event to read before editing (#4823): a bottom sheet on a phone
@@ -56,11 +59,15 @@ Future<CalendarEventDetailsAction?> showCalendarEventDetails(
     }
   }
 
+  var deleted = false;
   Widget host(BuildContext ctx) => CalendarEventDetailsHost(
     event: event,
     occurrence: occurrence,
     today: calendar.today,
-    delete: calendar.delete,
+    delete: (id) async {
+      await calendar.delete(id);
+      deleted = true;
+    },
     deleteOccurrence: calendar.deleteOccurrence,
     people: calendar.household,
     showPeople: calendar.hasHousehold,
@@ -86,29 +93,29 @@ Future<CalendarEventDetailsAction?> showCalendarEventDetails(
 
   final compact =
       MediaQuery.sizeOf(context).width < QuarkBarChip.compactBreakpoint;
-  if (compact) {
-    return showModalBottomSheet<CalendarEventDetailsAction>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (ctx) => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(ctx).height * 0.9,
-        ),
-        child: host(ctx),
-      ),
-    );
-  }
-  return showDialog<CalendarEventDetailsAction>(
-    context: context,
-    builder: (ctx) => Dialog(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520, maxHeight: 760),
-        child: host(ctx),
-      ),
-    ),
-  );
+  final action = compact
+      ? await showModalBottomSheet<CalendarEventDetailsAction>(
+          context: context,
+          isScrollControlled: true,
+          useSafeArea: true,
+          showDragHandle: true,
+          builder: (ctx) => ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(ctx).height * 0.9,
+            ),
+            child: host(ctx),
+          ),
+        )
+      : await showDialog<CalendarEventDetailsAction>(
+          context: context,
+          builder: (ctx) => Dialog(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520, maxHeight: 760),
+              child: host(ctx),
+            ),
+          ),
+        );
+  return deleted ? CalendarEventDetailsAction.deleted : action;
 }
 
 Future<bool> _launchExternal(Uri uri) =>

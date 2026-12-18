@@ -22,8 +22,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// asks.
 ///
 /// Once a save with a reminder closes the form, a phone that never asked
-/// whether it may alert asks now (#4845), through [alerts].
-Future<void> showCalendarEventEditor(
+/// whether it may alert asks now (#4845), through [alerts]. Returns true when
+/// the event was deleted so the page can offer Undo (#4828).
+Future<bool> showCalendarEventEditor(
   BuildContext context, {
   required CalendarController calendar,
   required CalendarEventDraft draft,
@@ -35,6 +36,7 @@ Future<void> showCalendarEventEditor(
 }) async {
   final phoneAlerts = alerts ?? CalendarAlertsController.instance;
   var savedReminder = false;
+  var deleted = false;
   final editor = CalendarEditorController(
     draft: draft,
     eventId: eventId,
@@ -51,6 +53,7 @@ Future<void> showCalendarEventEditor(
         await calendar.deleteOccurrence(occurrence, scope);
       } else {
         await calendar.delete(id);
+        deleted = true;
       }
     },
   );
@@ -111,6 +114,7 @@ Future<void> showCalendarEventEditor(
   if (savedReminder && context.mounted) {
     await askForCalendarAlerts(context, phoneAlerts);
   }
+  return deleted;
 }
 
 TakenSpanController _photosBetween(DateTime from, DateTime to) =>

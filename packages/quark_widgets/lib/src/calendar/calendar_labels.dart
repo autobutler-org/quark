@@ -379,26 +379,66 @@ abstract final class CalendarLabels {
     return rest == 0 ? 'Starts in $hours h' : 'Starts in $hours h $rest min';
   }
 
+  /// When an event was, in plain words (#4828): "Tue, Sep 29, 2026" for a
+  /// single all-day date, "Tue, Sep 29, 2026 – Thu, Oct 1, 2026" for a
+  /// multi-day all-day event, "Tue, Sep 29, 2026 · 4:00 – 4:45 PM" for a
+  /// same-day timed event, or both dates and times across days.
+  static String eventSpan(
+    DateTime start,
+    DateTime end, {
+    bool allDay = false,
+    bool use24Hour = false,
+  }) {
+    if (allDay) {
+      final last = CalendarDates.addDays(end, -1);
+      if (!last.isAfter(start) || CalendarDates.isSameDay(start, last)) {
+        return date(start);
+      }
+      return '${date(start)} – ${date(last)}';
+    }
+    if (CalendarDates.isSameDay(start, end)) {
+      return '${date(start)} · ${timeRange(start, end, use24Hour: use24Hour)}';
+    }
+    return '${date(start)}, ${time(start, use24Hour: use24Hour)} – '
+        '${date(end)}, ${time(end, use24Hour: use24Hour)}';
+  }
+
+  /// Who deleted an event and when, said from [now] (#4828):
+  /// "Deleted by bob · 2 hours ago", or "Deleted 2 hours ago" when [deletedBy]
+  /// is empty.
+  static String deletedByWhen(
+    String deletedBy,
+    DateTime deletedAt,
+    DateTime now,
+  ) {
+    final who = deletedBy.trim();
+    final when = _ago(deletedAt, now);
+    return who.isEmpty ? 'Deleted $when' : 'Deleted by $who · $when';
+  }
+
   /// When a followed calendar was last read, said from [now] (#4885):
   /// "Updated just now", "Updated 5 minutes ago", "Updated 2 hours ago",
   /// "Updated yesterday", "Updated 3 days ago", then "Updated Sep 29".
-  static String updated(DateTime at, DateTime now) {
+  static String updated(DateTime at, DateTime now) =>
+      'Updated ${_ago(at, now)}';
+
+  /// How long ago [at] was from [now]: "just now", "5 minutes ago",
+  /// "2 hours ago", "yesterday", "3 days ago", then "Sep 29".
+  static String _ago(DateTime at, DateTime now) {
     final ago = now.difference(at);
-    if (ago.inMinutes < 1) return 'Updated just now';
+    if (ago.inMinutes < 1) return 'just now';
     if (ago.inMinutes < 60) {
       return ago.inMinutes == 1
-          ? 'Updated 1 minute ago'
-          : 'Updated ${ago.inMinutes} minutes ago';
+          ? '1 minute ago'
+          : '${ago.inMinutes} minutes ago';
     }
     if (ago.inHours < 24) {
-      return ago.inHours == 1
-          ? 'Updated 1 hour ago'
-          : 'Updated ${ago.inHours} hours ago';
+      return ago.inHours == 1 ? '1 hour ago' : '${ago.inHours} hours ago';
     }
     final days = _daysBetween(at, now);
-    if (days <= 1) return 'Updated yesterday';
-    if (days < 7) return 'Updated $days days ago';
-    return 'Updated ${monthShort(at.month)} ${at.day}';
+    if (days <= 1) return 'yesterday';
+    if (days < 7) return '$days days ago';
+    return '${monthShort(at.month)} ${at.day}';
   }
 
   /// How long a followed calendar has failed to load, said from [now]

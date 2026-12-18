@@ -14,6 +14,7 @@ import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/widgets/calendar/calendar_deleted_events_dialog.dart';
 import 'package:quark/widgets/calendar/calendar_print_dialog_host.dart';
 import 'package:quark/widgets/calendar/calendar_sync_dialog.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -53,6 +54,9 @@ void main() {
 
   /// The household's usernames, as `GET /calendar/people` lists them (#4835).
   var household = ['me', 'sam'];
+
+  /// Soft-deleted events answered by `GET /calendar/events/deleted` (#4828).
+  var deletedEvents = <Map<String, Object?>>[];
 
   /// Today at [hour], in UTC as the Quark sends it.
   String todayAt(int hour) => DateTime(
@@ -114,6 +118,7 @@ void main() {
     followsSchool = false;
     mySettings = const {};
     household = ['me', 'sam'];
+    deletedEvents = <Map<String, Object?>>[];
     resetSharedHttpClient();
     sharedHttpClientFactory = () => MockClient((request) async {
       requests.add(request);
@@ -165,8 +170,32 @@ void main() {
         }
         return http.Response(jsonEncode({'series': series}), 200);
       }
+      if (request.method == 'GET' &&
+          request.url.path == '/api/v0/calendar/events/deleted') {
+        return http.Response(jsonEncode({'events': deletedEvents}), 200);
+      }
+      if (request.method == 'POST' &&
+          request.url.path.endsWith('/restore') &&
+          request.url.path.startsWith('/api/v0/calendar/events/')) {
+        final id = int.parse(request.url.pathSegments[4]);
+        if (id == 1) plumberDeleted = false;
+        deletedEvents.removeWhere((e) => e['id'] == id);
+        return http.Response(jsonEncode(plumber()), 200);
+      }
       if (request.method == 'DELETE' &&
           request.url.path.startsWith('/api/v0/calendar/events/')) {
+        final id = int.parse(request.url.pathSegments[4]);
+        if (id == 1) {
+          plumberDeleted = true;
+          deletedEvents = [
+            {
+              ...plumber(),
+              'deletedAt': DateTime.now().toUtc().toIso8601String(),
+              'deletedBy': 'me',
+            },
+            ...deletedEvents,
+          ];
+        }
         return http.Response('', 204);
       }
       if (request.url.path == '/api/v0/calendar/events/1') {
@@ -1678,6 +1707,142 @@ void main() {
           expect(find.byKey(const ValueKey('event_repeat_none')), findsNothing);
         },
       );
+    }
+  });
+
+  group('undo a delete and Recently deleted (#4828)', () {
+    Future<void> deletePlumber(WidgetTester tester) async {
+      await tester.tap(find.text('Plumber visit'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('event_details_delete')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('delete_event_confirm')));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('deleting shows "Deleted" with Undo and restores on tap', (
+      tester,
+    ) async {
+      await pumpCalendar(
+        tester,
+        AppRoutes.calendarView(CalendarView.week),
+        const Size(1280, 800),
+      );
+      await deletePlumber(tester);
+
+      expect(find.text('Deleted'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('calendar_delete_undo')),
+        findsOneWidget,
+      );
+      expect(find.text('Plumber visit'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('calendar_delete_undo')));
+      await tester.pumpAndSettle();
+
+      expect(
+        requests.where(
+          (r) =>
+              r.method == 'POST' &&
+              r.url.path == '/api/v0/calendar/events/1/restore',
+        ),
+        hasLength(1),
+      );
+      expect(find.text('Plumber visit'), findsOneWidget);
+    });
+
+    for (final (label, modifier) in [
+      ('Ctrl+Z', LogicalKeyboardKey.controlLeft),
+      ('Cmd+Z', LogicalKeyboardKey.metaLeft),
+    ]) {
+      testWidgets('$label undoes a delete', (tester) async {
+        await pumpCalendar(
+          tester,
+          AppRoutes.calendarView(CalendarView.week),
+          const Size(1280, 800),
+        );
+        await deletePlumber(tester);
+        expect(find.text('Plumber visit'), findsNothing);
+
+        await tester.sendKeyDownEvent(modifier);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+        await tester.sendKeyUpEvent(modifier);
+        await tester.pumpAndSettle();
+
+        expect(
+          requests.where(
+            (r) =>
+                r.method == 'POST' &&
+                r.url.path == '/api/v0/calendar/events/1/restore',
+          ),
+          hasLength(1),
+        );
+        expect(find.text('Plumber visit'), findsOneWidget);
+      });
+    }
+
+    for (final (label, size) in [
+      ('wide', const Size(1280, 800)),
+      ('narrow', narrowViewport),
+    ]) {
+      testWidgets('$label: Recently deleted opens from More and restores', (
+        tester,
+      ) async {
+        plumberDeleted = true;
+        deletedEvents = [
+          {
+            ...plumber(),
+            'deletedAt': DateTime.now()
+                .toUtc()
+                .subtract(const Duration(hours: 1))
+                .toIso8601String(),
+            'deletedBy': 'sam',
+          },
+        ];
+
+        await pumpCalendar(
+          tester,
+          AppRoutes.calendarView(
+            size == narrowViewport ? CalendarView.list : CalendarView.week,
+          ),
+          size,
+        );
+        expect(find.text('Plumber visit'), findsNothing);
+
+        await tester.tap(find.byKey(const ValueKey('calendar_more')));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('calendar_recently_deleted')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(CalendarDeletedEventsDialog), findsOneWidget);
+        expect(
+          find.text('Deleted events are kept for 30 days.'),
+          findsOneWidget,
+        );
+        expect(find.text('Plumber visit'), findsOneWidget);
+        expect(find.text('Deleted by sam · 1 hour ago'), findsOneWidget);
+
+        await tester.tap(
+          find.byKey(const ValueKey('calendar_deleted_restore_1')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          requests.where(
+            (r) =>
+                r.method == 'POST' &&
+                r.url.path == '/api/v0/calendar/events/1/restore',
+          ),
+          hasLength(1),
+        );
+        expect(
+          find.text('Nothing deleted in the last 30 days.'),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      });
     }
   });
 }

@@ -462,4 +462,69 @@ void main() {
       "Ada's birthday",
     );
   });
+
+  test('eventSpan formats all-day, same-day timed, and multi-day events', () {
+    expect(
+      CalendarLabels.eventSpan(
+        DateTime(2026, 9, 29),
+        DateTime(2026, 9, 30),
+        allDay: true,
+      ),
+      'Tue, Sep 29, 2026',
+    );
+    expect(
+      CalendarLabels.eventSpan(
+        DateTime(2026, 9, 29),
+        DateTime(2026, 10, 2),
+        allDay: true,
+      ),
+      'Tue, Sep 29, 2026 – Thu, Oct 1, 2026',
+    );
+    expect(
+      CalendarLabels.eventSpan(
+        DateTime(2026, 9, 29, 16),
+        DateTime(2026, 9, 29, 16, 45),
+      ),
+      'Tue, Sep 29, 2026 · 4:00 – 4:45 PM',
+    );
+    expect(
+      CalendarLabels.eventSpan(
+        DateTime(2026, 9, 29, 16),
+        DateTime(2026, 9, 29, 16, 45),
+        use24Hour: true,
+      ),
+      'Tue, Sep 29, 2026 · 16:00 – 16:45',
+    );
+    expect(
+      CalendarLabels.eventSpan(
+        DateTime(2026, 9, 29, 22),
+        DateTime(2026, 9, 30, 1),
+      ),
+      'Tue, Sep 29, 2026, 10:00 PM – Wed, Sep 30, 2026, 1:00 AM',
+    );
+  });
+
+  test('deletedByWhen formats who deleted an event and when', () {
+    final now = DateTime(2026, 10, 8, 15);
+    expect(
+      CalendarLabels.deletedByWhen(
+        'sam',
+        now.subtract(const Duration(seconds: 20)),
+        now,
+      ),
+      'Deleted by sam · just now',
+    );
+    expect(
+      CalendarLabels.deletedByWhen(
+        'ada',
+        now.subtract(const Duration(hours: 3)),
+        now,
+      ),
+      'Deleted by ada · 3 hours ago',
+    );
+    expect(
+      CalendarLabels.deletedByWhen('', DateTime(2026, 10, 7, 9), now),
+      'Deleted yesterday',
+    );
+  });
 }
