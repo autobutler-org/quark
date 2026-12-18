@@ -278,6 +278,11 @@ class BookNote {
 /// [selectSearchHit] jumps with a highlighted match and "Back to…" history,
 /// and [nextSearchMatch] / [previousSearchMatch] step through matches with
 /// wrap-around.
+///
+/// Reaching the end of the last chapter saves `progress: 1.0` through the
+/// reading API, which marks the book finished (#4978). [finished] tracks
+/// whether the book is already marked finished, and [markFinished] marks it
+/// finished explicitly through [setFinished].
 class BookReaderController extends ChangeNotifier with SafeNotifier {
   BookReaderController({
     required this.path,
@@ -307,6 +312,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     this.generateId = generateAnnotationId,
     this.listFiles = _defaultListFiles,
     this.uploadBytes = FilesService.uploadBytes,
+    this.setFinished = BooksService.setFinished,
     this.saveDelay = BookReaderConfig.saveDelay,
     this.searchDebounce = BookReaderConfig.searchDebounce,
     this.annotationRetryDelay = BookReaderConfig.annotationRetryDelay,
@@ -400,6 +406,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   final GenerateAnnotationIdFn generateId;
   final ListBookExportFilesFn listFiles;
   final UploadBookNotesFn uploadBytes;
+  final SetBookFinishedFn setFinished;
 
   /// How long the reader rests on a place before it is saved.
   final Duration saveDelay;
@@ -472,6 +479,9 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   BookLocator? _pending;
   LocalReadingPlace? _pendingLocal;
   BookLocator? _saved;
+  double _savedProgress = 0;
+  bool _finished = false;
+  bool _markingFinished = false;
   bool _askedNext = false;
   Book? _book;
   Book? _next;
@@ -1780,6 +1790,12 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   /// Quark.
   bool get hasPendingSync => _pending != null;
 
+  /// Whether this book is marked finished for the signed-in reader (#4978).
+  bool get finished => _finished;
+
+  /// Whether a manual **Mark as finished** call is currently in flight.
+  bool get isMarkingFinished => _markingFinished;
+
   /// Whether the book is still being opened.
   bool get isLoading => _isLoading;
 
@@ -2700,6 +2716,9 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     _annotationError = null;
     _annotationsLoading = true;
     _annotationsLoadError = null;
+    _finished = false;
+    _markingFinished = false;
+    _savedProgress = 0;
     notifyListeners();
     // Fetch server state, local cache, annotations, and device identity beside
     // the manifest so the first page shown is already reconciled; a place or
@@ -2743,6 +2762,15 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
       _here = null;
       _history.clear();
       _landing = null;
+      _finished = serverState?.finished ?? false;
+      _savedProgress = serverState?.progress ?? 0;
+      if (serverState == null &&
+          localEntry != null &&
+          !localEntry.pendingSync &&
+          localEntry.progress >= 1.0) {
+        _finished = true;
+        _savedProgress = localEntry.progress;
+      }
       final serverLocator = _validLocator(
         serverState?.bookLocator,
         manifest.chapterCount,
@@ -2937,6 +2965,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
           .where((b) => b.path == path && b.deviceSerial == here)
           .firstOrNull;
       final book = _book;
+      if (book != null && book.finished) _finished = true;
       _next = book == null ? null : BooksController.nextInSeries(book, library);
     } catch (e) {
       debugPrint('Finding the next book in the series failed: $e');
@@ -3204,12 +3233,22 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     return (locator.block / blocks.length).clamp(0.0, 1.0);
   }
 
+  /// Whether [locator] is at the end of the book's last chapter.
+  bool _isAtEnd(BookLocator locator) {
+    final count = chapterCount;
+    if (count <= 0 || locator.chapter < count - 1) return false;
+    final blocks = _chapters[locator.chapter];
+    if (blocks == null) return false;
+    return blocks.isEmpty || locator.block >= blocks.length - 1;
+  }
+
   /// How far through the book [locator] is, from 0 to 1, measured in the
   /// chapters' sizes: whole chapters before it, and its share of its own
-  /// chapter's content.
+  /// chapter's content. The end of the last chapter is 1.0 (#4978).
   double progressAt(BookLocator locator) {
     final sizes = _manifest?.chapterSizes ?? const <int>[];
     if (sizes.isEmpty || locator.chapter >= sizes.length) return 0;
+    if (_isAtEnd(locator)) return 1.0;
     final total = sizes.fold<int>(0, (sum, size) => sum + size);
     final within = _fractionWithinChapter(locator);
     if (total <= 0) return (locator.chapter + within) / sizes.length;
@@ -3255,13 +3294,43 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     }
     // The contents mark, footer, and scrubber follow the place.
     notifyListeners();
-    if (locator == _saved && _pending == null) return;
-    if (locator == _pending &&
+    _queueSave(locator, progress: progressAt(locator));
+  }
+
+  /// The reader has reached the end of the last chapter (#4978): queues
+  /// saving their place with progress 1.0 so the Quark marks the book finished
+  /// when the save lands.
+  void reachEnd() {
+    if (isDisposed || chapterCount <= 0) return;
+    final lastChapter = chapterCount - 1;
+    final lastBlocks = _chapters[lastChapter];
+    final fallback = BookLocator(
+      chapter: lastChapter,
+      block: lastBlocks == null || lastBlocks.isEmpty
+          ? 0
+          : lastBlocks.length - 1,
+    );
+    final current = _pending ?? _saved ?? _startLocator;
+    final locator = current != null && current.chapter == lastChapter
+        ? current
+        : fallback;
+    _queueSave(locator, progress: 1.0);
+  }
+
+  void _queueSave(BookLocator locator, {required double progress}) {
+    if (isDisposed) return;
+    final sameAsSaved =
+        locator == _saved &&
+        _pending == null &&
+        (progress < 1.0 || _finished || _savedProgress >= 1.0);
+    if (sameAsSaved) return;
+    final sameAsPending =
+        locator == _pending &&
+        (_pendingLocal?.progress ?? -1) == progress &&
         (_saveTimer?.isActive == true ||
             _retryTimer?.isActive == true ||
-            _saving)) {
-      return;
-    }
+            _saving);
+    if (sameAsPending) return;
 
     _saveSeq++;
     _saveTimer?.cancel();
@@ -3271,7 +3340,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
 
     final entry = LocalReadingPlace(
       locator: ReadingState.encodeBookLocator(locator),
-      progress: progressAt(locator),
+      progress: progress,
       updatedAt: now().toUtc(),
       deviceId: _deviceId ?? '',
       deviceName: _deviceName ?? '',
@@ -3281,6 +3350,35 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     _pendingLocal = entry;
     unawaited(_persistLocalPending(entry, _saveSeq));
     _saveTimer = Timer(saveDelay, () => unawaited(flush()));
+  }
+
+  /// Marks this book finished on the Quark through [setFinished] (#4978).
+  /// Updates [finished] on success; throws when the Quark refuses so the page
+  /// can tell the reader.
+  Future<void> markFinished() async {
+    if (isDisposed || _finished || _markingFinished) return;
+    final generation = _generation;
+    _markingFinished = true;
+    notifyListeners();
+    try {
+      final target =
+          _book ??
+          Book(
+            path: path,
+            fileName: path.split('/').last,
+            deviceSerial: serial ?? '',
+            title: title,
+          );
+      await setFinished(target, finished: true);
+      if (generation != _generation || isDisposed) return;
+      _finished = true;
+      _savedProgress = 1.0;
+    } finally {
+      if (generation == _generation && !isDisposed) {
+        _markingFinished = false;
+        notifyListeners();
+      }
+    }
   }
 
   Future<void> _persistLocalPending(LocalReadingPlace entry, int seq) async {
@@ -3368,16 +3466,22 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
       );
       succeeded = true;
       _retryAttempt = 0;
+      final finishedNow = stored.finished || entry.progress >= 1.0;
       if (_saveSeq == seq) {
         _pending = null;
         _pendingLocal = null;
         _saved = locator;
+        _savedProgress = entry.progress;
         await _safeSaveLocal(
           entry.copyWith(
             updatedAt: stored.updatedAt?.toUtc() ?? entry.updatedAt,
             pendingSync: false,
           ),
         );
+      }
+      if (finishedNow && !_finished && !isDisposed) {
+        _finished = true;
+        notifyListeners();
       }
     } catch (e) {
       debugPrint('Saving the reading place failed: $e');

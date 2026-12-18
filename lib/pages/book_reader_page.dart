@@ -64,9 +64,12 @@ import 'package:url_launcher/url_launcher.dart';
 /// closes the book. A link to the web asks before opening the browser.
 ///
 /// Closing the book returns to where it was opened from: Books, the folder
-/// in Files, or for a pasted link the folder that holds it. At the end of a
-/// book with a next one in its series, **Next: <title>** opens that one in
-/// its place (#4893), and closing it returns to the same place.
+/// in Files, or for a pasted link the folder that holds it. Reaching the end
+/// of the last chapter saves progress 1.0 so the book is marked finished, and
+/// shows a [QuarkBookEndPanel] with **Mark as finished** (while not yet
+/// finished) and **Back to Books** (#4978). When a next book follows in the
+/// series, **Next: <title>** opens that one in its place (#4893), and closing
+/// it returns to the same place.
 ///
 /// Tapping a footnote reference opens a compact [QuarkBookNoteSheet] over the
 /// page without moving it, with "Go to note" using the jump back chip; tapping
@@ -390,6 +393,17 @@ class _BookReaderPageState extends State<BookReaderPage>
     }
   }
 
+  Future<void> _markFinished() async {
+    try {
+      await _controller.markFinished();
+    } catch (e) {
+      if (mounted) {
+        showMessage(context, Errors.message(e, 'mark the book finished'));
+      }
+    }
+  }
+
+  void _backToBooks() => context.go(AppRoutes.books);
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -685,6 +699,8 @@ class _BookReaderPageState extends State<BookReaderPage>
                                 onDownload: _download,
                                 onOpenWith: kIsWeb ? null : _openWith,
                                 onOpenNext: _openNext,
+                                onMarkFinished: _markFinished,
+                                onBackToBooks: _backToBooks,
                                 onSelectionChanged: _handleSelectionChanged,
                                 selectionActionsBuilder: (selection) =>
                                     buildBookSelectionActions(

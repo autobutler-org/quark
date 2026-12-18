@@ -124,6 +124,7 @@ class BookPagedView extends StatefulWidget {
     this.onLocatorChanged,
     this.onVisibleRangeChanged,
     this.onPageMetricsChanged,
+    this.onReachedEnd,
     this.onChaptersNeeded,
     this.onRetryChapter,
     this.onRunTap,
@@ -195,6 +196,9 @@ class BookPagedView extends StatefulWidget {
   /// Called when the current page index or paginated chapter page counts
   /// change for the active layout.
   final ValueChanged<BookPageMetrics>? onPageMetricsChanged;
+
+  /// Called once when the last page of the last chapter is reached.
+  final VoidCallback? onReachedEnd;
 
   /// Called with the chapter window `[first, last]` on or next to the screen.
   final void Function(int first, int last)? onChaptersNeeded;
@@ -273,6 +277,7 @@ class _BookPagedViewState extends State<BookPagedView>
 
   _PageMetrics? _metrics;
   BookLocator? _reported;
+  bool _reachedEndReported = false;
   BookLocatorRange? _reportedVisibleRange;
   BookLocatorRange? _pendingVisibleRange;
   bool _visibleRangeNotifyScheduled = false;
@@ -311,6 +316,7 @@ class _BookPagedViewState extends State<BookPagedView>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.chapterCount != widget.chapterCount) {
       _chapter = _clampChapter(_chapter);
+      _reachedEndReported = false;
       if (_anchorLocator.chapter != _chapter) {
         _anchorLocator = BookLocator(chapter: _chapter);
         _resolvedKey = null;
@@ -693,15 +699,17 @@ class _BookPagedViewState extends State<BookPagedView>
         _pageIndex + metrics.spreadSize < paginator.pages.length;
   }
 
-  bool _shouldShowFooter(
-    _PageMetrics metrics,
-    BookChapterPaginator? paginator,
-  ) {
-    if (widget.footer == null || widget.chapterCount <= 0) return false;
+  bool _isAtBookEnd(_PageMetrics metrics, BookChapterPaginator? paginator) {
+    if (widget.chapterCount <= 0) return false;
     if (_chapter != widget.chapterCount - 1) return false;
     if (paginator == null || !paginator.isComplete) return false;
     return _pageIndex + metrics.spreadSize >= paginator.pages.length;
   }
+
+  bool _shouldShowFooter(
+    _PageMetrics metrics,
+    BookChapterPaginator? paginator,
+  ) => widget.footer != null && _isAtBookEnd(metrics, paginator);
 
   _SpreadSnapshot _captureCurrentSpread(_PageMetrics metrics) {
     final paginator = _loadedPaginator(_chapter, metrics);
@@ -1423,6 +1431,17 @@ class _BookPagedViewState extends State<BookPagedView>
                 BookLocatorRange(start: leftPage.startLocator, end: spreadEnd),
               );
               showFooter = _shouldShowFooter(metrics, paginator);
+              final atEnd = _isAtBookEnd(metrics, paginator);
+              if (!atEnd) {
+                _reachedEndReported = false;
+              } else if (!_reachedEndReported && widget.onReachedEnd != null) {
+                _reachedEndReported = true;
+                SchedulerBinding.instance.addPostFrameCallback((_) {
+                  if (mounted && _reachedEndReported) {
+                    widget.onReachedEnd?.call();
+                  }
+                });
+              }
               _schedulePageMetrics(paginator, metrics, key);
               _scheduleBackgroundChunk();
             } else {

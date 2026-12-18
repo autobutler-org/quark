@@ -759,11 +759,13 @@ back `book_group_back`.
 
 **Expected result:**
 
-- After the last page, the book says **The end**, that the next book in the series is ready, and shows book 4's
-  cover with the button. Book 3 is missing, so book 4 is next.
+- After the last page, the book says **You've reached the end**, that the next book in the series is ready, and shows
+  book 4's cover with the button, above **Mark as finished** (while not yet finished) and **Back to Books**
+  (JN-BK-035). Book 3 is missing, so book 4 is next.
 - Step 2 opens book 4 where the reader left it, or at its start.
 - Step 3 goes back to the Library, where book 2 was opened.
-- The last book of a series, and a book in no series, end at their last page with nothing after it.
+- The last book of a series, and a book in no series, show **You've reached the end** with **Back to Books** and no
+  next-book card.
 
 **Notes:** The reader asks `GET /api/v0/books` once, when the last chapter comes near. The button is
 `book_next_<id>`, where the id is the book's path, after its drive's serial and `_` on a USB drive.
@@ -1866,3 +1868,31 @@ and HTTP 422 `protected` on chapter, part, and search requests.
 - The comic's progress bar updates in the library and appears on **Continue reading** until the final page is reached.
 
 **Notes:** Reading state uses the same `GET`/`PUT /api/v0/reading` endpoints as EPUB books, authorized by the Books or Files app grant.
+
+---
+
+### JN-BK-067: Finish a book from its last page
+
+**Preconditions:** JN-BK-015 passes, with an unfinished `.epub` book.
+
+**Steps:**
+
+1. Open the book and scroll to the end of the last chapter.
+2. Tap **Mark as finished** (or rest on the last page until the reading place saves).
+3. Tap **Back to Books**.
+4. Reopen the finished book and scroll to the end of the last chapter again.
+
+**Expected result:**
+
+- After step 1, the end of the book shows **You've reached the end** with **Mark as finished** and **Back to Books**
+  (alongside **Next: <title>** when another book follows in the series, JN-BK-030).
+- Reaching the end saves the reading place with progress 1.0, which marks the book finished on the Quark.
+- After step 2, **Mark as finished** disappears.
+- After step 3, the app navigates to `/books`, where the book shows as finished and no longer sits on the Continue
+  reading shelf (JN-BK-008).
+- After step 4, **You've reached the end** and **Back to Books** still show, and **Mark as finished** is hidden
+  because the book is already finished.
+
+**Notes:** Auto-marking rides on `PUT /api/v0/reading` with `progress: 1.0` (which marks finished on the server);
+**Mark as finished** calls `PUT /api/v0/reading/finished` (`BooksService.setFinished`). The end-of-book buttons are
+`book_end_finish` and `book_end_back`.

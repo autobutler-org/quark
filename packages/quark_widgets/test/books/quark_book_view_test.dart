@@ -37,6 +37,7 @@ Future<void> _pumpBook(
   QuarkBookViewController? controller,
   BookLocator? initialLocator,
   ValueChanged<BookLocator>? onLocatorChanged,
+  VoidCallback? onReachedEnd,
   void Function(int first, int last)? onChaptersNeeded,
   ValueChanged<int>? onRetryChapter,
   ValueChanged<String>? onLinkTap,
@@ -55,6 +56,7 @@ Future<void> _pumpBook(
     controller: controller,
     initialLocator: initialLocator,
     onLocatorChanged: onLocatorChanged,
+    onReachedEnd: onReachedEnd,
     onChaptersNeeded: onChaptersNeeded,
     onRetryChapter: onRetryChapter,
     onLinkTap: onLinkTap,
@@ -308,6 +310,41 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testBothViewports(
+    'reports reaching the end when scrolling to the last page',
+    (tester, size) async {
+      var reached = 0;
+      await _pumpBook(
+        tester,
+        size,
+        chapterCount: 2,
+        chapterBuilder: _allLoaded(count: 15),
+        onReachedEnd: () => reached++,
+        footer: const SizedBox(height: 160, child: Text('End panel')),
+      );
+
+      // Scrolling partway through chapter 1 has not reached the end.
+      await tester.drag(find.byType(QuarkBookView), const Offset(0, -400));
+      await _settle(tester);
+      expect(reached, 0);
+
+      // Scrolling all the way to the footer reaches the end once.
+      await tester.scrollUntilVisible(
+        find.text('End panel'),
+        600,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await _settle(tester);
+      expect(reached, 1);
+
+      // Settling again while still at the end does not double-fire.
+      await tester.drag(find.byType(QuarkBookView), const Offset(0, -50));
+      await _settle(tester);
+      expect(reached, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('asks for the chapters on and next to the screen', (
     tester,

@@ -68,6 +68,7 @@ class BookScrollView extends StatefulWidget {
     this.initialLocator,
     this.onLocatorChanged,
     this.onVisibleRangeChanged,
+    this.onReachedEnd,
     this.onChaptersNeeded,
     this.onRetryChapter,
     this.onRunTap,
@@ -130,6 +131,9 @@ class BookScrollView extends StatefulWidget {
   /// Reports the visible locator range as scrolling moves.
   final ValueChanged<BookLocatorRange>? onVisibleRangeChanged;
 
+  /// Called once scrolling settles with the end of the last chapter in view.
+  final VoidCallback? onReachedEnd;
+
   /// Reports the chapter window `[first, last]` on or next to the screen.
   final void Function(int first, int last)? onChaptersNeeded;
 
@@ -177,6 +181,7 @@ class _BookScrollViewState extends State<BookScrollView> {
 
   Timer? _settle;
   BookLocator? _reported;
+  bool _reachedEndReported = false;
   BookLocatorRange? _visibleRange;
   (int, int)? _needed;
   bool _checkScheduled = false;
@@ -201,6 +206,7 @@ class _BookScrollViewState extends State<BookScrollView> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.chapterCount != widget.chapterCount) {
       _anchorChapter = _clampChapter(_anchorChapter);
+      _reachedEndReported = false;
     }
     if (oldWidget.style != widget.style) {
       _extents.clear();
@@ -398,27 +404,62 @@ class _BookScrollViewState extends State<BookScrollView> {
     if (target != _scroll.position.pixels) _scroll.jumpTo(target);
   }
 
+  /// Whether the end of the last chapter is visible in or has scrolled past
+  /// the viewport, once that chapter is loaded.
+  bool _isEndVisible() {
+    final count = widget.chapterCount;
+    if (count <= 0) return false;
+    if (widget.chapterBuilder(count - 1) is! BookChapterLoaded) return false;
+    final viewport = _viewportKey.currentContext?.findRenderObject();
+    if (viewport is! RenderViewport || !viewport.hasSize) return false;
+    RenderSliver? lastChapterSliver;
+    var index = 0;
+    for (
+      var sliver = viewport.firstChild;
+      sliver != null && index < _sliverChapters.length;
+      sliver = viewport.childAfter(sliver), index++
+    ) {
+      if (index == _sliverChapters.length - 1) {
+        lastChapterSliver = sliver;
+        break;
+      }
+    }
+    final geometry = lastChapterSliver?.geometry;
+    if (lastChapterSliver == null || geometry == null) return false;
+    final constraints = lastChapterSliver.constraints;
+    if (!geometry.visible && constraints.scrollOffset <= 0) return false;
+    return geometry.scrollExtent - constraints.scrollOffset <=
+        constraints.remainingPaintExtent + 1.0;
+  }
+
   void _onSettled() {
     if (!mounted || !_scroll.hasClients) return;
     if (_scroll.position.isScrollingNotifier.value) {
       _settle = Timer(QuarkBookView.settleDelay, _onSettled);
       return;
     }
+    final atEnd = _isEndVisible();
+    if (!atEnd) _reachedEndReported = false;
     final hit = _hitAt(_edge);
-    if (hit == null) return;
-    _lastAutoScrollChapter = null;
-    final chapter = widget.chapterBuilder(hit.locator.chapter);
-    if (chapter is! BookChapterLoaded) return;
-    _reportHitLocator(hit);
-    if (hit.locator.chapter == _anchorChapter &&
-        hit.locator.block == _anchorBlock) {
-      return;
+    if (hit != null) {
+      _lastAutoScrollChapter = null;
+      final chapter = widget.chapterBuilder(hit.locator.chapter);
+      if (chapter is BookChapterLoaded) {
+        _reportHitLocator(hit);
+        if (hit.locator.chapter != _anchorChapter ||
+            hit.locator.block != _anchorBlock) {
+          setState(() {
+            _anchorChapter = hit.locator.chapter;
+            _anchorBlock = hit.locator.block;
+          });
+          _scroll.position.correctPixels(-hit.top);
+        }
+      }
     }
-    setState(() {
-      _anchorChapter = hit.locator.chapter;
-      _anchorBlock = hit.locator.block;
-    });
-    _scroll.position.correctPixels(-hit.top);
+    if (atEnd && !_reachedEndReported) {
+      _reachedEndReported = true;
+      widget.onReachedEnd?.call();
+    }
   }
 
   _Hit? _hitAt(double y) {

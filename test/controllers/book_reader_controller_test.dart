@@ -49,6 +49,8 @@ void main() {
   late List<Book> library;
   late int listed;
   late List<String> fontLoads;
+  late List<({Book book, bool finished})> finishedCalls;
+  late Object? finishError;
   late LocalReadingPlace? localPlace;
   late bool localDeleted;
   late String thisDeviceName;
@@ -59,6 +61,8 @@ void main() {
     library = [];
     listed = 0;
     fontLoads = [];
+    finishedCalls = [];
+    finishError = null;
     fetched = [];
     saved = [];
     manifestError = null;
@@ -135,6 +139,10 @@ void main() {
     },
     loadFont: (font, {regularOnly = false}) async =>
         fontLoads.add('${font.name}${regularOnly ? ' regular' : ''}'),
+    setFinished: (book, {required finished}) async {
+      if (finishError case final error?) throw error;
+      finishedCalls.add((book: book, finished: finished));
+    },
   );
 
   test('opens at the saved place, with the book\'s title', () async {
@@ -3080,6 +3088,103 @@ void main() {
         expect(refused.tipsVisible, isFalse);
       },
     );
+  });
+
+  group('last page and finishing (#4978)', () {
+    const threeChapters = BookManifest(
+      title: 'Treasure Island',
+      chapterSizes: [100, 300, 600],
+    );
+
+    test('reaching the last block of the last chapter computes and saves '
+        'progress 1.0 and marks finished', () async {
+      final reader = controller(book: threeChapters);
+      addTearDown(reader.dispose);
+      await reader.load();
+      reader.keepChapters(2, 2);
+      await pumpEventQueue();
+
+      expect(reader.finished, isFalse);
+      expect(
+        reader.progressAt(const BookLocator(chapter: 2, block: 0)),
+        closeTo(0.4, 0.001),
+      );
+      expect(reader.progressAt(const BookLocator(chapter: 2, block: 9)), 1.0);
+
+      reader.savePosition(const BookLocator(chapter: 2, block: 9));
+      await reader.flush();
+
+      expect(saved, hasLength(1));
+      expect(saved.single.progress, 1.0);
+      expect(reader.finished, isTrue);
+    });
+
+    test(
+      'reachEnd queues and saves progress 1.0 from the last chapter',
+      () async {
+        final reader = controller(book: threeChapters);
+        addTearDown(reader.dispose);
+        await reader.load();
+        reader.keepChapters(2, 2);
+        await pumpEventQueue();
+
+        reader.savePosition(const BookLocator(chapter: 2, block: 1));
+        reader.reachEnd();
+        await reader.flush();
+
+        expect(saved, hasLength(1));
+        expect(
+          ReadingState(locator: saved.single.locator).bookLocator,
+          const BookLocator(chapter: 2, block: 1),
+        );
+        expect(saved.single.progress, 1.0);
+        expect(reader.finished, isTrue);
+      },
+    );
+
+    test(
+      'opens already finished when the reading state says finished',
+      () async {
+        state = const ReadingState(finished: true, progress: 1.0);
+        final reader = controller(book: threeChapters);
+        addTearDown(reader.dispose);
+        await reader.load();
+
+        expect(reader.finished, isTrue);
+      },
+    );
+
+    test('markFinished calls setFinished(book, finished: true) and marks '
+        'finished', () async {
+      final reader = controller(book: threeChapters);
+      addTearDown(reader.dispose);
+      await reader.load();
+      expect(reader.finished, isFalse);
+
+      await reader.markFinished();
+
+      expect(finishedCalls, hasLength(1));
+      expect(finishedCalls.single.book.path, 'books/treasure-island.epub');
+      expect(finishedCalls.single.book.deviceSerial, '');
+      expect(finishedCalls.single.finished, isTrue);
+      expect(reader.finished, isTrue);
+      expect(reader.isMarkingFinished, isFalse);
+
+      // Calling again once already finished is a no-op.
+      await reader.markFinished();
+      expect(finishedCalls, hasLength(1));
+    });
+
+    test('markFinished rethrows on failure and keeps finished false', () async {
+      finishError = const ApiException(500);
+      final reader = controller(book: threeChapters);
+      addTearDown(reader.dispose);
+      await reader.load();
+
+      await expectLater(reader.markFinished(), throwsA(isA<ApiException>()));
+      expect(reader.finished, isFalse);
+      expect(reader.isMarkingFinished, isFalse);
+    });
   });
 }
 

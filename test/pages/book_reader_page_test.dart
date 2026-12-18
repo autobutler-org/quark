@@ -84,6 +84,9 @@ void main() {
     Future<void> Function(String id)? deleteAnnotation,
     ListBookExportFilesFn? listFiles,
     UploadBookNotesFn? uploadBytes,
+    List<({Book book, bool finished})>? finishedCalls,
+    Object? finishError,
+    BookReadingMode readingMode = BookReadingMode.paged,
   }) async {
     setViewport(tester, size);
     const path = 'books/treasure-island.epub';
@@ -149,6 +152,11 @@ void main() {
           }) async => [name],
       generateId: () => '00000000-0000-4000-8000-00000000000${++nextId}',
       annotationRetryDelay: Duration.zero,
+      setFinished: (book, {required finished}) async {
+        if (finishError != null) throw finishError;
+        finishedCalls?.add((book: book, finished: finished));
+      },
+      readingMode: readingMode,
     );
     addTearDown(controller.dispose);
     final router = GoRouter(
@@ -2723,5 +2731,199 @@ void main() {
       await tester.pump();
       expect(tester.takeAnnouncements(), isEmpty);
     });
+  });
+
+  group('Last page and finishing (#4978)', () {
+    final finishButton = find.byKey(const ValueKey('book_end_finish'));
+    final backButton = find.byKey(const ValueKey('book_end_back'));
+
+    for (final (label, size) in [
+      ('a phone', const Size(360, 640)),
+      ('a desktop', const Size(1280, 800)),
+    ]) {
+      testWidgets(
+        'shows end panel on $label, Mark as finished calls setFinished and '
+        'hides itself, and Back to Books goes to /books',
+        (tester) async {
+          final finishedCalls = <({Book book, bool finished})>[];
+          final result = await pumpReader(
+            tester,
+            size: size,
+            state: ReadingState(
+              locator: ReadingState.encodeBookLocator(
+                const BookLocator(chapter: 2),
+              ),
+            ),
+            settle: false,
+            finishedCalls: finishedCalls,
+          );
+
+          await tester.scrollUntilVisible(
+            backButton,
+            300,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await tester.ensureVisible(finishButton);
+          await tester.pump();
+          expect(find.text("You've reached the end"), findsOneWidget);
+          expect(finishButton, findsOneWidget);
+          expect(backButton, findsOneWidget);
+
+          await tester.tap(finishButton);
+          await tester.pump();
+          await tester.pump();
+
+          expect(finishedCalls, hasLength(1));
+          expect(finishedCalls.single.book.path, 'books/treasure-island.epub');
+          expect(finishedCalls.single.finished, isTrue);
+          expect(finishButton, findsNothing);
+          expect(backButton, findsOneWidget);
+
+          await tester.ensureVisible(backButton);
+          await tester.pump();
+          await tester.tap(backButton);
+          await tester.pumpAndSettle();
+          expect(
+            result.router.routeInformationProvider.value.uri.path,
+            AppRoutes.books,
+          );
+          expect(find.text('books page'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
+    testWidgets('hides Mark as finished when the book is already finished', (
+      tester,
+    ) async {
+      await pumpReader(
+        tester,
+        state: ReadingState(
+          locator: ReadingState.encodeBookLocator(
+            const BookLocator(chapter: 2),
+          ),
+          progress: 1.0,
+          finished: true,
+        ),
+        settle: false,
+      );
+
+      await tester.scrollUntilVisible(
+        backButton,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text("You've reached the end"), findsOneWidget);
+      expect(finishButton, findsNothing);
+      expect(backButton, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      'scrolling to the last page saves progress 1.0 and hides Mark as '
+      'finished',
+      (tester) async {
+        final saved =
+            <({String locator, double progress, String? deviceName})>[];
+        await pumpReader(
+          tester,
+          state: ReadingState(
+            locator: ReadingState.encodeBookLocator(
+              const BookLocator(chapter: 1),
+            ),
+          ),
+          settle: false,
+          saved: saved,
+          readingMode: BookReadingMode.scrolling,
+        );
+
+        await tester.scrollUntilVisible(
+          backButton,
+          300,
+          scrollable: find.byType(Scrollable).first,
+        );
+        // Wait for scroll settle (300ms) + reading-place save debounce (3s).
+        await tester.pump(QuarkBookView.settleDelay * 2);
+        await tester.pump(const Duration(seconds: 4));
+
+        expect(saved, isNotEmpty);
+        expect(saved.last.progress, 1.0);
+        expect(finishButton, findsNothing);
+        expect(backButton, findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'reaching the last page in paged mode saves progress 1.0 and hides Mark '
+      'as finished',
+      (tester) async {
+        final saved =
+            <({String locator, double progress, String? deviceName})>[];
+        final result = await pumpReader(
+          tester,
+          state: ReadingState(
+            locator: ReadingState.encodeBookLocator(
+              const BookLocator(chapter: 1),
+            ),
+          ),
+          settle: false,
+          saved: saved,
+        );
+
+        result.controller.goToChapter(2);
+        await tester.pump();
+        await tester.pump();
+        // Wait for reading-place save debounce (3s).
+        await tester.pump(const Duration(seconds: 4));
+
+        expect(saved, isNotEmpty);
+        expect(saved.last.progress, 1.0);
+        expect(finishButton, findsNothing);
+        expect(backButton, findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'keeps QuarkBookNextUp and end panel composed without duplicate heading',
+      (tester) async {
+        const next = Book(
+          path: 'books/treasure-island-2.epub',
+          fileName: 'treasure-island-2.epub',
+          title: 'Back to Treasure Island',
+          series: 'Treasure',
+          seriesIndex: 2,
+        );
+        await pumpReader(
+          tester,
+          state: ReadingState(
+            locator: ReadingState.encodeBookLocator(
+              const BookLocator(chapter: 2),
+            ),
+          ),
+          settle: false,
+          library: const [
+            Book(
+              path: 'books/treasure-island.epub',
+              fileName: 'treasure-island.epub',
+              series: 'Treasure',
+              seriesIndex: 1,
+            ),
+            next,
+          ],
+        );
+
+        await tester.scrollUntilVisible(
+          backButton,
+          300,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text("You've reached the end"), findsOneWidget);
+        expect(find.text('The end'), findsNothing);
+        expect(find.text('Next: Back to Treasure Island'), findsOneWidget);
+        expect(finishButton, findsOneWidget);
+        expect(backButton, findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

@@ -6908,6 +6908,42 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'QuarkBookEndPanel',
+    group: 'Books',
+    build: (context, log) => Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        QuarkBookEndPanel(
+          finished: false,
+          onMarkFinished: () =>
+              log('QuarkBookEndPanel(unfinished).onMarkFinished'),
+          onBackToBooks: () =>
+              log('QuarkBookEndPanel(unfinished).onBackToBooks'),
+        ),
+        QuarkBookEndPanel(
+          finished: true,
+          onBackToBooks: () => log('QuarkBookEndPanel(finished).onBackToBooks'),
+        ),
+        QuarkBookEndPanel(
+          finished: false,
+          onMarkFinished: () =>
+              log('QuarkBookEndPanel(withNext).onMarkFinished'),
+          onBackToBooks: () => log('QuarkBookEndPanel(withNext).onBackToBooks'),
+          nextUp: QuarkBookNextUp(
+            next: const BookItem(
+              id: 'tolkien/two-towers.epub',
+              title: 'The Two Towers',
+              author: 'J. R. R. Tolkien',
+            ),
+            series: 'The Lord of the Rings',
+            showHeading: false,
+            onOpen: (b) => log('QuarkBookEndPanel.nextUp.onOpen(${b.id})'),
+          ),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkBookListRow',
     group: 'Books',
     build: (context, log) => Column(

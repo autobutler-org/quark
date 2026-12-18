@@ -143,6 +143,7 @@ class _BookViewDemoState extends State<BookViewDemo> {
             },
             onLocatorChanged: (locator) =>
                 widget.log('QuarkBookView.onLocatorChanged($locator)'),
+            onReachedEnd: () => widget.log('QuarkBookView.onReachedEnd'),
             onLinkTap: (href) => widget.log('QuarkBookView.onLinkTap($href)'),
             onLocatorTap: (target) =>
                 widget.log('QuarkBookView.onLocatorTap($target)'),
