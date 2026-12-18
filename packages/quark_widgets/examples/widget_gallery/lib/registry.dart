@@ -8398,6 +8398,86 @@ final List<GalleryEntry> registry = [
       child: const DataProtectionExplainerSheet(),
     ),
   ),
+  GalleryEntry(
+    name: 'QuarkFeaturesSection',
+    group: 'System',
+    build: (context, log) {
+      var expanded = false;
+      return StatefulBuilder(
+        builder: (context, setState) => QuarkFeaturesSection(
+          checkedAt: DateTime.utc(2026, 8, 28, 22, 10),
+          now: DateTime.utc(2026, 8, 28, 22, 12),
+          features: const [
+            FeatureCapabilityItem(
+              id: 'video.thumbnails',
+              name: 'Video thumbnails',
+              description: 'Preview images for videos in Photos and Files.',
+              status: FeatureHealthStatus.ok,
+              impact: 'Videos show a generic placeholder.',
+              checkIds: [],
+            ),
+            FeatureCapabilityItem(
+              id: 'photos.raw',
+              name: 'RAW photo previews',
+              description:
+                  'Generate previews for camera RAW files without an embedded JPEG.',
+              status: FeatureHealthStatus.degraded,
+              impact:
+                  'Camera RAW files without an embedded preview cannot be rendered.',
+              checkIds: ['raw.converter'],
+            ),
+            FeatureCapabilityItem(
+              id: 'backups.snapshots',
+              name: 'Encrypted snapshot backups',
+              description:
+                  'Back up files and database dumps to an external backup drive.',
+              status: FeatureHealthStatus.unavailable,
+              impact: 'Snapshot backups cannot run until tools are installed.',
+              checkIds: ['bin.postgres_tools'],
+            ),
+            FeatureCapabilityItem(
+              id: 'backups.bundle',
+              name: 'Full server export & restore',
+              description: 'Export or migrate this Quark to another machine.',
+              status: FeatureHealthStatus.unavailable,
+              impact: 'Database export bundles cannot run.',
+              checkIds: ['bin.postgres_tools'],
+            ),
+          ],
+          checks: const [
+            FeatureCheckItem(
+              id: 'raw.converter',
+              name: 'RAW converter',
+              status: FeatureHealthStatus.degraded,
+              detail: 'neither dcraw nor exiftool found on PATH',
+              fix: FeatureFixItem(
+                summary: 'Install dcraw or exiftool',
+                command: 'sudo apt install dcraw',
+              ),
+            ),
+            FeatureCheckItem(
+              id: 'bin.postgres_tools',
+              name: 'PostgreSQL client tools',
+              status: FeatureHealthStatus.unavailable,
+              detail: 'pg_dump and pg_restore not found on PATH',
+              fix: FeatureFixItem(
+                summary: 'Install PostgreSQL client tools',
+                command: 'sudo apt install postgresql-client',
+              ),
+            ),
+          ],
+          onRecheck: () => log('QuarkFeaturesSection.onRecheck'),
+          onCopyCommand: (cmd) async =>
+              log('QuarkFeaturesSection.onCopyCommand($cmd)'),
+          workingExpanded: expanded,
+          onToggleWorking: () {
+            setState(() => expanded = !expanded);
+            log('QuarkFeaturesSection.onToggleWorking($expanded)');
+          },
+        ),
+      );
+    },
+  ),
 
   GalleryEntry(
     name: 'UserList',
