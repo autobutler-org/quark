@@ -791,6 +791,8 @@ and This device, #4152), `settings_account_tab.dart` and
 Maintenance tabs (#4152), which load their data in `system/`, with the Network
 tab's `remote_access_card.dart` (which
 maps the Quark's status onto the package `RemoteAccessPanel`),
+`custom_domain_card.dart` (which maps `CustomDomainController` onto the package
+`QuarkCustomDomainCard`, #1558),
 `remote_access_setup_sheet.dart` (the package `RemoteAccessSetupView` moved
 along by `RemoteAccessController`) and `connected_devices_card.dart`. Remote
 access details for support (#3613) sit under each switch:

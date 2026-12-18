@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark_widgets/quark_widgets.dart'
+    show CustomDomainVerificationStatus;
 
 class RemoteAccessStatus {
   /// Whether remote access is on. True only after an admin turned it on and
@@ -23,6 +25,13 @@ class RemoteAccessStatus {
   /// Set only when [connected].
   final String? remoteUrl;
 
+  /// The Quark's MagicDNS hostname on the tailnet (without trailing dot),
+  /// set when [connected] and reported by tailscaled (#1558).
+  final String? dnsName;
+
+  /// The configured tailnet-only custom subdomain, or null when unset (#1558).
+  final String? customDomain;
+
   /// The Quark's last failure to start remote access, for logs only. It is a
   /// Go error's text, so the UI shows [Errors.remoteAccessFailing] instead.
   final String? error;
@@ -39,6 +48,8 @@ class RemoteAccessStatus {
     this.needsSetup = false,
     this.connected = false,
     this.remoteUrl,
+    this.dnsName,
+    this.customDomain,
     this.error,
     this.household,
     this.nodeName,
@@ -50,6 +61,8 @@ class RemoteAccessStatus {
         needsSetup: json['needsSetup'] as bool? ?? false,
         connected: json['connected'] as bool? ?? false,
         remoteUrl: json['remoteUrl'] as String?,
+        dnsName: json['dnsName'] as String?,
+        customDomain: json['customDomain'] as String?,
         error: json['error'] as String?,
         household: json['household'] as String?,
         nodeName: json['nodeName'] as String?,
@@ -206,7 +219,94 @@ class PairedDevice {
   }
 }
 
-/// Calls `/api/v0/settings/remote-access` to read, enable and disable remote access.
+/// Exact DNS CNAME record an admin creates at their DNS provider (#1558).
+class CustomDomainRecord {
+  /// Creates a CNAME record description.
+  const CustomDomainRecord({
+    required this.type,
+    required this.name,
+    required this.target,
+  });
+
+  /// Record type (`CNAME`).
+  final String type;
+
+  /// Custom subdomain name.
+  final String name;
+
+  /// Target MagicDNS hostname on the tailnet.
+  final String target;
+
+  /// Parses the record object from JSON.
+  factory CustomDomainRecord.fromJson(Map<String, dynamic> json) =>
+      CustomDomainRecord(
+        type: json['type'] as String? ?? 'CNAME',
+        name: json['name'] as String? ?? '',
+        target: json['target'] as String? ?? '',
+      );
+}
+
+/// Configured custom subdomain, expected MagicDNS target, and live DNS
+/// verification result returned by `/api/v0/settings/custom-domain` (#1558).
+class CustomDomainStatus {
+  /// Creates a custom domain status snapshot.
+  const CustomDomainStatus({
+    required this.domain,
+    required this.configured,
+    required this.verified,
+    required this.status,
+    this.cnameTarget,
+    this.resolvedTarget,
+    this.error,
+    this.record,
+  });
+
+  /// Configured custom subdomain, or empty when unset.
+  final String domain;
+
+  /// Quark's MagicDNS hostname when remote access is connected.
+  final String? cnameTarget;
+
+  /// Whether a custom domain has been saved.
+  final bool configured;
+
+  /// Whether live CNAME resolution currently matches [cnameTarget].
+  final bool verified;
+
+  /// Normalized CNAME target returned by DNS, when resolved.
+  final String? resolvedTarget;
+
+  /// Live verification state.
+  final CustomDomainVerificationStatus status;
+
+  /// Short diagnostic from the live DNS check, when verification did not pass.
+  final String? error;
+
+  /// Exact CNAME record instructions when both [domain] and [cnameTarget] are
+  /// known.
+  final CustomDomainRecord? record;
+
+  /// Parses the endpoint's JSON response.
+  factory CustomDomainStatus.fromJson(Map<String, dynamic> json) {
+    String? nonEmpty(Object? v) => v is String && v.isNotEmpty ? v : null;
+    final recordRaw = json['record'];
+    return CustomDomainStatus(
+      domain: json['domain'] as String? ?? '',
+      cnameTarget: nonEmpty(json['cnameTarget']),
+      configured: json['configured'] as bool? ?? false,
+      verified: json['verified'] as bool? ?? false,
+      resolvedTarget: nonEmpty(json['resolvedTarget']),
+      status: CustomDomainVerificationStatus.parse(json['status'] as String?),
+      error: nonEmpty(json['error']),
+      record: recordRaw is Map<String, dynamic>
+          ? CustomDomainRecord.fromJson(recordRaw)
+          : null,
+    );
+  }
+}
+
+/// Calls `/api/v0/settings/remote-access` and `/api/v0/settings/custom-domain`
+/// to read and manage remote access and custom domains.
 class RemoteAccessService with AuthenticatedService {
   static final RemoteAccessService instance = RemoteAccessService._();
   RemoteAccessService._();
@@ -277,5 +377,49 @@ class RemoteAccessService with AuthenticatedService {
     throwUnlessOk(response, 'Failed to disable remote access');
     final json = jsonDecode(response.body) as Map<String, dynamic>;
     return RemoteAccessStatus.fromJson(json);
+  }
+
+  /// Reads the configured custom domain and checks live DNS CNAME propagation.
+  /// Admin only (#1558).
+  ///
+  /// api: GET /api/v0/settings/custom-domain
+  static Future<CustomDomainStatus> getCustomDomain() async {
+    final uri = apiBaseUri.resolve('/api/v0/settings/custom-domain');
+    final response = await instance.authenticatedGet(uri);
+    throwUnlessOk(response, 'Failed to get custom domain', serverText: false);
+    final json = jsonDecode(response.body) as Map<String, dynamic>;
+    return CustomDomainStatus.fromJson(json);
+  }
+
+  /// Validates and saves [domain] as the custom remote-access subdomain,
+  /// returning updated DNS setup instructions and verification status. Admin
+  /// only (#1558).
+  ///
+  /// api: PUT /api/v0/settings/custom-domain
+  static Future<CustomDomainStatus> setCustomDomain(String domain) async {
+    final uri = apiBaseUri.resolve('/api/v0/settings/custom-domain');
+    final response = await instance.authenticatedPut(
+      uri,
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode(<String, dynamic>{'domain': domain}),
+    );
+    throwUnlessOk(
+      response,
+      'Failed to save custom domain',
+      clientErrorsOnly: true,
+    );
+    final json = jsonDecode(response.body) as Map<String, dynamic>;
+    return CustomDomainStatus.fromJson(json);
+  }
+
+  /// Clears any configured custom remote-access subdomain. Admin only (#1558).
+  ///
+  /// api: DELETE /api/v0/settings/custom-domain
+  static Future<CustomDomainStatus> clearCustomDomain() async {
+    final uri = apiBaseUri.resolve('/api/v0/settings/custom-domain');
+    final response = await instance.authenticatedDelete(uri);
+    throwUnlessOk(response, 'Failed to clear custom domain', serverText: false);
+    final json = jsonDecode(response.body) as Map<String, dynamic>;
+    return CustomDomainStatus.fromJson(json);
   }
 }

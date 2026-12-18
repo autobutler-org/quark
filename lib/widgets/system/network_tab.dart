@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/custom_domain_controller.dart';
 import 'package:quark/controllers/remote_access_controller.dart';
 import 'package:quark/controllers/remote_access_diagnostics_controller.dart';
 import 'package:quark/pages/settings_page.dart'
@@ -10,6 +13,7 @@ import 'package:quark/utils/connection_error.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/widgets/settings/connected_devices_card.dart';
+import 'package:quark/widgets/settings/custom_domain_card.dart';
 import 'package:quark/widgets/settings/quark_remote_access_diagnostics_card.dart';
 import 'package:quark/widgets/settings/remote_access_card.dart';
 import 'package:quark/widgets/settings/remote_access_setup_sheet.dart';
@@ -39,6 +43,7 @@ class NetworkTab extends StatefulWidget {
 class _NetworkTabState extends State<NetworkTab>
     with WidgetsBindingObserver, AutoRefreshMixin {
   final RemoteAccessController _remoteAccess = RemoteAccessController();
+  final CustomDomainController _customDomain = CustomDomainController();
   final RemoteAccessDiagnosticsController _diagnostics =
       RemoteAccessDiagnosticsController();
 
@@ -59,6 +64,7 @@ class _NetworkTabState extends State<NetworkTab>
   Future<void> refresh() async {
     if (AppSettings.instance.activeHost == null) {
       _remoteAccess.clear();
+      _customDomain.reset();
       setState(() {
         _devices = [];
         _devicesError = null;
@@ -66,7 +72,11 @@ class _NetworkTabState extends State<NetworkTab>
       });
       return;
     }
-    await Future.wait([_remoteAccess.load(), _loadDevices()]);
+    await Future.wait([
+      _remoteAccess.load(),
+      _loadDevices(),
+      if (AppSettings.instance.isAdmin.value) _customDomain.load(),
+    ]);
     if (!mounted) return;
     final failure = _remoteAccess.loadFailure;
     setState(
@@ -121,7 +131,11 @@ class _NetworkTabState extends State<NetworkTab>
   Future<void> _retryRemoteAccess() async {
     final messenger = ScaffoldMessenger.of(context);
     final error = await _remoteAccess.enable();
-    if (error != null) messenger.showSnackBar(SnackBar(content: Text(error)));
+    if (error != null) {
+      messenger.showSnackBar(SnackBar(content: Text(error)));
+    } else if (AppSettings.instance.isAdmin.value) {
+      unawaited(_customDomain.load());
+    }
   }
 
   /// Confirms, then turns remote access off for the whole household.
@@ -136,6 +150,9 @@ class _NetworkTabState extends State<NetworkTab>
     if (confirmed != true || !mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     final error = await _remoteAccess.disable();
+    if (error == null && AppSettings.instance.isAdmin.value) {
+      unawaited(_customDomain.load());
+    }
     messenger.showSnackBar(
       SnackBar(content: Text(error ?? 'Remote access is off')),
     );
@@ -144,6 +161,7 @@ class _NetworkTabState extends State<NetworkTab>
   @override
   void dispose() {
     _remoteAccess.dispose();
+    _customDomain.dispose();
     _diagnostics.dispose();
     super.dispose();
   }
@@ -180,8 +198,12 @@ class _NetworkTabState extends State<NetworkTab>
                 onTryAgain: _retryRemoteAccess,
               ),
             ),
-            // Admin-only on the Quark, like the endpoint behind it (#3613).
-            if (isAdmin)
+            // Admin-only on the Quark, like the endpoints behind them (#1558, #3613).
+            if (isAdmin) ...[
+              CustomDomainCard(
+                controller: _customDomain,
+                disconnected: _disconnected,
+              ),
               QuarkRemoteAccessDiagnosticsCard(
                 controller: _diagnostics,
                 appVersion: buildVersionLabel(
@@ -190,6 +212,7 @@ class _NetworkTabState extends State<NetworkTab>
                   sha: gitSha,
                 ),
               ),
+            ],
           ],
         ),
         connectedDevices: ConnectedDevicesCard(
