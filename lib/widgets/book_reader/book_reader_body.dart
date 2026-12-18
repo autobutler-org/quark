@@ -80,6 +80,18 @@ class BookReaderBody extends StatelessWidget {
   /// previous and next page buttons in paged mode.
   final bool barsVisible;
 
+  /// Whether text is currently selected in the reader, which suppresses
+  /// bar-toggle taps until the selection clears.
+  final bool hasSelection;
+
+  /// Called when the reader selects or clears text in the book.
+  final ValueChanged<BookSelection?>? onSelectionChanged;
+
+  /// Builds the actions shown in `QuarkBookSelectionMenu` for an active
+  /// selection.
+  final List<BookSelectionAction> Function(BookSelection selection)?
+  selectionActionsBuilder;
+
   const BookReaderBody({
     required this.controller,
     required this.onToggleBars,
@@ -94,6 +106,9 @@ class BookReaderBody extends StatelessWidget {
     this.onGoBack,
     this.onDismissResumeNotice,
     this.barsVisible = true,
+    this.hasSelection = false,
+    this.onSelectionChanged,
+    this.selectionActionsBuilder,
     super.key,
   });
 
@@ -147,8 +162,11 @@ class BookReaderBody extends StatelessWidget {
               ),
         );
     final view = QuarkBookTapRegion(
-      // Only a book on screen hides the bar; back stays while it opens.
-      onCenterTap: controller.isLoading || error != null ? null : onToggleBars,
+      // Only a book on screen without an active text selection hides the bar;
+      // a tap while selecting clears the selection instead of toggling chrome.
+      onCenterTap: controller.isLoading || error != null || hasSelection
+          ? null
+          : onToggleBars,
       child: MediaQuery.withNoTextScaling(
         child: QuarkBookView(
           // The view reads where it opens only when it is made, so each book
@@ -170,6 +188,8 @@ class BookReaderBody extends StatelessWidget {
           onNoteTap: controller.openNote,
           onLinkTap: onOpenLink,
           onImageTap: onOpenImage,
+          onSelectionChanged: onSelectionChanged,
+          selectionActionsBuilder: selectionActionsBuilder,
           imageBuilder: buildInlinePicture,
           footer: next == null || onOpenNext == null
               ? null

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/book_reader_controller.dart';
 import 'package:quark/models/book.dart';
 import 'package:quark/router.dart';
+import 'package:quark/utils/book_selection_actions.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
@@ -101,6 +102,7 @@ class _BookReaderPageState extends State<BookReaderPage>
         serial: serialOrNull(widget.deviceSerial),
       );
   bool _barsVisible = true;
+  bool _hasSelection = false;
 
   String get _name => widget.filePath.split('/').last;
 
@@ -141,6 +143,12 @@ class _BookReaderPageState extends State<BookReaderPage>
     // A screen reader has no way to find a hidden bar again.
     if (MediaQuery.accessibleNavigationOf(context)) return;
     setState(() => _barsVisible = !_barsVisible);
+  }
+
+  void _handleSelectionChanged(BookSelection? selection) {
+    final active = selection != null;
+    if (active == _hasSelection) return;
+    setState(() => _hasSelection = active);
   }
 
   void _download() => downloadViewedFile(
@@ -413,6 +421,7 @@ class _BookReaderPageState extends State<BookReaderPage>
                   page: BookReaderBody(
                     controller: _controller,
                     barsVisible: _barsVisible,
+                    hasSelection: _hasSelection,
                     onToggleBars: _toggleBars,
                     // A panel or note sheet open takes the scrubber's place.
                     showScrubber:
@@ -426,6 +435,13 @@ class _BookReaderPageState extends State<BookReaderPage>
                     onDownload: _download,
                     onOpenWith: kIsWeb ? null : _openWith,
                     onOpenNext: _openNext,
+                    onSelectionChanged: _handleSelectionChanged,
+                    selectionActionsBuilder: (selection) =>
+                        buildBookSelectionActions(
+                          context,
+                          selection: selection,
+                          onAfterAction: _controller.view.clearSelection,
+                        ),
                     dimPictures: settings.dimPictures && darkPage,
                     onGoBack: _goBackToPreviousPlace,
                     onDismissResumeNotice: _controller.dismissResumeNotice,

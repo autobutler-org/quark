@@ -8,6 +8,8 @@ import '../../models/book_chapter.dart';
 import '../../models/book_locator.dart';
 import 'book_block_frame.dart';
 import 'book_chapter_placeholder.dart';
+import 'book_selectable_slice.dart';
+import 'book_selection_text.dart';
 
 /// The blocks [from] up to [to] of one chapter in a `QuarkBookView`, as a
 /// lazily built sliver; or the chapter's placeholder while it is not loaded.
@@ -109,6 +111,28 @@ class BookChapterSliver extends StatelessWidget {
         final block = blocks[n];
         final isBodyParagraph =
             block is QuarkDocumentParagraph && block.quote == 0;
+        Widget blockChild = block is QuarkDocumentPageBreak
+            ? const SizedBox.shrink()
+            : DocumentBlockView(
+                block: block,
+                text: text,
+                imageBuilder: imageBuilder,
+              );
+        final runs = bookBlockRuns(block);
+        if (runs != null && runs.isNotEmpty) {
+          final hasIndent =
+              block is QuarkDocumentParagraph &&
+              block.alignment != QuarkDocumentAlignment.center &&
+              block.alignment != QuarkDocumentAlignment.right &&
+              text.firstLineIndent > 0;
+          blockChild = BookSelectableSlice(
+            chapter: chapter,
+            blockIndex: n,
+            runs: runs,
+            hasFirstLineIndent: hasIndent,
+            child: blockChild,
+          );
+        }
         return BookBlockFrame(
           key: ValueKey('book_block_${chapter}_$n'),
           locator: BookLocator(chapter: chapter, block: n),
@@ -128,13 +152,7 @@ class BookChapterSliver extends StatelessWidget {
               ? () => onImageTap(block)
               : null,
           // A page break is a hint for paged reading; scrolling shows none.
-          child: block is QuarkDocumentPageBreak
-              ? const SizedBox.shrink()
-              : DocumentBlockView(
-                  block: block,
-                  text: text,
-                  imageBuilder: imageBuilder,
-                ),
+          child: blockChild,
         );
       },
     );

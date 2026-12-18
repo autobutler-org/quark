@@ -14,6 +14,8 @@ import '../../document_view/quark_document_view/document_text_style.dart';
 import '../../theme/quark_tokens.dart';
 import '../quark_book_tap_region.dart';
 import 'book_page.dart';
+import 'book_selectable_slice.dart';
+import 'book_selection_text.dart';
 
 /// Draws one screen-sized [BookPage] inside a `QuarkBookView`.
 ///
@@ -35,6 +37,7 @@ class BookPageColumn extends StatelessWidget {
     this.imageBuilder,
     this.onImageTap,
     this.footer,
+    this.registerSelection = true,
     super.key,
   });
 
@@ -67,6 +70,10 @@ class BookPageColumn extends StatelessWidget {
 
   /// Shown after the slices on the final page of the book; null leaves none.
   final Widget? footer;
+
+  /// Whether slices on this page register for text-selection hit-testing
+  /// (false for an outgoing spread sliding out during a page turn).
+  final bool registerSelection;
 
   @override
   Widget build(BuildContext context) {
@@ -177,6 +184,25 @@ class BookPageColumn extends StatelessWidget {
           cursor: SystemMouseCursors.click,
           child: GestureDetector(onTap: () => onImageTap(block), child: child),
         ),
+      );
+    }
+
+    final runs = slice.runs ?? bookBlockRuns(block);
+    if (runs != null && runs.isNotEmpty) {
+      final hasIndent =
+          block is QuarkDocumentParagraph &&
+          !slice.isContinuation &&
+          block.alignment != QuarkDocumentAlignment.center &&
+          block.alignment != QuarkDocumentAlignment.right &&
+          text.firstLineIndent > 0;
+      child = BookSelectableSlice(
+        chapter: page.chapter,
+        blockIndex: slice.blockIndex,
+        startOffset: slice.startOffset,
+        runs: runs,
+        hasFirstLineIndent: hasIndent,
+        register: registerSelection,
+        child: child,
       );
     }
 

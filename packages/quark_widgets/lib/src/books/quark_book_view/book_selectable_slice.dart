@@ -1,0 +1,438 @@
+import 'dart:math' as math;
+
+import 'package:flutter/rendering.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../document_view/quark_document.dart';
+import '../../document_view/quark_document_view/document_run_text.dart';
+import '../../models/book_locator.dart';
+import '../../models/book_locator_range.dart';
+import '../../theme/quark_tokens.dart';
+import 'book_selection_controller.dart';
+import 'book_selection_scope.dart';
+import 'book_selection_text.dart';
+
+/// Paints the active selection highlight behind a `BookSelectableSlice`'s text.
+///
+/// Painting behind the child ensures opaque reader palette selection colors
+/// (such as `QuarkReaderPalettes.standard.sepia.selection`) never obscure the
+/// foreground text.
+class BookSliceHighlightPainter extends CustomPainter {
+  /// Creates a highlight painter listening directly to [controller].
+  BookSliceHighlightPainter({
+    required this.controller,
+    required this.color,
+    required this.rectsForRange,
+  }) : super(repaint: controller);
+
+  /// Selection controller whose changes trigger a lightweight repaint.
+  final BookSelectionController controller;
+
+  /// Highlight fill color from the active reader palette / theme.
+  final Color color;
+
+  /// Resolves the slice's local highlight rects for the active range.
+  final List<Rect> Function(BookLocatorRange range) rectsForRange;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final selection = controller.selection;
+    if (selection == null) return;
+    final rects = rectsForRange(selection.range);
+    if (rects.isEmpty) return;
+    final paint = Paint()..color = color;
+    for (final rect in rects) {
+      canvas.drawRect(rect, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(BookSliceHighlightPainter oldDelegate) =>
+      oldDelegate.controller != controller ||
+      oldDelegate.color != color ||
+      oldDelegate.rectsForRange != rectsForRange;
+}
+
+/// Wraps one rendered text block or page slice inside `QuarkBookView` so it
+/// participates in locator-based text selection and paints its selection fill
+/// directly behind the text.
+class BookSelectableSlice extends StatefulWidget {
+  /// Creates a selectable slice for [chapter] block [blockIndex] beginning at
+  /// [startOffset].
+  const BookSelectableSlice({
+    required this.chapter,
+    required this.blockIndex,
+    required this.runs,
+    required this.child,
+    this.startOffset = 0,
+    this.hasFirstLineIndent = false,
+    this.register = true,
+    super.key,
+  });
+
+  /// Chapter index in reading order.
+  final int chapter;
+
+  /// Block index in [chapter].
+  final int blockIndex;
+
+  /// Starting UTF-16 offset within the block's text.
+  final int startOffset;
+
+  /// Styled runs rendered inside [child].
+  final List<QuarkDocumentRun> runs;
+
+  /// Whether `DocumentRunText` prepended a first-line indent `WidgetSpan`.
+  final bool hasFirstLineIndent;
+
+  /// Whether this slice registers with the selection controller for
+  /// hit-testing and overlay geometry (false for sliding-out page snapshots).
+  final bool register;
+
+  /// The rendered block or slice widget.
+  final Widget child;
+
+  @override
+  State<BookSelectableSlice> createState() => _BookSelectableSliceState();
+}
+
+class _BookSelectableSliceState extends State<BookSelectableSlice>
+    implements BookSelectionSliceHandle {
+  BookSelectionController? _controller;
+  late String _plainText;
+  late int _endOffset;
+
+  @override
+  int get chapter => widget.chapter;
+
+  @override
+  int get blockIndex => widget.blockIndex;
+
+  @override
+  int get startOffset => widget.startOffset;
+
+  @override
+  int get endOffset => _endOffset;
+
+  @override
+  void initState() {
+    super.initState();
+    _rebuildTextCache();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = BookSelectionScope.maybeOf(context);
+    if (next != _controller) {
+      _controller?.unregisterSlice(this);
+      _controller = next;
+      if (widget.register) _controller?.registerSlice(this);
+    }
+  }
+
+  @override
+  void didUpdateWidget(BookSelectableSlice oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.runs != widget.runs ||
+        oldWidget.startOffset != widget.startOffset) {
+      _rebuildTextCache();
+    }
+    if (oldWidget.register != widget.register) {
+      if (widget.register) {
+        _controller?.registerSlice(this);
+      } else {
+        _controller?.unregisterSlice(this);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller?.unregisterSlice(this);
+    super.dispose();
+  }
+
+  void _rebuildTextCache() {
+    final buffer = StringBuffer();
+    for (final run in widget.runs) {
+      buffer.write(run.text);
+    }
+    _plainText = buffer.toString();
+    _endOffset = widget.startOffset + _plainText.length;
+  }
+
+  /// Finds the `RenderParagraph` rendered by the slice's `DocumentRunText`
+  /// (skipping decorative widgets such as list-item markers).
+  RenderParagraph? _findRunTextParagraph() {
+    if (!mounted) return null;
+    Element? runTextElement;
+    void findRunText(Element element) {
+      if (runTextElement != null) return;
+      if (element.widget is DocumentRunText) {
+        runTextElement = element;
+        return;
+      }
+      element.visitChildren(findRunText);
+    }
+
+    context.visitChildElements(findRunText);
+    final root = runTextElement;
+    if (root == null) return null;
+
+    RenderParagraph? paragraph;
+    void findParagraph(Element element) {
+      if (paragraph != null) return;
+      final ro = element.renderObject;
+      if (ro is RenderParagraph) {
+        paragraph = ro;
+        return;
+      }
+      element.visitChildren(findParagraph);
+    }
+
+    root.visitChildren(findParagraph);
+    if (paragraph == null || !paragraph!.hasSize || !paragraph!.attached) {
+      return null;
+    }
+    return paragraph;
+  }
+
+  int _paragraphIndexToBlockOffset(int pIndex) {
+    final prefix = widget.hasFirstLineIndent ? 1 : 0;
+    if (pIndex <= prefix) return widget.startOffset;
+    var pCur = prefix;
+    var bCur = widget.startOffset;
+    for (final run in widget.runs) {
+      final bLen = run.text.length;
+      final pLen = run.isLink ? 1 : bLen;
+      if (pIndex <= pCur + pLen) {
+        if (run.isLink) {
+          return pIndex == pCur ? bCur : bCur + bLen;
+        }
+        return bCur + (pIndex - pCur).clamp(0, bLen);
+      }
+      pCur += pLen;
+      bCur += bLen;
+    }
+    return bCur;
+  }
+
+  int _blockOffsetToParagraphIndex(int blockOffset, {required bool isEnd}) {
+    final prefix = widget.hasFirstLineIndent ? 1 : 0;
+    if (blockOffset <= widget.startOffset) return prefix;
+    var pCur = prefix;
+    var bCur = widget.startOffset;
+    for (final run in widget.runs) {
+      final bLen = run.text.length;
+      final pLen = run.isLink ? 1 : bLen;
+      if (blockOffset <= bCur + bLen) {
+        if (run.isLink) {
+          if (blockOffset == bCur) return pCur;
+          if (blockOffset == bCur + bLen) return pCur + 1;
+          return isEnd ? pCur + 1 : pCur;
+        }
+        return pCur + (blockOffset - bCur).clamp(0, pLen);
+      }
+      pCur += pLen;
+      bCur += bLen;
+    }
+    return pCur;
+  }
+
+  (int, int)? _localRangeFor(BookLocatorRange range) {
+    final sliceStart = BookLocator(
+      chapter: chapter,
+      block: blockIndex,
+      offset: startOffset,
+    );
+    final sliceEnd = BookLocator(
+      chapter: chapter,
+      block: blockIndex,
+      offset: endOffset,
+    );
+    if (range.end.compareTo(sliceStart) <= 0 ||
+        range.start.compareTo(sliceEnd) >= 0) {
+      return null;
+    }
+    final localStart = range.start.compareTo(sliceStart) <= 0
+        ? startOffset
+        : range.start.offset.clamp(startOffset, endOffset);
+    final localEnd = range.end.compareTo(sliceEnd) >= 0
+        ? endOffset
+        : range.end.offset.clamp(startOffset, endOffset);
+    if (localEnd <= localStart) return null;
+    return (localStart, localEnd);
+  }
+
+  List<Rect> _localHighlightRects(BookLocatorRange range) {
+    final localRange = _localRangeFor(range);
+    if (localRange == null) return const [];
+    final paragraph = _findRunTextParagraph();
+    final selfBox = context.findRenderObject();
+    if (paragraph == null || selfBox is! RenderBox || !selfBox.hasSize) {
+      return const [];
+    }
+    final pStart = _blockOffsetToParagraphIndex(localRange.$1, isEnd: false);
+    final pEnd = _blockOffsetToParagraphIndex(localRange.$2, isEnd: true);
+    if (pEnd <= pStart) return const [];
+    final boxes = paragraph.getBoxesForSelection(
+      TextSelection(baseOffset: pStart, extentOffset: pEnd),
+    );
+    if (boxes.isEmpty) return const [];
+    final delta = paragraph.localToGlobal(Offset.zero, ancestor: selfBox);
+    return [
+      for (final box in boxes)
+        Rect.fromLTRB(
+          box.left + delta.dx,
+          box.top + delta.dy,
+          box.right + delta.dx,
+          box.bottom + delta.dy,
+        ),
+    ];
+  }
+
+  @override
+  Rect? globalBounds() {
+    final paragraph = _findRunTextParagraph();
+    if (paragraph == null) return null;
+    final topLeft = paragraph.localToGlobal(Offset.zero);
+    return topLeft & paragraph.size;
+  }
+
+  @override
+  BookLocator? locatorAtGlobalOffset(Offset global) {
+    final paragraph = _findRunTextParagraph();
+    if (paragraph == null) return null;
+    final local = paragraph.globalToLocal(global);
+    final clamped = Offset(
+      local.dx.clamp(0.0, math.max(0.0, paragraph.size.width)),
+      local.dy.clamp(0.0, math.max(0.0, paragraph.size.height)),
+    );
+    final pos = paragraph.getPositionForOffset(clamped);
+    final blockOffset = _paragraphIndexToBlockOffset(pos.offset);
+    return BookLocator(
+      chapter: chapter,
+      block: blockIndex,
+      offset: blockOffset,
+    );
+  }
+
+  @override
+  BookLocatorRange? wordRangeAtGlobalOffset(Offset global) {
+    if (_plainText.isEmpty) return null;
+    final locator = locatorAtGlobalOffset(global);
+    if (locator == null) return null;
+    final localIndex = (locator.offset - startOffset).clamp(
+      0,
+      _plainText.length,
+    );
+    final word = bookWordRangeAt(_plainText, localIndex);
+    if (word == null) return null;
+    return BookLocatorRange(
+      start: BookLocator(
+        chapter: chapter,
+        block: blockIndex,
+        offset: startOffset + word.$1,
+      ),
+      end: BookLocator(
+        chapter: chapter,
+        block: blockIndex,
+        offset: startOffset + word.$2,
+      ),
+    );
+  }
+
+  @override
+  List<Rect> selectionRectsIn(RenderBox ancestor, BookLocatorRange range) {
+    final localRange = _localRangeFor(range);
+    if (localRange == null) return const [];
+    final paragraph = _findRunTextParagraph();
+    if (paragraph == null) return const [];
+    final pStart = _blockOffsetToParagraphIndex(localRange.$1, isEnd: false);
+    final pEnd = _blockOffsetToParagraphIndex(localRange.$2, isEnd: true);
+    if (pEnd <= pStart) return const [];
+    final boxes = paragraph.getBoxesForSelection(
+      TextSelection(baseOffset: pStart, extentOffset: pEnd),
+    );
+    if (boxes.isEmpty) return const [];
+    final delta = paragraph.localToGlobal(Offset.zero, ancestor: ancestor);
+    return [
+      for (final box in boxes)
+        Rect.fromLTRB(
+          box.left + delta.dx,
+          box.top + delta.dy,
+          box.right + delta.dx,
+          box.bottom + delta.dy,
+        ),
+    ];
+  }
+
+  @override
+  Rect? caretRectIn(
+    RenderBox ancestor,
+    BookLocator locator, {
+    required bool isStart,
+  }) {
+    if (locator.chapter != chapter || locator.block != blockIndex) return null;
+    // Start handle sits at [startOffset, endOffset); end handle sits at
+    // (startOffset, endOffset] so a boundary between split slices owns each
+    // handle unambiguously.
+    final matches = isStart
+        ? (locator.offset >= startOffset && locator.offset < endOffset)
+        : (locator.offset > startOffset && locator.offset <= endOffset);
+    if (!matches) return null;
+    final paragraph = _findRunTextParagraph();
+    if (paragraph == null) return null;
+
+    final delta = paragraph.localToGlobal(Offset.zero, ancestor: ancestor);
+    final pIndex = _blockOffsetToParagraphIndex(
+      locator.offset,
+      isEnd: !isStart,
+    );
+    final pLen = paragraph.text.toPlainText().length;
+    final boxStart = isStart ? pIndex : math.max(0, pIndex - 1);
+    final boxEnd = isStart ? math.min(pLen, pIndex + 1) : pIndex;
+    if (boxEnd > boxStart) {
+      final boxes = paragraph.getBoxesForSelection(
+        TextSelection(baseOffset: boxStart, extentOffset: boxEnd),
+      );
+      if (boxes.isNotEmpty) {
+        final box = isStart ? boxes.first : boxes.last;
+        final x = (isStart ? box.left : box.right) + delta.dx;
+        return Rect.fromLTRB(x, box.top + delta.dy, x, box.bottom + delta.dy);
+      }
+    }
+
+    final pos = TextPosition(
+      offset: pIndex,
+      affinity: isStart ? TextAffinity.downstream : TextAffinity.upstream,
+    );
+    final caretOffset = paragraph.getOffsetForCaret(pos, Rect.zero);
+    final caretHeight = paragraph.getFullHeightForCaret(pos);
+    return Rect.fromLTWH(
+      caretOffset.dx + delta.dx,
+      caretOffset.dy + delta.dy,
+      0,
+      caretHeight,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = _controller;
+    if (controller == null) return widget.child;
+    final tokens = QuarkTokens.of(context);
+    final selectionColor =
+        Theme.of(context).textSelectionTheme.selectionColor ??
+        tokens.primary.withValues(alpha: 0.25);
+    return CustomPaint(
+      painter: BookSliceHighlightPainter(
+        controller: controller,
+        color: selectionColor,
+        rectsForRange: _localHighlightRects,
+      ),
+      child: widget.child,
+    );
+  }
+}

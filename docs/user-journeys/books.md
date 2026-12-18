@@ -1200,3 +1200,36 @@ with a table wider than the screen.
 - Each key in step 2 turns back one page (or spread), returning to the starting page.
 - Pressing a modifier shortcut such as **Ctrl+Right** or **Cmd+Right** is left to the browser or system and does not
   turn the page.
+
+---
+
+### JN-BK-046: Select text and copy it
+
+**Preconditions:** JN-BK-015 passes, with a book open at `/read/<path>` that has at least two paragraphs on screen.
+
+**Steps:**
+
+1. Press and hold a word on a touch screen, or drag across a word with a mouse.
+2. Drag the end handle down into the next paragraph (or, in paged mode, hold it against the right edge to extend onto
+   the next page).
+3. Tap the right third of the page while the selection is active.
+4. Select a passage again and tap **Copy** in the menu beside the selection.
+5. Select a word again and tap **Search the web**. On iOS or Android, also tap **Share**.
+
+**Expected result:**
+
+- Step 1 highlights the word in the reader palette's selection color, shows start and end handles, and opens the
+  selection menu beside the text without covering it or overflowing a 360dp phone screen.
+- Step 2 extends the selection cleanly across both paragraphs (and onto the next page when dragged to the edge), keeping
+  the exact text across the break.
+- Step 3 clears the selection and hides the menu without turning the page.
+- Step 4 puts the selected text on the clipboard, shows a brief **Copied to clipboard** confirmation, and clears the
+  selection.
+- Step 5 opens the browser with the selected text only when **Search the web** is tapped. **Share** hands the selected
+  text to the device's share sheet on iOS and Android only, and does not appear on desktop or web.
+
+**Notes:** `QuarkBookView` reports the selection as a `BookSelection` (`BookLocatorRange` + plain text) through
+`onSelectionChanged` and draws `QuarkBookSelectionMenu` (`book_selection_menu`, entries `book_selection_action_copy`,
+`book_selection_action_search_web`, and on iOS/Android `book_selection_action_share`; handles
+`book_selection_handle_start` and `book_selection_handle_end`). Highlight, Note, Look up, and Search in book join this
+menu in #4870, #4879, and #4876.
