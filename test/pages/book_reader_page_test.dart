@@ -2,6 +2,9 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,9 +16,11 @@ import 'package:quark/models/reader_settings.dart';
 import 'package:quark/models/reading_state.dart';
 import 'package:quark/pages/book_reader_page.dart';
 import 'package:quark/router.dart';
+import 'package:quark/utils/book_selection_actions.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/book_reader/book_reader_body.dart';
 import 'package:quark_widgets/quark_widgets.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/tap_target_guidelines.dart' show setViewport;
@@ -1270,5 +1275,186 @@ void main() {
         expect(menu, findsOneWidget);
       });
     }
+  });
+
+  group('Text selection (#4866)', () {
+    Offset wordCenter(WidgetTester tester, String word) {
+      final blockFinder = find.byKey(const ValueKey('book_block_0_1'));
+      final paragraph = tester
+          .renderObjectList<RenderParagraph>(
+            find.descendant(of: blockFinder, matching: find.byType(RichText)),
+          )
+          .first;
+      final plain = paragraph.text.toPlainText();
+      final index = plain.indexOf(word);
+      expect(index, greaterThanOrEqualTo(0));
+      final boxes = paragraph.getBoxesForSelection(
+        TextSelection(baseOffset: index, extentOffset: index + word.length),
+      );
+      final box = boxes.first;
+      return paragraph.localToGlobal(
+        Offset((box.left + box.right) / 2, (box.top + box.bottom) / 2),
+      );
+    }
+
+    testWidgets(
+      'Copy writes selected text to the clipboard with confirmation and shows no placeholder actions',
+      (tester) async {
+        String? copied;
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (call) async {
+            if (call.method == 'Clipboard.setData') {
+              copied = (call.arguments as Map)['text'] as String?;
+            }
+            return null;
+          },
+        );
+        addTearDown(
+          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            SystemChannels.platform,
+            null,
+          ),
+        );
+
+        await pumpReader(tester);
+
+        await tester.longPressAt(wordCenter(tester, 'chapter'));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('book_selection_menu')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('book_selection_action_copy')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('book_selection_action_search_web')),
+          findsOneWidget,
+        );
+        // No placeholder entries for future tickets.
+        expect(find.text('Highlight'), findsNothing);
+        expect(find.text('Note'), findsNothing);
+        expect(find.text('Look up'), findsNothing);
+        expect(find.text('Search in book'), findsNothing);
+
+        await tester.tap(
+          find.byKey(const ValueKey('book_selection_action_copy')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(copied, 'chapter');
+        expect(find.text('Copied to clipboard'), findsOneWidget);
+        expect(find.byKey(const ValueKey('book_selection_menu')), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'Share is offered on iOS and Android only and invokes share sheet',
+      (tester) async {
+        final shared = <ShareParams>[];
+        final previousShare = shareBookText;
+        shareBookText = (params) async {
+          shared.add(params);
+          return const ShareResult('', ShareResultStatus.success);
+        };
+        addTearDown(() => shareBookText = previousShare);
+
+        // Mobile platforms offer Share and hand the selected text to share_plus.
+        for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+          debugDefaultTargetPlatformOverride = platform;
+          addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+          await pumpReader(tester, size: const Size(360, 640));
+          await tester.longPressAt(wordCenter(tester, 'chapter'));
+          await tester.pumpAndSettle();
+
+          final shareButton = find.byKey(
+            const ValueKey('book_selection_action_share'),
+          );
+          expect(
+            shareButton,
+            findsOneWidget,
+            reason: 'Share must be offered on $platform',
+          );
+          await tester.tap(shareButton);
+          await tester.pumpAndSettle();
+        }
+        expect(shared.map((p) => p.text).toList(), ['chapter', 'chapter']);
+
+        // Desktop platforms omit Share.
+        for (final platform in [
+          TargetPlatform.macOS,
+          TargetPlatform.linux,
+          TargetPlatform.windows,
+        ]) {
+          debugDefaultTargetPlatformOverride = platform;
+          await pumpReader(tester, size: const Size(1280, 800));
+          await tester.longPressAt(wordCenter(tester, 'chapter'));
+          await tester.pumpAndSettle();
+
+          expect(
+            find.byKey(const ValueKey('book_selection_action_share')),
+            findsNothing,
+            reason: 'Share must not be offered on $platform',
+          );
+        }
+        debugDefaultTargetPlatformOverride = null;
+      },
+    );
+
+    testWidgets('Search the web opens the browser only when tapped', (
+      tester,
+    ) async {
+      final opened = <Uri>[];
+      final previousOpen = openBookWebSearch;
+      openBookWebSearch = (uri) async {
+        opened.add(uri);
+        return true;
+      };
+      addTearDown(() => openBookWebSearch = previousOpen);
+
+      await pumpReader(tester);
+
+      await tester.longPressAt(wordCenter(tester, 'chapter'));
+      await tester.pumpAndSettle();
+
+      // Selecting text alone must never open the browser.
+      expect(opened, isEmpty);
+
+      await tester.tap(
+        find.byKey(const ValueKey('book_selection_action_search_web')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(opened, [bookWebSearchUri('chapter')]);
+      expect(opened.single.queryParameters['q'], 'chapter');
+      expect(find.byKey(const ValueKey('book_selection_menu')), findsNothing);
+    });
+
+    testWidgets(
+      'tapping the middle of the page while text is selected clears selection instead of hiding bars',
+      (tester) async {
+        await pumpReader(tester);
+        expect(find.byType(AppBar), findsOneWidget);
+
+        await tester.longPressAt(wordCenter(tester, 'chapter'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('book_selection_menu')),
+          findsOneWidget,
+        );
+
+        // Tap middle third below the text: clears selection, keeps top bar.
+        final viewRect = tester.getRect(find.byType(QuarkBookView));
+        await tester.tapAt(Offset(viewRect.center.dx, viewRect.bottom - 60));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('book_selection_menu')), findsNothing);
+        expect(find.byType(AppBar), findsOneWidget);
+      },
+    );
   });
 }

@@ -2197,6 +2197,77 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'QuarkBookSelectionMenu',
+    group: 'Books',
+    // Floating selection menu rendered inline and anchored beside a
+    // highlighted passage under the active theme.
+    build: (context, log) {
+      List<BookSelectionAction> actions(String variant) => [
+        BookSelectionAction(
+          id: 'copy',
+          label: 'Copy',
+          icon: QuarkIcons.content_copy,
+          onPressed: () => log('QuarkBookSelectionMenu($variant).copy'),
+        ),
+        BookSelectionAction(
+          id: 'search_web',
+          label: 'Search the web',
+          icon: QuarkIcons.search,
+          onPressed: () => log('QuarkBookSelectionMenu($variant).search_web'),
+        ),
+        BookSelectionAction(
+          id: 'share',
+          label: 'Share',
+          icon: QuarkIcons.share_outlined,
+          onPressed: () => log('QuarkBookSelectionMenu($variant).share'),
+        ),
+      ];
+      final tokens = QuarkTokens.of(context);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 16,
+        children: [
+          QuarkBookSelectionMenu(actions: actions('inline')),
+          SizedBox(
+            height: 180,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: tokens.background,
+                border: Border.all(color: tokens.border),
+              ),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Positioned(
+                    left: 24,
+                    top: 100,
+                    width: 140,
+                    height: 28,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: tokens.primary.withValues(alpha: 0.25),
+                      ),
+                      child: Center(
+                        child: Text(
+                          'Selected passage',
+                          style: TextStyle(color: tokens.foreground),
+                        ),
+                      ),
+                    ),
+                  ),
+                  QuarkBookSelectionMenu(
+                    selectionRect: const Rect.fromLTWH(24, 100, 140, 28),
+                    actions: actions('anchored'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+    },
+  ),
+  GalleryEntry(
     name: 'QuarkBookTapRegion',
     group: 'Books',
     // Tap the middle third of the page to log a center tap; the sides and

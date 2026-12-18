@@ -7,7 +7,7 @@ import 'package:flutter/foundation.dart';
 /// `QuarkBookView` reports the locator at the top of the screen and jumps to
 /// one through its controller.
 @immutable
-class BookLocator {
+class BookLocator implements Comparable<BookLocator> {
   /// Creates a locator at [block] of [chapter], [offset] characters in.
   const BookLocator({required this.chapter, this.block = 0, this.offset = 0})
     : assert(chapter >= 0, 'chapter cannot be negative'),
@@ -25,6 +25,13 @@ class BookLocator {
   /// The view estimates it from how much of the block is scrolled past, in
   /// proportion to the block's character count; 0 for a block with no text.
   final int offset;
+
+  @override
+  int compareTo(BookLocator other) {
+    if (chapter != other.chapter) return chapter.compareTo(other.chapter);
+    if (block != other.block) return block.compareTo(other.block);
+    return offset.compareTo(other.offset);
+  }
 
   @override
   bool operator ==(Object other) =>

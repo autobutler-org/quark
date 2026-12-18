@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,10 +11,15 @@ import '../../document_view/quark_document_view.dart';
 import '../../models/book_chapter.dart';
 import '../../models/book_locator.dart';
 import '../../models/book_reader_style.dart';
+import '../../models/book_selection.dart';
+import '../../models/book_selection_action.dart';
 import '../../theme/quark_tokens.dart';
 import '../book_document_text_style.dart';
 import '../quark_book_view.dart';
 import 'book_chapter_sliver.dart';
+import 'book_selection_controller.dart';
+import 'book_selection_overlay.dart';
+import 'book_selection_scope.dart';
 
 /// How far inside the viewport's top and bottom edges the scrolling view looks
 /// for a block: a sliver growing upward does not hit-test its exact top edge.
@@ -34,6 +40,8 @@ class BookScrollView extends StatefulWidget {
     required this.chapterBuilder,
     required this.style,
     required this.onJumpRegistered,
+    required this.selectionController,
+    this.selectionActionsBuilder,
     this.initialLocator,
     this.onLocatorChanged,
     this.onChaptersNeeded,
@@ -56,6 +64,13 @@ class BookScrollView extends StatefulWidget {
 
   /// Registers the jump callback with the parent `QuarkBookView`.
   final void Function(void Function(BookLocator)? jump) onJumpRegistered;
+
+  /// Coordinates active text selection across slices in this scrolling surface.
+  final BookSelectionController selectionController;
+
+  /// Builds actions for `QuarkBookSelectionMenu` when text is selected.
+  final List<BookSelectionAction> Function(BookSelection selection)?
+  selectionActionsBuilder;
 
   /// Starting locator; null opens at the start of chapter 0.
   final BookLocator? initialLocator;
@@ -89,6 +104,8 @@ class BookScrollView extends StatefulWidget {
 class _BookScrollViewState extends State<BookScrollView> {
   final _scroll = ScrollController();
   final _viewportKey = GlobalKey();
+  Offset? _mouseDownGlobal;
+  bool _mouseDragActive = false;
 
   late int _anchorChapter;
   late int _anchorBlock;
@@ -140,6 +157,7 @@ class _BookScrollViewState extends State<BookScrollView> {
       math.max(0, math.min(chapter, widget.chapterCount - 1));
 
   void _jumpTo(BookLocator locator) {
+    widget.selectionController.clear();
     setState(() {
       _anchorChapter = _clampChapter(locator.chapter);
       _anchorBlock = locator.block;
@@ -302,6 +320,73 @@ class _BookScrollViewState extends State<BookScrollView> {
     return null;
   }
 
+  void _onTapUp(TapUpDetails details) {
+    if (widget.selectionController.hasSelection) {
+      widget.selectionController.clear();
+    }
+  }
+
+  void _onLongPressStart(LongPressStartDetails details) {
+    widget.selectionController.selectWordAt(
+      details.globalPosition,
+      widget.chapterBuilder,
+    );
+  }
+
+  void _onLongPressMoveUpdate(LongPressMoveUpdateDetails details) {
+    widget.selectionController.updateDragTo(
+      details.globalPosition,
+      widget.chapterBuilder,
+      keepNonCollapsed: true,
+    );
+  }
+
+  void _onLongPressEnd(LongPressEndDetails details) {
+    widget.selectionController.endDrag();
+  }
+
+  void _onLongPressCancel() {
+    widget.selectionController.endDrag();
+  }
+
+  void _onMousePanDown(DragDownDetails details) {
+    _mouseDownGlobal = details.globalPosition;
+  }
+
+  void _onMousePanStart(DragStartDetails details) {
+    final origin = _mouseDownGlobal ?? details.globalPosition;
+    _mouseDragActive = widget.selectionController.startDragAt(
+      origin,
+      widget.chapterBuilder,
+    );
+    if (_mouseDragActive) {
+      widget.selectionController.updateDragTo(
+        details.globalPosition,
+        widget.chapterBuilder,
+      );
+    }
+  }
+
+  void _onMousePanUpdate(DragUpdateDetails details) {
+    if (!_mouseDragActive) return;
+    widget.selectionController.updateDragTo(
+      details.globalPosition,
+      widget.chapterBuilder,
+    );
+  }
+
+  void _onMousePanEnd(DragEndDetails details) {
+    _mouseDragActive = false;
+    _mouseDownGlobal = null;
+    widget.selectionController.endDrag();
+  }
+
+  void _onMousePanCancel() {
+    _mouseDragActive = false;
+    _mouseDownGlobal = null;
+    widget.selectionController.endDrag();
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
@@ -345,45 +430,95 @@ class _BookScrollViewState extends State<BookScrollView> {
           _sliverChapters = [for (final spec in specs) spec.$2];
           final onRetryChapter = widget.onRetryChapter;
           final footer = widget.footer;
-          return SelectionArea(
-            child: Scrollable(
-              controller: _scroll,
-              viewportBuilder: (context, offset) => Viewport(
-                key: _viewportKey,
-                offset: offset,
-                center: centerKey,
-                slivers: [
-                  for (final (key, chapter, from, to, reversed) in specs)
-                    BookChapterSliver(
-                      key: key,
-                      chapter: chapter,
-                      content: chapter == anchorChapter
-                          ? anchorContent
-                          : widget.chapterBuilder(chapter),
-                      text: bookDocumentTextStyle(
-                        style: style,
-                        tokens: tokens,
-                        textTheme: textTheme,
-                        linkKeyPrefix: 'book_link_${chapter}_',
-                        onRunTap: widget.onRunTap,
-                      ),
-                      isLastChapter: chapter == count - 1,
-                      maxWidth: maxLineWidth,
-                      sideMargin: style.sideMargin,
-                      spacing: style.paragraphSpacing,
-                      placeholderHeight: _extents[chapter] ?? viewportHeight,
-                      from: from,
-                      to: to,
-                      reversed: reversed,
-                      imageBuilder: widget.imageBuilder,
-                      onImageTap: widget.onImageTap,
-                      onRetry: onRetryChapter == null
-                          ? null
-                          : () => onRetryChapter(chapter),
+          return BookSelectionScope(
+            controller: widget.selectionController,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                RawGestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  gestures: <Type, GestureRecognizerFactory>{
+                    TapGestureRecognizer:
+                        GestureRecognizerFactoryWithHandlers<
+                          TapGestureRecognizer
+                        >(() => TapGestureRecognizer(), (instance) {
+                          instance.onTapUp = _onTapUp;
+                        }),
+                    LongPressGestureRecognizer:
+                        GestureRecognizerFactoryWithHandlers<
+                          LongPressGestureRecognizer
+                        >(() => LongPressGestureRecognizer(), (instance) {
+                          instance
+                            ..onLongPressStart = _onLongPressStart
+                            ..onLongPressMoveUpdate = _onLongPressMoveUpdate
+                            ..onLongPressEnd = _onLongPressEnd
+                            ..onLongPressCancel = _onLongPressCancel;
+                        }),
+                    PanGestureRecognizer:
+                        GestureRecognizerFactoryWithHandlers<
+                          PanGestureRecognizer
+                        >(
+                          () => PanGestureRecognizer(
+                            supportedDevices: const {PointerDeviceKind.mouse},
+                          ),
+                          (instance) {
+                            instance
+                              ..onDown = _onMousePanDown
+                              ..onStart = _onMousePanStart
+                              ..onUpdate = _onMousePanUpdate
+                              ..onEnd = _onMousePanEnd
+                              ..onCancel = _onMousePanCancel;
+                          },
+                        ),
+                  },
+                  child: Scrollable(
+                    controller: _scroll,
+                    viewportBuilder: (context, offset) => Viewport(
+                      key: _viewportKey,
+                      offset: offset,
+                      center: centerKey,
+                      slivers: [
+                        for (final (key, chapter, from, to, reversed) in specs)
+                          BookChapterSliver(
+                            key: key,
+                            chapter: chapter,
+                            content: chapter == anchorChapter
+                                ? anchorContent
+                                : widget.chapterBuilder(chapter),
+                            text: bookDocumentTextStyle(
+                              style: style,
+                              tokens: tokens,
+                              textTheme: textTheme,
+                              linkKeyPrefix: 'book_link_${chapter}_',
+                              onRunTap: widget.onRunTap,
+                            ),
+                            isLastChapter: chapter == count - 1,
+                            maxWidth: maxLineWidth,
+                            sideMargin: style.sideMargin,
+                            spacing: style.paragraphSpacing,
+                            placeholderHeight:
+                                _extents[chapter] ?? viewportHeight,
+                            from: from,
+                            to: to,
+                            reversed: reversed,
+                            imageBuilder: widget.imageBuilder,
+                            onImageTap: widget.onImageTap,
+                            onRetry: onRetryChapter == null
+                                ? null
+                                : () => onRetryChapter(chapter),
+                          ),
+                        if (footer != null) SliverToBoxAdapter(child: footer),
+                      ],
                     ),
-                  if (footer != null) SliverToBoxAdapter(child: footer),
-                ],
-              ),
+                  ),
+                ),
+                BookSelectionOverlay(
+                  controller: widget.selectionController,
+                  chapterBuilder: widget.chapterBuilder,
+                  actionsBuilder: widget.selectionActionsBuilder,
+                  scrollController: _scroll,
+                ),
+              ],
             ),
           );
         },

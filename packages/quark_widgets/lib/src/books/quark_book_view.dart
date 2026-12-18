@@ -11,8 +11,11 @@ import '../models/book_chapter.dart';
 import '../models/book_locator.dart';
 import '../models/book_reader_style.dart';
 import '../models/book_reading_mode.dart';
+import '../models/book_selection.dart';
+import '../models/book_selection_action.dart';
 import 'quark_book_view/book_paged_view.dart';
 import 'quark_book_view/book_scroll_view.dart';
+import 'quark_book_view/book_selection_controller.dart';
 
 /// Supplies what the caller has for one chapter: loading, its blocks, or an
 /// error. `QuarkBookView` calls it while building; it must not fetch.
@@ -43,6 +46,12 @@ class QuarkBookViewController {
   /// Turns back one page (or two-page spread) in paged mode; does nothing in
   /// scrolling mode or at the start of the book.
   void previousPage() => _view?._previousPage();
+
+  /// The active text selection, or null when nothing is selected.
+  BookSelection? get selection => _view?._selectionController.selection;
+
+  /// Clears any active text selection and hides its menu.
+  void clearSelection() => _view?._selectionController.clear();
 }
 
 /// A book drawn from block streams, either cut into screen-sized pages
@@ -75,8 +84,11 @@ class QuarkBookViewController {
 /// `book_chapter_placeholder_<chapter>` on a chapter that is loading or
 /// failed, `book_chapter_retry_<chapter>` on its Retry button, `book_view_retry`
 /// on the whole-book retry, `book_page_0` and `book_page_1` on the rendered
-/// page columns, and `book_page_previous` / `book_page_next` on the visible
-/// page-turn buttons. [footer], when given, follows the last chapter.
+/// page columns, `book_page_previous` / `book_page_next` on the visible
+/// page-turn buttons, `book_selection_handle_start` /
+/// `book_selection_handle_end` on the draggable selection handles, and
+/// `book_selection_menu` / `book_selection_action_<id>` on the floating
+/// selection menu. [footer], when given, follows the last chapter.
 ///
 /// ```dart
 /// QuarkBookView(
@@ -111,6 +123,8 @@ class QuarkBookView extends StatefulWidget {
     this.onLocatorTap,
     this.onNoteTap,
     this.onImageTap,
+    this.onSelectionChanged,
+    this.selectionActionsBuilder,
     this.imageBuilder,
     this.footer,
     super.key,
@@ -203,6 +217,15 @@ class QuarkBookView extends StatefulWidget {
   /// Called with a picture when it is tapped.
   final ValueChanged<QuarkDocumentImage>? onImageTap;
 
+  /// Called when the reader selects text (with its locator range and plain
+  /// text) or clears the selection (with null).
+  final ValueChanged<BookSelection?>? onSelectionChanged;
+
+  /// Builds the actions shown in `QuarkBookSelectionMenu` beside the active
+  /// selection; null or an empty list leaves the menu hidden.
+  final List<BookSelectionAction> Function(BookSelection selection)?
+  selectionActionsBuilder;
+
   /// Builds a picture from its package part; null shows its alt text.
   final QuarkDocumentImageBuilder? imageBuilder;
 
@@ -216,6 +239,8 @@ class QuarkBookView extends StatefulWidget {
 
 class _QuarkBookViewState extends State<QuarkBookView> {
   late BookLocator? _currentLocator = widget.initialLocator;
+  late final BookSelectionController _selectionController =
+      BookSelectionController(onSelectionChanged: widget.onSelectionChanged);
   BookPagedActions? _pagedActions;
   void Function(BookLocator)? _scrollJump;
 
@@ -228,6 +253,7 @@ class _QuarkBookViewState extends State<QuarkBookView> {
   @override
   void didUpdateWidget(QuarkBookView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _selectionController.onSelectionChanged = widget.onSelectionChanged;
     if (oldWidget.controller != widget.controller) {
       if (oldWidget.controller?._view == this) {
         oldWidget.controller?._view = null;
@@ -239,6 +265,7 @@ class _QuarkBookViewState extends State<QuarkBookView> {
   @override
   void dispose() {
     if (widget.controller?._view == this) widget.controller?._view = null;
+    _selectionController.dispose();
     super.dispose();
   }
 
@@ -322,6 +349,8 @@ class _QuarkBookViewState extends State<QuarkBookView> {
         imageBuilder: widget.imageBuilder,
         footer: widget.footer,
         onJumpRegistered: (jump) => _scrollJump = jump,
+        selectionController: _selectionController,
+        selectionActionsBuilder: widget.selectionActionsBuilder,
       );
     }
 
@@ -339,6 +368,8 @@ class _QuarkBookViewState extends State<QuarkBookView> {
       imageBuilder: widget.imageBuilder,
       footer: widget.footer,
       onActionsRegistered: (actions) => _pagedActions = actions,
+      selectionController: _selectionController,
+      selectionActionsBuilder: widget.selectionActionsBuilder,
     );
   }
 }

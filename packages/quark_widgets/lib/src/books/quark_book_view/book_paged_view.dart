@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,6 +13,8 @@ import '../../layout/quark_bar_icon_button.dart';
 import '../../models/book_chapter.dart';
 import '../../models/book_locator.dart';
 import '../../models/book_reader_style.dart';
+import '../../models/book_selection.dart';
+import '../../models/book_selection_action.dart';
 import '../../theme/quark_tokens.dart';
 import '../../theme/reduce_motion.dart';
 import '../book_document_text_style.dart';
@@ -19,6 +23,9 @@ import 'book_chapter_paginator.dart';
 import 'book_chapter_placeholder.dart';
 import 'book_page.dart';
 import 'book_page_column.dart';
+import 'book_selection_controller.dart';
+import 'book_selection_overlay.dart';
+import 'book_selection_scope.dart';
 
 /// Callbacks a `BookPagedView` registers with its parent `QuarkBookView` so
 /// `QuarkBookViewController` can drive it.
@@ -90,6 +97,8 @@ class BookPagedView extends StatefulWidget {
     required this.style,
     required this.showPageControls,
     required this.onActionsRegistered,
+    required this.selectionController,
+    this.selectionActionsBuilder,
     this.initialLocator,
     this.onLocatorChanged,
     this.onChaptersNeeded,
@@ -115,6 +124,13 @@ class BookPagedView extends StatefulWidget {
 
   /// Registers controller callbacks with the parent `QuarkBookView`.
   final void Function(BookPagedActions? actions) onActionsRegistered;
+
+  /// Coordinates active text selection across slices and page turns.
+  final BookSelectionController selectionController;
+
+  /// Builds actions for `QuarkBookSelectionMenu` when text is selected.
+  final List<BookSelectionAction> Function(BookSelection selection)?
+  selectionActionsBuilder;
 
   /// Starting locator; null opens at the start of chapter 0.
   final BookLocator? initialLocator;
@@ -150,12 +166,22 @@ class _BookPagedViewState extends State<BookPagedView>
   static const int _maxCachedChapters = 16;
   static const double _minTwoPageColumnWidth = 200;
   static const int _immediateLookaheadPages = 2;
+  static const double _edgeTurnMargin = 32;
+  static const Duration _edgeTurnDelay = Duration(milliseconds: 350);
+  static const Duration _edgeTurnRepeatDelay = Duration(milliseconds: 600);
 
   late final AnimationController _slideController = AnimationController(
     vsync: this,
     duration: QuarkBookView.turnDuration,
   )..addStatusListener(_onSlideStatus);
   final FocusNode _focusNode = FocusNode(debugLabel: 'QuarkBookView');
+  final GlobalKey _surfaceKey = GlobalKey();
+
+  Offset? _mouseDownGlobal;
+  bool _mouseDragActive = false;
+  Offset? _lastDragGlobal;
+  Timer? _edgeTurnTimer;
+  int _edgeTurnDirection = 0;
 
   // LRU cache of incremental chapter layouts keyed by (chapter, blocks, style,
   // size).
@@ -217,6 +243,7 @@ class _BookPagedViewState extends State<BookPagedView>
 
   @override
   void dispose() {
+    _cancelEdgeTurn();
     widget.onActionsRegistered(null);
     _slideController.dispose();
     _focusNode.dispose();
@@ -234,8 +261,81 @@ class _BookPagedViewState extends State<BookPagedView>
           _outgoingSpread = null;
           _slideDirection = 0;
         });
+        _extendSelectionAfterTurn();
       }
     }
+  }
+
+  void _cancelEdgeTurn() {
+    _edgeTurnTimer?.cancel();
+    _edgeTurnTimer = null;
+    _edgeTurnDirection = 0;
+  }
+
+  void _checkEdgeTurn(Offset globalPosition) {
+    _lastDragGlobal = globalPosition;
+    final metrics = _metrics;
+    final box = _surfaceKey.currentContext?.findRenderObject();
+    if (metrics == null || box is! RenderBox || !box.hasSize) {
+      _cancelEdgeTurn();
+      return;
+    }
+    final local = box.globalToLocal(globalPosition);
+    if (local.dx >= metrics.viewportWidth - _edgeTurnMargin &&
+        _canGoNext(metrics)) {
+      _scheduleEdgeTurn(1);
+    } else if (local.dx <= _edgeTurnMargin && _canGoPrevious) {
+      _scheduleEdgeTurn(-1);
+    } else {
+      _cancelEdgeTurn();
+    }
+  }
+
+  void _scheduleEdgeTurn(int direction, {Duration delay = _edgeTurnDelay}) {
+    if (_edgeTurnDirection == direction && _edgeTurnTimer != null) return;
+    _cancelEdgeTurn();
+    _edgeTurnDirection = direction;
+    _edgeTurnTimer = Timer(delay, () {
+      _edgeTurnTimer = null;
+      if (!mounted || !widget.selectionController.isDragging) {
+        _edgeTurnDirection = 0;
+        return;
+      }
+      final metrics = _metrics;
+      if (metrics == null) {
+        _edgeTurnDirection = 0;
+        return;
+      }
+      if (direction > 0 && _canGoNext(metrics)) {
+        _nextPage(preserveSelection: true);
+      } else if (direction < 0 && _canGoPrevious) {
+        _previousPage(preserveSelection: true);
+      } else {
+        _edgeTurnDirection = 0;
+        return;
+      }
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _extendSelectionAfterTurn();
+      });
+      final stillCanTurn = direction > 0 ? _canGoNext(metrics) : _canGoPrevious;
+      if (stillCanTurn && _lastDragGlobal != null) {
+        _edgeTurnDirection = 0;
+        _scheduleEdgeTurn(direction, delay: _edgeTurnRepeatDelay);
+      } else {
+        _edgeTurnDirection = 0;
+      }
+    });
+  }
+
+  void _extendSelectionAfterTurn() {
+    final target = _lastDragGlobal;
+    if (target == null || !widget.selectionController.isDragging) return;
+    widget.selectionController.updateDragTo(
+      target,
+      widget.chapterBuilder,
+      keepNonCollapsed: true,
+    );
   }
 
   void _scheduleChaptersNeeded() {
@@ -383,6 +483,8 @@ class _BookPagedViewState extends State<BookPagedView>
       (pageIndex ~/ spreadSize) * spreadSize;
 
   void _jumpTo(BookLocator locator) {
+    _cancelEdgeTurn();
+    widget.selectionController.clear();
     final targetChapter = _clampChapter(locator.chapter);
     final metrics = _metrics;
     _slideController.stop();
@@ -462,9 +564,10 @@ class _BookPagedViewState extends State<BookPagedView>
     );
   }
 
-  void _nextPage({double startFraction = 0}) {
+  void _nextPage({double startFraction = 0, bool preserveSelection = false}) {
     final metrics = _metrics;
     if (metrics == null) return;
+    if (!preserveSelection) widget.selectionController.clear();
     final spreadSize = metrics.spreadSize;
     final currentPaginator = _loadedPaginator(_chapter, metrics);
 
@@ -528,9 +631,13 @@ class _BookPagedViewState extends State<BookPagedView>
     );
   }
 
-  void _previousPage({double startFraction = 0}) {
+  void _previousPage({
+    double startFraction = 0,
+    bool preserveSelection = false,
+  }) {
     final metrics = _metrics;
     if (metrics == null) return;
+    if (!preserveSelection) widget.selectionController.clear();
     final spreadSize = metrics.spreadSize;
 
     int targetChapter;
@@ -614,6 +721,10 @@ class _BookPagedViewState extends State<BookPagedView>
   }
 
   void _onTapUp(TapUpDetails details) {
+    if (widget.selectionController.hasSelection) {
+      widget.selectionController.clear();
+      return;
+    }
     final metrics = _metrics;
     if (metrics == null) return;
     final third = metrics.viewportWidth / 3;
@@ -625,7 +736,82 @@ class _BookPagedViewState extends State<BookPagedView>
     }
   }
 
+  void _onLongPressStart(LongPressStartDetails details) {
+    _lastDragGlobal = details.globalPosition;
+    widget.selectionController.selectWordAt(
+      details.globalPosition,
+      widget.chapterBuilder,
+    );
+  }
+
+  void _onLongPressMoveUpdate(LongPressMoveUpdateDetails details) {
+    _lastDragGlobal = details.globalPosition;
+    widget.selectionController.updateDragTo(
+      details.globalPosition,
+      widget.chapterBuilder,
+      keepNonCollapsed: true,
+    );
+    _checkEdgeTurn(details.globalPosition);
+  }
+
+  void _onLongPressEnd(LongPressEndDetails details) {
+    _cancelEdgeTurn();
+    widget.selectionController.endDrag();
+  }
+
+  void _onLongPressCancel() {
+    _cancelEdgeTurn();
+    widget.selectionController.endDrag();
+  }
+
+  void _onMousePanDown(DragDownDetails details) {
+    _mouseDownGlobal = details.globalPosition;
+  }
+
+  void _onMousePanStart(DragStartDetails details) {
+    final origin = _mouseDownGlobal ?? details.globalPosition;
+    _mouseDragActive = widget.selectionController.startDragAt(
+      origin,
+      widget.chapterBuilder,
+    );
+    if (_mouseDragActive) {
+      _lastDragGlobal = details.globalPosition;
+      widget.selectionController.updateDragTo(
+        details.globalPosition,
+        widget.chapterBuilder,
+      );
+    }
+  }
+
+  void _onMousePanUpdate(DragUpdateDetails details) {
+    if (!_mouseDragActive) return;
+    _lastDragGlobal = details.globalPosition;
+    widget.selectionController.updateDragTo(
+      details.globalPosition,
+      widget.chapterBuilder,
+    );
+    _checkEdgeTurn(details.globalPosition);
+  }
+
+  void _onMousePanEnd(DragEndDetails details) {
+    _mouseDragActive = false;
+    _mouseDownGlobal = null;
+    _cancelEdgeTurn();
+    widget.selectionController.endDrag();
+  }
+
+  void _onMousePanCancel() {
+    _mouseDragActive = false;
+    _mouseDownGlobal = null;
+    _cancelEdgeTurn();
+    widget.selectionController.endDrag();
+  }
+
   void _onHorizontalDragStart(DragStartDetails details) {
+    if (widget.selectionController.hasSelection ||
+        widget.selectionController.isDragging) {
+      return;
+    }
     if (_slideController.isAnimating) {
       _slideController.stop();
       setState(() {
@@ -637,6 +823,10 @@ class _BookPagedViewState extends State<BookPagedView>
   }
 
   void _onHorizontalDragUpdate(DragUpdateDetails details) {
+    if (widget.selectionController.hasSelection ||
+        widget.selectionController.isDragging) {
+      return;
+    }
     final metrics = _metrics;
     if (metrics == null) return;
     var next = _dragOffset + details.delta.dx;
@@ -649,6 +839,11 @@ class _BookPagedViewState extends State<BookPagedView>
   }
 
   void _onHorizontalDragEnd(DragEndDetails details) {
+    if (widget.selectionController.hasSelection ||
+        widget.selectionController.isDragging) {
+      _dragOffset = 0;
+      return;
+    }
     final metrics = _metrics;
     final dx = _dragOffset;
     _dragOffset = 0;
@@ -685,6 +880,11 @@ class _BookPagedViewState extends State<BookPagedView>
       return KeyEventResult.ignored;
     }
     final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.escape &&
+        widget.selectionController.hasSelection) {
+      widget.selectionController.clear();
+      return KeyEventResult.handled;
+    }
     if (key == LogicalKeyboardKey.arrowRight ||
         key == LogicalKeyboardKey.pageDown) {
       _nextPage();
@@ -758,6 +958,7 @@ class _BookPagedViewState extends State<BookPagedView>
     required bool twoPages,
     required bool showFooter,
     required BookChapter chapterContent,
+    bool registerSelection = true,
   }) {
     final style = widget.style;
     final text = bookDocumentTextStyle(
@@ -797,6 +998,7 @@ class _BookPagedViewState extends State<BookPagedView>
           imageBuilder: widget.imageBuilder,
           onImageTap: widget.onImageTap,
           footer: columnFooter,
+          registerSelection: registerSelection,
         );
 
     if (!twoPages) {
@@ -952,6 +1154,7 @@ class _BookPagedViewState extends State<BookPagedView>
                 twoPages: outgoing.twoPages,
                 showFooter: outgoing.showFooter,
                 chapterContent: widget.chapterBuilder(outgoing.chapter),
+                registerSelection: false,
               );
               surface = ClipRect(
                 child: AnimatedBuilder(
@@ -987,47 +1190,103 @@ class _BookPagedViewState extends State<BookPagedView>
               surface = currentSpread;
             }
 
-            final interactivePage = SelectionArea(
-              child: GestureDetector(
-                behavior: HitTestBehavior.translucent,
-                onTapUp: _onTapUp,
-                onHorizontalDragStart: _onHorizontalDragStart,
-                onHorizontalDragUpdate: _onHorizontalDragUpdate,
-                onHorizontalDragEnd: _onHorizontalDragEnd,
-                onHorizontalDragCancel: _onHorizontalDragCancel,
-                child: surface,
-              ),
+            final interactivePage = RawGestureDetector(
+              key: _surfaceKey,
+              behavior: HitTestBehavior.translucent,
+              gestures: <Type, GestureRecognizerFactory>{
+                TapGestureRecognizer:
+                    GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
+                      () => TapGestureRecognizer(),
+                      (instance) {
+                        instance.onTapUp = _onTapUp;
+                      },
+                    ),
+                LongPressGestureRecognizer:
+                    GestureRecognizerFactoryWithHandlers<
+                      LongPressGestureRecognizer
+                    >(() => LongPressGestureRecognizer(), (instance) {
+                      instance
+                        ..onLongPressStart = _onLongPressStart
+                        ..onLongPressMoveUpdate = _onLongPressMoveUpdate
+                        ..onLongPressEnd = _onLongPressEnd
+                        ..onLongPressCancel = _onLongPressCancel;
+                    }),
+                PanGestureRecognizer:
+                    GestureRecognizerFactoryWithHandlers<PanGestureRecognizer>(
+                      () => PanGestureRecognizer(
+                        supportedDevices: const {PointerDeviceKind.mouse},
+                      ),
+                      (instance) {
+                        instance
+                          ..onDown = _onMousePanDown
+                          ..onStart = _onMousePanStart
+                          ..onUpdate = _onMousePanUpdate
+                          ..onEnd = _onMousePanEnd
+                          ..onCancel = _onMousePanCancel;
+                      },
+                    ),
+                HorizontalDragGestureRecognizer:
+                    GestureRecognizerFactoryWithHandlers<
+                      HorizontalDragGestureRecognizer
+                    >(
+                      () => HorizontalDragGestureRecognizer(
+                        supportedDevices: const {
+                          PointerDeviceKind.touch,
+                          PointerDeviceKind.stylus,
+                          PointerDeviceKind.trackpad,
+                        },
+                      ),
+                      (instance) {
+                        instance
+                          ..onStart = _onHorizontalDragStart
+                          ..onUpdate = _onHorizontalDragUpdate
+                          ..onEnd = _onHorizontalDragEnd
+                          ..onCancel = _onHorizontalDragCancel;
+                      },
+                    ),
+              },
+              child: surface,
             );
-
-            if (!widget.showPageControls) return interactivePage;
 
             final canPrev = _canGoPrevious;
             final canNext = _canGoNext(metrics);
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                interactivePage,
-                PositionedDirectional(
-                  start: tokens.spacingMd,
-                  bottom: tokens.spacingMd,
-                  child: QuarkBarIconButton(
-                    key: const ValueKey('book_page_previous'),
-                    icon: QuarkIcons.chevron_left,
-                    tooltip: 'Previous page',
-                    onPressed: canPrev ? _previousPage : null,
+            return BookSelectionScope(
+              controller: widget.selectionController,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  interactivePage,
+                  if (widget.showPageControls) ...[
+                    PositionedDirectional(
+                      start: tokens.spacingMd,
+                      bottom: tokens.spacingMd,
+                      child: QuarkBarIconButton(
+                        key: const ValueKey('book_page_previous'),
+                        icon: QuarkIcons.chevron_left,
+                        tooltip: 'Previous page',
+                        onPressed: canPrev ? _previousPage : null,
+                      ),
+                    ),
+                    PositionedDirectional(
+                      end: tokens.spacingMd,
+                      bottom: tokens.spacingMd,
+                      child: QuarkBarIconButton(
+                        key: const ValueKey('book_page_next'),
+                        icon: QuarkIcons.chevron_right,
+                        tooltip: 'Next page',
+                        onPressed: canNext ? _nextPage : null,
+                      ),
+                    ),
+                  ],
+                  BookSelectionOverlay(
+                    controller: widget.selectionController,
+                    chapterBuilder: widget.chapterBuilder,
+                    actionsBuilder: widget.selectionActionsBuilder,
+                    onHandleDragUpdate: _checkEdgeTurn,
+                    onHandleDragEnd: _cancelEdgeTurn,
                   ),
-                ),
-                PositionedDirectional(
-                  end: tokens.spacingMd,
-                  bottom: tokens.spacingMd,
-                  child: QuarkBarIconButton(
-                    key: const ValueKey('book_page_next'),
-                    icon: QuarkIcons.chevron_right,
-                    tooltip: 'Next page',
-                    onPressed: canNext ? _nextPage : null,
-                  ),
-                ),
-              ],
+                ],
+              ),
             );
           },
         ),
