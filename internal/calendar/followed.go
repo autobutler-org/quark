@@ -607,5 +607,6 @@ func sameStoredEvent(row db.CalendarEvent, want db.CreateCalendarEventParams) bo
 		row.RepeatUntil == want.RepeatUntil &&
 		row.ReminderMinutes == want.ReminderMinutes &&
 		row.ColorIndex == want.ColorIndex &&
-		row.ExcludedStarts == want.ExcludedStarts
+		row.ExcludedStarts == want.ExcludedStarts &&
+		row.Kind == want.Kind
 }

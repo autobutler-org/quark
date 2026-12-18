@@ -94,7 +94,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /calendar/events": {
 		Summary:         "Create a calendar event",
-		Description:     "Adds an event to the household calendar, owned by the caller, and tells every open client it changed. Times are RFC 3339; an all-day event starts and ends at midnight UTC, the end exclusive. repeat is none, daily, weekly, monthly or yearly, and a repeating event must end before it repeats and can last at most 365 days (#4814). repeatInterval repeats every N days, weeks, months or years (1 to 99; absent or null defaults to 1). repeatWeekdays is an optional list of mon..sun for weekly repeats (absent repeats on the start's weekday; weeks group Monday through Sunday). repeatMonthlyBy is optional for monthly repeats: date (or absent) keeps the day of the month and skips months without it, weekday keeps the start's ordinal weekday (1st to 5th), and last_weekday repeats on the last such weekday of each month. Yearly repeats on February 29 fall on February 28 in non-leap years. repeatUntil is a repeating event's last date, inclusive, sent as midnight UTC; it may not fall before the first occurrence's date, null or absent repeats forever, and a one-off event ignores it. reminderMinutes counts back from the start, 0 to a week; an all-day event's may be negative down to -1439 so it falls on its own day (-540 is 9 AM). colorIndex is 0 to 5, or null or absent for Automatic (#4838): the event then takes the calendar color of the one person it is for, its creator's when it names nobody, and comes back with autoColor true and colorIndex that color, or null, the household's neutral color, when it is for several people or everyone. timeZone is the IANA zone the event was made in, like America/New_York, or empty when the client does not know it; any other name is a 400. people names the accounts the event is for by username, at most 100, each an account that is not pending, and household true makes it the whole household's, people joining later included, in place of any names (#4833). Naming someone is a label and a filter, not a permission. An event that names nobody counts as its creator's.",
+		Description:     "Adds an event to the household calendar, owned by the caller, and tells every open client it changed. Times are RFC 3339; an all-day event starts and ends at midnight UTC, the end exclusive. kind is optional: birthday or anniversary for those all-day yearly events (using year 1604 when the birth or starting year is omitted), or empty for an ordinary event (#4820). repeat is none, daily, weekly, monthly or yearly, and a repeating event must end before it repeats and can last at most 365 days (#4814). repeatInterval repeats every N days, weeks, months or years (1 to 99; absent or null defaults to 1). repeatWeekdays is an optional list of mon..sun for weekly repeats (absent repeats on the start's weekday; weeks group Monday through Sunday). repeatMonthlyBy is optional for monthly repeats: date (or absent) keeps the day of the month and skips months without it, weekday keeps the start's ordinal weekday (1st to 5th), and last_weekday repeats on the last such weekday of each month. Yearly repeats on February 29 fall on February 28 in non-leap years. repeatUntil is a repeating event's last date, inclusive, sent as midnight UTC; it may not fall before the first occurrence's date, null or absent repeats forever, and a one-off event ignores it. reminderMinutes counts back from the start, 0 to a week; an all-day event's may be negative down to -1439 so it falls on its own day (-540 is 9 AM). colorIndex is 0 to 5, or null or absent for Automatic (#4838): the event then takes the calendar color of the one person it is for, its creator's when it names nobody, and comes back with autoColor true and colorIndex that color, or null, the household's neutral color, when it is for several people or everyone. timeZone is the IANA zone the event was made in, like America/New_York, or empty when the client does not know it; any other name is a 400. people names the accounts the event is for by username, at most 100, each an account that is not pending, and household true makes it the whole household's, people joining later included, in place of any names (#4833). Naming someone is a label and a filter, not a permission. An event that names nobody counts as its creator's.",
 		Tags:            []string{"calendar"},
 		Request:         eventRequest{},
 		RequestRequired: true,
@@ -293,7 +293,10 @@ type EventJSON struct {
 	Household bool `json:"household"`
 	// ForMe is true when the event is for the caller: the household's, one
 	// naming the caller, or, naming nobody, one the caller created.
-	ForMe     bool   `json:"forMe"`
+	ForMe bool `json:"forMe"`
+	// Kind is birthday or anniversary for those all-day yearly events, omitted
+	// for an ordinary event (#4820).
+	Kind      string `json:"kind,omitempty"`
 	CreatedAt string `json:"createdAt"`
 	UpdatedAt string `json:"updatedAt"`
 }
@@ -356,6 +359,8 @@ type eventRequest struct {
 	// with neither names nobody; an update with neither keeps the event's.
 	People    *[]string `json:"people,omitempty"`
 	Household *bool     `json:"household,omitempty"`
+	// Kind is birthday, anniversary, or empty for an ordinary event (#4820).
+	Kind string `json:"kind,omitempty"`
 }
 
 // moveRequest is the body of a move of one occurrence, or of the series.
@@ -664,6 +669,7 @@ func toInput(req eventRequest) (EventInput, error) {
 		ReminderMinutes: req.ReminderMinutes,
 		ColorIndex:      req.ColorIndex,
 		ExcludedStarts:  excluded,
+		Kind:            EventKind(req.Kind),
 	}, nil
 }
 
@@ -712,6 +718,7 @@ func toEventJSON(e Event, caller int64, colors map[int64]int) EventJSON {
 		Owner:           e.OwnerName,
 		Mine:            e.OwnerID != 0 && e.OwnerID == caller,
 		ReadOnly:        e.ReadOnly,
+		Kind:            string(e.Kind),
 		CreatedAt:       e.CreatedAt.UTC().Format(time.RFC3339),
 		UpdatedAt:       e.UpdatedAt.UTC().Format(time.RFC3339),
 	}

@@ -122,6 +122,38 @@ process.stdout.write(JSON.stringify(out.map((o) => o.title + '@' + o.start.toISO
 	}
 }
 
+// Birthdays and anniversaries show age or years count when a starting year was
+// given, and keep the plain title when omitted (1604) or on the first year (#4820).
+func TestAgendaFormatsBirthdayAndAnniversaryAge(t *testing.T) {
+	var got []string
+	runNodeInZone(t, "UTC", `
+const agenda = require('./assets/agenda.js');
+const ev = (id, title, start, end, kind) => ({ id, title, start, end, allDay: true, repeat: 'yearly', kind, mine: true });
+const events = [
+  ev(1, "Ada's birthday", '2018-02-28T00:00:00Z', '2018-03-01T00:00:00Z', 'birthday'),
+  ev(2, "Robin's birthday", '1604-02-29T00:00:00Z', '1604-03-01T00:00:00Z', 'birthday'),
+  ev(3, "Leap's birthday", '2020-02-29T00:00:00Z', '2020-03-01T00:00:00Z', 'birthday'),
+  ev(4, "Sam and Lee's anniversary", '1986-02-28T00:00:00Z', '1986-03-01T00:00:00Z', 'anniversary'),
+  ev(5, "Jo and Pat's anniversary", '2025-02-28T00:00:00Z', '2025-03-01T00:00:00Z', 'anniversary'),
+  ev(6, "Baby's birthday", '2026-02-28T00:00:00Z', '2026-03-01T00:00:00Z', 'birthday'),
+  ev(7, "Ada's birthday", '2018-02-28T00:00:00Z', '2018-03-01T00:00:00Z', ''),
+];
+const out = agenda.occurrences(events, new Date('2026-02-28T00:00:00Z'), new Date('2026-03-01T00:00:00Z'));
+process.stdout.write(JSON.stringify(out.map((o) => o.title)));`, &got)
+	want := []string{
+		"Ada turns 8",
+		"Robin's birthday",
+		"Leap turns 6",
+		"Sam and Lee, 40 years",
+		"Jo and Pat, 1 year",
+		"Baby's birthday",
+		"Ada's birthday",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("titles = %v, want %v", got, want)
+	}
+}
+
 // calendarScreen loads the page at the given hour for a person who picked Calendar, with agenda.js already loaded,
 // and reports what the screen shows and which addresses it asked for.
 func calendarScreen(t *testing.T, hour int) (got struct {

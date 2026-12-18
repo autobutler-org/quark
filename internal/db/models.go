@@ -121,6 +121,7 @@ type CalendarEvent struct {
 	RepeatInterval  int64
 	RepeatWeekdays  sql.NullString
 	RepeatMonthlyBy string
+	Kind            string
 }
 
 type CalendarEventPerson struct {

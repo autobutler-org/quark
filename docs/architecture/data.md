@@ -209,6 +209,7 @@ join. `path_access.level` is `read`, `write` or `owner`, and each row names exac
 | `096_book_collections` | `book_collections` and `book_collection_items`: shelves each account makes for its books (#4894) |
 | `097_reading_days`     | `reading_days`: each account's daily reading seconds per book, preserving deleted books under their last known title (#4917) |
 | `100_calendar_repeat_rules` | `yearly` repeat and `repeat_interval`, `repeat_weekdays`, `repeat_monthly_by` columns on `calendar_events` (#4814) |
+| `101_calendar_event_kind` | `kind` column on `calendar_events`: ordinary (`''`), `birthday` or `anniversary` (#4820) |
 
 `music_tracks` (#2982) is a cache built from audio files, not a record: every column is derived, and a rescan
 rebuilds it. `music_tracks_fts` is its FTS5 mirror and exists only on SQLite, like `file_content_fts`, whose
@@ -303,6 +304,12 @@ periods (always `1` on a one-off), `repeat_weekdays` holds a canonical JSON arra
 series (`NULL` repeats on the start's weekday, grouped in Monday-through-Sunday weeks), and `repeat_monthly_by` is
 `''` (day of month, skipping months without it), `'weekday'` (the start's 1st–5th weekday of the month), or
 `'last_weekday'` (the last such weekday of the month).
+
+`kind` on `calendar_events` (#4820) marks birthday (`'birthday'`) and anniversary (`'anniversary'`) events so the short
+form and occurrence age/year labels do not guess from titles; ordinary events store `''`. Both are stored as all-day
+yearly events whose starting year is `starts_at`'s year with no separate column: when the year is omitted, `starts_at`
+uses the Gregorian leap sentinel year `1604` so February 29 stays valid across PostgreSQL, Go, Dart, JavaScript and
+iCalendar.
 
 `photo_tags` (#3567) is the words an account types onto photos, and `photo_tag_items` says which photos carry
 each one: a pointer by `(device_serial, rel_path)`, like an album item. Nothing is read from the image and the file

@@ -47,6 +47,25 @@ const (
 	MonthlyByLastWeekday MonthlyBy = "last_weekday"
 )
 
+// EventKind marks special calendar events that use a short form and display an
+// age or year count on occurrences (#4820). Empty is an ordinary event.
+type EventKind string
+
+const (
+	// KindEvent is an ordinary calendar event.
+	KindEvent EventKind = ""
+	// KindBirthday is an all-day yearly birthday event titled "[Name]'s birthday".
+	KindBirthday EventKind = "birthday"
+	// KindAnniversary is an all-day yearly anniversary event titled "[Name]'s anniversary".
+	KindAnniversary EventKind = "anniversary"
+)
+
+// NoBirthYear is the sentinel year stored in a birthday or anniversary's first
+// date when the year was omitted (#4820). 1604 is a Gregorian leap year, so
+// February 29 stays valid across PostgreSQL, Go, Dart, JavaScript and
+// iCalendar without a separate column.
+const NoBirthYear = 1604
+
 // The limits an event is held to.
 const (
 	MaxTitleLength    = 200
@@ -124,6 +143,8 @@ type EventInput struct {
 	// People is who the event is for (#4833). Nil names nobody on a create
 	// and keeps the event's people on an update.
 	People *People
+	// Kind marks a birthday or anniversary (#4820); empty is an ordinary event.
+	Kind EventKind
 }
 
 // People is who an event is for (#4833): nobody in particular, some
@@ -187,6 +208,63 @@ type Event struct {
 	// People are the accounts the event names, by username; none with
 	// Household.
 	People []Person
+	// Kind marks a birthday or anniversary (#4820); empty is an ordinary event.
+	Kind EventKind
+}
+
+// OccurrenceTitle is the display title for an occurrence of e starting at
+// occurrenceStart (#4820). Birthdays and anniversaries with a known starting
+// year (any year other than NoBirthYear) and a positive age or year count
+// read "[Name] turns [age]" or "[Name], [count] year(s)". Otherwise e.Title
+// is returned unchanged.
+func (e Event) OccurrenceTitle(occurrenceStart time.Time) string {
+	if e.Kind == KindEvent {
+		return e.Title
+	}
+	startYear := e.Start.UTC().Year()
+	if startYear == NoBirthYear {
+		return e.Title
+	}
+	count := occurrenceStart.Year() - startYear
+	if count <= 0 {
+		return e.Title
+	}
+	name := occasionName(e.Kind, e.Title)
+	if name == "" {
+		return e.Title
+	}
+	switch e.Kind {
+	case KindBirthday:
+		return fmt.Sprintf("%s turns %d", name, count)
+	case KindAnniversary:
+		if count == 1 {
+			return fmt.Sprintf("%s, 1 year", name)
+		}
+		return fmt.Sprintf("%s, %d years", name, count)
+	default:
+		return e.Title
+	}
+}
+
+// occasionName extracts the person or couple name from a birthday or
+// anniversary event title ("[Name]'s birthday" / "[Name]'s anniversary").
+func occasionName(kind EventKind, title string) string {
+	trimmed := strings.TrimSpace(title)
+	var noun string
+	switch kind {
+	case KindBirthday:
+		noun = "birthday"
+	case KindAnniversary:
+		noun = "anniversary"
+	default:
+		return trimmed
+	}
+	for _, suffix := range []string{"'s " + noun, "\u2019s " + noun, "' " + noun, "\u2019 " + noun} {
+		if len(trimmed) >= len(suffix) && strings.EqualFold(trimmed[len(trimmed)-len(suffix):], suffix) {
+			return strings.TrimSpace(trimmed[:len(trimmed)-len(suffix)])
+		}
+	}
+	return trimmed
 }
 
 // IsFor reports whether the event is for account: the whole household's, one
@@ -698,6 +776,9 @@ func validate(input EventInput) (EventInput, error) {
 	if input.Repeat == "" {
 		input.Repeat = RepeatNone
 	}
+	if !isKnownKind(input.Kind) {
+		return input, invalid("kind must be empty, birthday or anniversary")
+	}
 	if !isKnownRepeat(input.Repeat) {
 		return input, invalid("repeat must be none, daily, weekly, monthly or yearly")
 	}
@@ -757,6 +838,15 @@ func validate(input EventInput) (EventInput, error) {
 
 	if input.AllDay && (!isMidnight(input.Start) || !isMidnight(input.End)) {
 		return input, invalid("an all-day event starts and ends at midnight")
+	}
+
+	if input.Kind != KindEvent {
+		if !input.AllDay {
+			return input, invalid("a birthday or anniversary must be an all-day event")
+		}
+		if input.Repeat != RepeatYearly || input.RepeatInterval != 1 {
+			return input, invalid("a birthday or anniversary must repeat every year")
+		}
 	}
 
 	if gap := shortestRepeatGap(input.Repeat, input.RepeatInterval, input.RepeatWeekdays); gap > 0 {
@@ -852,6 +942,16 @@ func isIANAZone(name string) bool {
 // isMidnight reports whether t, in UTC, falls exactly on a date boundary.
 func isMidnight(t time.Time) bool {
 	return t.Equal(t.Truncate(24 * time.Hour))
+}
+
+// isKnownKind reports whether kind is empty (ordinary), birthday or anniversary.
+func isKnownKind(kind EventKind) bool {
+	switch kind {
+	case KindEvent, KindBirthday, KindAnniversary:
+		return true
+	default:
+		return false
+	}
 }
 
 // isKnownRepeat reports whether repeat is one of the valid presets.
@@ -1082,6 +1182,7 @@ func createParams(calendarID int64, input EventInput) db.CreateCalendarEventPara
 		ReminderMinutes: nullMinutes(input.ReminderMinutes),
 		ColorIndex:      nullColor(input.ColorIndex),
 		ExcludedStarts:  nullExclusions(input.ExcludedStarts),
+		Kind:            string(input.Kind),
 	}
 }
 
@@ -1104,6 +1205,7 @@ func updateParams(id int64, input EventInput) db.UpdateCalendarEventParams {
 		ReminderMinutes: nullMinutes(input.ReminderMinutes),
 		ColorIndex:      nullColor(input.ColorIndex),
 		ExcludedStarts:  nullExclusions(input.ExcludedStarts),
+		Kind:            string(input.Kind),
 	}
 }
 
@@ -1170,6 +1272,7 @@ func fromRow(row db.CalendarEvent, ownerName, people string) (Event, error) {
 		ICalRecurrenceID: recurrenceID,
 		Household:        row.ForHousehold,
 		People:           named,
+		Kind:             EventKind(row.Kind),
 	}, nil
 }
 
@@ -1479,6 +1582,7 @@ func moveOne(ctx context.Context, q db.Querier, event Event, params MoveEventPar
 	oneOff.RepeatMonthlyBy = MonthlyByDate
 	oneOff.RepeatUntil = nil
 	oneOff.ExcludedStarts = nil
+	oneOff.Kind = KindEvent
 	created, err := CreateEvent(ctx, CreateEventParams{Queries: q, Input: oneOff, CreatedBy: event.OwnerID})
 	if err != nil {
 		return MoveEventResult{}, err
@@ -1559,6 +1663,7 @@ func inputFrom(event Event) EventInput {
 		ColorIndex:      event.ColorIndex,
 		ExcludedStarts:  event.ExcludedStarts,
 		People:          peopleOf(event),
+		Kind:            event.Kind,
 	}
 }
 
@@ -1827,6 +1932,7 @@ func updateOneOccurrence(ctx context.Context, q db.Querier, event Event, occurre
 	oneOff.RepeatMonthlyBy = ""
 	oneOff.RepeatUntil = nil
 	oneOff.ExcludedStarts = nil
+	oneOff.Kind = KindEvent
 	if oneOff.People == nil {
 		oneOff.People = peopleOf(event)
 	}
@@ -1864,6 +1970,7 @@ func updateFollowingOccurrences(ctx context.Context, q db.Querier, event Event, 
 		next.RepeatMonthlyBy = ""
 		next.RepeatUntil = nil
 		next.ExcludedStarts = nil
+		next.Kind = KindEvent
 	} else if len(next.ExcludedStarts) == 0 &&
 		next.Repeat == event.Repeat &&
 		next.AllDay == event.AllDay &&

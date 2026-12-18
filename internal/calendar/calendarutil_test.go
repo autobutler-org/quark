@@ -579,3 +579,169 @@ func TestRepeatUntilRules(t *testing.T) {
 		AllDay: true, Repeat: calendar.RepeatWeekly, RepeatUntil: dayPtr("2026-10-01T00:00:00Z")}
 	create(t, q, input)
 }
+
+func TestBirthdayAndAnniversaryKind(t *testing.T) {
+	q := dbtest.NewDB(t).Queries
+	ctx := context.Background()
+
+	nineAM := -540
+	// Known birth year birthday.
+	birthday := create(t, q, calendar.EventInput{
+		Title:           "Ada's birthday",
+		Start:           at("2018-05-10T00:00:00Z"),
+		End:             at("2018-05-11T00:00:00Z"),
+		AllDay:          true,
+		Repeat:          calendar.RepeatYearly,
+		ReminderMinutes: &nineAM,
+		Kind:            calendar.KindBirthday,
+	})
+	if birthday.Kind != calendar.KindBirthday {
+		t.Fatalf("birthday kind = %q, want %q", birthday.Kind, calendar.KindBirthday)
+	}
+
+	// Omitted year on Feb 29 uses NoBirthYear (1604) and still lists in a non-leap year on Feb 28.
+	leap := create(t, q, calendar.EventInput{
+		Title:           "Sam and Lee's anniversary",
+		Start:           at("1604-02-29T00:00:00Z"),
+		End:             at("1604-03-01T00:00:00Z"),
+		AllDay:          true,
+		Repeat:          calendar.RepeatYearly,
+		ReminderMinutes: &nineAM,
+		Kind:            calendar.KindAnniversary,
+	})
+	if leap.Kind != calendar.KindAnniversary || leap.Start.Year() != calendar.NoBirthYear {
+		t.Fatalf("leap anniversary = %+v, want anniversary in %d", leap, calendar.NoBirthYear)
+	}
+	listed, err := calendar.ListEvents(ctx, calendar.ListEventsParams{
+		Queries: q, From: at("2026-02-28T00:00:00Z"), To: at("2026-03-01T00:00:00Z"),
+	})
+	if err != nil {
+		t.Fatalf("ListEvents: %v", err)
+	}
+	if len(listed.Events) != 1 || listed.Events[0].ID != leap.ID {
+		t.Errorf("Feb 28 2026 list = %+v, want leap anniversary %d", listed.Events, leap.ID)
+	}
+
+	// Updating kind keeps it stored.
+	updated, err := calendar.UpdateEvent(ctx, calendar.UpdateEventParams{
+		Queries: q, ID: birthday.ID,
+		Input: calendar.EventInput{
+			Title:           "Ada Lovelace's birthday",
+			Start:           at("1604-05-10T00:00:00Z"),
+			End:             at("1604-05-11T00:00:00Z"),
+			AllDay:          true,
+			Repeat:          calendar.RepeatYearly,
+			ReminderMinutes: &nineAM,
+			Kind:            calendar.KindBirthday,
+		},
+	})
+	if err != nil || updated.Event.Kind != calendar.KindBirthday || updated.Event.Start.Year() != calendar.NoBirthYear {
+		t.Fatalf("UpdateEvent = %+v, %v; want birthday with NoBirthYear", updated.Event, err)
+	}
+
+	// Invalid kind rules are rejected.
+	for name, bad := range map[string]calendar.EventInput{
+		"unknown kind": {
+			Title: "X", Start: at("2026-05-10T00:00:00Z"), End: at("2026-05-11T00:00:00Z"),
+			AllDay: true, Repeat: calendar.RepeatYearly, Kind: calendar.EventKind("holiday"),
+		},
+		"timed birthday": {
+			Title: "Ada's birthday", Start: at("2018-05-10T09:00:00Z"), End: at("2018-05-10T10:00:00Z"),
+			AllDay: false, Repeat: calendar.RepeatYearly, Kind: calendar.KindBirthday,
+		},
+		"non-yearly birthday": {
+			Title: "Ada's birthday", Start: at("2018-05-10T00:00:00Z"), End: at("2018-05-11T00:00:00Z"),
+			AllDay: true, Repeat: calendar.RepeatNone, Kind: calendar.KindBirthday,
+		},
+		"interval 2 anniversary": {
+			Title: "Sam and Lee's anniversary", Start: at("1986-05-10T00:00:00Z"), End: at("1986-05-11T00:00:00Z"),
+			AllDay: true, Repeat: calendar.RepeatYearly, RepeatInterval: 2, Kind: calendar.KindAnniversary,
+		},
+	} {
+		if _, err := calendar.CreateEvent(ctx, calendar.CreateEventParams{Queries: q, Input: bad}); !errors.Is(err, calendar.ErrInvalidEvent) {
+			t.Errorf("%s: CreateEvent = %v, want ErrInvalidEvent", name, err)
+		}
+	}
+}
+
+func TestEventOccurrenceTitle(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		event calendar.Event
+		at    time.Time
+		want  string
+	}{
+		{
+			name:  "ordinary event unchanged",
+			event: calendar.Event{Title: "Ada's birthday", Start: at("2018-05-10T00:00:00Z"), Kind: calendar.KindEvent},
+			at:    at("2026-05-10T00:00:00Z"),
+			want:  "Ada's birthday",
+		},
+		{
+			name:  "birthday with birth year",
+			event: calendar.Event{Title: "Ada's birthday", Start: at("2018-05-10T00:00:00Z"), Kind: calendar.KindBirthday},
+			at:    at("2026-05-10T00:00:00Z"),
+			want:  "Ada turns 8",
+		},
+		{
+			name:  "birthday first year",
+			event: calendar.Event{Title: "Ada's birthday", Start: at("2018-05-10T00:00:00Z"), Kind: calendar.KindBirthday},
+			at:    at("2019-05-10T00:00:00Z"),
+			want:  "Ada turns 1",
+		},
+		{
+			name:  "birthday on birth year itself shows title",
+			event: calendar.Event{Title: "Ada's birthday", Start: at("2018-05-10T00:00:00Z"), Kind: calendar.KindBirthday},
+			at:    at("2018-05-10T00:00:00Z"),
+			want:  "Ada's birthday",
+		},
+		{
+			name:  "birthday with omitted year shows title",
+			event: calendar.Event{Title: "Ada's birthday", Start: at("1604-05-10T00:00:00Z"), Kind: calendar.KindBirthday},
+			at:    at("2026-05-10T00:00:00Z"),
+			want:  "Ada's birthday",
+		},
+		{
+			name:  "anniversary plural years",
+			event: calendar.Event{Title: "Sam and Lee's anniversary", Start: at("1986-06-15T00:00:00Z"), Kind: calendar.KindAnniversary},
+			at:    at("2026-06-15T00:00:00Z"),
+			want:  "Sam and Lee, 40 years",
+		},
+		{
+			name:  "anniversary singular year",
+			event: calendar.Event{Title: "Sam and Lee's anniversary", Start: at("2025-06-15T00:00:00Z"), Kind: calendar.KindAnniversary},
+			at:    at("2026-06-15T00:00:00Z"),
+			want:  "Sam and Lee, 1 year",
+		},
+		{
+			name:  "anniversary with omitted year shows title",
+			event: calendar.Event{Title: "Sam and Lee's anniversary", Start: at("1604-06-15T00:00:00Z"), Kind: calendar.KindAnniversary},
+			at:    at("2026-06-15T00:00:00Z"),
+			want:  "Sam and Lee's anniversary",
+		},
+		{
+			name:  "feb 29 birthday shown on feb 28 in non-leap year",
+			event: calendar.Event{Title: "Ada's birthday", Start: at("2020-02-29T00:00:00Z"), Kind: calendar.KindBirthday},
+			at:    at("2026-02-28T00:00:00Z"),
+			want:  "Ada turns 6",
+		},
+		{
+			name:  "title without suffix falls back to full title as name",
+			event: calendar.Event{Title: "Ada", Start: at("2018-05-10T00:00:00Z"), Kind: calendar.KindBirthday},
+			at:    at("2026-05-10T00:00:00Z"),
+			want:  "Ada turns 8",
+		},
+		{
+			name:  "empty name before suffix keeps title",
+			event: calendar.Event{Title: "'s birthday", Start: at("2018-05-10T00:00:00Z"), Kind: calendar.KindBirthday},
+			at:    at("2026-05-10T00:00:00Z"),
+			want:  "'s birthday",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.event.OccurrenceTitle(tc.at); got != tc.want {
+				t.Errorf("OccurrenceTitle = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

@@ -312,3 +312,28 @@ func TestMoveExtendedRepeatRules(t *testing.T) {
 		t.Errorf("moved to 2nd Thursday = %+v, want switched to weekday", notLast.Created)
 	}
 }
+
+func TestMoveBirthdayKind(t *testing.T) {
+	database := dbtest.NewDB(t)
+	birthday := create(t, database.Queries, calendar.EventInput{
+		Title: "Ada's birthday", Start: at("2018-05-10T00:00:00Z"), End: at("2018-05-11T00:00:00Z"),
+		AllDay: true, Repeat: calendar.RepeatYearly, Kind: calendar.KindBirthday,
+	})
+
+	// Moving one occurrence creates an ordinary one-off; the series stays a birthday.
+	one := moveSeries(t, database, birthday.ID, calendar.MoveThisEvent,
+		"2026-05-10T00:00:00Z", "2026-05-11T00:00:00Z", "2026-05-12T00:00:00Z")
+	if one.Series.Kind != calendar.KindBirthday {
+		t.Errorf("series kind = %q, want birthday", one.Series.Kind)
+	}
+	if one.Created == nil || one.Created.Kind != calendar.KindEvent {
+		t.Errorf("one-off kind = %+v, want ordinary", one.Created)
+	}
+
+	// Moving all occurrences keeps KindBirthday.
+	all := moveSeries(t, database, birthday.ID, calendar.MoveAllEvents,
+		"2027-05-10T00:00:00Z", "2027-05-12T00:00:00Z", "2027-05-13T00:00:00Z")
+	if all.Series.Kind != calendar.KindBirthday {
+		t.Errorf("move all kind = %q, want birthday", all.Series.Kind)
+	}
+}

@@ -234,7 +234,7 @@ func calendarReminder(r calendar.Reminder) Notification {
 		Type:       TypeCalendarReminder,
 		Link:       CalendarLink + "?date=" + date,
 		EventID:    r.Event.ID,
-		EventTitle: r.Event.Title,
+		EventTitle: r.Event.OccurrenceTitle(r.Occurrence.Start),
 		StartsAt:   &start,
 		AllDay:     r.Event.AllDay,
 	}

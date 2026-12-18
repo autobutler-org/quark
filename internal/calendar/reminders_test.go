@@ -417,6 +417,63 @@ func TestDueRemindersGoToThePeopleAnEventIsFor(t *testing.T) {
 	}
 }
 
+func TestBirthdayFeb29AndNoYearReminders(t *testing.T) {
+	database := dbtest.NewDB(t)
+	q := database.Queries
+	nineAM := -540
+
+	// Feb 29 birthday with omitted year (1604) fires at 9 AM on Feb 28 in non-leap 2026
+	// and on Feb 29 in leap 2028.
+	noYear := create(t, q, calendar.EventInput{
+		Title: "Robin's birthday", Start: at("1604-02-29T00:00:00Z"), End: at("1604-03-01T00:00:00Z"),
+		AllDay: true, Repeat: calendar.RepeatYearly, ReminderMinutes: &nineAM, Kind: calendar.KindBirthday,
+	})
+	// Feb 29 birthday with known birth year 2020 turns 6 on Feb 28 2026.
+	knownYear := create(t, q, calendar.EventInput{
+		Title: "Ada's birthday", Start: at("2020-02-29T00:00:00Z"), End: at("2020-03-01T00:00:00Z"),
+		AllDay: true, Repeat: calendar.RepeatYearly, ReminderMinutes: &nineAM, Kind: calendar.KindBirthday,
+	})
+
+	reminders2026, err := calendar.ListReminders(context.Background(), calendar.ListRemindersParams{
+		Queries: q, From: at("2026-02-28T08:00:00Z"), To: at("2026-02-28T10:00:00Z"),
+	})
+	if err != nil {
+		t.Fatalf("ListReminders 2026: %v", err)
+	}
+	if len(reminders2026) != 2 {
+		t.Fatalf("2026 reminders = %d, want 2", len(reminders2026))
+	}
+	titles := map[int64]string{}
+	for _, r := range reminders2026 {
+		if !r.Occurrence.ReminderAt.Equal(at("2026-02-28T09:00:00Z")) {
+			t.Errorf("event %d reminderAt = %v, want 2026-02-28T09:00:00Z", r.Event.ID, r.Occurrence.ReminderAt)
+		}
+		titles[r.Event.ID] = r.Event.OccurrenceTitle(r.Occurrence.Start)
+	}
+	if titles[noYear.ID] != "Robin's birthday" {
+		t.Errorf("noYear title = %q, want Robin's birthday", titles[noYear.ID])
+	}
+	if titles[knownYear.ID] != "Ada turns 6" {
+		t.Errorf("knownYear title = %q, want Ada turns 6", titles[knownYear.ID])
+	}
+
+	// Leap year 2028: fires on Feb 29, not Feb 28.
+	reminders2028, err := calendar.ListReminders(context.Background(), calendar.ListRemindersParams{
+		Queries: q, From: at("2028-02-28T00:00:00Z"), To: at("2028-03-01T00:00:00Z"),
+	})
+	if err != nil {
+		t.Fatalf("ListReminders 2028: %v", err)
+	}
+	if len(reminders2028) != 2 {
+		t.Fatalf("2028 reminders = %d, want 2", len(reminders2028))
+	}
+	for _, r := range reminders2028 {
+		if !r.Occurrence.ReminderAt.Equal(at("2028-02-29T09:00:00Z")) {
+			t.Errorf("2028 event %d reminderAt = %v, want 2028-02-29T09:00:00Z", r.Event.ID, r.Occurrence.ReminderAt)
+		}
+	}
+}
+
 type recurrenceFixture struct {
 	Cases []recurrenceCase `json:"cases"`
 }

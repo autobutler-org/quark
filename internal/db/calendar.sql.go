@@ -83,7 +83,8 @@ INSERT INTO
         created_by,
         excluded_starts,
         external_uid,
-        for_household
+        for_household,
+        kind
     )
 VALUES
     (
@@ -105,9 +106,10 @@ VALUES
         $16,
         $17,
         $18,
-        $19
+        $19,
+        $20
     )
-RETURNING id, calendar_id, title, notes, location, starts_at, ends_at, all_day, time_zone, repeat, reminder_minutes, color_index, created_at, updated_at, created_by, repeat_until, excluded_starts, external_uid, for_household, repeat_interval, repeat_weekdays, repeat_monthly_by
+RETURNING id, calendar_id, title, notes, location, starts_at, ends_at, all_day, time_zone, repeat, reminder_minutes, color_index, created_at, updated_at, created_by, repeat_until, excluded_starts, external_uid, for_household, repeat_interval, repeat_weekdays, repeat_monthly_by, kind
 `
 
 type CreateCalendarEventParams struct {
@@ -130,6 +132,7 @@ type CreateCalendarEventParams struct {
 	ExcludedStarts  sql.NullString
 	ExternalUid     string
 	ForHousehold    bool
+	Kind            string
 }
 
 func (q *Queries) CreateCalendarEvent(ctx context.Context, arg CreateCalendarEventParams) (CalendarEvent, error) {
@@ -153,6 +156,7 @@ func (q *Queries) CreateCalendarEvent(ctx context.Context, arg CreateCalendarEve
 		arg.ExcludedStarts,
 		arg.ExternalUid,
 		arg.ForHousehold,
+		arg.Kind,
 	)
 	var i CalendarEvent
 	err := row.Scan(
@@ -178,6 +182,7 @@ func (q *Queries) CreateCalendarEvent(ctx context.Context, arg CreateCalendarEve
 		&i.RepeatInterval,
 		&i.RepeatWeekdays,
 		&i.RepeatMonthlyBy,
+		&i.Kind,
 	)
 	return i, err
 }
@@ -260,7 +265,7 @@ func (q *Queries) DeleteFollowedCalendar(ctx context.Context, id int64) (int64, 
 
 const getCalendarEvent = `-- name: GetCalendarEvent :one
 SELECT
-    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid, calendar_events.for_household, calendar_events.repeat_interval, calendar_events.repeat_weekdays, calendar_events.repeat_monthly_by,
+    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid, calendar_events.for_household, calendar_events.repeat_interval, calendar_events.repeat_weekdays, calendar_events.repeat_monthly_by, calendar_events.kind,
     CAST(COALESCE(users.username, '') AS TEXT) AS owner_name,
     CAST(
         COALESCE(
@@ -328,6 +333,7 @@ func (q *Queries) GetCalendarEvent(ctx context.Context, id int64) (GetCalendarEv
 		&i.CalendarEvent.RepeatInterval,
 		&i.CalendarEvent.RepeatWeekdays,
 		&i.CalendarEvent.RepeatMonthlyBy,
+		&i.CalendarEvent.Kind,
 		&i.OwnerName,
 		&i.People,
 		&i.Followed,
@@ -410,7 +416,7 @@ func (q *Queries) GetFollowedCalendar(ctx context.Context, id int64) (GetFollowe
 
 const listCalendarEvents = `-- name: ListCalendarEvents :many
 SELECT
-    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid, calendar_events.for_household, calendar_events.repeat_interval, calendar_events.repeat_weekdays, calendar_events.repeat_monthly_by,
+    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid, calendar_events.for_household, calendar_events.repeat_interval, calendar_events.repeat_weekdays, calendar_events.repeat_monthly_by, calendar_events.kind,
     CAST(COALESCE(users.username, '') AS TEXT) AS owner_name,
     CAST(
         COALESCE(
@@ -479,6 +485,7 @@ func (q *Queries) ListCalendarEvents(ctx context.Context, calendarID int64) ([]L
 			&i.CalendarEvent.RepeatInterval,
 			&i.CalendarEvent.RepeatWeekdays,
 			&i.CalendarEvent.RepeatMonthlyBy,
+			&i.CalendarEvent.Kind,
 			&i.OwnerName,
 			&i.People,
 		); err != nil {
@@ -497,7 +504,7 @@ func (q *Queries) ListCalendarEvents(ctx context.Context, calendarID int64) ([]L
 
 const listCalendarEventsInRange = `-- name: ListCalendarEventsInRange :many
 SELECT
-    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid, calendar_events.for_household, calendar_events.repeat_interval, calendar_events.repeat_weekdays, calendar_events.repeat_monthly_by,
+    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid, calendar_events.for_household, calendar_events.repeat_interval, calendar_events.repeat_weekdays, calendar_events.repeat_monthly_by, calendar_events.kind,
     CAST(COALESCE(users.username, '') AS TEXT) AS owner_name,
     CAST(
         COALESCE(
@@ -587,6 +594,7 @@ func (q *Queries) ListCalendarEventsInRange(ctx context.Context, arg ListCalenda
 			&i.CalendarEvent.RepeatInterval,
 			&i.CalendarEvent.RepeatWeekdays,
 			&i.CalendarEvent.RepeatMonthlyBy,
+			&i.CalendarEvent.Kind,
 			&i.OwnerName,
 			&i.People,
 			&i.Followed,
@@ -880,7 +888,7 @@ func (q *Queries) ResolveCalendarPeople(ctx context.Context, usernames string) (
 
 const searchCalendarEvents = `-- name: SearchCalendarEvents :many
 SELECT
-    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid, calendar_events.for_household, calendar_events.repeat_interval, calendar_events.repeat_weekdays, calendar_events.repeat_monthly_by,
+    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid, calendar_events.for_household, calendar_events.repeat_interval, calendar_events.repeat_weekdays, calendar_events.repeat_monthly_by, calendar_events.kind,
     CAST(COALESCE(users.username, '') AS TEXT) AS owner_name,
     CAST(
         COALESCE(
@@ -973,6 +981,7 @@ func (q *Queries) SearchCalendarEvents(ctx context.Context, arg SearchCalendarEv
 			&i.CalendarEvent.RepeatInterval,
 			&i.CalendarEvent.RepeatWeekdays,
 			&i.CalendarEvent.RepeatMonthlyBy,
+			&i.CalendarEvent.Kind,
 			&i.OwnerName,
 			&i.People,
 			&i.Followed,
@@ -1028,10 +1037,11 @@ SET
     repeat_until = $14,
     excluded_starts = $15,
     for_household = $16,
+    kind = $17,
     updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE
-    id = $17
-RETURNING id, calendar_id, title, notes, location, starts_at, ends_at, all_day, time_zone, repeat, reminder_minutes, color_index, created_at, updated_at, created_by, repeat_until, excluded_starts, external_uid, for_household, repeat_interval, repeat_weekdays, repeat_monthly_by
+    id = $18
+RETURNING id, calendar_id, title, notes, location, starts_at, ends_at, all_day, time_zone, repeat, reminder_minutes, color_index, created_at, updated_at, created_by, repeat_until, excluded_starts, external_uid, for_household, repeat_interval, repeat_weekdays, repeat_monthly_by, kind
 `
 
 type UpdateCalendarEventParams struct {
@@ -1051,6 +1061,7 @@ type UpdateCalendarEventParams struct {
 	RepeatUntil     sql.NullString
 	ExcludedStarts  sql.NullString
 	ForHousehold    bool
+	Kind            string
 	ID              int64
 }
 
@@ -1072,6 +1083,7 @@ func (q *Queries) UpdateCalendarEvent(ctx context.Context, arg UpdateCalendarEve
 		arg.RepeatUntil,
 		arg.ExcludedStarts,
 		arg.ForHousehold,
+		arg.Kind,
 		arg.ID,
 	)
 	var i CalendarEvent
@@ -1098,6 +1110,7 @@ func (q *Queries) UpdateCalendarEvent(ctx context.Context, arg UpdateCalendarEve
 		&i.RepeatInterval,
 		&i.RepeatWeekdays,
 		&i.RepeatMonthlyBy,
+		&i.Kind,
 	)
 	return i, err
 }

@@ -691,3 +691,71 @@ func TestICalExtendedRepeatRoundTripAndImport(t *testing.T) {
 		t.Errorf("Annual = %+v, want RepeatYearly", e)
 	}
 }
+
+// TestImportYearlyBirthdayStaysOrdinary checks that importing yearly all-day
+// events titled like birthdays or anniversaries always stores them as ordinary
+// events (kind = ""), never guessing birthdays from titles (#4820).
+func TestImportYearlyBirthdayStaysOrdinary(t *testing.T) {
+	database := dbtest.NewDB(t)
+	ics := "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n" +
+		"BEGIN:VEVENT\r\nUID:birthday@ex\r\nDTSTART;VALUE=DATE:20180510\r\nDTEND;VALUE=DATE:20180511\r\nRRULE:FREQ=YEARLY\r\nSUMMARY:Ada's birthday\r\nEND:VEVENT\r\n" +
+		"BEGIN:VEVENT\r\nUID:anniversary@ex\r\nDTSTART;VALUE=DATE:19860615\r\nDTEND;VALUE=DATE:19860616\r\nRRULE:FREQ=YEARLY\r\nSUMMARY:Sam and Lee's anniversary\r\nEND:VEVENT\r\n" +
+		"END:VCALENDAR\r\n"
+	if got := importICal(t, database, ics); got != (importCounts{Imported: 2}) {
+		t.Fatalf("import = %+v, want 2 imported", got)
+	}
+	listed, err := calendar.ListEvents(context.Background(), calendar.ListEventsParams{
+		Queries: database.Queries, From: at("2026-01-01T00:00:00Z"), To: at("2027-01-01T00:00:00Z"),
+	})
+	if err != nil {
+		t.Fatalf("ListEvents: %v", err)
+	}
+	got := map[string]calendar.Event{}
+	for _, e := range listed.Events {
+		got[e.Title] = e
+	}
+	for _, title := range []string{"Ada's birthday", "Sam and Lee's anniversary"} {
+		e, ok := got[title]
+		if !ok {
+			t.Fatalf("missing imported event %q", title)
+		}
+		if e.Kind != calendar.KindEvent {
+			t.Errorf("%q imported with kind = %q, want ordinary (%q)", title, e.Kind, calendar.KindEvent)
+		}
+		if !e.AllDay || e.Repeat != calendar.RepeatYearly {
+			t.Errorf("%q = allDay:%v repeat:%q, want all-day yearly", title, e.AllDay, e.Repeat)
+		}
+	}
+
+	// Exporting a Quark birthday with omitted year (1604-02-29) writes a valid
+	// yearly VEVENT that imports back as an ordinary event.
+	source := dbtest.NewDB(t)
+	nineAM := -540
+	create(t, source.Queries, calendar.EventInput{
+		Title: "Ada's birthday", Start: at("1604-02-29T00:00:00Z"), End: at("1604-03-01T00:00:00Z"),
+		AllDay: true, Repeat: calendar.RepeatYearly, ReminderMinutes: &nineAM, Kind: calendar.KindBirthday,
+	})
+	var buf bytes.Buffer
+	if _, err := calendar.ExportICal(context.Background(), calendar.ExportICalParams{Queries: source.Queries, Writer: &buf}); err != nil {
+		t.Fatalf("ExportICal: %v", err)
+	}
+	exported := buf.String()
+	for _, want := range []string{"DTSTART;VALUE=DATE:16040229", "RRULE:FREQ=YEARLY", "TRIGGER:PT540M"} {
+		if !strings.Contains(exported, want) {
+			t.Errorf("exported iCal missing %q:\n%s", want, exported)
+		}
+	}
+	target := dbtest.NewDB(t)
+	if got := importICal(t, target, exported); got != (importCounts{Imported: 1}) {
+		t.Fatalf("round-trip import = %+v, want 1 imported", got)
+	}
+	targetList, err := calendar.ListEvents(context.Background(), calendar.ListEventsParams{
+		Queries: target.Queries, From: at("2026-02-01T00:00:00Z"), To: at("2026-03-05T00:00:00Z"),
+	})
+	if err != nil {
+		t.Fatalf("ListEvents target: %v", err)
+	}
+	if len(targetList.Events) != 1 || targetList.Events[0].Kind != calendar.KindEvent {
+		t.Errorf("round-trip imported = %+v, want 1 ordinary event", targetList.Events)
+	}
+}
