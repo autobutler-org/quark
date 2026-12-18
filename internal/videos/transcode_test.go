@@ -16,6 +16,7 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
+	"github.com/autobutler-org/quark/internal/playback"
 	syspkg "github.com/autobutler-org/quark/internal/system"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/internal/videos"
@@ -23,6 +24,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/util/transcodeutil"
 
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
@@ -107,6 +109,21 @@ func newHarnessWithRemux(t *testing.T, remux videos.RemuxFunc) harness {
 				JobQueue:    queue,
 				Storage:     storage,
 				VFSRegistry: registry,
+				ListEmbeddedSubtitles: func(src io.ReaderAt, size int64) ([]transcodeutil.SubtitleTrack, error) {
+					subs, err := (playback.ContainerSubtitles{}).ListEmbeddedSubtitles(src, size)
+					if err != nil {
+						return nil, err
+					}
+					out := make([]transcodeutil.SubtitleTrack, len(subs))
+					for i, s := range subs {
+						out[i] = transcodeutil.SubtitleTrack{Language: s.Language, Label: s.Label, Codec: s.Codec}
+					}
+					return out, nil
+				},
+				CountEmbeddedChapters: func(src io.ReaderAt, size int64) (int, error) {
+					chapters, err := (playback.ContainerChapters{}).ReadEmbeddedChapters(src, size)
+					return len(chapters), err
+				},
 			}),
 			syspkg.NewJobsRouter(syspkg.JobsDeps{
 				Database: database,

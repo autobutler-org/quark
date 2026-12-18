@@ -12,9 +12,11 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/util/transcodeutil"
 	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
+	"io"
 	"log/slog"
 	"math"
 	"net/http"
@@ -29,6 +31,12 @@ type Deps struct {
 	PhotoUnlocks *visibilityutil.UnlockStore
 	Storage      *storageutil.StorageService
 	VFSRegistry  vfs.Registry
+	// ListEmbeddedSubtitles lists subtitle tracks embedded inside a video
+	// container. Wired to playback.ContainerSubtitles in internal/server.
+	ListEmbeddedSubtitles func(src io.ReaderAt, size int64) ([]transcodeutil.SubtitleTrack, error)
+	// CountEmbeddedChapters counts chapters embedded inside a video container.
+	// Wired to playback.ContainerChapters in internal/server.
+	CountEmbeddedChapters func(src io.ReaderAt, size int64) (int, error)
 }
 
 // NewRouter returns the router for /api/v0/videos.
@@ -64,7 +72,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /videos/transcode/formats": {
 		Summary:     "List transcode formats",
-		Description: "Lists the video formats POST /videos/transcode writes, in display order. With relPath, only the ones the video there can be converted to: those whose container holds its codecs and that the device can write it into, leaving out its own format. A fragmented MP4 has none. Without it, every format the device writes, whatever a given video's codecs allow. A relPath that is missing is a 404; one that cannot be read as a video, damaged or in a container the device does not read, is a 422.",
+		Description: "Lists the video formats POST /videos/transcode writes, in display order. With relPath, only the ones the video there can be converted to: those whose container holds its codecs and that the device can write it into, leaving out its own format, along with any subtitles, chapters, timecode, rotation, or metadata that converting into each format would drop. A fragmented MP4 has none. Without it, every format the device writes, whatever a given video's codecs allow. A relPath that is missing is a 404; one that cannot be read as a video, damaged or in a container the device does not read, is a 422.",
 		Tags:        []string{"videos"},
 		Params: []serverutil.ParamSpec{
 			{Name: "serial", In: "query", Description: "Device serial"},
@@ -126,6 +134,19 @@ type transcodeFormatJSON struct {
 	Format string `json:"format" example:"mkv"`
 	// Label is its display name.
 	Label string `json:"label" example:"MKV"`
+	// Drops lists what converting this video into Format will not carry across.
+	// Omitted when nothing is dropped, detection is unavailable, or no relPath
+	// was supplied.
+	Drops []transcodeutil.DroppedItem `json:"drops,omitempty"`
+	// Keeps names the parts of the video that survive the conversion (such as
+	// video, audio, or rotation). Omitted when Drops is empty.
+	Keeps []string `json:"keeps,omitempty"`
+	// DropWarning is a plain-language sentence naming what this conversion
+	// won't keep, omitted when nothing is dropped.
+	DropWarning string `json:"dropWarning,omitempty" example:"This version won't keep the subtitles."`
+	// KeptSummary is a plain-language sentence naming what this conversion
+	// keeps, omitted when nothing is dropped.
+	KeptSummary string `json:"keptSummary,omitempty" example:"It keeps the picture and sound as they are."`
 }
 
 // trimVideoRequest is the POST body for /videos/trim.
@@ -330,6 +351,7 @@ func (r *router) getMetadata(c *gin.Context) *serverutil.Response {
 
 func (r *router) listTranscodeFormats(c *gin.Context) *serverutil.Response {
 	formats := Formats()
+	var inventory transcodeutil.SourceInventory
 	if relPath := c.Query("relPath"); relPath != "" {
 		serial := c.Query("serial")
 		access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
@@ -345,13 +367,27 @@ func (r *router) listTranscodeFormats(c *gin.Context) *serverutil.Response {
 		}
 		defer video.Close()
 		var err error
-		if formats, err = Targets(video); err != nil {
+		if formats, inventory, err = TargetsAndInventory(video, InspectDeps{
+			ListSubtitles: r.deps.ListEmbeddedSubtitles,
+			CountChapters: r.deps.CountEmbeddedChapters,
+		}); err != nil {
 			return openError(err, relPath)
 		}
 	}
 	resp := transcodeFormatsResponse{Formats: make([]transcodeFormatJSON, 0, len(formats))}
 	for _, f := range formats {
-		resp.Formats = append(resp.Formats, transcodeFormatJSON{Format: string(f), Label: f.Label()})
+		item := transcodeFormatJSON{Format: string(f), Label: f.Label()}
+		if inventory.DetectionAvailable {
+			eval := transcodeutil.Evaluate(transcodeutil.EvaluateParams{
+				Source: inventory,
+				Target: string(f),
+			})
+			item.Drops = eval.Drops
+			item.Keeps = eval.Keeps
+			item.DropWarning = eval.Warning
+			item.KeptSummary = eval.KeptSummary
+		}
+		resp.Formats = append(resp.Formats, item)
 	}
 	return serverutil.Ok().WithData(resp)
 }

@@ -2535,7 +2535,9 @@ class FilesService with AuthenticatedService {
   }
 
   /// The formats the video at [relPath] can be converted to, in the order to
-  /// offer them: those whose container holds its codecs, leaving out its own.
+  /// offer them: those whose container holds its codecs, leaving out its own,
+  /// along with any detected tracks, subtitles, chapters, rotation, or
+  /// metadata that converting into each format would drop.
   ///
   /// api: GET /api/v0/videos/transcode/formats
   static Future<List<TranscodeFormat>> listTranscodeFormats(

@@ -87,4 +87,46 @@ void main() {
 
     expect(result(), isNull);
   });
+
+  testWidgets('passes per-format drop warnings into the dialog', (
+    tester,
+  ) async {
+    final result = await pumpOpener(
+      tester,
+      () async => const [
+        TranscodeFormat(
+          format: 'mp4',
+          label: 'MP4',
+          dropWarning: "This version won't keep the subtitles.",
+          keptSummary: 'It keeps the picture and sound as they are.',
+          drops: [
+            TranscodeDrop(
+              kind: 'subtitles',
+              summary: 'subtitles',
+              count: 1,
+              labels: ['English'],
+            ),
+          ],
+        ),
+        TranscodeFormat(format: 'mkv', label: 'MKV'),
+      ],
+    );
+
+    await tester.tap(find.byKey(const ValueKey('transcode_format_mp4')));
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('transcode_drop_warning')),
+      findsOneWidget,
+    );
+    expect(find.text("This version won't keep the subtitles."), findsOneWidget);
+    expect(find.text('• subtitles (English)'), findsOneWidget);
+    expect(
+      find.text('It keeps the picture and sound as they are.'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('transcode_convert')));
+    await tester.pumpAndSettle();
+    expect(result(), 'mp4');
+  });
 }

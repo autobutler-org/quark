@@ -223,9 +223,14 @@ func ProbeSource(_ context.Context, src Source) (*VideoInfo, error) {
 // A file that does not parse as a video is ErrNotAVideo, and one that could
 // not be read is that read's error.
 func Targets(src Source) ([]Format, error) {
+	targets, _, err := targetsWithInfo(src)
+	return targets, err
+}
+
+func targetsWithInfo(src Source) ([]Format, sprocket.Info, error) {
 	info, err := probe(src)
 	if err != nil {
-		return nil, err
+		return nil, sprocket.Info{}, err
 	}
 	own := formatOf(src.Name)
 	targets := []Format{}
@@ -235,13 +240,13 @@ func Targets(src Source) ([]Format, error) {
 		}
 		ok, err := writable(src, spec.container)
 		if err != nil {
-			return nil, err
+			return nil, sprocket.Info{}, err
 		}
 		if ok {
 			targets = append(targets, Format(spec.container))
 		}
 	}
-	return targets, nil
+	return targets, info, nil
 }
 
 // TrimFormat is the Format Trim writes the source at path into: its own when
