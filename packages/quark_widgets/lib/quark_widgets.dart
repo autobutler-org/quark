@@ -60,6 +60,7 @@ export 'src/books/quark_reader_night_control.dart';
 export 'src/books/quark_reader_page_color_control.dart';
 export 'src/books/quark_reader_page_turning_control.dart';
 export 'src/books/quark_reader_panel.dart';
+export 'src/books/quark_reader_pdf_page_color_control.dart';
 export 'src/books/quark_reader_pdf_view_control.dart';
 export 'src/books/quark_reader_progress_control.dart';
 export 'src/books/quark_reader_settings_sheet.dart';

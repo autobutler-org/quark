@@ -595,10 +595,15 @@ lib/widgets/
                                 preview or comparison (#4715), and the
                                 pdfViewerParams every pdfrx view shares;
                                 reads Errors
+    pdf_page_color_filter.dart  Sepia and Dark color filters and reader theme
+                                palettes for pdfrx pages (#4904)
     pdf_reader_body.dart        the PDF reader's surface (#4902): the pages in
                                 a QuarkBookTapRegion, the
                                 BookResumeNotice and a page-by-page
                                 QuarkBookScrubber, fed from PdfReaderController
+    pdf_view_layout.dart        pdfrx layout strategies for one page, two
+                                pages, scrolling (#4903) and trimmed margins
+                                (#4904)
   sharing/
     show_share_sheet.dart       opens ShareSheet around a ShareController for
                                 a ShareTarget, a file or folder or a chat

@@ -11,11 +11,13 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// number, a [QuarkLoader] while it opens, and a sentence when it cannot.
 ///
 /// [onViewerReady] runs once the pages are laid out: the PDF reader moves to
-/// the reader's saved place there (#4902). The PDF reader's view (#4903)
-/// sets [layoutStrategy] and [paging], and turns pages from [onGeneralTap]
-/// and [onKey]; left out, the pages scroll in one column. [pagePaintCallbacks],
-/// [textSelectionParams], and [buildContextMenu] wire search highlights and
-/// the selection menu when used inside the full reader (#4905).
+/// the reader's saved place there (#4902). The PDF reader's view (#4903,
+/// #4904) sets [layoutStrategy], [paging], [pageImageColorFilter] and
+/// [backgroundColor], and turns pages from [onGeneralTap] and [onKey]; left
+/// out, the pages scroll in one column with no color filter.
+/// [pagePaintCallbacks], [textSelectionParams], and [buildContextMenu] wire
+/// search highlights and the selection menu when used inside the full reader
+/// (#4905).
 ///
 /// Build it once per viewer, and again only when the view changes: pdfrx
 /// compares its builders by identity, so fresh closures on every rebuild
@@ -25,6 +27,8 @@ PdfViewerParams pdfViewerParams(
   PdfViewerReadyCallback? onViewerReady,
   PdfPageLayoutStrategy layoutStrategy = const SequentialPagesLayout(),
   PdfPaging? paging,
+  ColorFilter? pageImageColorFilter,
+  Color backgroundColor = Colors.grey,
   PdfViewerGeneralTapHandler? onGeneralTap,
   PdfViewerOnKeyCallback? onKey,
   List<PdfViewerPagePaintCallback>? pagePaintCallbacks,
@@ -34,6 +38,8 @@ PdfViewerParams pdfViewerParams(
   onViewerReady: onViewerReady,
   layoutStrategy: layoutStrategy,
   paging: paging,
+  pageImageColorFilter: pageImageColorFilter,
+  backgroundColor: backgroundColor,
   onGeneralTap: onGeneralTap,
   onKey: onKey,
   pagePaintCallbacks: pagePaintCallbacks,

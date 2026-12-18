@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart' show Orientation;
 import 'package:quark/controllers/book_reader_controller.dart'
     show LoadDeviceNameFn, LoadReadingStateFn, SaveReadingStateFn;
 import 'package:quark/models/pdf_locator.dart';
+import 'package:quark/models/pdf_margin_bounds.dart';
 import 'package:quark/models/pdf_view_settings.dart';
 import 'package:quark/models/reading_state.dart';
 import 'package:quark/services/app_settings.dart';
@@ -25,6 +26,20 @@ typedef LoadPdfViewSettingsFn =
 typedef SavePdfViewSettingsFn =
     Future<void> Function(Orientation orientation, PdfViewSettings settings);
 
+/// Reads measured margin bounds kept on this device for one PDF;
+/// [AppSettings.pdfMarginBounds] by default.
+typedef LoadPdfMarginBoundsFn =
+    PdfMarginBounds? Function(String path, {String? serial});
+
+/// Keeps measured margin bounds on this device for one PDF;
+/// [AppSettings.setPdfMarginBounds] by default.
+typedef SavePdfMarginBoundsFn =
+    Future<void> Function(
+      String path,
+      PdfMarginBounds bounds, {
+      String? serial,
+    });
+
 /// Loads a PDF's table of contents entries; backed by `PdfDocument.loadOutline`
 /// when attached to a live viewer.
 typedef LoadPdfOutlineFn = Future<List<BookContentsEntry>> Function();
@@ -43,9 +58,10 @@ typedef JumpToPdfLocatorFn = Future<void> Function(PdfLocator target);
 /// Moves the PDF viewer to reveal search [match].
 typedef JumpToPdfMatchFn = Future<void> Function(PdfSearchMatch match);
 
-/// State behind the PDF reader for the PDF at [path] (#4902, #4905): where it
-/// opens, where the reader is now, the resume notice, outline contents, jump
-/// history ("Back to page…"), and on-device search.
+/// State behind the PDF reader for the PDF at [path] (#4902, #4904, #4905):
+/// where it opens, where the reader is now, the resume notice, view settings,
+/// per-book margin bounds, outline contents, jump history ("Back to page…"),
+/// and on-device search.
 ///
 /// [load] reads the reader's saved place, kept on the Quark through the
 /// reading API (#4847), so every device opens the PDF on the same page.
@@ -82,6 +98,8 @@ class PdfReaderController extends ChangeNotifier with SafeNotifier {
     this.saveDelay = BookReaderConfig.saveDelay,
     this.loadViewSettings = _storedViewSettings,
     this.saveViewSettings = _storeViewSettings,
+    this.loadMarginBounds = _storedMarginBounds,
+    this.saveMarginBounds = _storeMarginBounds,
     this.searchDebounce = BookReaderConfig.searchDebounce,
     this.loadOutline,
     this.searchPdf,
@@ -102,6 +120,15 @@ class PdfReaderController extends ChangeNotifier with SafeNotifier {
     PdfViewSettings settings,
   ) => AppSettings.instance.setPdfViewSettings(orientation, settings);
 
+  static PdfMarginBounds? _storedMarginBounds(String path, {String? serial}) =>
+      AppSettings.instance.pdfMarginBounds(path, serial: serial);
+
+  static Future<void> _storeMarginBounds(
+    String path,
+    PdfMarginBounds bounds, {
+    String? serial,
+  }) => AppSettings.instance.setPdfMarginBounds(path, bounds, serial: serial);
+
   /// The PDF's files-relative path.
   final String path;
 
@@ -117,9 +144,12 @@ class PdfReaderController extends ChangeNotifier with SafeNotifier {
 
   final LoadPdfViewSettingsFn loadViewSettings;
   final SavePdfViewSettingsFn saveViewSettings;
+  final LoadPdfMarginBoundsFn loadMarginBounds;
+  final SavePdfMarginBoundsFn saveMarginBounds;
 
   Orientation _orientation = Orientation.portrait;
   late PdfViewSettings _view = loadViewSettings(_orientation);
+  late PdfMarginBounds? _margins = loadMarginBounds(path, serial: serial);
 
   /// The screen's orientation, which picks the [viewSettings] in use. The
   /// page keeps it current.
@@ -152,8 +182,40 @@ class PdfReaderController extends ChangeNotifier with SafeNotifier {
   /// Whether the first page stands alone in two-page mode.
   void setCoverAlone(bool alone) => _setView(_view.copyWith(coverAlone: alone));
 
-  /// Puts the view back to its defaults, a column scrolled at the page's
-  /// width.
+  /// Draws the pages with [color]'s tint (#4904).
+  void setPageColor(PdfPageColor color) =>
+      _setView(_view.copyWith(pageColor: color));
+
+  /// Turns margin trimming on or off (#4904).
+  void setTrimMargins(bool trim) => _setView(_view.copyWith(trimMargins: trim));
+
+  /// Measured ink bounds for this PDF, or null before it has been measured.
+  PdfMarginBounds? get marginBounds => _margins;
+
+  /// Records measured [bounds] for this PDF and keeps them on this device so
+  /// it is not measured again.
+  void setMarginBounds(PdfMarginBounds bounds) {
+    if (bounds == _margins) return;
+    _margins = bounds;
+    notifyListeners();
+    unawaited(
+      saveMarginBounds(path, bounds, serial: serial).catchError((Object e) {
+        debugPrint('PdfReaderController: could not keep the margins: $e');
+      }),
+    );
+  }
+
+  /// Marks [pageNumber] (1-based) as an outlier page so it is shown whole.
+  void markOutlierPage(int pageNumber) {
+    final current = _margins;
+    if (current == null) return;
+    final updated = current.withOutlier(pageNumber);
+    if (identical(updated, current)) return;
+    setMarginBounds(updated);
+  }
+
+  /// Puts the view back to its defaults, an untrimmed, original-color column
+  /// scrolled at the page's width.
   void resetView() => _setView(const PdfViewSettings());
 
   void _setView(PdfViewSettings view) {

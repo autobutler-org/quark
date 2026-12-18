@@ -1,10 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../theme/quark_tokens.dart';
+import '../theme/quark_tokens.dart';
 
-/// One choice in `QuarkReaderPageColorControl`: a small page, [faces] side
-/// by side, each showing "Aa" in its text color on its page color, with
-/// [label] under it. The chosen one has a heavy ring.
+/// One choice in `QuarkReaderPageColorControl` or
+/// `QuarkReaderPdfPageColorControl`: a small page, [faces] side by side,
+/// each showing "Aa" in its text color on its page color, with [label]
+/// under it. The chosen one has a heavy ring.
 class ReaderPageSwatch extends StatelessWidget {
   /// Creates the swatch named [label].
   const ReaderPageSwatch({

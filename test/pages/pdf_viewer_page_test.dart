@@ -9,12 +9,14 @@ import 'package:http/testing.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:quark/controllers/pdf_reader_controller.dart';
 import 'package:quark/models/pdf_locator.dart';
+import 'package:quark/models/pdf_margin_bounds.dart';
 import 'package:quark/models/pdf_view_settings.dart';
 import 'package:quark/models/reading_state.dart';
 import 'package:quark/pages/pdf_viewer_page.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/reader_config.dart';
 import 'package:quark/widgets/book_reader/book_resume_notice.dart';
+import 'package:quark/widgets/pdf_viewer/pdf_page_color_filter.dart';
 import 'package:quark/widgets/pdf_viewer/pdf_view_layout.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -28,10 +30,12 @@ void main() {
   /// The view kept on this device for each orientation, and every view kept.
   late Map<Orientation, PdfViewSettings> views;
   late List<(Orientation, PdfViewSettings)> kept;
+  late PdfMarginBounds? cachedMargins;
 
   setUp(() {
     views = {};
     kept = [];
+    cachedMargins = null;
   });
 
   /// A reader whose services are fakes: a saved place on page 3 of a PDF
@@ -49,6 +53,10 @@ void main() {
     saveViewSettings: (orientation, settings) async {
       views[orientation] = settings;
       kept.add((orientation, settings));
+    },
+    loadMarginBounds: (path, {serial}) => cachedMargins,
+    saveMarginBounds: (path, bounds, {serial}) async {
+      cachedMargins = bounds;
     },
     loadReadingState: (relPath, {serial}) async => ReadingState(
       locator: '{"page":3,"y":0.25}',
@@ -480,6 +488,77 @@ void main() {
       expect(button.width, greaterThanOrEqualTo(48));
       expect(button.height, greaterThanOrEqualTo(48));
       expect(find.byTooltip('View'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    // #4904: Dark and Sepia page color filters and reader theme.
+    testWidgets('each page color applies its color filter and theme', (
+      tester,
+    ) async {
+      setViewport(tester, const Size(1280, 800));
+      await pumpViewer(tester);
+      expect(params(tester).pageImageColorFilter, isNull);
+      expect(params(tester).backgroundColor, Colors.grey);
+
+      await openView(tester);
+      expect(find.byType(QuarkReaderPdfPageColorControl), findsOneWidget);
+
+      await tapPanel(tester, 'reader_pdf_color_sepia');
+      expect(
+        params(tester).pageImageColorFilter,
+        pdfPageColorFilterFor(PdfPageColor.sepia, QuarkReaderPalettes.standard),
+      );
+      expect(
+        params(tester).backgroundColor,
+        pdfViewerBackgroundFor(
+          PdfPageColor.sepia,
+          QuarkReaderPalettes.standard,
+        ),
+      );
+      expect(views[Orientation.landscape]?.pageColor, PdfPageColor.sepia);
+
+      await tapPanel(tester, 'reader_pdf_color_dark');
+      expect(
+        params(tester).pageImageColorFilter,
+        pdfPageColorFilterFor(PdfPageColor.dark, QuarkReaderPalettes.standard),
+      );
+      expect(
+        params(tester).backgroundColor,
+        pdfViewerBackgroundFor(PdfPageColor.dark, QuarkReaderPalettes.standard),
+      );
+      expect(
+        Theme.of(tester.element(find.byType(PdfViewer))).brightness,
+        Brightness.dark,
+      );
+      expect(views[Orientation.landscape]?.pageColor, PdfPageColor.dark);
+
+      await tapPanel(tester, 'reader_pdf_color_original');
+      expect(params(tester).pageImageColorFilter, isNull);
+      expect(params(tester).backgroundColor, Colors.grey);
+      expect(views[Orientation.landscape]?.pageColor, PdfPageColor.original);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    // #4904: Trim margins changes the visible region via PdfTrimmedLayout.
+    testWidgets('trim margins switches layout to trim the visible region', (
+      tester,
+    ) async {
+      cachedMargins = const PdfMarginBounds(
+        odd: Rect.fromLTRB(0.18, 0.12, 0.88, 0.88),
+        even: Rect.fromLTRB(0.12, 0.12, 0.82, 0.88),
+      );
+      setViewport(tester, const Size(360, 640));
+      await pumpViewer(tester);
+      expect(params(tester).layoutStrategy, isNot(isA<PdfTrimmedLayout>()));
+
+      await openView(tester);
+      await tapPanel(tester, 'reader_pdf_trim_margins');
+      expect(params(tester).layoutStrategy, isA<PdfTrimmedLayout>());
+      expect(views[Orientation.portrait]?.trimMargins, isTrue);
+
+      await tapPanel(tester, 'reader_pdf_trim_margins');
+      expect(params(tester).layoutStrategy, isNot(isA<PdfTrimmedLayout>()));
+      expect(views[Orientation.portrait]?.trimMargins, isFalse);
       await tester.pumpWidget(const SizedBox());
     });
   });

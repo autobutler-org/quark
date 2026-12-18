@@ -1,9 +1,10 @@
 import 'dart:convert';
 
-import 'package:flutter/widgets.dart' show Orientation;
+import 'package:flutter/widgets.dart' show Orientation, Rect;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/pdf_reader_controller.dart';
 import 'package:quark/models/pdf_locator.dart';
+import 'package:quark/models/pdf_margin_bounds.dart';
 import 'package:quark/models/pdf_view_settings.dart';
 import 'package:quark/models/reading_state.dart';
 import 'package:quark/utils/error_text.dart';
@@ -346,6 +347,59 @@ void main() {
       expect(reader.settingsOpen, isFalse);
       reader.dispose();
     });
+
+    test('page color and trim margins update and persist in view settings', () {
+      final reader = viewed();
+      reader
+        ..setPageColor(PdfPageColor.dark)
+        ..setTrimMargins(true);
+      expect(reader.viewSettings.pageColor, PdfPageColor.dark);
+      expect(reader.viewSettings.trimMargins, isTrue);
+      expect(kept.last, (
+        Orientation.portrait,
+        const PdfViewSettings(pageColor: PdfPageColor.dark, trimMargins: true),
+      ));
+      reader.resetView();
+      expect(reader.viewSettings.pageColor, PdfPageColor.original);
+      expect(reader.viewSettings.trimMargins, isFalse);
+      reader.dispose();
+    });
+
+    test('loads, stores, and updates per-book margin bounds with outliers', () {
+      PdfMarginBounds? cached;
+      final reader = PdfReaderController(
+        path: 'papers/report.pdf',
+        loadReadingState: (relPath, {serial}) async => const ReadingState(),
+        saveReadingState:
+            (
+              relPath, {
+              serial,
+              required locator,
+              required progress,
+              deviceName,
+            }) async => const ReadingState(),
+        loadDeviceName: () async => 'Kitchen tablet',
+        loadViewSettings: (_) => const PdfViewSettings(),
+        saveViewSettings: (_, _) async {},
+        loadMarginBounds: (path, {serial}) => cached,
+        saveMarginBounds: (path, bounds, {serial}) async {
+          cached = bounds;
+        },
+      );
+      expect(reader.marginBounds, isNull);
+      const measured = PdfMarginBounds(
+        odd: Rect.fromLTRB(0.16, 0.12, 0.88, 0.88),
+        even: Rect.fromLTRB(0.12, 0.12, 0.84, 0.88),
+      );
+      reader.setMarginBounds(measured);
+      expect(reader.marginBounds, measured);
+      expect(cached, measured);
+
+      reader.markOutlierPage(7);
+      expect(reader.marginBounds!.outliers, {7});
+      expect(cached!.outliers, {7});
+      reader.dispose();
+    });
   });
 
   group('PdfViewSettings', () {
@@ -354,16 +408,38 @@ void main() {
         mode: PdfViewMode.twoPages,
         fit: PdfPageFit.wholePage,
         coverAlone: false,
+        pageColor: PdfPageColor.sepia,
+        trimMargins: true,
       );
       expect(PdfViewSettings.fromJson(view.toJson()), view);
     });
 
-    test('anything unreadable takes its default', () {
-      expect(
-        PdfViewSettings.fromJson({'mode': 'sideways', 'fit': 3}),
-        const PdfViewSettings(),
-      );
-    });
+    test(
+      'anything unreadable or missing from older saves takes its default',
+      () {
+        expect(
+          PdfViewSettings.fromJson({
+            'mode': 'sideways',
+            'fit': 3,
+            'pageColor': 'neon',
+            'trimMargins': 'yes',
+          }),
+          const PdfViewSettings(),
+        );
+        expect(
+          PdfViewSettings.fromJson({
+            'mode': 'onePage',
+            'fit': 'wholePage',
+            'coverAlone': false,
+          }),
+          const PdfViewSettings(
+            mode: PdfViewMode.onePage,
+            fit: PdfPageFit.wholePage,
+            coverAlone: false,
+          ),
+        );
+      },
+    );
   });
 
   group('fixture PDFs, outline, search, and jump history (#4905)', () {

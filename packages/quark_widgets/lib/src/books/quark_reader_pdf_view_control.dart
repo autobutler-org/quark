@@ -3,32 +3,36 @@ import 'package:material_ui/material_ui.dart';
 import '../models/pdf_view_mode.dart';
 import '../theme/quark_tokens.dart';
 
-/// The View section of a PDF reader's panel (#4903): a "View" heading over
-/// one large button per [PdfViewMode] (One page, Two pages, Scrolling) and
-/// a "Fit" heading over one per [PdfPageFit] (Whole page, Page width), the
-/// chosen one of each filled.
+/// The View section of a PDF reader's panel (#4903, #4904): a "View" heading
+/// over one large button per [PdfViewMode] (One page, Two pages, Scrolling),
+/// a "Fit" heading over one per [PdfPageFit] (Whole page, Page width) with
+/// the chosen one of each filled, and a "Trim margins" switch that zooms
+/// past the empty white border.
 ///
 /// While Two pages is chosen, a note says it needs a wide screen, and a
 /// "Cover on its own" switch shows: on, the first page stands alone so the
 /// facing pages after it line up as the book printed them.
 ///
-/// It holds no choice of its own: [mode], [fit] and [coverAlone] come from
-/// the caller, and a tap calls [onModeChanged], [onFitChanged] or
-/// [onCoverAloneChanged]. Nothing in it moves, so it needs nothing for
-/// reduced motion.
+/// It holds no choice of its own: [mode], [fit], [coverAlone] and
+/// [trimMargins] come from the caller, and a tap calls [onModeChanged],
+/// [onFitChanged], [onCoverAloneChanged] or [onTrimMarginsChanged]. Nothing
+/// in it moves, so it needs nothing for reduced motion.
 ///
 /// Key prefixes: `reader_pdf_mode_<mode>` on each mode button,
 /// `reader_pdf_fit_<fit>` on each fit button (the enum names, such as
-/// `reader_pdf_mode_onePage`), and `reader_pdf_cover_alone` on the switch.
+/// `reader_pdf_mode_onePage`), `reader_pdf_cover_alone` on the cover switch,
+/// and `reader_pdf_trim_margins` on the trim switch.
 ///
 /// ```dart
 /// QuarkReaderPdfViewControl(
 ///   mode: view.mode,
 ///   fit: view.fit,
 ///   coverAlone: view.coverAlone,
+///   trimMargins: view.trimMargins,
 ///   onModeChanged: controller.setViewMode,
 ///   onFitChanged: controller.setPageFit,
 ///   onCoverAloneChanged: controller.setCoverAlone,
+///   onTrimMarginsChanged: controller.setTrimMargins,
 /// );
 /// ```
 class QuarkReaderPdfViewControl extends StatelessWidget {
@@ -40,6 +44,8 @@ class QuarkReaderPdfViewControl extends StatelessWidget {
     required this.onModeChanged,
     required this.onFitChanged,
     required this.onCoverAloneChanged,
+    this.trimMargins = false,
+    this.onTrimMarginsChanged,
     super.key,
   });
 
@@ -55,6 +61,9 @@ class QuarkReaderPdfViewControl extends StatelessWidget {
   /// Whether the first page stands alone in [PdfViewMode.twoPages].
   final bool coverAlone;
 
+  /// Whether empty white page margins are trimmed so text fills the screen.
+  final bool trimMargins;
+
   /// Called with the mode tapped.
   final ValueChanged<PdfViewMode> onModeChanged;
 
@@ -63,6 +72,9 @@ class QuarkReaderPdfViewControl extends StatelessWidget {
 
   /// Called when the "Cover on its own" switch is flipped.
   final ValueChanged<bool> onCoverAloneChanged;
+
+  /// Called when the "Trim margins" switch is flipped; null hides the switch.
+  final ValueChanged<bool>? onTrimMarginsChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -147,6 +159,17 @@ class QuarkReaderPdfViewControl extends StatelessWidget {
               ),
           ],
         ),
+        if (onTrimMarginsChanged != null)
+          SwitchListTile(
+            key: const ValueKey('reader_pdf_trim_margins'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Trim margins'),
+            subtitle: const Text(
+              'Zoom in past the empty border so the words are larger.',
+            ),
+            value: trimMargins,
+            onChanged: onTrimMarginsChanged,
+          ),
       ],
     );
   }

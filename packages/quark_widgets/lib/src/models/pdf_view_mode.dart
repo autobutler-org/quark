@@ -33,3 +33,23 @@ enum PdfPageFit {
   /// The fit's name as a reader sees it.
   final String label;
 }
+
+/// The page tint a PDF reader draws over its pages (#4904): [original]
+/// leaves the PDF untouched, [sepia] adds a warm paper tint, and [dark]
+/// inverts lightness while keeping hues so photographs do not turn into
+/// negatives.
+enum PdfPageColor {
+  /// The PDF as printed, with no color filter.
+  original('Original'),
+
+  /// A warm sepia tint over the page.
+  sepia('Sepia'),
+
+  /// Light text on a dark page, with hues kept.
+  dark('Dark');
+
+  const PdfPageColor(this.label);
+
+  /// The color's name as a reader sees it.
+  final String label;
+}
