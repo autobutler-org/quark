@@ -19,10 +19,14 @@ import '../../models/book_page_metrics.dart';
 import '../../models/book_reader_style.dart';
 import '../../models/book_selection.dart';
 import '../../models/book_selection_action.dart';
+import '../../models/reading_ruler.dart';
+import '../../theme/quark_reader_palette.dart';
 import '../../theme/quark_tokens.dart';
 import '../../theme/reduce_motion.dart';
 import '../book_document_text_style.dart';
 import '../quark_book_view.dart';
+import '../quark_reading_ruler.dart';
+import '../quark_reading_ruler/reading_ruler_geometry.dart';
 import 'book_chapter_paginator.dart';
 import 'book_chapter_placeholder.dart';
 import 'book_page.dart';
@@ -125,6 +129,8 @@ class BookPagedView extends StatefulWidget {
     this.onImageTap,
     this.imageBuilder,
     this.footer,
+    this.readingRuler = ReadingRulerSettings.off,
+    this.palette,
     super.key,
   });
 
@@ -208,6 +214,12 @@ class BookPagedView extends StatefulWidget {
   /// ending at its last page.
   final Widget? footer;
 
+  /// Settings for the optional reading ruler overlay.
+  final ReadingRulerSettings readingRuler;
+
+  /// The active reader palette used to color the reading ruler.
+  final QuarkReaderPalette? palette;
+
   @override
   State<BookPagedView> createState() => _BookPagedViewState();
 }
@@ -268,6 +280,8 @@ class _BookPagedViewState extends State<BookPagedView>
   _SpreadSnapshot? _outgoingSpread;
   int _slideDirection = 0;
   double _dragOffset = 0;
+  int _rulerLine = 0;
+  List<ReadingRulerLine> _rulerLines = const [];
 
   @override
   void initState() {
@@ -295,6 +309,9 @@ class _BookPagedViewState extends State<BookPagedView>
         _anchorLocator = BookLocator(chapter: _chapter);
         _resolvedKey = null;
       }
+    }
+    if (!oldWidget.readingRuler.enabled && widget.readingRuler.enabled) {
+      _rulerLine = 0;
     }
   }
 
@@ -649,6 +666,7 @@ class _BookPagedViewState extends State<BookPagedView>
       _outgoingSpread = null;
       _slideDirection = 0;
       _dragOffset = 0;
+      _rulerLine = 0;
     });
     _notifyChaptersNeeded(targetChapter);
     _reportLocator(_anchorLocator);
@@ -851,6 +869,7 @@ class _BookPagedViewState extends State<BookPagedView>
       _outgoingSpread = snapshot;
       _slideDirection = reduced ? 0 : direction;
       _dragOffset = 0;
+      _rulerLine = 0;
       _chapter = targetChapter;
       _pageIndex = targetPage;
       _anchorLocator = targetLocator;
@@ -896,6 +915,17 @@ class _BookPagedViewState extends State<BookPagedView>
     if (x < third) {
       _previousPage();
     } else if (x > third * 2) {
+      if (widget.readingRuler.enabled && _rulerLines.isNotEmpty) {
+        final next = nextRulerIndex(
+          _rulerLines,
+          _rulerLine,
+          widget.readingRuler.lines,
+        );
+        if (next != null) {
+          setState(() => _rulerLine = next);
+          return;
+        }
+      }
       _nextPage();
     }
   }
@@ -1466,8 +1496,49 @@ class _BookPagedViewState extends State<BookPagedView>
               child: surface,
             );
 
+            final rulerLines = <ReadingRulerLine>[];
+            if (leftPage != null) {
+              if (!metrics.twoPages) {
+                for (final line in leftPage.lines) {
+                  rulerLines.add(line.shift(metrics.verticalPadding));
+                }
+              } else {
+                final leftWidth =
+                    (metrics.viewportWidth - metrics.columnGap) / 2;
+                final rightStart = leftWidth + metrics.columnGap;
+                for (final line in leftPage.lines) {
+                  rulerLines.add(
+                    line.shift(
+                      metrics.verticalPadding,
+                      left: 0,
+                      right: leftWidth,
+                    ),
+                  );
+                }
+                if (rightPage != null) {
+                  for (final line in rightPage.lines) {
+                    rulerLines.add(
+                      line.shift(
+                        metrics.verticalPadding,
+                        left: rightStart,
+                        right: metrics.viewportWidth,
+                      ),
+                    );
+                  }
+                }
+              }
+            }
+            _rulerLines = rulerLines;
+
+            final showRuler =
+                widget.readingRuler.enabled && rulerLines.isNotEmpty;
             final canPrev = _canGoPrevious;
             final canNext = _canGoNext(metrics);
+            final clampedRuler = clampRulerIndex(
+              rulerLines,
+              _rulerLine,
+              widget.readingRuler.lines,
+            );
             return BookSelectionScope(
               controller: widget.selectionController,
               highlightedRange: widget.highlightedRange,
@@ -1476,6 +1547,17 @@ class _BookPagedViewState extends State<BookPagedView>
                 fit: StackFit.expand,
                 children: [
                   interactivePage,
+                  if (showRuler)
+                    QuarkReadingRuler(
+                      lines: rulerLines,
+                      activeLine: clampedRuler,
+                      settings: widget.readingRuler,
+                      palette: widget.palette,
+                      canAdvanceBeyondEnd: canNext,
+                      onLineChanged: (index) =>
+                          setState(() => _rulerLine = index),
+                      onReachedEnd: _nextPage,
+                    ),
                   if (widget.showPageControls) ...[
                     PositionedDirectional(
                       start: tokens.spacingMd,

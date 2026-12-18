@@ -103,7 +103,8 @@ bool _isExemptSubtree(Widget widget) =>
     widget is LiveBadge ||
     widget is QuarkReaderPageColorControl ||
     widget is QuarkReaderStylesSection ||
-    widget is QuarkBookHighlightMenu;
+    widget is QuarkBookHighlightMenu ||
+    widget is QuarkReaderComfortControl;
 
 int _rgb(Color color) => color.toARGB32() & 0x00FFFFFF;
 

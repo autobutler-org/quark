@@ -98,6 +98,10 @@ class BookReaderBody extends StatelessWidget {
   /// Called when the reader taps Copy in the highlight edit menu.
   final ValueChanged<BookHighlight>? onCopyHighlight;
 
+  /// The active reader palette used to color the reading ruler; null matches
+  /// the app theme.
+  final QuarkReaderPalette? palette;
+
   const BookReaderBody({
     required this.controller,
     required this.onToggleBars,
@@ -117,6 +121,7 @@ class BookReaderBody extends StatelessWidget {
     this.selectionActionsBuilder,
     this.onEditHighlightNote,
     this.onCopyHighlight,
+    this.palette,
     super.key,
   });
 
@@ -194,6 +199,8 @@ class BookReaderBody extends StatelessWidget {
           showPageControls: barsVisible && !autoAdvance,
           tapToTurn: !autoAdvance,
           style: controller.readerStyle,
+          readingRuler: controller.readerSettings.readingRuler,
+          palette: palette,
           isLoading: controller.isLoading,
           error: error == null ? null : Errors.message(error, 'open the book'),
           onRetry: controller.load,

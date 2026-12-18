@@ -53,6 +53,28 @@ void main() {
         }
       });
 
+      test(
+        'reading ruler tint stays readable for every color and strength',
+        () {
+          for (final color in ReadingRulerColor.values) {
+            for (final strength in ReadingRulerStrength.values) {
+              final tint = palette.rulerBandColor(color, strength);
+              final blended = Color.alphaBlend(tint, palette.page);
+              expect(
+                contrastRatio(palette.text, blended),
+                greaterThanOrEqualTo(minimum),
+                reason: '${palette.id} ${color.name} ${strength.name}',
+              );
+              final scrim = palette.rulerDimScrimColor(color, strength);
+              expect(scrim.a, greaterThan(0));
+              expect(scrim.a, lessThan(1));
+            }
+            expect(palette.rulerSwatchColor(color).a, closeTo(1.0, 0.01));
+            expect(palette.rulerBorderColor(color).a, greaterThan(0));
+          }
+        },
+      );
+
       test('its tokens keep the bars and panel readable', () {
         final tokens = palette.tokensOver(QuarkTokens.light);
         for (final (name, text) in [

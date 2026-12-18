@@ -2478,6 +2478,11 @@ final List<GalleryEntry> registry = [
             onStopAtChapterEndChanged: (stop) =>
                 log('stop at chapter end $stop'),
           ),
+          QuarkReaderComfortControl(
+            settings: const ReadingRulerSettings(enabled: true),
+            palette: QuarkReaderPalettes.of(context).sepia,
+            onChanged: (ruler) => log('reading ruler ${ruler.style.name}'),
+          ),
         ],
         onReset: () => log('QuarkReaderSettingsSheet.onReset'),
         onClose: () => log('QuarkReaderSettingsSheet.onClose'),
@@ -3051,6 +3056,143 @@ final List<GalleryEntry> registry = [
         onDelete: (id) => log('QuarkReaderStylesSection.onDelete $id'),
       ),
     ),
+  ),
+  GalleryEntry(
+    name: 'QuarkReaderComfortControl',
+    group: 'Books',
+    build: (context, log) => SingleChildScrollView(
+      child: QuarkReaderComfortControl(
+        settings: const ReadingRulerSettings(
+          enabled: true,
+          style: ReadingRulerStyle.dimmed,
+          lines: 2,
+          color: ReadingRulerColor.blue,
+          strength: ReadingRulerStrength.medium,
+        ),
+        palette: QuarkReaderPalettes.of(context).paper,
+        onChanged: (ruler) => log(
+          'QuarkReaderComfortControl.onChanged '
+          'enabled=${ruler.enabled} style=${ruler.style.name} '
+          'lines=${ruler.lines} color=${ruler.color.name} '
+          'strength=${ruler.strength.name}',
+        ),
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkReadingRuler',
+    group: 'Books',
+    // Tinted band, dimmed outside style, and reduced-motion instant movement
+    // over sample book lines. Drag the band or tap the edge arrows to log.
+    build: (context, log) {
+      const sampleLines = [
+        ReadingRulerLine(top: 16, bottom: 48),
+        ReadingRulerLine(top: 48, bottom: 80),
+        ReadingRulerLine(top: 80, bottom: 112),
+        ReadingRulerLine(top: 112, bottom: 144),
+        ReadingRulerLine(top: 144, bottom: 176),
+        ReadingRulerLine(top: 176, bottom: 208),
+      ];
+      final sampleText = Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var i = 0; i < sampleLines.length; i++)
+              SizedBox(
+                height: 32,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Line ${i + 1}: Call me Ishmael, some years ago on the sea.',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 16,
+        children: [
+          const Text('Tinted band (1 line)'),
+          SizedBox(
+            height: 224,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                sampleText,
+                QuarkReadingRuler(
+                  lines: sampleLines,
+                  activeLine: 1,
+                  settings: const ReadingRulerSettings(
+                    enabled: true,
+                    style: ReadingRulerStyle.tinted,
+                    lines: 1,
+                    color: ReadingRulerColor.yellow,
+                    strength: ReadingRulerStrength.medium,
+                  ),
+                  onLineChanged: (line) =>
+                      log('QuarkReadingRuler.tinted.onLineChanged $line'),
+                ),
+              ],
+            ),
+          ),
+          const Text('Dimmed outside (2 lines)'),
+          SizedBox(
+            height: 224,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                sampleText,
+                QuarkReadingRuler(
+                  lines: sampleLines,
+                  activeLine: 2,
+                  settings: const ReadingRulerSettings(
+                    enabled: true,
+                    style: ReadingRulerStyle.dimmed,
+                    lines: 2,
+                    color: ReadingRulerColor.blue,
+                    strength: ReadingRulerStrength.medium,
+                  ),
+                  onLineChanged: (line) =>
+                      log('QuarkReadingRuler.dimmed.onLineChanged $line'),
+                ),
+              ],
+            ),
+          ),
+          const Text('Reduced motion (instant move)'),
+          SizedBox(
+            height: 224,
+            child: MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: true),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  sampleText,
+                  QuarkReadingRuler(
+                    lines: sampleLines,
+                    activeLine: 1,
+                    settings: const ReadingRulerSettings(
+                      enabled: true,
+                      style: ReadingRulerStyle.tinted,
+                      lines: 3,
+                      color: ReadingRulerColor.green,
+                      strength: ReadingRulerStrength.strong,
+                    ),
+                    onLineChanged: (line) => log(
+                      'QuarkReadingRuler.reducedMotion.onLineChanged $line',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+    },
   ),
   GalleryEntry(
     name: 'QuarkDocumentLayout',

@@ -2905,6 +2905,61 @@ void main() {
       expect(wakelock, [true, false]);
     });
   });
+
+  group('reading ruler (#4913)', () {
+    test('persists, restores, and resets reading ruler settings', () async {
+      final saved = <ReaderSettings?>[];
+      const storedRuler = ReadingRulerSettings(
+        enabled: true,
+        style: ReadingRulerStyle.dimmed,
+        lines: 2,
+        color: ReadingRulerColor.blue,
+        strength: ReadingRulerStrength.strong,
+      );
+      final restored = BookReaderController(
+        path: 'books/test.epub',
+        onReachable: const Stream<void>.empty(),
+        loadLocalPlace: (relPath, {serial}) async => null,
+        saveLocalPlace: (relPath, place, {serial}) async {},
+        deleteLocalPlace: (relPath, {serial}) async {},
+        loadDeviceName: () async => 'Test Device',
+        loadDeviceId: () async => 'device-test',
+        loadManifest: (path, {serial}) async =>
+            const BookManifest(title: 'Test', chapterSizes: [100]),
+        loadChapter: (path, index, {serial}) async => const [],
+        loadReadingState: (relPath, {serial}) async => const ReadingState(),
+        saveReadingState:
+            (
+              relPath, {
+              serial,
+              required locator,
+              required progress,
+              deviceName,
+            }) async => const ReadingState(),
+        loadReaderSettings: () =>
+            const ReaderSettings(readingRuler: storedRuler),
+        saveReaderSettings: (settings) async => saved.add(settings),
+        loadFont: (font, {regularOnly = false}) async {},
+      );
+      addTearDown(restored.dispose);
+      expect(restored.readerSettings.readingRuler, storedRuler);
+
+      const updated = ReadingRulerSettings(
+        enabled: true,
+        style: ReadingRulerStyle.tinted,
+        lines: 3,
+        color: ReadingRulerColor.pink,
+        strength: ReadingRulerStrength.subtle,
+      );
+      restored.setReadingRuler(updated);
+      expect(restored.readerSettings.readingRuler, updated);
+      expect(saved.last?.readingRuler, updated);
+
+      restored.resetReaderSettings();
+      expect(restored.readerSettings.readingRuler, ReadingRulerSettings.off);
+      expect(saved.last, isNull);
+    });
+  });
 }
 
 /// Records the jumps, page turns, and scroll steps the controller asks of the

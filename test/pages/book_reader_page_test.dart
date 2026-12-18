@@ -2351,4 +2351,55 @@ void main() {
       await tester.pump();
     });
   });
+
+  group('reading ruler (#4913)', () {
+    for (final size in [const Size(360, 640), const Size(1280, 800)]) {
+      final label = size.width < 600 ? 'phone' : 'desktop';
+      testWidgets('enables, configures, and resets from Comfort ($label)', (
+        tester,
+      ) async {
+        final kept = <ReaderSettings?>[];
+        await pumpReader(tester, size: size, kept: kept);
+
+        await tester.tap(find.byKey(const ValueKey('reader_settings')));
+        await tester.pumpAndSettle();
+
+        final rulerSwitch = find.byKey(const ValueKey('reader_ruler'));
+        await tester.ensureVisible(rulerSwitch);
+        await tester.pumpAndSettle();
+        await tester.tap(rulerSwitch);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(QuarkReadingRuler), findsOneWidget);
+        expect(kept.last?.readingRuler.enabled, isTrue);
+
+        final dimmedButton = find.byKey(
+          const ValueKey('reader_ruler_style_dimmed'),
+        );
+        await tester.ensureVisible(dimmedButton);
+        await tester.pumpAndSettle();
+        await tester.tap(dimmedButton);
+        await tester.pumpAndSettle();
+        expect(kept.last?.readingRuler.style, ReadingRulerStyle.dimmed);
+
+        final twoLines = find.byKey(const ValueKey('reader_ruler_lines_2'));
+        await tester.ensureVisible(twoLines);
+        await tester.pumpAndSettle();
+        await tester.tap(twoLines);
+        await tester.pumpAndSettle();
+        expect(kept.last?.readingRuler.lines, 2);
+
+        final reset = find.byKey(const ValueKey('reader_reset'));
+        await tester.ensureVisible(reset);
+        await tester.pumpAndSettle();
+        await tester.tap(reset);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('reader_reset_confirm')));
+        await tester.pumpAndSettle();
+
+        expect(kept.last, isNull);
+        expect(find.byType(QuarkReadingRuler), findsNothing);
+      });
+    }
+  });
 }

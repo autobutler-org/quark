@@ -18,6 +18,8 @@ import '../models/book_reading_mode.dart';
 import '../models/book_scroll_step_status.dart';
 import '../models/book_selection.dart';
 import '../models/book_selection_action.dart';
+import '../models/reading_ruler.dart';
+import '../theme/quark_reader_palette.dart';
 import 'quark_book_view/book_paged_view.dart';
 import 'quark_book_view/book_scroll_view.dart';
 import 'quark_book_view/book_selection_controller.dart';
@@ -147,6 +149,8 @@ class QuarkBookView extends StatefulWidget {
     this.showPageControls = false,
     this.tapToTurn = true,
     this.style = BookReaderStyle.standard,
+    this.readingRuler = ReadingRulerSettings.off,
+    this.palette,
     this.isLoading = false,
     this.error,
     this.onRetry,
@@ -227,6 +231,13 @@ class QuarkBookView extends StatefulWidget {
 
   /// How the page looks.
   final BookReaderStyle style;
+
+  /// Settings for the optional reading ruler laid over the book view (#4913).
+  final ReadingRulerSettings readingRuler;
+
+  /// The active reader palette used to derive reading ruler colors; null falls
+  /// back to the theme's tokens.
+  final QuarkReaderPalette? palette;
 
   /// Whether the book itself is loading; shows a loader in place of pages.
   final bool isLoading;
@@ -439,6 +450,8 @@ class _QuarkBookViewState extends State<QuarkBookView> {
         onImageTap: widget.onImageTap,
         imageBuilder: widget.imageBuilder,
         footer: widget.footer,
+        readingRuler: widget.readingRuler,
+        palette: widget.palette,
         onActionsRegistered: (actions) => _scrollActions = actions,
         selectionController: _selectionController,
         highlights: widget.highlights,
@@ -468,6 +481,8 @@ class _QuarkBookViewState extends State<QuarkBookView> {
       onImageTap: widget.onImageTap,
       imageBuilder: widget.imageBuilder,
       footer: widget.footer,
+      readingRuler: widget.readingRuler,
+      palette: widget.palette,
       onActionsRegistered: (actions) => _pagedActions = actions,
       selectionController: _selectionController,
       highlights: widget.highlights,
