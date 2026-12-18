@@ -6,14 +6,13 @@ one database and one file store). It is the multi-instance counterpart of [capac
 
 The question asked of every row: **if a different instance served the next request, what would go wrong?**
 
-**Short version.** Quark assumes it is the only process in one remaining place that destroys data: startup and
-shutdown empty `<data dir>/tmp` (F1), which holds every instance's in-flight transcodes. Three earlier ones are
-fixed: startup used to reset the database when the recorded schema version was dirty or unknown to the binary
+**Short version.** Quark used to assume it was the only process in four places that destroy data, and all four are
+now fixed: startup used to reset the database when the recorded schema version was dirty or unknown to the binary
 (D1, D2), and since #3127 it refuses to start instead; a vault password change used to re-key every entry and
-re-unlock only the instance that served it (S4), which went with the server-side vault crypto in #3456; and file
-version history now layers a PostgreSQL advisory lock behind its in-process mutexes (S5, #2967).
-
-1. Startup and shutdown empty `<data dir>/tmp` (F1), which holds every instance's in-flight transcodes.
+re-unlock only the instance that served it (S4), which went with the server-side vault crypto in #3456; file
+version history now layers a PostgreSQL advisory lock behind its in-process mutexes (S5, #2967); and startup and
+shutdown used to empty `<data dir>/tmp` for every instance (F1), which #2968 scoped to `tmp/<instance id>/` with a
+24 h stale-sibling reaper.
 
 After that, the largest remaining group is the event bus and every cache hanging off it; upload sessions, download
 tokens, login lockouts, display sign-in codes and phone connect codes now live in PostgreSQL (#2967), and
@@ -146,17 +145,17 @@ the path: put it on the share, or keep it on the instance.
 
 | ID | Where | Path and writer | With two instances | Bad | Issue | Direction |
 | --- | --- | --- | --- | --- | --- | --- |
-| F1 | `internal/server/server.go:479`, `:550`; `pkg/util/storageutil/tmp_dir.go:39` | `clearDataTmp` empties `<data dir>/tmp` at startup and shutdown: "scratch owned by a running process" | On a shared root, every instance start or stop deletes the others' staged uploads and transcodes | data loss | #2968 (unnamed) | `tmp/<instance id>/`; wipe only your own, reap the dead by lease |
-| F2 | `pkg/util/transcodeutil/types.go:32`; `pkg/util/transcodeutil/helpers.go:262-274` | `prepareStaging` deletes staged files older than `processStart` | An instance that started after another's long transcode began deletes its live output | failed request | #2968 (unnamed) | Stage under the instance directory from F1 |
-| F3 | `pkg/util/storageutil/durable.go:43-48`, `:83-110`; `pkg/vfs/helpers.go:143` | Every file write: temp beside the target, fsync, rename. Exclusive create links, or reserves the name with `O_EXCL` where links are unsupported | Readers never see a partial file. On a share without hard links the name exists as an empty file for an instant. A plain overwrite is last rename wins, as it is between two requests today. Temps orphaned by a crash are never reaped | safe | #2968 | Confirm rename and `O_EXCL` on the target share; reap stale `.vfs-write-*` |
-| F4 | `pkg/vfs/helpers.go:203-212` | `moveAcrossDevices`: `os.Create` at the destination, then copy. Chosen by matching the error string | Another instance can read the half-written destination | wrong data | #2968 | Route through the atomic write; test the error with `errors.Is`, not its text |
+| F1 | `internal/server/server.go` (`clearDataTmp`, `reapStaleFileTemps`); `pkg/util/storageutil/tmp_dir.go` (`InstanceID`, `InstanceTmpDir`, `ClearTmpDir`) | Fixed in #2968: per-process scratch lives under `<data dir>/tmp/<instance id>/` (`QUARK_INSTANCE_ID` or a random per-process id). Shutdown removes only this instance's subtree; startup and the periodic maintenance loop reap sibling `tmp/<other>/` and legacy top-level entries only once every file inside is older than 24 h | Starting or stopping one instance leaves every other instance's live uploads and transcodes intact, and crashed peers' leftovers are reaped after 24 h | safe | #2968 | None needed |
+| F2 | `internal/videos/transcode.go` (`prepareStaging`) | Fixed in #2968: transcode staging lives under `<data dir>/tmp/<instance id>/transcode-jobs`. Reaping files older than `processStart` touches only this instance's own directory | Another instance's live transcode output is in its own `tmp/<other>/` subtree and is never deleted | safe | #2968 | None needed |
+| F3 | `pkg/util/storageutil/durable.go` (`WriteFileAtomic`, `commitExclusive`); `pkg/util/storageutil/reap.go` (`ReapStaleWriteTemps`); `internal/server/server.go` (`reapStaleFileTemps`) | Fixed in #2968: every file-replacing write goes through a `.vfs-write-*` temp beside the target, fsync, rename (or hard link / `O_EXCL` fallback for exclusive creates), and dir fsync. A periodic `maintenance_runs` task (`stale-write-temp-reap`, hourly) reaps orphaned `.vfs-write-*` files/dirs and `.quark-probe-*` files older than 24 h once per interval across the cluster | Readers never see a partial file, and crashed temp files are reaped automatically across all mounted roots | safe | #2968 | Confirm rename and `O_EXCL` semantics on the target network share |
+| F4 | `pkg/vfs/helpers.go` (`hostMove`, `moveAcrossDevices`) | Fixed in #2968: `hostMove` detects cross-device renames with `errors.Is(err, syscall.EXDEV)`, and `moveAcrossDevices` writes through `storageutil.WriteFileAtomic` (temp + fsync + rename) and removes the source only after atomic commit succeeds | Another instance never reads a half-written destination during a cross-device move | safe | #2968 | None needed |
 | F5 | `pkg/vfs/helpers.go:424-484`, `:745-806` | Trash: directories and `.meta.json` sidecars, names carry 64 random bits | Naming is collision-safe. Restore is check-then-rename, a race the code already documents | safe | #2968 | Keep on the share |
-| F6 | `pkg/util/thumbnailutil/cache.go:29-48`, `:94-114` | `<data dir>/cache/thumbnails`, deterministic key, unique temp, rename | Safe to share and safe to lose | safe | #2968 | Either; sharing saves regeneration |
-| F7 | `pkg/util/thumbnailutil/client.go:44-111` | Client-rendered thumbnails stored in the same cache directory. The server cannot regenerate them | With a per-instance cache they exist only where the upload landed | wrong data | #2968 (unnamed) | The share. This makes the cache directory not purely a cache |
-| F8 | `pkg/util/avatarutil/avatarutil.go:99-151` | `<data dir>/avatars/<user id>.jpg` or `.png` | Per-instance: a picture set on A is missing on B | wrong data | #2968 (unnamed) | The share, or the database |
+| F6 | `internal/photos/thumbnails.go` (`CacheDir`, `writeCache`) | `<data dir>/cache/thumbnails`, deterministic key, unique `.vfs-write-*` temp, fsync, rename | Safe to keep per-instance (derived cache, rebuilt on demand) or share to avoid duplicate generation | safe | #2968 | Instance-local derived cache (sharing optional) |
+| F7 | `internal/photos/thumbnails.go` (`ClientThumbnailsDir`, `StoreClientThumbnail`, `StoreClientPreview`, `FromClientThumbnail`, `FromClientPreview`) | Fixed in #2968: client-rendered thumbnails and previews (HEIC, video, 3D models, PDFs) are stored durably in `<files dir>/.quark-client-thumbnails` (registered in `IsInternalName` and `IsBackedUpInternalName`) with transparent read fallback to legacy `<data dir>/cache/thumbnails` | A thumbnail or preview uploaded through instance A is immediately served by instance B, and existing single-instance installs keep legacy thumbnails across upgrades | safe | #2968 | None needed |
+| F8 | `pkg/util/avatarutil/avatarutil.go`; `pkg/util/avatarutil/helpers.go` | Fixed in #2968: user avatars are stored durably in `<files dir>/.quark-avatars/<user id>.jpg` or `.png` (registered in `IsInternalName` and `IsBackedUpInternalName`) with transparent read fallback to legacy `<data dir>/avatars` and legacy cleanup on overwrite or delete | A profile picture uploaded through instance A is immediately readable from instance B, and existing installs keep legacy avatars across upgrades | safe | #2968 | None needed |
 | F9 | `pkg/backup/last_snapshot.go` | When the last snapshot backup completed. Fixed in #3083: the `lastSnapshotBackup` row of the `settings` table | Every instance reports the same time | safe | #3083 | None needed |
-| F10 | `pkg/util/storageutil/disk_probe.go:62-63`, `:145` | `.quark-probe-tmp`, a fixed name in the device data dir, truncated and removed per probe | Two probes destroy each other's file; the bogus speed class is cached for an hour | wrong data | #2968 (unnamed) | `os.CreateTemp` |
-| F11 | `pkg/util/fileutil/xlsx.go:103` | `.<stem>.qsheet.converting`, a fixed temp name in the user's folder | Two conversions of one file collide. Possible in one process today | failed request | #2968 (unnamed) | A unique temp name |
+| F10 | `pkg/util/storageutil/disk_probe.go` (`ProbeDisk`, `writeProbeFile`) | Fixed in #2968: uses `os.CreateTemp(dir, ".quark-probe-*")` and registers `.quark-probe-` in `storageutil.IsInternalName` | Concurrent probes across instances never collide and never appear in user listings | safe | #2968 | None needed |
+| F11 | `internal/files/office.go` (`stageSibling`) | Fixed in #2968: office conversions (.qsheet, .qdoc) stage under a unique `.vfs-write-convert-<rand><ext>` name, hidden by `IsInternalName` and covered by the F3 stale temp reaper | Concurrent conversions of the same file never collide, and crash leftovers are reaped after 24 h | safe | #2968 | None needed |
 | F12 | `pkg/backup/table_backup.go` (`tableBackup.export`) | `vault_items_backup.db`, which replaced `vault_backup.db` in #3460. Fixed in #3084: built under a temp name of its own and renamed into place, as `chat_backup.db` is | Two exports never write one file, and a failed one leaves the previous backup whole | safe | #3084 | None needed |
 | F13 | `pkg/backup/chat_export.go` (`ExportChat`) | `chat_backup.db`. Fixed in #3084: the temp name is unique to each export | Two exports no longer share a temp | safe | #3084 | None needed |
 | F14 | `internal/server/server.go` (`ValidateStartOptions`, `certificateGetter`); `pkg/util/tlsutil/tlsutil.go` | `<data dir>/certs/server.crt` and `.key`. Fixed in #3086/#2969: `--multi-instance` / `QUARK_MULTI_INSTANCE=true` serves plain HTTP (TLS terminated at the load balancer), rejects `--tls-cert`/`--tls-key`, disables certificate refresh on hostname changes, and never creates `<data dir>/certs/` | None in multi-instance mode: TLS terminates at the load balancer and no instance writes a certificate pair | safe | #3086, #2969 | None needed |
@@ -164,9 +163,47 @@ the path: put it on the share, or keep it on the instance.
 | F16 | `pkg/util/storageutil/detector_linux.go` (`NewSingleRootDetector`); `internal/storage/handlers_devices.go` | `<data dir>/mounts/<serial>/` mount points. Fixed in #2969: multi-instance mode skips USB hotplug monitoring and auto-mounting, uses `NewSingleRootDetector()` to expose only the configured shared files root, and refuses USB mount/unmount routes with 409 | None in multi-instance mode: no instance creates or probes per-host mount points | safe | #2969 | None needed |
 | F17 | `internal/install/install.go:77-118` | `useradd --system quark` with no fixed uid | Two hosts give `quark` different user ids, so files one writes to the share can be unreadable by the other. Containers built from one image do not have this | failed request | #2968 (unnamed) | Pin the uid and gid |
 
-Host temp (`$TMPDIR`) is used for RAW conversion (`pkg/util/photoutil/raw_convert.go:98`, `:136`) and for
+Host temp (`$TMPDIR`) is used for RAW conversion (`internal/photos/decode.go`) and for
 update downloads, with unique names and request scope. It stays per instance. There is no `flock`, POSIX record lock
 or lock file anywhere in the backend; the only `O_EXCL` is the fallback in F3.
+
+### Path disposition (shared mount vs. instance-local)
+
+In a multi-instance install with PostgreSQL, **no SQLite database file is opened on the shared mount** (D5). Every
+on-disk path falls into one of two dispositions:
+
+| Path | Disposition | Durability & rebuild behavior |
+| --- | --- | --- |
+| `<files dir>/` (user files, `.quark-originals/`, `.quark-versions/`) | **Shared mount** | Durable user content and sidecars. All replacing writes commit via `.vfs-write-*` + fsync + rename (F3, F4). |
+| `<files dir>/.quark-avatars/` | **Shared mount** | Durable user profile pictures (F8). Hidden by `IsInternalName`, backed up (`IsBackedUpInternalName`), with transparent read fallback to legacy `<data dir>/avatars/`. |
+| `<files dir>/.quark-client-thumbnails/` | **Shared mount** | Durable client-rendered thumbnails and previews for HEIC, video, 3D models, and PDFs (F7). Hidden by `IsInternalName`, backed up (`IsBackedUpInternalName`), with transparent read fallback to legacy `<data dir>/cache/thumbnails/`. |
+| `<data dir>/trash/` (sibling of `<files dir>`) | **Shared mount** | Durable trashed files and `.meta.json` sidecars with 64-bit random names (F5). |
+| `<data dir>/tmp/<instance id>/` (`upload-sessions/`, `transcode-jobs/`) | **Instance-local (or instance-scoped on share)** | Ephemeral per-process scratch (F1, F2). Safe to lose on crash; each instance cleans only its own `<instance id>/`, and stale sibling subtrees (>24 h untouched) are reaped automatically. |
+| `<data dir>/cache/thumbnails/` | **Instance-local** | Derived server-generated thumbnail tiers (F6). Safe to lose and regenerate on demand per instance (can optionally be shared to reduce regeneration). |
+| `<data dir>/map-tiles/`, `<data dir>/lensfun/` | **Instance-local** | Offline map packs and lensfun XML profiles fetched from upstream catalogs; safe to delete and download again. |
+| `<data dir>/certs/`, `<data dir>/mounts/`, `/var/lib/quark/tsnet`, `$TMPDIR` | **Instance-local** | Host-bound TLS certs (terminated at the load balancer in multi-instance mode, F14), local USB mount points (F16), tailnet state (M2), and request-scoped OS temps. |
+
+### Notes for future object storage
+
+Object storage (S3 / Azure Blob / GCS) is not required for #2968, but the shared-mount audit surfaces what would
+stand in its way later:
+
+1. **Direct host-path callers (`vfs.HostPath` / `os.Open`)**: video keyframe extraction (`internal/videos`), RAW
+   conversion (`internal/photos`), avatars (`pkg/util/avatarutil`), client thumbnails (`internal/photos/thumbnails.go`),
+   chat attachments (`internal/chat/attachments.go`), and restic backups (`pkg/backup`) currently open host paths
+   directly rather than streaming through `vfs.VFS`. Moving to object storage requires routing those through `vfs.VFS`
+   (or a small object-backed blob interface) and spooling to local `$TMPDIR` only when a native decoder needs seekable
+   local files.
+2. **POSIX rename and hard-link assumptions**: `pkg/vfs` relies on atomic `os.Rename` for moves, folder renames,
+   trash/restore, and `.vfs-write-*` commits, and `os.Link` for `IfNoneMatch: "*"` exclusive creates. Object stores
+   provide conditional `PutObject` (`If-None-Match: *`) for atomic creates and overwrites, but lack O(1) directory
+   rename — folder renames and trash/restore would need metadata-backed logical paths or prefix copy-and-delete.
+3. **Random-access streaming (`io.ReadSeeker` / `io.ReaderAt`)**: ZIP/OOXML readers (`internal/files/office.go`),
+   EPUB/CBZ readers, MP4/MKV metadata probes (`internal/videos`, `internal/playback`), and HTTP Range requests expect
+   efficient random seeks, which on object storage require HTTP Range-backed readers with small read-ahead buffering.
+4. **File version history (`S5`) and resumable upload sessions (`S1`)**: both currently assume local directory scans
+   and same-filesystem rename from staging; object storage maps naturally to multipart uploads (`S1`) and versioned
+   object keys indexed in PostgreSQL (`S5`).
 
 ## One machine
 
@@ -231,9 +268,12 @@ issue's shape:
 - **#2967**: done for S1, S2, S3, S5, S8, S16, and S17 (upload sessions and caps, download tokens, version locks,
   login lockouts, display sign-in codes, and connect codes); S4 and C6 were already resolved by #3456. Only S7
   (shared per-IP token-bucket rate limiters) remains per-instance.
-- **#2968**: the tmp wipe (F1) and the transcode staging reaper (F2) delete other instances' live files, which
-  is worse than "orphaned staging". Client thumbnails and avatars are durable data in directories that look like
-  caches (F7, F8).
+- **#2968**: Done for F1, F2, F3, F4, F7, F8, F10, and F11: per-process `tmp/<instance id>/` scoping with 24 h
+  stale-sibling reaping (F1, F2), periodic `maintenance_runs` reaping of stale `.vfs-write-*` / `.quark-probe-*`
+  temps (F3), atomic cross-device moves with `errors.Is(err, syscall.EXDEV)` (F4), durable shared-mount
+  `.quark-avatars` and `.quark-client-thumbnails` with legacy read fallback (F7, F8), unique disk probe temps (F10),
+  and unique `.vfs-write-convert-*` office conversion temps (F11). F17 (fixed uid/gid in non-container host installs)
+  remains noted for host deployments.
 - **#2969**: done (with #3086) for F14, F16, and M1–M6, M8–M10: `--multi-instance` / `QUARK_MULTI_INSTANCE=true` serves plain HTTP, skips legacy SQLite auto-migration, disables remote access, USB monitoring/probing/hardware routes, SSH, hostname, host restart, and Avahi queries, and exposes `multiInstance` on the API. The external vault location (S13, F15) was already removed in #3456.
 - **#2970**: `NoRoute` returning HTML for API paths (U2), unknown job kinds (J5), the post-response cleanup
   goroutine (J13), and auth capability probing (U5).

@@ -1235,7 +1235,7 @@ func newUSBStaging(t *testing.T) usbStaging {
 		drive:      drive,
 		svc:        svc,
 		filesDir:   storageutil.ConstructFilesDir(dataDir),
-		stagingDir: filepath.Join(dataDir, "tmp", "upload-sessions"),
+		stagingDir: filepath.Join(storageutil.InstanceTmpDir(dataDir), "upload-sessions"),
 	}
 }
 

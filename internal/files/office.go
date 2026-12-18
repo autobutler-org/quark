@@ -2,12 +2,14 @@ package files
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"github.com/autobutler-org/quark/internal/photos"
 	"github.com/autobutler-org/quark/pkg/util/docreadutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/pptxutil"
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/xlsxutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"io"
@@ -214,7 +216,10 @@ func stageSibling[T any](s siblingStage, produce func(io.ReaderAt, int64, io.Wri
 	defer closer.Close()
 
 	dest := Destination{Registry: s.registry, EventBus: nil}
-	tempName := "." + stem + s.ext + ".converting"
+	// Unique temp name carrying WriteTempPrefix so concurrent conversions of
+	// one file never collide, listings skip it, and the periodic stale temp
+	// reaper cleans up any crash leftovers (#2968).
+	tempName := storageutil.WriteTempPrefix + "convert-" + rand.Text() + s.ext
 	pr, pw := io.Pipe()
 	type outcome struct {
 		result T

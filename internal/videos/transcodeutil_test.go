@@ -357,10 +357,10 @@ func TestRunWritesOutputBesideSourceAndPublishesUpload(t *testing.T) {
 	}
 }
 
-// stagingDir is where the harness device's in-progress transcodes belong: its
-// data dir's tmp area, beside the files tree rather than in it.
+// stagingDir is where this instance's in-progress transcodes belong: its
+// data dir's instance-scoped tmp area, beside the files tree rather than in it.
 func (h harness) stagingDir() string {
-	return filepath.Join(filepath.Dir(h.filesDir), "tmp", "transcode-jobs")
+	return filepath.Join(storageutil.InstanceTmpDir(filepath.Dir(h.filesDir)), "transcode-jobs")
 }
 
 // entries lists a directory's names, or nil when it does not exist.
@@ -438,6 +438,39 @@ func TestRunClearsOnlyLeftoversFromAnEarlierProcess(t *testing.T) {
 	}
 	if left := entries(t, h.stagingDir()); len(left) != 1 || left[0] != "transcode-456.mp4" {
 		t.Errorf("staging dir holds %v, want the crashed run's leftover gone and the running job's output kept", left)
+	}
+}
+
+func TestPrepareStagingDoesNotTouchSiblingInstances(t *testing.T) {
+	dataDir := t.TempDir()
+
+	// Instance A has an older in-flight transcode staged in its own tmp/<inst-a> dir.
+	t.Setenv(storageutil.InstanceIDEnvVar, "inst-a")
+	dirA, err := prepareStaging(dataDir)
+	if err != nil {
+		t.Fatalf("prepareStaging A: %v", err)
+	}
+	inFlightA := filepath.Join(dirA, "transcode-live-a.mp4")
+	if err := os.WriteFile(inFlightA, []byte("live-from-a"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Older than instance B's processStart — previously prepareStaging would delete this!
+	beforeB := processStart.Add(-2 * time.Hour)
+	if err := os.Chtimes(inFlightA, beforeB, beforeB); err != nil {
+		t.Fatal(err)
+	}
+
+	// Instance B prepares its own staging dir on the same dataDir.
+	t.Setenv(storageutil.InstanceIDEnvVar, "inst-b")
+	dirB, err := prepareStaging(dataDir)
+	if err != nil {
+		t.Fatalf("prepareStaging B: %v", err)
+	}
+	if dirA == dirB {
+		t.Fatalf("instance A and B shared staging dir %s", dirA)
+	}
+	if _, err := os.Stat(inFlightA); err != nil {
+		t.Errorf("instance B deleted instance A's live staged transcode: %v", err)
 	}
 }
 

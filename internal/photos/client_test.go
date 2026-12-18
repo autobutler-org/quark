@@ -13,11 +13,13 @@ import (
 	"mime/multipart"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/videos"
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
 
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/autobutler-org/sprocket/pkg/sprocket"
@@ -354,5 +356,117 @@ func TestTakesClientPreview(t *testing.T) {
 		if got := TakesClientPreview(name); got != want {
 			t.Errorf("TakesClientPreview(%q) = %v, want %v", name, got, want)
 		}
+	}
+}
+
+func TestClientThumbnailsStoredOnSharedFilesDirAndLegacyFallback(t *testing.T) {
+	// Two instances with separate HOME/data dirs sharing one files/ root via symlink.
+	sharedFiles := t.TempDir()
+	homeA := t.TempDir()
+	homeB := t.TempDir()
+
+	linkFiles := func(home string) {
+		t.Helper()
+		t.Setenv("HOME", home)
+		dataDir := storageutil.GetDataDir()
+		if err := os.MkdirAll(dataDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(sharedFiles, storageutil.ConstructFilesDir(dataDir)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	linkFiles(homeA)
+	linkFiles(homeB)
+
+	modTime := time.Now().Add(-time.Minute).Truncate(time.Second)
+	database := dbtest.NewDB(t)
+
+	// Upload client thumbnail + preview via instance A.
+	t.Setenv("HOME", homeA)
+	storedThumb, err := StoreClientThumbnail(StoreClientThumbnailParams{
+		Queries: database.Queries, RelPath: "photo.heic", SkipHash: true,
+		SourceModTime: modTime, SourceSize: sourceSize,
+		Reader: bytes.NewReader(clientJPEG(t, 400, 300)),
+	})
+	if err != nil {
+		t.Fatalf("StoreClientThumbnail on A: %v", err)
+	}
+	storedPreview, err := StoreClientPreview(StoreClientPreviewParams{
+		RelPath: "photo.heic", SourceModTime: modTime, SourceSize: sourceSize,
+		Reader: bytes.NewReader(clientJPEG(t, 1200, 900)),
+	})
+	if err != nil {
+		t.Fatalf("StoreClientPreview on A: %v", err)
+	}
+	for _, p := range []string{storedThumb, storedPreview} {
+		if !strings.Contains(p, storageutil.ClientThumbnailsDirName) {
+			t.Errorf("stored path %s not in %s", p, storageutil.ClientThumbnailsDirName)
+		}
+	}
+
+	// Read both from instance B (different DataDir, same shared files/ symlink).
+	t.Setenv("HOME", homeB)
+	gotThumb, err := FromClientThumbnail(FromClientThumbnailParams{
+		Queries: database.Queries, RelPath: "photo.heic", FilePath: "/photo.heic",
+		SourceModTime: modTime, SourceSize: sourceSize, Size: SizeSm,
+	})
+	if err != nil || !gotThumb.Found {
+		t.Fatalf("FromClientThumbnail on B = %+v, %v; want Found=true", gotThumb, err)
+	}
+	gotPreview, err := FromClientPreview(FromClientPreviewParams{
+		RelPath: "photo.heic", SourceModTime: modTime, SourceSize: sourceSize,
+	})
+	if err != nil || !gotPreview.Found {
+		t.Fatalf("FromClientPreview on B = %+v, %v; want Found=true", gotPreview, err)
+	}
+
+	// Legacy fallback: a pre-#2968 client thumbnail in <DataDir>/cache/thumbnails is still found.
+	t.Setenv("HOME", homeA)
+	legacyThumb := legacyClientImagePath("", "legacy.heic", sizeClient, modTime, sourceSize)
+	if err := os.MkdirAll(filepath.Dir(legacyThumb), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(legacyThumb, clientJPEG(t, 400, 400), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	legacyPreview := legacyClientImagePath("", "legacy.heic", sizeClientPreview, modTime, sourceSize)
+	if err := os.WriteFile(legacyPreview, clientJPEG(t, 1000, 800), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	resThumb, err := FromClientThumbnail(FromClientThumbnailParams{
+		Queries: database.Queries, RelPath: "legacy.heic", FilePath: "/legacy.heic",
+		SourceModTime: modTime, SourceSize: sourceSize, Size: SizeSm,
+	})
+	if err != nil || !resThumb.Found {
+		t.Fatalf("legacy FromClientThumbnail = %+v, %v; want Found=true", resThumb, err)
+	}
+	resPreview, err := FromClientPreview(FromClientPreviewParams{
+		RelPath: "legacy.heic", SourceModTime: modTime, SourceSize: sourceSize,
+	})
+	if err != nil || !resPreview.Found {
+		t.Fatalf("legacy FromClientPreview = %+v, %v; want Found=true", resPreview, err)
+	}
+
+	// Overwriting stores in shared dir and removes legacy copy.
+	if _, err := StoreClientThumbnail(StoreClientThumbnailParams{
+		Queries: database.Queries, RelPath: "legacy.heic", SkipHash: true,
+		SourceModTime: modTime, SourceSize: sourceSize,
+		Reader: bytes.NewReader(clientJPEG(t, 400, 400)),
+	}); err != nil {
+		t.Fatalf("overwrite legacy thumbnail: %v", err)
+	}
+	if _, err := os.Stat(legacyThumb); !os.IsNotExist(err) {
+		t.Error("legacy client thumbnail was not removed on overwrite")
+	}
+	if _, err := StoreClientPreview(StoreClientPreviewParams{
+		RelPath: "legacy.heic", SourceModTime: modTime, SourceSize: sourceSize,
+		Reader: bytes.NewReader(clientJPEG(t, 1000, 800)),
+	}); err != nil {
+		t.Fatalf("overwrite legacy preview: %v", err)
+	}
+	if _, err := os.Stat(legacyPreview); !os.IsNotExist(err) {
+		t.Error("legacy client preview was not removed on overwrite")
 	}
 }

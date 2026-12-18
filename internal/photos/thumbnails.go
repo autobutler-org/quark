@@ -208,7 +208,9 @@ func OpenCached(cachedPath string) (*os.File, error) {
 func writeCache(cachedPath string, img image.Image, encodePNG bool, quality int) (time.Time, error) {
 	// A unique temporary file per writer: concurrent first requests for one
 	// thumbnail each commit it, and a shared path made all but one fail.
-	f, err := os.CreateTemp(filepath.Dir(cachedPath), filepath.Base(cachedPath)+".*.tmp")
+	// Using WriteTempPrefix ensures crash leftovers inside shared hidden dirs
+	// (such as .quark-avatars) are reaped automatically (#2968).
+	f, err := os.CreateTemp(filepath.Dir(cachedPath), storageutil.WriteTempPrefix+filepath.Base(cachedPath)+".*")
 	if err != nil {
 		return time.Time{}, fmt.Errorf("failed to create cache file: %w", err)
 	}
@@ -219,7 +221,13 @@ func writeCache(cachedPath string, img image.Image, encodePNG bool, quality int)
 	} else {
 		err = jpeg.Encode(f, img, &jpeg.Options{Quality: quality})
 	}
-	f.Close()
+	if err == nil {
+		err = f.Sync()
+	}
+	closeErr := f.Close()
+	if err == nil {
+		err = closeErr
+	}
 	if err != nil {
 		os.Remove(tmpPath)
 		return time.Time{}, fmt.Errorf("failed to encode thumbnail to cache: %w", err)
@@ -229,6 +237,7 @@ func writeCache(cachedPath string, img image.Image, encodePNG bool, quality int)
 		os.Remove(tmpPath)
 		return time.Time{}, fmt.Errorf("failed to commit cache file: %w", err)
 	}
+	_ = storageutil.SyncDir(filepath.Dir(cachedPath))
 
 	info, err := os.Stat(cachedPath)
 	if err != nil {
@@ -328,19 +337,66 @@ func ClientRenderReason(err error) string {
 	return ""
 }
 
-// clientImagePath is where the picture a client uploaded for a file is
-// cached, size naming which one: [sizeClient] or [sizeClientPreview]. The
-// path is spelled the way the photo tables key it, so the upload and every
-// request find the same entry whatever slashes they carry. srcModTime and
-// srcSize are the file's, so a picture is only ever found for the bytes it
-// was made from (#3413).
+// ClientThumbnailsDir returns the shared directory that holds client-rendered
+// thumbnails and previews (for HEIC, video, 3D models, PDFs) inside the shared
+// files root, creating it if missing (#2968). Unlike server-generated size
+// tiers in [CacheDir], the server cannot regenerate these, so they belong on
+// the shared mount.
+func ClientThumbnailsDir() (string, error) {
+	dir := clientThumbnailsDirPath()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", fmt.Errorf("failed to create client thumbnails directory: %w", err)
+	}
+	return dir, nil
+}
+
+func clientThumbnailsDirPath() string {
+	return filepath.Join(storageutil.ConstructFilesDir(storageutil.GetDataDir()), storageutil.ClientThumbnailsDirName)
+}
+
+func clientImageKey(serial, relPath string, size Size, srcModTime time.Time, srcSize int64) string {
+	canonical := strings.TrimPrefix(path.Clean("/"+filepath.ToSlash(relPath)), "/")
+	return CacheKey(serial, canonical, 0, size, srcModTime, srcSize)
+}
+
+// clientImagePath is where the picture or peaks a client uploaded for a file is
+// stored on the shared files mount, size naming which one: [sizeClient],
+// [sizeClientPreview] or [sizeClientPeaks]. The path is spelled the way the
+// photo tables key it, so the upload and every request find the same entry
+// whatever slashes they carry. srcModTime and srcSize are the file's, so a
+// cached entry is only ever found for the bytes it was made from (#3413).
 func clientImagePath(serial, relPath string, size Size, srcModTime time.Time, srcSize int64) (string, error) {
-	dir, err := CacheDir()
+	dir, err := ClientThumbnailsDir()
 	if err != nil {
 		return "", err
 	}
-	canonical := strings.TrimPrefix(path.Clean("/"+filepath.ToSlash(relPath)), "/")
-	return filepath.Join(dir, CacheKey(serial, canonical, 0, size, srcModTime, srcSize)), nil
+	return filepath.Join(dir, clientImageKey(serial, relPath, size, srcModTime, srcSize)), nil
+}
+
+// legacyClientImagePath is the pre-#2968 path inside the local thumbnail cache.
+func legacyClientImagePath(serial, relPath string, size Size, srcModTime time.Time, srcSize int64) string {
+	return filepath.Join(storageutil.GetDataDir(), "cache", "thumbnails", clientImageKey(serial, relPath, size, srcModTime, srcSize))
+}
+
+// findClientImage locates a client-uploaded thumbnail or preview, checking the
+// shared client thumbnails directory first and transparently falling back to
+// the legacy local cache directory (#2968).
+func findClientImage(serial, relPath string, size Size, srcModTime time.Time, srcSize int64) (string, fs.FileInfo, bool, error) {
+	key := clientImageKey(serial, relPath, size, srcModTime, srcSize)
+	candidates := []string{
+		filepath.Join(clientThumbnailsDirPath(), key),
+		filepath.Join(storageutil.GetDataDir(), "cache", "thumbnails", key),
+	}
+	for _, p := range candidates {
+		info, err := os.Stat(p)
+		if err == nil {
+			return p, info, true, nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return "", nil, false, err
+		}
+	}
+	return "", nil, false, nil
 }
 
 // clientImageLimits bound a picture a client uploads.
@@ -356,8 +412,8 @@ type clientImageLimits struct {
 
 // storeClientImage streams reader into a temporary file beside target,
 // checks it against limits, hands its path to check when that is not nil,
-// and commits it to target, replacing any picture stored before. Nothing is
-// held in memory but the image header.
+// flushes to disk, and commits it to target, replacing any picture stored before.
+// Nothing is held in memory but the image header.
 func storeClientImage(target string, reader io.Reader, limits clientImageLimits, check func(tmpPath string) error) error {
 	return storeClientFile(target, reader, limits.what, limits.maxBytes, func(tmp *os.File, _ int64) error {
 		cfg, format, err := image.DecodeConfig(tmp)
@@ -380,10 +436,10 @@ func storeClientImage(target string, reader io.Reader, limits clientImageLimits,
 
 // storeClientFile streams reader into a temporary file beside target,
 // refusing more than maxBytes, hands the file, rewound, and its length to
-// check, and commits it to target, replacing whatever was stored before.
-// what names it in an error.
+// check, flushes to disk, and commits it to target, replacing whatever was
+// stored before. what names it in an error.
 func storeClientFile(target string, reader io.Reader, what string, maxBytes int64, check func(tmp *os.File, n int64) error) error {
-	tmp, err := os.CreateTemp(filepath.Dir(target), filepath.Base(target)+".*.tmp")
+	tmp, err := os.CreateTemp(filepath.Dir(target), storageutil.WriteTempPrefix+filepath.Base(target)+".*")
 	if err != nil {
 		return fmt.Errorf("create %s temp file: %w", what, err)
 	}
@@ -410,20 +466,24 @@ func storeClientFile(target string, reader io.Reader, what string, maxBytes int6
 		return err
 	}
 
+	if err := tmp.Sync(); err != nil {
+		return fmt.Errorf("sync %s: %w", what, err)
+	}
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("close %s: %w", what, err)
 	}
 	if err := os.Rename(tmpPath, target); err != nil {
 		return fmt.Errorf("commit %s: %w", what, err)
 	}
+	_ = storageutil.SyncDir(filepath.Dir(target))
 	committed = true
 	return nil
 }
 
 // StoreClientPreview validates a screen-sized rendition a client made of a
 // HEIC or a video (#4470), a JPEG whose long edge is at most
-// [PreviewLongEdge], and caches it as the file's preview, replacing any
-// earlier one. It is streamed to disk, never held in memory.
+// [PreviewLongEdge], and stores it in the shared client thumbnails directory,
+// replacing any earlier one. It is streamed to disk, never held in memory.
 func StoreClientPreview(params StoreClientPreviewParams) (string, error) {
 	if !TakesClientPreview(params.RelPath) {
 		return "", ErrNoClientPreview
@@ -436,6 +496,7 @@ func StoreClientPreview(params StoreClientPreviewParams) (string, error) {
 	if err := storeClientImage(target, params.Reader, limits, nil); err != nil {
 		return "", err
 	}
+	_ = os.Remove(legacyClientImagePath(params.Serial, params.RelPath, sizeClientPreview, params.SourceModTime, params.SourceSize))
 	return target, nil
 }
 
@@ -450,18 +511,11 @@ func FromClientPreview(params FromClientPreviewParams) (FromClientThumbnailResul
 // one: [sizeClientPreview] or [sizeClientPeaks]. Found is false when there is
 // none, or when it is older than the file.
 func fromClientFile(params FromClientPreviewParams, size Size) (FromClientThumbnailResult, error) {
-	source, err := clientImagePath(params.Serial, params.RelPath, size, params.SourceModTime, params.SourceSize)
-	if err != nil {
-		return FromClientThumbnailResult{}, err
-	}
-	info, err := os.Stat(source)
-	if errors.Is(err, os.ErrNotExist) {
-		return FromClientThumbnailResult{}, nil
-	}
+	source, info, found, err := findClientImage(params.Serial, params.RelPath, size, params.SourceModTime, params.SourceSize)
 	if err != nil {
 		return FromClientThumbnailResult{}, fmt.Errorf("stat client %s: %w", size, err)
 	}
-	if info.ModTime().Before(params.SourceModTime) {
+	if !found || info.ModTime().Before(params.SourceModTime) {
 		return FromClientThumbnailResult{}, nil
 	}
 	return FromClientThumbnailResult{Found: true, CachedPath: source, CachedModTime: info.ModTime()}, nil
@@ -496,6 +550,7 @@ func StoreClientPeaks(params StoreClientPreviewParams) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	_ = os.Remove(legacyClientImagePath(params.Serial, params.RelPath, sizeClientPeaks, params.SourceModTime, params.SourceSize))
 	return target, nil
 }
 
@@ -780,23 +835,16 @@ func StoreClientThumbnail(params StoreClientThumbnailParams) (
 	if err := storeClientImage(target, params.Reader, limits, hash); err != nil {
 		return "", err
 	}
+	_ = os.Remove(legacyClientImagePath(params.Serial, params.RelPath, sizeClient, params.SourceModTime, params.SourceSize))
 	return target, nil
 }
 
 func FromClientThumbnail(params FromClientThumbnailParams) (FromClientThumbnailResult, error) {
-	source, err := clientImagePath(params.Serial, params.RelPath, sizeClient, params.SourceModTime, params.SourceSize)
-	if err != nil {
-		return FromClientThumbnailResult{}, err
-	}
-	info, err := os.Stat(source)
-	if errors.Is(err, os.ErrNotExist) {
-		return FromClientThumbnailResult{}, nil
-	}
+	source, info, found, err := findClientImage(params.Serial, params.RelPath, sizeClient, params.SourceModTime, params.SourceSize)
 	if err != nil {
 		return FromClientThumbnailResult{}, fmt.Errorf("stat client thumbnail: %w", err)
 	}
-
-	if info.ModTime().Before(params.SourceModTime) {
+	if !found || info.ModTime().Before(params.SourceModTime) {
 		return FromClientThumbnailResult{}, nil
 	}
 

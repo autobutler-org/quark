@@ -8,10 +8,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/files"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
 )
 
 // writeDocx packages a one-paragraph DOCX holding a table at rel.
@@ -108,6 +110,40 @@ func TestConvertDocument_Refusals(t *testing.T) {
 	for _, rel := range []string{"shared/minutes.qdoc", "shared/fake.qdoc", "other/secret.qdoc"} {
 		if _, err := os.Stat(filepath.Join(h.filesDir, filepath.FromSlash(rel))); !os.IsNotExist(err) {
 			t.Errorf("a refused conversion wrote %s", rel)
+		}
+	}
+}
+
+func TestConvertDocument_ConcurrentConversionsDoNotCollide(t *testing.T) {
+	h := newAccessHarness(t, false)
+	writeDocx(t, h.filesDir, "shared/minutes.docx")
+	h.grant(t, "shared", accessutil.Write)
+
+	const workers = 6
+	codes := make([]int, workers)
+	var wg sync.WaitGroup
+	for i := range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			w := h.post("/api/v0/files/convert/document?filePath=shared/minutes.docx&overwrite=true")
+			codes[i] = w.Code
+		}()
+	}
+	wg.Wait()
+
+	for i, code := range codes {
+		if code != http.StatusOK {
+			t.Errorf("worker %d returned status %d, want 200", i, code)
+		}
+	}
+	entries, err := os.ReadDir(filepath.Join(h.filesDir, "shared"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), storageutil.WriteTempPrefix) || strings.HasSuffix(e.Name(), ".converting") {
+			t.Errorf("leftover conversion temp: %s", e.Name())
 		}
 	}
 }

@@ -6,6 +6,10 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"os"
@@ -117,15 +121,177 @@ func TestSharedFileWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A write stages beside its target as .vfs-write-*; none may outlive it.
+	// A write stages beside its target as .vfs-write-* and disk probes as
+	// .quark-probe-*; none may outlive them.
 	err := filepath.WalkDir(c.shared, func(path string, d os.DirEntry, err error) error {
-		if err == nil && strings.HasPrefix(d.Name(), ".vfs-write-") {
-			t.Errorf("staging file left on the share: %s", path)
+		if err == nil && (strings.HasPrefix(d.Name(), ".vfs-write-") || strings.HasPrefix(d.Name(), ".quark-probe-")) {
+			t.Errorf("staging or probe file left on the share: %s", path)
 		}
 		return err
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func testJPEG(t *testing.T, w, h int, c color.RGBA) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			img.SetRGBA(x, y, c)
+		}
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 90}); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func multipartUpload(t *testing.T, method, rawURL, token, field, fileName string, data []byte) response {
+	t.Helper()
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	part, err := form.CreateFormFile(field, fileName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := part.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r, err := call(method, rawURL, token, body.Bytes(), map[string]string{
+		"Content-Type": form.FormDataContentType(),
+	})
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, rawURL, err)
+	}
+	return r
+}
+
+// TestSharedAvatarsAcrossInstances (#2968): a profile picture uploaded via
+// instance A is stored on the shared files mount and readable from instance B,
+// while remaining hidden from user file listings.
+func TestSharedAvatarsAcrossInstances(t *testing.T) {
+	c := newCluster(t, 2, binary(t))
+	a, b := c.instances[0].url(), c.instances[1].url()
+
+	memberID, key := c.member(a, "dana", "dana-password")
+	r, token, err := login(a, "dana", key)
+	if err != nil || r.status != http.StatusOK {
+		t.Fatalf("login on %s: %v %d %s", a, err, r.status, r.body)
+	}
+
+	pic := testJPEG(t, 128, 128, color.RGBA{R: 40, G: 120, B: 220, A: 255})
+	putResp := multipartUpload(t, http.MethodPut, a+"/api/v0/users/me/avatar", token, "file", "avatar.jpg", pic)
+	if putResp.status != http.StatusOK {
+		t.Fatalf("PUT avatar on %s = %d: %s", a, putResp.status, putResp.body)
+	}
+
+	gotA, err := call(http.MethodGet, fmt.Sprintf("%s/api/v0/users/%d/avatar", a, memberID), token, nil, nil)
+	if err != nil || gotA.status != http.StatusOK {
+		t.Fatalf("GET avatar on %s = %v %d: %s", a, err, gotA.status, gotA.body)
+	}
+	gotB, err := call(http.MethodGet, fmt.Sprintf("%s/api/v0/users/%d/avatar", b, memberID), token, nil, nil)
+	if err != nil || gotB.status != http.StatusOK {
+		t.Fatalf("GET avatar on %s = %v %d: %s", b, err, gotB.status, gotB.body)
+	}
+	if !bytes.Equal(gotA.body, gotB.body) || len(gotB.body) == 0 {
+		t.Fatalf("avatar from %s (%d bytes) did not match %s (%d bytes)", b, len(gotB.body), a, len(gotA.body))
+	}
+
+	listResp, err := call(http.MethodGet, b+"/api/v0/files?rootDir=", c.admin, nil, nil)
+	if err != nil || listResp.status != http.StatusOK {
+		t.Fatalf("list root on %s: %v %d %s", b, err, listResp.status, listResp.body)
+	}
+	if bytes.Contains(listResp.body, []byte(".quark-avatars")) {
+		t.Errorf(".quark-avatars leaked into root file listing: %s", listResp.body)
+	}
+}
+
+// TestSharedClientThumbnailsAcrossInstances (#2968): a client-rendered
+// thumbnail uploaded via instance A is stored on the shared files mount and
+// served by instance B without appearing in user file listings.
+func TestSharedClientThumbnailsAcrossInstances(t *testing.T) {
+	c := newCluster(t, 2, binary(t))
+	a, b := c.instances[0].url(), c.instances[1].url()
+
+	if err := upload(a, c.admin, home, "model.stl", []byte("solid cube\nendsolid cube\n")); err != nil {
+		t.Fatalf("upload model.stl: %v", err)
+	}
+	thumb := testJPEG(t, 400, 400, color.RGBA{R: 200, G: 80, B: 40, A: 255})
+	putResp := multipartUpload(t, http.MethodPut, a+"/api/v0/thumbnails/"+home+"/model.stl", c.admin, "thumbnail", "thumb.jpg", thumb)
+	if putResp.status != http.StatusNoContent {
+		t.Fatalf("PUT client thumbnail on %s = %d: %s", a, putResp.status, putResp.body)
+	}
+
+	gotB, err := call(http.MethodGet, b+"/api/v0/thumbnails/"+home+"/model.stl?size=md", c.admin, nil, nil)
+	if err != nil || gotB.status != http.StatusOK {
+		t.Fatalf("GET client thumbnail on %s = %v %d: %s", b, err, gotB.status, gotB.body)
+	}
+	if ct := gotB.header.Get("Content-Type"); ct != "image/jpeg" {
+		t.Errorf("GET client thumbnail Content-Type = %q, want image/jpeg", ct)
+	}
+
+	listResp, err := call(http.MethodGet, b+"/api/v0/files?rootDir=", c.admin, nil, nil)
+	if err != nil || listResp.status != http.StatusOK {
+		t.Fatalf("list root on %s: %v %d %s", b, err, listResp.status, listResp.body)
+	}
+	if bytes.Contains(listResp.body, []byte(".quark-client-thumbnails")) {
+		t.Errorf(".quark-client-thumbnails leaked into root file listing: %s", listResp.body)
+	}
+}
+
+// TestSharedTmpRestartPreservesSiblingStaging (#2968): starting and restarting
+// instance B against a shared data/tmp root wipes only its own tmp/<id> and
+// reaps stale (>24h) sibling directories, leaving instance A's active staged
+// upload and transcode files intact.
+func TestSharedTmpRestartPreservesSiblingStaging(t *testing.T) {
+	c := newCluster(t, 1, binary(t))
+	instA := c.instances[0]
+	sharedDataDir := dataDirForHome(instA.home)
+
+	activeUpload := filepath.Join(sharedDataDir, "tmp", instA.name, "upload-sessions", "upload-live.part")
+	activeTranscode := filepath.Join(sharedDataDir, "tmp", instA.name, "transcode-jobs", "transcode-live.mp4")
+	for _, p := range []string{activeUpload, activeTranscode} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("in-flight"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Seed a stale (>24h) dead peer directory that instance B's startup should reap.
+	deadPeerDir := filepath.Join(sharedDataDir, "tmp", "dead-peer")
+	deadPeerFile := filepath.Join(deadPeerDir, "upload-sessions", "stranded.part")
+	if err := os.MkdirAll(filepath.Dir(deadPeerFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(deadPeerFile, []byte("stranded"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-25 * time.Hour)
+	for _, p := range []string{deadPeerFile, filepath.Dir(deadPeerFile), deadPeerDir} {
+		if err := os.Chtimes(p, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Start instance B sharing the exact same dataDir (and tmp/ parent), then restart it.
+	instB := c.addWithHome("q1", binary(t), instA.home)
+	c.restart(instB, binary(t))
+
+	for _, p := range []string{activeUpload, activeTranscode} {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("instance B start/restart wiped instance A's active staged file %s: %v", p, err)
+		}
+	}
+	if _, err := os.Stat(deadPeerDir); !os.IsNotExist(err) {
+		t.Errorf("stale dead-peer tmp directory %s was not reaped by startup", deadPeerDir)
 	}
 }
 
