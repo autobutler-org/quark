@@ -154,4 +154,31 @@ void main() {
     expect(controller.state, RemoteAccessState.failing);
     expect(controller.setupStage, RemoteAccessSetupStage.intro);
   });
+
+  test(
+    'multi-instance unavailable status sets unavailableReason and does not poll',
+    () async {
+      var reads = 0;
+      final controller = RemoteAccessController(
+        getStatus: () async {
+          reads++;
+          return const RemoteAccessStatus(
+            available: false,
+            reason: 'multi_instance',
+            enabled: false,
+          );
+        },
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+
+      expect(reads, 1);
+      expect(
+        controller.unavailableReason,
+        Errors.remoteAccessUnavailable('multi_instance'),
+      );
+      expect(controller.state, RemoteAccessState.off);
+      expect(controller.error, isNull);
+    },
+  );
 }

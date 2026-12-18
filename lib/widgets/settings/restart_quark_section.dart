@@ -58,7 +58,10 @@ class _RestartQuarkSectionState extends State<RestartQuarkSection> {
     return ListenableBuilder(
       listenable: _controller,
       builder: (context, _) {
-        if (!_controller.isAvailable) return const SizedBox.shrink();
+        final unavailableReason = _controller.unavailableReason;
+        if (!_controller.isAvailable && unavailableReason == null) {
+          return const SizedBox.shrink();
+        }
         final tokens = QuarkTokens.of(context);
         final error = _controller.error;
         final busy = _controller.isWorking || _controller.isRestarting;
@@ -67,14 +70,20 @@ class _RestartQuarkSectionState extends State<RestartQuarkSection> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'Turn Quark off and back on, if something is not '
-                'working the way it should.',
-              ),
+              if (unavailableReason != null)
+                Text(
+                  unavailableReason,
+                  key: const ValueKey('restart_quark_unavailable'),
+                )
+              else
+                const Text(
+                  'Turn Quark off and back on, if something is not '
+                  'working the way it should.',
+                ),
               SizedBox(height: tokens.spacingSm),
               FilledButton.icon(
                 key: const ValueKey('restart_quark_button'),
-                onPressed: busy ? null : _restart,
+                onPressed: unavailableReason != null || busy ? null : _restart,
                 icon: const Icon(QuarkIcons.restart),
                 label: const Text('Restart Quark'),
               ),

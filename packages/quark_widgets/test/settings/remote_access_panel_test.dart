@@ -257,4 +257,36 @@ void main() {
       findsNothing,
     );
   });
+
+  testBothViewports('shows unavailableReason in place of controls', (
+    tester,
+    size,
+  ) async {
+    await pump(
+      tester,
+      const RemoteAccessPanel(
+        state: RemoteAccessState.off,
+        isAdmin: true,
+        unavailableReason:
+            'Remote access is unavailable in multi-instance mode.',
+        household: 'household-0123456789abcdef',
+      ),
+      size: size,
+    );
+    expect(tester.takeException(), isNull);
+    expect(
+      find.byKey(const ValueKey('remote_access_unavailable')),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Remote access is unavailable in multi-instance mode.'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('remote_access_set_up')), findsNothing);
+    expect(find.byKey(const ValueKey('remote_access_switch')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('remote_access_support_id')),
+      findsNothing,
+    );
+  });
 }

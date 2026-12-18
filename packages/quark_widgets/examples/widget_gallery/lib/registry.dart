@@ -8792,6 +8792,13 @@ final List<GalleryEntry> registry = [
           onTryAgain: () => log('RemoteAccessPanel.onTryAgain'),
           onGetHelp: () => log('RemoteAccessPanel.onGetHelp'),
         ),
+        const RemoteAccessPanel(
+          state: RemoteAccessState.off,
+          isAdmin: true,
+          unavailableReason:
+              'Remote access is unavailable in multi-instance mode. Route '
+              'external traffic through your load balancer.',
+        ),
       ],
     ),
   ),

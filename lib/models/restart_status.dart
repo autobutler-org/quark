@@ -16,9 +16,16 @@ class RestartStatus {
   /// installed service and `QUARK_RESTART_SUPERVISED` is not set.
   static const String notSupervised = 'not_supervised';
 
+  /// Multi-instance mode disables single-instance restarts in favor of
+  /// orchestrator-managed container restarts (#2969).
+  static const String multiInstance = 'multi_instance';
+
   /// Whether a restart will bring the Quark back.
   final bool available;
 
   /// Why not, as the Quark's code, when [available] is false. Empty otherwise.
   final String reason;
+
+  /// Whether restarting is disabled specifically by multi-instance mode.
+  bool get isMultiInstanceUnavailable => !available && reason == multiInstance;
 }

@@ -7,6 +7,13 @@ import 'package:quark_widgets/quark_widgets.dart'
     show CustomDomainVerificationStatus;
 
 class RemoteAccessStatus {
+  /// Whether remote access can be managed on this Quark. False in
+  /// multi-instance mode (#2969).
+  final bool available;
+
+  /// Why remote access is unavailable, such as `multi_instance`.
+  final String? reason;
+
   /// Whether remote access is on. True only after an admin turned it on and
   /// setup enrolled this Quark. A stored flag from before that is
   /// [needsSetup], and is not on (#3611).
@@ -45,6 +52,8 @@ class RemoteAccessStatus {
 
   const RemoteAccessStatus({
     required this.enabled,
+    this.available = true,
+    this.reason,
     this.needsSetup = false,
     this.connected = false,
     this.remoteUrl,
@@ -57,6 +66,8 @@ class RemoteAccessStatus {
 
   factory RemoteAccessStatus.fromJson(Map<String, dynamic> json) =>
       RemoteAccessStatus(
+        available: json['available'] as bool? ?? true,
+        reason: json['reason'] as String?,
         enabled: json['enabled'] as bool? ?? false,
         needsSetup: json['needsSetup'] as bool? ?? false,
         connected: json['connected'] as bool? ?? false,
@@ -98,6 +109,8 @@ enum QuarkNodeState {
 class RemoteAccessDiagnostics {
   /// Creates the diagnostics.
   const RemoteAccessDiagnostics({
+    this.available = true,
+    this.reason,
     required this.requested,
     required this.enabled,
     required this.needsSetup,
@@ -113,6 +126,12 @@ class RemoteAccessDiagnostics {
     this.testAnswering,
     this.testedAt,
   });
+
+  /// Whether remote access can be managed on this Quark.
+  final bool available;
+
+  /// Why remote access is unavailable, such as `multi_instance`.
+  final String? reason;
 
   /// Whether an admin turned remote access on, set up or not.
   final bool requested;
@@ -165,6 +184,8 @@ class RemoteAccessDiagnostics {
     final test = json['test'];
     final problem = json['problem'] as String?;
     return RemoteAccessDiagnostics(
+      available: json['available'] as bool? ?? true,
+      reason: json['reason'] as String?,
       requested: json['requested'] as bool? ?? false,
       enabled: json['enabled'] as bool? ?? false,
       needsSetup: json['needsSetup'] as bool? ?? false,

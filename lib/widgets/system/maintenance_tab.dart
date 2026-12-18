@@ -56,6 +56,9 @@ class _MaintenanceTabState extends State<MaintenanceTab>
   String? _installedReleaseUrl;
   String? _versionError;
 
+  /// Whether the Quark reports running in multi-instance mode (#2969).
+  bool _multiInstance = false;
+
   /// Whether the last read failed to reach the Quark at all (#1637).
   bool _disconnected = false;
 
@@ -79,6 +82,7 @@ class _MaintenanceTabState extends State<MaintenanceTab>
         _installedVersion = null;
         _installedReleaseUrl = null;
         _versionError = null;
+        _multiInstance = false;
         _disconnected = false;
       });
       return;
@@ -100,6 +104,9 @@ class _MaintenanceTabState extends State<MaintenanceTab>
                 sha: shortGitSha((installed['gitCommit'] as String?) ?? ''),
               );
         _installedReleaseUrl = releaseNotesUrl(semver ?? '');
+        _multiInstance =
+            installed['multiInstance'] == true ||
+            installed['updatesDisabled'] == true;
         _versionError = null;
         _disconnected = false;
       });
@@ -148,6 +155,7 @@ class _MaintenanceTabState extends State<MaintenanceTab>
         disconnected: _disconnected,
         installedVersion: _installedVersion,
         installedReleaseUrl: _installedReleaseUrl,
+        multiInstance: _multiInstance,
         // A refresh keeps the last version on screen.
         isLoadingVersion: _installedVersion == null && _versionError == null,
         versionError: _versionError,

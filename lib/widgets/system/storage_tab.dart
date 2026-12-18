@@ -34,6 +34,7 @@ import 'package:quark/widgets/storage_devices/restore_vault_dialog.dart';
 import 'package:quark/widgets/storage_devices/role_dialog.dart';
 import 'package:quark/widgets/storage_devices/snapshot_backup_dialog.dart';
 import 'package:quark/widgets/storage_devices/storage_devices_body.dart';
+import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// Quark admin's Storage tab: how protected the files are, the drives the
@@ -79,6 +80,11 @@ class StorageTab extends StatefulWidget {
 class _StorageTabState extends State<StorageTab>
     with WidgetsBindingObserver, AutoRefreshMixin {
   List<StorageDevice>? _devices;
+
+  /// Whether the Quark reports running in multi-instance mode (#2969), where
+  /// hardware drive controls are disabled and only the shared files root is
+  /// exposed.
+  bool _multiInstance = false;
 
   /// The thrown object, not its message — the render decides whether it means
   /// "your Quark is unreachable" or "the request failed" (#1637).
@@ -132,6 +138,7 @@ class _StorageTabState extends State<StorageTab>
     if (AppSettings.instance.activeHost == null) {
       setState(() {
         _devices = null;
+        _multiInstance = false;
         _error = null;
       });
       return;
@@ -140,8 +147,10 @@ class _StorageTabState extends State<StorageTab>
     try {
       final devices = await StorageService.listDevices();
       if (!mounted) return;
+      final multiInstance = StorageService.isMultiInstance;
       setState(() {
         _devices = devices;
+        _multiInstance = multiInstance;
         _error = null;
         for (final device in devices) {
           final jobId = device.activeBackupJobId;
@@ -751,50 +760,69 @@ class _StorageTabState extends State<StorageTab>
         final level = _protection.level;
         final error = _protection.error;
         final showCard = _devices != null;
+        final canManageHardware = isAdmin && !_multiInstance;
+        final tokens = QuarkTokens.of(context);
         return StorageDevicesBody(
           devices: _devices,
           error: _error,
           mounting: _mounting,
-          protection: _protection.status,
+          protection: _multiInstance ? null : _protection.status,
           backupStatuses: _backupStatuses,
           isBackupRunning: _activeJobs.isNotEmpty,
           onRefresh: refresh,
           onRetry: manualRefresh,
           onManageHosts: () =>
               context.go(AppRoutes.settingsTab(SettingsTab.general)),
-          onMount: isAdmin ? _mountDevice : null,
-          onSetRole: isAdmin ? _showRoleDialog : null,
-          onBackup: isAdmin ? _startBackup : null,
-          onVerify: isAdmin ? _verifyBackup : null,
-          onRestore: isAdmin ? _restoreVaults : null,
-          onRestoreChat: isAdmin ? _restoreChat : null,
-          onRestoreLibrary: isAdmin ? _restoreLibrary : null,
-          onEject: isAdmin ? _ejectDevice : null,
-          onImportPhotos: isAdmin ? _importPhotos : null,
+          onMount: canManageHardware ? _mountDevice : null,
+          onSetRole: canManageHardware ? _showRoleDialog : null,
+          onBackup: canManageHardware ? _startBackup : null,
+          onVerify: canManageHardware ? _verifyBackup : null,
+          onRestore: canManageHardware ? _restoreVaults : null,
+          onRestoreChat: canManageHardware ? _restoreChat : null,
+          onRestoreLibrary: canManageHardware ? _restoreLibrary : null,
+          onEject: canManageHardware ? _ejectDevice : null,
+          onImportPhotos: canManageHardware ? _importPhotos : null,
           ejecting: _ejecting,
-          backupRuns: isAdmin ? _runs : null,
-          onDeleteRun: isAdmin ? _deleteRun : null,
-          backupSchedules: isAdmin ? _schedules : null,
-          onSchedule: isAdmin ? _editSchedule : null,
+          backupRuns: canManageHardware ? _runs : null,
+          onDeleteRun: canManageHardware ? _deleteRun : null,
+          backupSchedules: canManageHardware ? _schedules : null,
+          onSchedule: canManageHardware ? _editSchedule : null,
           header: showCard
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    DataProtectionStatusCard(
-                      level: level,
-                      sentence: _protection.status?.sentence,
-                      nextStepLabel: _nextStepLabel(),
-                      onNextStep: _nextStepAction(isAdmin),
-                      onBackUpNow:
-                          isAdmin && _protection.backUpNowTargets.isNotEmpty
-                          ? _backUpNow
-                          : null,
-                      onExplain: _showExplainer,
-                      isLoading: _protection.isLoading,
-                      error: error == null
-                          ? null
-                          : Errors.message(error, 'check the backup'),
-                    ),
+                    if (_multiInstance)
+                      Card(
+                        key: const ValueKey('storage_multi_instance_note'),
+                        margin: EdgeInsets.zero,
+                        child: Padding(
+                          padding: EdgeInsets.all(tokens.spacingMd),
+                          child: ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: const Icon(QuarkIcons.info_outline),
+                            title: const Text('Shared storage'),
+                            subtitle: const Text(
+                              Errors.storageHardwareUnavailable,
+                            ),
+                          ),
+                        ),
+                      )
+                    else
+                      DataProtectionStatusCard(
+                        level: level,
+                        sentence: _protection.status?.sentence,
+                        nextStepLabel: _nextStepLabel(),
+                        onNextStep: _nextStepAction(isAdmin),
+                        onBackUpNow:
+                            isAdmin && _protection.backUpNowTargets.isNotEmpty
+                            ? _backUpNow
+                            : null,
+                        onExplain: _showExplainer,
+                        isLoading: _protection.isLoading,
+                        error: error == null
+                            ? null
+                            : Errors.message(error, 'check the backup'),
+                      ),
                   ],
                 )
               : null,

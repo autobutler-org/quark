@@ -58,9 +58,17 @@ class HostnameController extends ChangeNotifier with SafeNotifier {
       AppSettings.instance.moveHost(from, to);
 
   /// The last status the Quark sent, or null before the first load and when
-  /// it could not be read. The field shows only while this says the Quark
-  /// can be renamed.
+  /// it could not be read. The field shows while this says the Quark can be
+  /// renamed, or when multi-instance mode explains why renaming is unavailable.
   HostnameStatus? get status => _status;
+
+  /// Explanatory copy when hostname changes are disabled by multi-instance
+  /// mode, or null otherwise.
+  String? get unavailableReason {
+    final status = _status;
+    if (status == null || !status.isMultiInstanceUnavailable) return null;
+    return Errors.hostnameUnavailable(status.reason);
+  }
 
   /// Whether a rename is in flight. The field disables its button.
   bool get isWorking => _isWorking;

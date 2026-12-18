@@ -69,6 +69,35 @@ void main() {
       expect(section, findsOneWidget);
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets(
+      'explains why device name cannot be changed in multi-instance mode at $size',
+      (tester) async {
+        await pumpSection(
+          tester,
+          size,
+          getStatus: () async => const HostnameStatus(
+            available: false,
+            reason: HostnameStatus.multiInstance,
+            hostname: 'quark-pod-1',
+          ),
+        );
+
+        expect(tester.takeException(), isNull);
+        expect(section, findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('hostname_unavailable')),
+          findsOneWidget,
+        );
+        expect(find.text('quark-pod-1'), findsOneWidget);
+        expect(
+          find.text(Errors.hostnameUnavailable(HostnameStatus.multiInstance)),
+          findsOneWidget,
+        );
+        expect(find.byType(HostnameField), findsNothing);
+        expect(save, findsNothing);
+      },
+    );
   }
 
   testWidgets("absent on a Quark that can't be renamed", (tester) async {

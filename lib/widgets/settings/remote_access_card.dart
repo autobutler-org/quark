@@ -94,6 +94,7 @@ class RemoteAccessCard extends StatelessWidget {
           error: error == null
               ? null
               : (disconnected ? quarkDisconnectedShort : error),
+          unavailableReason: RemoteAccessController.unavailableReasonOf(status),
           failure: Errors.remoteAccessFailing,
           failureSteps: Errors.remoteAccessFailingSteps,
           onRetry: onRetry,
