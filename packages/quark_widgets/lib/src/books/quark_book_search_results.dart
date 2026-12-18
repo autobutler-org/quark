@@ -66,6 +66,7 @@ class QuarkBookSearchResults extends StatelessWidget {
     this.isLoadingMore = false,
     this.hasMore = false,
     this.error,
+    this.emptyMessage = 'No matches',
     this.activeIndex,
     this.minQueryLength = 2,
     this.onQuerySubmitted,
@@ -119,6 +120,9 @@ class QuarkBookSearchResults extends StatelessWidget {
 
   /// Caller-formatted error sentence, or null.
   final String? error;
+
+  /// Message shown when [hasSearched] is true and [results] is empty.
+  final String emptyMessage;
 
   /// Zero-based index of the currently active match in [results], or null.
   final int? activeIndex;
@@ -192,6 +196,7 @@ class QuarkBookSearchResults extends StatelessWidget {
         isLoadingMore: isLoadingMore,
         hasMore: hasMore,
         error: error,
+        emptyMessage: emptyMessage,
         activeIndex: active,
         minQueryLength: minQueryLength,
         onQueryChanged: onQueryChanged,

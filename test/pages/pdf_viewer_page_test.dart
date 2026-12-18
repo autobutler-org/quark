@@ -1,13 +1,14 @@
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:quark/controllers/pdf_reader_controller.dart';
+import 'package:quark/models/pdf_locator.dart';
 import 'package:quark/models/pdf_view_settings.dart';
 import 'package:quark/models/reading_state.dart';
 import 'package:quark/pages/pdf_viewer_page.dart';
@@ -18,6 +19,7 @@ import 'package:quark/widgets/pdf_viewer/pdf_view_layout.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 import '../support/fake_file_picker_platform.dart';
+import '../support/pdf_fixtures.dart';
 import '../support/tap_target_guidelines.dart' show setViewport;
 
 // pdfrx draws the pages on every platform (#4902). These run off web, so
@@ -495,6 +497,8 @@ void main() {
 
     expect(find.text('report.pdf'), findsOneWidget);
     expect(find.byKey(const ValueKey('book_reader_menu')), findsNothing);
+    expect(find.byKey(const ValueKey('reader_contents')), findsNothing);
+    expect(find.byKey(const ValueKey('reader_search')), findsNothing);
     final ref =
         tester.widget<PdfViewer>(find.byType(PdfViewer)).documentRef
             as PdfDocumentRefData;
@@ -589,4 +593,396 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
   });
+
+  group('contents, page thumbnails, go to page, search, selection (#4905)', () {
+    late ParsedFixturePdf outlinedPdf;
+    late ParsedFixturePdf scannedPdf;
+    late List<PdfLocator> jumpedLocators;
+
+    setUp(() {
+      outlinedPdf = ParsedFixturePdf.parse(buildOutlinedTextPdfBytes());
+      scannedPdf = ParsedFixturePdf.parse(buildScannedImageOnlyPdfBytes());
+      jumpedLocators = [];
+    });
+
+    PdfReaderController fixtureReader(ParsedFixturePdf fixture) =>
+        PdfReaderController(
+          path: 'papers/fixture.pdf',
+          saveDelay: const Duration(hours: 1),
+          searchDebounce: const Duration(milliseconds: 5),
+          initialPageCount: fixture.pageCount,
+          loadViewSettings: (orientation) =>
+              views[orientation] ?? const PdfViewSettings(),
+          saveViewSettings: (orientation, settings) async {
+            views[orientation] = settings;
+            kept.add((orientation, settings));
+          },
+          loadReadingState: (_, {serial}) async => const ReadingState(),
+          saveReadingState:
+              (
+                _, {
+                serial,
+                required locator,
+                required progress,
+                deviceName,
+              }) async => const ReadingState(),
+          loadDeviceName: () async => 'This phone',
+          loadOutline: () async => fixture.contents,
+          searchPdf: fixture.search,
+          jumpToLocator: (target) async => jumpedLocators.add(target),
+          jumpToMatch: (match) async =>
+              jumpedLocators.add(PdfLocator(page: match.pageNumber)),
+        );
+
+    Future<PdfReaderController> pumpFixture(
+      WidgetTester tester,
+      ParsedFixturePdf fixture, {
+      PdfLocator startAt = const PdfLocator(page: 1, offset: 0.3),
+    }) async {
+      final controller = fixtureReader(fixture);
+      await pumpPage(
+        tester,
+        PdfViewerPage(
+          filePath: 'papers/fixture.pdf',
+          name: 'fixture.pdf',
+          controller: controller,
+          loadTipsSeen: () => true,
+          thumbnailBuilder: (context, pageNumber) =>
+              Center(child: Text('Thumb $pageNumber')),
+        ),
+      );
+      controller.showPlace(startAt, fixture.pageCount);
+      await tester.pump();
+      return controller;
+    }
+
+    testWidgets(
+      'outlined PDF opens Contents outline, jumps, shows Back chip, and restores exact locator',
+      (tester) async {
+        final controller = await pumpFixture(tester, outlinedPdf);
+
+        await tester.tap(find.byKey(const ValueKey('reader_contents')));
+        await tester.pump();
+        expect(
+          find.byKey(const ValueKey('book_contents_panel')),
+          findsOneWidget,
+        );
+        expect(find.text('Part One'), findsOneWidget);
+        expect(find.text('Appendix'), findsOneWidget);
+
+        // Tap Appendix (entry 3 in flattened order: Part One, Chapter One, Chapter Two, Appendix).
+        await tester.tap(find.byKey(const ValueKey('book_contents_entry_3')));
+        await tester.pump();
+        expect(find.byKey(const ValueKey('book_contents_panel')), findsNothing);
+        expect(controller.page, 3);
+        expect(find.text('Back to page 1'), findsOneWidget);
+
+        // Open Contents again, switch to Pages tab, and jump via a page thumbnail.
+        await tester.tap(find.byKey(const ValueKey('reader_contents')));
+        await tester.pump();
+        expect(find.text('Back to page 1'), findsNothing);
+        await tester.tap(find.byKey(const ValueKey('book_contents_tab_pages')));
+        await tester.pump();
+        expect(
+          find.byKey(const ValueKey('book_page_thumbnails_grid')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const ValueKey('book_page_thumbnail_2')));
+        await tester.pump();
+        expect(controller.page, 2);
+        expect(find.text('Back to page 3'), findsOneWidget);
+
+        // Back returns to page 3, then restores exact origin PdfLocator on page 1.
+        await tester.tap(find.byKey(const ValueKey('book_back')));
+        await tester.pump();
+        expect(controller.page, 3);
+        expect(find.text('Back to page 1'), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('book_back')));
+        await tester.pump();
+        expect(
+          controller.currentLocator,
+          const PdfLocator(page: 1, offset: 0.3),
+        );
+        expect(jumpedLocators.last, const PdfLocator(page: 1, offset: 0.3));
+        expect(find.byKey(const ValueKey('book_back')), findsNothing);
+
+        await tester.pumpWidget(const SizedBox());
+        controller.dispose();
+      },
+    );
+
+    testWidgets(
+      'PDF without outline opens straight to Page thumbnails and Go to page',
+      (tester) async {
+        final controller = await pumpFixture(tester, scannedPdf);
+
+        await tester.tap(find.byKey(const ValueKey('reader_contents')));
+        await tester.pump();
+        expect(
+          find.byKey(const ValueKey('book_contents_panel')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('book_page_thumbnails_grid')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const ValueKey('book_contents_empty')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('book_contents_tab_outline')),
+          findsNothing,
+        );
+
+        // Go to page 2 via input + Go button.
+        await tester.enterText(
+          find.byKey(const ValueKey('book_go_to_page_field')),
+          '2',
+        );
+        await tester.tap(find.byKey(const ValueKey('book_go_to_page_submit')));
+        await tester.pump();
+        expect(controller.page, 2);
+        expect(find.byKey(const ValueKey('book_contents_panel')), findsNothing);
+        expect(find.text('Back to page 1'), findsOneWidget);
+
+        // Dismiss Back chip.
+        await tester.tap(find.byKey(const ValueKey('book_back_dismiss')));
+        await tester.pump();
+        expect(find.byKey(const ValueKey('book_back')), findsNothing);
+
+        await tester.pumpWidget(const SizedBox());
+        controller.dispose();
+      },
+    );
+
+    testWidgets('scrubber jump records jump history and shows Back chip', (
+      tester,
+    ) async {
+      final controller = await pumpFixture(tester, outlinedPdf);
+
+      await tester.tap(find.byKey(const ValueKey('book_scrubber_next')));
+      await tester.pump();
+      expect(controller.page, 2);
+      expect(find.text('Back to page 1'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      controller.dispose();
+    });
+
+    testWidgets(
+      'search lists matches grouped by page, steps through matches, and handles scanned PDF',
+      (tester) async {
+        final controller = await pumpFixture(tester, outlinedPdf);
+
+        await tester.tap(find.byKey(const ValueKey('reader_search')));
+        await tester.pump();
+        expect(find.byKey(const ValueKey('book_search_panel')), findsOneWidget);
+
+        await tester.enterText(
+          find.byKey(const ValueKey('book_search_field')),
+          'treasure',
+        );
+        await tester.testTextInput.receiveAction(TextInputAction.search);
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.text('3 matches'), findsOneWidget);
+        expect(find.text('Page 1'), findsOneWidget);
+        expect(find.text('Page 2'), findsOneWidget);
+        expect(find.text('Page 3'), findsOneWidget);
+
+        // Tap second match (Page 2): closes panel, shows stepper and Back chip.
+        await tester.tap(find.byKey(const ValueKey('book_search_result_1')));
+        await tester.pump();
+        expect(find.byKey(const ValueKey('book_search_panel')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('book_search_stepper')),
+          findsOneWidget,
+        );
+        expect(find.text('2 of 3'), findsOneWidget);
+        expect(find.text('Back to page 1'), findsOneWidget);
+
+        // Next match steps to 3 of 3.
+        await tester.tap(find.byKey(const ValueKey('book_search_next')));
+        await tester.pump();
+        expect(find.text('3 of 3'), findsOneWidget);
+        expect(controller.page, 3);
+
+        // Dismiss clears search and hides stepper.
+        await tester.tap(find.byKey(const ValueKey('book_search_dismiss')));
+        await tester.pump();
+        expect(find.byKey(const ValueKey('book_search_stepper')), findsNothing);
+
+        await tester.pumpWidget(const SizedBox());
+        controller.dispose();
+
+        // Now verify scanned PDF shows "This PDF has no searchable text".
+        final scannedController = await pumpFixture(tester, scannedPdf);
+        await tester.tap(find.byKey(const ValueKey('reader_search')));
+        await tester.pump();
+        await tester.enterText(
+          find.byKey(const ValueKey('book_search_field')),
+          'treasure',
+        );
+        await tester.testTextInput.receiveAction(TextInputAction.search);
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.text('This PDF has no searchable text'), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox());
+        scannedController.dispose();
+      },
+    );
+
+    testWidgets(
+      'text selection enables menu with Copy, hides menu on scanned PDF, and suppresses bar toggle while selecting',
+      (tester) async {
+        String? copiedText;
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+              if (call.method == 'Clipboard.setData') {
+                copiedText = (call.arguments as Map)['text'] as String?;
+              }
+              return null;
+            });
+        addTearDown(
+          () => TestDefaultBinaryMessengerBinding
+              .instance
+              .defaultBinaryMessenger
+              .setMockMethodCallHandler(SystemChannels.platform, null),
+        );
+
+        final controller = await pumpFixture(tester, outlinedPdf);
+        final viewer = tester.widget<PdfViewer>(find.byType(PdfViewer));
+        final context = tester.element(find.byType(PdfViewer));
+
+        expect(viewer.params.textSelectionParams?.enabled, isTrue);
+        expect(
+          viewer.params.textSelectionParams?.showContextMenuAutomatically,
+          isTrue,
+        );
+        expect(viewer.params.pagePaintCallbacks, isNotEmpty);
+
+        // Active text selection suppresses center-tap bar toggle.
+        final activeDelegate = _FakePdfSelectionDelegate(
+          hasSelectedText: true,
+          selectedText: 'Treasure map',
+        );
+        viewer.params.textSelectionParams!.onTextSelectionChange!(
+          activeDelegate,
+        );
+        await tester.pump();
+
+        final middle = tester.getCenter(find.byType(QuarkBookTapRegion));
+        await tester.tapAt(middle);
+        await tester.pump();
+        expect(find.byKey(const ValueKey('book_reader_menu')), findsOneWidget);
+
+        // Scanned PDF (no selected text) builds no menu.
+        final emptyDelegate = _FakePdfSelectionDelegate(
+          hasSelectedText: false,
+          selectedText: '',
+        );
+        final noMenu = viewer.params.buildContextMenu!(
+          context,
+          PdfViewerContextMenuBuilderParams(
+            isTextSelectionEnabled: true,
+            anchorA: const Offset(100, 100),
+            textSelectionDelegate: emptyDelegate,
+            dismissContextMenu: () {},
+            contextMenuFor: PdfViewerPart.selectedText,
+          ),
+        );
+        expect(noMenu, isNull);
+
+        // Active text selection builds QuarkBookSelectionMenu with Copy.
+        var dismissed = false;
+        final menu = viewer.params.buildContextMenu!(
+          context,
+          PdfViewerContextMenuBuilderParams(
+            isTextSelectionEnabled: true,
+            anchorA: const Offset(100, 100),
+            textSelectionDelegate: activeDelegate,
+            dismissContextMenu: () => dismissed = true,
+            contextMenuFor: PdfViewerPart.selectedText,
+          ),
+        );
+        expect(menu, isNotNull);
+
+        await tester.pumpWidget(MaterialApp(home: Scaffold(body: menu)));
+        expect(
+          find.byKey(const ValueKey('book_selection_menu')),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('book_selection_action_copy')),
+        );
+        await tester.pump();
+
+        expect(copiedText, 'Treasure map');
+        expect(dismissed, isTrue);
+        expect(activeDelegate.cleared, isTrue);
+
+        await tester.pumpWidget(const SizedBox());
+        controller.dispose();
+      },
+    );
+  });
+}
+
+class _FakePdfSelectionDelegate
+    implements PdfTextSelectionDelegate, PdfTextSelectionWithCachedText {
+  _FakePdfSelectionDelegate({
+    required this.hasSelectedText,
+    required this.selectedText,
+  });
+
+  @override
+  final bool hasSelectedText;
+
+  final String selectedText;
+
+  bool cleared = false;
+
+  @override
+  String? get selectedTextIfLoaded => hasSelectedText ? selectedText : '';
+
+  @override
+  bool get isTextSelectionEnabled => true;
+
+  @override
+  bool get isCopyAllowed => true;
+
+  @override
+  bool get isSelectingAllText => false;
+
+  @override
+  PdfTextSelectionRange? get textSelectionPointRange => null;
+
+  @override
+  Future<String> getSelectedText() async => selectedText;
+
+  @override
+  Future<List<PdfPageTextRange>> getSelectedTextRanges() async => const [];
+
+  @override
+  Future<bool> copyTextSelection() async => true;
+
+  @override
+  Future<void> clearTextSelection() async {
+    cleared = true;
+  }
+
+  @override
+  Future<void> selectAllText() async {}
+
+  @override
+  Future<void> selectWord(Offset position) async {}
+
+  @override
+  Future<void> setTextSelectionPointRange(PdfTextSelectionRange range) async {}
+
+  @override
+  PdfViewerCoordinateConverter get doc2local =>
+      throw UnimplementedError('not used in selection menu test');
 }

@@ -40,6 +40,7 @@ export 'src/books/quark_book_next_up.dart';
 export 'src/books/quark_book_note_dialog.dart';
 export 'src/books/quark_book_note_sheet.dart';
 export 'src/books/quark_book_notebook.dart';
+export 'src/books/quark_book_page_thumbnails.dart';
 export 'src/books/quark_book_picture_viewer.dart';
 export 'src/books/quark_book_search_results.dart';
 export 'src/books/quark_book_selection_menu.dart';

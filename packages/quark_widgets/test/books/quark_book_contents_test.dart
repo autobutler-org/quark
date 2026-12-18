@@ -183,6 +183,67 @@ void main() {
     expect(find.byKey(const ValueKey('book_contents_empty')), findsOneWidget);
   });
 
+  testWidgets(
+    'with a pages view and an outline, opens outline first and switches to pages',
+    (tester) async {
+      await pumpAt(
+        tester,
+        QuarkBookContents(
+          isOpen: true,
+          page: const SizedBox.expand(key: ValueKey('page')),
+          entries: nested,
+          currentChapter: 0,
+          onSelect: selected.add,
+          onClose: () => closed++,
+          pages: const Center(
+            key: ValueKey('custom_pages_view'),
+            child: Text('Thumbnails'),
+          ),
+        ),
+        size: narrowViewport,
+      );
+      expect(find.text('The Old Sea-dog'), findsOneWidget);
+      expect(find.byKey(const ValueKey('custom_pages_view')), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('book_contents_tab_pages')));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('custom_pages_view')), findsOneWidget);
+      expect(find.text('The Old Sea-dog'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('book_contents_tab_outline')));
+      await tester.pump();
+      expect(find.text('The Old Sea-dog'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'with a pages view and no outline, opens straight to pages with no switcher',
+    (tester) async {
+      await pumpAt(
+        tester,
+        QuarkBookContents(
+          isOpen: true,
+          page: const SizedBox.expand(key: ValueKey('page')),
+          entries: const [],
+          currentChapter: 0,
+          onSelect: selected.add,
+          onClose: () => closed++,
+          pages: const Center(
+            key: ValueKey('custom_pages_view'),
+            child: Text('Thumbnails'),
+          ),
+        ),
+        size: narrowViewport,
+      );
+      expect(find.byKey(const ValueKey('custom_pages_view')), findsOneWidget);
+      expect(find.byKey(const ValueKey('book_contents_empty')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('book_contents_tab_outline')),
+        findsNothing,
+      );
+    },
+  );
+
   testBothViewports('meets the tap target guidelines', (tester, size) async {
     await pumpAt(tester, contents(), size: size);
     await expectTapTargetGuidelines(tester);

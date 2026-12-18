@@ -139,6 +139,25 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('renders custom emptyMessage when provided', (tester) async {
+    await pumpAt(
+      tester,
+      QuarkBookSearchResults(
+        isOpen: true,
+        page: const SizedBox.expand(key: ValueKey('book_page_placeholder')),
+        query: 'treasure',
+        results: const [],
+        hasSearched: true,
+        emptyMessage: 'This PDF has no searchable text',
+        onQueryChanged: queries.add,
+        onSelect: selected.add,
+        onClose: () => events.add('close'),
+      ),
+    );
+    expect(find.byKey(const ValueKey('book_search_empty')), findsOneWidget);
+    expect(find.text('This PDF has no searchable text'), findsOneWidget);
+  });
+
   testWidgets('shows short-query hint before minimum length', (tester) async {
     await pumpAt(
       tester,

@@ -3,11 +3,12 @@ import 'package:quark/controllers/pdf_reader_controller.dart';
 import 'package:quark/widgets/book_reader/book_resume_notice.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The PDF reader's surface (#4902): [viewer], the pages, inside a
+/// The PDF reader's surface (#4902, #4905): [viewer], the pages, inside a
 /// [QuarkBookTapRegion] that shows and hides the bars as the book reader's
 /// does, with the "picked up where you left off" note over the top while
-/// [reader] has one, and while [showScrubber] is true a [QuarkBookScrubber]
-/// along the bottom that moves page by page.
+/// [reader] has one, a [QuarkBookBackChip] ("Back to page…") after any jump,
+/// and while [showScrubber] is true a [QuarkBookScrubber] along the bottom
+/// that moves page by page.
 ///
 /// A loader shows until [reader] has read the saved place, so the pages
 /// open there rather than jumping to it.
@@ -21,18 +22,24 @@ class PdfReaderBody extends StatelessWidget {
   /// Called when the middle of the page is tapped.
   final VoidCallback onToggleBars;
 
-  /// Called with the page, counted from 1, the scrubber moves to.
-  final ValueChanged<int> onGoToPage;
-
-  /// Whether the scrubber shows; it goes with the bars.
+  /// Whether the scrubber shows; it goes with the bars and hides while a
+  /// panel is open.
   final bool showScrubber;
+
+  /// Whether the "Back to page…" chip may show; hides while a panel is open.
+  final bool showBackChip;
+
+  /// Whether text is currently selected in the PDF, suppressing bar-toggle
+  /// taps until the selection clears.
+  final bool hasSelection;
 
   const PdfReaderBody({
     required this.reader,
     required this.viewer,
     required this.onToggleBars,
-    required this.onGoToPage,
     this.showScrubber = true,
+    this.showBackChip = true,
+    this.hasSelection = false,
     super.key,
   });
 
@@ -41,6 +48,7 @@ class PdfReaderBody extends StatelessWidget {
     if (reader.isLoading) return const Center(child: QuarkLoader());
     final tokens = QuarkTokens.of(context);
     final notice = reader.resumeNotice;
+    final backPage = reader.backPage;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -49,7 +57,7 @@ class PdfReaderBody extends StatelessWidget {
             children: [
               Positioned.fill(
                 child: QuarkBookTapRegion(
-                  onCenterTap: onToggleBars,
+                  onCenterTap: hasSelection ? null : onToggleBars,
                   child: viewer,
                 ),
               ),
@@ -62,6 +70,19 @@ class PdfReaderBody extends StatelessWidget {
                     child: BookResumeNotice(
                       message: notice,
                       onDismiss: reader.dismissNotice,
+                    ),
+                  ),
+                ),
+              if (showBackChip && backPage != null)
+                Positioned(
+                  left: tokens.spacingMd,
+                  right: tokens.spacingMd,
+                  bottom: tokens.spacingMd,
+                  child: Center(
+                    child: QuarkBookBackChip(
+                      label: 'Back to page $backPage',
+                      onBack: reader.goBack,
+                      onDismiss: reader.forgetJumps,
                     ),
                   ),
                 ),
@@ -82,8 +103,8 @@ class PdfReaderBody extends StatelessWidget {
                 chapterNames: reader.pageNames,
                 stepNoun: 'page',
                 showTicks: false,
-                onSeek: (fraction) => onGoToPage(reader.pageAt(fraction)),
-                onChapterSelected: (index) => onGoToPage(index + 1),
+                onSeek: reader.goToFraction,
+                onChapterSelected: reader.goToPageIndex,
               ),
             ),
           ),
