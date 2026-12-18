@@ -5,9 +5,9 @@ import 'package:quark/widgets/settings/sbom_expansion_tile.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The About tab of Settings (#2350): this app's version, help and the terms
-/// of service, the API explorer (#4077), third-party data attributions
-/// (#4510), and the software bill of materials.
+/// The About tab of Settings (#2350): this app's version, help, terms of
+/// service, privacy policy (#3988), the API explorer (#4077), third-party data
+/// attributions (#4510), and the software bill of materials.
 class SettingsAboutTab extends StatelessWidget {
   /// The upstream project URL for the external lensfun lens database.
   static const lensfunUrl = 'https://lensfun.github.io/';
@@ -18,6 +18,7 @@ class SettingsAboutTab extends StatelessWidget {
     required this.appReleaseUrl,
     required this.onOpenReleaseNotes,
     required this.onOpenTerms,
+    required this.onOpenPrivacy,
     required this.onOpenApiExplorer,
     required this.isLoadingSbom,
     required this.sbomError,
@@ -39,6 +40,9 @@ class SettingsAboutTab extends StatelessWidget {
 
   /// Opens the terms of service.
   final VoidCallback onOpenTerms;
+
+  /// Opens the privacy policy and security disclosures.
+  final VoidCallback onOpenPrivacy;
 
   /// Opens the API explorer.
   final VoidCallback onOpenApiExplorer;
@@ -109,6 +113,14 @@ class SettingsAboutTab extends StatelessWidget {
                 title: const Text('Terms of Service'),
                 chevron: true,
                 onTap: onOpenTerms,
+              ),
+              const Divider(height: 1),
+              SettingsRow(
+                key: const ValueKey('settings_privacy_policy'),
+                leading: const Icon(QuarkIcons.shield_outlined),
+                title: const Text('Privacy Policy'),
+                chevron: true,
+                onTap: onOpenPrivacy,
               ),
               const Divider(height: 1),
               SettingsRow(

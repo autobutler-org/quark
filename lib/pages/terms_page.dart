@@ -1,10 +1,14 @@
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/router.dart';
 import 'package:quark/widgets/layout/chrome_app_bar.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/widgets/terms/agree_button.dart';
 import 'package:quark/widgets/terms/terms_host_intro.dart';
 import 'package:quark/widgets/terms/terms_summary.dart';
 import 'package:quark/widgets/terms/terms_section.dart';
+import 'package:quark_icons/quark_icons.dart';
+import 'package:quark_widgets/quark_widgets.dart';
 
 /// Terms and Conditions acceptance gate.
 ///
@@ -65,7 +69,20 @@ class TermsPage extends StatelessWidget {
                     // meeting a wall of legal text has no way to find the three
                     // facts that actually shape how they use the thing (#2027).
                     const TermsSummary(),
-                    const SizedBox(height: 28),
+                    SizedBox(height: QuarkTokens.of(context).spacingSm),
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: TextButton.icon(
+                        key: const ValueKey('terms_privacy_policy_link'),
+                        onPressed: () =>
+                            GoRouter.maybeOf(context)?.push(AppRoutes.privacy),
+                        icon: const Icon(QuarkIcons.shield_outlined, size: 18),
+                        label: const Text(
+                          'Privacy Policy & Security Disclosures',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
                     const TermsSection(
                       title: 'Definitions',
                       body:

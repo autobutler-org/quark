@@ -58,6 +58,7 @@ void main() {
       appReleaseUrl: null,
       onOpenReleaseNotes: (_) {},
       onOpenTerms: () {},
+      onOpenPrivacy: () {},
       onOpenApiExplorer: () {},
       isLoadingSbom: true,
       sbomError: null,
@@ -98,6 +99,10 @@ void main() {
       if (collapsed.evaluate().isNotEmpty) {
         await tester.tap(collapsed);
         await tester.pump(const Duration(seconds: 1));
+      }
+      if (find.byType(QuarkLoader).evaluate().isEmpty &&
+          find.byType(Scrollable).evaluate().isNotEmpty) {
+        await tester.scrollUntilVisible(find.byType(QuarkLoader), 200);
       }
 
       // At least one: a busy refresh button is a loader too.

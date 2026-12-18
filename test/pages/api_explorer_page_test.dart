@@ -24,6 +24,7 @@ void main() {
             appReleaseUrl: null,
             onOpenReleaseNotes: (_) {},
             onOpenTerms: () {},
+            onOpenPrivacy: () {},
             onOpenApiExplorer: () => opened++,
             isLoadingSbom: false,
             sbomError: null,

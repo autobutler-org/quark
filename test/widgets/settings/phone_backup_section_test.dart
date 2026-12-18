@@ -1,9 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/phone_backup_controller.dart';
 import 'package:quark/controllers/phone_free_up_controller.dart';
 import 'package:quark/models/phone_backup.dart';
+import 'package:quark/router.dart';
 import 'package:quark/services/phone_backup_background.dart';
 import 'package:quark/services/phone_backup_ledger.dart';
 import 'package:quark/utils/phone_backup_config.dart';
@@ -279,6 +281,70 @@ void main() {
       expect(find.text(PhoneBackupText.backgroundNoteAndroid), findsNothing);
     },
   );
+
+  testWidgets('photo permissions link opens /privacy?section=permissions', (
+    tester,
+  ) async {
+    setViewport(tester, narrowViewport);
+    String? landed;
+    final controller = PhoneBackupController(
+      access: ({bool request = false}) async => access,
+      chooseAllowedPhotos: () async => pickerOpened++,
+      listAssets: () async => const [],
+      isOnWifi: () async => true,
+      deviceModel: () async => 'Pixel 8',
+      listDevices: () async => const [],
+      resolveSerial: ({required pick, bool chooseDevice = false}) async =>
+          (await pick(const [builtIn], builtIn, null))?.serial,
+      knownHashes: (_) async => const {},
+      openLedger: (_) async => InMemoryPhoneBackupLedger(),
+      openSessions: (_) async => InMemoryUploadSessionStore(),
+      loadSettings: (_) async => settings,
+      saveSettings: (_, saved) async => settings = saved,
+      account: () => (key: 'quark-ada', home: '/users/ada'),
+      isSupported: () => true,
+      background: background,
+    );
+    addTearDown(controller.dispose);
+
+    final testRouter = GoRouter(
+      initialLocation: '/settings/general',
+      routes: [
+        GoRoute(
+          path: '/settings/general',
+          builder: (_, _) => Scaffold(
+            body: SingleChildScrollView(
+              child: PhoneBackupSection(controller: controller),
+            ),
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.privacy,
+          builder: (_, state) {
+            landed = state.uri.toString();
+            return const Scaffold(body: Text('privacy'));
+          },
+        ),
+      ],
+    );
+    addTearDown(testRouter.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp.router(
+        theme: QuarkTheme.dark(themeColor: QuarkThemeColor.classic),
+        routerConfig: testRouter,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final link = find.byKey(const ValueKey('settings_phone_backup_privacy'));
+    expect(link, findsOneWidget);
+    await tester.tap(link);
+    await tester.pumpAndSettle();
+
+    expect(landed, '/privacy?section=permissions');
+    expect(find.text('privacy'), findsOneWidget);
+  });
 }
 
 /// The phone's background work, which only records what it is asked.

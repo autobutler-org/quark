@@ -1,8 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:quark/pages/privacy_page.dart';
 import 'package:quark/pages/terms_page.dart';
+import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/widgets/terms/agree_button.dart';
+import 'package:quark_widgets/quark_widgets.dart';
 
 import '../support/secure_storage.dart';
 import '../support/tap_target_guidelines.dart' show setViewport;
@@ -93,5 +97,44 @@ void main() {
     await pumpTerms(tester, const Size(360, 640));
 
     expect(intro, findsNothing);
+  });
+
+  testWidgets('Privacy Policy link opens /privacy from Terms', (tester) async {
+    setViewport(tester, const Size(390, 844));
+    String? landed;
+    final testRouter = GoRouter(
+      initialLocation: AppRoutes.terms,
+      routes: [
+        GoRoute(path: AppRoutes.terms, builder: (_, _) => const TermsPage()),
+        GoRoute(
+          path: AppRoutes.privacy,
+          builder: (_, state) {
+            landed = state.uri.toString();
+            return PrivacyPage(
+              initialSection:
+                  state.uri.queryParameters[AppRoutes.privacySectionParam],
+            );
+          },
+        ),
+      ],
+    );
+    addTearDown(testRouter.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp.router(
+        theme: QuarkTheme.dark(themeColor: QuarkThemeColor.classic),
+        routerConfig: testRouter,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final link = find.byKey(const ValueKey('terms_privacy_policy_link'));
+    expect(link, findsOneWidget);
+    await tester.ensureVisible(link);
+    await tester.tap(link);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(PrivacyPage), findsOneWidget);
+    expect(landed, AppRoutes.privacy);
   });
 }

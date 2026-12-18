@@ -12,6 +12,7 @@ import 'package:quark/utils/phone_backup_config.dart';
 import 'package:quark/utils/quark_widget.dart';
 import 'package:quark/widgets/device_upload_picker.dart';
 import 'package:quark/widgets/settings/phone_free_up_dialog.dart';
+import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The Phone backup section of Settings (#4162): the switch, the storage
@@ -142,6 +143,17 @@ class PhoneBackupSectionState extends State<PhoneBackupSection> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Text(PhoneBackupText.description),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  key: const ValueKey('settings_phone_backup_privacy'),
+                  onPressed: () => GoRouter.maybeOf(
+                    context,
+                  )?.push(AppRoutes.privacySection('permissions')),
+                  icon: const Icon(QuarkIcons.shield_outlined, size: 18),
+                  label: const Text('How Quark uses photo permissions'),
+                ),
+              ),
               SettingsRow.toggle(
                 key: const ValueKey('settings_phone_backup_enabled'),
                 title: const Text(PhoneBackupText.enable),

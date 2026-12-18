@@ -15,7 +15,7 @@ unknown tab lands on General too. Old links to Settings' former tabs still work:
 | --- | --- | --- |
 | **General** | `/settings/general` | Backend hosts, theme, left-handed mode, theme color, the view Calendar opens on ([JN-CA-011](calendar.md)), each person's calendar color ([JN-CA-023](calendar.md)), auto-refresh interval, demo mode, a link to the drives, and last **This device**: this device's own remote access |
 | **Account** | `/settings/account` | Profile picture, **Quark opens on**, Sign out, your sessions, then an **Account and data** row at the bottom that leads to Delete account |
-| **About** | `/settings/about` | The app's version, Help & Support, Terms of Service, the software bill of materials |
+| **About** | `/settings/about` | The app's version, Help & Support, Terms of Service, Privacy Policy, API Explorer, data attributions, and the software bill of materials |
 
 Quark admin's admin-only tabs that took in the rest (#4152):
 
@@ -1061,3 +1061,25 @@ calls answer them 403. Anyone may read which map is installed (`GET /api/v0/phot
 
 - `GET /api/v0/identity` lets a client check the ID: it signs a random challenge the client sends with the Quark's
   key, needs no session, and shares the sign-in rate limit. The apps and the browser extension do not check it yet.
+
+---
+
+### JN-ST-046: Read the Privacy Policy and permission disclosures
+
+**Preconditions:** None — `/privacy` is reachable before connecting a Quark, before accepting Terms, before signing in, and after signing in.
+
+**Steps:**
+
+1. On **Settings > About** (`/settings/about`), tap **Privacy Policy**, directly below **Terms of Service**.
+2. Use the section chips (**Overview**, **Permissions**, **Security**, **External**) to jump between sections.
+3. On **Terms & Conditions** (`/terms`), tap **Privacy Policy & Security Disclosures** below the plain-English summary.
+4. On **Settings > General > Phone backup** (iOS/Android), tap **How Quark uses photo permissions**.
+5. On **Quark admin > Network**, under **Remote access**, tap **Remote access privacy & security**.
+
+**Expected result:**
+
+- Step 1 opens `/privacy` with a plain-language summary covering zero telemetry, local-only storage, OS permissions, household security, and optional external requests.
+- Step 2 jumps directly to each section without leaving the page.
+- Step 3 opens `/privacy` even before Terms are accepted or the user has signed in, and Back returns to `/terms`.
+- Step 4 opens `/privacy?section=permissions` positioned at the **Permissions** disclosure section.
+- Step 5 opens `/privacy?section=security` positioned at the **Household Security** disclosure section.

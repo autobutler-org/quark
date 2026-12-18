@@ -203,10 +203,16 @@ if [[ "${spell_count}" -gt 0 ]]; then
         echo "check/fast: ${CONFIG} is missing, so cspell has no word list to use."
         failed=1
     else
+        # Copy cspell.json into the shadow root when not already staged so
+        # relative ignorePaths (such as "ios" and "linux") anchor to ${work}
+        # just as `make check/spelling` anchors them to the repo root.
+        if [[ ! -f "${work}/cspell.json" ]]; then
+            cp "${CONFIG}" "${work}/cspell.json"
+        fi
         cspell_status=0
         cspell_out="$(
             cd "${work}"
-            "${CSPELL}" --config "${CONFIG}" --no-config-search --no-progress --no-summary \
+            "${CSPELL}" --config "${work}/cspell.json" --no-config-search --no-progress --no-summary \
                 --no-must-find-files "${spell_paths[@]}" 2>&1
         )" || cspell_status=$?
         if [[ "${cspell_status}" -ne 0 ]]; then

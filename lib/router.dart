@@ -50,6 +50,7 @@ import 'package:quark/pages/photo_locations_page.dart';
 import 'package:quark/pages/photos_page.dart';
 import 'package:quark/pages/plaintext_editor_page.dart';
 import 'package:quark/pages/presentation_viewer_page.dart';
+import 'package:quark/pages/privacy_page.dart';
 import 'package:quark/pages/recover_page.dart';
 import 'package:quark/pages/request_account_page.dart';
 import 'package:quark/pages/settings_page.dart';
@@ -413,6 +414,21 @@ class AppRoutes {
   /// landing page here, signing in first when needed.
   static const connect = '/connect';
   static const terms = '/terms';
+
+  /// The in-app Privacy Policy and security disclosures (#3988). Always
+  /// reachable without a host, accepted terms, or a session.
+  static const privacy = '/privacy';
+
+  /// The query parameter on [privacy] naming the disclosure section to jump
+  /// to (for example `permissions` or `security`).
+  static const privacySectionParam = 'section';
+
+  /// [privacy] jumped directly to [section] (for example `permissions` or
+  /// `security`).
+  static String privacySection(String section) => Uri(
+    path: privacy,
+    queryParameters: {privacySectionParam: section},
+  ).toString();
   static const plaintextEditor = '/edit';
 
   /// The read-only code viewer, `/code/<path>` (#2991).
@@ -1363,6 +1379,13 @@ final router = GoRouter(
     ),
     GoRoute(path: AppRoutes.terms, builder: (context, _) => const TermsPage()),
     GoRoute(
+      path: AppRoutes.privacy,
+      builder: (context, state) => PrivacyPage(
+        initialSection:
+            state.uri.queryParameters[AppRoutes.privacySectionParam],
+      ),
+    ),
+    GoRoute(
       // Matches /edit/<anything including slashes> — opens the plaintext editor.
       path: '${AppRoutes.plaintextEditor}/:path(.*)',
       builder: (context, state) {
@@ -1765,8 +1788,9 @@ Future<AuthStatus?> _probeAccountStatus() async {
 Future<String?> authRedirect(BuildContext context, GoRouterState state) async {
   final location = state.matchedLocation;
 
-  // The terms page itself, or the redirect below loops.
-  if (location == AppRoutes.terms) return null;
+  // The terms and privacy pages are always reachable, even before connecting a
+  // Quark, accepting terms, or signing in.
+  if (location == AppRoutes.terms || location == AppRoutes.privacy) return null;
 
   // A connect QR code (#2345) saves a Quark and signs in, so it needs neither,
   // and its one-time code must not be copied into a `from` parameter. The

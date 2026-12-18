@@ -494,9 +494,11 @@ Getting a build onto the internal track is not the same as passing review. Play 
 tracked separately; the known outstanding items are:
 
 - [ ] **Data Safety form** — must tell the same "we collect nothing" story as the iOS
-      privacy labels, exactly.
+      `PrivacyInfo.xcprivacy` manifest and [`docs/privacy-policy.md`](./privacy-policy.md), exactly.
 - [ ] **Content rating questionnaire** (IARC).
-- [ ] **Privacy policy URL** — required for every app. Quark does not have one yet.
+- [ ] **Public privacy policy URL** — the canonical policy lives in [`docs/privacy-policy.md`](./privacy-policy.md)
+      and in-app at `/privacy` (**Settings > About > Privacy Policy**); publish the public URL on
+      `quark.autobutler.org` and enter it in Play Console before submission.
 - [ ] **A reachable demo server** — the highest rejection risk, same as iOS. A reviewer has
       no Quark device. Put the URL and credentials in the reviewer notes.
 - [ ] **Closed testing requirement** — new developer accounts must run a closed test before
