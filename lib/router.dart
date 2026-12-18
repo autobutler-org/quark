@@ -66,6 +66,7 @@ import 'package:quark/pages/slide_present_page.dart';
 import 'package:quark/pages/slides_page.dart';
 import 'package:quark/pages/spreadsheet_editor_page.dart';
 import 'package:quark/pages/admin_page.dart';
+import 'package:quark/pages/updates_page.dart';
 import 'package:quark/pages/terms_page.dart';
 import 'package:quark/pages/trash_page.dart';
 import 'package:quark/pages/vault_page.dart';
@@ -337,6 +338,12 @@ class AppRoutes {
   /// One tab of the Quark admin page, e.g. adminTab(AdminTab.jobs) →
   /// '/admin/jobs'.
   static String adminTab(AdminTab tab) => '$admin/${tab.slug}';
+
+  /// Automatic Quark updates (#3113): current and available version, the
+  /// automatic-updates switch, quiet-time schedule, manual check and
+  /// postponement, and plain-language status. A drill-down from Quark admin's
+  /// Maintenance tab, gated to admins through [adminRoutes].
+  static const adminUpdates = '/admin/maintenance/updates';
 
   /// Legacy alias. Quark admin was called System, at this path, before
   /// #4213. It and every tab under it redirect to the same tab of [admin]
@@ -1339,6 +1346,12 @@ final router = GoRouter(
       tabs: AdminTab.values,
       builder: (tab, onTabSelected) =>
           AdminPage(tab: tab, onTabSelected: onTabSelected),
+    ),
+    // Three segments, so `/admin/:tab` never swallows it. Admin-gated through
+    // `adminRoutes` because it sits under `/admin/maintenance`.
+    GoRoute(
+      path: AppRoutes.adminUpdates,
+      builder: (context, state) => const UpdatesPage(),
     ),
     // The old Settings tabs among these aliases, and the drill-downs below,
     // go before the Settings tabs: go_router takes the first match, and

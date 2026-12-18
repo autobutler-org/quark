@@ -1317,6 +1317,18 @@ abstract final class Errors {
       'In-app updates are unavailable in multi-instance mode. Update Quark by '
       'deploying a newer container image.';
 
+  /// Shown on Quark admin's Updates screen when automatic updates cannot be
+  /// managed on this device (#3113).
+  static String updatesUnavailable(String? reason) => switch (reason) {
+    'unsupported_os' =>
+      'Automatic updates are only available on a Quark home device. '
+          'Updates for this Quark are handled outside the app.',
+    'not_service' || 'ota_not_configured' =>
+      'Automatic updates are not set up on this Quark. '
+          'Updates are handled by the way Quark is installed here.',
+    _ => "Automatic updates aren't available on this device.",
+  };
+
   /// Session gone. The router sends the user to login on the next navigation;
   /// this is what they read in the meantime.
   static const String sessionExpired = 'Your session expired. Sign in again.';

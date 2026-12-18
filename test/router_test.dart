@@ -683,6 +683,22 @@ void main() {
       }
     });
 
+    test('declares Admin > Maintenance > Updates under adminRoutes', () {
+      final paths = router.configuration.routes
+          .whereType<GoRoute>()
+          .map((route) => route.path)
+          .toList();
+      expect(paths, contains(AppRoutes.adminUpdates));
+      expect(
+        adminRoutes.any(
+          (admin) =>
+              AppRoutes.adminUpdates == admin ||
+              AppRoutes.adminUpdates.startsWith('$admin/'),
+        ),
+        isTrue,
+      );
+    });
+
     test('the app declares the old paths before the Settings tabs', () {
       final paths = router.configuration.routes
           .whereType<GoRoute>()
