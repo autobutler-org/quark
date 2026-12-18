@@ -131,4 +131,56 @@ abstract final class BookReaderConfig {
   /// Maximum seconds sent in one `POST /api/v0/reading/time` request, matching
   /// the Quark's per-call clamp (#4917, #4918).
   static const int readingTimeMaxBatchSeconds = 600;
+
+  /// How many pages of a PDF are sampled to measure its margins (#4904),
+  /// split evenly between odd (right-hand) and even (left-hand) pages.
+  static const int pdfTrimSamplePages = 12;
+
+  /// Target width in pixels for the low-resolution page render used to find
+  /// a PDF's ink bounds.
+  static const int pdfTrimRenderWidth = 160;
+
+  /// How much darker than the paper border (0–255 luminance) a pixel must
+  /// be to count as ink.
+  static const int pdfTrimInkContrast = 24;
+
+  /// Lowest border luminance treated as paper, so a full-bleed dark image
+  /// counts as ink rather than blank paper.
+  static const int pdfTrimMinPaperLuminance = 180;
+
+  /// Fraction of the low-res image's area below which an isolated ink
+  /// cluster is ignored as a stray dust speck (clamped to 10–32 pixels).
+  static const double pdfTrimSpeckAreaFraction = 0.001;
+
+  /// Connection radius as a fraction of the low-res image's short edge
+  /// (clamped to 2–5 pixels) so nearby letters merge into words while a
+  /// margin speck stays isolated.
+  static const double pdfTrimMergeGapFraction = 0.02;
+
+  /// Fraction of the most extreme sampled pages dropped on each side so one
+  /// page with a stray mark or figure does not ruin the book's crop.
+  static const double pdfTrimOutlierQuantile = 0.20;
+
+  /// Breathing room added around the measured ink box as a fraction of page
+  /// width and height, so text does not touch the screen edge.
+  static const double pdfTrimPadding = 0.02;
+
+  /// Minimum fraction of page width or height that trimming must save before
+  /// it is applied.
+  static const double pdfTrimMinSaving = 0.06;
+
+  /// How far a page's ink may extend past the book's crop on any edge before
+  /// the page (e.g. a full-page figure) is shown whole.
+  static const double pdfTrimOutlierOverflow = 0.04;
+
+  /// A page whose ink area is smaller than this fraction of the book's
+  /// typical ink box (e.g. a sparse title page) is shown whole.
+  static const double pdfTrimOutlierMinAreaRatio = 0.25;
+
+  /// How far a page's width/height ratio may differ from the book's median
+  /// before the page (e.g. a landscape foldout) is shown whole.
+  static const double pdfTrimOutlierAspectRatio = 0.15;
+
+  /// The most PDFs whose measured margins are kept on this device.
+  static const int maxCachedPdfMargins = 200;
 }

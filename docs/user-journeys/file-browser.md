@@ -1494,3 +1494,61 @@ the device, not on the Quark. The keys are `reader_settings` on the button, `rea
 
 - Files has no separate global file-info panel; document properties appear only in the four viewers' **Properties** sheets and in `GenericFileViewerPage`'s details section.
 - In wide-screen Tree split view (JN-FB-056), the same viewers and generic fallback render inside the embedded right pane.
+
+---
+
+### JN-FB-060: Read a PDF on a dark or sepia page
+
+**Preconditions:** JN-FB-058 passes, with a PDF that contains both text and a color photograph or diagram.
+
+**Steps:**
+
+1. Tap the **Aa** button (tooltip "View") in the reader's top bar.
+2. Under **Page color**, tap **Sepia**.
+3. Tap **Dark**.
+4. Tap **Original**, then tap **Dark** again, close the PDF, and open it again.
+5. Open the **View** panel and tap **Reset to defaults**.
+
+**Expected result:**
+
+- Step 2 tints the PDF pages warm sepia and matches the top bar, panel, and scrubber to the sepia palette without
+  losing the reader's place.
+- Step 3 turns black text on white paper into light text on a dark page while keeping the photograph's hues natural
+  (not turned into a color negative), and themes the top bar, panel, and scrubber dark to match.
+- Step 4 returns the pages to their original colors on **Original**, and after reopening with **Dark** selected the
+  PDF opens dark without altering the file on the Quark.
+- Step 5 returns the page color to **Original**.
+
+**Notes:** Drawn as pdfrx's `pageImageColorFilter` over the pages; the PDF file is untouched. The choice is kept on
+the device with the PDF view settings. The swatch keys are `reader_pdf_color_original`, `reader_pdf_color_sepia`,
+and `reader_pdf_color_dark`.
+
+---
+
+### JN-FB-061: Trim the white margins on a PDF
+
+**Preconditions:** JN-FB-058 passes on a phone or narrow screen, with a multi-page PDF that has noticeable white
+margins around its text and at least one full-page figure or cover page.
+
+**Steps:**
+
+1. Tap the **Aa** button (tooltip "View") in the reader's top bar.
+2. Turn **Trim margins** on.
+3. Scroll or turn through several odd (right-hand) and even (left-hand) text pages.
+4. Go to the cover or a full-page figure.
+5. Close the PDF and open it again.
+6. Turn **Trim margins** off.
+
+**Expected result:**
+
+- Step 2 opens the book untrimmed on the first frame if it has not been measured yet, then settles once the
+  low-resolution margin sample finishes so the text block fills the screen width with the empty white border cut off.
+- Step 3 aligns both right-hand and left-hand pages cleanly across the screen even when their inner and outer margins
+  differ, and page turns are never blocked.
+- Step 4 shows the full-page figure or title page whole instead of cropping off its edges.
+- Step 5 reuses the measured margins kept on the device without re-measuring the book.
+- Step 6 returns the pages to their full untrimmed margins.
+
+**Notes:** Margins are measured off the first frame from low-resolution, low-priority renders of a sample of odd and
+even pages, taking a robust bound so a stray speck or single outlier page does not ruin the crop. Measured bounds
+are kept on the device per book. The switch key is `reader_pdf_trim_margins`.

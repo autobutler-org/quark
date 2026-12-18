@@ -5,7 +5,7 @@ import '../theme/quark_reader_palette.dart';
 import '../theme/quark_tokens.dart';
 import 'quark_reader_page_color_control/reader_color_choices.dart';
 import 'quark_reader_page_color_control/reader_contrast_note.dart';
-import 'quark_reader_page_color_control/reader_page_swatch.dart';
+import 'reader_page_swatch.dart';
 
 /// The "Page color" section of a book reader's "Text and page" panel
 /// (#4859): one swatch per choice, each a small page with "Aa" on it, picked

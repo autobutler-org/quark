@@ -15,15 +15,19 @@ void main() {
     PdfViewMode mode = PdfViewMode.onePage,
     PdfPageFit fit = PdfPageFit.wholePage,
     bool coverAlone = true,
+    bool trimMargins = false,
+    bool withTrim = true,
   }) => Padding(
     padding: const EdgeInsets.all(24),
     child: QuarkReaderPdfViewControl(
       mode: mode,
       fit: fit,
       coverAlone: coverAlone,
+      trimMargins: trimMargins,
       onModeChanged: events.add,
       onFitChanged: events.add,
       onCoverAloneChanged: events.add,
+      onTrimMarginsChanged: withTrim ? events.add : null,
     ),
   );
 
@@ -72,6 +76,21 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('reader_pdf_cover_alone')));
     expect(events, [false]);
+  });
+
+  testWidgets('the trim margins switch reports changes and hides when null', (
+    tester,
+  ) async {
+    await pumpAt(tester, control(withTrim: false));
+    expect(find.byKey(const ValueKey('reader_pdf_trim_margins')), findsNothing);
+
+    await pumpAt(tester, control(trimMargins: false));
+    expect(
+      find.byKey(const ValueKey('reader_pdf_trim_margins')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('reader_pdf_trim_margins')));
+    expect(events, [true]);
   });
 
   testBothViewports('meets the tap target guidelines', (tester, size) async {

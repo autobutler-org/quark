@@ -3044,12 +3044,24 @@ final List<GalleryEntry> registry = [
       mode: PdfViewMode.twoPages,
       fit: PdfPageFit.wholePage,
       coverAlone: true,
+      trimMargins: true,
       onModeChanged: (mode) =>
           log('QuarkReaderPdfViewControl.onModeChanged ${mode.name}'),
       onFitChanged: (fit) =>
           log('QuarkReaderPdfViewControl.onFitChanged ${fit.name}'),
       onCoverAloneChanged: (value) =>
           log('QuarkReaderPdfViewControl.onCoverAloneChanged $value'),
+      onTrimMarginsChanged: (value) =>
+          log('QuarkReaderPdfViewControl.onTrimMarginsChanged $value'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkReaderPdfPageColorControl',
+    group: 'Books',
+    build: (context, log) => QuarkReaderPdfPageColorControl(
+      selected: PdfPageColor.sepia,
+      onChanged: (color) =>
+          log('QuarkReaderPdfPageColorControl.onChanged ${color.name}'),
     ),
   ),
   GalleryEntry(

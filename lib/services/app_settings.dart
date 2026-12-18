@@ -14,6 +14,7 @@ import 'package:quark/models/feature_flag.dart';
 import 'package:quark/models/file_browser_view_mode.dart';
 import 'package:quark/models/file_list_column.dart';
 import 'package:quark/models/download_strip.dart';
+import 'package:quark/models/pdf_margin_bounds.dart';
 import 'package:quark/models/pdf_view_settings.dart';
 import 'package:quark/models/photo_download_format.dart';
 import 'package:quark/models/photo_sort.dart';
@@ -21,6 +22,7 @@ import 'package:quark/models/reader_settings.dart';
 import 'package:quark/models/server_identity.dart';
 import 'package:quark/services/local_trust.dart';
 import 'package:quark/services/photo_disk_cache.dart';
+import 'package:quark/utils/book_reader_config.dart';
 import 'package:quark/utils/emulator_loopback.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/photo_disk_cache_config.dart';
@@ -689,6 +691,10 @@ class AppSettings {
   static const _pdfViewSettingsKey = 'pdfViewSettings';
   static const _readerTipsSeenKey = 'readerTipsSeen';
   static const _pdfReaderTipsSeenKey = 'pdfReaderTipsSeen';
+
+  /// Holds [pdfMarginBounds] device-wide: a JSON object keyed by book id
+  /// holding each measured PDF's ink bounds and last-used timestamp (#4904).
+  static const _pdfMarginBoundsKey = 'pdfMarginBounds';
   static const _photoPreviewCacheBytesKey = 'photoPreviewCacheBytes';
   // The photo map's, landing app's, and pinned apps' fields of a [_personalSettings] slot, never device-wide.
   static const _photoMapEnabledKey = 'photoMapEnabled';
@@ -2382,6 +2388,57 @@ class AppSettings {
       slot[key] = true;
     }
     await _persistPersonalSettings();
+  }
+
+  String _pdfMarginBookKey(String path, {String? serial}) {
+    final host = activeHost == null ? '' : _hostKey(activeHost!);
+    final cleanPath = path.trim().replaceAll(RegExp(r'^/+|/+$'), '');
+    final cleanSerial = (serial ?? '').trim();
+    return '$host\u0000$cleanSerial\u0000$cleanPath';
+  }
+
+  /// Measured ink bounds kept on this device for the PDF at [path] (#4904),
+  /// or null when this PDF has not been measured yet.
+  PdfMarginBounds? pdfMarginBounds(String path, {String? serial}) {
+    final entry =
+        _storedPdfMarginBounds[_pdfMarginBookKey(path, serial: serial)];
+    return entry is Map ? PdfMarginBounds.fromJson(entry.cast()) : null;
+  }
+
+  /// Keeps [bounds] on this device for the PDF at [path], evicting the oldest
+  /// entries past [BookReaderConfig.maxCachedPdfMargins].
+  Future<void> setPdfMarginBounds(
+    String path,
+    PdfMarginBounds bounds, {
+    String? serial,
+  }) async {
+    final stored = _storedPdfMarginBounds;
+    stored[_pdfMarginBookKey(path, serial: serial)] = {
+      ...bounds.toJson(),
+      'at': DateTime.now().millisecondsSinceEpoch,
+    };
+    if (stored.length > BookReaderConfig.maxCachedPdfMargins) {
+      final entries = stored.entries.toList()
+        ..sort((a, b) {
+          final aAt = a.value is Map ? (a.value as Map)['at'] : 0;
+          final bAt = b.value is Map ? (b.value as Map)['at'] : 0;
+          return (aAt is int ? aAt : 0).compareTo(bAt is int ? bAt : 0);
+        });
+      final drop = stored.length - BookReaderConfig.maxCachedPdfMargins;
+      for (var i = 0; i < drop; i++) {
+        stored.remove(entries[i].key);
+      }
+    }
+    await _prefs?.setString(_pdfMarginBoundsKey, jsonEncode(stored));
+  }
+
+  Map<String, Object?> get _storedPdfMarginBounds {
+    try {
+      final json = jsonDecode(_prefs?.getString(_pdfMarginBoundsKey) ?? '{}');
+      return json is Map ? json.cast() : {};
+    } on FormatException {
+      return {};
+    }
   }
 
   /// [speed] within the 0.5 to 3 long audio plays at.
