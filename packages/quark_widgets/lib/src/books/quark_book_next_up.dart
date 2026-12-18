@@ -29,6 +29,7 @@ class QuarkBookNextUp extends StatelessWidget {
     required this.onOpen,
     this.series = '',
     this.coverBuilder,
+    this.showHeading = true,
     super.key,
   });
 
@@ -51,11 +52,64 @@ class QuarkBookNextUp extends StatelessWidget {
   /// draws the placeholder.
   final Widget Function(BuildContext context, BookItem book)? coverBuilder;
 
+  /// Whether to draw the "The end" heading and outer vertical padding; set
+  /// false when placed inside `QuarkBookEndPanel`, which supplies both.
+  final bool showHeading;
+
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     final next = this.next;
     final coverBuilder = this.coverBuilder;
+    final column = Column(
+      mainAxisSize: MainAxisSize.min,
+      spacing: tokens.spacingMd,
+      children: [
+        if (showHeading)
+          Text(
+            'The end',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: tokens.foreground,
+              fontSize: 20,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        Text(
+          series.isEmpty
+              ? 'The next book in the series is ready.'
+              : 'The next book in $series is ready.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: tokens.mutedForeground),
+        ),
+        ExcludeSemantics(
+          child: SizedBox(
+            width: coverWidth,
+            child: QuarkBookCover(
+              title: next.title,
+              author: next.author,
+              progress: next.progress,
+              finished: next.finished,
+              isPdf: next.isPdf,
+              coverBuilder: next.hasCover && coverBuilder != null
+                  ? (context) => coverBuilder(context, next)
+                  : null,
+            ),
+          ),
+        ),
+        FilledButton(
+          key: ValueKey('book_next_${next.id}'),
+          onPressed: () => onOpen(next),
+          child: Text(
+            'Next: ${next.title}',
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ],
+    );
+    if (!showHeading) return column;
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: maxWidth),
@@ -64,53 +118,7 @@ class QuarkBookNextUp extends StatelessWidget {
             horizontal: tokens.spacingMd,
             vertical: tokens.spacingXl,
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            spacing: tokens.spacingMd,
-            children: [
-              Text(
-                'The end',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: tokens.foreground,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              Text(
-                series.isEmpty
-                    ? 'The next book in the series is ready.'
-                    : 'The next book in $series is ready.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: tokens.mutedForeground),
-              ),
-              ExcludeSemantics(
-                child: SizedBox(
-                  width: coverWidth,
-                  child: QuarkBookCover(
-                    title: next.title,
-                    author: next.author,
-                    progress: next.progress,
-                    finished: next.finished,
-                    isPdf: next.isPdf,
-                    coverBuilder: next.hasCover && coverBuilder != null
-                        ? (context) => coverBuilder(context, next)
-                        : null,
-                  ),
-                ),
-              ),
-              FilledButton(
-                key: ValueKey('book_next_${next.id}'),
-                onPressed: () => onOpen(next),
-                child: Text(
-                  'Next: ${next.title}',
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
+          child: column,
         ),
       ),
     );

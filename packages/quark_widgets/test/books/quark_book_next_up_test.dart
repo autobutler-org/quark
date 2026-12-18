@@ -61,4 +61,23 @@ void main() {
     expect(find.text('The next book in the series is ready.'), findsOneWidget);
     expect(find.text('Next: Book three'), findsOneWidget);
   });
+
+  testWidgets('omits the heading when composed inside an end panel', (
+    tester,
+  ) async {
+    await pumpAt(
+      tester,
+      SingleChildScrollView(
+        child: QuarkBookNextUp(
+          next: const BookItem(id: 'b4', title: 'Book four'),
+          series: 'Chronicles',
+          showHeading: false,
+          onOpen: (_) {},
+        ),
+      ),
+    );
+    expect(find.text('The end'), findsNothing);
+    expect(find.text('The next book in Chronicles is ready.'), findsOneWidget);
+    expect(find.text('Next: Book four'), findsOneWidget);
+  });
 }

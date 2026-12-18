@@ -159,6 +159,7 @@ class QuarkBookView extends StatefulWidget {
     this.onLocatorChanged,
     this.onVisibleRangeChanged,
     this.onPageMetricsChanged,
+    this.onReachedEnd,
     this.onChaptersNeeded,
     this.onRetryChapter,
     this.onLinkTap,
@@ -263,6 +264,9 @@ class QuarkBookView extends StatefulWidget {
   /// Called when the current page index or paginated chapter page counts change
   /// in paged mode.
   final ValueChanged<BookPageMetrics>? onPageMetricsChanged;
+
+  /// Called once reading settles with the end of the last chapter in view.
+  final VoidCallback? onReachedEnd;
 
   /// Called with the first and last chapter, inclusive, that are on or next
   /// to the screen, whenever they change.
@@ -444,6 +448,7 @@ class _QuarkBookViewState extends State<QuarkBookView> {
         initialLocator: _currentLocator,
         onLocatorChanged: _handleLocatorChanged,
         onVisibleRangeChanged: widget.onVisibleRangeChanged,
+        onReachedEnd: widget.onReachedEnd,
         onChaptersNeeded: widget.onChaptersNeeded,
         onRetryChapter: widget.onRetryChapter,
         onRunTap: runTap,
@@ -475,6 +480,7 @@ class _QuarkBookViewState extends State<QuarkBookView> {
       onLocatorChanged: _handleLocatorChanged,
       onVisibleRangeChanged: widget.onVisibleRangeChanged,
       onPageMetricsChanged: widget.onPageMetricsChanged,
+      onReachedEnd: widget.onReachedEnd,
       onChaptersNeeded: widget.onChaptersNeeded,
       onRetryChapter: widget.onRetryChapter,
       onRunTap: runTap,

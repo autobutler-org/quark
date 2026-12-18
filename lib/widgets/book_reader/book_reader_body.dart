@@ -22,8 +22,10 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// The page is drawn in the reader's own text size (#4853), which already
 /// starts from the device's text size, so the view does not scale it again.
 ///
-/// After the last page of a book with a next one in its series, a
-/// [QuarkBookNextUp] offers it (#4893); [onOpenNext] opens it.
+/// After the last page, a [QuarkBookEndPanel] offers **Mark as finished**
+/// (while the book is not yet finished) and **Back to Books** (#4978), with a
+/// [QuarkBookNextUp] inside it when another book follows in the series
+/// (#4893); [onOpenNext] opens it.
 ///
 /// Its colors come from the theme the page builds from the reader's palette
 /// (#4859); with [dimPictures], pictures are drawn a little faded into a
@@ -69,6 +71,12 @@ class BookReaderBody extends StatelessWidget {
   /// page.
   final bool dimPictures;
 
+  /// Marks this book finished from the end-of-book panel.
+  final VoidCallback? onMarkFinished;
+
+  /// Returns to the Books page from the end-of-book panel.
+  final VoidCallback? onBackToBooks;
+
   /// Jumps back to this device's previous place when **Go back** is tapped on
   /// [BookResumeNotice].
   final VoidCallback? onGoBack;
@@ -112,6 +120,8 @@ class BookReaderBody extends StatelessWidget {
     this.showScrubber = true,
     this.onOpenWith,
     this.onOpenNext,
+    this.onMarkFinished,
+    this.onBackToBooks,
     this.dimPictures = false,
     this.onGoBack,
     this.onDismissResumeNotice,
@@ -209,6 +219,7 @@ class BookReaderBody extends StatelessWidget {
           onLocatorChanged: controller.savePosition,
           onVisibleRangeChanged: controller.setVisibleRange,
           onPageMetricsChanged: controller.updatePageMetrics,
+          onReachedEnd: controller.reachEnd,
           onChaptersNeeded: controller.keepChapters,
           onRetryChapter: controller.retryChapter,
           onLocatorTap: controller.followLink,
@@ -227,17 +238,24 @@ class BookReaderBody extends StatelessWidget {
           onHighlightRemove: (highlight) =>
               controller.removeAnnotation(highlight.id),
           imageBuilder: buildInlinePicture,
-          footer: next == null || onOpenNext == null
-              ? null
-              : QuarkBookNextUp(
-                  next: BooksController.itemFor(next),
-                  series: next.series,
-                  onOpen: (_) => onOpenNext(next),
-                  coverBuilder: (context, _) => BookCoverImage(
-                    path: next.path,
-                    serial: next.deviceSerial,
+          footer: QuarkBookEndPanel(
+            finished: controller.finished,
+            isMarkingFinished: controller.isMarkingFinished,
+            onMarkFinished: onMarkFinished,
+            onBackToBooks: onBackToBooks,
+            nextUp: next == null || onOpenNext == null
+                ? null
+                : QuarkBookNextUp(
+                    next: BooksController.itemFor(next),
+                    series: next.series,
+                    showHeading: false,
+                    onOpen: (_) => onOpenNext(next),
+                    coverBuilder: (context, _) => BookCoverImage(
+                      path: next.path,
+                      serial: next.deviceSerial,
+                    ),
                   ),
-                ),
+          ),
         ),
       ),
     );

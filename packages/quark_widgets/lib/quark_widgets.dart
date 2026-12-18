@@ -31,6 +31,7 @@ export 'src/books/quark_book_contents.dart';
 export 'src/books/quark_book_countdown_line.dart';
 export 'src/books/quark_book_cover.dart';
 export 'src/books/quark_book_details.dart';
+export 'src/books/quark_book_end_panel.dart';
 export 'src/books/quark_book_filter_bar.dart';
 export 'src/books/quark_book_footer.dart';
 export 'src/books/quark_book_grid.dart';
