@@ -2077,4 +2077,122 @@ void main() {
       },
     );
   });
+
+  group('Progress footer (#4851)', () {
+    final aa = find.byKey(const ValueKey('reader_settings'));
+    final footer = find.byKey(const ValueKey('book_footer'));
+    final footerText = find.byKey(const ValueKey('book_footer_text'));
+
+    for (final (label, size) in [
+      ('a phone', const Size(360, 640)),
+      ('a desktop', const Size(1280, 800)),
+    ]) {
+      testWidgets('tapping the footer cycles through every choice on $label', (
+        tester,
+      ) async {
+        final kept = <ReaderSettings?>[];
+        final fixedNow = DateTime(2026, 12, 17, 21, 42);
+        await pumpReader(tester, size: size, clock: () => fixedNow, kept: kept);
+
+        expect(footer, findsOneWidget);
+        expect(tester.widget<Text>(footerText).data, startsWith('Page 1 of '));
+
+        // Tap -> Percent
+        await tester.tap(footer);
+        await tester.pumpAndSettle();
+        expect(kept.last?.progressDisplay, BookProgressDisplay.percent);
+        expect(find.text('0%'), findsOneWidget);
+
+        // Tap -> Time left in chapter
+        await tester.tap(footer);
+        await tester.pumpAndSettle();
+        expect(kept.last?.progressDisplay, BookProgressDisplay.chapterTimeLeft);
+        expect(
+          tester.widget<Text>(footerText).data,
+          endsWith('left in chapter'),
+        );
+
+        // Tap -> Time left in book
+        await tester.tap(footer);
+        await tester.pumpAndSettle();
+        expect(kept.last?.progressDisplay, BookProgressDisplay.bookTimeLeft);
+        expect(tester.widget<Text>(footerText).data, endsWith('left in book'));
+
+        // Tap -> Clock
+        await tester.tap(footer);
+        await tester.pumpAndSettle();
+        expect(kept.last?.progressDisplay, BookProgressDisplay.clock);
+        expect(find.text('9:42 PM'), findsOneWidget);
+
+        // Tap -> Nothing
+        await tester.tap(footer);
+        await tester.pumpAndSettle();
+        expect(kept.last?.progressDisplay, BookProgressDisplay.none);
+        expect(footerText, findsNothing);
+
+        // Tap -> cycles back to Page in book
+        await tester.tap(footer);
+        await tester.pumpAndSettle();
+        expect(kept.last?.progressDisplay, BookProgressDisplay.page);
+        expect(tester.widget<Text>(footerText).data, startsWith('Page 1 of '));
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('Aa panel Progress section picks any choice including back '
+        'from Nothing', (tester) async {
+      final kept = <ReaderSettings?>[];
+      await pumpReader(
+        tester,
+        clock: () => DateTime(2026, 12, 17, 21, 42),
+        kept: kept,
+      );
+
+      await tester.tap(aa);
+      await tester.pumpAndSettle();
+
+      Future<void> pick(BookProgressDisplay display) async {
+        final button = find.byKey(ValueKey('reader_progress_${display.name}'));
+        await tester.ensureVisible(button);
+        await tester.pumpAndSettle();
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+      }
+
+      await pick(BookProgressDisplay.none);
+      expect(kept.last?.progressDisplay, BookProgressDisplay.none);
+      expect(footerText, findsNothing);
+
+      await pick(BookProgressDisplay.clock);
+      expect(kept.last?.progressDisplay, BookProgressDisplay.clock);
+      expect(find.text('9:42 PM'), findsOneWidget);
+
+      await pick(BookProgressDisplay.percent);
+      expect(kept.last?.progressDisplay, BookProgressDisplay.percent);
+      expect(find.text('0%'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('clock footer updates at the minute boundary and matches page '
+        'palette', (tester) async {
+      var now = DateTime(2026, 12, 17, 21, 42, 45);
+      await pumpReader(
+        tester,
+        clock: () => now,
+        stored: const ReaderSettings(
+          pageColor: 'sepia',
+          progressDisplay: BookProgressDisplay.clock,
+        ),
+      );
+      expect(find.text('9:42 PM'), findsOneWidget);
+      expect(
+        QuarkTokens.of(tester.element(footer)).background,
+        QuarkReaderPalettes.standard.sepia.page,
+      );
+
+      now = DateTime(2026, 12, 17, 21, 43, 0);
+      await tester.pump(const Duration(seconds: 15));
+      expect(find.text('9:43 PM'), findsOneWidget);
+    });
+  });
 }

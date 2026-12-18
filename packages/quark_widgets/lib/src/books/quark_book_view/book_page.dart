@@ -202,11 +202,9 @@ class BookPageLayoutKey {
   /// Whether an embedded image builder is supplied (affects image slot size).
   final bool hasImageBuilder;
 
-  @override
-  bool operator ==(Object other) =>
-      other is BookPageLayoutKey &&
-      other.chapter == chapter &&
-      other.blocksSignature == blocksSignature &&
+  /// Whether [other] shares every layout-affecting setting and viewport size
+  /// (ignoring which chapter and blocks are cached).
+  bool sameLayoutAs(BookPageLayoutKey other) =>
       other.fontFamily == fontFamily &&
       other.fontSize == fontSize &&
       other.fontWeight == fontWeight &&
@@ -220,6 +218,13 @@ class BookPageLayoutKey {
       other.pageHeight == pageHeight &&
       other.textScale == textScale &&
       other.hasImageBuilder == hasImageBuilder;
+
+  @override
+  bool operator ==(Object other) =>
+      other is BookPageLayoutKey &&
+      other.chapter == chapter &&
+      other.blocksSignature == blocksSignature &&
+      sameLayoutAs(other);
 
   @override
   int get hashCode => Object.hash(

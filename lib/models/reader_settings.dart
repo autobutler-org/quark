@@ -47,6 +47,7 @@ class ReaderSettings {
     this.letterSpacing = ReaderConfig.defaultLetterSpacing,
     this.wordSpacing = ReaderConfig.defaultWordSpacing,
     this.highlightColor = BookHighlightColor.yellow,
+    this.progressDisplay = ReaderConfig.defaultProgressDisplay,
   });
 
   /// The settings a book opens with before the reader picks anything: the
@@ -144,6 +145,9 @@ class ReaderSettings {
             ? json['highlightColor']! as String
             : null,
       ),
+      progressDisplay:
+          BookProgressDisplay.parse(json['progressDisplay']) ??
+          ReaderConfig.defaultProgressDisplay,
     );
   }
 
@@ -224,6 +228,9 @@ class ReaderSettings {
 
   /// The highlight color last picked by the reader (#4870).
   final BookHighlightColor highlightColor;
+
+  /// What the quiet reading progress footer shows (#4851).
+  final BookProgressDisplay progressDisplay;
 
   /// The index in [ReaderConfig.textSizes] nearest [textSize].
   int get textSizeStep => nearestStep(ReaderConfig.textSizes, textSize);
@@ -310,6 +317,7 @@ class ReaderSettings {
     'letterSpacing': letterSpacing,
     'wordSpacing': wordSpacing,
     'highlightColor': highlightColor.name,
+    'progressDisplay': progressDisplay.name,
   };
 
   /// A copy with the given fields replaced. [pageColor] is a function so
@@ -333,6 +341,7 @@ class ReaderSettings {
     double? letterSpacing,
     double? wordSpacing,
     BookHighlightColor? highlightColor,
+    BookProgressDisplay? progressDisplay,
   }) => ReaderSettings(
     textSize: textSize ?? this.textSize,
     weight: weight ?? this.weight,
@@ -352,6 +361,7 @@ class ReaderSettings {
     letterSpacing: letterSpacing ?? this.letterSpacing,
     wordSpacing: wordSpacing ?? this.wordSpacing,
     highlightColor: highlightColor ?? this.highlightColor,
+    progressDisplay: progressDisplay ?? this.progressDisplay,
   );
 
   @override
@@ -374,7 +384,8 @@ class ReaderSettings {
       other.textAlign == textAlign &&
       other.letterSpacing == letterSpacing &&
       other.wordSpacing == wordSpacing &&
-      other.highlightColor == highlightColor;
+      other.highlightColor == highlightColor &&
+      other.progressDisplay == progressDisplay;
 
   @override
   int get hashCode => Object.hash(
@@ -396,6 +407,7 @@ class ReaderSettings {
     letterSpacing,
     wordSpacing,
     highlightColor,
+    progressDisplay,
   );
 
   /// The index of the value in [steps] nearest [value]; the lower one on a

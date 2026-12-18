@@ -34,6 +34,7 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/reader_config.dart';
 import 'package:quark/utils/reading_device_name.dart';
+import 'package:quark/utils/reading_pace_estimator.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -288,8 +289,11 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     this.retryCap = BookReaderConfig.saveRetryCap,
     this.now = DateTime.now,
     Stream<void>? onReachable,
+    this.readingMode = BookReadingMode.paged,
+    ReadingPaceEstimator? paceEstimator,
   }) : view = view ?? QuarkBookViewController(),
-       _onReachable = onReachable {
+       _onReachable = onReachable,
+       paceEstimator = paceEstimator ?? ReadingPaceEstimator() {
     _listenForReachability();
   }
 
@@ -365,7 +369,8 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   /// How many automatic retries run after a failed annotation save or delete.
   final int annotationRetryAttempts;
 
-  /// The device's clock, which Dark at night follows; a test passes its own.
+  /// The device's clock, which Dark at night and the footer clock follow; a
+  /// test passes its own.
   final DateTime Function() clock;
 
   /// Moves the book's view; the page hands it to `QuarkBookView`.
@@ -380,6 +385,12 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   /// Clock used for local timestamps; defaults to [DateTime.now].
   final DateTime Function() now;
 
+  /// Whether the reader lays out pages or a continuous vertical scroll.
+  final BookReadingMode readingMode;
+
+  /// On-device reading pace estimator driving time-left estimates (#4851).
+  final ReadingPaceEstimator paceEstimator;
+
   final Stream<void>? _onReachable;
   StreamSubscription<void>? _reachabilitySub;
   bool _watchingConnection = false;
@@ -388,6 +399,10 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   BookManifest? _manifest;
   BookLocator? _startLocator;
   ReadingResumeNotice? _resumeNotice;
+  BookLocator _currentLocator = const BookLocator(chapter: 0);
+  BookLocator? _lastPaceLocator;
+  DateTime? _lastPaceAt;
+  BookPageMetrics? _pageMetrics;
   bool _isLoading = true;
   Object? _error;
   int _generation = 0;
@@ -395,6 +410,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   // Loaded chapters, least recently needed first.
   // A map literal is a LinkedHashMap, so its keys run in insertion order.
   final _chapters = <int, List<QuarkDocumentBlock>>{};
+  final _knownChapterCharacters = <int, int>{};
   final _failed = <int, Object>{};
   final _fetching = <int>{};
   (int, int)? _window;
@@ -428,6 +444,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   final _history = <BookLocator>[];
   BookLocator? _landing;
   List<String>? _chapterNames;
+  Timer? _clockTimer;
 
   // The footnote open over the page, if any, and a sequence guarding async
   // fetches for cross-chapter notes.
@@ -1207,6 +1224,14 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     }
   }
 
+  /// Chooses what the quiet reading progress footer shows (#4851).
+  void setProgressDisplay(BookProgressDisplay display) =>
+      _choose(readerSettings.copyWith(progressDisplay: display));
+
+  /// Steps the reading progress footer to the next choice (#4851).
+  void cycleProgressDisplay() =>
+      setProgressDisplay(readerSettings.progressDisplay.next);
+
   /// Forgets what the person picked, so the page looks as it did the first
   /// time: the default font and boldness, and the text size of
   /// [systemTextScale].
@@ -1215,6 +1240,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     _activeStyleId = null;
     _styleError = null;
     _scheduleNight();
+    _scheduleClock();
     notifyListeners();
     unawaited(saveReaderSettings(null));
     unawaited(_loadFont(readerSettings.font));
@@ -1224,6 +1250,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     if (_chosen == settings) return;
     _chosen = settings;
     _scheduleNight();
+    _scheduleClock();
     notifyListeners();
     unawaited(saveReaderSettings(settings));
     unawaited(_loadFont(settings.font));
@@ -1245,6 +1272,32 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   // still readable, so the failure goes no further.
   Future<void> _loadFont(BookFont font, {bool regularOnly = false}) =>
       loadFont(font, regularOnly: regularOnly).catchError((Object _) {});
+
+  /// Wakes the footer at the next whole minute while the clock choice is
+  /// active, then again each minute after.
+  void _scheduleClock() {
+    _clockTimer?.cancel();
+    _clockTimer = null;
+    if (readerSettings.progressDisplay != BookProgressDisplay.clock) return;
+    final now = clock();
+    final nextMinute = DateTime(
+      now.year,
+      now.month,
+      now.day,
+      now.hour,
+      now.minute + 1,
+    );
+    final delay = nextMinute.difference(now);
+    _clockTimer = Timer(
+      delay.isNegative || delay == Duration.zero
+          ? const Duration(minutes: 1)
+          : delay,
+      () {
+        _scheduleClock();
+        notifyListeners();
+      },
+    );
+  }
 
   /// The book's manifest, once read.
   BookManifest? get manifest => _manifest;
@@ -1316,7 +1369,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   int get currentChapter => (_here ?? _startLocator)?.chapter ?? 0;
 
   /// Where the reader currently sits in the book.
-  BookLocator get currentLocator => _here ?? _startLocator ?? _bookStart;
+  BookLocator get currentLocator => _here ?? _startLocator ?? _currentLocator;
 
   /// How far through the book the reader is, from 0 to 1.
   double get progress => progressAt(currentLocator);
@@ -2152,6 +2205,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   /// the local cache or the start of the book rather than failing open.
   Future<void> load() async {
     _scheduleNight();
+    _scheduleClock();
     final generation = ++_generation;
     _saveTimer?.cancel();
     _saveTimer = null;
@@ -2162,6 +2216,8 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     _error = null;
     _resumeNotice = null;
     _chapters.clear();
+    _knownChapterCharacters.clear();
+    _pageMetrics = null;
     _failed.clear();
     _fetching.clear();
     _window = null;
@@ -2341,6 +2397,9 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
       _annotations = loadedMarks;
       _annotationsLoadError = marksError;
       _resolveAllAnchors();
+      _currentLocator = _startLocator ?? const BookLocator(chapter: 0);
+      _lastPaceLocator = _currentLocator;
+      _lastPaceAt = clock();
     } catch (e) {
       if (generation != _generation || isDisposed) return;
       _error = e;
@@ -2429,6 +2488,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
       final blocks = await loadChapter(path, index, serial: serial);
       if (generation != _generation) return;
       _chapters[index] = blocks;
+      _knownChapterCharacters[index] = _sumCharacters(blocks);
       _release();
       _resolveAllAnchors();
     } catch (e) {
@@ -2453,15 +2513,221 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     return excess > 0;
   }
 
+  /// Progress through the book at [currentLocator], from 0 to 1.
+  double get currentProgress => progressAt(currentLocator);
+
+  /// Updates the real paginated page metrics reported by `QuarkBookView` in
+  /// paged mode (#4851).
+  void updatePageMetrics(BookPageMetrics metrics) {
+    if (_pageMetrics == metrics) return;
+    _pageMetrics = metrics;
+    notifyListeners();
+  }
+
+  /// Current 1-based page and total page count in the book (#4851).
+  ///
+  /// In paged mode this uses the real paginated pages at the current text size
+  /// (estimating unloaded chapters from the observed bytes-per-page ratio of
+  /// paginated chapters). In scrolling mode each page is a fixed
+  /// [BookReaderConfig.charactersPerScrollPage] characters so the total does
+  /// not jump as the reader scrolls.
+  ({int current, int total})? get pageNumbers {
+    final manifest = _manifest;
+    if (manifest == null || manifest.chapterCount <= 0) return null;
+    if (readingMode == BookReadingMode.paged) {
+      final metrics = _pageMetrics;
+      if (metrics != null) return _pagedPageNumbers(manifest, metrics);
+    }
+    return _scrollPageNumbers(manifest);
+  }
+
+  ({int current, int total}) _scrollPageNumbers(BookManifest manifest) {
+    final sizes = manifest.chapterSizes;
+    final manifestTotal = sizes.fold<int>(0, (sum, size) => sum + size);
+    final effectiveTotal = manifestTotal > 0
+        ? manifestTotal
+        : _knownChapterCharacters.values.fold<int>(
+            0,
+            (sum, count) => sum + count,
+          );
+    final perPage = BookReaderConfig.charactersPerScrollPage;
+    final totalPages = math.max(1, (effectiveTotal / perPage).ceil());
+    final charsBefore = (progressAt(_currentLocator) * effectiveTotal).floor();
+    final currentPage = ((charsBefore ~/ perPage) + 1).clamp(1, totalPages);
+    return (current: currentPage, total: totalPages);
+  }
+
+  ({int current, int total}) _pagedPageNumbers(
+    BookManifest manifest,
+    BookPageMetrics metrics,
+  ) {
+    final sizes = manifest.chapterSizes;
+    final known = metrics.knownChapterPages;
+    var knownBytes = 0;
+    var knownPages = 0;
+    for (final entry in known.entries) {
+      final idx = entry.key;
+      if (idx >= 0 && idx < sizes.length && sizes[idx] > 0 && entry.value > 0) {
+        knownBytes += sizes[idx];
+        knownPages += entry.value;
+      }
+    }
+    final bytesPerPage = knownPages > 0 ? knownBytes / knownPages : null;
+
+    int pagesForChapter(int index) {
+      final exact = known[index];
+      if (exact != null && exact > 0) return exact;
+      if (index == metrics.chapter) {
+        return math.max(1, metrics.chapterPageCount);
+      }
+      if (bytesPerPage != null && bytesPerPage > 0) {
+        final size = sizes[index];
+        return size > 0 ? math.max(1, (size / bytesPerPage).round()) : 1;
+      }
+      return math.max(
+        1,
+        (sizes[index] / BookReaderConfig.charactersPerScrollPage).ceil(),
+      );
+    }
+
+    var pagesBefore = 0;
+    var totalPages = 0;
+    for (var i = 0; i < sizes.length; i++) {
+      final count = pagesForChapter(i);
+      if (i < metrics.chapter) pagesBefore += count;
+      totalPages += count;
+    }
+    totalPages = math.max(1, totalPages);
+    final currentPage = (pagesBefore + metrics.pageInChapter + 1).clamp(
+      1,
+      totalPages,
+    );
+    return (current: currentPage, total: totalPages);
+  }
+
+  /// Estimated characters remaining in the current chapter from
+  /// [currentLocator], or null before the manifest loads.
+  int? get chapterRemainingCharacters {
+    final manifest = _manifest;
+    if (manifest == null || manifest.chapterCount <= 0) return null;
+    final chapter = _currentLocator.chapter;
+    if (chapter < 0 || chapter >= manifest.chapterCount) return 0;
+    final blocks = _chapters[chapter];
+    if (blocks != null) {
+      final total = _sumCharacters(blocks);
+      final before = _charactersBefore(chapter, _currentLocator);
+      return math.max(0, total - before);
+    }
+    return (manifest.chapterSizes[chapter] * _estimatedCharsPerByte).round();
+  }
+
+  /// Estimated characters remaining in the book from [currentLocator], or null
+  /// before the manifest loads.
+  int? get bookRemainingCharacters {
+    final chapterRemaining = chapterRemainingCharacters;
+    final manifest = _manifest;
+    if (chapterRemaining == null || manifest == null) return null;
+    final sizes = manifest.chapterSizes;
+    final ratio = _estimatedCharsPerByte;
+    var remaining = chapterRemaining;
+    for (var i = _currentLocator.chapter + 1; i < sizes.length; i++) {
+      final known = _knownChapterCharacters[i];
+      remaining += known ?? (sizes[i] * ratio).round();
+    }
+    return remaining;
+  }
+
+  /// Estimated time left in the current chapter at [paceEstimator]'s pace.
+  Duration? get chapterTimeLeft {
+    final remaining = chapterRemainingCharacters;
+    return remaining == null ? null : paceEstimator.timeLeft(remaining);
+  }
+
+  /// Estimated time left in the book at [paceEstimator]'s pace.
+  Duration? get bookTimeLeft {
+    final remaining = bookRemainingCharacters;
+    return remaining == null ? null : paceEstimator.timeLeft(remaining);
+  }
+
+  double get _estimatedCharsPerByte {
+    final sizes = _manifest?.chapterSizes ?? const <int>[];
+    var totalBytes = 0;
+    var totalChars = 0;
+    for (final entry in _knownChapterCharacters.entries) {
+      final idx = entry.key;
+      if (idx >= 0 && idx < sizes.length && sizes[idx] > 0) {
+        totalBytes += sizes[idx];
+        totalChars += entry.value;
+      }
+    }
+    if (totalBytes > 0 && totalChars > 0) return totalChars / totalBytes;
+    return 1.0;
+  }
+
+  static int _sumCharacters(List<QuarkDocumentBlock> blocks) {
+    var total = 0;
+    for (final block in blocks) {
+      total += block.characters;
+    }
+    return total;
+  }
+
+  int _charactersBefore(int chapter, BookLocator locator) {
+    final blocks = _chapters[chapter];
+    if (blocks == null || blocks.isEmpty) return 0;
+    final blockIndex = locator.block.clamp(0, blocks.length);
+    var total = 0;
+    for (var i = 0; i < blockIndex; i++) {
+      total += blocks[i].characters;
+    }
+    if (blockIndex < blocks.length) {
+      total += locator.offset.clamp(0, blocks[blockIndex].characters);
+    }
+    return total;
+  }
+
+  int? _charactersAdvanced(BookLocator from, BookLocator to) {
+    if (to.chapter == from.chapter) {
+      if (!_chapters.containsKey(from.chapter)) return null;
+      return _charactersBefore(from.chapter, to) -
+          _charactersBefore(from.chapter, from);
+    }
+    if (to.chapter == from.chapter + 1) {
+      final fromBlocks = _chapters[from.chapter];
+      if (fromBlocks == null) return null;
+      final fromRemaining = math.max(
+        0,
+        _sumCharacters(fromBlocks) - _charactersBefore(from.chapter, from),
+      );
+      final intoNext = _chapters.containsKey(to.chapter)
+          ? _charactersBefore(to.chapter, to)
+          : 0;
+      return fromRemaining + intoNext;
+    }
+    return null;
+  }
+
+  double _fractionWithinChapter(BookLocator locator) {
+    final blocks = _chapters[locator.chapter];
+    if (blocks == null || blocks.isEmpty) return 0.0;
+    final totalChars = _sumCharacters(blocks);
+    if (totalChars > 0) {
+      return (_charactersBefore(locator.chapter, locator) / totalChars).clamp(
+        0.0,
+        1.0,
+      );
+    }
+    return (locator.block / blocks.length).clamp(0.0, 1.0);
+  }
+
   /// How far through the book [locator] is, from 0 to 1, measured in the
   /// chapters' sizes: whole chapters before it, and its share of its own
-  /// chapter's blocks.
+  /// chapter's content.
   double progressAt(BookLocator locator) {
     final sizes = _manifest?.chapterSizes ?? const <int>[];
     if (sizes.isEmpty || locator.chapter >= sizes.length) return 0;
     final total = sizes.fold<int>(0, (sum, size) => sum + size);
-    final blocks = _chapters[locator.chapter]?.length ?? 0;
-    final within = blocks > 0 ? locator.block / blocks : 0.0;
+    final within = _fractionWithinChapter(locator);
     if (total <= 0) return (locator.chapter + within) / sizes.length;
     final before = sizes
         .take(locator.chapter)
@@ -2469,13 +2735,32 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     return ((before + within * sizes[locator.chapter]) / total).clamp(0.0, 1.0);
   }
 
-  /// The reader is now at [locator]: records it in the device-local cache at
-  /// once and saves it to the Quark once they have rested there for
-  /// [saveDelay]. The place already synced is not saved again.
+  /// The reader is now at [locator]: updates progress and reading pace on this
+  /// device, records it in the device-local cache at once, and saves it to the
+  /// Quark once they have rested there for [saveDelay]. The place already
+  /// synced is not saved again.
   ///
   /// Reading on far enough from where a jump landed forgets the way back.
   void savePosition(BookLocator locator) {
     if (isDisposed) return;
+    final moved = locator != _currentLocator;
+    if (moved) {
+      final at = clock();
+      final prevLocator = _lastPaceLocator;
+      final prevAt = _lastPaceAt;
+      if (prevLocator != null && prevAt != null) {
+        final delta = _charactersAdvanced(prevLocator, locator);
+        if (delta != null && delta > 0) {
+          paceEstimator.recordAdvance(
+            charactersRead: delta,
+            elapsed: at.difference(prevAt),
+          );
+        }
+      }
+      _currentLocator = locator;
+      _lastPaceLocator = locator;
+      _lastPaceAt = at;
+    }
     _here = locator;
     final landing = _landing;
     final read = landing == null ? null : _charactersBetween(landing, locator);
@@ -2484,7 +2769,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
       _history.clear();
       _landing = null;
     }
-    // The contents mark and the scrubber follow the place.
+    // The contents mark, footer, and scrubber follow the place.
     notifyListeners();
     if (locator == _saved && _pending == null) return;
     if (locator == _pending &&
@@ -2539,6 +2824,8 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
       case AppLifecycleState.resumed:
         unawaited(retryPendingSync());
     }
+    // The contents mark, scrubber, and pace footer follow the place.
+    notifyListeners();
   }
 
   /// Immediately retries an unsynced place waiting on backoff (for example,
@@ -2673,6 +2960,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     _nightTimer?.cancel();
     _searchDebounceTimer?.cancel();
     _searchGeneration++;
+    _clockTimer?.cancel();
     _generation++;
     super.dispose();
   }

@@ -12,6 +12,7 @@ import '../models/book_highlight.dart';
 import '../models/book_highlight_color.dart';
 import '../models/book_locator.dart';
 import '../models/book_locator_range.dart';
+import '../models/book_page_metrics.dart';
 import '../models/book_reader_style.dart';
 import '../models/book_reading_mode.dart';
 import '../models/book_selection.dart';
@@ -145,6 +146,7 @@ class QuarkBookView extends StatefulWidget {
     this.initialLocator,
     this.onLocatorChanged,
     this.onVisibleRangeChanged,
+    this.onPageMetricsChanged,
     this.onChaptersNeeded,
     this.onRetryChapter,
     this.onLinkTap,
@@ -233,6 +235,10 @@ class QuarkBookView extends StatefulWidget {
 
   /// Called with the visible locator range whenever the page or viewport moves.
   final ValueChanged<BookLocatorRange>? onVisibleRangeChanged;
+
+  /// Called when the current page index or paginated chapter page counts change
+  /// in paged mode.
+  final ValueChanged<BookPageMetrics>? onPageMetricsChanged;
 
   /// Called with the first and last chapter, inclusive, that are on or next
   /// to the screen, whenever they change.
@@ -433,6 +439,7 @@ class _QuarkBookViewState extends State<QuarkBookView> {
       initialLocator: _currentLocator,
       onLocatorChanged: _handleLocatorChanged,
       onVisibleRangeChanged: widget.onVisibleRangeChanged,
+      onPageMetricsChanged: widget.onPageMetricsChanged,
       onChaptersNeeded: widget.onChaptersNeeded,
       onRetryChapter: widget.onRetryChapter,
       onRunTap: runTap,

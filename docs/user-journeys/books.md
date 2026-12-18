@@ -1411,3 +1411,43 @@ holds Files.
 editor `book_notebook_note_field_<id>`, `book_notebook_note_save_<id>`, `book_notebook_note_cancel_<id>`, and export
 buttons `book_notebook_copy_all` and `book_notebook_save_file`). The Markdown is built by `buildBookNotebookMarkdown`
 and saved via `FilesService.uploadBytes` (`POST /api/v0/files/upload/{rootDir}`, `keepBoth: true`).
+
+---
+
+### JN-BK-052: Choose what the reading progress footer shows
+
+**Preconditions:** JN-BK-015 passes, with an EPUB open at `/read/<path>` that spans several pages across multiple
+chapters.
+
+**Steps:**
+
+1. Look at the quiet footer line at the bottom of the page.
+2. Tap the footer line six times in turn.
+3. Turn several pages forward while reading at a steady pace, pause for more than three minutes, and turn another page.
+4. Tap **Aa** in the top bar, scroll to **Progress**, and tap **Time left in chapter**, then **Nothing**, then
+   **Page in book**.
+5. Close the book and open another book.
+
+**Expected result:**
+
+- The book opens with a single quiet footer line at the bottom of the page showing the current page in the book
+  (such as **Page 1 of 412**). In paged mode the page numbers are the real pages at the current text size; in
+  scrolling mode a page is a fixed number of characters so the count does not jump while scrolling.
+- Each tap in step 2 steps the footer to the next choice in order: **Page in book**, **Percent** (such as **21%**),
+  **Time left in chapter** (such as **6 min left in chapter**), **Time left in book** (such as
+  **2 hr 14 min left in book**), **Clock** (the device's local time), and **Nothing** (blank footer), and tapping once
+  more returns to **Page in book**. Tapping the footer never turns the page or hides the top bar, and the line never
+  overflows on a phone.
+- In step 3, time left falls as pages turn and adapts to the reader's own pace on this device once enough turns have
+  been observed, ignoring the pause longer than three minutes. Before enough turns are recorded, an average adult
+  reading pace is used.
+- In step 4, every choice is available under **Progress** in the **Text and page** panel, so choosing **Nothing**
+  never traps the reader from picking another display.
+- In step 5, the chosen footer display is remembered on this device for every book this person opens (never sent to
+  the Quark). **Reset to defaults** returns it to **Page in book**.
+
+**Notes:** The footer is `QuarkBookFooter` (key `book_footer`, label `book_footer_text`), and the **Progress**
+section in the Aa panel is `QuarkReaderProgressControl` (keys `reader_progress_page`, `reader_progress_percent`,
+`reader_progress_chapterTimeLeft`, `reader_progress_bookTimeLeft`, `reader_progress_clock`, and
+`reader_progress_none`). Both the footer preference (`ReaderSettings.progressDisplay`) and the on-device pace
+estimator (`ReadingPaceEstimator`) stay on the device and are never sent to the Quark.

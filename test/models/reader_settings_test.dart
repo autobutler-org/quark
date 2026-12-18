@@ -6,6 +6,7 @@ import 'package:quark_widgets/quark_widgets.dart'
     show
         BookFont,
         BookParagraphStyle,
+        BookProgressDisplay,
         BookTextAlign,
         QuarkReaderPalette,
         QuarkReaderPalettes;
@@ -250,6 +251,36 @@ void main() {
         DateTime(2027, 1, 1, 7),
       );
       expect(const ReaderSettings().nextChangeAfter(noon), isNull);
+    });
+  });
+
+  group('progress footer (#4851)', () {
+    test('defaults to page in book and round-trips every choice', () {
+      expect(
+        const ReaderSettings().progressDisplay,
+        ReaderConfig.defaultProgressDisplay,
+      );
+      for (final choice in BookProgressDisplay.values) {
+        final settings = ReaderSettings(progressDisplay: choice);
+        expect(ReaderSettings.fromJson(settings.toJson()), settings);
+        expect(
+          const ReaderSettings().copyWith(progressDisplay: choice),
+          settings,
+        );
+      }
+    });
+
+    test('falls back to default for missing or unknown progressDisplay', () {
+      expect(
+        ReaderSettings.fromJson(const {
+          'progressDisplay': 'unknown',
+        }).progressDisplay,
+        ReaderConfig.defaultProgressDisplay,
+      );
+      expect(
+        ReaderSettings.fromJson(const {'progressDisplay': 42}).progressDisplay,
+        ReaderConfig.defaultProgressDisplay,
+      );
     });
   });
 }

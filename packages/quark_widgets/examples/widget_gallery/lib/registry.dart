@@ -2466,6 +2466,10 @@ final List<GalleryEntry> registry = [
             dimPictures: true,
             onDimPicturesChanged: (value) => log('dim pictures $value'),
           ),
+          QuarkReaderProgressControl(
+            selected: BookProgressDisplay.page,
+            onChanged: (display) => log('progress ${display.name}'),
+          ),
         ],
         onReset: () => log('QuarkReaderSettingsSheet.onReset'),
         onClose: () => log('QuarkReaderSettingsSheet.onClose'),
@@ -2744,6 +2748,43 @@ final List<GalleryEntry> registry = [
           ),
         ),
       ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkBookFooter',
+    group: 'Books',
+    build: (context, log) {
+      var display = BookProgressDisplay.page;
+      return StatefulBuilder(
+        builder: (context, setState) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            QuarkBookFooter(
+              display: display,
+              currentPage: 87,
+              totalPages: 412,
+              progress: 0.21,
+              chapterTimeLeft: const Duration(minutes: 6),
+              bookTimeLeft: const Duration(hours: 2, minutes: 14),
+              now: DateTime(2026, 12, 17, 21, 42),
+              onTap: () {
+                setState(() => display = display.next);
+                log('QuarkBookFooter.onTap -> ${display.name}');
+              },
+            ),
+          ],
+        ),
+      );
+    },
+  ),
+  GalleryEntry(
+    name: 'QuarkReaderProgressControl',
+    group: 'Books',
+    build: (context, log) => QuarkReaderProgressControl(
+      selected: BookProgressDisplay.chapterTimeLeft,
+      onChanged: (display) =>
+          log('QuarkReaderProgressControl.onChanged ${display.name}'),
     ),
   ),
   GalleryEntry(

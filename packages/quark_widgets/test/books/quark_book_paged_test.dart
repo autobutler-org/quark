@@ -1237,4 +1237,66 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('reports real page metrics as pages turn and text size changes', (
+    tester,
+  ) async {
+    final controller = QuarkBookViewController();
+    final reported = <BookPageMetrics>[];
+    final longChapter = [
+      for (var i = 0; i < 40; i++)
+        QuarkDocumentParagraph(
+          runs: [
+            QuarkDocumentRun(
+              text:
+                  'Paragraph $i carries enough words across several lines '
+                  'so that a single chapter spans multiple screen pages on a '
+                  'phone viewport.',
+            ),
+          ],
+          characters: 130,
+        ),
+    ];
+
+    Future<void> pumpStyle(BookReaderStyle style) => pumpAt(
+      tester,
+      MediaQuery(
+        data: const MediaQueryData(disableAnimations: true),
+        child: QuarkBookView(
+          chapterCount: 2,
+          chapterBuilder: (c) => BookChapterLoaded(longChapter),
+          controller: controller,
+          style: style,
+          onPageMetricsChanged: reported.add,
+        ),
+      ),
+      size: narrowViewport,
+    );
+
+    await pumpStyle(const BookReaderStyle(fontSize: 16));
+    await tester.pumpAndSettle();
+
+    expect(reported, isNotEmpty);
+    final initial = reported.last;
+    expect(initial.chapter, 0);
+    expect(initial.pageInChapter, 0);
+    expect(initial.chapterComplete, isTrue);
+    expect(initial.chapterPageCount, greaterThan(1));
+    expect(initial.knownChapterPages[0], initial.chapterPageCount);
+
+    controller.nextPage();
+    await tester.pumpAndSettle();
+    expect(reported.last.pageInChapter, 1);
+
+    // Increasing font size re-paginates into more real pages and replaces the
+    // old layout's chapter counts.
+    await pumpStyle(const BookReaderStyle(fontSize: 32));
+    await tester.pumpAndSettle();
+    expect(reported.last.chapterComplete, isTrue);
+    expect(
+      reported.last.chapterPageCount,
+      greaterThan(initial.chapterPageCount),
+    );
+    expect(reported.last.knownChapterPages[0], reported.last.chapterPageCount);
+  });
 }
