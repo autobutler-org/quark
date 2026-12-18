@@ -67,6 +67,7 @@ import 'package:quark/widgets/file_browser/files_welcome_card.dart';
 import 'package:quark/widgets/file_browser/folder_explainer.dart';
 import 'package:quark/widgets/file_browser/folder_route_error_state.dart';
 import 'package:quark/widgets/file_browser/new_file_dialog.dart';
+import 'package:quark/widgets/file_browser/continue_listening_section.dart';
 import 'package:quark/widgets/file_browser/continue_watching_section.dart';
 import 'package:quark/widgets/file_browser/recent_files_section.dart';
 import 'package:quark/widgets/file_browser/route_resolution_loading_shell.dart';
@@ -2714,6 +2715,25 @@ class _FileBrowserPageState extends State<FileBrowserPage>
                 video.relPath,
                 fileKindForName(video.name),
                 serial: serialOrNull(video.deviceSerial),
+              ),
+            ),
+
+          // Started audiobooks and long audio, kept apart from videos (#4932).
+          if (!showTreeView &&
+              !searchActive &&
+              _currentPath == _landingPath &&
+              !_awaitingAccount &&
+              !_noHostSelected)
+            ContinueListeningSection(
+              refreshToken: _landingStripsRefreshToken,
+              onOpen: (audio) => _goToEditor(
+                audio.relPath,
+                AppRoutes.audiobookPath(
+                  audio.relPath,
+                  serial: serialOrNull(audio.deviceSerial),
+                  from: AppRoutes.filesPath(_currentPath),
+                ),
+                serial: audio.deviceSerial,
               ),
             ),
 

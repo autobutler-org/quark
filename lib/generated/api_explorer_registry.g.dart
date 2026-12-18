@@ -14900,6 +14900,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
+    callers: ['PlaybackPositionService.audiobook'],
   ),
   ApiEndpoint(
     method: 'GET',

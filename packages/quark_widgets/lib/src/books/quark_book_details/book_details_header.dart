@@ -59,6 +59,7 @@ class BookDetailsHeader extends StatelessWidget {
             progress: book.progress,
             finished: book.finished,
             isPdf: book.isPdf,
+            isAudiobook: book.isAudiobook,
             coverBuilder: coverBuilder,
           ),
         ),

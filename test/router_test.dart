@@ -1679,6 +1679,21 @@ void main() {
       }
     });
 
+    test('a /view link to an M4B opens the audiobook player (#4932)', () {
+      expect(
+        viewFileRedirect('Audiobooks/Dune.m4b', null),
+        '/listen/Audiobooks/Dune.m4b',
+      );
+      expect(
+        viewFileRedirect('My Books/Dune.M4B', 's1', from: AppRoutes.books),
+        '/listen/My%20Books/Dune.M4B?serial=s1&from=/books',
+      );
+      expect(
+        AppRoutes.audiobookPath('Audiobooks/My Book', serial: 's1'),
+        '/listen/Audiobooks/My%20Book?serial=s1',
+      );
+    });
+
     test('sends a kind with an editor to the editor, serial kept', () {
       expect(
         viewFileRedirect('a b/q1.qdoc', 's1'),
@@ -2134,6 +2149,10 @@ void main() {
           AppId.books,
         });
       }
+      expect(requiredAppsForRoute('/listen/Audiobooks/Dune'), {
+        AppId.files,
+        AppId.books,
+      });
       expect(requiredAppsForRoute('/trash/item'), {AppId.files});
       expect(requiredAppsForRoute('/music/albums/k'), {AppId.files});
       expect(requiredAppsForRoute('/photos/trips'), {AppId.photos});

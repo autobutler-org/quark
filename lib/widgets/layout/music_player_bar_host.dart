@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/models/music_track.dart';
+import 'package:quark/widgets/books/book_cover_image.dart';
 import 'package:quark/widgets/music/music_cover.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -37,6 +38,7 @@ class MusicPlayerBarHost extends StatelessWidget {
     builder: (context, _) {
       final media = MediaQuery.of(context);
       final track = player.track;
+      final book = player.audiobook;
       final visible =
           track != null && !player.isViewOpen && media.viewInsets.bottom == 0;
       // The same widgets whether or not the bar shows, so the pages keep
@@ -57,13 +59,24 @@ class MusicPlayerBarHost extends StatelessWidget {
               clipBehavior: Clip.none,
               child: MusicMiniPlayer(
                 key: const ValueKey('music_player_bar'),
-                title: track.title,
-                subtitle: track.artist,
+                title: book != null && book.title.isNotEmpty
+                    ? book.title
+                    : track.title,
+                subtitle: book != null && book.authorLine.isNotEmpty
+                    ? book.authorLine
+                    : track.artist,
                 isPlaying: player.isPlaying,
                 isLoading: player.loading,
                 error: player.error,
                 progress: player.progress,
-                coverBuilder: track.hasCover
+                coverBuilder: book != null
+                    ? (book.hasCover
+                          ? (_) => BookCoverImage(
+                              path: book.relPath,
+                              serial: book.deviceSerial,
+                            )
+                          : null)
+                    : track.hasCover
                     ? MusicCover.builder(track.relPath, track.serial)
                     : null,
                 onPlayPause: player.togglePlay,

@@ -10,6 +10,7 @@ import 'package:quark/models/book_group.dart';
 import 'package:quark/models/book_sort.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
+import 'package:quark/services/playback_position_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart'
     show BookKindFilter, BookStatusFilter;
@@ -48,6 +49,7 @@ class BooksService with AuthenticatedService {
       BookKindFilter.epub => 'epub',
       BookKindFilter.pdf => 'pdf',
       BookKindFilter.cbz => 'comic',
+      BookKindFilter.audiobook => 'audiobook',
     };
     final response = await instance.authenticatedGet(
       apiBaseUri.replace(
@@ -99,10 +101,19 @@ class BooksService with AuthenticatedService {
   }
 
   /// Marks [book] finished, or unread, for the signed-in reader. Unread
-  /// forgets the reader's place in it too.
+  /// forgets the reader's place in it too. Audiobooks store their progress in
+  /// playback state, so they go through [PlaybackPositionService.setWatched].
   ///
   /// api: PUT /api/v0/reading/finished
   static Future<void> setFinished(Book book, {required bool finished}) async {
+    if (book.isAudiobook) {
+      await PlaybackPositionService.setWatched(
+        book.path,
+        serial: book.deviceSerial.isEmpty ? null : book.deviceSerial,
+        watched: finished,
+      );
+      return;
+    }
     final response = await instance.authenticatedPut(
       apiBaseUri.replace(path: '/api/v0/reading/finished'),
       headers: const {'Content-Type': 'application/json'},

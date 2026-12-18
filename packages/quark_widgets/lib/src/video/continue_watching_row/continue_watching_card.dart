@@ -6,27 +6,36 @@ import '../../models/continue_watching_item.dart';
 import '../../photos/video_badge.dart';
 import '../../theme/quark_tokens.dart';
 
-/// One card of a `ContinueWatchingRow`: a play glyph, the video's title and
+/// One card of a `ContinueWatchingRow`: an icon, the item's title and
 /// subtitle, a bar showing how far in it is, and how much is left.
 ///
 /// A fixed width so the row's cards line up, at least 48dp tall so it is a
 /// target a finger can hit, and one button to a screen reader, named after the
-/// video and how much is left.
+/// item and how much is left.
 ///
-/// Key prefix: `continue_watching_<id>`.
+/// Key prefix: `<keyPrefix>_<id>`, with [keyPrefix] `continue_watching` by
+/// default.
 class ContinueWatchingCard extends StatelessWidget {
   /// Creates the card for [item], opened with [onTap].
   const ContinueWatchingCard({
     required this.item,
     required this.onTap,
+    this.icon = QuarkIcons.play_arrow,
+    this.keyPrefix = 'continue_watching',
     super.key,
   });
 
-  /// The video the card shows.
+  /// The item the card shows.
   final ContinueWatchingItem item;
 
-  /// Opens the video.
+  /// Opens the item.
   final VoidCallback onTap;
+
+  /// The glyph drawn on the leading side of the card.
+  final IconData icon;
+
+  /// Prefix for the card's key.
+  final String keyPrefix;
 
   /// The width of every card in the row.
   static const double width = 220;
@@ -59,7 +68,7 @@ class ContinueWatchingCard extends StatelessWidget {
           ),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
-            key: ValueKey('continue_watching_${item.id}'),
+            key: ValueKey('${keyPrefix}_${item.id}'),
             onTap: onTap,
             child: ConstrainedBox(
               constraints: const BoxConstraints(
@@ -70,11 +79,7 @@ class ContinueWatchingCard extends StatelessWidget {
                 child: Row(
                   spacing: tokens.spacingSm,
                   children: [
-                    Icon(
-                      QuarkIcons.play_arrow,
-                      size: 28,
-                      color: tokens.primary,
-                    ),
+                    Icon(icon, size: 28, color: tokens.primary),
                     Expanded(
                       child: Column(
                         mainAxisSize: MainAxisSize.min,

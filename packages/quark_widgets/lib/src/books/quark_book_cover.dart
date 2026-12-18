@@ -14,13 +14,14 @@ import '../theme/quark_tokens.dart';
 /// [compactWidth] has no room for words and shows a book glyph instead.
 ///
 /// A started book has a thin progress bar along the bottom; a finished one a
-/// check in the corner instead. A PDF wears a small "PDF" badge. A compact
-/// cover leaves the check and the badge to the words beside it. Nothing
-/// animates, so reduced motion needs nothing here.
+/// check in the corner instead. A PDF wears a small "PDF" badge and an
+/// audiobook wears an "AUDIO" badge. A compact cover leaves the check and the
+/// badge to the words beside it. Nothing animates, so reduced motion needs
+/// nothing here.
 ///
 /// Key prefixes: `book_cover_placeholder` on the board, `book_cover_progress`
-/// on the progress bar, `book_cover_finished` on the check, and
-/// `book_cover_pdf` on the badge.
+/// on the progress bar, `book_cover_finished` on the check, `book_cover_pdf`
+/// on the PDF badge, and `book_cover_audiobook` on the audiobook badge.
 ///
 /// ```dart
 /// QuarkBookCover(
@@ -39,6 +40,7 @@ class QuarkBookCover extends StatelessWidget {
     this.progress = 0,
     this.finished = false,
     this.isPdf = false,
+    this.isAudiobook = false,
     super.key,
   });
 
@@ -66,6 +68,10 @@ class QuarkBookCover extends StatelessWidget {
 
   /// Whether the book is a PDF, which shows the badge.
   final bool isPdf;
+
+  /// Whether the book is an audiobook, which shows the audio badge and a
+  /// headphones glyph on a compact placeholder.
+  final bool isAudiobook;
 
   /// The tint for [title]: the same for the same title, on every platform.
   static Color colorFor(String title, QuarkTokens tokens) {
@@ -110,7 +116,9 @@ class QuarkBookCover extends StatelessWidget {
                     child: compact
                         ? Center(
                             child: Icon(
-                              QuarkIcons.menu_book_outlined,
+                              isAudiobook
+                                  ? QuarkIcons.headphones
+                                  : QuarkIcons.menu_book_outlined,
                               color: tokens.mutedForeground,
                               size: 20,
                             ),
@@ -152,12 +160,14 @@ class QuarkBookCover extends StatelessWidget {
                           ),
                   ),
                   if (coverBuilder != null) coverBuilder(context),
-                  if (isPdf && !compact)
+                  if ((isPdf || isAudiobook) && !compact)
                     Positioned(
                       top: tokens.spacingXs,
                       right: tokens.spacingXs,
                       child: DecoratedBox(
-                        key: const ValueKey('book_cover_pdf'),
+                        key: ValueKey(
+                          isPdf ? 'book_cover_pdf' : 'book_cover_audiobook',
+                        ),
                         decoration: BoxDecoration(
                           color: tokens.card,
                           border: Border.all(color: tokens.border),
@@ -168,7 +178,7 @@ class QuarkBookCover extends StatelessWidget {
                             horizontal: tokens.spacingXs,
                           ),
                           child: Text(
-                            'PDF',
+                            isPdf ? 'PDF' : 'AUDIO',
                             style: TextStyle(
                               color: tokens.cardForeground,
                               fontSize: 11,

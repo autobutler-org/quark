@@ -34,7 +34,10 @@ enum BookKindFilter {
   pdf('PDFs'),
 
   /// Comic book archives (CBZ, CBR, CB7, CBT).
-  cbz('Comics');
+  cbz('Comics'),
+
+  /// Audiobooks (`.m4b` files and audiobook folders).
+  audiobook('Audiobooks');
 
   const BookKindFilter(this.label);
 

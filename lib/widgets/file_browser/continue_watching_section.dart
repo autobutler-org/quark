@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/models/in_progress_video.dart';
 import 'package:quark/services/playback_position_service.dart';
+import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The "Continue watching" row at the top of Files (#2985): the signed-in
@@ -8,7 +9,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// It fetches the list itself and shows nothing while loading, on an error, or
 /// when the list is empty, so a user who has not started a video never sees
-/// it. Tapping a card calls [onOpen]; the page opens the video, which resumes
+/// it. Tapping a card calls [onOpen]; the page opens the item, which resumes
 /// where it stopped.
 ///
 /// Changing [refreshToken] fetches the list again in place, keeping the last
@@ -19,17 +20,29 @@ class ContinueWatchingSection extends StatefulWidget {
     required this.onOpen,
     this.refreshToken = 0,
     this.listInProgress = PlaybackPositionService.listInProgress,
+    this.title = 'Continue watching',
+    this.icon = QuarkIcons.play_arrow,
+    this.keyPrefix = 'continue_watching',
     super.key,
   });
 
-  /// Opens the tapped video.
+  /// Opens the tapped item.
   final ValueChanged<InProgressVideo> onOpen;
 
   /// Bump to refetch the list without remounting the row.
   final int refreshToken;
 
-  /// Fetches the videos; injectable for tests.
+  /// Fetches the items; injectable for tests.
   final Future<List<InProgressVideo>> Function({int limit}) listInProgress;
+
+  /// Heading over the strip.
+  final String title;
+
+  /// Glyph beside [title] and on each card.
+  final IconData icon;
+
+  /// Prefix for the row and card keys.
+  final String keyPrefix;
 
   @override
   State<ContinueWatchingSection> createState() =>
@@ -63,7 +76,7 @@ class _ContinueWatchingSectionState extends State<ContinueWatchingSection> {
           return const SizedBox.shrink();
         }
         // A card's id is its path, prefixed by the device when it is not the
-        // internal drive, so its Probe key names the video.
+        // internal drive, so its Probe key names the item.
         final byId = {
           for (final video in snapshot.data!)
             if (video.deviceSerial.isEmpty)
@@ -72,6 +85,9 @@ class _ContinueWatchingSectionState extends State<ContinueWatchingSection> {
               '${video.deviceSerial}:${video.relPath}': video,
         };
         return ContinueWatchingRow(
+          title: widget.title,
+          icon: widget.icon,
+          keyPrefix: widget.keyPrefix,
           items: [
             for (final MapEntry(key: id, value: video) in byId.entries)
               ContinueWatchingItem(

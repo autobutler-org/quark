@@ -58,8 +58,18 @@ class BookDetailsActions extends StatelessWidget {
         FilledButton.icon(
           key: const ValueKey('book_details_read'),
           onPressed: onRead,
-          icon: const Icon(QuarkIcons.menu_book_outlined),
-          label: Text(book.started ? 'Continue' : 'Read'),
+          icon: Icon(
+            book.isAudiobook
+                ? QuarkIcons.headphones
+                : QuarkIcons.menu_book_outlined,
+          ),
+          label: Text(
+            book.started
+                ? 'Continue'
+                : book.isAudiobook
+                ? 'Listen'
+                : 'Read',
+          ),
         ),
         if (!book.finished && markFinished != null)
           OutlinedButton.icon(

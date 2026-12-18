@@ -14,6 +14,7 @@ void main() {
     double progress = 0,
     bool finished = false,
     bool isPdf = false,
+    bool isAudiobook = false,
     WidgetBuilder? coverBuilder,
   }) => Center(
     child: SizedBox(
@@ -24,6 +25,7 @@ void main() {
         progress: progress,
         finished: finished,
         isPdf: isPdf,
+        isAudiobook: isAudiobook,
         coverBuilder: coverBuilder,
       ),
     ),
@@ -95,6 +97,13 @@ void main() {
 
     expect(find.byKey(const ValueKey('book_cover_pdf')), findsOneWidget);
     expect(find.text('PDF'), findsOneWidget);
+  });
+
+  testBothViewports('an audiobook wears an AUDIO badge', (tester, size) async {
+    await pumpAt(tester, cover(isAudiobook: true), size: size);
+
+    expect(find.byKey(const ValueKey('book_cover_audiobook')), findsOneWidget);
+    expect(find.text('AUDIO'), findsOneWidget);
   });
 
   testBothViewports('a long title fits the cover', (tester, size) async {

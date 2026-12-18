@@ -38,6 +38,8 @@ Book _node(
   String serial = '',
   String title = '',
   String author = '',
+  String format = '',
+  String type = '',
   double progress = 0,
   bool finished = false,
   DateTime? lastRead,
@@ -47,6 +49,8 @@ Book _node(
   deviceSerial: serial,
   title: title,
   authors: [if (author.isNotEmpty) author],
+  format: format,
+  type: type,
   progress: progress,
   finished: finished,
   lastRead: lastRead,
@@ -301,6 +305,11 @@ void main() {
           builder: (_, state) => Text('reader ${state.pathParameters['path']}'),
         ),
         GoRoute(
+          path: '${AppRoutes.audiobook}/:path(.*)',
+          builder: (_, state) =>
+              Text('audiobook ${state.pathParameters['path']}'),
+        ),
+        GoRoute(
           path: '${AppRoutes.files}/:path(.*)',
           builder: (_, state) => Text('files ${state.pathParameters['path']}'),
         ),
@@ -338,7 +347,7 @@ void main() {
       await visit(tester);
       expect(
         find.text(
-          'Add PDF and EPUB books from this device. Books you put in Files '
+          'Add PDF, EPUB and M4B books from this device. Books you put in Files '
           'show up here too.',
         ),
         findsOneWidget,
@@ -1139,7 +1148,7 @@ void main() {
     expect(
       find.text(
         "1 file isn't a book, so it wasn't added. Books are EPUB, PDF, MOBI, "
-        'AZW3, AZW, CBZ, CBR, CB7, or CBT files.',
+        'AZW3, AZW, CBZ, CBR, CB7, CBT, or M4B files.',
       ),
       findsOneWidget,
     );
@@ -1638,5 +1647,95 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+  });
+
+  group('audiobooks and Continue listening (#4932)', () {
+    testWidgets(
+      'shows Continue listening beside Continue reading and opens /listen',
+      (tester) async {
+        tap.setViewport(tester, tap.wideViewport);
+        listing = [
+          _node(
+            'Books/Novel.epub',
+            title: 'Novel',
+            format: 'epub',
+            progress: 0.25,
+            lastRead: DateTime.utc(2026, 12, 1),
+          ),
+          _node(
+            'Audiobooks/Dune',
+            title: 'Dune',
+            author: 'Frank Herbert',
+            format: 'audiobook',
+            type: 'folder',
+            progress: 0.5,
+            lastRead: DateTime.utc(2026, 12, 2),
+          ),
+        ];
+        final router = await visit(tester);
+
+        expect(find.text('Continue reading'), findsOneWidget);
+        expect(find.text('Continue listening'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('book_shelf_tile_Books/Novel.epub')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(
+            const ValueKey('book_listening_shelf_tile_Audiobooks/Dune'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('50% listened'), findsOneWidget);
+
+        await tester.tap(
+          find.byKey(
+            const ValueKey('book_listening_shelf_tile_Audiobooks/Dune'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          router.routerDelegate.currentConfiguration.uri.toString(),
+          '/listen/Audiobooks/Dune?from=/books',
+        );
+        expect(find.text('audiobook Audiobooks/Dune'), findsOneWidget);
+      },
+    );
+
+    testWidgets('folder audiobook hides Download in About and opens folder', (
+      tester,
+    ) async {
+      tap.setViewport(tester, tap.wideViewport);
+      listing = [
+        _node(
+          'Audiobooks/Dune',
+          title: 'Dune',
+          author: 'Frank Herbert',
+          format: 'audiobook',
+          type: 'folder',
+        ),
+      ];
+      final router = await visit(tester);
+
+      await tester.tap(find.byKey(const ValueKey('book_menu_Audiobooks/Dune')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('book_about_Audiobooks/Dune')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Audiobook'), findsOneWidget);
+      expect(find.text('Listen'), findsOneWidget);
+      expect(find.byKey(const ValueKey('book_details_download')), findsNothing);
+
+      await tester.tap(
+        find.byKey(const ValueKey('book_details_show_in_files')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        router.routerDelegate.currentConfiguration.uri.toString(),
+        '/files/Audiobooks/Dune',
+      );
+    });
   });
 }

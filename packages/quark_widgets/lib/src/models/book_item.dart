@@ -13,6 +13,7 @@ class BookItem {
     required this.title,
     this.author = '',
     this.isPdf = false,
+    this.isAudiobook = false,
     this.hasCover = false,
     this.progress = 0,
     this.finished = false,
@@ -31,6 +32,10 @@ class BookItem {
   /// Whether the book is a PDF, which its cover marks with a badge.
   final bool isPdf;
 
+  /// Whether the book is an audiobook, which its cover marks with a badge and
+  /// whose progress reads in terms of listening.
+  final bool isAudiobook;
+
   /// Whether the book has a cover image to ask the cover builder for. False
   /// draws the placeholder without asking.
   final bool hasCover;
@@ -48,14 +53,14 @@ class BookItem {
   /// Whether the reader has started the book and not finished it.
   bool get started => !finished && progress > 0;
 
-  /// How far along the book is, in words: "Finished", "45% read", or empty
-  /// for a book not started.
+  /// How far along the book is, in words: "Finished", "45% read" (or
+  /// "45% listened" for an audiobook), or empty for a book not started.
   String get progressLabel {
     if (finished) return 'Finished';
     if (!started) return '';
     // A started book never reads as 0%.
     final percent = (progress * 100).floor().clamp(1, 99);
-    return '$percent% read';
+    return isAudiobook ? '$percent% listened' : '$percent% read';
   }
 
   @override
@@ -65,6 +70,7 @@ class BookItem {
       other.title == title &&
       other.author == author &&
       other.isPdf == isPdf &&
+      other.isAudiobook == isAudiobook &&
       other.hasCover == hasCover &&
       other.progress == progress &&
       other.finished == finished &&
@@ -76,6 +82,7 @@ class BookItem {
     title,
     author,
     isPdf,
+    isAudiobook,
     hasCover,
     progress,
     finished,

@@ -248,6 +248,38 @@ void main() {
     expect(find.text("Couldn't load this book's details."), findsOneWidget);
   });
 
+  testWidgets('an audiobook uses listening copy and Audiobook kind', (
+    tester,
+  ) async {
+    await pumpAt(
+      tester,
+      details(
+        const BookDetailsItem(
+          id: 'Audiobooks/Dune',
+          title: 'Dune',
+          isAudiobook: true,
+          progress: 0.3,
+        ),
+      ),
+    );
+    expect(find.text('Audiobook'), findsOneWidget);
+    expect(find.text('30% listened'), findsOneWidget);
+    expect(find.text('Your listening'), findsOneWidget);
+    expect(find.text('Continue'), findsOneWidget);
+
+    await pumpAt(
+      tester,
+      details(
+        const BookDetailsItem(
+          id: 'Audiobooks/NewBook.m4b',
+          title: 'New Book',
+          isAudiobook: true,
+        ),
+      ),
+    );
+    expect(find.text('Listen'), findsOneWidget);
+  });
+
   test('a series number writes as a whole number when it is one', () {
     expect(
       const BookDetailsItem(

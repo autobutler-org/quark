@@ -23,6 +23,7 @@ class BookDetailsItem {
     this.language = '',
     this.pageCount = 0,
     this.isPdf = false,
+    this.isAudiobook = false,
     this.size = 0,
     this.drive = '',
     this.folder = '',
@@ -65,6 +66,9 @@ class BookDetailsItem {
 
   /// Whether the file is a PDF rather than an EPUB.
   final bool isPdf;
+
+  /// Whether the item is an audiobook rather than an EPUB or PDF.
+  final bool isAudiobook;
 
   /// The file's size in bytes.
   final int size;
@@ -114,6 +118,7 @@ class BookDetailsItem {
       other.language == language &&
       other.pageCount == pageCount &&
       other.isPdf == isPdf &&
+      other.isAudiobook == isAudiobook &&
       other.size == size &&
       other.drive == drive &&
       other.folder == folder &&
@@ -135,6 +140,7 @@ class BookDetailsItem {
     language,
     pageCount,
     isPdf,
+    isAudiobook,
     size,
     drive,
     folder,

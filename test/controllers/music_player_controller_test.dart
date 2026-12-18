@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
 import 'package:quark/controllers/video_playback_controller.dart';
+import 'package:quark/models/audiobook_manifest.dart';
 import 'package:quark/models/music_gain.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/models/playback_position.dart';
@@ -988,6 +989,131 @@ void main() {
       player = makePlayer();
     },
   );
+
+  group('folder audiobook playback (#4932)', () {
+    const manifest = AudiobookManifest(
+      relPath: 'Audiobooks/Dune',
+      title: 'Dune',
+      authors: ['Frank Herbert'],
+      isFolder: true,
+      hasCover: true,
+      duration: Duration(minutes: 30),
+      tracks: [
+        AudiobookTrack(
+          relPath: 'Audiobooks/Dune/01.mp3',
+          title: 'Chapter 1',
+          start: Duration.zero,
+          duration: Duration(minutes: 10),
+        ),
+        AudiobookTrack(
+          relPath: 'Audiobooks/Dune/02.mp3',
+          title: 'Chapter 2',
+          start: Duration(minutes: 10),
+          duration: Duration(minutes: 10),
+        ),
+        AudiobookTrack(
+          relPath: 'Audiobooks/Dune/03.mp3',
+          title: 'Chapter 3',
+          start: Duration(minutes: 20),
+          duration: Duration(minutes: 10),
+        ),
+      ],
+      chapters: [
+        AudiobookChapter(
+          title: 'Chapter 1',
+          trackIndex: 0,
+          start: Duration.zero,
+          bookPosition: Duration.zero,
+          duration: Duration(minutes: 10),
+        ),
+        AudiobookChapter(
+          title: 'Chapter 2',
+          trackIndex: 1,
+          start: Duration.zero,
+          bookPosition: Duration(minutes: 10),
+          duration: Duration(minutes: 10),
+        ),
+        AudiobookChapter(
+          title: 'Chapter 3',
+          trackIndex: 2,
+          start: Duration.zero,
+          bookPosition: Duration(minutes: 20),
+          duration: Duration(minutes: 10),
+        ),
+      ],
+    );
+
+    testWidgets(
+      'restores aggregate resume position across files, advances seamlessly, '
+      'and jumps across chapter files',
+      (tester) async {
+        final loads = <String>[];
+        final saves = <(String, Duration, Duration)>[];
+        player.dispose();
+        player = makePlayer(
+          loadPosition: (relPath, {serial}) async {
+            loads.add(relPath);
+            // 15 min into the 30 min book = 5 min into track 2 (index 1).
+            return const PlaybackPosition(
+              position: Duration(minutes: 15),
+              duration: Duration(minutes: 30),
+            );
+          },
+          savePosition:
+              (relPath, {serial, required position, required duration}) async {
+                saves.add((relPath, position, duration));
+                return PlaybackPosition(position: position, duration: duration);
+              },
+        );
+        engine.duration = const Duration(minutes: 10);
+        canAutoplay = true;
+        // Shuffle on before opening must be turned off for deterministic order.
+        queue.toggleShuffle();
+        expect(queue.shuffle, isTrue);
+
+        await player.openAudiobook(manifest);
+        await settle(tester);
+
+        expect(loads, ['Audiobooks/Dune']);
+        expect(queue.shuffle, isFalse);
+        expect(player.isLongAudio, isTrue);
+        expect(player.audiobook, same(manifest));
+        expect(player.track?.relPath, 'Audiobooks/Dune/02.mp3');
+        expect(engine.seeks.last, const Duration(minutes: 5));
+        expect(player.bookPosition, const Duration(minutes: 15));
+        expect(player.bookDuration, const Duration(minutes: 30));
+        expect(player.progress, closeTo(0.5, 1e-6));
+        expect(engine.next, media('Audiobooks/Dune/03.mp3'));
+
+        // Gapless advance from track 2 to track 3 keeps book resume alive.
+        engine.advance();
+        await settle(tester);
+        expect(player.track?.relPath, 'Audiobooks/Dune/03.mp3');
+        expect(player.audiobook, same(manifest));
+        expect(player.isLongAudio, isTrue);
+        expect(player.bookPosition, const Duration(minutes: 20));
+
+        // Seeking across files jumps back to chapter 1 (track 0) at 2:00.
+        await player.seekAudiobook(const Duration(minutes: 2));
+        await settle(tester);
+        expect(player.track?.relPath, 'Audiobooks/Dune/01.mp3');
+        expect(engine.seeks.last, const Duration(minutes: 2));
+        expect(player.bookPosition, const Duration(minutes: 2));
+
+        // Closing flushes aggregate progress under the folder path.
+        await player.close();
+        await settle(tester);
+        expect(
+          saves.any(
+            (s) =>
+                s.$1 == 'Audiobooks/Dune' &&
+                s.$3 == const Duration(minutes: 30),
+          ),
+          isTrue,
+        );
+      },
+    );
+  });
 }
 
 /// Records what the player tells the system's now-playing session.

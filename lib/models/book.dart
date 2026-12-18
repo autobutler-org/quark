@@ -13,6 +13,7 @@ class Book {
     this.seriesIndex = 0,
     this.size = 0,
     this.format = '',
+    this.type = '',
     this.hasCover = false,
     this.progress = 0,
     this.finished = false,
@@ -36,6 +37,7 @@ class Book {
     seriesIndex: (json['seriesIndex'] as num?)?.toDouble() ?? 0,
     size: (json['size'] as num?)?.toInt() ?? 0,
     format: json['format']?.toString() ?? '',
+    type: json['type']?.toString() ?? '',
     hasCover: json['hasCover'] == true,
     progress: ((json['progress'] as num?)?.toDouble() ?? 0).clamp(0.0, 1.0),
     finished: json['finished'] == true,
@@ -71,8 +73,12 @@ class Book {
   /// The file's size in bytes.
   final int size;
 
-  /// `epub`, `pdf`, `cbz`, `cbr`, `cb7`, or `cbt`.
+  /// `epub`, `pdf`, `fb2`, `mobi`, `azw3`, `azw`, `cbz`, `cbr`, `cb7`, `cbt`,
+  /// `txt`, or `audiobook`.
   final String format;
+
+  /// `file` or `folder` (multi-file folder audiobook).
+  final String type;
 
   /// Whether the book index found a cover for it.
   final bool hasCover;
@@ -120,6 +126,12 @@ class Book {
         lower.endsWith('.cbt');
   }
 
+  /// Whether the book is an audiobook (single-file `.m4b` or audiobook folder).
+  bool get isAudiobook => format == 'audiobook';
+
+  /// Whether the book is backed by a folder rather than a single file.
+  bool get isFolder => type == 'folder';
+
   /// The book's name in keys: its path on the internal drive, and
   /// `<serial>_<path>` on any other, as the Books rows were keyed before
   /// (#3712), so existing Probe scripts keep working.
@@ -148,6 +160,7 @@ class Book {
     seriesIndex: seriesIndex,
     size: size,
     format: format,
+    type: type,
     hasCover: hasCover,
     progress: progress,
     finished: finished,

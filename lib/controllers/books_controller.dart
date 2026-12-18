@@ -236,6 +236,7 @@ class BooksController extends ChangeNotifier with SafeNotifier {
   List<Book> _books = const [];
   List<BookItem> _items = const [];
   List<BookItem> _shelf = const [];
+  List<BookItem> _listeningShelf = const [];
   List<BookDrive> _drives = const [];
   BookFilters _filters = const BookFilters();
   String? _pendingQuery;
@@ -273,9 +274,13 @@ class BooksController extends ChangeNotifier with SafeNotifier {
   /// [books] as the package's grid and list draw them, in the same order.
   List<BookItem> get items => _items;
 
-  /// The books in progress, most recently read first, at most [maxShelf].
-  /// Empty when none is, and the page leaves the shelf out.
+  /// The EPUB and PDF books in progress, most recently read first, at most
+  /// [maxShelf]. Empty when none is, and the page leaves the shelf out.
   List<BookItem> get shelf => _shelf;
+
+  /// The audiobooks in progress, most recently listened to first, at most
+  /// [maxShelf], for the Continue listening shelf (#4932). Empty when none is.
+  List<BookItem> get listeningShelf => _listeningShelf;
 
   /// The thrown object from the last failed refresh, not its message — the
   /// page decides what it means. Null after a good one.
@@ -439,6 +444,7 @@ class BooksController extends ChangeNotifier with SafeNotifier {
           : languageName(d.language.toLowerCase()),
       pageCount: d?.pageCount ?? 0,
       isPdf: b.isPdf,
+      isAudiobook: b.isAudiobook,
       size: b.size,
       drive: b.deviceName.isNotEmpty
           ? b.deviceName
@@ -553,15 +559,22 @@ class BooksController extends ChangeNotifier with SafeNotifier {
     _items = [for (final b in _books) itemFor(b)];
     if (_filters.isActive) {
       _shelf = const [];
+      _listeningShelf = const [];
       return;
     }
-    final reading = [
-      for (final b in _books)
-        if (b.inProgress) b,
-      for (final b in _recentBooks)
-        if (b.inProgress) b,
-    ]..sort((a, b) => b.lastRead!.compareTo(a.lastRead!));
-    _shelf = [for (final b in reading.take(maxShelf)) itemFor(b)];
+    List<BookItem> recentShelf(
+      Iterable<Book> source,
+      bool Function(Book b) test,
+    ) {
+      final matches = [
+        for (final b in source)
+          if (b.inProgress && test(b)) b,
+      ]..sort((a, b) => b.lastRead!.compareTo(a.lastRead!));
+      return [for (final b in matches.take(maxShelf)) itemFor(b)];
+    }
+
+    _shelf = recentShelf([..._books, ..._recentBooks], (b) => !b.isAudiobook);
+    _listeningShelf = recentShelf(_books, (b) => b.isAudiobook);
   }
 
   Future<List<RecentReading>> _fetchRecent() async {
@@ -815,6 +828,7 @@ class BooksController extends ChangeNotifier with SafeNotifier {
     title: b.displayTitle,
     author: b.authors.join(', '),
     isPdf: b.isPdf,
+    isAudiobook: b.isAudiobook,
     hasCover: b.hasCover,
     progress: b.progress,
     finished: b.finished,

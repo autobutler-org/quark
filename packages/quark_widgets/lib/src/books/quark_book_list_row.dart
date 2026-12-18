@@ -101,6 +101,7 @@ class QuarkBookListRow extends StatelessWidget {
     ].where((part) => part.isNotEmpty).join(' · ');
     final status = [
       if (book.isPdf) 'PDF',
+      if (book.isAudiobook) 'Audiobook',
       book.progressLabel,
     ].where((part) => part.isNotEmpty).join(' · ');
     final selected = this.selected;
@@ -157,6 +158,7 @@ class QuarkBookListRow extends StatelessWidget {
                       progress: book.progress,
                       finished: book.finished,
                       isPdf: book.isPdf,
+                      isAudiobook: book.isAudiobook,
                       coverBuilder: book.hasCover && coverBuilder != null
                           ? (context) => coverBuilder(context, book)
                           : null,

@@ -114,6 +114,58 @@ void main() {
     },
   );
 
+  test('sends format=audiobook when filtering to audiobooks (#4932)', () async {
+    answer(200, [
+      {
+        'relPath': 'Audiobooks/Dune',
+        'fileName': 'Dune',
+        'type': 'folder',
+        'format': 'audiobook',
+        'title': 'Dune',
+        'authors': ['Frank Herbert'],
+        'hasCover': true,
+        'progress': 0.5,
+      },
+    ]);
+
+    final books = await BooksService.list(
+      BookSort.recent,
+      const BookFilters(kind: BookKindFilter.audiobook),
+    );
+
+    expect(requests.single.url.queryParameters, {
+      'sort': 'recent',
+      'format': 'audiobook',
+    });
+    expect(books.single.isAudiobook, isTrue);
+    expect(books.single.isFolder, isTrue);
+  });
+
+  test(
+    'marks an audiobook finished through playback watched (#4932)',
+    () async {
+      answer(200, {'positionMs': 0, 'durationMs': 1000, 'watched': true});
+      await BooksService.setFinished(
+        const Book(
+          path: 'Audiobooks/Dune',
+          fileName: 'Dune',
+          deviceSerial: 'STICK',
+          format: 'audiobook',
+          type: 'folder',
+        ),
+        finished: true,
+      );
+
+      expect(requests.single.method, 'PUT');
+      expect(requests.single.url.path, '/api/v0/playback/watched');
+      expect(jsonDecode(requests.single.body), {
+        'relPath': 'Audiobooks/Dune',
+        'deviceSerial': 'STICK',
+        'watched': true,
+      });
+    },
+  );
+
   test('a book with no title of its own is called by its file name', () async {
     answer(200, [
       {

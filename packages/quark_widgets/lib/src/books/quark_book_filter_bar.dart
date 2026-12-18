@@ -20,8 +20,8 @@ import 'quark_book_filter_bar/book_filter_chip.dart';
 /// Key prefixes: `book_filter_<status>` on each chip (`book_filter_all`,
 /// `book_filter_unread`, `book_filter_reading`, `book_filter_finished`),
 /// `book_filter_more` on **More filters**, and in its menu
-/// `book_filter_kind_<kind>` (`all`, `epub`, `pdf`, `cbz`), `book_filter_drive_all`
-/// and `book_filter_drive_<id>` for each of [drives].
+/// `book_filter_kind_<kind>` (`all`, `epub`, `pdf`, `cbz`, `audiobook`),
+/// `book_filter_drive_all` and `book_filter_drive_<id>` for each of [drives].
 ///
 /// ```dart
 /// QuarkBookFilterBar(

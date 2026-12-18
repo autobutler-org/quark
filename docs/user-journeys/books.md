@@ -1,9 +1,9 @@
 # Books Journeys
 
-Covers the Books page (`/books`): every PDF and EPUB the Quark holds, as a grid of covers or a list, in the order
-the reader picks, each opening in the file viewer Files uses (#1678, #4889), the book reader at `/read/<path>`,
-where an EPUB is read (#4842) and moved around in (#4846), the books by author and by series (#4893), and the
-collections the reader makes to keep books together (#4895).
+Covers the Books page (`/books`): every PDF, EPUB and audiobook (`.m4b` or one-book-per-folder audiobook) the Quark
+holds, as a grid of covers or a list, in the order the reader picks (#1678, #4889, #4932), the book reader at
+`/read/<path>`, where an EPUB is read (#4842) and moved around in (#4846), the audiobook player at `/listen/<path>`,
+the books by author and by series (#4893), and the collections the reader makes to keep books together (#4895).
 
 The page has five tabs with their own URLs: **Library** (`/books/library`), which `/books` opens, **Authors**
 (`/books/authors`), **Series** (`/books/series`), **Collections** (`/books/collections`), and **Insights**
@@ -22,14 +22,17 @@ The page has five tabs with their own URLs: **Library** (`/books/library`), whic
 
 **Expected result:**
 
-- Every `.pdf` and `.epub` the user can read shows as a grid of covers, whatever folder it is in and whichever
-  drive it is on, the internal drive and each attached drive.
-- Each cover has the book's title and its authors under it. A book with no title of its own is called by its file
-  name.
+- Every `.pdf`, `.epub` and audiobook (`.m4b` or audiobook folder) the user can read shows as a grid of covers,
+  whatever folder it is in and whichever drive it is on, the internal drive and each attached drive.
+- Each cover has the book's title and its authors under it. A book with no title of its own is called by its file or
+  folder name.
 - A book with no cover image shows a drawn cover instead: its title and author on a plain board, tinted by a color
   picked from the title, so the same book always looks the same.
 - A book the user has started has a thin progress bar along the bottom of its cover; a finished book has a check
-  in the corner instead. A PDF wears a small **PDF** badge.
+  in the corner instead. A PDF wears a small **PDF** badge and an audiobook wears an **AUDIO** badge.
+- Started EPUBs and PDFs appear in a **Continue reading** shelf (`book_shelf`) at the top, and started audiobooks
+  appear in a separate **Continue listening** shelf (`book_listening_shelf`) beside it (#4932). **More filters**
+  includes **Audiobooks** alongside **Books** and **PDFs**.
 - A phone shows two covers to a row; a wider screen shows more, up to eight.
 - On first visit the books are in **Recently read** order (JN-BK-007).
 - The app bar's refresh button, beside the brand button, fetches the books again. A phone, whose bar has no
@@ -39,8 +42,8 @@ The page has five tabs with their own URLs: **Library** (`/books/library`), whic
 The cover image is the book's thumbnail (`GET /api/v0/thumbnails/<path>`, #4888), asked for only when the book
 index recorded a cover. Book tiles keep the keys the old rows had, in the grid and the list alike: a book on the
 internal drive is `book_tile_<path>`, and one on another drive `book_tile_<serial>_<path>`. On the cover,
-`book_cover_placeholder` is the drawn board, `book_cover_progress` the bar, `book_cover_finished` the check, and
-`book_cover_pdf` the badge.
+`book_cover_placeholder` is the drawn board, `book_cover_progress` the bar, `book_cover_finished` the check,
+`book_cover_pdf` the PDF badge, and `book_cover_audiobook` the audiobook badge.
 
 ---
 
@@ -56,7 +59,8 @@ internal drive is `book_tile_<path>`, and one on another drive `book_tile_<seria
 **Expected result:**
 
 - The book opens on the drive it is on, from the grid or the list: an `.epub` in the book reader at its
-  `/read/<path>` URL (JN-BK-015), a `.pdf` in the PDF viewer at its `/view/<path>` URL (JN-FB-043, JN-FB-045).
+  `/read/<path>` URL (JN-BK-015), a `.pdf` in the PDF viewer at its `/view/<path>` URL (JN-FB-043, JN-FB-045), and an
+  audiobook in the audio player at its `/listen/<path>` URL (JN-MU-017, #4932).
 - Closing the book returns to `/books`, not to the book's folder in Files.
 
 **Notes:** Books opens `/view/<path>?from=/books`, which sends an EPUB on to `/read/<path>` with `from` kept, so
@@ -76,8 +80,8 @@ Files; opened from Files, it closes back to that folder.
 
 **Expected result:**
 
-- An empty state reads "No books yet", with "Add PDF and EPUB books from this device. Books you put in Files show up
-  here too." under it, and an **Add books** button below that (JN-BK-026).
+- An empty state reads "No books yet", with "Add PDF, EPUB and M4B books from this device. Books you put in Files show
+  up here too." under it, and an **Add books** button below that (JN-BK-026).
 - On a wide screen the bar also has an **Add books** chip; on a phone an **Add books** button floats over the page.
 
 ---
@@ -132,7 +136,7 @@ on that drive stays off it.
 **Expected result:**
 
 - Each book is a row: a small cover, the title, the authors, and how far along the book is ("45% read",
-  "Finished"). A PDF row says **PDF**.
+  "45% listened", "Finished"). A PDF row says **PDF** and an audiobook row says **Audiobook**.
 - When the books span more than one drive, each row names its drive after the authors — "Built-in storage", or
   the USB drive's name, or "USB drive" for one without a name (#3980).
 - After step 2 the books are still a list: the choice is remembered on this device.

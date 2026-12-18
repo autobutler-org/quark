@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:quark/models/audiobook_manifest.dart';
 import 'package:quark/models/in_progress_video.dart';
 import 'package:quark/models/playback_position.dart';
 import 'package:quark/models/theater.dart';
@@ -84,28 +85,60 @@ class PlaybackPositionService with AuthenticatedService {
     return _parse(response, 'set the watched state');
   }
 
-  /// The signed-in user's started, unwatched videos, most recently played
-  /// first, at most [limit] of them. The Quark leaves out videos that are
-  /// gone or that the user can no longer read.
+  /// The signed-in user's started, unfinished items of [kind] (`video` or
+  /// `audio`), most recently played first, at most [limit] of them. The Quark
+  /// leaves out items that are gone or that the user can no longer read.
   ///
   /// api: GET /api/v0/playback/in-progress
-  static Future<List<InProgressVideo>> listInProgress({int limit = 20}) async {
+  static Future<List<InProgressVideo>> listInProgress({
+    int limit = 20,
+    String kind = 'video',
+  }) async {
     final response = await instance.authenticatedGet(
       apiBaseUri.replace(
         path: '$_path/in-progress',
-        queryParameters: {'limit': '$limit'},
+        queryParameters: {'limit': '$limit', 'kind': kind},
       ),
     );
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiException(
         response.statusCode,
-        'Failed to list in-progress videos',
+        'Failed to list in-progress items',
       );
     }
     return (jsonDecode(response.body) as List<dynamic>)
         .whereType<Map<String, dynamic>>()
         .map(InProgressVideo.fromJson)
         .toList(growable: false);
+  }
+
+  /// Convenience wrapper listing started audiobooks and long audio for
+  /// Continue listening (#4932).
+  ///
+  /// api: none
+  static Future<List<InProgressVideo>> listInProgressAudio({int limit = 20}) =>
+      listInProgress(limit: limit, kind: 'audio');
+
+  /// Returns the playback manifest for a single-file or folder audiobook at
+  /// [relPath] on [serial] (#4932).
+  ///
+  /// api: GET /api/v0/playback/audiobook
+  static Future<AudiobookManifest> audiobook(
+    String relPath, {
+    String? serial,
+  }) async {
+    final response = await instance.authenticatedGet(
+      apiBaseUri.replace(
+        path: '$_path/audiobook',
+        queryParameters: {'relPath': relPath, 'deviceSerial': serial ?? ''},
+      ),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, 'Failed to load audiobook');
+    }
+    return AudiobookManifest.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
   }
 
   /// The films and shows in every folder named Movies or TV that the

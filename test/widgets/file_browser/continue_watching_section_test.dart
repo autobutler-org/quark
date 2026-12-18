@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/models/in_progress_video.dart';
 import 'package:quark/models/playback_position.dart';
+import 'package:quark/widgets/file_browser/continue_listening_section.dart';
 import 'package:quark/widgets/file_browser/continue_watching_section.dart';
 
 const _onDrive = InProgressVideo(
@@ -102,4 +103,43 @@ void main() {
     expect(find.text('Heist.mp4'), findsNothing);
     expect(find.text('clip.mp4'), findsOneWidget);
   });
+
+  testWidgets(
+    'ContinueListeningSection renders audiobooks separately (#4932)',
+    (tester) async {
+      const audiobook = InProgressVideo(
+        relPath: 'Audiobooks/Dune',
+        name: 'Dune',
+        isFolder: true,
+        state: PlaybackPosition(
+          position: Duration(minutes: 20),
+          duration: Duration(minutes: 60),
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ContinueListeningSection(
+              listInProgress: fakeList,
+              onOpen: opened.add,
+            ),
+          ),
+        ),
+      );
+
+      fetches.single.complete([audiobook]);
+      await tester.pump();
+
+      expect(find.text('Continue listening'), findsOneWidget);
+      expect(find.text('Continue watching'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('continue_listening_row')),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('continue_listening_Audiobooks/Dune')),
+      );
+      expect(opened, [audiobook]);
+    },
+  );
 }

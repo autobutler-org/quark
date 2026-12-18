@@ -150,4 +150,36 @@ void main() {
     await tester.pumpAndSettle();
     expect(unread, ['book2.epub']);
   });
+
+  testWidgets('a listening shelf uses its title, keyPrefix and listened copy', (
+    tester,
+  ) async {
+    await pumpAt(
+      tester,
+      Align(
+        alignment: Alignment.topCenter,
+        child: QuarkBookShelfRow(
+          title: 'Continue listening',
+          keyPrefix: 'book_listening_shelf',
+          books: const [
+            BookItem(
+              id: 'Audiobooks/Dune',
+              title: 'Dune',
+              author: 'Frank Herbert',
+              isAudiobook: true,
+              progress: 0.42,
+            ),
+          ],
+          onOpen: (_) {},
+        ),
+      ),
+    );
+    expect(find.text('Continue listening'), findsOneWidget);
+    expect(find.text('42% listened'), findsOneWidget);
+    expect(find.byKey(const ValueKey('book_listening_shelf')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('book_listening_shelf_tile_Audiobooks/Dune')),
+      findsOneWidget,
+    );
+  });
 }
