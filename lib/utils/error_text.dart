@@ -1437,10 +1437,16 @@ abstract final class Errors {
   static const String vaultItemTooLarge =
       'That entry is too large to save. Shorten its notes and try again.';
 
-  /// A vault request's failure: [vaultItemTooLarge] for a 413, else
-  /// [message].
+  /// An entry updated with a stale `If-Match` tag because another device
+  /// saved a newer version first (412, #3206).
+  static const String vaultItemChanged =
+      'This entry changed on another device. Refresh your vault and try again.';
+
+  /// A vault request's failure: [vaultItemTooLarge] for a 413,
+  /// [vaultItemChanged] for a 412, else [message].
   static String vault(Object? error, String action) => switch (error) {
     ApiException(statusCode: 413) => vaultItemTooLarge,
+    ApiException(statusCode: 412) => vaultItemChanged,
     _ => message(error, action),
   };
 

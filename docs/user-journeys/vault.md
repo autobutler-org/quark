@@ -493,3 +493,33 @@ a recovery that could not carry it over.
 **Notes:**
 
 - **Delete folder** shows only while a folder is chosen.
+
+---
+
+### JN-VT-023: View, edit, and export/import a vault entry with a passkey
+
+**Preconditions:** The vault is unlocked and contains a passkey-only entry or a combined login+passkey entry saved by
+a browser extension or imported from a Quark JSON export.
+
+**Steps:**
+
+1. Navigate to `/vault` and locate the entry in the list.
+2. Tap the entry to open its details.
+3. Tap **Edit entry**, change its name, notes, or folder, and tap **Save**.
+4. Export the vault as JSON (JN-VT-015) and as CSV (JN-VT-016), then import the JSON export into a vault that does
+   not yet hold the entry (JN-VT-017).
+
+**Expected result:**
+
+- The entry row shows a **Passkey** badge beside its title, and searching by relying party ID or passkey user name
+  finds it.
+- The entry details show a read-only **Passkey** section with the relying party, passkey user, algorithm, creation
+  date, and **Synced** badge when backed up. The raw private key is never displayed.
+- Saving edits to the entry's name, URL, username, password, notes, or folder preserves the attached passkey intact.
+- Quark JSON export and import round-trip every passkey field cleanly, while CSV export never writes raw private keys.
+
+**Notes:**
+
+- Passkeys are encrypted client-side inside Plaintext Layout 1 alongside the entry's other fields; the Quark server
+  never sees relying party IDs, credential IDs, or private keys. Relying-party filtering runs locally after
+  decryption.

@@ -15,6 +15,7 @@ typedef ImportedEntry = ({
   String notes,
   String totpSecret,
   String folder,
+  VaultPasskey? passkey,
 });
 
 /// What an export file held: the logins it could read, one line per row it
@@ -195,22 +196,36 @@ ParsedImport _parseQuarkJson(String text) {
     final List entries => entries,
     _ => const [],
   };
-  return (
-    entries: [
-      for (final e in list.whereType<Map>())
-        (
-          name: '${e['name'] ?? ''}',
-          url: '${e['url'] ?? ''}',
-          username: '${e['username'] ?? ''}',
-          password: '${e['password'] ?? ''}',
-          notes: '${e['notes'] ?? ''}',
-          totpSecret: '${e['totpSecret'] ?? ''}',
-          folder: '${e['folderName'] ?? ''}',
-        ),
-    ],
-    errors: const [],
-    ignored: 0,
-  );
+  final entries = <ImportedEntry>[];
+  final errors = <String>[];
+  for (final e in list.whereType<Map>()) {
+    final name = '${e['name'] ?? ''}';
+    VaultPasskey? passkey;
+    final rawPasskey = e['passkey'];
+    if (rawPasskey != null) {
+      if (rawPasskey is! Map) {
+        errors.add('Entry "$name": invalid passkey');
+        continue;
+      }
+      try {
+        passkey = VaultPasskey.fromJson(Map<String, dynamic>.from(rawPasskey));
+      } on FormatException catch (err) {
+        errors.add('Entry "$name": invalid passkey (${err.message})');
+        continue;
+      }
+    }
+    entries.add((
+      name: name,
+      url: '${e['url'] ?? ''}',
+      username: '${e['username'] ?? ''}',
+      password: '${e['password'] ?? ''}',
+      notes: '${e['notes'] ?? ''}',
+      totpSecret: '${e['totpSecret'] ?? ''}',
+      folder: '${e['folderName'] ?? ''}',
+      passkey: passkey,
+    ));
+  }
+  return (entries: entries, errors: errors, ignored: 0);
 }
 
 ParsedImport _parseBitwarden(String text) =>
@@ -227,6 +242,7 @@ ParsedImport _parseBitwarden(String text) =>
         notes: _col(row, header, ['notes']),
         totpSecret: _col(row, header, ['login_totp']),
         folder: _col(row, header, ['folder']),
+        passkey: null,
       );
     });
 
@@ -254,6 +270,7 @@ ParsedImport _parseProtonPass(String text) =>
         notes: _col(row, header, ['note']),
         totpSecret: _col(row, header, ['totp']),
         folder: _col(row, header, ['vault']),
+        passkey: null,
       );
     });
 
@@ -283,6 +300,7 @@ ParsedImport _parseGenericCsv(String text) => _parseCsvRows(text, (
     notes: _col(row, header, ['notes', 'note', 'comments']),
     totpSecret: '',
     folder: '',
+    passkey: null,
   );
 });
 

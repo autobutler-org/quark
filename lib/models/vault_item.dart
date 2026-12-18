@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show immutable;
+
 /// What a vault item is: a login entry, or a folder entries are filed in.
 enum VaultItemKind {
   /// A saved login.
@@ -69,6 +71,216 @@ class VaultCustomField {
   };
 }
 
+/// A WebAuthn passkey stored inside an encrypted Plaintext Layout 1 entry
+/// (#3206).
+///
+/// The private key is held as unpadded base64url PKCS#8 DER bytes and is
+/// encrypted with the rest of the entry; the Quark server never sees relying
+/// party IDs, credential IDs, or private keys.
+@immutable
+class VaultPasskey {
+  /// Builds a passkey credential.
+  const VaultPasskey({
+    required this.rpId,
+    this.rpName = '',
+    required this.credentialId,
+    required this.userHandle,
+    this.userName = '',
+    this.userDisplayName = '',
+    required this.privateKey,
+    required this.algorithm,
+    this.signCount = 0,
+    required this.createdAt,
+    this.backupEligible = true,
+    this.backupState = true,
+  });
+
+  /// Relying party identifier (for example `example.com`).
+  final String rpId;
+
+  /// Human-readable relying party display name, when provided.
+  final String rpName;
+
+  /// Credential identifier encoded as base64url without padding.
+  final String credentialId;
+
+  /// Relying party user handle (`user.id`) encoded as base64url without
+  /// padding.
+  final String userHandle;
+
+  /// Relying party user name (`user.name`), typically an email or handle.
+  final String userName;
+
+  /// Relying party user display name (`user.displayName`).
+  final String userDisplayName;
+
+  /// PKCS#8 DER private key encoded as base64url without padding.
+  final String privateKey;
+
+  /// COSE algorithm identifier (for example `-7` ES256, `-8` EdDSA,
+  /// `-257` RS256).
+  final int algorithm;
+
+  /// WebAuthn signature counter. Synced passkeys SHOULD keep this at `0` per
+  /// WebAuthn Level 2/3 to avoid cross-device counter desync.
+  final int signCount;
+
+  /// Creation timestamp in RFC 3339 UTC format.
+  final String createdAt;
+
+  /// WebAuthn `BE` flag: whether the credential is eligible for backup/sync.
+  final bool backupEligible;
+
+  /// WebAuthn `BS` flag: whether the credential is currently backed up/synced.
+  final bool backupState;
+
+  /// Human-readable label for the COSE [algorithm] identifier.
+  String get algorithmLabel => switch (algorithm) {
+    -7 => 'ES256',
+    -8 => 'EdDSA',
+    -35 => 'ES384',
+    -36 => 'ES512',
+    -37 => 'PS256',
+    -38 => 'PS384',
+    -39 => 'PS512',
+    -257 => 'RS256',
+    -258 => 'RS384',
+    -259 => 'RS512',
+    _ => 'COSE ($algorithm)',
+  };
+
+  /// Whether this passkey applies to [queryRpId] per WebAuthn relying-party
+  /// scoping: exact host match or a subdomain of [rpId], ignoring case and
+  /// trailing dots.
+  bool matchesRpId(String queryRpId) {
+    final stored = _normalizeRpId(rpId);
+    final query = _normalizeRpId(queryRpId);
+    if (stored.isEmpty || query.isEmpty) return false;
+    return query == stored || query.endsWith('.$stored');
+  }
+
+  static String _normalizeRpId(String value) {
+    var normalized = value.trim().toLowerCase();
+    while (normalized.endsWith('.')) {
+      normalized = normalized.substring(0, normalized.length - 1);
+    }
+    return normalized;
+  }
+
+  /// Returns a copy with any supplied fields replaced.
+  VaultPasskey copyWith({
+    String? rpId,
+    String? rpName,
+    String? credentialId,
+    String? userHandle,
+    String? userName,
+    String? userDisplayName,
+    String? privateKey,
+    int? algorithm,
+    int? signCount,
+    String? createdAt,
+    bool? backupEligible,
+    bool? backupState,
+  }) => VaultPasskey(
+    rpId: rpId ?? this.rpId,
+    rpName: rpName ?? this.rpName,
+    credentialId: credentialId ?? this.credentialId,
+    userHandle: userHandle ?? this.userHandle,
+    userName: userName ?? this.userName,
+    userDisplayName: userDisplayName ?? this.userDisplayName,
+    privateKey: privateKey ?? this.privateKey,
+    algorithm: algorithm ?? this.algorithm,
+    signCount: signCount ?? this.signCount,
+    createdAt: createdAt ?? this.createdAt,
+    backupEligible: backupEligible ?? this.backupEligible,
+    backupState: backupState ?? this.backupState,
+  );
+
+  /// Reads a decrypted `passkey` object. Throws a [FormatException] when any
+  /// required field is missing or has the wrong type.
+  factory VaultPasskey.fromJson(Map<String, dynamic> json) {
+    String requireString(String key) {
+      final value = json[key];
+      if (value is! String || value.isEmpty) {
+        throw FormatException('missing or invalid passkey field "$key"');
+      }
+      return value;
+    }
+
+    final rawAlg = json['algorithm'];
+    if (rawAlg is! int) {
+      throw const FormatException('missing or invalid passkey algorithm');
+    }
+    final rawSignCount = json['signCount'];
+    if (rawSignCount != null && rawSignCount is! int) {
+      throw const FormatException('invalid passkey signCount');
+    }
+    return VaultPasskey(
+      rpId: requireString('rpId'),
+      rpName: json['rpName'] as String? ?? '',
+      credentialId: requireString('credentialId'),
+      userHandle: requireString('userHandle'),
+      userName: json['userName'] as String? ?? '',
+      userDisplayName: json['userDisplayName'] as String? ?? '',
+      privateKey: requireString('privateKey'),
+      algorithm: rawAlg,
+      signCount: rawSignCount as int? ?? 0,
+      createdAt: requireString('createdAt'),
+      backupEligible: json['backupEligible'] as bool? ?? true,
+      backupState: json['backupState'] as bool? ?? true,
+    );
+  }
+
+  /// The passkey as serialized inside Plaintext Layout 1 JSON.
+  Map<String, dynamic> toJson() => {
+    'rpId': rpId,
+    if (rpName.isNotEmpty) 'rpName': rpName,
+    'credentialId': credentialId,
+    'userHandle': userHandle,
+    if (userName.isNotEmpty) 'userName': userName,
+    if (userDisplayName.isNotEmpty) 'userDisplayName': userDisplayName,
+    'privateKey': privateKey,
+    'algorithm': algorithm,
+    'signCount': signCount,
+    'createdAt': createdAt,
+    'backupEligible': backupEligible,
+    'backupState': backupState,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VaultPasskey &&
+          rpId == other.rpId &&
+          rpName == other.rpName &&
+          credentialId == other.credentialId &&
+          userHandle == other.userHandle &&
+          userName == other.userName &&
+          userDisplayName == other.userDisplayName &&
+          privateKey == other.privateKey &&
+          algorithm == other.algorithm &&
+          signCount == other.signCount &&
+          createdAt == other.createdAt &&
+          backupEligible == other.backupEligible &&
+          backupState == other.backupState;
+
+  @override
+  int get hashCode => Object.hash(
+    rpId,
+    rpName,
+    credentialId,
+    userHandle,
+    userName,
+    userDisplayName,
+    privateKey,
+    algorithm,
+    signCount,
+    createdAt,
+    backupEligible,
+    backupState,
+  );
+}
+
 /// Everything one vault item holds, which is all encrypted on the client
 /// (#3461): the Quark stores only the ciphertext of [toJson], and sees
 /// neither the kind, the name, the folder nor any secret.
@@ -89,6 +301,7 @@ class VaultItemData {
     this.customFields = const [],
     this.folderId,
     this.matchMode = VaultMatchMode.baseDomain,
+    this.passkey,
   });
 
   /// A folder named [name].
@@ -101,7 +314,8 @@ class VaultItemData {
       totpSecret = '',
       customFields = const [],
       folderId = null,
-      matchMode = VaultMatchMode.baseDomain;
+      matchMode = VaultMatchMode.baseDomain,
+      passkey = null;
 
   /// The plaintext layout this class reads and writes, sent beside the
   /// ciphertext as `formatVersion` and bound into it as additional data.
@@ -140,6 +354,13 @@ class VaultItemData {
   /// stored as it was before the field existed.
   final VaultMatchMode matchMode;
 
+  /// Optional WebAuthn passkey stored on this entry (#3206). Left out of the
+  /// plaintext when null so entries without passkeys remain byte-compatible.
+  final VaultPasskey? passkey;
+
+  /// Whether this item holds a WebAuthn passkey.
+  bool get hasPasskey => passkey != null;
+
   /// [url]'s host, lowercased, or empty when it has none. A URL typed with
   /// no scheme (`example.com/login`) is read as https.
   String get urlHost => hostOf(url);
@@ -176,6 +397,11 @@ class VaultItemData {
       ],
       folderId: (json['folderId'] as num?)?.toInt(),
       matchMode: VaultMatchMode.parse(json['matchMode']),
+      passkey: json['passkey'] is Map
+          ? VaultPasskey.fromJson(
+              Map<String, dynamic>.from(json['passkey'] as Map),
+            )
+          : null,
     );
   }
 
@@ -192,6 +418,7 @@ class VaultItemData {
       'customFields': [for (final field in customFields) field.toJson()],
     'folderId': ?folderId,
     if (matchMode != VaultMatchMode.baseDomain) 'matchMode': matchMode.name,
+    if (passkey != null) 'passkey': passkey!.toJson(),
   };
 
   /// [toJson] as the UTF-8 bytes that are encrypted.
@@ -206,13 +433,17 @@ class VaultItemData {
 /// A decrypted item and the id the Quark stores its ciphertext under.
 class VaultItem {
   /// Pairs an id with what it holds.
-  const VaultItem({required this.id, required this.data});
+  const VaultItem({required this.id, required this.data, this.etag});
 
   /// The Quark's id for the item.
   final int id;
 
   /// What the item holds.
   final VaultItemData data;
+
+  /// The strong `ETag` last observed for this item from `GET /items/{id}`,
+  /// `POST /items`, or `PUT /items/{id}`, when known (#3206).
+  final String? etag;
 }
 
 /// One item as the Quark stores it (`/api/v0/vault/items`): ciphertext, its
@@ -225,6 +456,7 @@ class VaultCiphertext {
     required this.ciphertext,
     required this.nonce,
     this.formatVersion = VaultItemData.formatVersion,
+    this.etag,
   });
 
   /// The Quark's id; 0 for an item not stored yet.
@@ -239,13 +471,17 @@ class VaultCiphertext {
   /// The plaintext layout, bound into [ciphertext] as additional data.
   final int formatVersion;
 
+  /// The strong `ETag` response header for this item revision, when present.
+  final String? etag;
+
   /// Reads one item of `GET /api/v0/vault/items` and the item routes.
-  factory VaultCiphertext.fromJson(Map<String, dynamic> json) =>
+  factory VaultCiphertext.fromJson(Map<String, dynamic> json, {String? etag}) =>
       VaultCiphertext(
         id: (json['id'] as num).toInt(),
         ciphertext: base64Decode(json['ciphertext'] as String),
         nonce: base64Decode(json['nonce'] as String),
         formatVersion: (json['formatVersion'] as num).toInt(),
+        etag: etag,
       );
 
   /// The body of `POST /api/v0/vault/items` and `PUT /api/v0/vault/items/:id`.

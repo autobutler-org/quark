@@ -824,4 +824,195 @@ void main() {
       },
     );
   });
+
+  group('passkeys and ETag/If-Match (#3206)', () {
+    const githubPasskey = VaultPasskey(
+      rpId: 'github.com',
+      rpName: 'GitHub',
+      credentialId: 'cred-github-1',
+      userHandle: 'user-grace-1',
+      userName: 'grace',
+      userDisplayName: 'Grace Hopper',
+      privateKey: 'secret-pkcs8-private-key-material',
+      algorithm: -7,
+      signCount: 0,
+      createdAt: '2026-04-01T12:00:00Z',
+    );
+
+    const bankPasskey = VaultPasskey(
+      rpId: 'bank.example',
+      rpName: 'Example Bank',
+      credentialId: 'cred-bank-1',
+      userHandle: 'user-grace-2',
+      userName: 'grace@bank.example',
+      privateKey: 'secret-bank-private-key-material',
+      algorithm: -8,
+      signCount: 0,
+      createdAt: '2026-04-02T08:30:00Z',
+    );
+
+    test(
+      'filters passkeys by rpId locally without sending plaintext',
+      () async {
+        final c = await unlocked();
+        await c.save(
+          const VaultItemData(
+            kind: VaultItemKind.entry,
+            name: 'GitHub Passkey',
+            passkey: githubPasskey,
+          ),
+        );
+        await c.save(
+          const VaultItemData(
+            kind: VaultItemKind.entry,
+            name: 'Bank Passkey',
+            passkey: bankPasskey,
+          ),
+        );
+        await c.save(github);
+
+        expect(c.passkeysForRpId('github.com').map((e) => e.data.name), [
+          'GitHub Passkey',
+        ]);
+        expect(c.passkeysForRpId('gist.github.com').map((e) => e.data.name), [
+          'GitHub Passkey',
+        ]);
+        expect(c.passkeysForRpId('other.example'), isEmpty);
+
+        // Nothing uploaded to the server carries relying party IDs or keys.
+        final wire = server.sent.join('\n');
+        expect(wire, isNot(contains('github.com')));
+        expect(wire, isNot(contains(githubPasskey.privateKey)));
+      },
+    );
+
+    test('saveDraft preserves passkey when editing entry fields', () async {
+      final c = await unlocked();
+      final id = await c.save(
+        const VaultItemData(
+          kind: VaultItemKind.entry,
+          name: 'GitHub',
+          url: 'https://github.com/login',
+          username: 'grace',
+          password: 'old-password',
+          passkey: githubPasskey,
+        ),
+      );
+
+      final draft = c.draftOf(id);
+      expect(draft.passkey?.rpId, 'github.com');
+      expect(draft.passkey?.algorithmLabel, 'ES256');
+      expect(draft.passkey?.createdAt, '2026-04-01');
+      expect(draft.passkey?.synced, isTrue);
+
+      await c.saveDraft(
+        const VaultEntryDraft(
+          name: 'GitHub Work',
+          url: 'https://github.com/login',
+          username: 'grace',
+          password: 'new-password',
+          notes: 'Updated notes',
+        ),
+        id: id,
+      );
+
+      final updated = c.itemById(id)!.data;
+      expect(updated.name, 'GitHub Work');
+      expect(updated.password, 'new-password');
+      expect(updated.notes, 'Updated notes');
+      expect(updated.passkey, githubPasskey);
+    });
+
+    test('visibleRows marks passkey entries and search matches rpId', () async {
+      final c = await unlocked();
+      await c.save(
+        const VaultItemData(
+          kind: VaultItemKind.entry,
+          name: 'Example Bank',
+          passkey: bankPasskey,
+        ),
+      );
+      await c.save(github);
+
+      final rows = c.visibleRows;
+      final bankRow = rows.firstWhere((r) => r.name == 'Example Bank');
+      final githubRow = rows.firstWhere((r) => r.name == 'GitHub');
+      expect(bankRow.hasPasskey, isTrue);
+      expect(bankRow.subtitle, 'bank.example · grace@bank.example');
+      expect(githubRow.hasPasskey, isFalse);
+
+      c.search('bank.example');
+      expect(c.visibleRows.map((r) => r.name), ['Example Bank']);
+    });
+
+    test('sends cached ETag via If-Match and surfaces 412 conflicts', () async {
+      final c = await unlocked();
+      final id = await c.save(
+        const VaultItemData(
+          kind: VaultItemKind.entry,
+          name: 'GitHub',
+          passkey: githubPasskey,
+        ),
+      );
+      final initialETag = c.itemById(id)!.etag;
+      expect(initialETag, isNotNull);
+
+      await c.save(
+        VaultItemData(
+          kind: VaultItemKind.entry,
+          name: 'GitHub',
+          passkey: githubPasskey.copyWith(signCount: 1),
+        ),
+        id: id,
+      );
+      expect(server.receivedIfMatch.last, initialETag);
+      final nextETag = c.itemById(id)!.etag;
+      expect(nextETag, isNot(initialETag));
+
+      // Simulate another device modifying the item concurrently on the server.
+      await server.updateItem(id, server.items[id]!, ifMatch: nextETag);
+
+      await expectLater(
+        c.save(
+          VaultItemData(
+            kind: VaultItemKind.entry,
+            name: 'GitHub',
+            passkey: githubPasskey.copyWith(signCount: 2),
+          ),
+          id: id,
+        ),
+        throwsA(
+          isA<ApiException>().having((e) => e.statusCode, 'statusCode', 412),
+        ),
+      );
+      expect(
+        Errors.vault(const ApiException(412), 'save the entry'),
+        Errors.vaultItemChanged,
+      );
+    });
+
+    test('export and import round-trip passkey entries', () async {
+      final c = await unlocked();
+      await c.save(
+        const VaultItemData(
+          kind: VaultItemKind.entry,
+          name: 'GitHub',
+          passkey: githubPasskey,
+        ),
+      );
+      final jsonExport = c.export(VaultExportFormat.json);
+
+      // Import into a fresh vault.
+      final freshServer = FakeVault();
+      final fresh = freshServer.controller(crypto);
+      addTearDown(fresh.dispose);
+      await fresh.load();
+      await fresh.setUp(_password);
+
+      final result = await fresh.import(jsonExport);
+      expect(result.imported, 1);
+      expect(result.errors, isEmpty);
+      expect(fresh.entries.single.data.passkey, githubPasskey);
+    });
+  });
 }

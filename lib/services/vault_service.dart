@@ -98,7 +98,19 @@ class VaultService with AuthenticatedService {
     ];
   }
 
-  /// Stores a new item and returns it with its id.
+  /// Fetches item [id] along with its current `ETag` response header (#3206).
+  ///
+  /// api: GET /api/v0/vault/items/{id}
+  static Future<VaultCiphertext> fetchItem(int id) async {
+    final response = await instance.authenticatedGet(_uri('/items/$id'));
+    _check(response, 'fetch vault item $id');
+    return VaultCiphertext.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+      etag: response.headers['etag'],
+    );
+  }
+
+  /// Stores a new item and returns it with its id and `ETag`.
   ///
   /// api: POST /api/v0/vault/items
   static Future<VaultCiphertext> createItem(VaultCiphertext item) async {
@@ -110,19 +122,33 @@ class VaultService with AuthenticatedService {
     _check(response, 'create a vault item');
     return VaultCiphertext.fromJson(
       jsonDecode(response.body) as Map<String, dynamic>,
+      etag: response.headers['etag'],
     );
   }
 
-  /// Replaces item [id]'s ciphertext.
+  /// Replaces item [id]'s ciphertext and returns the stored item with its new
+  /// `ETag`. When [ifMatch] is set, sends `If-Match` so a concurrent write
+  /// fails with `412 Precondition Failed` instead of overwriting (#3206).
   ///
   /// api: PUT /api/v0/vault/items/{id}
-  static Future<void> updateItem(int id, VaultCiphertext item) async {
+  static Future<VaultCiphertext> updateItem(
+    int id,
+    VaultCiphertext item, {
+    String? ifMatch,
+  }) async {
     final response = await instance.authenticatedPut(
       _uri('/items/$id'),
-      headers: const {'Content-Type': 'application/json'},
+      headers: {
+        'Content-Type': 'application/json',
+        if (ifMatch != null && ifMatch.isNotEmpty) 'If-Match': ifMatch,
+      },
       body: jsonEncode(item.toJson()),
     );
     _check(response, 'update vault item $id');
+    return VaultCiphertext.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+      etag: response.headers['etag'],
+    );
   }
 
   /// Deletes item [id].

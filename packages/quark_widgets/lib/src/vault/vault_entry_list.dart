@@ -16,7 +16,8 @@ import 'vault_entry_list/vault_folder_chips.dart';
 /// nothing.
 ///
 /// Key prefixes: `vault_search` on the search box, `vault_entry_<id>` on each
-/// row, `vault_folder_all` and `vault_folder_<id>` on the folder chips, and
+/// row, `vault_entry_passkey_<id>` on a passkey row's badge,
+/// `vault_folder_all` and `vault_folder_<id>` on the folder chips, and
 /// `vault_folder_delete` on the chosen folder's delete button. With
 /// [onEntryAction] set each row has a ⋮ menu, keyed `vault_entry_menu_<id>`,
 /// whose rows are `vault_entry_<action>_<id>` for each [VaultEntryAction].

@@ -164,4 +164,31 @@ void main() {
     expect(log, ['copyPassword:1', 'copyUsername:1', 'edit:1', 'delete:1']);
     expect(tester.takeException(), isNull);
   });
+
+  testBothViewports('shows a Passkey badge only on passkey entries', (
+    tester,
+    size,
+  ) async {
+    await pumpAt(
+      tester,
+      list(
+        entries: const [
+          VaultEntryItem(
+            id: 1,
+            name: 'GitHub with a long entry title that truncates cleanly',
+            subtitle: 'github.com · grace',
+            hasPasskey: true,
+          ),
+          VaultEntryItem(id: 2, name: 'Bank', subtitle: 'bank.example'),
+        ],
+        withMenus: true,
+      ),
+      size: size,
+    );
+
+    expect(find.byKey(const ValueKey('vault_entry_passkey_1')), findsOneWidget);
+    expect(find.text('Passkey'), findsOneWidget);
+    expect(find.byKey(const ValueKey('vault_entry_passkey_2')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

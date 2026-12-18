@@ -18,7 +18,7 @@ import 'package:quark/utils/vault_import.dart';
 import 'package:quark/utils/vault_import_summary.dart';
 import 'package:quark/utils/vault_password_generator.dart';
 import 'package:quark_widgets/quark_widgets.dart'
-    show VaultEntryDraft, VaultEntryItem, VaultFolderItem;
+    show VaultEntryDraft, VaultEntryItem, VaultFolderItem, VaultPasskeyInfo;
 import 'package:sodium/sodium_sumo.dart' show SecureKey;
 
 /// Where the vault page stands.
@@ -79,7 +79,12 @@ class VaultController extends ChangeNotifier {
     Future<void> Function(WrappedVaultKey key, String authKey)? replaceVaultKey,
     Future<List<VaultCiphertext>> Function()? listItems,
     Future<VaultCiphertext> Function(VaultCiphertext item)? createItem,
-    Future<void> Function(int id, VaultCiphertext item)? updateItem,
+    Future<VaultCiphertext> Function(
+      int id,
+      VaultCiphertext item, {
+      String? ifMatch,
+    })?
+    updateItem,
     Future<void> Function(int id)? deleteItem,
     Future<Uint8List> Function()? authSalt,
     Stream<FileEvent>? events,
@@ -123,7 +128,12 @@ class VaultController extends ChangeNotifier {
   _replaceVaultKey;
   final Future<List<VaultCiphertext>> Function() _listItems;
   final Future<VaultCiphertext> Function(VaultCiphertext item) _createItem;
-  final Future<void> Function(int id, VaultCiphertext item) _updateItem;
+  final Future<VaultCiphertext> Function(
+    int id,
+    VaultCiphertext item, {
+    String? ifMatch,
+  })
+  _updateItem;
   final Future<void> Function(int id) _deleteItem;
   final Future<Uint8List> Function() _authSalt;
   final Stream<FileEvent>? _eventStream;
@@ -199,8 +209,15 @@ class VaultController extends ChangeNotifier {
   /// Every entry, by name.
   List<VaultItem> get entries => _sorted(VaultItemKind.entry);
 
-  /// The entries in the chosen [folderId] whose name, URL host or username
-  /// holds [query], ignoring case.
+  /// Every unlocked entry whose passkey matches [rpId], filtered locally
+  /// after decryption so the Quark never sees relying party IDs (#3206).
+  List<VaultItem> passkeysForRpId(String rpId) => [
+    for (final item in entries)
+      if (item.data.passkey?.matchesRpId(rpId) ?? false) item,
+  ];
+
+  /// The entries in the chosen [folderId] whose name, URL host, username, or
+  /// passkey relying party/user holds [query], ignoring case.
   List<VaultItem> get visibleEntries {
     final q = _query.trim().toLowerCase();
     return [
@@ -209,22 +226,35 @@ class VaultController extends ChangeNotifier {
             (q.isEmpty ||
                 item.data.name.toLowerCase().contains(q) ||
                 item.data.urlHost.contains(q) ||
-                item.data.username.toLowerCase().contains(q)))
+                item.data.username.toLowerCase().contains(q) ||
+                (item.data.passkey != null &&
+                    (item.data.passkey!.rpId.toLowerCase().contains(q) ||
+                        item.data.passkey!.rpName.toLowerCase().contains(q) ||
+                        item.data.passkey!.userName.toLowerCase().contains(q) ||
+                        item.data.passkey!.userDisplayName
+                            .toLowerCase()
+                            .contains(q)))))
           item,
     ];
   }
 
-  /// [visibleEntries] as the list's rows, subtitled by the site's host and
-  /// the username, whichever the entry has, joined by a dot (#4234).
+  /// [visibleEntries] as the list's rows, subtitled by the site's host (or
+  /// passkey RP ID) and the username (or passkey user name), whichever the
+  /// entry has, joined by a dot (#4234, #3206).
   List<VaultEntryItem> get visibleRows => [
     for (final item in visibleEntries)
       VaultEntryItem(
         id: item.id,
         name: item.data.name,
         subtitle: [
-          item.data.urlHost,
-          item.data.username,
+          item.data.urlHost.isNotEmpty
+              ? item.data.urlHost
+              : (item.data.passkey?.rpId ?? ''),
+          item.data.username.isNotEmpty
+              ? item.data.username
+              : (item.data.passkey?.userName ?? ''),
         ].where((part) => part.isNotEmpty).join(' · '),
+        hasPasskey: item.data.hasPasskey,
       ),
   ];
 
@@ -238,6 +268,7 @@ class VaultController extends ChangeNotifier {
   VaultEntryDraft draftOf(int id) {
     final data = itemById(id)?.data;
     if (data == null) return const VaultEntryDraft();
+    final passkey = data.passkey;
     return VaultEntryDraft(
       name: data.name,
       url: data.url,
@@ -246,7 +277,27 @@ class VaultController extends ChangeNotifier {
       notes: data.notes,
       totpSecret: data.totpSecret,
       folderId: data.folderId,
+      passkey: passkey == null
+          ? null
+          : VaultPasskeyInfo(
+              rpId: passkey.rpId,
+              rpName: passkey.rpName,
+              userName: passkey.userName,
+              userDisplayName: passkey.userDisplayName,
+              algorithmLabel: passkey.algorithmLabel,
+              createdAt: _formatPasskeyDate(passkey.createdAt),
+              synced: passkey.backupEligible && passkey.backupState,
+            ),
     );
+  }
+
+  static String _formatPasskeyDate(String createdAt) {
+    final parsed = DateTime.tryParse(createdAt);
+    if (parsed == null) return createdAt;
+    final utc = parsed.toUtc();
+    final m = utc.month.toString().padLeft(2, '0');
+    final d = utc.day.toString().padLeft(2, '0');
+    return '${utc.year}-$m-$d';
   }
 
   /// The name of folder [id], or empty for none or a folder since deleted.
@@ -256,7 +307,7 @@ class VaultController extends ChangeNotifier {
   }
 
   /// Saves [draft] as a new entry, or over entry [id], keeping the custom
-  /// fields and match mode it already had. Returns the entry's id.
+  /// fields, match mode, and passkey it already had. Returns the entry's id.
   Future<int> saveDraft(VaultEntryDraft draft, {int? id}) {
     final existing = id == null ? null : itemById(id)?.data;
     return save(
@@ -271,6 +322,7 @@ class VaultController extends ChangeNotifier {
         customFields: existing?.customFields ?? const [],
         folderId: draft.folderId,
         matchMode: existing?.matchMode ?? VaultMatchMode.baseDomain,
+        passkey: existing?.passkey,
       ),
       id: id,
     );
@@ -474,21 +526,24 @@ class VaultController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Encrypts [data] and stores it: as a new item, or over item [id].
-  /// Returns the item's id.
-  Future<int> save(VaultItemData data, {int? id}) async {
+  /// Encrypts [data] and stores it: as a new item, or over item [id]. When
+  /// updating an existing item, sends [ifMatch] (or the item's last known
+  /// `ETag`, if any) so concurrent edits fail with 412 rather than silently
+  /// overwriting (#3206). Returns the item's id.
+  Future<int> save(VaultItemData data, {int? id, String? ifMatch}) async {
     final sealed = _seal(data);
     final saved = id == null
-        ? (await _createItem(sealed)).id
-        : await _updateItem(id, sealed).then((_) => id);
+        ? await _createItem(sealed)
+        : await _updateItem(id, sealed, ifMatch: ifMatch ?? itemById(id)?.etag);
+    final savedId = id ?? saved.id;
     _items = [
       for (final item in _items)
-        if (item.id != saved) item,
-      VaultItem(id: saved, data: data),
+        if (item.id != savedId) item,
+      VaultItem(id: savedId, data: data, etag: saved.etag),
     ];
     touch();
     notifyListeners();
-    return saved;
+    return savedId;
   }
 
   /// Makes a folder named [name], trimmed, and returns its id. A blank name
@@ -540,14 +595,24 @@ class VaultController extends ChangeNotifier {
     String dedupKey(String name, String host) =>
         '${name.toLowerCase()}\u0000${host.toLowerCase()}';
     final seen = {
-      for (final item in entries) dedupKey(item.data.name, item.data.urlHost),
+      for (final item in entries)
+        dedupKey(
+          item.data.name,
+          item.data.urlHost.isNotEmpty
+              ? item.data.urlHost
+              : (item.data.passkey?.rpId ?? ''),
+        ),
     };
     final folderIds = {for (final f in folders) f.data.name: f.id};
     final errors = [...parsed.errors];
     var imported = 0;
     var skipped = 0;
     for (final e in parsed.entries) {
-      final key = dedupKey(e.name, VaultItemData.hostOf(e.url));
+      final host = VaultItemData.hostOf(e.url);
+      final key = dedupKey(
+        e.name,
+        host.isNotEmpty ? host : (e.passkey?.rpId ?? ''),
+      );
       if (!seen.add(key)) {
         skipped++;
         continue;
@@ -568,6 +633,7 @@ class VaultController extends ChangeNotifier {
             notes: e.notes,
             totpSecret: e.totpSecret,
             folderId: folderId,
+            passkey: e.passkey,
           ),
         );
         imported++;
@@ -628,7 +694,11 @@ class VaultController extends ChangeNotifier {
           wrongKey: 'vault item ${item.id} does not open',
         );
         items.add(
-          VaultItem(id: item.id, data: VaultItemData.decode(plaintext)),
+          VaultItem(
+            id: item.id,
+            data: VaultItemData.decode(plaintext),
+            etag: item.etag,
+          ),
         );
       } catch (e) {
         debugPrint('[vault_controller.dart] item ${item.id} skipped: $e');

@@ -5,17 +5,20 @@ import '../core/copy_button.dart';
 import '../core/quark_detail_row.dart';
 import '../models/vault_entry_item.dart';
 import '../theme/quark_tokens.dart';
+import 'vault_entry_details/vault_passkey_section.dart';
 
 /// A saved login, read-only: username, password (masked until revealed),
-/// site, folder, whether it has a two-factor seed, and notes. Empty fields
-/// other than the username and password are left out.
+/// site, folder, whether it has a two-factor seed, notes, and a read-only
+/// passkey section when [VaultEntryDraft.passkey] is present (#3206). Empty
+/// fields other than a password entry's username and password are left out.
 ///
 /// Copying goes out through [onCopy], since the package has no clipboard,
 /// and revealing the password is the caller's [showPassword].
 ///
-/// Key prefixes: `vault_detail_reveal` on the password's show button, and
-/// `vault_detail_copy_<field>` on the copy buttons, where the field is
-/// `username`, `password` or `url`.
+/// Key prefixes: `vault_detail_reveal` on the password's show button,
+/// `vault_detail_copy_<field>` on the copy buttons (where the field is
+/// `username`, `password` or `url`), `vault_passkey_section` on the passkey
+/// details block, and `vault_passkey_synced_badge` on the synced badge.
 ///
 /// ```dart
 /// VaultEntryDetails(
@@ -61,35 +64,38 @@ class VaultEntryDetails extends StatelessWidget {
       iconSize: 18,
       onCopy: (text) async => onCopy(label, text),
     );
+    final passkey = entry.passkey;
     return Padding(
       padding: EdgeInsets.all(tokens.spacingMd),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          QuarkDetailRow(
-            selectable: true,
-            label: 'Username',
-            value: entry.username,
-            actions: [copy('username', 'Username', entry.username)],
-          ),
-          QuarkDetailRow(
-            selectable: true,
-            label: 'Password',
-            value: showPassword ? entry.password : '••••••••',
-            actions: [
-              IconButton(
-                key: const ValueKey('vault_detail_reveal'),
-                icon: Icon(
-                  showPassword
-                      ? QuarkIcons.visibility_off
-                      : QuarkIcons.visibility,
+          if (entry.username.isNotEmpty || passkey == null)
+            QuarkDetailRow(
+              selectable: true,
+              label: 'Username',
+              value: entry.username,
+              actions: [copy('username', 'Username', entry.username)],
+            ),
+          if (entry.password.isNotEmpty || passkey == null)
+            QuarkDetailRow(
+              selectable: true,
+              label: 'Password',
+              value: showPassword ? entry.password : '••••••••',
+              actions: [
+                IconButton(
+                  key: const ValueKey('vault_detail_reveal'),
+                  icon: Icon(
+                    showPassword
+                        ? QuarkIcons.visibility_off
+                        : QuarkIcons.visibility,
+                  ),
+                  tooltip: showPassword ? 'Hide password' : 'Show password',
+                  onPressed: onToggleShowPassword,
                 ),
-                tooltip: showPassword ? 'Hide password' : 'Show password',
-                onPressed: onToggleShowPassword,
-              ),
-              copy('password', 'Password', entry.password),
-            ],
-          ),
+                copy('password', 'Password', entry.password),
+              ],
+            ),
           if (entry.url.isNotEmpty)
             QuarkDetailRow(
               selectable: true,
@@ -115,6 +121,7 @@ class VaultEntryDetails extends StatelessWidget {
               value: entry.notes,
               selectable: true,
             ),
+          if (passkey != null) VaultPasskeySection(passkey: passkey),
         ],
       ),
     );
