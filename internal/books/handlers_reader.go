@@ -1,6 +1,6 @@
 package books
 
-// cspell:ignore cbzutil epubutil
+// cspell:ignore cbzutil epubutil txtbookutil
 
 import (
 	"context"
@@ -21,6 +21,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/util/txtbookutil"
 	"github.com/gin-gonic/gin"
 )
 
@@ -83,7 +84,7 @@ func (r *router) getChapter(c *gin.Context) *serverutil.Response {
 		// The status is committed; the missing end line tells the client.
 		slog.Warn("books: chapter stream stopped partway", "path", c.Query("path"), "index", index, "err", err)
 		return nil
-	case errors.Is(err, epubutil.ErrNoChapter), errors.Is(err, fb2util.ErrNoChapter):
+	case errors.Is(err, epubutil.ErrNoChapter), errors.Is(err, fb2util.ErrNoChapter), errors.Is(err, txtbookutil.ErrNoChapter):
 		return serverutil.NotFound(errors.New("the book has no such chapter"))
 	}
 	if refusal := refusalFor(err); refusal != nil {
@@ -117,7 +118,7 @@ func (r *router) searchBook(c *gin.Context) *serverutil.Response {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), searchDeadline)
 	defer cancel()
 	result, err := SearchBook(SearchParams{
-		Ctx: ctx, Source: opened.Source, Size: opened.Size, Book: opened.EPUB, FB2: opened.FB2,
+		Ctx: ctx, Source: opened.Source, Size: opened.Size, Book: opened.EPUB, FB2: opened.FB2, TXT: opened.TXT,
 		Query: c.Query("q"), Cursor: c.Query("cursor"),
 	})
 	switch {
@@ -210,17 +211,18 @@ func (r *router) getComicPage(c *gin.Context) *serverutil.Response {
 
 // authorizeReaderAccess validates path, file type, app grants, and path read
 // access, then acquires a Decode slot before opening a book or comic.
-func (r *router) authorizeReaderAccess(c *gin.Context, wrongTypeErr string, allowed ...storageutil.FileType) (relPath, serial string, release func(), refusal *serverutil.Response) {
+func (r *router) authorizeReaderAccess(c *gin.Context, allow func(relPath string, fileType storageutil.FileType) bool, wrongTypeErr string) (relPath, serial string, release func(), refusal *serverutil.Response) {
 	relPath, serial = c.Query("path"), c.Query("serial")
 	if relPath == "" {
 		return "", "", nil, serverutil.BadRequest(errors.New("path query parameter is required"))
 	}
 	fileType := storageutil.DetermineFileTypeFromPath(relPath)
-	if !slices.Contains(allowed, fileType) {
+	if !allow(relPath, fileType) {
 		return "", "", nil, serverutil.BadRequest(errors.New(wrongTypeErr))
 	}
 	// An account granted Books but not Files reaches the books Books
-	// opens, and nothing else (#4121).
+	// opens, and nothing else (#4121). Plain-text files belong to Files, so
+	// FileTypeReadApps keeps a Books-only account out of arbitrary .txt files.
 	apps, unrestricted, resp := apiutil.CallerApps(c, r.deps.Database)
 	if resp != nil {
 		return "", "", nil, resp
@@ -256,12 +258,14 @@ func openErrorResponse(relPath string, err error) *serverutil.Response {
 	return serverutil.InternalServerError(err)
 }
 
-// openBook checks that the caller may read the EPUB or FB2 the request's path
-// and serial name, takes a Decode slot while the book is read, and opens it. A
-// response is returned when the request is refused. The Decode slot is held
-// until closeBook.
+// openBook checks that the caller may read the EPUB, FB2, or plain-text book
+// the request's path and serial name, takes a Decode slot while the book is
+// read, and opens it. A response is returned when the request is refused. The
+// Decode slot is held until closeBook.
 func (r *router) openBook(c *gin.Context) (openedBook, *serverutil.Response) {
-	relPath, serial, release, resp := r.authorizeReaderAccess(c, "only an EPUB or FB2 book can be opened in the reader", storageutil.FileTypeEpub, storageutil.FileTypeFB2)
+	relPath, serial, release, resp := r.authorizeReaderAccess(c, func(relPath string, fileType storageutil.FileType) bool {
+		return fileType == storageutil.FileTypeEpub || fileType == storageutil.FileTypeFB2 || isPlainTextBook(relPath)
+	}, "only an EPUB, FB2, or plain text file can be opened in the reader")
 	if resp != nil {
 		return openedBook{}, resp
 	}
@@ -274,7 +278,9 @@ func (r *router) openBook(c *gin.Context) (openedBook, *serverutil.Response) {
 }
 
 func (r *router) openComic(c *gin.Context) (openedComic, *serverutil.Response) {
-	relPath, serial, release, resp := r.authorizeReaderAccess(c, "only a CBZ can be opened in the comic reader", storageutil.FileTypeCBZ)
+	relPath, serial, release, resp := r.authorizeReaderAccess(c, func(_ string, fileType storageutil.FileType) bool {
+		return fileType == storageutil.FileTypeCBZ
+	}, "only a CBZ can be opened in the comic reader")
 	if resp != nil {
 		return openedComic{}, resp
 	}

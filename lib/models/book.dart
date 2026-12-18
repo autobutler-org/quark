@@ -99,6 +99,11 @@ class Book {
       format == 'pdf' ||
       (format.isEmpty && fileName.toLowerCase().endsWith('.pdf'));
 
+  /// Whether the book is a plain-text (`.txt`) file read as a book (#4911).
+  bool get isText =>
+      format == 'txt' ||
+      (format.isEmpty && fileName.toLowerCase().endsWith('.txt'));
+
   /// The book's name in keys: its path on the internal drive, and
   /// `<serial>_<path>` on any other, as the Books rows were keyed before
   /// (#3712), so existing Probe scripts keep working.

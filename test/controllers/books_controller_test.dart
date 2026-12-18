@@ -10,6 +10,7 @@ import 'package:quark/models/book_filters.dart';
 import 'package:quark/models/book_group.dart';
 import 'package:quark/models/book_sort.dart';
 import 'package:quark/models/book_view.dart';
+import 'package:quark/models/reading_state.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/services/upload_manager.dart';
 import 'package:quark/utils/books_config.dart';
@@ -966,4 +967,53 @@ void main() {
       );
     });
   });
+
+  test(
+    'in-progress plain-text files from recent reading appear on the shelf only',
+    () async {
+      final earlier = DateTime.utc(2026, 4, 1, 10);
+      final later = DateTime.utc(2026, 4, 2, 10);
+      final c = BooksController(
+        listBooks: (_, _) async => [
+          Book(
+            path: 'books/dune.epub',
+            fileName: 'dune.epub',
+            title: 'Dune',
+            format: 'epub',
+            progress: 0.4,
+            lastRead: earlier,
+          ),
+        ],
+        listRecent: () async => [
+          RecentReading(
+            relPath: 'novels/lighthouse.txt',
+            name: 'lighthouse.txt',
+            progress: 0.25,
+            updatedAt: later,
+          ),
+          // Already in the library: should not be duplicated on the shelf.
+          RecentReading(
+            relPath: 'books/dune.epub',
+            name: 'dune.epub',
+            progress: 0.4,
+            updatedAt: earlier,
+          ),
+        ],
+      );
+      addTearDown(c.dispose);
+      await c.refresh();
+
+      // Only the EPUB is in the library listing.
+      expect(c.books.map((b) => b.path), ['books/dune.epub']);
+      // Both appear on the Continue reading shelf, most recent first.
+      expect(c.shelf.map((b) => b.id), [
+        'novels/lighthouse.txt',
+        'books/dune.epub',
+      ]);
+      expect(c.shelf.first.title, 'lighthouse');
+      final resolved = c.bookFor(c.shelf.first);
+      expect(resolved, isNotNull);
+      expect(resolved!.isText, isTrue);
+    },
+  );
 }

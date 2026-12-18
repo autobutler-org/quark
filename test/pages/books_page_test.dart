@@ -13,6 +13,7 @@ import 'package:quark/models/book_collection.dart';
 import 'package:quark/models/book_filters.dart';
 import 'package:quark/models/book_group.dart';
 import 'package:quark/models/book_sort.dart';
+import 'package:quark/models/reading_state.dart';
 import 'package:quark/pages/books_page.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
@@ -53,6 +54,7 @@ Book _node(
 /// one in the file viewer.
 void main() {
   late List<Book> listing;
+  late List<RecentReading> recent;
   late Object? failure;
   late List<BookSort> asked;
   late List<(String, bool)> marked;
@@ -84,6 +86,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     AppSettings.instance.refreshInterval.value = 15;
     listing = [];
+    recent = [];
     failure = null;
     asked = [];
     marked = [];
@@ -144,6 +147,7 @@ void main() {
               b,
         ];
       },
+      listRecent: () async => recent,
       setFinished: (book, {required finished}) async {
         marked.add((book.path, finished));
         listing = [
@@ -240,6 +244,10 @@ void main() {
         GoRoute(
           path: '${AppRoutes.viewFile}/:path(.*)',
           builder: (_, state) => Text('viewer ${state.pathParameters['path']}'),
+        ),
+        GoRoute(
+          path: '${AppRoutes.bookReader}/:path(.*)',
+          builder: (_, state) => Text('reader ${state.pathParameters['path']}'),
         ),
         GoRoute(
           path: '${AppRoutes.files}/:path(.*)',
@@ -1146,5 +1154,37 @@ void main() {
       await visit(tester, initialLocation: AppRoutes.booksTab(BooksTab.series));
       expect(find.text('No series yet'), findsOneWidget);
     });
+  });
+
+  testWidgets('a started .txt appears on Continue reading and opens /read', (
+    tester,
+  ) async {
+    tap.setViewport(tester, tap.wideViewport);
+    recent = [
+      RecentReading(
+        relPath: 'novels/pride.txt',
+        name: 'pride.txt',
+        deviceSerial: 'LAB-USB-STICK',
+        progress: 0.3,
+        updatedAt: DateTime.utc(2026, 4, 2),
+      ),
+    ];
+    final router = await visit(tester);
+    final tile = find.byKey(
+      const ValueKey('book_shelf_tile_LAB-USB-STICK_novels/pride.txt'),
+    );
+    expect(tile, findsOneWidget);
+    // Not in the main library grid.
+    expect(
+      find.byKey(const ValueKey('book_tile_LAB-USB-STICK_novels/pride.txt')),
+      findsNothing,
+    );
+
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    expect(
+      Uri.decodeFull(router.routerDelegate.currentConfiguration.uri.toString()),
+      '/read/novels/pride.txt?serial=LAB-USB-STICK&from=/books',
+    );
   });
 }

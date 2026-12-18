@@ -108,7 +108,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /books/manifest": {
 		Summary: "Get a book's manifest",
-		Description: "Answers what an EPUB or FB2 book says about itself and how it reads, short of its text: its metadata, table of contents, " +
+		Description: "Answers what an EPUB, FB2, or plain-text (.txt) book says about itself and how it reads, short of its text: its metadata, table of contents, " +
 			"its spine (the reading order) with each part's size, its layout, and its cover picture's part. " +
 			"A protected or fixed-layout book still answers, with unreadable naming why the reader cannot show its chapters: " +
 			"code protected or fixedLayout. A file that is not a readable book is a 422 whose code is malformed or tooLarge. " +
@@ -123,7 +123,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /books/chapter": {
 		Summary: "Stream a book chapter",
-		Description: "Streams one chapter of an EPUB or FB2 book's spine as NDJSON, one document block per line, as GET /previews/document does: " +
+		Description: "Streams one chapter of an EPUB, FB2, or plain-text (.txt) book's spine as NDJSON, one document block per line, as GET /previews/document does: " +
 			"a meta line, the blocks, then an end line, always last; a stream without one was cut off. " +
 			"A picture block names its part for GET /books/part. Nothing the book holds is executed or fetched. " +
 			"A protected or fixed-layout book is a 422 whose code is protected or fixedLayout, as is a book that is not readable " +
@@ -157,7 +157,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /books/search": {
 		Summary: "Search inside a book",
-		Description: "Finds every place a phrase occurs in an EPUB or FB2 book's chapters, in reading order, ignoring case, accents and how white space is spelled. " +
+		Description: "Finds every place a phrase occurs in an EPUB, FB2, or plain-text (.txt) book's chapters, in reading order, ignoring case, accents and how white space is spelled. " +
 			"It reads the chapters as GET /books/chapter streams them, so it finds what the reader shows; table cells and picture captions are not searched. " +
 			"Each hit carries its locator (spine index, block of that chapter's stream counted from 0 without the meta and end lines, " +
 			"and offset into the block's runs' text), its length, the title of the chapter it falls under, and a snippet with the match's offsets inside it. " +

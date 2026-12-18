@@ -3229,7 +3229,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['books'],
     summary: 'Stream a book chapter',
-    description: 'Streams one chapter of an EPUB or FB2 book\'s spine as NDJSON, one document block per line, as GET /previews/document does: a meta line, the blocks, then an end line, always last; a stream without one was cut off. A picture block names its part for GET /books/part. Nothing the book holds is executed or fetched. A protected or fixed-layout book is a 422 whose code is protected or fixedLayout, as is a book that is not readable (malformed or tooLarge). An index past the spine is a 404. Needs read access on the book.',
+    description: 'Streams one chapter of an EPUB, FB2, or plain-text (.txt) book\'s spine as NDJSON, one document block per line, as GET /previews/document does: a meta line, the blocks, then an end line, always last; a stream without one was cut off. A picture block names its part for GET /books/part. Nothing the book holds is executed or fetched. A protected or fixed-layout book is a 422 whose code is protected or fixedLayout, as is a book that is not readable (malformed or tooLarge). An index past the spine is a 404. Needs read access on the book.',
     parameters: [
       ApiParameter(
         name: 'path',
@@ -3740,7 +3740,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['books'],
     summary: 'Get a book\'s manifest',
-    description: 'Answers what an EPUB or FB2 book says about itself and how it reads, short of its text: its metadata, table of contents, its spine (the reading order) with each part\'s size, its layout, and its cover picture\'s part. A protected or fixed-layout book still answers, with unreadable naming why the reader cannot show its chapters: code protected or fixedLayout. A file that is not a readable book is a 422 whose code is malformed or tooLarge. A drive that is not plugged in is a 404 storage device not found. Needs read access on the book.',
+    description: 'Answers what an EPUB, FB2, or plain-text (.txt) book says about itself and how it reads, short of its text: its metadata, table of contents, its spine (the reading order) with each part\'s size, its layout, and its cover picture\'s part. A protected or fixed-layout book still answers, with unreadable naming why the reader cannot show its chapters: code protected or fixedLayout. A file that is not a readable book is a 422 whose code is malformed or tooLarge. A drive that is not plugged in is a 404 storage device not found. Needs read access on the book.',
     parameters: [
       ApiParameter(
         name: 'path',
@@ -3859,7 +3859,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['books'],
     summary: 'Search inside a book',
-    description: 'Finds every place a phrase occurs in an EPUB or FB2 book\'s chapters, in reading order, ignoring case, accents and how white space is spelled. It reads the chapters as GET /books/chapter streams them, so it finds what the reader shows; table cells and picture captions are not searched. Each hit carries its locator (spine index, block of that chapter\'s stream counted from 0 without the meta and end lines, and offset into the block\'s runs\' text), its length, the title of the chapter it falls under, and a snippet with the match\'s offsets inside it. Offsets and lengths count Unicode code points. A page holds at most 200 hits; nextCursor continues it, and is absent once the whole book is searched. A page can hold fewer than 200 hits and still carry a cursor, when the request\'s bound on what it reads ran out first. A query is 2 to 100 characters. Searching too often is a 429 with Retry-After. A protected or fixed-layout book is a 422 with the code, as for GET /books/chapter. Needs read access on the book.',
+    description: 'Finds every place a phrase occurs in an EPUB, FB2, or plain-text (.txt) book\'s chapters, in reading order, ignoring case, accents and how white space is spelled. It reads the chapters as GET /books/chapter streams them, so it finds what the reader shows; table cells and picture captions are not searched. Each hit carries its locator (spine index, block of that chapter\'s stream counted from 0 without the meta and end lines, and offset into the block\'s runs\' text), its length, the title of the chapter it falls under, and a snippet with the match\'s offsets inside it. Offsets and lengths count Unicode code points. A page holds at most 200 hits; nextCursor continues it, and is absent once the whole book is searched. A page can hold fewer than 200 hits and still carry a cursor, when the request\'s bound on what it reads ran out first. A query is 2 to 100 characters. Searching too often is a 429 with Retry-After. A protected or fixed-layout book is a 422 with the code, as for GET /books/chapter. Needs read access on the book.',
     parameters: [
       ApiParameter(
         name: 'path',
@@ -15900,6 +15900,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
+    callers: ['ReadingStateService.listRecent'],
   ),
   ApiEndpoint(
     method: 'GET',

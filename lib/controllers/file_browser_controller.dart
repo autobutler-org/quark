@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/models/file_node.dart';
 import 'package:quark/models/takeout_import.dart';
+import 'package:quark/router.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/files_service.dart';
@@ -656,6 +658,16 @@ class FileBrowserController {
           serial: serial,
         );
         return null;
+      case FileMenuAction.readAsBook:
+        if (context.mounted) {
+          context.go(
+            AppRoutes.bookReaderPath(
+              node.apiPath,
+              serial: serialOrNull(node.deviceSerial),
+            ),
+          );
+        }
+        return null;
       case FileMenuAction.restoreToPhone:
         // The dialog reports its own outcome, file by file.
         await SaveToPhoneDialog.show(
@@ -717,6 +729,7 @@ class FileBrowserController {
         FileMenuAction.restore => 'restore the item',
         FileMenuAction.convertVideo => 'convert the video',
         FileMenuAction.openAsPresentation => 'import the presentation',
+        FileMenuAction.readAsBook => 'open the book',
         FileMenuAction.restoreToPhone => 'restore the photos to this phone',
         FileMenuAction.importGooglePhotos => 'start the Google Photos import',
         FileMenuAction.editMusicInfo => 'save the track info',
