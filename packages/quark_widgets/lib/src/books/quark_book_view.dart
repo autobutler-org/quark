@@ -8,6 +8,8 @@ import '../core/quark_loader.dart';
 import '../document_view/quark_document.dart';
 import '../document_view/quark_document_view.dart';
 import '../models/book_chapter.dart';
+import '../models/book_highlight.dart';
+import '../models/book_highlight_color.dart';
 import '../models/book_locator.dart';
 import '../models/book_locator_range.dart';
 import '../models/book_reader_style.dart';
@@ -53,6 +55,26 @@ class QuarkBookViewController {
 
   /// Clears any active text selection and hides its menu.
   void clearSelection() => _view?._selectionController.clear();
+
+  /// The id of the highlight whose edit menu is currently open, or null.
+  String? get activeHighlightId =>
+      _view?._selectionController.activeHighlightId;
+
+  /// Dismisses the active highlight edit menu, if any.
+  void clearActiveHighlight() =>
+      _view?._selectionController.clearActiveHighlight();
+
+  /// Whether a tap at [globalPosition] hits an active selection, an open
+  /// highlight edit menu, or a visible highlight (so outer tap regions leave
+  /// the tap to the book view instead of toggling chrome bars).
+  bool hitTestsInteractiveMark(Offset globalPosition) {
+    final view = _view;
+    if (view == null) return false;
+    final sc = view._selectionController;
+    if (sc.hasSelection || sc.hasActiveHighlight) return true;
+    return sc.highlightAtGlobalOffset(globalPosition, view.widget.highlights) !=
+        null;
+  }
 }
 
 /// A book drawn from block streams, either cut into screen-sized pages
@@ -87,9 +109,13 @@ class QuarkBookViewController {
 /// on the whole-book retry, `book_page_0` and `book_page_1` on the rendered
 /// page columns, `book_page_previous` / `book_page_next` on the visible
 /// page-turn buttons, `book_selection_handle_start` /
-/// `book_selection_handle_end` on the draggable selection handles, and
+/// `book_selection_handle_end` on the draggable selection handles,
 /// `book_selection_menu` / `book_selection_action_<id>` on the floating
-/// selection menu. [footer], when given, follows the last chapter.
+/// selection menu, `book_bookmark_ribbon` (and `book_bookmark_ribbon_1` on the
+/// second column of a spread) on a bookmarked page's corner ribbon,
+/// `book_note_marker_<id>` on margin note markers, and `book_highlight_menu` /
+/// `book_highlight_color_<name>` / `book_highlight_action_<id>` on the tapped
+/// highlight edit menu. [footer], when given, follows the last chapter.
 ///
 /// ```dart
 /// QuarkBookView(
@@ -118,6 +144,7 @@ class QuarkBookView extends StatefulWidget {
     this.controller,
     this.initialLocator,
     this.onLocatorChanged,
+    this.onVisibleRangeChanged,
     this.onChaptersNeeded,
     this.onRetryChapter,
     this.onLinkTap,
@@ -127,6 +154,12 @@ class QuarkBookView extends StatefulWidget {
     this.onSelectionChanged,
     this.selectionActionsBuilder,
     this.highlightedRange,
+    this.highlights = const [],
+    this.bookmarks = const [],
+    this.onHighlightColorChanged,
+    this.onHighlightNoteTap,
+    this.onHighlightCopy,
+    this.onHighlightRemove,
     this.imageBuilder,
     this.footer,
     super.key,
@@ -198,6 +231,9 @@ class QuarkBookView extends StatefulWidget {
   /// Called with the locator at the top of the screen when the reader moves.
   final ValueChanged<BookLocator>? onLocatorChanged;
 
+  /// Called with the visible locator range whenever the page or viewport moves.
+  final ValueChanged<BookLocatorRange>? onVisibleRangeChanged;
+
   /// Called with the first and last chapter, inclusive, that are on or next
   /// to the screen, whenever they change.
   final void Function(int first, int last)? onChaptersNeeded;
@@ -230,6 +266,28 @@ class QuarkBookView extends StatefulWidget {
 
   /// An active search match highlighted on the page, or null for none.
   final BookLocatorRange? highlightedRange;
+
+  /// Saved highlights drawn behind matching text in both paged and scrolling
+  /// modes.
+  final List<BookHighlight> highlights;
+
+  /// Saved bookmark locators; any visible page holding one shows a corner
+  /// ribbon.
+  final List<BookLocator> bookmarks;
+
+  /// Called when the reader picks a new color in `QuarkBookHighlightMenu`.
+  final void Function(BookHighlight highlight, BookHighlightColor color)?
+  onHighlightColorChanged;
+
+  /// Called when the reader taps **Note** in `QuarkBookHighlightMenu` or taps a
+  /// margin note marker directly.
+  final ValueChanged<BookHighlight>? onHighlightNoteTap;
+
+  /// Called when the reader taps **Copy** in `QuarkBookHighlightMenu`.
+  final ValueChanged<BookHighlight>? onHighlightCopy;
+
+  /// Called when the reader taps **Remove** in `QuarkBookHighlightMenu`.
+  final ValueChanged<BookHighlight>? onHighlightRemove;
 
   /// Builds a picture from its package part; null shows its alt text.
   final QuarkDocumentImageBuilder? imageBuilder;
@@ -347,6 +405,7 @@ class _QuarkBookViewState extends State<QuarkBookView> {
         style: widget.style,
         initialLocator: _currentLocator,
         onLocatorChanged: _handleLocatorChanged,
+        onVisibleRangeChanged: widget.onVisibleRangeChanged,
         onChaptersNeeded: widget.onChaptersNeeded,
         onRetryChapter: widget.onRetryChapter,
         onRunTap: runTap,
@@ -355,8 +414,14 @@ class _QuarkBookViewState extends State<QuarkBookView> {
         footer: widget.footer,
         onJumpRegistered: (jump) => _scrollJump = jump,
         selectionController: _selectionController,
+        highlights: widget.highlights,
+        bookmarks: widget.bookmarks,
         selectionActionsBuilder: widget.selectionActionsBuilder,
         highlightedRange: widget.highlightedRange,
+        onHighlightColorChanged: widget.onHighlightColorChanged,
+        onHighlightNoteTap: widget.onHighlightNoteTap,
+        onHighlightCopy: widget.onHighlightCopy,
+        onHighlightRemove: widget.onHighlightRemove,
       );
     }
 
@@ -367,6 +432,7 @@ class _QuarkBookViewState extends State<QuarkBookView> {
       showPageControls: widget.showPageControls,
       initialLocator: _currentLocator,
       onLocatorChanged: _handleLocatorChanged,
+      onVisibleRangeChanged: widget.onVisibleRangeChanged,
       onChaptersNeeded: widget.onChaptersNeeded,
       onRetryChapter: widget.onRetryChapter,
       onRunTap: runTap,
@@ -375,8 +441,14 @@ class _QuarkBookViewState extends State<QuarkBookView> {
       footer: widget.footer,
       onActionsRegistered: (actions) => _pagedActions = actions,
       selectionController: _selectionController,
+      highlights: widget.highlights,
+      bookmarks: widget.bookmarks,
       selectionActionsBuilder: widget.selectionActionsBuilder,
       highlightedRange: widget.highlightedRange,
+      onHighlightColorChanged: widget.onHighlightColorChanged,
+      onHighlightNoteTap: widget.onHighlightNoteTap,
+      onHighlightCopy: widget.onHighlightCopy,
+      onHighlightRemove: widget.onHighlightRemove,
     );
   }
 }

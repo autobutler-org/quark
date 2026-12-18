@@ -1229,10 +1229,11 @@ with a table wider than the screen.
   text to the device's share sheet on iOS and Android only, and does not appear on desktop or web.
 
 **Notes:** `QuarkBookView` reports the selection as a `BookSelection` (`BookLocatorRange` + plain text) through
-`onSelectionChanged` and draws `QuarkBookSelectionMenu` (`book_selection_menu`, entries `book_selection_action_copy`,
-`book_selection_action_search_in_book`, `book_selection_action_search_web`, and on iOS/Android
-`book_selection_action_share`; handles `book_selection_handle_start` and `book_selection_handle_end`). Highlight, Note,
-and Look up join this menu in #4870 and #4879.
+`onSelectionChanged` and draws `QuarkBookSelectionMenu` (`book_selection_menu`, entries `book_selection_action_highlight`,
+`book_selection_action_note`, `book_selection_action_copy`, `book_selection_action_search_in_book`,
+`book_selection_action_search_web`, and on iOS/Android `book_selection_action_share`; handles
+`book_selection_handle_start` and `book_selection_handle_end`). Highlight and Note joined in #4870 (JN-BK-049,
+JN-BK-050); Search in book joined in #4876 (JN-BK-047); Look up joins in #4879.
 
 ---
 
@@ -1275,3 +1276,93 @@ query cancels any in-flight request. `QuarkBookSearchResults` owns keys `book_se
 `book_search_field`, `book_search_clear`, `book_search_count`, `book_search_chapter_<n>`, `book_search_result_<n>`,
 `book_search_empty`, `book_search_error`, `book_search_retry`, `book_search_stepper`, `book_search_reopen`,
 `book_search_previous`, `book_search_next`, and `book_search_dismiss`.
+
+---
+
+### JN-BK-048: Bookmark a page
+
+**Preconditions:** JN-BK-015 passes, with an `.epub` open at `/read/<path>`.
+
+**Steps:**
+
+1. Tap the bookmark button (**Bookmark this page**) in the reader's top bar.
+2. Turn forward a page, then turn back.
+3. Reload the book, or open it on another device signed in to the same account.
+4. Change the text size under **Aa** (JN-BK-025).
+5. Tap **Bookmark this page** again.
+
+**Expected result:**
+
+- Step 1 marks the current page at once: the bar button fills in and a small ribbon appears in the top corner of the
+  bookmarked page, in both paged and scrolling modes.
+- Step 2 hides the ribbon on the next page (which is not bookmarked) and shows it again on returning.
+- Step 3 still shows the ribbon on the bookmarked page when the book reopens.
+- Step 4 keeps the ribbon on whichever page now holds the bookmarked text at the new text size.
+- Step 5 removes the bookmark and its ribbon at once. If saving or removing still fails after automatic retries, the
+  mark reverts and a plain message says what failed.
+
+**Notes:** Bookmarks are stored through `GET /api/v0/reading/annotations`, `PUT /api/v0/reading/annotations/{id}`, and
+`DELETE /api/v0/reading/annotations/{id}` (`ReadingAnnotationsService`, #4868, #4870). The bar action is
+`reader_bookmark` (`QuarkBarIconButton`, tooltip "Bookmark this page") and the corner ribbon is `book_bookmark_ribbon`
+(`book_bookmark_ribbon_1` on the second column of a wide two-page spread).
+
+---
+
+### JN-BK-049: Highlight a passage and edit it
+
+**Preconditions:** JN-BK-046 passes, with an `.epub` open at `/read/<path>`.
+
+**Steps:**
+
+1. Select a passage (including one that crosses a page break) and tap **Highlight** in the selection menu.
+2. Switch page colors under **Aa** (White, Paper, Sepia, Gray, Dark, Black, and Your own) and change text size.
+3. Tap the highlighted passage.
+4. In the highlight menu, tap **Green** (or **Blue** or **Pink**), then select another passage and tap **Highlight**.
+5. Tap the highlight again and choose **Copy**, then tap it once more and choose **Remove**.
+
+**Expected result:**
+
+- Step 1 highlights the passage at once in the last color used (**Yellow** the first time) and clears the selection. A
+  highlight spanning a page break is drawn on both pages, and highlights appear in both paged and scrolling modes.
+- Step 2 keeps the highlighted text readable across every reader palette and at any text size.
+- Step 3 opens a compact highlight menu beside the passage—staying inside a 360dp phone screen without hiding the top
+  bar or turning the page—offering the four colors (**Yellow**, **Green**, **Blue**, **Pink**), **Note**, **Copy**,
+  and **Remove**.
+- Step 4 recolors the highlight at once and remembers that color for the next **Highlight** tap.
+- Step 5 puts the passage on the clipboard for **Copy** and removes the highlight at once for **Remove**. When the book
+  reopens, saved highlights load with it; if a revised edition shifted the text, the highlight re-anchors near its
+  stored locator, and if the text is gone it stays tracked as "not found in this edition" rather than disappearing.
+
+**Notes:** Highlight colors come from `QuarkReaderPalette.highlights` (#4859). The edit menu is
+`QuarkBookHighlightMenu` (`book_highlight_menu`, swatches `book_highlight_color_yellow`, `book_highlight_color_green`,
+`book_highlight_color_blue`, `book_highlight_color_pink`, actions `book_highlight_action_note`,
+`book_highlight_action_copy`, and `book_highlight_action_remove`). Failed saves retry automatically before rolling back
+and showing `Errors.message(error, 'save your highlight')`.
+
+---
+
+### JN-BK-050: Add a note to a passage
+
+**Preconditions:** JN-BK-046 passes, with an `.epub` open at `/read/<path>`.
+
+**Steps:**
+
+1. Select a passage and tap **Note** in the selection menu.
+2. Type a note into the field and tap **Save**.
+3. Tap the small marker in the margin beside the passage (or tap the highlight and choose **Note**).
+4. Edit the note and tap **Save**.
+5. Reopen the book.
+
+**Expected result:**
+
+- Step 1 opens the note dialog showing the quoted passage and a text field. Tapping **Cancel** closes it without
+  creating a highlight.
+- Step 2 highlights the passage in the last color used, saves the note optimistically, and shows a small note marker in
+  the margin beside the first line of the passage in both paged and scrolling modes.
+- Step 3 opens the same dialog pre-filled with the saved note.
+- Step 4 updates the note at once (clearing the text and saving removes the margin marker while keeping the highlight).
+- Step 5 reloads the highlight, its note, and its margin marker with the book.
+
+**Notes:** Notes are stored in the `note` field of a highlight annotation (`PUT /api/v0/reading/annotations/{id}`). The
+margin marker is `book_note_marker_<id>` and the note dialog (`QuarkBookNoteDialog`) uses `book_note_field`,
+`book_note_cancel`, and `book_note_save`.

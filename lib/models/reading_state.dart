@@ -62,10 +62,14 @@ class ReadingState {
 
   /// The EPUB reader's place in [locator], or null when it holds none this
   /// reader can read: empty, another reader's spelling, or damaged.
-  BookLocator? get bookLocator {
-    if (locator.isEmpty) return null;
+  BookLocator? get bookLocator => decodeBookLocator(locator);
+
+  /// Decodes a JSON-encoded EPUB [BookLocator], or null when [raw] is empty,
+  /// malformed, or holds negative indices.
+  static BookLocator? decodeBookLocator(String raw) {
+    if (raw.isEmpty) return null;
     try {
-      final json = jsonDecode(locator);
+      final json = jsonDecode(raw);
       if (json is! Map<String, dynamic>) return null;
       final chapter = json['chapter'];
       final block = json['block'] ?? 0;

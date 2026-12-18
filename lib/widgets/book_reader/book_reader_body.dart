@@ -92,6 +92,12 @@ class BookReaderBody extends StatelessWidget {
   final List<BookSelectionAction> Function(BookSelection selection)?
   selectionActionsBuilder;
 
+  /// Called when the reader taps Note on a highlight or its margin marker.
+  final ValueChanged<BookHighlight>? onEditHighlightNote;
+
+  /// Called when the reader taps Copy in the highlight edit menu.
+  final ValueChanged<BookHighlight>? onCopyHighlight;
+
   const BookReaderBody({
     required this.controller,
     required this.onToggleBars,
@@ -109,6 +115,8 @@ class BookReaderBody extends StatelessWidget {
     this.hasSelection = false,
     this.onSelectionChanged,
     this.selectionActionsBuilder,
+    this.onEditHighlightNote,
+    this.onCopyHighlight,
     super.key,
   });
 
@@ -163,10 +171,11 @@ class BookReaderBody extends StatelessWidget {
         );
     final view = QuarkBookTapRegion(
       // Only a book on screen without an active text selection hides the bar;
-      // a tap while selecting clears the selection instead of toggling chrome.
+      // a tap while selecting or tapping a highlight leaves chrome alone.
       onCenterTap: controller.isLoading || error != null || hasSelection
           ? null
           : onToggleBars,
+      shouldIgnoreTap: controller.view.hitTestsInteractiveMark,
       child: MediaQuery.withNoTextScaling(
         child: QuarkBookView(
           // The view reads where it opens only when it is made, so each book
@@ -182,6 +191,7 @@ class BookReaderBody extends StatelessWidget {
           controller: controller.view,
           initialLocator: controller.startLocator,
           onLocatorChanged: controller.savePosition,
+          onVisibleRangeChanged: controller.setVisibleRange,
           onChaptersNeeded: controller.keepChapters,
           onRetryChapter: controller.retryChapter,
           onLocatorTap: controller.followLink,
@@ -191,6 +201,14 @@ class BookReaderBody extends StatelessWidget {
           onSelectionChanged: onSelectionChanged,
           selectionActionsBuilder: selectionActionsBuilder,
           highlightedRange: controller.highlightedRange,
+          highlights: controller.highlights,
+          bookmarks: controller.bookmarks,
+          onHighlightColorChanged: (highlight, color) =>
+              controller.recolorHighlight(highlight.id, color),
+          onHighlightNoteTap: onEditHighlightNote,
+          onHighlightCopy: onCopyHighlight,
+          onHighlightRemove: (highlight) =>
+              controller.removeAnnotation(highlight.id),
           imageBuilder: buildInlinePicture,
           footer: next == null || onOpenNext == null
               ? null

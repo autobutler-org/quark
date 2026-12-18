@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 
+import '../models/book_highlight_color.dart';
 import 'quark_contrast.dart';
 import 'quark_theme.dart';
 import 'quark_tokens.dart';
@@ -37,8 +38,9 @@ class QuarkReaderPalette {
   });
 
   /// A palette for a text and page color a person picked. Its links are
-  /// whichever of two blues reads better on [page], and the rest follows
-  /// from whether [page] is light or dark.
+  /// whichever of two blues reads better on [page], and its highlight colors
+  /// keep [text] readable on [page] whenever [text] itself clears
+  /// [minimumContrast].
   factory QuarkReaderPalette.custom({
     required Color page,
     required Color text,
@@ -51,8 +53,70 @@ class QuarkReaderPalette {
       text: text,
       link: moreLegibleOn(page, _linkOnDark, _linkOnLight),
       selection: text.withValues(alpha: 0.25),
-      highlights: dark ? _darkHighlights : _lightHighlights,
+      highlights: _deriveCustomHighlights(page, text, dark: dark),
     );
+  }
+
+  /// Derives four highlight colors for a custom [page]/[text] pair. Starts from
+  /// the light or dark highlight set and adjusts lightness and alpha when
+  /// needed so [text] keeps at least [minimumContrast] over each blended
+  /// highlight whenever [text] already clears [minimumContrast] on [page].
+  static List<Color> _deriveCustomHighlights(
+    Color page,
+    Color text, {
+    required bool dark,
+  }) {
+    final base = dark ? _darkHighlights : _lightHighlights;
+    if (contrastRatio(text, page) < minimumContrast) return base;
+    final textIsLight = text.computeLuminance() > page.computeLuminance();
+    return [
+      for (final color in base)
+        _readableHighlight(
+          color,
+          page: page,
+          text: text,
+          darkFill: textIsLight,
+        ),
+    ];
+  }
+
+  static Color _readableHighlight(
+    Color candidate, {
+    required Color page,
+    required Color text,
+    required bool darkFill,
+  }) {
+    if (contrastRatio(text, Color.alphaBlend(candidate, page)) >=
+        minimumContrast) {
+      return candidate;
+    }
+    // Shift lightness away from [text] first so the highlight stays visible on
+    // tinted pages, then ease alpha down if the page itself is close to the
+    // contrast floor.
+    final hsl = HSLColor.fromColor(candidate);
+    for (var step = 1; step <= 8; step++) {
+      final t = step / 8;
+      final lightness = darkFill
+          ? hsl.lightness * (1 - t * 0.75)
+          : hsl.lightness + (0.94 - hsl.lightness) * t;
+      final shifted = hsl
+          .withLightness(lightness.clamp(0.05, 0.96))
+          .toColor()
+          .withValues(alpha: candidate.a);
+      if (contrastRatio(text, Color.alphaBlend(shifted, page)) >=
+          minimumContrast) {
+        return shifted;
+      }
+    }
+    for (var step = 1; step <= 8; step++) {
+      final alpha = candidate.a * (1 - step / 9);
+      final faded = candidate.withValues(alpha: alpha);
+      if (contrastRatio(text, Color.alphaBlend(faded, page)) >=
+          minimumContrast) {
+        return faded;
+      }
+    }
+    return candidate.withValues(alpha: 0.12);
   }
 
   /// The [id] stored for a palette made by [QuarkReaderPalette.custom].
@@ -135,6 +199,27 @@ class QuarkReaderPalette {
   /// The four highlight colors: yellow, green, blue, and pink.
   final List<Color> highlights;
 
+  /// The highlight fill color for [color] in this palette.
+  Color highlightFor(BookHighlightColor color) => highlights[color.index];
+
+  /// The four highlight colors in [context]'s active reader theme, falling back
+  /// to the built-in dark or white palette when the reader matches the app.
+  static List<Color> highlightsOf(BuildContext context) {
+    final theme = Theme.of(context);
+    final active = theme.extension<QuarkReaderHighlightColors>()?.highlights;
+    if (active != null && active.length >= BookHighlightColor.values.length) {
+      return active;
+    }
+    final palettes = QuarkReaderPalettes.of(context);
+    return theme.brightness == Brightness.dark
+        ? palettes.dark.highlights
+        : palettes.white.highlights;
+  }
+
+  /// The fill color for [color] in [context]'s active reader theme.
+  static Color highlightOf(BuildContext context, BookHighlightColor color) =>
+      highlightsOf(context)[color.index];
+
   /// Whether the page is dark, so pictures may be dimmed on it.
   bool get isDark => page.computeLuminance() < _darkLuminance;
 
@@ -190,8 +275,11 @@ class QuarkReaderPalette {
     return themed.copyWith(
       extensions: [
         for (final extension in base.extensions.values)
-          if (extension is! QuarkTokens) extension,
+          if (extension is! QuarkTokens &&
+              extension is! QuarkReaderHighlightColors)
+            extension,
         tokens,
+        QuarkReaderHighlightColors(highlights: highlights),
       ],
       textSelectionTheme: themed.textSelectionTheme.copyWith(
         selectionColor: selection,
@@ -205,6 +293,7 @@ class QuarkReaderPalette {
     Color? text,
     Color? link,
     Color? selection,
+    List<Color>? highlights,
   }) => QuarkReaderPalette(
     id: id,
     label: label,
@@ -212,7 +301,7 @@ class QuarkReaderPalette {
     text: text ?? this.text,
     link: link ?? this.link,
     selection: selection ?? this.selection,
-    highlights: highlights,
+    highlights: highlights ?? this.highlights,
   );
 
   @override
@@ -397,4 +486,37 @@ class QuarkReaderPalettes extends ThemeExtension<QuarkReaderPalettes> {
 
   @override
   int get hashCode => Object.hash(white, paper, sepia, gray, dark, black);
+}
+
+/// Active reader highlight colors attached to a `ThemeData` by
+/// [QuarkReaderPalette.themeOver], so widgets inside the reader resolve
+/// yellow, green, blue, and pink from the active palette without needing the
+/// palette passed down by hand (#4870).
+@immutable
+class QuarkReaderHighlightColors
+    extends ThemeExtension<QuarkReaderHighlightColors> {
+  /// Creates a highlight-color extension holding four colors in
+  /// [BookHighlightColor] order.
+  const QuarkReaderHighlightColors({required this.highlights});
+
+  /// The four highlight colors: yellow, green, blue, and pink.
+  final List<Color> highlights;
+
+  @override
+  QuarkReaderHighlightColors copyWith({List<Color>? highlights}) =>
+      QuarkReaderHighlightColors(highlights: highlights ?? this.highlights);
+
+  @override
+  QuarkReaderHighlightColors lerp(
+    covariant QuarkReaderHighlightColors? other,
+    double t,
+  ) => other != null && t >= 0.5 ? other : this;
+
+  @override
+  bool operator ==(Object other) =>
+      other is QuarkReaderHighlightColors &&
+      listEquals(other.highlights, highlights);
+
+  @override
+  int get hashCode => Object.hashAll(highlights);
 }

@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../document_view/quark_document.dart';
 import '../../models/book_locator.dart';
+import '../../models/book_locator_range.dart';
 import '../../models/book_reader_style.dart';
 
 /// One slice of a [QuarkDocumentBlock] placed on a [BookPage].
@@ -76,6 +77,25 @@ class BookPage {
       offset: first.startOffset,
     );
   }
+
+  /// The half-open locator range covered by this page, ending at
+  /// [nextPageStart] when another page follows in the same chapter, or at the
+  /// start of the next chapter when this is the chapter's last page.
+  BookLocatorRange rangeUntil(BookLocator? nextPageStart) {
+    final start = startLocator;
+    final end =
+        nextPageStart != null &&
+            nextPageStart.chapter == chapter &&
+            nextPageStart.compareTo(start) > 0
+        ? nextPageStart
+        : BookLocator(chapter: chapter + 1);
+    return BookLocatorRange(start: start, end: end);
+  }
+
+  /// Whether [bookmark] falls on this page (given [nextPageStart] when another
+  /// page follows in the same chapter).
+  bool containsBookmark(BookLocator bookmark, {BookLocator? nextPageStart}) =>
+      rangeUntil(nextPageStart).contains(bookmark);
 }
 
 /// Cache key for a chapter's paginated layout: chapter, a lightweight content

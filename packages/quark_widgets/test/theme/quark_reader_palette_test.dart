@@ -93,9 +93,40 @@ void main() {
     expect(dark.extension<QuarkTokens>()!.background, const Color(0xFF1E1E1F));
     expect(dark.extension<QuarkReaderPalettes>(), QuarkReaderPalettes.standard);
     expect(
+      dark.extension<QuarkReaderHighlightColors>()?.highlights,
+      QuarkReaderPalettes.standard.dark.highlights,
+    );
+    expect(
       dark.textSelectionTheme.selectionColor,
       QuarkReaderPalettes.standard.dark.selection,
     );
+  });
+
+  test('every readable custom palette derives readable highlight colors', () {
+    for (final pageChoice in QuarkReaderPalette.customPageChoices) {
+      for (final textChoice in QuarkReaderPalette.customTextChoices) {
+        if (contrastRatio(textChoice.color, pageChoice.color) < minimum) {
+          continue;
+        }
+        final custom = QuarkReaderPalette.custom(
+          page: pageChoice.color,
+          text: textChoice.color,
+        );
+        expect(custom.highlights, hasLength(BookHighlightColor.values.length));
+        for (final color in BookHighlightColor.values) {
+          final marked = Color.alphaBlend(
+            custom.highlightFor(color),
+            custom.page,
+          );
+          expect(
+            contrastRatio(custom.text, marked),
+            greaterThanOrEqualTo(minimum),
+            reason:
+                '${textChoice.name} on ${pageChoice.name} with ${color.name}',
+          );
+        }
+      }
+    }
   });
 
   test('a custom palette picks the link that reads on its page', () {
