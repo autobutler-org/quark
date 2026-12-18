@@ -8,6 +8,7 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
+import 'package:quark/widgets/document_properties_sheet.dart';
 import 'package:quark/widgets/document_viewer/document_convert_conflict_dialog.dart';
 import 'package:quark/widgets/document_viewer/document_converted_dialog.dart';
 import 'package:quark/widgets/document_viewer/document_viewer_body.dart';
@@ -29,7 +30,8 @@ import 'package:url_launcher/url_launcher.dart';
 /// original. A link opens in the browser or mail app, and only an `http`,
 /// `https` or `mailto` one.
 ///
-/// Keys: `document_viewer_open_as_doc` and `document_viewer_download`.
+/// Keys: `document_viewer_open_as_doc`, `document_viewer_properties`, and
+/// `document_viewer_download`.
 class DocumentViewerPage extends StatefulWidget {
   /// The file's files-relative path.
   final String filePath;
@@ -172,6 +174,13 @@ class _DocumentViewerPageState extends State<DocumentViewerPage> {
               tooltip: 'Open as Quark doc',
               onPressed: _controller.canConvert ? _convert : null,
             ),
+          QuarkBarIconButton(
+            key: const ValueKey('document_viewer_properties'),
+            icon: QuarkIcons.info_outline,
+            tooltip: 'Properties',
+            onPressed: () =>
+                showControllerPropertiesSheet(context, _controller),
+          ),
           QuarkBarIconButton(
             key: const ValueKey('document_viewer_download'),
             icon: QuarkIcons.download_outlined,

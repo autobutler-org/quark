@@ -276,6 +276,73 @@ void main() {
     });
   });
 
+  group('properties', () {
+    test('fetches and parses document properties with serial', () async {
+      respondWith(
+        (_) => text(
+          '{"title":"Quarterly Report","author":"Ada Lovelace",'
+          '"subject":"Finance","created":"2026-10-14T09:30:00Z",'
+          '"modified":"2026-10-15T14:05:00Z","pages":12,"words":1234,'
+          '"characters":7020,"slides":4,"sheets":3,'
+          '"application":"LibreOffice Writer","countsSource":"saved"}',
+          200,
+        ),
+      );
+
+      final props = await PreviewsService.properties(
+        'papers/q3 report.docx',
+        serial: 'usb1',
+      );
+
+      final request = requests.single;
+      expect(request.method, 'GET');
+      expect(request.url.path, '/api/v0/previews/properties');
+      expect(request.url.queryParameters['filePath'], 'papers/q3 report.docx');
+      expect(request.url.queryParameters['serial'], 'usb1');
+      expect(props.title, 'Quarterly Report');
+      expect(props.author, 'Ada Lovelace');
+      expect(props.subject, 'Finance');
+      expect(props.created, DateTime.utc(2026, 10, 14, 9, 30));
+      expect(props.modified, DateTime.utc(2026, 10, 15, 14, 5));
+      expect(props.pages, 12);
+      expect(props.words, 1234);
+      expect(props.characters, 7020);
+      expect(props.slides, 4);
+      expect(props.sheets, 3);
+      expect(props.application, 'LibreOffice Writer');
+      expect(props.countsSource, 'saved');
+    });
+
+    test('leaves serial out for the internal drive', () async {
+      respondWith((_) => text('{"countsSource":"saved"}', 200));
+
+      final props = await PreviewsService.properties('talks/deck.odp');
+
+      expect(
+        requests.single.url.queryParameters.containsKey('serial'),
+        isFalse,
+      );
+      expect(props.isEmpty, isTrue);
+      expect(props.countsSource, 'saved');
+    });
+
+    test('rejects non-object JSON and propagates API refusals', () async {
+      respondWith((_) => text('[]', 200));
+      await expectLater(
+        PreviewsService.properties('bad.docx'),
+        throwsFormatException,
+      );
+
+      respondWith((_) => text('{"error":"malformed"}', 400));
+      await expectLater(
+        PreviewsService.properties('bad.docx'),
+        throwsA(
+          isA<ApiException>().having((e) => e.statusCode, 'statusCode', 400),
+        ),
+      );
+    });
+  });
+
   group('convertDocumentToQdoc', () {
     test('posts the document and reads where the copy landed', () async {
       respondWith(

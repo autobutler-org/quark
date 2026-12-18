@@ -394,6 +394,9 @@ func TestDetermineFileTypeFromPath(t *testing.T) {
 		{"presentation.pptx", FileTypeSlideshow},
 		{"macros.pptm", FileTypeSlideshow},
 		{"show.ppsx", FileTypeSlideshow},
+		// OpenDocument presentations are classified as slideshows (#3275).
+		{"deck.odp", FileTypeSlideshow},
+		{"DECK.ODP", FileTypeSlideshow},
 		// Legacy binary .ppt has no reader and stays generic (#3268).
 		{"presentation.ppt", FileTypeGeneric},
 		{"photo.png", FileTypeImage},

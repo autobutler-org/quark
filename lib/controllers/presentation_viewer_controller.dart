@@ -1,12 +1,15 @@
 import 'package:flutter/foundation.dart';
+import 'package:quark/controllers/document_properties_mixin.dart';
 import 'package:quark/controllers/slide_editor_controller.dart';
 import 'package:quark/controllers/slide_present_controller.dart';
 import 'package:quark/controllers/slides_controller.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/previews_service.dart';
 import 'package:quark/services/slides_service.dart';
+import 'package:quark/utils/document_properties_files.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark_slides/quark_slides.dart';
+import 'package:quark_widgets/quark_widgets.dart';
 
 /// Reads a PowerPoint presentation as the viewer's decoded deck and warning
 /// count; [PreviewsService.slidesPreview] by default.
@@ -22,7 +25,8 @@ typedef LoadPresentationPreviewFn =
 /// and holds the decoded deck and warning count, and [importAsSlides] asks
 /// `POST /api/v0/files/import/pptx`. Both calls and the URL builders are
 /// parameters, so tests pass fakes.
-class PresentationViewerController extends ChangeNotifier with SafeNotifier {
+class PresentationViewerController extends ChangeNotifier
+    with SafeNotifier, DocumentPropertiesMixin {
   /// Creates a controller for the presentation at [path] on [serial] (null for
   /// the internal drive), opening at [startIndex] (0-based).
   PresentationViewerController({
@@ -33,12 +37,15 @@ class PresentationViewerController extends ChangeNotifier with SafeNotifier {
     this.importPowerPoint = SlidesService.importPowerPoint,
     this.partUrl = previewPartUrl,
     this.mediaUrl = FilesService.constructMediaUrl,
+    this.readProperties = PreviewsService.properties,
   });
 
   /// The file's files-relative path.
+  @override
   final String path;
 
   /// The device the file is on, null for the internal drive.
+  @override
   final String? serial;
 
   /// The slide to open at, counting from 0; clamped once the deck loads.
@@ -55,6 +62,10 @@ class PresentationViewerController extends ChangeNotifier with SafeNotifier {
 
   /// Builds the download URL for a file-backed picture reference.
   final MediaUrlFn mediaUrl;
+
+  /// Fetches saved document properties for [path].
+  @override
+  final LoadDocumentPropertiesFn readProperties;
 
   Presentation? _presentation;
   int _warningCount = 0;
@@ -110,6 +121,13 @@ class PresentationViewerController extends ChangeNotifier with SafeNotifier {
 
   /// Whether "Open as Quark slides" can run: loaded and not already importing.
   bool get canImport => !_isLoading && _error == null && !_isImporting;
+
+  @override
+  DocumentProperties mergeProperties(DocumentProperties saved) {
+    final deck = _presentation;
+    if (deck == null) return saved;
+    return mergeParsedProperties(saved, slides: deck.slides.length);
+  }
 
   /// Resolves a slide picture's [source] to the URL it is fetched from: a
   /// [PackagePartImage] through [partUrl] against [path], and any file-backed

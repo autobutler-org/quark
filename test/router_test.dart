@@ -1695,8 +1695,10 @@ void main() {
         viewFileRedirect('my talks/deck.pptx', 's1'),
         '/presentation/my%20talks/deck.pptx?serial=s1',
       );
-      // Legacy binary .ppt has no reader and stays on the generic viewer.
+      // Legacy binary .ppt has no reader, and .odp stays on the generic viewer
+      // with document properties until backend ODP slide preview (#3274) lands.
       expect(viewFileRedirect('talks/legacy.ppt', null), isNull);
+      expect(viewFileRedirect('talks/deck.odp', null), isNull);
       expect(
         AppRoutes.presentationViewerPath(
           'talks/deck.pptx',

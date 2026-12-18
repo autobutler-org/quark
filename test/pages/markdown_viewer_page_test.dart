@@ -11,6 +11,7 @@ import 'package:quark/controllers/code_viewer_controller.dart';
 import 'package:quark/controllers/markdown_viewer_controller.dart';
 import 'package:quark/pages/markdown_viewer_page.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/markdown_viewer/markdown_viewer_diagram.dart';
@@ -389,5 +390,102 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(location(router), '/files/notes/trip');
+  });
+
+  group('Properties sheet (#3275)', () {
+    final propertiesButton = find.byKey(
+      const ValueKey('markdown_viewer_properties'),
+    );
+
+    testWidgets(
+      'computes word and character counts locally with zero properties HTTP calls',
+      (tester) async {
+        final httpRequests = <http.BaseRequest>[];
+        resetSharedHttpClient();
+        sharedHttpClientFactory = () => MockClient.streaming((request, _) {
+          httpRequests.add(request);
+          throw StateError('Unexpected HTTP request: ${request.url}');
+        });
+        addTearDown(() {
+          resetSharedHttpClient();
+          sharedHttpClientFactory = buildLocalTrustHttpClient;
+        });
+
+        await pumpViewer(tester, content: '# Trip notes\n\nHello **world**!\n');
+
+        expect(propertiesButton, findsOneWidget);
+        expect(
+          tester.widget<QuarkBarIconButton>(propertiesButton).tooltip,
+          'Properties',
+        );
+
+        await tester.tap(propertiesButton);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(QuarkDocumentProperties), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('document_property_words')),
+            matching: find.text('4'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('document_property_characters')),
+            matching: find.text('22'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Counts from this preview.'), findsOneWidget);
+        expect(httpRequests, isEmpty);
+      },
+    );
+
+    testWidgets('shows error and retries loading the markdown file', (
+      tester,
+    ) async {
+      var attempts = 0;
+      await pumpViewer(
+        tester,
+        readRange: (path, {required start, required length, serial}) async {
+          attempts++;
+          if (attempts == 1) {
+            throw Exception('read failed');
+          }
+          return readerOver('One two three')(
+            path,
+            start: start,
+            length: length,
+            serial: serial,
+          );
+        },
+      );
+
+      await tester.tap(propertiesButton);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byType(QuarkDocumentProperties),
+          matching: find.text(
+            Errors.message(Exception('read failed'), 'load the properties'),
+          ),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('document_properties_retry')));
+      await tester.pumpAndSettle();
+
+      expect(attempts, 2);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('document_property_words')),
+          matching: find.text('3'),
+        ),
+        findsOneWidget,
+      );
+    });
   });
 }

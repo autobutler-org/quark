@@ -30,9 +30,16 @@ String? markdownAlertKind(md.Element element) {
 /// ```
 class QuarkMarkdownDocument {
   /// A document with nothing in it, for the time before a file has loaded.
-  const QuarkMarkdownDocument.empty() : blocks = const [];
+  const QuarkMarkdownDocument.empty()
+    : blocks = const [],
+      words = 0,
+      characters = 0;
 
-  QuarkMarkdownDocument._(this.blocks);
+  QuarkMarkdownDocument._(
+    this.blocks, {
+    required this.words,
+    required this.characters,
+  });
 
   /// Parses [source] as GitHub Flavored Markdown.
   factory QuarkMarkdownDocument.parse(String source) {
@@ -60,13 +67,83 @@ class QuarkMarkdownDocument {
     }
 
     blocks.forEach(number);
-    return QuarkMarkdownDocument._(List.unmodifiable(blocks));
+    final textCounts = _countMarkdownText(blocks);
+    return QuarkMarkdownDocument._(
+      List.unmodifiable(blocks),
+      words: textCounts.words,
+      characters: textCounts.characters,
+    );
   }
 
   /// The top-level block nodes, in source order: `md.Element`s for headings,
   /// paragraphs, lists and the rest, and an `md.Text` for a block of raw HTML.
   final List<md.Node> blocks;
 
+  /// The words counted from the parsed document's visible text.
+  final int words;
+
+  /// The non-line-break characters counted from the parsed document's visible
+  /// text.
+  final int characters;
+
   /// Whether the source held no content at all.
   bool get isEmpty => blocks.isEmpty;
+}
+
+final RegExp _nonWhitespace = RegExp(r'\S+');
+
+const _markdownBlockTags = {
+  'p',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'li',
+  'td',
+  'th',
+  'pre',
+  'blockquote',
+  'div',
+  'tr',
+  'ul',
+  'ol',
+  'table',
+  'hr',
+  'br',
+};
+
+({int words, int characters}) _countMarkdownText(List<md.Node> blocks) {
+  var words = 0;
+  var characters = 0;
+  final segment = StringBuffer();
+
+  void flush() {
+    if (segment.isEmpty) return;
+    final text = segment.toString();
+    segment.clear();
+    words += _nonWhitespace.allMatches(text).length;
+    for (final rune in text.runes) {
+      if (rune != 0x0A && rune != 0x0D) characters++;
+    }
+  }
+
+  void walk(md.Node node) {
+    if (node is md.Text) {
+      segment.write(node.text);
+      return;
+    }
+    if (node is! md.Element) return;
+    final isBoundary = _markdownBlockTags.contains(node.tag);
+    if (isBoundary) flush();
+    node.children?.forEach(walk);
+    if (isBoundary) flush();
+  }
+
+  for (final block in blocks) {
+    walk(block);
+    flush();
+  }
+  return (words: words, characters: characters);
 }
