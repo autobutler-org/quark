@@ -1664,6 +1664,14 @@ void main() {
         AppRoutes.bookReaderPath('a b/novel.epub', serial: 's1'),
         '/read/a%20b/novel.epub?serial=s1',
       );
+      expect(
+        viewFileRedirect('comics/issue1.cbz', null, from: AppRoutes.books),
+        '/read/comics/issue1.cbz?from=/books',
+      );
+      expect(
+        viewFileRedirect('comics/ISSUE1.CBZ', 's1'),
+        '/read/comics/ISSUE1.CBZ?serial=s1',
+      );
     });
 
     test('sends a kind with an editor to the editor, serial kept', () {
@@ -2108,6 +2116,14 @@ void main() {
     test('requiredAppsForRoute maps apps, sub-paths, and viewers (#4114)', () {
       expect(requiredAppsForRoute('/files/a/b'), {AppId.files});
       expect(requiredAppsForRoute('/read/books/novel.epub'), {
+        AppId.files,
+        AppId.books,
+      });
+      expect(requiredAppsForRoute('/read/comics/issue1.cbz'), {
+        AppId.files,
+        AppId.books,
+      });
+      expect(requiredAppsForRoute('/view/comics/issue1.cbz'), {
         AppId.files,
         AppId.books,
       });

@@ -31,7 +31,10 @@ enum BookKindFilter {
   epub('Books'),
 
   /// PDF files.
-  pdf('PDFs');
+  pdf('PDFs'),
+
+  /// CBZ comic archives.
+  cbz('Comics');
 
   const BookKindFilter(this.label);
 

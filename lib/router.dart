@@ -14,6 +14,7 @@ import 'package:quark/pages/api_explorer_page.dart';
 import 'package:quark/pages/book_collection_page.dart';
 import 'package:quark/pages/book_group_page.dart';
 import 'package:quark/pages/book_reader_page.dart';
+import 'package:quark/pages/comic_reader_page.dart';
 import 'package:quark/pages/books_page.dart';
 import 'package:quark/pages/calendar_page.dart';
 import 'package:quark/pages/chat_page.dart';
@@ -1470,14 +1471,25 @@ final router = GoRouter(
       ),
     ),
     GoRoute(
-      // Matches /read/<anything including slashes>: an EPUB in the book
-      // reader, so a reload or a shared link opens the same book.
+      // Matches /read/<anything including slashes>: an EPUB or CBZ comic in
+      // the book reader, so a reload or a shared link opens the same book.
       path: '${AppRoutes.bookReader}/:path(.*)',
-      builder: (context, state) => BookReaderPage(
-        key: ValueKey(state.uri.toString()),
-        filePath: state.pathParameters['path'] ?? '',
-        deviceSerial: state.uri.queryParameters['serial'] ?? '',
-      ),
+      builder: (context, state) {
+        final filePath = state.pathParameters['path'] ?? '';
+        final deviceSerial = state.uri.queryParameters['serial'] ?? '';
+        if (fileKindForName(filePath) == FileKind.cbz) {
+          return ComicReaderPage(
+            key: ValueKey(state.uri.toString()),
+            filePath: filePath,
+            deviceSerial: deviceSerial,
+          );
+        }
+        return BookReaderPage(
+          key: ValueKey(state.uri.toString()),
+          filePath: filePath,
+          deviceSerial: deviceSerial,
+        );
+      },
     ),
     GoRoute(
       // Matches /document/<anything including slashes> — the read-only
@@ -1583,7 +1595,8 @@ String? viewerRouteFor(
     return AppRoutes.presentationViewerPath(path, serial: serial);
   }
   return switch (fileKindForName(name)) {
-    FileKind.epub => AppRoutes.bookReaderPath(path, serial: serial, from: from),
+    FileKind.epub ||
+    FileKind.cbz => AppRoutes.bookReaderPath(path, serial: serial, from: from),
     FileKind.qdoc when apps.contains(AppId.docs) => AppRoutes.docFile(
       path,
       serial: serial,
@@ -1745,7 +1758,9 @@ Set<String>? requiredAppsForRoute(String location) {
   if (path.startsWith(viewPrefix)) {
     final target = path.substring(viewPrefix.length);
     return switch (fileKindForName(target)) {
-      FileKind.pdf || FileKind.epub => const {AppId.files, AppId.books},
+      FileKind.pdf ||
+      FileKind.epub ||
+      FileKind.cbz => const {AppId.files, AppId.books},
       FileKind.image ||
       FileKind.video ||
       FileKind.svg => const {AppId.files, AppId.photos},
