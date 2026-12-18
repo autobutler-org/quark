@@ -21,7 +21,8 @@ import '../calendar_text_metrics.dart';
 /// warning-tinted "Starts in 20 min", or "Today" for an all-day event, instead
 /// of the bell: in the MVP this list is the only place a reminder surfaces.
 ///
-/// Key prefixes: `calendar_upcoming_<item.key>` on the row.
+/// Key prefixes: `calendar_upcoming_<item.key>` on the row and
+/// `calendar_private_<item.key>` on a private event's lock icon (#4840).
 class UpcomingEventRow extends StatelessWidget {
   /// Creates the row for [item], judged against [now].
   const UpcomingEventRow({
@@ -127,6 +128,7 @@ class UpcomingEventRow extends StatelessWidget {
         if (item.location.isNotEmpty) item.location,
         if (repeatText.isNotEmpty) repeatText,
         if (forWhom.isNotEmpty) forWhom,
+        if (item.isPrivate) 'only you can see this',
         if (due)
           CalendarReminders.dueLabel(item, now)
         else if (reminder != null)
@@ -193,15 +195,29 @@ class UpcomingEventRow extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     spacing: 3,
                     children: [
-                      Text(
-                        item.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w500,
-                          color: tokens.foreground,
-                        ),
+                      Row(
+                        spacing: 6,
+                        children: [
+                          if (item.isPrivate)
+                            Icon(
+                              QuarkIcons.lock_outline,
+                              key: ValueKey('calendar_private_${item.key}'),
+                              size: 15,
+                              color: tokens.secondaryForeground,
+                            ),
+                          Expanded(
+                            child: Text(
+                              item.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w500,
+                                color: tokens.foreground,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                       if (meta.isNotEmpty)
                         Text(

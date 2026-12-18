@@ -40,6 +40,7 @@ class CalendarEventDraft {
     this.household = false,
     this.kind = CalendarEventKind.event,
     this.occasionYear = '',
+    this.isPrivate = false,
   });
 
   /// A blank timed event from [start], an hour long, reminded
@@ -123,6 +124,14 @@ class CalendarEventDraft {
   /// The text in the short form's "Year (optional)" field for a birthday or
   /// anniversary (#4820); empty when the year is omitted.
   final String occasionYear;
+
+  /// Whether only the event's owner can see or change it (#4840).
+  final bool isPrivate;
+
+  /// Whether the draft is for the whole household or names anyone other than
+  /// [me] (#4840). A private event cannot be for other people.
+  bool namesOtherPeople(String? me) =>
+      household || people.any((name) => me == null || me.isEmpty || name != me);
 
   /// The title stored on the Quark: `"[Name]'s birthday"` or
   /// `"[Name]'s anniversary"` for those kinds, or the trimmed title otherwise.
@@ -272,6 +281,7 @@ class CalendarEventDraft {
     bool? household,
     CalendarEventKind? kind,
     String? occasionYear,
+    bool? isPrivate,
   }) => CalendarEventDraft(
     start: start ?? this.start,
     end: end ?? this.end,
@@ -292,6 +302,7 @@ class CalendarEventDraft {
     household: household ?? this.household,
     kind: kind ?? this.kind,
     occasionYear: occasionYear ?? this.occasionYear,
+    isPrivate: isPrivate ?? this.isPrivate,
   );
 
   /// Switches the draft between ordinary event, birthday and anniversary
@@ -567,7 +578,8 @@ class CalendarEventDraft {
       listEquals(other.people, people) &&
       other.household == household &&
       other.kind == kind &&
-      other.occasionYear == occasionYear;
+      other.occasionYear == occasionYear &&
+      other.isPrivate == isPrivate;
 
   @override
   int get hashCode => Object.hash(
@@ -588,5 +600,6 @@ class CalendarEventDraft {
     household,
     kind,
     occasionYear,
+    isPrivate,
   );
 }

@@ -72,7 +72,9 @@ abstract final class CalendarReminders {
     required bool household,
     String owner = '',
     bool everyone = false,
+    bool isPrivate = false,
   }) {
+    if (isPrivate) return owner.isNotEmpty && owner == account;
     if (everyone || household) return true;
     if (people.isNotEmpty) return people.contains(account);
     return owner.isEmpty || owner == account;
@@ -91,8 +93,9 @@ abstract final class CalendarReminders {
     required List<String> people,
     required bool household,
     String? me,
+    bool isPrivate = false,
   }) {
-    if (accounts.length < 2) return null;
+    if (isPrivate || accounts.length < 2) return null;
     final reminded = [
       for (final account in accounts)
         if (reminds(account: account, people: people, household: household))

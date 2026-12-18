@@ -251,4 +251,64 @@ void main() {
     expect(e.canSave, isTrue);
     expect(e.yearError, isNull);
   });
+
+  test('enforces private event owner and people constraints (#4840)', () {
+    final base = draft.copyWith(title: 'Secret', people: ['ada']);
+    final validNew = CalendarEditorController(
+      draft: base.copyWith(isPrivate: true),
+      me: 'ada',
+      save: (d, {id, scope}) async {},
+      delete: (id, {scope}) async {},
+    );
+    expect(validNew.canSave, isTrue);
+
+    final withOtherPerson = CalendarEditorController(
+      draft: base.copyWith(isPrivate: true, people: ['ada', 'sam']),
+      me: 'ada',
+      save: (d, {id, scope}) async {},
+      delete: (id, {scope}) async {},
+    );
+    expect(withOtherPerson.canSave, isFalse);
+
+    final withHousehold = CalendarEditorController(
+      draft: base.forEveryone().copyWith(isPrivate: true),
+      me: 'ada',
+      save: (d, {id, scope}) async {},
+      delete: (id, {scope}) async {},
+    );
+    expect(withHousehold.canSave, isFalse);
+
+    final unowned = CalendarEditorController(
+      draft: base.copyWith(isPrivate: true),
+      eventId: 9,
+      isOwner: false,
+      hasOwner: false,
+      me: 'ada',
+      save: (d, {id, scope}) async {},
+      delete: (id, {scope}) async {},
+    );
+    expect(unowned.canSave, isFalse);
+
+    final notOwner = CalendarEditorController(
+      draft: base.copyWith(isPrivate: true),
+      eventId: 9,
+      isOwner: false,
+      hasOwner: true,
+      me: 'ada',
+      save: (d, {id, scope}) async {},
+      delete: (id, {scope}) async {},
+    );
+    expect(notOwner.canSave, isFalse);
+
+    final turnedOff = CalendarEditorController(
+      draft: base.copyWith(isPrivate: false, people: ['sam']),
+      eventId: 9,
+      isOwner: true,
+      hasOwner: true,
+      me: 'ada',
+      save: (d, {id, scope}) async {},
+      delete: (id, {scope}) async {},
+    );
+    expect(turnedOff.canSave, isTrue);
+  });
 }

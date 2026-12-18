@@ -12,8 +12,9 @@ import 'event_who_chip.dart';
 ///
 /// It names who an event is for; it does not ask them anything.
 ///
-/// Key prefixes: `event_who_everyone`, and `event_who_<username>` on each
-/// person's chip.
+/// Key prefixes: `event_who_everyone`, `event_who_<username>` on each
+/// person's chip, and `event_who_private_note` when [privateOnly] disables
+/// choosing other people.
 class EventWhoPicker extends StatelessWidget {
   /// Creates the chips for [people].
   const EventWhoPicker({
@@ -23,6 +24,8 @@ class EventWhoPicker extends StatelessWidget {
     required this.onEveryone,
     required this.onPerson,
     this.avatarBuilder,
+    this.privateOnly = false,
+    this.me,
     super.key,
   });
 
@@ -45,41 +48,62 @@ class EventWhoPicker extends StatelessWidget {
   final Widget Function(BuildContext context, String name, double size)?
   avatarBuilder;
 
+  /// Whether the event is marked private (#4840), which disables Everyone and
+  /// every account besides [me].
+  final bool privateOnly;
+
+  /// The signed-in owner's username, kept enabled while [privateOnly].
+  final String? me;
+
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     final avatarBuilder = this.avatarBuilder;
     const avatarSize = 24.0;
 
-    return Wrap(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 6,
-      runSpacing: 6,
       children: [
-        EventWhoChip(
-          id: 'everyone',
-          avatar: Icon(
-            QuarkIcons.group_outlined,
-            size: 18,
-            color: household ? tokens.primary : tokens.secondaryForeground,
-          ),
-          label: 'Everyone',
-          selected: household,
-          onPressed: onEveryone,
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            EventWhoChip(
+              id: 'everyone',
+              avatar: Icon(
+                QuarkIcons.group_outlined,
+                size: 18,
+                color: household ? tokens.primary : tokens.secondaryForeground,
+              ),
+              label: 'Everyone',
+              selected: household,
+              onPressed: privateOnly ? null : onEveryone,
+            ),
+            for (final name in people)
+              EventWhoChip(
+                id: name,
+                avatar: avatarBuilder == null
+                    ? QuarkAvatar(id: name, name: name, size: avatarSize)
+                    : SizedBox.square(
+                        dimension: avatarSize,
+                        child: ClipOval(
+                          child: avatarBuilder(context, name, avatarSize),
+                        ),
+                      ),
+                label: name,
+                selected: !household && chosen.contains(name),
+                onPressed: privateOnly && name != me
+                    ? null
+                    : () => onPerson(name),
+              ),
+          ],
         ),
-        for (final name in people)
-          EventWhoChip(
-            id: name,
-            avatar: avatarBuilder == null
-                ? QuarkAvatar(id: name, name: name, size: avatarSize)
-                : SizedBox.square(
-                    dimension: avatarSize,
-                    child: ClipOval(
-                      child: avatarBuilder(context, name, avatarSize),
-                    ),
-                  ),
-            label: name,
-            selected: !household && chosen.contains(name),
-            onPressed: () => onPerson(name),
+        if (privateOnly)
+          Text(
+            'Turn off "Only I can see this" to include other people.',
+            key: const ValueKey('event_who_private_note'),
+            style: TextStyle(fontSize: 12, color: tokens.secondaryForeground),
           ),
       ],
     );

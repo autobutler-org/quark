@@ -30,8 +30,8 @@ class EventWhoChip extends StatelessWidget {
   /// Whether this is chosen.
   final bool selected;
 
-  /// Called when the chip is tapped.
-  final VoidCallback onPressed;
+  /// Called when the chip is tapped. Null disables the chip.
+  final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
@@ -42,7 +42,7 @@ class EventWhoChip extends StatelessWidget {
       label: Text(label),
       selected: selected,
       showCheckmark: false,
-      onSelected: (_) => onPressed(),
+      onSelected: onPressed == null ? null : (_) => onPressed!(),
       labelStyle: TextStyle(
         fontSize: 13,
         fontWeight: FontWeight.w500,

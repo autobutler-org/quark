@@ -99,6 +99,13 @@ class CalendarReminderBanner extends StatelessWidget {
                   size: 18,
                   color: tokens.warning,
                 ),
+                if (item.isPrivate)
+                  Icon(
+                    QuarkIcons.lock_outline,
+                    key: ValueKey('calendar_private_${item.key}'),
+                    size: 15,
+                    color: tokens.secondaryForeground,
+                  ),
                 Expanded(
                   child: Text.rich(
                     TextSpan(

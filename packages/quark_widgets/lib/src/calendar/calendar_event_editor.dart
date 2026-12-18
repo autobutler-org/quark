@@ -10,6 +10,8 @@ import 'calendar_event_editor/editor_field_row.dart';
 import 'calendar_event_editor/editor_picker_button.dart';
 import 'calendar_event_editor/event_color_picker.dart';
 import 'calendar_event_editor/event_kind_picker.dart';
+import 'calendar_event_editor/event_private_notice.dart';
+import 'calendar_event_editor/event_private_switch.dart';
 import 'calendar_event_editor/event_who_picker.dart';
 import 'calendar_event_editor/occasion_event_fields.dart';
 import 'calendar_event_editor/reminder_picker.dart';
@@ -49,10 +51,17 @@ import 'calendar_reminders.dart';
 /// who else it goes to, "Sam will be reminded." (#4857), when that is not
 /// only [me].
 ///
+/// The **Privacy** row (#4840) offers the "Only I can see this" switch when
+/// creating an event or editing one the signed-in user owns ([isOwner]), and
+/// disables it with a note for unowned events ([hasOwner] false) or events
+/// naming other people. An opened private event shows "Only you can see this"
+/// with a lock under the title.
+///
 /// Key prefixes: `event_kind_event`, `event_kind_birthday`,
 /// `event_kind_anniversary`, `event_occasion_name`, `event_occasion_month`,
 /// `event_occasion_day`, `event_occasion_year`, `event_title`,
-/// `event_who_everyone`, `event_who_<username>`,
+/// `event_private_notice`, `event_who_everyone`, `event_who_<username>`,
+/// `event_who_private_note`, `event_private`, `event_private_note`,
 /// `event_all_day`, `event_start_date`,
 /// `event_start_time`, `event_end_date`, `event_end_time`,
 /// `event_repeat_<preset>`, `event_repeat_custom`, `event_repeat_every_less`,
@@ -94,6 +103,8 @@ class CalendarEventEditor extends StatefulWidget {
     this.people = const [],
     this.avatarBuilder,
     this.me,
+    this.isOwner = true,
+    this.hasOwner = true,
     super.key,
   });
 
@@ -152,6 +163,14 @@ class CalendarEventEditor extends StatefulWidget {
   /// The username of the person editing, whom the reminder row does not
   /// name; null names everyone it reminds.
   final String? me;
+
+  /// Whether the signed-in account owns this event (#4840). Only the owner
+  /// (or the creator of a new event) may turn "Only I can see this" on or off.
+  final bool isOwner;
+
+  /// Whether this event has an owner (#4840). Events with no owner cannot be
+  /// marked private.
+  final bool hasOwner;
 
   /// At this width and above, at the regular text size, the labels sit
   /// beside their fields. It grows with the text size.
@@ -306,6 +325,23 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
     final busy = widget.isSaving;
     final saveAction = busy || draft.hasUnknownRepeat ? null : widget.onSave;
     final errorStyle = TextStyle(fontSize: 12, color: tokens.error);
+    final namesOtherPeople = draft.namesOtherPeople(widget.me);
+    final showPrivacy = widget.isNew || widget.isOwner || !widget.hasOwner;
+    final canTogglePrivate = widget.isNew
+        ? (draft.isPrivate || !namesOtherPeople)
+        : (widget.hasOwner &&
+              widget.isOwner &&
+              (draft.isPrivate || !namesOtherPeople));
+    final String? privateNote;
+    if (!widget.isNew && !widget.hasOwner) {
+      privateNote = "Events with no owner can't be private.";
+    } else if (!draft.isPrivate && namesOtherPeople) {
+      privateNote = 'Remove other people to make this event private.';
+    } else if (widget.isNew && draft.isPrivate) {
+      privateNote = 'Only you can see this.';
+    } else {
+      privateNote = null;
+    }
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -417,6 +453,8 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
                               widget.onChanged(draft.copyWith(title: title)),
                         ),
                       ),
+                      if (!widget.isNew && draft.isPrivate)
+                        const EventPrivateNotice(),
                       ?widget.photos,
                       if (widget.people.length > 1)
                         EditorFieldRow(
@@ -428,11 +466,29 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
                             people: widget.people,
                             chosen: draft.people,
                             household: draft.household,
+                            privateOnly: draft.isPrivate,
+                            me: widget.me,
                             avatarBuilder: widget.avatarBuilder,
                             onEveryone: () =>
                                 widget.onChanged(draft.forEveryone()),
                             onPerson: (name) =>
                                 widget.onChanged(draft.withPersonToggled(name)),
+                          ),
+                        ),
+                      if (showPrivacy)
+                        EditorFieldRow(
+                          label: 'Privacy',
+                          icon: QuarkIcons.lock_outline,
+                          wide: wide,
+                          alignTop: true,
+                          child: EventPrivateSwitch(
+                            value: draft.isPrivate,
+                            note: privateNote,
+                            onChanged: canTogglePrivate
+                                ? (on) => widget.onChanged(
+                                    draft.copyWith(isPrivate: on),
+                                  )
+                                : null,
                           ),
                         ),
                       EditorFieldRow(
@@ -622,6 +678,7 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
                             people: draft.people,
                             household: draft.household,
                             me: widget.me,
+                            isPrivate: draft.isPrivate,
                           ),
                           onPickTime: draft.reminderMinutes == null
                               ? null

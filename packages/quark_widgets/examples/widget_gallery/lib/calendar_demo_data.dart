@@ -20,6 +20,7 @@ CalendarEventItem _timed(
   List<int> repeatWeekdays = const [],
   CalendarMonthlyBy repeatMonthlyBy = CalendarMonthlyBy.date,
   int? reminder,
+  bool isPrivate = false,
 }) => CalendarEventItem(
   eventId: id,
   title: title,
@@ -32,6 +33,7 @@ CalendarEventItem _timed(
   repeatWeekdays: repeatWeekdays,
   repeatMonthlyBy: repeatMonthlyBy,
   reminderMinutes: reminder,
+  isPrivate: isPrivate,
 );
 
 CalendarEventItem _allDay(
@@ -108,7 +110,14 @@ final List<CalendarEventItem> galleryEvents = [
     60,
     location: 'Kitchen',
   ),
-  _timed(12, 'Insurance call', DateTime(2026, 9, 29, 12), 45, color: 5),
+  _timed(
+    12,
+    'Insurance call',
+    DateTime(2026, 9, 29, 12),
+    45,
+    color: 5,
+    isPrivate: true,
+  ),
   _timed(
     13,
     'Lunch with Sam',

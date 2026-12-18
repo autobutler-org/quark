@@ -279,8 +279,8 @@ people.
 - With one account on the Quark the filter is not shown, and events show no avatars: there is nobody to choose
   between.
 
-**Notes:** This is a filter, not privacy: every account still sees and edits every event (#2544; privacy is #4840).
-Events created before owners were recorded belong to nobody and show only under **Everyone**.
+**Notes:** This is a filter, not privacy: every account still sees and edits every shared event (#2544; private events
+are JN-CA-029). Events created before owners were recorded belong to nobody and show only under **Everyone**.
 
 ---
 
@@ -817,3 +817,38 @@ While deleted, it is excluded from every calendar view, reminders, the iCalendar
 - Tapping **Restore** removes the row from **Recently deleted** and puts the event back on the calendar for everyone.
 
 **Notes:** Re-importing an `.ics` file treats a soft-deleted event as absent and adds it as a new event (#4828).
+
+---
+
+### JN-CA-029: Keep a calendar event private
+
+**Preconditions:** Logged in on a Quark with more than one account.
+
+**Steps:**
+
+1. Open **Calendar** and tap **New event**.
+2. Type a title, leave yourself selected under **Who**, and turn on **Only I can see this** under **Privacy**.
+3. Tap **Save**.
+4. Switch between List, Day, Week, Month and Upcoming, then open the event.
+5. Sign in as another account (an admin included) and look at the same dates, the calendar link/download, reminders
+   and a shared photo frame showing that other account.
+6. Back in your account, open the event, tap **Edit**, turn off **Only I can see this**, and tap **Save**.
+
+**Expected result:**
+
+- While **Only I can see this** is on, the **Who** chips for Everyone and other accounts are disabled with a note
+  saying to turn the switch off to include other people. Conversely, selecting another person or **Everyone** disables
+  **Only I can see this** with a note saying to remove other people first.
+- In every calendar view (Month, Week, Day, List and Upcoming, and in the reminder bar when due) the owner sees a lock
+  icon on the event.
+- Opening the saved private event shows a lock icon with **Only you can see this** under the title.
+- For every other account, admins included, the private event does not exist: it is absent from every view, from their
+  calendar subscription link and `.ics` download, from their reminders (even with **Also remind me about everyone
+  else's events** on), and from a shared photo frame unless the owner is the person showing. Direct API reads, updates,
+  moves and deletes answer `404`.
+- Only the event's owner can change **Only I can see this**; events with no owner show the switch disabled with a note
+  explaining why.
+- Turning **Only I can see this** off and saving makes the event visible to the household from then on.
+
+**Notes:** Privacy is per event (#4840). Moving an occurrence of a repeating private event keeps the split occurrence
+or series private. Database backups hold private calendar events in the database like everything else.

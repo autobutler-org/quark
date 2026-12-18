@@ -106,7 +106,9 @@ class CalendarEventEditorHost extends StatelessWidget {
       final confirmed = await confirmDestructive(
         context,
         title: title.isEmpty ? 'Delete this event?' : 'Delete $title?',
-        body: 'It is removed from the calendar for everyone.',
+        body: editor.draft.isPrivate
+            ? 'It is removed from your calendar.'
+            : 'It is removed from the calendar for everyone.',
         keyPrefix: 'delete_event',
       );
       if (!confirmed || !context.mounted) return;
@@ -151,6 +153,8 @@ class CalendarEventEditorHost extends StatelessWidget {
         },
         draft: editor.draft,
         isNew: editor.isNew,
+        isOwner: editor.isOwner,
+        hasOwner: editor.hasOwner,
         isSaving: editor.isSaving,
         timeError: editor.timeError,
         repeatError: editor.repeatError,

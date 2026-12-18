@@ -1172,6 +1172,7 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
     people: event.people,
     household: event.household,
     forMe: event.forMe,
+    isPrivate: event.isPrivate,
   );
 
   /// [starts] carried as far as an occurrence went from [from] to [to].
@@ -1447,6 +1448,7 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
       kind: draft.repeat == CalendarRepeat.yearly && draft.allDay
           ? draft.kind
           : CalendarEventKind.event,
+      isPrivate: draft.isPrivate,
     );
   }
 

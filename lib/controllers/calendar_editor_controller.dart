@@ -17,6 +17,9 @@ class CalendarEditorController extends ChangeNotifier {
     required this.save,
     required this.delete,
     this.eventId,
+    this.isOwner = true,
+    this.hasOwner = true,
+    this.me,
   }) : _initial = draft,
        _draft = draft,
        _savedRepeat = eventId == null ? null : draft.repeat;
@@ -39,6 +42,15 @@ class CalendarEditorController extends ChangeNotifier {
 
   /// The draft the form opened with, used to detect what changed.
   final CalendarEventDraft _initial;
+
+  /// Whether the signed-in account owns this event (#4840).
+  final bool isOwner;
+
+  /// Whether this event has an owner (#4840).
+  final bool hasOwner;
+
+  /// The signed-in account's username, used to validate private events.
+  final String? me;
 
   /// The repeat the event was saved with, which says whether an edit or delete
   /// targets a repeating series.
@@ -81,6 +93,7 @@ class CalendarEditorController extends ChangeNotifier {
       _draft.location.trim() != _initial.location.trim() ||
       _draft.notes != _initial.notes ||
       _draft.household != _initial.household ||
+      _draft.isPrivate != _initial.isPrivate ||
       !setEquals(_draft.people.toSet(), _initial.people.toSet()) ||
       repeatRuleChanged;
 
@@ -113,6 +126,9 @@ class CalendarEditorController extends ChangeNotifier {
       _draft.hasValidYear &&
       _draft.endsAfterStart &&
       _draft.repeatEndsInTime &&
+      !(_draft.isPrivate &&
+          ((!isNew && (!isOwner || !hasOwner)) ||
+              _draft.namesOtherPeople(me))) &&
       !_isSaving;
 
   /// The times' error. An end before the start shows at once: the pickers

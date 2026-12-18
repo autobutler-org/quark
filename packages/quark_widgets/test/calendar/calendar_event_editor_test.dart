@@ -33,9 +33,15 @@ class _Harness {
     String? yearError,
     String? saveError,
     List<String> people = const [],
+    String? me,
+    bool isOwner = true,
+    bool hasOwner = true,
   }) => CalendarEventEditor(
     draft: draft ?? _draft,
     people: people,
+    me: me,
+    isOwner: isOwner,
+    hasOwner: hasOwner,
     isNew: isNew,
     isSaving: isSaving,
     timeError: timeError,
@@ -1089,6 +1095,162 @@ void main() {
         size: size,
       );
       await expectHoldsTogether(tester, size);
+    });
+  });
+
+  // #4840: "Only I can see this" switch, "Only you can see this" notice,
+  // owner constraints, and other-people constraints.
+  group('private events (#4840)', () {
+    const household = ['ada', 'sam', 'lee'];
+    final forAda = _draft.copyWith(people: ['ada']);
+
+    testBothViewports(
+      'new event toggles Only I can see this on and locks Who',
+      (tester, size) async {
+        final h = _Harness();
+        await pumpAt(
+          tester,
+          h.editor(draft: forAda, isNew: true, people: household, me: 'ada'),
+          size: size,
+        );
+        expect(find.text('Only I can see this'), findsOneWidget);
+        final toggle = find.byKey(const ValueKey('event_private'));
+        expect(tester.widget<Switch>(toggle).value, isFalse);
+        await tester.ensureVisible(toggle);
+        await tester.tap(toggle);
+        expect(h.changed?.isPrivate, isTrue);
+
+        await pumpAt(
+          tester,
+          h.editor(
+            draft: forAda.copyWith(isPrivate: true),
+            isNew: true,
+            people: household,
+            me: 'ada',
+          ),
+          size: size,
+        );
+        expect(find.text('Only you can see this.'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('event_who_private_note')),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<FilterChip>(
+                find.byKey(const ValueKey('event_who_everyone')),
+              )
+              .onSelected,
+          isNull,
+        );
+        expect(
+          tester
+              .widget<FilterChip>(find.byKey(const ValueKey('event_who_sam')))
+              .onSelected,
+          isNull,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testBothViewports(
+      'editing a private event shows Only you can see this and can turn it off',
+      (tester, size) async {
+        final h = _Harness();
+        await pumpAt(
+          tester,
+          h.editor(
+            draft: forAda.copyWith(isPrivate: true),
+            isNew: false,
+            people: household,
+            me: 'ada',
+            isOwner: true,
+            hasOwner: true,
+          ),
+          size: size,
+        );
+        expect(
+          find.byKey(const ValueKey('event_private_notice')),
+          findsOneWidget,
+        );
+        expect(find.text('Only you can see this'), findsOneWidget);
+        final toggle = find.byKey(const ValueKey('event_private'));
+        expect(tester.widget<Switch>(toggle).value, isTrue);
+        await tester.ensureVisible(toggle);
+        await tester.tap(toggle);
+        expect(h.changed?.isPrivate, isFalse);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'disables privacy switch when naming other people or Everyone',
+      (tester) async {
+        for (final draft in [
+          _draft.copyWith(people: ['ada', 'sam']),
+          _draft.forEveryone(),
+        ]) {
+          await pumpAt(
+            tester,
+            _Harness().editor(
+              draft: draft,
+              isNew: true,
+              people: household,
+              me: 'ada',
+            ),
+          );
+          final toggle = tester.widget<Switch>(
+            find.byKey(const ValueKey('event_private')),
+          );
+          expect(toggle.onChanged, isNull);
+          expect(
+            find.text('Remove other people to make this event private.'),
+            findsOneWidget,
+          );
+        }
+      },
+    );
+
+    testWidgets('disables privacy switch for an event with no owner', (
+      tester,
+    ) async {
+      await pumpAt(
+        tester,
+        _Harness().editor(
+          draft: _draft,
+          isNew: false,
+          isOwner: false,
+          hasOwner: false,
+          people: household,
+          me: 'ada',
+        ),
+      );
+      final toggle = tester.widget<Switch>(
+        find.byKey(const ValueKey('event_private')),
+      );
+      expect(toggle.onChanged, isNull);
+      expect(
+        find.text("Events with no owner can't be private."),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('hides privacy switch when editing another account event', (
+      tester,
+    ) async {
+      await pumpAt(
+        tester,
+        _Harness().editor(
+          draft: _draft,
+          isNew: false,
+          isOwner: false,
+          hasOwner: true,
+          people: household,
+          me: 'ada',
+        ),
+      );
+      expect(find.byKey(const ValueKey('event_private')), findsNothing);
+      expect(find.text('Only I can see this'), findsNothing);
     });
   });
 }

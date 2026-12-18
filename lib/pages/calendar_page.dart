@@ -188,6 +188,8 @@ class _CalendarPageState extends State<CalendarPage>
           calendar: _calendar,
           draft: event.toDraft(occurrence: item),
           eventId: event.id,
+          isOwner: event.mine,
+          hasOwner: event.owner.isNotEmpty,
           occurrence: item,
         );
       case CalendarEventDetailsAction.copy:
