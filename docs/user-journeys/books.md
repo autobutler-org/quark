@@ -1767,3 +1767,33 @@ exists in Files.
 decoding UTF-8 (with or without BOM), UTF-16 LE/BE with BOM, and Windows-1252 fallback without loading the file whole.
 Reading progress is stored via `PUT /api/v0/reading` and surfaced on the Continue reading shelf via
 `GET /api/v0/reading/recent`. An account granted Books without Files still cannot read arbitrary `.txt` files.
+
+---
+
+### JN-BK-063: Read a Kindle book
+
+**Preconditions:** User is logged in. At least one unprotected `.mobi`, `.azw3`, or `.azw` file and one DRM-protected
+Kindle file exist somewhere in Files.
+
+**Steps:**
+
+1. Open `/books`.
+2. Tap the unprotected Kindle book to open it in the reader.
+3. Scroll through its chapters, open **Contents** when the book has a table of contents, and close the reader with its
+   back button.
+4. Tap the DRM-protected Kindle book.
+
+**Expected result:**
+
+- Every `.mobi`, `.azw3`, and `.azw` the user can read appears in the library with its title, author, and cover image
+  from its metadata, alongside EPUB and PDF books.
+- Step 2 opens the Kindle book in the book reader at `/read/<path>`, streaming chapters and embedded pictures in the
+  same layout as an EPUB (JN-BK-015).
+- Closing the reader in step 3 returns to `/books`, and reading progress is saved as in JN-BK-016.
+- Step 4 opens the reader and shows the locked-book refusal ("This book is locked by the store it came from, so Quark
+  can't open it.") with a **Download** button (JN-BK-018), without attempting decryption.
+
+**Notes:** `GET /api/v0/books/manifest`, `GET /api/v0/books/chapter`, `GET /api/v0/books/part`, and
+`GET /api/v0/books/search` serve unprotected Kindle files through `pkg/util/mobiutil` using the same NDJSON block
+stream as EPUB. A Kindle header with a non-zero encryption type answers `unreadable.code` `protected` on the manifest
+and HTTP 422 `protected` on chapter, part, and search requests.

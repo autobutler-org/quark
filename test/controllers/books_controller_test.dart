@@ -698,8 +698,8 @@ void main() {
       expect(sent.single.names, ['Dune.epub']);
       expect(
         Errors.notBooks(2),
-        "2 files aren't books, so they weren't added. Books are EPUB or PDF "
-        'files.',
+        "2 files aren't books, so they weren't added. Books are EPUB, PDF, "
+        'MOBI, AZW3 or AZW files.',
       );
     });
 

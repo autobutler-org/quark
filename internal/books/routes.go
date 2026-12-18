@@ -59,7 +59,7 @@ const NextCursorHeader = "X-Quark-Next-Cursor"
 var routeOps = map[string]serverutil.OperationSpec{
 	"GET /books": {
 		Summary: "List books",
-		Description: "Lists the PDF, EPUB, FB2, CBZ, and audiobook books on every managed drive that the caller can read, with each book's title, authors, series, format, " +
+		Description: "Lists the PDF, EPUB, FB2, CBZ, Kindle (MOBI, AZW3, AZW), and audiobook books on every managed drive that the caller can read, with each book's title, authors, series, format, " +
 			"whether it has a cover, and the caller's own reading or listening state. deviceSerial is empty for the internal drive. " +
 			"With limit, the response carries the next page's cursor in the " + NextCursorHeader + " header, absent on the last page; " +
 			"without limit every book comes on one page. " +
@@ -70,7 +70,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 			{Name: "sort", In: "query", Enum: []string{string(SortRecent), string(SortTitle), string(SortAuthor), string(SortAdded)}, Description: "recent is last read, then newest added; added is newest first. title when absent"},
 			{Name: "q", In: "query", Description: "Keeps books whose title, authors or series contain this, without case"},
 			{Name: "status", In: "query", Enum: []string{string(StatusUnread), string(StatusReading), string(StatusFinished)}, Description: "Keeps books in this reading state for the caller"},
-			{Name: "format", In: "query", Enum: []string{string(FormatEPUB), string(FormatFB2), string(FormatPDF), string(FormatCBZ), string(FormatAudiobook)}, Description: "Keeps books of this format"},
+			{Name: "format", In: "query", Enum: []string{string(FormatEPUB), string(FormatFB2), string(FormatPDF), string(FormatCBZ), string(FormatMOBI), string(FormatAZW3), string(FormatAudiobook)}, Description: "Keeps books of this format"},
 			{Name: "limit", In: "query", Type: "integer", Description: "Most books on the page, 1 to 500. Every book when absent"},
 			{Name: "cursor", In: "query", Description: "The " + NextCursorHeader + " of the page before, with the same sort"},
 		},
@@ -250,7 +250,7 @@ type BookJSON struct {
 	Series       string   `json:"series"`
 	// SeriesIndex is the book's number in its series; 0 when it has none.
 	SeriesIndex float64 `json:"seriesIndex"`
-	// Format is epub, fb2, pdf, cbz, or audiobook.
+	// Format is epub, fb2, pdf, cbz, mobi, azw3, or audiobook.
 	Format   string `json:"format"`
 	HasCover bool   `json:"hasCover"`
 	// Progress is the caller's, 0 to 1.
@@ -309,9 +309,9 @@ func (r *router) listBooks(c *gin.Context) *serverutil.Response {
 		Cursor: c.Query("cursor"),
 	}
 	switch params.Format {
-	case "", FormatEPUB, FormatFB2, FormatPDF, FormatCBZ, FormatAudiobook:
+	case "", FormatEPUB, FormatFB2, FormatPDF, FormatCBZ, FormatMOBI, FormatAZW3, FormatAudiobook:
 	default:
-		return serverutil.BadRequest(errors.New("format must be epub, fb2, pdf, cbz, or audiobook"))
+		return serverutil.BadRequest(errors.New("format must be epub, fb2, pdf, cbz, mobi, azw3, or audiobook"))
 	}
 	if raw := c.Query("limit"); raw != "" {
 		limit, err := strconv.Atoi(raw)
@@ -402,17 +402,7 @@ func (r *router) booksByFile(ctx context.Context, access accessutil.Access, d dr
 		for _, book := range found.Books {
 			title := bookStem(book.Name)
 			fileType := storageutil.DetermineFileTypeFromPath(book.Name)
-			format := FormatPDF
-			switch {
-			case fileType == storageutil.FileTypeEpub:
-				format = FormatEPUB
-			case fileType == storageutil.FileTypeCBZ:
-				format = FormatCBZ
-			case fileType == storageutil.FileTypeFB2:
-				format = FormatFB2
-			case audiobookutil.IsM4B(book.Name):
-				format = FormatAudiobook
-			}
+			format := formatForPath(book.Path)
 			if !strings.Contains(strings.ToLower(title), query) || (params.Format != "" && params.Format != format) ||
 				!access.Check(serial, book.Path, accessutil.Read).Readable {
 				continue

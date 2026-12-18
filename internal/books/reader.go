@@ -1,6 +1,6 @@
 package books
 
-// cspell:ignore cbzutil epubutil txtbookutil reflowable
+// cspell:ignore cbzutil epubutil mobiutil txtbookutil reflowable
 
 import (
 	"context"
@@ -15,6 +15,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/docreadutil"
 	"github.com/autobutler-org/quark/pkg/util/epubutil"
 	"github.com/autobutler-org/quark/pkg/util/fb2util"
+	"github.com/autobutler-org/quark/pkg/util/mobiutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/txtbookutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -64,14 +65,24 @@ var (
 // not about the book itself.
 func refusalFor(err error) *Refusal {
 	switch {
-	case errors.Is(err, epubutil.ErrProtected):
+	case errors.Is(err, epubutil.ErrProtected), errors.Is(err, mobiutil.ErrProtected):
 		return &Refusal{Code: RefusalProtected, Err: errors.New("this book is copy-protected")}
-	case errors.Is(err, epubutil.ErrTooLarge), errors.Is(err, txtbookutil.ErrTooLarge):
+	case errors.Is(err, epubutil.ErrTooLarge), errors.Is(err, txtbookutil.ErrTooLarge), errors.Is(err, mobiutil.ErrTooLarge):
 		return &Refusal{Code: RefusalTooLarge, Err: err}
-	case errors.Is(err, epubutil.ErrMalformed):
+	case errors.Is(err, epubutil.ErrMalformed), errors.Is(err, mobiutil.ErrMalformed):
 		return &Refusal{Code: RefusalMalformed, Err: err}
 	}
 	return nil
+}
+
+// isNoChapter reports whether err means the requested chapter does not exist.
+func isNoChapter(err error) bool {
+	return errors.Is(err, epubutil.ErrNoChapter) || errors.Is(err, fb2util.ErrNoChapter) || errors.Is(err, txtbookutil.ErrNoChapter) || errors.Is(err, mobiutil.ErrNoChapter)
+}
+
+// isNoImage reports whether err means the requested picture does not exist.
+func isNoImage(err error) bool {
+	return errors.Is(err, epubutil.ErrNoImage) || errors.Is(err, fb2util.ErrNoImage) || errors.Is(err, mobiutil.ErrNoImage)
 }
 
 // Unreadable is why the reader cannot show book's chapters, or nil when it
@@ -81,6 +92,18 @@ func Unreadable(book *epubutil.Book) *Refusal {
 	switch {
 	case book.Protected:
 		return refusalFor(epubutil.ErrProtected)
+	case book.Layout == epubutil.LayoutFixed:
+		return &Refusal{Code: RefusalFixedLayout, Err: errors.New("this book has a fixed layout, which the reader does not show")}
+	}
+	return nil
+}
+
+// UnreadableMobi is why the reader cannot show a Kindle book's chapters, or nil
+// when it can.
+func UnreadableMobi(book *mobiutil.Book) *Refusal {
+	switch {
+	case book.Protected:
+		return refusalFor(mobiutil.ErrProtected)
 	case book.Layout == epubutil.LayoutFixed:
 		return &Refusal{Code: RefusalFixedLayout, Err: errors.New("this book has a fixed layout, which the reader does not show")}
 	}
@@ -97,11 +120,12 @@ type OpenEPUBParams struct {
 	Path string
 }
 
-// OpenEPUBResult is an opened EPUB, read in place.
+// OpenEPUBResult is an opened book (EPUB or Kindle), read in place.
 type OpenEPUBResult struct {
 	Book *epubutil.Book
+	Mobi *mobiutil.Book
 	// Source and Size are the file the book was read from, for
-	// [epubutil.WriteChapter] and [epubutil.OpenImage].
+	// streaming chapters and images.
 	Source io.ReaderAt
 	Size   int64
 	// Close closes the file.
@@ -114,16 +138,77 @@ func isPlainTextBook(relPath string) bool {
 	return strings.EqualFold(path.Ext(relPath), ".txt")
 }
 
-// OpenEPUB opens the EPUB at Path on the drive Serial and reads its
-// package document, never the file whole. A drive that is not plugged in is
-// [ErrNoDevice], a path with no file [ErrNoBook], and a file that is not a
-// readable EPUB a [*Refusal]. On success the caller closes the result.
+// Manifest returns the ManifestJSON for this opened book.
+func (o OpenEPUBResult) Manifest() ManifestJSON {
+	if o.Mobi != nil {
+		return ManifestMobi(o.Mobi)
+	}
+	return Manifest(o.Book)
+}
+
+// Unreadable returns why this book's chapters cannot be shown, or nil.
+func (o OpenEPUBResult) Unreadable() *Refusal {
+	if o.Mobi != nil {
+		return UnreadableMobi(o.Mobi)
+	}
+	return Unreadable(o.Book)
+}
+
+// WriteChapter streams chapter index into out as NDJSON document blocks.
+func (o OpenEPUBResult) WriteChapter(ctx context.Context, index int, out io.Writer) (docreadutil.ConvertResult, error) {
+	if o.Mobi != nil {
+		return mobiutil.WriteChapter(mobiutil.ChapterParams{
+			Ctx:    ctx,
+			Source: o.Source,
+			Size:   o.Size,
+			Book:   o.Mobi,
+			Spine:  index,
+			Out:    out,
+		})
+	}
+	return epubutil.WriteChapter(epubutil.ChapterParams{
+		Ctx:    ctx,
+		Source: o.Source,
+		Size:   o.Size,
+		Book:   o.Book,
+		Spine:  index,
+		Out:    out,
+	})
+}
+
+// OpenImage opens one raster picture from this opened book.
+func (o OpenEPUBResult) OpenImage(part string) (epubutil.Image, io.ReadCloser, error) {
+	if o.Mobi != nil {
+		res, err := mobiutil.OpenImage(mobiutil.ImageParams{
+			Source: o.Source, Size: o.Size, Book: o.Mobi, Part: part,
+		})
+		return res.Image, res.Reader, err
+	}
+	res, err := epubutil.OpenImage(epubutil.ImageParams{
+		Source: o.Source, Size: o.Size, Book: o.Book, Part: part,
+	})
+	return res.Image, res.Reader, err
+}
+
+// OpenEPUB opens the EPUB or Kindle book at Path on the drive Serial and reads
+// its header/metadata in place, never the file whole. A drive that is not
+// plugged in is [ErrNoDevice], a path with no file [ErrNoBook], and a file that
+// is not readable a [*Refusal]. On success the caller closes the result.
 func OpenEPUB(params OpenEPUBParams) (OpenEPUBResult, error) {
 	f, size, err := openBookFile(params.Ctx, params.Registry, params.Serial, params.Path)
 	if err != nil {
 		return OpenEPUBResult{}, err
 	}
-	book, err := epubutil.Open(f, size)
+	var res OpenEPUBResult
+	if storageutil.DetermineFileTypeFromPath(params.Path) == storageutil.FileTypeMobi {
+		var mobi *mobiutil.Book
+		mobi, err = mobiutil.Open(f, size)
+		res = OpenEPUBResult{Mobi: mobi, Source: f, Size: size, Close: f.Close}
+	} else {
+		var book *epubutil.Book
+		book, err = epubutil.Open(f, size)
+		res = OpenEPUBResult{Book: book, Source: f, Size: size, Close: f.Close}
+	}
 	if err != nil {
 		_ = f.Close()
 		if refusal := refusalFor(err); refusal != nil {
@@ -131,7 +216,7 @@ func OpenEPUB(params OpenEPUBParams) (OpenEPUBResult, error) {
 		}
 		return OpenEPUBResult{}, fmt.Errorf("reading %s: %w", params.Path, err)
 	}
-	return OpenEPUBResult{Book: book, Source: f, Size: size, Close: f.Close}, nil
+	return res, nil
 }
 
 // OpenComicParams names one CBZ comic on one drive.
@@ -173,11 +258,12 @@ func OpenComic(params OpenComicParams) (OpenComicResult, error) {
 	return OpenComicResult{Comic: comic, Source: f, Size: size, Close: f.Close}, nil
 }
 
-// OpenedBookResult is an opened EPUB, FB2, or plain-text book, read in place.
+// OpenedBookResult is an opened EPUB, FB2, Kindle, or plain-text book, read in place.
 type OpenedBookResult struct {
 	Format Format
 	EPUB   *epubutil.Book
 	FB2    *fb2util.Book
+	Mobi   *mobiutil.Book
 	TXT    *txtbookutil.Book
 	Title  string
 	Source io.ReaderAt
@@ -194,8 +280,8 @@ type OpenTXTResult struct {
 	Close  func() error
 }
 
-// OpenBook opens the EPUB, FB2, or plain-text book at Path on the drive Serial,
-// reading its structure in place. A drive that is not plugged in is
+// OpenBook opens the EPUB, FB2, Kindle, or plain-text book at Path on the drive
+// Serial, reading its structure in place. A drive that is not plugged in is
 // [ErrNoDevice], a path with no file [ErrNoBook], and an unreadable file a
 // [*Refusal].
 func OpenBook(params OpenEPUBParams) (OpenedBookResult, error) {
@@ -222,6 +308,16 @@ func OpenBook(params OpenEPUBParams) (OpenedBookResult, error) {
 			return OpenedBookResult{}, fmt.Errorf("reading %s: %w", params.Path, err)
 		}
 		return OpenedBookResult{Format: FormatFB2, FB2: book, Source: f, Size: size, Close: f.Close}, nil
+	case storageutil.FileTypeMobi:
+		book, err := mobiutil.Open(f, size)
+		if err != nil {
+			_ = f.Close()
+			if refusal := refusalFor(err); refusal != nil {
+				return OpenedBookResult{}, refusal
+			}
+			return OpenedBookResult{}, fmt.Errorf("reading %s: %w", params.Path, err)
+		}
+		return OpenedBookResult{Format: formatForPath(params.Path), Mobi: book, Source: f, Size: size, Close: f.Close}, nil
 	default:
 		book, err := epubutil.Open(f, size)
 		if err != nil {
@@ -278,11 +374,13 @@ func openBookFile(ctx context.Context, registry vfs.Registry, serial, relPath st
 	return f, size, nil
 }
 
-// Manifest returns the manifest JSON for an opened EPUB, FB2, or plain-text book.
+// Manifest returns the manifest JSON for an opened EPUB, FB2, Kindle, or plain-text book.
 func (o OpenedBookResult) Manifest() ManifestJSON {
 	switch {
 	case o.FB2 != nil:
 		return ManifestFB2(o.FB2)
+	case o.Mobi != nil:
+		return ManifestMobi(o.Mobi)
 	case o.TXT != nil:
 		return ManifestTXT(o.TXT, o.Title)
 	default:
@@ -292,10 +390,14 @@ func (o OpenedBookResult) Manifest() ManifestJSON {
 
 // Unreadable returns why the reader cannot show the book, or nil when it can.
 func (o OpenedBookResult) Unreadable() *Refusal {
-	if o.EPUB != nil {
+	switch {
+	case o.Mobi != nil:
+		return UnreadableMobi(o.Mobi)
+	case o.EPUB != nil:
 		return Unreadable(o.EPUB)
+	default:
+		return nil
 	}
-	return nil
 }
 
 // WriteChapter streams one spine chapter as NDJSON document blocks.
@@ -304,6 +406,10 @@ func (o OpenedBookResult) WriteChapter(ctx context.Context, spine int, out io.Wr
 	case o.FB2 != nil:
 		return fb2util.WriteChapter(fb2util.ChapterParams{
 			Ctx: ctx, Source: o.Source, Size: o.Size, Book: o.FB2, Spine: spine, Out: out, Limits: limits,
+		})
+	case o.Mobi != nil:
+		return mobiutil.WriteChapter(mobiutil.ChapterParams{
+			Ctx: ctx, Source: o.Source, Size: o.Size, Book: o.Mobi, Spine: spine, Out: out, Limits: limits,
 		})
 	case o.TXT != nil:
 		return txtbookutil.WriteChapter(txtbookutil.ChapterParams{
@@ -324,6 +430,11 @@ func (o OpenedBookResult) OpenImage(part string) (epubutil.ImageResult, error) {
 	case o.FB2 != nil:
 		res, err := fb2util.OpenImage(fb2util.ImageParams{
 			Source: o.Source, Size: o.Size, Book: o.FB2, Part: part,
+		})
+		return epubutil.ImageResult{Image: res.Image, Reader: res.Reader}, err
+	case o.Mobi != nil:
+		res, err := mobiutil.OpenImage(mobiutil.ImageParams{
+			Source: o.Source, Size: o.Size, Book: o.Mobi, Part: part,
 		})
 		return epubutil.ImageResult{Image: res.Image, Reader: res.Reader}, err
 	default:
@@ -404,14 +515,17 @@ type RefusalJSON struct {
 
 // Manifest maps what [epubutil.Open] read into the manifest JSON.
 func Manifest(book *epubutil.Book) ManifestJSON {
-	img, hasCover := book.Image(book.Cover)
-	return buildManifest(book.Metadata, book.Contents, book.Spine, book.Layout, img, hasCover, Unreadable(book))
+	return buildManifest(book.Metadata, book.Contents, book.Spine, book.Layout, book.Cover, book.Image, Unreadable(book))
 }
 
 // ManifestFB2 maps what [fb2util.Open] read into the manifest JSON.
 func ManifestFB2(book *fb2util.Book) ManifestJSON {
-	img, hasCover := book.Image(book.Cover)
-	return buildManifest(book.Metadata, book.Contents, book.Spine, epubutil.LayoutReflowable, img, hasCover, nil)
+	return buildManifest(book.Metadata, book.Contents, book.Spine, epubutil.LayoutReflowable, book.Cover, book.Image, nil)
+}
+
+// ManifestMobi maps what [mobiutil.Open] read into the manifest JSON.
+func ManifestMobi(book *mobiutil.Book) ManifestJSON {
+	return buildManifest(book.Metadata, book.Contents, book.Spine, book.Layout, book.Cover, book.Image, UnreadableMobi(book))
 }
 
 func buildManifest(
@@ -419,8 +533,8 @@ func buildManifest(
 	contents []epubutil.ContentsEntry,
 	spine []epubutil.SpineItem,
 	layout epubutil.Layout,
-	cover epubutil.Image,
-	hasCover bool,
+	cover string,
+	image func(string) (epubutil.Image, bool),
 	refusal *Refusal,
 ) ManifestJSON {
 	out := ManifestJSON{
@@ -439,8 +553,8 @@ func buildManifest(
 	for _, s := range spine {
 		out.Spine = append(out.Spine, SpineJSON{Part: s.Part, MediaType: s.MediaType, Linear: s.Linear, Size: s.Size})
 	}
-	if hasCover {
-		out.HasCover, out.Cover = true, cover.Part
+	if img, ok := image(cover); ok {
+		out.HasCover, out.Cover = true, img.Part
 	}
 	if refusal != nil {
 		out.Unreadable = &RefusalJSON{Error: refusal.Error(), Code: refusal.Code}

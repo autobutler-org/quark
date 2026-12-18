@@ -1,6 +1,6 @@
 package books
 
-// cspell:ignore cbzutil epubutil
+// cspell:ignore cbzutil epubutil mobiutil
 
 import (
 	"context"
@@ -16,6 +16,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/cbzutil"
 	"github.com/autobutler-org/quark/pkg/util/epubutil"
 	"github.com/autobutler-org/quark/pkg/util/fb2util"
+	"github.com/autobutler-org/quark/pkg/util/mobiutil"
 	"github.com/autobutler-org/quark/pkg/util/officezip"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -59,8 +60,34 @@ const (
 	FormatFB2       Format = "fb2"
 	FormatPDF       Format = "pdf"
 	FormatCBZ       Format = "cbz"
+	FormatMOBI      Format = "mobi"
+	FormatAZW3      Format = "azw3"
 	FormatAudiobook Format = "audiobook"
 )
+
+// formatForPath returns the book format for p, or "" when p is not a book.
+func formatForPath(p string) Format {
+	switch storageutil.DetermineFileTypeFromPath(p) {
+	case storageutil.FileTypeEpub:
+		return FormatEPUB
+	case storageutil.FileTypeFB2:
+		return FormatFB2
+	case storageutil.FileTypePDF:
+		return FormatPDF
+	case storageutil.FileTypeCBZ:
+		return FormatCBZ
+	case storageutil.FileTypeMobi:
+		if strings.EqualFold(path.Ext(p), ".azw3") {
+			return FormatAZW3
+		}
+		return FormatMOBI
+	default:
+		if audiobookutil.IsSingleFileAudiobook(p) {
+			return FormatAudiobook
+		}
+		return ""
+	}
+}
 
 // CoverKind says where a book's cover is.
 type CoverKind string
@@ -136,19 +163,8 @@ func ReadMetadata(ctx context.Context, fsys vfs.VFS, p string) (Metadata, error)
 		return readAudiobookFolderMetadata(ctx, fsys, p)
 	}
 	var m Metadata
-	ft := storageutil.DetermineFileTypeFromPath(p)
-	switch {
-	case ft == storageutil.FileTypeEpub:
-		m.Format = FormatEPUB
-	case ft == storageutil.FileTypeFB2:
-		m.Format = FormatFB2
-	case ft == storageutil.FileTypePDF:
-		m.Format = FormatPDF
-	case ft == storageutil.FileTypeCBZ:
-		m.Format = FormatCBZ
-	case audiobookutil.IsSingleFileAudiobook(p):
-		m.Format = FormatAudiobook
-	default:
+	m.Format = formatForPath(p)
+	if m.Format == "" {
 		return Metadata{}, fmt.Errorf("%w: %s", ErrNotABook, p)
 	}
 	f, err := fsys.Open(ctx, p)
@@ -173,6 +189,13 @@ func ReadMetadata(ctx context.Context, fsys vfs.VFS, p string) (Metadata, error)
 		if book, err := fb2util.Open(f, size); err == nil {
 			m.apply(book.Metadata)
 			if book.Cover != "" {
+				m.Cover = Cover{Kind: CoverPackage, Path: book.Cover}
+			}
+		}
+	case FormatMOBI, FormatAZW3:
+		if book, err := mobiutil.OpenMetadata(f, size); err == nil {
+			m.apply(book.Metadata)
+			if !book.Protected && book.Cover != "" {
 				m.Cover = Cover{Kind: CoverPackage, Path: book.Cover}
 			}
 		}
@@ -491,7 +514,8 @@ func ReadCover(ctx context.Context, fsys vfs.VFS, p string, cover Cover) ([]byte
 		if err != nil {
 			return nil, fmt.Errorf("sizing %s: %w", p, err)
 		}
-		if storageutil.DetermineFileTypeFromPath(p) == storageutil.FileTypeFB2 {
+		switch storageutil.DetermineFileTypeFromPath(p) {
+		case storageutil.FileTypeFB2:
 			book, err := fb2util.Open(f, size)
 			if err != nil {
 				return nil, fmt.Errorf("reading %s: %w", p, err)
@@ -504,6 +528,23 @@ func ReadCover(ctx context.Context, fsys vfs.VFS, p string, cover Cover) ([]byte
 			}
 			if errors.Is(err, fb2util.ErrTooLarge) {
 				return nil, ErrCoverTooLarge
+			}
+			if err != nil {
+				return nil, fmt.Errorf("reading %s: %w", cover.Path, err)
+			}
+			defer func() { _ = img.Reader.Close() }()
+			return readCoverBytes(img.Reader)
+		case storageutil.FileTypeMobi:
+			book, err := mobiutil.OpenMetadata(f, size)
+			if err != nil {
+				return nil, fmt.Errorf("reading %s: %w", p, err)
+			}
+			img, err := mobiutil.OpenImage(mobiutil.ImageParams{Source: f, Size: size, Book: book, Part: cover.Path})
+			if errors.Is(err, mobiutil.ErrTooLarge) {
+				return nil, ErrCoverTooLarge
+			}
+			if errors.Is(err, mobiutil.ErrNoImage) || errors.Is(err, mobiutil.ErrProtected) {
+				return nil, ErrNoCover
 			}
 			if err != nil {
 				return nil, fmt.Errorf("reading %s: %w", cover.Path, err)

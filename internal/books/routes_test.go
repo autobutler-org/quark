@@ -194,7 +194,7 @@ func TestListBooks_SortsAndFilters(t *testing.T) {
 		t.Errorf("another account's unread = %v", got)
 	}
 
-	for _, bad := range []string{"sort=bogus", "status=bogus", "format=mobi", "limit=0", "limit=501", "limit=x", "cursor=nope"} {
+	for _, bad := range []string{"sort=bogus", "status=bogus", "format=bogus", "limit=0", "limit=501", "limit=x", "cursor=nope"} {
 		if w := doGet(l.engine, "/api/v0/books?"+bad); w.Code != http.StatusBadRequest {
 			t.Errorf("%s = %d, want 400", bad, w.Code)
 		}

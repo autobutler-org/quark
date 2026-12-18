@@ -31,6 +31,7 @@ const (
 	FileTypeFolder    FileType = "folder"
 	FileTypeGeneric   FileType = "generic"
 	FileTypeImage     FileType = "image"
+	FileTypeMobi      FileType = "mobi"
 	FileTypePDF       FileType = "pdf"
 	FileTypeQdoc      FileType = "qdoc"
 	FileTypeQsheet    FileType = "qsheet"
@@ -230,6 +231,8 @@ func DetermineFileTypeFromPath(filePath string) FileType {
 		return FileTypeCBZ
 	case ".fb2", ".fbz":
 		return FileTypeFB2
+	case ".mobi", ".azw3", ".azw":
+		return FileTypeMobi
 	case ".qdoc":
 		return FileTypeQdoc
 	case ".qsheet":
