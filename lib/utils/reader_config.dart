@@ -1,10 +1,13 @@
 import 'package:flutter/painting.dart' show FontWeight;
+import 'package:quark_icons/quark_icons.dart' show QuarkIcons;
 import 'package:quark_widgets/quark_widgets.dart'
     show
         BookFont,
         BookParagraphStyle,
         BookProgressDisplay,
         BookTextAlign,
+        ReaderTapLayout,
+        ReaderTipArea,
         ReadingRulerSettings;
 
 /// The book reader's "Text and page" choices (#4853, #4856, #4859): each setting's
@@ -122,4 +125,25 @@ abstract final class ReaderConfig {
   /// The reading ruler state a book opens with (#4913).
   static const ReadingRulerSettings defaultReadingRuler =
       ReadingRulerSettings.off;
+
+  /// The tap-area layout a book opens with (#4864, #4916).
+  static const ReaderTapLayout defaultTapLayout = ReaderTapLayout.standard;
+
+  /// The areas shown by `QuarkReaderTips` when a reader opens a PDF for the
+  /// first time (#4916).
+  static const List<ReaderTipArea> pdfTipAreas = [
+    ReaderTipArea(
+      id: 'scroll',
+      regionLabel: 'Page',
+      label: 'Scroll to turn pages, or pinch to zoom',
+      icon: QuarkIcons.arrow_downward_rounded,
+      flex: 2,
+    ),
+    ReaderTipArea(
+      id: 'jump',
+      regionLabel: 'Right edge',
+      label: 'Drag here to jump to a page',
+      icon: QuarkIcons.arrow_upward_rounded,
+    ),
+  ];
 }

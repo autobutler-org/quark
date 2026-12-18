@@ -10,6 +10,7 @@ import 'package:quark_widgets/quark_widgets.dart'
         BookTextAlign,
         QuarkReaderPalette,
         QuarkReaderPalettes,
+        ReaderTapLayout,
         ReadingRulerColor,
         ReadingRulerSettings,
         ReadingRulerStrength,
@@ -65,6 +66,7 @@ void main() {
       textAlign: BookTextAlign.justify,
       letterSpacing: 1.2,
       wordSpacing: 3.5,
+      tapLayout: ReaderTapLayout.leftHanded,
     );
     expect(ReaderSettings.fromJson(settings.toJson()), settings);
     expect(settings.textSizeStep, ReaderConfig.textSizes.indexOf(43));
@@ -111,6 +113,10 @@ void main() {
     expect(
       ReaderSettings.fromJson(const {'font': 'comicSans'}).font,
       ReaderConfig.defaultFont,
+    );
+    expect(
+      ReaderSettings.fromJson(const {'tapLayout': 'unknown'}).tapLayout,
+      ReaderConfig.defaultTapLayout,
     );
   });
 

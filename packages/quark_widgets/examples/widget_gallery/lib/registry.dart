@@ -2484,9 +2484,86 @@ final List<GalleryEntry> registry = [
             onChanged: (ruler) => log('reading ruler ${ruler.style.name}'),
           ),
         ],
+        onShowTips: () => log('QuarkReaderSettingsSheet.onShowTips'),
         onReset: () => log('QuarkReaderSettingsSheet.onReset'),
         onClose: () => log('QuarkReaderSettingsSheet.onClose'),
       ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkReaderTips',
+    group: 'Books',
+    // Standard, left-handed, forward-anywhere, custom PDF areas, and the
+    // reduced-motion variant (no fade). Tap any preview to fire onDismiss.
+    build: (context, log) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 16,
+      children: [
+        for (final (label, layout) in const [
+          ('Standard', ReaderTapLayout.standard),
+          ('Left-handed', ReaderTapLayout.leftHanded),
+          ('Forward anywhere', ReaderTapLayout.forwardAnywhere),
+        ]) ...[
+          Text(label),
+          SizedBox(
+            height: 360,
+            child: Stack(
+              children: [
+                const Positioned.fill(
+                  child: Center(child: Text('The page of the book')),
+                ),
+                Positioned.fill(
+                  child: QuarkReaderTips(
+                    tapLayout: layout,
+                    onDismiss: () => log('QuarkReaderTips.onDismiss ($label)'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        const Text('PDF areas (no Aa button)'),
+        SizedBox(
+          height: 320,
+          child: Stack(
+            children: [
+              const Positioned.fill(child: Center(child: Text('The PDF page'))),
+              Positioned.fill(
+                child: QuarkReaderTips(
+                  showAppearanceCallout: false,
+                  areas: const [
+                    ReaderTipArea(
+                      id: 'scroll',
+                      regionLabel: 'Page',
+                      label: 'Scroll to turn pages, or pinch to zoom',
+                      icon: QuarkIcons.arrow_downward_rounded,
+                      flex: 2,
+                    ),
+                    ReaderTipArea(
+                      id: 'jump',
+                      regionLabel: 'Right edge',
+                      label: 'Drag here to jump to a page',
+                      icon: QuarkIcons.arrow_upward_rounded,
+                    ),
+                  ],
+                  onDismiss: () => log('QuarkReaderTips.onDismiss (PDF)'),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const Text('Reduced motion'),
+        SizedBox(
+          height: 360,
+          child: MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: true),
+            child: QuarkReaderTips(
+              onDismiss: () =>
+                  log('QuarkReaderTips.onDismiss (reduced motion)'),
+            ),
+          ),
+        ),
+      ],
     ),
   ),
   GalleryEntry(

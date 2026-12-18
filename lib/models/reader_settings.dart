@@ -50,6 +50,7 @@ class ReaderSettings {
     this.progressDisplay = ReaderConfig.defaultProgressDisplay,
     this.stopAtChapterEnd = ReaderConfig.defaultStopAtChapterEnd,
     this.readingRuler = ReaderConfig.defaultReadingRuler,
+    this.tapLayout = ReaderConfig.defaultTapLayout,
   });
 
   /// The settings a book opens with before the reader picks anything: the
@@ -87,6 +88,7 @@ class ReaderSettings {
       _ => fallback,
     };
     final font = json['font'];
+    final tapLayout = json['tapLayout'];
     final rulerStyle = json['readingRulerStyle'];
     final rulerLines = json['readingRulerLines'];
     final rulerColor = json['readingRulerColor'];
@@ -179,6 +181,10 @@ class ReaderSettings {
                   defaultRuler.strength
             : defaultRuler.strength,
       ),
+      tapLayout: tapLayout is String
+          ? ReaderTapLayout.values.asNameMap()[tapLayout] ??
+                ReaderConfig.defaultTapLayout
+          : ReaderConfig.defaultTapLayout,
     );
   }
 
@@ -268,6 +274,9 @@ class ReaderSettings {
 
   /// The reading ruler settings (#4913).
   final ReadingRulerSettings readingRuler;
+
+  /// Which tap-area layout turns pages in paged mode (#4864, #4916).
+  final ReaderTapLayout tapLayout;
 
   /// The index in [ReaderConfig.textSizes] nearest [textSize].
   int get textSizeStep => nearestStep(ReaderConfig.textSizes, textSize);
@@ -361,6 +370,7 @@ class ReaderSettings {
     'readingRulerLines': readingRuler.lines,
     'readingRulerColor': readingRuler.color.name,
     'readingRulerStrength': readingRuler.strength.name,
+    'tapLayout': tapLayout.name,
   };
 
   /// A copy with the given fields replaced. [pageColor] is a function so
@@ -387,6 +397,7 @@ class ReaderSettings {
     BookProgressDisplay? progressDisplay,
     bool? stopAtChapterEnd,
     ReadingRulerSettings? readingRuler,
+    ReaderTapLayout? tapLayout,
   }) => ReaderSettings(
     textSize: textSize ?? this.textSize,
     weight: weight ?? this.weight,
@@ -409,6 +420,7 @@ class ReaderSettings {
     progressDisplay: progressDisplay ?? this.progressDisplay,
     stopAtChapterEnd: stopAtChapterEnd ?? this.stopAtChapterEnd,
     readingRuler: readingRuler ?? this.readingRuler,
+    tapLayout: tapLayout ?? this.tapLayout,
   );
 
   @override
@@ -434,7 +446,8 @@ class ReaderSettings {
       other.highlightColor == highlightColor &&
       other.progressDisplay == progressDisplay &&
       other.stopAtChapterEnd == stopAtChapterEnd &&
-      other.readingRuler == readingRuler;
+      other.readingRuler == readingRuler &&
+      other.tapLayout == tapLayout;
 
   @override
   int get hashCode => Object.hashAll([
@@ -459,6 +472,7 @@ class ReaderSettings {
     progressDisplay,
     stopAtChapterEnd,
     readingRuler,
+    tapLayout,
   ]);
 
   /// The index of the value in [steps] nearest [value]; the lower one on a

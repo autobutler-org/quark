@@ -59,6 +59,7 @@ void main() {
           }) async => const ReadingState(),
       loadReaderSettings: () => null,
       saveReaderSettings: (settings) async => localSaved?.add(settings),
+      loadReaderTipsSeen: () => true,
       loadReaderStyles: () async => List<ReaderStyle>.from(accountStyles),
       saveReaderStyles: (styles) async {
         accountStyles

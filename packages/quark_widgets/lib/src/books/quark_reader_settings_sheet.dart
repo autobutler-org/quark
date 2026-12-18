@@ -17,12 +17,13 @@ import 'quark_reader_settings_sheet/reader_settings_panel.dart';
 ///
 /// The panel holds [sections] in order, the controls each reading setting
 /// brings (`QuarkReaderTextSizeControl`, `QuarkReaderBoldnessControl`), so
-/// a new setting adds a section without touching this layout. Under them is
-/// a Reset to defaults button; the caller asks before resetting.
+/// a new setting adds a section without touching this layout. Under them are
+/// an optional Show reading tips button (when [onShowTips] is supplied) and a
+/// Reset to defaults button; the caller asks before resetting.
 ///
 /// Key prefixes: `reader_settings_panel` on the panel,
-/// `reader_settings_close` on its close button, and `reader_reset` on Reset
-/// to defaults.
+/// `reader_settings_close` on its close button, `reader_show_tips` on Show
+/// reading tips, and `reader_reset` on Reset to defaults.
 ///
 /// ```dart
 /// QuarkReaderSettingsSheet(
@@ -44,6 +45,7 @@ class QuarkReaderSettingsSheet extends StatelessWidget {
     required this.sections,
     required this.onReset,
     required this.onClose,
+    this.onShowTips,
     this.title = 'Text and page',
     super.key,
   });
@@ -66,6 +68,9 @@ class QuarkReaderSettingsSheet extends StatelessWidget {
   /// Called when Reset to defaults is tapped.
   final VoidCallback onReset;
 
+  /// Called when Show reading tips is tapped; null omits the button.
+  final VoidCallback? onShowTips;
+
   /// Called when the close button is tapped.
   final VoidCallback onClose;
 
@@ -80,6 +85,10 @@ class QuarkReaderSettingsSheet extends StatelessWidget {
     onClose: onClose,
     keyPrefix: 'reader_settings',
     maxHeightFactor: maxHeightFactor,
-    child: ReaderSettingsPanel(sections: sections, onReset: onReset),
+    child: ReaderSettingsPanel(
+      sections: sections,
+      onReset: onReset,
+      onShowTips: onShowTips,
+    ),
   );
 }

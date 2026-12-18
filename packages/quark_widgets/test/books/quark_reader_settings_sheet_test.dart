@@ -13,17 +13,21 @@ void main() {
 
   setUp(() => events = []);
 
-  Widget sheet({bool isOpen = true, int sections = 2}) =>
-      QuarkReaderSettingsSheet(
-        isOpen: isOpen,
-        page: const SizedBox.expand(key: ValueKey('page')),
-        sections: [
-          for (var i = 0; i < sections; i++)
-            SizedBox(height: 120, child: Text('Section $i')),
-        ],
-        onReset: () => events.add('reset'),
-        onClose: () => events.add('close'),
-      );
+  Widget sheet({
+    bool isOpen = true,
+    int sections = 2,
+    VoidCallback? onShowTips,
+  }) => QuarkReaderSettingsSheet(
+    isOpen: isOpen,
+    page: const SizedBox.expand(key: ValueKey('page')),
+    sections: [
+      for (var i = 0; i < sections; i++)
+        SizedBox(height: 120, child: Text('Section $i')),
+    ],
+    onShowTips: onShowTips,
+    onReset: () => events.add('reset'),
+    onClose: () => events.add('close'),
+  );
 
   final page = find.byKey(const ValueKey('page'));
   final panel = find.byKey(const ValueKey('reader_settings_panel'));
@@ -75,8 +79,30 @@ void main() {
     expect(events, ['close']);
   });
 
+  testWidgets('Show reading tips shows when wired and calls back', (
+    tester,
+  ) async {
+    final tips = find.byKey(const ValueKey('reader_show_tips'));
+    await pumpAt(tester, sheet(), size: narrowViewport);
+    expect(tips, findsNothing);
+
+    await pumpAt(
+      tester,
+      sheet(onShowTips: () => events.add('tips')),
+      size: narrowViewport,
+    );
+    await tester.ensureVisible(tips);
+    await tester.pumpAndSettle();
+    await tester.tap(tips);
+    expect(events, ['tips']);
+  });
+
   testBothViewports('meets the tap target guidelines', (tester, size) async {
-    await pumpAt(tester, sheet(), size: size);
+    await pumpAt(
+      tester,
+      sheet(onShowTips: () => events.add('tips')),
+      size: size,
+    );
     await expectTapTargetGuidelines(tester);
   });
 

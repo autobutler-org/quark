@@ -687,6 +687,8 @@ class AppSettings {
   /// Holds [pdfViewSettings] device-wide: a JSON object with one entry per
   /// orientation name, as a string.
   static const _pdfViewSettingsKey = 'pdfViewSettings';
+  static const _readerTipsSeenKey = 'readerTipsSeen';
+  static const _pdfReaderTipsSeenKey = 'pdfReaderTipsSeen';
   static const _photoPreviewCacheBytesKey = 'photoPreviewCacheBytes';
   // The photo map's, landing app's, and pinned apps' fields of a [_personalSettings] slot, never device-wide.
   static const _photoMapEnabledKey = 'photoMapEnabled';
@@ -2334,6 +2336,52 @@ class AppSettings {
     } on FormatException {
       return {};
     }
+  }
+
+  /// Whether the current Quark and account have already seen the book reader's
+  /// first-time tap tips (#4916). Kept on this device beside [readerSettings]
+  /// in the account's personal slot and never sent to the Quark; device-wide
+  /// when no account is signed in.
+  bool get readerTipsSeen => _deviceReaderFlag(_readerTipsSeenKey);
+
+  /// Records whether the book reader's first-time tap tips have been seen on
+  /// this device.
+  Future<void> setReaderTipsSeen(bool seen) =>
+      _setDeviceReaderFlag(_readerTipsSeenKey, seen);
+
+  /// Whether the current Quark and account have already seen the PDF viewer's
+  /// first-time reading tips (#4916). Kept on this device beside
+  /// [readerSettings] and never sent to the Quark.
+  bool get pdfReaderTipsSeen => _deviceReaderFlag(_pdfReaderTipsSeenKey);
+
+  /// Records whether the PDF viewer's first-time reading tips have been seen
+  /// on this device.
+  Future<void> setPdfReaderTipsSeen(bool seen) =>
+      _setDeviceReaderFlag(_pdfReaderTipsSeenKey, seen);
+
+  bool _deviceReaderFlag(String key) {
+    final host = activeHost;
+    final user = username;
+    final stored = host == null || user == null
+        ? _prefs?.getBool(key)
+        : _personalSettings[_hostKey(host)]?[user]?[key];
+    return stored == true;
+  }
+
+  Future<void> _setDeviceReaderFlag(String key, bool value) async {
+    final host = activeHost;
+    final user = username;
+    if (host == null || user == null) {
+      await (value ? _prefs?.setBool(key, true) : _prefs?.remove(key));
+      return;
+    }
+    final slot = (_personalSettings[_hostKey(host)] ??= {})[user] ??= {};
+    if (!value) {
+      if (slot.remove(key) == null) return;
+    } else {
+      slot[key] = true;
+    }
+    await _persistPersonalSettings();
   }
 
   /// [speed] within the 0.5 to 3 long audio plays at.

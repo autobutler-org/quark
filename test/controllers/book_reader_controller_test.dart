@@ -2960,6 +2960,127 @@ void main() {
       expect(saved.last, isNull);
     });
   });
+
+  group('reading tips (#4916)', () {
+    test('shows once on first open, persists dismissal, stays hidden on next '
+        'open, and reopens from the panel', () async {
+      var storedSeen = false;
+      final savedSeen = <bool>[];
+      BookReaderController open() => BookReaderController(
+        path: 'books/treasure-island.epub',
+        onReachable: const Stream<void>.empty(),
+        loadLocalPlace: (relPath, {serial}) async => null,
+        saveLocalPlace: (relPath, place, {serial}) async {},
+        deleteLocalPlace: (relPath, {serial}) async {},
+        loadDeviceName: () async => 'Test Device',
+        loadDeviceId: () async => 'device-test',
+        loadManifest: (path, {serial}) async => manifest,
+        loadChapter: (path, index, {serial}) async => _blocks(10),
+        loadReadingState: (relPath, {serial}) async => const ReadingState(),
+        saveReadingState:
+            (
+              relPath, {
+              serial,
+              required locator,
+              required progress,
+              deviceName,
+            }) async => const ReadingState(),
+        loadReaderTipsSeen: () => storedSeen,
+        saveReaderTipsSeen: (seen) async {
+          storedSeen = seen;
+          savedSeen.add(seen);
+        },
+        loadFont: (font, {regularOnly = false}) async {},
+      );
+
+      final first = open();
+      addTearDown(first.dispose);
+      expect(first.tipsVisible, isFalse);
+
+      await first.load();
+      expect(first.tipsVisible, isTrue);
+
+      first.dismissReadingTips();
+      expect(first.tipsVisible, isFalse);
+      expect(savedSeen, [true]);
+
+      // Opening again does not show tips automatically.
+      final second = open();
+      addTearDown(second.dispose);
+      await second.load();
+      expect(second.tipsVisible, isFalse);
+
+      // Show reading tips closes the Aa panel and displays the tips again.
+      second.toggleSettings();
+      expect(second.settingsOpen, isTrue);
+      second.showReadingTips();
+      expect(second.settingsOpen, isFalse);
+      expect(second.tipsVisible, isTrue);
+    });
+
+    test(
+      'does not show tips when loading fails or the book is refused',
+      () async {
+        final failed = BookReaderController(
+          path: 'books/broken.epub',
+          onReachable: const Stream<void>.empty(),
+          loadLocalPlace: (relPath, {serial}) async => null,
+          saveLocalPlace: (relPath, place, {serial}) async {},
+          deleteLocalPlace: (relPath, {serial}) async {},
+          loadDeviceName: () async => 'Test Device',
+          loadDeviceId: () async => 'device-test',
+          loadManifest: (path, {serial}) async => throw const ApiException(500),
+          loadChapter: (path, index, {serial}) async => const [],
+          loadReadingState: (relPath, {serial}) async => const ReadingState(),
+          saveReadingState:
+              (
+                relPath, {
+                serial,
+                required locator,
+                required progress,
+                deviceName,
+              }) async => const ReadingState(),
+          loadReaderTipsSeen: () => false,
+          saveReaderTipsSeen: (_) async {},
+          loadFont: (font, {regularOnly = false}) async {},
+        );
+        addTearDown(failed.dispose);
+        await failed.load();
+        expect(failed.tipsVisible, isFalse);
+
+        final refused = BookReaderController(
+          path: 'books/locked.epub',
+          onReachable: const Stream<void>.empty(),
+          loadLocalPlace: (relPath, {serial}) async => null,
+          saveLocalPlace: (relPath, place, {serial}) async {},
+          deleteLocalPlace: (relPath, {serial}) async {},
+          loadDeviceName: () async => 'Test Device',
+          loadDeviceId: () async => 'device-test',
+          loadManifest: (path, {serial}) async => const BookManifest(
+            title: 'Locked',
+            chapterSizes: [1],
+            unreadable: BookRefusalCode.protected,
+          ),
+          loadChapter: (path, index, {serial}) async => const [],
+          loadReadingState: (relPath, {serial}) async => const ReadingState(),
+          saveReadingState:
+              (
+                relPath, {
+                serial,
+                required locator,
+                required progress,
+                deviceName,
+              }) async => const ReadingState(),
+          loadReaderTipsSeen: () => false,
+          saveReaderTipsSeen: (_) async {},
+          loadFont: (font, {regularOnly = false}) async {},
+        );
+        addTearDown(refused.dispose);
+        await refused.load();
+        expect(refused.tipsVisible, isFalse);
+      },
+    );
+  });
 }
 
 /// Records the jumps, page turns, and scroll steps the controller asks of the

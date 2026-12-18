@@ -1577,3 +1577,37 @@ is turned on.
 (`QuarkBookView`, `BookPagedView`, `BookPageColumn`, `DocumentBlockView`, `DocumentLink`, `DocumentImageSlot`,
 `QuarkReaderTextSizeControl`, `QuarkBookBackChip`) and announcements in `BookReaderPage` / `BookReaderController`
 (#4914). On the web it relies on Flutter's semantics tree being enabled (#2599, #4674).
+
+---
+
+### JN-BK-056: First-time reading tips
+
+**Preconditions:** JN-BK-015 passes. The user has not opened a book on this device yet.
+
+**Steps:**
+
+1. Open an `.epub` book at `/read/<path>`.
+2. Tap anywhere on the reading tips overlay.
+3. Close the book and open it (or another `.epub`) again.
+4. Tap the **Aa** button in the top bar and tap **Show reading tips**.
+5. Open a `.pdf` for the first time in the PDF viewer, then tap anywhere to dismiss its overlay.
+6. Repeat step 1 with a screen reader (`accessibleNavigation`) turned on, and again with reduced motion turned on.
+
+**Expected result:**
+
+- In step 1, an overlay divides the reading surface into its tap areas in plain words — **Tap here to go back**, **Tap
+  here for the menu**, and **Tap here to go forward** (reflecting the chosen tap-area layout when left-handed or
+  forward-anywhere is set) — with an arrow pointing at the **Aa** button: "Change the text size and colors here."
+- Step 2 dismisses the overlay in one tap without hiding the bars or turning the page.
+- In step 3, the overlay does not appear automatically again.
+- In step 4, the **Aa** panel closes and the reading tips overlay appears over the page again.
+- In step 5, the PDF viewer shows its own areas (scrolling/zooming and the right-edge scroll thumb) without the **Aa**
+  callout, dismisses on one tap, and does not return automatically on the next PDF.
+- With reduced motion on, the overlay appears and dismisses immediately without fading.
+- With a screen reader on, the visual overlay is not shown; instead, the same navigation tips are announced once when
+  the book opens.
+
+**Notes:** Seen state is kept on the device beside `readerSettings` (`readerTipsSeen` for EPUBs and
+`pdfReaderTipsSeen` for PDFs in `AppSettings`), never sent to the Quark, and is preserved when **Reset to defaults**
+resets text and page settings. The overlay is `QuarkReaderTips` (`reader_tips_overlay`, `reader_tips_area_<id>`,
+`reader_tips_appearance`, `reader_tips_dismiss_hint`), and the **Aa** panel action is `reader_show_tips`.
