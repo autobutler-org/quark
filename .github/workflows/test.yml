@@ -37,6 +37,7 @@ jobs:
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
       postgres: ${{ steps.filter.outputs.postgres }}
+      probe_android: ${{ steps.filter.outputs.probe_android }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -430,3 +431,99 @@ jobs:
       - name: Check every suite passed
         run: |
           [[ "${{ needs.test-frontend-suite.result }}" =~ ^(success|skipped)$ ]]
+  # Backend-free Flutter Probe launch smoke test on an Android emulator (#2065).
+  # Runs in parallel with the unit suites so emulator boot time never slows them down.
+  test-probe-android:
+    needs: changes
+    if: needs.changes.outputs.probe_android != 'false'
+    # Needs KVM (/dev/kvm) for the Android emulator, so this runs on GitHub-hosted ubuntu-latest.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Setup Flutter
+        uses: ./.github/actions/setup-flutter
+      - name: Setup Node
+        uses: ./.github/actions/setup-node
+      - name: Restore Gradle caches
+        id: gradle
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/**/*.gradle.kts', 'android/**/gradle.lockfile', 'pubspec.lock') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+      - name: Tidy
+        run: |
+          make tidy/flutter
+      - name: Install Android NDK
+        run: bash scripts/ci-android-ndk.bash
+      - name: Setup probe
+        uses: ./.github/actions/setup-probe
+      - name: Build Android debug APK with ProbeAgent
+        run: |
+          make build/frontend/android/probe
+      - name: Enable KVM access for Android emulator
+        run: |
+          if [ -e /dev/kvm ]; then
+            sudo chmod a+rw /dev/kvm
+            ls -l /dev/kvm
+          else
+            echo "/dev/kvm not present on runner"
+          fi
+      - name: Install Android emulator system image
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?ANDROID_HOME not set}}"
+          sdkmanager="${sdk_root}/cmdline-tools/latest/bin/sdkmanager"
+          pkg="system-images;android-34;google_apis;x86_64"
+          marker="${sdk_root}/system-images/android-34/google_apis/x86_64/source.properties"
+          yes | "${sdkmanager}" --sdk_root="${sdk_root}" --licenses >/dev/null || true
+          for attempt in 1 2 3; do
+            if [[ -f "${marker}" ]]; then
+              break
+            fi
+            rm -rf \
+              "${sdk_root}/.downloadIntermediates" \
+              "${sdk_root}/downloadIntermediates" \
+              "${sdk_root}/.temp" \
+              "${sdk_root}/temp" \
+              "${sdk_root}/system-images/android-34/google_apis/x86_64"
+            if "${sdkmanager}" --sdk_root="${sdk_root}" --install "${pkg}" --channel=0 >/dev/null && [[ -f "${marker}" ]]; then
+              rm -rf \
+                "${sdk_root}/.downloadIntermediates" \
+                "${sdk_root}/downloadIntermediates" \
+                "${sdk_root}/.temp" \
+                "${sdk_root}/temp"
+              break
+            fi
+            echo "Installing ${pkg} failed (attempt ${attempt})" >&2
+            if [[ "${attempt}" -ge 3 ]]; then
+              exit 1
+            fi
+            sleep $((attempt * 10))
+          done
+      - name: Run Android Probe smoke test
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          script: make test/probe/smoke PROBE_APK=build/app/outputs/flutter-apk/app-debug.apk PROBE_REPORT_DIR=test-results/probe
+      - name: Upload Probe artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-probe-results
+          path: test-results/probe/
+          if-no-files-found: warn
