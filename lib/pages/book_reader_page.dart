@@ -17,18 +17,18 @@ import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-/// The book reader at `/read/<path>` (#4842, #4849): an EPUB drawn by
-/// [QuarkBookView] in one continuous scroll, opening where the reader left
-/// off, with the place saved as they read, on close, and when the app goes
-/// to the background. When the book opens at a newer place from another
-/// device, a quiet notice offers **Go back** to this device's last place.
+/// The book reader at `/read/<path>` (#4842, #4844, #4849): an EPUB drawn by
+/// [QuarkBookView] in pages, opening where the reader left off, with the place
+/// saved as they read, on close, and when the app goes to the background. When
+/// the book opens at a newer place from another device, a quiet notice offers
+/// **Go back** to this device's last place.
 ///
 /// The top bar holds back, the book's title, and a "More" menu with
 /// Download and, off the web, Open with…. Tapping the middle of the page
-/// hides the bar so the book fills the screen, and tapping it again brings
-/// it back; with a screen reader on, the bar stays. A protected or
-/// fixed-layout book says why it cannot be shown and offers the same ways
-/// on.
+/// hides the bar and page buttons so the book fills the screen, and tapping
+/// it again brings them back; with a screen reader on, the bars stay. A
+/// protected or fixed-layout book says why it cannot be shown and offers the
+/// same ways on.
 ///
 /// The Aa button in the bar opens the "Text and page" panel (#4853): a
 /// [QuarkReaderSettingsSheet] under the page on a phone and beside it on a
@@ -412,6 +412,7 @@ class _BookReaderPageState extends State<BookReaderPage>
                   onClose: _controller.closeContents,
                   page: BookReaderBody(
                     controller: _controller,
+                    barsVisible: _barsVisible,
                     onToggleBars: _toggleBars,
                     // A panel or note sheet open takes the scrubber's place.
                     showScrubber:

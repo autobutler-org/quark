@@ -1126,3 +1126,77 @@ styles, unique non-empty names up to 100 bytes), while each device's currently a
 `AppSettings`. The keys are `reader_style_<id>`, `reader_style_menu_<id>`, `reader_style_rename_<id>`,
 `reader_style_delete_<id>`, `reader_style_edited`, `reader_style_update`, `reader_style_save`, and
 `reader_style_delete_dialog_confirm` / `reader_style_delete_dialog_cancel`.
+
+---
+
+### JN-BK-043: Turn pages by tapping or using the page buttons
+
+**Preconditions:** JN-BK-015 passes, with a book open at `/read/<path>` that spans several pages.
+
+**Steps:**
+
+1. Tap the right third of the page.
+2. Tap the left third of the page.
+3. Tap the middle third of the page to hide the bars, then tap the middle third again to bring them back.
+4. With the bars showing, tap the **Next page** button in the bottom right, then the **Previous page** button in the
+   bottom left.
+5. Repeat on a wide screen and with reduced motion turned on.
+
+**Expected result:**
+
+- The book opens in pages by default: one page on a phone or narrow window, and two pages side by side on a wide
+  screen.
+- Step 1 turns forward one page (or one two-page spread on a wide screen) with a short horizontal slide; step 2 turns
+  back. No text is lost or repeated where a paragraph splits across pages, and a heading stays with the paragraph
+  after it.
+- Tapping a link in the right third follows the link instead of turning the page.
+- After hiding the bars in step 3, the **Previous page** and **Next page** buttons disappear along with the top bar;
+  bringing the bars back shows both buttons again. **Previous page** is disabled on the first page of the book, and
+  **Next page** is disabled on the last.
+- With reduced motion on (system reduce motion or browser `prefers-reduced-motion`), the page switches immediately
+  without sliding.
+- Changing text size, boldness, margins, or rotating the screen re-cuts the pages and keeps the reader on the page
+  holding the same text.
+
+**Notes:** `QuarkBookView` defaults to paged mode (`BookReadingMode.paged`), with two pages side by side from
+`QuarkBookView.twoPageBreakpoint` (900 dp) up. Chapters are paginated lazily in frame-chunked slices and cached per
+chapter, style, and page size, so turning forward through a long chapter never blocks or shows a loader after the
+first page. The page buttons are `book_page_previous` and `book_page_next`. Switching between pages and scrolling
+joins the Aa panel in #4864.
+
+---
+
+### JN-BK-044: Turn pages by swiping
+
+**Preconditions:** JN-BK-015 passes, with a book open at `/read/<path>` that spans several pages, including a page
+with a table wider than the screen.
+
+**Steps:**
+
+1. Swipe left across the page.
+2. Swipe right across the page.
+3. On a page with a wide table, drag sideways across the table.
+
+**Expected result:**
+
+- Step 1 turns forward one page (or one two-page spread on a wide screen); step 2 turns back.
+- Under reduced motion, swiping still turns pages and switches immediately with no slide.
+- In step 3, the table scrolls sideways inside the page without turning to the next or previous page.
+
+---
+
+### JN-BK-045: Turn pages with the keyboard
+
+**Preconditions:** JN-BK-015 passes, with a book open at `/read/<path>` on a device with a keyboard.
+
+**Steps:**
+
+1. Press **Right**, then **Space**, then **Page Down**.
+2. Press **Page Up**, then **Shift+Space**, then **Left**.
+
+**Expected result:**
+
+- Each key in step 1 turns forward one page (or spread).
+- Each key in step 2 turns back one page (or spread), returning to the starting page.
+- Pressing a modifier shortcut such as **Ctrl+Right** or **Cmd+Right** is left to the browser or system and does not
+  turn the page.

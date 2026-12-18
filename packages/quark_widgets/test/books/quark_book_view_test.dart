@@ -31,6 +31,7 @@ Future<void> _pumpBook(
   WidgetTester tester,
   Size size, {
   BookChapter Function(int)? chapterBuilder,
+  BookReadingMode mode = BookReadingMode.scrolling,
   int chapterCount = 3,
   BookReaderStyle style = BookReaderStyle.standard,
   QuarkBookViewController? controller,
@@ -49,6 +50,7 @@ Future<void> _pumpBook(
   QuarkBookView(
     chapterCount: chapterCount,
     chapterBuilder: chapterBuilder ?? _allLoaded(),
+    mode: mode,
     style: style,
     controller: controller,
     initialLocator: initialLocator,
@@ -535,6 +537,7 @@ void main() {
         child: QuarkBookView(
           chapterCount: 3,
           chapterBuilder: _allLoaded(),
+          mode: BookReadingMode.scrolling,
           controller: controller,
         ),
       ),

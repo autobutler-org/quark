@@ -1,0 +1,259 @@
+import 'dart:math' as math;
+
+import 'package:material_ui/material_ui.dart';
+
+import '../../document_view/quark_document.dart';
+import '../../document_view/quark_document_view.dart';
+import '../../document_view/quark_document_view/document_block.dart';
+import '../../document_view/quark_document_view/document_image_slot.dart';
+import '../../document_view/quark_document_view/document_list_item.dart';
+import '../../document_view/quark_document_view/document_quote.dart';
+import '../../document_view/quark_document_view/document_run_text.dart';
+import '../../document_view/quark_document_view/document_table.dart';
+import '../../document_view/quark_document_view/document_text_style.dart';
+import '../../theme/quark_tokens.dart';
+import '../quark_book_tap_region.dart';
+import 'book_page.dart';
+
+/// Draws one screen-sized [BookPage] inside a `QuarkBookView`.
+///
+/// Each slice renders at its exact cut range: unsplit blocks delegate to
+/// `DocumentBlockView`, split paragraphs and list items render their exact
+/// sliced runs without first-line re-indent on continuations, images scale to
+/// fit within their allotted page height, and wide tables scroll horizontally
+/// inside the page.
+class BookPageColumn extends StatelessWidget {
+  /// Creates a rendered column for [page].
+  const BookPageColumn({
+    required this.page,
+    required this.text,
+    required this.maxWidth,
+    required this.sideMargin,
+    required this.verticalPadding,
+    required this.paragraphSpacing,
+    required this.pageHeight,
+    this.imageBuilder,
+    this.onImageTap,
+    this.footer,
+    super.key,
+  });
+
+  /// The cut page to draw.
+  final BookPage page;
+
+  /// The chapter's text style and link handler.
+  final DocumentTextStyle text;
+
+  /// The widest the text column grows, margins excluded.
+  final double maxWidth;
+
+  /// The horizontal margin on each side of the text column.
+  final double sideMargin;
+
+  /// The vertical margin at the top and bottom of the page.
+  final double verticalPadding;
+
+  /// The gap between consecutive slices on the page.
+  final double paragraphSpacing;
+
+  /// The available vertical content height of the page.
+  final double pageHeight;
+
+  /// Builds embedded images; null renders alt-text placeholders.
+  final QuarkDocumentImageBuilder? imageBuilder;
+
+  /// Called when an embedded image is tapped.
+  final ValueChanged<QuarkDocumentImage>? onImageTap;
+
+  /// Shown after the slices on the final page of the book; null leaves none.
+  final Widget? footer;
+
+  @override
+  Widget build(BuildContext context) {
+    final footer = this.footer;
+    final body = ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxWidth + sideMargin * 2),
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: sideMargin,
+          vertical: verticalPadding,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          spacing: paragraphSpacing,
+          children: [
+            for (final slice in page.slices) _buildSlice(context, slice),
+            ?footer,
+          ],
+        ),
+      ),
+    );
+    return Align(
+      alignment: Alignment.topCenter,
+      child: footer == null ? body : SingleChildScrollView(child: body),
+    );
+  }
+
+  Widget _buildSlice(BuildContext context, BookPageSlice slice) {
+    final key = slice.isContinuation
+        ? ValueKey(
+            'book_block_${page.chapter}_${slice.blockIndex}_${slice.startOffset}',
+          )
+        : ValueKey('book_block_${page.chapter}_${slice.blockIndex}');
+
+    final block = slice.block;
+    Widget child;
+    if (slice.runs != null && block is QuarkDocumentParagraph) {
+      child = _wrapQuote(
+        block.quote,
+        DocumentRunText(
+          runs: slice.runs!,
+          text: text,
+          textAlign: text.alignFor(block.alignment),
+          firstLineIndent:
+              slice.isContinuation ||
+                  block.alignment == QuarkDocumentAlignment.center ||
+                  block.alignment == QuarkDocumentAlignment.right
+              ? 0
+              : text.firstLineIndent,
+        ),
+      );
+    } else if (slice.runs != null && block is QuarkDocumentListItem) {
+      child = _wrapQuote(
+        block.quote,
+        slice.isContinuation
+            ? _buildContinuationListItem(context, block, slice.runs!)
+            : DocumentListItem(
+                item: QuarkDocumentListItem(
+                  ordered: block.ordered,
+                  level: block.level,
+                  marker: block.marker,
+                  runs: slice.runs!,
+                  alignment: block.alignment,
+                  quote: block.quote,
+                  note: block.note,
+                  anchors: block.anchors,
+                  characters: block.characters,
+                ),
+                text: text,
+              ),
+      );
+    } else if (block is QuarkDocumentImage) {
+      child = _wrapQuote(
+        block.quote,
+        _buildScaledImage(context, block, slice.maxHeight ?? pageHeight),
+      );
+    } else if (block is QuarkDocumentTable) {
+      final maxTableHeight = math.max(1.0, slice.maxHeight ?? pageHeight);
+      child = _wrapQuote(
+        block.quote,
+        ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxTableHeight),
+          child: SingleChildScrollView(
+            child: DocumentTableView(
+              table: block,
+              text: text,
+              imageBuilder: imageBuilder,
+            ),
+          ),
+        ),
+      );
+    } else {
+      child = DocumentBlockView(
+        block: block,
+        text: text,
+        imageBuilder: imageBuilder,
+      );
+    }
+
+    final onImageTap = this.onImageTap;
+    if (onImageTap != null &&
+        block is QuarkDocumentImage &&
+        !block.external &&
+        block.part != null) {
+      child = QuarkBookTapRegion.ignore(
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(onTap: () => onImageTap(block), child: child),
+        ),
+      );
+    }
+
+    return KeyedSubtree(key: key, child: child);
+  }
+
+  Widget _wrapQuote(int depth, Widget child) {
+    if (depth <= 0) return child;
+    return DocumentQuote(depth: depth, color: text.mutedColor, child: child);
+  }
+
+  Widget _buildContinuationListItem(
+    BuildContext context,
+    QuarkDocumentListItem item,
+    List<QuarkDocumentRun> runs,
+  ) {
+    final tokens = QuarkTokens.of(context);
+    return Padding(
+      padding: EdgeInsets.only(left: tokens.spacingLg * item.level.clamp(0, 8)),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ExcludeSemantics(
+            child: Opacity(
+              opacity: 0,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minWidth: tokens.spacingLg),
+                child: Text(
+                  item.marker,
+                  textAlign: TextAlign.end,
+                  style: text.body.copyWith(color: text.mutedColor),
+                ),
+              ),
+            ),
+          ),
+          SizedBox(width: tokens.spacingSm),
+          Expanded(
+            child: DocumentRunText(
+              runs: runs,
+              text: text,
+              textAlign: text.alignFor(item.alignment),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildScaledImage(
+    BuildContext context,
+    QuarkDocumentImage image,
+    double maxHeight,
+  ) {
+    final clampedMax = math.max(1.0, maxHeight);
+    final builder = imageBuilder;
+    final canBuild = !image.external && image.part != null;
+    if (canBuild && builder != null) {
+      final width = image.width;
+      final height = image.height;
+      final built = builder(context, image);
+      if (width != null && width > 0 && height != null && height > 0) {
+        return Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: clampedMax),
+            child: AspectRatio(aspectRatio: width / height, child: built),
+          ),
+        );
+      }
+      return ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: clampedMax),
+        child: built,
+      );
+    }
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: clampedMax),
+      child: DocumentImageSlot(image: image, imageBuilder: null),
+    );
+  }
+}

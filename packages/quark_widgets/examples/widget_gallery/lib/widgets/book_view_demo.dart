@@ -25,6 +25,8 @@ class BookViewDemo extends StatefulWidget {
 class _BookViewDemoState extends State<BookViewDemo> {
   final _controller = QuarkBookViewController();
   var _style = BookReaderStyle.standard;
+  var _mode = BookReadingMode.paged;
+  var _showControls = true;
   var _sepia = false;
   var _first = 0;
   var _last = 0;
@@ -87,6 +89,20 @@ class _BookViewDemoState extends State<BookViewDemo> {
                   setState(() => _style = _style.copyWith(paragraphIndent: v)),
             ),
             FilterChip(
+              label: const Text('Paged'),
+              selected: _mode == BookReadingMode.paged,
+              onSelected: (on) => setState(
+                () => _mode = on
+                    ? BookReadingMode.paged
+                    : BookReadingMode.scrolling,
+              ),
+            ),
+            FilterChip(
+              label: const Text('Page buttons'),
+              selected: _showControls,
+              onSelected: (on) => setState(() => _showControls = on),
+            ),
+            FilterChip(
               label: const Text('Justify'),
               selected: _style.textAlign == BookTextAlign.justify,
               onSelected: (on) => setState(
@@ -111,6 +127,8 @@ class _BookViewDemoState extends State<BookViewDemo> {
           height: 560,
           child: QuarkBookView(
             chapterCount: _demoBook.length,
+            mode: _mode,
+            showPageControls: _showControls,
             chapterBuilder: (chapter) => chapter < _first || chapter > _last
                 ? const BookChapterLoading()
                 : BookChapterLoaded(_demoBook[chapter]),
