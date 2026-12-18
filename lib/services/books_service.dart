@@ -47,7 +47,7 @@ class BooksService with AuthenticatedService {
       BookKindFilter.all => null,
       BookKindFilter.epub => 'epub',
       BookKindFilter.pdf => 'pdf',
-      BookKindFilter.cbz => 'cbz',
+      BookKindFilter.cbz => 'comic',
     };
     final response = await instance.authenticatedGet(
       apiBaseUri.replace(

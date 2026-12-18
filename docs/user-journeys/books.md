@@ -1802,7 +1802,7 @@ and HTTP 422 `protected` on chapter, part, and search requests.
 
 ### JN-BK-064: Read a comic
 
-**Preconditions:** User is logged in. A `.cbz` comic with numbered image pages (`page1.jpg`, `page2.jpg`, …, `page10.jpg`) exists in Files.
+**Preconditions:** User is logged in. A `.cbz`, `.cbr`, `.cb7`, or `.cbt` comic archive with numbered image pages (`page1.jpg`, `page2.jpg`, …, `page10.jpg`) exists in Files.
 
 **Steps:**
 
@@ -1811,16 +1811,19 @@ and HTTP 422 `protected` on chapter, part, and search requests.
 3. Turn pages by tapping the outer thirds, swiping horizontally, or pressing `Right`/`Space`/`PageDown` and `Left`/`Shift+Space`/`PageUp`.
 4. Double-tap or pinch to zoom in, drag to pan, and tap an outer third while zoomed in.
 5. Open the **Page layout** menu and switch between **Single page**, **Fit width**, **Two pages**, and **Continuous**.
+6. Open a password-locked `.cbr` or `.cb7` archive from `/books` or Files.
 
 **Expected result:**
 
 - Pages appear in natural order (`page2` before `page10`), with any non-image archive entries skipped.
+- Sequential and solid archives (`.cbr`, `.cb7`, `.cbt`) are unpacked once into a bounded on-disk LRU cache on the Quark, so reading forward through a 300-page comic serves subsequent pages immediately without re-decompressing earlier pages.
 - Single page fits one page to the screen; tapping the middle third hides and restores the top bar.
 - While zoomed in, outer-third turn taps are ignored so dragging pans the zoomed page; double-tapping again returns to 1x zoom.
 - **Fit width** fits the page to the viewport width with vertical scrolling.
 - **Two pages** shows the cover (page 1) alone, then pairs of pages side by side on wide screens (falling back to single page on narrow screens).
 - **Continuous** scrolls vertically through pages as a continuous strip.
 - The next page is preloaded ahead; any image exceeding the stated byte limit is refused before client decoding.
+- Step 6 refuses the password-locked archive with the same locked refusal state (`protected`) as a DRM-protected EPUB, offering **Download**.
 
 **Notes:** The manifest comes from `GET /api/v0/books/comic` and each page streams from `GET /api/v0/books/comic/page`. The layout menu is `comic_layout_menu` with entries `comic_layout_singlePage`, `comic_layout_fitWidth`, `comic_layout_twoPage`, and `comic_layout_continuous`.
 
@@ -1832,8 +1835,8 @@ and HTTP 422 `protected` on chapter, part, and search requests.
 
 **Steps:**
 
-1. Open a `.cbz` comic whose `ComicInfo.xml` has `<Manga>Yes</Manga>` (or `<Manga>YesAndRightToLeft</Manga>`).
-2. Open a regular left-to-right `.cbz` comic and tap the **Right to left** button in the top bar.
+1. Open a `.cbz`, `.cbr`, `.cb7`, or `.cbt` comic whose `ComicInfo.xml` has `<Manga>Yes</Manga>` (or `<Manga>YesAndRightToLeft</Manga>`).
+2. Open a regular left-to-right comic and tap the **Right to left** button in the top bar.
 3. Turn pages by tapping the left third, swiping right, and viewing a two-page spread on a wide screen.
 
 **Expected result:**
@@ -1848,7 +1851,7 @@ and HTTP 422 `protected` on chapter, part, and search requests.
 
 ### JN-BK-066: Resume a comic where the user left off
 
-**Preconditions:** JN-BK-064 passes, with a multi-page `.cbz` comic.
+**Preconditions:** JN-BK-064 passes, with a multi-page `.cbz`, `.cbr`, `.cb7`, or `.cbt` comic.
 
 **Steps:**
 

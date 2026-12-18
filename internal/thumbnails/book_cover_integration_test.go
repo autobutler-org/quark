@@ -3,10 +3,13 @@ package thumbnails_test
 // cspell:ignore OEBPS rootfile rootfiles moby unindexed
 
 import (
+	"archive/tar"
 	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/binary"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -162,6 +165,105 @@ func TestGetThumbnail_CBZCover(t *testing.T) {
 	if got := w.Header().Get("X-Content-Type-Options"); got != "nosniff" {
 		t.Errorf("X-Content-Type-Options = %q, want nosniff", got)
 	}
+}
+
+// TestGetThumbnail_ComicArchiveCovers: .cbr, .cb7, and .cbt comics serve their
+// first natural-order page as a re-encoded JPEG thumbnail with nosniff.
+func TestGetThumbnail_ComicArchiveCovers(t *testing.T) {
+	h := newThumbnailHarness(t)
+	coverJPEG := coverOf(t, 300, 450, color.White)
+
+	// Build .cbt (tar).
+	var cbtBuf bytes.Buffer
+	tw := tar.NewWriter(&cbtBuf)
+	for _, part := range []struct {
+		name string
+		data []byte
+	}{
+		{"page10.jpg", coverOf(t, 200, 300, color.Black)},
+		{"page2.jpg", coverJPEG},
+	} {
+		if err := tw.WriteHeader(&tar.Header{Name: part.name, Mode: 0o644, Size: int64(len(part.data)), Typeflag: tar.TypeReg}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write(part.data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Build stored RAR5 (.cbr) holding the JPEG cover.
+	cbrBytes := minimalStoredRAR5(t, "page1.jpg", coverJPEG)
+
+	// Reuse the real solid .cb7 fixture from internal/books/testdata.
+	cb7Bytes, err := os.ReadFile(filepath.Join("..", "books", "testdata", "sample.cb7"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	h.writeBooks(t, map[string][]byte{
+		"Comics/issue.cbr": cbrBytes,
+		"Comics/issue.cb7": cb7Bytes,
+		"Comics/issue.cbt": cbtBuf.Bytes(),
+	})
+
+	for _, rel := range []string{"Comics/issue.cbr", "Comics/issue.cb7", "Comics/issue.cbt"} {
+		t.Run(rel, func(t *testing.T) {
+			w := h.do("/api/v0/thumbnails/" + rel + "?size=md")
+			expectJPEG(t, w, 240, 240)
+			if got := w.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+				t.Errorf("X-Content-Type-Options = %q, want nosniff", got)
+			}
+		})
+	}
+}
+
+func minimalStoredRAR5(t *testing.T, name string, data []byte) []byte {
+	t.Helper()
+	appendBlock := func(dst *bytes.Buffer, blockType uint64, body, payload []byte) {
+		var hdr bytes.Buffer
+		var tmp [binary.MaxVarintLen64]byte
+		putU := func(v uint64) { hdr.Write(tmp[:binary.PutUvarint(tmp[:], v)]) }
+		flags := uint64(0)
+		if len(payload) > 0 {
+			flags |= 0x0002
+		}
+		putU(blockType)
+		putU(flags)
+		if len(payload) > 0 {
+			putU(uint64(len(payload)))
+		}
+		hdr.Write(body)
+		var sized bytes.Buffer
+		sized.Write(tmp[:binary.PutUvarint(tmp[:], uint64(hdr.Len()))])
+		sized.Write(hdr.Bytes())
+		var crcBuf [4]byte
+		binary.LittleEndian.PutUint32(crcBuf[:], crc32.ChecksumIEEE(sized.Bytes()))
+		dst.Write(crcBuf[:])
+		dst.Write(sized.Bytes())
+		dst.Write(payload)
+	}
+	var out bytes.Buffer
+	out.WriteString("Rar!\x1a\x07\x01\x00")
+	appendBlock(&out, 1, []byte{0x00}, nil)
+	var body bytes.Buffer
+	var tmp [binary.MaxVarintLen64]byte
+	putU := func(v uint64) { body.Write(tmp[:binary.PutUvarint(tmp[:], v)]) }
+	putU(0x0004)
+	putU(uint64(len(data)))
+	putU(0o644)
+	var crcBuf [4]byte
+	binary.LittleEndian.PutUint32(crcBuf[:], crc32.ChecksumIEEE(data))
+	body.Write(crcBuf[:])
+	putU(0) // stored
+	putU(1) // unix
+	putU(uint64(len(name)))
+	body.WriteString(name)
+	appendBlock(&out, 2, body.Bytes(), data)
+	appendBlock(&out, 5, []byte{0x00}, nil)
+	return out.Bytes()
 }
 
 // TestGetThumbnail_SidecarCover: a book in a Calibre folder has the folder's

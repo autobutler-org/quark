@@ -1088,7 +1088,7 @@ void main() {
     expect(
       find.text(
         "1 file isn't a book, so it wasn't added. Books are EPUB, PDF, MOBI, "
-        'AZW3, AZW, or CBZ files.',
+        'AZW3, AZW, CBZ, CBR, CB7, or CBT files.',
       ),
       findsOneWidget,
     );

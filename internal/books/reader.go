@@ -1,6 +1,6 @@
 package books
 
-// cspell:ignore cbzutil epubutil mobiutil txtbookutil reflowable
+// cspell:ignore archiveutil cbzutil epubutil mobiutil txtbookutil reflowable
 
 import (
 	"context"
@@ -11,6 +11,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/autobutler-org/quark/pkg/util/archiveutil"
 	"github.com/autobutler-org/quark/pkg/util/cbzutil"
 	"github.com/autobutler-org/quark/pkg/util/docreadutil"
 	"github.com/autobutler-org/quark/pkg/util/epubutil"
@@ -64,12 +65,18 @@ var (
 // refusalFor names why err stops a book from being read, or nil when err is
 // not about the book itself.
 func refusalFor(err error) *Refusal {
+	var encrypted *archiveutil.EncryptedError
+	var limit *archiveutil.LimitError
+	var unsafe *archiveutil.UnsafeEntryError
+	var unsupported *archiveutil.UnsupportedError
 	switch {
 	case errors.Is(err, epubutil.ErrProtected), errors.Is(err, mobiutil.ErrProtected):
 		return &Refusal{Code: RefusalProtected, Err: errors.New("this book is copy-protected")}
-	case errors.Is(err, epubutil.ErrTooLarge), errors.Is(err, txtbookutil.ErrTooLarge), errors.Is(err, mobiutil.ErrTooLarge):
+	case errors.As(err, &encrypted):
+		return &Refusal{Code: RefusalProtected, Err: errors.New("this comic is password-protected")}
+	case errors.Is(err, epubutil.ErrTooLarge), errors.Is(err, txtbookutil.ErrTooLarge), errors.Is(err, mobiutil.ErrTooLarge), errors.As(err, &limit):
 		return &Refusal{Code: RefusalTooLarge, Err: err}
-	case errors.Is(err, epubutil.ErrMalformed), errors.Is(err, mobiutil.ErrMalformed):
+	case errors.Is(err, epubutil.ErrMalformed), errors.Is(err, mobiutil.ErrMalformed), errors.As(err, &unsafe), errors.As(err, &unsupported):
 		return &Refusal{Code: RefusalMalformed, Err: err}
 	}
 	return nil
@@ -219,7 +226,7 @@ func OpenEPUB(params OpenEPUBParams) (OpenEPUBResult, error) {
 	return res, nil
 }
 
-// OpenComicParams names one CBZ comic on one drive.
+// OpenComicParams names one comic (.cbz, .cbr, .cb7, or .cbt) on one drive.
 type OpenComicParams struct {
 	Ctx      context.Context
 	Registry vfs.Registry
@@ -227,35 +234,158 @@ type OpenComicParams struct {
 	Serial string
 	// Path is the comic's files-relative path.
 	Path string
+	// Cache is the bounded on-disk LRU page cache used for sequential comic
+	// formats (.cbr, .cb7, .cbt). When nil, [NewDefaultComicCache] is used.
+	Cache *ComicCache
 }
 
-// OpenComicResult is an opened CBZ comic, read in place.
+// OpenComicResult is an opened comic archive.
 type OpenComicResult struct {
 	Comic *cbzutil.Comic
-	// Source and Size are the file the comic was read from, for
-	// [cbzutil.OpenPage].
+	// Source and Size are set for in-place CBZ comics, for [cbzutil.OpenPage].
 	Source io.ReaderAt
 	Size   int64
-	// Close closes the file.
+	// Close closes any underlying open file.
 	Close func() error
 }
 
-// OpenComic opens the CBZ at Path on the drive Serial and reads its directory
-// and optional ComicInfo.xml in place without buffering the archive.
+// OpenComic opens the comic at Path on the drive Serial. CBZ archives are read
+// in place via [cbzutil.Open]; sequential/solid archives (.cbr, .cb7, .cbt)
+// are extracted once into params.Cache and served from there (#4910).
 func OpenComic(params OpenComicParams) (OpenComicResult, error) {
-	f, size, err := openBookFile(params.Ctx, params.Registry, params.Serial, params.Path)
+	if storageutil.DetermineFileTypeFromPath(params.Path) == storageutil.FileTypeCBZ {
+		f, size, err := openBookFile(params.Ctx, params.Registry, params.Serial, params.Path)
+		if err != nil {
+			return OpenComicResult{}, err
+		}
+		comic, err := cbzutil.Open(f, size)
+		if err != nil {
+			_ = f.Close()
+			if refusal := refusalFor(err); refusal != nil {
+				return OpenComicResult{}, refusal
+			}
+			return OpenComicResult{}, fmt.Errorf("reading %s: %w", params.Path, err)
+		}
+		return OpenComicResult{Comic: comic, Source: f, Size: size, Close: f.Close}, nil
+	}
+
+	fsys, info, err := statBookFile(params.Ctx, params.Registry, params.Serial, params.Path)
 	if err != nil {
 		return OpenComicResult{}, err
 	}
-	comic, err := cbzutil.Open(f, size)
+	cache := params.Cache
+	if cache == nil {
+		cache = NewDefaultComicCache()
+	}
+	comic, err := cache.OpenManifest(params.Ctx, fsys, params.Serial, params.Path, info)
 	if err != nil {
-		_ = f.Close()
 		if refusal := refusalFor(err); refusal != nil {
 			return OpenComicResult{}, refusal
 		}
 		return OpenComicResult{}, fmt.Errorf("reading %s: %w", params.Path, err)
 	}
-	return OpenComicResult{Comic: comic, Source: f, Size: size, Close: f.Close}, nil
+	return OpenComicResult{Comic: comic, Close: func() error { return nil }}, nil
+}
+
+// OpenComicPageParams names one page of a comic on one drive.
+type OpenComicPageParams struct {
+	Ctx      context.Context
+	Registry vfs.Registry
+	Serial   string
+	Path     string
+	Index    int
+	Cache    *ComicCache
+}
+
+// OpenComicPageResult is a streamed comic page image. Close Reader when done.
+type OpenComicPageResult struct {
+	Page   cbzutil.Page
+	Reader io.ReadCloser
+}
+
+// OpenComicPage opens a single page image of a CBZ, CBR, CB7, or CBT comic for
+// streaming. CBZ pages stream directly out of the zip in place; CBR, CB7, and
+// CBT pages stream directly from the bounded on-disk LRU cache.
+func OpenComicPage(params OpenComicPageParams) (OpenComicPageResult, error) {
+	if storageutil.DetermineFileTypeFromPath(params.Path) == storageutil.FileTypeCBZ {
+		opened, err := OpenComic(OpenComicParams{
+			Ctx:      params.Ctx,
+			Registry: params.Registry,
+			Serial:   params.Serial,
+			Path:     params.Path,
+		})
+		if err != nil {
+			return OpenComicPageResult{}, err
+		}
+		page, err := cbzutil.OpenPage(cbzutil.PageParams{
+			Source: opened.Source,
+			Size:   opened.Size,
+			Comic:  opened.Comic,
+			Index:  params.Index,
+		})
+		if err != nil {
+			_ = opened.Close()
+			if refusal := refusalFor(err); refusal != nil {
+				return OpenComicPageResult{}, refusal
+			}
+			return OpenComicPageResult{}, err
+		}
+		return OpenComicPageResult{
+			Page: page.Page,
+			Reader: &multiCloserReader{
+				ReadCloser: page.Reader,
+				extraClose: opened.Close,
+			},
+		}, nil
+	}
+
+	fsys, info, err := statBookFile(params.Ctx, params.Registry, params.Serial, params.Path)
+	if err != nil {
+		return OpenComicPageResult{}, err
+	}
+	cache := params.Cache
+	if cache == nil {
+		cache = NewDefaultComicCache()
+	}
+	page, err := cache.OpenPage(params.Ctx, fsys, params.Serial, params.Path, info, params.Index)
+	if err != nil {
+		if refusal := refusalFor(err); refusal != nil {
+			return OpenComicPageResult{}, refusal
+		}
+		return OpenComicPageResult{}, err
+	}
+	return OpenComicPageResult{Page: page.Page, Reader: page.Reader}, nil
+}
+
+type multiCloserReader struct {
+	io.ReadCloser
+	extraClose func() error
+}
+
+func (r *multiCloserReader) Close() error {
+	err := r.ReadCloser.Close()
+	if cerr := r.extraClose(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
+func statBookFile(ctx context.Context, registry vfs.Registry, serial, relPath string) (vfs.VFS, vfs.FileInfo, error) {
+	fsys, err := vfs.FilesFS(registry, serial)
+	if errors.Is(err, vfs.ErrNotFound) {
+		return nil, vfs.FileInfo{}, ErrNoDevice
+	}
+	if err != nil {
+		return nil, vfs.FileInfo{}, err
+	}
+	info, err := fsys.Stat(ctx, relPath)
+	if errors.Is(err, vfs.ErrNotFound) || errors.Is(err, vfs.ErrPermissionDenied) || (err == nil && info.IsDir) {
+		return nil, vfs.FileInfo{}, ErrNoBook
+	}
+	if err != nil {
+		return nil, vfs.FileInfo{}, fmt.Errorf("stat %s: %w", relPath, err)
+	}
+	return fsys, info, nil
 }
 
 // OpenedBookResult is an opened EPUB, FB2, Kindle, or plain-text book, read in place.

@@ -92,6 +92,8 @@ linters:
             # Explicitly allowlisted domain files that own data outside user files (staging, caches, host helpers, data-dir ciphertext).
             - "!**/internal/admin/requestlog.go"
             - "!**/internal/admin/restart.go"
+            # Bounded on-disk LRU page cache for sequential comic archives (#4910).
+            - "!**/internal/books/comic_cache.go"
             - "!**/internal/chat/attachments.go"
             - "!**/internal/chat/poll_voters.go"
             - "!**/internal/files/upload.go"

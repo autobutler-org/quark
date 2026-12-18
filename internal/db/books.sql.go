@@ -710,7 +710,11 @@ FROM (
             OR LOWER(book_library.authors) LIKE CAST($4 AS TEXT) ESCAPE '\'
             OR LOWER(book_library.series) LIKE CAST($4 AS TEXT) ESCAPE '\'
         )
-        AND (CAST($5 AS TEXT) = '' OR book_library.format = CAST($5 AS TEXT))
+        AND (
+            CAST($5 AS TEXT) = ''
+            OR book_library.format = CAST($5 AS TEXT)
+            OR (CAST($5 AS TEXT) = 'comic' AND book_library.format IN ('cbz', 'cbr', 'cb7', 'cbt'))
+        )
         AND CASE CAST($6 AS TEXT)
             WHEN 'unread' THEN reading_state.user_id IS NULL AND playback_state.user_id IS NULL
             WHEN 'reading' THEN (reading_state.user_id IS NOT NULL AND NOT reading_state.finished) OR (playback_state.user_id IS NOT NULL AND NOT playback_state.watched)

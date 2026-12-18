@@ -9,6 +9,13 @@ import (
 	"unicode/utf8"
 )
 
+// CompareNaturalPaths compares two slash-separated archive paths naturally,
+// segment by segment, so "ch1/page2.jpg" sorts before "ch1/page10.jpg" and
+// "ch2/page1.jpg".
+func CompareNaturalPaths(a, b string) int {
+	return compareNaturalPaths(a, b)
+}
+
 // compareNaturalPaths compares two slash-separated archive paths naturally,
 // segment by segment, so "ch1/page2.jpg" sorts before "ch1/page10.jpg" and
 // "ch2/page1.jpg".

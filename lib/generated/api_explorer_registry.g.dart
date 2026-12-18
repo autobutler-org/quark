@@ -3144,7 +3144,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['books'],
     summary: 'List books',
-    description: 'Lists the PDF, EPUB, FB2, CBZ, Kindle (MOBI, AZW3, AZW), and audiobook books on every managed drive that the caller can read, with each book\'s title, authors, series, format, whether it has a cover, and the caller\'s own reading or listening state. deviceSerial is empty for the internal drive. With limit, the response carries the next page\'s cursor in the X-Quark-Next-Cursor header, absent on the last page; without limit every book comes on one page. A drive whose library is still being built for the first time lists its books by file name on the first page, titled from the file name, unsorted against the rest and only when status is empty or unread.',
+    description: 'Lists the PDF, EPUB, FB2, Kindle (MOBI, AZW3, AZW), comic (CBZ, CBR, CB7, CBT), and audiobook books on every managed drive that the caller can read, with each book\'s title, authors, series, format, whether it has a cover, and the caller\'s own reading or listening state. deviceSerial is empty for the internal drive. With limit, the response carries the next page\'s cursor in the X-Quark-Next-Cursor header, absent on the last page; without limit every book comes on one page. A drive whose library is still being built for the first time lists its books by file name on the first page, titled from the file name, unsorted against the rest and only when status is empty or unread.',
     parameters: [
       ApiParameter(
         name: 'sort',
@@ -3168,7 +3168,7 @@ const List<ApiEndpoint> apiEndpoints = [
         name: 'format',
         location: ApiParameterLocation.query,
         type: 'string',
-        description: 'Keeps books of this format',
+        description: 'Keeps books of this format (comic matches cbz, cbr, cb7, and cbt)',
       ),
       ApiParameter(
         name: 'limit',
@@ -3576,15 +3576,15 @@ const List<ApiEndpoint> apiEndpoints = [
     path: '/api/v0/books/comic',
     inSwagger: true,
     tags: ['books'],
-    summary: 'Get a CBZ comic\'s manifest',
-    description: 'Answers a CBZ comic\'s ComicInfo.xml metadata, its natural-ordered raster image pages (skipping non-image entries), and whether it reads right to left (Manga). A file that is not a readable CBZ or trips archive safety limits is a 422 whose code is malformed or tooLarge. A drive that is not plugged in is a 404 storage device not found. Needs read access on the comic.',
+    summary: 'Get a comic\'s manifest',
+    description: 'Answers a comic archive\'s (CBZ, CBR, CB7, or CBT) ComicInfo.xml metadata, its natural-ordered raster image pages (skipping non-image entries), and whether it reads right to left (Manga). Sequential archives (.cbr, .cb7, .cbt) are extracted once into a bounded on-disk LRU cache. A password-locked archive is a 422 whose code is protected; a file that is not a readable comic or trips archive safety limits is a 422 whose code is malformed or tooLarge. A drive that is not plugged in is a 404 storage device not found. Needs read access on the comic.',
     parameters: [
       ApiParameter(
         name: 'path',
         location: ApiParameterLocation.query,
         required: true,
         type: 'string',
-        description: 'The CBZ comic\'s files-relative path',
+        description: 'The comic\'s files-relative path (.cbz, .cbr, .cb7, or .cbt)',
       ),
       ApiParameter(
         name: 'serial',
@@ -3632,15 +3632,15 @@ const List<ApiEndpoint> apiEndpoints = [
     path: '/api/v0/books/comic/page',
     inSwagger: true,
     tags: ['books'],
-    summary: 'Stream a page image from a CBZ comic',
-    description: 'Streams one raster image page (JPEG, PNG, GIF or WebP) of a CBZ comic by its 0-based natural-order index, with that content type, nosniff, and a sandboxing Content-Security-Policy. Never buffers the archive or image whole, and refuses entries past the archive safety limits with 422. An index past the page list is a 404. Needs read access on the comic.',
+    summary: 'Stream a page image from a comic',
+    description: 'Streams one raster image page (JPEG, PNG, GIF or WebP) of a comic archive (CBZ, CBR, CB7, or CBT) by its 0-based natural-order index, with that content type, nosniff, and a sandboxing Content-Security-Policy. CBZ pages stream in place; CBR, CB7, and CBT pages stream from the bounded on-disk LRU cache. Password-locked archives return 422 with code protected, and entries past archive safety limits return 422. An index past the page list is a 404. Needs read access on the comic.',
     parameters: [
       ApiParameter(
         name: 'path',
         location: ApiParameterLocation.query,
         required: true,
         type: 'string',
-        description: 'The CBZ comic\'s files-relative path',
+        description: 'The comic\'s files-relative path (.cbz, .cbr, .cb7, or .cbt)',
       ),
       ApiParameter(
         name: 'serial',
@@ -8663,7 +8663,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['files'],
     summary: 'Extract an archive in place',
-    description: 'Extracts a zip, tar, compressed tar (gz, bz2, xz, zst), rar or 7z archive, or a cbz, cb7, jar, apk or whl, into a new folder beside it named after the archive without its extension, numbered when that name is taken; a bare .gz, .bz2, .xz or .zst decompresses to a new file beside it. Nothing appears under the new name until the extraction is complete. Needs read access on the archive and write access on its directory; the caller owns what is extracted. An archive that trips a safety limit (entry count, entry or total decompressed size, folder depth), names an entry outside itself, or needs a password is refused with 400 and a message saying which.',
+    description: 'Extracts a zip, tar, compressed tar (gz, bz2, xz, zst), rar or 7z archive, or a cbz, cbr, cb7, cbt, jar, apk or whl, into a new folder beside it named after the archive without its extension, numbered when that name is taken; a bare .gz, .bz2, .xz or .zst decompresses to a new file beside it. Nothing appears under the new name until the extraction is complete. Needs read access on the archive and write access on its directory; the caller owns what is extracted. An archive that trips a safety limit (entry count, entry or total decompressed size, folder depth), names an entry outside itself, or needs a password is refused with 400 and a message saying which.',
     parameters: [
       ApiParameter(
         name: 'filePath',
@@ -17749,7 +17749,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['thumbnails'],
     summary: 'Get thumbnail for an image',
-    description: 'Returns a thumbnail for the specified photo, video, 3D model (STL, OBJ, PLY), music track or book (PDF, EPUB, FB2, CBZ). A book\'s thumbnail is its cover: the image the books library found in the EPUB or FB2, the first page of a CBZ comic, or a Calibre cover.jpg beside the book, always re-encoded as a JPEG; a PDF with neither has the first page a client rendered and uploaded, and without one the 404 carries "clientRender": true; any other book with no cover is a 404. A 3D model\'s thumbnail is only ever one a client uploaded; without one the 404 carries "clientRender": true. A track\'s thumbnail is its cover art, embedded or from its folder as the music library recorded it, and a track with none is a 404. An audio file\'s size=peaks is its waveform: the peaks a client measured and uploaded, served as application/octet-stream exactly as sent, and without them the 404 carries "clientRender": true, since the device decodes no audio. A photo frame\'s display session gets no track\'s cover but the one its account is playing (GET /music/now-playing). A Live Photo given a key photo the caller sees (PUT /photos/key-frame) shows that frame in every size, the preview included. Otherwise a photo or video\'s is resized from the thumbnail a client uploaded for it when there is a fresh one, generated from the file otherwise. When the device cannot render a video or HEIC itself, the 404 body carries "clientRender": true, telling a client that may write the file to render a thumbnail (JPEG, long edge 400) and PUT it to this path. For a video, its "reason" says why the device could not: "unsupported" for a codec it has no decoder for, "unreadable" for a file that does not parse as a video.',
+    description: 'Returns a thumbnail for the specified photo, video, 3D model (STL, OBJ, PLY), music track or book (PDF, EPUB, FB2, MOBI, AZW3, CBZ, CBR, CB7, CBT). A book\'s thumbnail is its cover: the image the books library found in the EPUB, FB2, or Kindle book, the first page of a comic archive, or a Calibre cover.jpg beside the book, always re-encoded as a JPEG; a PDF with neither has the first page a client rendered and uploaded, and without one the 404 carries "clientRender": true; any other book with no cover is a 404. A 3D model\'s thumbnail is only ever one a client uploaded; without one the 404 carries "clientRender": true. A track\'s thumbnail is its cover art, embedded or from its folder as the music library recorded it, and a track with none is a 404. An audio file\'s size=peaks is its waveform: the peaks a client measured and uploaded, served as application/octet-stream exactly as sent, and without them the 404 carries "clientRender": true, since the device decodes no audio. A photo frame\'s display session gets no track\'s cover but the one its account is playing (GET /music/now-playing). A Live Photo given a key photo the caller sees (PUT /photos/key-frame) shows that frame in every size, the preview included. Otherwise a photo or video\'s is resized from the thumbnail a client uploaded for it when there is a fresh one, generated from the file otherwise. When the device cannot render a video or HEIC itself, the 404 body carries "clientRender": true, telling a client that may write the file to render a thumbnail (JPEG, long edge 400) and PUT it to this path. For a video, its "reason" says why the device could not: "unsupported" for a codec it has no decoder for, "unreadable" for a file that does not parse as a video.',
     parameters: [
       ApiParameter(
         name: 'filePath',
