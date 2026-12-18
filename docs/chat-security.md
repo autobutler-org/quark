@@ -119,6 +119,40 @@ setup get their chat keys while the phrase is on screen. An account with no reco
 whose phrase the Quark made before #2430, is given a phrase at its next sign-in, and that adds the phrase wrap it was
 missing.
 
+### Identity verification (#2748)
+
+Each account's device can verify another member's chat identity out of band and pin their public keys locally, so a
+malicious Quark cannot silently substitute a member's public key after first contact:
+
+- **Safety numbers.** Two accounts derive the same deterministic 60-digit safety number (twelve 5-digit groups) from
+  their account ids and published public keys (`ChatCrypto.safetyNumber`):
+
+  ```text
+  enc(u)  = be64(u.userId) || u.boxPublicKey || u.signPublicKey
+  digest  = BLAKE2b-512("quark-chat-safety-number-v1" 0x00 || enc(first) || enc(second))
+  ```
+
+  The two tuples are ordered canonically (ascending by `userId`, breaking ties by key bytes) so both sides compute the
+  same digits. Each of the twelve groups reads five consecutive digest bytes as an unsigned 40-bit big-endian integer
+  modulo 100,000, zero-padded to five digits. Comparing those digits in person or over another trusted channel proves
+  both sides hold the same public keys.
+- **Local pinning (TOFU and verified).** `ChatIdentityTrustStore` stores pins locally per `(host, selfUserId)` on the
+  device and never uploads them to the Quark. The first time a member's X25519 or Ed25519 key is seen, the device
+  pins it on trust-on-first-use (`verified: false`). Confirming the safety number marks both keys verified
+  (`verified: true`).
+- **Key-change enforcement.** When a later pending grant (`boxPublicKey`), incoming grant (`granterSignKey`), or
+  fetched key differs from a member's pinned key, the device keeps the older pin intact, records a mismatch warning on
+  the channel and in the member list, and refuses to seal or accept channel keys with that member until the user
+  reviews and explicitly re-verifies the new safety number. Channel events (`verifyEvent`) signed by a key that
+  disagrees with the actor's pinned signing key also fail verification.
+- **What this still does not cover.**
+  - There is no global key transparency log; pins live locally on each device, so verifying someone on a phone does not
+    sync to a laptop or browser.
+  - Anonymous channel pseudonyms (`userId <= 0`) are excluded from account identity pins, because anonymous channels
+    derive per-channel keys specifically so pseudonyms cannot be linked to accounts.
+  - A malicious Quark that substitutes a member's public key *before* first contact and before the members compare
+    safety numbers out of band is not caught until they compare safety numbers.
+
 ### Routes
 
 - `GET /api/v0/chat/keys/me`: the caller's row, wraps included, or 404 before it has one.
@@ -150,11 +184,11 @@ A grant's signature covers these bytes, so it can't be replayed to another accou
 ```
 
 The Quark copies the granter's published signing key into the grant when it's uploaded (`granterSignKey`), and the
-recipient verifies against that. A grant from an account that was later deleted, or that recovered with a new
-identity, still verifies. Trusting that copy is no weaker than trusting `GET /chat/keys/:userId`, since the Quark
-serves both. Nothing closes that gap yet: #2430 stopped the Quark learning the secrets that open the wraps, not it
-lying about a member's public key (see the threat model). A grant whose signature fails is dropped, and the channel
-stays waiting.
+recipient verifies against that and against any locally pinned signing key for that granter (#2748). A grant from an
+account that was later deleted, or that recovered with a new identity, still verifies cryptographically, though a
+different key for an already-pinned account is refused until the user explicitly re-verifies the new safety number (see
+[Identity verification](#identity-verification-2748)). A grant whose signature fails is dropped, and the channel stays
+waiting.
 
 The Quark checks the signature too, against the uploader's published signing key and over the same bytes, before it
 stores a grant or creates a version, and refuses a bad one with 400 (#2486). That keeps garbage out of the table
@@ -254,7 +288,8 @@ verified without the channel being reopened.
 - The membership and key events in plain text.
 
 It can refuse to store a grant, drop one, or serve a stale list. It can't hand a member a key of its own without
-the signature check catching it, unless it also lies about the granter's public key, which nothing checks yet.
+the signature check or local identity key pinning (#2748) catching it once the granter's key has been pinned or
+verified out of band.
 
 ### Routes
 
@@ -1101,9 +1136,11 @@ Quark restarts.
   only to move an account the Quark marks `legacy` or `legacyRecovery` to keys, once each. A Quark too old for keys
   is refused before anything goes out, and the Quark refuses a raw password or phrase from an old app with 426. What
   is still open, now that chat is no longer behind a feature flag:
-  - **Public keys.** The Quark serves every member's public keys and the granter's signing key, and nothing checks
-    them. A Quark that hands out a key of its own in place of a member's can be granted channel keys and read what
-    follows. #2430 does not fix this; it needs keys verified out of band.
+  - **Public keys before verification.** Once a device pins a member's key (on first contact or by comparing safety
+    numbers out of band, #2748), it refuses to seal or accept channel keys if the Quark later substitutes a different
+    public key. However, there is no global key transparency log and pins live per device locally: a malicious Quark
+    that substitutes a member's public key *before* first contact is not caught until the two members compare their
+    safety numbers out of band. Anonymous channel pseudonyms use per-channel keys and are excluded from account pins.
   - **The web app comes from the Quark.** In a browser, the code doing the crypto is served by the Quark it
     protects against, so a malicious one can serve code that sends the password. Only the native apps are
     outside its reach.

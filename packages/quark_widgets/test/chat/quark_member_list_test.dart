@@ -327,4 +327,67 @@ void main() {
     }
     await expectTapTargetGuidelines(tester);
   });
+
+  testBothViewports('shows identity verification states and fires callback', (
+    tester,
+    size,
+  ) async {
+    const trustedMembers = [
+      ChatMemberItem(id: 'ada', name: 'Ada'),
+      ChatMemberItem(
+        id: 'bob',
+        name: 'Bob',
+        trustStatus: ChatMemberTrustStatus.verified,
+      ),
+      ChatMemberItem(
+        id: 'carol',
+        name: 'Carol',
+        trustStatus: ChatMemberTrustStatus.changed,
+      ),
+      ChatMemberItem(
+        id: 'family',
+        name: 'Family',
+        isGroup: true,
+        members: [
+          ChatMemberItem(
+            id: 'dave',
+            name: 'Dave',
+            trustStatus: ChatMemberTrustStatus.unverified,
+          ),
+        ],
+      ),
+    ];
+    final verified = <String>[];
+    await pumpAt(
+      tester,
+      Padding(
+        padding: const EdgeInsets.all(16),
+        child: QuarkMemberList(
+          members: trustedMembers,
+          selfId: 'ada',
+          expandedIds: const {'family'},
+          onVerifyMember: verified.add,
+        ),
+      ),
+      size: size,
+    );
+
+    Finder verify(String id) => find.byKey(ValueKey('member_verify_$id'));
+    expect(verify('ada'), findsNothing, reason: 'never on self');
+    expect(verify('family'), findsNothing, reason: 'never on groups');
+    expect(verify('bob'), findsOneWidget);
+    expect(verify('carol'), findsOneWidget);
+    expect(verify('dave'), findsOneWidget);
+
+    expect(_tooltip('Identity key verified'), findsOneWidget);
+    expect(_tooltip('Identity key changed — review'), findsOneWidget);
+    expect(_tooltip('Verify identity key'), findsOneWidget);
+
+    await tester.tap(verify('bob'));
+    await tester.tap(verify('carol'));
+    await tester.tap(verify('dave'));
+    expect(verified, ['bob', 'carol', 'dave']);
+    expect(tester.takeException(), isNull);
+    await expectTapTargetGuidelines(tester);
+  });
 }

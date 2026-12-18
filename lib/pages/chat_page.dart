@@ -8,6 +8,7 @@ import 'package:quark/controllers/chat_channel_share_target.dart';
 import 'package:quark/controllers/chat_controller.dart';
 import 'package:quark/controllers/chat_saved_controller.dart';
 import 'package:quark/models/chat_channel.dart';
+import 'package:quark/models/chat_keys.dart';
 import 'package:quark/controllers/chat_messages_controller.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/controllers/sidebar_controller.dart';
@@ -765,6 +766,86 @@ class _ChatPageState extends State<ChatPage>
     context.go(AppRoutes.chatChannel('${channel.id}'));
   }
 
+  /// Opens [QuarkIdentityVerifyDialog] for member [id], fetching their
+  /// published public keys and deriving the shared safety number (#2748).
+  Future<void> _verifyMember(String id) async {
+    final userId = int.tryParse(id);
+    if (userId == null) return;
+    final name = _controller.nameOf(userId);
+    // Not disposed, for the same reason as in _createChannel.
+    final loading = ValueNotifier(true);
+    final submitting = ValueNotifier(false);
+    final error = ValueNotifier<String?>(null);
+    final safetyNumber = ValueNotifier<String?>(null);
+    final keys = ValueNotifier<ChatPublicKeys?>(null);
+
+    Future<void> load() async {
+      try {
+        final result = await _controller.loadMemberVerification(userId);
+        if (result != null) {
+          keys.value = result.keys;
+          safetyNumber.value = result.safetyNumber;
+        }
+      } catch (e) {
+        error.value = Errors.message(e, 'load the safety number');
+      } finally {
+        loading.value = false;
+      }
+    }
+
+    unawaited(load());
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => ListenableBuilder(
+        listenable: Listenable.merge([
+          _controller,
+          loading,
+          submitting,
+          error,
+          safetyNumber,
+        ]),
+        builder: (dialogContext, _) => QuarkIdentityVerifyDialog(
+          memberName: name,
+          status: _controller.trustStatusFor(userId),
+          safetyNumber: safetyNumber.value,
+          isLoading: loading.value,
+          error: error.value,
+          isSubmitting: submitting.value,
+          onCopy: (text) => copyToClipboard(dialogContext, text),
+          onMarkVerified: () async {
+            final targetKeys = keys.value;
+            if (targetKeys == null) return;
+            submitting.value = true;
+            error.value = null;
+            try {
+              await _controller.markMemberVerified(userId, targetKeys);
+              if (dialogContext.mounted) {
+                Navigator.of(dialogContext).pop();
+              }
+            } catch (e) {
+              error.value = Errors.message(e, 'verify the identity key');
+            } finally {
+              submitting.value = false;
+            }
+          },
+          onClearVerification: () async {
+            submitting.value = true;
+            error.value = null;
+            try {
+              await _controller.clearMemberVerification(userId);
+            } catch (e) {
+              error.value = Errors.message(e, 'remove the verification');
+            } finally {
+              submitting.value = false;
+            }
+          },
+          onCancel: () => Navigator.of(dialogContext).pop(),
+        ),
+      ),
+    );
+  }
+
   /// Goes to channel [id] just made, saying so when the step after making it,
   /// [action], failed.
   void _goToCreated(int id, String action) {
@@ -1297,6 +1378,15 @@ class _ChatPageState extends State<ChatPage>
                                       avatarBuilder: _messageAvatar,
                                     ),
                             ),
+                            if (c.keyMismatches.isNotEmpty)
+                              QuarkIdentityWarningBanner(
+                                memberNames: [
+                                  for (final m in c.keyMismatches) m.name,
+                                ],
+                                onReview: () => _verifyMember(
+                                  '${c.keyMismatches.first.userId}',
+                                ),
+                              ),
                             if (encryption != null)
                               QuarkEncryptionNotice(
                                 status: encryption,
@@ -1454,6 +1544,9 @@ class _ChatPageState extends State<ChatPage>
                               ? null
                               : _messageMember,
                           onEditAlias: c.canEditAliases ? _editAlias : null,
+                          onVerifyMember: c.canVerifyMembers
+                              ? _verifyMember
+                              : null,
                           selfId: c.currentUserKey,
                           expandedIds: c.expandedGroupIds,
                           onToggleExpanded: c.toggleGroup,

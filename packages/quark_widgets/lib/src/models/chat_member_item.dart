@@ -2,6 +2,18 @@ import 'package:flutter/foundation.dart';
 
 import 'chat_permission.dart';
 
+/// How much this device trusts another account's chat identity key (#2748).
+enum ChatMemberTrustStatus {
+  /// The member's identity key has not been verified out of band yet.
+  unverified,
+
+  /// The user confirmed the safety number for this member's current key.
+  verified,
+
+  /// The Quark served a different identity key than the one pinned locally.
+  changed,
+}
+
 /// One member of a chat channel as the chat widgets need it: an account, or a
 /// group the channel is shared with and the accounts in it.
 ///
@@ -18,6 +30,7 @@ class ChatMemberItem {
     this.members = const [],
     this.accountName,
     this.isOnline = false,
+    this.trustStatus,
   });
 
   /// The member's id, unique across accounts and groups in one list, and what
@@ -49,6 +62,11 @@ class ChatMemberItem {
   /// account.
   final List<ChatMemberItem> members;
 
+  /// Local identity key verification status for this account (#2748), or null
+  /// when verification does not apply (groups, the signed-in account, or
+  /// anonymous channels).
+  final ChatMemberTrustStatus? trustStatus;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -58,6 +76,7 @@ class ChatMemberItem {
           other.accountName == accountName &&
           other.isGroup == isGroup &&
           other.isOnline == isOnline &&
+          other.trustStatus == trustStatus &&
           setEquals(other.permissions, permissions) &&
           listEquals(other.members, members);
 
@@ -68,6 +87,7 @@ class ChatMemberItem {
     accountName,
     isGroup,
     isOnline,
+    trustStatus,
     Object.hashAllUnordered(permissions ?? const <ChatPermission>{}),
     Object.hashAll(members),
   );

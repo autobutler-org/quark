@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/account_keys.dart';
+import 'package:quark/models/chat_keys.dart';
 import 'package:quark/models/chat_poll.dart';
 import 'package:quark/services/chat_crypto.dart';
 import 'package:quark/utils/error_text.dart';
@@ -512,5 +513,136 @@ void main() {
         );
       }
     }
+  });
+
+  group('safety number (#2748)', () {
+    ChatPublicKeys keysFromOffset(int start) => ChatPublicKeys(
+      boxPublicKey: Uint8List.fromList(List.generate(32, (i) => start + i)),
+      signPublicKey: Uint8List.fromList(
+        List.generate(32, (i) => start + 32 + i),
+      ),
+    );
+
+    // Computed independently with Python BLAKE2b-512 over
+    // "quark-chat-safety-number-v1\x00" || enc(1, 0..63) || enc(2, 64..127).
+    test('matches the fixed known-answer vector and 60-digit format', () {
+      final alice = keysFromOffset(0);
+      final bob = keysFromOffset(64);
+
+      final number = crypto.safetyNumber(
+        selfUserId: 1,
+        selfKeys: alice,
+        otherUserId: 2,
+        otherKeys: bob,
+      );
+
+      expect(
+        number,
+        '50536 61691 67421 79404 04011 01196 40666 63300 09910 53744 84249 17847',
+      );
+      expect(
+        RegExp(r'^(\d{5} ){11}\d{5}$').hasMatch(number),
+        isTrue,
+        reason: 'twelve space-separated 5-digit groups',
+      );
+    });
+
+    test('is symmetric regardless of which side computes it', () {
+      final alice = crypto.generateIdentity().publicKeys;
+      final bob = crypto.generateIdentity().publicKeys;
+
+      final fromAlice = crypto.safetyNumber(
+        selfUserId: 10,
+        selfKeys: alice,
+        otherUserId: 42,
+        otherKeys: bob,
+      );
+      final fromBob = crypto.safetyNumber(
+        selfUserId: 42,
+        selfKeys: bob,
+        otherUserId: 10,
+        otherKeys: alice,
+      );
+      expect(fromAlice, fromBob);
+
+      // Equal ids break ties deterministically on key bytes.
+      final tieA = crypto.safetyNumber(
+        selfUserId: 5,
+        selfKeys: alice,
+        otherUserId: 5,
+        otherKeys: bob,
+      );
+      final tieB = crypto.safetyNumber(
+        selfUserId: 5,
+        selfKeys: bob,
+        otherUserId: 5,
+        otherKeys: alice,
+      );
+      expect(tieA, tieB);
+    });
+
+    test('changes when either userId or any key byte changes', () {
+      final alice = keysFromOffset(0);
+      final bob = keysFromOffset(64);
+      final baseline = crypto.safetyNumber(
+        selfUserId: 1,
+        selfKeys: alice,
+        otherUserId: 2,
+        otherKeys: bob,
+      );
+
+      expect(
+        crypto.safetyNumber(
+          selfUserId: 1,
+          selfKeys: alice,
+          otherUserId: 3,
+          otherKeys: bob,
+        ),
+        isNot(baseline),
+      );
+      final flippedBox = ChatPublicKeys(
+        boxPublicKey: Uint8List.fromList(bob.boxPublicKey)..[0] ^= 1,
+        signPublicKey: bob.signPublicKey,
+      );
+      expect(
+        crypto.safetyNumber(
+          selfUserId: 1,
+          selfKeys: alice,
+          otherUserId: 2,
+          otherKeys: flippedBox,
+        ),
+        isNot(baseline),
+      );
+      final flippedSign = ChatPublicKeys(
+        boxPublicKey: bob.boxPublicKey,
+        signPublicKey: Uint8List.fromList(bob.signPublicKey)..[31] ^= 1,
+      );
+      expect(
+        crypto.safetyNumber(
+          selfUserId: 1,
+          selfKeys: alice,
+          otherUserId: 2,
+          otherKeys: flippedSign,
+        ),
+        isNot(baseline),
+      );
+    });
+
+    test('rejects public keys with wrong lengths', () {
+      final valid = keysFromOffset(0);
+      final bad = ChatPublicKeys(
+        boxPublicKey: Uint8List(16),
+        signPublicKey: Uint8List(32),
+      );
+      expect(
+        () => crypto.safetyNumber(
+          selfUserId: 1,
+          selfKeys: valid,
+          otherUserId: 2,
+          otherKeys: bad,
+        ),
+        throwsFormatException,
+      );
+    });
   });
 }

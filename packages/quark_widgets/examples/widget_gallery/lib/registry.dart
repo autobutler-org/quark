@@ -6907,6 +6907,48 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'QuarkIdentityVerifyDialog',
+    group: 'Chat',
+    build: (context, log) => Wrap(
+      spacing: 24,
+      runSpacing: 24,
+      children: [
+        for (final status in ChatMemberTrustStatus.values)
+          QuarkIdentityVerifyDialog(
+            memberName: 'Bob',
+            status: status,
+            safetyNumber:
+                '01234 56789 01234 56789 01234 56789 '
+                '01234 56789 01234 56789 01234 56789',
+            onCopy: (text) async => log('QuarkIdentityVerifyDialog.onCopy'),
+            onMarkVerified: () =>
+                log('QuarkIdentityVerifyDialog.onMarkVerified(${status.name})'),
+            onClearVerification: () =>
+                log('QuarkIdentityVerifyDialog.onClearVerification'),
+            onCancel: () =>
+                log('QuarkIdentityVerifyDialog.onCancel(${status.name})'),
+          ),
+      ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkIdentityWarningBanner',
+    group: 'Chat',
+    build: (context, log) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        QuarkIdentityWarningBanner(
+          memberNames: const ['Bob'],
+          onReview: () => log('QuarkIdentityWarningBanner.onReview(single)'),
+        ),
+        QuarkIdentityWarningBanner(
+          memberNames: const ['Bob', 'Carol'],
+          onReview: () => log('QuarkIdentityWarningBanner.onReview(multiple)'),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkMessageList',
     group: 'Chat',
     build: (context, log) {
@@ -7426,6 +7468,40 @@ final List<GalleryEntry> registry = [
             permissions: ChatPermissionPreset.moderator.permissions,
             onRemove: (id) => log('QuarkMemberList.onRemove($id)'),
             onEditAlias: (id) => log('QuarkMemberList.onEditAlias($id)'),
+          ),
+        ),
+        // Identity verification states (#2748): verified, unverified, changed.
+        SizedBox(
+          width: 280,
+          height: 360,
+          child: QuarkMemberList(
+            members: const [
+              ChatMemberItem(
+                id: 'ada',
+                name: 'Ada',
+                permissions: {ChatPermission.readMessages},
+              ),
+              ChatMemberItem(
+                id: 'bob',
+                name: 'Bob',
+                trustStatus: ChatMemberTrustStatus.verified,
+                permissions: {ChatPermission.readMessages},
+              ),
+              ChatMemberItem(
+                id: 'carol',
+                name: 'Carol',
+                trustStatus: ChatMemberTrustStatus.unverified,
+                permissions: {ChatPermission.readMessages},
+              ),
+              ChatMemberItem(
+                id: 'dave',
+                name: 'Dave',
+                trustStatus: ChatMemberTrustStatus.changed,
+                permissions: {ChatPermission.readMessages},
+              ),
+            ],
+            selfId: 'ada',
+            onVerifyMember: (id) => log('QuarkMemberList.onVerifyMember($id)'),
           ),
         ),
       ],

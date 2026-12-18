@@ -10,9 +10,12 @@ import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/controllers/chat_unread_mentions_controller.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_channel_keys.dart';
+import 'package:quark/models/chat_keys.dart';
 import 'package:quark/models/chat_link_preview.dart';
 import 'package:quark/models/chat_message.dart';
 import 'package:quark/models/path_grant.dart';
+import 'package:quark/services/chat_crypto.dart';
+import 'package:quark/services/chat_identity_trust_store.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -249,10 +252,21 @@ class FakeChat {
     this.unlocked = true,
     this.needsPhraseWrap = false,
     Future<ChatLinkPreview?> Function(Uri url)? fetchLinkPreview,
+    ChatIdentityTrustStore? trustStore,
+    Future<ChatPublicKeys?> Function(int userId)? fetchUserKeys,
+    ChatPublicKeys? Function()? selfPublicKeys,
+    ChatCrypto? Function()? crypto,
   }) : channels = [...(channels ?? fakeChannels)],
        members =
            members ??
-           [ChatMember(userId: 7, name: 'ada', permissions: ownerSet)] {
+           [ChatMember(userId: 7, name: 'ada', permissions: ownerSet)],
+       trustStore =
+           trustStore ??
+           ChatIdentityTrustStore(
+             persist: false,
+             activeHost: () => 'fake.local',
+             selfUserId: () => 7,
+           ) {
     controller = ChatController(
       listChannels: () async => this.channels,
       listAllChannels: () async {
@@ -440,6 +454,12 @@ class FakeChat {
       // No test reaches a real page: without a fake, no previews are made.
       fetchLinkPreview: fetchLinkPreview,
       canFetchLinkPreviews: fetchLinkPreview != null,
+      trustStore: this.trustStore,
+      keyMismatchesIn: (channelId) =>
+          Set.unmodifiable(channelKeyMismatches[channelId] ?? const <int>{}),
+      fetchUserKeys: fetchUserKeys ?? ((id) async => userKeys[id]),
+      selfPublicKeys: selfPublicKeys ?? (() => myPublicKeys),
+      crypto: crypto ?? (() => chatCrypto),
       saveBytes: (bytes, name) async {
         calls.add('download $name');
         exported = utf8.decode(bytes);
@@ -602,6 +622,21 @@ class FakeChat {
 
   /// Channels waiting for a key.
   final Set<int> waiting = {};
+
+  /// Local identity trust store for this fake chat (#2748).
+  final ChatIdentityTrustStore trustStore;
+
+  /// Per-channel blocked member ids due to identity key mismatch (#2748).
+  final Map<int, Set<int>> channelKeyMismatches = {};
+
+  /// Published public keys returned by `fetchUserKeys` in tests (#2748).
+  final Map<int, ChatPublicKeys> userKeys = {};
+
+  /// Caller's own public keys for safety-number derivation in tests (#2748).
+  ChatPublicKeys? myPublicKeys;
+
+  /// Crypto instance for safety-number derivation in tests (#2748).
+  ChatCrypto? chatCrypto;
 
   /// Fires as the key controllers would.
   final ChangeNotifier keys = ChangeNotifier();

@@ -14,6 +14,7 @@ import 'package:quark/models/chat_poll.dart';
 import 'package:quark/pages/chat_page.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/chat_crypto.dart';
 import 'package:quark/utils/chat_config.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/chat/show_chat_save_folder.dart';
@@ -2676,6 +2677,85 @@ void main() {
         },
       );
     }
+  });
+
+  group('chat identity verification (#2748)', () {
+    late ChatCrypto crypto;
+
+    setUpAll(() async => crypto = await ChatCrypto.load());
+
+    testWidgets(
+      'verifies a member from the member list and resolves key-change warning',
+      (tester) async {
+        final alice = crypto.generateIdentity();
+        final bobOriginal = crypto.generateIdentity();
+        final bobRotated = crypto.generateIdentity();
+
+        final chat =
+            FakeChat(
+                members: [
+                  ChatMember(userId: 7, name: 'ada', permissions: ownerSet),
+                  const ChatMember(
+                    userId: 8,
+                    name: 'bob',
+                    permissions: memberSet,
+                  ),
+                ],
+              )
+              ..chatCrypto = crypto
+              ..myPublicKeys = alice.publicKeys
+              ..userKeys[8] = bobOriginal.publicKeys;
+
+        await pumpChat(tester, wide, chat: chat);
+
+        // Open Bob's verify dialog from the member list.
+        await tester.tap(find.byKey(const ValueKey('member_verify_8')));
+        await tester.pumpAndSettle();
+
+        final expectedNumber = crypto.safetyNumber(
+          selfUserId: 7,
+          selfKeys: alice.publicKeys,
+          otherUserId: 8,
+          otherKeys: bobOriginal.publicKeys,
+        );
+        expect(
+          find.byKey(const ValueKey('identity_verify_dialog')),
+          findsOneWidget,
+        );
+        expect(find.text(expectedNumber), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('identity_verify_confirm')));
+        await tester.pumpAndSettle();
+        expect(chat.trustStore.statusFor(8), ChatMemberTrustStatus.verified);
+
+        // Simulate Quark serving a different key for Bob.
+        chat.userKeys[8] = bobRotated.publicKeys;
+        await chat.trustStore.observeBoxKey(8, bobRotated.box.publicKey);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('identity_warning_banner')),
+          findsOneWidget,
+        );
+        expect(find.text("bob's identity key changed"), findsOneWidget);
+
+        // Review key from the banner and re-verify.
+        chat.calls.clear();
+        await tester.tap(find.byKey(const ValueKey('identity_warning_review')));
+        await tester.pumpAndSettle();
+        expect(find.text('Re-verify identity'), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('identity_verify_confirm')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('identity_warning_banner')),
+          findsNothing,
+        );
+        expect(chat.trustStore.statusFor(8), ChatMemberTrustStatus.verified);
+        expect(chat.calls, contains('ensure keys 1'));
+      },
+    );
   });
 }
 
