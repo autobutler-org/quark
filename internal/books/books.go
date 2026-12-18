@@ -110,8 +110,9 @@ func findBooks(ctx context.Context, params FindBooksParams) (FindBooksResult, er
 	return result, nil
 }
 
-// isBook reports whether name is a PDF, an EPUB, an FB2 book, a Kindle book (.mobi, .azw3, .azw), a CBZ comic, or an M4B audiobook.
+// isBook reports whether name is a PDF, an EPUB, an FB2 book, a Kindle book
+// (.mobi, .azw3, .azw), a comic archive (CBZ, CBR, CB7, or CBT), or an M4B
+// audiobook.
 func isBook(name string) bool {
-	fileType := storageutil.DetermineFileTypeFromPath(name)
-	return fileType == storageutil.FileTypePDF || fileType == storageutil.FileTypeEpub || fileType == storageutil.FileTypeFB2 || fileType == storageutil.FileTypeMobi || fileType == storageutil.FileTypeCBZ || audiobookutil.IsM4B(name)
+	return storageutil.IsBookFileType(storageutil.DetermineFileTypeFromPath(name)) || audiobookutil.IsM4B(name)
 }

@@ -71,7 +71,7 @@ class Book {
   /// The file's size in bytes.
   final int size;
 
-  /// `epub`, `pdf`, or `cbz`.
+  /// `epub`, `pdf`, `cbz`, `cbr`, `cb7`, or `cbt`.
   final String format;
 
   /// Whether the book index found a cover for it.
@@ -104,10 +104,21 @@ class Book {
       format == 'txt' ||
       (format.isEmpty && fileName.toLowerCase().endsWith('.txt'));
 
-  /// Whether the book is a CBZ comic.
-  bool get isComic =>
-      format == 'cbz' ||
-      (format.isEmpty && fileName.toLowerCase().endsWith('.cbz'));
+  /// Whether the book is a comic archive (`.cbz`, `.cbr`, `.cb7`, or `.cbt`).
+  bool get isComic {
+    if (format == 'cbz' ||
+        format == 'cbr' ||
+        format == 'cb7' ||
+        format == 'cbt') {
+      return true;
+    }
+    if (format.isNotEmpty) return false;
+    final lower = fileName.toLowerCase();
+    return lower.endsWith('.cbz') ||
+        lower.endsWith('.cbr') ||
+        lower.endsWith('.cb7') ||
+        lower.endsWith('.cbt');
+  }
 
   /// The book's name in keys: its path on the internal drive, and
   /// `<serial>_<path>` on any other, as the Books rows were keyed before

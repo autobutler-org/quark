@@ -3,7 +3,9 @@ package cbzutil
 // cspell:ignore cbzutil anansi
 
 import (
+	"bytes"
 	"fmt"
+	"io"
 	"math"
 	"strconv"
 	"strings"
@@ -27,6 +29,23 @@ type xComicInfo struct {
 	Month       string `xml:"Month"`
 	Day         string `xml:"Day"`
 	Manga       string `xml:"Manga"`
+}
+
+// ParseComicInfo reads and parses ComicInfo.xml from r under limits (bounding
+// byte length, XML element count, and element nesting depth).
+func ParseComicInfo(r io.Reader, limits Limits) (Metadata, bool, error) {
+	limits = limits.withDefaults()
+	var buf bytes.Buffer
+	n, err := buf.ReadFrom(io.LimitReader(r, limits.MaxComicInfoBytes+1))
+	if n > limits.MaxComicInfoBytes {
+		return Metadata{}, false, fmt.Errorf("%w: ComicInfo.xml exceeds %d bytes", ErrTooLarge, limits.MaxComicInfoBytes)
+	}
+	if err != nil {
+		return Metadata{}, false, err
+	}
+	dec := officezip.NewXMLDecoder(bytes.NewReader(buf.Bytes()), "ComicInfo.xml", limits.MaxElements, limits.MaxDepth)
+	defer func() { _ = dec.Close() }()
+	return parseComicInfo(dec)
 }
 
 func parseComicInfo(dec *officezip.Decoder) (Metadata, bool, error) {

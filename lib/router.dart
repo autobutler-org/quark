@@ -1471,8 +1471,9 @@ final router = GoRouter(
       ),
     ),
     GoRoute(
-      // Matches /read/<anything including slashes>: an EPUB or CBZ comic in
-      // the book reader, so a reload or a shared link opens the same book.
+      // Matches /read/<anything including slashes>: an EPUB or comic archive
+      // (.cbz, .cbr, .cb7, .cbt) in the book reader, so a reload or a shared
+      // link opens the same book.
       path: '${AppRoutes.bookReader}/:path(.*)',
       builder: (context, state) {
         final filePath = state.pathParameters['path'] ?? '';

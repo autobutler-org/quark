@@ -17,6 +17,9 @@ func TestArchiveExt(t *testing.T) {
 		{"archive.tar.bz2", ".tar.bz2"},
 		{"archive.tar.zst", ".tar.zst"},
 		{"archive.cbz", ".cbz"},
+		{"archive.cbr", ".cbr"},
+		{"archive.cb7", ".cb7"},
+		{"archive.cbt", ".cbt"},
 		{"archive.rar", ".rar"},
 		{"archive.7z", ".7z"},
 		{"archive.tar", ".tar"},
@@ -49,6 +52,9 @@ func TestArchiveStem_StripsDoubleExtensions(t *testing.T) {
 		"foo.tbz2":       "foo",
 		"notes.txt.zst":  "notes.txt",
 		"comic.cbz":      "comic",
+		"comic.cbr":      "comic",
+		"comic.cb7":      "comic",
+		"comic.cbt":      "comic",
 		"app.apk":        "app",
 	}
 	for name, want := range cases {
@@ -62,7 +68,7 @@ func TestIsSupportedArchive(t *testing.T) {
 	for _, name := range []string{
 		"a.zip", "a.TAR.GZ", "a.tgz", "a.gz", "a.rar", "a.7z", "a.tar",
 		"a.tar.bz2", "a.tbz2", "a.tbz", "a.bz2", "a.tar.xz", "a.txz", "a.xz",
-		"a.tar.zst", "a.tzst", "a.zst", "a.cbz", "a.cb7", "a.jar", "a.apk", "a.whl",
+		"a.tar.zst", "a.tzst", "a.zst", "a.cbz", "a.cbr", "a.cb7", "a.cbt", "a.jar", "a.apk", "a.whl",
 	} {
 		if !IsSupportedArchive(name) {
 			t.Errorf("IsSupportedArchive(%q) = false, want true", name)
@@ -90,7 +96,7 @@ func TestIsZipArchive(t *testing.T) {
 			t.Errorf("IsZipArchive(%q) = false, want true", name)
 		}
 	}
-	for _, name := range []string{"a.7z", "a.cb7", "a.tar.gz", "a.rar", "a.zip.txt"} {
+	for _, name := range []string{"a.7z", "a.cb7", "a.cbr", "a.cbt", "a.tar.gz", "a.rar", "a.zip.txt"} {
 		if IsZipArchive(name) {
 			t.Errorf("IsZipArchive(%q) = true, want false", name)
 		}

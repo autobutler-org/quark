@@ -22,6 +22,9 @@ class BooksConfig {
     'azw3',
     'azw',
     'cbz',
+    'cbr',
+    'cb7',
+    'cbt',
   ];
 
   /// Whether [fileName] ends in one of [extensions], in any case.

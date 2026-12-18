@@ -233,6 +233,10 @@ const _kindByExtension = {
   '.azw3': FileKind.epub,
   '.azw': FileKind.epub,
   '.cbz': FileKind.cbz,
+  // The other comic book archive formats (#4910).
+  '.cbr': FileKind.cbz,
+  '.cb7': FileKind.cbz,
+  '.cbt': FileKind.cbz,
   // .xlsm is .xlsx with macros attached. The legacy binary .xls is not OOXML
   // and has no reader, so it stays generic (#1741).
   '.xlsx': FileKind.xlsx,
@@ -317,7 +321,6 @@ const _kindByExtension = {
   '.txz': FileKind.archive,
   '.zst': FileKind.archive,
   '.tzst': FileKind.archive,
-  '.cb7': FileKind.archive,
   '.jar': FileKind.archive,
   '.apk': FileKind.archive,
   '.whl': FileKind.archive,

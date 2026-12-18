@@ -691,16 +691,25 @@ void main() {
       final outcome = await c.addBooks([
         _file('Dune.epub'),
         _file('Issue1.cbz'),
+        _file('Issue2.cbr'),
+        _file('Issue3.cb7'),
+        _file('Issue4.cbt'),
         _file('holiday.jpg'),
         _file('notes'),
       ], chooseDrive: noChoice);
 
-      expect(outcome, (added: 2, refused: 2));
-      expect(sent.single.names, ['Dune.epub', 'Issue1.cbz']);
+      expect(outcome, (added: 5, refused: 2));
+      expect(sent.single.names, [
+        'Dune.epub',
+        'Issue1.cbz',
+        'Issue2.cbr',
+        'Issue3.cb7',
+        'Issue4.cbt',
+      ]);
       expect(
         Errors.notBooks(2),
         "2 files aren't books, so they weren't added. Books are EPUB, PDF, "
-        'MOBI, AZW3, AZW, or CBZ files.',
+        'MOBI, AZW3, AZW, CBZ, CBR, CB7, or CBT files.',
       );
     });
 

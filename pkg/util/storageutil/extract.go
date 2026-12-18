@@ -23,7 +23,7 @@ var supportedExts = map[string]struct{}{
 	// A bare compressed stream: one file.
 	".gz": {}, ".bz2": {}, ".xz": {}, ".zst": {},
 	// Comic book archives.
-	".cbz": {}, ".cb7": {},
+	".cbz": {}, ".cbr": {}, ".cb7": {}, ".cbt": {},
 	// Packages that are zips underneath: Java, Android, Python wheels.
 	".jar": {}, ".apk": {}, ".whl": {},
 }

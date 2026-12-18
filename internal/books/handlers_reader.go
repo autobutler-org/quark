@@ -178,30 +178,32 @@ func (r *router) getComicPage(c *gin.Context) *serverutil.Response {
 	if err != nil || index < 0 {
 		return serverutil.BadRequest(errors.New("index must be a page's place in the comic, from 0"))
 	}
-	opened, resp := r.openComic(c)
+	relPath, serial, release, resp := r.authorizeReaderAccess(c, func(_ string, fileType storageutil.FileType) bool {
+		return storageutil.IsComicFileType(fileType)
+	}, "only a CBZ, CBR, CB7 or CBT comic can be opened in the comic reader")
 	if resp != nil {
 		return resp
 	}
-	defer r.closeComic(c, opened)
-	page, err := cbzutil.OpenPage(cbzutil.PageParams{
-		Source: opened.Source,
-		Size:   opened.Size,
-		Comic:  opened.Comic,
-		Index:  index,
+	releaseOnce := sync.OnceFunc(release)
+	defer releaseOnce()
+
+	page, err := OpenComicPage(OpenComicPageParams{
+		Ctx:      c.Request.Context(),
+		Registry: r.deps.VFSRegistry,
+		Serial:   serial,
+		Path:     relPath,
+		Index:    index,
+		Cache:    r.deps.ComicCache,
 	})
 	if errors.Is(err, cbzutil.ErrNoPage) {
 		return serverutil.NotFound(errors.New("the comic has no such page"))
 	}
-	if refusal := refusalFor(err); refusal != nil {
-		return refusalResponse(refusal)
-	}
 	if err != nil {
-		slog.Error("books: opening a comic page failed", "path", c.Query("path"), "index", index, "err", err)
-		return serverutil.InternalServerError(err)
+		return openErrorResponse(relPath, err)
 	}
 	defer func() { _ = page.Reader.Close() }()
 	// The decoding is done; sending the page holds no Decode slot.
-	opened.release()
+	releaseOnce()
 	c.DataFromReader(http.StatusOK, -1, page.Page.MediaType, page.Reader, partSecurityHeaders)
 	return nil
 }
@@ -276,12 +278,18 @@ func (r *router) openBook(c *gin.Context) (openedBook, *serverutil.Response) {
 
 func (r *router) openComic(c *gin.Context) (openedComic, *serverutil.Response) {
 	relPath, serial, release, resp := r.authorizeReaderAccess(c, func(_ string, fileType storageutil.FileType) bool {
-		return fileType == storageutil.FileTypeCBZ
-	}, "only a CBZ can be opened in the comic reader")
+		return storageutil.IsComicFileType(fileType)
+	}, "only a CBZ, CBR, CB7 or CBT comic can be opened in the comic reader")
 	if resp != nil {
 		return openedComic{}, resp
 	}
-	opened, err := OpenComic(OpenComicParams{Ctx: c.Request.Context(), Registry: r.deps.VFSRegistry, Serial: serial, Path: relPath})
+	opened, err := OpenComic(OpenComicParams{
+		Ctx:      c.Request.Context(),
+		Registry: r.deps.VFSRegistry,
+		Serial:   serial,
+		Path:     relPath,
+		Cache:    r.deps.ComicCache,
+	})
 	if err == nil {
 		return openedComic{OpenComicResult: opened, release: sync.OnceFunc(release)}, nil
 	}

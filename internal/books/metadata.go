@@ -1,17 +1,20 @@
 package books
 
-// cspell:ignore cbzutil epubutil mobiutil
+// cspell:ignore archiveutil cbzutil epubutil mobiutil
 
 import (
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"math"
 	"path"
 	"strconv"
 	"strings"
 
 	"github.com/autobutler-org/quark/internal/music"
+	"github.com/autobutler-org/quark/pkg/util/archiveutil"
 	"github.com/autobutler-org/quark/pkg/util/audiobookutil"
 	"github.com/autobutler-org/quark/pkg/util/cbzutil"
 	"github.com/autobutler-org/quark/pkg/util/epubutil"
@@ -54,16 +57,26 @@ var (
 // Format is a book's file format.
 type Format string
 
-// The formats [ReadMetadata] reads.
+// The formats [ReadMetadata] reads, plus [FormatComic] as a listing filter
+// matching every comic archive format (cbz, cbr, cb7, cbt).
 const (
 	FormatEPUB      Format = "epub"
 	FormatFB2       Format = "fb2"
 	FormatPDF       Format = "pdf"
 	FormatCBZ       Format = "cbz"
+	FormatCBR       Format = "cbr"
+	FormatCB7       Format = "cb7"
+	FormatCBT       Format = "cbt"
+	FormatComic     Format = "comic"
 	FormatMOBI      Format = "mobi"
 	FormatAZW3      Format = "azw3"
 	FormatAudiobook Format = "audiobook"
 )
+
+// IsComic reports whether f is one of the comic archive formats.
+func (f Format) IsComic() bool {
+	return f == FormatCBZ || f == FormatCBR || f == FormatCB7 || f == FormatCBT
+}
 
 // formatForPath returns the book format for p, or "" when p is not a book.
 func formatForPath(p string) Format {
@@ -76,6 +89,12 @@ func formatForPath(p string) Format {
 		return FormatPDF
 	case storageutil.FileTypeCBZ:
 		return FormatCBZ
+	case storageutil.FileTypeCBR:
+		return FormatCBR
+	case storageutil.FileTypeCB7:
+		return FormatCB7
+	case storageutil.FileTypeCBT:
+		return FormatCBT
 	case storageutil.FileTypeMobi:
 		if strings.EqualFold(path.Ext(p), ".azw3") {
 			return FormatAZW3
@@ -163,10 +182,11 @@ func ReadMetadata(ctx context.Context, fsys vfs.VFS, p string) (Metadata, error)
 		return readAudiobookFolderMetadata(ctx, fsys, p)
 	}
 	var m Metadata
-	m.Format = formatForPath(p)
-	if m.Format == "" {
+	format := formatForPath(p)
+	if format == "" {
 		return Metadata{}, fmt.Errorf("%w: %s", ErrNotABook, p)
 	}
+	m.Format = format
 	f, err := fsys.Open(ctx, p)
 	if err != nil {
 		return Metadata{}, fmt.Errorf("opening %s: %w", p, err)
@@ -211,6 +231,10 @@ func ReadMetadata(ctx context.Context, fsys vfs.VFS, p string) (Metadata, error)
 		}
 	case FormatCBZ:
 		if comic, err := cbzutil.Open(f, size); err == nil {
+			m.applyComic(comic)
+		}
+	case FormatCBR, FormatCB7, FormatCBT:
+		if comic, err := readArchiveComicMetadata(ctx, fsys, p); err == nil {
 			m.applyComic(comic)
 		}
 	case FormatAudiobook:
@@ -505,6 +529,9 @@ func ReadCover(ctx context.Context, fsys vfs.VFS, p string, cover Cover) ([]byte
 		defer func() { _ = f.Close() }()
 		return readCoverBytes(f)
 	case CoverPackage:
+		if ft := storageutil.DetermineFileTypeFromPath(p); ft == storageutil.FileTypeCBR || ft == storageutil.FileTypeCB7 || ft == storageutil.FileTypeCBT {
+			return readArchiveCover(ctx, fsys, p, cover.Path)
+		}
 		f, err := fsys.Open(ctx, p)
 		if err != nil {
 			return nil, fmt.Errorf("opening %s: %w", p, err)
@@ -596,6 +623,100 @@ func ReadCover(ctx context.Context, fsys vfs.VFS, p string, cover Cover) ([]byte
 		return pic.Data, nil
 	}
 	return nil, ErrNoCover
+}
+
+// readArchiveComicMetadata scans a sequential comic archive (.cbr, .cb7, .cbt)
+// for its natural-ordered raster image entries and optional ComicInfo.xml
+// without extracting page images.
+func readArchiveComicMetadata(ctx context.Context, fsys vfs.VFS, p string) (*cbzutil.Comic, error) {
+	var (
+		pages          []cbzutil.Page
+		comicMeta      cbzutil.Metadata
+		comicRTL       bool
+		comicInfoDepth = math.MaxInt
+	)
+	err := archiveutil.WalkCapped(ctx, fsys, p, comicArchiveLimits(), func(e archiveutil.Entry) error {
+		if e.IsDir || e.IsLink || cbzutil.IsIgnoredEntry(e.Name) {
+			return nil
+		}
+		base := path.Base(e.Name)
+		depth := strings.Count(e.Name, "/") + 1
+		if strings.EqualFold(base, "ComicInfo.xml") && depth < comicInfoDepth {
+			rc, err := e.Open()
+			if err != nil {
+				return err
+			}
+			meta, rtl, parseErr := cbzutil.ParseComicInfo(rc, cbzutil.Limits{})
+			_ = rc.Close()
+			if parseErr == nil {
+				comicMeta = meta
+				comicRTL = rtl
+				comicInfoDepth = depth
+			}
+			return nil
+		}
+		mediaType, ok := cbzutil.ImageMediaType(e.Name)
+		if !ok {
+			return nil
+		}
+		pages = append(pages, cbzutil.Page{
+			Part:      e.Name,
+			Name:      base,
+			MediaType: mediaType,
+			Size:      e.Size,
+		})
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &cbzutil.Comic{
+		Metadata:    comicMeta,
+		Pages:       cbzutil.SortPages(pages),
+		RightToLeft: comicRTL,
+	}, nil
+}
+
+// readArchiveCover reads one cover image entry out of a sequential comic
+// archive (.cbr, .cb7, .cbt), capped at [MaxCoverBytes], stopping the archive
+// walk as soon as the entry is read.
+func readArchiveCover(ctx context.Context, fsys vfs.VFS, p, entryPath string) ([]byte, error) {
+	limits := archiveutil.Limits{
+		MaxEntries:    cbzutil.MaxEntries,
+		MaxEntryBytes: MaxCoverBytes,
+		MaxTotalBytes: cbzutil.MaxArchiveTotalBytes,
+		MaxDepth:      cbzutil.MaxPathDepth,
+	}
+	var coverBytes []byte
+	found := false
+	err := archiveutil.WalkCapped(ctx, fsys, p, limits, func(e archiveutil.Entry) error {
+		if e.IsDir || e.IsLink || e.Name != entryPath {
+			return nil
+		}
+		rc, err := e.Open()
+		if err != nil {
+			return err
+		}
+		defer func() { _ = rc.Close() }()
+		data, err := readCoverBytes(rc)
+		if err != nil {
+			return err
+		}
+		coverBytes = data
+		found = true
+		return fs.SkipAll
+	})
+	var limitErr *archiveutil.LimitError
+	if errors.As(err, &limitErr) {
+		return nil, ErrCoverTooLarge
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", p, err)
+	}
+	if !found {
+		return nil, ErrNoCover
+	}
+	return coverBytes, nil
 }
 
 // readCoverBytes reads r whole when it holds at most MaxCoverBytes.

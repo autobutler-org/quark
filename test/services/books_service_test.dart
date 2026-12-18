@@ -80,6 +80,40 @@ void main() {
     });
   });
 
+  test(
+    'comics kind filter sends format=comic and parses cbr/cb7/cbt',
+    () async {
+      answer(200, [
+        {
+          'relPath': 'comics/a.cbr',
+          'fileName': 'a.cbr',
+          'deviceSerial': '',
+          'format': 'cbr',
+        },
+        {
+          'relPath': 'comics/b.cb7',
+          'fileName': 'b.cb7',
+          'deviceSerial': '',
+          'format': 'cb7',
+        },
+        {
+          'relPath': 'comics/c.cbt',
+          'fileName': 'c.cbt',
+          'deviceSerial': '',
+          'format': 'cbt',
+        },
+      ]);
+
+      final books = await BooksService.list(
+        BookSort.title,
+        const BookFilters(kind: BookKindFilter.cbz),
+      );
+
+      expect(requests.single.url.queryParameters['format'], 'comic');
+      expect(books.map((b) => b.isComic), [true, true, true]);
+    },
+  );
+
   test('a book with no title of its own is called by its file name', () async {
     answer(200, [
       {

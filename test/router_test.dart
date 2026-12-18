@@ -1664,14 +1664,16 @@ void main() {
         AppRoutes.bookReaderPath('a b/novel.epub', serial: 's1'),
         '/read/a%20b/novel.epub?serial=s1',
       );
-      expect(
-        viewFileRedirect('comics/issue1.cbz', null, from: AppRoutes.books),
-        '/read/comics/issue1.cbz?from=/books',
-      );
-      expect(
-        viewFileRedirect('comics/ISSUE1.CBZ', 's1'),
-        '/read/comics/ISSUE1.CBZ?serial=s1',
-      );
+      for (final ext in ['cbz', 'cbr', 'cb7', 'cbt']) {
+        expect(
+          viewFileRedirect('comics/issue1.$ext', null, from: AppRoutes.books),
+          '/read/comics/issue1.$ext?from=/books',
+        );
+        expect(
+          viewFileRedirect('comics/ISSUE1.${ext.toUpperCase()}', 's1'),
+          '/read/comics/ISSUE1.${ext.toUpperCase()}?serial=s1',
+        );
+      }
     });
 
     test('sends a kind with an editor to the editor, serial kept', () {
@@ -2119,14 +2121,16 @@ void main() {
         AppId.files,
         AppId.books,
       });
-      expect(requiredAppsForRoute('/read/comics/issue1.cbz'), {
-        AppId.files,
-        AppId.books,
-      });
-      expect(requiredAppsForRoute('/view/comics/issue1.cbz'), {
-        AppId.files,
-        AppId.books,
-      });
+      for (final ext in ['cbz', 'cbr', 'cb7', 'cbt']) {
+        expect(requiredAppsForRoute('/read/comics/issue1.$ext'), {
+          AppId.files,
+          AppId.books,
+        });
+        expect(requiredAppsForRoute('/view/comics/issue1.$ext'), {
+          AppId.files,
+          AppId.books,
+        });
+      }
       expect(requiredAppsForRoute('/trash/item'), {AppId.files});
       expect(requiredAppsForRoute('/music/albums/k'), {AppId.files});
       expect(requiredAppsForRoute('/photos/trips'), {AppId.photos});

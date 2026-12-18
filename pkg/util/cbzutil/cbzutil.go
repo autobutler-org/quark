@@ -145,6 +145,34 @@ var supportedImageMediaTypes = map[string]string{
 	".webp": "image/webp",
 }
 
+// ImageMediaType reports the raster image MIME type for a comic page filename
+// (JPEG, PNG, GIF, or WebP) and true if supported. SVG is excluded because it
+// is XML and can carry active content.
+func ImageMediaType(name string) (string, bool) {
+	mt, ok := supportedImageMediaTypes[strings.ToLower(path.Ext(path.Base(name)))]
+	return mt, ok
+}
+
+// IsIgnoredEntry reports whether name is macOS archive junk (__MACOSX/ folders
+// or AppleDouble ._foo resource fork files) that should be skipped.
+func IsIgnoredEntry(name string) bool {
+	return isIgnoredEntry(name)
+}
+
+// SortPages sorts pages in natural path order and assigns their 0-based Index.
+func SortPages(pages []Page) []Page {
+	slices.SortFunc(pages, func(a, b Page) int {
+		return compareNaturalPaths(a.Part, b.Part)
+	})
+	for i := range pages {
+		pages[i].Index = i
+	}
+	if pages == nil {
+		return []Page{}
+	}
+	return pages
+}
+
 // Open reads the CBZ archive held by src, size bytes long, using default limits.
 func Open(src io.ReaderAt, size int64) (*Comic, error) {
 	return OpenWithLimits(src, size, Limits{})
@@ -207,15 +235,7 @@ func OpenWithLimits(src io.ReaderAt, size int64, limits Limits) (*Comic, error) 
 		})
 	}
 
-	slices.SortFunc(pages, func(a, b Page) int {
-		return compareNaturalPaths(a.Part, b.Part)
-	})
-	for i := range pages {
-		pages[i].Index = i
-	}
-	if pages == nil {
-		pages = []Page{}
-	}
+	pages = SortPages(pages)
 
 	comic := &Comic{Pages: pages}
 	if comicInfoPart != "" {

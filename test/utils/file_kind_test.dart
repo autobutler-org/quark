@@ -51,15 +51,25 @@ void main() {
       'a.zst',
       'a.xz',
       'a.bz2',
-      'a.cb7',
       'a.jar',
       'a.apk',
       'a.whl',
     ]) {
       expect(fileKindForName(name), FileKind.archive, reason: name);
     }
-    expect(fileKindForName('a.cbz'), FileKind.cbz);
-    expect(fileKindForName('A.CBZ'), FileKind.cbz);
+    for (final name in [
+      'a.cbz',
+      'A.CBZ',
+      'a.cbr',
+      'A.CBR',
+      'a.cb7',
+      'A.CB7',
+      'a.cbt',
+      'A.CBT',
+    ]) {
+      expect(fileKindForName(name), FileKind.cbz, reason: name);
+      expect(fileKindLabel(fileKindForName(name)), 'Comic', reason: name);
+    }
   });
 
   test('TIFF and BMP get a server thumbnail (#4199)', () {

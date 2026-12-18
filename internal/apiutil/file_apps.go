@@ -32,7 +32,7 @@ func FileTypeReadApps(fileType storageutil.FileType) []string {
 	if app := editorAppForFileType(fileType); app != "" {
 		return []string{authutil.AppFiles, app}
 	}
-	if fileType == storageutil.FileTypePDF || fileType == storageutil.FileTypeEpub || fileType == storageutil.FileTypeFB2 || fileType == storageutil.FileTypeMobi || fileType == storageutil.FileTypeCBZ {
+	if storageutil.IsBookFileType(fileType) {
 		return []string{authutil.AppFiles, authutil.AppBooks}
 	}
 	return []string{authutil.AppFiles}

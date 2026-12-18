@@ -149,4 +149,27 @@ void main() {
     );
     expect(find.byKey(const ValueKey('book_refusal_download')), findsOneWidget);
   });
+
+  testWidgets('renders locked BookReaderRefusal for password-locked CBR', (
+    tester,
+  ) async {
+    final controller = ComicReaderController(
+      path: 'comics/locked.cbr',
+      loadManifest: (_, {serial}) async =>
+          throw const BookRefusal(BookRefusalCode.protected),
+      loadPageBytes: (_, index, {serial, maxBytes = 0}) async => _oneByOnePng,
+      loadReadingState: (_, {serial}) async => const ReadingState(),
+      saveReadingState:
+          (_, {serial, required locator, required progress}) async =>
+              ReadingState(locator: locator, progress: progress),
+    );
+    addTearDown(controller.dispose);
+
+    await _pumpPage(tester, controller);
+    expect(
+      find.text(Errors.bookRefusal(BookRefusalCode.protected)),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('book_refusal_download')), findsOneWidget);
+  });
 }

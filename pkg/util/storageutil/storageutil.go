@@ -24,6 +24,9 @@ var ErrPathNotFound = errors.New("path not found")
 
 const (
 	FileTypeAudio     FileType = "audio"
+	FileTypeCB7       FileType = "cb7"
+	FileTypeCBR       FileType = "cbr"
+	FileTypeCBT       FileType = "cbt"
 	FileTypeCBZ       FileType = "cbz"
 	FileTypeDocx      FileType = "docx"
 	FileTypeEpub      FileType = "epub"
@@ -233,6 +236,12 @@ func DetermineFileTypeFromPath(filePath string) FileType {
 		return FileTypeFB2
 	case ".mobi", ".azw3", ".azw":
 		return FileTypeMobi
+	case ".cbr":
+		return FileTypeCBR
+	case ".cb7":
+		return FileTypeCB7
+	case ".cbt":
+		return FileTypeCBT
 	case ".qdoc":
 		return FileTypeQdoc
 	case ".qsheet":
@@ -249,7 +258,7 @@ func DetermineFileTypeFromPath(filePath string) FileType {
 		return FileTypeXlsx
 	case ".zip", ".rar", ".tar", ".gz", ".tgz", ".7z",
 		".bz2", ".tbz2", ".tbz", ".xz", ".txz", ".zst", ".tzst",
-		".cb7", ".jar", ".apk", ".whl":
+		".jar", ".apk", ".whl":
 		return FileTypeArchive
 	case ".txt", ".md", ".markdown", ".rst", ".log", ".env":
 		return FileTypeText
@@ -283,6 +292,18 @@ func DetermineFileTypeFromPath(filePath string) FileType {
 		// directory (#3720). A caller with a FileInfo checks IsDir first.
 		return FileTypeGeneric
 	}
+}
+
+// IsComicFileType reports whether ft is a comic book archive format
+// (.cbz, .cbr, .cb7, or .cbt).
+func IsComicFileType(ft FileType) bool {
+	return ft == FileTypeCBZ || ft == FileTypeCBR || ft == FileTypeCB7 || ft == FileTypeCBT
+}
+
+// IsBookFileType reports whether ft is a book or comic format that belongs to
+// the Books library and app grant (PDF, EPUB, FB2, Kindle, CBZ, CBR, CB7, or CBT).
+func IsBookFileType(ft FileType) bool {
+	return ft == FileTypePDF || ft == FileTypeEpub || ft == FileTypeFB2 || ft == FileTypeMobi || IsComicFileType(ft)
 }
 
 func GetFolderSize(dir string) (int64, error) {

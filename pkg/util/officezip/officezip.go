@@ -278,6 +278,25 @@ func (p *Package) XML(name string) (*Decoder, error) {
 	return p.XMLLimited(name, p.limits.MaxPartBytes)
 }
 
+// NewXMLDecoder wraps r in a counting XML token decoder bounded by maxElements
+// and maxDepth, returning [ErrTooLarge] if either bound is exceeded and
+// [ErrMalformed] on malformed XML.
+func NewXMLDecoder(r io.Reader, name string, maxElements, maxDepth int) *Decoder {
+	if maxElements <= 0 {
+		maxElements = DefaultMaxElements
+	}
+	if maxDepth <= 0 {
+		maxDepth = DefaultMaxDepth
+	}
+	counter := &tokenCounter{
+		dec:         xml.NewDecoder(r),
+		name:        name,
+		maxElements: maxElements,
+		maxDepth:    maxDepth,
+	}
+	return &Decoder{Decoder: xml.NewTokenDecoder(counter), counter: counter, part: io.NopCloser(r)}
+}
+
 // XMLLimited is [Package.XML] with the part capped at limit bytes the way
 // [Package.PartLimited] caps a raw read.
 func (p *Package) XMLLimited(name string, limit int64) (*Decoder, error) {
