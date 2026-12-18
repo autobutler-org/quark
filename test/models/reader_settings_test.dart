@@ -9,7 +9,11 @@ import 'package:quark_widgets/quark_widgets.dart'
         BookProgressDisplay,
         BookTextAlign,
         QuarkReaderPalette,
-        QuarkReaderPalettes;
+        QuarkReaderPalettes,
+        ReadingRulerColor,
+        ReadingRulerSettings,
+        ReadingRulerStrength,
+        ReadingRulerStyle;
 
 /// #4853, #4856, #4859: the reader's settings, their steps, what they read back from
 /// storage, and the page style they map to.
@@ -306,6 +310,38 @@ void main() {
           'stopAtChapterEnd': 'yes',
         }).stopAtChapterEnd,
         ReaderConfig.defaultStopAtChapterEnd,
+      );
+    });
+  });
+
+  group('reading ruler (#4913)', () {
+    test('reads back what it stores', () {
+      const settings = ReaderSettings(
+        readingRuler: ReadingRulerSettings(
+          enabled: true,
+          style: ReadingRulerStyle.dimmed,
+          lines: 3,
+          color: ReadingRulerColor.green,
+          strength: ReadingRulerStrength.strong,
+        ),
+      );
+      expect(ReaderSettings.fromJson(settings.toJson()), settings);
+    });
+
+    test('missing or unknown ruler fields take defaults', () {
+      expect(
+        ReaderSettings.fromJson(const {
+          'readingRulerEnabled': 'yes',
+          'readingRulerStyle': 'spotlight',
+          'readingRulerLines': 9,
+          'readingRulerColor': 'neon',
+          'readingRulerStrength': 'max',
+        }).readingRuler,
+        ReaderConfig.defaultReadingRuler,
+      );
+      expect(
+        ReaderSettings.fromJson(const {'textSize': 20}).readingRuler,
+        ReadingRulerSettings.off,
       );
     });
   });

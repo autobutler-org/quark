@@ -17,9 +17,13 @@ import '../../models/book_reader_style.dart';
 import '../../models/book_scroll_step_status.dart';
 import '../../models/book_selection.dart';
 import '../../models/book_selection_action.dart';
+import '../../models/reading_ruler.dart';
+import '../../theme/quark_reader_palette.dart';
 import '../../theme/quark_tokens.dart';
 import '../book_document_text_style.dart';
 import '../quark_book_view.dart';
+import '../quark_reading_ruler.dart';
+import '../quark_reading_ruler/reading_ruler_geometry.dart';
 import 'book_bookmark_ribbon.dart';
 import 'book_chapter_sliver.dart';
 import 'book_selection_controller.dart';
@@ -70,6 +74,8 @@ class BookScrollView extends StatefulWidget {
     this.onImageTap,
     this.imageBuilder,
     this.footer,
+    this.readingRuler = ReadingRulerSettings.off,
+    this.palette,
     super.key,
   });
 
@@ -143,6 +149,12 @@ class BookScrollView extends StatefulWidget {
   /// page.
   final Widget? footer;
 
+  /// Settings for the optional reading ruler overlay.
+  final ReadingRulerSettings readingRuler;
+
+  /// The active reader palette used to color the reading ruler.
+  final QuarkReaderPalette? palette;
+
   @override
   State<BookScrollView> createState() => _BookScrollViewState();
 }
@@ -169,6 +181,9 @@ class _BookScrollViewState extends State<BookScrollView> {
   (int, int)? _needed;
   bool _checkScheduled = false;
   int? _lastAutoScrollChapter;
+  double _rulerFraction = 0.25;
+  Object? _cachedLineHeightKey;
+  double? _cachedLineHeight;
 
   @override
   void initState() {
@@ -512,6 +527,36 @@ class _BookScrollViewState extends State<BookScrollView> {
     widget.selectionController.endDrag();
   }
 
+  double _measureBodyLineHeight(
+    TextStyle body,
+    TextScaler scaler,
+    TextDirection direction,
+  ) {
+    final key = (
+      body.fontFamily,
+      body.fontSize,
+      body.fontWeight,
+      body.height,
+      scaler.scale(1),
+    );
+    if (_cachedLineHeightKey == key && _cachedLineHeight != null) {
+      return _cachedLineHeight!;
+    }
+    final painter = TextPainter(
+      text: TextSpan(text: 'Ag', style: body),
+      textDirection: direction,
+      textScaler: scaler,
+    )..layout();
+    final metrics = painter.computeLineMetrics();
+    final height = metrics.isNotEmpty
+        ? metrics.first.height
+        : scaler.scale((body.fontSize ?? 20) * (body.height ?? 1.6));
+    painter.dispose();
+    _cachedLineHeightKey = key;
+    _cachedLineHeight = height;
+    return height;
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
@@ -565,6 +610,40 @@ class _BookScrollViewState extends State<BookScrollView> {
                 ),
               );
           final isBookmarked = widget.bookmarks.any(activeRange.contains);
+          List<ReadingRulerLine> scrollLines = const [];
+          var activeLine = 0;
+          if (widget.readingRuler.enabled) {
+            final bodyStyle = bookDocumentTextStyle(
+              style: style,
+              tokens: tokens,
+              textTheme: textTheme,
+              linkKeyPrefix: 'book_link_${anchorChapter}_',
+            ).body;
+            final lineHeight = math.max(
+              1.0,
+              _measureBodyLineHeight(
+                bodyStyle,
+                MediaQuery.textScalerOf(context),
+                Directionality.of(context),
+              ),
+            );
+            final topMargin = tokens.spacingMd;
+            final usable = math.max(lineHeight, viewportHeight - topMargin * 2);
+            final slotCount = math.max(1, (usable / lineHeight).floor());
+            scrollLines = [
+              for (var i = 0; i < slotCount; i++)
+                ReadingRulerLine(
+                  top: topMargin + i * lineHeight,
+                  bottom: topMargin + (i + 1) * lineHeight,
+                ),
+            ];
+            activeLine = nearestRulerIndex(
+              lines: scrollLines,
+              targetTop: _rulerFraction * viewportHeight,
+              heightLines: widget.readingRuler.lines,
+              fallbackIndex: 0,
+            );
+          }
           return BookSelectionScope(
             controller: widget.selectionController,
             highlightedRange: widget.highlightedRange,
@@ -665,6 +744,19 @@ class _BookScrollViewState extends State<BookScrollView> {
                     child: const BookBookmarkRibbon(
                       key: ValueKey('book_bookmark_ribbon'),
                     ),
+                  ),
+                if (widget.readingRuler.enabled)
+                  QuarkReadingRuler(
+                    lines: scrollLines,
+                    activeLine: activeLine,
+                    settings: widget.readingRuler,
+                    palette: widget.palette,
+                    onLineChanged: (index) {
+                      setState(() {
+                        _rulerFraction =
+                            scrollLines[index].top / viewportHeight;
+                      });
+                    },
                   ),
                 BookSelectionOverlay(
                   controller: widget.selectionController,

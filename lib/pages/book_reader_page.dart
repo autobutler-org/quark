@@ -196,9 +196,9 @@ class _BookReaderPageState extends State<BookReaderPage>
       builder: (dialogContext) => ConfirmDeleteDialog(
         title: 'Reset text and page?',
         body:
-            'Text size, boldness, page color, font, layout, progress and page '
-            'turning go back to how they were the first time you opened a '
-            'book.',
+            'Text size, boldness, page color, font, layout, progress, page '
+            'turning and reading ruler go back to how they were the first '
+            'time you opened a book.',
         keyPrefix: 'reader_reset',
         confirmLabel: 'Reset',
         destructive: false,
@@ -553,6 +553,11 @@ class _BookReaderPageState extends State<BookReaderPage>
                       onStopAtChapterEndChanged:
                           _controller.setStopAtChapterEnd,
                     ),
+                    QuarkReaderComfortControl(
+                      settings: settings.readingRuler,
+                      palette: palette,
+                      onChanged: _controller.setReadingRuler,
+                    ),
                   ],
                   page: QuarkBookContents(
                     isOpen: _controller.contentsOpen,
@@ -659,6 +664,7 @@ class _BookReaderPageState extends State<BookReaderPage>
                           onGoBack: _goBackToPreviousPlace,
                           onDismissResumeNotice:
                               _controller.dismissResumeNotice,
+                          palette: palette,
                         ),
                       ),
                     ),

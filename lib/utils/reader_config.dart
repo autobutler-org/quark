@@ -1,6 +1,11 @@
 import 'package:flutter/painting.dart' show FontWeight;
 import 'package:quark_widgets/quark_widgets.dart'
-    show BookFont, BookParagraphStyle, BookProgressDisplay, BookTextAlign;
+    show
+        BookFont,
+        BookParagraphStyle,
+        BookProgressDisplay,
+        BookTextAlign,
+        ReadingRulerSettings;
 
 /// The book reader's "Text and page" choices (#4853, #4856, #4859): each setting's
 /// steps and where it starts. `ReaderSettings` holds a reader's picks; this
@@ -113,4 +118,8 @@ abstract final class ReaderConfig {
   /// Whether hands-free auto-advance stops at the end of each chapter until
   /// the reader turns it on (#4915).
   static const bool defaultStopAtChapterEnd = false;
+
+  /// The reading ruler state a book opens with (#4913).
+  static const ReadingRulerSettings defaultReadingRuler =
+      ReadingRulerSettings.off;
 }

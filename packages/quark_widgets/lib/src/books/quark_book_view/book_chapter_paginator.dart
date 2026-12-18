@@ -6,6 +6,7 @@ import '../../document_view/quark_document.dart';
 import '../../document_view/quark_document_view/document_table.dart';
 import '../../document_view/quark_document_view/document_text_style.dart';
 import '../../models/book_locator.dart';
+import '../../models/reading_ruler.dart';
 import 'book_page.dart';
 
 /// Incrementally cuts a single chapter's [QuarkDocumentBlock] stream into
@@ -209,11 +210,34 @@ class BookChapterPaginator {
     }
 
     final slices = <BookPageSlice>[];
+    final pageLines = <ReadingRulerLine>[];
     var usedHeight = 0.0;
 
     double remaining() => slices.isEmpty
         ? pageHeight
         : pageHeight - usedHeight - paragraphSpacing;
+
+    double nextSliceTop() =>
+        slices.isEmpty ? 0.0 : usedHeight + paragraphSpacing;
+
+    void addMeasuredLines(
+      _MeasuredText measured,
+      int firstLine,
+      int lastLine,
+      double blockTop,
+    ) {
+      if (measured.lines.isEmpty) return;
+      final baseTop = measured.lines[firstLine].top;
+      for (var i = firstLine; i <= lastLine; i++) {
+        final line = measured.lines[i];
+        pageLines.add(
+          ReadingRulerLine(
+            top: blockTop + (line.top - baseTop),
+            bottom: blockTop + (line.bottom - baseTop),
+          ),
+        );
+      }
+    }
 
     void addSlice(BookPageSlice slice, double height) {
       if (slices.isNotEmpty) usedHeight += paragraphSpacing;
@@ -238,6 +262,12 @@ class BookChapterPaginator {
         }
         final measured = _measureHeading(block);
         final height = measured.totalHeight + spacingSm;
+        addMeasuredLines(
+          measured,
+          0,
+          measured.lines.length - 1,
+          nextSliceTop() + spacingSm,
+        );
         addSlice(BookPageSlice(blockIndex: _blockIndex, block: block), height);
         _blockIndex++;
         continue;
@@ -279,6 +309,12 @@ class BookChapterPaginator {
             minFirstLineHeight: _lineIndex == 0 ? measured.minFirstHeight : 0,
           );
           final runs = _runsOf(block);
+          addMeasuredLines(
+            measured,
+            _lineIndex,
+            totalLines - 1,
+            nextSliceTop(),
+          );
           addSlice(
             _lineIndex == 0
                 ? BookPageSlice(blockIndex: _blockIndex, block: block)
@@ -320,6 +356,7 @@ class BookChapterPaginator {
           minFirstLineHeight: _lineIndex == 0 ? measured.minFirstHeight : 0,
         );
         final runs = _runsOf(block);
+        addMeasuredLines(measured, _lineIndex, lastLine, nextSliceTop());
         addSlice(
           BookPageSlice(
             blockIndex: _blockIndex,
@@ -393,6 +430,7 @@ class BookChapterPaginator {
           chapter: chapter,
           pageIndex: _pages.length,
           slices: List.unmodifiable(slices),
+          lines: List.unmodifiable(pageLines),
         ),
       );
     }

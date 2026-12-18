@@ -49,6 +49,7 @@ class ReaderSettings {
     this.highlightColor = BookHighlightColor.yellow,
     this.progressDisplay = ReaderConfig.defaultProgressDisplay,
     this.stopAtChapterEnd = ReaderConfig.defaultStopAtChapterEnd,
+    this.readingRuler = ReaderConfig.defaultReadingRuler,
   });
 
   /// The settings a book opens with before the reader picks anything: the
@@ -86,6 +87,11 @@ class ReaderSettings {
       _ => fallback,
     };
     final font = json['font'];
+    final rulerStyle = json['readingRulerStyle'];
+    final rulerLines = json['readingRulerLines'];
+    final rulerColor = json['readingRulerColor'];
+    final rulerStrength = json['readingRulerStrength'];
+    final defaultRuler = ReaderConfig.defaultReadingRuler;
     return ReaderSettings(
       textSize: _snap(
         json['textSize'],
@@ -152,6 +158,26 @@ class ReaderSettings {
       stopAtChapterEnd: flag(
         'stopAtChapterEnd',
         ReaderConfig.defaultStopAtChapterEnd,
+      ),
+      readingRuler: ReadingRulerSettings(
+        enabled: flag('readingRulerEnabled', defaultRuler.enabled),
+        style: rulerStyle is String
+            ? ReadingRulerStyle.values.asNameMap()[rulerStyle] ??
+                  defaultRuler.style
+            : defaultRuler.style,
+        lines:
+            rulerLines is int &&
+                ReadingRulerSettings.lineChoices.contains(rulerLines)
+            ? rulerLines
+            : defaultRuler.lines,
+        color: rulerColor is String
+            ? ReadingRulerColor.values.asNameMap()[rulerColor] ??
+                  defaultRuler.color
+            : defaultRuler.color,
+        strength: rulerStrength is String
+            ? ReadingRulerStrength.values.asNameMap()[rulerStrength] ??
+                  defaultRuler.strength
+            : defaultRuler.strength,
       ),
     );
   }
@@ -240,6 +266,9 @@ class ReaderSettings {
   /// Whether hands-free auto-advance stops at chapter boundaries (#4915).
   final bool stopAtChapterEnd;
 
+  /// The reading ruler settings (#4913).
+  final ReadingRulerSettings readingRuler;
+
   /// The index in [ReaderConfig.textSizes] nearest [textSize].
   int get textSizeStep => nearestStep(ReaderConfig.textSizes, textSize);
 
@@ -327,6 +356,11 @@ class ReaderSettings {
     'highlightColor': highlightColor.name,
     'progressDisplay': progressDisplay.name,
     'stopAtChapterEnd': stopAtChapterEnd,
+    'readingRulerEnabled': readingRuler.enabled,
+    'readingRulerStyle': readingRuler.style.name,
+    'readingRulerLines': readingRuler.lines,
+    'readingRulerColor': readingRuler.color.name,
+    'readingRulerStrength': readingRuler.strength.name,
   };
 
   /// A copy with the given fields replaced. [pageColor] is a function so
@@ -352,6 +386,7 @@ class ReaderSettings {
     BookHighlightColor? highlightColor,
     BookProgressDisplay? progressDisplay,
     bool? stopAtChapterEnd,
+    ReadingRulerSettings? readingRuler,
   }) => ReaderSettings(
     textSize: textSize ?? this.textSize,
     weight: weight ?? this.weight,
@@ -373,6 +408,7 @@ class ReaderSettings {
     highlightColor: highlightColor ?? this.highlightColor,
     progressDisplay: progressDisplay ?? this.progressDisplay,
     stopAtChapterEnd: stopAtChapterEnd ?? this.stopAtChapterEnd,
+    readingRuler: readingRuler ?? this.readingRuler,
   );
 
   @override
@@ -397,7 +433,8 @@ class ReaderSettings {
       other.wordSpacing == wordSpacing &&
       other.highlightColor == highlightColor &&
       other.progressDisplay == progressDisplay &&
-      other.stopAtChapterEnd == stopAtChapterEnd;
+      other.stopAtChapterEnd == stopAtChapterEnd &&
+      other.readingRuler == readingRuler;
 
   @override
   int get hashCode => Object.hashAll([
@@ -421,6 +458,7 @@ class ReaderSettings {
     highlightColor,
     progressDisplay,
     stopAtChapterEnd,
+    readingRuler,
   ]);
 
   /// The index of the value in [steps] nearest [value]; the lower one on a

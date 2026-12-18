@@ -4,6 +4,7 @@ import '../../document_view/quark_document.dart';
 import '../../models/book_locator.dart';
 import '../../models/book_locator_range.dart';
 import '../../models/book_reader_style.dart';
+import '../../models/reading_ruler.dart';
 
 /// One slice of a [QuarkDocumentBlock] placed on a [BookPage].
 ///
@@ -58,11 +59,13 @@ class BookPageSlice {
 /// One screen-sized page cut from a single chapter.
 @immutable
 class BookPage {
-  /// Creates page [pageIndex] of [chapter] holding [slices].
+  /// Creates page [pageIndex] of [chapter] holding [slices] and rendered
+  /// [lines] in page-content coordinates.
   const BookPage({
     required this.chapter,
     required this.pageIndex,
     required this.slices,
+    this.lines = const [],
   });
 
   /// The chapter's index in reading order.
@@ -73,6 +76,10 @@ class BookPage {
 
   /// The block slices rendered top to bottom on this page.
   final List<BookPageSlice> slices;
+
+  /// The vertical positions of rendered text lines on this page, measured from
+  /// the top of the page's content area.
+  final List<ReadingRulerLine> lines;
 
   /// The locator at the top of this page.
   BookLocator get startLocator {

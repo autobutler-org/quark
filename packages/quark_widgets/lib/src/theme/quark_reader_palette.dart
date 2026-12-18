@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 
 import '../models/book_highlight_color.dart';
+import '../models/reading_ruler.dart';
 import 'quark_contrast.dart';
 import 'quark_theme.dart';
 import 'quark_tokens.dart';
@@ -54,6 +55,22 @@ class QuarkReaderPalette {
       link: moreLegibleOn(page, _linkOnDark, _linkOnLight),
       selection: text.withValues(alpha: 0.25),
       highlights: _deriveCustomHighlights(page, text, dark: dark),
+    );
+  }
+
+  /// A palette built from the app's own [tokens], for Match the app mode or a
+  /// standalone reader widget with no explicit palette.
+  factory QuarkReaderPalette.fromTokens(QuarkTokens tokens) {
+    final text = tokens.foreground;
+    final dark = tokens.background.computeLuminance() < _darkLuminance;
+    return QuarkReaderPalette(
+      id: 'app',
+      label: 'Match the app',
+      page: tokens.background,
+      text: text,
+      link: tokens.primary,
+      selection: text.withValues(alpha: 0.25),
+      highlights: dark ? _darkHighlights : _lightHighlights,
     );
   }
 
@@ -225,6 +242,69 @@ class QuarkReaderPalette {
 
   /// The brightness a theme for this palette is built in.
   Brightness get brightness => isDark ? Brightness.dark : Brightness.light;
+
+  /// The opaque preview color for [choice] in the reading ruler color picker.
+  Color rulerSwatchColor(ReadingRulerColor choice) => switch (choice) {
+    ReadingRulerColor.neutral => Color.lerp(page, text, isDark ? 0.35 : 0.22)!,
+    _ => highlights[choice.index - 1].withValues(alpha: 1),
+  };
+
+  /// The translucent band fill for `ReadingRulerStyle.tinted` on this palette.
+  ///
+  /// Derived from [highlights] (or [text] for [ReadingRulerColor.neutral]) and
+  /// scaled by [strength] so body text stays readable on every built-in
+  /// palette.
+  Color rulerBandColor(
+    ReadingRulerColor choice,
+    ReadingRulerStrength strength,
+  ) {
+    final factor = switch (strength) {
+      ReadingRulerStrength.subtle => 0.45,
+      ReadingRulerStrength.medium => 0.72,
+      ReadingRulerStrength.strong => 1.0,
+    };
+    if (choice == ReadingRulerColor.neutral) {
+      return text.withValues(alpha: (isDark ? 0.18 : 0.16) * factor);
+    }
+    final highlight = highlights[choice.index - 1];
+    return highlight.withValues(alpha: highlight.a * factor);
+  }
+
+  /// The subtle hairline drawn along the top and bottom edges of the reading
+  /// ruler band.
+  Color rulerBorderColor(ReadingRulerColor choice) => switch (choice) {
+    ReadingRulerColor.neutral => text.withValues(alpha: isDark ? 0.38 : 0.28),
+    _ => highlights[choice.index - 1].withValues(alpha: isDark ? 0.85 : 0.75),
+  };
+
+  /// The veil painted outside the band for `ReadingRulerStyle.dimmed`.
+  ///
+  /// On dark pages it darkens toward true black so outside text dims even on a
+  /// pure black page; on light pages it dims toward [text]. Non-neutral colors
+  /// softly tint the veil while keeping the active lines clear.
+  Color rulerDimScrimColor(
+    ReadingRulerColor choice,
+    ReadingRulerStrength strength,
+  ) {
+    final alpha = switch ((isDark, strength)) {
+      (true, ReadingRulerStrength.subtle) => 0.42,
+      (true, ReadingRulerStrength.medium) => 0.58,
+      (true, ReadingRulerStrength.strong) => 0.74,
+      (false, ReadingRulerStrength.subtle) => 0.22,
+      (false, ReadingRulerStrength.medium) => 0.38,
+      (false, ReadingRulerStrength.strong) => 0.54,
+    };
+    final base = isDark ? const Color(0xFF000000) : text;
+    if (choice == ReadingRulerColor.neutral) {
+      return base.withValues(alpha: alpha);
+    }
+    final tint = highlights[choice.index - 1].withValues(alpha: 1);
+    return Color.lerp(
+      base,
+      tint,
+      isDark ? 0.16 : 0.14,
+    )!.withValues(alpha: alpha);
+  }
 
   /// [base] recolored for this palette: surfaces from [page], text from
   /// [text], and the accent from [link]. Radii and spacing stay; the status

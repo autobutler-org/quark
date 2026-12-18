@@ -1048,6 +1048,10 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   /// bold and italic faces arrive as they load.
   void setFont(BookFont font) => _choose(readerSettings.copyWith(font: font));
 
+  /// Updates the reading ruler settings (#4913).
+  void setReadingRuler(ReadingRulerSettings readingRuler) =>
+      _choose(readerSettings.copyWith(readingRuler: readingRuler));
+
   /// Sets the line height to step [step] of [ReaderConfig.lineHeights].
   void setLineHeightStep(int step) => _choose(
     readerSettings.copyWith(

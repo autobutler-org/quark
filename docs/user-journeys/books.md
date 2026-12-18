@@ -1495,3 +1495,44 @@ controls are `QuarkBookAutoAdvanceBar` (keys `book_auto_advance_bar`, `book_auto
 `book_auto_advance_speed`, `book_auto_advance_faster`, `book_auto_advance_pause_resume`, and `book_auto_advance_stop`),
 and the paged countdown line is `QuarkBookCountdownLine` (key `book_auto_advance_countdown`). **Stop at chapter end**
 is stored locally on this device in `ReaderSettings.stopAtChapterEnd` and never sent to the Quark.
+
+---
+
+### JN-BK-054: Keep your place with the reading ruler
+
+**Preconditions:** JN-BK-025 and JN-BK-043 pass, with a book open at `/read/<path>` that spans several pages.
+
+**Steps:**
+
+1. Tap the **Aa** button, "Text and page", in the reader's top bar, scroll to the **Comfort** section, and turn on
+   **Reading ruler**.
+2. Switch between **Tinted band** and **Dim outside**, try **1 line**, **2 lines**, and **3 lines**, and pick a
+   different color and strength.
+3. Close the panel and tap the right third of the page several times until the ruler reaches the bottom line, then tap
+   the right third once more.
+4. Drag the band up and down on the page, and tap the up and down arrow buttons at its edge.
+5. Tap the middle third of the page to hide and show the bars.
+6. Open **Aa**, make the text larger, and check the band height.
+7. Close and reopen the book, then open **Aa** and tap **Reset to defaults**.
+
+**Expected result:**
+
+- The band appears over the page snapped to the text's real rendered lines. **Tinted band** tints the active lines;
+  **Dim outside** dims everything above and below the band while keeping the active lines bright. Every color choice
+  stays readable on the active page color.
+- Each tap in the right third moves the band down one line step (moving across to the right page first in a two-page
+  spread); tapping once more from the bottom turns the page and starts the ruler at the top line of the next page.
+- Dragging the band snaps it to the nearest rendered line, and the visible up and down arrow buttons nudge it one line
+  at a time.
+- Tapping the middle third still toggles the bars without conflicting with the ruler.
+- Changing text size re-snaps the ruler to the new rendered line metrics while keeping the chosen 1-, 2-, or 3-line
+  height.
+- In scrolling mode, the band stays at a fixed position on screen while the text scrolls underneath it.
+- Under reduced motion, moving the band is instant with no glide animation.
+- Reading ruler settings stay on this device across restarts; **Reset to defaults** turns the ruler off and restores
+  its default style, height, color, and strength.
+
+**Notes:** Reading ruler settings are stored locally per account inside `ReaderSettings` in `AppSettings` and are not
+sent to the Quark. Colors are derived from the active `QuarkReaderPalette`. The keys are `reader_ruler` on the switch,
+`reader_ruler_style_<name>`, `reader_ruler_lines_<n>`, `reader_ruler_color_<name>`, `reader_ruler_strength_<name>`,
+`reading_ruler_overlay`, `reading_ruler_band`, `reading_ruler_up`, and `reading_ruler_down`.
