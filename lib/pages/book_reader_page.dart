@@ -4,12 +4,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/book_reader_controller.dart';
 import 'package:quark/models/book.dart';
 import 'package:quark/router.dart';
+import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark/utils/reader_config.dart';
 import 'package:quark/widgets/book_reader/book_reader_body.dart';
 import 'package:quark/widgets/book_reader/book_reader_menu.dart';
 import 'package:quark/widgets/book_reader/book_reader_picture.dart';
+import 'package:quark/widgets/book_reader/reader_style_name_dialog.dart';
 import 'package:quark/widgets/layout/file_route_chrome.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -115,6 +117,7 @@ class _BookReaderPageState extends State<BookReaderPage>
     // Read here, not in build, so a change of device text size rebuilds the
     // page with the new starting size.
     _controller.systemTextScale = MediaQuery.textScalerOf(context).scale(1);
+    _controller.appBrightness = Theme.of(context).brightness;
   }
 
   @override
@@ -170,6 +173,47 @@ class _BookReaderPageState extends State<BookReaderPage>
       ),
     );
     if (reset == true) _controller.resetReaderSettings();
+  }
+
+  Future<void> _saveStyle() => ReaderStyleNameDialog.show(
+    context,
+    title: 'Save this as a style',
+    submitLabel: 'Save',
+    action: 'save the style',
+    onSave: _controller.saveCurrentAsStyle,
+  );
+
+  Future<void> _renameStyle(String id) async {
+    final style = _controller.savedStyles.where((s) => s.id == id).firstOrNull;
+    if (style == null) return;
+    await ReaderStyleNameDialog.show(
+      context,
+      title: 'Rename style',
+      submitLabel: 'Rename',
+      action: 'rename the style',
+      initialName: style.name,
+      onSave: (name) => _controller.renameStyle(id, name),
+    );
+  }
+
+  Future<void> _confirmDeleteStyle(String id) async {
+    final style = _controller.savedStyles.where((s) => s.id == id).firstOrNull;
+    if (style == null) return;
+    final delete = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => ConfirmDeleteDialog(
+        title: 'Delete "${style.name}"?',
+        body:
+            'This removes the saved style from your account on every device. '
+            'Your current reading settings stay as they are.',
+        keyPrefix: 'reader_style_delete_dialog',
+        confirmLabel: 'Delete',
+        destructive: true,
+        onConfirm: () => Navigator.of(dialogContext).pop(true),
+        onCancel: () => Navigator.of(dialogContext).pop(false),
+      ),
+    );
+    if (delete == true) await _controller.deleteStyle(id);
   }
 
   void _openNext(Book next) => context.go(
@@ -280,6 +324,31 @@ class _BookReaderPageState extends State<BookReaderPage>
                 onClose: _controller.closeSettings,
                 onReset: _confirmReset,
                 sections: [
+                  QuarkReaderStylesSection(
+                    styles: [
+                      for (final style in _controller.allStyles)
+                        style.toItem(palettes),
+                    ],
+                    selectedId: _controller.selectedStyleId,
+                    isEdited: _controller.isActiveStyleEdited,
+                    isBusy: _controller.isSavingStyle,
+                    atLimit: !_controller.canSaveMoreStyles,
+                    error: _controller.styleError == null
+                        ? null
+                        : Errors.message(
+                            _controller.styleError,
+                            'save your styles',
+                          ),
+                    onSelect: _controller.applyStyle,
+                    onSaveAsStyle: _controller.canSaveMoreStyles
+                        ? _saveStyle
+                        : null,
+                    onUpdateSelected: _controller.canUpdateActiveStyle
+                        ? _controller.updateActiveStyle
+                        : null,
+                    onRename: _renameStyle,
+                    onDelete: _confirmDeleteStyle,
+                  ),
                   QuarkReaderTextSizeControl(
                     step: _controller.readerSettings.textSizeStep,
                     stepCount: ReaderConfig.textSizes.length,

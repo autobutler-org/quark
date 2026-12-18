@@ -2202,6 +2202,42 @@ final List<GalleryEntry> registry = [
         isOpen: true,
         page: const Center(child: Text('The page of the book')),
         sections: [
+          QuarkReaderStylesSection(
+            styles: [
+              BookReaderStyleItem(
+                id: 'standard',
+                name: 'Standard',
+                previewFaces: [
+                  (QuarkTokens.light.background, QuarkTokens.light.foreground),
+                  (QuarkTokens.dark.background, QuarkTokens.dark.foreground),
+                ],
+                isBuiltIn: true,
+              ),
+              BookReaderStyleItem(
+                id: 'night',
+                name: 'Night',
+                previewFaces: const [(Color(0xFF000000), Color(0xFFC8A97E))],
+                isBuiltIn: true,
+              ),
+              BookReaderStyleItem(
+                id: 'evening',
+                name: 'Evening',
+                previewFaces: [
+                  (
+                    QuarkReaderPalettes.standard.sepia.page,
+                    QuarkReaderPalettes.standard.sepia.text,
+                  ),
+                ],
+              ),
+            ],
+            selectedId: 'evening',
+            isEdited: true,
+            onSelect: (id) => log('style selected $id'),
+            onSaveAsStyle: () => log('save as style'),
+            onUpdateSelected: () => log('update style'),
+            onRename: (id) => log('rename style $id'),
+            onDelete: (id) => log('delete style $id'),
+          ),
           QuarkReaderTextSizeControl(
             step: 3,
             stepCount: 13,
@@ -2519,6 +2555,76 @@ final List<GalleryEntry> registry = [
         selected: BookFont.newsreader,
         onChanged: (font) =>
             log('QuarkReaderFontControl.onChanged ${font.name}'),
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkReaderStylesSection',
+    group: 'Books',
+    build: (context, log) => SingleChildScrollView(
+      child: QuarkReaderStylesSection(
+        styles: [
+          BookReaderStyleItem(
+            id: 'standard',
+            name: 'Standard',
+            previewFaces: [
+              (QuarkTokens.light.background, QuarkTokens.light.foreground),
+              (QuarkTokens.dark.background, QuarkTokens.dark.foreground),
+            ],
+            isBuiltIn: true,
+          ),
+          BookReaderStyleItem(
+            id: 'largePrint',
+            name: 'Large print',
+            previewFaces: [
+              (QuarkTokens.light.background, QuarkTokens.light.foreground),
+              (QuarkTokens.dark.background, QuarkTokens.dark.foreground),
+            ],
+            fontFamily: BookFont.atkinsonHyperlegible.fontFamily,
+            fontWeight: FontWeight.w500,
+            isBuiltIn: true,
+          ),
+          const BookReaderStyleItem(
+            id: 'highContrast',
+            name: 'High contrast',
+            previewFaces: [(Color(0xFF000000), Color(0xFFFFFFFF))],
+            fontWeight: FontWeight.w700,
+            isBuiltIn: true,
+          ),
+          BookReaderStyleItem(
+            id: 'compact',
+            name: 'Compact',
+            previewFaces: [
+              (QuarkTokens.light.background, QuarkTokens.light.foreground),
+              (QuarkTokens.dark.background, QuarkTokens.dark.foreground),
+            ],
+            isBuiltIn: true,
+          ),
+          const BookReaderStyleItem(
+            id: 'night',
+            name: 'Night',
+            previewFaces: [(Color(0xFF000000), Color(0xFFC8A97E))],
+            isBuiltIn: true,
+          ),
+          BookReaderStyleItem(
+            id: 'evening',
+            name: 'Evening',
+            previewFaces: [
+              (
+                QuarkReaderPalettes.standard.sepia.page,
+                QuarkReaderPalettes.standard.sepia.text,
+              ),
+            ],
+          ),
+        ],
+        selectedId: 'evening',
+        isEdited: true,
+        onSelect: (id) => log('QuarkReaderStylesSection.onSelect $id'),
+        onSaveAsStyle: () => log('QuarkReaderStylesSection.onSaveAsStyle'),
+        onUpdateSelected: () =>
+            log('QuarkReaderStylesSection.onUpdateSelected'),
+        onRename: (id) => log('QuarkReaderStylesSection.onRename $id'),
+        onDelete: (id) => log('QuarkReaderStylesSection.onDelete $id'),
       ),
     ),
   ),

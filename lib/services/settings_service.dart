@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:quark/models/photo_download_format.dart';
 import 'package:quark/models/photo_folders.dart';
 import 'package:quark/models/photo_map.dart';
+import 'package:quark/models/reader_style.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -187,6 +188,31 @@ class SettingsService with AuthenticatedService {
   }
 
   static const _photoFoldersKey = 'photoFolders';
+
+  /// The signed-in account's saved book reading styles (#4863).
+  static Future<List<ReaderStyle>> getMyReaderStyles() async =>
+      ReaderStyle.listFromJson(
+        (await getMySettings())[ReaderStyle.settingsKey],
+      );
+
+  /// Saves [styles] as the signed-in account's book reading styles (#4863),
+  /// keeping every other setting, and returns what the Quark saved.
+  static Future<List<ReaderStyle>> setMyReaderStyles(
+    List<ReaderStyle> styles,
+  ) async {
+    final saved = await updateMySettings((current) {
+      final next = Map<String, dynamic>.from(current);
+      if (styles.isEmpty) {
+        next.remove(ReaderStyle.settingsKey);
+      } else {
+        next[ReaderStyle.settingsKey] = [
+          for (final style in styles) style.toJson(),
+        ];
+      }
+      return next;
+    });
+    return ReaderStyle.listFromJson(saved[ReaderStyle.settingsKey]);
+  }
 
   /// The photo map the signed-in account gets (#4277): its own choices with
   /// the Quark's defaults applied, and those defaults.
