@@ -840,4 +840,47 @@ void main() {
       expect(requests.single.url.path, '/api/v0/calendar/followed/3');
     });
   });
+
+  group('recently deleted and restore (#4828)', () {
+    test('lists soft-deleted events with deletedAt and deletedBy', () async {
+      answer(200, {
+        'events': [
+          {...vet, 'deletedAt': '2026-10-08T12:00:00Z', 'deletedBy': 'sam'},
+        ],
+      });
+      final deleted = await CalendarService.listDeletedEvents();
+      expect(requests.single.method, 'GET');
+      expect(requests.single.url.path, '/api/v0/calendar/events/deleted');
+      expect(deleted, hasLength(1));
+      expect(deleted.single.event.id, 14);
+      expect(deleted.single.event.title, 'Vet');
+      expect(deleted.single.deletedBy, 'sam');
+      expect(deleted.single.deletedAt, DateTime.utc(2026, 10, 8, 12));
+    });
+
+    test('restores a deleted event with POST', () async {
+      answer(200, vet);
+      final restored = await CalendarService.restoreEvent(14);
+      expect(requests.single.method, 'POST');
+      expect(requests.single.url.path, '/api/v0/calendar/events/14/restore');
+      expect(restored.id, 14);
+      expect(restored.title, 'Vet');
+    });
+
+    test(
+      'throws ApiException on non-200 listDeletedEvents or restoreEvent',
+      () async {
+        answer(500, null);
+        await expectLater(
+          CalendarService.listDeletedEvents(),
+          throwsA(isA<ApiException>()),
+        );
+        answer(404, {'error': 'event not found'});
+        await expectLater(
+          CalendarService.restoreEvent(99),
+          throwsA(isA<ApiException>()),
+        );
+      },
+    );
+  });
 }

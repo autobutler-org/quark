@@ -5,6 +5,7 @@ import 'package:quark/models/calendar_event.dart';
 import 'package:quark/models/calendar_link.dart';
 import 'package:quark/models/calendar_move.dart';
 import 'package:quark/models/calendar_person.dart';
+import 'package:quark/models/deleted_calendar_event.dart';
 import 'package:quark/models/followed_calendar.dart';
 import 'package:quark/models/ical_import_result.dart';
 import 'package:quark/services/app_settings.dart';
@@ -229,6 +230,38 @@ class CalendarService with AuthenticatedService {
       throw ApiException(response.statusCode, 'delete calendar event');
     }
     return CalendarOccurrenceChange.fromJson(
+      json.decode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  /// Soft-deleted calendar events kept for the 30-day recovery window, newest
+  /// deleted first (#4828).
+  ///
+  /// api: GET /api/v0/calendar/events/deleted
+  static Future<List<DeletedCalendarEvent>> listDeletedEvents() async {
+    final response = await instance.authenticatedGet(
+      _apiUri('/calendar/events/deleted'),
+    );
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'load recently deleted events');
+    }
+    final data = json.decode(response.body) as Map<String, dynamic>;
+    return (data['events'] as List<dynamic>? ?? const [])
+        .map((e) => DeletedCalendarEvent.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// Restores soft-deleted event [id] exactly as it was (#4828).
+  ///
+  /// api: POST /api/v0/calendar/events/{id}/restore
+  static Future<CalendarEvent> restoreEvent(int id) async {
+    final response = await instance.authenticatedPost(
+      _apiUri('/calendar/events/$id/restore'),
+    );
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'restore calendar event');
+    }
+    return CalendarEvent.fromJson(
       json.decode(response.body) as Map<String, dynamic>,
     );
   }

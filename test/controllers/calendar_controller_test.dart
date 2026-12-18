@@ -1467,4 +1467,91 @@ void main() {
       await del;
     });
   });
+
+  group('undo a delete (#4828)', () {
+    test('delete records an undo step and undo restores the event', () async {
+      final server = _Server([vet]);
+      final restored = <int>[];
+      final c = CalendarController(
+        listEvents: server.list,
+        saveEvent: server.save,
+        deleteEvent: (id) async => server.delete(id),
+        restoreEvent: (id) async {
+          restored.add(id);
+          return vet;
+        },
+        canListPeople: () => false,
+        clock: () => _now,
+        newEventReminders: fakeNewEventReminders(),
+        followed: noFollowedCalendars(),
+      );
+      await c.refresh();
+      expect(c.isDeleteUndo, isFalse);
+
+      await c.delete(vet.id);
+      expect(server.deleted, [vet.id]);
+      expect(c.isDeleteUndo, isTrue);
+
+      final loadsBeforeUndo = server.ranges.length;
+      await c.undo();
+      expect(restored, [vet.id]);
+      expect(c.isDeleteUndo, isFalse);
+      expect(server.ranges.length, greaterThan(loadsBeforeUndo));
+
+      // A second undo does nothing.
+      await c.undo();
+      expect(restored, [vet.id]);
+    });
+
+    test('failed delete undo keeps the step so the user can retry', () async {
+      final server = _Server([vet]);
+      var shouldFail = true;
+      final restored = <int>[];
+      final c = CalendarController(
+        listEvents: server.list,
+        deleteEvent: (id) async => server.delete(id),
+        restoreEvent: (id) async {
+          if (shouldFail) throw const ApiException(500, 'restore');
+          restored.add(id);
+          return vet;
+        },
+        canListPeople: () => false,
+        clock: () => _now,
+        newEventReminders: fakeNewEventReminders(),
+        followed: noFollowedCalendars(),
+      );
+      await c.delete(vet.id);
+      await expectLater(c.undo(), throwsA(isA<ApiException>()));
+      expect(c.isDeleteUndo, isTrue);
+
+      shouldFail = false;
+      await c.undo();
+      expect(restored, [vet.id]);
+      expect(c.isDeleteUndo, isFalse);
+    });
+
+    test('onEventRestored clears a matching pending delete undo', () async {
+      final server = _Server([vet]);
+      final restored = <int>[];
+      final c = CalendarController(
+        listEvents: server.list,
+        deleteEvent: (id) async => server.delete(id),
+        restoreEvent: (id) async {
+          restored.add(id);
+          return vet;
+        },
+        canListPeople: () => false,
+        clock: () => _now,
+        newEventReminders: fakeNewEventReminders(),
+        followed: noFollowedCalendars(),
+      );
+      await c.delete(vet.id);
+      expect(c.isDeleteUndo, isTrue);
+
+      await c.onEventRestored(vet.id);
+      expect(c.isDeleteUndo, isFalse);
+      await c.undo();
+      expect(restored, isEmpty);
+    });
+  });
 }
