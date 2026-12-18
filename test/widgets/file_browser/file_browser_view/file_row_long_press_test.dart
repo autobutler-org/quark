@@ -20,6 +20,15 @@ final _file = FileNode(
 /// on the right edge.
 const _press = Offset(60, 20);
 
+const _expectedEntries = [
+  'Download',
+  'Move/Rename',
+  'Share…',
+  'Tags',
+  'Delete',
+  'Read as a book',
+];
+
 List<String> _entries(WidgetTester tester) => tester
     .widgetList<Text>(
       find.descendant(
@@ -66,13 +75,7 @@ void main() {
     await tester.longPressAt(_press);
     await tester.pumpAndSettle();
 
-    expect(_entries(tester), [
-      'Download',
-      'Move/Rename',
-      'Share…',
-      'Tags',
-      'Delete',
-    ]);
+    expect(_entries(tester), _expectedEntries);
     expect(selections, 0);
   });
 
@@ -143,13 +146,7 @@ void main() {
     await tester.longPressAt(tester.getCenter(find.text('notes.txt')));
     await tester.pumpAndSettle();
 
-    expect(_entries(tester), [
-      'Download',
-      'Move/Rename',
-      'Share…',
-      'Tags',
-      'Delete',
-    ]);
+    expect(_entries(tester), _expectedEntries);
   });
 
   group('right-click (#2276)', () {
@@ -208,13 +205,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(_entries(tester), [
-        'Download',
-        'Move/Rename',
-        'Share…',
-        'Tags',
-        'Delete',
-      ]);
+      expect(_entries(tester), _expectedEntries);
     });
   });
 }

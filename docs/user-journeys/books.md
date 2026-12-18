@@ -1735,3 +1735,35 @@ layer.
 - Note bodies from `<body name="notes">` are linked from footnote references for pop-up footnote display.
 
 **Notes:** `GET /api/v0/books` accepts `format=fb2` alongside `epub`, `pdf`, `cbz`, and `audiobook`, and `GET /api/v0/books/manifest`, `/chapter`, `/part`, and `/search` all accept `.fb2`, `.fb2.zip`, and `.fbz` under the Books app grant (`#4121`, `#4908`).
+
+---
+
+### JN-BK-062: Read a plain text file as a book
+
+**Preconditions:** User is logged in with Files and Books access. A `.txt` file such as `novels/pride-and-prejudice.txt`
+exists in Files.
+
+**Steps:**
+
+1. Open `/books` and check the library listing.
+2. Open Files and tap `novels/pride-and-prejudice.txt` directly.
+3. Return to Files, open the file's three-dot menu (or long-press the row), and choose **Read as a book**.
+4. Scroll down partway through the text, wait a few seconds for the reading place to save, and close the reader.
+5. Open `/books`, find the text file on the **Continue reading** shelf, and tap it.
+
+**Expected result:**
+
+- In step 1, `novels/pride-and-prejudice.txt` is not listed automatically in the Books library.
+- In step 2, tapping the `.txt` file directly still opens it in the text/code viewer (`/code/<path>`).
+- In step 3, the menu offers **Read as a book** for `.txt` files (and not for folders, archives, or other file types).
+  Choosing it opens the book reader at `/read/novels/pride-and-prejudice.txt` (carrying `?serial=` on an attached
+  drive), with paragraphs separated by blank lines, short all-caps and "Chapter" headings promoted into the table of
+  contents, and long files split into chapter-sized parts.
+- In step 5, `pride-and-prejudice` appears on the **Continue reading** shelf (while remaining absent from the main
+  Books library grid/list), and tapping it resumes in the book reader at `/read/novels/pride-and-prejudice.txt`.
+
+**Notes:** The menu action is `file_menu_readAsBook` (hidden when the account lacks Books access). The backend streams
+`.txt` files through `GET /api/v0/books/manifest`, `GET /api/v0/books/chapter`, and `GET /api/v0/books/search`,
+decoding UTF-8 (with or without BOM), UTF-16 LE/BE with BOM, and Windows-1252 fallback without loading the file whole.
+Reading progress is stored via `PUT /api/v0/reading` and surfaced on the Continue reading shelf via
+`GET /api/v0/reading/recent`. An account granted Books without Files still cannot read arbitrary `.txt` files.

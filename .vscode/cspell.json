@@ -1050,6 +1050,7 @@
     "tsnetbridge",
     "tsquery",
     "tsvector",
+    "txtbookutil",
     "tyer",
     "Typeflag",
     "tzdata",

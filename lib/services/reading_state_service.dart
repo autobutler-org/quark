@@ -63,6 +63,29 @@ class ReadingStateService with AuthenticatedService {
     return _parse(response, 'save the reading place');
   }
 
+  /// Lists the reader's started, unfinished books for Continue reading, most
+  /// recently read first (#4847, #4911).
+  ///
+  /// api: GET /api/v0/reading/recent
+  static Future<List<RecentReading>> listRecent({int? limit}) async {
+    final response = await instance.authenticatedGet(
+      apiBaseUri.replace(
+        path: '$_path/recent',
+        queryParameters: limit == null ? null : {'limit': '$limit'},
+      ),
+    );
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'load recently read books');
+    }
+    final decoded = jsonDecode(response.body);
+    return [
+      for (final json
+          in (decoded is List ? decoded : const <Object?>[])
+              .whereType<Map<String, dynamic>>())
+        RecentReading.fromJson(json),
+    ];
+  }
+
   static ReadingState _parse(http.Response response, String context) {
     if (response.statusCode != 200) {
       throw ApiException(response.statusCode, context);

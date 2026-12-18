@@ -58,6 +58,9 @@ enum FileMenuAction {
 
   /// Opens the embedded audio tag editor for an audio file (#4370).
   editMusicInfo,
+
+  /// Opens a plain text (`.txt`) file in the book reader (#4911).
+  readAsBook,
 }
 
 /// The body of the Files page: the listing of one folder, with sorting, selection, context menus and
@@ -158,6 +161,7 @@ class FileBrowserView extends StatefulWidget {
     FileMenuAction.extractHere,
     FileMenuAction.convertVideo,
     FileMenuAction.openAsPresentation,
+    FileMenuAction.readAsBook,
     FileMenuAction.restoreToPhone,
     FileMenuAction.importGooglePhotos,
     FileMenuAction.editMusicInfo,

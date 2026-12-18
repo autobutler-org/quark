@@ -130,6 +130,8 @@ const (
 	FormatEPUB Format = "epub"
 	// FormatFB2 is one chapter of a FictionBook (FB2) file.
 	FormatFB2 Format = "fb2"
+	// FormatTXT is one chapter of a plain-text file read as a book.
+	FormatTXT Format = "txt"
 )
 
 // Output chooses what [Convert] writes.

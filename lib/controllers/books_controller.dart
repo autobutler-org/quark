@@ -9,9 +9,11 @@ import 'package:quark/models/book_filters.dart';
 import 'package:quark/models/book_group.dart';
 import 'package:quark/models/book_sort.dart';
 import 'package:quark/models/book_view.dart';
+import 'package:quark/models/reading_state.dart';
 import 'package:quark/services/books_service.dart';
 import 'package:quark/services/dropped_file_reader.dart';
 import 'package:quark/services/files_service.dart';
+import 'package:quark/services/reading_state_service.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/services/upload_chunk_source.dart';
 import 'package:quark/services/upload_manager.dart';
@@ -38,6 +40,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// filters' search, reading state and kind.
 typedef ListBooksFn =
     Future<List<Book>> Function(BookSort sort, BookFilters filters);
+
+/// Fetches the reader's in-progress books from `GET /api/v0/reading/recent`,
+/// including plain-text files opened as books (#4911).
+typedef ListRecentReadingFn = Future<List<RecentReading>> Function();
 
 /// Fetches the drives the Quark manages, to name the one a book is on.
 typedef ListDrivesFn = Future<List<StorageDevice>> Function();
@@ -92,6 +98,8 @@ typedef AddBooksOutcome = ({int added, int refused});
 
 Future<List<PendingUpload>> _pickBookFiles() =>
     pickFileUploads(extensions: BooksConfig.extensions);
+
+Future<List<RecentReading>> _noRecent() async => const [];
 
 /// State behind the Books page (#1678, #4889): the books the Quark found, in
 /// the chosen order, and whether they show as a grid of covers or a list.
@@ -150,7 +158,8 @@ class BooksController extends ChangeNotifier with SafeNotifier {
   /// [listBooks] and [listDrives] default to the real services, so a test
   /// passes fakes.
   BooksController({
-    this.listBooks = BooksService.list,
+    ListBooksFn? listBooks,
+    ListRecentReadingFn? listRecent,
     this.listDrives = StorageService.listDevices,
     this.setFinished = BooksService.setFinished,
     this.getDetails = BooksService.details,
@@ -162,12 +171,17 @@ class BooksController extends ChangeNotifier with SafeNotifier {
     this.listUploadDrives = listDevicesFresh,
     EnqueueUploadsFn? enqueueUploads,
     Stream<UploadBatchResult>? uploadResults,
-  }) : enqueueUploads = enqueueUploads ?? UploadManager.instance.enqueue,
+  }) : listBooks = listBooks ?? BooksService.list,
+       listRecent =
+           listRecent ??
+           (listBooks == null ? ReadingStateService.listRecent : _noRecent),
+       enqueueUploads = enqueueUploads ?? UploadManager.instance.enqueue,
        _uploadResults = uploadResults ?? UploadManager.instance.results {
     _loaded = _load();
   }
 
   final ListBooksFn listBooks;
+  final ListRecentReadingFn listRecent;
   final ListDrivesFn listDrives;
   final SetBookFinishedFn setFinished;
   final BookDetailsFn getDetails;
@@ -218,6 +232,7 @@ class BooksController extends ChangeNotifier with SafeNotifier {
   late final Future<void> _loaded;
   SharedPreferences? _prefs;
   List<Book> _listing = const [];
+  List<Book> _recentBooks = const [];
   List<Book> _books = const [];
   List<BookItem> _items = const [];
   List<BookItem> _shelf = const [];
@@ -457,6 +472,9 @@ class BooksController extends ChangeNotifier with SafeNotifier {
     for (final b in _books) {
       if (b.key == item.id) return b;
     }
+    for (final b in _recentBooks) {
+      if (b.key == item.id) return b;
+    }
     return _about?.key == item.id ? _about : null;
   }
 
@@ -480,9 +498,22 @@ class BooksController extends ChangeNotifier with SafeNotifier {
     final sort = _sort;
     final filters = _filters;
     try {
-      final books = await _named(await listBooks(sort, filters));
+      final rawBooks = await listBooks(sort, filters);
+      final rawRecent = filters.isActive
+          ? const <RecentReading>[]
+          : await _fetchRecent();
+      final books = await _named(rawBooks);
       if (generation != _generation) return;
       _listing = books;
+      final listedKeys = {for (final b in books) b.key};
+      _recentBooks = [
+        for (final r in rawRecent)
+          if (r.relPath.isNotEmpty &&
+              !r.finished &&
+              r.updatedAt != null &&
+              !listedKeys.contains(_bookFromRecent(r).key))
+            _bookFromRecent(r),
+      ];
       if (!filters.narrowsListing) {
         _noAuthor = [
           for (final b in books)
@@ -527,8 +558,34 @@ class BooksController extends ChangeNotifier with SafeNotifier {
     final reading = [
       for (final b in _books)
         if (b.inProgress) b,
+      for (final b in _recentBooks)
+        if (b.inProgress) b,
     ]..sort((a, b) => b.lastRead!.compareTo(a.lastRead!));
     _shelf = [for (final b in reading.take(maxShelf)) itemFor(b)];
+  }
+
+  Future<List<RecentReading>> _fetchRecent() async {
+    try {
+      return await listRecent();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static Book _bookFromRecent(RecentReading r) {
+    final name = r.name.isNotEmpty ? r.name : r.relPath.split('/').last;
+    final dot = name.lastIndexOf('.');
+    final title = dot > 0 ? name.substring(0, dot) : name;
+    return Book(
+      path: r.relPath,
+      fileName: name,
+      deviceSerial: r.deviceSerial,
+      title: title,
+      format: name.toLowerCase().endsWith('.txt') ? 'txt' : '',
+      progress: r.progress,
+      finished: r.finished,
+      lastRead: r.updatedAt,
+    );
   }
 
   /// Searches for [text] once typing has paused for [searchDebounce]; each

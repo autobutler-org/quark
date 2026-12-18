@@ -1,6 +1,6 @@
 package books
 
-// cspell:ignore epubutil
+// cspell:ignore epubutil txtbookutil
 
 import (
 	"bytes"
@@ -19,6 +19,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/docreadutil"
 	"github.com/autobutler-org/quark/pkg/util/epubutil"
 	"github.com/autobutler-org/quark/pkg/util/fb2util"
+	"github.com/autobutler-org/quark/pkg/util/txtbookutil"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -90,6 +91,8 @@ type SearchParams struct {
 	Book   *epubutil.Book
 	// FB2 is set instead of Book when searching a FictionBook file.
 	FB2 *fb2util.Book
+	// TXT is set instead of Book when searching a plain-text file.
+	TXT *txtbookutil.Book
 	// Query is the phrase, matched ignoring case, accents and how white
 	// space is spelled.
 	Query string
@@ -118,6 +121,17 @@ func FoldSearchQuery(q string) (string, error) {
 	return folded, nil
 }
 
+// SearchTXTParams names a plain-text book opened by [OpenTXT] and what to find
+// in it.
+type SearchTXTParams struct {
+	Ctx    context.Context
+	Source io.ReaderAt
+	Size   int64
+	Book   *txtbookutil.Book
+	Query  string
+	Cursor string
+}
+
 // SearchBook finds every place Query occurs in the book's chapters, in
 // reading order, from Cursor on. It reads each chapter through
 // [epubutil.WriteChapter], the stream the reader shows, so it finds what
@@ -126,50 +140,79 @@ func FoldSearchQuery(q string) (string, error) {
 // bytes, with a cursor to the next place. A chapter that cannot be read is
 // skipped. Table cells and picture captions are not searched.
 func SearchBook(params SearchParams) (SearchResult, error) {
-	query, err := FoldSearchQuery(params.Query)
+	switch {
+	case params.FB2 != nil:
+		return searchChapters(params.Ctx, params.Query, params.Cursor, chapterTitles(len(params.FB2.Spine), params.FB2.Contents),
+			func(ctx context.Context, spine int, out io.Writer) error {
+				_, err := fb2util.WriteChapter(fb2util.ChapterParams{
+					Ctx: ctx, Source: params.Source, Size: params.Size, Book: params.FB2, Spine: spine, Out: out,
+				})
+				return err
+			},
+		)
+	case params.TXT != nil:
+		return SearchTXTBook(SearchTXTParams{
+			Ctx: params.Ctx, Source: params.Source, Size: params.Size, Book: params.TXT,
+			Query: params.Query, Cursor: params.Cursor,
+		})
+	default:
+		return searchChapters(params.Ctx, params.Query, params.Cursor, chapterTitles(len(params.Book.Spine), params.Book.Contents),
+			func(ctx context.Context, spine int, out io.Writer) error {
+				_, err := epubutil.WriteChapter(epubutil.ChapterParams{
+					Ctx: ctx, Source: params.Source, Size: params.Size, Book: params.Book, Spine: spine, Out: out,
+				})
+				return err
+			},
+		)
+	}
+}
+
+// SearchTXTBook finds every place Query occurs in a plain-text book's chapters,
+// using the same streaming scanner and folding rules as [SearchBook].
+func SearchTXTBook(params SearchTXTParams) (SearchResult, error) {
+	return searchChapters(params.Ctx, params.Query, params.Cursor, txtChapterTitles(params.Book),
+		func(ctx context.Context, spine int, out io.Writer) error {
+			_, err := txtbookutil.WriteChapter(txtbookutil.ChapterParams{
+				Ctx: ctx, Source: params.Source, Size: params.Size, Book: params.Book, Spine: spine, Out: out,
+			})
+			return err
+		},
+	)
+}
+
+func searchChapters(
+	ctx context.Context,
+	rawQuery, cursor string,
+	titles []string,
+	writeChapter func(ctx context.Context, spine int, out io.Writer) error,
+) (SearchResult, error) {
+	query, err := FoldSearchQuery(rawQuery)
 	if err != nil {
 		return SearchResult{}, err
 	}
-	var spineLen int
-	var contents []epubutil.ContentsEntry
-	if params.FB2 != nil {
-		spineLen, contents = len(params.FB2.Spine), params.FB2.Contents
-	} else {
-		spineLen, contents = len(params.Book.Spine), params.Book.Contents
-	}
-	from, err := parseSearchCursor(params.Cursor, spineLen)
+	from, err := parseSearchCursor(cursor, len(titles))
 	if err != nil {
 		return SearchResult{}, err
 	}
-	ctx := params.Ctx
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	s := &scanner{
 		query:  query,
-		titles: chapterTitles(spineLen, contents),
+		titles: titles,
 		from:   from,
 		result: SearchResult{Hits: []SearchHit{}},
 	}
-	for spine, opened := from.Spine, 0; spine < spineLen && !s.stopped; spine++ {
+	for spine, opened := from.Spine, 0; spine < len(titles) && !s.stopped; spine++ {
 		if opened == maxSearchChapters || s.scanned >= maxSearchScanBytes {
 			s.stopAt(SearchLocator{Spine: spine})
 			break
 		}
 		opened++
 		s.startChapter(spine)
-		var writeErr error
-		if params.FB2 != nil {
-			_, writeErr = fb2util.WriteChapter(fb2util.ChapterParams{
-				Ctx: ctx, Source: params.Source, Size: params.Size, Book: params.FB2, Spine: spine, Out: s,
-			})
-		} else {
-			_, writeErr = epubutil.WriteChapter(epubutil.ChapterParams{
-				Ctx: ctx, Source: params.Source, Size: params.Size, Book: params.Book, Spine: spine, Out: s,
-			})
-		}
+		writeErr := writeChapter(ctx, spine, s)
 		switch {
-		case s.stopped, writeErr == nil, errors.Is(writeErr, epubutil.ErrNoChapter), errors.Is(writeErr, fb2util.ErrNoChapter):
+		case s.stopped, writeErr == nil, errors.Is(writeErr, epubutil.ErrNoChapter), errors.Is(writeErr, fb2util.ErrNoChapter), errors.Is(writeErr, txtbookutil.ErrNoChapter):
 		case ctx.Err() != nil:
 			// The scan ran out of time partway: answer what it found, and
 			// continue after the last block it searched, unless it searched
@@ -230,6 +273,22 @@ func chapterTitles(spineLen int, contents []epubutil.ContentsEntry) []string {
 		}
 	}
 	walk(contents)
+	for i := 1; i < len(titles); i++ {
+		if !named[i] {
+			titles[i] = titles[i-1]
+		}
+	}
+	return titles
+}
+
+func txtChapterTitles(book *txtbookutil.Book) []string {
+	titles := make([]string, len(book.Chapters))
+	named := make([]bool, len(book.Chapters))
+	for _, e := range book.Contents {
+		if e.Spine >= 0 && e.Spine < len(titles) && !named[e.Spine] {
+			titles[e.Spine], named[e.Spine] = e.Title, true
+		}
+	}
 	for i := 1; i < len(titles); i++ {
 		if !named[i] {
 			titles[i] = titles[i-1]

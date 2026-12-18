@@ -1,0 +1,54 @@
+=== CONTENTS ===
+[
+  {
+    "Title": "THE LIGHTHOUSE",
+    "Spine": 1,
+    "Fragment": ""
+  },
+  {
+    "Title": "CHAPTER I.",
+    "Spine": 2,
+    "Fragment": ""
+  },
+  {
+    "Title": "THE HARBOR",
+    "Spine": 2,
+    "Fragment": "h-1"
+  },
+  {
+    "Title": "Chapter 2: The Steep Path",
+    "Spine": 3,
+    "Fragment": ""
+  },
+  {
+    "Title": "EPILOGUE",
+    "Spine": 4,
+    "Fragment": ""
+  }
+]
+=== CHAPTER 0 (chapter-0) ===
+{"type":"meta","version":1,"format":"txt"}
+{"type":"paragraph","characters":59,"runs":[{"text":"*** START OF THE PROJECT GUTENBERG EBOOK THE LIGHTHOUSE ***"}]}
+{"type":"end","truncated":false,"words":10,"characters":59,"paragraphs":1,"warnings":[]}
+=== CHAPTER 1 (chapter-1) ===
+{"type":"meta","version":1,"format":"txt"}
+{"type":"heading","level":2,"characters":14,"runs":[{"text":"THE LIGHTHOUSE"}]}
+{"type":"paragraph","characters":14,"runs":[{"text":"By Clara Vance"}]}
+{"type":"end","truncated":false,"words":5,"characters":28,"paragraphs":2,"warnings":[]}
+=== CHAPTER 2 (chapter-2) ===
+{"type":"meta","version":1,"format":"txt"}
+{"type":"heading","level":2,"characters":10,"runs":[{"text":"CHAPTER I."}]}
+{"type":"heading","level":2,"anchors":["h-1"],"characters":10,"runs":[{"text":"THE HARBOR"}]}
+{"type":"paragraph","characters":113,"runs":[{"text":"It was a cold morning when the boat reached the stone pier, and the tide was already turning toward the open sea."}]}
+{"type":"paragraph","characters":104,"runs":[{"text":"No one spoke as the lantern was lifted ashore. Every window along the ridge stood dark against the mist."}]}
+{"type":"end","truncated":false,"words":45,"characters":237,"paragraphs":4,"warnings":[]}
+=== CHAPTER 3 (chapter-3) ===
+{"type":"meta","version":1,"format":"txt"}
+{"type":"heading","level":2,"characters":25,"runs":[{"text":"Chapter 2: The Steep Path"}]}
+{"type":"paragraph","characters":97,"runs":[{"text":"Climbing from the cove took half an hour. Chapter notes in her pocket remained unread until noon."}]}
+{"type":"end","truncated":false,"words":22,"characters":122,"paragraphs":2,"warnings":[]}
+=== CHAPTER 4 (chapter-4) ===
+{"type":"meta","version":1,"format":"txt"}
+{"type":"heading","level":2,"characters":8,"runs":[{"text":"EPILOGUE"}]}
+{"type":"paragraph","characters":45,"runs":[{"text":"By autumn the lamp burned bright every night."}]}
+{"type":"end","truncated":false,"words":9,"characters":53,"paragraphs":2,"warnings":[]}

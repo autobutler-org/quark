@@ -244,11 +244,17 @@ class _BooksPageState extends State<BooksPage>
     final book = _controller.bookFor(item);
     if (book == null) return;
     context.go(
-      AppRoutes.viewFilePath(
-        book.path,
-        serial: book.deviceSerial,
-        from: AppRoutes.books,
-      ),
+      book.isText
+          ? AppRoutes.bookReaderPath(
+              book.path,
+              serial: book.deviceSerial,
+              from: AppRoutes.books,
+            )
+          : AppRoutes.viewFilePath(
+              book.path,
+              serial: book.deviceSerial,
+              from: AppRoutes.books,
+            ),
     );
   }
 
@@ -519,7 +525,10 @@ class _BooksPageState extends State<BooksPage>
                         child: RefreshIndicator(
                           onRefresh: manualRefresh,
                           child: BooksBody(
-                            loading: isInitialLoad && _controller.books.isEmpty,
+                            loading:
+                                isInitialLoad &&
+                                _controller.books.isEmpty &&
+                                _controller.shelf.isEmpty,
                             error: _controller.error,
                             books: _controller.items,
                             shelf: _controller.shelf,

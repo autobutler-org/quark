@@ -93,3 +93,55 @@ class ReadingState {
     'offset': locator.offset,
   });
 }
+
+/// One entry of `GET /api/v0/reading/recent`: a book the signed-in reader has
+/// started and not finished, including plain-text files opened as books
+/// (#4847, #4911).
+@immutable
+class RecentReading {
+  /// Creates a recent reading entry.
+  const RecentReading({
+    required this.relPath,
+    required this.name,
+    this.deviceSerial = '',
+    this.locator = '',
+    this.progress = 0,
+    this.finished = false,
+    this.updatedAt,
+  });
+
+  /// Reads one object from `GET /api/v0/reading/recent`.
+  factory RecentReading.fromJson(Map<String, dynamic> json) => RecentReading(
+    deviceSerial: json['deviceSerial']?.toString() ?? '',
+    relPath: (json['relPath']?.toString() ?? '').replaceAll(
+      RegExp(r'^/+|/+$'),
+      '',
+    ),
+    name: json['name']?.toString() ?? '',
+    locator: json['locator']?.toString() ?? '',
+    progress: ((json['progress'] as num?)?.toDouble() ?? 0).clamp(0.0, 1.0),
+    finished: json['finished'] == true,
+    updatedAt: DateTime.tryParse(json['updatedAt']?.toString() ?? ''),
+  );
+
+  /// The drive the file is on; empty for the internal drive.
+  final String deviceSerial;
+
+  /// The file's path under its drive's files root.
+  final String relPath;
+
+  /// The file's base name.
+  final String name;
+
+  /// The reader's stored locator string.
+  final String locator;
+
+  /// Reading progress, 0 to 1.
+  final double progress;
+
+  /// Whether the reader marked the book finished.
+  final bool finished;
+
+  /// When the reader last saved a place in the book.
+  final DateTime? updatedAt;
+}

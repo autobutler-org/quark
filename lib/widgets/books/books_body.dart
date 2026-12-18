@@ -143,10 +143,24 @@ class BooksBody extends StatelessWidget {
         onRetry: onRetry,
       );
     }
+    // The shelf steps aside while selecting, so a book is never on screen
+    // twice with one check.
+    final header = shelf.isEmpty || selectedIds != null
+        ? null
+        : QuarkBookShelfRow(
+            books: shelf,
+            coverBuilder: coverBuilder,
+            onOpen: onOpen,
+            onMarkFinished: onMarkFinished,
+            onMarkUnread: onMarkUnread,
+            onAbout: onAbout,
+            onAddToCollection: onAddToCollection,
+          );
     if (books.isEmpty) {
       return CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
+          if (header != null && !filtered) SliverToBoxAdapter(child: header),
           SliverFillRemaining(
             hasScrollBody: false,
             child: filtered
@@ -177,19 +191,6 @@ class BooksBody extends StatelessWidget {
         ],
       );
     }
-    // The shelf steps aside while selecting, so a book is never on screen
-    // twice with one check.
-    final header = shelf.isEmpty || selectedIds != null
-        ? null
-        : QuarkBookShelfRow(
-            books: shelf,
-            coverBuilder: coverBuilder,
-            onOpen: onOpen,
-            onMarkFinished: onMarkFinished,
-            onMarkUnread: onMarkUnread,
-            onAbout: onAbout,
-            onAddToCollection: onAddToCollection,
-          );
     final skip = header == null ? 0 : 1;
     return switch (view) {
       BookView.grid => QuarkBookGrid(
