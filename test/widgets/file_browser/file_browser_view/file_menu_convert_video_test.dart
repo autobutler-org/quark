@@ -18,10 +18,9 @@ FileNode _node(String path, {bool isDir = false}) => FileNode(
   dirPath: path,
 );
 
-/// The Files menu offers Convert video on a video file and runs the viewer's
-/// flow through the controller (#2277).
+/// The Files menu offers Convert video on a video file and opens the format
+/// picker through the controller (#2277).
 void main() {
-  final transcoded = <(String, String?)>[];
   final listed = <(String, String?)>[];
 
   Future<void> openMenu(
@@ -33,10 +32,6 @@ void main() {
       listTranscodeFormats: (relPath, {serial}) async {
         listed.add((relPath, serial));
         return const [TranscodeFormat(format: 'mp4', label: 'MP4')];
-      },
-      transcodeVideo: (relPath, {serial, required format}) async {
-        transcoded.add((relPath, serial));
-        return 1;
       },
     );
     await tester.pumpWidget(
@@ -64,39 +59,25 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  setUp(() {
-    transcoded.clear();
-    listed.clear();
-  });
+  setUp(listed.clear);
 
-  testWidgets('picking Convert video queues the file through the flow', (
-    tester,
-  ) async {
+  testWidgets('picking Convert video opens the format dialog', (tester) async {
     await openMenu(tester, _node('clips/trip.mov'));
     await tester.tap(find.text('Convert video'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('transcode_format_mp4')));
-    await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('transcode_convert')));
-    await tester.pumpAndSettle();
 
     expect(listed, [('clips/trip.mov', 'SN1')]);
-    expect(transcoded, [('clips/trip.mov', 'SN1')]);
-    expect(find.text('Conversion started'), findsOneWidget);
+    expect(find.byKey(const ValueKey('transcode_format_mp4')), findsOneWidget);
   });
 
-  testWidgets('is not offered on a file that is not a video', (tester) async {
-    await openMenu(tester, _node('docs/notes.txt'));
-    expect(find.text('Convert video'), findsNothing);
-  });
-
-  testWidgets('is not offered on a folder', (tester) async {
-    await openMenu(tester, _node('clips.mp4', isDir: true));
-    expect(find.text('Convert video'), findsNothing);
-  });
-
-  testWidgets('is not offered inside an archive', (tester) async {
-    await openMenu(tester, _node('clips/trip.mov'), inArchive: true);
-    expect(find.text('Convert video'), findsNothing);
-  });
+  for (final (label, item, inArchive) in [
+    ('a file that is not a video', _node('docs/notes.txt'), false),
+    ('a folder', _node('clips.mp4', isDir: true), false),
+    ('inside an archive', _node('clips/trip.mov'), true),
+  ]) {
+    testWidgets('is not offered on $label', (tester) async {
+      await openMenu(tester, item, inArchive: inArchive);
+      expect(find.text('Convert video'), findsNothing);
+    });
+  }
 }

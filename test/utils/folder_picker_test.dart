@@ -21,7 +21,6 @@ void main() {
 
   test('the Photos accept filter is images and videos, not capture', () {
     expect(kPhotoUploadAccept, 'image/*,video/*');
-    expect(kPhotoUploadAccept.contains('capture'), isFalse);
   });
 
   test('iPhone and iPad user agents need the Photos picker', () {

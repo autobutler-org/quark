@@ -2,7 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/widgets/settings/reset_quark_dialog.dart';
 
-import '../support/tap_target_guidelines.dart' show setViewport;
+import '../support/tap_target_guidelines.dart'
+    show narrowViewport, setViewport, wideViewport;
 
 /// #1762: the appliance-wide wipe is a different intent from deleting an
 /// account, so it is a different dialog. What it defaults to is the whole
@@ -10,9 +11,6 @@ import '../support/tap_target_guidelines.dart' show setViewport;
 /// that merely happens to be plugged in — and the warning only speaks once the
 /// user has turned something off and left data behind.
 void main() {
-  const narrowViewport = Size(360, 640);
-  const wideViewport = Size(1280, 800);
-
   final passwordField = find.byKey(
     const ValueKey('reset_quark_password_field'),
   );
@@ -63,43 +61,31 @@ void main() {
     return confirmations;
   }
 
-  /// Runs [body] against both viewports every widget has to survive.
-  void testBothViewports(
-    String description,
-    Future<void> Function(WidgetTester tester, Size size) body,
-  ) {
-    for (final size in [narrowViewport, wideViewport]) {
-      final label = size == narrowViewport ? 'narrow' : 'wide';
-      testWidgets('$description ($label)', (tester) => body(tester, size));
-    }
+  for (final (label, size) in [
+    ('narrow', narrowViewport),
+    ('wide', wideViewport),
+  ]) {
+    testWidgets('selects the whole appliance but no attached drive ($label)', (
+      tester,
+    ) async {
+      await pumpDialog(tester, size: size);
+
+      expect(isChecked(tester, database), isTrue);
+      expect(isChecked(tester, files), isTrue);
+      // Reaching a drive plugged in for unrelated reasons stays a deliberate act.
+      expect(isChecked(tester, devices), isFalse);
+      expect(tester.takeException(), isNull);
+    });
   }
 
-  testBothViewports('selects the whole appliance but no attached drive', (
-    tester,
-    size,
-  ) async {
-    await pumpDialog(tester, size: size);
-
-    expect(isChecked(tester, database), isTrue);
-    expect(isChecked(tester, files), isTrue);
-    // Reaching a drive plugged in for unrelated reasons stays a deliberate act.
-    expect(isChecked(tester, devices), isFalse);
-  });
-
-  testBothViewports('stays quiet while nothing would be left behind', (
-    tester,
-    size,
-  ) async {
-    await pumpDialog(tester, size: size);
+  testWidgets('stays quiet while nothing would be left behind', (tester) async {
+    await pumpDialog(tester);
 
     expect(warning, findsNothing);
   });
 
-  testBothViewports('warns once stored files are left out', (
-    tester,
-    size,
-  ) async {
-    await pumpDialog(tester, size: size);
+  testWidgets('warns once stored files are left out', (tester) async {
+    await pumpDialog(tester);
 
     await tapVisible(tester, files);
 
@@ -107,22 +93,17 @@ void main() {
     expect(find.text(kResetQuarkPartialWarning), findsOneWidget);
   });
 
-  // #2052: the checkbox that reaches outside the appliance is the one choice
-  // the dialog cannot take back, and it used to be as quiet as the others.
-  testBothViewports('stays quiet about drives until one is included', (
-    tester,
-    size,
-  ) async {
-    await pumpDialog(tester, size: size);
+  // #2052: the drive checkbox reaches outside the appliance and warns on opt-in.
+  testWidgets('stays quiet about drives until one is included', (tester) async {
+    await pumpDialog(tester);
 
     expect(driveWarning, findsNothing);
   });
 
-  testBothViewports('warns louder once an attached drive is included', (
+  testWidgets('warns louder once an attached drive is included', (
     tester,
-    size,
   ) async {
-    await pumpDialog(tester, size: size);
+    await pumpDialog(tester);
 
     await tapVisible(tester, devices);
 
@@ -141,10 +122,9 @@ void main() {
     expect(driveWarning, findsNothing);
   });
 
-  // #2052: what a reset keeps is as load-bearing as what it erases, and the
-  // entry into the dialog reads as "everything" either way.
-  testBothViewports('says what the selection keeps', (tester, size) async {
-    await pumpDialog(tester, size: size);
+  // #2052: the dialog summarizes what the current selection keeps.
+  testWidgets('says what the selection keeps', (tester) async {
+    await pumpDialog(tester);
 
     expect(scope, findsOneWidget);
     expect(find.textContaining('Keeps'), findsOneWidget);
@@ -162,9 +142,7 @@ void main() {
     expect(find.text(kResetQuarkPartialWarning), findsNothing);
   });
 
-  // #3774: the opening line used to say every account goes even after
-  // Accounts and settings was turned off. That box is the database reset,
-  // and it is the only one that drops them.
+  // #3774: the database box is the only one that drops accounts.
   testWidgets('says accounts go only while accounts and settings is checked', (
     tester,
   ) async {
@@ -194,12 +172,9 @@ void main() {
     expect(warning, findsNothing);
   });
 
-  // #2346: the password gates the reset; typing a username no longer does.
-  testBothViewports('does not reset until a password is typed', (
-    tester,
-    size,
-  ) async {
-    final confirmations = await pumpDialog(tester, size: size);
+  // #2346: the password gates the reset.
+  testWidgets('does not reset until a password is typed', (tester) async {
+    final confirmations = await pumpDialog(tester);
 
     expect(find.text('Enter your password to confirm.'), findsOneWidget);
     expect(tester.widget<FilledButton>(submit).onPressed, isNull);
@@ -208,11 +183,8 @@ void main() {
     expect(confirmations, isEmpty);
   });
 
-  testBothViewports('confirms the selection with the typed password', (
-    tester,
-    size,
-  ) async {
-    final confirmations = await pumpDialog(tester, size: size);
+  testWidgets('confirms the selection with the typed password', (tester) async {
+    final confirmations = await pumpDialog(tester);
 
     await tapVisible(tester, devices);
     await tester.enterText(passwordField, 'hunter2hunter2');

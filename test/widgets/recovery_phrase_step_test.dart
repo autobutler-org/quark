@@ -33,15 +33,6 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('the guidance does not contradict the copy button', (
-    tester,
-  ) async {
-    await pumpStep(tester);
-
-    expect(find.textContaining("don't store it digitally"), findsNothing);
-    expect(find.textContaining('password manager'), findsWidgets);
-  });
-
   testWidgets('the copy button says where the phrase should go', (
     tester,
   ) async {

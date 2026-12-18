@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:quark/models/feature_flag.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/utils/error_text.dart';
@@ -158,21 +157,6 @@ void main() {
     expect(tops, [...tops]..sort());
   });
 
-  testWidgets('keeps slides listed when a stored slides flag is off', (
-    tester,
-  ) async {
-    settings.featureFlags.value = const [
-      FeatureFlag(
-        key: 'slides',
-        label: 'Slides',
-        description: '',
-        enabled: false,
-      ),
-    ];
-    await pumpDrawer(tester);
-    expect(find.byKey(const ValueKey('drawer_slides')), findsOneWidget);
-  });
-
   testWidgets('keeps admin-only pages out of a non-admin drawer', (
     tester,
   ) async {
@@ -180,53 +164,29 @@ void main() {
 
     // #3461: every account has its own vault.
     expect(find.byKey(const ValueKey('drawer_vault')), findsOneWidget);
-    expect(find.byKey(const ValueKey('drawer_users')), findsNothing);
     expect(find.byKey(const ValueKey('drawer_calendar')), findsOneWidget);
     expect(find.byKey(const ValueKey('drawer_slides')), findsOneWidget);
     expect(find.byKey(const ValueKey('drawer_chat')), findsOneWidget);
+    expect(find.text('Manage'), findsOneWidget);
+    // #4151: Quark admin (Health and Storage) is admin-only.
+    expect(find.byKey(const ValueKey('drawer_admin')), findsNothing);
+    expect(find.byKey(const ValueKey('drawer_users')), findsNothing);
     expect(find.byKey(const ValueKey('drawer_settings')), findsOneWidget);
   });
 
   // #2046: the apps lead and the pages for looking after the Quark follow
   // under "Manage".
-
-  testWidgets('an admin gets the Manage group below the apps', (tester) async {
+  testWidgets('an admin gets Quark admin and Settings under Manage', (
+    tester,
+  ) async {
     settings.isAdmin.value = true;
     await pumpDrawer(tester);
 
     expect(find.text('Manage'), findsOneWidget);
-    expect(
-      top(tester, 'drawer_group_manage'),
-      greaterThan(top(tester, 'drawer_vault')),
-    );
     // #4152: people are a tab of Quark admin now, with no row of their own.
     expect(find.byKey(const ValueKey('drawer_users')), findsNothing);
-    for (final key in ['drawer_admin', 'drawer_settings']) {
-      expect(
-        top(tester, key),
-        greaterThan(top(tester, 'drawer_group_manage')),
-        reason: key,
-      );
-    }
-  });
-
-  testWidgets('a non-admin keeps the Manage group without Quark admin', (
-    tester,
-  ) async {
-    await pumpDrawer(tester);
-
-    expect(find.text('Manage'), findsOneWidget);
-    expect(find.byKey(const ValueKey('drawer_users')), findsNothing);
-    // #4151: Quark admin (Health and Storage) is admin-only.
-    expect(find.byKey(const ValueKey('drawer_admin')), findsNothing);
-    expect(
-      top(tester, 'drawer_group_manage'),
-      greaterThan(top(tester, 'drawer_books')),
-    );
-    expect(
-      top(tester, 'drawer_settings'),
-      greaterThan(top(tester, 'drawer_group_manage')),
-    );
+    expect(find.byKey(const ValueKey('drawer_admin')), findsOneWidget);
+    expect(find.byKey(const ValueKey('drawer_settings')), findsOneWidget);
   });
 
   testWidgets('follows the admin flag while the drawer is open', (

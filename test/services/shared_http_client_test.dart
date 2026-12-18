@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
-import 'package:http/io_client.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 
@@ -83,18 +82,5 @@ void main() {
 
     expect(first.closed, isTrue);
     expect(identical(sharedHttpClient, first), isFalse);
-  });
-
-  /// The default is still the local-trust builder, so self-signed LAN certs
-  /// keep working and the connect timeout is still applied. `IOClient` keeps
-  /// its inner `HttpClient` private, so the type is as far as a test can
-  /// reach — `buildLocalTrustHttpClient` is what sets `connectionTimeout` and
-  /// `badCertificateCallback` on it, and that function is unchanged.
-  test('defaults to the local-trust client', () async {
-    await settings.addHost(
-      HostEntry(name: 'One', hostAddress: 'https://one.local'),
-    );
-
-    expect(sharedHttpClient, isA<IOClient>());
   });
 }

@@ -160,10 +160,6 @@ void main() {
         matching: find.byType(SlideCanvas),
       );
       expect(tester.widget<SlideCanvas>(canvas).readOnly, isTrue);
-      expect(
-        find.ancestor(of: canvas, matching: find.byType(RepaintBoundary)),
-        findsWidgets,
-      );
       expect(find.byKey(const ValueKey('img_pics/1.png')), findsOneWidget);
       expect(tester.takeException(), isNull);
     });

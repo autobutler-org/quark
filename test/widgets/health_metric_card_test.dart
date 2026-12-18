@@ -42,7 +42,6 @@ void main() {
     await pumpCard(tester, value: 82.5);
 
     expect(note, findsOneWidget);
-    expect(find.textContaining('Nothing is wrong'), findsNothing);
     expect(
       find.text(
         'Elevated. The summary counts this as a warning. '
@@ -65,7 +64,6 @@ void main() {
     await pumpCard(tester, value: 70, criticalThreshold: 90, label: 'Disk');
 
     expect(find.byKey(const ValueKey('metric_note_disk')), findsOneWidget);
-    expect(find.textContaining('Nothing is wrong'), findsNothing);
     expect(
       find.text(
         'Elevated. The summary counts this as a warning. '

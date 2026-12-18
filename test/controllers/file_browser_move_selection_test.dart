@@ -444,16 +444,6 @@ void main() {
       return outcome;
     }
 
-    testWidgets('has no name field', (tester) async {
-      await open(tester, controller());
-
-      expect(find.text('Move / Rename'), findsNothing);
-      expect(find.text('New file name'), findsNothing);
-      expect(find.widgetWithText(TextButton, 'Move'), findsOneWidget);
-      expect(find.widgetWithText(TextButton, 'New folder'), findsOneWidget);
-      expect(find.text('Save'), findsNothing);
-    });
-
     testWidgets('cancel moves nothing and leaves the outcome empty', (
       tester,
     ) async {

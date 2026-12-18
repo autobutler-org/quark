@@ -2,7 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/widgets/settings/delete_account_dialog.dart';
 
-import '../support/tap_target_guidelines.dart' show setViewport;
+import '../support/tap_target_guidelines.dart'
+    show narrowViewport, setViewport, wideViewport;
 
 /// #1762: App Store Review Guideline 5.1.1(v) needs deletion initiated in the
 /// app, and a destructive action needs friction in front of it. These pin the
@@ -10,14 +11,8 @@ import '../support/tap_target_guidelines.dart' show setViewport;
 /// do: reach anything but the account, or stay quiet about the files it leaves
 /// behind for whoever sets the Quark up next.
 void main() {
-  const narrowViewport = Size(360, 640);
-  const wideViewport = Size(1280, 800);
-
   final passwordField = find.byKey(
     const ValueKey('delete_account_password_field'),
-  );
-  final visibility = find.byKey(
-    const ValueKey('delete_account_password_visibility'),
   );
   final filesWarning = find.byKey(
     const ValueKey('delete_account_files_warning'),
@@ -50,35 +45,26 @@ void main() {
     return confirmations;
   }
 
-  /// Runs [body] against both viewports every widget has to survive.
-  void testBothViewports(
-    String description,
-    Future<void> Function(WidgetTester tester, Size size) body,
-  ) {
-    for (final size in [narrowViewport, wideViewport]) {
-      final label = size == narrowViewport ? 'narrow' : 'wide';
-      testWidgets('$description ($label)', (tester) => body(tester, size));
-    }
+  for (final (label, size) in [
+    ('narrow', narrowViewport),
+    ('wide', wideViewport),
+  ]) {
+    testWidgets('names the account it is about to delete ($label)', (
+      tester,
+    ) async {
+      await pumpDialog(tester, size: size);
+
+      expect(
+        find.textContaining('The account ada will be deleted'),
+        findsOneWidget,
+      );
+      expect(find.text('Delete my account'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   }
 
-  testBothViewports('names the account it is about to delete', (
-    tester,
-    size,
-  ) async {
-    await pumpDialog(tester, size: size);
-
-    expect(
-      find.textContaining('The account ada will be deleted'),
-      findsOneWidget,
-    );
-    expect(find.text('Delete my account'), findsOneWidget);
-  });
-
-  testBothViewports('offers nothing that reaches the appliance', (
-    tester,
-    size,
-  ) async {
-    await pumpDialog(tester, size: size);
+  testWidgets('offers nothing that reaches the appliance', (tester) async {
+    await pumpDialog(tester);
 
     // Deleting an account and resetting a Quark are two intents. There is no
     // control here that can turn the first into the second.
@@ -86,12 +72,12 @@ void main() {
     expect(find.byType(Switch), findsNothing);
   });
 
-  testBothViewports('does not confirm until a password is typed', (
+  testWidgets('does not confirm until a password is typed (#2346)', (
     tester,
-    size,
   ) async {
-    final confirmations = await pumpDialog(tester, size: size);
+    final confirmations = await pumpDialog(tester);
 
+    expect(find.text('Enter your password to confirm.'), findsOneWidget);
     expect(tester.widget<FilledButton>(submit).onPressed, isNull);
     await tester.tap(submit);
     await tester.pump();
@@ -99,19 +85,8 @@ void main() {
     expect(confirmations, isEmpty);
   });
 
-  // The username is on the screen; knowing it proves nothing (#2346).
-  testBothViewports('asks for the password, not the username', (
-    tester,
-    size,
-  ) async {
-    await pumpDialog(tester, size: size);
-
-    expect(find.text('Enter your password to confirm.'), findsOneWidget);
-    expect(find.textContaining('Type ada'), findsNothing);
-  });
-
-  testBothViewports('sends the typed password', (tester, size) async {
-    final confirmations = await pumpDialog(tester, size: size);
+  testWidgets('sends the typed password', (tester) async {
+    final confirmations = await pumpDialog(tester);
 
     await tester.enterText(passwordField, 'hunter2hunter2');
     await tester.pump();
@@ -121,30 +96,8 @@ void main() {
     expect(confirmations, ['hunter2hunter2']);
   });
 
-  testWidgets('hides the password until asked to show it', (tester) async {
-    await pumpDialog(tester, size: narrowViewport);
-    bool obscured() => tester
-        .widget<EditableText>(
-          find.descendant(
-            of: passwordField,
-            matching: find.byType(EditableText),
-          ),
-        )
-        .obscureText;
-
-    expect(obscured(), isTrue);
-    await tester.ensureVisible(visibility);
-    await tester.pump();
-    await tester.tap(visibility);
-    await tester.pump();
-    expect(obscured(), isFalse);
-  });
-
-  testBothViewports('warns that the files outlive the account', (
-    tester,
-    size,
-  ) async {
-    await pumpDialog(tester, size: size);
+  testWidgets('warns that the files outlive the account', (tester) async {
+    await pumpDialog(tester);
 
     expect(filesWarning, findsOneWidget);
     expect(find.text(kDeleteAccountFilesWarning), findsOneWidget);

@@ -5,8 +5,6 @@ import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/widgets/login/sign_in_form.dart';
 
-import '../../support/tap_target_guidelines.dart' show setViewport;
-
 /// #3591: on web, Flutter puts a real `<input>` in the DOM only for the
 /// focused field, plus one for every other field in that field's
 /// [AutofillGroup]. With no group, focusing Username left no password input
@@ -40,37 +38,29 @@ void main() {
         as AutofillGroupState?;
   }
 
-  for (final (name, size) in [
-    ('narrow', const Size(360, 640)),
-    ('wide', const Size(1280, 800)),
-  ]) {
-    testWidgets('$name: username and password share one autofill group', (
-      tester,
-    ) async {
-      setViewport(tester, size);
-      await tester.pumpWidget(
-        MaterialApp(
-          home: LoginPage(
-            onLoginSuccess: () {},
-            checkStatus: () async => const AuthStatus(setupComplete: true),
-          ),
+  testWidgets('username and password share one autofill group', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: LoginPage(
+          onLoginSuccess: () {},
+          checkStatus: () async => const AuthStatus(setupComplete: true),
         ),
-      );
-      await tester.pumpAndSettle();
+      ),
+    );
+    await tester.pumpAndSettle();
 
-      expect(find.byType(SignInForm), findsOneWidget);
-      final group = groupOf(tester, 'Username');
-      expect(group, isNotNull, reason: 'Username sits in no AutofillGroup');
-      expect(groupOf(tester, 'Password'), same(group));
+    expect(find.byType(SignInForm), findsOneWidget);
+    final group = groupOf(tester, 'Username');
+    expect(group, isNotNull, reason: 'Username sits in no AutofillGroup');
+    expect(groupOf(tester, 'Password'), same(group));
 
-      final hints = [
-        for (final client in group!.autofillClients)
-          ...client.textInputConfiguration.autofillConfiguration.autofillHints,
-      ];
-      expect(
-        hints,
-        unorderedEquals([AutofillHints.username, AutofillHints.password]),
-      );
-    });
-  }
+    final hints = [
+      for (final client in group!.autofillClients)
+        ...client.textInputConfiguration.autofillConfiguration.autofillHints,
+    ];
+    expect(
+      hints,
+      unorderedEquals([AutofillHints.username, AutofillHints.password]),
+    );
+  });
 }

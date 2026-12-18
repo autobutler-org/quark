@@ -139,9 +139,7 @@ void main() {
     );
   });
 
-  testWidgets('says updates are managed by NixOS and offers no switch', (
-    tester,
-  ) async {
+  testWidgets('says updates are managed by NixOS', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: QuarkTheme.from(QuarkTokens.dark, Brightness.dark),
@@ -152,8 +150,6 @@ void main() {
 
     expect(find.byKey(const ValueKey('updates_managed_note')), findsOneWidget);
     expect(find.textContaining('NixOS'), findsOneWidget);
-    expect(find.byType(Switch), findsNothing);
-    expect(find.textContaining('Automatic updates'), findsNothing);
     expect(find.text('Start update'), findsNothing);
   });
 

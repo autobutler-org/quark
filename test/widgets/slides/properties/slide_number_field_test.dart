@@ -4,8 +4,6 @@ import 'package:quark/widgets/slides/properties/slide_alt_text_field.dart';
 import 'package:quark/widgets/slides/properties/slide_number_field.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-import '../../../support/tap_target_guidelines.dart' as tap;
-
 /// The properties panel's fields (#1167): a value is submitted once, when
 /// editing ends, so it is one undo step.
 void main() {
@@ -21,32 +19,26 @@ void main() {
     expect(SlideNumberField.format(12.25), '12.3');
   });
 
-  for (final (name, size) in [
-    ('narrow', tap.narrowViewport),
-    ('wide', tap.wideViewport),
-  ]) {
-    testWidgets('a number is submitted on Enter, once ($name)', (tester) async {
-      tap.setViewport(tester, size);
-      final submitted = <double>[];
-      await tester.pumpWidget(
-        host(
-          SlideNumberField(
-            key: const ValueKey('x'),
-            label: 'X',
-            value: 100,
-            onSubmitted: submitted.add,
-          ),
+  testWidgets('a number is submitted on Enter, once', (tester) async {
+    final submitted = <double>[];
+    await tester.pumpWidget(
+      host(
+        SlideNumberField(
+          key: const ValueKey('x'),
+          label: 'X',
+          value: 100,
+          onSubmitted: submitted.add,
         ),
-      );
-      expect(find.text('100'), findsOneWidget);
-      await tester.enterText(find.byKey(const ValueKey('x')), '25');
-      expect(submitted, isEmpty, reason: 'typing alone submits nothing');
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      await tester.pump();
-      expect(submitted, [25]);
-      expect(tester.takeException(), isNull);
-    });
-  }
+      ),
+    );
+    expect(find.text('100'), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('x')), '25');
+    expect(submitted, isEmpty, reason: 'typing alone submits nothing');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    expect(submitted, [25]);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('text that is not a number puts the value back', (tester) async {
     final submitted = <double>[];

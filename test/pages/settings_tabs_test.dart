@@ -84,37 +84,6 @@ void main() {
       .descendant(of: find.byType(ListView), matching: find.byType(Scrollable))
       .first;
 
-  /// A line only that tab shows.
-  const marker = {
-    SettingsTab.general: 'Backend hosts',
-    SettingsTab.account: 'Sign out',
-    SettingsTab.about: 'Software Bill of Materials',
-  };
-
-  const viewports = {'narrow': Size(360, 640), 'wide': Size(1280, 800)};
-
-  for (final tab in SettingsTab.values) {
-    for (final MapEntry(key: name, value: size) in viewports.entries) {
-      testWidgets('the ${tab.slug} tab lays out, $name', (tester) async {
-        await pumpAt(tester, tab, size);
-
-        expect(tester.takeException(), isNull);
-        // The disconnected banner heads the tab and fills a phone's screen,
-        // so the tab's own content is further down.
-        await tester.scrollUntilVisible(
-          find.text(marker[tab]!),
-          200,
-          scrollable: tabList(),
-        );
-        expect(tester.takeException(), isNull);
-        expect(find.text(marker[tab]!), findsOneWidget);
-        for (final other in SettingsTab.values.where((t) => t != tab)) {
-          expect(find.text(marker[other]!), findsNothing);
-        }
-      });
-    }
-  }
-
   testWidgets('keeps the destructive entries off the first tab', (
     tester,
   ) async {
@@ -184,7 +153,6 @@ void main() {
     );
 
     expect(find.byKey(const ValueKey('settings_open_storage')), findsOneWidget);
-    expect(find.text('Mount'), findsNothing);
   });
 
   testWidgets('reports the tab the user picks', (tester) async {

@@ -24,29 +24,23 @@ void main() {
   String fieldText(WidgetTester tester) =>
       tester.widget<TextField>(field).controller!.text;
 
-  for (final size in const [Size(360, 640), Size(1280, 800)]) {
-    testWidgets('the button submits and clears the password at $size', (
-      tester,
-    ) async {
-      final unlocks = await pumpPrompt(tester, size);
-      await tester.enterText(field, 'hunter2');
-      await tester.tap(submit);
-      await tester.pump();
-      expect(unlocks, ['hunter2']);
-      expect(fieldText(tester), isEmpty);
-    });
+  testWidgets('the button submits and clears the password', (tester) async {
+    final unlocks = await pumpPrompt(tester, wideViewport);
+    await tester.enterText(field, 'hunter2');
+    await tester.tap(submit);
+    await tester.pump();
+    expect(unlocks, ['hunter2']);
+    expect(fieldText(tester), isEmpty);
+  });
 
-    testWidgets('enter submits and clears the password at $size', (
-      tester,
-    ) async {
-      final unlocks = await pumpPrompt(tester, size);
-      await tester.enterText(field, 'hunter2');
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      await tester.pump();
-      expect(unlocks, ['hunter2']);
-      expect(fieldText(tester), isEmpty);
-    });
-  }
+  testWidgets('enter submits and clears the password', (tester) async {
+    final unlocks = await pumpPrompt(tester, wideViewport);
+    await tester.enterText(field, 'hunter2');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    expect(unlocks, ['hunter2']);
+    expect(fieldText(tester), isEmpty);
+  });
 
   testWidgets('an empty password is not submitted', (tester) async {
     final unlocks = await pumpPrompt(tester, const Size(1280, 800));

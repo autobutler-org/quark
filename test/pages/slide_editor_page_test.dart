@@ -178,17 +178,12 @@ void main() {
         ),
         findsOneWidget,
       );
-      // The thumbnails draw with the read-only canvas, behind a repaint
-      // boundary and with no input.
+      // The thumbnails draw with the read-only canvas.
       final thumbCanvas = find.descendant(
         of: thumb('s2'),
         matching: find.byType(SlideCanvas),
       );
       expect(tester.widget<SlideCanvas>(thumbCanvas).readOnly, isTrue);
-      expect(
-        find.ancestor(of: thumbCanvas, matching: find.byType(RepaintBoundary)),
-        findsWidgets,
-      );
       expect(
         name == 'narrow'
             ? find.text('Slide 1 of 2 · Saved')
@@ -198,33 +193,31 @@ void main() {
       expect(tester.takeException(), isNull);
       await tap.expectTapTargetGuidelines(tester);
     });
-
-    testWidgets('adds, duplicates and deletes slides, with undo ($name)', (
-      tester,
-    ) async {
-      tap.setViewport(tester, size);
-      final c = await pumpEditor(tester);
-
-      await tester.tap(find.byKey(const ValueKey('slide_panel_add')));
-      await tester.pumpAndSettle();
-      expect([for (final s in c.slides) s.id], ['s1', 'n0', 's2']);
-      expect(c.selectedSlideId, 'n0');
-
-      await openMenuAndTap(tester, 's1', 'slide_duplicate');
-      final copy = c.selectedSlideId!;
-      expect([for (final s in c.slides) s.id], ['s1', copy, 'n0', 's2']);
-
-      await openMenuAndTap(tester, copy, 'slide_delete');
-      expect([for (final s in c.slides) s.id], ['s1', 'n0', 's2']);
-
-      await tapUndo(tester);
-      expect([for (final s in c.slides) s.id], ['s1', copy, 'n0', 's2']);
-      await tapRedo(tester);
-      expect([for (final s in c.slides) s.id], ['s1', 'n0', 's2']);
-      expect(tester.takeException(), isNull);
-      await letAutosaveRun(tester);
-    });
   }
+
+  testWidgets('adds, duplicates and deletes slides, with undo', (tester) async {
+    tap.setViewport(tester, tap.wideViewport);
+    final c = await pumpEditor(tester);
+
+    await tester.tap(find.byKey(const ValueKey('slide_panel_add')));
+    await tester.pumpAndSettle();
+    expect([for (final s in c.slides) s.id], ['s1', 'n0', 's2']);
+    expect(c.selectedSlideId, 'n0');
+
+    await openMenuAndTap(tester, 's1', 'slide_duplicate');
+    final copy = c.selectedSlideId!;
+    expect([for (final s in c.slides) s.id], ['s1', copy, 'n0', 's2']);
+
+    await openMenuAndTap(tester, copy, 'slide_delete');
+    expect([for (final s in c.slides) s.id], ['s1', 'n0', 's2']);
+
+    await tapUndo(tester);
+    expect([for (final s in c.slides) s.id], ['s1', copy, 'n0', 's2']);
+    await tapRedo(tester);
+    expect([for (final s in c.slides) s.id], ['s1', 'n0', 's2']);
+    expect(tester.takeException(), isNull);
+    await letAutosaveRun(tester);
+  });
 
   testWidgets('a new slide shows title and body placeholders (#2899)', (
     tester,
@@ -2904,64 +2897,46 @@ void main() {
       await letAutosaveRun(tester);
     });
 
-    for (final (name, size) in [
-      ('narrow', tap.narrowViewport),
-      ('wide', tap.wideViewport),
-    ]) {
-      testWidgets('view only selects on the canvas but edits nothing '
-          '($name)', (tester) async {
-        tap.setViewport(tester, size);
-        final c = await pumpCharts(tester, withChart: true, readOnly: true);
-        final canvas = tester.widget<SlideCanvas>(
-          find.descendant(
-            of: key('slide_editor_stage'),
-            matching: find.byType(SlideCanvas),
-          ),
-        );
-        expect(canvas.interaction, SlideCanvasInteraction.selectOnly);
-        expect(
-          tester
-              .widgetList<IgnorePointer>(
-                find.ancestor(
-                  of: key('slide_editor_canvas'),
-                  matching: find.byType(IgnorePointer),
-                ),
-              )
-              .where((w) => w.ignoring),
-          isEmpty,
-          reason: 'the canvas takes pointers to select',
-        );
+    testWidgets('view only selects on the canvas but edits nothing', (
+      tester,
+    ) async {
+      tap.setViewport(tester, tap.wideViewport);
+      final c = await pumpCharts(tester, withChart: true, readOnly: true);
+      final canvas = tester.widget<SlideCanvas>(
+        find.descendant(
+          of: key('slide_editor_stage'),
+          matching: find.byType(SlideCanvas),
+        ),
+      );
+      expect(canvas.interaction, SlideCanvasInteraction.selectOnly);
 
-        // A tap on the chart selects it.
-        await tester.tap(
-          find.descendant(
-            of: key('slide_editor_canvas'),
-            matching: key('slide_element_ch'),
-          ),
-          warnIfMissed: false,
-        );
-        await tester.pumpAndSettle();
-        expect(c.selectedElementIds, {'ch'});
-        expect(c.charts.hasChart, isTrue);
-        expect(c.canEditChart, isFalse);
+      // A tap on the chart selects it.
+      await tester.tap(
+        find.descendant(
+          of: key('slide_editor_canvas'),
+          matching: key('slide_element_ch'),
+        ),
+        warnIfMissed: false,
+      );
+      await tester.pumpAndSettle();
+      expect(c.selectedElementIds, {'ch'});
+      expect(c.charts.hasChart, isTrue);
+      expect(c.canEditChart, isFalse);
 
-        final before = c.presentation;
-        await tester.sendKeyEvent(LogicalKeyboardKey.delete);
-        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-        await tester.pumpAndSettle();
-        expect(key('slide_chart_data_dialog'), findsNothing);
-        expect(c.presentation, same(before));
-        expect(key('slide_tool_chart'), findsNothing);
-        expect(key(SlideToolbarGroup.chart.key), findsNothing);
-        if (size == tap.wideViewport) {
-          expect(
-            tester.widget<TextField>(key('slide_prop_chart_title')).readOnly,
-            isTrue,
-          );
-        }
-        expect(tester.takeException(), isNull);
-      });
-    }
+      final before = c.presentation;
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(key('slide_chart_data_dialog'), findsNothing);
+      expect(c.presentation, same(before));
+      expect(key('slide_tool_chart'), findsNothing);
+      expect(key(SlideToolbarGroup.chart.key), findsNothing);
+      expect(
+        tester.widget<TextField>(key('slide_prop_chart_title')).readOnly,
+        isTrue,
+      );
+      expect(tester.takeException(), isNull);
+    });
 
     testLargeText('the chart controls fit', (tester, size) async {
       final c = await pumpCharts(tester, withChart: true);

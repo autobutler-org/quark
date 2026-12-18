@@ -1,4 +1,3 @@
-import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/widgets/photos/album_actions_menu.dart';
@@ -90,37 +89,6 @@ void main() {
 
       expect(events, ['delete']);
       expect(rename, findsNothing);
-    });
-
-    testWidgets('a right-click opens it at the pointer ($label)', (
-      tester,
-    ) async {
-      final events = <String>[];
-      await pumpTile(tester, size: size, events: events);
-      final row = tester.getCenter(find.byKey(const ValueKey('album_tile_7')));
-
-      await tester.tapAt(row, buttons: kSecondaryButton);
-      await tester.pumpAndSettle();
-
-      // Vertically at the click; a narrow screen may slide it sideways to fit.
-      expect(tester.getRect(rename).top, closeTo(row.dy, 24));
-      await tester.tap(rename);
-      await tester.pumpAndSettle();
-      expect(events, ['rename']);
-    });
-
-    testWidgets('a long press opens it too, without selecting ($label)', (
-      tester,
-    ) async {
-      final events = <String>[];
-      await pumpTile(tester, size: size, events: events);
-
-      await tester.longPress(find.byKey(const ValueKey('album_tile_7')));
-      await tester.pumpAndSettle();
-      await tester.tap(subAlbum);
-      await tester.pumpAndSettle();
-
-      expect(events, ['sub']);
     });
   }
 

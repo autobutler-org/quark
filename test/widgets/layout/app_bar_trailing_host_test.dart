@@ -73,7 +73,10 @@ void main() {
         expect(find.byKey(const ValueKey('account_button')), findsNothing);
         // Every page's own theme toggle moved here (#4150).
         expect(find.byKey(const ValueKey('theme_toggle')), findsOneWidget);
-        expect(find.byTooltip('1 notification'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('notifications_bell')),
+          findsOneWidget,
+        );
         await tester.tap(find.byKey(const ValueKey('notifications_bell')));
       }
       await tester.pumpAndSettle();

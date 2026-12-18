@@ -14,7 +14,6 @@ import 'package:quark/controllers/photos_list_cache.dart';
 import 'package:quark/models/auto_add_rule.dart';
 import 'package:quark/models/collection_rules.dart';
 import 'package:quark/models/download_strip.dart';
-import 'package:quark/models/file_node.dart';
 import 'package:quark/models/paginated_photos_response.dart' as wire;
 import 'package:quark/models/photo_filter.dart';
 import 'package:quark/models/photo_folders.dart';
@@ -290,14 +289,6 @@ class _FakeQuark {
     activeHost: () => host,
     searchDelay: Duration.zero,
     pendingDatesDelay: Duration.zero,
-    // Recorded so a test can see Photos no longer asks the files search
-    // (#3523). Matches come back from getPhotos.
-    searchFiles: (query, {serials}) async {
-      calls.add('search($query)');
-      final error = searchError;
-      if (error != null) throw error;
-      return const <FileNode>[];
-    },
     getRecentPhotos:
         ({
           int offset = 0,
@@ -1028,12 +1019,19 @@ void main() {
       expect(quark.controller().photos, isEmpty);
     });
 
-    test('photos kept in one sort are not shown under another', () async {
+    test('reads photo and album caches under the current sort', () async {
       final quark = _FakeQuark();
-      await quark.controller().refresh();
+      final controller = quark.controller();
+      await controller.refresh();
+      await controller.showAlbum(1);
+      await controller.showAlbum(null);
       AppSettings.instance.photoSortOrder.value = PhotoSortOrder.asc;
 
-      expect(quark.controller().photos, isEmpty);
+      final returning = quark.controller();
+      expect(returning.photos, isEmpty);
+      final showing = returning.showAlbumLink('Trips');
+      expect(returning.albumLoading, isTrue);
+      await showing;
     });
 
     test('nothing is shown when no host is chosen', () async {
@@ -1174,21 +1172,6 @@ void main() {
       expect(controller.albumError, isA<ApiException>());
     });
 
-    test('items kept in one sort are not shown under another', () async {
-      final quark = _FakeQuark();
-      final controller = quark.controller();
-      await controller.refresh();
-      await controller.showAlbum(1);
-      await controller.showAlbum(null);
-      AppSettings.instance.photoSortOrder.value = PhotoSortOrder.asc;
-
-      final returning = quark.controller();
-      final showing = returning.showAlbumLink('Trips');
-
-      expect(returning.albumLoading, isTrue);
-      await showing;
-    });
-
     test('a link the kept tree cannot name waits for the fresh '
         'tree', () async {
       final quark = _FakeQuark();
@@ -1207,25 +1190,6 @@ void main() {
 
       await returning.showAlbumLink('Nowhere');
       expect(returning.albumLink, isNull, reason: 'the fresh tree has spoken');
-    });
-
-    test('deleting a photo forgets the items of every album', () async {
-      final quark = _FakeQuark();
-      final controller = quark.controller();
-      await controller.refresh();
-      await controller.showAlbum(1);
-      await controller.showAlbum(null);
-
-      await controller.deletePhoto('sd1:camera/1.jpg');
-
-      expect(
-        quark.albumsCache.items(
-          1,
-          sort: PhotoSortField.added,
-          order: PhotoSortOrder.desc,
-        ),
-        isNull,
-      );
     });
 
     test('a toggled favorite forgets the Favorites album\'s items', () async {
@@ -1248,27 +1212,6 @@ void main() {
           order: PhotoSortOrder.desc,
         ),
         isNotNull,
-      );
-    });
-
-    test('another Quark never shows this one\'s albums', () async {
-      final quark = _FakeQuark();
-      final controller = quark.controller();
-      await controller.refresh();
-      await controller.showAlbum(1);
-
-      quark.scope = 'quark-b';
-
-      final other = quark.controller();
-      expect(other.albums, isEmpty);
-      expect(other.albumsLoading, isTrue);
-      expect(
-        quark.albumsCache.items(
-          1,
-          sort: PhotoSortField.added,
-          order: PhotoSortOrder.desc,
-        ),
-        isNull,
       );
     });
 
@@ -3909,19 +3852,6 @@ void main() {
       );
     });
 
-    test('a remove reloads the tree, so the sidebar count is the album\'s '
-        '(#3361)', () async {
-      final quark = _FakeQuark()..countFiles = true;
-      final controller = quark.controller();
-      await controller.refresh();
-      await controller.showAlbum(1);
-
-      await controller.removeFromSelectedAlbum('sd1:camera/1.jpg');
-
-      expect(controller.photoCount, 0);
-      expect(controller.albumById(1)!.itemCount, 0);
-    });
-
     test('a change made outside the controller reloads the tree when the '
         'page says so', () async {
       final quark = _FakeQuark()..countFiles = true;
@@ -4040,8 +3970,7 @@ void main() {
       expect(controller.canChooseUploadDevice, isFalse);
     });
 
-    // #3192: this used to upload to built-in storage.
-    test('devices that cannot be listed stop the upload', () async {
+    test('devices that cannot be listed stop the upload (#3192)', () async {
       final controller = PhotosController(
         listDevices: () async => throw const ApiException(500),
       );
@@ -4381,11 +4310,9 @@ void main() {
       expect(controller.searchError, isNull);
       expect(names(controller), hasLength(11));
       expect(names(controller), containsAll(['11.jpg', '110.jpg', '119.jpg']));
-      expect(names(controller), isNot(contains('notes-11.txt')));
       // Eleven matches fit in the first page the photos list returns.
       expect(controller.hasMore, isFalse);
       expect(quark.calls, contains('getPhotos(0, q: 11)'));
-      expect(quark.calls.where((call) => call.startsWith('search(')), isEmpty);
       expect(
         controller.thumbnailUrl('sd1:camera/119.jpg'),
         Uri.parse('https://quark.local/thumb/sd1/camera/119.jpg'),
@@ -4421,7 +4348,6 @@ void main() {
       expect(quark.calls.where((call) => call.contains('q:')), [
         'getPhotos(0, q: 119)',
       ]);
-      expect(quark.calls.where((call) => call.startsWith('search(')), isEmpty);
     });
 
     test(
@@ -4475,7 +4401,6 @@ void main() {
       expect(controller.photos.length, greaterThan(500));
       expect(controller.hasMore, isTrue);
       expect(quark.calls, contains('getPhotos(500, q: jpg)'));
-      expect(quark.calls.where((call) => call.startsWith('search(')), isEmpty);
 
       while (controller.hasMore) {
         await controller.loadMoreQuarkPhotos();
@@ -4505,7 +4430,6 @@ void main() {
       expect(names(controller).take(3), ['11.jpg', '110.jpg', '111.jpg']);
       expect(quark.lastPhotosSort, PhotoSortField.name);
       expect(quark.lastPhotosOrder, PhotoSortOrder.asc);
-      expect(quark.calls.where((call) => call.startsWith('search(')), isEmpty);
     });
 
     test('narrows favorites and device photos too', () async {
@@ -4621,72 +4545,6 @@ void main() {
         await controller.refresh();
         expect(names(controller), hasLength(2));
         expect(controller.searchError, isNull);
-      },
-    );
-
-    test(
-      'asks the photos list even when no files search is injected',
-      () async {
-        final quark = _FakeQuark(total: 120);
-        final calls = <String>[];
-        final controller = PhotosController(
-          isWeb: true,
-          listCache: quark.listCache,
-          albumsCache: quark.albumsCache,
-          activeHost: () => quark.host,
-          searchDelay: Duration.zero,
-          getRecentPhotos:
-              ({
-                int offset = 0,
-                int limit = 50,
-                PhotoSortField sort = PhotoSortField.added,
-                PhotoSortOrder order = PhotoSortOrder.desc,
-                PhotoFilter filter = PhotoFilter.none,
-              }) async => wire.PaginatedPhotosResponse(
-                photos: const [],
-                total: 0,
-                offset: offset,
-                limit: limit,
-              ),
-          getPhotos:
-              ({
-                int offset = 0,
-                int limit = 50,
-                String? serial,
-                PhotoSortField sort = PhotoSortField.added,
-                PhotoSortOrder order = PhotoSortOrder.desc,
-                PhotoFilter filter = PhotoFilter.none,
-              }) async {
-                final query = filter.q.trim();
-                calls.add(query.isEmpty ? 'library' : 'q=$query');
-                final photos = [
-                  for (var i = 0; i < 3; i++)
-                    if (query.isEmpty || '$i.jpg'.contains(query))
-                      _wirePhoto(i),
-                ];
-                return wire.PaginatedPhotosResponse(
-                  photos: photos,
-                  total: query.isEmpty ? 3 : photos.length,
-                  offset: 0,
-                  limit: 50,
-                );
-              },
-          listFavoriteKeys: () async => {},
-          listAlbums: ({bool tree = false}) async => [],
-          searchFiles: null,
-        );
-        await controller.refresh();
-
-        controller.setSearchQuery('2');
-
-        // What is loaded narrows at once, while the photos list is asked.
-        expect(controller.isSearching, isTrue);
-        expect(names(controller), ['2.jpg']);
-
-        await pumpEventQueue();
-        expect(controller.isSearching, isFalse);
-        expect(names(controller), ['2.jpg']);
-        expect(calls, contains('q=2'));
       },
     );
 

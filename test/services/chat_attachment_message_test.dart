@@ -166,8 +166,7 @@ void main() {
     );
   });
 
-  test('a thumbnail that would pass 16344 bytes is dropped', () async {
-    expect(chatAttachmentPlaintextMaxBytes, 16344);
+  test('a thumbnail that would exceed the plaintext cap is dropped', () async {
     expect(
       chatAttachmentPlaintextMaxBytes,
       ChatMessagesService.maxCiphertextBytes -
@@ -202,7 +201,6 @@ void main() {
     );
 
     final message = decrypt(prepared.ciphertext, key);
-    expect(message.length, lessThanOrEqualTo(16344));
     expect(message.length, lessThanOrEqualTo(chatAttachmentPlaintextMaxBytes));
     expect(
       prepared.ciphertext.length,

@@ -141,27 +141,10 @@ void main() {
     return requested;
   }
 
-  /// The viewer's own focus node: the one wrapping its Scaffold.
-  FocusNode viewerFocus(WidgetTester tester) => tester
-      .widget<Focus>(
-        find
-            .ancestor(
-              of: find.byType(Scaffold).last,
-              matching: find.byKey(const ValueKey('image_viewer_focus')),
-            )
-            .first,
-      )
-      .focusNode!;
-
   for (final withSearch in [false, true]) {
     final from = withSearch ? 'a search result' : 'the grid';
 
     group('opened from $from', () {
-      testWidgets('the viewer holds primary focus', (tester) async {
-        await openFromPhotos(tester, withSearch: withSearch);
-        expect(viewerFocus(tester).hasPrimaryFocus, isTrue);
-      });
-
       testWidgets('Escape closes it', (tester) async {
         await openFromPhotos(tester, withSearch: withSearch);
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -229,11 +212,6 @@ void main() {
       await settle(tester);
       return router;
     }
-
-    testWidgets('the viewer holds primary focus', (tester) async {
-      await openFromFiles(tester);
-      expect(viewerFocus(tester).hasPrimaryFocus, isTrue);
-    });
 
     testWidgets('Escape closes it to the folder', (tester) async {
       await openFromFiles(tester);

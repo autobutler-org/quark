@@ -350,7 +350,6 @@ class PhotosScaleScrollHarness {
       }
       return Uri.parse('http://quark.local/api/v0/thumbnails$path');
     },
-    searchFiles: null,
   );
 
   /// Builds a [PhotosPage] with synthetic controllers so no real network

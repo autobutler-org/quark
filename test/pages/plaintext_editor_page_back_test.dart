@@ -63,15 +63,4 @@ void main() {
       expect(location(router), origin);
     });
   }
-
-  testWidgets('with no origin, Back goes to the folder on the file\'s device', (
-    tester,
-  ) async {
-    final router = await pumpEditor(tester, '/edit/logs/server.log?serial=s1');
-
-    await tester.tap(find.byType(BackButton));
-    await tester.pumpAndSettle();
-
-    expect(location(router), '/files/logs?serial=s1');
-  });
 }

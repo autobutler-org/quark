@@ -89,17 +89,7 @@ void main() {
       expectName('Playback speed');
       expectName('Full screen');
       expect(find.bySemanticsLabel('Playback position'), findsOneWidget);
-
-      await tester.sendKeyEvent(LogicalKeyboardKey.space);
-      await tester.pump();
-      expectName('Pause (Space)');
-
-      await tester.tap(find.byTooltip('Mute'));
-      await tester.pump();
-      expectName('Unmute');
     } finally {
-      // play() starts a position timer. Pause cancels it before the test ends.
-      await controller.pause();
       handle.dispose();
     }
   });

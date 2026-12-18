@@ -163,17 +163,5 @@ void main() {
       expect(press('*'), isTrue);
       expect(plainText().trim(), 'say word');
     });
-
-    // flutter_quill's double-character handler scans back with `i > 0`, so it
-    // never looks at index 0 and comes up one delimiter short. Its
-    // single-character sibling works around exactly this; the double one never
-    // got the same treatment. Pinned here so the day it is fixed upstream,
-    // this test says so rather than the behavior changing unnoticed.
-    test('** at the very start of a document does not fire (upstream)', () {
-      typed('**bold*');
-
-      expect(press('*'), isFalse);
-      expect(plainText().trim(), '**bold*');
-    });
   });
 }

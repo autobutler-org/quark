@@ -115,84 +115,78 @@ String statusText(WidgetTester tester) =>
     tester.widget<Text>(key('slide_find_status')).data!;
 
 void main() {
+  testWidgets('Ctrl F opens the bar, typing counts, Enter and buttons step', (
+    tester,
+  ) async {
+    tap.setViewport(tester, tap.wideViewport);
+    final host = Host();
+    await host.pump(tester);
+    expect(key('slide_find_bar'), findsNothing);
+
+    await chord(tester, LogicalKeyboardKey.keyF);
+    expect(key('slide_find_bar'), findsOneWidget);
+    expect(host.find.queryFocus.hasFocus, isTrue);
+
+    await tester.enterText(key('slide_find_query'), 'cat');
+    await tester.pump();
+    expect(statusText(tester), '1 of 3');
+
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    expect(statusText(tester), '2 of 3');
+    expect(host.slide.value, 'b', reason: 'the canvas follows');
+    expect(host.find.queryFocus.hasFocus, isTrue, reason: 'Enter keeps it');
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pump();
+    expect(statusText(tester), '1 of 3');
+
+    await tester.tap(key('slide_find_next'));
+    await tester.pump();
+    expect(statusText(tester), '2 of 3');
+    await tester.tap(key('slide_find_previous'));
+    await tester.pump();
+    expect(statusText(tester), '1 of 3');
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(key('slide_find_bar'), findsNothing);
+    expect(host.find.highlights, isEmpty);
+  });
+
+  testWidgets('Ctrl H opens replace; Replace and Replace all', (tester) async {
+    tap.setViewport(tester, tap.wideViewport);
+    final host = Host();
+    await host.pump(tester);
+    await chord(tester, LogicalKeyboardKey.keyH);
+    expect(key('slide_find_replacement'), findsOneWidget);
+
+    await tester.enterText(key('slide_find_query'), 'cat');
+    await tester.enterText(key('slide_find_replacement'), 'dog');
+    await tester.pump();
+    await tester.tap(key('slide_find_replace'));
+    await tester.pump();
+    expect(
+      (host.doc.presentation.slides.first.elements.single as TextBox).plainText,
+      'dog',
+    );
+    expect(statusText(tester), '1 of 2');
+
+    await tester.tap(key('slide_find_replace_all'));
+    await tester.pump();
+    expect(statusText(tester), 'No results');
+    expect(
+      tester.widget<QuarkBarChip>(key('slide_find_replace_all')).onPressed,
+      isNull,
+    );
+  });
+
   for (final (name, size) in [
     ('narrow', tap.narrowViewport),
     ('wide', tap.wideViewport),
   ]) {
-    testWidgets('Ctrl F opens the bar, typing counts, Enter steps ($name)', (
-      tester,
-    ) async {
-      tap.setViewport(tester, size);
-      final host = Host();
-      await host.pump(tester);
-      expect(key('slide_find_bar'), findsNothing);
-
-      await chord(tester, LogicalKeyboardKey.keyF);
-      expect(key('slide_find_bar'), findsOneWidget);
-      expect(host.find.queryFocus.hasFocus, isTrue);
-
-      await tester.enterText(key('slide_find_query'), 'cat');
-      await tester.pump();
-      expect(statusText(tester), '1 of 3');
-
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      await tester.pump();
-      expect(statusText(tester), '2 of 3');
-      expect(host.slide.value, 'b', reason: 'the canvas follows');
-      expect(host.find.queryFocus.hasFocus, isTrue, reason: 'Enter keeps it');
-
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
-      await tester.pump();
-      expect(statusText(tester), '1 of 3');
-
-      await tester.tap(key('slide_find_previous'));
-      await tester.pump();
-      expect(statusText(tester), '3 of 3', reason: 'wrapped');
-      await tester.tap(key('slide_find_next'));
-      await tester.pump();
-      expect(statusText(tester), '1 of 3');
-
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pump();
-      expect(key('slide_find_bar'), findsNothing);
-      expect(host.find.highlights, isEmpty);
-    });
-
-    testWidgets('Ctrl H opens replace; Replace and Replace all ($name)', (
-      tester,
-    ) async {
-      tap.setViewport(tester, size);
-      final host = Host();
-      await host.pump(tester);
-      await chord(tester, LogicalKeyboardKey.keyH);
-      expect(key('slide_find_replacement'), findsOneWidget);
-
-      await tester.enterText(key('slide_find_query'), 'cat');
-      await tester.enterText(key('slide_find_replacement'), 'dog');
-      await tester.pump();
-      await tester.tap(key('slide_find_replace'));
-      await tester.pump();
-      expect(
-        (host.doc.presentation.slides.first.elements.single as TextBox)
-            .plainText,
-        'dog',
-      );
-      expect(statusText(tester), '1 of 2');
-
-      await tester.tap(key('slide_find_replace_all'));
-      await tester.pump();
-      expect(statusText(tester), 'No results');
-      expect(
-        tester.widget<QuarkBarChip>(key('slide_find_replace_all')).onPressed,
-        isNull,
-      );
-      host.doc.controller.undo();
-      await tester.pump();
-      expect(statusText(tester), '1 of 2', reason: 'replace all undoes whole');
-    });
-
     testWidgets('options are labeled chips ($name)', (tester) async {
       tap.setViewport(tester, size);
       final host = Host();

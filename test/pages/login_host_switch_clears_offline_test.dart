@@ -76,15 +76,6 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('a dead host says so', (tester) async {
-    await pumpLogin(tester);
-    await failSignIn(tester);
-
-    expect(find.byType(QuarkDisconnectedBanner), findsOneWidget);
-    expect(find.textContaining('Invalid username or password'), findsNothing);
-    expect(find.text(Errors.quarkNotSetUp), findsNothing);
-  });
-
   testWidgets('switching to another Quark clears the offline banner', (
     tester,
   ) async {

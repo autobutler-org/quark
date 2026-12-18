@@ -1,6 +1,8 @@
 import 'dart:io';
+import 'dart:ui' show Color;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark_widgets/quark_widgets.dart';
 
 /// Flutter parks a hidden `<textarea>` over the canvas to drive text input and
 /// keeps it invisible with `color: transparent`. Firefox will not paint
@@ -71,10 +73,16 @@ void main() {
       expect(html, contains('<img src="icons/Icon-192.png"'));
     });
 
+    String hex(Color color) =>
+        '#${(color.toARGB32() & 0x00FFFFFF).toRadixString(16).padLeft(6, '0')}';
+
     test('paints the Quark background before the canvas exists', () {
       final html = flattened();
 
-      expect(html, contains('--quark-background: #161615;'));
+      expect(
+        html,
+        contains('--quark-background: ${hex(QuarkTokens.dark.background)};'),
+      );
       expect(html, contains('@media (prefers-color-scheme: light)'));
       expect(html, contains('background-color: var(--quark-background);'));
     });
@@ -83,19 +91,28 @@ void main() {
     /// `QuarkTokens.dark.primary`, which for classic are ink.
     test('spins in the classic accent of each mode', () {
       final html = flattened();
+      final darkPrimary = hex(QuarkTokens.dark.primary);
+      final lightPrimary = hex(QuarkTokens.light.primary);
 
-      expect('--quark-primary: #f2f1ee;'.allMatches(html), hasLength(1));
+      expect('--quark-primary: $darkPrimary;'.allMatches(html), hasLength(1));
       expect(
         html,
-        contains(
-          ':root[data-theme="light"] { color-scheme: light; '
-          '--quark-background: #f7f6f3; --quark-foreground: #111111; '
-          '--quark-muted: #6a6964; --quark-border: #e6e4de; '
-          '--quark-primary: #111111; }',
-        ),
+        contains('--quark-background: ${hex(QuarkTokens.light.background)};'),
+      );
+      expect(
+        html,
+        contains('--quark-foreground: ${hex(QuarkTokens.light.foreground)};'),
+      );
+      expect(
+        html,
+        contains('--quark-muted: ${hex(QuarkTokens.light.mutedForeground)};'),
+      );
+      expect(
+        html,
+        contains('--quark-border: ${hex(QuarkTokens.light.border)};'),
       );
       // Once for the saved Light theme, once for an OS in light mode.
-      expect('--quark-primary: #111111;'.allMatches(html), hasLength(2));
+      expect('--quark-primary: $lightPrimary;'.allMatches(html), hasLength(2));
     });
 
     /// #2341: the splash followed only the OS, so a user who picked Light or

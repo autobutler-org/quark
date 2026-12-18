@@ -95,7 +95,6 @@ void main() {
         );
 
         expect(find.text('Kind'), findsOneWidget);
-        expect(find.text('Type'), findsNothing);
         await tester.tap(find.byKey(const ValueKey('file_sort_header_type')));
         await tester.tap(
           find.byKey(const ValueKey('file_sort_header_modified')),

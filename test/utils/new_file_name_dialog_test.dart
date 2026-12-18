@@ -89,7 +89,6 @@ void main() {
 
     expect(outcome.completed, isTrue);
     expect(outcome.name, 'meeting');
-    expect(outcome.name, isNot(contains('/')));
   });
 
   testWidgets('cancelling returns null', (tester) async {

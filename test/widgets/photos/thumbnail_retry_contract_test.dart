@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/thumbnail_probe.dart';
 import 'package:quark/services/thumbnail_backfill.dart';
 import 'package:quark/services/thumbnail_cache_manager.dart';
+import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/thumbnail_cache_config.dart';
 import 'package:quark/widgets/photos/photo_thumbnail.dart';
 import 'package:quark/widgets/thumbnails/backfilling_thumbnail.dart';
@@ -117,18 +118,27 @@ void _expectNonBlackPlaceholder() {
   expect(_insideTile(find.byType(RawImage)), findsNothing);
 }
 
-/// A tile that has given up says why (#3509): the state [issue] keys, on a
-/// backdrop that is not black, with no image.
-void _expectSettled(ThumbnailIssue issue) {
-  expect(
-    _insideTile(find.byKey(ValueKey('photo_thumbnail_${issue.name}'))),
-    findsOneWidget,
-    reason: 'the tile is not in its ${issue.name} state',
-  );
-  expect(_insideTile(find.byType(QuarkThumbnailUnavailable)), findsOneWidget);
-  final backdrop = _insideTile(find.byType(ColoredBox)).evaluate().single;
-  expect((backdrop.widget as ColoredBox).color, isNot(Colors.black));
-  expect(_insideTile(find.byType(RawImage)), findsNothing);
+/// A tile that has given up says why (#3509): the state [issue] keys, its
+/// accessible label, on a backdrop that is not black, with no image.
+void _expectSettled(WidgetTester tester, ThumbnailIssue issue) {
+  final handle = tester.ensureSemantics();
+  try {
+    expect(
+      _insideTile(find.byKey(ValueKey('photo_thumbnail_${issue.name}'))),
+      findsOneWidget,
+      reason: 'the tile is not in its ${issue.name} state',
+    );
+    expect(_insideTile(find.byType(QuarkThumbnailUnavailable)), findsOneWidget);
+    expect(
+      find.bySemanticsLabel(Errors.thumbnailUnavailable(issue, isVideo: false)),
+      findsOneWidget,
+    );
+    final backdrop = _insideTile(find.byType(ColoredBox)).evaluate().single;
+    expect((backdrop.widget as ColoredBox).color, isNot(Colors.black));
+    expect(_insideTile(find.byType(RawImage)), findsNothing);
+  } finally {
+    handle.dispose();
+  }
 }
 
 Future<Color> _centerColor(ui.Image image) async {
@@ -224,7 +234,7 @@ void main() {
       delay *= 2;
     }
     expect(endpoint.requests, hasLength(ThumbnailCacheConfig.busyRetries + 1));
-    _expectSettled(ThumbnailIssue.loadFailed);
+    _expectSettled(tester, ThumbnailIssue.loadFailed);
 
     await tester.pump(delay * 2);
     await _flushImageLoad(tester);
@@ -233,7 +243,7 @@ void main() {
       hasLength(ThumbnailCacheConfig.busyRetries + 1),
       reason: 'the retry budget was not bounded',
     );
-    _expectSettled(ThumbnailIssue.loadFailed);
+    _expectSettled(tester, ThumbnailIssue.loadFailed);
 
     // As when a grid tile scrolls beyond the cache extent, dispose it before
     // building the same photo again. A transient failure must not be cached.
@@ -251,11 +261,12 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('404 and corrupt 200 bodies settle without retry storms', (
+  testWidgets('404, 410 and corrupt 200 bodies settle without retry storms', (
     tester,
   ) async {
     final cases = <(String, _Reply, ThumbnailIssue)>[
       ('gone', const _Reply(404), ThumbnailIssue.missing),
+      ('gone410', const _Reply(410), ThumbnailIssue.missing),
       (
         'corrupt',
         _Reply(200, body: Uint8List.fromList([0, 1, 2, 3])),
@@ -274,11 +285,11 @@ void main() {
       await _flushImageLoad(tester);
 
       expect(endpoint.requests, hasLength(1), reason: '$name initial request');
-      _expectSettled(issue);
+      _expectSettled(tester, issue);
       await tester.pump(const Duration(minutes: 1));
       await _flushImageLoad(tester);
       expect(endpoint.requests, hasLength(1), reason: '$name retried forever');
-      _expectSettled(issue);
+      _expectSettled(tester, issue);
       await tester.pumpWidget(const MaterialApp(home: SizedBox()));
       imageCache
         ..clear()

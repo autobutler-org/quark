@@ -53,25 +53,6 @@ void main() {
 
   final searchDialog = find.byType(QuillToolbarSearchDialog);
 
-  testWidgets('quill opens its own dialog without the interceptor', (
-    tester,
-  ) async {
-    debugDefaultTargetPlatformOverride = hostPlatform;
-    final controller = QuillController.basic();
-    final focus = FocusNode();
-    addTearDown(controller.dispose);
-    addTearDown(focus.dispose);
-
-    await tester.pumpWidget(app(controller: controller, focus: focus));
-    focus.requestFocus();
-    await tester.pump();
-    await pressFind(tester);
-
-    // Guards the premise of the test below: this is the dialog we suppress.
-    expect(searchDialog, findsOneWidget);
-    debugDefaultTargetPlatformOverride = null;
-  });
-
   testWidgets('the interceptor toggles the find bar, no quill dialog', (
     tester,
   ) async {

@@ -322,9 +322,6 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
         })
         deleteFiles =
         FilesService.deleteFiles,
-    Future<List<FileNode>> Function(String query, {List<String>? serials})?
-        searchFiles =
-        FilesService.searchFiles,
     Future<void> Function(
           PhotoMark mark, {
           required bool marked,
@@ -487,10 +484,6 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
           order: order,
           filter: filter,
         ),
-    // Search and the filters go through getPhotos, which narrows the samples
-    // on the device (#3523, #3567).
-    // The files search stays capped at 500 and is not asked (#2758).
-    searchFiles: null,
     // Upload still asks for the devices when tapped; loading does not.
     countDevices: false,
   );

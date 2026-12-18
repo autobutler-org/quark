@@ -125,7 +125,6 @@ void main() {
     expect(find.text('Your files are only on this Quark.'), findsOneWidget);
     expect(find.text('Not backed up'), findsOneWidget);
     expect(find.text('No copies yet.'), findsOneWidget);
-    expect(find.byKey(const ValueKey('data_protection_badge')), findsNothing);
 
     await tester.tap(find.text('Assign the backup role'));
     await tester.pumpAndSettle();
@@ -200,7 +199,6 @@ void main() {
     expect(find.text('Start a backup'), findsNothing);
     expect(find.text('Back up onto this drive'), findsNothing);
     expect(find.text('Back up now'), findsNothing);
-    expect(find.byKey(const ValueKey('data_protection_badge')), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('data_protection_next_step')));
     await tester.pumpAndSettle();

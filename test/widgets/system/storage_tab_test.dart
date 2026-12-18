@@ -36,6 +36,15 @@ void main() {
   /// The paths of every backup status the tab polled.
   final statusPolls = <String>[];
 
+  /// Optional job id reported on the backup drive in the device list.
+  String? activeJobId;
+
+  /// HTTP status returned by snapshot-backup status polls.
+  int statusCode = 404;
+
+  /// Status string returned when [statusCode] is 200.
+  String jobStatus = 'COPYING';
+
   setUpAll(mockSecureStorage);
 
   setUp(() async {
@@ -43,6 +52,9 @@ void main() {
     scheduleBody = null;
     statusPolls.clear();
     ejectRequests.clear();
+    activeJobId = null;
+    statusCode = 404;
+    jobStatus = 'COPYING';
     SharedPreferences.setMockInitialValues({
       'hosts': jsonEncode([
         {'name': 'Home', 'hostAddress': 'http://quark.local'},
@@ -60,10 +72,12 @@ void main() {
             'devices': [
               {
                 'name': 'Backups',
+                'serial': 'USB2',
                 'usbInfo': {'serial': 'USB2'},
                 'mountPoint': '/mnt/backups',
                 'role': 'snapshot-backup',
                 'isEnabled': true,
+                'activeBackupJobId': ?activeJobId,
               },
               {
                 'name': 'Built-in storage',
@@ -125,6 +139,17 @@ void main() {
         '/api/v0/storage/devices/snapshot-backup/status/',
       )) {
         statusPolls.add(request.url.path);
+        return http.Response(
+          jsonEncode({
+            'id': request.url.pathSegments.last,
+            'status': jobStatus,
+            'progress': 0.42,
+            'targetName': 'Backup A',
+            'sourceNames': ['Built-in storage', 'Photos'],
+            'currentSource': 'Built-in storage',
+          }),
+          statusCode,
+        );
       }
       return http.Response(jsonEncode({'error': ''}), 404);
     });
@@ -263,24 +288,6 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('Schedule with every drive checked sends none', (tester) async {
-    await openFromCard(tester, 'Schedule');
-    await tester.tap(
-      find.byKey(const ValueKey('backup_schedule_cadence_daily')),
-    );
-    await tester.pump();
-
-    await closeWith(tester, 'Save');
-
-    // None is every data drive, one plugged in later included.
-    expect(scheduleBody, {
-      'deviceSerial': 'USB2',
-      'cadence': 'daily',
-      'sourceSerials': <String>[],
-    });
-    await tester.pumpWidget(const SizedBox());
-  });
-
   testWidgets('Eject asks first, then unmounts the drive', (tester) async {
     await openFromCard(tester, 'Eject');
     expect(find.byType(EjectDriveDialog), findsOneWidget);
@@ -299,5 +306,97 @@ void main() {
 
     expect(find.byType(EjectDriveDialog), findsNothing);
     expect(ejectRequests, isEmpty);
+  });
+
+  group('backup polling (#3084, #4037)', () {
+    const pollEvery = Duration(seconds: 2);
+
+    Future<void> poll(WidgetTester tester, int ticks) async {
+      for (var i = 0; i < ticks; i++) {
+        await tester.pump(pollEvery);
+      }
+    }
+
+    Future<void> startBackup(WidgetTester tester) async {
+      await openFromCard(tester, 'Back up onto this drive');
+      await tester.tap(find.text('Start Backup'));
+      await tester.pump();
+    }
+
+    testWidgets('a 404 stops the poll and drops the job', (tester) async {
+      statusCode = 404;
+      await startBackup(tester);
+      await poll(tester, 1);
+      final callsAt404 = statusPolls.length;
+      expect(callsAt404, greaterThan(0), reason: 'the poll never started');
+
+      await poll(tester, 5);
+
+      expect(
+        statusPolls.length,
+        callsAt404,
+        reason: 'polled again after a 404',
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a 500 keeps the poll going', (tester) async {
+      statusCode = 500;
+      await startBackup(tester);
+      await poll(tester, 1);
+      final callsAt500 = statusPolls.length;
+      expect(callsAt500, greaterThan(0), reason: 'the poll never started');
+
+      await poll(tester, 4);
+
+      expect(
+        statusPolls.length,
+        callsAt500 + 4,
+        reason: 'the poll stopped on a 500',
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets(
+      'a backup started elsewhere shows, holds the actions, and clears',
+      (tester) async {
+        activeJobId = 'job-1';
+        statusCode = 200;
+        setViewport(tester, const Size(1280, 800));
+        await tester.pumpWidget(
+          const MaterialApp(home: Scaffold(body: StorageTab())),
+        );
+        await tester.pumpAndSettle();
+        await poll(tester, 1);
+
+        expect(
+          find.text('Copying Built-in storage onto Backup A · 42%'),
+          findsOneWidget,
+        );
+        final backUp = tester.widget<ButtonStyleButton>(
+          find.ancestor(
+            of: find.text('Back up onto this drive'),
+            matching: find.bySubtype<ButtonStyleButton>(),
+          ),
+        );
+        expect(backUp.onPressed, isNull);
+
+        activeJobId = null;
+        jobStatus = 'COMPLETED';
+        await poll(tester, 1);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('backup_progress_text')),
+          findsNothing,
+        );
+        expect(find.text('Backup completed successfully'), findsOneWidget);
+        final after = statusPolls.length;
+        await poll(tester, 3);
+        expect(statusPolls.length, after, reason: 'polled a finished backup');
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

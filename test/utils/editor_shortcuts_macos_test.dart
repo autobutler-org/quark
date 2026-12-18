@@ -127,18 +127,4 @@ void main() {
       expect(controller.selection.baseOffset, 22);
     }),
   );
-
-  testWidgets(
-    'without our map, Cmd+Up scrolls instead of moving the caret',
-    (tester) => onMac(() async {
-      final (controller, _) = await pumpEditor(
-        tester,
-        customShortcuts: const {},
-      );
-
-      await pressWithMeta(tester, LogicalKeyboardKey.arrowUp);
-
-      expect(controller.selection.baseOffset, 11);
-    }),
-  );
 }

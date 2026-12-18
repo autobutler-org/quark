@@ -52,27 +52,22 @@ void main() {
     }
   }
 
-  for (final (name, size) in [
-    ('narrow', tap.narrowViewport),
-    ('wide', tap.wideViewport),
-  ]) {
-    testWidgets('Ctrl and Cmd undo and redo ($name)', (tester) async {
-      tap.setViewport(tester, size);
-      await pumpShortcuts(tester);
-      const ctrl = LogicalKeyboardKey.controlLeft;
-      const cmd = LogicalKeyboardKey.metaLeft;
-      const shift = LogicalKeyboardKey.shiftLeft;
-      await chord(tester, [ctrl], LogicalKeyboardKey.keyZ);
-      await chord(tester, [ctrl, shift], LogicalKeyboardKey.keyZ);
-      await chord(tester, [cmd], LogicalKeyboardKey.keyZ);
-      await chord(tester, [cmd, shift], LogicalKeyboardKey.keyZ);
-      await chord(tester, [ctrl], LogicalKeyboardKey.keyY);
-      // Z alone, and Cmd+Y, are not history keys.
-      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
-      await chord(tester, [cmd], LogicalKeyboardKey.keyY);
-      expect(events, ['undo', 'redo', 'undo', 'redo', 'redo']);
-    });
-  }
+  testWidgets('Ctrl and Cmd undo and redo', (tester) async {
+    tap.setViewport(tester, tap.wideViewport);
+    await pumpShortcuts(tester);
+    const ctrl = LogicalKeyboardKey.controlLeft;
+    const cmd = LogicalKeyboardKey.metaLeft;
+    const shift = LogicalKeyboardKey.shiftLeft;
+    await chord(tester, [ctrl], LogicalKeyboardKey.keyZ);
+    await chord(tester, [ctrl, shift], LogicalKeyboardKey.keyZ);
+    await chord(tester, [cmd], LogicalKeyboardKey.keyZ);
+    await chord(tester, [cmd, shift], LogicalKeyboardKey.keyZ);
+    await chord(tester, [ctrl], LogicalKeyboardKey.keyY);
+    // Z alone, and Cmd+Y, are not history keys.
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+    await chord(tester, [cmd], LogicalKeyboardKey.keyY);
+    expect(events, ['undo', 'redo', 'undo', 'redo', 'redo']);
+  });
 
   testWidgets('a text field keeps its own undo', (tester) async {
     tap.setViewport(tester, tap.wideViewport);

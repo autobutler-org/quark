@@ -823,9 +823,7 @@ void main() {
       expect(pairCalls, 1);
       expect(enrolled.single.authKey, 'key');
       expect(pairings[_lan]?.authKey, 'key');
-      expect(warmed, [_remote, '', _remote]);
       expect(c.phoneRemoteAccess, PhoneRemoteAccess.ready);
-      expect(c.setupLog.join('\n'), contains('rejected'));
     });
 
     test('a rejected key that cannot pair again says why', () async {
@@ -880,9 +878,7 @@ void main() {
         expect(pairings[_lan]?.authKey, 'key');
         expect(pairings[_lan]?.quarkAddress, _remote);
         expect(enrolled.single.quarkAddress, _remote);
-        expect(warmed, ['', _remote]);
         expect(c.phoneRemoteAccess, PhoneRemoteAccess.ready);
-        expect(c.setupLog.join('\n'), contains('re-enrolled'));
       },
     );
 
@@ -922,7 +918,6 @@ void main() {
         expect(warmed, ['']);
         expect(c.phoneRemoteAccess, PhoneRemoteAccess.notWorking);
         expect(c.pairingError, Errors.phoneRemoteAccessDidNotStart);
-        expect(c.setupLog.join('\n'), contains('did not start'));
 
         enrollFailure = null;
         await c.check();

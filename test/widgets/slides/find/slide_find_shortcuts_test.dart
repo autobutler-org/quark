@@ -4,8 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/widgets/slides/find/slide_find_shortcuts.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-import '../../../support/tap_target_guidelines.dart' as tap;
-
 /// Ctrl or Cmd F finds and H replaces, from anywhere in the editor — a text
 /// field included — and other chords pass through (#1176).
 void main() {
@@ -55,49 +53,41 @@ void main() {
     }
   }
 
-  for (final (name, size) in [
-    ('narrow', tap.narrowViewport),
-    ('wide', tap.wideViewport),
-  ]) {
-    testWidgets('Ctrl and Cmd F and H ($name)', (tester) async {
-      tap.setViewport(tester, size);
-      await pumpShortcuts(tester);
-      const ctrl = LogicalKeyboardKey.controlLeft;
-      const meta = LogicalKeyboardKey.metaLeft;
-      await chord(tester, [ctrl], LogicalKeyboardKey.keyF);
-      await chord(tester, [meta], LogicalKeyboardKey.keyF);
-      await chord(tester, [ctrl], LogicalKeyboardKey.keyH);
-      await chord(tester, [meta], LogicalKeyboardKey.keyH);
-      expect(events, ['find', 'find', 'replace', 'replace']);
-    });
+  testWidgets('Ctrl and Cmd F and H', (tester) async {
+    await pumpShortcuts(tester);
+    const ctrl = LogicalKeyboardKey.controlLeft;
+    const meta = LogicalKeyboardKey.metaLeft;
+    await chord(tester, [ctrl], LogicalKeyboardKey.keyF);
+    await chord(tester, [meta], LogicalKeyboardKey.keyF);
+    await chord(tester, [ctrl], LogicalKeyboardKey.keyH);
+    await chord(tester, [meta], LogicalKeyboardKey.keyH);
+    expect(events, ['find', 'find', 'replace', 'replace']);
+  });
 
-    testWidgets('other chords pass through ($name)', (tester) async {
-      tap.setViewport(tester, size);
-      await pumpShortcuts(tester);
-      await chord(tester, [
-        LogicalKeyboardKey.controlLeft,
-        LogicalKeyboardKey.shiftLeft,
-      ], LogicalKeyboardKey.keyF);
-      await chord(tester, [
-        LogicalKeyboardKey.controlLeft,
-        LogicalKeyboardKey.altLeft,
-      ], LogicalKeyboardKey.keyF);
-      await chord(tester, [
-        LogicalKeyboardKey.controlLeft,
-      ], LogicalKeyboardKey.keyG);
-      await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
-      expect(events, isEmpty);
-    });
+  testWidgets('other chords pass through', (tester) async {
+    await pumpShortcuts(tester);
+    await chord(tester, [
+      LogicalKeyboardKey.controlLeft,
+      LogicalKeyboardKey.shiftLeft,
+    ], LogicalKeyboardKey.keyF);
+    await chord(tester, [
+      LogicalKeyboardKey.controlLeft,
+      LogicalKeyboardKey.altLeft,
+    ], LogicalKeyboardKey.keyF);
+    await chord(tester, [
+      LogicalKeyboardKey.controlLeft,
+    ], LogicalKeyboardKey.keyG);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    expect(events, isEmpty);
+  });
 
-    testWidgets('works from a text field too ($name)', (tester) async {
-      tap.setViewport(tester, size);
-      await pumpShortcuts(tester);
-      await tester.tap(find.byKey(const ValueKey('notes')));
-      await tester.pump();
-      await chord(tester, [
-        LogicalKeyboardKey.controlLeft,
-      ], LogicalKeyboardKey.keyF);
-      expect(events, ['find']);
-    });
-  }
+  testWidgets('works from a text field too', (tester) async {
+    await pumpShortcuts(tester);
+    await tester.tap(find.byKey(const ValueKey('notes')));
+    await tester.pump();
+    await chord(tester, [
+      LogicalKeyboardKey.controlLeft,
+    ], LogicalKeyboardKey.keyF);
+    expect(events, ['find']);
+  });
 }

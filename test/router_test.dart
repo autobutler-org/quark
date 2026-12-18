@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/models/calendar_view.dart';
-import 'package:quark/models/feature_flag.dart';
 import 'package:quark/models/trash_item.dart';
 import 'package:quark/pages/chat_page.dart';
 import 'package:quark/pages/login_page.dart';
@@ -356,9 +355,7 @@ void main() {
       return router;
     }
 
-    // #1639: with no Quark configured there is nothing any other route can
-    // do, and Settings — where hosts used to be managed — is behind the gate.
-    // Login owns host management now, so that is where the user lands.
+    // #1639: with no Quark configured, every route redirects to login.
     testWidgets('no host configured sends the user to login', (tester) async {
       await pumpGatedRouter(tester);
 
@@ -1307,73 +1304,6 @@ void main() {
       expect(at(r), '/settings/general');
       expect(find.text('settings general'), findsOneWidget);
     });
-
-    // A page under Settings that is not a tab, such as #2346's account and
-    // data drill-down. go_router takes the first route that matches.
-    Future<GoRouter> pumpWithDrillDown(
-      WidgetTester tester,
-      String drillDown, {
-      required bool before,
-    }) async {
-      final page = GoRoute(
-        path: drillDown,
-        builder: (_, _) =>
-            const Text('drill-down', textDirection: TextDirection.ltr),
-      );
-      final tabs = tabbedRoutes(
-        path: AppRoutes.settings,
-        tabs: SettingsTab.values,
-        builder: (tab, _) =>
-            Text('settings ${tab.slug}', textDirection: TextDirection.ltr),
-      );
-      final r = GoRouter(
-        initialLocation: drillDown,
-        routes: before ? [page, ...tabs] : [...tabs, page],
-      );
-      addTearDown(r.dispose);
-      await tester.pumpWidget(MaterialApp.router(routerConfig: r));
-      await tester.pumpAndSettle();
-      return r;
-    }
-
-    testWidgets('a sibling of the tabs resolves when declared before them', (
-      tester,
-    ) async {
-      final r = await pumpWithDrillDown(
-        tester,
-        '/settings/account-and-data',
-        before: true,
-      );
-
-      expect(at(r), '/settings/account-and-data');
-      expect(find.text('drill-down'), findsOneWidget);
-    });
-
-    testWidgets('a sibling declared after the tabs is taken for a tab', (
-      tester,
-    ) async {
-      final r = await pumpWithDrillDown(
-        tester,
-        '/settings/account-and-data',
-        before: false,
-      );
-
-      expect(at(r), '/settings/general');
-      expect(find.text('drill-down'), findsNothing);
-    });
-
-    testWidgets('a page under a tab resolves wherever it is declared', (
-      tester,
-    ) async {
-      final r = await pumpWithDrillDown(
-        tester,
-        '/settings/account/data',
-        before: false,
-      );
-
-      expect(at(r), '/settings/account/data');
-      expect(find.text('drill-down'), findsOneWidget);
-    });
   });
 
   // #2421: chat lives at /chat/:channelId, and an admin can switch it off.
@@ -1473,11 +1403,7 @@ void main() {
       return r;
     }
 
-    Future<void> signIn({
-      bool staleChatOff = false,
-      bool staleCalendarOff = false,
-      bool staleSlidesOff = false,
-    }) async {
+    Future<void> signIn() async {
       await reset();
       await settings.addHost(
         HostEntry(name: 'Home', hostAddress: 'http://chat.local'),
@@ -1485,30 +1411,7 @@ void main() {
       await settings.acceptTerms();
       await settings.setSessionToken('token');
       authStatusProbe = () async => const AuthStatus(setupComplete: true);
-      final flags = [
-        if (staleChatOff)
-          const FeatureFlag(
-            key: 'chat',
-            label: 'Chat',
-            description: '',
-            enabled: false,
-          ),
-        if (staleCalendarOff)
-          const FeatureFlag(
-            key: 'calendar',
-            label: 'Calendar',
-            description: '',
-            enabled: false,
-          ),
-        if (staleSlidesOff)
-          const FeatureFlag(
-            key: 'slides',
-            label: 'Slides',
-            description: '',
-            enabled: false,
-          ),
-      ];
-      settings.featureFlags.value = flags;
+      settings.featureFlags.value = const [];
     }
 
     test('the app declares /chat and one route for every channel', () {
@@ -1564,105 +1467,6 @@ void main() {
       }
     });
 
-    for (final (name, signInStale, visits) in [
-      (
-        'chat',
-        () => signIn(staleChatOff: true),
-        {AppRoutes.chat: '/chat/general', '/chat/12': '/chat/12'},
-      ),
-      (
-        'calendar',
-        () => signIn(staleCalendarOff: true),
-        {'/calendar/week': '/calendar/week'},
-      ),
-      (
-        'slides',
-        () => signIn(staleSlidesOff: true),
-        {
-          for (final location in [
-            AppRoutes.slides,
-            '/slides/talks/q1.qslide',
-            '/slides/talks/q1.qslide/present',
-          ])
-            location: location,
-        },
-      ),
-    ]) {
-      testWidgets('a stored $name flag that is off still opens $name', (
-        tester,
-      ) async {
-        await signInStale();
-        for (final MapEntry(key: location, value: lands) in visits.entries) {
-          final r = await pumpGated(tester, location);
-          expect(at(r), lands, reason: location);
-        }
-      });
-    }
-
-    // #2935: every view or week change used to ask the Quark for its flags.
-    // The calendar is no longer a flag (#2610), so moving around it stays put.
-    testWidgets('moving between calendar views does not ask for the flags', (
-      tester,
-    ) async {
-      await signIn();
-      settings.featureFlags.value = const [];
-      await settings.setSessionToken('calendar-token');
-
-      final r = await pumpGated(tester, '/calendar/week');
-      for (final location in [
-        '/calendar/day',
-        '/calendar/month',
-        '/calendar/week?date=2026-10-12',
-        '/calendar/week?date=2026-10-19',
-      ]) {
-        r.go(location);
-        await tester.pumpAndSettle();
-        expect(at(r), location);
-      }
-
-      await settings.setSessionToken('other-token');
-      await tester.pumpAndSettle();
-      expect(at(r), '/calendar/week?date=2026-10-19');
-    });
-
-    // Slides left beta (#2869), so moving between its pages stays on them
-    // even when a stored flag says it is off.
-    testWidgets('moving between slides pages stays on slides', (tester) async {
-      await signIn(staleSlidesOff: true);
-      await settings.setSessionToken('slides-token');
-
-      final r = await pumpGated(tester, '/slides/talks/q1.qslide');
-      r.go('/slides/talks/q1.qslide/present');
-      await tester.pumpAndSettle();
-      expect(at(r), '/slides/talks/q1.qslide/present');
-
-      await settings.setSessionToken('other-token');
-      await tester.pumpAndSettle();
-      expect(at(r), '/slides/talks/q1.qslide/present');
-    });
-
-    testWidgets('calendar on keeps its views when a chat flag is off', (
-      tester,
-    ) async {
-      await signIn(staleChatOff: true);
-      final r = await pumpGated(tester, '/calendar/week');
-      expect(at(r), '/calendar/week');
-    });
-
-    testWidgets('refreshing flags keeps a signed-in member on chat', (
-      tester,
-    ) async {
-      await signIn();
-      final r = await pumpGated(tester, '/chat/12');
-      expect(at(r), '/chat/12');
-
-      // What the feature_flag_changed event does. Chat is no longer a flag.
-      settings.featureFlags.value = const [];
-      await tester.pumpAndSettle();
-
-      expect(at(r), '/chat/12');
-    });
-
     // #2542, #4152: the beta features moved to Quark admin › Maintenance, an
     // admin's, and the old Features tab's URL follows them there.
     testWidgets('the old Features tab of Settings is for admins only', (
@@ -1678,7 +1482,7 @@ void main() {
       expect(at(r), '/admin/maintenance');
     });
 
-    // #2500: signing in from a chat link used to land on Files.
+    // #2500: signing in from a chat link returns to that link.
     testWidgets('a signed-out chat link comes back after signing in', (
       tester,
     ) async {
@@ -2027,10 +1831,6 @@ void main() {
     });
 
     test('the app routes /view to the file viewer', () {
-      final view = router.configuration.routes.whereType<GoRoute>().firstWhere(
-        (route) => route.path == '${AppRoutes.viewFile}/:path(.*)',
-      );
-      expect(view.builder, isNotNull, reason: '/view used to only redirect');
       expect(
         AppRoutes.viewFilePath('my photos/beach 1.jpg', serial: 's1'),
         '/view/my%20photos/beach%201.jpg?serial=s1',

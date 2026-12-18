@@ -33,18 +33,19 @@ void main() {
     await tester.pump();
   }
 
-  Widget sheetsBody({
+  Widget bodyFor(
+    DocSheetKind kind, {
     List<FileNode> files = const [],
-    List<FileNode> docFiles = const [],
+    List<FileNode> otherFiles = const [],
     List<ContentSearchResult> results = const [],
     String query = '',
     ValueChanged<FileNode>? onRename,
   }) => DocSheetBody(
-    kind: DocSheetKind.sheets,
+    kind: kind,
     loading: false,
     error: null,
     files: files,
-    otherFiles: docFiles,
+    otherFiles: otherFiles,
     contentResults: results,
     contentSearching: false,
     searchQuery: query,
@@ -55,64 +56,36 @@ void main() {
     onRename: onRename,
   );
 
-  testWidgets('a sheet row offers Rename and hands back its file', (
-    tester,
-  ) async {
-    FileNode? renamed;
-    final budget = node('reports/budget.qsheet');
-    await pump(
+  for (final (kind, path, label) in [
+    (DocSheetKind.sheets, 'reports/budget.qsheet', 'sheet'),
+    (DocSheetKind.docs, 'notes.qdoc', 'doc'),
+  ]) {
+    testWidgets('a $label row offers Rename and hands back its file', (
       tester,
-      sheetsBody(files: [budget], onRename: (n) => renamed = n),
-    );
+    ) async {
+      FileNode? renamed;
+      final file = node(path);
+      await pump(
+        tester,
+        bodyFor(kind, files: [file], onRename: (n) => renamed = n),
+      );
 
-    await tester.tap(
-      find.byKey(const ValueKey('doc_sheet_menu_reports/budget.qsheet')),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('doc_sheet_rename_reports/budget.qsheet')),
-    );
-    await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey('doc_sheet_menu_$path')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey('doc_sheet_rename_$path')));
+      await tester.pumpAndSettle();
 
-    expect(renamed, same(budget));
-  });
-
-  testWidgets('a doc row offers Rename on the Docs page', (tester) async {
-    FileNode? renamed;
-    final notes = node('notes.qdoc');
-    await pump(
-      tester,
-      DocSheetBody(
-        kind: DocSheetKind.docs,
-        loading: false,
-        error: null,
-        files: [notes],
-        otherFiles: const [],
-        contentResults: const [],
-        contentSearching: false,
-        searchQuery: '',
-        onRetry: () {},
-        onCreateNew: () {},
-        onOpenDoc: (_) {},
-        onOpenSheet: (_) {},
-        onRename: (n) => renamed = n,
-      ),
-    );
-
-    await tester.tap(find.byKey(const ValueKey('doc_sheet_menu_notes.qdoc')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Rename'));
-    await tester.pumpAndSettle();
-
-    expect(renamed, same(notes));
-  });
+      expect(renamed, same(file));
+    });
+  }
 
   testWidgets('content-only hits and rows without onRename have no menu', (
     tester,
   ) async {
     await pump(
       tester,
-      sheetsBody(
+      bodyFor(
+        DocSheetKind.sheets,
         query: 'budget',
         results: const [
           ContentSearchResult(
@@ -126,7 +99,10 @@ void main() {
     );
     expect(find.byIcon(Icons.more_vert), findsNothing);
 
-    await pump(tester, sheetsBody(files: [node('budget.qsheet')]));
+    await pump(
+      tester,
+      bodyFor(DocSheetKind.sheets, files: [node('budget.qsheet')]),
+    );
     expect(find.byIcon(Icons.more_vert), findsNothing);
   });
 

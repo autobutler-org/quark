@@ -56,75 +56,6 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('counts the matches in what is loaded at $size', (
-      tester,
-    ) async {
-      for (final (count, text) in const [
-        (0, 'No matches in the messages loaded on this device.'),
-        (1, '1 match in the messages loaded on this device.'),
-        (12, '12 matches in the messages loaded on this device.'),
-      ]) {
-        await pumpBar(tester, size, matchCount: count);
-        expect(status(tester), text);
-      }
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('offers older messages only while there are some at $size', (
-      tester,
-    ) async {
-      var loads = 0;
-      await pumpBar(tester, size, matchCount: 0);
-      expect(key('chat_search_load_older'), findsNothing);
-
-      await pumpBar(
-        tester,
-        size,
-        matchCount: 0,
-        hasOlder: true,
-        onLoadOlder: () => loads++,
-      );
-      expect(find.text('Load older messages'), findsOneWidget);
-      await tester.tap(key('chat_search_load_older'));
-      await tester.pump();
-      expect(loads, 1);
-
-      await pumpBar(
-        tester,
-        size,
-        matchCount: 0,
-        hasOlder: true,
-        isLoadingOlder: true,
-        onLoadOlder: () => loads++,
-      );
-      expect(find.byType(QuarkLoader), findsOneWidget);
-      await tester.tap(key('chat_search_load_older'), warnIfMissed: false);
-      await tester.pump();
-      expect(loads, 1);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('typing and closing call out at $size', (tester) async {
-      final typed = <String>[];
-      var closes = 0;
-      await pumpBar(
-        tester,
-        size,
-        onChanged: typed.add,
-        onClose: () => closes++,
-      );
-
-      await tester.enterText(key('chat_search_field'), 'lunch');
-      await tester.pump();
-      expect(typed, ['lunch']);
-
-      expect(find.byTooltip('Close search'), findsOneWidget);
-      await tester.tap(key('chat_search_close'));
-      await tester.pump();
-      expect(closes, 1);
-      expect(tester.takeException(), isNull);
-    });
-
     testWidgets('every control is a labeled 48dp target at $size', (
       tester,
     ) async {
@@ -132,4 +63,71 @@ void main() {
       await expectTapTargetGuidelines(tester);
     });
   }
+
+  testWidgets('counts the matches in what is loaded', (tester) async {
+    for (final (count, text) in const [
+      (0, 'No matches in the messages loaded on this device.'),
+      (1, '1 match in the messages loaded on this device.'),
+      (12, '12 matches in the messages loaded on this device.'),
+    ]) {
+      await pumpBar(tester, wideViewport, matchCount: count);
+      expect(status(tester), text);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('offers older messages only while there are some', (
+    tester,
+  ) async {
+    var loads = 0;
+    await pumpBar(tester, wideViewport, matchCount: 0);
+    expect(key('chat_search_load_older'), findsNothing);
+
+    await pumpBar(
+      tester,
+      wideViewport,
+      matchCount: 0,
+      hasOlder: true,
+      onLoadOlder: () => loads++,
+    );
+    expect(find.text('Load older messages'), findsOneWidget);
+    await tester.tap(key('chat_search_load_older'));
+    await tester.pump();
+    expect(loads, 1);
+
+    await pumpBar(
+      tester,
+      wideViewport,
+      matchCount: 0,
+      hasOlder: true,
+      isLoadingOlder: true,
+      onLoadOlder: () => loads++,
+    );
+    expect(find.byType(QuarkLoader), findsOneWidget);
+    await tester.tap(key('chat_search_load_older'), warnIfMissed: false);
+    await tester.pump();
+    expect(loads, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('typing and closing call out', (tester) async {
+    final typed = <String>[];
+    var closes = 0;
+    await pumpBar(
+      tester,
+      wideViewport,
+      onChanged: typed.add,
+      onClose: () => closes++,
+    );
+
+    await tester.enterText(key('chat_search_field'), 'lunch');
+    await tester.pump();
+    expect(typed, ['lunch']);
+
+    expect(find.byTooltip('Close search'), findsOneWidget);
+    await tester.tap(key('chat_search_close'));
+    await tester.pump();
+    expect(closes, 1);
+    expect(tester.takeException(), isNull);
+  });
 }

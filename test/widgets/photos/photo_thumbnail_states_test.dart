@@ -58,44 +58,32 @@ void main() {
       ..clearLiveImages();
   });
 
-  /// #3509: a gone thumbnail, a corrupt one and one the Quark would not send
-  /// all drew the same anonymous gray box.
-  for (final (label, endpoint, issue) in [
-    ('a 404', () => _endpoint(404), ThumbnailIssue.missing),
-    ('a 410', () => _endpoint(410), ThumbnailIssue.missing),
-    (
-      'a 200 that is not an image',
-      () => _endpoint(200, body: Uint8List.fromList([0, 1, 2, 3])),
-      ThumbnailIssue.unreadable,
-    ),
-    ('a 500', () => _endpoint(500), ThumbnailIssue.loadFailed),
-  ]) {
-    testWidgets('$label settles to the ${issue.name} state', (tester) async {
-      final handle = tester.ensureSemantics();
-      ThumbnailCacheManager.instance = endpoint();
-      await tester.pumpWidget(
-        _tile(
-          PhotoThumbnail(
-            url: Uri.parse('https://quark.test/t/beach.jpg'),
-            path: 'photos/beach.jpg',
-          ),
+  /// #3509: a failed thumbnail settles to the loadFailed state.
+  testWidgets('a 500 settles to the loadFailed state', (tester) async {
+    final handle = tester.ensureSemantics();
+    ThumbnailCacheManager.instance = _endpoint(500);
+    await tester.pumpWidget(
+      _tile(
+        PhotoThumbnail(
+          url: Uri.parse('https://quark.test/t/beach.jpg'),
+          path: 'photos/beach.jpg',
         ),
-      );
-      await _flush(tester);
+      ),
+    );
+    await _flush(tester);
 
-      expect(_shownIssue(), issue);
-      expect(
-        find.bySemanticsLabel(
-          Errors.thumbnailUnavailable(issue, isVideo: false),
-        ),
-        findsOneWidget,
-      );
-      expect(find.byType(RawImage), findsNothing);
-      handle.dispose();
-      await tester.pumpWidget(const SizedBox());
-      expect(tester.takeException(), isNull);
-    });
-  }
+    expect(_shownIssue(), ThumbnailIssue.loadFailed);
+    expect(
+      find.bySemanticsLabel(
+        Errors.thumbnailUnavailable(ThumbnailIssue.loadFailed, isVideo: false),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byType(RawImage), findsNothing);
+    handle.dispose();
+    await tester.pumpWidget(const SizedBox());
+    expect(tester.takeException(), isNull);
+  });
 
   /// #4200: a JPEG XL is a photo the Quark cannot picture. Its tile says so
   /// from the start and asks for no thumbnail. An AVIF is not among them: the

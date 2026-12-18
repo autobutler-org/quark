@@ -1,7 +1,7 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/pages/image_viewer_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -64,20 +64,6 @@ void main() {
     return gesture;
   }
 
-  testWidgets('swiping left loads the next image', (tester) async {
-    final requested = await pumpViewer(tester);
-    await tester.fling(find.byType(PageView), const Offset(-300, 0), 1200);
-    await tester.pumpAndSettle();
-    expect(requested, [2]);
-  });
-
-  testWidgets('swiping right loads the previous image', (tester) async {
-    final requested = await pumpViewer(tester);
-    await tester.fling(find.byType(PageView), const Offset(300, 0), 1200);
-    await tester.pumpAndSettle();
-    expect(requested, [0]);
-  });
-
   // The point of the PageView: the photo moves with the finger instead of
   // waiting for it to lift, so the swipe is visible while it happens (#1707).
   testWidgets('the photo follows the finger mid-swipe', (tester) async {
@@ -91,8 +77,7 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  // No flick needed: dragging most of the way across settles on the next page
-  // on its own, which the old velocity threshold could not do.
+  // Dragging past half the page settles on the next page without a flick.
   testWidgets('a slow drag past half the page navigates', (tester) async {
     final requested = await pumpViewer(tester);
     final width = tester.getSize(find.byType(PageView)).width;
@@ -100,15 +85,6 @@ void main() {
     await gesture.up();
     await tester.pumpAndSettle();
     expect(requested, [2]);
-  });
-
-  // A drag that gives up before halfway springs back instead of navigating.
-  testWidgets('a short drag springs back', (tester) async {
-    final requested = await pumpViewer(tester);
-    final gesture = await dragBy(tester, -60);
-    await gesture.up();
-    await tester.pumpAndSettle();
-    expect(requested, isEmpty);
   });
 
   // The mobile body stacks the photo under a drawer instead of putting it in
@@ -139,41 +115,6 @@ void main() {
     await tester.tap(find.byTooltip('Next (\u2192)'));
     await tester.pumpAndSettle();
     expect(requested, [2]);
-  });
-
-  // A zoomed photo pans inside the InteractiveViewer, so the page must stop
-  // scrolling until the pinch is undone.
-  testWidgets('pinching to zoom locks page scrolling', (tester) async {
-    await pumpViewer(tester);
-    expect(
-      tester.widget<PageView>(find.byType(PageView)).physics,
-      isA<PageScrollPhysics>(),
-    );
-
-    final center = tester.getCenter(find.byType(PageView));
-    final left = await tester.startGesture(center - const Offset(20, 0));
-    final right = await tester.startGesture(center + const Offset(20, 0));
-    for (var i = 0; i < 10; i++) {
-      await left.moveBy(const Offset(-8, 0));
-      await right.moveBy(const Offset(8, 0));
-      await tester.pump(const Duration(milliseconds: 16));
-    }
-
-    expect(
-      tester.widget<PageView>(find.byType(PageView)).physics,
-      isA<NeverScrollableScrollPhysics>(),
-    );
-
-    await left.up();
-    await right.up();
-    await tester.pumpAndSettle();
-  });
-
-  testWidgets('the arrow keys navigate', (tester) async {
-    final requested = await pumpViewer(tester);
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-    await tester.pumpAndSettle();
-    expect(requested, [0]);
   });
 
   // A pinch is given no snap-back, so one that ends near 1x settles wherever

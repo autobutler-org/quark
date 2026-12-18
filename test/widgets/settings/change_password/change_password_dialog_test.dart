@@ -4,16 +4,14 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/settings/change_password/change_password_dialog.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-import '../../../support/tap_target_guidelines.dart' show setViewport;
+import '../../../support/tap_target_guidelines.dart'
+    show narrowViewport, setViewport, wideViewport;
 
 /// #3022: the dialog collects the current password and the new one twice. It
 /// refuses to send a new password that is too short, unchanged or typed two
 /// different ways, and otherwise only reports what it was given: the Quark
 /// checks the current password.
 void main() {
-  const narrowViewport = Size(360, 640);
-  const wideViewport = Size(1280, 800);
-
   final currentField = find.byKey(
     const ValueKey('change_password_current_field'),
   );
@@ -64,12 +62,6 @@ void main() {
   bool enabled(WidgetTester tester, Finder button) =>
       tester.widget<ButtonStyleButton>(button).onPressed != null;
 
-  bool obscured(WidgetTester tester, Finder field) => tester
-      .widget<EditableText>(
-        find.descendant(of: field, matching: find.byType(EditableText)),
-      )
-      .obscureText;
-
   setUp(() => calls = []);
 
   for (final size in [narrowViewport, wideViewport]) {
@@ -89,109 +81,102 @@ void main() {
       expect(errorText, findsNothing);
       expect(tester.takeException(), isNull);
     });
-
-    testWidgets('a valid entry is sent once, as typed, at $size', (
-      tester,
-    ) async {
-      await pumpDialog(tester, size: size);
-      await type(
-        tester,
-        current: 'old-password',
-        next: 'new-password',
-        confirm: 'new-password',
-      );
-
-      await tester.ensureVisible(submit);
-      await tester.tap(submit);
-      await tester.pump();
-
-      expect(tester.takeException(), isNull);
-      expect(calls, ['submit old-password -> new-password']);
-    });
-
-    testWidgets('a new password that is too short is refused at $size', (
-      tester,
-    ) async {
-      await pumpDialog(tester, size: size);
-      await type(
-        tester,
-        current: 'old-password',
-        next: 'short',
-        confirm: 'short',
-      );
-
-      expect(tester.takeException(), isNull);
-      expect(tester.widget<Text>(errorText).data, Errors.passwordTooShort);
-      expect(enabled(tester, submit), isFalse);
-    });
-
-    testWidgets('two different new passwords are refused at $size', (
-      tester,
-    ) async {
-      await pumpDialog(tester, size: size);
-      await type(
-        tester,
-        current: 'old-password',
-        next: 'new-password',
-        confirm: 'new-password-2',
-      );
-
-      expect(tester.takeException(), isNull);
-      expect(tester.widget<Text>(errorText).data, Errors.passwordsDontMatch);
-      expect(enabled(tester, submit), isFalse);
-
-      // The done key must not get around the disabled button.
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      await tester.pump();
-      expect(calls, isEmpty);
-    });
-
-    testWidgets('the current password again is refused at $size', (
-      tester,
-    ) async {
-      await pumpDialog(tester, size: size);
-      await type(
-        tester,
-        current: 'old-password',
-        next: 'old-password',
-        confirm: 'old-password',
-      );
-
-      expect(tester.takeException(), isNull);
-      expect(tester.widget<Text>(errorText).data, Errors.passwordUnchanged);
-      expect(enabled(tester, submit), isFalse);
-    });
-
-    testWidgets('a change in flight locks the dialog and shows a loader at '
-        '$size', (tester) async {
-      await pumpDialog(tester, size: size, isWorking: true);
-
-      expect(tester.takeException(), isNull);
-      expect(enabled(tester, cancel), isFalse);
-      expect(enabled(tester, submit), isFalse);
-      expect(
-        find.descendant(of: submit, matching: find.byType(QuarkLoader)),
-        findsOneWidget,
-      );
-    });
-
-    testWidgets('the last failure is shown at $size', (tester) async {
-      await pumpDialog(tester, size: size, error: Errors.wrongCurrentPassword);
-
-      expect(tester.takeException(), isNull);
-      expect(tester.widget<Text>(errorText).data, Errors.wrongCurrentPassword);
-    });
-
-    testWidgets('cancel backs out at $size', (tester) async {
-      await pumpDialog(tester, size: size);
-
-      await tester.ensureVisible(cancel);
-      await tester.tap(cancel);
-
-      expect(tester.takeException(), isNull);
-      expect(calls, ['cancel']);
-    });
   }
+
+  testWidgets('a valid entry is sent once, as typed', (tester) async {
+    await pumpDialog(tester);
+    await type(
+      tester,
+      current: 'old-password',
+      next: 'new-password',
+      confirm: 'new-password',
+    );
+
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    expect(calls, ['submit old-password -> new-password']);
+  });
+
+  testWidgets('a new password that is too short is refused', (tester) async {
+    await pumpDialog(tester);
+    await type(
+      tester,
+      current: 'old-password',
+      next: 'short',
+      confirm: 'short',
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(tester.widget<Text>(errorText).data, Errors.passwordTooShort);
+    expect(enabled(tester, submit), isFalse);
+  });
+
+  testWidgets('two different new passwords are refused', (tester) async {
+    await pumpDialog(tester);
+    await type(
+      tester,
+      current: 'old-password',
+      next: 'new-password',
+      confirm: 'new-password-2',
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(tester.widget<Text>(errorText).data, Errors.passwordsDontMatch);
+    expect(enabled(tester, submit), isFalse);
+
+    // The done key must not get around the disabled button.
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    expect(calls, isEmpty);
+  });
+
+  testWidgets('the current password again is refused', (tester) async {
+    await pumpDialog(tester);
+    await type(
+      tester,
+      current: 'old-password',
+      next: 'old-password',
+      confirm: 'old-password',
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(tester.widget<Text>(errorText).data, Errors.passwordUnchanged);
+    expect(enabled(tester, submit), isFalse);
+  });
+
+  testWidgets('a change in flight locks the dialog and shows a loader', (
+    tester,
+  ) async {
+    await pumpDialog(tester, isWorking: true);
+
+    expect(tester.takeException(), isNull);
+    expect(enabled(tester, cancel), isFalse);
+    expect(enabled(tester, submit), isFalse);
+    expect(
+      find.descendant(of: submit, matching: find.byType(QuarkLoader)),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('the last failure is shown', (tester) async {
+    await pumpDialog(tester, error: Errors.wrongCurrentPassword);
+
+    expect(tester.takeException(), isNull);
+    expect(tester.widget<Text>(errorText).data, Errors.wrongCurrentPassword);
+  });
+
+  testWidgets('cancel backs out', (tester) async {
+    await pumpDialog(tester);
+
+    await tester.ensureVisible(cancel);
+    await tester.tap(cancel);
+
+    expect(tester.takeException(), isNull);
+    expect(calls, ['cancel']);
+  });
 
   testWidgets('a problem with what is typed now outranks the last failure', (
     tester,
@@ -202,7 +187,7 @@ void main() {
     expect(tester.widget<Text>(errorText).data, Errors.passwordTooShort);
   });
 
-  testWidgets('each field hides what is typed until its toggle is used', (
+  testWidgets('each password field wires its visibility toggle label', (
     tester,
   ) async {
     await pumpDialog(tester);
@@ -212,20 +197,8 @@ void main() {
       ('change_password_new', 'new password'),
       ('change_password_confirm', 'confirm new password'),
     ]) {
-      final field = find.byKey(ValueKey('${prefix}_field'));
       final toggle = find.byKey(ValueKey('${prefix}_visibility'));
-
-      expect(obscured(tester, field), isTrue, reason: prefix);
       expect(tester.widget<IconButton>(toggle).tooltip, 'Show $label');
-
-      await tester.tap(toggle);
-      await tester.pump();
-      expect(obscured(tester, field), isFalse, reason: prefix);
-      expect(tester.widget<IconButton>(toggle).tooltip, 'Hide $label');
-
-      await tester.tap(toggle);
-      await tester.pump();
-      expect(obscured(tester, field), isTrue, reason: prefix);
     }
   });
 

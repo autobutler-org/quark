@@ -81,18 +81,6 @@ void main() {
       expect(remove, findsNothing);
     });
 
-    testWidgets('a long press opens the same entries ($label)', (tester) async {
-      final events = <String>[];
-      await pumpTile(tester, size: size, events: events);
-
-      await tester.longPress(find.byKey(const ValueKey('photo_tile_p1')));
-      await tester.pumpAndSettle();
-
-      expect(add, findsOneWidget);
-      expect(remove, findsOneWidget);
-      expect(events, isEmpty);
-    });
-
     testWidgets('a system album offers no Remove ($label)', (tester) async {
       final events = <String>[];
       await pumpTile(

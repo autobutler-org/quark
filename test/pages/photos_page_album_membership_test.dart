@@ -93,7 +93,6 @@ class _FakeQuark {
         bytes,
     thumbnailUrl: (path, {String? serial, String? size}) =>
         Uri.parse('https://quark.local/api/v0/thumbnails/$serial/$path'),
-    searchFiles: null,
   );
 }
 

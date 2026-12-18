@@ -102,6 +102,8 @@ void main() {
     ('promotes', UsersService.promote, '/api/v0/admin/promote/bob.smith'),
     ('approves', UsersService.approve, '/api/v0/admin/approve/bob.smith'),
     ('denies', UsersService.deny, '/api/v0/admin/deny/bob.smith'),
+    ('turns off', UsersService.disable, '/api/v0/admin/disable/bob.smith'),
+    ('turns on', UsersService.enable, '/api/v0/admin/enable/bob.smith'),
   ]) {
     test('$name through the account route', () async {
       answer(200, {});
@@ -315,20 +317,6 @@ void main() {
       ),
     );
   });
-
-  for (final (name, call, path) in [
-    ('turns off', UsersService.disable, '/api/v0/admin/disable/bob'),
-    ('turns on', UsersService.enable, '/api/v0/admin/enable/bob'),
-  ]) {
-    test('$name through the account route', () async {
-      answer(200, {});
-
-      await call('bob');
-
-      expect(requests.single.method, 'PUT');
-      expect(requests.single.url.path, path);
-    });
-  }
 
   test('deletes and reports how many owner rows moved', () async {
     answer(200, {'ownerRowsReassigned': 3});

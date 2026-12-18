@@ -41,7 +41,6 @@ class _Quark {
   PhotosController controller() => PhotosController(
     isWeb: true,
     countDevices: false,
-    searchFiles: null,
     listCache: PhotosListCache(scope: () => 'a'),
     albumsCache: AlbumsCache(scope: () => 'a'),
     activeHost: () => 'https://quark.local',

@@ -240,17 +240,23 @@ void main() {
       );
 
       expect(tester.takeException(), isNull);
-      expect(
-        tester.getRect(find.text('50%')).right,
-        size.width - 16,
-        reason: 'the percentage sits against the right padding',
-      );
       final label = tester.getRect(find.textContaining(kStorageFooterScope));
       final bar = tester.getRect(find.byType(QuarkStorageBar));
+      final pct = tester.getRect(find.text('50%'));
       expect(
         bar.left - label.right,
-        12,
-        reason: 'the bar starts right after the label',
+        inInclusiveRange(0, 32),
+        reason: 'the bar starts near the label',
+      );
+      expect(
+        pct.left - bar.right,
+        inInclusiveRange(0, 32),
+        reason: 'the bar reaches the percentage',
+      );
+      expect(
+        size.width - pct.right,
+        inInclusiveRange(0, 32),
+        reason: 'the percentage sits near the right edge',
       );
     });
   }

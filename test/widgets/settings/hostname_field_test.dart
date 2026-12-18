@@ -5,14 +5,12 @@ import 'package:quark/widgets/error_banner.dart';
 import 'package:quark/widgets/settings/hostname_field.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-import '../../support/tap_target_guidelines.dart' show setViewport;
+import '../../support/tap_target_guidelines.dart'
+    show narrowViewport, setViewport, wideViewport;
 
 /// #2344: the device name field refuses a bad name itself, sends a good one
 /// out trimmed, and says where the Quark is afterwards.
 void main() {
-  const narrowViewport = Size(360, 640);
-  const wideViewport = Size(1280, 800);
-
   final field = find.byKey(const ValueKey('hostname_field'));
   final save = find.byKey(const ValueKey('hostname_save'));
   final address = find.byKey(const ValueKey('hostname_address'));
@@ -73,113 +71,114 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.done);
       expect(submitted, isEmpty);
     });
+  }
 
-    testWidgets('a name the Quark would refuse stays in the field at $size', (
+  testWidgets('a name the Quark would refuse stays in the field', (
+    tester,
+  ) async {
+    final submitted = await pumpField(tester, wideViewport);
+
+    await tester.enterText(field, 'My Kitchen');
+    await tester.pump();
+    expect(enabled(tester), isTrue);
+    await tester.tap(save);
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text(Errors.invalidHostname), findsOneWidget);
+    expect(submitted, isEmpty);
+
+    await tester.enterText(field, '   ');
+    await tester.pump();
+    await tester.tap(save);
+    await tester.pump();
+    expect(find.text('Name is required'), findsOneWidget);
+    expect(submitted, isEmpty);
+  });
+
+  testWidgets('a good name goes out trimmed, by button or enter', (
+    tester,
+  ) async {
+    final submitted = await pumpField(tester, wideViewport);
+
+    await tester.enterText(field, ' kitchen ');
+    await tester.pump();
+    await tester.tap(save);
+    await tester.enterText(field, 'attic');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    expect(submitted, ['kitchen', 'attic']);
+  });
+
+  testWidgets('a rename in flight shows a loader and takes no more', (
+    tester,
+  ) async {
+    final submitted = await pumpField(tester, wideViewport, isWorking: true);
+
+    await tester.enterText(field, 'kitchen');
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.byType(QuarkLoader), findsOneWidget);
+    expect(enabled(tester), isFalse);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    expect(submitted, isEmpty);
+  });
+
+  testWidgets('says the name the device took, and where it is now', (
+    tester,
+  ) async {
+    await pumpField(
       tester,
-    ) async {
-      final submitted = await pumpField(tester, size);
-
-      await tester.enterText(field, 'My Kitchen');
-      await tester.pump();
-      expect(enabled(tester), isTrue);
-      await tester.tap(save);
-      await tester.pump();
-
-      expect(tester.takeException(), isNull);
-      expect(find.text(Errors.invalidHostname), findsOneWidget);
-      expect(submitted, isEmpty);
-
-      await tester.enterText(field, '   ');
-      await tester.pump();
-      await tester.tap(save);
-      await tester.pump();
-      expect(find.text('Name is required'), findsOneWidget);
-      expect(submitted, isEmpty);
-    });
-
-    testWidgets('a good name goes out trimmed, by button or enter at $size', (
-      tester,
-    ) async {
-      final submitted = await pumpField(tester, size);
-
-      await tester.enterText(field, ' kitchen ');
-      await tester.pump();
-      await tester.tap(save);
-      await tester.enterText(field, 'attic');
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      await tester.pump();
-
-      expect(tester.takeException(), isNull);
-      expect(submitted, ['kitchen', 'attic']);
-    });
-
-    testWidgets(
-      'a rename in flight shows a loader and takes no more at $size',
-      (tester) async {
-        final submitted = await pumpField(tester, size, isWorking: true);
-
-        await tester.enterText(field, 'kitchen');
-        await tester.pump();
-        expect(tester.takeException(), isNull);
-        expect(find.byType(QuarkLoader), findsOneWidget);
-        expect(enabled(tester), isFalse);
-        await tester.testTextInput.receiveAction(TextInputAction.done);
-        expect(submitted, isEmpty);
-      },
+      wideViewport,
+      hostname: 'kitchen',
+      advertisedHostname: 'kitchen-2',
+      renamedTo: 'kitchen-2.local',
     );
 
-    testWidgets('says the name the device took, and where it is now at $size', (
+    expect(tester.takeException(), isNull);
+    expect(
+      tester.widget<Text>(address).data,
+      'On your network as kitchen-2.local, because another device already '
+      'had the name kitchen.',
+    );
+    expect(
+      tester.widget<Text>(renamed).data,
+      'This Quark is now at kitchen-2.local.',
+    );
+  });
+
+  testWidgets('a page on the old name is told what to open', (tester) async {
+    await pumpField(
       tester,
-    ) async {
-      await pumpField(
-        tester,
-        size,
-        hostname: 'kitchen',
-        advertisedHostname: 'kitchen-2',
-        renamedTo: 'kitchen-2.local',
-      );
+      wideViewport,
+      hostname: 'kitchen',
+      renamedTo: 'kitchen.local',
+      reopenAddress: 'https://kitchen.local',
+    );
 
-      expect(tester.takeException(), isNull);
-      expect(
-        tester.widget<Text>(address).data,
-        'On your network as kitchen-2.local, because another device already '
-        'had the name kitchen.',
-      );
-      expect(
-        tester.widget<Text>(renamed).data,
-        'This Quark is now at kitchen-2.local.',
-      );
-    });
+    expect(tester.takeException(), isNull);
+    expect(
+      tester.widget<Text>(renamed).data,
+      'This Quark is now at kitchen.local. Open https://kitchen.local to '
+      'keep using it.',
+    );
+  });
 
-    testWidgets('a page on the old name is told what to open at $size', (
+  testWidgets('a failed rename shows its sentence', (tester) async {
+    await pumpField(
       tester,
-    ) async {
-      await pumpField(
-        tester,
-        size,
-        hostname: 'kitchen',
-        renamedTo: 'kitchen.local',
-        reopenAddress: 'https://kitchen.local',
-      );
+      wideViewport,
+      error: "This Quark can't be renamed.",
+    );
 
-      expect(tester.takeException(), isNull);
-      expect(
-        tester.widget<Text>(renamed).data,
-        'This Quark is now at kitchen.local. Open https://kitchen.local to '
-        'keep using it.',
-      );
-    });
-
-    testWidgets('a failed rename shows its sentence at $size', (tester) async {
-      await pumpField(tester, size, error: "This Quark can't be renamed.");
-
-      expect(tester.takeException(), isNull);
-      expect(
-        find.widgetWithText(ErrorBanner, "This Quark can't be renamed."),
-        findsOneWidget,
-      );
-    });
-  }
+    expect(tester.takeException(), isNull);
+    expect(
+      find.widgetWithText(ErrorBanner, "This Quark can't be renamed."),
+      findsOneWidget,
+    );
+  });
 
   testWidgets('takes the new name when the Quark is renamed elsewhere', (
     tester,

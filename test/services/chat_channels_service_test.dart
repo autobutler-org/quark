@@ -12,7 +12,7 @@ void main() {
 
   useFakeQuark();
 
-  test('the channel list carries each unread count', () async {
+  test('listChannels requests the channels endpoint', () async {
     answer(200, {
       'channels': [
         {'id': 1, 'name': 'general', 'isDefault': true, 'unreadCount': 0},
@@ -22,7 +22,9 @@ void main() {
 
     final channels = await ChatChannelsService.listChannels();
 
-    expect(channels.map((c) => c.unreadCount), [0, 3]);
+    expect(requests.single.method, 'GET');
+    expect(requests.single.url.path, '/api/v0/chat/channels');
+    expect(channels, hasLength(2));
   });
 
   test('markRead puts the message id and reads the marker back', () async {

@@ -4,16 +4,13 @@ import 'package:quark/widgets/settings/settings_account_tab.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 import '../../support/tap_target_guidelines.dart'
-    show expectTapTargetGuidelines, setViewport;
+    show expectTapTargetGuidelines, narrowViewport, setViewport, wideViewport;
 
 /// #2474: a member who opened Settings → Account found Sign out and a row
 /// that only led to deleting their account, with no word on who manages
 /// accounts. The tab now says an admin does, and gives an admin a row to the
 /// Users page where that happens.
 void main() {
-  const narrowViewport = Size(360, 640);
-  const wideViewport = Size(1280, 800);
-
   final usersRow = find.byKey(const ValueKey('settings_account_users'));
   final adminNote = find.byKey(const ValueKey('settings_account_admin_note'));
   final changePasswordRow = find.byKey(
@@ -59,68 +56,61 @@ void main() {
     return calls;
   }
 
-  for (final size in [narrowViewport, wideViewport]) {
-    testWidgets('a member is told an admin manages accounts at $size', (
-      tester,
-    ) async {
-      await pumpTab(tester, isAdmin: false, size: size);
+  testWidgets('a member is told an admin manages accounts', (tester) async {
+    await pumpTab(tester, isAdmin: false);
+
+    expect(tester.takeException(), isNull);
+    expect(adminNote, findsOneWidget);
+    expect(find.text('Accounts are managed by an admin'), findsOneWidget);
+    expect(usersRow, findsNothing);
+  });
+
+  testWidgets('an admin gets a row to Users', (tester) async {
+    final calls = await pumpTab(tester, isAdmin: true);
+
+    expect(tester.takeException(), isNull);
+    expect(adminNote, findsNothing);
+    await tester.ensureVisible(usersRow);
+    await tester.tap(usersRow);
+    expect(calls, ['users']);
+  });
+
+  // #3022: changing a password is the account owner's to do, so the row is
+  // there for a member as much as for an admin.
+  for (final isAdmin in [false, true]) {
+    testWidgets('${isAdmin ? 'an admin' : 'a member'} gets a Change '
+        'password row', (tester) async {
+      final calls = await pumpTab(tester, isAdmin: isAdmin);
 
       expect(tester.takeException(), isNull);
-      expect(adminNote, findsOneWidget);
-      expect(find.text('Accounts are managed by an admin'), findsOneWidget);
-      expect(usersRow, findsNothing);
-    });
-
-    testWidgets('an admin gets a row to Users at $size', (tester) async {
-      final calls = await pumpTab(tester, isAdmin: true, size: size);
-
-      expect(tester.takeException(), isNull);
-      expect(adminNote, findsNothing);
-      await tester.ensureVisible(usersRow);
-      await tester.tap(usersRow);
-      expect(calls, ['users']);
-    });
-
-    // #3022: changing a password is the account owner's to do, so the row is
-    // there for a member as much as for an admin.
-    for (final isAdmin in [false, true]) {
-      testWidgets('${isAdmin ? 'an admin' : 'a member'} gets a Change '
-          'password row at $size', (tester) async {
-        final calls = await pumpTab(tester, isAdmin: isAdmin, size: size);
-
-        expect(tester.takeException(), isNull);
-        expect(find.text('Change password'), findsOneWidget);
-        expect(
-          find.ancestor(of: changePasswordRow, matching: find.byType(Tooltip)),
-          findsWidgets,
-        );
-        await tester.ensureVisible(changePasswordRow);
-        await tester.tap(changePasswordRow);
-        expect(calls, ['change password']);
-      });
-    }
-
-    // #3183: an account still on a short phrase is asked to make a new one.
-    testWidgets('a short recovery phrase gets a prompt at $size', (
-      tester,
-    ) async {
-      final calls = await pumpTab(
-        tester,
-        isAdmin: false,
-        shortRecoveryPhrase: true,
-        size: size,
-      );
-
-      expect(tester.takeException(), isNull);
+      expect(find.text('Change password'), findsOneWidget);
       expect(
-        find.text('Your recovery phrase is short; make a new one.'),
-        findsOneWidget,
+        find.ancestor(of: changePasswordRow, matching: find.byType(Tooltip)),
+        findsWidgets,
       );
-      await tester.ensureVisible(newPhraseButton);
-      await tester.tap(newPhraseButton);
-      expect(calls, ['new recovery phrase']);
+      await tester.ensureVisible(changePasswordRow);
+      await tester.tap(changePasswordRow);
+      expect(calls, ['change password']);
     });
   }
+
+  // #3183: an account still on a short phrase is asked to make a new one.
+  testWidgets('a short recovery phrase gets a prompt', (tester) async {
+    final calls = await pumpTab(
+      tester,
+      isAdmin: false,
+      shortRecoveryPhrase: true,
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(
+      find.text('Your recovery phrase is short; make a new one.'),
+      findsOneWidget,
+    );
+    await tester.ensureVisible(newPhraseButton);
+    await tester.tap(newPhraseButton);
+    expect(calls, ['new recovery phrase']);
+  });
 
   testWidgets('a full-length recovery phrase gets no prompt', (tester) async {
     await pumpTab(tester, isAdmin: false);
@@ -214,25 +204,16 @@ void main() {
   }
 
   // #2345: in a browser the tab offers a QR code a phone scans to sign in.
-  for (final size in [narrowViewport, wideViewport]) {
-    testWidgets('Connect a phone shows only when given, at $size', (
-      tester,
-    ) async {
-      final connectRow = find.byKey(
-        const ValueKey('settings_account_connect_phone'),
-      );
-      await pumpTab(tester, isAdmin: false, size: size);
-      expect(connectRow, findsNothing);
+  testWidgets('Connect a phone shows only when given', (tester) async {
+    final connectRow = find.byKey(
+      const ValueKey('settings_account_connect_phone'),
+    );
+    await pumpTab(tester, isAdmin: false);
+    expect(connectRow, findsNothing);
 
-      final calls = await pumpTab(
-        tester,
-        isAdmin: false,
-        canConnectPhone: true,
-        size: size,
-      );
-      expect(tester.takeException(), isNull);
-      await tester.tap(connectRow);
-      expect(calls, ['connect phone']);
-    });
-  }
+    final calls = await pumpTab(tester, isAdmin: false, canConnectPhone: true);
+    expect(tester.takeException(), isNull);
+    await tester.tap(connectRow);
+    expect(calls, ['connect phone']);
+  });
 }

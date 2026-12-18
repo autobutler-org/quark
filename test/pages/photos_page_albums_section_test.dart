@@ -61,7 +61,6 @@ void main() {
           PhotoFilter filter = PhotoFilter.none,
         }) async =>
             DemoPhotosService.listAlbumItems(id, sort: sort, order: order),
-    searchFiles: null,
   );
 
   Future<void> settle(WidgetTester tester) async {
