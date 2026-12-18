@@ -142,6 +142,48 @@ class DeleteAccountResult {
   const DeleteAccountResult({required this.filesRetained});
 }
 
+/// Current TOTP two-factor authentication state for the signed-in account (#1341).
+class TotpStatus {
+  /// Whether TOTP two-factor authentication is enabled.
+  final bool enabled;
+
+  /// When TOTP was enabled, or null when disabled.
+  final DateTime? enabledAt;
+
+  const TotpStatus({required this.enabled, this.enabledAt});
+}
+
+/// One-time enrollment payload returned by [AuthService.setupTotp] (#1341).
+class TotpSetupData {
+  /// Unpadded Base32 secret for manual entry.
+  final String secret;
+
+  /// Standard `otpauth://totp/...` URI for QR code scanning.
+  final String otpauthUri;
+
+  /// Issuer label displayed by authenticator apps.
+  final String issuer;
+
+  /// Account label displayed by authenticator apps.
+  final String accountName;
+
+  const TotpSetupData({
+    required this.secret,
+    required this.otpauthUri,
+    required this.issuer,
+    required this.accountName,
+  });
+}
+
+/// Thrown by [AuthService.login] when credentials succeeded and the account
+/// requires a 6-digit TOTP authenticator code to finish sign-in (#1341).
+class TotpRequiredException implements Exception {
+  const TotpRequiredException();
+
+  @override
+  String toString() => 'TotpRequiredException';
+}
+
 /// How long an auth request may go unanswered before the Quark counts as
 /// unreachable.
 ///
@@ -840,12 +882,15 @@ class AuthService {
   /// The Quark is sent an auth key derived from [password] (#2430). The
   /// password goes beside it only once, to move an account the Quark marks
   /// `legacy` to the key; see [AuthSecret] for that and for the Quarks and
-  /// accounts that are refused instead.
+  /// accounts that are refused instead. When the account has TOTP two-factor
+  /// authentication enabled and [totpCode] is omitted, throws
+  /// [TotpRequiredException] (#1341).
   ///
   /// api: POST /api/v0/auth/login
   static Future<LoginResult> login({
     required String username,
     required String password,
+    String? totpCode,
     bool allowLegacyDowngrade = false,
   }) async {
     final uri = _baseUri.resolve('/api/v0/auth/login');
@@ -855,6 +900,7 @@ class AuthService {
       use: AuthSecretUse.signIn,
       allowLegacyDowngrade: allowLegacyDowngrade,
     );
+    final trimmedTotp = totpCode?.trim();
     final response = await _sendNoRedirect(
       'POST',
       uri,
@@ -863,10 +909,12 @@ class AuthService {
         'username': username,
         'password': ?secret.password,
         'authKey': secret.authKey,
+        if (trimmedTotp != null && trimmedTotp.isNotEmpty)
+          'totpCode': trimmedTotp,
       }),
     );
     if (response.statusCode == 401) {
-      throw const MessageException(Errors.invalidCredentials);
+      _throwUnauthorizedLogin(response.body);
     }
     if (response.statusCode == 403) {
       _throwAccountRefusal(response.body, 'Login failed');
@@ -1792,6 +1840,164 @@ class AuthService {
     } catch (error) {
       debugPrint('[auth_service.dart] Could not forget this device: $error');
     }
+  }
+
+  /// Fetches whether TOTP two-factor authentication is enabled for the
+  /// signed-in account (#1341).
+  ///
+  /// api: GET /api/v0/auth/totp
+  static Future<TotpStatus> getTotpStatus() async {
+    final session = await _sessionAccount();
+    final response = await authHttpClientFactory()
+        .get(
+          _baseUri.resolve('/api/v0/auth/totp'),
+          headers: {'Authorization': ?session.authorization},
+        )
+        .timeout(kAuthRequestTimeout);
+    if (response.statusCode == 401) throw const UnauthorizedException();
+    throwUnlessOk(response, 'load two-factor authentication status');
+    return _decodeTotpStatus(response.body);
+  }
+
+  /// Starts TOTP two-factor authentication enrollment by verifying [password]
+  /// and returning the one-time setup secret and `otpauth://` URI (#1341).
+  ///
+  /// api: POST /api/v0/auth/totp/setup
+  static Future<TotpSetupData> setupTotp({required String password}) async {
+    final session = await _sessionAccount();
+    final secret = await AuthSecret.resolve(
+      username: session.username,
+      password: password,
+      use: AuthSecretUse.reconfirm,
+    );
+    final response = await authHttpClientFactory()
+        .post(
+          _baseUri.resolve('/api/v0/auth/totp/setup'),
+          headers: {
+            'Authorization': ?session.authorization,
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({'password': secret.authKey}),
+        )
+        .timeout(kAuthRequestTimeout);
+    if (response.statusCode == 401) throw const UnauthorizedException();
+    if (response.statusCode == 403 &&
+        serverErrorText(response.body, orMessage: true) ==
+            'incorrect password') {
+      throw const MessageException(Errors.wrongCurrentPassword);
+    }
+    if (response.statusCode == 409) {
+      throw const MessageException(Errors.totpAlreadyEnabled);
+    }
+    throwUnlessOk(response, 'start two-factor setup', serverText: false);
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    return TotpSetupData(
+      secret: body['secret'] as String,
+      otpauthUri: body['otpauthUri'] as String,
+      issuer: body['issuer'] as String? ?? 'Quark',
+      accountName: body['accountName'] as String? ?? session.username,
+    );
+  }
+
+  /// Verifies the 6-digit [code] from the authenticator app and activates TOTP
+  /// two-factor authentication for the signed-in account (#1341).
+  ///
+  /// api: POST /api/v0/auth/totp/verify
+  static Future<TotpStatus> verifyTotp({required String code}) async {
+    final session = await _sessionAccount();
+    final response = await authHttpClientFactory()
+        .post(
+          _baseUri.resolve('/api/v0/auth/totp/verify'),
+          headers: {
+            'Authorization': ?session.authorization,
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({'code': code.trim()}),
+        )
+        .timeout(kAuthRequestTimeout);
+    if (response.statusCode == 401) throw const UnauthorizedException();
+    if (response.statusCode == 400) {
+      throw const MessageException(Errors.invalidTotpCode);
+    }
+    if (response.statusCode == 409) {
+      throw const MessageException(Errors.totpAlreadyEnabled);
+    }
+    throwUnlessOk(response, 'verify the authenticator code', serverText: false);
+    return _decodeTotpStatus(response.body);
+  }
+
+  /// Disables TOTP two-factor authentication after confirming [password] and a
+  /// valid 6-digit [code] (#1341).
+  ///
+  /// api: POST /api/v0/auth/totp/disable
+  static Future<TotpStatus> disableTotp({
+    required String password,
+    required String code,
+  }) async {
+    final session = await _sessionAccount();
+    final secret = await AuthSecret.resolve(
+      username: session.username,
+      password: password,
+      use: AuthSecretUse.reconfirm,
+    );
+    final response = await authHttpClientFactory()
+        .post(
+          _baseUri.resolve('/api/v0/auth/totp/disable'),
+          headers: {
+            'Authorization': ?session.authorization,
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({'password': secret.authKey, 'code': code.trim()}),
+        )
+        .timeout(kAuthRequestTimeout);
+    if (response.statusCode == 401) throw const UnauthorizedException();
+    if (response.statusCode == 403) {
+      final errorBody = serverErrorText(response.body, orMessage: true);
+      if (errorBody == 'incorrect password') {
+        throw const MessageException(Errors.wrongCurrentPassword);
+      }
+      if (errorBody == 'invalid authenticator code') {
+        throw const MessageException(Errors.invalidTotpCode);
+      }
+    }
+    if (response.statusCode == 404) {
+      throw const MessageException(Errors.totpNotEnabled);
+    }
+    throwUnlessOk(
+      response,
+      'disable two-factor authentication',
+      serverText: false,
+    );
+    return _decodeTotpStatus(response.body);
+  }
+
+  static TotpStatus _decodeTotpStatus(String rawBody) {
+    final body = jsonDecode(rawBody) as Map<String, dynamic>;
+    final rawEnabledAt = body['enabledAt'];
+    return TotpStatus(
+      enabled: body['enabled'] == true,
+      enabledAt: rawEnabledAt is String
+          ? DateTime.tryParse(rawEnabledAt)
+          : null,
+    );
+  }
+
+  static Never _throwUnauthorizedLogin(String rawBody) {
+    try {
+      final decoded = jsonDecode(rawBody);
+      if (decoded is Map) {
+        if (decoded['totpRequired'] == true ||
+            decoded['code'] == 'totp_required') {
+          throw const TotpRequiredException();
+        }
+        if (decoded['code'] == 'invalid_totp_code') {
+          throw const MessageException(Errors.invalidTotpCode);
+        }
+      }
+    } on FormatException {
+      // Non-JSON 401 falls through to invalid credentials.
+    }
+    throw const MessageException(Errors.invalidCredentials);
   }
 
   /// Throws for a sign-in the Quark refused because of the account's status

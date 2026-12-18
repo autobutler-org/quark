@@ -45,6 +45,7 @@ class SettingsAccountTab extends StatelessWidget {
     this.profile,
     this.landingApp,
     this.pinnedApps,
+    this.twoFactor,
     this.sessions,
     this.onConnectPhone,
     super.key,
@@ -94,6 +95,10 @@ class SettingsAccountTab extends StatelessWidget {
   /// The "Pinned apps" card, shown below [landingApp] while signed in; null
   /// shows nothing.
   final Widget? pinnedApps;
+
+  /// The "Two-factor authentication" card, shown above Change password while
+  /// signed in (#1341); null shows nothing.
+  final Widget? twoFactor;
 
   /// The Sessions card, shown under Sign out; null shows nothing.
   final Widget? sessions;
@@ -150,6 +155,7 @@ class SettingsAccountTab extends StatelessWidget {
             ),
             sectionGap,
           ],
+          if (twoFactor != null) ...[twoFactor!, sectionGap],
           if (onConnectPhone != null) ...[
             Tooltip(
               message: 'Show a code your phone scans to sign in',

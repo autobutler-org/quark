@@ -10,6 +10,7 @@ import 'package:quark/controllers/morning_summary_controller.dart';
 import 'package:quark/controllers/new_recovery_phrase_controller.dart';
 import 'package:quark/controllers/notifications_controller.dart';
 import 'package:quark/controllers/phone_backup_controller.dart';
+import 'package:quark/controllers/totp_controller.dart';
 import 'package:quark/router.dart';
 import 'package:quark/models/photo_download_format.dart';
 import 'package:quark/services/app_settings.dart';
@@ -19,6 +20,7 @@ import 'package:quark/services/client_thumbnails.dart'
 import 'package:quark/services/sbom_service.dart';
 import 'package:quark/services/settings_service.dart';
 import 'package:quark/services/users_service.dart';
+import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/connection_error.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
@@ -48,6 +50,9 @@ import 'package:quark/widgets/settings/settings_general_tab.dart';
 import 'package:quark/widgets/settings/this_phone_card.dart';
 import 'package:quark/widgets/settings/this_phone_diagnostics_card.dart';
 import 'package:quark/widgets/settings/settings_profile_card.dart';
+import 'package:quark/widgets/settings/totp/totp_disable_dialog.dart';
+import 'package:quark/widgets/settings/totp/totp_password_prompt_dialog.dart';
+import 'package:quark/widgets/settings/totp/totp_section.dart';
 
 /// The commit a `make serve/...` or `make watch/frontend` run was built from.
 ///
@@ -184,6 +189,8 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _pinnedAppsBusy = false;
   String? _pinnedAppsError;
 
+  final _totpController = TotpController();
+
   /// Whether the last section load failed to reach the Quark at all (#1637).
   ///
   /// Page-level rather than per-section: every section talks to the same
@@ -250,6 +257,10 @@ class _SettingsPageState extends State<SettingsPage> {
     _disconnected = false;
     setState(() {});
     _loadSbom();
+    if (AppSettings.instance.activeHost != null &&
+        AppSettings.instance.sessionToken != null) {
+      unawaited(_totpController.loadStatus());
+    }
   }
 
   Future<void> _loadSbom() async {
@@ -545,6 +556,19 @@ class _SettingsPageState extends State<SettingsPage> {
                     : null,
                 signedIn: AppSettings.instance.sessionToken != null,
                 isAdmin: isAdmin,
+                twoFactor: hasHost && settings.sessionToken != null
+                    ? ListenableBuilder(
+                        listenable: _totpController,
+                        builder: (context, _) => TotpSection(
+                          enabled: _totpController.enabled,
+                          isLoading: _totpController.isLoadingStatus,
+                          error: _totpController.statusError,
+                          onRetry: _totpController.loadStatus,
+                          onSetup: _setupTotp,
+                          onDisable: _disableTotp,
+                        ),
+                      )
+                    : null,
                 onSignOut: _signOut,
                 onChangePassword: _changePassword,
                 sessions: SessionsSection(
@@ -772,6 +796,84 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  /// Shows the TOTP setup flow (#1341): current password confirmation, then QR
+  /// code / manual setup key and 6-digit authenticator verification.
+  Future<void> _setupTotp() async {
+    final messenger = ScaffoldMessenger.of(context);
+    _totpController.clearDialogState();
+    final enabled = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => ListenableBuilder(
+        listenable: _totpController,
+        builder: (ctx, _) {
+          final setup = _totpController.setupData;
+          if (setup == null) {
+            return TotpPasswordPromptDialog(
+              isWorking: _totpController.isWorking,
+              error: _totpController.dialogError,
+              onCancel: () => Navigator.of(ctx).pop(),
+              onSubmit: (password) =>
+                  _totpController.startSetup(password: password),
+            );
+          }
+          return QuarkTotpSetupDialog(
+            otpauthUri: setup.otpauthUri,
+            secret: setup.secret,
+            isWorking: _totpController.isWorking,
+            error: _totpController.dialogError,
+            onCopySecret: (text) =>
+                copyToClipboard(ctx, text, message: 'Setup key copied'),
+            copyUnavailableReason: clipboardUnavailableReason,
+            onCancel: () => Navigator.of(ctx).pop(),
+            onVerify: (code) async {
+              final ok = await _totpController.verifySetup(code: code);
+              if (ok && ctx.mounted) Navigator.of(ctx).pop(true);
+            },
+          );
+        },
+      ),
+    );
+    _totpController.clearDialogState();
+    if (enabled == true) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Two-factor authentication enabled')),
+      );
+    }
+  }
+
+  /// Shows the TOTP disable confirmation dialog (#1341), requiring the current
+  /// password and a valid 6-digit authenticator code.
+  Future<void> _disableTotp() async {
+    final messenger = ScaffoldMessenger.of(context);
+    _totpController.clearDialogState();
+    final disabled = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => ListenableBuilder(
+        listenable: _totpController,
+        builder: (ctx, _) => TotpDisableDialog(
+          isWorking: _totpController.isWorking,
+          error: _totpController.dialogError,
+          onCancel: () => Navigator.of(ctx).pop(),
+          onSubmit: (password, code) async {
+            final ok = await _totpController.disable(
+              password: password,
+              code: code,
+            );
+            if (ok && ctx.mounted) Navigator.of(ctx).pop(true);
+          },
+        ),
+      ),
+    );
+    _totpController.clearDialogState();
+    if (disabled == true) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Two-factor authentication disabled')),
+      );
+    }
+  }
+
   /// Shows the new-recovery-phrase dialog (#3183): the password, then the
   /// new phrase once, which stays up until its saving is acknowledged.
   Future<void> _newRecoveryPhrase() async {
@@ -812,6 +914,7 @@ class _SettingsPageState extends State<SettingsPage> {
   void dispose() {
     AppSettings.instance.isAdmin.removeListener(_onAdminChanged);
     _themeColors.removeListener(_onAdminChanged);
+    _totpController.dispose();
     super.dispose();
   }
 }

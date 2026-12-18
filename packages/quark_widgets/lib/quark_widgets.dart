@@ -471,6 +471,8 @@ export 'src/settings/photo_map_setting.dart';
 export 'src/settings/pinned_apps_picker.dart';
 export 'src/settings/quark_custom_domain_card.dart';
 export 'src/settings/quark_theme_color_picker.dart';
+export 'src/settings/quark_totp_challenge_card.dart';
+export 'src/settings/quark_totp_setup_dialog.dart';
 export 'src/settings/record_list_card.dart';
 export 'src/settings/remind_everyone_setting.dart';
 export 'src/settings/remote_access_diagnostics_panel.dart';

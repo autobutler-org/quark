@@ -514,3 +514,87 @@ signed in there. Their phone has the Quark app installed, is on the same Wi-Fi, 
 - The phone never saw the password, so Chat asks for it once before it opens the account's encrypted messages.
 - Only the browser shows the code; the app never offers to show one, and nothing in the app scans one. Codes are
   kept in memory, so restarting the Quark forgets them.
+
+### JN-AUTH-021: Enable two-factor authentication (TOTP) in Settings
+
+**Preconditions:** The user is signed in to an account that does not have two-factor authentication enabled (JN-AUTH-002).
+
+**Steps:**
+
+1. Navigate to Settings → Account.
+2. Locate the **Two-factor authentication** card showing status **Off** and tap **Set up**.
+3. Enter the current account password and tap **Continue**.
+4. Scan the displayed QR code with an RFC 6238 authenticator app, or copy the manual Base32 setup key.
+5. Enter the 6-digit code shown by the authenticator app and tap **Verify**.
+
+**Expected result:**
+
+- After confirming the password, the dialog displays the QR code, the grouped manual Base32 setup key with a copy action, and a 6-digit code field.
+- Submitting an invalid 6-digit code shows an inline error and leaves two-factor authentication off.
+- Submitting a valid 6-digit code closes the dialog, shows a confirmation snack bar ("Two-factor authentication enabled"), and updates the Settings → Account card to show **Enabled** with a **Disable** button.
+
+**Notes:**
+
+- The TOTP secret is returned once during setup and is never returned again by `GET /api/v0/auth/totp`.
+- Starting setup again while already enabled is refused with `409 Conflict`.
+
+### JN-AUTH-022: Sign in with two-factor authentication (TOTP)
+
+**Preconditions:** The account has two-factor authentication enabled (JN-AUTH-021) and the user is signed out on `/login`.
+
+**Steps:**
+
+1. Enter the account's username and password and tap **Sign in**.
+2. On the **Two-factor authentication** prompt, enter the current 6-digit code from the authenticator app and tap **Verify and sign in**.
+
+**Expected result:**
+
+- After step 1, no session is issued and the form transitions to the 6-digit authenticator challenge while keeping the entered credentials in memory only.
+- Entering an invalid or replayed 6-digit code shows an inline error without signing in; repeated failures trigger temporary lockout (`429`).
+- Tapping **Back to password** returns to the username and password form.
+- Entering a valid 6-digit code signs the user in and navigates to their landing app.
+
+**Notes:**
+
+- Each 30-second step can be used only once; replaying the same code in the same step is rejected.
+- HTTP Basic auth is refused for accounts with two-factor authentication enabled.
+
+### JN-AUTH-023: Disable two-factor authentication (TOTP) in Settings
+
+**Preconditions:** The user is signed in to an account with two-factor authentication enabled (JN-AUTH-021).
+
+**Steps:**
+
+1. Navigate to Settings → Account.
+2. In the **Two-factor authentication** card, tap **Disable**.
+3. Enter the current account password and a valid 6-digit authenticator code, then tap **Disable**.
+
+**Expected result:**
+
+- An incorrect password or invalid/replayed 6-digit code shows an inline error and keeps two-factor authentication enabled.
+- A valid password and unplayed 6-digit code closes the dialog, shows a confirmation snack bar ("Two-factor authentication disabled"), and updates the card to **Off** with a **Set up** button.
+- Subsequent sign-ins succeed with username and password alone.
+
+**Notes:**
+
+- Both the current password (as auth key) and a valid, unplayed 6-digit code are required to turn off two-factor authentication.
+
+### JN-AUTH-024: Recover an account with two-factor authentication using the recovery phrase
+
+**Preconditions:** The account has two-factor authentication enabled (JN-AUTH-021), the user has lost access to their authenticator app, and they still have their recovery phrase.
+
+**Steps:**
+
+1. On `/login`, enter the username and password to reach the two-factor challenge, then tap **Lost authenticator? Use recovery phrase** (or tap **Forgot password?** on the sign-in form).
+2. On `/recover`, enter the username, recovery phrase, and a new password (confirmed), then tap **Reset password**.
+3. Sign in with the username and new password.
+
+**Expected result:**
+
+- Account recovery resets the password, invalidates existing sessions, and removes two-factor authentication atomically.
+- The user can sign in immediately with their new password without needing the lost authenticator app.
+- Settings → Account shows **Two-factor authentication** as **Off** so the user can enroll a new authenticator app.
+
+**Notes:**
+
+- Removing TOTP during recovery guarantees that a lost authenticator device never causes a permanent lockout while the recovery phrase is intact.

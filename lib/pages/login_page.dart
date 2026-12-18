@@ -10,6 +10,7 @@ import 'package:quark/widgets/login/confirm_legacy_downgrade_dialog.dart';
 import 'package:quark/widgets/login/sign_in_form.dart';
 import 'package:quark/widgets/quark_connect_form.dart';
 import 'package:quark/widgets/setup/recovery_phrase_step.dart';
+import 'package:quark_widgets/quark_widgets.dart';
 
 /// The app's landing page (#1639).
 ///
@@ -94,6 +95,15 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
   /// Whether the held phrase has been acknowledged.
   bool _phraseAcknowledged = false;
 
+  /// Whether the Quark accepted the password and asked for a 6-digit TOTP
+  /// authenticator code to complete sign-in (#1341). Entered credentials stay
+  /// in memory in [_usernameController] and [_passwordController] only.
+  bool _totpRequired = false;
+
+  /// Remembers whether the user confirmed a legacy downgrade before the TOTP
+  /// challenge so resubmitting with a code does not prompt twice.
+  bool _allowLegacyDowngradeForTotp = false;
+
   /// Whether this Quark already has an owner, or null while nobody has
   /// answered — see [SignInForm.setupComplete] (#2030).
   bool? _setupComplete;
@@ -144,6 +154,8 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
       _setupComplete = null;
       _retry = null;
       _error = null;
+      _totpRequired = false;
+      _allowLegacyDowngradeForTotp = false;
     });
     _checkAccessRequests();
     _checkSetupState();
@@ -190,8 +202,11 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
 
   Future<void> _submit() => _submitWith(allowLegacyDowngrade: false);
 
-  Future<void> _submitWith({required bool allowLegacyDowngrade}) async {
-    if (!_formKey.currentState!.validate()) return;
+  Future<void> _submitWith({
+    required bool allowLegacyDowngrade,
+    String? totpCode,
+  }) async {
+    if (!_totpRequired && !_formKey.currentState!.validate()) return;
     setState(() {
       _loading = true;
       _error = null;
@@ -201,6 +216,7 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
       final result = await AuthService.login(
         username: _usernameController.text.trim(),
         password: _passwordController.text,
+        totpCode: totpCode,
         allowLegacyDowngrade: allowLegacyDowngrade,
       );
       if (!mounted) return;
@@ -209,17 +225,26 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
       if (result.recoveryPhrase != null) {
         setState(() {
           _pendingLogin = result;
+          _totpRequired = false;
           _loading = false;
         });
         return;
       }
       widget.onLoginSuccess();
+    } on TotpRequiredException {
+      if (!mounted) return;
+      setState(() {
+        _totpRequired = true;
+        _allowLegacyDowngradeForTotp = allowLegacyDowngrade;
+        _error = null;
+        _loading = false;
+      });
     } on UnexpectedLegacyClaimException catch (e) {
       if (!mounted) return;
       setState(() => _loading = false);
       final confirmed = await confirmLegacyDowngradeDialog(context, e);
       if (confirmed && mounted) {
-        await _submitWith(allowLegacyDowngrade: true);
+        await _submitWith(allowLegacyDowngrade: true, totpCode: totpCode);
       }
     } catch (e) {
       debugPrint('[login_page.dart] Error: $e');
@@ -228,8 +253,13 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
         // An unreachable Quark is not a failed sign-in, and saying so in the
         // credentials banner reads as "wrong password". It gets its own state.
         final unreachable = isQuarkUnreachableError(e);
-        _retry = unreachable ? _submit : null;
-        _error = unreachable ? null : _signInError(e);
+        if (_totpRequired) {
+          _retry = null;
+          _error = _signInError(e);
+        } else {
+          _retry = unreachable ? _submit : null;
+          _error = unreachable ? null : _signInError(e);
+        }
         _loading = false;
       });
     }
@@ -348,6 +378,21 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
                           () => _phraseAcknowledged = value ?? false,
                         ),
                         onContinue: _acceptPendingLogin,
+                      )
+                    : _totpRequired
+                    ? QuarkTotpChallengeCard(
+                        username: _usernameController.text.trim(),
+                        isLoading: _loading,
+                        error: _error,
+                        onSubmit: (code) => _submitWith(
+                          allowLegacyDowngrade: _allowLegacyDowngradeForTotp,
+                          totpCode: code,
+                        ),
+                        onBack: () => setState(() {
+                          _totpRequired = false;
+                          _error = null;
+                        }),
+                        onRecover: _goToRecover,
                       )
                     : SignInForm(
                         formKey: _formKey,
