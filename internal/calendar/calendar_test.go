@@ -639,3 +639,63 @@ func TestEventExtendedRepeatRulesAPI(t *testing.T) {
 		})
 	}
 }
+
+func TestEventKindAPI(t *testing.T) {
+	engine, _ := newCalendarEngine(t)
+
+	// Ordinary event omits kind.
+	w := do(engine, http.MethodPost, "/api/v0/calendar/events",
+		`{"title":"Dentist","start":"2026-10-01T09:00:00Z","end":"2026-10-01T10:00:00Z"}`)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("ordinary create = %d %s, want 201", w.Code, w.Body.String())
+	}
+	if strings.Contains(w.Body.String(), `"kind"`) {
+		t.Errorf("ordinary response included kind: %s", w.Body.String())
+	}
+
+	// Birthday with birth year round-trips through POST, GET, LIST and PUT.
+	w = do(engine, http.MethodPost, "/api/v0/calendar/events",
+		`{"title":"Ada's birthday","start":"2018-05-10T00:00:00Z","end":"2018-05-11T00:00:00Z","allDay":true,"repeat":"yearly","reminderMinutes":-540,"kind":"birthday"}`)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("birthday create = %d %s, want 201", w.Code, w.Body.String())
+	}
+	created := decode[EventJSON](t, w)
+	if created.Kind != "birthday" || created.ReminderMinutes == nil || *created.ReminderMinutes != -540 {
+		t.Fatalf("created = %+v, want kind=birthday reminderMinutes=-540", created)
+	}
+
+	w = do(engine, http.MethodGet, fmt.Sprintf("/api/v0/calendar/events/%d", created.ID), "")
+	if w.Code != http.StatusOK || decode[EventJSON](t, w).Kind != "birthday" {
+		t.Errorf("get birthday = %d %s", w.Code, w.Body.String())
+	}
+
+	w = do(engine, http.MethodGet, "/api/v0/calendar/events?from=2026-05-01T00:00:00Z&to=2026-06-01T00:00:00Z", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("list = %d %s", w.Code, w.Body.String())
+	}
+	list := decode[EventListJSON](t, w)
+	if len(list.Events) != 1 || list.Events[0].Kind != "birthday" {
+		t.Errorf("list = %+v, want birthday", list.Events)
+	}
+
+	w = do(engine, http.MethodPut, fmt.Sprintf("/api/v0/calendar/events/%d", created.ID),
+		`{"title":"Sam and Lee's anniversary","start":"1604-02-29T00:00:00Z","end":"1604-03-01T00:00:00Z","allDay":true,"repeat":"yearly","reminderMinutes":-540,"kind":"anniversary"}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("update = %d %s, want 200", w.Code, w.Body.String())
+	}
+	if updated := decode[EventJSON](t, w); updated.Kind != "anniversary" || updated.Start != "1604-02-29T00:00:00Z" {
+		t.Errorf("updated = %+v, want anniversary on 1604-02-29", updated)
+	}
+
+	for name, body := range map[string]string{
+		"unknown kind":        `{"title":"X","start":"2026-05-10T00:00:00Z","end":"2026-05-11T00:00:00Z","allDay":true,"repeat":"yearly","kind":"holiday"}`,
+		"timed birthday":      `{"title":"Ada's birthday","start":"2018-05-10T09:00:00Z","end":"2018-05-10T10:00:00Z","allDay":false,"repeat":"yearly","kind":"birthday"}`,
+		"non-yearly birthday": `{"title":"Ada's birthday","start":"2018-05-10T00:00:00Z","end":"2018-05-11T00:00:00Z","allDay":true,"repeat":"none","kind":"birthday"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if w := do(engine, http.MethodPost, "/api/v0/calendar/events", body); w.Code != http.StatusBadRequest {
+				t.Errorf("%s = %d %s, want 400", name, w.Code, w.Body.String())
+			}
+		})
+	}
+}

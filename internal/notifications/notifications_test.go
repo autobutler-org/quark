@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -300,5 +301,48 @@ func TestListNotifications_CalendarReminderGoesToWhoTheEventIsFor(t *testing.T) 
 	}
 	if got := reminders("admin"); len(got) != 1 {
 		t.Errorf("admin's reminders with everyone's on = %v, want the dentist", got)
+	}
+}
+
+// TestListNotifications_BirthdayAndAnniversaryAgeTitle checks that due
+// birthday and anniversary reminders format the occurrence age or year count
+// when a starting year was given, and keep the plain title when omitted (#4820).
+func TestListNotifications_BirthdayAndAnniversaryAgeTitle(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	today := time.Now().UTC()
+	// Reminder at 00:00 UTC on the day itself so it is due all day today.
+	atMidnight := 0
+	add := func(title string, year int, kind calendar.EventKind) {
+		t.Helper()
+		day := time.Date(year, today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)
+		if today.Month() == time.February && today.Day() == 29 && day.Month() != time.February {
+			day = time.Date(year, time.February, 28, 0, 0, 0, 0, time.UTC)
+		}
+		if _, err := calendar.CreateEvent(ctx, calendar.CreateEventParams{
+			Queries: h.queries, CreatedBy: h.memberID,
+			Input: calendar.EventInput{
+				Title: title, Start: day, End: day.AddDate(0, 0, 1),
+				AllDay: true, Repeat: calendar.RepeatYearly,
+				ReminderMinutes: &atMidnight, Kind: kind,
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("Ada's birthday", today.Year()-8, calendar.KindBirthday)
+	add("Sam and Lee's anniversary", today.Year()-40, calendar.KindAnniversary)
+	add("Robin's birthday", calendar.NoBirthYear, calendar.KindBirthday)
+
+	var titles []string
+	for _, n := range h.list(t, "member") {
+		if n.Type == notifications.TypeCalendarReminder {
+			titles = append(titles, n.EventTitle)
+		}
+	}
+	want := []string{"Ada turns 8", "Robin's birthday", "Sam and Lee, 40 years"}
+	slices.Sort(titles)
+	if !slices.Equal(titles, want) {
+		t.Errorf("reminder titles = %v, want %v", titles, want)
 	}
 }

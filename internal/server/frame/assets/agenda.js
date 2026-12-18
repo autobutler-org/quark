@@ -13,6 +13,7 @@
 
   var DAY = 864e5;
   var MAX = 1000;
+  var NO_YEAR = 1604;
   var WEEKDAYS = { mon: 0, tue: 1, wed: 2, thu: 3, fri: 4, sat: 5, sun: 6 };
 
   function date(d) {
@@ -83,6 +84,47 @@
     return first.getDate() > dim ? 0 : first.getDate();
   }
 
+  // Extracts the person or couple name from "[Name]'s birthday" / "[Name]'s anniversary".
+  function occasionName(kind, title) {
+    var trimmed = (title || '').trim();
+    var noun = kind === 'birthday' ? 'birthday' : kind === 'anniversary' ? 'anniversary' : '';
+    if (!noun) {
+      return trimmed;
+    }
+    var lower = trimmed.toLowerCase();
+    var suffixes = ["'s " + noun, '\u2019s ' + noun, "' " + noun, '\u2019 ' + noun];
+    for (var i = 0; i < suffixes.length; i += 1) {
+      var s = suffixes[i];
+      if (lower.length >= s.length && lower.slice(lower.length - s.length) === s) {
+        return trimmed.slice(0, trimmed.length - s.length).trim();
+      }
+    }
+    return trimmed;
+  }
+
+  // Formats a birthday or anniversary occurrence with its age or year count when a starting year was given (#4820).
+  function occurrenceTitle(e, first, start) {
+    if (e.kind !== 'birthday' && e.kind !== 'anniversary') {
+      return e.title;
+    }
+    var startYear = first.getFullYear();
+    if (startYear === NO_YEAR) {
+      return e.title;
+    }
+    var count = start.getFullYear() - startYear;
+    if (count <= 0) {
+      return e.title;
+    }
+    var name = occasionName(e.kind, e.title);
+    if (!name) {
+      return e.title;
+    }
+    if (e.kind === 'birthday') {
+      return name + ' turns ' + count;
+    }
+    return name + ', ' + count + (count === 1 ? ' year' : ' years');
+  }
+
   // The occurrences of events that touch [from, to), in local time, by start. The same rules as the app's
   // lib/utils/calendar_recurrence.dart: every occurrence keeps the first one's wall-clock time; daily, weekly,
   // monthly and yearly step by repeatInterval; weekly uses repeatWeekdays (Monday-based weeks) or the start's
@@ -113,8 +155,8 @@
         var end = e.allDay ? addDays(start, days(first, last)) : new Date(start.getTime() + (last - first));
         var key = e.allDay ? start.getTime() : Math.floor(start.getTime() / 1000);
         if (skipped.indexOf(key) < 0 && end > from && start < to) {
-          out.push({ title: e.title, location: e.location, start: start, end: end, allDay: e.allDay, id: e.id,
-            remind: e.reminderMinutes });
+          out.push({ title: occurrenceTitle(e, first, start), location: e.location, start: start, end: end,
+            allDay: e.allDay, id: e.id, remind: e.reminderMinutes });
         }
       }
       if (!repeats) {

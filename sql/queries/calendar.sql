@@ -29,7 +29,8 @@ INSERT INTO
         created_by,
         excluded_starts,
         external_uid,
-        for_household
+        for_household,
+        kind
     )
 VALUES
     (
@@ -51,7 +52,8 @@ VALUES
         sqlc.arg(created_by),
         sqlc.arg(excluded_starts),
         sqlc.arg(external_uid),
-        sqlc.arg(for_household)
+        sqlc.arg(for_household),
+        sqlc.arg(kind)
     )
 RETURNING *;
 
@@ -237,6 +239,7 @@ SET
     repeat_until = sqlc.arg(repeat_until),
     excluded_starts = sqlc.arg(excluded_starts),
     for_household = sqlc.arg(for_household),
+    kind = sqlc.arg(kind),
     updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE
     id = sqlc.arg(id)
