@@ -32,6 +32,10 @@ abstract final class JobKinds {
   /// dates and albums (#4446).
   static const String takeoutImport = 'takeout-import';
 
+  /// Copying a Google Drive library onto the Quark as a one-time snapshot
+  /// (#3985).
+  static const String googleDriveImport = 'google-drive-import';
+
   /// Copying a camera card's photos and videos onto the Quark (#4186).
   static const String cameraImport = 'camera-import';
 
@@ -49,6 +53,7 @@ abstract final class JobKinds {
     photoApplyPreset,
     mapPackInstall,
     takeoutImport,
+    googleDriveImport,
     cameraImport,
     versionRetention,
   ];

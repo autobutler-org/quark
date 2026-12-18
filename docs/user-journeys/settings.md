@@ -1165,3 +1165,36 @@ Network (`/admin/network`).
 - Each `.zip` archive uploads into the chosen destination folder and extracts in order with per-archive progress.
 - Apple iCloud archives preserve HEIC originals and paired Live Photos; OneDrive, Dropbox, Amazon Photos, and generic zips keep their folder hierarchy.
 - If one archive fails to extract, already-extracted archives remain intact, the error is shown clearly, and tapping **Try again** retries only the archives that did not finish.
+
+---
+
+### JN-ST-050: Import a Google Drive library onto the Quark
+
+**Preconditions:** Logged in (JN-AUTH-002), with Files access on the account.
+
+**Steps:**
+
+1. Open Settings › General and tap **Import from Google Drive** (or navigate to `/settings/google-drive-import`).
+2. Review the one-time snapshot notice, conversion limits, and Google Photos Takeout note.
+3. Choose a destination drive (internal drive by default, or an attached USB drive with available free space shown).
+4. Authorize read-only Google Drive access (`drive.readonly`) via PKCE using either the operator relay (when configured)
+   or a user-supplied Desktop OAuth client (opening the consent URL and pasting the loopback redirect URL or code),
+   then start the import.
+5. Watch the listing phase and live file/byte progress, optionally pause on disk full and tap **Resume import** after
+   freeing space, or tap **Cancel import** to stop and revoke the Google credential.
+6. When complete, tap **Open folder** or **Open Import report.txt**.
+
+**Expected result:**
+
+- Files land in a dated folder (`Google Drive YYYY-MM-DD`, numbered on same-day repeats) on the chosen drive with the
+  Google Drive folder hierarchy preserved from parent IDs.
+- Binary blobs download via `alt=media` with `Range` resume and MD5 verification; Google Docs, Sheets, Slides,
+  Drawings, and Vids export via `files.download` as `.docx`, `.xlsx`, `.pptx`, `.svg`, and `.mp4`.
+- Forms, Sites, Maps, Jamboard, Apps Script, `appDataFolder`, Shared with me, and Shared drives are excluded; shortcuts
+  are never duplicated or followed outside My Drive; name collisions and unsafe names get short file-ID suffixes.
+- `Import report.txt` summarizes counts, bytes, exports, skipped types, failed conversions, renames, and shortcuts.
+- The import survives more than three restarts or power cuts via `.quark-gdrive-checkpoint.jsonl`, pauses cleanly if
+  the drive fills while preserving the checkpoint and refresh token, and revokes at Google + deletes the token on
+  completion or cancellation.
+- Accounts enrolled in Google Advanced Protection (`policy_enforced`) receive an actionable error pointing to Google
+  Takeout import (#904).
