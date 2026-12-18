@@ -292,7 +292,7 @@ func TestDueReminders(t *testing.T) {
 		t.Fatal(err)
 	}
 	assembly, err := q.CreateCalendarEvent(context.Background(), db.CreateCalendarEventParams{
-		CalendarID: followed.ID, Title: "Assembly", Repeat: string(calendar.RepeatNone),
+		CalendarID: followed.ID, Title: "Assembly", Repeat: string(calendar.RepeatNone), RepeatInterval: 1,
 		StartsAt: "2026-03-08T12:40:00Z", EndsAt: "2026-03-08T13:00:00Z",
 		ReminderMinutes: sql.NullInt64{Int64: 60, Valid: true},
 	})
@@ -430,13 +430,16 @@ type recurrenceCase struct {
 }
 
 type recurrenceEvent struct {
-	Start          string   `json:"start"`
-	End            string   `json:"end"`
-	AllDay         bool     `json:"allDay"`
-	Repeat         string   `json:"repeat"`
-	RepeatUntil    *string  `json:"repeatUntil"`
-	ExcludedStarts []string `json:"excludedStarts"`
-	TimeZone       string   `json:"timeZone"`
+	Start           string   `json:"start"`
+	End             string   `json:"end"`
+	AllDay          bool     `json:"allDay"`
+	Repeat          string   `json:"repeat"`
+	RepeatInterval  int      `json:"repeatInterval"`
+	RepeatWeekdays  []string `json:"repeatWeekdays"`
+	RepeatMonthlyBy string   `json:"repeatMonthlyBy"`
+	RepeatUntil     *string  `json:"repeatUntil"`
+	ExcludedStarts  []string `json:"excludedStarts"`
+	TimeZone        string   `json:"timeZone"`
 }
 
 type recurrenceRange struct {
@@ -471,12 +474,21 @@ func TestExpandEventSharedRecurrenceCases(t *testing.T) {
 		ran++
 		t.Run(tc.Name, func(t *testing.T) {
 			e := calendar.Event{
-				Title:    tc.Name,
-				Start:    at(tc.Event.Start),
-				End:      at(tc.Event.End),
-				AllDay:   tc.Event.AllDay,
-				Repeat:   calendar.Repeat(tc.Event.Repeat),
-				TimeZone: tc.Event.TimeZone,
+				Title:           tc.Name,
+				Start:           at(tc.Event.Start),
+				End:             at(tc.Event.End),
+				AllDay:          tc.Event.AllDay,
+				Repeat:          calendar.Repeat(tc.Event.Repeat),
+				RepeatInterval:  tc.Event.RepeatInterval,
+				RepeatMonthlyBy: calendar.MonthlyBy(tc.Event.RepeatMonthlyBy),
+				TimeZone:        tc.Event.TimeZone,
+			}
+			for _, name := range tc.Event.RepeatWeekdays {
+				wd, ok := calendar.ParseWeekday(name)
+				if !ok {
+					t.Fatalf("unknown weekday %q in fixture", name)
+				}
+				e.RepeatWeekdays = append(e.RepeatWeekdays, wd)
 			}
 			if tc.Event.RepeatUntil != nil {
 				e.RepeatUntil = dayPtr(*tc.Event.RepeatUntil)

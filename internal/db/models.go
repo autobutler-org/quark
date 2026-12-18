@@ -118,6 +118,9 @@ type CalendarEvent struct {
 	ExcludedStarts  sql.NullString
 	ExternalUid     string
 	ForHousehold    bool
+	RepeatInterval  int64
+	RepeatWeekdays  sql.NullString
+	RepeatMonthlyBy string
 }
 
 type CalendarEventPerson struct {

@@ -208,6 +208,7 @@ join. `path_access.level` is `read`, `write` or `owner`, and each row names exac
 | `095_book_annotations` | `book_annotations`: each account's bookmarks and highlights in each book, a note optionally on either (#4868) |
 | `096_book_collections` | `book_collections` and `book_collection_items`: shelves each account makes for its books (#4894) |
 | `097_reading_days`     | `reading_days`: each account's daily reading seconds per book, preserving deleted books under their last known title (#4917) |
+| `100_calendar_repeat_rules` | `yearly` repeat and `repeat_interval`, `repeat_weekdays`, `repeat_monthly_by` columns on `calendar_events` (#4814) |
 
 `music_tracks` (#2982) is a cache built from audio files, not a record: every column is derived, and a rescan
 rebuilds it. `music_tracks_fts` is its FTS5 mirror and exists only on SQLite, like `file_content_fts`, whose
@@ -295,6 +296,13 @@ An empty `color_index` on `calendar_events` (#4838) is Automatic: the event take
 account it is for, its creator's when it names nobody, and the household's neutral color when it is for several
 or everyone. Each account's color is `calendarColor` in its `user_settings` JSON, not a column, and an account that
 never chose takes one from the order accounts were made. Events stored before keep the color they had.
+
+Extended repeat rules on `calendar_events` (#4814) stay plain columns rather than a general RRULE engine: `repeat`
+gains `yearly` (February 29 falls on February 28 in non-leap years), `repeat_interval` steps every `1` to `99`
+periods (always `1` on a one-off), `repeat_weekdays` holds a canonical JSON array of `mon`..`sun` for weekly
+series (`NULL` repeats on the start's weekday, grouped in Monday-through-Sunday weeks), and `repeat_monthly_by` is
+`''` (day of month, skipping months without it), `'weekday'` (the start's 1st–5th weekday of the month), or
+`'last_weekday'` (the last such weekday of the month).
 
 `photo_tags` (#3567) is the words an account types onto photos, and `photo_tag_items` says which photos carry
 each one: a pointer by `(device_serial, rel_path)`, like an album item. Nothing is read from the image and the file

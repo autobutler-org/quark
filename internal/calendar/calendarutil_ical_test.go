@@ -38,9 +38,9 @@ func importICal(t *testing.T, database *db.DatabaseSqlc, text string) importCoun
 	return importCounts{r.Imported, r.Updated, r.Unchanged, r.Removed, r.Skipped}
 }
 
-// googleSkips is what googleExport leaves out: the yearly and fortnightly
-// series, and the cancelled event.
-var googleSkips = calendar.ICalSkipped{Repeat: 2, Cancelled: 1}
+// googleSkips is what googleExport leaves out: the yearly-by-weekday rule
+// (still inexpressible) and the cancelled event.
+var googleSkips = calendar.ICalSkipped{Repeat: 1, Cancelled: 1}
 
 // byTitle lists every event in October and November 2026 by title.
 func byTitle(t *testing.T, q db.Querier) map[string]calendar.Event {
@@ -196,6 +196,13 @@ UID:fortnightly@google.com
 SUMMARY:Fortnightly
 END:VEVENT
 BEGIN:VEVENT
+DTSTART;VALUE=DATE:20261126
+DTEND;VALUE=DATE:20261127
+RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=4TH
+UID:holiday@google.com
+SUMMARY:Holiday
+END:VEVENT
+BEGIN:VEVENT
 DTSTART:20261017T150000Z
 DTEND:20261017T160000Z
 UID:cancelled@google.com
@@ -219,8 +226,8 @@ END:VCALENDAR
 
 func TestImportGoogleExport(t *testing.T) {
 	database := dbtest.NewDB(t)
-	if got := importICal(t, database, googleExport); got != (importCounts{Imported: 4, Skipped: googleSkips}) {
-		t.Fatalf("import = %+v, want 4 imported and the yearly, fortnightly and cancelled ones skipped", got)
+	if got := importICal(t, database, googleExport); got != (importCounts{Imported: 6, Skipped: googleSkips}) {
+		t.Fatalf("import = %+v, want 6 imported and the yearly-by-weekday and cancelled ones skipped", got)
 	}
 	events := byTitle(t, database.Queries)
 
@@ -248,6 +255,12 @@ func TestImportGoogleExport(t *testing.T) {
 	}
 	if workshop := events["Workshop"]; !workshop.End.Equal(at("2026-10-09T15:30:00Z")) {
 		t.Errorf("workshop ends %v, want 90 minutes after it starts", workshop.End)
+	}
+	if birthday := events["Birthday"]; birthday.Repeat != calendar.RepeatYearly || birthday.RepeatInterval != 1 || !birthday.AllDay {
+		t.Errorf("birthday = %+v, want an all-day yearly series", birthday)
+	}
+	if fortnightly := events["Fortnightly"]; fortnightly.Repeat != calendar.RepeatWeekly || fortnightly.RepeatInterval != 2 {
+		t.Errorf("fortnightly = %+v, want a weekly series every 2 weeks", fortnightly)
 	}
 }
 
@@ -292,8 +305,8 @@ func TestImportTwiceUnchangedAddsNothing(t *testing.T) {
 	database := dbtest.NewDB(t)
 	importICal(t, database, googleExport)
 	before := storedEvents(t, database.Queries)
-	if got := importICal(t, database, googleExport); got != (importCounts{Unchanged: 4, Skipped: googleSkips}) {
-		t.Errorf("second import = %+v, want the four events already there and the same three skipped", got)
+	if got := importICal(t, database, googleExport); got != (importCounts{Unchanged: 6, Skipped: googleSkips}) {
+		t.Errorf("second import = %+v, want the six events already there and the same two skipped", got)
 	}
 	if after := storedEvents(t, database.Queries); !reflect.DeepEqual(after, before) {
 		t.Errorf("second import changed the calendar:\n%+v\nwant\n%+v", after, before)
@@ -324,11 +337,11 @@ func TestImportUpdatesByUID(t *testing.T) {
 		"DTSTART;TZID=America/New_York:20261014T190000", "DTSTART;TZID=America/New_York:20261015T190000",
 		"DTEND;TZID=America/New_York:20261014T200000", "DTEND;TZID=America/New_York:20261015T200000",
 	).Replace(googleExport)
-	if got := importICal(t, database, changed); got != (importCounts{Updated: 2, Unchanged: 2, Skipped: googleSkips}) {
+	if got := importICal(t, database, changed); got != (importCounts{Updated: 2, Unchanged: 4, Skipped: googleSkips}) {
 		t.Fatalf("import of the changed file = %+v, want the series and its moved occurrence updated", got)
 	}
-	if n := len(storedEvents(t, database.Queries)); n != 4 {
-		t.Errorf("%d events stored, want the same 4", n)
+	if n := len(storedEvents(t, database.Queries)); n != 6 {
+		t.Errorf("%d events stored, want the same 6", n)
 	}
 	events := byTitle(t, database.Queries)
 	got, ok := events["Piano"]
@@ -341,7 +354,7 @@ func TestImportUpdatesByUID(t *testing.T) {
 	if moved := events["Piano (moved)"]; !moved.Start.Equal(at("2026-10-15T23:00:00Z")) {
 		t.Errorf("moved = %+v, want it on Thursday", moved)
 	}
-	if again := importICal(t, database, changed); again != (importCounts{Unchanged: 4, Skipped: googleSkips}) {
+	if again := importICal(t, database, changed); again != (importCounts{Unchanged: 6, Skipped: googleSkips}) {
 		t.Errorf("third import = %+v, want everything already there", again)
 	}
 
@@ -351,18 +364,18 @@ func TestImportUpdatesByUID(t *testing.T) {
 		"DTSTART;TZID=America/New_York:20261006T183000", "DTSTART;TZID=America/New_York:20261006T190000",
 		"RECURRENCE-ID;TZID=America/New_York:20261013T183000", "RECURRENCE-ID;TZID=America/New_York:20261013T190000",
 	).Replace(changed)
-	if got := importICal(t, database, shifted); got != (importCounts{Imported: 1, Updated: 1, Removed: 1, Unchanged: 2, Skipped: googleSkips}) {
+	if got := importICal(t, database, shifted); got != (importCounts{Imported: 1, Updated: 1, Removed: 1, Unchanged: 4, Skipped: googleSkips}) {
 		t.Fatalf("import of the shifted series = %+v, want the series updated and its occurrence replaced", got)
 	}
-	if n := len(storedEvents(t, database.Queries)); n != 4 {
-		t.Errorf("%d events stored, want the same 4", n)
+	if n := len(storedEvents(t, database.Queries)); n != 6 {
+		t.Errorf("%d events stored, want the same 6", n)
 	}
 	if got := byTitle(t, database.Queries)["Piano"]; !reflect.DeepEqual(got.ExcludedStarts, []time.Time{at("2026-10-13T23:00:00Z")}) {
 		t.Errorf("piano skips %v, want the moved occurrence's new start", got.ExcludedStarts)
 	}
 
 	cancelled := strings.Replace(shifted, "STATUS:CONFIRMED", "STATUS:CANCELLED", 1)
-	if got := importICal(t, database, cancelled); got != (importCounts{Removed: 1, Unchanged: 3, Skipped: googleSkips}) {
+	if got := importICal(t, database, cancelled); got != (importCounts{Removed: 1, Unchanged: 5, Skipped: googleSkips}) {
 		t.Fatalf("import with the series cancelled = %+v, want it removed and its moved occurrence kept", got)
 	}
 	if _, ok := byTitle(t, database.Queries)["Piano"]; ok {
@@ -412,11 +425,11 @@ func TestImportExportKeepsUIDsAndOccurrences(t *testing.T) {
 	if strings.Contains(text, "EXDATE") {
 		t.Errorf("export skips the moved occurrence's start:\n%s", text)
 	}
-	if got := importICal(t, database, text); got != (importCounts{Unchanged: 4}) {
+	if got := importICal(t, database, text); got != (importCounts{Unchanged: 6}) {
 		t.Errorf("import of the export = %+v, want every event already there", got)
 	}
-	if got := importICal(t, dbtest.NewDB(t), text); got != (importCounts{Imported: 4}) {
-		t.Errorf("import of the export elsewhere = %+v, want 4 imported", got)
+	if got := importICal(t, dbtest.NewDB(t), text); got != (importCounts{Imported: 6}) {
+		t.Errorf("import of the export elsewhere = %+v, want 6 imported", got)
 	}
 }
 
@@ -520,7 +533,7 @@ func TestImportSaysWhatItLeftOutAndKeepsReminders(t *testing.T) {
 		return &t
 	}
 	wantLeftOut := []calendar.LeftOutEvent{
-		{Reason: calendar.SkipRepeat, Title: "Birthday", Start: start("2026-10-15T00:00:00Z"), AllDay: true},
+		{Reason: calendar.SkipRepeat, Title: "Autumn dinner", Start: start("2026-10-15T00:00:00Z"), AllDay: true},
 		{Reason: calendar.SkipUnreadable, Title: "No start"},
 		{Reason: calendar.SkipUnreadable, Title: "Ends first", Start: start("2026-10-18T16:00:00Z")},
 		{Reason: calendar.SkipUnreadable, Title: "Bad until", Start: start("2026-10-19T15:00:00Z")},
@@ -571,7 +584,7 @@ func TestImportNamesAtMostTwentyOfAReason(t *testing.T) {
 	var file strings.Builder
 	file.WriteString("BEGIN:VCALENDAR\r\n")
 	for i := range calendar.MaxLeftOut + 5 {
-		fmt.Fprintf(&file, "BEGIN:VEVENT\r\nUID:y%d@example.com\r\nDTSTART;VALUE=DATE:202610%02d\r\nRRULE:FREQ=YEARLY\r\nSUMMARY:Yearly %d\r\nEND:VEVENT\r\n", i, i+1, i)
+		fmt.Fprintf(&file, "BEGIN:VEVENT\r\nUID:h%d@example.com\r\nDTSTART:202610%02dT090000Z\r\nDTEND:202610%02dT100000Z\r\nRRULE:FREQ=HOURLY\r\nSUMMARY:Hourly %d\r\nEND:VEVENT\r\n", i, i+1, i+1, i)
 	}
 	file.WriteString("BEGIN:VEVENT\r\nUID:n@example.com\r\nSUMMARY:No start\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
 	result := importICalResult(t, dbtest.NewDB(t), file.String())
@@ -581,10 +594,100 @@ func TestImportNamesAtMostTwentyOfAReason(t *testing.T) {
 	if n := len(result.LeftOut); n != calendar.MaxLeftOut+1 {
 		t.Fatalf("named %d, want %d repeats and the unreadable one", n, calendar.MaxLeftOut)
 	}
-	if last := result.LeftOut[calendar.MaxLeftOut-1]; last.Title != "Yearly 19" {
+	if last := result.LeftOut[calendar.MaxLeftOut-1]; last.Title != "Hourly 19" {
 		t.Errorf("twentieth named is %q, want the file's twentieth", last.Title)
 	}
 	if last := result.LeftOut[calendar.MaxLeftOut]; last.Reason != calendar.SkipUnreadable {
 		t.Errorf("last named %+v, want the unreadable event past the repeats' cap", last)
+	}
+}
+
+func TestICalExtendedRepeatRoundTripAndImport(t *testing.T) {
+	source := dbtest.NewDB(t)
+	originals := []calendar.Event{
+		create(t, source.Queries, calendar.EventInput{
+			Title: "Anniversary", Start: at("2024-02-29T00:00:00Z"), End: at("2024-03-01T00:00:00Z"),
+			AllDay: true, Repeat: calendar.RepeatYearly, RepeatInterval: 2,
+		}),
+		create(t, source.Queries, calendar.EventInput{
+			Title: "Water plants", Start: at("2026-10-01T08:00:00Z"), End: at("2026-10-01T08:15:00Z"),
+			Repeat: calendar.RepeatDaily, RepeatInterval: 3,
+		}),
+		create(t, source.Queries, calendar.EventInput{
+			Title: "Gym", Start: at("2026-10-06T09:00:00Z"), End: at("2026-10-06T10:00:00Z"),
+			TimeZone: "UTC", Repeat: calendar.RepeatWeekly, RepeatInterval: 2,
+			RepeatWeekdays: []time.Weekday{time.Tuesday, time.Thursday},
+		}),
+		create(t, source.Queries, calendar.EventInput{
+			Title: "Board", Start: at("2026-10-05T14:00:00Z"), End: at("2026-10-05T15:00:00Z"),
+			TimeZone: "UTC", Repeat: calendar.RepeatMonthly, RepeatInterval: 2,
+			RepeatMonthlyBy: calendar.MonthlyByWeekday,
+		}),
+		create(t, source.Queries, calendar.EventInput{
+			Title: "Retro", Start: at("2026-11-27T16:00:00Z"), End: at("2026-11-27T17:00:00Z"),
+			TimeZone: "UTC", Repeat: calendar.RepeatMonthly,
+			RepeatMonthlyBy: calendar.MonthlyByLastWeekday,
+		}),
+	}
+
+	text := exportICal(t, source.Queries)
+	for _, want := range []string{
+		"RRULE:FREQ=YEARLY;INTERVAL=2\r\n",
+		"RRULE:FREQ=DAILY;INTERVAL=3\r\n",
+		"RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,TH\r\n",
+		"RRULE:FREQ=MONTHLY;INTERVAL=2;BYDAY=1MO\r\n",
+		"RRULE:FREQ=MONTHLY;BYDAY=-1FR\r\n",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("export lacks %q:\n%s", want, text)
+		}
+	}
+
+	target := dbtest.NewDB(t)
+	if got := importICal(t, target, text); got != (importCounts{Imported: len(originals)}) {
+		t.Fatalf("import = %+v, want %d imported", got, len(originals))
+	}
+	if got := importICal(t, target, text); got != (importCounts{Unchanged: len(originals)}) {
+		t.Errorf("second import = %+v, want all unchanged", got)
+	}
+	// Changing an interval in the file updates the stored event.
+	updated := strings.Replace(text, "RRULE:FREQ=DAILY;INTERVAL=3", "RRULE:FREQ=DAILY;INTERVAL=4", 1)
+	if got := importICal(t, target, updated); got != (importCounts{Updated: 1, Unchanged: len(originals) - 1}) {
+		t.Errorf("import with interval change = %+v, want 1 updated", got)
+	}
+
+	// Verify BYSETPOS, COUNT on extended rules, and skipped inexpressible rules.
+	extra := "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n" +
+		// Monthly 4th Thursday via BYSETPOS on a 4-Thursday month stays weekday (not last_weekday).
+		"BEGIN:VEVENT\r\nUID:pos-4th@ex\r\nDTSTART:20261126T090000Z\r\nDTEND:20261126T100000Z\r\nRRULE:FREQ=MONTHLY;BYDAY=TH;BYSETPOS=4\r\nSUMMARY:Fourth Thu\r\nEND:VEVENT\r\n" +
+		// Monthly last Friday via BYSETPOS=-1.
+		"BEGIN:VEVENT\r\nUID:pos-last@ex\r\nDTSTART:20261127T170000Z\r\nDTEND:20261127T180000Z\r\nRRULE:FREQ=MONTHLY;BYDAY=FR;BYSETPOS=-1\r\nSUMMARY:Last Fri\r\nEND:VEVENT\r\n" +
+		// Weekly interval + BYDAY + COUNT=3 -> Tue Oct 6, Thu Oct 8, Tue Oct 20.
+		"BEGIN:VEVENT\r\nUID:count-wk@ex\r\nDTSTART:20261006T090000Z\r\nDTEND:20261006T100000Z\r\nRRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,TH;COUNT=3\r\nSUMMARY:Counted Gym\r\nEND:VEVENT\r\n" +
+		// Yearly with matching BYMONTH and BYMONTHDAY.
+		"BEGIN:VEVENT\r\nUID:yearly-bm@ex\r\nDTSTART;VALUE=DATE:20261015\r\nDTEND;VALUE=DATE:20261016\r\nRRULE:FREQ=YEARLY;BYMONTH=10;BYMONTHDAY=15\r\nSUMMARY:Annual\r\nEND:VEVENT\r\n" +
+		// Skipped: interval over 99.
+		"BEGIN:VEVENT\r\nUID:skip-int@ex\r\nDTSTART:20261001T090000Z\r\nDTEND:20261001T100000Z\r\nRRULE:FREQ=DAILY;INTERVAL=100\r\nSUMMARY:Too wide\r\nEND:VEVENT\r\n" +
+		// Skipped: multi-weekday BYSETPOS.
+		"BEGIN:VEVENT\r\nUID:skip-pos@ex\r\nDTSTART:20261030T090000Z\r\nDTEND:20261030T100000Z\r\nRRULE:FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1\r\nSUMMARY:Last workday\r\nEND:VEVENT\r\n" +
+		// Skipped: BYDAY=-1FR on a start date that is NOT the last Friday.
+		"BEGIN:VEVENT\r\nUID:skip-mismatch@ex\r\nDTSTART:20261009T090000Z\r\nDTEND:20261009T100000Z\r\nRRULE:FREQ=MONTHLY;BYDAY=-1FR\r\nSUMMARY:Mismatched\r\nEND:VEVENT\r\n" +
+		"END:VCALENDAR\r\n"
+	db2 := dbtest.NewDB(t)
+	if got := importICal(t, db2, extra); got != (importCounts{Imported: 4, Skipped: calendar.ICalSkipped{Repeat: 3}}) {
+		t.Fatalf("extra import = %+v, want 4 imported and 3 repeat-skipped", got)
+	}
+	got := byTitle(t, db2.Queries)
+	if e := got["Fourth Thu"]; e.Repeat != calendar.RepeatMonthly || e.RepeatMonthlyBy != calendar.MonthlyByWeekday {
+		t.Errorf("Fourth Thu = %+v, want MonthlyByWeekday", e)
+	}
+	if e := got["Last Fri"]; e.Repeat != calendar.RepeatMonthly || e.RepeatMonthlyBy != calendar.MonthlyByLastWeekday {
+		t.Errorf("Last Fri = %+v, want MonthlyByLastWeekday", e)
+	}
+	if e := got["Counted Gym"]; e.RepeatUntil == nil || !e.RepeatUntil.Equal(at("2026-10-20T00:00:00Z")) {
+		t.Errorf("Counted Gym until = %v, want 2026-10-20", e.RepeatUntil)
+	}
+	if e := got["Annual"]; e.Repeat != calendar.RepeatYearly {
+		t.Errorf("Annual = %+v, want RepeatYearly", e)
 	}
 }

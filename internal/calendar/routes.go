@@ -94,7 +94,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /calendar/events": {
 		Summary:         "Create a calendar event",
-		Description:     "Adds an event to the household calendar, owned by the caller, and tells every open client it changed. Times are RFC 3339; an all-day event starts and ends at midnight UTC, the end exclusive. repeat is none, daily, weekly or monthly, and a repeating event must end before it repeats. repeatUntil is a repeating event's last date, inclusive, sent as midnight UTC; it may not fall before the first occurrence's date, null or absent repeats forever, and a one-off event ignores it. reminderMinutes counts back from the start, 0 to a week; an all-day event's may be negative down to -1439 so it falls on its own day (-540 is 9 AM). colorIndex is 0 to 5, or null or absent for Automatic (#4838): the event then takes the calendar color of the one person it is for, its creator's when it names nobody, and comes back with autoColor true and colorIndex that color, or null, the household's neutral color, when it is for several people or everyone. timeZone is the IANA zone the event was made in, like America/New_York, or empty when the client does not know it; any other name is a 400. people names the accounts the event is for by username, at most 100, each an account that is not pending, and household true makes it the whole household's, people joining later included, in place of any names (#4833). Naming someone is a label and a filter, not a permission. An event that names nobody counts as its creator's.",
+		Description:     "Adds an event to the household calendar, owned by the caller, and tells every open client it changed. Times are RFC 3339; an all-day event starts and ends at midnight UTC, the end exclusive. repeat is none, daily, weekly, monthly or yearly, and a repeating event must end before it repeats and can last at most 365 days (#4814). repeatInterval repeats every N days, weeks, months or years (1 to 99; absent or null defaults to 1). repeatWeekdays is an optional list of mon..sun for weekly repeats (absent repeats on the start's weekday; weeks group Monday through Sunday). repeatMonthlyBy is optional for monthly repeats: date (or absent) keeps the day of the month and skips months without it, weekday keeps the start's ordinal weekday (1st to 5th), and last_weekday repeats on the last such weekday of each month. Yearly repeats on February 29 fall on February 28 in non-leap years. repeatUntil is a repeating event's last date, inclusive, sent as midnight UTC; it may not fall before the first occurrence's date, null or absent repeats forever, and a one-off event ignores it. reminderMinutes counts back from the start, 0 to a week; an all-day event's may be negative down to -1439 so it falls on its own day (-540 is 9 AM). colorIndex is 0 to 5, or null or absent for Automatic (#4838): the event then takes the calendar color of the one person it is for, its creator's when it names nobody, and comes back with autoColor true and colorIndex that color, or null, the household's neutral color, when it is for several people or everyone. timeZone is the IANA zone the event was made in, like America/New_York, or empty when the client does not know it; any other name is a 400. people names the accounts the event is for by username, at most 100, each an account that is not pending, and household true makes it the whole household's, people joining later included, in place of any names (#4833). Naming someone is a label and a filter, not a permission. An event that names nobody counts as its creator's.",
 		Tags:            []string{"calendar"},
 		Request:         eventRequest{},
 		RequestRequired: true,
@@ -165,7 +165,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /calendar/events/{id}/move": {
 		Summary:     "Move a calendar event's occurrence",
-		Description: "Moves one occurrence of a repeating event, that occurrence and every one after it, or the whole series. scope is one, following or all. occurrenceStart is the start of the occurrence that was moved, and start and end are where it was dropped, all RFC 3339. one records that start on the series and creates a one-off at the new time, owned by the series' owner and for the series' people. following ends the series the day before that occurrence and creates a new series at the new time, for the same people, carrying later skipped starts shifted by the same amount; the first occurrence moves the whole series. all moves the series' own start and end as far as that occurrence moved. The series, and the created event when there is one, come back together. An event of a followed calendar is read-only and is a 403.",
+		Description: "Moves one occurrence of a repeating event, that occurrence and every one after it, or the whole series. scope is one, following or all. occurrenceStart is the start of the occurrence that was moved, and start and end are where it was dropped, all RFC 3339. one records that start on the series and creates a one-off at the new time, owned by the series' owner and for the series' people. following ends the series the day before that occurrence and creates a new series at the new time with the same repeat rule, for the same people, carrying later skipped starts and shifting chosen weekdays by the same whole-day offset; the first occurrence moves the whole series. all moves the series' own start and end as far as that occurrence moved, shifting skipped starts and chosen weekdays with it. The series, and the created event when there is one, come back together. An event of a followed calendar is read-only and is a 403.",
 		Tags:        []string{"calendar"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Event ID"},
@@ -206,7 +206,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /calendar/ical": {
 		Summary:         "Import an iCalendar file",
-		Description:     "Adds the events of an .ics file, sent as the raw body in any content type, to the household calendar, owned by the caller (#1151), and tells every open client the calendar changed. Daily, weekly and monthly rules become the matching repeat, with COUNT or UNTIL as the last date and EXDATEs as skipped occurrences; a modified occurrence becomes a one-off its series skips. Each event keeps its UID (#4878): an event whose UID, and RECURRENCE-ID for a changed occurrence, is already on the calendar is updated to the file's copy and counted as updated, or as unchanged when it already matches, and one the file marks cancelled is deleted and counted as removed. With no UID match, an event whose title, start, end and all-day flag match an event without a UID is that event, so importing a file twice adds nothing. Skipped events are counted by reason in skippedBy (#4880): repeat for yearly rules, intervals and extra BYDAY or BYMONTHDAY values; cancelled for an event the file cancels that is not on the calendar; unreadable for one with no start or title, an end before its start, or anything else a calendar rule refuses. leftOut names up to 20 repeat and 20 unreadable events, with their titles and starts, and nothing else of a skipped event is kept. An added event's first DISPLAY alarm whose TRIGGER is a duration from the start becomes its reminder when a reminder can be that far out (a week before, or for an all-day event up to the end of its day); other alarms are ignored. An imported event names nobody, so it counts as the caller's (#4833), and a second import keeps an event's reminder and color. The body may be at most 8 MiB.",
+		Description:     "Adds the events of an .ics file, sent as the raw body in any content type, to the household calendar, owned by the caller (#1151), and tells every open client the calendar changed. Daily, weekly, monthly and yearly rules (including INTERVAL up to 99, weekly BYDAY sets, and monthly positional BYDAY or BYSETPOS) become the matching repeat (#4814), with COUNT or UNTIL as the last date and EXDATEs as skipped occurrences; a modified occurrence becomes a one-off its series skips. Each event keeps its UID (#4878): an event whose UID, and RECURRENCE-ID for a changed occurrence, is already on the calendar is updated to the file's copy and counted as updated, or as unchanged when it already matches, and one the file marks cancelled is deleted and counted as removed. With no UID match, an event whose title, start, end and all-day flag match an event without a UID is that event, so importing a file twice adds nothing. Skipped events are counted by reason in skippedBy (#4880): repeat for rules the presets cannot express (such as hourly, intervals over 99, or multi-date BYMONTHDAY/yearly BYDAY); cancelled for an event the file cancels that is not on the calendar; unreadable for one with no start or title, an end before its start, or anything else a calendar rule refuses. leftOut names up to 20 repeat and 20 unreadable events, with their titles and starts, and nothing else of a skipped event is kept. An added event's first DISPLAY alarm whose TRIGGER is a duration from the start becomes its reminder when a reminder can be that far out (a week before, or for an all-day event up to the end of its day); other alarms are ignored. An imported event names nobody, so it counts as the caller's (#4833), and a second import keeps an event's reminder and color. The body may be at most 8 MiB.",
 		Tags:            []string{"calendar"},
 		Request:         "",
 		RequestRequired: true,
@@ -251,8 +251,16 @@ type EventJSON struct {
 	End      string `json:"end"`
 	AllDay   bool   `json:"allDay"`
 	TimeZone string `json:"timeZone"`
-	// Repeat is none, daily, weekly or monthly.
+	// Repeat is none, daily, weekly, monthly or yearly.
 	Repeat string `json:"repeat"`
+	// RepeatInterval is how many periods pass between occurrences, 1 to 99 (#4814).
+	RepeatInterval int `json:"repeatInterval"`
+	// RepeatWeekdays are the chosen weekdays (mon..sun) for a weekly series,
+	// omitted when none were chosen (#4814).
+	RepeatWeekdays []string `json:"repeatWeekdays,omitempty"`
+	// RepeatMonthlyBy is weekday or last_weekday for a positional monthly
+	// series, omitted when monthly repeats by day of month or for other kinds (#4814).
+	RepeatMonthlyBy string `json:"repeatMonthlyBy,omitempty"`
 	// RepeatUntil is a repeating event's last date, inclusive, as midnight
 	// UTC standing for that calendar date; null repeats forever (#2524).
 	RepeatUntil *string `json:"repeatUntil"`
@@ -321,8 +329,17 @@ type eventRequest struct {
 	End      string `json:"end" binding:"required"`
 	AllDay   bool   `json:"allDay"`
 	TimeZone string `json:"timeZone"`
-	// Repeat is none, daily, weekly or monthly; empty is none.
+	// Repeat is none, daily, weekly, monthly or yearly; empty is none.
 	Repeat string `json:"repeat"`
+	// RepeatInterval is how many periods pass between occurrences, 1 to 99 (#4814).
+	// Null or absent defaults to 1.
+	RepeatInterval *int `json:"repeatInterval,omitempty"`
+	// RepeatWeekdays are the chosen weekdays (mon..sun) for a weekly series (#4814).
+	// Absent repeats on the start's weekday.
+	RepeatWeekdays []string `json:"repeatWeekdays,omitempty"`
+	// RepeatMonthlyBy is date (or empty), weekday or last_weekday for a monthly
+	// series (#4814).
+	RepeatMonthlyBy string `json:"repeatMonthlyBy,omitempty"`
 	// RepeatUntil is the last date a repeating event occurs on, inclusive,
 	// as midnight UTC. Null or absent repeats forever; a one-off event
 	// ignores it.
@@ -602,6 +619,24 @@ func toInput(req eventRequest) (EventInput, error) {
 		}
 		excluded = append(excluded, start)
 	}
+	var repeatInterval int
+	if req.RepeatInterval != nil {
+		if *req.RepeatInterval < 1 || *req.RepeatInterval > MaxRepeatInterval {
+			return EventInput{}, invalid("repeatInterval must be between 1 and " + strconv.Itoa(MaxRepeatInterval))
+		}
+		repeatInterval = *req.RepeatInterval
+	}
+	var repeatWeekdays []time.Weekday
+	if len(req.RepeatWeekdays) > 0 {
+		repeatWeekdays = make([]time.Weekday, 0, len(req.RepeatWeekdays))
+		for _, raw := range req.RepeatWeekdays {
+			wd, ok := ParseWeekday(raw)
+			if !ok {
+				return EventInput{}, invalid("repeatWeekdays must use mon, tue, wed, thu, fri, sat or sun")
+			}
+			repeatWeekdays = append(repeatWeekdays, wd)
+		}
+	}
 	var people *People
 	if req.People != nil || req.Household != nil {
 		people = &People{}
@@ -622,6 +657,9 @@ func toInput(req eventRequest) (EventInput, error) {
 		AllDay:          req.AllDay,
 		TimeZone:        req.TimeZone,
 		Repeat:          Repeat(req.Repeat),
+		RepeatInterval:  repeatInterval,
+		RepeatWeekdays:  repeatWeekdays,
+		RepeatMonthlyBy: MonthlyBy(req.RepeatMonthlyBy),
 		RepeatUntil:     until,
 		ReminderMinutes: req.ReminderMinutes,
 		ColorIndex:      req.ColorIndex,
@@ -641,6 +679,10 @@ func toEventJSON(e Event, caller int64, colors map[int64]int) EventJSON {
 	for _, start := range e.ExcludedStarts {
 		excluded = append(excluded, start.UTC().Format(time.RFC3339))
 	}
+	var weekdays []string
+	for _, wd := range e.RepeatWeekdays {
+		weekdays = append(weekdays, WeekdayName(wd))
+	}
 	people := make([]string, 0, len(e.People))
 	for _, person := range e.People {
 		people = append(people, person.Username)
@@ -659,6 +701,9 @@ func toEventJSON(e Event, caller int64, colors map[int64]int) EventJSON {
 		AllDay:          e.AllDay,
 		TimeZone:        e.TimeZone,
 		Repeat:          string(e.Repeat),
+		RepeatInterval:  max(e.RepeatInterval, 1),
+		RepeatWeekdays:  weekdays,
+		RepeatMonthlyBy: string(e.RepeatMonthlyBy),
 		RepeatUntil:     until,
 		ReminderMinutes: e.ReminderMinutes,
 		ColorIndex:      e.DisplayColor(colors),

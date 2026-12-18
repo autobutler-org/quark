@@ -109,34 +109,39 @@ func SearchEvents(ctx context.Context, params SearchEventsParams) (SearchEventsR
 
 // occurrenceBounds returns a repeating event's earliest occurrence at or after
 // now and its latest occurrence before now, following ExpandEvent's time zone,
-// RepeatUntil and ExcludedStarts rules without scanning past history.
+// repeat rules, RepeatUntil and ExcludedStarts without scanning past history.
 func occurrenceBounds(e Event, now time.Time) (next, previous *time.Time) {
-	if e.Repeat != RepeatDaily && e.Repeat != RepeatWeekly && e.Repeat != RepeatMonthly {
+	if e.Repeat != RepeatDaily && e.Repeat != RepeatWeekly && e.Repeat != RepeatMonthly && e.Repeat != RepeatYearly {
 		return nil, nil
 	}
 	zone := eventZone(e.TimeZone)
-	first := e.Start.In(zone)
+	first := eventFirstInZone(e, zone)
 	cutoff := now.In(zone)
 	if e.AllDay {
-		first = time.Date(e.Start.Year(), e.Start.Month(), e.Start.Day(), 0, 0, 0, 0, zone)
 		cutoff = time.Date(cutoff.Year(), cutoff.Month(), cutoff.Day(), 0, 0, 0, 0, zone)
 	}
 
-	for k := firstStep(e.Repeat, first, cutoff); ; k++ {
-		start, exists := occurrenceStart(e.Repeat, first, k)
-		if !withinRepeatUntil(e, start) {
+	for k := firstStepFor(e, first, cutoff); ; k++ {
+		starts, boundary := stepOccurrences(e, first, zone, k)
+		if !withinRepeatUntil(e, boundary) {
 			break
 		}
-		if !exists || start.Before(cutoff) {
-			continue
+		for _, start := range starts {
+			if !withinRepeatUntil(e, start) {
+				goto doneNext
+			}
+			if start.Before(cutoff) {
+				continue
+			}
+			wire := occurrenceWireStart(e, start)
+			if isExcluded(e.ExcludedStarts, wire) {
+				continue
+			}
+			next = &wire
+			goto doneNext
 		}
-		wire := occurrenceWireStart(e, start)
-		if isExcluded(e.ExcludedStarts, wire) {
-			continue
-		}
-		next = &wire
-		break
 	}
+doneNext:
 
 	// Clamp the backward search to RepeatUntil so an old finished series
 	// jumps near its end instead of walking back from now.
@@ -150,27 +155,86 @@ func occurrenceBounds(e Event, now time.Time) (next, previous *time.Time) {
 			backFrom = untilEnd
 		}
 	}
-	kStop := firstStep(e.Repeat, first, backFrom)
+	kStop := firstStepFor(e, first, backFrom)
 	for {
-		start, _ := occurrenceStart(e.Repeat, first, kStop)
-		if !start.Before(cutoff) || !withinRepeatUntil(e, start) {
+		_, boundary := stepOccurrences(e, first, zone, kStop)
+		if !boundary.Before(cutoff) || !withinRepeatUntil(e, boundary) {
 			break
 		}
 		kStop++
 	}
-	for k := kStop - 1; k >= 0; k-- {
-		start, exists := occurrenceStart(e.Repeat, first, k)
-		if !exists || !start.Before(cutoff) || !withinRepeatUntil(e, start) {
-			continue
+	for k := kStop; k >= 0; k-- {
+		starts, _ := stepOccurrences(e, first, zone, k)
+		for i := len(starts) - 1; i >= 0; i-- {
+			start := starts[i]
+			if !start.Before(cutoff) || !withinRepeatUntil(e, start) {
+				continue
+			}
+			wire := occurrenceWireStart(e, start)
+			if isExcluded(e.ExcludedStarts, wire) {
+				continue
+			}
+			previous = &wire
+			goto donePrev
 		}
-		wire := occurrenceWireStart(e, start)
-		if isExcluded(e.ExcludedStarts, wire) {
-			continue
-		}
-		previous = &wire
-		break
 	}
+donePrev:
 	return next, previous
+}
+
+func firstStepFor(e Event, first, target time.Time) int {
+	interval := max(e.RepeatInterval, 1)
+	switch e.Repeat {
+	case RepeatDaily:
+		return firstDailyStep(first, target, interval)
+	case RepeatWeekly:
+		return firstWeeklyStep(first, target, interval)
+	case RepeatMonthly:
+		return firstMonthlyStep(first, target, interval)
+	case RepeatYearly:
+		return firstYearlyStep(first, target, interval)
+	default:
+		return 0
+	}
+}
+
+// stepOccurrences returns the chronological candidate occurrence starts in
+// recurrence step k alongside the earliest boundary time of step k.
+func stepOccurrences(e Event, first time.Time, zone *time.Location, k int) ([]time.Time, time.Time) {
+	interval := max(e.RepeatInterval, 1)
+	fy, fm, fd := first.Date()
+	hour, minute, second := first.Clock()
+	switch e.Repeat {
+	case RepeatDaily:
+		start := time.Date(fy, fm, fd+k*interval, hour, minute, second, 0, zone)
+		return []time.Time{start}, start
+	case RepeatWeekly:
+		weekdays := effectiveWeekdays(e.RepeatWeekdays, first.Weekday())
+		firstOffset := isoWeekdayOffset(first.Weekday())
+		boundary := time.Date(fy, fm, fd+k*interval*7-firstOffset, 0, 0, 0, 0, zone)
+		starts := make([]time.Time, 0, len(weekdays))
+		for _, wd := range weekdays {
+			delta := k*interval*7 + (isoWeekdayOffset(wd) - firstOffset)
+			if delta < 0 {
+				continue
+			}
+			starts = append(starts, time.Date(fy, fm, fd+delta, hour, minute, second, 0, zone))
+		}
+		return starts, boundary
+	case RepeatMonthly:
+		ty, tm, td, exists := monthlyOccurrenceDate(first, k*interval, e.RepeatMonthlyBy)
+		boundary := time.Date(ty, tm, 1, 0, 0, 0, 0, zone)
+		if !exists {
+			return nil, boundary
+		}
+		return []time.Time{time.Date(ty, tm, td, hour, minute, second, 0, zone)}, boundary
+	case RepeatYearly:
+		ty, tm, td := yearlyOccurrenceDate(first, k*interval)
+		start := time.Date(ty, tm, td, hour, minute, second, 0, zone)
+		return []time.Time{start}, start
+	default:
+		return nil, first
+	}
 }
 
 // withinRepeatUntil reports whether start's local date falls on or before e.RepeatUntil.

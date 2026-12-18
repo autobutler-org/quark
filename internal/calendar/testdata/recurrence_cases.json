@@ -1,5 +1,5 @@
 {
-  "description": "Shared calendar recurrence test cases consumed by Go (internal/calendar), Dart (test/utils/calendar_recurrence_test.dart), and the photo frame JS (internal/server/frame/agenda_test.go). Each case defines an event, a half-open [from, to) range, the expected occurrence start timestamps in RFC 3339 UTC, and which suites run it (\"go\", \"dart\", \"frame\"). Daylight saving and time-zone cases pin event.timeZone: Go expands in event.timeZone via time.LoadLocation, and the frame suite runs Node with TZ set to event.timeZone (defaulting to UTC). Dart's DateTime expands only in the host process's local zone and cannot pin an arbitrary IANA zone per case, so zone-dependent DST cases list [\"go\", \"frame\"]; zone-neutral cases (empty or \"UTC\" timeZone) run in all three suites, with Dart interpreting and formatting timestamps as wall-clock dates/times in the process's local zone so results do not depend on the runner's TZ.",
+  "description": "Shared calendar recurrence test cases consumed by Go (internal/calendar), Dart (test/utils/calendar_recurrence_test.dart), and the photo frame JS (internal/server/frame/agenda_test.go). Each case defines an event, a half-open [from, to) range, the expected occurrence start timestamps in RFC 3339 UTC, and which suites run it (\"go\", \"dart\", \"frame\"). Optional event fields repeatInterval (default 1), repeatWeekdays (canonical mon..sun for weekly), and repeatMonthlyBy (\"\", \"weekday\", or \"last_weekday\" for monthly) were added in #4814; cases exercising them list [\"go\"] until #4815 adds matching expansion to Dart and the frame. Daylight saving and time-zone cases pin event.timeZone: Go expands in event.timeZone via time.LoadLocation, and the frame suite runs Node with TZ set to event.timeZone (defaulting to UTC). Dart's DateTime expands only in the host process's local zone and cannot pin an arbitrary IANA zone per case, so zone-dependent DST cases omit \"dart\"; zone-neutral cases (empty or \"UTC\" timeZone) run in all three suites once supported, with Dart interpreting and formatting timestamps as wall-clock dates/times in the process's local zone so results do not depend on the runner's TZ.",
   "cases": [
     {
       "name": "one-off timed event inside range",
@@ -452,6 +452,454 @@
       "expectedStarts": [
         "2026-03-07T05:00:00Z",
         "2026-03-09T04:00:00Z"
+      ]
+    },
+    {
+      "name": "yearly timed series starting years before range",
+      "suites": ["go"],
+      "event": {
+        "start": "2020-10-15T09:00:00Z",
+        "end": "2020-10-15T10:00:00Z",
+        "allDay": false,
+        "repeat": "yearly",
+        "repeatInterval": 1,
+        "repeatUntil": null,
+        "excludedStarts": [],
+        "timeZone": ""
+      },
+      "range": {
+        "from": "2026-01-01T00:00:00Z",
+        "to": "2027-01-01T00:00:00Z"
+      },
+      "expectedStarts": [
+        "2026-10-15T09:00:00Z"
+      ]
+    },
+    {
+      "name": "yearly all-day February 29 falls on February 28 in non-leap year",
+      "suites": ["go"],
+      "event": {
+        "start": "2024-02-29T00:00:00Z",
+        "end": "2024-03-01T00:00:00Z",
+        "allDay": true,
+        "repeat": "yearly",
+        "repeatInterval": 1,
+        "repeatUntil": null,
+        "excludedStarts": [],
+        "timeZone": ""
+      },
+      "range": {
+        "from": "2025-02-01T00:00:00Z",
+        "to": "2025-03-05T00:00:00Z"
+      },
+      "expectedStarts": [
+        "2025-02-28T00:00:00Z"
+      ]
+    },
+    {
+      "name": "yearly all-day February 29 returns to February 29 in leap year",
+      "suites": ["go"],
+      "event": {
+        "start": "2024-02-29T00:00:00Z",
+        "end": "2024-03-01T00:00:00Z",
+        "allDay": true,
+        "repeat": "yearly",
+        "repeatInterval": 1,
+        "repeatUntil": null,
+        "excludedStarts": [],
+        "timeZone": ""
+      },
+      "range": {
+        "from": "2028-02-01T00:00:00Z",
+        "to": "2028-03-05T00:00:00Z"
+      },
+      "expectedStarts": [
+        "2028-02-29T00:00:00Z"
+      ]
+    },
+    {
+      "name": "every 3 days series starting years before range",
+      "suites": ["go"],
+      "event": {
+        "start": "2020-01-01T08:00:00Z",
+        "end": "2020-01-01T08:30:00Z",
+        "allDay": false,
+        "repeat": "daily",
+        "repeatInterval": 3,
+        "repeatUntil": null,
+        "excludedStarts": [],
+        "timeZone": ""
+      },
+      "range": {
+        "from": "2026-09-01T00:00:00Z",
+        "to": "2026-09-10T00:00:00Z"
+      },
+      "expectedStarts": [
+        "2026-09-02T08:00:00Z",
+        "2026-09-05T08:00:00Z",
+        "2026-09-08T08:00:00Z"
+      ]
+    },
+    {
+      "name": "every 2 weeks series skips off-weeks",
+      "suites": ["go"],
+      "event": {
+        "start": "2026-01-05T10:00:00Z",
+        "end": "2026-01-05T11:00:00Z",
+        "allDay": false,
+        "repeat": "weekly",
+        "repeatInterval": 2,
+        "repeatUntil": null,
+        "excludedStarts": [],
+        "timeZone": ""
+      },
+      "range": {
+        "from": "2026-09-01T00:00:00Z",
+        "to": "2026-10-01T00:00:00Z"
+      },
+      "expectedStarts": [
+        "2026-09-14T10:00:00Z",
+        "2026-09-28T10:00:00Z"
+      ]
+    },
+    {
+      "name": "every 2 months on the 31st skips short months",
+      "suites": ["go"],
+      "event": {
+        "start": "2026-01-31T09:00:00Z",
+        "end": "2026-01-31T10:00:00Z",
+        "allDay": false,
+        "repeat": "monthly",
+        "repeatInterval": 2,
+        "repeatUntil": null,
+        "excludedStarts": [],
+        "timeZone": ""
+      },
+      "range": {
+        "from": "2026-01-01T00:00:00Z",
+        "to": "2026-12-01T00:00:00Z"
+      },
+      "expectedStarts": [
+        "2026-01-31T09:00:00Z",
+        "2026-03-31T09:00:00Z",
+        "2026-05-31T09:00:00Z",
+        "2026-07-31T09:00:00Z"
+      ]
+    },
+    {
+      "name": "every 2 years series hits even years only",
+      "suites": ["go"],
+      "event": {
+        "start": "2020-06-15T12:00:00Z",
+        "end": "2020-06-15T13:00:00Z",
+        "allDay": false,
+        "repeat": "yearly",
+        "repeatInterval": 2,
+        "repeatUntil": null,
+        "excludedStarts": [],
+        "timeZone": ""
+      },
+      "range": {
+        "from": "2025-06-01T00:00:00Z",
+        "to": "2026-07-01T00:00:00Z"
+      },
+      "expectedStarts": [
+        "2026-06-15T12:00:00Z"
+      ]
+    },
+    {
+      "name": "weekly series on chosen weekdays with repeatUntil and skipped start",
+      "suites": ["go"],
+      "event": {
+        "start": "2026-09-01T09:00:00Z",
+        "end": "2026-09-01T10:00:00Z",
+        "allDay": false,
+        "repeat": "weekly",
+        "repeatInterval": 1,
+        "repeatWeekdays": ["tue", "thu"],
+        "repeatUntil": "2026-09-15T00:00:00Z",
+        "excludedStarts": [
+          "2026-09-08T09:00:00Z"
+        ],
+        "timeZone": ""
+      },
+      "range": {
+        "from": "2026-09-01T00:00:00Z",
+        "to": "2026-09-30T00:00:00Z"
+      },
+      "expectedStarts": [
+        "2026-09-01T09:00:00Z",
+        "2026-09-03T09:00:00Z",
+        "2026-09-10T09:00:00Z",
+        "2026-09-15T09:00:00Z"
+      ]
+    },
+    {
+      "name": "weekly weekdays series starting on Sunday skips earlier days in week 0",
+      "suites": ["go"],
+      "event": {
+        "start": "2026-10-04T09:00:00Z",
+        "end": "2026-10-04T09:30:00Z",
+        "allDay": false,
+        "repeat": "weekly",
+        "repeatInterval": 1,
+        "repeatWeekdays": ["mon", "tue", "wed", "thu", "fri"],
+        "repeatUntil": null,
+        "excludedStarts": [],
+        "timeZone": ""
+      },
+      "range": {
+        "from": "2026-10-01T00:00:00Z",
+        "to": "2026-10-12T00:00:00Z"
+      },
+      "expectedStarts": [
+        "2026-10-05T09:00:00Z",
+        "2026-10-06T09:00:00Z",
+        "2026-10-07T09:00:00Z",
+        "2026-10-08T09:00:00Z",
+        "2026-10-09T09:00:00Z"
+      ]
+    },
+    {
+      "name": "every 2 weeks on Monday and Friday starting Wednesday groups by ISO week",
+      "suites": ["go"],
+      "event": {
+        "start": "2026-10-07T09:00:00Z",
+        "end": "2026-10-07T10:00:00Z",
+        "allDay": false,
+        "repeat": "weekly",
+        "repeatInterval": 2,
+        "repeatWeekdays": ["mon", "fri"],
+        "repeatUntil": null,
+        "excludedStarts": [],
+        "timeZone": ""
+      },
+      "range": {
+        "from": "2026-10-01T00:00:00Z",
+        "to": "2026-11-05T00:00:00Z"
+      },
+      "expectedStarts": [
+        "2026-10-09T09:00:00Z",
+        "2026-10-19T09:00:00Z",
+        "2026-10-23T09:00:00Z",
+        "2026-11-02T09:00:00Z"
+      ]
+    },
+    {
+      "name": "every 2 weeks on Saturday and Sunday keeps weekend paired",
+      "suites": ["go"],
+      "event": {
+        "start": "2026-10-10T10:00:00Z",
+        "end": "2026-10-10T11:00:00Z",
+        "allDay": false,
+        "repeat": "weekly",
+        "repeatInterval": 2,
+        "repeatWeekdays": ["sat", "sun"],
+        "repeatUntil": null,
+        "excludedStarts": [],
+        "timeZone": ""
+      },
+      "range": {
+        "from": "2026-10-01T00:00:00Z",
+        "to": "2026-11-01T00:00:00Z"
+      },
+      "expectedStarts": [
+        "2026-10-10T10:00:00Z",
+        "2026-10-11T10:00:00Z",
+        "2026-10-24T10:00:00Z",
+        "2026-10-25T10:00:00Z"
+      ]
+    },
+    {
+      "name": "monthly first Monday starting years before range",
+      "suites": ["go"],
+      "event": {
+        "start": "2020-01-06T09:00:00Z",
+        "end": "2020-01-06T10:00:00Z",
+        "allDay": false,
+        "repeat": "monthly",
+        "repeatInterval": 1,
+        "repeatMonthlyBy": "weekday",
+        "repeatUntil": null,
+        "excludedStarts": [],
+        "timeZone": ""
+      },
+      "range": {
+        "from": "2026-09-01T00:00:00Z",
+        "to": "2026-12-01T00:00:00Z"
+      },
+      "expectedStarts": [
+        "2026-09-07T09:00:00Z",
+        "2026-10-05T09:00:00Z",
+        "2026-11-02T09:00:00Z"
+      ]
+    },
+    {
+      "name": "monthly fourth Thursday stays fourth in five-Thursday months",
+      "suites": ["go"],
+      "event": {
+        "start": "2026-11-26T09:00:00Z",
+        "end": "2026-11-26T10:00:00Z",
+        "allDay": false,
+        "repeat": "monthly",
+        "repeatInterval": 1,
+        "repeatMonthlyBy": "weekday",
+        "repeatUntil": null,
+        "excludedStarts": [],
+        "timeZone": ""
+      },
+      "range": {
+        "from": "2026-11-01T00:00:00Z",
+        "to": "2027-02-01T00:00:00Z"
+      },
+      "expectedStarts": [
+        "2026-11-26T09:00:00Z",
+        "2026-12-24T09:00:00Z",
+        "2027-01-28T09:00:00Z"
+      ]
+    },
+    {
+      "name": "monthly last Friday lands on fifth Friday when present",
+      "suites": ["go"],
+      "event": {
+        "start": "2026-11-27T17:00:00Z",
+        "end": "2026-11-27T18:00:00Z",
+        "allDay": false,
+        "repeat": "monthly",
+        "repeatInterval": 1,
+        "repeatMonthlyBy": "last_weekday",
+        "repeatUntil": null,
+        "excludedStarts": [],
+        "timeZone": ""
+      },
+      "range": {
+        "from": "2026-11-01T00:00:00Z",
+        "to": "2027-03-01T00:00:00Z"
+      },
+      "expectedStarts": [
+        "2026-11-27T17:00:00Z",
+        "2026-12-25T17:00:00Z",
+        "2027-01-29T17:00:00Z",
+        "2027-02-26T17:00:00Z"
+      ]
+    },
+    {
+      "name": "monthly fifth Friday skips months without a fifth Friday",
+      "suites": ["go"],
+      "event": {
+        "start": "2026-10-30T17:00:00Z",
+        "end": "2026-10-30T18:00:00Z",
+        "allDay": false,
+        "repeat": "monthly",
+        "repeatInterval": 1,
+        "repeatMonthlyBy": "weekday",
+        "repeatUntil": null,
+        "excludedStarts": [],
+        "timeZone": ""
+      },
+      "range": {
+        "from": "2026-10-01T00:00:00Z",
+        "to": "2027-05-01T00:00:00Z"
+      },
+      "expectedStarts": [
+        "2026-10-30T17:00:00Z",
+        "2027-01-29T17:00:00Z",
+        "2027-04-30T17:00:00Z"
+      ]
+    },
+    {
+      "name": "every 2 months on last Friday",
+      "suites": ["go"],
+      "event": {
+        "start": "2026-01-30T17:00:00Z",
+        "end": "2026-01-30T18:00:00Z",
+        "allDay": false,
+        "repeat": "monthly",
+        "repeatInterval": 2,
+        "repeatMonthlyBy": "last_weekday",
+        "repeatUntil": null,
+        "excludedStarts": [],
+        "timeZone": ""
+      },
+      "range": {
+        "from": "2026-01-01T00:00:00Z",
+        "to": "2026-08-01T00:00:00Z"
+      },
+      "expectedStarts": [
+        "2026-01-30T17:00:00Z",
+        "2026-03-27T17:00:00Z",
+        "2026-05-29T17:00:00Z",
+        "2026-07-31T17:00:00Z"
+      ]
+    },
+    {
+      "name": "every 2 weeks on Tuesday and Thursday keeps wall-clock time across spring forward",
+      "suites": ["go"],
+      "event": {
+        "start": "2026-02-24T14:00:00Z",
+        "end": "2026-02-24T15:00:00Z",
+        "allDay": false,
+        "repeat": "weekly",
+        "repeatInterval": 2,
+        "repeatWeekdays": ["tue", "thu"],
+        "repeatUntil": null,
+        "excludedStarts": [],
+        "timeZone": "America/New_York"
+      },
+      "range": {
+        "from": "2026-02-24T00:00:00Z",
+        "to": "2026-03-20T00:00:00Z"
+      },
+      "expectedStarts": [
+        "2026-02-24T14:00:00Z",
+        "2026-02-26T14:00:00Z",
+        "2026-03-10T13:00:00Z",
+        "2026-03-12T13:00:00Z"
+      ]
+    },
+    {
+      "name": "monthly second Sunday keeps wall-clock time across spring forward",
+      "suites": ["go"],
+      "event": {
+        "start": "2026-02-08T14:00:00Z",
+        "end": "2026-02-08T15:00:00Z",
+        "allDay": false,
+        "repeat": "monthly",
+        "repeatInterval": 1,
+        "repeatMonthlyBy": "weekday",
+        "repeatUntil": null,
+        "excludedStarts": [],
+        "timeZone": "America/New_York"
+      },
+      "range": {
+        "from": "2026-02-01T00:00:00Z",
+        "to": "2026-05-01T00:00:00Z"
+      },
+      "expectedStarts": [
+        "2026-02-08T14:00:00Z",
+        "2026-03-08T13:00:00Z",
+        "2026-04-12T13:00:00Z"
+      ]
+    },
+    {
+      "name": "all-day yearly February 29 in New York starts at local midnight on February 28",
+      "suites": ["go"],
+      "event": {
+        "start": "2024-02-29T00:00:00Z",
+        "end": "2024-03-01T00:00:00Z",
+        "allDay": true,
+        "repeat": "yearly",
+        "repeatInterval": 1,
+        "repeatUntil": null,
+        "excludedStarts": [],
+        "timeZone": "America/New_York"
+      },
+      "range": {
+        "from": "2026-02-01T00:00:00Z",
+        "to": "2026-03-05T00:00:00Z"
+      },
+      "expectedStarts": [
+        "2026-02-28T05:00:00Z"
       ]
     }
   ]
