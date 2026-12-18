@@ -264,6 +264,12 @@ class _BooksPageState extends State<BooksPage>
                 serial: book.deviceSerial,
                 from: AppRoutes.books,
               )
+            : book.isAudiobook
+            ? AppRoutes.audiobookPath(
+                book.path,
+                serial: book.deviceSerial,
+                from: AppRoutes.books,
+              )
             : AppRoutes.viewFilePath(
                 book.path,
                 serial: book.deviceSerial,
@@ -323,7 +329,12 @@ class _BooksPageState extends State<BooksPage>
   void _showInFiles(BookItem item) {
     final book = _controller.bookFor(item);
     if (book == null) return;
-    context.go(AppRoutes.filesPath(book.folder, serial: book.deviceSerial));
+    context.go(
+      AppRoutes.filesPath(
+        book.isFolder ? book.path : book.folder,
+        serial: book.deviceSerial,
+      ),
+    );
   }
 
   Future<void> _markFinished(BookItem item) async {
@@ -342,7 +353,9 @@ class _BooksPageState extends State<BooksPage>
       context: context,
       builder: (ctx) => ConfirmDeleteDialog(
         title: 'Mark "${item.title}" as unread?',
-        body: 'This forgets where you stopped reading.',
+        body: item.isAudiobook
+            ? 'This forgets where you stopped listening.'
+            : 'This forgets where you stopped reading.',
         keyPrefix: 'book_unread',
         confirmLabel: 'Mark as unread',
         destructive: false,
@@ -629,6 +642,7 @@ class _BooksPageState extends State<BooksPage>
                             error: _controller.error,
                             books: _controller.items,
                             shelf: _controller.shelf,
+                            listeningShelf: _controller.listeningShelf,
                             onMarkFinished: _markFinished,
                             onMarkUnread: _markUnread,
                             onAbout: _about,

@@ -73,7 +73,7 @@ class BookDetailsSheet extends StatelessWidget {
         onRead: () => onRead(item),
         onMarkFinished: () => onMarkFinished(item),
         onMarkUnread: () => onMarkUnread(item),
-        onDownload: () => onDownload(item),
+        onDownload: book.isFolder ? null : () => onDownload(item),
         onShowInFiles: () => onShowInFiles(item),
         onAddToCollection: () => onAddToCollection(item),
       );

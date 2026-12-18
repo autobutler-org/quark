@@ -408,12 +408,18 @@ more, ideally with chapters in its tags (or a `Book.chapters.txt` beside `Book.m
 - Played to the end, the audiobook starts from the beginning next time.
 - A song always starts from the top, and nothing is remembered for it.
 
-**Notes:** #2984. Positions are stored per account on the Quark in the same table as the videos' (#2985,
-`/api/v0/playback`), so a started audiobook also shows in Files' **Continue watching** row. Chapters come from a
-`.chapters.xml`, `.chapters.txt` or `.chapters.vtt` file beside the audio first, then from its tags: ID3 chapter
-frames in an MP3, or the Nero chapter list of an M4A or M4B (`GET /api/v0/playback/chapters`). An M4B's QuickTime
-chapter track alone is not read yet. The row is keyed `audio_player_chapter_bar`, its parts
-`music_chapter_bar_previous`, `music_chapter_bar_next` and `music_chapter_bar_title`.
+<!-- cspell:ignore chpl -->
+
+**Notes:** #2984, #4932. `.m4b` files and detected audiobook folders are excluded from the music library and appear
+in **Books** instead; a folder of audio files that makes one audiobook plays seamlessly across files in deterministic
+natural order via `GET /api/v0/playback/audiobook`, with unified chapters and one account-level resume position stored
+against the folder path. Positions are stored per account on the Quark (`/api/v0/playback`), and started audiobooks
+appear in **Continue listening** (`GET /api/v0/playback/in-progress?kind=audio`), separate from videos' **Continue
+watching**. Chapters come from a `.chapters.xml`, `.chapters.txt` or `.chapters.vtt` file beside the audio first, then
+from its tags: ID3 chapter frames in an MP3, the Nero `chpl` chapter list of an M4A or M4B, or an M4B's QuickTime
+chapter track (`tref`/`chap`) when no `chpl` list is present (`GET /api/v0/playback/chapters`). The row is keyed
+`audio_player_chapter_bar`, its parts `music_chapter_bar_previous`, `music_chapter_bar_next` and
+`music_chapter_bar_title`.
 
 ### JN-MU-018: Listen to an audiobook at your own pace
 

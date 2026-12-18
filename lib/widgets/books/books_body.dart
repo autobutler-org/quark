@@ -49,6 +49,7 @@ class BooksBody extends StatelessWidget {
     required this.onRetry,
     required this.onOpen,
     this.shelf = const [],
+    this.listeningShelf = const [],
     this.onMarkFinished,
     this.onMarkUnread,
     this.onAbout,
@@ -58,7 +59,7 @@ class BooksBody extends StatelessWidget {
     this.selectedIds,
     this.emptyHeadline = 'No books yet',
     this.emptySubtext =
-        'Add PDF and EPUB books from this device. Books you put in Files '
+        'Add PDF, EPUB and M4B books from this device. Books you put in Files '
         'show up here too.',
     this.coverBuilder,
     this.filtered = false,
@@ -89,6 +90,10 @@ class BooksBody extends StatelessWidget {
   /// The books in progress, for the Continue reading shelf; empty leaves
   /// the shelf out.
   final List<BookItem> shelf;
+
+  /// The audiobooks in progress, for the Continue listening shelf (#4932);
+  /// empty leaves the shelf out.
+  final List<BookItem> listeningShelf;
 
   /// Called with the book whose menu's **Mark as finished** was chosen.
   final ValueChanged<BookItem>? onMarkFinished;
@@ -143,19 +148,48 @@ class BooksBody extends StatelessWidget {
         onRetry: onRetry,
       );
     }
-    // The shelf steps aside while selecting, so a book is never on screen
+    // The shelves step aside while selecting, so a book is never on screen
     // twice with one check.
-    final header = shelf.isEmpty || selectedIds != null
-        ? null
-        : QuarkBookShelfRow(
-            books: shelf,
-            coverBuilder: coverBuilder,
-            onOpen: onOpen,
-            onMarkFinished: onMarkFinished,
-            onMarkUnread: onMarkUnread,
-            onAbout: onAbout,
-            onAddToCollection: onAddToCollection,
-          );
+    QuarkBookShelfRow buildShelf(
+      List<BookItem> items, {
+      required String title,
+      required String keyPrefix,
+    }) => QuarkBookShelfRow(
+      books: items,
+      title: title,
+      keyPrefix: keyPrefix,
+      coverBuilder: coverBuilder,
+      onOpen: onOpen,
+      onMarkFinished: onMarkFinished,
+      onMarkUnread: onMarkUnread,
+      onAbout: onAbout,
+      onAddToCollection: onAddToCollection,
+    );
+    final shelves = selectedIds != null
+        ? const <Widget>[]
+        : [
+            if (shelf.isNotEmpty)
+              buildShelf(
+                shelf,
+                title: 'Continue reading',
+                keyPrefix: 'book_shelf',
+              ),
+            if (listeningShelf.isNotEmpty)
+              buildShelf(
+                listeningShelf,
+                title: 'Continue listening',
+                keyPrefix: 'book_listening_shelf',
+              ),
+          ];
+    final Widget? header = switch (shelves.length) {
+      0 => null,
+      1 => shelves.single,
+      _ => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: shelves,
+      ),
+    };
     if (books.isEmpty) {
       return CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),

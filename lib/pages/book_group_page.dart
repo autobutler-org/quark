@@ -73,7 +73,17 @@ class _BookGroupPageState extends State<BookGroupPage>
     final book = _controller.bookFor(item);
     if (book == null) return;
     context.go(
-      AppRoutes.viewFilePath(book.path, serial: book.deviceSerial, from: _here),
+      book.isAudiobook
+          ? AppRoutes.audiobookPath(
+              book.path,
+              serial: book.deviceSerial,
+              from: _here,
+            )
+          : AppRoutes.viewFilePath(
+              book.path,
+              serial: book.deviceSerial,
+              from: _here,
+            ),
     );
   }
 

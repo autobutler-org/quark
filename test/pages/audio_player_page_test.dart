@@ -9,6 +9,7 @@ import 'package:quark/controllers/audio_waveform_controller.dart';
 import 'package:quark/controllers/jobs_controller.dart';
 import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
+import 'package:quark/models/audiobook_manifest.dart';
 import 'package:quark/models/job.dart';
 import 'package:quark/models/music_lyrics.dart';
 import 'package:quark/models/music_track.dart';
@@ -1075,5 +1076,87 @@ void main() {
       expect(find.byType(MusicWaveformScrubber), findsNothing);
       expect(find.byType(Slider), findsOneWidget);
     });
+  });
+
+  group('folder audiobook player (#4932)', () {
+    testWidgets(
+      'shows unified chapters across files, jumps between files, and hides '
+      'single-file download and edit actions',
+      (tester) async {
+        const manifest = AudiobookManifest(
+          relPath: 'Audiobooks/Dune',
+          title: 'Dune',
+          authors: ['Frank Herbert'],
+          isFolder: true,
+          duration: Duration(minutes: 20),
+          tracks: [
+            AudiobookTrack(
+              relPath: 'Audiobooks/Dune/01.mp3',
+              title: 'Chapter 1',
+              start: Duration.zero,
+              duration: Duration(minutes: 10),
+            ),
+            AudiobookTrack(
+              relPath: 'Audiobooks/Dune/02.mp3',
+              title: 'Chapter 2',
+              start: Duration(minutes: 10),
+              duration: Duration(minutes: 10),
+            ),
+          ],
+          chapters: [
+            AudiobookChapter(
+              title: 'Chapter 1',
+              trackIndex: 0,
+              start: Duration.zero,
+              bookPosition: Duration.zero,
+              duration: Duration(minutes: 10),
+            ),
+            AudiobookChapter(
+              title: 'Chapter 2',
+              trackIndex: 1,
+              start: Duration.zero,
+              bookPosition: Duration(minutes: 10),
+              duration: Duration(minutes: 10),
+            ),
+          ],
+        );
+        final player = playerFor(tester, canAutoplay: () => true);
+
+        await pumpPage(
+          tester,
+          AudioPlayerPage(
+            url: Uri.http('quark.test', '/api/v0/files/download', {
+              'filePath': 'Audiobooks/Dune/01.mp3',
+            }),
+            name: 'Dune',
+            audiobook: manifest,
+            player: player,
+          ),
+        );
+
+        expect(find.text('Dune'), findsOneWidget);
+        expect(find.text('Chapter 1'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('audio_player_audiobook_controls')),
+          findsOneWidget,
+        );
+        // Folder audiobooks hide single-file Download and Rename/Trim menu.
+        expect(
+          find.byKey(const ValueKey('audio_player_download')),
+          findsNothing,
+        );
+        expect(find.byKey(const ValueKey('audio_player_more')), findsNothing);
+
+        // Next chapter button jumps seamlessly to file 2.
+        await tester.tap(find.byKey(const ValueKey('music_chapter_bar_next')));
+        for (var i = 0; i < 6; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect(player.track?.relPath, 'Audiobooks/Dune/02.mp3');
+        expect(find.text('Chapter 2'), findsOneWidget);
+
+        await finish(tester, player);
+      },
+    );
   });
 }

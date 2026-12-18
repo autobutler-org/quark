@@ -25,9 +25,10 @@ import 'book_grid_tile.dart';
 /// The row lays every book out at once, so it suits a short list: the
 /// Books page passes at most ten.
 ///
-/// Key prefixes: `book_shelf` on the shelf, `book_shelf_back` and
-/// `book_shelf_forward` on the arrows, `book_shelf_tile_<id>` on each book and
-/// `book_shelf_menu_<id>` on its menu button, and `book_about_<id>`, `book_mark_finished_<id>`,
+/// Key prefixes: `<keyPrefix>` on the shelf, `<keyPrefix>_back` and
+/// `<keyPrefix>_forward` on the arrows, `<keyPrefix>_tile_<id>` on each book
+/// and `<keyPrefix>_menu_<id>` on its menu button (with [keyPrefix]
+/// `book_shelf` by default), and `book_about_<id>`, `book_mark_finished_<id>`,
 /// `book_mark_unread_<id>` and `book_add_to_collection_<id>` on the menu's
 /// entries. The shelf's keys differ
 /// from the grid's, so a book on both is reached on either.
@@ -47,6 +48,7 @@ class QuarkBookShelfRow extends StatefulWidget {
     required this.books,
     required this.onOpen,
     this.title = 'Continue reading',
+    this.keyPrefix = 'book_shelf',
     this.coverBuilder,
     this.onMarkFinished,
     this.onMarkUnread,
@@ -69,6 +71,9 @@ class QuarkBookShelfRow extends StatefulWidget {
 
   /// The heading over the row.
   final String title;
+
+  /// Prefix for the shelf's keys, so two shelves on one page stay distinct.
+  final String keyPrefix;
 
   /// Builds a book's cover image. Null draws every cover as a placeholder.
   final Widget Function(BuildContext context, BookItem book)? coverBuilder;
@@ -142,8 +147,9 @@ class _QuarkBookShelfRowState extends State<QuarkBookShelfRow> {
     final books = widget.books;
     if (books.isEmpty) return const SizedBox.shrink();
     final tokens = QuarkTokens.of(context);
+    final prefix = widget.keyPrefix;
     return LayoutBuilder(
-      key: const ValueKey('book_shelf'),
+      key: ValueKey(prefix),
       builder: (context, constraints) {
         final arrows =
             constraints.maxWidth >= QuarkBookShelfRow.arrowsBreakpoint;
@@ -170,13 +176,13 @@ class _QuarkBookShelfRowState extends State<QuarkBookShelfRow> {
                   ),
                   if (arrows) ...[
                     IconButton(
-                      key: const ValueKey('book_shelf_back'),
+                      key: ValueKey('${prefix}_back'),
                       tooltip: 'Previous books',
                       icon: const Icon(QuarkIcons.chevron_left),
                       onPressed: _canGoBack ? () => _page(-1) : null,
                     ),
                     IconButton(
-                      key: const ValueKey('book_shelf_forward'),
+                      key: ValueKey('${prefix}_forward'),
                       tooltip: 'More books',
                       icon: const Icon(QuarkIcons.chevron_right),
                       onPressed: _canGoForward ? () => _page(1) : null,
@@ -211,7 +217,7 @@ class _QuarkBookShelfRowState extends State<QuarkBookShelfRow> {
                           onAbout: widget.onAbout,
                           onAddToCollection: widget.onAddToCollection,
                           showProgressLabel: true,
-                          keyPrefix: 'book_shelf',
+                          keyPrefix: prefix,
                         ),
                       ),
                   ],

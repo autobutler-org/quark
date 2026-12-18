@@ -590,6 +590,9 @@ class QuarkIcons {
   static const IconData video_file_outlined = Icons.video_file_outlined;
   static const IconData audio_file_outlined = Icons.audio_file_outlined;
 
+  /// An audiobook or listening row. Outlined, an object.
+  static const IconData headphones = Icons.headphones_outlined;
+
   /// A Quark spreadsheet. Filled, so it is not [table_chart_outlined].
   static const IconData table_chart = Icons.table_chart;
 

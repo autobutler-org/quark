@@ -5,6 +5,7 @@ import 'package:quark/controllers/audio_waveform_controller.dart';
 import 'package:quark/controllers/lyrics_controller.dart';
 import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/controllers/video_chapters_controller.dart';
+import 'package:quark/models/audiobook_manifest.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/services/playback_position_service.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
@@ -98,6 +99,11 @@ class AudioPlayerPage extends StatefulWidget {
   /// the Quark when null. A test passes its own.
   final AudioWaveformController? waveform;
 
+  /// Audiobook manifest when playing a single-file or multi-file folder
+  /// audiobook (#4932). When set, playback, chapters, resume, and bookmarks
+  /// span the whole book seamlessly across files.
+  final AudiobookManifest? audiobook;
+
   const AudioPlayerPage({
     super.key,
     required this.url,
@@ -110,6 +116,7 @@ class AudioPlayerPage extends StatefulWidget {
     this.bookmarksFor,
     this.edit,
     this.waveform,
+    this.audiobook,
   });
 
   @override
@@ -146,12 +153,23 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
   /// Whether the player has been told this page is on screen.
   bool _viewOpen = false;
 
+  AudiobookManifest? get _audiobook => widget.audiobook ?? _player.audiobook;
+
+  bool get _isFolderAudiobook => _audiobook?.isFolder ?? false;
+
   @override
   void initState() {
     super.initState();
-    _player.open(widget.url, widget.name);
+    final audiobook = widget.audiobook;
+    if (audiobook != null) {
+      _player.openAudiobook(audiobook);
+      _loadAudiobookChapters(audiobook);
+    } else {
+      _player.open(widget.url, widget.name);
+      _loadChapters(_player.track);
+    }
     _shown = _player.track;
-    _loadTrack(_shown);
+    _loadWaveform(_shown);
     _player.addListener(_onPlayerChanged);
     _edit.addListener(_onPlayerChanged);
     _waveform.addListener(_onPlayerChanged);
@@ -171,17 +189,36 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
       _moved = true;
       widget.onTrackChanged?.call(track);
       if (_showLyrics) _lyrics.load(track);
-      _loadTrack(track);
+      if (widget.audiobook == null) _loadChapters(track);
+      _loadWaveform(track);
     }
     if (mounted) setState(() {});
   }
 
-  /// Reads [track]'s chapters and waveform in place of the last track's.
-  void _loadTrack(MusicTrack? track) {
+  /// Reads or measures [track]'s waveform in place of the last track's.
+  void _loadWaveform(MusicTrack? track) {
     _waveform.load(
       track?.relPath ?? '',
       serial: track == null ? null : serialOrNull(track.serial),
     );
+  }
+
+  /// Populates chapters directly from [manifest]'s unified chapter list.
+  void _loadAudiobookChapters(AudiobookManifest manifest) {
+    _chapters?.dispose();
+    final items = manifest.chapterItems;
+    _chapters =
+        VideoChaptersController(
+            relPath: manifest.relPath,
+            serial: manifest.serialOrNull,
+            load: (_, {serial}) async => items,
+          )
+          ..addListener(_onChaptersChanged)
+          ..load();
+  }
+
+  /// Reads [track]'s chapters in place of the last track's.
+  void _loadChapters(MusicTrack? track) {
     _chapters?.dispose();
     _chapters = track == null
         ? null
@@ -202,42 +239,47 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
     final chapters = _chapters;
     final player = _player.player;
     if (chapters == null || player == null) return;
+    final book = _audiobook;
     showChapterSheet(
       context,
       chapters,
-      player: player,
-      position: () => player.value.position,
-      onSeek: player.seekTo,
+      player: book != null ? Listenable.merge([_player, player]) : player,
+      position: () =>
+          book != null ? _player.bookPosition : player.value.position,
+      onSeek: book != null ? _player.seekAudiobook : player.seekTo,
     );
   }
 
-  /// The bookmarks of the track playing, in place of the last track's.
+  /// The bookmarks of the audiobook or track playing, in place of the last.
   AudioBookmarksController? _currentBookmarks() {
+    final book = _audiobook;
     final track = _player.track;
-    if (track == null) return null;
-    final serial = track.serial.isEmpty ? null : track.serial;
+    final relPath = book?.relPath ?? track?.relPath;
+    if (relPath == null || relPath.isEmpty) return null;
+    final serial = book != null
+        ? book.serialOrNull
+        : (track!.serial.isEmpty ? null : track.serial);
     final kept = _bookmarks;
-    if (kept != null &&
-        kept.relPath == track.relPath &&
-        kept.serial == serial) {
+    if (kept != null && kept.relPath == relPath && kept.serial == serial) {
       return kept;
     }
     kept?.dispose();
     return _bookmarks =
-        widget.bookmarksFor?.call(track.relPath, serial) ??
-        AudioBookmarksController(relPath: track.relPath, serial: serial);
+        widget.bookmarksFor?.call(relPath, serial) ??
+        AudioBookmarksController(relPath: relPath, serial: serial);
   }
 
   void _addBookmark() {
     final bookmarks = _currentBookmarks();
     final player = _player.player;
     if (bookmarks == null || player == null) return;
+    final position = _audiobook != null
+        ? _player.bookPosition
+        : player.value.position;
     showDialog<void>(
       context: context,
-      builder: (_) => AddBookmarkDialog(
-        bookmarks: bookmarks,
-        position: player.value.position,
-      ),
+      builder: (_) =>
+          AddBookmarkDialog(bookmarks: bookmarks, position: position),
     );
   }
 
@@ -247,20 +289,21 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
     showAudioBookmarksSheet(
       context,
       bookmarks: bookmarks,
-      onSeek: _player.seekTo,
+      onSeek: _audiobook != null ? _player.seekAudiobook : _player.seekTo,
     );
   }
 
   /// Sets the sleep timer for the end of the chapter playing: the next
-  /// chapter's start, or the end of the file in the last.
+  /// chapter's start, or the end of the book/file in the last.
   void _sleepAtChapterEnd() {
     final chapters = _chapters?.chapters ?? const <ChapterItem>[];
     final value = _player.player?.value;
     if (value == null) return;
-    final next = ChapterItem.indexAt(chapters, value.position) + 1;
-    _player.sleepAt(
-      next < chapters.length ? chapters[next].start : value.duration,
-    );
+    final book = _audiobook;
+    final position = book != null ? _player.bookPosition : value.position;
+    final duration = book != null ? _player.bookDuration : value.duration;
+    final next = ChapterItem.indexAt(chapters, position) + 1;
+    _player.sleepAt(next < chapters.length ? chapters[next].start : duration);
   }
 
   void _toggleLyrics() {
@@ -375,10 +418,16 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
     final queue = _player.queue;
     final chapters = _chapters;
     final hasChapters = chapters != null && chapters.chapters.isNotEmpty;
+    final book = _audiobook;
+    final isFolderBook = _isFolderAudiobook;
     return FileViewerChrome(
-      name: _moved && track != null ? track.title : widget.name,
+      name: book != null && book.title.isNotEmpty
+          ? book.title
+          : _moved && track != null
+          ? track.title
+          : widget.name,
       onClose: widget.onClose,
-      hasDownloadAction: true,
+      hasDownloadAction: !isFolderBook,
       actions: [
         if (_edit.trim.isBusy)
           TrimProgress(
@@ -400,7 +449,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
             tooltip: 'Cancel',
             onPressed: _edit.stopTrimming,
           ),
-        ] else if (track != null && track.relPath.isNotEmpty)
+        ] else if (!isFolderBook && track != null && track.relPath.isNotEmpty)
           QuarkBarMenuButton(
             buttonKey: const ValueKey('audio_player_more'),
             icon: QuarkIcons.more_vert,
@@ -434,13 +483,14 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
             selected: _showLyrics,
             onPressed: _toggleLyrics,
           ),
-        QuarkBarIconButton(
-          key: const ValueKey('audio_player_download'),
-          icon: QuarkIcons.download_outlined,
-          tooltip: 'Download',
-          isBusy: _downloading,
-          onPressed: _download,
-        ),
+        if (!isFolderBook)
+          QuarkBarIconButton(
+            key: const ValueKey('audio_player_download'),
+            icon: QuarkIcons.download_outlined,
+            tooltip: 'Download',
+            isBusy: _downloading,
+            onPressed: _download,
+          ),
       ],
       body: Center(
         child: SingleChildScrollView(
@@ -494,6 +544,9 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
                 AudioChaptersPanel(
                   chapters: chapters,
                   player: player,
+                  listenable: book != null ? _player : null,
+                  position: book != null ? () => _player.bookPosition : null,
+                  onSeek: book != null ? _player.seekAudiobook : null,
                   onOpenList: _showChapters,
                 ),
               if (track != null)

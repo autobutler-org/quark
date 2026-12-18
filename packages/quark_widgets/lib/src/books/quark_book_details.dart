@@ -136,14 +136,19 @@ class QuarkBookDetails extends StatelessWidget {
       return '${localizations.formatShortMonthDay(local)}, ${local.year}';
     }
 
-    final kind = b.isPdf ? 'PDF document' : 'EPUB book';
+    final kind = b.isPdf
+        ? 'PDF document'
+        : b.isAudiobook
+        ? 'Audiobook'
+        : 'EPUB book';
     final where = b.folder.isEmpty
         ? b.drive
         : [if (b.drive.isNotEmpty) b.drive, b.folder].join(' · ');
+    final verb = b.isAudiobook ? 'listened' : 'read';
     final progress = b.finished
         ? 'Finished'
         : b.progress > 0
-        ? '${(b.progress * 100).floor().clamp(1, 99)}% read'
+        ? '${(b.progress * 100).floor().clamp(1, 99)}% $verb'
         : b.started
         ? 'Started'
         : 'Not started yet';
@@ -236,7 +241,7 @@ class QuarkBookDetails extends StatelessWidget {
           ],
         ),
         BookDetailsSection(
-          title: 'Your reading',
+          title: b.isAudiobook ? 'Your listening' : 'Your reading',
           children: [
             row('progress', 'Progress', progress),
             if (b.startedAt case final started?)

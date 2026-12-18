@@ -11,6 +11,7 @@ import 'package:quark/models/connect_link.dart';
 import 'package:quark/models/trash_item.dart';
 import 'package:quark/pages/account_and_data_page.dart';
 import 'package:quark/pages/api_explorer_page.dart';
+import 'package:quark/pages/audiobook_player_page.dart';
 import 'package:quark/pages/book_collection_page.dart';
 import 'package:quark/pages/book_group_page.dart';
 import 'package:quark/pages/book_reader_page.dart';
@@ -479,6 +480,10 @@ class AppRoutes {
   /// The book reader, `/read/<path>`, for an EPUB (#4842).
   static const bookReader = '/read';
 
+  /// The audiobook player, `/listen/<path>`, for a single-file `.m4b` or a
+  /// one-book-per-folder audiobook (#4932).
+  static const audiobook = '/listen';
+
   /// Percent-encode a file path for use in a URL, keeping `/` as the segment
   /// separator.
   ///
@@ -582,6 +587,16 @@ class AppRoutes {
   static String bookReaderPath(String path, {String? serial, String? from}) =>
       _editorUrl(
         '$bookReader/${encodeFilePath(path)}',
+        serial: serial,
+        from: from,
+      );
+
+  /// Build a URL for an audiobook (`.m4b` or audiobook folder) in the
+  /// audiobook player (#4932).
+  /// e.g. audiobookPath('Audiobooks/Dune') → '/listen/Audiobooks/Dune'
+  static String audiobookPath(String path, {String? serial, String? from}) =>
+      _editorUrl(
+        '$audiobook/${encodeFilePath(path)}',
         serial: serial,
         from: from,
       );
@@ -1494,6 +1509,16 @@ final router = GoRouter(
       },
     ),
     GoRoute(
+      // Matches /listen/<anything including slashes>: a single-file or folder
+      // audiobook in the audiobook player (#4932).
+      path: '${AppRoutes.audiobook}/:path(.*)',
+      builder: (context, state) => AudiobookPlayerPage(
+        key: ValueKey(state.uri.toString()),
+        filePath: state.pathParameters['path'] ?? '',
+        deviceSerial: state.uri.queryParameters['serial'] ?? '',
+      ),
+    ),
+    GoRoute(
       // Matches /document/<anything including slashes> — the read-only
       // document viewer.
       path: '${AppRoutes.documentViewer}/:path(.*)',
@@ -1595,6 +1620,9 @@ String? viewerRouteFor(
   }
   if (opensInPresentationViewer(name)) {
     return AppRoutes.presentationViewerPath(path, serial: serial);
+  }
+  if (name.toLowerCase().endsWith('.m4b')) {
+    return AppRoutes.audiobookPath(path, serial: serial, from: from);
   }
   return switch (fileKindForName(name)) {
     FileKind.epub ||
@@ -1714,8 +1742,8 @@ const _routeAppRules = <(Set<String>, Set<String>)>[
   ({AppRoutes.sheets}, {AppId.sheets}),
   ({AppRoutes.slides}, {AppId.slides}),
   ({AppRoutes.books}, {AppId.books}),
-  // Books reaches the books Books lists without Files (#4121).
-  ({AppRoutes.bookReader}, {AppId.files, AppId.books}),
+  // Books reaches the books and audiobooks Books lists without Files (#4121, #4932).
+  ({AppRoutes.bookReader, AppRoutes.audiobook}, {AppId.files, AppId.books}),
   ({AppRoutes.chat}, {AppId.chat}),
   ({AppRoutes.vault}, {AppId.vault}),
 ];

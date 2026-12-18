@@ -236,17 +236,28 @@ class QuarkApp extends StatelessWidget {
                         // The mini player bar under every page (#4764).
                         child: MusicPlayerBarHost(
                           player: MusicPlayerController.instance,
-                          onOpen: (track) => router.go(
-                            AppRoutes.viewFilePath(
-                              track.relPath,
-                              serial: track.serial,
-                              from: router
-                                  .routerDelegate
-                                  .currentConfiguration
-                                  .uri
-                                  .toString(),
-                            ),
-                          ),
+                          onOpen: (track) {
+                            final from = router
+                                .routerDelegate
+                                .currentConfiguration
+                                .uri
+                                .toString();
+                            final book =
+                                MusicPlayerController.instance.audiobook;
+                            router.go(
+                              book != null
+                                  ? AppRoutes.audiobookPath(
+                                      book.relPath,
+                                      serial: book.deviceSerial,
+                                      from: from,
+                                    )
+                                  : AppRoutes.viewFilePath(
+                                      track.relPath,
+                                      serial: track.serial,
+                                      from: from,
+                                    ),
+                            );
+                          },
                           child: child ?? const SizedBox.shrink(),
                         ),
                       ),

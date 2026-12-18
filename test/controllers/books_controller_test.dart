@@ -694,22 +694,24 @@ void main() {
         _file('Issue2.cbr'),
         _file('Issue3.cb7'),
         _file('Issue4.cbt'),
+        _file('Audio.m4b'),
         _file('holiday.jpg'),
         _file('notes'),
       ], chooseDrive: noChoice);
 
-      expect(outcome, (added: 5, refused: 2));
+      expect(outcome, (added: 6, refused: 2));
       expect(sent.single.names, [
         'Dune.epub',
         'Issue1.cbz',
         'Issue2.cbr',
         'Issue3.cb7',
         'Issue4.cbt',
+        'Audio.m4b',
       ]);
       expect(
         Errors.notBooks(2),
         "2 files aren't books, so they weren't added. Books are EPUB, PDF, "
-        'MOBI, AZW3, AZW, CBZ, CBR, CB7, or CBT files.',
+        'MOBI, AZW3, AZW, CBZ, CBR, CB7, CBT, or M4B files.',
       );
     });
 
@@ -1026,4 +1028,52 @@ void main() {
       expect(resolved!.isText, isTrue);
     },
   );
+
+  group('audiobooks and Continue listening (#4932)', () {
+    test('separates started audiobooks into listeningShelf', () async {
+      final c = BooksController(
+        listBooks: (_, _) async => [
+          Book(
+            path: 'Books/Dune.epub',
+            fileName: 'Dune.epub',
+            title: 'Dune',
+            format: 'epub',
+            progress: 0.3,
+            lastRead: DateTime.utc(2026, 12, 2),
+          ),
+          Book(
+            path: 'Audiobooks/Hobbit',
+            fileName: 'Hobbit',
+            title: 'The Hobbit',
+            format: 'audiobook',
+            type: 'folder',
+            progress: 0.4,
+            lastRead: DateTime.utc(2026, 12, 5),
+          ),
+          Book(
+            path: 'Audiobooks/Finished.m4b',
+            fileName: 'Finished.m4b',
+            title: 'Finished',
+            format: 'audiobook',
+            progress: 1,
+            finished: true,
+            lastRead: DateTime.utc(2026, 12, 6),
+          ),
+        ],
+        listDrives: () async => const [],
+      );
+      addTearDown(c.dispose);
+
+      await c.refresh();
+
+      expect(c.shelf.map((b) => b.id), ['Books/Dune.epub']);
+      expect(c.listeningShelf.map((b) => b.id), ['Audiobooks/Hobbit']);
+      expect(c.listeningShelf.single.isAudiobook, isTrue);
+      expect(c.listeningShelf.single.progressLabel, '40% listened');
+
+      await c.setKind(BookKindFilter.audiobook);
+      expect(c.shelf, isEmpty);
+      expect(c.listeningShelf, isEmpty);
+    });
+  });
 }

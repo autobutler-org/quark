@@ -12,9 +12,9 @@ class BooksConfig {
   static const String folderName = 'Books';
 
   /// The file extensions the Quark lists as books, lowercase and without the
-  /// dot: the formats `internal/books` reads, and the `format` the listing
-  /// filters on. The file picker offers only these, and Add books turns away
-  /// any other file.
+  /// dot: the single-file formats `internal/books` reads, and the `format` the
+  /// listing filters on. The file picker offers only these, and Add books turns
+  /// away any other file.
   static const List<String> extensions = [
     'epub',
     'pdf',
@@ -25,6 +25,7 @@ class BooksConfig {
     'cbr',
     'cb7',
     'cbt',
+    'm4b',
   ];
 
   /// Whether [fileName] ends in one of [extensions], in any case.

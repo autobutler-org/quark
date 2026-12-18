@@ -113,4 +113,27 @@ void main() {
     );
     expect(past.progress, 1.0);
   });
+
+  testWidgets('supports a Continue listening heading and keyPrefix', (
+    tester,
+  ) async {
+    final opened = <String>[];
+    await pumpAt(
+      tester,
+      ContinueWatchingRow(
+        title: 'Continue listening',
+        keyPrefix: 'continue_listening',
+        items: const [_heist],
+        onOpen: (item) => opened.add(item.id),
+      ),
+    );
+
+    expect(find.text('Continue listening'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('continue_listening_row')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('continue_listening_heist')));
+    expect(opened, ['heist']);
+  });
 }

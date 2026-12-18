@@ -142,6 +142,7 @@ class BookGroupController extends ChangeNotifier with SafeNotifier {
       title: 'Book ${seriesNumber(b.seriesIndex)}: ${item.title}',
       author: item.author,
       isPdf: item.isPdf,
+      isAudiobook: item.isAudiobook,
       hasCover: item.hasCover,
       progress: item.progress,
       finished: item.finished,

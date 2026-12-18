@@ -115,6 +115,7 @@ class BookGridTile extends StatelessWidget {
             book.title,
             if (book.author.isNotEmpty) 'by ${book.author}',
             if (book.isPdf) 'PDF',
+            if (book.isAudiobook) 'Audiobook',
             if (book.progressLabel.isNotEmpty) book.progressLabel,
           ].join(', '),
           // The words below are folded into the label, so the tap is given
@@ -143,6 +144,7 @@ class BookGridTile extends StatelessWidget {
                       progress: book.progress,
                       finished: book.finished,
                       isPdf: book.isPdf,
+                      isAudiobook: book.isAudiobook,
                       coverBuilder: book.hasCover && coverBuilder != null
                           ? (context) => coverBuilder(context, book)
                           : null,

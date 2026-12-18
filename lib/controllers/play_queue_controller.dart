@@ -316,6 +316,36 @@ class PlayQueueController extends ChangeNotifier {
   /// Plays [track] alone, such as an audio file opened from Files.
   void playOne(MusicTrack track) => playFrom(const [], track);
 
+  /// Plays [tracks] strictly in order from [startAt], turning shuffle off and
+  /// clearing hand-queued tracks, as an audiobook's chapters play (#4932).
+  void playOrdered(List<MusicTrack> tracks, {int startAt = 0}) {
+    _checkOwner();
+    if (tracks.isEmpty) return;
+    final index = startAt.clamp(0, tracks.length - 1);
+    _shuffle = false;
+    _queued.clear();
+    _context = List.unmodifiable(tracks);
+    _order = List.generate(_context.length, (i) => i);
+    _position = index;
+    _current = _context[index];
+    _fromQueue = false;
+    _changed(context: true);
+  }
+
+  /// Jumps directly to context track [index] in deterministic order and
+  /// returns it, or null when [index] is out of range.
+  MusicTrack? jumpToContext(int index) {
+    _checkOwner();
+    if (index < 0 || index >= _context.length) return null;
+    _shuffle = false;
+    _order = List.generate(_context.length, (i) => i);
+    _position = index;
+    _current = _context[index];
+    _fromQueue = false;
+    _changed(context: true);
+    return _current;
+  }
+
   /// Moves on to the next track and returns it: the first queued, else the
   /// context's next, else, with repeat all, the context's first. Null at
   /// the end of a queue that does not repeat, which leaves [current] as it

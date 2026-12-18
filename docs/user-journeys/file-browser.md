@@ -1276,7 +1276,9 @@ Quark holds an earlier version of it. The account can change the file.
 
 - The row is per account: another account sees only the videos it started itself.
 - A video that was deleted, moved or renamed, sits on a drive that is not plugged in, or is in a folder the
-  account can no longer read is left out. The Quark lists the row with `GET /api/v0/playback/in-progress`.
+  account can no longer read is left out. The Quark lists videos with `GET /api/v0/playback/in-progress?kind=video`,
+  keeping started audiobooks and long audio out of **Continue watching** and listing them in a separate **Continue
+  listening** row (`GET /api/v0/playback/in-progress?kind=audio`, keyed `continue_listening_row`, #4932).
 - A video whose length the player never reported shows where it stopped (`Stopped at 3:04`) and no bar.
 
 ---

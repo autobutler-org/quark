@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
 import 'package:quark/controllers/video_playback_controller.dart';
+import 'package:quark/models/audiobook_manifest.dart';
 import 'package:quark/models/music_command.dart';
 import 'package:quark/models/music_gain.dart';
 import 'package:quark/models/music_track.dart';
@@ -224,8 +225,13 @@ class MusicPlayerController extends ChangeNotifier {
   /// waits for the end of a chapter.
   Duration? _sleepAt;
 
-  /// Keeps the loaded track's position while it is a long one.
+  /// Keeps the loaded track's (or active audiobook's) position while it is a
+  /// long one.
   VideoPlaybackController? _resume;
+
+  /// Active audiobook manifest when playing an audiobook (single-file or
+  /// multi-file folder), kept across chapter-file transitions (#4932).
+  AudiobookManifest? _audiobook;
 
   /// The engine, made the first time a track plays.
   MusicEngine? _engine;
@@ -283,8 +289,54 @@ class MusicPlayerController extends ChangeNotifier {
   /// Whether [track] is playing now.
   bool get isPlaying => player?.value.playing ?? false;
 
-  /// How far through [track] playback is, from 0 to 1; 0 until it loads.
+  /// The active audiobook manifest when playing an audiobook, null otherwise.
+  AudiobookManifest? get audiobook => _audiobook;
+
+  /// Index of the loaded track within [audiobook], or -1 when not playing one.
+  int get audiobookTrackIndex {
+    final book = _audiobook;
+    final loaded = _loaded;
+    if (book == null || loaded == null || loaded.serial != book.deviceSerial) {
+      return -1;
+    }
+    return book.trackIndexOf(loaded.relPath);
+  }
+
+  bool _isAudiobookTrack(MusicTrack track) {
+    final book = _audiobook;
+    return book != null &&
+        track.serial == book.deviceSerial &&
+        book.trackIndexOf(track.relPath) >= 0;
+  }
+
+  /// Aggregate playback position across the active [audiobook], or the current
+  /// track's position otherwise.
+  Duration get bookPosition {
+    final pos = player?.value.position ?? Duration.zero;
+    final book = _audiobook;
+    final idx = audiobookTrackIndex;
+    if (book == null || idx < 0) return pos;
+    return book.bookPositionFor(idx, pos);
+  }
+
+  /// Total duration of the active [audiobook], or the current track's duration
+  /// otherwise.
+  Duration get bookDuration {
+    final book = _audiobook;
+    if (book != null && book.duration > Duration.zero) return book.duration;
+    return player?.value.duration ?? Duration.zero;
+  }
+
+  /// How far through [track] (or [audiobook]) playback is, from 0 to 1; 0
+  /// until it loads.
   double get progress {
+    final book = _audiobook;
+    if (book != null && book.duration > Duration.zero) {
+      return (bookPosition.inMilliseconds / book.duration.inMilliseconds).clamp(
+        0.0,
+        1.0,
+      );
+    }
     final value = player?.value;
     final ms = value?.duration.inMilliseconds ?? 0;
     return ms > 0 ? (value!.position.inMilliseconds / ms).clamp(0.0, 1.0) : 0;
@@ -293,7 +345,7 @@ class MusicPlayerController extends ChangeNotifier {
   /// Whether [track] is long audio, an audiobook or a long recording, which
   /// resumes, keeps its own speed and has the audiobook controls. False
   /// until it has loaded.
-  bool get isLongAudio => _resume != null;
+  bool get isLongAudio => _resume != null || _audiobook != null;
 
   /// The speed [track] plays at.
   double get speed => player?.value.speed ?? 1.0;
@@ -309,7 +361,10 @@ class MusicPlayerController extends ChangeNotifier {
   Duration? get sleepRemaining {
     final at = _sleepAt;
     if (at == null) return _sleepLeft;
-    final left = at - (player?.value.position ?? Duration.zero);
+    final current = _audiobook != null
+        ? bookPosition
+        : (player?.value.position ?? Duration.zero);
+    final left = at - current;
     return left.isNegative ? Duration.zero : left * (1 / speed);
   }
 
@@ -385,11 +440,97 @@ class MusicPlayerController extends ChangeNotifier {
     final params = url.queryParameters;
     final relPath = params['filePath'] ?? '';
     final serial = params['serial'] ?? '';
+    final candidate = MusicTrack(relPath: relPath, serial: serial, title: name);
+    if (!_isAudiobookTrack(candidate)) {
+      _audiobook = null;
+    }
     if (!queue.isCurrent(relPath, serial)) {
-      queue.playOne(MusicTrack(relPath: relPath, serial: serial, title: name));
+      queue.playOne(candidate);
     }
     final track = queue.current!;
     if (!identical(track, _loaded)) _play(track, url: url);
+  }
+
+  /// Opens a single-file or multi-file folder audiobook described by
+  /// [manifest], restoring its account-level resume position across files and
+  /// queueing every chapter file in deterministic order (#4932).
+  Future<void> openAudiobook(AudiobookManifest manifest) async {
+    if (manifest.tracks.isEmpty) {
+      _error = Errors.unsupportedAudioFormat;
+      _loading = false;
+      notifyListeners();
+      return;
+    }
+    final existing = _audiobook;
+    if (existing != null &&
+        existing.relPath == manifest.relPath &&
+        existing.deviceSerial == manifest.deviceSerial &&
+        _loaded != null &&
+        manifest.trackIndexOf(_loaded!.relPath) >= 0) {
+      _audiobook = manifest;
+      notifyListeners();
+      return;
+    }
+    final load = ++_loads;
+    unawaited(_resume?.flush());
+    _resume?.dispose();
+    _resume = null;
+    _audiobook = null;
+    _ready = false;
+    _loading = true;
+    _error = null;
+    notifyListeners();
+
+    final resume = VideoPlaybackController(
+      relPath: manifest.relPath,
+      serial: manifest.serialOrNull,
+      load: _loadPosition,
+      save: _savePosition,
+    );
+    final saved = await resume.load().timeout(
+      resumeWait,
+      onTimeout: () => null,
+    );
+    if (load != _loads || _disposed) {
+      resume.dispose();
+      return;
+    }
+    final target =
+        saved != null &&
+            saved > Duration.zero &&
+            (manifest.duration == Duration.zero || saved < manifest.duration)
+        ? manifest.locate(saved)
+        : (trackIndex: 0, position: Duration.zero);
+    _audiobook = manifest;
+    _resume = resume;
+    final tracks = manifest.toQueueTracks();
+    queue.playOrdered(tracks, startAt: target.trackIndex);
+    final track = queue.current!;
+    await _play(track, initialPosition: target.position);
+  }
+
+  /// Seeks the active [audiobook] to aggregate [position], switching chapter
+  /// files seamlessly when [position] falls in another file (#4932).
+  Future<void> seekAudiobook(Duration position) async {
+    final book = _audiobook;
+    if (book == null) {
+      seekTo(position);
+      return;
+    }
+    final clamped = position.isNegative
+        ? Duration.zero
+        : (book.duration > Duration.zero && position > book.duration
+              ? book.duration
+              : position);
+    final target = book.locate(clamped);
+    final currentIdx = audiobookTrackIndex;
+    if (target.trackIndex == currentIdx && player != null) {
+      await player!.seekTo(target.position);
+      return;
+    }
+    final track = queue.jumpToContext(target.trackIndex);
+    if (track == null) return;
+    await _play(track, initialPosition: target.position);
   }
 
   /// The file at [relPath] on drive [serial] (empty for the internal one)
@@ -468,6 +609,10 @@ class MusicPlayerController extends ChangeNotifier {
   void skipForward() => _seekBy(skipForwardBy);
 
   void _seekBy(Duration delta) {
+    if (_audiobook != null && _audiobook!.isFolder) {
+      unawaited(seekAudiobook(bookPosition + delta));
+      return;
+    }
     final value = player?.value;
     if (value == null) return;
     final target = value.position + delta;
@@ -608,6 +753,7 @@ class MusicPlayerController extends ChangeNotifier {
   Future<void> stop() async {
     _loads++;
     _cancelSleep();
+    _audiobook = null;
     _releasePlayer();
     unawaited(_engine?.unload());
     _loaded = null;
@@ -633,8 +779,12 @@ class MusicPlayerController extends ChangeNotifier {
   }
 
   /// Plays [track] from [url], or the URL it plays from, in place of the
-  /// track before.
-  Future<void> _play(MusicTrack track, {Uri? url}) async {
+  /// track before. When [initialPosition] is non-zero, seeks there once loaded.
+  Future<void> _play(
+    MusicTrack track, {
+    Uri? url,
+    Duration? initialPosition,
+  }) async {
     final load = ++_loads;
     final switched = _switchTo(track);
     // Loading drops whatever the engine had queued.
@@ -668,7 +818,15 @@ class MusicPlayerController extends ChangeNotifier {
       return;
     }
     if (load != _loads) return;
-    if (!await _settle(track, engine, load, gainRead: gainRead)) return;
+    if (!await _settle(
+      track,
+      engine,
+      load,
+      gainRead: gainRead,
+      initialPosition: initialPosition,
+    )) {
+      return;
+    }
 
     // A play() the browser blocks for lack of a user gesture leaves the
     // track paused (#2002). Start playback only when the browser will allow
@@ -725,15 +883,23 @@ class MusicPlayerController extends ChangeNotifier {
     } else {
       _playHistory = _historyReporter(serial, track.relPath);
     }
-    // Moving on from a long file keeps where it got to.
+    final keepBook = _isAudiobookTrack(track);
+    // Moving on from a long file keeps where it got to. Within an audiobook,
+    // keep the shared book-level resume controller alive across files (#4932).
     unawaited(_resume?.flush());
-    _resume?.dispose();
-    _resume = null;
+    if (!keepBook) {
+      _audiobook = null;
+      _resume?.dispose();
+      _resume = null;
+    }
     _loaded = track;
     _error = null;
     _ended = false;
-    // A chapter's end is a position in the track before.
-    _sleepAt = null;
+    // A chapter's end is a position in the track before, unless it lies ahead
+    // in the same audiobook.
+    if (!keepBook || (_sleepAt != null && _sleepAt! <= bookPosition)) {
+      _sleepAt = null;
+    }
     _session.update(
       track: track,
       playing: false,
@@ -753,7 +919,30 @@ class MusicPlayerController extends ChangeNotifier {
     MusicEngine engine,
     int load, {
     Future<void>? gainRead,
+    Duration? initialPosition,
   }) async {
+    if (_isAudiobookTrack(track) && _resume != null) {
+      await (gainRead ?? _readGain(track));
+      if (load != _loads) return false;
+      if (initialPosition != null && initialPosition > Duration.zero) {
+        final duration = engine.value.duration;
+        if (duration == Duration.zero || initialPosition < duration) {
+          try {
+            await engine.seekTo(initialPosition);
+          } catch (_) {
+            // A player released meanwhile has nowhere to seek.
+          }
+        }
+      }
+      if (load != _loads) return false;
+      _ready = true;
+      _loading = false;
+      notifyListeners();
+      await _applyVolume();
+      await _applySpeed(_longAudioSpeed.value);
+      _queueNext();
+      return true;
+    }
     final (_, resume) = await (
       gainRead ?? _readGain(track),
       _resumeAt(track, engine),
@@ -920,12 +1109,42 @@ class MusicPlayerController extends ChangeNotifier {
       playing: value.playing,
       completed: value.completed,
     );
-    unawaited(
-      _resume?.report(value.position, value.duration, isPlaying: value.playing),
-    );
+    final book = _audiobook;
+    final bookIdx = audiobookTrackIndex;
+    if (book != null && bookIdx >= 0) {
+      final totalDuration = bookDuration;
+      final aggregatePos =
+          value.completed &&
+              bookIdx == book.tracks.length - 1 &&
+              totalDuration > Duration.zero
+          ? totalDuration
+          : book.bookPositionFor(bookIdx, value.position);
+      unawaited(
+        _resume?.report(aggregatePos, totalDuration, isPlaying: value.playing),
+      );
+    } else {
+      unawaited(
+        _resume?.report(
+          value.position,
+          value.duration,
+          isPlaying: value.playing,
+        ),
+      );
+    }
     final sleepAt = _sleepAt;
     // The player says it completed before its position reaches the end.
-    if (sleepAt != null && (value.position >= sleepAt || value.completed)) {
+    final currentPos = book != null && bookIdx >= 0
+        ? book.bookPositionFor(bookIdx, value.position)
+        : value.position;
+    final sleepReached =
+        sleepAt != null &&
+        (currentPos >= sleepAt ||
+            (value.completed &&
+                (book == null ||
+                    bookIdx < 0 ||
+                    bookIdx == book.tracks.length - 1 ||
+                    book.tracks[bookIdx + 1].start >= sleepAt)));
+    if (sleepReached) {
       // The end of the chapter: pause here, and at the end of the file stay
       // rather than move on.
       _sleepAt = null;

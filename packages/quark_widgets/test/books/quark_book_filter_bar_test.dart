@@ -80,10 +80,17 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('book_filter_more')));
     await tester.pumpAndSettle();
     expect(find.text('All kinds'), findsOneWidget);
+    expect(find.text('Audiobooks'), findsOneWidget);
     expect(find.text('Photos drive'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('book_filter_kind_audiobook')));
+    await tester.pumpAndSettle();
+    expect(kinds, [BookKindFilter.audiobook]);
+
+    await tester.tap(find.byKey(const ValueKey('book_filter_more')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('book_filter_kind_pdf')));
     await tester.pumpAndSettle();
-    expect(kinds, [BookKindFilter.pdf]);
+    expect(kinds, [BookKindFilter.audiobook, BookKindFilter.pdf]);
 
     await tester.tap(find.byKey(const ValueKey('book_filter_more')));
     await tester.pumpAndSettle();

@@ -5,16 +5,17 @@ import '../models/continue_watching_item.dart';
 import '../theme/quark_tokens.dart';
 import 'continue_watching_row/continue_watching_card.dart';
 
-/// A "Continue watching" strip: one card per video a person started and has
-/// not finished, in the order given, scrolling sideways when they do not fit.
+/// A "Continue watching" or "Continue listening" strip: one card per item a
+/// person started and has not finished, in the order given, scrolling sideways
+/// when they do not fit.
 ///
 /// Each card shows the title, an optional subtitle, a bar for how far in the
-/// video is, and how much is left. Tapping one calls [onOpen] with its item;
-/// the caller opens the video. With no [items] the row takes no space at all,
-/// so a caller can always place it and let the data decide.
+/// item is, and how much is left. Tapping one calls [onOpen] with its item;
+/// the caller opens it. With no [items] the row takes no space at all, so a
+/// caller can always place it and let the data decide.
 ///
-/// Key prefixes: `continue_watching_row` on the strip and
-/// `continue_watching_<id>` on each card.
+/// Key prefixes: `<keyPrefix>_row` on the strip and `<keyPrefix>_<id>` on each
+/// card, with [keyPrefix] `continue_watching` by default.
 ///
 /// ```dart
 /// ContinueWatchingRow(
@@ -35,14 +36,27 @@ class ContinueWatchingRow extends StatelessWidget {
   const ContinueWatchingRow({
     required this.items,
     required this.onOpen,
+    this.title = 'Continue watching',
+    this.icon = QuarkIcons.play_arrow,
+    this.keyPrefix = 'continue_watching',
     super.key,
   });
 
-  /// The videos to offer, most recently played first.
+  /// The items to offer, most recently played first.
   final List<ContinueWatchingItem> items;
 
   /// Called with the item whose card was tapped.
   final ValueChanged<ContinueWatchingItem> onOpen;
+
+  /// The heading over the strip.
+  final String title;
+
+  /// The glyph beside [title] and on each card.
+  final IconData icon;
+
+  /// Prefix for the strip and card keys, so two strips on one page stay
+  /// distinct.
+  final String keyPrefix;
 
   @override
   Widget build(BuildContext context) {
@@ -50,7 +64,7 @@ class ContinueWatchingRow extends StatelessWidget {
     final tokens = QuarkTokens.of(context);
     final colorScheme = Theme.of(context).colorScheme;
     return Container(
-      key: const ValueKey('continue_watching_row'),
+      key: ValueKey('${keyPrefix}_row'),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: colorScheme.outline)),
       ),
@@ -70,14 +84,10 @@ class ContinueWatchingRow extends StatelessWidget {
             child: Row(
               spacing: 6,
               children: [
-                Icon(
-                  QuarkIcons.play_arrow,
-                  size: 14,
-                  color: tokens.mutedForeground,
-                ),
+                Icon(icon, size: 14, color: tokens.mutedForeground),
                 Flexible(
                   child: Text(
-                    'Continue watching',
+                    title,
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w500,
@@ -98,7 +108,12 @@ class ContinueWatchingRow extends StatelessWidget {
               spacing: tokens.spacingSm,
               children: [
                 for (final item in items)
-                  ContinueWatchingCard(item: item, onTap: () => onOpen(item)),
+                  ContinueWatchingCard(
+                    item: item,
+                    icon: icon,
+                    keyPrefix: keyPrefix,
+                    onTap: () => onOpen(item),
+                  ),
               ],
             ),
           ),

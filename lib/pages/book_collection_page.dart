@@ -73,12 +73,19 @@ class _BookCollectionPageState extends State<BookCollectionPage>
   void _open(BookItem item) {
     final book = _controller.bookFor(item);
     if (book == null) return;
+    final from = AppRoutes.bookCollection(widget.id);
     context.go(
-      AppRoutes.viewFilePath(
-        book.path,
-        serial: book.deviceSerial,
-        from: AppRoutes.bookCollection(widget.id),
-      ),
+      book.isAudiobook
+          ? AppRoutes.audiobookPath(
+              book.path,
+              serial: book.deviceSerial,
+              from: from,
+            )
+          : AppRoutes.viewFilePath(
+              book.path,
+              serial: book.deviceSerial,
+              from: from,
+            ),
     );
   }
 
