@@ -150,4 +150,70 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testBothViewports('shows what the chosen format drops before queueing', (
+    tester,
+    size,
+  ) async {
+    final events = <String>[];
+    const withDrops = [
+      TranscodeFormatOption(format: 'mp4', label: 'MP4'),
+      TranscodeFormatOption(format: 'mov', label: 'MOV'),
+      TranscodeFormatOption(
+        format: 'mkv',
+        label: 'MKV',
+        dropWarning:
+            "This version won't keep the subtitles and video rotation.",
+        keptSummary: 'It keeps the picture and sound as they are.',
+        drops: [
+          TranscodeDropItem(
+            kind: 'subtitles',
+            summary: 'subtitles',
+            count: 1,
+            labels: ['English'],
+          ),
+          TranscodeDropItem(kind: 'rotation', summary: 'video rotation'),
+        ],
+      ),
+    ];
+
+    await pumpDialog(tester, size: size, formats: withDrops, events: events);
+
+    // Nothing shown before a format is chosen.
+    expect(find.byKey(const ValueKey('transcode_drop_warning')), findsNothing);
+
+    // Selecting a clean format shows no warning.
+    await tester.tap(format('mp4'));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('transcode_drop_warning')), findsNothing);
+
+    // Selecting MKV reveals its warning and kept summary without overflow.
+    await tester.tap(format('mkv'));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(
+      find.byKey(const ValueKey('transcode_drop_warning')),
+      findsOneWidget,
+    );
+    expect(
+      find.text("This version won't keep the subtitles and video rotation."),
+      findsOneWidget,
+    );
+    expect(
+      find.text('It keeps the picture and sound as they are.'),
+      findsOneWidget,
+    );
+
+    // Switching back to MP4 hides the warning again.
+    await tester.tap(format('mp4'));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('transcode_drop_warning')), findsNothing);
+
+    // Selecting MKV again still allows queueing the conversion.
+    await tester.tap(format('mkv'));
+    await tester.pump();
+    await tester.tap(convert);
+    await tester.pump();
+    expect(events, ['convert:mkv']);
+  });
 }

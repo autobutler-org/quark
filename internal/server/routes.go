@@ -2,6 +2,7 @@ package server
 
 import (
 	"embed"
+	"io"
 	"io/fs"
 	"log/slog"
 
@@ -40,6 +41,7 @@ import (
 
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/util/transcodeutil"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/gin-gonic/gin"
@@ -339,12 +341,14 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 	mountAppRouters(
 		[]string{authutil.AppFiles, authutil.AppPhotos},
 		videos.NewRouter(videos.Deps{
-			Database:     deps.Database,
-			EventBus:     deps.EventBus,
-			JobQueue:     deps.JobQueue,
-			PhotoUnlocks: deps.PhotoUnlocks,
-			Storage:      deps.StorageService,
-			VFSRegistry:  deps.VFSRegistry,
+			Database:              deps.Database,
+			EventBus:              deps.EventBus,
+			JobQueue:              deps.JobQueue,
+			PhotoUnlocks:          deps.PhotoUnlocks,
+			Storage:               deps.StorageService,
+			VFSRegistry:           deps.VFSRegistry,
+			ListEmbeddedSubtitles: listEmbeddedSubtitles,
+			CountEmbeddedChapters: countEmbeddedChapters,
 		}),
 	)
 
@@ -406,4 +410,28 @@ func setupStaticRoutes(engine *gin.Engine) error {
 	}
 	engine.NoRoute(serveWebApp(web))
 	return nil
+}
+
+func listEmbeddedSubtitles(src io.ReaderAt, size int64) ([]transcodeutil.SubtitleTrack, error) {
+	subs, err := (playback.ContainerSubtitles{}).ListEmbeddedSubtitles(src, size)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]transcodeutil.SubtitleTrack, len(subs))
+	for i, s := range subs {
+		out[i] = transcodeutil.SubtitleTrack{
+			Language: s.Language,
+			Label:    s.Label,
+			Codec:    s.Codec,
+		}
+	}
+	return out, nil
+}
+
+func countEmbeddedChapters(src io.ReaderAt, size int64) (int, error) {
+	chapters, err := (playback.ContainerChapters{}).ReadEmbeddedChapters(src, size)
+	if err != nil {
+		return 0, err
+	}
+	return len(chapters), nil
 }

@@ -19134,7 +19134,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['videos'],
     summary: 'List transcode formats',
-    description: 'Lists the video formats POST /videos/transcode writes, in display order. With relPath, only the ones the video there can be converted to: those whose container holds its codecs and that the device can write it into, leaving out its own format. A fragmented MP4 has none. Without it, every format the device writes, whatever a given video\'s codecs allow. A relPath that is missing is a 404; one that cannot be read as a video, damaged or in a container the device does not read, is a 422.',
+    description: 'Lists the video formats POST /videos/transcode writes, in display order. With relPath, only the ones the video there can be converted to: those whose container holds its codecs and that the device can write it into, leaving out its own format, along with any subtitles, chapters, timecode, rotation, or metadata that converting into each format would drop. A fragmented MP4 has none. Without it, every format the device writes, whatever a given video\'s codecs allow. A relPath that is missing is a 404; one that cannot be read as a video, damaged or in a container the device does not read, is a 422.',
     parameters: [
       ApiParameter(
         name: 'serial',
@@ -19153,7 +19153,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/videos_TranscodeFormatsResponse.json"],"format":"uri","readOnly":true,"type":"string"},"formats":{"items":{"additionalProperties":false,"properties":{"format":{"examples":["mkv"],"type":"string"},"label":{"examples":["MKV"],"type":"string"}},"required":["format","label"],"type":"object"},"type":["array","null"]}},"required":["formats"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/videos_TranscodeFormatsResponse.json"],"format":"uri","readOnly":true,"type":"string"},"formats":{"items":{"additionalProperties":false,"properties":{"dropWarning":{"examples":["This version won\'t keep the subtitles."],"type":"string"},"drops":{"items":{"additionalProperties":false,"properties":{"count":{"format":"int64","type":"integer"},"kind":{"type":"string"},"labels":{"items":{"type":"string"},"type":["array","null"]},"summary":{"type":"string"}},"required":["kind","summary"],"type":"object"},"type":["array","null"]},"format":{"examples":["mkv"],"type":"string"},"keeps":{"items":{"type":"string"},"type":["array","null"]},"keptSummary":{"examples":["It keeps the picture and sound as they are."],"type":"string"},"label":{"examples":["MKV"],"type":"string"}},"required":["format","label"],"type":"object"},"type":["array","null"]}},"required":["formats"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',

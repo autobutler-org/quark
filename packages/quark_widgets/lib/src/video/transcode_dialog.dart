@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/quark_loader.dart';
 import '../models/transcode_format_option.dart';
 import '../theme/quark_tokens.dart';
+import 'transcode_drop_warning.dart';
 
 /// A dialog for converting a video: choose a target format.
 ///
@@ -15,9 +16,12 @@ import '../theme/quark_tokens.dart';
 ///
 /// The video's own format, [sourceFormat], is shown but disabled, since
 /// converting to it would only copy the file. Chips carry no checkmark, so
-/// nothing in the dialog moves under a tap.
+/// nothing in the dialog moves under a tap when no warning applies. When the
+/// chosen format would drop detected content (such as subtitles, chapters, or
+/// rotation), `TranscodeDropWarning` appears beneath the chips before queueing.
 ///
 /// Key prefixes: `transcode_format_<format>` on each format chip,
+/// `transcode_drop_warning` on the disclosure when shown,
 /// `transcode_convert`, `transcode_cancel`, and `transcode_retry`, rendered
 /// only with an [error].
 ///
@@ -88,11 +92,18 @@ class _TranscodeDialogState extends State<TranscodeDialog> {
     );
     final error = widget.error;
     final chosen = _format;
-    final canConvert =
-        !widget.isLoading &&
-        error == null &&
-        chosen != null &&
-        widget.formats.any((o) => o.format == chosen && _offered(o.format));
+    TranscodeFormatOption? selectedOption;
+    if (chosen != null) {
+      for (final option in widget.formats) {
+        if (option.format == chosen && _offered(option.format)) {
+          selectedOption = option;
+          break;
+        }
+      }
+    }
+    final chosenFormat = !widget.isLoading && error == null
+        ? selectedOption?.format
+        : null;
 
     return AlertDialog(
       title: const Text('Convert video'),
@@ -134,7 +145,7 @@ class _TranscodeDialogState extends State<TranscodeDialog> {
                 "There's no other format that can hold this video's picture "
                 "and sound, so there's nothing to convert it to.",
               )
-            else
+            else ...[
               Wrap(
                 spacing: tokens.spacingSm,
                 runSpacing: tokens.spacingXs,
@@ -152,6 +163,20 @@ class _TranscodeDialogState extends State<TranscodeDialog> {
                     ),
                 ],
               ),
+              if (selectedOption != null && selectedOption.hasDrops) ...[
+                SizedBox(height: tokens.spacingMd),
+                TranscodeDropWarning(
+                  warning:
+                      (selectedOption.dropWarning != null &&
+                          selectedOption.dropWarning!.isNotEmpty)
+                      ? selectedOption.dropWarning!
+                      : "This version won't keep the "
+                            '${selectedOption.drops.map((d) => d.summary).join(', ')}.',
+                  drops: selectedOption.drops,
+                  keptSummary: selectedOption.keptSummary,
+                ),
+              ],
+            ],
           ],
         ),
       ),
@@ -163,7 +188,9 @@ class _TranscodeDialogState extends State<TranscodeDialog> {
         ),
         FilledButton(
           key: const ValueKey('transcode_convert'),
-          onPressed: canConvert ? () => widget.onConvert(chosen) : null,
+          onPressed: chosenFormat != null
+              ? () => widget.onConvert(chosenFormat)
+              : null,
           child: const Text('Convert'),
         ),
       ],

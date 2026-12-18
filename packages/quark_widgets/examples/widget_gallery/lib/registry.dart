@@ -8862,15 +8862,84 @@ final List<GalleryEntry> registry = [
     build: (context, log) => TranscodeDialog(
       formats: const [
         TranscodeFormatOption(format: 'mp4', label: 'MP4'),
-        TranscodeFormatOption(format: 'mkv', label: 'MKV'),
+        TranscodeFormatOption(
+          format: 'mkv',
+          label: 'MKV',
+          dropWarning: "This version won't keep the subtitles and chapters.",
+          keptSummary: 'It keeps the picture and sound as they are.',
+          drops: [
+            TranscodeDropItem(
+              kind: 'subtitles',
+              summary: '2 subtitle tracks',
+              count: 2,
+              labels: ['English', 'Spanish'],
+            ),
+            TranscodeDropItem(
+              kind: 'chapters',
+              summary: '5 chapters',
+              count: 5,
+            ),
+          ],
+        ),
         TranscodeFormatOption(format: 'm4v', label: 'M4V'),
         TranscodeFormatOption(format: '3gp', label: '3GP'),
-        TranscodeFormatOption(format: 'ts', label: 'TS'),
+        TranscodeFormatOption(
+          format: 'ts',
+          label: 'TS',
+          dropWarning: "This version won't keep the video rotation.",
+          keptSummary: 'It keeps the picture and sound as they are.',
+          drops: [
+            TranscodeDropItem(kind: 'rotation', summary: 'video rotation'),
+          ],
+        ),
       ],
       sourceFormat: 'mp4',
       onConvert: (format) => log('TranscodeDialog.onConvert($format)'),
       onCancel: () => log('TranscodeDialog.onCancel'),
       onRetry: () => log('TranscodeDialog.onRetry'),
+    ),
+  ),
+
+  GalleryEntry(
+    name: 'TranscodeDropWarning',
+    group: 'Video',
+    build: (context, log) => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const TranscodeDropWarning(
+          warning: "This version won't keep the subtitles.",
+          keptSummary: 'It keeps the picture and sound as they are.',
+          drops: [
+            TranscodeDropItem(
+              kind: 'subtitles',
+              summary: 'subtitles',
+              count: 1,
+            ),
+          ],
+        ),
+        SizedBox(height: QuarkTokens.of(context).spacingMd),
+        const TranscodeDropWarning(
+          warning:
+              "This version won't keep the 2 subtitle tracks, chapters, and "
+              'video rotation.',
+          keptSummary: 'It keeps the picture and sound as they are.',
+          drops: [
+            TranscodeDropItem(
+              kind: 'subtitles',
+              summary: '2 subtitle tracks',
+              count: 2,
+              labels: ['English', 'Spanish'],
+            ),
+            TranscodeDropItem(
+              kind: 'chapters',
+              summary: '8 chapters',
+              count: 8,
+            ),
+            TranscodeDropItem(kind: 'rotation', summary: 'video rotation'),
+          ],
+        ),
+      ],
     ),
   ),
 

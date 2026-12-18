@@ -64,7 +64,21 @@ class _TranscodeDialogHostState extends State<TranscodeDialogHost> {
       setState(() {
         _formats = [
           for (final f in formats)
-            TranscodeFormatOption(format: f.format, label: f.label),
+            TranscodeFormatOption(
+              format: f.format,
+              label: f.label,
+              drops: [
+                for (final d in f.drops)
+                  TranscodeDropItem(
+                    kind: d.kind,
+                    summary: d.summary,
+                    count: d.count,
+                    labels: d.labels,
+                  ),
+              ],
+              dropWarning: f.dropWarning,
+              keptSummary: f.keptSummary,
+            ),
         ];
         _loading = false;
       });
