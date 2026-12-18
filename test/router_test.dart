@@ -1129,16 +1129,19 @@ void main() {
         ]),
       );
       expect(AppRoutes.booksTab(BooksTab.collections), '/books/collections');
+      expect(AppRoutes.booksTab(BooksTab.insights), '/books/insights');
       expect(AppRoutes.bookCollection(3), '/books/collections/3');
     });
 
-    // #4893: Authors and Series come after the Library.
-    test('are Library, Authors, Series and Collections', () {
+    // #4893, #4918: Authors and Series come after the Library, then Collections
+    // and Insights.
+    test('are Library, Authors, Series, Collections and Insights', () {
       expect(BooksTab.values.map(AppRoutes.booksTab), [
         '/books/library',
         '/books/authors',
         '/books/series',
         '/books/collections',
+        '/books/insights',
       ]);
     });
 

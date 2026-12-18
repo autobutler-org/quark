@@ -5,10 +5,10 @@ the reader picks, each opening in the file viewer Files uses (#1678, #4889), the
 where an EPUB is read (#4842) and moved around in (#4846), the books by author and by series (#4893), and the
 collections the reader makes to keep books together (#4895).
 
-The page has four tabs with their own URLs: **Library** (`/books/library`), which `/books` opens, **Authors**
-(`/books/authors`), **Series** (`/books/series`) and **Collections** (`/books/collections`). An unknown tab opens
-the Library, keeping anything after `?`. Each author has a page at `/books/authors/<name>`, each series at
-`/books/series/<name>`, and each collection at `/books/collections/<id>`.
+The page has five tabs with their own URLs: **Library** (`/books/library`), which `/books` opens, **Authors**
+(`/books/authors`), **Series** (`/books/series`), **Collections** (`/books/collections`), and **Insights**
+(`/books/insights`, #4918). An unknown tab opens the Library, keeping anything after `?`. Each author has a page at
+`/books/authors/<name>`, each series at `/books/series/<name>`, and each collection at `/books/collections/<id>`.
 
 ---
 
@@ -1896,3 +1896,81 @@ and HTTP 422 `protected` on chapter, part, and search requests.
 **Notes:** Auto-marking rides on `PUT /api/v0/reading` with `progress: 1.0` (which marks finished on the server);
 **Mark as finished** calls `PUT /api/v0/reading/finished` (`BooksService.setFinished`). The end-of-book buttons are
 `book_end_finish` and `book_end_back`.
+
+---
+
+### JN-BK-068: See a week of reading
+
+**Preconditions:** JN-BK-015 passes. The user has read at least one book over the past week with reading history on
+(the default), and has finished a book this year.
+
+**Steps:**
+
+1. Open `/books` and tap the **Insights** tab, or navigate to `/books/insights`.
+2. Scroll through the cards on a phone and on a wide screen.
+3. Tap the current book under **Right now**, or a finished book under **This year**.
+
+**Expected result:**
+
+- **This week** shows one vertical bar per day over the last seven days, with each day's minutes and the weekly total.
+- **Streak** shows consecutive days in a row and the all-time longest streak.
+- **Right now** shows the most recently read unfinished book with the active time spent in it.
+- **This year** shows the covers of books finished this calendar year and their count.
+- A privacy note plainly states "Only you can see your reading history."
+- For someone who has not read yet, the tab shows "Your reading will show up here." alongside the privacy note.
+- Tapping a book opens it in the viewer.
+
+**Notes:** Active reading time is sent in batches by `POST /api/v0/reading/time` while a book is open in the foreground
+and a page was turned or scrolled within 2 minutes (`BookReaderConfig.readingIdleCutoff`), flushed when the app moves
+to the background or the book closes, and retried locally if a send fails. The Insights tab reads
+`GET /api/v0/reading/stats`. The keys are `reading_week_bars`, `reading_week_total`, `reading_week_bar_<YYYY-MM-DD>`,
+`reading_streak_tile`, `reading_streak_current`, `reading_streak_longest`, `reading_insights_right_now`,
+`reading_insights_right_now_time`, `finished_books_row`, `finished_books_count`, `finished_book_tile_<id>`, and
+`books_insights_privacy_note`.
+
+---
+
+### JN-BK-069: Turn reading history off
+
+**Preconditions:** JN-BK-068 passes.
+
+**Steps:**
+
+1. On `/books/insights`, open the **Settings** menu in the top bar.
+2. Uncheck **Keep my reading history**.
+3. Open a book and read for several minutes, then return to `/books/insights`.
+4. Open **Settings** again and re-check **Keep my reading history**.
+
+**Expected result:**
+
+- **Keep my reading history** starts checked by default.
+- After step 2, a note states that reading history is off and new reading time is not being recorded.
+- During step 3, no reading time requests are sent and totals do not increase.
+- After step 4, reading history is recorded again for new sessions.
+
+**Notes:** Stored on the account via `PUT /api/v0/settings/me` (`readingHistoryEnabled`). The menu button is
+`books_insights_menu`, the checkbox `books_insights_keep_history`, and the paused-history notice
+`books_insights_history_off`.
+
+---
+
+### JN-BK-070: Clear reading history
+
+**Preconditions:** JN-BK-068 passes, with recorded reading time and streaks.
+
+**Steps:**
+
+1. On `/books/insights`, open the **Settings** menu in the top bar and choose **Clear my reading history**.
+2. Tap **Cancel** in the confirmation dialog.
+3. Choose **Clear my reading history** again and tap **Clear history**.
+
+**Expected result:**
+
+- The dialog asks "Clear your reading history?" and explains that daily reading times and streaks are removed while
+  book positions, finished books, and notes are kept.
+- **Cancel** changes nothing.
+- **Clear history** removes recorded daily reading times and resets streaks to zero. If no books were finished this
+  year, the page returns to the empty state "Your reading will show up here."
+
+**Notes:** Calls `DELETE /api/v0/reading/history`. The menu item is `books_insights_clear_history` and the dialog
+buttons are `reading_history_clear_confirm` and `reading_history_clear_cancel`.

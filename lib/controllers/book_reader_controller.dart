@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:quark/controllers/books_controller.dart';
 import 'package:quark/controllers/connection_controller.dart';
+import 'package:quark/controllers/reading_time_tracker.dart';
 import 'package:quark/models/book.dart';
 import 'package:quark/models/book_filters.dart';
 import 'package:material_ui/material_ui.dart' show Brightness, Color, TimeOfDay;
@@ -326,10 +327,32 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     Stream<void>? onReachable,
     this.readingMode = BookReadingMode.paged,
     ReadingPaceEstimator? paceEstimator,
+    ReadingTimeTracker? readingTime,
   }) : view = view ?? QuarkBookViewController(),
        _onReachable = onReachable,
        paceEstimator = paceEstimator ?? ReadingPaceEstimator() {
+    _readingTime =
+        readingTime ??
+        ReadingTimeTracker(
+          relPath: path,
+          serial: serial,
+          title: () => title,
+          recordTime: ReadingStateService.recordTime,
+          loadHistoryEnabled: _defaultReadingHistoryEnabled,
+          persistPending: _hasSignedInSession,
+        );
     _listenForReachability();
+  }
+
+  static bool get _hasSignedInSession =>
+      AppSettings.instance.activeHost != null &&
+      AppSettings.instance.sessionToken != null;
+
+  static Future<bool> _defaultReadingHistoryEnabled() {
+    if (!_hasSignedInSession) {
+      return Future.value(false);
+    }
+    return SettingsService.getMyReadingHistoryEnabled();
   }
 
   static Future<LocalReadingPlace?> _readLocalPlace(
@@ -487,6 +510,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   Book? _next;
   String? _deviceName;
   String? _deviceId;
+  late final ReadingTimeTracker _readingTime;
 
   late ReaderSettings? _chosen = loadReaderSettings();
   late bool _tipsSeen = loadReaderTipsSeen();
@@ -2896,6 +2920,9 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
       if (refusal == null && chapterCount > 0) {
         _announce('$title, $currentPlaceLabel');
       }
+      if (manifest.unreadable == null) {
+        unawaited(_readingTime.start());
+      }
     } catch (e) {
       if (generation != _generation || isDisposed) return;
       _error = e;
@@ -3258,6 +3285,9 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     return ((before + within * sizes[locator.chapter]) / total).clamp(0.0, 1.0);
   }
 
+  /// Notes a scroll or page turn for active reading time (#4918).
+  void recordReadingActivity() => _readingTime.recordActivity();
+
   /// The reader is now at [locator]: updates progress and reading pace on this
   /// device, records it in the device-local cache at once, and saves it to the
   /// Quark once they have rested there for [saveDelay]. The place already
@@ -3266,6 +3296,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   /// Reading on far enough from where a jump landed forgets the way back.
   void savePosition(BookLocator locator) {
     if (isDisposed) return;
+    _readingTime.recordActivity();
     final moved = locator != _currentLocator;
     if (moved) {
       final at = clock();
@@ -3394,9 +3425,11 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     await _safeSaveLocal(resolved);
   }
 
-  /// Responds to app lifecycle transitions: saves immediately when leaving the
-  /// foreground and retries any unsynced place when returning.
+  /// Responds to app lifecycle transitions: saves immediately and updates
+  /// active reading time tracking when leaving the foreground, and retries
+  /// any unsynced place when returning.
   void onAppLifecycleStateChanged(AppLifecycleState state) {
+    _readingTime.setLifecycleState(state);
     switch (state) {
       case AppLifecycleState.inactive:
       case AppLifecycleState.hidden:
@@ -3543,8 +3576,10 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
       ConnectionController.instance.removeListener(_onConnectionChanged);
       _watchingConnection = false;
     }
-    // Closing the book saves where it was left and releases any wakelock.
+    // Closing the book saves where it was left, flushes active reading time,
+    // and releases any wakelock.
     unawaited(flush());
+    unawaited(_readingTime.dispose());
     _stopAutoAdvanceTimer();
     _setWakelock(false);
     _nightTimer?.cancel();

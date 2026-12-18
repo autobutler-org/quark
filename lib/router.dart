@@ -778,13 +778,14 @@ enum MusicTab implements RouteTab {
   final String slug;
 }
 
-/// The Books page's tabs (#4893, #4895): every book, the books by author
-/// and by series, then the reader's own collections.
+/// The Books page's tabs (#4893, #4895, #4918): every book, the books by
+/// author and by series, the reader's own collections, and reading insights.
 enum BooksTab implements RouteTab {
   library('library'),
   authors('authors'),
   series('series'),
-  collections('collections');
+  collections('collections'),
+  insights('insights');
 
   const BooksTab(this.slug);
 

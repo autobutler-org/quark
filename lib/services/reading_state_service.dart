@@ -2,23 +2,27 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:quark/models/reading_state.dart';
+import 'package:quark/models/reading_stats.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/reading_device_name.dart';
 
-/// The reading API, `/api/v0/reading` (#4847, #4849): the signed-in reader's
-/// place in one book, kept per account on the Quark so every device opens it
-/// in the same place.
+/// The reading API, `/api/v0/reading` (#4847, #4849, #4917): the signed-in
+/// reader's place in each book, active reading time per day, reading insights
+/// stats, and clearing reading history.
 ///
-/// Every call names the book by its files-relative [relPath] and its drive's
-/// serial, null or empty for the internal drive. A refusal throws an
+/// Every per-book call names the book by its files-relative [relPath] and its
+/// drive's serial, null or empty for the internal drive. A refusal throws an
 /// [ApiException].
 class ReadingStateService with AuthenticatedService {
   ReadingStateService._();
   static final ReadingStateService instance = ReadingStateService._();
 
   static const _path = '/api/v0/reading';
+  static const _timePath = '/api/v0/reading/time';
+  static const _statsPath = '/api/v0/reading/stats';
+  static const _historyPath = '/api/v0/reading/history';
 
   /// The reader's place in the book at [relPath]; a zero state when they
   /// have never opened it.
@@ -84,6 +88,73 @@ class ReadingStateService with AuthenticatedService {
               .whereType<Map<String, dynamic>>())
         RecentReading.fromJson(json),
     ];
+  }
+
+  /// Records [seconds] of active reading time for the book at [relPath] on the
+  /// reader's local `YYYY-MM-DD` [day] (#4917, #4918).
+  ///
+  /// api: POST /api/v0/reading/time
+  static Future<RecordedReadingTime> recordTime(
+    String relPath, {
+    String? serial,
+    required String day,
+    required int seconds,
+    String title = '',
+  }) async {
+    final response = await instance.authenticatedPost(
+      apiBaseUri.replace(path: _timePath),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'relPath': relPath,
+        if (serial != null && serial.isNotEmpty) 'deviceSerial': serial,
+        'day': day,
+        'seconds': seconds,
+        if (title.isNotEmpty) 'title': title,
+      }),
+    );
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'record reading time');
+    }
+    final decoded = jsonDecode(response.body);
+    return decoded is Map<String, dynamic>
+        ? RecordedReadingTime.fromJson(decoded)
+        : const RecordedReadingTime();
+  }
+
+  /// Fetches the signed-in reader's reading statistics for the inclusive
+  /// `YYYY-MM-DD` range `[from, to]` (#4917, #4918).
+  ///
+  /// api: GET /api/v0/reading/stats
+  static Future<ReadingStats> getStats({
+    required String from,
+    required String to,
+  }) async {
+    final response = await instance.authenticatedGet(
+      apiBaseUri.replace(
+        path: _statsPath,
+        queryParameters: {'from': from, 'to': to},
+      ),
+    );
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'load your reading insights');
+    }
+    final decoded = jsonDecode(response.body);
+    return decoded is Map<String, dynamic>
+        ? ReadingStats.fromJson(decoded)
+        : const ReadingStats();
+  }
+
+  /// Deletes all recorded daily reading time rows for the signed-in reader
+  /// (#4917, #4918). Reading place, finished status, and annotations are kept.
+  ///
+  /// api: DELETE /api/v0/reading/history
+  static Future<void> clearHistory() async {
+    final response = await instance.authenticatedDelete(
+      apiBaseUri.replace(path: _historyPath),
+    );
+    if (response.statusCode != 204 && response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'clear your reading history');
+    }
   }
 
   static ReadingState _parse(http.Response response, String context) {

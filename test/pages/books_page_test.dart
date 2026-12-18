@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/book_collections_controller.dart';
 import 'package:quark/controllers/books_controller.dart';
+import 'package:quark/controllers/reading_insights_controller.dart';
 import 'package:quark/models/book.dart';
 import 'package:quark/models/book_details.dart';
 import 'package:quark/models/book_collection.dart';
@@ -14,6 +15,7 @@ import 'package:quark/models/book_filters.dart';
 import 'package:quark/models/book_group.dart';
 import 'package:quark/models/book_sort.dart';
 import 'package:quark/models/reading_state.dart';
+import 'package:quark/models/reading_stats.dart';
 import 'package:quark/pages/books_page.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
@@ -72,6 +74,12 @@ void main() {
   late List<String> folders;
   late List<String> sent;
   late StreamController<UploadBatchResult> uploadResults;
+  // The reader's insights on the fake Quark.
+  late ReadingStats insightsStats;
+  late bool keepReadingHistory;
+  late Object? insightsFailure;
+  late int clearHistoryCalls;
+  late List<bool> savedKeepHistory;
 
   setUp(() {
     picked = [];
@@ -83,6 +91,11 @@ void main() {
     series = [];
     collectionNames = {};
     collectionBooks = {};
+    insightsStats = const ReadingStats();
+    keepReadingHistory = true;
+    insightsFailure = null;
+    clearHistoryCalls = 0;
+    savedKeepHistory = [];
     SharedPreferences.setMockInitialValues({});
     AppSettings.instance.refreshInterval.value = 15;
     listing = [];
@@ -127,6 +140,28 @@ void main() {
       },
     );
     addTearDown(collections.dispose);
+    final insights = ReadingInsightsController(
+      now: () => DateTime(2026, 12, 16, 12),
+      loadStats: ({required from, required to}) async {
+        final err = insightsFailure;
+        if (err != null) throw err;
+        return insightsStats;
+      },
+      loadKeepHistory: () async => keepReadingHistory,
+      saveKeepHistory: (enabled) async {
+        savedKeepHistory.add(enabled);
+        keepReadingHistory = enabled;
+      },
+      clearHistory: () async {
+        clearHistoryCalls++;
+        insightsStats = ReadingStats(
+          from: insightsStats.from,
+          to: insightsStats.to,
+          finishedBooks: insightsStats.finishedBooks,
+        );
+      },
+    );
+    addTearDown(insights.dispose);
     final controller = BooksController(
       listBooks: (sort, filters) async {
         asked.add(sort);
@@ -225,6 +260,7 @@ void main() {
             onTabSelected: onTabSelected,
             controller: controller,
             collections: collections,
+            insights: insights,
             events: events,
           ),
         ),
@@ -1187,5 +1223,227 @@ void main() {
       Uri.decodeFull(router.routerDelegate.currentConfiguration.uri.toString()),
       '/read/novels/pride.txt?serial=LAB-USB-STICK&from=/books',
     );
+  });
+
+  group('insights tab (#4918)', () {
+    for (final (name, size) in [
+      ('narrow', tap.narrowViewport),
+      ('wide', tap.wideViewport),
+    ]) {
+      testWidgets('empty insights shows empty copy and privacy note ($name)', (
+        tester,
+      ) async {
+        tap.setViewport(tester, size);
+        await visit(
+          tester,
+          initialLocation: AppRoutes.booksTab(BooksTab.insights),
+        );
+
+        expect(find.text('Your reading will show up here.'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('books_insights_privacy_note')),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Only you can see your reading history.'),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('books_insights_menu')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+        await tap.expectTapTargetGuidelines(tester);
+      });
+
+      testWidgets(
+        'populated insights shows week bars, streaks, current book, and finished books ($name)',
+        (tester) async {
+          tap.setViewport(tester, size);
+          listing = [
+            _node(
+              'books/dune.epub',
+              title: 'Dune',
+              author: 'Frank Herbert',
+              progress: 0.45,
+              lastRead: DateTime.utc(2026, 12, 16, 10),
+            ),
+            _node(
+              'books/earthsea.epub',
+              title: 'A Wizard of Earthsea',
+              author: 'Ursula K. Le Guin',
+              progress: 1,
+              finished: true,
+              lastRead: DateTime.utc(2026, 8, 12),
+            ),
+          ];
+          insightsStats = ReadingStats(
+            from: '2026-01-01',
+            to: '2026-12-16',
+            days: const [
+              ReadingDayTotal(day: '2026-12-14', seconds: 1800),
+              ReadingDayTotal(day: '2026-12-15', seconds: 1200),
+              ReadingDayTotal(day: '2026-12-16', seconds: 2400),
+            ],
+            books: const [
+              ReadingBookTotal(
+                relPath: 'books/dune.epub',
+                title: 'Dune',
+                seconds: 5400,
+              ),
+            ],
+            currentStreakDays: 3,
+            longestStreakDays: 11,
+            finishedBooks: [
+              FinishedBookEntry(
+                relPath: 'books/earthsea.epub',
+                name: 'earthsea.epub',
+                title: 'A Wizard of Earthsea',
+                finishedAt: DateTime.utc(2026, 8, 12),
+              ),
+            ],
+          );
+
+          await visit(
+            tester,
+            initialLocation: AppRoutes.booksTab(BooksTab.insights),
+          );
+
+          expect(find.byType(QuarkReadingWeekBars), findsOneWidget);
+          expect(find.text('1h 30m'), findsOneWidget);
+          expect(find.byType(QuarkReadingStreakTile), findsOneWidget);
+          expect(find.text('3 days'), findsOneWidget);
+          expect(find.text('11 days'), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey('reading_insights_right_now')),
+            findsOneWidget,
+          );
+          expect(find.text('1h 30m spent'), findsOneWidget);
+          expect(find.text('45% read'), findsOneWidget);
+          expect(find.byType(QuarkFinishedBooksRow), findsOneWidget);
+          expect(find.text('1 book'), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey('books_insights_privacy_note')),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+          await tap.expectTapTargetGuidelines(tester);
+        },
+      );
+    }
+
+    testWidgets(
+      'switching to Insights tab updates the route to /books/insights',
+      (tester) async {
+        tap.setViewport(tester, tap.wideViewport);
+        final router = await visit(tester);
+        await tester.tap(find.text('Insights'));
+        await tester.pumpAndSettle();
+
+        expect(
+          router.routerDelegate.currentConfiguration.uri.toString(),
+          AppRoutes.booksTab(BooksTab.insights),
+        );
+        expect(find.text('Your reading will show up here.'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'menu toggles Keep my reading history and clears with confirmation',
+      (tester) async {
+        tap.setViewport(tester, tap.wideViewport);
+        insightsStats = const ReadingStats(
+          from: '2026-01-01',
+          to: '2026-12-16',
+          days: [ReadingDayTotal(day: '2026-12-16', seconds: 1800)],
+          books: [
+            ReadingBookTotal(
+              relPath: 'books/dune.epub',
+              title: 'Dune',
+              seconds: 1800,
+            ),
+          ],
+          currentStreakDays: 2,
+          longestStreakDays: 5,
+        );
+
+        await visit(
+          tester,
+          initialLocation: AppRoutes.booksTab(BooksTab.insights),
+        );
+        expect(find.byType(QuarkReadingWeekBars), findsOneWidget);
+
+        // Toggle "Keep my reading history" off.
+        await tester.tap(find.byKey(const ValueKey('books_insights_menu')));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('books_insights_keep_history')).first,
+        );
+        await tester.pumpAndSettle();
+
+        expect(savedKeepHistory, [false]);
+        expect(
+          find.byKey(const ValueKey('books_insights_history_off')),
+          findsOneWidget,
+        );
+
+        // Open clear history dialog and cancel first.
+        await tester.tap(find.byKey(const ValueKey('books_insights_menu')));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('books_insights_clear_history')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Clear your reading history?'), findsOneWidget);
+        await tester.tap(
+          find.byKey(const ValueKey('reading_history_clear_cancel')),
+        );
+        await tester.pumpAndSettle();
+        expect(clearHistoryCalls, 0);
+        expect(find.byType(QuarkReadingWeekBars), findsOneWidget);
+
+        // Confirm clearing reading history.
+        await tester.tap(find.byKey(const ValueKey('books_insights_menu')));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('books_insights_clear_history')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('reading_history_clear_confirm')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(clearHistoryCalls, 1);
+        expect(find.text('Your reading will show up here.'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets('insights error state shows friendly copy and retries', (
+      tester,
+    ) async {
+      tap.setViewport(tester, tap.narrowViewport);
+      insightsFailure = const ApiException(500);
+      await visit(
+        tester,
+        initialLocation: AppRoutes.booksTab(BooksTab.insights),
+      );
+      expect(
+        find.text(
+          Errors.message(const ApiException(500), 'load your reading insights'),
+        ),
+        findsOneWidget,
+      );
+
+      insightsFailure = null;
+      // The mixin debounces on the wall clock, which the fake one does not move.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 1100)),
+      );
+      await tester.tap(find.byKey(const ValueKey('slides_retry')));
+      await tester.pumpAndSettle();
+      expect(find.text('Your reading will show up here.'), findsOneWidget);
+    });
   });
 }

@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/book_collections_controller.dart';
 import 'package:quark/controllers/books_controller.dart';
 import 'package:quark/controllers/file_browser_events_controller.dart';
+import 'package:quark/controllers/reading_insights_controller.dart';
 import 'package:quark/models/book_group.dart';
 import 'package:quark/models/upload_conflict.dart';
 import 'package:quark/router.dart';
@@ -23,6 +24,8 @@ import 'package:quark/widgets/books/book_cover_image.dart';
 import 'package:quark/widgets/books/book_details_sheet.dart';
 import 'package:quark/widgets/books/book_groups_body.dart';
 import 'package:quark/widgets/books/books_body.dart';
+import 'package:quark/widgets/books/books_insights_body.dart';
+import 'package:quark/widgets/books/books_insights_menu.dart';
 import 'package:quark/widgets/books/books_sort_menu.dart';
 import 'package:quark/widgets/books/books_view_toggle.dart';
 import 'package:quark/widgets/device_upload_picker.dart';
@@ -37,12 +40,14 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// list, in the order the reader picks, each opening in the file viewer Files
 /// uses, on the drive the book is on (#1678, #3712, #4889).
 ///
-/// It has four tabs with their own URLs (#4893, #4895): Library, every
+/// It has five tabs with their own URLs (#4893, #4895, #4918): Library, every
 /// book; Authors, each author with how many books they wrote, and "Unknown
 /// author" for the books that name none; Series, each series with its first
-/// cover; and Collections, the shelves the reader made. An author, a series
-/// or a collection opens its own page. **New collection** in the
-/// Collections tab's bar makes one.
+/// cover; Collections, the shelves the reader made; and Insights, the reader's
+/// weekly reading bars, streaks, books finished this year, and current-book
+/// reading time. An author, a series or a collection opens its own page.
+/// **New collection** in the Collections tab's bar makes one; **Settings** in
+/// the Insights tab's bar toggles or clears reading history.
 ///
 /// In the Library, the bar holds the grid/list switch ([BooksViewToggle])
 /// and the sort menu ([BooksSortMenu]); both choices are remembered on the
@@ -79,14 +84,15 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// empty library's, and `books_selection_add_to_collection` on the
 /// selection bar's Add to collection.
 class BooksPage extends StatefulWidget {
-  /// Creates the page on [tab]; [controller] and [collections] are for
-  /// tests, which pass ones with fake services. [events] is the file-tree
-  /// stream; null listens to the Quark's.
+  /// Creates the page on [tab]; [controller], [collections], and [insights]
+  /// are for tests, which pass ones with fake services. [events] is the
+  /// file-tree stream; null listens to the Quark's.
   const BooksPage({
     this.tab = BooksTab.library,
     this.onTabSelected,
     this.controller,
     this.collections,
+    this.insights,
     this.events,
     super.key,
   });
@@ -104,6 +110,9 @@ class BooksPage extends StatefulWidget {
   /// The collections' state; the real service when null.
   final BookCollectionsController? collections;
 
+  /// The reading insights state; the real service when null.
+  final ReadingInsightsController? insights;
+
   /// File-tree events that refresh the list. Null follows [EventsService].
   final Stream<FileEvent>? events;
 
@@ -117,6 +126,8 @@ class _BooksPageState extends State<BooksPage>
       widget.controller ?? BooksController();
   late final BookCollectionsController _collections =
       widget.collections ?? BookCollectionsController();
+  late final ReadingInsightsController _insights =
+      widget.insights ?? ReadingInsightsController();
   late final FileBrowserEventsController _events;
   final _search = TextEditingController();
   late final StreamSubscription<String> _addReports;
@@ -174,6 +185,7 @@ class _BooksPageState extends State<BooksPage>
     _search.dispose();
     if (widget.controller == null) _controller.dispose();
     if (widget.collections == null) _collections.dispose();
+    if (widget.insights == null) _insights.dispose();
     super.dispose();
   }
 
@@ -183,6 +195,7 @@ class _BooksPageState extends State<BooksPage>
       _controller.refresh(),
       _controller.refreshGroups(),
       _collections.refresh(),
+      _insights.refresh(),
     ]);
   }
 
@@ -242,19 +255,30 @@ class _BooksPageState extends State<BooksPage>
       return;
     }
     final book = _controller.bookFor(item);
-    if (book == null) return;
+    if (book != null) {
+      context.go(
+        book.isText
+            ? AppRoutes.bookReaderPath(
+                book.path,
+                serial: book.deviceSerial,
+                from: AppRoutes.books,
+              )
+            : AppRoutes.viewFilePath(
+                book.path,
+                serial: book.deviceSerial,
+                from: AppRoutes.books,
+              ),
+      );
+      return;
+    }
+    final finished = _insights.finishedEntryFor(item);
+    if (finished == null) return;
     context.go(
-      book.isText
-          ? AppRoutes.bookReaderPath(
-              book.path,
-              serial: book.deviceSerial,
-              from: AppRoutes.books,
-            )
-          : AppRoutes.viewFilePath(
-              book.path,
-              serial: book.deviceSerial,
-              from: AppRoutes.books,
-            ),
+      AppRoutes.viewFilePath(
+        finished.relPath,
+        serial: finished.deviceSerial,
+        from: AppRoutes.booksTab(BooksTab.insights),
+      ),
     );
   }
 
@@ -304,6 +328,7 @@ class _BooksPageState extends State<BooksPage>
   Future<void> _markFinished(BookItem item) async {
     try {
       await _controller.markFinished(item);
+      await _insights.refresh();
     } catch (e) {
       if (mounted) {
         showMessage(context, Errors.message(e, 'mark the book finished'));
@@ -327,6 +352,7 @@ class _BooksPageState extends State<BooksPage>
     if (confirmed != true) return;
     try {
       await _controller.markUnread(item);
+      await _insights.refresh();
     } catch (e) {
       if (mounted) {
         showMessage(context, Errors.message(e, 'mark the book unread'));
@@ -388,6 +414,43 @@ class _BooksPageState extends State<BooksPage>
         : BookCoverImage(path: group.coverPath, serial: group.coverSerial);
   }
 
+  Future<void> _toggleKeepHistory(bool enabled) async {
+    try {
+      await _insights.setKeepHistory(enabled);
+    } catch (e) {
+      if (mounted) {
+        showMessage(
+          context,
+          Errors.message(e, 'save your reading history setting'),
+        );
+      }
+    }
+  }
+
+  Future<void> _confirmClearHistory() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => ConfirmDeleteDialog(
+        title: 'Clear your reading history?',
+        body:
+            'This removes your daily reading times and streaks. Your place in '
+            'each book, finished books, and notes are kept.',
+        keyPrefix: 'reading_history_clear',
+        confirmLabel: 'Clear history',
+        onConfirm: () => Navigator.of(ctx).pop(true),
+        onCancel: () => Navigator.of(ctx).pop(false),
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await _insights.clearReadingHistory();
+    } catch (e) {
+      if (mounted) {
+        showMessage(context, Errors.message(e, 'clear your reading history'));
+      }
+    }
+  }
+
   void _clearFilters() {
     _controller.clearFilters();
     _search.clear();
@@ -395,9 +458,13 @@ class _BooksPageState extends State<BooksPage>
 
   Widget _cover(BuildContext context, BookItem item) {
     final book = _controller.bookFor(item);
-    return book == null
+    if (book != null) {
+      return BookCoverImage(path: book.path, serial: book.deviceSerial);
+    }
+    final finished = _insights.finishedEntryFor(item);
+    return finished == null
         ? const SizedBox.shrink()
-        : BookCoverImage(path: book.path, serial: book.deviceSerial);
+        : BookCoverImage(path: finished.relPath, serial: finished.deviceSerial);
   }
 
   Widget _collectionCover(BuildContext context, BookCollectionItem item) {
@@ -413,11 +480,20 @@ class _BooksPageState extends State<BooksPage>
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([_controller, _collections]),
+      listenable: Listenable.merge([_controller, _collections, _insights]),
       builder: (context, _) {
         final selectedIds = _controller.selectedIds;
         final phone = QuarkAppBar.isCompact(context);
         final library = widget.tab == BooksTab.library;
+        final currentShelfItem = _controller.shelf.isNotEmpty
+            ? _controller.shelf.first
+            : null;
+        final currentBook = currentShelfItem == null
+            ? null
+            : _controller.bookFor(currentShelfItem);
+        final currentBookSeconds = currentBook == null
+            ? 0
+            : _insights.secondsForBook(currentBook);
         return QuarkPageScaffold(
           title: 'Books',
           icon: QuarkIcons.menu_book_outlined,
@@ -481,6 +557,15 @@ class _BooksPageState extends State<BooksPage>
                 label: 'New collection',
                 tooltip: 'Make a new collection',
                 onPressed: _newCollection,
+              ),
+            ],
+            BooksTab.insights => [
+              BooksInsightsMenu(
+                keepHistory: _insights.keepHistory,
+                isBusy:
+                    _insights.savingKeepHistory || _insights.clearingHistory,
+                onToggleKeepHistory: _toggleKeepHistory,
+                onClearHistory: _confirmClearHistory,
               ),
             ],
           },
@@ -584,6 +669,28 @@ class _BooksPageState extends State<BooksPage>
                     onOpen: _openCollection,
                     onNewCollection: _newCollection,
                     coverBuilder: _collectionCover,
+                  ),
+                ),
+              ),
+              QuarkTab(
+                label: 'Insights',
+                child: RefreshIndicator(
+                  onRefresh: manualRefresh,
+                  child: BooksInsightsBody(
+                    loading: !_insights.loaded,
+                    error: _insights.error,
+                    hasReading: _insights.hasReading,
+                    keepHistory: _insights.keepHistory,
+                    weekDays: _insights.weekDays,
+                    weekTotalLabel: _insights.weekTotalLabel,
+                    currentStreakDays: _insights.currentStreakDays,
+                    longestStreakDays: _insights.longestStreakDays,
+                    finishedBooks: _insights.finishedItems(_controller.books),
+                    currentBook: currentShelfItem,
+                    currentBookSeconds: currentBookSeconds,
+                    onRetry: manualRefresh,
+                    onOpenBook: _open,
+                    coverBuilder: _cover,
                   ),
                 ),
               ),
