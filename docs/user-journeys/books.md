@@ -1536,3 +1536,44 @@ is stored locally on this device in `ReaderSettings.stopAtChapterEnd` and never 
 sent to the Quark. Colors are derived from the active `QuarkReaderPalette`. The keys are `reader_ruler` on the switch,
 `reader_ruler_style_<name>`, `reader_ruler_lines_<n>`, `reader_ruler_color_<name>`, `reader_ruler_strength_<name>`,
 `reading_ruler_overlay`, `reading_ruler_band`, `reading_ruler_up`, and `reading_ruler_down`.
+
+---
+
+### JN-BK-055: Read a book with a screen reader
+
+**Preconditions:** JN-BK-015 passes, with an EPUB that has chapters, section headings, pictures with descriptions,
+in-book links, footnote references, and a web link. A screen reader (VoiceOver, TalkBack, or a desktop screen reader)
+is turned on.
+
+**Steps:**
+
+1. Open the book at `/read/<path>`.
+2. Move through the page item by item, and move by heading across chapters and sections.
+3. Move past the last item on the page in paged mode, and also invoke the **Next page** and **Previous page** actions.
+4. Reach a picture, an in-book link, a footnote reference, and a web link in the text.
+5. Tap the middle of the page, then inspect every button in the top and bottom bars.
+6. Jump to another chapter from **Contents**, from the scrubber, or from an in-book link, then activate the **Back to
+   …** chip.
+7. Open **Text and page** (**Aa**) and adjust the text size slider and boldness buttons.
+
+**Expected result:**
+
+- Opening the book announces its title, current chapter, and percent read (such as "Treasure Island, The Old Sea-dog,
+  0%").
+- Every paragraph is one item in reading order (left column before right column on a wide two-page spread). Headings
+  are marked as headings with their level, so heading navigation moves by chapter and section. Pictures announce their
+  description (or "Picture" when a picture has none).
+- Moving focus past the last item on a page turns to the next page and moves focus to its first item. **Next page** and
+  **Previous page** are also exposed as screen-reader actions (alongside three-finger horizontal page turns).
+- Links and footnote references are individually reachable items that announce what they are: footnote references read
+  as "Note …", in-book links hint "In-book link", and web links hint "External link".
+- Tapping the page does not hide the top bar, page-turn buttons, or bottom scrubber; if the bars were hidden before
+  the screen reader turned on, they reappear. Every bar control has a spoken label or tooltip.
+- Every jump announces where the reader landed ("Moved to …"), and returning via **Back to …** announces "Back to …".
+- In the **Text and page** panel, the text size slider announces its label and value in words (such as "Text size, 7 of
+  13"), and each boldness, font, and color button announces its label and selected state.
+
+**Notes:** Screen-reader support is built directly onto the reader's `Semantics` nodes in `packages/quark_widgets`
+(`QuarkBookView`, `BookPagedView`, `BookPageColumn`, `DocumentBlockView`, `DocumentLink`, `DocumentImageSlot`,
+`QuarkReaderTextSizeControl`, `QuarkBookBackChip`) and announcements in `BookReaderPage` / `BookReaderController`
+(#4914). On the web it relies on Flutter's semantics tree being enabled (#2599, #4674).

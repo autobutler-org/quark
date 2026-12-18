@@ -61,10 +61,13 @@ class QuarkReaderBoldnessControl extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: tokens.spacingSm,
       children: [
-        Text(
-          label,
-          style: theme.textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.w600,
+        Semantics(
+          header: true,
+          child: Text(
+            label,
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
         Row(

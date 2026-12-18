@@ -45,7 +45,7 @@ class BookBlockFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final onTap = this.onTap;
-    return MetaData(
+    final framed = MetaData(
       metaData: locator,
       behavior: HitTestBehavior.translucent,
       child: Padding(
@@ -69,5 +69,8 @@ class BookBlockFrame extends StatelessWidget {
         ),
       ),
     );
+    return onTap == null
+        ? Semantics(container: true, child: framed)
+        : MergeSemantics(child: framed);
   }
 }

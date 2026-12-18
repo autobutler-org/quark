@@ -476,6 +476,8 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   BookLocator? _landing;
   List<String>? _chapterNames;
   Timer? _clockTimer;
+  int _announcementSeq = 0;
+  ({int id, String message})? _announcement;
 
   // The footnote open over the page, if any, and a sequence guarding async
   // fetches for cross-chapter notes.
@@ -2345,6 +2347,26 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     return back.chapter < names.length ? names[back.chapter] : null;
   }
 
+  /// The latest status message to announce to a screen reader (when a book
+  /// opens or a jump lands), paired with a monotonic [id] so repeated moves to
+  /// the same place still announce.
+  ({int id, String message})? get announcement => _announcement;
+
+  /// Where the reader is now in plain words, such as "Chapter 2, 43%", for
+  /// screen-reader announcements.
+  String get currentPlaceLabel {
+    final percent = '${(progress * 100).round()}%';
+    final names = chapterNames;
+    if (currentChapter >= 0 && currentChapter < names.length) {
+      return '${names[currentChapter]}, $percent';
+    }
+    return percent;
+  }
+
+  void _announce(String message) {
+    _announcement = (id: ++_announcementSeq, message: message);
+  }
+
   /// Whether a jump can be undone with [goBack].
   bool get canGoBack => _history.isNotEmpty;
 
@@ -2448,6 +2470,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     _landing = _history.isEmpty ? null : back;
     _here = back;
     view.jumpTo(back);
+    _announce('Back to $currentPlaceLabel');
     notifyListeners();
   }
 
@@ -2473,6 +2496,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     _landing = to;
     _here = to;
     view.jumpTo(to);
+    _announce('Moved to $currentPlaceLabel');
     notifyListeners();
   }
 
@@ -2798,6 +2822,9 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
       _currentLocator = _startLocator ?? const BookLocator(chapter: 0);
       _lastPaceLocator = _currentLocator;
       _lastPaceAt = clock();
+      if (refusal == null && chapterCount > 0) {
+        _announce('$title, $currentPlaceLabel');
+      }
     } catch (e) {
       if (generation != _generation || isDisposed) return;
       _error = e;

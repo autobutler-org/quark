@@ -2402,4 +2402,200 @@ void main() {
       });
     }
   });
+
+  group('Screen reader (#4914)', () {
+    const withContents = BookManifest(
+      title: 'Treasure Island',
+      chapterSizes: [100, 100, 100],
+      contents: [
+        BookContentsEntry(title: 'The Old Sea-dog', chapter: 0),
+        BookContentsEntry(title: 'Black Dog', chapter: 1),
+        BookContentsEntry(title: 'The Black Spot', chapter: 2),
+      ],
+    );
+
+    List<String> captureAnnouncements() {
+      final messages = <String>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockDecodedMessageHandler<dynamic>(SystemChannels.accessibility, (
+            message,
+          ) async {
+            if (message is Map<Object?, Object?> &&
+                message['type'] == 'announce') {
+              final data = message['data'];
+              if (data is Map<Object?, Object?> && data['message'] is String) {
+                messages.add(data['message']! as String);
+              }
+            }
+            return null;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockDecodedMessageHandler<dynamic>(
+              SystemChannels.accessibility,
+              null,
+            ),
+      );
+      return messages;
+    }
+
+    testWidgets(
+      'opening a book announces its title and where the reader is, from start or mid-book',
+      (tester) async {
+        final announcements = captureAnnouncements();
+        await pumpReader(tester, manifest: () async => withContents);
+        expect(announcements, contains('Treasure Island, The Old Sea-dog, 0%'));
+
+        announcements.clear();
+        await pumpReader(
+          tester,
+          manifest: () async => withContents,
+          state: ReadingState(
+            locator: ReadingState.encodeBookLocator(
+              const BookLocator(chapter: 2),
+            ),
+          ),
+          settle: false,
+        );
+        expect(announcements, contains('Treasure Island, The Black Spot, 67%'));
+      },
+    );
+
+    testWidgets(
+      'jumping via contents, scrubber, in-book link, and Back chip announces where it landed',
+      (tester) async {
+        final announcements = captureAnnouncements();
+        await pumpReader(
+          tester,
+          manifest: () async => withContents,
+          settle: false,
+          chapter: (index) => [
+            ..._chapter(index),
+            if (index == 0)
+              const QuarkDocumentParagraph(
+                runs: [
+                  QuarkDocumentRun(
+                    text: 'Jump to spot',
+                    locator: QuarkDocumentLocator(spine: 2),
+                    linkIndex: 0,
+                  ),
+                ],
+                characters: 12,
+              ),
+          ],
+        );
+        announcements.clear();
+
+        // Jump via Contents to chapter 2 ("Black Dog").
+        await tester.tap(find.byKey(const ValueKey('reader_contents')));
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('book_contents_entry_1')));
+        for (var i = 0; i < 5; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(announcements.last, 'Moved to Black Dog, 33%');
+
+        // Jump via Scrubber Next chapter to chapter 3 ("The Black Spot").
+        await tester.tap(find.byKey(const ValueKey('book_scrubber_next')));
+        for (var i = 0; i < 5; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(announcements.last, 'Moved to The Black Spot, 67%');
+
+        // Return via Back chip to chapter 2 ("Black Dog").
+        await tester.tap(find.byKey(const ValueKey('book_back')));
+        for (var i = 0; i < 5; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(announcements.last, 'Back to Black Dog, 33%');
+
+        // Return again via Back chip to chapter 1 ("The Old Sea-dog").
+        await tester.tap(find.byKey(const ValueKey('book_back')));
+        for (var i = 0; i < 5; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(announcements.last, 'Back to The Old Sea-dog, 0%');
+
+        // Jump via in-book link to chapter 3 ("The Black Spot").
+        await tester.tap(find.byKey(const ValueKey('book_link_0_0')));
+        for (var i = 0; i < 5; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(announcements.last, 'Moved to The Black Spot, 67%');
+      },
+    );
+
+    testWidgets(
+      'bars stay visible with a screen reader, reappear if already hidden, and label every action',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        await pumpReader(tester, manifest: () async => withContents);
+        final view = find.byType(QuarkBookView);
+
+        // Hide the bars while screen reader is off.
+        await tester.tapAt(tester.getCenter(view));
+        await tester.pumpAndSettle();
+        expect(menu, findsNothing);
+
+        // Turning on a screen reader brings the bars and scrubber back.
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(accessibleNavigation: true);
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+        await tester.pumpAndSettle();
+        expect(menu, findsOneWidget);
+        expect(find.byType(QuarkBookScrubber), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('book_page_previous')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const ValueKey('book_page_next')), findsOneWidget);
+
+        // Tapping the page does not hide them.
+        await tester.tapAt(tester.getCenter(view));
+        await tester.pumpAndSettle();
+        expect(menu, findsOneWidget);
+        expect(find.byType(QuarkBookScrubber), findsOneWidget);
+
+        // Every bar action has a clear semantic label or tooltip.
+        String spoken(Finder finder) {
+          final data = tester.getSemantics(finder).getSemanticsData();
+          return data.label.isNotEmpty ? data.label : data.tooltip;
+        }
+
+        expect(spoken(find.byType(BackButton)), isNotEmpty);
+        expect(
+          spoken(find.byKey(const ValueKey('reader_contents'))),
+          'Contents',
+        );
+        expect(
+          spoken(find.byKey(const ValueKey('reader_settings'))),
+          'Text and page',
+        );
+        expect(spoken(menu), 'More');
+        expect(
+          spoken(find.byKey(const ValueKey('book_page_previous'))),
+          'Previous page',
+        );
+        expect(
+          spoken(find.byKey(const ValueKey('book_page_next'))),
+          'Next page',
+        );
+        expect(
+          spoken(find.byKey(const ValueKey('book_scrubber_previous'))),
+          'Previous chapter',
+        );
+        expect(
+          spoken(find.byKey(const ValueKey('book_scrubber'))),
+          'Place in the book',
+        );
+        expect(
+          spoken(find.byKey(const ValueKey('book_scrubber_next'))),
+          'Next chapter',
+        );
+        semantics.dispose();
+      },
+    );
+  });
 }

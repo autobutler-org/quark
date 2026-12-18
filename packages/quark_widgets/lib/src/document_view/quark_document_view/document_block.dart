@@ -53,6 +53,7 @@ class DocumentBlockView extends StatelessWidget {
         padding: EdgeInsets.only(top: tokens.spacingSm),
         child: Semantics(
           header: true,
+          headingLevel: block.level.clamp(1, 6),
           child: DocumentRunText(
             runs: block.runs,
             text: text,

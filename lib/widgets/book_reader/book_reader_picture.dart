@@ -35,7 +35,7 @@ class BookReaderPicture extends StatelessWidget {
         serial: serial,
       ).toString(),
       headers: BookReaderService.pictureHeaders,
-      semanticLabel: image.alt,
+      semanticLabel: image.alt.trim().isEmpty ? 'Picture' : image.alt.trim(),
       fit: BoxFit.contain,
       errorBuilder: (context, error, stack) => Text(
         image.alt.isEmpty ? 'Picture not shown' : image.alt,
