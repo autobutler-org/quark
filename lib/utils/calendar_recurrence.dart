@@ -2,14 +2,19 @@ import 'package:quark/models/calendar_event.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// Expands stored events into the occurrences that touch [from, to), in local
-/// time, sorted by start (#2491).
+/// time, sorted by start (#2491, #4815).
 ///
-/// The Quark stores a repeating event once; this is where its preset turns
-/// into dates. Every occurrence keeps the first one's wall-clock time, so a
-/// weekly 9 AM event is at 9 AM on both sides of a daylight saving change
-/// rather than drifting an hour. Weekly keeps the weekday, and monthly keeps
-/// the day of the month, skipping months without it (no February 30th). A
-/// series with a last date stops after it, on the viewer's calendar (#2524).
+/// The Quark stores a repeating event once; this is where its repeat schedule
+/// turns into dates. Every occurrence keeps the first one's wall-clock time, so
+/// a weekly 9 AM event is at 9 AM on both sides of a daylight saving change
+/// rather than drifting an hour. Daily, weekly, monthly and yearly step by
+/// `repeatInterval` (default 1); weekly uses `repeatWeekdays` (Monday-based
+/// weeks) or the start's weekday; monthly keeps the day of the month (skipping
+/// months without it) or a weekday position (`repeatMonthlyBy`); yearly repeats
+/// on the same month and day with February 29 falling on February 28 in
+/// non-leap years; and a series with a last date stops after it, on the
+/// viewer's calendar (#2524). An event with [CalendarRepeat.unknown] is shown
+/// at its first date alone so it is never silently dropped.
 ///
 /// Each occurrence carries whose the event is (#4835), for the avatars on
 /// its row; pass [showPeople] false when there is nobody to tell apart.
@@ -21,7 +26,10 @@ List<CalendarEventItem> expandOccurrences(
 }) {
   final items = <CalendarEventItem>[];
   for (final event in events) {
-    final last = event.localRepeatUntil;
+    final repeats =
+        event.repeat != CalendarRepeat.none &&
+        event.repeat != CalendarRepeat.unknown;
+    final last = repeats ? event.localRepeatUntil : null;
     final stop = last == null ? to : CalendarDates.addDays(last, 1);
     for (final start in _occurrenceStarts(
       event,
@@ -41,6 +49,9 @@ List<CalendarEventItem> expandOccurrences(
           colorIndex: event.colorIndex,
           location: event.location,
           repeat: event.repeat,
+          repeatInterval: event.repeatInterval,
+          repeatWeekdays: event.repeatWeekdays,
+          repeatMonthlyBy: event.repeatMonthlyBy,
           repeatUntil: last,
           // A followed calendar's reminders are not the household's.
           reminderMinutes: event.readOnly ? null : event.reminderMinutes,
@@ -115,11 +126,13 @@ Iterable<DateTime> _occurrenceStarts(
   DateTime to,
 ) sync* {
   final first = event.localStart;
-  if (event.repeat == CalendarRepeat.none) {
+  if (event.repeat == CalendarRepeat.none ||
+      event.repeat == CalendarRepeat.unknown) {
     yield first;
     return;
   }
 
+  final interval = event.repeatInterval < 1 ? 1 : event.repeatInterval;
   // Skip whole steps that end before [from]: an occurrence can reach back at
   // most its own length, in dates.
   final spanDays = _daysBetween(first, event.localEnd) + 1;
@@ -127,35 +140,96 @@ Iterable<DateTime> _occurrenceStarts(
 
   switch (event.repeat) {
     case CalendarRepeat.none:
+    case CalendarRepeat.unknown:
       return;
     case CalendarRepeat.daily:
-    case CalendarRepeat.weekly:
-      final step = event.repeat == CalendarRepeat.daily ? 1 : 7;
-      var k = behind > 0 ? behind ~/ step : 0;
+      var k = behind > 0 ? behind ~/ interval : 0;
       for (var n = 0; n < _maxOccurrences; n++, k++) {
-        final start = CalendarDates.addDays(first, k * step);
+        final start = CalendarDates.addDays(first, k * interval);
         if (!start.isBefore(to)) return;
         yield start;
+      }
+    case CalendarRepeat.weekly:
+      final chosen = CalendarEventDraft.canonicalWeekdays(event.repeatWeekdays);
+      final weekdays = chosen.isEmpty ? [first.weekday] : chosen;
+      final firstOffset = first.weekday - 1;
+      final weekBehind = behind + firstOffset;
+      var w = weekBehind > 0 ? weekBehind ~/ (interval * 7) : 0;
+      var emitted = 0;
+      for (; emitted < _maxOccurrences; w++) {
+        for (final wd in weekdays) {
+          final delta = w * interval * 7 + ((wd - 1) - firstOffset);
+          if (delta < 0) continue;
+          final start = CalendarDates.addDays(first, delta);
+          if (!start.isBefore(to)) return;
+          yield start;
+          emitted++;
+          if (emitted >= _maxOccurrences) return;
+        }
       }
     case CalendarRepeat.monthly:
-      var k = behind > 0 ? (behind ~/ 31) : 0;
+      final earliest = CalendarDates.addDays(from, -spanDays);
+      final months =
+          (earliest.year - first.year) * 12 + (earliest.month - first.month);
+      var k = months > 1 ? (months - 1) ~/ interval : 0;
       for (var n = 0; n < _maxOccurrences; n++, k++) {
-        final start = DateTime(
-          first.year,
-          first.month + k,
-          first.day,
-          first.hour,
-          first.minute,
-        );
-        // DateTime rolls February 30th over into March: that month has no
-        // occurrence, but a later one might.
-        if (start.day != first.day) {
-          if (DateTime(first.year, first.month + k).isAfter(to)) return;
+        final targetMonth = DateTime(first.year, first.month + k * interval, 1);
+        final ty = targetMonth.year;
+        final tm = targetMonth.month;
+        final td = _monthlyDay(first, ty, tm, event.repeatMonthlyBy);
+        if (td == null) {
+          if (!targetMonth.isBefore(to)) return;
           continue;
         }
+        final start = DateTime(
+          ty,
+          tm,
+          td,
+          first.hour,
+          first.minute,
+          first.second,
+        );
         if (!start.isBefore(to)) return;
         yield start;
       }
+    case CalendarRepeat.yearly:
+      final earliest = CalendarDates.addDays(from, -spanDays);
+      final years = earliest.year - first.year;
+      var k = years > 1 ? (years - 1) ~/ interval : 0;
+      for (var n = 0; n < _maxOccurrences; n++, k++) {
+        final ty = first.year + k * interval;
+        final tm = first.month;
+        final dim = CalendarDates.daysInMonth(ty, tm);
+        final td = first.day < dim ? first.day : dim;
+        final start = DateTime(
+          ty,
+          tm,
+          td,
+          first.hour,
+          first.minute,
+          first.second,
+        );
+        if (!start.isBefore(to)) return;
+        yield start;
+      }
+  }
+}
+
+/// The day of month ([year], [month]) for a monthly series starting on [first],
+/// or null when that month has no matching day.
+int? _monthlyDay(DateTime first, int year, int month, CalendarMonthlyBy by) {
+  final dim = CalendarDates.daysInMonth(year, month);
+  switch (by) {
+    case CalendarMonthlyBy.date:
+      return first.day > dim ? null : first.day;
+    case CalendarMonthlyBy.weekday:
+      final nth = CalendarDates.weekdayOccurrenceInMonth(first);
+      final firstWD = DateTime(year, month, 1).weekday;
+      final td = 1 + (first.weekday - firstWD + 7) % 7 + (nth - 1) * 7;
+      return td > dim ? null : td;
+    case CalendarMonthlyBy.lastWeekday:
+      final lastWD = DateTime(year, month, dim).weekday;
+      return dim - (lastWD - first.weekday + 7) % 7;
   }
 }
 

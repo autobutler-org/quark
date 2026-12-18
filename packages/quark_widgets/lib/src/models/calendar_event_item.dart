@@ -21,6 +21,9 @@ class CalendarEventItem {
     this.colorIndex = 0,
     this.location = '',
     this.repeat = CalendarRepeat.none,
+    this.repeatInterval = 1,
+    this.repeatWeekdays = const [],
+    this.repeatMonthlyBy = CalendarMonthlyBy.date,
     this.repeatUntil,
     this.reminderMinutes,
     this.readOnly = false,
@@ -52,6 +55,16 @@ class CalendarEventItem {
 
   /// How the event repeats.
   final CalendarRepeat repeat;
+
+  /// How many periods pass between repeats, 1 to 99 (#4814, #4815).
+  final int repeatInterval;
+
+  /// Chosen weekdays (`DateTime.monday`..`DateTime.sunday`) for a weekly
+  /// repeat; empty means the start date's weekday.
+  final List<int> repeatWeekdays;
+
+  /// How a monthly repeat picks its day in each month.
+  final CalendarMonthlyBy repeatMonthlyBy;
 
   /// The last date the event repeats on, inclusive, or null when it repeats
   /// forever or not at all.
@@ -91,6 +104,9 @@ class CalendarEventItem {
         colorIndex: colorIndex,
         location: location,
         repeat: repeat,
+        repeatInterval: repeatInterval,
+        repeatWeekdays: repeatWeekdays,
+        repeatMonthlyBy: repeatMonthlyBy,
         repeatUntil: repeatUntil,
         reminderMinutes: reminderMinutes,
         readOnly: readOnly,
@@ -131,6 +147,9 @@ class CalendarEventItem {
       other.colorIndex == colorIndex &&
       other.location == location &&
       other.repeat == repeat &&
+      other.repeatInterval == repeatInterval &&
+      listEquals(other.repeatWeekdays, repeatWeekdays) &&
+      other.repeatMonthlyBy == repeatMonthlyBy &&
       other.repeatUntil == repeatUntil &&
       other.reminderMinutes == reminderMinutes &&
       other.readOnly == readOnly &&
@@ -147,6 +166,9 @@ class CalendarEventItem {
     colorIndex,
     location,
     repeat,
+    repeatInterval,
+    Object.hashAll(repeatWeekdays),
+    repeatMonthlyBy,
     repeatUntil,
     reminderMinutes,
     readOnly,

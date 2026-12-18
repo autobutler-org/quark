@@ -221,9 +221,64 @@ void main() {
     expect(body['repeatUntil'], isNull);
   });
 
-  test('an unknown repeat reads as none', () {
-    expect(CalendarEvent.repeatFromWire('yearly'), CalendarRepeat.none);
-  });
+  test(
+    'reads yearly, every-N, weekday and positional monthly repeats (#4815)',
+    () {
+      expect(CalendarEvent.repeatFromWire('yearly'), CalendarRepeat.yearly);
+      expect(CalendarEvent.repeatFromWire('hourly'), CalendarRepeat.unknown);
+
+      final biweekly = CalendarEvent.fromJson({
+        ...vet,
+        'repeat': 'weekly',
+        'repeatInterval': 2,
+        'repeatWeekdays': ['thu', 'tue'],
+      });
+      expect(biweekly.repeat, CalendarRepeat.weekly);
+      expect(biweekly.repeatInterval, 2);
+      expect(biweekly.repeatWeekdays, [DateTime.tuesday, DateTime.thursday]);
+      final biweeklyBody = CalendarEvent.requestBody(biweekly.toDraft());
+      expect(biweeklyBody['repeat'], 'weekly');
+      expect(biweeklyBody['repeatInterval'], 2);
+      expect(biweeklyBody['repeatWeekdays'], ['tue', 'thu']);
+      expect(biweeklyBody.containsKey('repeatMonthlyBy'), isFalse);
+
+      final positional = CalendarEvent.fromJson({
+        ...vet,
+        'repeat': 'monthly',
+        'repeatInterval': 3,
+        'repeatMonthlyBy': 'last_weekday',
+      });
+      expect(positional.repeat, CalendarRepeat.monthly);
+      expect(positional.repeatInterval, 3);
+      expect(positional.repeatMonthlyBy, CalendarMonthlyBy.lastWeekday);
+      final positionalBody = CalendarEvent.requestBody(positional.toDraft());
+      expect(positionalBody['repeat'], 'monthly');
+      expect(positionalBody['repeatInterval'], 3);
+      expect(positionalBody['repeatMonthlyBy'], 'last_weekday');
+      expect(positionalBody.containsKey('repeatWeekdays'), isFalse);
+
+      // Unknown repeat forms read as unknown and refuse serialization so their
+      // schedule is never silently dropped.
+      for (final raw in [
+        {...vet, 'repeat': 'hourly'},
+        {...vet, 'repeat': 'daily', 'repeatInterval': 120},
+        {
+          ...vet,
+          'repeat': 'weekly',
+          'repeatWeekdays': ['mon', 'holiday'],
+        },
+        {...vet, 'repeat': 'monthly', 'repeatMonthlyBy': 'business_day'},
+      ]) {
+        final event = CalendarEvent.fromJson(raw);
+        expect(event.repeat, CalendarRepeat.unknown);
+        expect(event.toDraft().hasUnknownRepeat, isTrue);
+        expect(
+          () => CalendarEvent.requestBody(event.toDraft()),
+          throwsStateError,
+        );
+      }
+    },
+  );
 
   test('creates with POST, sending local times as UTC', () async {
     answer(201, vet);

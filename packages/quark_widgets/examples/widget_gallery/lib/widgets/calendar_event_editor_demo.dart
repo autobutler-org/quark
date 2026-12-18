@@ -45,13 +45,14 @@ class _CalendarEventEditorDemoState extends State<CalendarEventEditorDemo> {
       onChanged: (draft) {
         widget.log(
           'onChanged ${draft.title} ${draft.start}–${draft.end}'
-          ' until ${draft.savedRepeatUntil}'
+          ' repeat ${CalendarLabels.repeatSummary(draft.repeat, draft.start, interval: draft.repeatInterval, weekdays: draft.repeatWeekdays, monthlyBy: draft.repeatMonthlyBy, until: draft.savedRepeatUntil)}'
           ' for ${draft.household ? 'everyone' : draft.people}',
         );
         setState(() => _draft = draft);
       },
       onSave:
-          _draft.title.trim().isEmpty ||
+          _draft.hasUnknownRepeat ||
+              _draft.title.trim().isEmpty ||
               !_draft.endsAfterStart ||
               !_draft.repeatEndsInTime
           ? null

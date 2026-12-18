@@ -16,6 +16,9 @@ CalendarEventItem _timed(
   int color = 0,
   String location = '',
   CalendarRepeat repeat = CalendarRepeat.none,
+  int repeatInterval = 1,
+  List<int> repeatWeekdays = const [],
+  CalendarMonthlyBy repeatMonthlyBy = CalendarMonthlyBy.date,
   int? reminder,
 }) => CalendarEventItem(
   eventId: id,
@@ -25,6 +28,9 @@ CalendarEventItem _timed(
   colorIndex: color,
   location: location,
   repeat: repeat,
+  repeatInterval: repeatInterval,
+  repeatWeekdays: repeatWeekdays,
+  repeatMonthlyBy: repeatMonthlyBy,
   reminderMinutes: reminder,
 );
 
@@ -89,6 +95,8 @@ final List<CalendarEventItem> galleryEvents = [
       color: 1,
       location: 'Riverside Park',
       repeat: CalendarRepeat.weekly,
+      repeatInterval: 2,
+      repeatWeekdays: const [DateTime.tuesday, DateTime.thursday],
     ),
   _timed(8, 'Farmers market', DateTime(2026, 9, 12, 10), 120, color: 1),
   _timed(9, 'Book club', DateTime(2026, 9, 18, 19), 90, color: 3),

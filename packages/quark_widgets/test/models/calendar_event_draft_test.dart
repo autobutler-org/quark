@@ -147,4 +147,52 @@ void main() {
     expect(sam.household, isFalse);
     expect(sam.people, ['sam']);
   });
+
+  // #4815: yearly, every-N, weekday and positional monthly repeats.
+  test('repeat presets, custom steps and weekday toggles stay coherent', () {
+    final biweekly = vet.withRepeatPreset(CalendarRepeat.weekly, interval: 2);
+    expect(biweekly.repeat, CalendarRepeat.weekly);
+    expect(biweekly.repeatInterval, 2);
+    expect(biweekly.isCustomRepeat, isFalse);
+
+    final tueThu = biweekly.withRepeatWeekdayToggled(DateTime.thursday);
+    expect(tueThu.repeatWeekdays, [DateTime.tuesday, DateTime.thursday]);
+    expect(tueThu.isCustomRepeat, isTrue);
+
+    // Cannot remove the last selected weekday.
+    final thuOnly = tueThu.withRepeatWeekdayToggled(DateTime.tuesday);
+    expect(thuOnly.repeatWeekdays, [DateTime.thursday]);
+    expect(thuOnly.withRepeatWeekdayToggled(DateTime.thursday).repeatWeekdays, [
+      DateTime.thursday,
+    ]);
+
+    // Switching unit clears options that belong to another unit.
+    final every2Months = thuOnly.withRepeatUnit(CalendarRepeat.monthly);
+    expect(every2Months.repeat, CalendarRepeat.monthly);
+    expect(every2Months.repeatInterval, 2);
+    expect(every2Months.repeatWeekdays, isEmpty);
+    expect(every2Months.isCustomRepeat, isTrue);
+
+    // Interval clamps to 1..99.
+    expect(every2Months.withRepeatInterval(0).repeatInterval, 1);
+    expect(every2Months.withRepeatInterval(150).repeatInterval, 99);
+
+    // Moving a monthly last-weekday start off the last occurrence switches to
+    // ordinal weekday so the start stays part of the series.
+    final lastFriday = CalendarEventDraft(
+      title: 'Retro',
+      start: DateTime(2026, 11, 27, 17),
+      end: DateTime(2026, 11, 27, 18),
+      repeat: CalendarRepeat.monthly,
+      repeatMonthlyBy: CalendarMonthlyBy.lastWeekday,
+    );
+    expect(
+      lastFriday.withStartDate(DateTime(2026, 12, 25)).repeatMonthlyBy,
+      CalendarMonthlyBy.lastWeekday,
+    );
+    expect(
+      lastFriday.withStartDate(DateTime(2026, 12, 11)).repeatMonthlyBy,
+      CalendarMonthlyBy.weekday,
+    );
+  });
 }

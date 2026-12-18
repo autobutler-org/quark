@@ -118,20 +118,23 @@ events under the month (JN-CA-002). An empty date's **Add an event** opens the s
 
 **Steps:**
 
-1. Under **Repeat**, choose **Weekly**.
-2. Save.
+1. Under **Repeat**, choose **Does not repeat**, **Every day**, **Every week**, **Every 2 weeks**, **Every month**, **Every year**, or **Custom**.
+2. With **Custom**, pick **Every [N] [days / weeks / months / years]**; for weeks, toggle the weekdays to repeat on; for months, choose **on day …**, **on the [first–fifth] [weekday]**, or **on the last [weekday]** when the start date is the last one in its month.
+3. Save.
 
 **Expected result:**
 
-- Beneath the choice the form says when it repeats: "Every week on Thursday."
-- The event shows on that weekday in every week of every view, at the same time of day on both sides of a daylight
-  saving change.
-- **Monthly** keeps the date and skips months without it; **Daily** repeats every date.
+- Beneath the choice the form says when it repeats as a plain sentence, such as "Every week on Thursday.", "Every 2 weeks on Tuesday and Thursday.", "Every month on the first Monday." or "Every year on March 4."
+- The event shows on those dates in every view and on the photo frame, at the same time of day on both sides of a daylight saving change.
+- Upcoming and List rows show the same plain-English repeat words.
+- **Every month** by date skips months without that day; **Every month** on a fifth weekday skips months without one; **Every year** on February 29 falls on February 28 in non-leap years.
+- The choices wrap cleanly on a phone's bottom sheet without horizontal scrolling, including at twice the text size.
 
 **Notes:** Opening an occurrence shows that occurrence's date and times, while the repeat row still describes the
 series. Saving a change to a repeating event asks which occurrences it applies to: **This event**, **This and
 following**, or **All events** (only **This and following** and **All events** when the repeat rule itself changed)
-(JN-CA-006).
+(JN-CA-006). An event that repeats in a way an older build does not know still shows on its first date and cannot be
+saved over in a way that drops its schedule (#4815).
 
 ---
 
@@ -295,9 +298,9 @@ Events created before owners were recorded belong to nobody and show only under 
 
 - **Repeat ends** shows only while the event repeats, and starts on **Never**.
 - **On a date** fills in the date a month after the first occurrence; the line beneath **Repeat** reads "Every week
-  on Thursday until Oct 31, 2026."
-- The event repeats up to and including that date and not after it, in every view; Upcoming reads "Weekly until
-  Oct 31, 2026."
+  on Thursday until Oct 31, 2026." (or the chosen repeat sentence followed by "until …").
+- The event repeats up to and including that date and not after it, in every view and on the photo frame; Upcoming and
+  List rows read the same words, such as "Every week on Thursday until Oct 31, 2026."
 - A date before the event's first date says "The repeat can't end before the event starts." and Save waits.
 - Choosing **Never** again makes it repeat forever.
 

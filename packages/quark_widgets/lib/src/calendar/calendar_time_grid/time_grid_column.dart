@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/calendar_event_item.dart';
+import '../../models/calendar_repeat.dart';
 import '../../theme/quark_tokens.dart';
 import '../calendar_dates.dart';
 import '../calendar_event_chip.dart';
@@ -228,6 +229,7 @@ class TimeGridColumn extends StatelessWidget {
                   child:
                       onEventReschedule == null ||
                           placement.item.readOnly ||
+                          placement.item.repeat == CalendarRepeat.unknown ||
                           crowds.containsKey(placement.group)
                       ? blocks[index]
                       : TimeGridEventMover(

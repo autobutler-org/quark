@@ -411,6 +411,7 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
       ))
         if ((item.allDay || item.end.isAfter(_now)) &&
             (item.repeat != CalendarRepeat.daily ||
+                item.repeatInterval != 1 ||
                 seenDaily.add(item.eventId)))
           item,
     ];
@@ -768,6 +769,7 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
   /// A series keeps the starts it skips. A one-off has none. Editing the
   /// series' first start in the form does not shift those skipped starts.
   Future<void> save(CalendarEventDraft draft, {int? id}) async {
+    if (draft.hasUnknownRepeat) return;
     final kept = id == null || draft.repeat == CalendarRepeat.none
         ? const <DateTime>[]
         : eventById(id)?.excludedStarts ?? const [];
@@ -784,6 +786,7 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
     CalendarEventDraft draft,
     CalendarSeriesScope scope,
   ) async {
+    if (draft.hasUnknownRepeat) return;
     final event = _moved[occurrence.eventId] ?? eventById(occurrence.eventId);
     if (event == null || event.readOnly) return;
     final isFirst = _isFirstOccurrence(event, occurrence);
@@ -911,7 +914,11 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
     DateTime end,
   ) async {
     final event = _moved[item.eventId] ?? eventById(item.eventId);
-    if (event == null || event.readOnly) return;
+    if (event == null ||
+        event.readOnly ||
+        event.repeat == CalendarRepeat.unknown) {
+      return;
+    }
     final draft = event.toDraft();
     final moved = draft.copyWith(
       start: _carried(draft.start, item.start, start),
@@ -959,7 +966,11 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
     CalendarMoveScope scope,
   ) async {
     final event = _moved[item.eventId] ?? eventById(item.eventId);
-    if (event == null || event.readOnly) return;
+    if (event == null ||
+        event.readOnly ||
+        event.repeat == CalendarRepeat.unknown) {
+      return;
+    }
     final effective =
         scope == CalendarMoveScope.following &&
             _sameMinute(item.start, event.localStart)
@@ -1055,6 +1066,15 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
           series: event
               .movedTo(moved.start, moved.end)
               .copyWith(
+                repeatWeekdays: _shiftWeekdays(
+                  event.repeatWeekdays,
+                  item.start,
+                  start,
+                ),
+                repeatMonthlyBy: _movedMonthlyBy(
+                  event.repeatMonthlyBy,
+                  moved.start,
+                ),
                 excludedStarts: _shift(event.excludedStarts, item.start, start),
               ),
           created: null,
@@ -1080,6 +1100,13 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
           ),
           created: _standalone(event, start, end).copyWith(
             repeat: event.repeat,
+            repeatInterval: event.repeatInterval,
+            repeatWeekdays: _shiftWeekdays(
+              event.repeatWeekdays,
+              item.start,
+              start,
+            ),
+            repeatMonthlyBy: _movedMonthlyBy(event.repeatMonthlyBy, start),
             repeatUntil: event.repeatUntil,
             clearRepeatUntil: event.repeatUntil == null,
             excludedStarts: _shift(
@@ -1134,6 +1161,36 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
       a.day == b.day &&
       a.hour == b.hour &&
       a.minute == b.minute;
+
+  /// Rotates [weekdays] by the whole-day delta from [from] to [to].
+  static List<int> _shiftWeekdays(
+    List<int> weekdays,
+    DateTime from,
+    DateTime to,
+  ) {
+    if (weekdays.isEmpty) return const [];
+    final dates = DateTime.utc(
+      to.year,
+      to.month,
+      to.day,
+    ).difference(DateTime.utc(from.year, from.month, from.day)).inDays;
+    final shift = dates % 7;
+    if (shift == 0) return weekdays;
+    return CalendarEventDraft.canonicalWeekdays([
+      for (final wd in weekdays) ((wd - 1 + shift) % 7 + 7) % 7 + 1,
+    ]);
+  }
+
+  /// Keeps [CalendarMonthlyBy.lastWeekday] only while [movedStart] is still
+  /// the last occurrence of its weekday in its month.
+  static CalendarMonthlyBy _movedMonthlyBy(
+    CalendarMonthlyBy by,
+    DateTime movedStart,
+  ) =>
+      by == CalendarMonthlyBy.lastWeekday &&
+          !CalendarDates.isLastWeekdayOfMonth(movedStart)
+      ? CalendarMonthlyBy.weekday
+      : by;
 
   /// [time] carried as far as an occurrence went [from] one time [to]
   /// another: as many dates on, at [to]'s time of day. Dates are counted in
@@ -1204,6 +1261,12 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
     if (source.isEmpty ||
         draft.repeat == CalendarRepeat.none ||
         draft.repeat != event.repeat ||
+        draft.repeatInterval != event.repeatInterval ||
+        draft.repeatMonthlyBy != event.repeatMonthlyBy ||
+        !listEquals(
+          CalendarEventDraft.canonicalWeekdays(draft.repeatWeekdays),
+          CalendarEventDraft.canonicalWeekdays(event.repeatWeekdays),
+        ) ||
         draft.allDay != event.allDay) {
       return const [];
     }
@@ -1246,7 +1309,9 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
           ),
           created: _eventFromDraft(
             event,
-            draft.copyWith(repeat: CalendarRepeat.none, clearRepeatUntil: true),
+            draft
+                .withRepeatPreset(CalendarRepeat.none)
+                .copyWith(clearRepeatUntil: true),
             id: --_tempId,
             excludedStarts: const [],
           ),
@@ -1336,6 +1401,9 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
       allDay: draft.allDay,
       timeZone: base.timeZone,
       repeat: draft.repeat,
+      repeatInterval: draft.repeatInterval,
+      repeatWeekdays: draft.repeatWeekdays,
+      repeatMonthlyBy: draft.repeatMonthlyBy,
       repeatUntil: until == null
           ? null
           : DateTime.utc(until.year, until.month, until.day),

@@ -1,5 +1,5 @@
 {
-  "description": "Shared calendar recurrence test cases consumed by Go (internal/calendar), Dart (test/utils/calendar_recurrence_test.dart), and the photo frame JS (internal/server/frame/agenda_test.go). Each case defines an event, a half-open [from, to) range, the expected occurrence start timestamps in RFC 3339 UTC, and which suites run it (\"go\", \"dart\", \"frame\"). Optional event fields repeatInterval (default 1), repeatWeekdays (canonical mon..sun for weekly), and repeatMonthlyBy (\"\", \"weekday\", or \"last_weekday\" for monthly) were added in #4814; cases exercising them list [\"go\"] until #4815 adds matching expansion to Dart and the frame. Daylight saving and time-zone cases pin event.timeZone: Go expands in event.timeZone via time.LoadLocation, and the frame suite runs Node with TZ set to event.timeZone (defaulting to UTC). Dart's DateTime expands only in the host process's local zone and cannot pin an arbitrary IANA zone per case, so zone-dependent DST cases omit \"dart\"; zone-neutral cases (empty or \"UTC\" timeZone) run in all three suites once supported, with Dart interpreting and formatting timestamps as wall-clock dates/times in the process's local zone so results do not depend on the runner's TZ.",
+  "description": "Shared calendar recurrence test cases consumed by Go (internal/calendar), Dart (test/utils/calendar_recurrence_test.dart), and the photo frame JS (internal/server/frame/agenda_test.go). Each case defines an event, a half-open [from, to) range, the expected occurrence start timestamps in RFC 3339 UTC, and which suites run it (\"go\", \"dart\", \"frame\"). Optional event fields repeatInterval (default 1), repeatWeekdays (canonical mon..sun for weekly), and repeatMonthlyBy (\"\", \"weekday\", or \"last_weekday\" for monthly) were added in #4814 and expanded across Dart and the frame in #4815. Daylight saving and time-zone cases pin event.timeZone: Go expands in event.timeZone via time.LoadLocation, and the frame suite runs Node with TZ set to event.timeZone (defaulting to UTC). Dart's DateTime expands only in the host process's local zone and cannot pin an arbitrary IANA zone per case, so zone-dependent DST cases omit \"dart\"; zone-neutral cases (empty or \"UTC\" timeZone) run in all three suites, with Dart interpreting and formatting timestamps as wall-clock dates/times in the process's local zone so results do not depend on the runner's TZ.",
   "cases": [
     {
       "name": "one-off timed event inside range",
@@ -456,7 +456,7 @@
     },
     {
       "name": "yearly timed series starting years before range",
-      "suites": ["go"],
+      "suites": ["go", "dart", "frame"],
       "event": {
         "start": "2020-10-15T09:00:00Z",
         "end": "2020-10-15T10:00:00Z",
@@ -477,7 +477,7 @@
     },
     {
       "name": "yearly all-day February 29 falls on February 28 in non-leap year",
-      "suites": ["go"],
+      "suites": ["go", "dart", "frame"],
       "event": {
         "start": "2024-02-29T00:00:00Z",
         "end": "2024-03-01T00:00:00Z",
@@ -498,7 +498,7 @@
     },
     {
       "name": "yearly all-day February 29 returns to February 29 in leap year",
-      "suites": ["go"],
+      "suites": ["go", "dart", "frame"],
       "event": {
         "start": "2024-02-29T00:00:00Z",
         "end": "2024-03-01T00:00:00Z",
@@ -519,7 +519,7 @@
     },
     {
       "name": "every 3 days series starting years before range",
-      "suites": ["go"],
+      "suites": ["go", "dart", "frame"],
       "event": {
         "start": "2020-01-01T08:00:00Z",
         "end": "2020-01-01T08:30:00Z",
@@ -542,7 +542,7 @@
     },
     {
       "name": "every 2 weeks series skips off-weeks",
-      "suites": ["go"],
+      "suites": ["go", "dart", "frame"],
       "event": {
         "start": "2026-01-05T10:00:00Z",
         "end": "2026-01-05T11:00:00Z",
@@ -564,7 +564,7 @@
     },
     {
       "name": "every 2 months on the 31st skips short months",
-      "suites": ["go"],
+      "suites": ["go", "dart", "frame"],
       "event": {
         "start": "2026-01-31T09:00:00Z",
         "end": "2026-01-31T10:00:00Z",
@@ -588,7 +588,7 @@
     },
     {
       "name": "every 2 years series hits even years only",
-      "suites": ["go"],
+      "suites": ["go", "dart", "frame"],
       "event": {
         "start": "2020-06-15T12:00:00Z",
         "end": "2020-06-15T13:00:00Z",
@@ -609,7 +609,7 @@
     },
     {
       "name": "weekly series on chosen weekdays with repeatUntil and skipped start",
-      "suites": ["go"],
+      "suites": ["go", "dart", "frame"],
       "event": {
         "start": "2026-09-01T09:00:00Z",
         "end": "2026-09-01T10:00:00Z",
@@ -636,7 +636,7 @@
     },
     {
       "name": "weekly weekdays series starting on Sunday skips earlier days in week 0",
-      "suites": ["go"],
+      "suites": ["go", "dart", "frame"],
       "event": {
         "start": "2026-10-04T09:00:00Z",
         "end": "2026-10-04T09:30:00Z",
@@ -662,7 +662,7 @@
     },
     {
       "name": "every 2 weeks on Monday and Friday starting Wednesday groups by ISO week",
-      "suites": ["go"],
+      "suites": ["go", "dart", "frame"],
       "event": {
         "start": "2026-10-07T09:00:00Z",
         "end": "2026-10-07T10:00:00Z",
@@ -687,7 +687,7 @@
     },
     {
       "name": "every 2 weeks on Saturday and Sunday keeps weekend paired",
-      "suites": ["go"],
+      "suites": ["go", "dart", "frame"],
       "event": {
         "start": "2026-10-10T10:00:00Z",
         "end": "2026-10-10T11:00:00Z",
@@ -712,7 +712,7 @@
     },
     {
       "name": "monthly first Monday starting years before range",
-      "suites": ["go"],
+      "suites": ["go", "dart", "frame"],
       "event": {
         "start": "2020-01-06T09:00:00Z",
         "end": "2020-01-06T10:00:00Z",
@@ -736,7 +736,7 @@
     },
     {
       "name": "monthly fourth Thursday stays fourth in five-Thursday months",
-      "suites": ["go"],
+      "suites": ["go", "dart", "frame"],
       "event": {
         "start": "2026-11-26T09:00:00Z",
         "end": "2026-11-26T10:00:00Z",
@@ -760,7 +760,7 @@
     },
     {
       "name": "monthly last Friday lands on fifth Friday when present",
-      "suites": ["go"],
+      "suites": ["go", "dart", "frame"],
       "event": {
         "start": "2026-11-27T17:00:00Z",
         "end": "2026-11-27T18:00:00Z",
@@ -785,7 +785,7 @@
     },
     {
       "name": "monthly fifth Friday skips months without a fifth Friday",
-      "suites": ["go"],
+      "suites": ["go", "dart", "frame"],
       "event": {
         "start": "2026-10-30T17:00:00Z",
         "end": "2026-10-30T18:00:00Z",
@@ -809,7 +809,7 @@
     },
     {
       "name": "every 2 months on last Friday",
-      "suites": ["go"],
+      "suites": ["go", "dart", "frame"],
       "event": {
         "start": "2026-01-30T17:00:00Z",
         "end": "2026-01-30T18:00:00Z",
@@ -834,7 +834,7 @@
     },
     {
       "name": "every 2 weeks on Tuesday and Thursday keeps wall-clock time across spring forward",
-      "suites": ["go"],
+      "suites": ["go", "frame"],
       "event": {
         "start": "2026-02-24T14:00:00Z",
         "end": "2026-02-24T15:00:00Z",
@@ -859,7 +859,7 @@
     },
     {
       "name": "monthly second Sunday keeps wall-clock time across spring forward",
-      "suites": ["go"],
+      "suites": ["go", "frame"],
       "event": {
         "start": "2026-02-08T14:00:00Z",
         "end": "2026-02-08T15:00:00Z",
@@ -883,7 +883,7 @@
     },
     {
       "name": "all-day yearly February 29 in New York starts at local midnight on February 28",
-      "suites": ["go"],
+      "suites": ["go", "frame"],
       "event": {
         "start": "2024-02-29T00:00:00Z",
         "end": "2024-03-01T00:00:00Z",

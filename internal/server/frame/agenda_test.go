@@ -105,6 +105,23 @@ process.stdout.write(JSON.stringify(items('today').concat(items('tomorrow'))));`
 	}
 }
 
+// An event with a repeat rule this build does not understand still shows on its first date alone (#4815).
+func TestAgendaShowsUnknownRepeatOnFirstDate(t *testing.T) {
+	var got []string
+	runNodeInZone(t, "UTC", `
+const agenda = require('./assets/agenda.js');
+const events = [
+  { id: 1, title: 'Hourly check', start: '2026-09-10T09:00:00Z', end: '2026-09-10T10:00:00Z', allDay: false, repeat: 'hourly' },
+  { id: 2, title: 'Future monthly', start: '2026-09-11T09:00:00Z', end: '2026-09-11T10:00:00Z', allDay: false, repeat: 'monthly', repeatMonthlyBy: 'business_day' },
+];
+const out = agenda.occurrences(events, new Date('2026-09-01T00:00:00Z'), new Date('2026-10-01T00:00:00Z'));
+process.stdout.write(JSON.stringify(out.map((o) => o.title + '@' + o.start.toISOString().replace(/\.000Z$/, 'Z'))));`, &got)
+	want := []string{"Hourly check@2026-09-10T09:00:00Z", "Future monthly@2026-09-11T09:00:00Z"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("unknown repeats = %v, want %v", got, want)
+	}
+}
+
 // calendarScreen loads the page at the given hour for a person who picked Calendar, with agenda.js already loaded,
 // and reports what the screen shows and which addresses it asked for.
 func calendarScreen(t *testing.T, hour int) (got struct {
@@ -179,13 +196,16 @@ type sharedRecurrenceCase struct {
 }
 
 type sharedRecurrenceEvt struct {
-	Start          string   `json:"start"`
-	End            string   `json:"end"`
-	AllDay         bool     `json:"allDay"`
-	Repeat         string   `json:"repeat"`
-	RepeatUntil    *string  `json:"repeatUntil"`
-	ExcludedStarts []string `json:"excludedStarts"`
-	TimeZone       string   `json:"timeZone"`
+	Start           string   `json:"start"`
+	End             string   `json:"end"`
+	AllDay          bool     `json:"allDay"`
+	Repeat          string   `json:"repeat"`
+	RepeatInterval  int      `json:"repeatInterval,omitempty"`
+	RepeatWeekdays  []string `json:"repeatWeekdays,omitempty"`
+	RepeatMonthlyBy string   `json:"repeatMonthlyBy,omitempty"`
+	RepeatUntil     *string  `json:"repeatUntil"`
+	ExcludedStarts  []string `json:"excludedStarts"`
+	TimeZone        string   `json:"timeZone"`
 }
 
 type sharedRecurrenceRng struct {

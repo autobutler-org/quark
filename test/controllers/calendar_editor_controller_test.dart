@@ -166,6 +166,16 @@ void main() {
       expect(e.offersThisEventOnSave, isFalse);
       expect(e.defaultSaveScope, CalendarSeriesScope.following);
 
+      // Interval changed.
+      e.update(weekly.withRepeatInterval(2));
+      expect(e.repeatRuleChanged, isTrue);
+      expect(e.offersThisEventOnSave, isFalse);
+
+      // Weekdays changed.
+      e.update(weekly.withRepeatWeekdayToggled(DateTime.tuesday));
+      expect(e.repeatRuleChanged, isTrue);
+      expect(e.offersThisEventOnSave, isFalse);
+
       // Preset turned off.
       e.update(weekly.copyWith(repeat: CalendarRepeat.none));
       expect(e.offersThisEventOnSave, isFalse);
@@ -193,5 +203,29 @@ void main() {
       expect(await e.remove(scope: CalendarSeriesScope.following), isTrue);
       expect(deleted.single, (7, CalendarSeriesScope.following));
     });
+  });
+
+  test('refuses edits and saves on an unknown repeat rule (#4815)', () async {
+    final saved = <(CalendarEventDraft, int?, CalendarSeriesScope?)>[];
+    final deleted = <(int, CalendarSeriesScope?)>[];
+    final unknown = draft.copyWith(
+      title: 'Future rule',
+      repeat: CalendarRepeat.unknown,
+    );
+    final e = editor(
+      eventId: 9,
+      start: unknown,
+      saved: saved,
+      deleted: deleted,
+    );
+    expect(e.canSave, isFalse);
+    expect(e.editsSeries, isTrue);
+    e.update(unknown.copyWith(title: 'Changed', repeat: CalendarRepeat.none));
+    expect(e.draft.repeat, CalendarRepeat.unknown);
+    expect(e.draft.title, 'Future rule');
+    expect(await e.submit(), isFalse);
+    expect(saved, isEmpty);
+    expect(await e.remove(), isTrue);
+    expect(deleted, [(9, null)]);
   });
 }

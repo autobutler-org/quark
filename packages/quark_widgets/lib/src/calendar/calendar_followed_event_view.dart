@@ -95,7 +95,14 @@ class CalendarFollowedEventView extends StatelessWidget {
           if (event.repeat != CalendarRepeat.none)
             FollowedEventDetailLine(
               icon: QuarkIcons.event_repeat_outlined,
-              text: CalendarLabels.repeat(event.repeat, event.start),
+              text: CalendarLabels.repeatSummary(
+                event.repeat,
+                event.start,
+                interval: event.repeatInterval,
+                weekdays: event.repeatWeekdays,
+                monthlyBy: event.repeatMonthlyBy,
+                until: event.repeatUntil,
+              ),
             ),
           if (event.location.isNotEmpty)
             FollowedEventDetailLine(

@@ -13,8 +13,9 @@ import '../calendar_reminders.dart';
 import '../calendar_text_metrics.dart';
 
 /// One event in `CalendarUpcomingList`: when, what, where, how it repeats and
-/// until when, whose it is as avatars (#4835), and its reminder. A daily series is listed once, so its row
-/// says "Every day" rather than "Daily" (#4860).
+/// until when in plain English (#4815), whose it is as avatars (#4835), and
+/// its reminder. A daily series is listed once, so its row says "Every day"
+/// (#4860).
 ///
 /// A reminder that is due (see `CalendarReminders.isDue`) shows as a
 /// warning-tinted "Starts in 20 min", or "Today" for an all-day event, instead
@@ -63,17 +64,20 @@ class UpcomingEventRow extends StatelessWidget {
             allDay: item.allDay,
             use24Hour: use24Hour,
           );
+    final repeatText = item.repeat == CalendarRepeat.none
+        ? ''
+        : CalendarLabels.repeatSummary(
+            item.repeat,
+            item.start,
+            interval: item.repeatInterval,
+            weekdays: item.repeatWeekdays,
+            monthlyBy: item.repeatMonthlyBy,
+            until: item.repeatUntil,
+          );
     final meta = [
       if (span.isNotEmpty) span,
       if (item.location.isNotEmpty) item.location,
-      if (item.repeat != CalendarRepeat.none)
-        [
-          item.repeat == CalendarRepeat.daily
-              ? CalendarLabels.repeat(item.repeat, item.start)
-              : CalendarLabels.repeatShort(item.repeat),
-          if (item.repeatUntil != null)
-            CalendarLabels.repeatUntil(item.repeatUntil!),
-        ].join(' '),
+      if (repeatText.isNotEmpty) repeatText,
     ];
     final forWhom = CalendarLabels.forPeople(
       item.people,
@@ -121,8 +125,7 @@ class UpcomingEventRow extends StatelessWidget {
         item.title,
         if (item.allDay) 'all day' else span,
         if (item.location.isNotEmpty) item.location,
-        if (item.repeat != CalendarRepeat.none)
-          CalendarLabels.repeat(item.repeat, item.start),
+        if (repeatText.isNotEmpty) repeatText,
         if (forWhom.isNotEmpty) forWhom,
         if (due)
           CalendarReminders.dueLabel(item, now)

@@ -18,6 +18,18 @@ abstract final class CalendarDates {
   static bool isSameDay(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month && a.day == b.day;
 
+  /// How many calendar days [month] (1..12) has in [year].
+  static int daysInMonth(int year, int month) =>
+      DateTime.utc(year, month + 1, 0).day;
+
+  /// Which occurrence of its weekday [d] is in its month, 1 through 5 (for
+  /// example 2 for the second Tuesday).
+  static int weekdayOccurrenceInMonth(DateTime d) => (d.day - 1) ~/ 7 + 1;
+
+  /// Whether [d] is the last occurrence of its weekday in its month.
+  static bool isLastWeekdayOfMonth(DateTime d) =>
+      addDays(dateOnly(d), 7).month != d.month;
+
   /// [d]'s date as `yyyy-mm-dd`, the form every calendar key uses.
   static String key(DateTime d) =>
       '${d.year.toString().padLeft(4, '0')}-'

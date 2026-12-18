@@ -70,10 +70,36 @@ void main() {
     );
   });
 
-  test('repeat presets in plain words', () {
+  test('repeat rules in plain words', () {
+    expect(
+      CalendarLabels.repeat(CalendarRepeat.none, morning),
+      'Does not repeat',
+    );
+    expect(CalendarLabels.repeat(CalendarRepeat.daily, morning), 'Every day');
+    expect(
+      CalendarLabels.repeat(CalendarRepeat.daily, morning, interval: 3),
+      'Every 3 days',
+    );
     expect(
       CalendarLabels.repeat(CalendarRepeat.weekly, morning),
       'Every week on Tuesday',
+    );
+    expect(
+      CalendarLabels.repeat(
+        CalendarRepeat.weekly,
+        morning,
+        interval: 2,
+        weekdays: const [DateTime.thursday, DateTime.tuesday],
+      ),
+      'Every 2 weeks on Tuesday and Thursday',
+    );
+    expect(
+      CalendarLabels.repeat(
+        CalendarRepeat.weekly,
+        morning,
+        weekdays: const [DateTime.monday, DateTime.wednesday, DateTime.friday],
+      ),
+      'Every week on Monday, Wednesday and Friday',
     );
     expect(
       CalendarLabels.repeat(CalendarRepeat.monthly, morning),
@@ -83,8 +109,83 @@ void main() {
       CalendarLabels.repeat(CalendarRepeat.monthly, DateTime(2026, 9, 2)),
       'Every month on the 2nd',
     );
-    expect(CalendarLabels.repeat(CalendarRepeat.daily, morning), 'Every day');
-    expect(CalendarLabels.repeatShort(CalendarRepeat.none), 'Never');
+    expect(
+      CalendarLabels.repeat(
+        CalendarRepeat.monthly,
+        DateTime(2026, 9, 7),
+        monthlyBy: CalendarMonthlyBy.weekday,
+      ),
+      'Every month on the first Monday',
+    );
+    expect(
+      CalendarLabels.repeat(
+        CalendarRepeat.monthly,
+        DateTime(2026, 10, 30),
+        monthlyBy: CalendarMonthlyBy.weekday,
+      ),
+      'Every month on the fifth Friday, skipping months without one',
+    );
+    expect(
+      CalendarLabels.repeat(
+        CalendarRepeat.monthly,
+        DateTime(2026, 11, 27),
+        interval: 2,
+        monthlyBy: CalendarMonthlyBy.lastWeekday,
+      ),
+      'Every 2 months on the last Friday',
+    );
+    expect(
+      CalendarLabels.repeat(CalendarRepeat.yearly, DateTime(2026, 3, 4)),
+      'Every year on March 4',
+    );
+    expect(
+      CalendarLabels.repeat(
+        CalendarRepeat.yearly,
+        DateTime(2024, 2, 29),
+        interval: 2,
+      ),
+      'Every 2 years on February 29, or February 28 in non-leap years',
+    );
+    expect(
+      CalendarLabels.repeat(CalendarRepeat.unknown, morning),
+      "Repeats in a way this version can't show",
+    );
+    expect(
+      CalendarLabels.repeatSummary(
+        CalendarRepeat.weekly,
+        morning,
+        interval: 2,
+        weekdays: const [DateTime.tuesday, DateTime.thursday],
+        until: DateTime(2026, 10, 31),
+      ),
+      'Every 2 weeks on Tuesday and Thursday until Oct 31, 2026',
+    );
+    expect(CalendarLabels.repeatShort(CalendarRepeat.none), 'Does not repeat');
+    expect(CalendarLabels.repeatShort(CalendarRepeat.yearly), 'Every year');
+    expect(CalendarLabels.repeatUnit(CalendarRepeat.daily, 1), 'day');
+    expect(CalendarLabels.repeatUnit(CalendarRepeat.daily, 3), 'days');
+    expect(CalendarLabels.repeatUnit(CalendarRepeat.yearly, 2), 'years');
+    expect(
+      CalendarLabels.repeatMonthlyChoice(
+        CalendarMonthlyBy.date,
+        DateTime(2026, 9, 15),
+      ),
+      'on day 15',
+    );
+    expect(
+      CalendarLabels.repeatMonthlyChoice(
+        CalendarMonthlyBy.weekday,
+        DateTime(2026, 9, 8),
+      ),
+      'on the second Tuesday',
+    );
+    expect(
+      CalendarLabels.repeatMonthlyChoice(
+        CalendarMonthlyBy.lastWeekday,
+        DateTime(2026, 11, 27),
+      ),
+      'on the last Friday',
+    );
     expect(
       CalendarLabels.repeatUntil(DateTime(2026, 10, 31)),
       'until Oct 31, 2026',

@@ -13,6 +13,9 @@ import 'calendar_repeat.dart';
 /// start keeps the length, and switching all day on or off rebuilds the times.
 @immutable
 class CalendarEventDraft {
+  /// The maximum count for "Every N" repeats (#4814).
+  static const int maxRepeatInterval = 99;
+
   /// Creates a draft from its fields.
   const CalendarEventDraft({
     required this.start,
@@ -20,6 +23,9 @@ class CalendarEventDraft {
     this.title = '',
     this.allDay = false,
     this.repeat = CalendarRepeat.none,
+    this.repeatInterval = 1,
+    this.repeatWeekdays = const [],
+    this.repeatMonthlyBy = CalendarMonthlyBy.date,
     this.repeatUntil,
     this.reminderMinutes,
     this.colorIndex,
@@ -65,6 +71,17 @@ class CalendarEventDraft {
   /// How it repeats.
   final CalendarRepeat repeat;
 
+  /// How many periods (days, weeks, months or years) pass between repeats,
+  /// 1 to [maxRepeatInterval] (#4814, #4815).
+  final int repeatInterval;
+
+  /// Chosen weekdays (`DateTime.monday`..`DateTime.sunday`) for a weekly
+  /// repeat; empty repeats on [start]'s weekday.
+  final List<int> repeatWeekdays;
+
+  /// How a monthly repeat picks its day in each month.
+  final CalendarMonthlyBy repeatMonthlyBy;
+
   /// The last date it repeats on, inclusive, or null to repeat forever. Read
   /// only while [repeat] is not none, so switching repeat off and on again
   /// keeps it.
@@ -100,11 +117,16 @@ class CalendarEventDraft {
   /// saving.
   bool get endsAfterStart => end.isAfter(start);
 
+  /// Whether this event repeats in a way this build does not understand and
+  /// therefore cannot edit safely.
+  bool get hasUnknownRepeat => repeat == CalendarRepeat.unknown;
+
   /// Whether a repeating draft stops repeating on or after its first date,
   /// the other rule a form checks. True for a draft that does not repeat or
   /// repeats forever.
   bool get repeatEndsInTime =>
       repeat == CalendarRepeat.none ||
+      repeat == CalendarRepeat.unknown ||
       repeatUntil == null ||
       !CalendarDates.dateOnly(
         repeatUntil!,
@@ -112,7 +134,49 @@ class CalendarEventDraft {
 
   /// [repeatUntil] while the draft repeats, else null: what is saved.
   DateTime? get savedRepeatUntil =>
-      repeat == CalendarRepeat.none ? null : repeatUntil;
+      repeat == CalendarRepeat.none || repeat == CalendarRepeat.unknown
+      ? null
+      : repeatUntil;
+
+  /// [repeatInterval] clamped to `1..maxRepeatInterval` while repeating,
+  /// else 1: what is saved.
+  int get savedRepeatInterval =>
+      repeat == CalendarRepeat.none || repeat == CalendarRepeat.unknown
+      ? 1
+      : repeatInterval.clamp(1, maxRepeatInterval);
+
+  /// Canonical Monday..Sunday weekdays for a weekly repeat, else empty:
+  /// what is saved.
+  List<int> get savedRepeatWeekdays => repeat == CalendarRepeat.weekly
+      ? canonicalWeekdays(repeatWeekdays)
+      : const [];
+
+  /// [repeatMonthlyBy] for a monthly repeat, else [CalendarMonthlyBy.date]:
+  /// what is saved.
+  CalendarMonthlyBy get savedRepeatMonthlyBy => repeat == CalendarRepeat.monthly
+      ? repeatMonthlyBy
+      : CalendarMonthlyBy.date;
+
+  /// Whether the repeat rule goes beyond the six quick choices (Does not
+  /// repeat, Every day, Every week, Every 2 weeks, Every month, Every year).
+  bool get isCustomRepeat {
+    final n = savedRepeatInterval;
+    switch (repeat) {
+      case CalendarRepeat.none:
+      case CalendarRepeat.unknown:
+        return false;
+      case CalendarRepeat.daily:
+      case CalendarRepeat.yearly:
+        return n != 1;
+      case CalendarRepeat.weekly:
+        final days = canonicalWeekdays(repeatWeekdays);
+        final singleStart =
+            days.isEmpty || (days.length == 1 && days.first == start.weekday);
+        return (n != 1 && n != 2) || !singleStart;
+      case CalendarRepeat.monthly:
+        return n != 1 || repeatMonthlyBy != CalendarMonthlyBy.date;
+    }
+  }
 
   /// A copy with the given fields replaced. Pass [clearReminder] to turn the
   /// reminder off, [clearRepeatUntil] to repeat forever and [automaticColor]
@@ -124,6 +188,9 @@ class CalendarEventDraft {
     String? title,
     bool? allDay,
     CalendarRepeat? repeat,
+    int? repeatInterval,
+    List<int>? repeatWeekdays,
+    CalendarMonthlyBy? repeatMonthlyBy,
     DateTime? repeatUntil,
     bool clearRepeatUntil = false,
     int? reminderMinutes,
@@ -140,6 +207,9 @@ class CalendarEventDraft {
     title: title ?? this.title,
     allDay: allDay ?? this.allDay,
     repeat: repeat ?? this.repeat,
+    repeatInterval: repeatInterval ?? this.repeatInterval,
+    repeatWeekdays: repeatWeekdays ?? this.repeatWeekdays,
+    repeatMonthlyBy: repeatMonthlyBy ?? this.repeatMonthlyBy,
     repeatUntil: clearRepeatUntil ? null : repeatUntil ?? this.repeatUntil,
     reminderMinutes: clearReminder
         ? null
@@ -150,6 +220,65 @@ class CalendarEventDraft {
     people: people ?? this.people,
     household: household ?? this.household,
   );
+
+  /// Sets one of the quick repeat choices (clearing custom weekdays and
+  /// positional monthly choices).
+  CalendarEventDraft withRepeatPreset(
+    CalendarRepeat repeat, {
+    int interval = 1,
+  }) => copyWith(
+    repeat: repeat,
+    repeatInterval: repeat == CalendarRepeat.none
+        ? 1
+        : interval.clamp(1, maxRepeatInterval),
+    repeatWeekdays: const [],
+    repeatMonthlyBy: CalendarMonthlyBy.date,
+  );
+
+  /// Switches the unit in a custom repeat (days, weeks, months, or years),
+  /// keeping the count and clearing options that belong only to another unit.
+  CalendarEventDraft withRepeatUnit(CalendarRepeat unit) => copyWith(
+    repeat: unit,
+    repeatInterval: repeatInterval.clamp(1, maxRepeatInterval),
+    repeatWeekdays: unit == CalendarRepeat.weekly ? repeatWeekdays : const [],
+    repeatMonthlyBy: unit == CalendarRepeat.monthly
+        ? repeatMonthlyBy
+        : CalendarMonthlyBy.date,
+  );
+
+  /// Sets how many periods pass between repeats, clamped to
+  /// `1..maxRepeatInterval`.
+  CalendarEventDraft withRepeatInterval(int interval) =>
+      copyWith(repeatInterval: interval.clamp(1, maxRepeatInterval));
+
+  /// Adds [weekday] to a weekly repeat's chosen days, or takes it off when
+  /// already selected. The last selected day stays.
+  CalendarEventDraft withRepeatWeekdayToggled(int weekday) {
+    final current = canonicalWeekdays(repeatWeekdays);
+    final active = current.isEmpty ? [start.weekday] : current;
+    final next = active.contains(weekday)
+        ? (active.length == 1
+              ? active
+              : [
+                  for (final d in active)
+                    if (d != weekday) d,
+                ])
+        : canonicalWeekdays([...active, weekday]);
+    return copyWith(repeat: CalendarRepeat.weekly, repeatWeekdays: next);
+  }
+
+  /// Sets how a monthly repeat chooses its day in each month.
+  CalendarEventDraft withRepeatMonthlyBy(CalendarMonthlyBy by) =>
+      copyWith(repeat: CalendarRepeat.monthly, repeatMonthlyBy: by);
+
+  /// Deduplicates and sorts [weekdays] in canonical Monday..Sunday order.
+  static List<int> canonicalWeekdays(List<int> weekdays) {
+    final seen = <int>{};
+    for (final wd in weekdays) {
+      if (wd >= DateTime.monday && wd <= DateTime.sunday) seen.add(wd);
+    }
+    return seen.toList()..sort();
+  }
 
   /// Makes it the whole household's, in place of any names.
   CalendarEventDraft forEveryone() =>
@@ -199,7 +328,9 @@ class CalendarEventDraft {
   }
 
   /// Moves the start to [date], keeping its time of day and the event's
-  /// length.
+  /// length. If a monthly "last weekday" rule moves off the last occurrence of
+  /// its weekday in the month, it becomes the matching ordinal weekday so the
+  /// start stays part of the series.
   CalendarEventDraft withStartDate(DateTime date) {
     final moved = DateTime(
       date.year,
@@ -208,11 +339,25 @@ class CalendarEventDraft {
       start.hour,
       start.minute,
     );
+    final monthlyBy =
+        repeat == CalendarRepeat.monthly &&
+            repeatMonthlyBy == CalendarMonthlyBy.lastWeekday &&
+            !CalendarDates.isLastWeekdayOfMonth(moved)
+        ? CalendarMonthlyBy.weekday
+        : repeatMonthlyBy;
     if (allDay) {
       final days = _datesBetween(start, end);
-      return copyWith(start: moved, end: CalendarDates.addDays(moved, days));
+      return copyWith(
+        start: moved,
+        end: CalendarDates.addDays(moved, days),
+        repeatMonthlyBy: monthlyBy,
+      );
     }
-    return copyWith(start: moved, end: moved.add(end.difference(start)));
+    return copyWith(
+      start: moved,
+      end: moved.add(end.difference(start)),
+      repeatMonthlyBy: monthlyBy,
+    );
   }
 
   /// Moves the start to [hour]:[minute] on its date, keeping the length.
@@ -258,6 +403,9 @@ class CalendarEventDraft {
       other.title == title &&
       other.allDay == allDay &&
       other.repeat == repeat &&
+      other.repeatInterval == repeatInterval &&
+      listEquals(other.repeatWeekdays, repeatWeekdays) &&
+      other.repeatMonthlyBy == repeatMonthlyBy &&
       other.repeatUntil == repeatUntil &&
       other.reminderMinutes == reminderMinutes &&
       other.colorIndex == colorIndex &&
@@ -273,6 +421,9 @@ class CalendarEventDraft {
     title,
     allDay,
     repeat,
+    repeatInterval,
+    Object.hashAll(repeatWeekdays),
+    repeatMonthlyBy,
     repeatUntil,
     reminderMinutes,
     colorIndex,

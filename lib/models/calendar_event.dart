@@ -25,6 +25,9 @@ class CalendarEvent {
     this.allDay = false,
     this.timeZone = '',
     this.repeat = CalendarRepeat.none,
+    this.repeatInterval = 1,
+    this.repeatWeekdays = const [],
+    this.repeatMonthlyBy = CalendarMonthlyBy.date,
     this.repeatUntil,
     this.excludedStarts = const [],
     this.reminderMinutes,
@@ -39,43 +42,49 @@ class CalendarEvent {
     this.forMe = false,
   });
 
-  factory CalendarEvent.fromJson(Map<String, dynamic> json) => CalendarEvent(
-    id: json['id'] as int,
-    title: json['title'] as String? ?? '',
-    notes: json['notes'] as String? ?? '',
-    location: json['location'] as String? ?? '',
-    start: DateTime.parse(json['start'] as String).toUtc(),
-    end: DateTime.parse(json['end'] as String).toUtc(),
-    allDay: json['allDay'] as bool? ?? false,
-    timeZone: json['timeZone'] as String? ?? '',
-    repeat: repeatFromWire(json['repeat'] as String?),
-    // A Quark from before #2524 sends none, and a series without one
-    // repeats forever.
-    repeatUntil: switch (json['repeatUntil']) {
-      final String until => DateTime.parse(until).toUtc(),
-      _ => null,
-    },
-    excludedStarts: [
-      for (final raw in json['excludedStarts'] as List<dynamic>? ?? const [])
-        DateTime.parse(raw as String).toUtc(),
-    ],
-    reminderMinutes: json['reminderMinutes'] as int?,
-    // Null is the household's neutral color (#4838); a Quark from before
-    // always sends a color.
-    colorIndex: json['colorIndex'] as int?,
-    autoColor: json['autoColor'] as bool? ?? false,
-    owner: json['owner'] as String? ?? '',
-    mine: json['mine'] as bool? ?? false,
-    calendarId: json['calendarId'] as int? ?? 0,
-    readOnly: json['readOnly'] as bool? ?? false,
-    people: [
-      for (final name in json['people'] as List<dynamic>? ?? const [])
-        name as String,
-    ],
-    household: json['household'] as bool? ?? false,
-    // A Quark from before #4833 does not say: an event was its creator's.
-    forMe: json['forMe'] as bool? ?? json['mine'] as bool? ?? false,
-  );
+  factory CalendarEvent.fromJson(Map<String, dynamic> json) {
+    final parsed = _parseRepeatFromJson(json);
+    return CalendarEvent(
+      id: json['id'] as int,
+      title: json['title'] as String? ?? '',
+      notes: json['notes'] as String? ?? '',
+      location: json['location'] as String? ?? '',
+      start: DateTime.parse(json['start'] as String).toUtc(),
+      end: DateTime.parse(json['end'] as String).toUtc(),
+      allDay: json['allDay'] as bool? ?? false,
+      timeZone: json['timeZone'] as String? ?? '',
+      repeat: parsed.repeat,
+      repeatInterval: parsed.interval,
+      repeatWeekdays: parsed.weekdays,
+      repeatMonthlyBy: parsed.monthlyBy,
+      // A Quark from before #2524 sends none, and a series without one
+      // repeats forever.
+      repeatUntil: switch (json['repeatUntil']) {
+        final String until => DateTime.parse(until).toUtc(),
+        _ => null,
+      },
+      excludedStarts: [
+        for (final raw in json['excludedStarts'] as List<dynamic>? ?? const [])
+          DateTime.parse(raw as String).toUtc(),
+      ],
+      reminderMinutes: json['reminderMinutes'] as int?,
+      // Null is the household's neutral color (#4838); a Quark from before
+      // always sends a color.
+      colorIndex: json['colorIndex'] as int?,
+      autoColor: json['autoColor'] as bool? ?? false,
+      owner: json['owner'] as String? ?? '',
+      mine: json['mine'] as bool? ?? false,
+      calendarId: json['calendarId'] as int? ?? 0,
+      readOnly: json['readOnly'] as bool? ?? false,
+      people: [
+        for (final name in json['people'] as List<dynamic>? ?? const [])
+          name as String,
+      ],
+      household: json['household'] as bool? ?? false,
+      // A Quark from before #4833 does not say: an event was its creator's.
+      forMe: json['forMe'] as bool? ?? json['mine'] as bool? ?? false,
+    );
+  }
 
   final int id;
   final String title;
@@ -94,6 +103,16 @@ class CalendarEvent {
   final String timeZone;
 
   final CalendarRepeat repeat;
+
+  /// How many periods pass between occurrences, 1 to 99 (#4814).
+  final int repeatInterval;
+
+  /// Chosen weekdays (`DateTime.monday`..`DateTime.sunday`) for a weekly
+  /// series; empty repeats on the first occurrence's weekday (#4814).
+  final List<int> repeatWeekdays;
+
+  /// How a monthly series chooses its day in each month (#4814).
+  final CalendarMonthlyBy repeatMonthlyBy;
 
   /// The last date the series repeats on, inclusive, as midnight UTC standing
   /// for that date; null repeats forever (#2524).
@@ -196,6 +215,9 @@ class CalendarEvent {
     allDay: allDay,
     timeZone: timeZone,
     repeat: repeat,
+    repeatInterval: repeatInterval,
+    repeatWeekdays: repeatWeekdays,
+    repeatMonthlyBy: repeatMonthlyBy,
     repeatUntil: repeatUntil,
     excludedStarts: excludedStarts,
     reminderMinutes: reminderMinutes,
@@ -214,6 +236,9 @@ class CalendarEvent {
   /// last date; otherwise [repeatUntil] replaces it when set.
   CalendarEvent copyWith({
     CalendarRepeat? repeat,
+    int? repeatInterval,
+    List<int>? repeatWeekdays,
+    CalendarMonthlyBy? repeatMonthlyBy,
     DateTime? repeatUntil,
     bool clearRepeatUntil = false,
     List<DateTime>? excludedStarts,
@@ -227,6 +252,9 @@ class CalendarEvent {
     allDay: allDay,
     timeZone: timeZone,
     repeat: repeat ?? this.repeat,
+    repeatInterval: repeatInterval ?? this.repeatInterval,
+    repeatWeekdays: repeatWeekdays ?? this.repeatWeekdays,
+    repeatMonthlyBy: repeatMonthlyBy ?? this.repeatMonthlyBy,
     repeatUntil: clearRepeatUntil ? null : (repeatUntil ?? this.repeatUntil),
     excludedStarts: excludedStarts ?? this.excludedStarts,
     reminderMinutes: reminderMinutes,
@@ -250,6 +278,9 @@ class CalendarEvent {
         end: occurrence?.end ?? localEnd,
         allDay: allDay,
         repeat: repeat,
+        repeatInterval: repeatInterval,
+        repeatWeekdays: repeatWeekdays,
+        repeatMonthlyBy: repeatMonthlyBy,
         repeatUntil: localRepeatUntil,
         reminderMinutes: reminderMinutes,
         colorIndex: autoColor ? null : colorIndex,
@@ -261,9 +292,129 @@ class CalendarEvent {
         household: household,
       );
 
-  /// Reads the wire name of a repeat preset; an unknown one is none.
-  static CalendarRepeat repeatFromWire(String? name) => CalendarRepeat.values
-      .firstWhere((r) => r.name == name, orElse: () => CalendarRepeat.none);
+  /// Reads the wire name of a repeat cadence; null or empty is
+  /// [CalendarRepeat.none], and an unrecognized value is
+  /// [CalendarRepeat.unknown] so its rule is never silently dropped (#4815).
+  static CalendarRepeat repeatFromWire(String? name) => switch (name) {
+    null || '' || 'none' => CalendarRepeat.none,
+    'daily' => CalendarRepeat.daily,
+    'weekly' => CalendarRepeat.weekly,
+    'monthly' => CalendarRepeat.monthly,
+    'yearly' => CalendarRepeat.yearly,
+    _ => CalendarRepeat.unknown,
+  };
+
+  /// Reads a canonical weekday wire name (`mon`..`sun`) into
+  /// `DateTime.monday`..`DateTime.sunday`, or null when unknown.
+  static int? weekdayFromWire(String name) => switch (name) {
+    'mon' => DateTime.monday,
+    'tue' => DateTime.tuesday,
+    'wed' => DateTime.wednesday,
+    'thu' => DateTime.thursday,
+    'fri' => DateTime.friday,
+    'sat' => DateTime.saturday,
+    'sun' => DateTime.sunday,
+    _ => null,
+  };
+
+  /// Canonical wire name (`mon`..`sun`) for `DateTime.monday`..`DateTime.sunday`.
+  static String weekdayToWire(int weekday) => switch (weekday) {
+    DateTime.monday => 'mon',
+    DateTime.tuesday => 'tue',
+    DateTime.wednesday => 'wed',
+    DateTime.thursday => 'thu',
+    DateTime.friday => 'fri',
+    DateTime.saturday => 'sat',
+    DateTime.sunday => 'sun',
+    _ => throw ArgumentError.value(weekday, 'weekday', 'must be 1..7'),
+  };
+
+  /// Reads `repeatMonthlyBy` (`""`, `"date"`, `"weekday"`, `"last_weekday"`),
+  /// or null when unknown.
+  static CalendarMonthlyBy? monthlyByFromWire(String? name) => switch (name) {
+    null || '' || 'date' => CalendarMonthlyBy.date,
+    'weekday' => CalendarMonthlyBy.weekday,
+    'last_weekday' => CalendarMonthlyBy.lastWeekday,
+    _ => null,
+  };
+
+  /// Wire name for [by]: empty string for [CalendarMonthlyBy.date], `"weekday"`
+  /// or `"last_weekday"` otherwise.
+  static String monthlyByToWire(CalendarMonthlyBy by) => switch (by) {
+    CalendarMonthlyBy.date => '',
+    CalendarMonthlyBy.weekday => 'weekday',
+    CalendarMonthlyBy.lastWeekday => 'last_weekday',
+  };
+
+  static ({
+    CalendarRepeat repeat,
+    int interval,
+    List<int> weekdays,
+    CalendarMonthlyBy monthlyBy,
+  })
+  _parseRepeatFromJson(Map<String, dynamic> json) {
+    const unknown = (
+      repeat: CalendarRepeat.unknown,
+      interval: 1,
+      weekdays: <int>[],
+      monthlyBy: CalendarMonthlyBy.date,
+    );
+    final rawRepeat = json['repeat'];
+    if (rawRepeat != null && rawRepeat is! String) return unknown;
+    final repeat = repeatFromWire(rawRepeat as String?);
+    if (repeat == CalendarRepeat.unknown) return unknown;
+    if (repeat == CalendarRepeat.none) {
+      return (
+        repeat: CalendarRepeat.none,
+        interval: 1,
+        weekdays: const <int>[],
+        monthlyBy: CalendarMonthlyBy.date,
+      );
+    }
+
+    final rawInterval = json['repeatInterval'];
+    final int interval;
+    if (rawInterval == null || rawInterval == 0) {
+      interval = 1;
+    } else if (rawInterval is int &&
+        rawInterval >= 1 &&
+        rawInterval <= CalendarEventDraft.maxRepeatInterval) {
+      interval = rawInterval;
+    } else {
+      return unknown;
+    }
+
+    final rawWeekdays = json['repeatWeekdays'];
+    final weekdays = <int>[];
+    if (rawWeekdays != null) {
+      if (rawWeekdays is! List) return unknown;
+      if (rawWeekdays.isNotEmpty && repeat != CalendarRepeat.weekly) {
+        return unknown;
+      }
+      for (final raw in rawWeekdays) {
+        if (raw is! String) return unknown;
+        final wd = weekdayFromWire(raw);
+        if (wd == null) return unknown;
+        weekdays.add(wd);
+      }
+    }
+
+    final rawMonthlyBy = json['repeatMonthlyBy'];
+    if (rawMonthlyBy != null && rawMonthlyBy is! String) return unknown;
+    final monthlyBy = monthlyByFromWire(rawMonthlyBy as String?);
+    if (monthlyBy == null) return unknown;
+    if (monthlyBy != CalendarMonthlyBy.date &&
+        repeat != CalendarRepeat.monthly) {
+      return unknown;
+    }
+
+    return (
+      repeat: repeat,
+      interval: interval,
+      weekdays: CalendarEventDraft.canonicalWeekdays(weekdays),
+      monthlyBy: monthlyBy,
+    );
+  }
 
   /// The body of a create or update for [draft]: local times sent as UTC, and
   /// an all-day draft's dates, like a series' last date, as midnight UTC.
@@ -272,11 +423,16 @@ class CalendarEvent {
     String timeZone = '',
     List<DateTime> excludedStarts = const [],
   }) {
+    if (draft.repeat == CalendarRepeat.unknown) {
+      throw StateError('Cannot serialize an event with an unknown repeat.');
+    }
     String date(DateTime local) =>
         DateTime.utc(local.year, local.month, local.day).toIso8601String();
     String wire(DateTime local) =>
         draft.allDay ? date(local) : local.toUtc().toIso8601String();
     final until = draft.savedRepeatUntil;
+    final weekdays = draft.savedRepeatWeekdays;
+    final monthlyBy = draft.savedRepeatMonthlyBy;
     return {
       'title': draft.title.trim(),
       'notes': draft.notes,
@@ -286,6 +442,11 @@ class CalendarEvent {
       'allDay': draft.allDay,
       'timeZone': timeZone,
       'repeat': draft.repeat.name,
+      'repeatInterval': draft.savedRepeatInterval,
+      if (weekdays.isNotEmpty)
+        'repeatWeekdays': [for (final wd in weekdays) weekdayToWire(wd)],
+      if (monthlyBy != CalendarMonthlyBy.date)
+        'repeatMonthlyBy': monthlyByToWire(monthlyBy),
       'repeatUntil': until == null ? null : date(until),
       if (draft.repeat != CalendarRepeat.none && excludedStarts.isNotEmpty)
         'excludedStarts': [
