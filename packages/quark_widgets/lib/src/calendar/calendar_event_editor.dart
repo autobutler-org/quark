@@ -3,12 +3,15 @@ import 'package:quark_icons/quark_icons.dart';
 
 import '../core/quark_loader.dart';
 import '../models/calendar_event_draft.dart';
+import '../models/calendar_event_kind.dart';
 import '../models/calendar_repeat.dart';
 import '../theme/quark_tokens.dart';
 import 'calendar_event_editor/editor_field_row.dart';
 import 'calendar_event_editor/editor_picker_button.dart';
 import 'calendar_event_editor/event_color_picker.dart';
+import 'calendar_event_editor/event_kind_picker.dart';
 import 'calendar_event_editor/event_who_picker.dart';
+import 'calendar_event_editor/occasion_event_fields.dart';
 import 'calendar_event_editor/reminder_picker.dart';
 import 'calendar_phone_alerts.dart';
 import 'calendar_event_editor/repeat_end_picker.dart';
@@ -19,7 +22,11 @@ import 'calendar_reminders.dart';
 
 /// The one form for creating and editing a calendar event: title, who it is
 /// for, all day, start and end, repeat and when it stops, reminder, color, location and
-/// notes, with Save, Cancel and (for a saved event) Delete. A saved event's
+/// notes, with Save, Cancel and (for a saved event) Delete. For a new entry,
+/// it also offers **Birthday** and **Anniversary** beside the ordinary event
+/// (#4820), switching to a short form of whose name, date, "Year (optional)",
+/// and reminder; editing a saved birthday or anniversary reopens that short
+/// form. A saved event's
 /// caller may hand in [photos], shown under the title: a
 /// `CalendarEventPhotoStrip` of what was taken during it.
 ///
@@ -42,7 +49,10 @@ import 'calendar_reminders.dart';
 /// who else it goes to, "Sam will be reminded." (#4857), when that is not
 /// only [me].
 ///
-/// Key prefixes: `event_title`, `event_who_everyone`, `event_who_<username>`,
+/// Key prefixes: `event_kind_event`, `event_kind_birthday`,
+/// `event_kind_anniversary`, `event_occasion_name`, `event_occasion_month`,
+/// `event_occasion_day`, `event_occasion_year`, `event_title`,
+/// `event_who_everyone`, `event_who_<username>`,
 /// `event_all_day`, `event_start_date`,
 /// `event_start_time`, `event_end_date`, `event_end_time`,
 /// `event_repeat_<preset>`, `event_repeat_custom`, `event_repeat_every_less`,
@@ -77,6 +87,7 @@ class CalendarEventEditor extends StatefulWidget {
     this.isSaving = false,
     this.timeError,
     this.repeatError,
+    this.yearError,
     this.saveError,
     this.photos,
     this.phoneAlerts = CalendarPhoneAlerts.elsewhere,
@@ -114,6 +125,10 @@ class CalendarEventEditor extends StatefulWidget {
 
   /// The caller's sentence about when the repeat stops, or null.
   final String? repeatError;
+
+  /// The caller's sentence about the optional year on a birthday or
+  /// anniversary, or null (#4820).
+  final String? yearError;
 
   /// The caller's sentence about a failed save or delete, or null.
   final String? saveError;
@@ -156,11 +171,26 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
   late final TextEditingController _notes = TextEditingController(
     text: widget.draft.notes,
   );
+  late final TextEditingController _year = TextEditingController(
+    text: widget.draft.occasionYear,
+  );
+  CalendarEventDraft? _lastOrdinaryDraft;
   bool _customRepeatOpen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.draft.kind.isSpecial) {
+      _lastOrdinaryDraft = widget.draft;
+    }
+  }
 
   @override
   void didUpdateWidget(CalendarEventEditor old) {
     super.didUpdateWidget(old);
+    if (!widget.draft.kind.isSpecial) {
+      _lastOrdinaryDraft = widget.draft;
+    }
     // Follow a draft the caller replaced, without moving the cursor on the
     // echo of what was just typed.
     if (_title.text != widget.draft.title) _title.text = widget.draft.title;
@@ -168,6 +198,9 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
       _location.text = widget.draft.location;
     }
     if (_notes.text != widget.draft.notes) _notes.text = widget.draft.notes;
+    if (_year.text != widget.draft.occasionYear) {
+      _year.text = widget.draft.occasionYear;
+    }
   }
 
   @override
@@ -175,8 +208,36 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
     _title.dispose();
     _location.dispose();
     _notes.dispose();
+    _year.dispose();
     super.dispose();
   }
+
+  void _selectKind(CalendarEventKind next) {
+    final draft = widget.draft;
+    if (next == draft.kind) return;
+    if (!next.isSpecial) {
+      final restored = _lastOrdinaryDraft;
+      if (restored != null) {
+        widget.onChanged(restored.copyWith(title: draft.title));
+        return;
+      }
+      widget.onChanged(draft.withKind(next));
+      return;
+    }
+    if (!draft.kind.isSpecial) {
+      _lastOrdinaryDraft = draft;
+    }
+    widget.onChanged(draft.withKind(next));
+  }
+
+  String _heading(CalendarEventKind kind) => switch ((widget.isNew, kind)) {
+    (true, CalendarEventKind.event) => 'New event',
+    (true, CalendarEventKind.birthday) => 'New birthday',
+    (true, CalendarEventKind.anniversary) => 'New anniversary',
+    (false, CalendarEventKind.event) => 'Edit event',
+    (false, CalendarEventKind.birthday) => 'Edit birthday',
+    (false, CalendarEventKind.anniversary) => 'Edit anniversary',
+  };
 
   Future<void> _pickDate(DateTime initial, bool start) async {
     final picked = await showDatePicker(
@@ -269,7 +330,7 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
                     child: Semantics(
                       header: true,
                       child: Text(
-                        widget.isNew ? 'New event' : 'Edit event',
+                        _heading(draft.kind),
                         style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w600,
@@ -294,294 +355,333 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: gap,
                   children: [
-                    // The hint names a new event's field and goes quiet
-                    // once there is a title, so the field carries its own
-                    // name for a screen reader (#2889).
-                    Semantics(
-                      label: 'Title',
-                      child: TextField(
-                        key: const ValueKey('event_title'),
-                        controller: _title,
-                        autofocus: widget.isNew,
-                        // A long title wraps to a second line rather than
-                        // scroll out of sight; Enter still finishes it.
-                        minLines: 1,
-                        maxLines: 2,
-                        keyboardType: TextInputType.text,
-                        textInputAction: TextInputAction.done,
-                        textCapitalization: TextCapitalization.sentences,
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w500,
-                          color: tokens.foreground,
-                        ),
-                        decoration: const InputDecoration(
-                          hintText: 'Add a title',
-                        ),
-                        onChanged: (title) =>
-                            widget.onChanged(draft.copyWith(title: title)),
+                    if (widget.isNew)
+                      EventKindPicker(
+                        value: draft.kind,
+                        onChanged: _selectKind,
                       ),
-                    ),
-                    ?widget.photos,
-                    if (widget.people.length > 1)
-                      EditorFieldRow(
-                        label: 'Who',
-                        icon: QuarkIcons.group_outlined,
+                    if (draft.kind.isSpecial)
+                      OccasionEventFields(
+                        draft: draft,
                         wide: wide,
-                        alignTop: true,
-                        child: EventWhoPicker(
-                          people: widget.people,
-                          chosen: draft.people,
-                          household: draft.household,
-                          avatarBuilder: widget.avatarBuilder,
-                          onEveryone: () =>
-                              widget.onChanged(draft.forEveryone()),
-                          onPerson: (name) =>
-                              widget.onChanged(draft.withPersonToggled(name)),
-                        ),
-                      ),
-                    EditorFieldRow(
-                      label: 'All day',
-                      icon: QuarkIcons.schedule_rounded,
-                      wide: wide,
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        // The row's label is drawn beside the switch, not
-                        // read with it, so the switch carries its own (#2603).
-                        child: MergeSemantics(
-                          child: Semantics(
-                            label: 'All day',
-                            child: Switch(
-                              key: const ValueKey('event_all_day'),
-                              value: draft.allDay,
-                              onChanged: (on) =>
-                                  widget.onChanged(draft.withAllDay(on)),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    EditorFieldRow(
-                      label: 'Starts',
-                      wide: wide,
-                      child: Row(
-                        spacing: 8,
-                        children: [
-                          Expanded(
-                            flex: 4,
-                            child: EditorPickerButton(
-                              key: const ValueKey('event_start_date'),
-                              value: wide
-                                  ? CalendarLabels.date(draft.start)
-                                  : CalendarLabels.dayTitleShort(draft.start),
-                              semanticLabel: 'Start date',
-                              onPressed: () => _pickDate(draft.start, true),
-                            ),
-                          ),
-                          if (!draft.allDay)
-                            Expanded(
-                              flex: 3,
-                              child: EditorPickerButton(
-                                key: const ValueKey('event_start_time'),
-                                value: CalendarLabels.time(
-                                  draft.start,
-                                  use24Hour: use24Hour,
-                                ),
-                                semanticLabel: 'Start time',
-                                onPressed: () => _pickTime(draft.start, true),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    EditorFieldRow(
-                      label: 'Ends',
-                      wide: wide,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        spacing: 6,
-                        children: [
-                          Row(
-                            spacing: 8,
-                            children: [
-                              Expanded(
-                                flex: 4,
-                                child: EditorPickerButton(
-                                  key: const ValueKey('event_end_date'),
-                                  value: wide
-                                      ? CalendarLabels.date(draft.lastDate)
-                                      : CalendarLabels.dayTitleShort(
-                                          draft.lastDate,
-                                        ),
-                                  semanticLabel: 'End date',
-                                  invalid: widget.timeError != null,
-                                  onPressed: () =>
-                                      _pickDate(draft.lastDate, false),
-                                ),
-                              ),
-                              if (!draft.allDay)
-                                Expanded(
-                                  flex: 3,
-                                  child: EditorPickerButton(
-                                    key: const ValueKey('event_end_time'),
-                                    value: CalendarLabels.time(
-                                      draft.end,
-                                      use24Hour: use24Hour,
-                                    ),
-                                    semanticLabel: 'End time',
-                                    invalid: widget.timeError != null,
-                                    onPressed: () =>
-                                        _pickTime(draft.end, false),
-                                  ),
-                                ),
-                            ],
-                          ),
-                          if (widget.timeError != null)
-                            Text(widget.timeError!, style: errorStyle),
-                        ],
-                      ),
-                    ),
-                    EditorFieldRow(
-                      label: 'Repeat',
-                      icon: QuarkIcons.event_repeat_outlined,
-                      wide: wide,
-                      alignTop: true,
-                      child: RepeatPresetPicker(
-                        value: draft.repeat,
-                        interval: draft.repeatInterval,
-                        weekdays: draft.repeatWeekdays,
-                        monthlyBy: draft.repeatMonthlyBy,
-                        start: draft.start,
-                        until: draft.savedRepeatUntil,
-                        customOpen: _customRepeatOpen || draft.isCustomRepeat,
-                        onPresetSelected: (repeat, interval) {
-                          if (_customRepeatOpen) {
-                            setState(() => _customRepeatOpen = false);
-                          }
-                          widget.onChanged(
-                            draft.withRepeatPreset(repeat, interval: interval),
-                          );
-                        },
-                        onCustomSelected: () {
-                          setState(() => _customRepeatOpen = true);
-                          if (draft.repeat == CalendarRepeat.none) {
-                            widget.onChanged(
-                              draft.withRepeatPreset(CalendarRepeat.weekly),
-                            );
-                          }
-                        },
-                        onIntervalChanged: (interval) => widget.onChanged(
-                          draft.withRepeatInterval(interval),
-                        ),
-                        onUnitChanged: (unit) =>
-                            widget.onChanged(draft.withRepeatUnit(unit)),
-                        onWeekdayToggled: (wd) => widget.onChanged(
-                          draft.withRepeatWeekdayToggled(wd),
-                        ),
-                        onMonthlyByChanged: (by) =>
-                            widget.onChanged(draft.withRepeatMonthlyBy(by)),
-                      ),
-                    ),
-                    if (draft.repeat != CalendarRepeat.none &&
-                        !draft.hasUnknownRepeat)
-                      EditorFieldRow(
-                        label: 'Repeat ends',
-                        wide: wide,
-                        alignTop: true,
-                        child: RepeatEndPicker(
-                          value: draft.repeatUntil,
-                          wide: wide,
-                          error: widget.repeatError,
-                          // On a date starts a month after the first
-                          // occurrence, a date the field then changes.
-                          onEndsChanged: (ends) => widget.onChanged(
-                            ends
-                                ? draft.copyWith(
-                                    repeatUntil: DateTime(
-                                      draft.start.year,
-                                      draft.start.month + 1,
-                                      draft.start.day,
-                                    ),
-                                  )
-                                : draft.copyWith(clearRepeatUntil: true),
-                          ),
-                          onPickDate: () => _pickRepeatUntil(
-                            draft.repeatUntil ?? draft.start,
-                          ),
-                        ),
-                      ),
-                    EditorFieldRow(
-                      label: 'Remind me',
-                      icon: QuarkIcons.notifications_outlined,
-                      wide: wide,
-                      alignTop: true,
-                      child: ReminderPicker(
-                        value: draft.reminderMinutes,
-                        allDay: draft.allDay,
+                        isNew: widget.isNew,
+                        nameController: _title,
+                        yearController: _year,
                         phoneAlerts: widget.phoneAlerts,
-                        reminded: CalendarReminders.remindedLine(
-                          accounts: widget.people,
-                          people: draft.people,
-                          household: draft.household,
-                          me: widget.me,
+                        people: widget.people,
+                        me: widget.me,
+                        yearError: widget.yearError,
+                        photos: widget.photos,
+                        onNameChanged: (name) =>
+                            widget.onChanged(draft.copyWith(title: name)),
+                        onDateChanged: (month, day) => widget.onChanged(
+                          draft.withOccasionMonthDay(month, day),
                         ),
-                        onPickTime: draft.reminderMinutes == null
+                        onYearChanged: (year) =>
+                            widget.onChanged(draft.withOccasionYear(year)),
+                        onPickReminderTime: draft.reminderMinutes == null
                             ? null
                             : () => _pickReminderTime(draft.reminderMinutes!),
-                        onChanged: (minutes) => widget.onChanged(
+                        onReminderChanged: (minutes) => widget.onChanged(
                           minutes == null
                               ? draft.copyWith(clearReminder: true)
                               : draft.copyWith(reminderMinutes: minutes),
                         ),
-                      ),
-                    ),
-                    EditorFieldRow(
-                      label: 'Color',
-                      icon: QuarkIcons.palette_outlined,
-                      wide: wide,
-                      child: EventColorPicker(
-                        value: draft.colorIndex,
-                        onChanged: (index) =>
-                            widget.onChanged(draft.copyWith(colorIndex: index)),
-                        onAutomatic: () => widget.onChanged(
-                          draft.copyWith(automaticColor: true),
+                      )
+                    else ...[
+                      // The hint names a new event's field and goes quiet
+                      // once there is a title, so the field carries its own
+                      // name for a screen reader (#2889).
+                      Semantics(
+                        label: 'Title',
+                        child: TextField(
+                          key: const ValueKey('event_title'),
+                          controller: _title,
+                          autofocus: widget.isNew,
+                          // A long title wraps to a second line rather than
+                          // scroll out of sight; Enter still finishes it.
+                          minLines: 1,
+                          maxLines: 2,
+                          keyboardType: TextInputType.text,
+                          textInputAction: TextInputAction.done,
+                          textCapitalization: TextCapitalization.sentences,
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w500,
+                            color: tokens.foreground,
+                          ),
+                          decoration: const InputDecoration(
+                            hintText: 'Add a title',
+                          ),
+                          onChanged: (title) =>
+                              widget.onChanged(draft.copyWith(title: title)),
                         ),
                       ),
-                    ),
-                    EditorFieldRow(
-                      label: 'Location',
-                      icon: QuarkIcons.location_on_outlined,
-                      wide: wide,
-                      child: TextField(
-                        key: const ValueKey('event_location'),
-                        controller: _location,
-                        decoration: const InputDecoration(
-                          hintText: 'Add a location',
-                          isDense: true,
+                      ?widget.photos,
+                      if (widget.people.length > 1)
+                        EditorFieldRow(
+                          label: 'Who',
+                          icon: QuarkIcons.group_outlined,
+                          wide: wide,
+                          alignTop: true,
+                          child: EventWhoPicker(
+                            people: widget.people,
+                            chosen: draft.people,
+                            household: draft.household,
+                            avatarBuilder: widget.avatarBuilder,
+                            onEveryone: () =>
+                                widget.onChanged(draft.forEveryone()),
+                            onPerson: (name) =>
+                                widget.onChanged(draft.withPersonToggled(name)),
+                          ),
                         ),
-                        onChanged: (location) => widget.onChanged(
-                          draft.copyWith(location: location),
+                      EditorFieldRow(
+                        label: 'All day',
+                        icon: QuarkIcons.schedule_rounded,
+                        wide: wide,
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          // The row's label is drawn beside the switch, not
+                          // read with it, so the switch carries its own (#2603).
+                          child: MergeSemantics(
+                            child: Semantics(
+                              label: 'All day',
+                              child: Switch(
+                                key: const ValueKey('event_all_day'),
+                                value: draft.allDay,
+                                onChanged: (on) =>
+                                    widget.onChanged(draft.withAllDay(on)),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                    EditorFieldRow(
-                      label: 'Notes',
-                      icon: QuarkIcons.notes_rounded,
-                      wide: wide,
-                      alignTop: true,
-                      child: TextField(
-                        key: const ValueKey('event_notes'),
-                        controller: _notes,
-                        minLines: 2,
-                        maxLines: 5,
-                        decoration: const InputDecoration(
-                          hintText: 'Add notes',
-                          isDense: true,
+                      EditorFieldRow(
+                        label: 'Starts',
+                        wide: wide,
+                        child: Row(
+                          spacing: 8,
+                          children: [
+                            Expanded(
+                              flex: 4,
+                              child: EditorPickerButton(
+                                key: const ValueKey('event_start_date'),
+                                value: wide
+                                    ? CalendarLabels.date(draft.start)
+                                    : CalendarLabels.dayTitleShort(draft.start),
+                                semanticLabel: 'Start date',
+                                onPressed: () => _pickDate(draft.start, true),
+                              ),
+                            ),
+                            if (!draft.allDay)
+                              Expanded(
+                                flex: 3,
+                                child: EditorPickerButton(
+                                  key: const ValueKey('event_start_time'),
+                                  value: CalendarLabels.time(
+                                    draft.start,
+                                    use24Hour: use24Hour,
+                                  ),
+                                  semanticLabel: 'Start time',
+                                  onPressed: () => _pickTime(draft.start, true),
+                                ),
+                              ),
+                          ],
                         ),
-                        onChanged: (notes) =>
-                            widget.onChanged(draft.copyWith(notes: notes)),
                       ),
-                    ),
+                      EditorFieldRow(
+                        label: 'Ends',
+                        wide: wide,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          spacing: 6,
+                          children: [
+                            Row(
+                              spacing: 8,
+                              children: [
+                                Expanded(
+                                  flex: 4,
+                                  child: EditorPickerButton(
+                                    key: const ValueKey('event_end_date'),
+                                    value: wide
+                                        ? CalendarLabels.date(draft.lastDate)
+                                        : CalendarLabels.dayTitleShort(
+                                            draft.lastDate,
+                                          ),
+                                    semanticLabel: 'End date',
+                                    invalid: widget.timeError != null,
+                                    onPressed: () =>
+                                        _pickDate(draft.lastDate, false),
+                                  ),
+                                ),
+                                if (!draft.allDay)
+                                  Expanded(
+                                    flex: 3,
+                                    child: EditorPickerButton(
+                                      key: const ValueKey('event_end_time'),
+                                      value: CalendarLabels.time(
+                                        draft.end,
+                                        use24Hour: use24Hour,
+                                      ),
+                                      semanticLabel: 'End time',
+                                      invalid: widget.timeError != null,
+                                      onPressed: () =>
+                                          _pickTime(draft.end, false),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            if (widget.timeError != null)
+                              Text(widget.timeError!, style: errorStyle),
+                          ],
+                        ),
+                      ),
+                      EditorFieldRow(
+                        label: 'Repeat',
+                        icon: QuarkIcons.event_repeat_outlined,
+                        wide: wide,
+                        alignTop: true,
+                        child: RepeatPresetPicker(
+                          value: draft.repeat,
+                          interval: draft.repeatInterval,
+                          weekdays: draft.repeatWeekdays,
+                          monthlyBy: draft.repeatMonthlyBy,
+                          start: draft.start,
+                          until: draft.savedRepeatUntil,
+                          customOpen: _customRepeatOpen || draft.isCustomRepeat,
+                          onPresetSelected: (repeat, interval) {
+                            if (_customRepeatOpen) {
+                              setState(() => _customRepeatOpen = false);
+                            }
+                            widget.onChanged(
+                              draft.withRepeatPreset(
+                                repeat,
+                                interval: interval,
+                              ),
+                            );
+                          },
+                          onCustomSelected: () {
+                            setState(() => _customRepeatOpen = true);
+                            if (draft.repeat == CalendarRepeat.none) {
+                              widget.onChanged(
+                                draft.withRepeatPreset(CalendarRepeat.weekly),
+                              );
+                            }
+                          },
+                          onIntervalChanged: (interval) => widget.onChanged(
+                            draft.withRepeatInterval(interval),
+                          ),
+                          onUnitChanged: (unit) =>
+                              widget.onChanged(draft.withRepeatUnit(unit)),
+                          onWeekdayToggled: (wd) => widget.onChanged(
+                            draft.withRepeatWeekdayToggled(wd),
+                          ),
+                          onMonthlyByChanged: (by) =>
+                              widget.onChanged(draft.withRepeatMonthlyBy(by)),
+                        ),
+                      ),
+                      if (draft.repeat != CalendarRepeat.none &&
+                          !draft.hasUnknownRepeat)
+                        EditorFieldRow(
+                          label: 'Repeat ends',
+                          wide: wide,
+                          alignTop: true,
+                          child: RepeatEndPicker(
+                            value: draft.repeatUntil,
+                            wide: wide,
+                            error: widget.repeatError,
+                            // On a date starts a month after the first
+                            // occurrence, a date the field then changes.
+                            onEndsChanged: (ends) => widget.onChanged(
+                              ends
+                                  ? draft.copyWith(
+                                      repeatUntil: DateTime(
+                                        draft.start.year,
+                                        draft.start.month + 1,
+                                        draft.start.day,
+                                      ),
+                                    )
+                                  : draft.copyWith(clearRepeatUntil: true),
+                            ),
+                            onPickDate: () => _pickRepeatUntil(
+                              draft.repeatUntil ?? draft.start,
+                            ),
+                          ),
+                        ),
+                      EditorFieldRow(
+                        label: 'Remind me',
+                        icon: QuarkIcons.notifications_outlined,
+                        wide: wide,
+                        alignTop: true,
+                        child: ReminderPicker(
+                          value: draft.reminderMinutes,
+                          allDay: draft.allDay,
+                          phoneAlerts: widget.phoneAlerts,
+                          reminded: CalendarReminders.remindedLine(
+                            accounts: widget.people,
+                            people: draft.people,
+                            household: draft.household,
+                            me: widget.me,
+                          ),
+                          onPickTime: draft.reminderMinutes == null
+                              ? null
+                              : () => _pickReminderTime(draft.reminderMinutes!),
+                          onChanged: (minutes) => widget.onChanged(
+                            minutes == null
+                                ? draft.copyWith(clearReminder: true)
+                                : draft.copyWith(reminderMinutes: minutes),
+                          ),
+                        ),
+                      ),
+                      EditorFieldRow(
+                        label: 'Color',
+                        icon: QuarkIcons.palette_outlined,
+                        wide: wide,
+                        child: EventColorPicker(
+                          value: draft.colorIndex,
+                          onChanged: (index) => widget.onChanged(
+                            draft.copyWith(colorIndex: index),
+                          ),
+                          onAutomatic: () => widget.onChanged(
+                            draft.copyWith(automaticColor: true),
+                          ),
+                        ),
+                      ),
+                      EditorFieldRow(
+                        label: 'Location',
+                        icon: QuarkIcons.location_on_outlined,
+                        wide: wide,
+                        child: TextField(
+                          key: const ValueKey('event_location'),
+                          controller: _location,
+                          decoration: const InputDecoration(
+                            hintText: 'Add a location',
+                            isDense: true,
+                          ),
+                          onChanged: (location) => widget.onChanged(
+                            draft.copyWith(location: location),
+                          ),
+                        ),
+                      ),
+                      EditorFieldRow(
+                        label: 'Notes',
+                        icon: QuarkIcons.notes_rounded,
+                        wide: wide,
+                        alignTop: true,
+                        child: TextField(
+                          key: const ValueKey('event_notes'),
+                          controller: _notes,
+                          minLines: 2,
+                          maxLines: 5,
+                          decoration: const InputDecoration(
+                            hintText: 'Add notes',
+                            isDense: true,
+                          ),
+                          onChanged: (notes) =>
+                              widget.onChanged(draft.copyWith(notes: notes)),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),

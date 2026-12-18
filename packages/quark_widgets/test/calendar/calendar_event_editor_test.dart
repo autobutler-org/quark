@@ -30,6 +30,7 @@ class _Harness {
     bool canSave = true,
     String? timeError,
     String? repeatError,
+    String? yearError,
     String? saveError,
     List<String> people = const [],
   }) => CalendarEventEditor(
@@ -39,6 +40,7 @@ class _Harness {
     isSaving: isSaving,
     timeError: timeError,
     repeatError: repeatError,
+    yearError: yearError,
     saveError: saveError,
     onChanged: (d) => changed = d,
     onSave: canSave ? () => saves++ : null,
@@ -933,6 +935,159 @@ void main() {
           reason: key,
         );
       }
+      await expectHoldsTogether(tester, size);
+    });
+  });
+
+  // #4820: birthdays and anniversaries short form.
+  group('birthdays and anniversaries', () {
+    testBothViewports(
+      'new event offers Birthday and Anniversary beside Event',
+      (tester, size) async {
+        final h = _Harness();
+        await pumpAt(
+          tester,
+          h.editor(isNew: true, withDelete: false),
+          size: size,
+        );
+        expect(find.byKey(const ValueKey('event_kind_event')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('event_kind_birthday')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('event_kind_anniversary')),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byKey(const ValueKey('event_kind_birthday')));
+        expect(h.changed?.kind, CalendarEventKind.birthday);
+        expect(h.changed?.allDay, isTrue);
+        expect(h.changed?.repeat, CalendarRepeat.yearly);
+        expect(
+          h.changed?.reminderMinutes,
+          CalendarReminders.defaultOccasionMinutes,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testBothViewports(
+      'short form shows only name, date, Year (optional) and reminder',
+      (tester, size) async {
+        final birthday = _draft
+            .withKind(CalendarEventKind.birthday)
+            .copyWith(title: 'Ada');
+        final h = _Harness();
+        await pumpAt(
+          tester,
+          h.editor(draft: birthday, isNew: true, withDelete: false),
+          size: size,
+        );
+        expect(find.text('New birthday'), findsOneWidget);
+        expect(find.text('Whose'), findsOneWidget);
+        expect(find.text('Date'), findsOneWidget);
+        expect(find.text('Year (optional)'), findsOneWidget);
+        expect(find.text('Remind me'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('event_occasion_name')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('event_occasion_month')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('event_occasion_day')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('event_occasion_year')),
+          findsOneWidget,
+        );
+        expect(find.text('On the day, 9 AM'), findsOneWidget);
+
+        // No times, no place, no repeat, no notes, no all-day switch.
+        expect(find.byKey(const ValueKey('event_all_day')), findsNothing);
+        expect(find.byKey(const ValueKey('event_start_time')), findsNothing);
+        expect(find.byKey(const ValueKey('event_end_time')), findsNothing);
+        expect(find.byKey(const ValueKey('event_location')), findsNothing);
+        expect(find.byKey(const ValueKey('event_notes')), findsNothing);
+        expect(find.byKey(const ValueKey('event_repeat_none')), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testBothViewports('editing a saved birthday reopens the short form', (
+      tester,
+      size,
+    ) async {
+      final saved = CalendarEventDraft(
+        title: 'Ada',
+        start: DateTime(2018, 5, 10),
+        end: DateTime(2018, 5, 11),
+        allDay: true,
+        repeat: CalendarRepeat.yearly,
+        reminderMinutes: CalendarReminders.defaultOccasionMinutes,
+        kind: CalendarEventKind.birthday,
+        occasionYear: '2018',
+      );
+      await pumpAt(
+        tester,
+        _Harness().editor(draft: saved, isNew: false, withDelete: true),
+        size: size,
+      );
+      expect(find.text('Edit birthday'), findsOneWidget);
+      expect(find.byKey(const ValueKey('event_kind_event')), findsNothing);
+      expect(find.text('Ada'), findsOneWidget);
+      expect(find.text('2018'), findsOneWidget);
+      expect(find.byKey(const ValueKey('event_delete')), findsOneWidget);
+      expect(find.byKey(const ValueKey('event_location')), findsNothing);
+      expect(find.byKey(const ValueKey('event_repeat_none')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testBothViewports('shows yearError inline under Year (optional)', (
+      tester,
+      size,
+    ) async {
+      final bad = _draft
+          .withKind(CalendarEventKind.birthday)
+          .withOccasionMonthDay(2, 29)
+          .withOccasionYear('2025');
+      await pumpAt(
+        tester,
+        _Harness().editor(
+          draft: bad,
+          isNew: true,
+          canSave: false,
+          yearError: 'February 29 is only in leap years.',
+        ),
+        size: size,
+      );
+      expect(find.text('February 29 is only in leap years.'), findsOneWidget);
+      expect(
+        tester
+            .widget<ButtonStyleButton>(find.byKey(const ValueKey('event_save')))
+            .onPressed,
+        isNull,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testTextScales('birthday short form holds together', (tester, size) async {
+      final birthday = _draft
+          .withKind(CalendarEventKind.birthday)
+          .copyWith(title: 'Ada')
+          .withOccasionYear('2018');
+      await pumpAt(
+        tester,
+        shown(
+          _Harness().editor(draft: birthday, isNew: true, withDelete: false),
+          size,
+        ),
+        size: size,
+      );
       await expectHoldsTogether(tester, size);
     });
   });

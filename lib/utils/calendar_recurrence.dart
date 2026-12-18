@@ -42,7 +42,12 @@ List<CalendarEventItem> expandOccurrences(
       items.add(
         CalendarEventItem(
           eventId: event.id,
-          title: event.title,
+          title: CalendarLabels.occurrenceTitle(
+            kind: event.kind,
+            title: event.title,
+            seriesStartYear: event.localStart.year,
+            occurrenceYear: start.year,
+          ),
           start: start,
           end: end,
           allDay: event.allDay,
@@ -58,6 +63,7 @@ List<CalendarEventItem> expandOccurrences(
           readOnly: event.readOnly,
           people: showPeople ? event.whose : const [],
           household: event.household,
+          kind: event.kind,
         ),
       );
     }

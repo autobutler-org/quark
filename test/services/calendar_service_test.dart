@@ -280,6 +280,63 @@ void main() {
     },
   );
 
+  test(
+    'round-trips birthday and anniversary kind and sentinel year (#4820)',
+    () {
+      final birthday = CalendarEvent.fromJson({
+        ...vet,
+        'title': "Ada's birthday",
+        'start': '2018-05-10T00:00:00Z',
+        'end': '2018-05-11T00:00:00Z',
+        'allDay': true,
+        'repeat': 'yearly',
+        'reminderMinutes': -540,
+        'kind': 'birthday',
+      });
+      expect(birthday.kind, CalendarEventKind.birthday);
+      final birthdayDraft = birthday.toDraft();
+      expect(birthdayDraft.kind, CalendarEventKind.birthday);
+      expect(birthdayDraft.title, 'Ada');
+      expect(birthdayDraft.occasionYear, '2018');
+      final birthdayBody = CalendarEvent.requestBody(birthdayDraft);
+      expect(birthdayBody['title'], "Ada's birthday");
+      expect(birthdayBody['kind'], 'birthday');
+      expect(birthdayBody['start'], '2018-05-10T00:00:00.000Z');
+      expect(birthdayBody['end'], '2018-05-11T00:00:00.000Z');
+      expect(birthdayBody['allDay'], isTrue);
+      expect(birthdayBody['repeat'], 'yearly');
+      expect(birthdayBody['reminderMinutes'], -540);
+
+      // Omitted birth year round-trips through sentinel year 1604 as blank text.
+      final noYear = CalendarEvent.fromJson({
+        ...vet,
+        'title': "Sam and Lee's anniversary",
+        'start': '1604-02-29T00:00:00Z',
+        'end': '1604-03-01T00:00:00Z',
+        'allDay': true,
+        'repeat': 'yearly',
+        'kind': 'anniversary',
+      });
+      final noYearDraft = noYear.toDraft();
+      expect(noYearDraft.title, 'Sam and Lee');
+      expect(noYearDraft.occasionYear, '');
+      expect(noYearDraft.start, DateTime(CalendarEventKind.noYear, 2, 29));
+      final noYearBody = CalendarEvent.requestBody(noYearDraft);
+      expect(noYearBody['title'], "Sam and Lee's anniversary");
+      expect(noYearBody['kind'], 'anniversary');
+      expect(noYearBody['start'], '1604-02-29T00:00:00.000Z');
+      expect(noYearBody['end'], '1604-03-01T00:00:00.000Z');
+
+      // Ordinary event omits kind.
+      final ordinary = CalendarEvent.fromJson(vet);
+      expect(ordinary.kind, CalendarEventKind.event);
+      expect(
+        CalendarEvent.requestBody(ordinary.toDraft()).containsKey('kind'),
+        isFalse,
+      );
+    },
+  );
+
   test('creates with POST, sending local times as UTC', () async {
     answer(201, vet);
     final start = DateTime(2026, 9, 29, 16);

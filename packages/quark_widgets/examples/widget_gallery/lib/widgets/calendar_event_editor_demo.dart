@@ -42,9 +42,15 @@ class _CalendarEventEditorDemoState extends State<CalendarEventEditorDemo> {
       repeatError: _draft.repeatEndsInTime
           ? null
           : "The repeat can't end before the event starts.",
+      yearError: switch (_draft.yearIssue) {
+        CalendarYearIssue.invalid =>
+          'Enter a four-digit year, or leave it blank.',
+        CalendarYearIssue.notLeapYear => 'February 29 is only in leap years.',
+        null => null,
+      },
       onChanged: (draft) {
         widget.log(
-          'onChanged ${draft.title} ${draft.start}–${draft.end}'
+          'onChanged ${draft.savedTitle} ${draft.savedStart}–${draft.savedEnd}'
           ' repeat ${CalendarLabels.repeatSummary(draft.repeat, draft.start, interval: draft.repeatInterval, weekdays: draft.repeatWeekdays, monthlyBy: draft.repeatMonthlyBy, until: draft.savedRepeatUntil)}'
           ' for ${draft.household ? 'everyone' : draft.people}',
         );
@@ -53,6 +59,7 @@ class _CalendarEventEditorDemoState extends State<CalendarEventEditorDemo> {
       onSave:
           _draft.hasUnknownRepeat ||
               _draft.title.trim().isEmpty ||
+              !_draft.hasValidYear ||
               !_draft.endsAfterStart ||
               !_draft.repeatEndsInTime
           ? null

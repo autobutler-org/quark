@@ -381,4 +381,85 @@ void main() {
     );
     expect(CalendarLabels.unreachableSince(null, now), "Couldn't be reached");
   });
+
+  test('birthday and anniversary titles and occurrence ages (#4820)', () {
+    expect(
+      CalendarLabels.occasionTitle(CalendarEventKind.birthday, '  Ada '),
+      "Ada's birthday",
+    );
+    expect(
+      CalendarLabels.occasionTitle(
+        CalendarEventKind.anniversary,
+        'Sam and Lee',
+      ),
+      "Sam and Lee's anniversary",
+    );
+    expect(CalendarLabels.occasionTitle(CalendarEventKind.birthday, '  '), '');
+    expect(
+      CalendarLabels.occasionName(CalendarEventKind.birthday, "Ada's birthday"),
+      'Ada',
+    );
+    expect(
+      CalendarLabels.occasionName(
+        CalendarEventKind.anniversary,
+        "Sam and Lee's anniversary",
+      ),
+      'Sam and Lee',
+    );
+    expect(
+      CalendarLabels.occurrenceTitle(
+        kind: CalendarEventKind.birthday,
+        title: "Ada's birthday",
+        seriesStartYear: 2018,
+        occurrenceYear: 2026,
+      ),
+      'Ada turns 8',
+    );
+    expect(
+      CalendarLabels.occurrenceTitle(
+        kind: CalendarEventKind.anniversary,
+        title: "Sam and Lee's anniversary",
+        seriesStartYear: 1986,
+        occurrenceYear: 2026,
+      ),
+      'Sam and Lee, 40 years',
+    );
+    expect(
+      CalendarLabels.occurrenceTitle(
+        kind: CalendarEventKind.anniversary,
+        title: "Sam and Lee's anniversary",
+        seriesStartYear: 2025,
+        occurrenceYear: 2026,
+      ),
+      'Sam and Lee, 1 year',
+    );
+    // Omitted year (1604), starting year itself, and ordinary events keep the title.
+    expect(
+      CalendarLabels.occurrenceTitle(
+        kind: CalendarEventKind.birthday,
+        title: "Ada's birthday",
+        seriesStartYear: CalendarEventKind.noYear,
+        occurrenceYear: 2026,
+      ),
+      "Ada's birthday",
+    );
+    expect(
+      CalendarLabels.occurrenceTitle(
+        kind: CalendarEventKind.birthday,
+        title: "Ada's birthday",
+        seriesStartYear: 2026,
+        occurrenceYear: 2026,
+      ),
+      "Ada's birthday",
+    );
+    expect(
+      CalendarLabels.occurrenceTitle(
+        kind: CalendarEventKind.event,
+        title: "Ada's birthday",
+        seriesStartYear: 2018,
+        occurrenceYear: 2026,
+      ),
+      "Ada's birthday",
+    );
+  });
 }

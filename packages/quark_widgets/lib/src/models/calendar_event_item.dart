@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../calendar/calendar_dates.dart';
+import 'calendar_event_kind.dart';
 import 'calendar_repeat.dart';
 
 /// One occurrence of a calendar event, as the calendar widgets draw it.
@@ -29,6 +30,7 @@ class CalendarEventItem {
     this.readOnly = false,
     this.people = const [],
     this.household = false,
+    this.kind = CalendarEventKind.event,
   });
 
   /// The stored event this is an occurrence of.
@@ -88,6 +90,10 @@ class CalendarEventItem {
   /// their spoken label says it is for everyone.
   final bool household;
 
+  /// Whether this occurrence belongs to an ordinary event, a birthday or an
+  /// anniversary (#4820).
+  final CalendarEventKind kind;
+
   /// Unique for this occurrence: the event id and the date it starts on, for
   /// example `7_2026-09-29`. Every calendar widget builds its keys from it.
   String get key => '${eventId}_${CalendarDates.key(start)}';
@@ -112,6 +118,7 @@ class CalendarEventItem {
         readOnly: readOnly,
         people: people,
         household: household,
+        kind: kind,
       );
 
   /// When this occurrence's reminder is due, or null without one.
@@ -154,7 +161,8 @@ class CalendarEventItem {
       other.reminderMinutes == reminderMinutes &&
       other.readOnly == readOnly &&
       listEquals(other.people, people) &&
-      other.household == household;
+      other.household == household &&
+      other.kind == kind;
 
   @override
   int get hashCode => Object.hash(
@@ -174,5 +182,6 @@ class CalendarEventItem {
     readOnly,
     Object.hashAll(people),
     household,
+    kind,
   );
 }

@@ -18,6 +18,10 @@ abstract final class CalendarDates {
   static bool isSameDay(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month && a.day == b.day;
 
+  /// Whether [year] is a Gregorian leap year.
+  static bool isLeapYear(int year) =>
+      year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+
   /// How many calendar days [month] (1..12) has in [year].
   static int daysInMonth(int year, int month) =>
       DateTime.utc(year, month + 1, 0).day;

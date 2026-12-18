@@ -1393,7 +1393,7 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
     return CalendarEvent(
       id: id,
       calendarId: base.calendarId,
-      title: draft.title.trim(),
+      title: draft.savedTitle,
       notes: draft.notes,
       location: draft.location.trim(),
       start: start,
@@ -1416,6 +1416,9 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
       people: people,
       household: draft.household,
       forMe: forMe,
+      kind: draft.repeat == CalendarRepeat.yearly && draft.allDay
+          ? draft.kind
+          : CalendarEventKind.event,
     );
   }
 

@@ -73,6 +73,8 @@ class CalendarEditorController extends ChangeNotifier {
 
   bool get _otherFieldsChanged =>
       _draft.title.trim() != _initial.title.trim() ||
+      _draft.kind != _initial.kind ||
+      _draft.occasionYear.trim() != _initial.occasionYear.trim() ||
       _draft.allDay != _initial.allDay ||
       _draft.reminderMinutes != _initial.reminderMinutes ||
       _draft.colorIndex != _initial.colorIndex ||
@@ -108,6 +110,7 @@ class CalendarEditorController extends ChangeNotifier {
   bool get canSave =>
       !_draft.hasUnknownRepeat &&
       _draft.title.trim().isNotEmpty &&
+      _draft.hasValidYear &&
       _draft.endsAfterStart &&
       _draft.repeatEndsInTime &&
       !_isSaving;
@@ -121,6 +124,13 @@ class CalendarEditorController extends ChangeNotifier {
   /// can leave the end behind it.
   String? get repeatError =>
       _draft.repeatEndsInTime ? null : Errors.calendarRepeatEndsBeforeStart;
+
+  /// The optional year's error on a birthday or anniversary, or null (#4820).
+  String? get yearError => switch (_draft.yearIssue) {
+    CalendarYearIssue.invalid => Errors.calendarInvalidYear,
+    CalendarYearIssue.notLeapYear => Errors.calendarNotLeapYear,
+    null => null,
+  };
 
   /// A failed save's or delete's sentence, or null.
   String? get saveError => _saveError;

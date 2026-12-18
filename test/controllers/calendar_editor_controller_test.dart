@@ -228,4 +228,27 @@ void main() {
     expect(await e.remove(), isTrue);
     expect(deleted, [(9, null)]);
   });
+
+  test('validates optional year on birthdays and anniversaries (#4820)', () {
+    final birthday = draft.withKind(CalendarEventKind.birthday);
+    final e = editor(start: birthday);
+    expect(e.canSave, isFalse); // blank name
+    expect(e.yearError, isNull);
+
+    e.update(e.draft.copyWith(title: 'Ada'));
+    expect(e.canSave, isTrue);
+    expect(e.yearError, isNull);
+
+    e.update(e.draft.withOccasionYear('201'));
+    expect(e.canSave, isFalse);
+    expect(e.yearError, Errors.calendarInvalidYear);
+
+    e.update(e.draft.withOccasionMonthDay(2, 29).withOccasionYear('2025'));
+    expect(e.canSave, isFalse);
+    expect(e.yearError, Errors.calendarNotLeapYear);
+
+    e.update(e.draft.withOccasionYear('2020'));
+    expect(e.canSave, isTrue);
+    expect(e.yearError, isNull);
+  });
 }

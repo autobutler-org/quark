@@ -243,6 +243,92 @@ void main() {
     expect(items.single.repeat, CalendarRepeat.unknown);
   });
 
+  test('birthdays and anniversaries format age and handle Feb 29 (#4820)', () {
+    final events = [
+      CalendarEvent(
+        id: 1,
+        title: "Ada's birthday",
+        start: DateTime.utc(2018, 2, 28),
+        end: DateTime.utc(2018, 3, 1),
+        allDay: true,
+        repeat: CalendarRepeat.yearly,
+        kind: CalendarEventKind.birthday,
+      ),
+      CalendarEvent(
+        id: 2,
+        title: "Robin's birthday",
+        start: DateTime.utc(CalendarEventKind.noYear, 2, 29),
+        end: DateTime.utc(CalendarEventKind.noYear, 3, 1),
+        allDay: true,
+        repeat: CalendarRepeat.yearly,
+        kind: CalendarEventKind.birthday,
+      ),
+      CalendarEvent(
+        id: 3,
+        title: "Leap's birthday",
+        start: DateTime.utc(2020, 2, 29),
+        end: DateTime.utc(2020, 3, 1),
+        allDay: true,
+        repeat: CalendarRepeat.yearly,
+        kind: CalendarEventKind.birthday,
+      ),
+      CalendarEvent(
+        id: 4,
+        title: "Sam and Lee's anniversary",
+        start: DateTime.utc(1986, 2, 28),
+        end: DateTime.utc(1986, 3, 1),
+        allDay: true,
+        repeat: CalendarRepeat.yearly,
+        kind: CalendarEventKind.anniversary,
+      ),
+      CalendarEvent(
+        id: 5,
+        title: "Jo and Pat's anniversary",
+        start: DateTime.utc(2025, 2, 28),
+        end: DateTime.utc(2025, 3, 1),
+        allDay: true,
+        repeat: CalendarRepeat.yearly,
+        kind: CalendarEventKind.anniversary,
+      ),
+      // Imported/ordinary yearly all-day event stays plain title.
+      CalendarEvent(
+        id: 6,
+        title: "Ada's birthday",
+        start: DateTime.utc(2018, 2, 28),
+        end: DateTime.utc(2018, 3, 1),
+        allDay: true,
+        repeat: CalendarRepeat.yearly,
+        kind: CalendarEventKind.event,
+      ),
+    ];
+
+    final feb2026 = expandOccurrences(
+      events,
+      DateTime(2026, 2, 28),
+      DateTime(2026, 3, 1),
+    );
+    expect(feb2026.map((i) => i.title), [
+      'Ada turns 8',
+      "Robin's birthday",
+      'Leap turns 6',
+      'Sam and Lee, 40 years',
+      'Jo and Pat, 1 year',
+      "Ada's birthday",
+    ]);
+    expect(feb2026.every((i) => i.start == DateTime(2026, 2, 28)), isTrue);
+
+    // Leap year 2028 puts Feb 29 birthdays on Feb 29.
+    final leap2028 = expandOccurrences(
+      [events[1], events[2]],
+      DateTime(2028, 2, 28),
+      DateTime(2028, 3, 1),
+    );
+    expect(leap2028.map((i) => (i.title, i.start)), [
+      ("Robin's birthday", DateTime(2028, 2, 29)),
+      ('Leap turns 8', DateTime(2028, 2, 29)),
+    ]);
+  });
+
   group('shared recurrence cases', () {
     final raw = File(
       'internal/calendar/testdata/recurrence_cases.json',
