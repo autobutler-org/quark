@@ -1611,3 +1611,105 @@ is turned on.
 `pdfReaderTipsSeen` for PDFs in `AppSettings`), never sent to the Quark, and is preserved when **Reset to defaults**
 resets text and page settings. The overlay is `QuarkReaderTips` (`reader_tips_overlay`, `reader_tips_area_<id>`,
 `reader_tips_appearance`, `reader_tips_dismiss_hint`), and the **Aa** panel action is `reader_show_tips`.
+
+---
+
+### JN-BK-057: Navigate a PDF with Contents and page thumbnails
+
+**Preconditions:** JN-BK-002 passes, with one PDF that has a nested outline and one scanned PDF that has no outline.
+
+**Steps:**
+
+1. Open the outlined PDF and tap **Contents** (`reader_contents`) in the top bar.
+2. Tap an outline entry, then tap **Back to page …** (`book_back`).
+3. Open **Contents** again, switch to **Pages** (`book_contents_tab_pages`), and tap a page thumbnail
+   (`book_page_thumbnail_<n>`).
+4. Open the PDF with no outline and tap **Contents** (`reader_contents`).
+
+**Expected result:**
+
+- Step 1 opens the contents panel as a bottom sheet on a phone and a side panel on a wide screen, showing the PDF's
+  nested outline with the current section marked and a **Contents / Pages** switch at the top.
+- Step 2 closes the panel, jumps to the chosen page, and shows the **Back to page …** chip; tapping it returns to the
+  exact page and scroll offset where the reader started.
+- Step 3 shows a grid of rendered page thumbnails with the current page highlighted; tapping a thumbnail closes the
+  panel, jumps to that page, and leaves a **Back to page …** chip.
+- Step 4 opens straight to the page thumbnails grid and **Go to page** controls without showing an empty contents
+  notice or switcher.
+
+**Notes:** `PdfViewerPage` maps `PdfDocument.loadOutline()` into `QuarkBookContents` and passes a decoupled
+`QuarkBookPageThumbnails` grid backed by pdfrx's `PdfPageView`. `PdfViewerPage.bytes` (version previews) omits the
+Contents and Search buttons.
+
+---
+
+### JN-BK-058: Jump directly to a PDF page
+
+**Preconditions:** JN-BK-057 passes, with a multi-page PDF open.
+
+**Steps:**
+
+1. Open **Contents** and go to **Pages** (or open **Contents** on a PDF without an outline).
+2. Type `0` or a number larger than the page count into **Go to page** (`book_go_to_page_field`) and tap **Go**
+   (`book_go_to_page_submit`).
+3. Type a valid page number and press Enter or tap **Go**.
+4. Drag or tap the bottom page scrubber (`book_scrubber`), or tap **Next page** / **Previous page**.
+5. Tap **Back to page …** (`book_back`), or dismiss it with its close button (`book_back_dismiss`).
+
+**Expected result:**
+
+- Step 2 keeps the panel open and shows an inline validation hint (`book_go_to_page_error`) naming the valid `1..N`
+  range.
+- Step 3 closes the panel, jumps to that page, and shows the **Back to page …** chip.
+- Step 4 moves to the chosen page and also records the origin page for **Back to page …**; the scrubber and Back chip
+  both make way while **Contents** or **Search** is open.
+- Step 5 restores the exact saved `PdfLocator` (page and vertical offset), or clears the chip when dismissed.
+
+---
+
+### JN-BK-059: Search inside a PDF on-device
+
+**Preconditions:** JN-BK-002 passes, with one PDF that has a text layer and one scanned/image-only PDF without a text
+layer.
+
+**Steps:**
+
+1. Open the text PDF and tap **Search in book** (`reader_search`) in the top bar.
+2. Type a word that appears on multiple pages and submit or pause typing.
+3. Tap a result in the list (`book_search_result_<n>`).
+4. Step through matches with **Next match** (`book_search_next`) and **Previous match** (`book_search_previous`),
+   reopen the list (`book_search_reopen`), and dismiss search (`book_search_dismiss`).
+5. Open the scanned PDF, open **Search in book**, and search for a word.
+
+**Expected result:**
+
+- Step 2 runs on-device through pdfrx (never the server EPUB search route) and lists matches grouped under `Page <n>`
+  with bold single-line snippets.
+- Step 3 closes the panel, scrolls to the match, highlights all matches on the page with the active match emphasized,
+  shows the compact match stepper bar above the page, and shows the **Back to page …** chip.
+- Step 4 steps cleanly through matches with wrap-around while keeping the original **Back to page …** target; dismissing
+  clears the query, highlights, and stepper bar.
+- Step 5 reports **This PDF has no searchable text** (`book_search_empty`).
+
+---
+
+### JN-BK-060: Select and copy text in a PDF
+
+**Preconditions:** JN-BK-002 passes, with a text PDF and a scanned PDF.
+
+**Steps:**
+
+1. In the text PDF, drag across a phrase (or press and hold on a touch screen).
+2. Tap **Copy** (`book_selection_action_copy`) in the floating selection menu (`book_selection_menu`).
+3. Select a word again and tap **Search in book** (`book_selection_action_search_in_book`), or **Search the web** (and
+   **Share** on iOS or Android).
+4. Try selecting on the scanned PDF.
+
+**Expected result:**
+
+- Step 1 highlights the text and opens `QuarkBookSelectionMenu` beside the selection; tapping the selection or menu
+  never toggles the reader bars.
+- Step 2 puts the selected text on the clipboard, confirms with **Copied to clipboard**, and clears the selection.
+- Step 3 opens the Search panel pre-populated with the selected text and runs an on-device search immediately (or opens
+  web search / the system share sheet).
+- Step 4 selects nothing and opens no selection menu.

@@ -2622,6 +2622,27 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'QuarkBookPageThumbnails',
+    group: 'Books',
+    build: (context, log) => SizedBox(
+      width: 360,
+      height: 440,
+      child: QuarkBookPageThumbnails(
+        pageCount: 12,
+        currentPage: 3,
+        thumbnailBuilder: (context, pageNumber) => Center(
+          child: Text(
+            'Page $pageNumber',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
+        onSelectPage: (page) =>
+            log('QuarkBookPageThumbnails.onSelectPage $page'),
+        onGoToPage: (page) => log('QuarkBookPageThumbnails.onGoToPage $page'),
+      ),
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkBookSearchResults',
     group: 'Books',
     // Results grouped under their chapter titles, plus the closed match-stepper

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -10,8 +11,12 @@ import 'package:quark/models/pdf_locator.dart';
 import 'package:quark/models/pdf_view_settings.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/files_service.dart';
+import 'package:quark/utils/book_reader_config.dart';
+import 'package:quark/utils/book_selection_actions.dart';
 import 'package:quark/utils/browser_pdf_viewer.dart';
+import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
+import 'package:quark/utils/pdf_reader_utils.dart';
 import 'package:quark/utils/reader_config.dart';
 import 'package:quark/widgets/book_reader/book_reader_menu.dart';
 import 'package:quark/widgets/layout/file_viewer_chrome.dart';
@@ -22,8 +27,9 @@ import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-/// The PDF reader for a PDF on the Quark (#1184, #4902): Quark's own reader
-/// on every platform, the web included, wearing the book reader's chrome.
+/// The PDF reader for a PDF on the Quark (#1184, #4902, #4905): Quark's own
+/// reader on every platform, the web included, wearing the book reader's
+/// chrome.
 ///
 /// pdfrx draws the pages in a scrolling, zoomable column with its scroll
 /// thumb, which shows the page number. It reads the download endpoint
@@ -34,12 +40,23 @@ import 'package:url_launcher/url_launcher.dart';
 /// Quark on another origin does not expose it), from a `HEAD`, which the
 /// download endpoint answers (#4901).
 ///
-/// As in the book reader (#4842), the top bar holds back, the file's name
-/// and a "More" menu with Download and, off the web, Open with…. On a web
-/// browser that shows PDFs itself, the menu also offers Open in the
-/// browser's viewer, for printing or filling in a form. Tapping the middle
-/// of the page hides the bar and the page scrubber along the bottom, and
-/// tapping it again brings them back; with a screen reader on, they stay.
+/// As in the book reader (#4842, #4846, #4876, #4905), the top bar holds back,
+/// the file's name, **Search in book** (`reader_search`), **Contents**
+/// (`reader_contents`), and a "More" menu with Download and, off the web,
+/// Open with…. On a web browser that shows PDFs itself, the menu also offers
+/// Open in the browser's viewer, for printing or filling in a form. Tapping
+/// the middle of the page hides the bar and the page scrubber along the
+/// bottom, and tapping it again brings them back; with a screen reader on,
+/// they stay.
+///
+/// **Contents** shows the PDF's outline inside [QuarkBookContents] with a
+/// switch to page thumbnails and **Go to page** ([QuarkBookPageThumbnails]);
+/// a PDF with no outline opens straight to page thumbnails. **Search in book**
+/// runs entirely on-device through pdfrx inside [QuarkBookSearchResults],
+/// highlighting matches on the page and offering a compact match stepper bar.
+/// Selecting text opens [QuarkBookSelectionMenu] with Copy, Search in book,
+/// Search the web, and (on iOS/Android) Share. Every jump leaves a "Back to
+/// page…" [QuarkBookBackChip] that returns to the exact saved [PdfLocator].
 ///
 /// The Aa button in the bar opens the "View" panel (#4903), a
 /// [QuarkReaderSettingsSheet] under the page on a phone and beside it on a
@@ -60,10 +77,13 @@ import 'package:url_launcher/url_launcher.dart';
 ///
 /// [PdfViewerPage.bytes] shows a PDF already in memory, such as a saved
 /// version of a file (#4715): pdfrx draws it with no reader around it, and
-/// with no path behind it the bar offers neither Download nor "Open with…".
+/// with no path behind it the bar offers neither Contents, Search, Download
+/// nor "Open with…".
 ///
-/// Key prefixes: those of [BookReaderMenu] and [QuarkReaderPdfViewControl],
-/// and `reader_settings` on the Aa button.
+/// Key prefixes: `reader_search`, `reader_contents`, `reader_settings`, and
+/// those of [BookReaderMenu], [QuarkReaderPdfViewControl],
+/// [QuarkBookContents], [QuarkBookPageThumbnails], [QuarkBookSearchResults],
+/// [QuarkBookSelectionMenu], and [QuarkBookBackChip].
 class PdfViewerPage extends StatefulWidget {
   /// The file's path on the Quark; empty for a [PdfViewerPage.bytes].
   final String filePath;
@@ -95,6 +115,10 @@ class PdfViewerPage extends StatefulWidget {
   /// [AppSettings.setPdfReaderTipsSeen] by default.
   final Future<void> Function(bool seen)? saveTipsSeen;
 
+  /// Builds a page thumbnail for the Pages grid; null uses pdfrx's
+  /// [PdfPageView]. A test passes a placeholder to avoid native rendering.
+  final BookPageThumbnailBuilder? thumbnailBuilder;
+
   const PdfViewerPage({
     super.key,
     required this.filePath,
@@ -105,6 +129,7 @@ class PdfViewerPage extends StatefulWidget {
     this.openInBrowser = _launch,
     this.loadTipsSeen,
     this.saveTipsSeen,
+    this.thumbnailBuilder,
   }) : bytes = null;
 
   /// Shows the PDF [bytes], read-only, titled [name].
@@ -118,7 +143,8 @@ class PdfViewerPage extends StatefulWidget {
        controller = null,
        openInBrowser = _launch,
        loadTipsSeen = null,
-       saveTipsSeen = null;
+       saveTipsSeen = null,
+       thumbnailBuilder = null;
 
   static void _launch(Uri uri) =>
       launchUrl(uri, mode: LaunchMode.externalApplication);
@@ -138,6 +164,7 @@ class _PdfViewerPageState extends State<PdfViewerPage>
       widget.bytes == null && !(widget.loadTipsSeen ?? _defaultLoadTipsSeen)();
 
   final _pdf = PdfViewerController();
+  PdfDocument? _document;
 
   /// Built again only when the view or reduced motion changes: pdfrx
   /// compares its builders by identity, so fresh closures on every rebuild
@@ -150,6 +177,9 @@ class _PdfViewerPageState extends State<PdfViewerPage>
   PdfViewSettings? _view;
 
   bool _barsVisible = true;
+  bool _hasSelection = false;
+  String _selectedText = '';
+  int _selectionSeq = 0;
 
   /// Whether the pages have moved to the saved place; until then a move is
   /// pdfrx laying out, not the reader reading.
@@ -165,10 +195,18 @@ class _PdfViewerPageState extends State<PdfViewerPage>
     unawaited((widget.saveTipsSeen ?? _defaultSaveTipsSeen)(true));
   }
 
+  List<PdfSearchMatch> _lastPaintedMatches = const [];
+  int? _lastPaintedActiveIndex;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _reader?.attachNavigator(
+      jumpToLocator: _jumpToLocator,
+      jumpToMatch: _jumpToMatch,
+    );
+    _reader?.addListener(_onReaderChanged);
     _reader?.load();
     _reader?.addListener(_keepPageAcrossViews);
     _view = _reader?.viewSettings;
@@ -189,14 +227,30 @@ class _PdfViewerPageState extends State<PdfViewerPage>
     WidgetsBinding.instance.removeObserver(this);
     _reader?.removeListener(_keepPageAcrossViews);
     _pdf.removeListener(_recordPlace);
+    _reader?.removeListener(_onReaderChanged);
+    _reader?.detachDocument();
     if (widget.controller == null) _reader?.dispose();
     super.dispose();
+  }
+
+  void _onReaderChanged() {
+    final reader = _reader;
+    if (reader == null || !_pdf.isReady) return;
+    final matches = reader.searchMatches;
+    final active = reader.activeSearchIndex;
+    if (!identical(matches, _lastPaintedMatches) ||
+        active != _lastPaintedActiveIndex) {
+      _lastPaintedMatches = matches;
+      _lastPaintedActiveIndex = active;
+      _pdf.invalidate();
+    }
   }
 
   Future<void> _openAtSavedPlace(
     PdfDocument document,
     PdfViewerController pdf,
   ) async {
+    _document = document;
     final start = _reader?.startLocator;
     if (start != null && start.page <= pdf.pageCount) {
       final page = pdf.layout.pageLayouts[start.page - 1];
@@ -205,10 +259,24 @@ class _PdfViewerPageState extends State<PdfViewerPage>
           pdf.visibleRect.left,
           page.top + start.offset * page.height,
         ),
+        duration: Duration.zero,
       );
     }
     _placed = true;
     _recordPlace();
+    final reader = _reader;
+    if (reader != null) {
+      unawaited(
+        reader.attachDocument(
+          pageCount: document.pages.length,
+          loadOutline: () async => mapPdfOutline(await document.loadOutline()),
+          searchPdf: (query, {required isCanceled}) =>
+              searchPdfDocument(document, query, isCanceled: isCanceled),
+          jumpToLocator: _jumpToLocator,
+          jumpToMatch: _jumpToMatch,
+        ),
+      );
+    }
   }
 
   /// Tells the reader's state which page is at the top of the screen and how
@@ -224,8 +292,149 @@ class _PdfViewerPageState extends State<PdfViewerPage>
     reader.showPlace(PdfLocator(page: number, offset: offset), _pdf.pageCount);
   }
 
-  void _goToPage(int page) =>
-      _pdf.goToPage(pageNumber: page, anchor: PdfPageAnchor.top);
+  Future<void> _jumpToLocator(PdfLocator target) async {
+    if (!_pdf.isReady || _pdf.pageCount <= 0) return;
+    final pageNumber = target.page.clamp(1, _pdf.pageCount);
+    if (target.offset > 0 && pageNumber - 1 < _pdf.layout.pageLayouts.length) {
+      final page = _pdf.layout.pageLayouts[pageNumber - 1];
+      await _pdf.goToPosition(
+        documentOffset: Offset(
+          _pdf.visibleRect.left,
+          page.top + target.offset * page.height,
+        ),
+        duration: Duration.zero,
+      );
+      return;
+    }
+    await _pdf.goToPage(
+      pageNumber: pageNumber,
+      anchor: PdfPageAnchor.top,
+      duration: Duration.zero,
+    );
+  }
+
+  Future<void> _jumpToMatch(PdfSearchMatch match) async {
+    if (!_pdf.isReady) return;
+    final bounds = match.bounds;
+    if (bounds != null) {
+      await _pdf.ensureVisible(
+        _pdf.calcRectForRectInsidePage(
+          pageNumber: match.pageNumber,
+          rect: bounds,
+        ),
+        margin: 50,
+        duration: Duration.zero,
+      );
+      _pdf.setCurrentPageNumber(match.pageNumber);
+      _pdf.invalidate();
+      return;
+    }
+    await _jumpToLocator(PdfLocator(page: match.pageNumber));
+  }
+
+  void _paintSearchMatches(ui.Canvas canvas, Rect pageRect, PdfPage page) {
+    final reader = _reader;
+    if (reader == null || reader.searchMatches.isEmpty) return;
+    final tokens = QuarkTokens.of(context);
+    paintPdfSearchMatches(
+      canvas,
+      pageRect,
+      page,
+      matches: reader.searchMatches,
+      activeIndex: reader.activeSearchIndex,
+      matchColor: tokens.warning.withValues(alpha: 0.35),
+      activeMatchColor: tokens.primary.withValues(alpha: 0.45),
+    );
+  }
+
+  void _handleTextSelectionChange(PdfTextSelection selection) {
+    if (!selection.hasSelectedText) {
+      if (_hasSelection || _selectedText.isNotEmpty) {
+        setState(() {
+          _hasSelection = false;
+          _selectedText = '';
+        });
+      }
+      return;
+    }
+    final seq = ++_selectionSeq;
+    final cached = selection.selectedTextIfLoaded;
+    if (cached != null) {
+      if (!_hasSelection || _selectedText != cached) {
+        setState(() {
+          _hasSelection = true;
+          _selectedText = cached;
+        });
+      }
+      return;
+    }
+    if (!_hasSelection) setState(() => _hasSelection = true);
+    unawaited(
+      selection.getSelectedText().then((text) {
+        if (!mounted || seq != _selectionSeq) return;
+        setState(() => _selectedText = text);
+      }),
+    );
+  }
+
+  Widget? _buildSelectionMenu(
+    BuildContext context,
+    PdfViewerContextMenuBuilderParams params,
+  ) {
+    final reader = _reader;
+    if (reader == null ||
+        !params.isTextSelectionEnabled ||
+        !params.textSelectionDelegate.hasSelectedText ||
+        params.contextMenuFor != PdfViewerPart.selectedText) {
+      return null;
+    }
+    final text =
+        (params.textSelectionDelegate.selectedTextIfLoaded ?? _selectedText)
+            .trim();
+    if (text.isEmpty) return null;
+    final pageIndex = ((params.a?.page.pageNumber ?? reader.page) - 1)
+        .clamp(0, math.max<int>(0, reader.pageCount - 1))
+        .toInt();
+    final locator = BookLocator(chapter: pageIndex);
+    final selection = BookSelection(
+      range: BookLocatorRange(start: locator, end: locator),
+      text: text,
+    );
+    var actions = buildBookSelectionActions(
+      context,
+      selection: selection,
+      onAfterAction: () {
+        params.dismissContextMenu();
+        unawaited(params.textSelectionDelegate.clearTextSelection());
+      },
+      onSearchInBook: reader.searchForSelection,
+    );
+    if (!params.textSelectionDelegate.isCopyAllowed) {
+      actions = [
+        for (final action in actions)
+          if (action.id != 'copy') action,
+      ];
+    }
+    if (actions.isEmpty) return null;
+    return QuarkBookTapRegion.ignore(
+      child: QuarkBookSelectionMenu(actions: actions),
+    );
+  }
+
+  Widget _buildPageThumbnail(BuildContext context, int pageNumber) {
+    final document = _document;
+    if (document == null ||
+        pageNumber < 1 ||
+        pageNumber > document.pages.length) {
+      return const SizedBox.expand();
+    }
+    return PdfPageView(
+      document: document,
+      pageNumber: pageNumber,
+      maximumDpi: 72,
+      decoration: const BoxDecoration(color: Colors.white),
+    );
+  }
 
   bool get _reduceMotion =>
       MediaQuery.disableAnimationsOf(context) ||
@@ -319,6 +528,13 @@ class _PdfViewerPageState extends State<PdfViewerPage>
         paging: pdfPagingFor(view, reduceMotion: key.$2),
         onGeneralTap: _onTap,
         onKey: _onKey,
+        pagePaintCallbacks: [_paintSearchMatches],
+        textSelectionParams: PdfTextSelectionParams(
+          enabled: true,
+          showContextMenuAutomatically: true,
+          onTextSelectionChange: _handleTextSelectionChange,
+        ),
+        buildContextMenu: _buildSelectionMenu,
       );
     }
     return _params!;
@@ -377,75 +593,144 @@ class _PdfViewerPageState extends State<PdfViewerPage>
       listenable: reader,
       builder: (context, _) {
         final view = reader.viewSettings;
-        return FileViewerChrome(
-          name: widget.name,
-          onClose: widget.onClose,
-          showBar: _barsVisible,
-          hasDownloadAction: true,
-          actions: [
-            QuarkBarIconButton(
-              key: const ValueKey('reader_settings'),
-              icon: QuarkIcons.reader_text_settings,
-              tooltip: 'View',
-              selected: reader.settingsOpen,
-              onPressed: reader.toggleSettings,
-            ),
-            BookReaderMenu(
-              onDownload: _download,
-              onOpenWith: kIsWeb ? null : _openWith,
-              onOpenInBrowser: kIsWeb && browserHasPdfViewer
-                  ? _openInBrowser
-                  : null,
-            ),
-          ],
-          body: SafeArea(
-            top: !_barsVisible,
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: QuarkReaderSettingsSheet(
-                    title: 'View',
-                    isOpen: reader.settingsOpen,
-                    onClose: reader.closeSettings,
-                    onReset: reader.resetView,
-                    sections: [
-                      QuarkReaderPdfViewControl(
-                        mode: view.mode,
-                        fit: view.fit,
-                        coverAlone: view.coverAlone,
-                        onModeChanged: reader.setViewMode,
-                        onFitChanged: reader.setPageFit,
-                        onCoverAloneChanged: reader.setCoverAlone,
-                      ),
-                    ],
-                    page: PdfReaderBody(
-                      reader: reader,
-                      // The panel open takes the scrubber's place.
-                      showScrubber: _barsVisible && !reader.settingsOpen,
-                      onToggleBars: _toggleBars,
-                      onGoToPage: _goToPage,
-                      viewer: PdfViewer.uri(
-                        FilesService.downloadUrl(
-                          widget.filePath,
-                          serial: widget.serial,
+        return PopScope(
+          canPop: !reader.canGoBack,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop && reader.canGoBack) unawaited(reader.goBack());
+          },
+          child: FileViewerChrome(
+            name: widget.name,
+            onClose: widget.onClose,
+            showBar: _barsVisible,
+            hasDownloadAction: true,
+            actions: [
+              QuarkBarIconButton(
+                key: const ValueKey('reader_search'),
+                icon: QuarkIcons.search,
+                tooltip: 'Search in book',
+                selected: reader.searchOpen,
+                onPressed: reader.toggleSearch,
+              ),
+              QuarkBarIconButton(
+                key: const ValueKey('reader_contents'),
+                icon: QuarkIcons.reader_contents,
+                tooltip: 'Contents',
+                selected: reader.contentsOpen,
+                onPressed: reader.toggleContents,
+              ),
+              QuarkBarIconButton(
+                key: const ValueKey('reader_settings'),
+                icon: QuarkIcons.reader_text_settings,
+                tooltip: 'View',
+                selected: reader.settingsOpen,
+                onPressed: reader.toggleSettings,
+              ),
+              BookReaderMenu(
+                onDownload: _download,
+                onOpenWith: kIsWeb ? null : _openWith,
+                onOpenInBrowser: kIsWeb && browserHasPdfViewer
+                    ? _openInBrowser
+                    : null,
+              ),
+            ],
+            body: SafeArea(
+              top: !_barsVisible,
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: QuarkReaderSettingsSheet(
+                      title: 'View',
+                      isOpen: reader.settingsOpen,
+                      onClose: reader.closeSettings,
+                      onReset: reader.resetView,
+                      sections: [
+                        QuarkReaderPdfViewControl(
+                          mode: view.mode,
+                          fit: view.fit,
+                          coverAlone: view.coverAlone,
+                          onModeChanged: reader.setViewMode,
+                          onFitChanged: reader.setPageFit,
+                          onCoverAloneChanged: reader.setCoverAlone,
                         ),
-                        headers: FilesService.instance.authHeaders,
-                        preferRangeAccess: true,
-                        controller: _pdf,
-                        params: _paramsForView(view),
+                      ],
+                      page: QuarkBookContents(
+                        isOpen: reader.contentsOpen,
+                        entries: reader.contents,
+                        currentChapter: reader.currentChapter,
+                        onSelect: reader.goToEntry,
+                        onClose: reader.closeContents,
+                        pages: QuarkBookPageThumbnails(
+                          pageCount: reader.pageCount,
+                          currentPage: reader.page > 0 ? reader.page : 1,
+                          thumbnailBuilder:
+                              widget.thumbnailBuilder ?? _buildPageThumbnail,
+                          onSelectPage: (page) =>
+                              reader.goToPage(page, closeContents: true),
+                          onGoToPage: (page) =>
+                              reader.goToPage(page, closeContents: true),
+                        ),
+                        page: QuarkBookSearchResults(
+                          isOpen: reader.searchOpen,
+                          query: reader.searchQuery,
+                          results: reader.searchHits,
+                          hasSearched: reader.hasSearched,
+                          isLoading: reader.isSearching,
+                          error: reader.searchError == null
+                              ? null
+                              : Errors.message(
+                                  reader.searchError,
+                                  'search this book',
+                                ),
+                          emptyMessage: reader.searchEmptyMessage,
+                          activeIndex: reader.activeSearchIndex,
+                          minQueryLength: BookReaderConfig.minSearchQuery,
+                          onQueryChanged: reader.setSearchQuery,
+                          onQuerySubmitted: reader.submitSearch,
+                          onSelect: reader.selectSearchHit,
+                          onRetry: reader.retrySearch,
+                          onClose: reader.closeSearch,
+                          onPrevious: reader.previousSearchMatch,
+                          onNext: reader.nextSearchMatch,
+                          onReopen: reader.openSearch,
+                          onDismissSearch: reader.clearSearch,
+                          page: PdfReaderBody(
+                            reader: reader,
+                            hasSelection: _hasSelection,
+                            showScrubber:
+                                _barsVisible &&
+                                !reader.settingsOpen &&
+                                !reader.contentsOpen &&
+                                !reader.searchOpen,
+                            showBackChip:
+                                !reader.settingsOpen &&
+                                !reader.contentsOpen &&
+                                !reader.searchOpen,
+                            onToggleBars: _toggleBars,
+                            viewer: PdfViewer.uri(
+                              FilesService.downloadUrl(
+                                widget.filePath,
+                                serial: widget.serial,
+                              ),
+                              headers: FilesService.instance.authHeaders,
+                              preferRangeAccess: true,
+                              controller: _pdf,
+                              params: _paramsForView(view),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),
-                ),
-                Positioned.fill(
-                  child: QuarkReaderTips(
-                    visible: !reader.isLoading && _tipsVisible,
-                    areas: ReaderConfig.pdfTipAreas,
-                    showAppearanceCallout: false,
-                    onDismiss: _dismissTips,
+                  Positioned.fill(
+                    child: QuarkReaderTips(
+                      visible: !reader.isLoading && _tipsVisible,
+                      areas: ReaderConfig.pdfTipAreas,
+                      showAppearanceCallout: false,
+                      onDismiss: _dismissTips,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         );

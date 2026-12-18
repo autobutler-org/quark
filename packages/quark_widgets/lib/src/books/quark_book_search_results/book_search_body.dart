@@ -24,6 +24,7 @@ class BookSearchBody extends StatefulWidget {
     this.isLoadingMore = false,
     this.hasMore = false,
     this.error,
+    this.emptyMessage = 'No matches',
     this.activeIndex,
     this.minQueryLength = 2,
     this.onQuerySubmitted,
@@ -58,6 +59,9 @@ class BookSearchBody extends StatefulWidget {
 
   /// Caller-formatted error sentence, or null.
   final String? error;
+
+  /// Message shown when [hasSearched] is true and [results] is empty.
+  final String emptyMessage;
 
   /// Index of the currently active match, or null.
   final int? activeIndex;
@@ -169,7 +173,7 @@ class _BookSearchBodyState extends State<BookSearchBody> {
       content = Padding(
         padding: EdgeInsets.all(tokens.spacingMd),
         child: Text(
-          'No matches',
+          widget.emptyMessage,
           key: const ValueKey('book_search_empty'),
           style: theme.textTheme.bodyLarge?.copyWith(
             color: tokens.secondaryForeground,

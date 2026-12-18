@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/book_contents_entry.dart';
-import 'quark_book_contents/book_contents_list.dart';
+import 'quark_book_contents/book_contents_body.dart';
 import 'quark_reader_panel.dart';
 
 /// A book's table of contents beside the page, in a [QuarkReaderPanel]: a
@@ -12,13 +12,17 @@ import 'quark_reader_panel.dart';
 /// by [BookContentsEntry.currentIn], is marked and scrolled into view when
 /// the panel opens. Tapping an entry calls [onSelect] with it; an entry that
 /// points at no chapter is a plain heading. A book with no table of contents
-/// says so. Nothing moves with an animation, so it needs nothing for reduced
-/// motion.
+/// says so — unless [pages] is supplied (such as PDF page thumbnails and Go to
+/// page, #4905), in which case opening the panel shows [pages] straight away.
+/// When both [entries] and [pages] are present, a segmented switch lets the
+/// reader toggle between Contents and Pages. Nothing moves with an animation,
+/// so it needs nothing for reduced motion.
 ///
 /// Key prefixes: `book_contents_panel` on the panel, `book_contents_close`
 /// on its close button, `book_contents_entry_<n>` on each entry, numbered
-/// from 0 in reading order with nested entries counted, and
-/// `book_contents_empty` on the note for a book without contents.
+/// from 0 in reading order with nested entries counted,
+/// `book_contents_tab_outline` and `book_contents_tab_pages` on the view
+/// switch, and `book_contents_empty` on the note for a book without contents.
 ///
 /// ```dart
 /// QuarkBookContents(
@@ -40,6 +44,7 @@ class QuarkBookContents extends StatelessWidget {
     required this.onSelect,
     required this.onClose,
     this.title = 'Contents',
+    this.pages,
     super.key,
   });
 
@@ -68,6 +73,13 @@ class QuarkBookContents extends StatelessWidget {
   /// The panel's heading.
   final String title;
 
+  /// Optional companion pages view (such as `QuarkBookPageThumbnails`).
+  ///
+  /// When [entries] is empty, [pages] opens directly instead of the empty
+  /// contents notice; when [entries] is non-empty, a switch toggles between
+  /// the outline and [pages].
+  final Widget? pages;
+
   @override
   Widget build(BuildContext context) => QuarkReaderPanel(
     isOpen: isOpen,
@@ -76,10 +88,11 @@ class QuarkBookContents extends StatelessWidget {
     onClose: onClose,
     keyPrefix: 'book_contents',
     maxHeightFactor: maxHeightFactor,
-    child: BookContentsList(
+    child: BookContentsBody(
       entries: entries,
       currentChapter: currentChapter,
       onSelect: onSelect,
+      pages: pages,
     ),
   );
 }
