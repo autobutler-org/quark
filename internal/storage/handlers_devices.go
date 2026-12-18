@@ -11,6 +11,10 @@ import (
 	"time"
 )
 
+// ErrMultiInstanceStorageHardware is returned when USB mount/unmount or
+// hardware drive role changes are requested in multi-instance mode (#2969).
+var ErrMultiInstanceStorageHardware = errors.New("hardware storage management is unavailable in multi-instance mode; only the configured shared files root is exposed")
+
 func (r *router) listDeviceStatuses(c *gin.Context) *serverutil.Response {
 	result, err := deviceutil.ListStatuses(deviceutil.ListStatusesParams{
 		Ctx:      c.Request.Context(),
@@ -21,19 +25,25 @@ func (r *router) listDeviceStatuses(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	for _, status := range result.Statuses {
-		if status.UsbInfo != nil && status.IsEnabled {
-			status.CameraCard = camera.IsCameraCard(c.Request.Context(), r.deps.VFSRegistry, status.UsbInfo.GetSerial())
+	if !r.deps.MultiInstance {
+		for _, status := range result.Statuses {
+			if status.UsbInfo != nil && status.IsEnabled {
+				status.CameraCard = camera.IsCameraCard(c.Request.Context(), r.deps.VFSRegistry, status.UsbInfo.GetSerial())
+			}
 		}
 	}
 
 	return serverutil.Ok().WithData(gin.H{
-		"devices": result.Statuses,
-		"count":   len(result.Statuses),
+		"devices":       result.Statuses,
+		"count":         len(result.Statuses),
+		"multiInstance": r.deps.MultiInstance,
 	})
 }
 
 func (r *adminRouter) enableUsbStorageDevice(c *gin.Context) *serverutil.Response {
+	if r.deps.MultiInstance {
+		return serverutil.Conflict(ErrMultiInstanceStorageHardware)
+	}
 	serial := c.Param("serial")
 	if serial == "" {
 		return serverutil.BadRequest(errors.New("`serial` path parameter is required"))
@@ -56,6 +66,9 @@ func (r *adminRouter) enableUsbStorageDevice(c *gin.Context) *serverutil.Respons
 }
 
 func (r *adminRouter) disableUsbStorageDevice(c *gin.Context) *serverutil.Response {
+	if r.deps.MultiInstance {
+		return serverutil.Conflict(ErrMultiInstanceStorageHardware)
+	}
 	serial := c.Param("serial")
 	if serial == "" {
 		return serverutil.BadRequest(errors.New("`serial` path parameter is required"))
@@ -106,6 +119,9 @@ func (r *adminRouter) renameDevice(c *gin.Context) *serverutil.Response {
 }
 
 func (r *adminRouter) setDeviceRole(c *gin.Context) *serverutil.Response {
+	if r.deps.MultiInstance {
+		return serverutil.Conflict(ErrMultiInstanceStorageHardware)
+	}
 	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
 		return resp
 	}

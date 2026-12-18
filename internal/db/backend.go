@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/jackc/pgx/v5"
 )
 
 const (
@@ -31,6 +33,20 @@ func ConfigFromEnv() (Config, error) {
 			DatabaseURLEnv)
 	}
 	return Config{PostgresURL: url}, nil
+}
+
+// ValidatePostgresURL checks that rawURL parses as a PostgreSQL connection URL
+// with a non-empty host and database. It never quotes the raw URL back so any
+// embedded password stays out of errors and logs.
+func ValidatePostgresURL(rawURL string) error {
+	cfg, err := pgx.ParseConfig(strings.TrimSpace(rawURL))
+	if err != nil {
+		return fmt.Errorf("%s is not a valid PostgreSQL connection URL: %w", DatabaseURLEnv, err)
+	}
+	if cfg.Host == "" || cfg.Database == "" {
+		return fmt.Errorf("%s must name a PostgreSQL host and database", DatabaseURLEnv)
+	}
+	return nil
 }
 
 // MarshalStringList encodes a string slice as a JSON array for PostgreSQL

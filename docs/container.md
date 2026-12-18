@@ -344,12 +344,48 @@ does not bundle `sudo`, add `quark` to the `disk` group, or configure `/etc/sudo
 In containers, attach extra host storage without `--privileged` by bind-mounting additional
 directories directly under `/var/lib/quark` or alongside your deployment storage layout.
 
+## Multi-instance mode
+
+When running multiple Quark instances behind a load balancer or Kubernetes Ingress against one shared
+PostgreSQL database and shared files store (#2964, #2969), enable multi-instance mode with a single switch:
+
+```bash
+QUARK_MULTI_INSTANCE=true
+```
+
+or pass `--multi-instance` to `quark serve`.
+
+Run **one Quark instance per container or host** so port bindings and `GOMEMLIMIT` (60% of container/host
+memory) do not conflict.
+
+In multi-instance mode:
+
+- **Load-balancer TLS termination (#3086):** Quark serves plain HTTP on `$PORT` (default `8080`), never
+  generates or rewrites self-signed certificates under `<dataDir>/certs/`, and refuses startup if
+  `--tls-cert`/`QUARK_TLS_CERT` or `--tls-key`/`QUARK_TLS_KEY` are also set. Terminate TLS at the
+  load balancer or ingress controller and set `QUARK_TRUSTED_PROXIES` to the proxy CIDR.
+- **PostgreSQL only:** `QUARK_DATABASE_URL` must be a valid PostgreSQL connection URL. Legacy SQLite
+  auto-migration (`quark.db`) is skipped so replicas never inspect or rewrite SQLite files on a shared volume.
+- **Remote access disabled:** Quark does not connect to `tailscaled` or enroll a household node at boot.
+  Status and diagnostics report `available: false` (`reason: "multi_instance"`), and enable, disable,
+  device-pairing, and path routes return `409 Conflict`. Route external access through your load balancer.
+- **Updates managed by the image:** `GET /api/v0/version` reports `multiInstance: true` and
+  `updatesDisabled: true` so the UI explains that updates arrive by deploying a newer container image.
+- **Hardware storage disabled:** Quark does not start the USB hotplug monitor, does not probe `udisks2`
+  or `<dataDir>/mounts/`, exposes only the configured shared files root, and returns `409 Conflict` for
+  USB mount/unmount, drive-role changes, and camera-card import routes.
+- **Host-level controls disabled:** SSH access management, hostname renaming (and Avahi D-Bus queries),
+  and single-instance restart report `available: false` (`reason: "multi_instance"`) and return
+  `409 Conflict` on mutations. Containers do not advertise `_quark._tcp` via Avahi.
+
 ## TLS
 
 The image sets `QUARK_INSECURE=true`, so it serves plain HTTP on `$PORT` (8080). This is the right
 default for a container: in a cluster TLS terminates at the ingress, and on a cloud runtime it
 terminates at the load balancer, so a self-signed certificate inside the pod is something to work
-around rather than a protection.
+around rather than a protection. In multi-instance deployments, set `QUARK_MULTI_INSTANCE=true` (or
+`--multi-instance`), which also serves plain HTTP for load-balancer TLS termination and disables all
+single-host features (and rejects `--tls-cert`/`--tls-key`).
 
 Do not expose port 8080 directly to the internet. To use Quark's own self-signed certificate
 instead, unset `QUARK_INSECURE` and set `HTTPS_PORT`.

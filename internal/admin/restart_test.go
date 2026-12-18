@@ -110,3 +110,26 @@ func TestRestartQuarkConflictsWhenUnsupervised(t *testing.T) {
 		t.Error("restarted although unsupervised")
 	}
 }
+
+func TestRestart_MultiInstance(t *testing.T) {
+	t.Setenv(admin.SupervisedEnv, "1")
+	exits := countExits(t)
+	engine := newAdminEngine(admin.Deps{MultiInstance: true})
+
+	w := serveRestart(engine, http.MethodGet)
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET /admin/restart = %d: %s", w.Code, w.Body)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body["available"] != false || body["reason"] != string(admin.RestartReasonMultiInstance) {
+		t.Errorf("GET /admin/restart = %v, want available=false, reason=multi_instance", body)
+	}
+
+	assertConflict(t, serveRestart(engine, http.MethodPost))
+	if exits.Load() != 0 {
+		t.Error("POST /admin/restart triggered exit in multi-instance mode")
+	}
+}

@@ -345,7 +345,9 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 		})
 	})
 
-	rt.goLoop(func() { watchUsbDevices(ctx, deps) })
+	if !deps.MultiInstance {
+		rt.goLoop(func() { watchUsbDevices(ctx, deps) })
+	}
 
 	// The periodic tasks below each run once per interval across every
 	// instance on the database, not once per instance (#2966): an instance
@@ -448,7 +450,7 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 			log.Printf("[backup] start scheduled backups: %v", err)
 		}
 	}
-	if svc := deps.StorageService; svc != nil {
+	if svc := deps.StorageService; svc != nil && !deps.MultiInstance {
 		// Tell admins' apps the drives changed, so a camera card plugged in
 		// is offered without waiting for the next refresh (#4186).
 		svc.OnDevicesChanged(func() {
@@ -834,6 +836,10 @@ type StartOptions struct {
 	// Insecure disables TLS and serves over plain HTTP.
 	// Use only for local development.
 	Insecure bool
+	// MultiInstance runs behind a load balancer that terminates TLS: serves
+	// plain HTTP without writing self-signed certificates and disables
+	// single-host features (#2969, #3086).
+	MultiInstance bool
 	// TLSCert and TLSKey name an operator-supplied certificate pair. Both or
 	// neither: with neither, a self-signed pair is generated under the data
 	// dir. The pair is reloaded when it changes on disk.
@@ -841,22 +847,36 @@ type StartOptions struct {
 	TLSKey  string
 }
 
+// ValidateStartOptions rejects invalid combinations of TLS and mode flags
+// before database connections or background services start.
+func ValidateStartOptions(opts StartOptions) error {
+	operator := opts.TLSCert != "" || opts.TLSKey != ""
+	switch {
+	case operator && opts.MultiInstance:
+		return errors.New("--multi-instance terminates TLS at the load balancer and cannot be combined with --tls-cert or --tls-key; drop one")
+	case operator && opts.Insecure:
+		return errors.New("--insecure serves plain HTTP and cannot be combined with --tls-cert or --tls-key; drop one")
+	case opts.TLSCert != "" && opts.TLSKey == "":
+		return errors.New("--tls-cert is set without --tls-key (QUARK_TLS_KEY); pass both or neither")
+	case opts.TLSKey != "" && opts.TLSCert == "":
+		return errors.New("--tls-key is set without --tls-cert (QUARK_TLS_CERT); pass both or neither")
+	default:
+		return nil
+	}
+}
+
 // certificateGetter checks opts and returns the GetCertificate that serves
 // HTTPS and the cert file it reads. An operator pair is used as given and
 // nothing is written under dataDir; otherwise a self-signed pair is ensured
-// there. It returns a nil getter for an insecure server.
+// there. It returns a nil getter for plain HTTP (--insecure or --multi-instance).
 func certificateGetter(opts StartOptions, dataDir string) (func(*tls.ClientHelloInfo) (*tls.Certificate, error), string, error) {
-	operator := opts.TLSCert != "" || opts.TLSKey != ""
-	switch {
-	case operator && opts.Insecure:
-		return nil, "", errors.New("--insecure serves plain HTTP and cannot be combined with --tls-cert or --tls-key; drop one")
-	case opts.TLSCert != "" && opts.TLSKey == "":
-		return nil, "", errors.New("--tls-cert is set without --tls-key (QUARK_TLS_KEY); pass both or neither")
-	case opts.TLSKey != "" && opts.TLSCert == "":
-		return nil, "", errors.New("--tls-key is set without --tls-cert (QUARK_TLS_CERT); pass both or neither")
-	case opts.Insecure:
+	if err := ValidateStartOptions(opts); err != nil {
+		return nil, "", err
+	}
+	if opts.MultiInstance || opts.Insecure {
 		return nil, "", nil
 	}
+	operator := opts.TLSCert != "" || opts.TLSKey != ""
 	certFile, keyFile := opts.TLSCert, opts.TLSKey
 	if !operator {
 		var err error
@@ -905,6 +925,11 @@ func newEngine() (*gin.Engine, error) {
 }
 
 func StartServer(deps *Deps, opts StartOptions) error {
+	if deps != nil && (opts.MultiInstance || deps.MultiInstance) {
+		opts.MultiInstance = true
+		deps.WithMultiInstance()
+	}
+
 	// Before opening a listener or touching the database, so a bad TLS flag or
 	// key pair stops startup at once.
 	getCertificate, certFile, err := certificateGetter(opts, storageutil.GetDataDir())
@@ -912,12 +937,13 @@ func StartServer(deps *Deps, opts StartOptions) error {
 		return err
 	}
 
-	// In TLS mode the server binds to HTTPS_PORT (default 443); in insecure
-	// mode it binds to PORT (default 8080). The two env vars are intentionally
-	// separate so that in-place upgrades on existing installations do not
-	// require a service-file edit.
+	// In TLS mode the server binds to HTTPS_PORT (default 443); in plain HTTP
+	// mode (--insecure or --multi-instance) it binds to PORT (default 8080).
+	// The two env vars are intentionally separate so that in-place upgrades on
+	// existing installations do not require a service-file edit.
+	plainHTTP := opts.Insecure || opts.MultiInstance
 	var portNum int
-	if opts.Insecure {
+	if plainHTTP {
 		portNum = serverutil.ServerPort()
 	} else {
 		portNum = serverutil.ServerHttpsPort()
@@ -926,7 +952,7 @@ func StartServer(deps *Deps, opts StartOptions) error {
 	// Record the real bound address so the remote-access proxy (which can also
 	// be started later, from the settings API) targets the right port and
 	// protocol instead of guessing.
-	serverutil.SetServingAddr(portNum, !opts.Insecure)
+	serverutil.SetServingAddr(portNum, !plainHTTP)
 
 	addr := fmt.Sprintf(":%s", port)
 	ln, err := net.Listen("tcp", addr)
@@ -940,8 +966,12 @@ func StartServer(deps *Deps, opts StartOptions) error {
 	handler := newSwappableHandler(startupProbeHandler())
 	var srv *http.Server
 	var serve func() error
-	if opts.Insecure {
-		log.Println("[server] WARNING: TLS disabled — running in insecure HTTP mode")
+	if plainHTTP {
+		if opts.MultiInstance {
+			log.Println("[server] Multi-instance mode enabled — serving plain HTTP (TLS terminated at load balancer)")
+		} else {
+			log.Println("[server] WARNING: TLS disabled — running in insecure HTTP mode")
+		}
 		srv = serverutil.NewHTTPServer(serverutil.NewHTTPServerParams{Handler: handler})
 		serve = func() error { return srv.Serve(ln) }
 	} else {
@@ -985,11 +1015,15 @@ func StartServer(deps *Deps, opts StartOptions) error {
 	clearDataTmp("startup")
 
 	if deps == nil {
-		deps, err = DefaultDeps()
+		deps, err = DefaultDepsWithOptions(DepsOptions{MultiInstance: opts.MultiInstance})
 		if err != nil {
 			closeListener()
 			return fmt.Errorf("failed to initialize dependencies: %w", err)
 		}
+	}
+	if opts.MultiInstance || deps.MultiInstance {
+		opts.MultiInstance = true
+		deps.WithMultiInstance()
 	}
 	if deps.Ready == nil {
 		deps.Ready = &atomic.Bool{}
@@ -1007,7 +1041,7 @@ func StartServer(deps *Deps, opts StartOptions) error {
 	}
 
 	deps.Certificate = getCertificate
-	if opts.TLSCert != "" {
+	if opts.TLSCert != "" || opts.MultiInstance {
 		// A rename must not write a self-signed pair the server never reads.
 		deps.HostnameSystem.RefreshCertificate = func() error { return nil }
 	}
@@ -1073,13 +1107,14 @@ func StartServer(deps *Deps, opts StartOptions) error {
 	// access, and Settings shows it as on but failing (#1815). Persisted
 	// tailscaled state is reused; a key is provisioned only when there is none
 	// (#1876). In the background, so a slow provisioning service cannot hold
-	// up the server's own listener.
-	if deps.Settings.GetRemoteAccess() {
+	// up the server's own listener. Disabled in multi-instance mode, where
+	// external traffic enters through a load balancer (#2969).
+	if !opts.MultiInstance && deps.Settings.GetRemoteAccess() {
 		go func() {
 			if ctx.Err() != nil {
 				return
 			}
-			if err := deps.Remote.EnsureStarted(portNum, !opts.Insecure, func() (string, error) {
+			if err := deps.Remote.EnsureStarted(portNum, !plainHTTP, func() (string, error) {
 				result, err := settings.Enroll(deps.Settings)
 				return result.AuthKey, err
 			}); err != nil {

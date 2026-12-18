@@ -14,9 +14,19 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"time"
 )
 
+const remoteAccessUnavailableReasonMultiInstance = "multi_instance"
+
+// ErrMultiInstanceRemoteAccess is returned when remote-access mutations,
+// device pairing, or path inspection are requested in multi-instance mode.
+var ErrMultiInstanceRemoteAccess = errors.New("remote access is unavailable in multi-instance mode; route external traffic through your load balancer")
+
 func (r *adminRouter) disableRemoteAccess(c *gin.Context) *serverutil.Response {
+	if r.deps.MultiInstance {
+		return serverutil.Conflict(ErrMultiInstanceRemoteAccess)
+	}
 	if err := r.deps.Remote.Disable(); err != nil {
 		return serverutil.InternalServerError(err)
 	}
@@ -32,6 +42,9 @@ func (r *adminRouter) disableRemoteAccess(c *gin.Context) *serverutil.Response {
 var errRemoteAccessStart = errors.New("remote access could not start, the Quark's log has the details")
 
 func (r *adminRouter) enableRemoteAccess(c *gin.Context) *serverutil.Response {
+	if r.deps.MultiInstance {
+		return serverutil.Conflict(ErrMultiInstanceRemoteAccess)
+	}
 	var req RemoteAccessRequest
 	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
 		return serverutil.BadRequest(err)
@@ -98,6 +111,12 @@ func (r *router) getPublicSettings(_ *gin.Context) *serverutil.Response {
 }
 
 func (r *router) getRemoteAccess(c *gin.Context) *serverutil.Response {
+	if r.deps.MultiInstance {
+		return serverutil.Ok().WithData(RemoteAccessResponse{
+			Available: false,
+			Reason:    remoteAccessUnavailableReasonMultiInstance,
+		})
+	}
 	return serverutil.Ok().WithData(remoteAccessResponse(
 		r.deps.Remote,
 		r.deps.Settings.GetRemoteAccess(),
@@ -106,6 +125,9 @@ func (r *router) getRemoteAccess(c *gin.Context) *serverutil.Response {
 }
 
 func (r *adminRouter) getRemoteAccessPaths(c *gin.Context) *serverutil.Response {
+	if r.deps.MultiInstance {
+		return serverutil.Conflict(ErrMultiInstanceRemoteAccess)
+	}
 	report, err := r.deps.Remote.PathReport(PathReportParams{
 		RefreshNetwork: c.Query("refresh") == "true",
 	})
@@ -116,6 +138,14 @@ func (r *adminRouter) getRemoteAccessPaths(c *gin.Context) *serverutil.Response 
 }
 
 func (r *adminRouter) getRemoteAccessDiagnostics(c *gin.Context) *serverutil.Response {
+	if r.deps.MultiInstance {
+		return serverutil.Ok().WithData(RemoteAccessDiagnostics{
+			Available: false,
+			Reason:    remoteAccessUnavailableReasonMultiInstance,
+			State:     NodeStopped,
+			CheckedAt: time.Now(),
+		})
+	}
 	return serverutil.Ok().WithData(Diagnose(c.Request.Context(), DiagnoseParams{
 		Requested: r.deps.Settings.GetRemoteAccess(),
 		Remote:    r.deps.Remote,
@@ -135,6 +165,9 @@ func (r *router) pairDevice(c *gin.Context) *serverutil.Response {
 	username, ok := ctxutil.Get[string](c, "username")
 	if !ok || username == "" {
 		return serverutil.Unauthorized(apiutil.ErrNotAuthenticated)
+	}
+	if r.deps.MultiInstance {
+		return serverutil.Conflict(ErrMultiInstanceRemoteAccess)
 	}
 	result, err := r.deps.Remote.PairDevice(PairDeviceParams{
 		Account: username,

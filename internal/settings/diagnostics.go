@@ -33,6 +33,10 @@ type ConnectionTest struct {
 // the Quark's remote address is only said to be assigned or not, and a
 // failure is a Problem code, its text staying in the log.
 type RemoteAccessDiagnostics struct {
+	// Available is whether remote access can be managed on this Quark.
+	Available bool `json:"available"`
+	// Reason says why remote access is unavailable, such as multi_instance.
+	Reason string `json:"reason,omitempty"`
 	// Requested is whether an admin has turned remote access on: the stored
 	// flag, whether or not setup finished.
 	Requested bool `json:"requested"`
@@ -93,6 +97,7 @@ func Diagnose(ctx context.Context, params DiagnoseParams) RemoteAccessDiagnostic
 	access := DeriveAccessState(params.Requested, enrolled)
 	status := params.Remote.Status()
 	d := RemoteAccessDiagnostics{
+		Available:       true,
 		Requested:       params.Requested,
 		Enabled:         access.On,
 		NeedsSetup:      access.NeedsSetup,

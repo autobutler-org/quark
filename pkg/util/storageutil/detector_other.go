@@ -17,6 +17,12 @@ func NewDetector() Detector {
 	return &detector{}
 }
 
+// NewSingleRootDetector returns a Detector that exposes only the configured
+// root filesystem without probing host USB hardware or mounts (#2969).
+func NewSingleRootDetector() Detector {
+	return &detector{}
+}
+
 func (d *detector) DetectDevices() ([]Device, error) {
 	return detectLocalDataDevice(true)
 }

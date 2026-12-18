@@ -19,6 +19,35 @@ func NewDetector() Detector {
 	return &detector{}
 }
 
+// singleRootDetector exposes only the filesystem holding the configured data
+// directory without probing host USB devices or udisks2 (#2969).
+type singleRootDetector struct{}
+
+// NewSingleRootDetector returns a Detector that exposes only the configured
+// root filesystem without probing host USB hardware or mounts.
+func NewSingleRootDetector() Detector {
+	return &singleRootDetector{}
+}
+
+func (d *singleRootDetector) DetectDevices() ([]Device, error) {
+	return detectRootOnly(true)
+}
+
+func (d *singleRootDetector) DetectRoots() ([]Device, error) {
+	return detectRootOnly(false)
+}
+
+func detectRootOnly(categorize bool) ([]Device, error) {
+	rootDevice, err := detectRootDevice(DataFilesystemPath(), categorize)
+	if err != nil {
+		return nil, err
+	}
+	if rootDevice == nil {
+		return []Device{}, nil
+	}
+	return []Device{*rootDevice}, nil
+}
+
 // DetectDevices finds all storage devices on Linux.
 //
 // External USB storage devices are discovered through udisks2 over D-Bus and

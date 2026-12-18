@@ -178,3 +178,30 @@ func TestSetHostname_RejectsInvalidNames(t *testing.T) {
 		t.Errorf("rejected names ran %v and published events", *h.calls)
 	}
 }
+
+func TestHostname_MultiInstance(t *testing.T) {
+	engine := testkit.NewTestEngine(
+		testkit.WithRouter(syspkg.NewHostnameRouter(syspkg.HostnameDeps{
+			HostnameSystem: syspkg.MultiInstanceHostnameSystem(),
+		})),
+	)
+	w := testkit.DoJSON(engine, http.MethodGet, "/api/v0/hostname", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET /hostname = %d: %s", w.Code, w.Body.String())
+	}
+	got := decodeHostnameResp(t, w)
+	if got["available"] != false || got["reason"] != string(syspkg.ReasonMultiInstance) {
+		t.Errorf("GET = %v, want available=false, reason=multi_instance", got)
+	}
+	if _, ok := got["advertisedHostname"]; ok {
+		t.Errorf("GET = %v, want advertisedHostname omitted", got)
+	}
+
+	w = testkit.DoJSON(engine, http.MethodPut, "/api/v0/hostname", `{"hostname":"kitchen"}`)
+	if w.Code != http.StatusConflict {
+		t.Fatalf("PUT /hostname = %d: %s, want 409", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), "multi-instance") {
+		t.Errorf("PUT /hostname body = %s, want multi-instance explanation", w.Body.String())
+	}
+}

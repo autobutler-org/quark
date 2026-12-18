@@ -15,10 +15,12 @@ func (r *versionRouter) getInstalledVersion(_ context.Context, _ *struct{}) (*ve
 
 	return &versionOutput{
 		Body: VersionJSON{
-			Semver:    version.Semver,
-			GitCommit: version.GitCommit,
-			GoVersion: version.GoVersion,
-			BuildDate: version.BuildDate,
+			Semver:          version.Semver,
+			GitCommit:       version.GitCommit,
+			GoVersion:       version.GoVersion,
+			BuildDate:       version.BuildDate,
+			MultiInstance:   r.deps.MultiInstance,
+			UpdatesDisabled: r.deps.MultiInstance,
 		},
 	}, nil
 }
@@ -62,10 +64,12 @@ func (r *versionRouter) getSbom(_ context.Context, _ *struct{}) (*sbomOutput, er
 
 // VersionJSON is the JSON representation of the current version
 type VersionJSON struct {
-	Semver    string `json:"semver"`
-	GitCommit string `json:"gitCommit"`
-	GoVersion string `json:"goVersion"`
-	BuildDate string `json:"buildDate"`
+	Semver          string `json:"semver"`
+	GitCommit       string `json:"gitCommit"`
+	GoVersion       string `json:"goVersion"`
+	BuildDate       string `json:"buildDate"`
+	MultiInstance   bool   `json:"multiInstance"`
+	UpdatesDisabled bool   `json:"updatesDisabled"`
 }
 
 // SbomDependencyJSON is a single dependency in the software bill of materials
@@ -98,7 +102,14 @@ type sbomOutput struct {
 	Body SbomJSON
 }
 
-type versionRouter struct{}
+// VersionDeps holds the dependencies used by the version router.
+type VersionDeps struct {
+	MultiInstance bool
+}
+
+type versionRouter struct {
+	deps VersionDeps
+}
 
 func (r *versionRouter) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
@@ -107,7 +118,7 @@ func (r *versionRouter) Routes() []*serverutil.Route {
 				Method:      http.MethodGet,
 				Path:        "/version",
 				Summary:     "Get installed version",
-				Description: "Retrieves the installed version of the application",
+				Description: "Retrieves the installed version of the application and whether multi-instance mode is enabled (disabling in-app updates in favor of container image deployments).",
 				Tags:        []string{"version"},
 			},
 			r.getInstalledVersion,
@@ -125,6 +136,10 @@ func (r *versionRouter) Routes() []*serverutil.Route {
 	}
 }
 
-func NewVersionRouter() serverutil.Router {
-	return &versionRouter{}
+func NewVersionRouter(deps ...VersionDeps) serverutil.Router {
+	var d VersionDeps
+	if len(deps) > 0 {
+		d = deps[0]
+	}
+	return &versionRouter{deps: d}
 }

@@ -82,7 +82,11 @@ type Deps struct {
 	LoginGuard *ratelimitutil.LoginGuard
 	// MapPacks is where the offline map tile pack is downloaded from and
 	// installed to (#4278).
-	MapPacks              *photos.MapPackSource
+	MapPacks *photos.MapPackSource
+	// MultiInstance disables single-host features (remote access, USB storage
+	// hardware management, SSH, hostname, host restart, Avahi queries) when
+	// multiple instances share one PostgreSQL database and files root (#2969).
+	MultiInstance         bool
 	OTASystem             system.OTASystem
 	AutoUpdater           *system.AutoUpdater
 	PairDeviceRateLimiter *ratelimitutil.Limiter
@@ -142,10 +146,25 @@ func NewDeps() *Deps {
 	return d
 }
 
+// DepsOptions configures production dependency initialization.
+type DepsOptions struct {
+	// MultiInstance disables single-host hardware probing and host controls.
+	MultiInstance bool
+}
+
 // DefaultDeps builds the production server dependency bundle connected to the
 // database, storage service, VFS registry, settings store, and remote manager.
 func DefaultDeps() (*Deps, error) {
+	return DefaultDepsWithOptions(DepsOptions{})
+}
+
+// DefaultDepsWithOptions builds the production server dependency bundle with
+// optional mode configuration.
+func DefaultDepsWithOptions(opts DepsOptions) (*Deps, error) {
 	deps := NewDeps()
+	if opts.MultiInstance {
+		deps.WithMultiInstance()
+	}
 	database, err := db.ConnectToDatabase()
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to database: %w", err)
@@ -165,21 +184,27 @@ func DefaultDeps() (*Deps, error) {
 		log.Printf("[identity] %v", err)
 	}
 
-	svc := storageutil.NewStorageService(storageutil.NewDetector())
+	detector := storageutil.NewDetector()
+	if opts.MultiInstance {
+		detector = storageutil.NewSingleRootDetector()
+	}
+	svc := storageutil.NewStorageService(detector)
 	deps.StorageService = svc
 	registry := vfs.NewRegistry()
 	_ = registry.Register(vfs.Namespace{
 		ID:          vfs.FilesNamespace(""),
 		Description: "Primary vault file store (files)",
 	}, vfs.NewStorageServiceVFS(svc, vfs.FilesNamespace("")))
-	syncDevices := func() {
-		_, err := vfs.SyncDeviceNamespaces(vfs.SyncDeviceNamespacesParams{Registry: registry, Storage: svc})
-		if err != nil {
-			log.Printf("[vfs] failed to sync device namespaces: %v", err)
+	if !opts.MultiInstance {
+		syncDevices := func() {
+			_, err := vfs.SyncDeviceNamespaces(vfs.SyncDeviceNamespacesParams{Registry: registry, Storage: svc})
+			if err != nil {
+				log.Printf("[vfs] failed to sync device namespaces: %v", err)
+			}
 		}
+		svc.OnDevicesChanged(syncDevices)
+		syncDevices()
 	}
-	svc.OnDevicesChanged(syncDevices)
-	syncDevices()
 	deps.VFSRegistry = registry
 	deps.UploadSessions = files.NewSessionStore(files.NewSessionStoreParams{
 		Database: database,
@@ -231,6 +256,16 @@ func (d *Deps) ensureAutoUpdater() *system.AutoUpdater {
 		HasActiveJobs: hasActiveJobs,
 	})
 	return d.AutoUpdater
+}
+
+// WithMultiInstance configures d for multi-instance mode: host-level SSH,
+// hostname, and Avahi operations are disabled so no replica mutates host state
+// or regenerates self-signed TLS certificates (#2969). It returns d.
+func (d *Deps) WithMultiInstance() *Deps {
+	d.MultiInstance = true
+	d.SSHSystem = system.MultiInstanceSSHSystem()
+	d.HostnameSystem = system.MultiInstanceHostnameSystem()
+	return d
 }
 
 // WithChatPresence gives d a chat presence tracker (#4636) over its database

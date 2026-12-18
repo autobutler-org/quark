@@ -875,7 +875,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['admin'],
     summary: 'Get whether Quark can restart itself',
-    description: 'Whether restarting Quark would bring it back, and why not when it would not: not_supervised (it is not running under systemd and QUARK_RESTART_SUPERVISED is not set, so nothing would start it again). Admin-only.',
+    description: 'Whether restarting Quark would bring it back, and why not when it would not: not_supervised (it is not running under systemd and QUARK_RESTART_SUPERVISED is not set, so nothing would start it again) or multi_instance (container restarts are managed by the orchestrator). Admin-only.',
     responses: [
       ApiResponse(
         status: '200',
@@ -16396,12 +16396,12 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['settings'],
     summary: 'Get remote access status',
-    description: 'Returns whether remote access is on, which requires that setup enrolled this Quark, whether setup is still required, whether the Tailscale node has actually joined the tailnet, its remote URL and MagicDNS hostname once it has, any configured custom domain, the last start failure, and, once the Quark has enrolled, its household and node name for support. The household token is never returned',
+    description: 'Returns whether remote access is available (false with reason multi_instance in multi-instance mode), whether remote access is on (which requires that setup enrolled this Quark), whether setup is still required, whether the Tailscale node has actually joined the tailnet, its remote URL and MagicDNS hostname once it has, any configured custom domain, the last start failure, and, once the Quark has enrolled, its household and node name for support. The household token is never returned.',
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_RemoteAccessResponse.json"],"format":"uri","readOnly":true,"type":"string"},"connected":{"type":"boolean"},"customDomain":{"type":"string"},"dnsName":{"type":"string"},"enabled":{"type":"boolean"},"error":{"type":"string"},"household":{"type":"string"},"needsSetup":{"type":"boolean"},"nodeName":{"type":"string"},"remoteUrl":{"type":"string"}},"required":["enabled","connected"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_RemoteAccessResponse.json"],"format":"uri","readOnly":true,"type":"string"},"available":{"type":"boolean"},"connected":{"type":"boolean"},"customDomain":{"type":"string"},"dnsName":{"type":"string"},"enabled":{"type":"boolean"},"error":{"type":"string"},"household":{"type":"string"},"needsSetup":{"type":"boolean"},"nodeName":{"type":"string"},"reason":{"type":"string"},"remoteUrl":{"type":"string"}},"required":["available","enabled","connected"],"type":"object"}',
       ),
     ],
     callers: ['RemoteAccessService.getStatus'],
@@ -16412,7 +16412,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['settings'],
     summary: 'Enable remote access via Tailscale',
-    description: 'Configures and starts tailscaled over its LocalAPI so peers reach the Quark on the tailnet. Every enable presents a fresh pre-auth key from the provisioning service, which authKey overrides. The node keeps its machine key across disable, so it rejoins the tailnet as the same node with the same IP. The node joins the tailnet asynchronously; poll GET for connected. Admin only.',
+    description: 'Configures and starts tailscaled over its LocalAPI so peers reach the Quark on the tailnet. Every enable presents a fresh pre-auth key from the provisioning service, which authKey overrides. The node keeps its machine key across disable, so it rejoins the tailnet as the same node with the same IP. The node joins the tailnet asynchronously; poll GET for connected. Refused with 409 in multi-instance mode. Admin only.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -16426,7 +16426,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_RemoteAccessResponse.json"],"format":"uri","readOnly":true,"type":"string"},"connected":{"type":"boolean"},"customDomain":{"type":"string"},"dnsName":{"type":"string"},"enabled":{"type":"boolean"},"error":{"type":"string"},"household":{"type":"string"},"needsSetup":{"type":"boolean"},"nodeName":{"type":"string"},"remoteUrl":{"type":"string"}},"required":["enabled","connected"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_RemoteAccessResponse.json"],"format":"uri","readOnly":true,"type":"string"},"available":{"type":"boolean"},"connected":{"type":"boolean"},"customDomain":{"type":"string"},"dnsName":{"type":"string"},"enabled":{"type":"boolean"},"error":{"type":"string"},"household":{"type":"string"},"needsSetup":{"type":"boolean"},"nodeName":{"type":"string"},"reason":{"type":"string"},"remoteUrl":{"type":"string"}},"required":["available","enabled","connected"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -16436,6 +16436,11 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '403',
         description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
       ApiResponse(
@@ -16452,16 +16457,21 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['settings'],
     summary: 'Disable remote access',
-    description: 'Logs the Tailscale node out and brings it down via tailscaled. Its machine key is kept, so re-enabling rejoins as the same node with the same IP. Admin only.',
+    description: 'Logs the Tailscale node out and brings it down via tailscaled. Its machine key is kept, so re-enabling rejoins as the same node with the same IP. Refused with 409 in multi-instance mode. Admin only.',
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_RemoteAccessResponse.json"],"format":"uri","readOnly":true,"type":"string"},"connected":{"type":"boolean"},"customDomain":{"type":"string"},"dnsName":{"type":"string"},"enabled":{"type":"boolean"},"error":{"type":"string"},"household":{"type":"string"},"needsSetup":{"type":"boolean"},"nodeName":{"type":"string"},"remoteUrl":{"type":"string"}},"required":["enabled","connected"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_RemoteAccessResponse.json"],"format":"uri","readOnly":true,"type":"string"},"available":{"type":"boolean"},"connected":{"type":"boolean"},"customDomain":{"type":"string"},"dnsName":{"type":"string"},"enabled":{"type":"boolean"},"error":{"type":"string"},"household":{"type":"string"},"needsSetup":{"type":"boolean"},"nodeName":{"type":"string"},"reason":{"type":"string"},"remoteUrl":{"type":"string"}},"required":["available","enabled","connected"],"type":"object"}',
       ),
       ApiResponse(
         status: '403',
         description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
       ApiResponse(
@@ -16478,7 +16488,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['settings'],
     summary: 'Pair a device for remote access',
-    description: 'Mints a single-use pre-auth key that adds the caller\'s device, such as a phone, to this Quark\'s Headscale household, and returns what the device needs to join the tailnet and reach the Quark. Any signed-in user may call it, a few times an hour. 409 when the Quark is on the user\'s own tailnet, when remote access is off, or when the Quark has no household to add to; 503 while remote access is still connecting.',
+    description: 'Mints a single-use pre-auth key that adds the caller\'s device, such as a phone, to this Quark\'s Headscale household, and returns what the device needs to join the tailnet and reach the Quark. Any signed-in user may call it, a few times an hour. 409 in multi-instance mode, when the Quark is on the user\'s own tailnet, when remote access is off, or when the Quark has no household to add to; 503 while remote access is still connecting.',
     responses: [
       ApiResponse(
         status: '200',
@@ -16519,7 +16529,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['settings'],
     summary: 'Get remote access diagnostics',
-    description: 'Admin-only (#3613): the Quark\'s remote access in detail. requested is the stored flag an admin set; enabled is the switch Settings shows, which also needs setUp, whether setup enrolled the Quark; needsSetup is requested without setUp. canPairDevices is whether phones can be given a key to join. connected and state (stopped, starting, connecting, connected or failed) are what the node is doing; problem names the last failure (couldNotGetKey, couldNotStart, keyRejected, needsReconnect or unknown), whose text stays in the Quark\'s log. addressAssigned says whether the node has a remote address without naming it. lastContact and lastFailure are when the node was last seen connected and last failed since the Quark started. With test=true the Quark also checks that it answers on its remote address, waiting up to 5 seconds, and reports it as test. Holds no keys, tokens, names or addresses.',
+    description: 'Admin-only (#3613): the Quark\'s remote access in detail. available is false with reason multi_instance in multi-instance mode. requested is the stored flag an admin set; enabled is the switch Settings shows, which also needs setUp, whether setup enrolled the Quark; needsSetup is requested without setUp. canPairDevices is whether phones can be given a key to join. connected and state (stopped, starting, connecting, connected or failed) are what the node is doing; problem names the last failure (couldNotGetKey, couldNotStart, keyRejected, needsReconnect or unknown), whose text stays in the Quark\'s log. addressAssigned says whether the node has a remote address without naming it. lastContact and lastFailure are when the node was last seen connected and last failed since the Quark started. With test=true the Quark also checks that it answers on its remote address, waiting up to 5 seconds, and reports it as test. Holds no keys, tokens, names or addresses.',
     parameters: [
       ApiParameter(
         name: 'test',
@@ -16532,7 +16542,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_RemoteAccessDiagnostics.json"],"format":"uri","readOnly":true,"type":"string"},"addressAssigned":{"type":"boolean"},"canPairDevices":{"type":"boolean"},"checkedAt":{"format":"date-time","type":"string"},"connected":{"type":"boolean"},"enabled":{"type":"boolean"},"lastContact":{"format":"date-time","type":"string"},"lastFailure":{"format":"date-time","type":"string"},"needsSetup":{"type":"boolean"},"problem":{"type":"string"},"requested":{"type":"boolean"},"setUp":{"type":"boolean"},"state":{"type":"string"},"test":{"additionalProperties":false,"properties":{"answering":{"type":"boolean"},"at":{"format":"date-time","type":"string"}},"required":["answering","at"],"type":"object"}},"required":["requested","enabled","needsSetup","setUp","canPairDevices","connected","state","addressAssigned","checkedAt"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_RemoteAccessDiagnostics.json"],"format":"uri","readOnly":true,"type":"string"},"addressAssigned":{"type":"boolean"},"available":{"type":"boolean"},"canPairDevices":{"type":"boolean"},"checkedAt":{"format":"date-time","type":"string"},"connected":{"type":"boolean"},"enabled":{"type":"boolean"},"lastContact":{"format":"date-time","type":"string"},"lastFailure":{"format":"date-time","type":"string"},"needsSetup":{"type":"boolean"},"problem":{"type":"string"},"reason":{"type":"string"},"requested":{"type":"boolean"},"setUp":{"type":"boolean"},"state":{"type":"string"},"test":{"additionalProperties":false,"properties":{"answering":{"type":"boolean"},"at":{"format":"date-time","type":"string"}},"required":["answering","at"],"type":"object"}},"required":["available","requested","enabled","needsSetup","setUp","canPairDevices","connected","state","addressAssigned","checkedAt"],"type":"object"}',
       ),
       ApiResponse(
         status: '401',
@@ -16553,7 +16563,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['settings'],
     summary: 'Get remote access paths',
-    description: 'Admin-only debugging aid (#3883): for each device on remote access, whether its traffic to the Quark goes direct or through a relay, the relay region, the last handshake and byte counts, plus the Quark\'s network check (UDP, NAT mapping behavior, router port mapping, preferred relay and its latency). The check is the last one the Quark ran unless refresh is true, which runs a new one and waits up to 10 seconds for it. Holds no keys, names or addresses.',
+    description: 'Admin-only debugging aid (#3883): for each device on remote access, whether its traffic to the Quark goes direct or through a relay, the relay region, the last handshake and byte counts, plus the Quark\'s network check (UDP, NAT mapping behavior, router port mapping, preferred relay and its latency). The check is the last one the Quark ran unless refresh is true, which runs a new one and waits up to 10 seconds for it. Refused with 409 in multi-instance mode. Holds no keys, names or addresses.',
     parameters: [
       ApiParameter(
         name: 'refresh',
@@ -16567,6 +16577,11 @@ const List<ApiEndpoint> apiEndpoints = [
         status: '200',
         description: 'OK',
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_PathReportResult.json"],"format":"uri","readOnly":true,"type":"string"},"connected":{"type":"boolean"},"network":{"additionalProperties":false,"properties":{"at":{"format":"date-time","type":"string"},"ipv4":{"type":"boolean"},"ipv6":{"type":"boolean"},"mappingVariesByDestination":{"type":"string"},"natpmp":{"type":"string"},"pcp":{"type":"string"},"preferredRelay":{"type":"string"},"preferredRelayLatencyMs":{"format":"double","type":"number"},"udp":{"type":"boolean"},"upnp":{"type":"string"}},"required":["at","udp","ipv4","ipv6","mappingVariesByDestination","upnp","natpmp","pcp"],"type":"object"},"peers":{"items":{"additionalProperties":false,"properties":{"lastHandshake":{"format":"date-time","type":"string"},"network":{"type":"string"},"online":{"type":"boolean"},"os":{"type":"string"},"path":{"type":"string"},"relayRegion":{"type":"string"},"rxBytes":{"format":"int64","type":"integer"},"txBytes":{"format":"int64","type":"integer"}},"required":["os","online","path","rxBytes","txBytes"],"type":"object"},"type":["array","null"]}},"required":["connected","peers"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
       ApiResponse(
         status: '500',
@@ -16883,6 +16898,11 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '404',
         description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
       ApiResponse(
@@ -17594,7 +17614,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['storage'],
     summary: 'List storage device statuses',
-    description: 'Returns statuses for all known storage devices. Each device\'s health object is verdict (healthy, watch, replace-soon, or unknown), reason (one sentence), and when a read succeeded smartStatus, reallocatedSectors, pendingSectors, powerOnHours, temperatureCelsius, media (spinning or solid-state), and linkSpeed. worseThanDefault is true when the verdict is worse than the current default-storage drive (healthy, then watch, then unknown, then replace-soon). health is omitted until a read is attempted. Unknown is never reported as healthy, including when the health tool is not installed. Age is power-on hours; a heavily used drive does not claim a manufacture year. cameraCard is true for a mounted USB drive with a DCIM folder at the top of its volume, which GET /storage/devices/camera-card describes.',
+    description: 'Returns statuses for all known storage devices, along with multiInstance (whether hardware drive management is disabled in multi-instance mode and only the shared files root is exposed). Each device\'s health object is verdict (healthy, watch, replace-soon, or unknown), reason (one sentence), and when a read succeeded smartStatus, reallocatedSectors, pendingSectors, powerOnHours, temperatureCelsius, media (spinning or solid-state), and linkSpeed. worseThanDefault is true when the verdict is worse than the current default-storage drive (healthy, then watch, then unknown, then replace-soon). health is omitted until a read is attempted. Unknown is never reported as healthy, including when the health tool is not installed. Age is power-on hours; a heavily used drive does not claim a manufacture year. cameraCard is true for a mounted USB drive with a DCIM folder at the top of its volume, which GET /storage/devices/camera-card describes.',
     responses: [
       ApiResponse(
         status: '200',
@@ -17615,7 +17635,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['storage'],
     summary: 'Enable (mount) a USB storage device',
-    description: 'Mounts a USB storage device identified by serial and returns mount info',
+    description: 'Mounts a USB storage device identified by serial and returns mount info. Refused with 409 in multi-instance mode.',
     parameters: [
       ApiParameter(
         name: 'serial',
@@ -17639,6 +17659,11 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '404',
         description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
       ApiResponse(
@@ -17655,7 +17680,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['storage'],
     summary: 'Disable (unmount) a USB storage device',
-    description: 'Unmounts a USB storage device identified by serial',
+    description: 'Unmounts a USB storage device identified by serial. Refused with 409 in multi-instance mode.',
     parameters: [
       ApiParameter(
         name: 'serial',
@@ -17679,6 +17704,11 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '404',
         description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
       ApiResponse(
@@ -18759,12 +18789,12 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['version'],
     summary: 'Get installed version',
-    description: 'Retrieves the installed version of the application',
+    description: 'Retrieves the installed version of the application and whether multi-instance mode is enabled (disabling in-app updates in favor of container image deployments).',
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/system_VersionJSON.json"],"format":"uri","readOnly":true,"type":"string"},"buildDate":{"type":"string"},"gitCommit":{"type":"string"},"goVersion":{"type":"string"},"semver":{"type":"string"}},"required":["semver","gitCommit","goVersion","buildDate"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/system_VersionJSON.json"],"format":"uri","readOnly":true,"type":"string"},"buildDate":{"type":"string"},"gitCommit":{"type":"string"},"goVersion":{"type":"string"},"multiInstance":{"type":"boolean"},"semver":{"type":"string"},"updatesDisabled":{"type":"boolean"}},"required":["semver","gitCommit","goVersion","buildDate","multiInstance","updatesDisabled"],"type":"object"}',
       ),
       ApiResponse(
         status: 'default',
