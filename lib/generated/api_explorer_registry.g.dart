@@ -3144,7 +3144,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['books'],
     summary: 'List books',
-    description: 'Lists the PDF, EPUB, CBZ, and audiobook books on every managed drive that the caller can read, with each book\'s title, authors, series, format, whether it has a cover, and the caller\'s own reading or listening state. deviceSerial is empty for the internal drive. With limit, the response carries the next page\'s cursor in the X-Quark-Next-Cursor header, absent on the last page; without limit every book comes on one page. A drive whose library is still being built for the first time lists its books by file name on the first page, titled from the file name, unsorted against the rest and only when status is empty or unread.',
+    description: 'Lists the PDF, EPUB, FB2, CBZ, and audiobook books on every managed drive that the caller can read, with each book\'s title, authors, series, format, whether it has a cover, and the caller\'s own reading or listening state. deviceSerial is empty for the internal drive. With limit, the response carries the next page\'s cursor in the X-Quark-Next-Cursor header, absent on the last page; without limit every book comes on one page. A drive whose library is still being built for the first time lists its books by file name on the first page, titled from the file name, unsorted against the rest and only when status is empty or unread.',
     parameters: [
       ApiParameter(
         name: 'sort',
@@ -3228,15 +3228,15 @@ const List<ApiEndpoint> apiEndpoints = [
     path: '/api/v0/books/chapter',
     inSwagger: true,
     tags: ['books'],
-    summary: 'Stream an EPUB chapter',
-    description: 'Streams one chapter of an EPUB\'s spine as NDJSON, one document block per line, as GET /previews/document does: a meta line, the blocks, then an end line, always last; a stream without one was cut off. A picture block names its part for GET /books/part. Nothing the book holds is executed or fetched. A protected or fixed-layout book is a 422 whose code is protected or fixedLayout, as is a book that is not readable (malformed or tooLarge). An index past the spine is a 404. Needs read access on the book.',
+    summary: 'Stream a book chapter',
+    description: 'Streams one chapter of an EPUB or FB2 book\'s spine as NDJSON, one document block per line, as GET /previews/document does: a meta line, the blocks, then an end line, always last; a stream without one was cut off. A picture block names its part for GET /books/part. Nothing the book holds is executed or fetched. A protected or fixed-layout book is a 422 whose code is protected or fixedLayout, as is a book that is not readable (malformed or tooLarge). An index past the spine is a 404. Needs read access on the book.',
     parameters: [
       ApiParameter(
         name: 'path',
         location: ApiParameterLocation.query,
         required: true,
         type: 'string',
-        description: 'The EPUB\'s files-relative path',
+        description: 'The book\'s files-relative path',
       ),
       ApiParameter(
         name: 'serial',
@@ -3739,15 +3739,15 @@ const List<ApiEndpoint> apiEndpoints = [
     path: '/api/v0/books/manifest',
     inSwagger: true,
     tags: ['books'],
-    summary: 'Get an EPUB\'s manifest',
-    description: 'Answers what an EPUB says about itself and how it reads, short of its text: its metadata, table of contents, its spine (the reading order) with each part\'s uncompressed size, its layout, and its cover picture\'s part. A protected or fixed-layout book still answers, with unreadable naming why the reader cannot show its chapters: code protected or fixedLayout. A file that is not a readable EPUB is a 422 whose code is malformed or tooLarge. A drive that is not plugged in is a 404 storage device not found. Needs read access on the book.',
+    summary: 'Get a book\'s manifest',
+    description: 'Answers what an EPUB or FB2 book says about itself and how it reads, short of its text: its metadata, table of contents, its spine (the reading order) with each part\'s size, its layout, and its cover picture\'s part. A protected or fixed-layout book still answers, with unreadable naming why the reader cannot show its chapters: code protected or fixedLayout. A file that is not a readable book is a 422 whose code is malformed or tooLarge. A drive that is not plugged in is a 404 storage device not found. Needs read access on the book.',
     parameters: [
       ApiParameter(
         name: 'path',
         location: ApiParameterLocation.query,
         required: true,
         type: 'string',
-        description: 'The EPUB\'s files-relative path',
+        description: 'The book\'s files-relative path',
       ),
       ApiParameter(
         name: 'serial',
@@ -3795,15 +3795,15 @@ const List<ApiEndpoint> apiEndpoints = [
     path: '/api/v0/books/part',
     inSwagger: true,
     tags: ['books'],
-    summary: 'Get a picture from inside an EPUB',
-    description: 'Streams one picture an EPUB\'s manifest lists as a PNG, JPEG, GIF or WebP, with that content type, nosniff, and a sandboxing Content-Security-Policy. Anything else the book holds, an SVG, a stylesheet, a chapter, is a 404: this is not a way into the zip. A picture past 32 MiB, or the pictures of a protected book, are a 422 with the code. Needs read access on the book.',
+    summary: 'Get a picture from inside a book',
+    description: 'Streams one picture an EPUB or FB2 holds as a PNG, JPEG, GIF or WebP, with that content type, nosniff, and a sandboxing Content-Security-Policy. Anything else the book holds, an SVG, a stylesheet, a chapter, is a 404: this is not a way into the container. A picture past 32 MiB, or the pictures of a protected book, are a 422 with the code. Needs read access on the book.',
     parameters: [
       ApiParameter(
         name: 'path',
         location: ApiParameterLocation.query,
         required: true,
         type: 'string',
-        description: 'The EPUB\'s files-relative path',
+        description: 'The book\'s files-relative path',
       ),
       ApiParameter(
         name: 'serial',
@@ -3858,15 +3858,15 @@ const List<ApiEndpoint> apiEndpoints = [
     path: '/api/v0/books/search',
     inSwagger: true,
     tags: ['books'],
-    summary: 'Search inside an EPUB',
-    description: 'Finds every place a phrase occurs in an EPUB\'s chapters, in reading order, ignoring case, accents and how white space is spelled. It reads the chapters as GET /books/chapter streams them, so it finds what the reader shows; table cells and picture captions are not searched. Each hit carries its locator (spine index, block of that chapter\'s stream counted from 0 without the meta and end lines, and offset into the block\'s runs\' text), its length, the title of the chapter it falls under, and a snippet with the match\'s offsets inside it. Offsets and lengths count Unicode code points. A page holds at most 200 hits; nextCursor continues it, and is absent once the whole book is searched. A page can hold fewer than 200 hits and still carry a cursor, when the request\'s bound on what it reads ran out first. A query is 2 to 100 characters. Searching too often is a 429 with Retry-After. A protected or fixed-layout book is a 422 with the code, as for GET /books/chapter. Needs read access on the book.',
+    summary: 'Search inside a book',
+    description: 'Finds every place a phrase occurs in an EPUB or FB2 book\'s chapters, in reading order, ignoring case, accents and how white space is spelled. It reads the chapters as GET /books/chapter streams them, so it finds what the reader shows; table cells and picture captions are not searched. Each hit carries its locator (spine index, block of that chapter\'s stream counted from 0 without the meta and end lines, and offset into the block\'s runs\' text), its length, the title of the chapter it falls under, and a snippet with the match\'s offsets inside it. Offsets and lengths count Unicode code points. A page holds at most 200 hits; nextCursor continues it, and is absent once the whole book is searched. A page can hold fewer than 200 hits and still carry a cursor, when the request\'s bound on what it reads ran out first. A query is 2 to 100 characters. Searching too often is a 429 with Retry-After. A protected or fixed-layout book is a 422 with the code, as for GET /books/chapter. Needs read access on the book.',
     parameters: [
       ApiParameter(
         name: 'path',
         location: ApiParameterLocation.query,
         required: true,
         type: 'string',
-        description: 'The EPUB\'s files-relative path',
+        description: 'The book\'s files-relative path',
       ),
       ApiParameter(
         name: 'serial',
@@ -17746,7 +17746,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['thumbnails'],
     summary: 'Get thumbnail for an image',
-    description: 'Returns a thumbnail for the specified photo, video, 3D model (STL, OBJ, PLY), music track or book (PDF, EPUB, CBZ). A book\'s thumbnail is its cover: the image the books library found in the EPUB, the first page of a CBZ comic, or a Calibre cover.jpg beside the book, always re-encoded as a JPEG; a PDF with neither has the first page a client rendered and uploaded, and without one the 404 carries "clientRender": true; any other book with no cover is a 404. A 3D model\'s thumbnail is only ever one a client uploaded; without one the 404 carries "clientRender": true. A track\'s thumbnail is its cover art, embedded or from its folder as the music library recorded it, and a track with none is a 404. An audio file\'s size=peaks is its waveform: the peaks a client measured and uploaded, served as application/octet-stream exactly as sent, and without them the 404 carries "clientRender": true, since the device decodes no audio. A photo frame\'s display session gets no track\'s cover but the one its account is playing (GET /music/now-playing). A Live Photo given a key photo the caller sees (PUT /photos/key-frame) shows that frame in every size, the preview included. Otherwise a photo or video\'s is resized from the thumbnail a client uploaded for it when there is a fresh one, generated from the file otherwise. When the device cannot render a video or HEIC itself, the 404 body carries "clientRender": true, telling a client that may write the file to render a thumbnail (JPEG, long edge 400) and PUT it to this path. For a video, its "reason" says why the device could not: "unsupported" for a codec it has no decoder for, "unreadable" for a file that does not parse as a video.',
+    description: 'Returns a thumbnail for the specified photo, video, 3D model (STL, OBJ, PLY), music track or book (PDF, EPUB, FB2, CBZ). A book\'s thumbnail is its cover: the image the books library found in the EPUB or FB2, the first page of a CBZ comic, or a Calibre cover.jpg beside the book, always re-encoded as a JPEG; a PDF with neither has the first page a client rendered and uploaded, and without one the 404 carries "clientRender": true; any other book with no cover is a 404. A 3D model\'s thumbnail is only ever one a client uploaded; without one the 404 carries "clientRender": true. A track\'s thumbnail is its cover art, embedded or from its folder as the music library recorded it, and a track with none is a 404. An audio file\'s size=peaks is its waveform: the peaks a client measured and uploaded, served as application/octet-stream exactly as sent, and without them the 404 carries "clientRender": true, since the device decodes no audio. A photo frame\'s display session gets no track\'s cover but the one its account is playing (GET /music/now-playing). A Live Photo given a key photo the caller sees (PUT /photos/key-frame) shows that frame in every size, the preview included. Otherwise a photo or video\'s is resized from the thumbnail a client uploaded for it when there is a fresh one, generated from the file otherwise. When the device cannot render a video or HEIC itself, the 404 body carries "clientRender": true, telling a client that may write the file to render a thumbnail (JPEG, long edge 400) and PUT it to this path. For a video, its "reason" says why the device could not: "unsupported" for a codec it has no decoder for, "unreadable" for a file that does not parse as a video.',
     parameters: [
       ApiParameter(
         name: 'filePath',

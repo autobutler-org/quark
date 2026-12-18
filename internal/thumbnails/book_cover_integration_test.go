@@ -6,6 +6,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -296,4 +297,39 @@ func TestGetThumbnail_FolderAudiobookCover(t *testing.T) {
 		t.Fatalf("BackfillDevice: %v", err)
 	}
 	expectJPEG(t, h.do("/api/v0/thumbnails/Audiobooks/Dune?size=md"), 240, 240)
+}
+
+// fb2WithCover is an FB2 file whose <coverpage> names cover.png holding cover.
+func fb2WithCover(t *testing.T, cover []byte) []byte {
+	t.Helper()
+	return []byte(`<?xml version="1.0" encoding="utf-8"?><FictionBook xmlns:l="http://www.w3.org/1999/xlink">` +
+		`<description><title-info><book-title>FB2 Cover</book-title><coverpage><image l:href="#cover.png"/></coverpage></title-info></description>` +
+		`<body><section><p>hi</p></section></body>` +
+		`<binary id="cover.png" content-type="image/png">` + base64.StdEncoding.EncodeToString(cover) + `</binary></FictionBook>`)
+}
+
+// TestGetThumbnail_FB2Cover: an FB2's thumbnail (plain or .fb2.zip) is its
+// embedded cover picture, re-encoded as a JPEG.
+func TestGetThumbnail_FB2Cover(t *testing.T) {
+	h := newThumbnailHarness(t)
+	raw := fb2WithCover(t, coverOf(t, 200, 300, color.White))
+	var zipBuf bytes.Buffer
+	zw := zip.NewWriter(&zipBuf)
+	w, err := zw.Create("story.fb2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write(raw); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	h.writeBooks(t, map[string][]byte{
+		"Books/story.fb2":     raw,
+		"Books/story.fb2.zip": zipBuf.Bytes(),
+	})
+
+	expectJPEG(t, h.do("/api/v0/thumbnails/Books/story.fb2?size=md"), 240, 240)
+	expectJPEG(t, h.do("/api/v0/thumbnails/Books/story.fb2.zip?size=sm"), 96, 96)
 }

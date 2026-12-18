@@ -27,6 +27,7 @@ const (
 	FileTypeCBZ       FileType = "cbz"
 	FileTypeDocx      FileType = "docx"
 	FileTypeEpub      FileType = "epub"
+	FileTypeFB2       FileType = "fb2"
 	FileTypeFolder    FileType = "folder"
 	FileTypeGeneric   FileType = "generic"
 	FileTypeImage     FileType = "image"
@@ -195,6 +196,10 @@ func DetermineFileTypeFromPath(filePath string) FileType {
 		return FileTypeFolder
 	}
 
+	if strings.HasSuffix(strings.ToLower(filePath), ".fb2.zip") {
+		return FileTypeFB2
+	}
+
 	ext := strings.ToLower(filepath.Ext(filePath))
 	if IsRawImageExtension(ext) || rasterImageMIMETypes[ext] != "" {
 		return FileTypeImage
@@ -223,6 +228,8 @@ func DetermineFileTypeFromPath(filePath string) FileType {
 		return FileTypeEpub
 	case ".cbz":
 		return FileTypeCBZ
+	case ".fb2", ".fbz":
+		return FileTypeFB2
 	case ".qdoc":
 		return FileTypeQdoc
 	case ".qsheet":

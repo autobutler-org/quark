@@ -78,8 +78,12 @@ String fileExtension(String name) {
 }
 
 /// Classifies [name] by its extension.
-FileKind fileKindForName(String name) =>
-    _kindByExtension[fileExtension(name)] ?? FileKind.generic;
+FileKind fileKindForName(String name) {
+  if (name.toLowerCase().endsWith('.fb2.zip')) {
+    return FileKind.epub;
+  }
+  return _kindByExtension[fileExtension(name)] ?? FileKind.generic;
+}
 
 /// Extensions of files people write prose in. Narrower than [FileKind.text] on
 /// purpose: a `.log` or `.env` file is text, but underlining its tokens as
@@ -217,6 +221,10 @@ const _kindByExtension = {
   '.ppsx': FileKind.slideshow,
   '.odp': FileKind.slideshow,
   '.epub': FileKind.epub,
+  // FictionBook files, plain or zipped (#4908). `.fb2.zip` is handled before
+  // `.zip` in [fileKindForName].
+  '.fb2': FileKind.epub,
+  '.fbz': FileKind.epub,
   // .xlsm is .xlsx with macros attached. The legacy binary .xls is not OOXML
   // and has no reader, so it stays generic (#1741).
   '.xlsx': FileKind.xlsx,

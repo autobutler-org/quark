@@ -20,9 +20,11 @@ var extractableExtensions = map[string]bool{
 	".qsheet": true,
 	".qslide": true,
 
-	// Books. An EPUB is a zip, read in place for its title, authors and
-	// chapter text (see extractEPUB).
+	// Books. EPUB and FB2 are read in place for their title, authors and
+	// chapter text (see extractEPUB and extractFB2).
 	".epub": true,
+	".fb2":  true,
+	".fbz":  true,
 
 	".txt":  true,
 	".md":   true,
@@ -67,7 +69,7 @@ func extractText(ctx context.Context, name string, r io.Reader) string {
 	if !IsIndexable(name) {
 		return ""
 	}
-	if strings.EqualFold(filepath.Ext(name), ".epub") {
+	if isEPUB := strings.EqualFold(filepath.Ext(name), ".epub"); isEPUB || isFB2Name(name) {
 		src, ok := r.(interface {
 			io.ReaderAt
 			io.Seeker
@@ -79,7 +81,10 @@ func extractText(ctx context.Context, name string, r io.Reader) string {
 		if err != nil {
 			return ""
 		}
-		return extractEPUB(ctx, src, size)
+		if isEPUB {
+			return extractEPUB(ctx, src, size)
+		}
+		return extractFB2(ctx, src, size)
 	}
 	raw := extractReader(r)
 	if raw == "" {

@@ -9,6 +9,7 @@ import (
 	"io"
 	"mime"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
@@ -443,6 +444,11 @@ func MimeTypeForName(name string) string {
 		return storageutil.ImageMIMETypeFromExtension(ext)
 	case storageutil.FileTypeVideo:
 		return storageutil.VideoMIMETypeFromExtension(ext)
+	case storageutil.FileTypeFB2:
+		if strings.EqualFold(ext, ".fb2") {
+			return "application/x-fictionbook+xml"
+		}
+		return "application/zip"
 	}
 	return mime.TypeByExtension(ext)
 }
