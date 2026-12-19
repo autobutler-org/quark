@@ -356,7 +356,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('books_add_empty')));
       await tester.pumpAndSettle();
       expect(folders, ['Books']);
-      expect(sent, ['Books/Dune.epub']);
+      expect(sent, ['/Books/Dune.epub']);
       expect(
         find.text('Adding 1 book. It shows up here when it is ready.'),
         findsOneWidget,
@@ -383,7 +383,7 @@ void main() {
 
       await tester.tap(add);
       await tester.pumpAndSettle();
-      expect(sent, ['Books/Dune.epub', 'Books/Manual.pdf']);
+      expect(sent, ['/Books/Dune.epub', '/Books/Manual.pdf']);
       expect(
         find.text(
           'Adding 2 books. They show up here as they are ready. '
