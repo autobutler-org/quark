@@ -1,8 +1,9 @@
 // Package bundleutil writes and reads a Quark bundle (#3838): one tar archive
 // holding an install's database rows and its files, which an uninitialized
-// Quark starts from. The database is a SQLite file at the bundle's quark.db
-// whichever engine the source or the target runs on (db.ExportDatabase and
-// db.ImportDatabase); the files are the data directory's files, trash and
+// Quark starts from. The database is a custom-format pg_dump at the bundle's
+// postgres.dump (db.ExportDatabase); import also takes a bundle exported
+// before #4609, whose first entry is a SQLite quark.db, and moves it into
+// PostgreSQL (db.ImportDatabase). The files are the data directory's files, trash and
 // avatars directories, as they are on disk. Taking a bundle only reads the
 // source.
 package bundleutil
@@ -16,8 +17,7 @@ import (
 
 // ExportParams names the install to bundle and where the bundle goes.
 type ExportParams struct {
-	// DataDir is the install's data directory, which holds quark.db on SQLite
-	// and the files on either engine.
+	// DataDir is the install's data directory, which holds the files.
 	DataDir string
 	// Database is the database the install runs on.
 	Database db.Config
@@ -42,8 +42,7 @@ func Export(ctx context.Context, params ExportParams) (ExportResult, error) {
 
 // ImportParams names the bundle and the new install it fills.
 type ImportParams struct {
-	// DataDir is the new install's data directory. The files go into it, and
-	// on SQLite so does quark.db.
+	// DataDir is the new install's data directory. The files go into it.
 	DataDir string
 	// Database is the database the new install runs on.
 	Database db.Config

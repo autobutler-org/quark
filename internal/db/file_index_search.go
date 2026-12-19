@@ -52,6 +52,12 @@ func escapeLike(s string) string {
 // postgresIndexedFileSearch is ListIndexedFilesPage backed by the pg_trgm GIN
 // index from 067_file_index_trgm. Plain LIKE compiles directly to the ~~
 // operator indexed by gin_trgm_ops while using '\' as its default escape.
+//
+// It is raw SQL rather than a sqlc query because it was written while every
+// query in sql/queries also had to pass sqlc's SQLite parser, which takes no
+// LIKE ... ESCAPE; that is why ListIndexedFilesPage matches with instr, which
+// no trigram index serves. sqlc is PostgreSQL-only now, so nothing stops this
+// statement moving to sql/queries/file_index.sql.
 const postgresIndexedFileSearch = `
 	SELECT f.dir, f.name, f.size, f.mod_time
 	FROM file_index f

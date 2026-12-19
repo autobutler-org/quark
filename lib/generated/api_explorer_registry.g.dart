@@ -9000,7 +9000,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['files'],
     summary: 'Search file contents',
-    description: 'Full-text search over indexed file contents: FTS5 on SQLite, a tsvector on PostgreSQL, which ranks differently. Only text-based file formats are indexed (.txt, .md, .csv, .yaml, .json, etc.). Binary formats (images, video, PDF) are not indexed. Returns up to `limit` results ordered by relevance rank.',
+    description: 'Full-text search over indexed file contents with a PostgreSQL tsvector. Only text-based file formats are indexed (.txt, .md, .csv, .yaml, .json, etc.). Binary formats (images, video, PDF) are not indexed. Returns up to `limit` results ordered by relevance rank.',
     parameters: [
       ApiParameter(
         name: 'q',

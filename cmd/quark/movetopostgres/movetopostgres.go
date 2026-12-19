@@ -26,8 +26,7 @@ func Cmd() *cobra.Command {
 transaction, and verifies both row counts and deterministic SHA-256 table checksums before committing.
 
 Stop the service first (sudo systemctl stop quark) and run this as the user it runs as
-(sudo -u quark quark move-to-postgres ...), so the default --sqlite is its database. Rows written while
-the copy runs would not be moved.
+(sudo -u quark quark move-to-postgres ...), so the default --sqlite is its database.
 
 The SQLite file is opened read-only and never changed, and legacy SQLite schemas are migrated dynamically
 by column intersection. A failed, mismatched, or interrupted run leaves nothing in PostgreSQL, and running
@@ -52,7 +51,7 @@ and archives quark.db once verified.`,
 				RecordReceipt: true,
 			})
 			if err != nil {
-				return fmt.Errorf("%w\nThe install still runs on SQLite, unchanged", err)
+				return fmt.Errorf("%w\nNothing was written to PostgreSQL, and the SQLite file is unchanged", err)
 			}
 			printSummary(os.Stdout, result)
 			fmt.Printf(`

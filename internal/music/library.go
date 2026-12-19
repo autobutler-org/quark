@@ -414,7 +414,7 @@ type SearchResultPage struct {
 }
 
 // Search matches the query against title, artist, album artist, album and
-// genre, ranked by bm25. On PostgreSQL it returns a *db.UnsupportedError.
+// genre with PostgreSQL full-text search, ranked by ts_rank.
 func Search(params SearchParams) (SearchResultPage, error) {
 	return search(params)
 }

@@ -48,7 +48,7 @@ What stays the operator's responsibility:
 - the storage under the server, and that it honors a flush;
 - `full_page_writes` left on;
 - replication and failover settings, if any, and what a failover can lose;
-- backups and point-in-time recovery of the database ([Backup](backup.md#on-postgresql));
+- backups and point-in-time recovery of the database ([Backup](backup.md#the-database-dump));
 - whatever a managed service does or does not promise beyond these.
 
 `/health` pings the database on every request and reports `healthy: false` with an alert

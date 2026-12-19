@@ -180,7 +180,6 @@ func (c *cluster) start(in *instance, bin string) {
 		"QUARK_INSECURE=true",
 		"QUARK_INSTANCE_ID="+in.name,
 		"GIN_MODE=release",
-		"QUARK_DB_BACKEND=postgres",
 		"QUARK_DATABASE_URL="+c.dbURL,
 	)
 	cmd.Stdout = logFile

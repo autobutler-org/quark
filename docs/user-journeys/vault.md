@@ -379,8 +379,8 @@ the vault (JN-VT-020).
 
 ### JN-VT-019: Restore the vault from a backup drive
 
-**Preconditions:** The Quark runs on SQLite, and a snapshot backup (JN-SD-008) on an attached drive holds
-`vault_items_backup.db`, and the drive has the `snapshot-backup` role. No account on this Quark has a vault item, no
+**Preconditions:** A snapshot backup (JN-SD-008) on an attached drive holds the database dump
+(`postgres_backup.dump`), and the drive has the `snapshot-backup` role. No account on this Quark has a vault item, no
 account whose vault is in the backup has a vault key here, and every account whose vault is in the backup has an
 account here of the same username, letter for letter. The caller is an admin.
 
@@ -405,18 +405,16 @@ password rather than the one it signs in with now, which is every account after 
 that vault again under the sign-in password when the account unlocks it. A vault already holding items is a 409 and
 nothing changes. An account that already has a vault key, even an empty vault, is a 409 naming it, and nothing
 changes: the account deletes its empty vault first. A backed-up vault with no account of its username is a 409 naming
-the usernames, and nothing changes. A drive without the `snapshot-backup` role, a backup this version cannot read,
-a backup this Quark did not write (another Quark's, one changed since, or one with no `.mac` file beside it),
-or a backed-up key or item this Quark would refuse from the app is a 400 naming the account when one is at fault,
+the usernames, and nothing changes. A drive without the `snapshot-backup` role, a backup this Quark did not write
+(another Quark's, one changed since, or one with no `.mac` file beside it), or backed-up items whose vault key is not
+in the backup is a 400 naming the account when one is at fault,
 and nothing changes. A drive that is gone, or whose chosen backup holds no vault backup, is a 404; a drive that holds
-no backup yet says so and to back up onto it first. Backups taken before the dated `backups/` folders, at the drive's
-root, are not read. A wrong password is a 403.
+no backup yet says so and to back up onto it first. Backups taken before the restic repository, in folders on the
+drive, are not read. A wrong password is a 403.
 Every restored account's open sessions get `vault_changed`, and the restore is written to the server log.
 
 The old `POST /api/v0/vault/import-backup` is gone (#3460), and a `vault_backup.db` from an older snapshot cannot be
 restored.
-
-On PostgreSQL the vault is in the operator's database backup instead, and the route answers 501.
 
 ---
 
