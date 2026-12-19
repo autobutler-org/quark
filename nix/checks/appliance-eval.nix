@@ -97,6 +97,10 @@ assert cfg.systemd.services.sshd.unitConfig.ConditionPathExists == "/var/lib/qua
 assert cfg.services.postgresql.enable;
 assert cfg.services.tailscale.enable;
 assert cfg.services.tailscale.disableUpstreamLogging;
+# Remote access needs a UDP port a home router can forward (#4273); 0 would
+# mean a random port on every start.
+assert cfg.services.tailscale.port == 41641;
+assert cfg.services.tailscale.openFirewall;
 assert cfg.services.udisks2.enable;
 assert cfg.services.avahi.enable;
 assert nixpkgs.lib.hasInfix "<type>_quark._tcp</type>" cfg.services.avahi.extraServiceFiles.quark;
