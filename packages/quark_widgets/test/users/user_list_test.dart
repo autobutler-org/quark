@@ -419,42 +419,89 @@ void main() {
     }
   });
 
-  testBothViewports('shows granted apps only when restricted (#4118)', (
-    tester,
-    size,
-  ) async {
-    await pumpAt(
-      tester,
-      const UserList(
-        users: [
-          UserAccountItem(username: 'ada', isAdmin: true),
-          UserAccountItem(
-            username: 'bob',
-            apps: {GrantableApp.vault, GrantableApp.photos, GrantableApp.chat},
-          ),
-          UserAccountItem(
-            username: 'cy',
-            status: UserAccountStatus.disabled,
-            apps: {},
-          ),
-        ],
-        selfUsername: 'ada',
-      ),
-      size: size,
-    );
+  testBothViewports(
+    'says who follows the default apps and who has their own (#5132)',
+    (tester, size) async {
+      await pumpAt(
+        tester,
+        const UserList(
+          users: [
+            UserAccountItem(username: 'ada', isAdmin: true),
+            UserAccountItem(
+              username: 'bob',
+              apps: {
+                GrantableApp.vault,
+                GrantableApp.photos,
+                GrantableApp.chat,
+              },
+              appsCustomized: true,
+            ),
+            UserAccountItem(
+              username: 'cy',
+              status: UserAccountStatus.disabled,
+              apps: {},
+              appsCustomized: true,
+            ),
+            UserAccountItem(username: 'dee', appsCustomized: true),
+          ],
+          selfUsername: 'ada',
+        ),
+        size: size,
+      );
 
-    expect(tester.takeException(), isNull);
-    expect(find.text('Apps: Photos, Chat, Vault'), findsOneWidget);
-    expect(find.text('No apps'), findsOneWidget);
-    // An account with all nine apps shows no apps line.
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('user_row_ada')),
-        matching: find.textContaining('Apps:'),
-      ),
-      findsNothing,
-    );
-  });
+      expect(tester.takeException(), isNull);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('user_row_ada')),
+          matching: find.text('Default apps'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Own apps: Photos, Chat, Vault'), findsOneWidget);
+      expect(find.text('Own apps: none'), findsOneWidget);
+      expect(find.text('Own apps: all'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'offers Use default apps only on an account with its own (#5132)',
+    (tester) async {
+      final reset = <String>[];
+      await pumpAt(
+        tester,
+        UserList(
+          users: const [
+            UserAccountItem(
+              username: 'ada',
+              isAdmin: true,
+              appsCustomized: true,
+            ),
+            UserAccountItem(username: 'bob'),
+          ],
+          selfUsername: 'ada',
+          onEditApps: (_) {},
+          onResetApps: reset.add,
+        ),
+      );
+
+      await openMenu(tester, 'bob');
+      expect(
+        find.byKey(const ValueKey('user_action_reset_apps_bob')),
+        findsNothing,
+      );
+      await tester.tapAt(Offset.zero);
+      await tester.pumpAndSettle();
+
+      // The signed-in admin can reset their own apps too.
+      await openMenu(tester, 'ada');
+      await tester.tap(
+        find.byKey(const ValueKey('user_action_reset_apps_ada')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(reset, ['ada']);
+    },
+  );
 
   testWidgets(
     'shows Opens on when landingApp is granted and omits when revoked',
@@ -471,11 +518,13 @@ void main() {
             UserAccountItem(
               username: 'bob',
               apps: {GrantableApp.photos, GrantableApp.chat},
+              appsCustomized: true,
               landingApp: GrantableApp.chat,
             ),
             UserAccountItem(
               username: 'cy',
               apps: {GrantableApp.files},
+              appsCustomized: true,
               landingApp: GrantableApp.chat,
             ),
           ],
@@ -485,14 +534,14 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('user_row_ada')),
-          matching: find.text('Opens on Chat'),
+          matching: find.text('Default apps · Opens on Chat'),
         ),
         findsOneWidget,
       );
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('user_row_bob')),
-          matching: find.text('Apps: Photos, Chat · Opens on Chat'),
+          matching: find.text('Own apps: Photos, Chat · Opens on Chat'),
         ),
         findsOneWidget,
       );

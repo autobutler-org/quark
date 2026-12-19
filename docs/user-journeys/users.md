@@ -187,7 +187,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 - **Recent decisions** keeps the last 100 approvals and denials, newest first, and every admin sees the same
   list. Before any decision it reads "No decisions yet".
 - The approval dialog lets the admin choose which apps the account can open and which enabled app it opens on
-  (**Opens on**), and edit both later from the account's menu.
+  (**Opens on**), and edit both later from the account's menu. It starts from the default apps (JN-USR-023).
 
 ---
 
@@ -472,3 +472,57 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 **Status:** Retired (#4213). The **Where things live** card explained the old split between Settings, System and
 Users. People, clients and disks are now tabs of one page, Quark admin, whose first line says it changes the Quark
 for the whole household. Folder access is still set from **Share…** in Files (JN-FB-027).
+
+---
+
+### JN-USR-023: Set the default apps for every account
+
+**Preconditions:** User is signed in as an admin. `bob` follows the default apps; `cy` has apps of their own.
+
+**Steps:**
+
+1. Navigate to `/admin/people`.
+2. In **People**, tap **Default apps**.
+3. Turn **Photos** off and tap **Save**.
+
+**Expected result:**
+
+- The **Default apps** row names the apps that are on, or reads **Every app** (#5132).
+- `bob`'s row reads **Default apps**, and `bob` can no longer open Photos, without signing out.
+- `cy`'s row reads **Own apps:** and the apps they have, which do not change.
+
+**Notes:**
+
+- A fresh Quark defaults to every app. Upgrading changes nobody's access: an account that held every app follows
+  the default, and any other keeps the apps it had as its own.
+- An account whose opening app or pinned apps leave the default keeps opening: it falls back to the first app it
+  can still open, and the pin is left out of its drawer.
+- **Add user** and **Approve** start from the default apps. Leaving them as they are makes an account that follows
+  the default; changing them gives it apps of its own.
+- **Edit apps** on an account that follows the default works the same way: saving it with the default apps, or
+  changing only **Opens on**, leaves it following the default.
+- An admin always reaches Quark admin and Settings, even with no apps at all, so the default can be put back.
+
+---
+
+### JN-USR-024: Give one account its own apps, then put it back on the default
+
+**Preconditions:** User is signed in as an admin. `bob` follows the default apps.
+
+**Steps:**
+
+1. Navigate to `/admin/people`.
+2. Open `bob`'s menu, tap **Edit apps**, turn **Chat** off and tap **Save**.
+3. Open `bob`'s menu again and tap **Use default apps**.
+
+**Expected result:**
+
+- After step 2 `bob`'s row reads **Own apps:** and the apps left on. A later change to the default apps does not
+  reach `bob`.
+- After step 3 the app says "bob uses the default apps now.", `bob`'s row reads **Default apps**, and `bob` can open
+  exactly the default apps again.
+
+**Notes:**
+
+- **Use default apps** is offered only on an account with apps of its own, including the admin's own row.
+- `bob`'s opening app and pinned apps are kept through both changes.

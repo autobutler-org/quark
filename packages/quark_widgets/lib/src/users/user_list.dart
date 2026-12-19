@@ -14,15 +14,16 @@ import 'user_list/user_row.dart';
 /// renders on its own. The list lays out as a column rather than scrolling
 /// itself, so it sits in a page's own scroll view with the sections around it.
 ///
-/// The signed-in account's row, [selfUsername], offers only [onEditApps] (when
-/// provided) and leaves role, disable, and delete changes to Settings. An
-/// action whose callback is null is left out of every menu, and a row whose
-/// menu would be empty has none.
+/// The signed-in account's row, [selfUsername], offers only [onEditApps] and
+/// [onResetApps] (when provided) and leaves role, disable, and delete changes
+/// to Settings. Each row says whether the account follows the Quark's default
+/// apps or has its own (#5132). An action whose callback is null is left out
+/// of every menu, and a row whose menu would be empty has none.
 ///
 /// Key prefixes: `user_row_<username>` on each row, `user_menu_<username>` on
 /// its menu button, and `user_action_<action>_<username>` on the menu
-/// entries, where the action is `message`, `apps`, `promote`, `demote`,
-/// `disable`, `enable` or `delete`.
+/// entries, where the action is `message`, `apps`, `reset_apps`, `promote`,
+/// `demote`, `disable`, `enable` or `delete`.
 ///
 /// ```dart
 /// UserList(
@@ -33,6 +34,7 @@ import 'user_list/user_row.dart';
 ///   busyUsernames: controller.busyUsernames,
 ///   onMessage: message,
 ///   onEditApps: editApps,
+///   onResetApps: resetApps,
 ///   onPromote: promote,
 ///   onDemote: demote,
 ///   onDisable: disable,
@@ -50,6 +52,7 @@ class UserList extends StatelessWidget {
     this.busyUsernames = const {},
     this.onMessage,
     this.onEditApps,
+    this.onResetApps,
     this.onPromote,
     this.onDemote,
     this.onDisable,
@@ -61,8 +64,8 @@ class UserList extends StatelessWidget {
   /// The accounts to list, in the order they are shown.
   final List<UserAccountItem> users;
 
-  /// The signed-in account, whose row offers only [onEditApps]. Null when
-  /// unknown.
+  /// The signed-in account, whose row offers only [onEditApps] and
+  /// [onResetApps]. Null when unknown.
   final String? selfUsername;
 
   /// Whether the accounts are still loading. Shows a spinner in place of the
@@ -85,6 +88,11 @@ class UserList extends StatelessWidget {
   /// active and disabled accounts, including [selfUsername]. Null leaves the
   /// entry out.
   final ValueChanged<String>? onEditApps;
+
+  /// Called with the username of an account with its own apps, to have it
+  /// follow the default apps again (#5132). Offered where [onEditApps] is.
+  /// Null leaves the entry out.
+  final ValueChanged<String>? onResetApps;
 
   /// Called with the username to make an admin. Offered on active accounts
   /// that are not admins. Null leaves the entry out.
@@ -145,6 +153,7 @@ class UserList extends StatelessWidget {
             isBusy: busyUsernames.contains(users[i].username),
             onMessage: bind(onMessage, users[i].username),
             onEditApps: bind(onEditApps, users[i].username),
+            onResetApps: bind(onResetApps, users[i].username),
             onPromote: bind(onPromote, users[i].username),
             onDemote: bind(onDemote, users[i].username),
             onDisable: bind(onDisable, users[i].username),
