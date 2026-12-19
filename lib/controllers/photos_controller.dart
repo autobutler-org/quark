@@ -40,6 +40,7 @@ import 'package:quark/services/upload_batch.dart';
 import 'package:quark/utils/album_link.dart' as link;
 import 'package:quark/utils/album_order.dart';
 import 'package:quark/utils/connection_error.dart';
+import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/file_kind.dart';
 import 'package:quark/utils/photo_grid_config.dart';
 import 'package:quark/utils/photo_month_sections.dart';
@@ -337,6 +338,8 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     PhotosListCache? listCache,
     AlbumsCache? albumsCache,
     bool isWeb = kIsWeb,
+    bool Function()? isAdmin,
+    String? Function()? currentUsername,
   }) : _getPhotos = getPhotos,
        _getRecentPhotos = getRecentPhotos,
        _getPhotoTimeline = getPhotoTimeline,
@@ -367,6 +370,9 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
        _listDevices = listDevices,
        _countDevices = countDevices,
        _uploadFiles = uploadFiles,
+       _isAdmin = isAdmin ?? (() => AppSettings.instance.isAdmin.value),
+       _currentUsername =
+           currentUsername ?? (() => AppSettings.instance.username),
        _recordBackup = recordBackup,
        _readDroppedFile = readDroppedFile,
        _renderFromBytes = renderFromBytes,
@@ -623,6 +629,10 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     bool keepBoth,
   })
   _uploadFiles;
+
+  /// The signed-in account, which decides where an upload may go (#5140).
+  final bool Function() _isAdmin;
+  final String? Function() _currentUsername;
   final Future<void> Function(List<String> relPaths, {String? serial})
   _recordBackup;
   final Future<Uint8List?> Function(DropItemFile file) _readDroppedFile;
@@ -1312,8 +1322,9 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   bool get isUploading => _isUploading;
 
   /// Whether the Quark listed more than one storage device at the last
-  /// refresh, so an upload has a device to choose (#3194).
-  bool get canChooseUploadDevice => _deviceCount > 1;
+  /// refresh, so an upload has a device to choose (#3194). Never for an
+  /// account that is not an admin, whose uploads go to its home (#5140).
+  bool get canChooseUploadDevice => _isAdmin() && _deviceCount > 1;
 
   /// Whether photos are being selected.
   bool get selectionMode => _selectionMode;
@@ -3812,6 +3823,10 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// works it out: `''` for built-in storage, null when [pick] was dismissed.
   /// [chooseDevice] asks even when there is a default storage device (#3194).
   /// Throws when the devices cannot be listed, which stops the upload (#3192).
+  /// An account that is not an admin may write only its home, which is on
+  /// built-in storage alone, so for an upload it gets `''` and is never asked
+  /// (#5140). [forUpload] false picks a drive to read from, which any
+  /// account may.
   Future<String?> uploadSerial({
     required Future<UploadTarget?> Function(
       List<UploadTarget> targets,
@@ -3820,11 +3835,14 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     )
     pick,
     bool chooseDevice = false,
-  }) => resolveUploadSerial(
-    pick: pick,
-    chooseDevice: chooseDevice,
-    listDevices: _listDevices,
-  );
+    bool forUpload = true,
+  }) async => forUpload && !_isAdmin()
+      ? ''
+      : resolveUploadSerial(
+          pick: pick,
+          chooseDevice: chooseDevice,
+          listDevices: _listDevices,
+        );
 
   /// Uploads [files] to the device with [serial], or the default device when
   /// null. Throws what the upload threw.
@@ -3989,8 +4007,9 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     }
   }
 
-  /// Uploads [files] to the library root and returns the files-relative path
-  /// each one landed at (#2240). Whatever landed, in a batch that went
+  /// Uploads [files] to the top of the drive, or an account's home when it is
+  /// not an admin (#5140), and returns the files-relative path each one
+  /// landed at (#2240). Whatever landed, in a batch that went
   /// through or one the Quark refused partway, goes into this device's backup
   /// record (#3569).
   Future<List<String>> _uploadToLibrary(
@@ -4002,7 +4021,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
       // routine and the file's name carries nothing the user chose. Rather
       // than the Quark's 409 (#2016), the import asks for both to be kept.
       final paths = await _uploadFiles(
-        '',
+        landingPath(isAdmin: _isAdmin(), username: _currentUsername()),
         files,
         serial: serial,
         keepBoth: true,

@@ -72,6 +72,7 @@ void main() {
         ];
     final controller = PhotosController(
       isWeb: true,
+      isAdmin: () => true,
       listCache: PhotosListCache(scope: () => 'recently-deleted-test'),
       albumsCache: AlbumsCache(scope: () => 'recently-deleted-test'),
       activeHost: () => 'https://quark.local',
