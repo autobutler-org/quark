@@ -809,6 +809,90 @@ func TestMoveToPostgres_KeepsPlaybackStateFromSQLite(t *testing.T) {
 	}
 }
 
+// TestMoveToPostgres_AddsChatPermissionsAnOlderSQLiteFileLacks moves sources
+// from before migration 047, between 047 and 049, and after both (#5126).
+// Each adds a permission bit to the chat permission sets that exist when it
+// runs, and adds no column a source could lack, so the move reads the
+// source's schema_migrations version: SQLite's migrations 047 and 049 are the
+// PostgreSQL ones, added under the same numbers in the same commits.
+func TestMoveToPostgres_AddsChatPermissionsAnOlderSQLiteFileLacks(t *testing.T) {
+	// Account 7 is a Member before 047 (read, send, react), 8 a Moderator
+	// before 047 (239 without attach_files), 9 can only read, 10 holds all of
+	// Moderator's bits before 049, and 11 can send but not attach.
+	before := map[int64]int64{7: 7, 8: 111, 9: 1, 10: 239, 11: 3}
+	for _, tc := range []struct {
+		version  int64
+		want     map[int64]int64
+		upgraded []string
+	}{
+		{46, map[int64]int64{7: 7 | 128, 8: 111 | 128 | 256, 9: 1, 10: 239 | 256, 11: 3 | 128},
+			[]string{"047_chat_attachments", "049_chat_mention_everyone"}},
+		// After 047, a set that can send without attaching was left that way
+		// on purpose.
+		{48, map[int64]int64{7: 7, 8: 111, 9: 1, 10: 239 | 256, 11: 3}, []string{"049_chat_mention_everyone"}},
+		{69, before, nil},
+	} {
+		t.Run(fmt.Sprint(tc.version), func(t *testing.T) {
+			databaseURL := dbtest.PostgresURL(t)
+			seed := []string{
+				fmt.Sprintf(`UPDATE schema_migrations SET version = %d`, tc.version),
+				`CREATE TABLE chat_channel_members (
+					id INTEGER PRIMARY KEY AUTOINCREMENT,
+					channel_id INTEGER NOT NULL REFERENCES chat_channels (id) ON DELETE CASCADE,
+					user_id INTEGER REFERENCES users (id) ON DELETE CASCADE,
+					group_id INTEGER REFERENCES groups (id) ON DELETE CASCADE,
+					permissions INTEGER NOT NULL CHECK (permissions > 0),
+					CHECK ((user_id IS NULL) <> (group_id IS NULL))
+				)`,
+			}
+			for userID, perms := range before {
+				seed = append(seed,
+					fmt.Sprintf(`INSERT INTO users (id, username, password_hash, recovery_phrase_hash) VALUES (%d, 'u%d', 'p', 'r')`, userID, userID),
+					fmt.Sprintf(`INSERT INTO chat_channel_members (channel_id, user_id, permissions)
+						SELECT id, %d, %d FROM chat_channels WHERE is_default = 1`, userID, perms))
+			}
+			result, err := db.MoveToPostgres(context.Background(), db.MoveToPostgresParams{
+				SQLitePath: sqliteFileForMove(t, seed...), PostgresURL: databaseURL,
+			})
+			if err != nil {
+				t.Fatalf("MoveToPostgres: %v", err)
+			}
+			pg, err := db.ConnectToPostgres(databaseURL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { pg.Db.Close() })
+
+			rows, err := pg.Db.Query(`SELECT user_id, permissions FROM chat_channel_members`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer rows.Close()
+			got := map[int64]int64{}
+			for rows.Next() {
+				var userID, perms int64
+				if err := rows.Scan(&userID, &perms); err != nil {
+					t.Fatal(err)
+				}
+				got[userID] = perms
+			}
+			if err := rows.Err(); err != nil {
+				t.Fatal(err)
+			}
+			for userID, want := range tc.want {
+				if got[userID] != want {
+					t.Errorf("account %d: permissions = %d, want %d", userID, got[userID], want)
+				}
+			}
+			for _, table := range result.Tables {
+				if table.Table == "chat_channel_members" && (!slices.Equal(table.Upgraded, tc.upgraded) || len(table.Checksum) != 64) {
+					t.Errorf("chat_channel_members = %+v, want copied, verified and upgraded by %v", table, tc.upgraded)
+				}
+			}
+		})
+	}
+}
+
 func TestAutoMigrateSQLiteToPostgres_EndToEndPopulatedMultiUserAndSearch(t *testing.T) {
 	databaseURL := dbtest.PostgresURL(t)
 	ctx := context.Background()

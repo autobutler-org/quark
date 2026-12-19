@@ -66,7 +66,7 @@ type MovedTable struct {
 	Backfilled bool
 	// Upgraded names the migrations whose update of existing rows the move
 	// repeated on this table's copied rows, because the SQLite database
-	// predates them; see missingColumnUpdates. Checksum verifies the copy
+	// predates them; see copiedRowUpdates. Checksum verifies the copy
 	// before those updates.
 	Upgraded []string
 }
@@ -126,17 +126,31 @@ var missingTableBackfills = map[string]tableBackfill{
 	},
 }
 
-// missingColumnUpdates repeat, for a table a legacy SQLite database has but
-// without a column a migration added, the update that migration runs over the
-// rows that exist then. The move runs the migrations on an empty database and
-// copies the rows afterward, so without this they arrive after the update and
-// keep what the older schema meant. Each runs after its table is copied and
-// verified, and only when the source table lacks column.
-var missingColumnUpdates = []struct {
-	table, column, migration, query string
+// copiedRowUpdates repeat, for a table a legacy SQLite database has, the
+// update a migration it predates runs over the rows that exist then. The move
+// runs the migrations on an empty database and copies the rows afterward, so
+// without this they arrive after the update and keep what the older schema
+// meant. Each runs after its table is copied and verified, in this order,
+// which is the migrations' order.
+//
+// The source predates an update's migration when its table lacks column, or,
+// for a migration that adds no column, when its schema_migrations records a
+// version below version. SQLite's migrations carried the same numbers as
+// PostgreSQL's for the same changes until SQLite was dropped at 075.
+var copiedRowUpdates = []struct {
+	table, migration, query string
+	column                  string
+	version                 int64
 }{
-	// 061_photo_location: every photo is read again for its position (#5124).
-	{"photo_hashes", "latitude", "061_photo_location", `UPDATE photo_hashes SET taken_checked = FALSE`},
+	// Every photo is read again for its position (#5124).
+	{table: "photo_hashes", migration: "061_photo_location", column: "latitude",
+		query: `UPDATE photo_hashes SET taken_checked = FALSE`},
+	// attach_files joins the Member preset, and mention_everyone the
+	// Moderator and Owner presets (#5126).
+	{table: "chat_channel_members", migration: "047_chat_attachments", version: 47,
+		query: `UPDATE chat_channel_members SET permissions = permissions | 128 WHERE permissions & 2 = 2`},
+	{table: "chat_channel_members", migration: "049_chat_mention_everyone", version: 49,
+		query: `UPDATE chat_channel_members SET permissions = permissions | 256 WHERE permissions & 239 = 239`},
 }
 
 // tableBackfill is one of missingTableBackfills.
@@ -742,22 +756,29 @@ func backfillFromSource(ctx context.Context, source *sql.Tx, conn *sql.Conn, tab
 	return nil
 }
 
-// upgradeCopiedRows runs each of table's missingColumnUpdates whose column the
-// SQLite table lacks, and returns the migrations it repeated.
+// upgradeCopiedRows runs each of table's copiedRowUpdates whose migration the
+// SQLite database predates, and returns the migrations it repeated.
 func upgradeCopiedRows(ctx context.Context, source *sql.Tx, conn *sql.Conn, table string) ([]string, error) {
 	var upgraded []string
-	var sqliteCols map[string]bool
-	for _, update := range missingColumnUpdates {
+	for _, update := range copiedRowUpdates {
 		if update.table != table {
 			continue
 		}
-		if sqliteCols == nil {
-			var err error
-			if sqliteCols, err = sqliteTableColumns(ctx, source, table); err != nil {
+		var predates bool
+		if update.column != "" {
+			sqliteCols, err := sqliteTableColumns(ctx, source, table)
+			if err != nil {
 				return nil, fmt.Errorf("failed to read SQLite columns of %s: %w", table, err)
 			}
+			predates = !sqliteCols[update.column]
+		} else {
+			version, err := sqliteSchemaVersion(ctx, source)
+			if err != nil {
+				return nil, fmt.Errorf("failed to read the SQLite schema version: %w", err)
+			}
+			predates = version > 0 && version < update.version
 		}
-		if sqliteCols[update.column] {
+		if !predates {
 			continue
 		}
 		if _, err := conn.ExecContext(ctx, update.query); err != nil {
@@ -766,6 +787,21 @@ func upgradeCopiedRows(ctx context.Context, source *sql.Tx, conn *sql.Conn, tabl
 		upgraded = append(upgraded, update.migration)
 	}
 	return upgraded, nil
+}
+
+// sqliteSchemaVersion returns the migration version schema_migrations records
+// in the SQLite database, or 0 when it records none.
+func sqliteSchemaVersion(ctx context.Context, source *sql.Tx) (int64, error) {
+	_, hasSchemaMigrations, err := sqliteSourceTables(ctx, source)
+	if err != nil || !hasSchemaMigrations {
+		return 0, err
+	}
+	var version int64
+	err = source.QueryRowContext(ctx, `SELECT version FROM schema_migrations LIMIT 1`).Scan(&version)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return version, err
 }
 
 // computeTruncateTables returns every table in pgTables that must be truncated
