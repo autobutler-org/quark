@@ -63,8 +63,8 @@ func newPairHarnessWith(t *testing.T, username func(*gin.Context) string) pairHa
 	return pairHarness{engine: engine, settings: store, remote: remote}
 }
 
-// fakeProvisioner stands in for cmd/provisioning in pair mode and counts the
-// requests it answers.
+// fakeProvisioner stands in for the provisioning service (provisioning/ in
+// autobutler-org/iac) in pair mode and counts the requests it answers.
 func fakeProvisioner(t *testing.T) *int {
 	t.Helper()
 	calls := 0
