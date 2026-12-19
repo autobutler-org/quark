@@ -260,6 +260,14 @@ type Querier interface {
 	// unique violation rather than a replace, so a client can never overwrite the
 	// key its items are encrypted under by setting the vault up again.
 	CreateVaultKey(ctx context.Context, arg CreateVaultKeyParams) (VaultKey, error)
+	// Marks customized every account that follows the default apps but holds
+	// other apps than apps, a JSON array of the current default, and so keeps
+	// them across the default change about to run (#5162). Under the apps lock a
+	// follower holds exactly the default, so these are accounts the previous
+	// release changed during a rolling upgrade: it predates apps_customized and
+	// the lock. A follower holding no app differs from a non-empty default.
+	// Pending requests hold no grant and are left alone.
+	CustomizeDivergedFollowers(ctx context.Context, apps string) error
 	DeleteAlbum(ctx context.Context, arg DeleteAlbumParams) error
 	DeleteAlbumExclusions(ctx context.Context, albumID int64) error
 	// DeleteAlbumExclusionsUnder drops the exclusions of a deleted path, and of
@@ -318,6 +326,10 @@ type Querier interface {
 	// account's list, when the account leaves the channel.
 	DeleteChatSavedMessagesInChannel(ctx context.Context, arg DeleteChatSavedMessagesInChannelParams) error
 	DeleteConnectedDevice(ctx context.Context, id int64) error
+	// Clears the grants of every account that follows the default apps, before
+	// GrantDefaultApps writes the new default in (#5132). A pending request holds
+	// no grant: approval gives it its apps.
+	DeleteDefaultAppGrants(ctx context.Context) error
 	DeleteDeviceRole(ctx context.Context, deviceSerial string) error
 	// DeleteDownloadToken revokes or ends a download token.
 	DeleteDownloadToken(ctx context.Context, tokenHash string) error
@@ -686,6 +698,9 @@ type Querier interface {
 	// GetVaultKey returns an account's wrapped vault key. Only the account itself
 	// may be served it.
 	GetVaultKey(ctx context.Context, userID int64) (VaultKey, error)
+	// Grants apps, a JSON array of app ids, to every account that follows the
+	// default apps (#5132), leaving out pending requests, which approval grants.
+	GrantDefaultApps(ctx context.Context, apps string) error
 	// HasPhotoImports reports whether any photo reached the account by an
 	// automatic import, which is when its To-Do collection is made.
 	HasPhotoImports(ctx context.Context, userID int64) (bool, error)
@@ -1167,6 +1182,13 @@ type Querier interface {
 	// read anything, so a second one waits under busy_timeout, where a
 	// transaction that read first fails as soon as it tries to write.
 	LockActiveAdmins(ctx context.Context) error
+	// LockAppGrants serializes every write of user_app_grants and
+	// users.apps_customized until the transaction ends (#5132). Every writer runs
+	// it first. Without it, at READ COMMITTED, a default change and a change to one
+	// account interleave: the account's rewrite cannot see the default's new rows,
+	// and ends up customized and holding them as well, or a new account reads a
+	// default that changes before it commits.
+	LockAppGrants(ctx context.Context) error
 	// Pending display sign-in codes (S16) and phone connect codes (S17) shared
 	// across instances (#2967). Only SHA-256 hex digests of codes and poll tokens
 	// are persisted.
@@ -1530,6 +1552,8 @@ type Querier interface {
 	// committing.
 	SetUploadSessionState(ctx context.Context, arg SetUploadSessionStateParams) error
 	SetUserAdmin(ctx context.Context, arg SetUserAdminParams) error
+	// Whether the account keeps its own apps or follows the default (#5132).
+	SetUserAppsCustomized(ctx context.Context, arg SetUserAppsCustomizedParams) error
 	// SetUserCredentials replaces what an account signs in with: the auth key a
 	// recovery sets, and the salt it was derived with (#2430). It clears the
 	// password hash, so a password the Quark once saw stops signing in.

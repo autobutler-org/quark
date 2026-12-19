@@ -44,6 +44,7 @@ func (r *router) listUsers(c *gin.Context) *serverutil.Response {
 			CreatedAt:           u.CreatedAt.Format(time.RFC3339),
 			ShortRecoveryPhrase: authutil.IsShortRecoveryPhrase(u.HasRecoveryKey, u.RecoveryPhraseWords),
 			Apps:                apps,
+			AppsCustomized:      u.AppsCustomized,
 			LandingApp:          authutil.LandingAppFromNull(u.LandingApp),
 			PinnedApps:          authutil.ParsePinnedApps(u.PinnedApps),
 		})
@@ -93,13 +94,14 @@ func (r *router) createUser(c *gin.Context) *serverutil.Response {
 		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventNewFolder, Path: result.FolderPath})
 	}
 	return serverutil.NewResponse().WithStatusCode(http.StatusCreated).WithData(userSummary{
-		ID:         result.UserID,
-		Username:   req.Username,
-		Status:     authutil.StatusActive,
-		CreatedAt:  result.CreatedAt.Format(time.RFC3339),
-		Apps:       result.Apps,
-		LandingApp: result.LandingApp,
-		PinnedApps: result.PinnedApps,
+		ID:             result.UserID,
+		Username:       req.Username,
+		Status:         authutil.StatusActive,
+		CreatedAt:      result.CreatedAt.Format(time.RFC3339),
+		Apps:           result.Apps,
+		AppsCustomized: result.AppsCustomized,
+		LandingApp:     result.LandingApp,
+		PinnedApps:     result.PinnedApps,
 	})
 }
 
@@ -187,18 +189,38 @@ func (r *router) setUserApps(c *gin.Context) *serverutil.Response {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(err)
 	}
-	if req.Apps == nil {
-		return serverutil.BadRequest(errors.New("apps is required"))
+	// Without apps only the landing and pinned apps change, so an account that
+	// follows the default apps keeps following them (#5132).
+	if req.Apps == nil && !req.LandingApp.Set && !req.PinnedApps.Set {
+		return serverutil.BadRequest(errors.New("apps, landingApp or pinnedApps is required"))
+	}
+	var apps []string
+	if req.Apps != nil {
+		apps = *req.Apps
 	}
 	result, err := authutil.SetUserApps(c.Request.Context(), authutil.SetUserAppsParams{
 		Database:      r.deps.Database,
 		Username:      target,
-		Apps:          *req.Apps,
+		Apps:          apps,
+		KeepApps:      req.Apps == nil,
 		SetLandingApp: req.LandingApp.Set,
 		LandingApp:    req.LandingApp.Value,
 		SetPinnedApps: req.PinnedApps.Set,
 		PinnedApps:    req.PinnedApps.Value,
 	})
+	return r.userAppsChanged(result, err)
+}
+
+func (r *router) resetUserApps(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	result, err := authutil.ResetUserApps(c.Request.Context(), r.deps.Database, c.Param("username"))
+	return r.userAppsChanged(result, err)
+}
+
+// userAppsChanged answers a change to one account's apps.
+func (r *router) userAppsChanged(result authutil.SetUserAppsResult, err error) *serverutil.Response {
 	if err != nil {
 		return serverutil.ErrorResponse(err)
 	}
@@ -206,10 +228,43 @@ func (r *router) setUserApps(c *gin.Context) *serverutil.Response {
 		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventAccountChanged})
 	}
 	return serverutil.Ok().WithData(setUserAppsResponse{
-		Apps:       result.Apps,
-		LandingApp: result.LandingApp,
-		PinnedApps: result.PinnedApps,
+		Apps:           result.Apps,
+		AppsCustomized: result.AppsCustomized,
+		LandingApp:     result.LandingApp,
+		PinnedApps:     result.PinnedApps,
 	})
+}
+
+func (r *router) getDefaultApps(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	apps, err := authutil.DefaultApps(c.Request.Context(), r.deps.Database.Queries)
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(defaultAppsBody{Apps: &apps})
+}
+
+func (r *router) setDefaultApps(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	var req defaultAppsBody
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return serverutil.BadRequest(err)
+	}
+	if req.Apps == nil {
+		return serverutil.BadRequest(errors.New("apps is required"))
+	}
+	apps, err := authutil.SetDefaultApps(c.Request.Context(), r.deps.Database, *req.Apps)
+	if err != nil {
+		return serverutil.ErrorResponse(err)
+	}
+	if r.deps.EventBus != nil {
+		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventAccountChanged})
+	}
+	return serverutil.Ok().WithData(defaultAppsBody{Apps: &apps})
 }
 
 func (r *router) denyUser(c *gin.Context) *serverutil.Response {
