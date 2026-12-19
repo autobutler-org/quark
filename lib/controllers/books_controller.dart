@@ -10,6 +10,7 @@ import 'package:quark/models/book_group.dart';
 import 'package:quark/models/book_sort.dart';
 import 'package:quark/models/book_view.dart';
 import 'package:quark/models/reading_state.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/books_service.dart';
 import 'package:quark/services/dropped_file_reader.dart';
 import 'package:quark/services/files_service.dart';
@@ -148,14 +149,16 @@ Future<List<RecentReading>> _noRecent() async => const [];
 /// the selection, and [selectedBooks] leaves out any book it dropped.
 ///
 /// [addBooks] puts the person's own files in the library (#4900): it keeps
-/// the ones in a book format ([BooksConfig.isBook]), asks which drive when
-/// there is more than one, built-in storage first, makes the
-/// [BooksConfig.folderName] folder there, and hands the books to the upload
-/// queue Files uses. It parses nothing; the Quark reads what lands. The
-/// listing refreshes as the files land, from the page's file-tree events.
-/// Once the queue drains, [addReports] says how it went.
+/// the ones in a book format ([BooksConfig.isBook]), makes the
+/// [BooksConfig.folderName] folder where the account may write, and hands
+/// the books to the upload queue Files uses. An admin's folder is at the top
+/// of a drive, asked for when there is more than one, built-in storage
+/// first; anyone else's is in their home on built-in storage (#5130). It
+/// parses nothing; the Quark reads what lands. The listing refreshes as the
+/// files land, from the page's file-tree events. Once the queue drains, [addReports] says how it went.
 class BooksController extends ChangeNotifier with SafeNotifier {
-  /// [listBooks] and [listDrives] default to the real services, so a test
+  /// [listBooks] and [listDrives] default to the real services, and
+  /// [isAdmin] and [currentUsername] to the signed-in account, so a test
   /// passes fakes.
   BooksController({
     ListBooksFn? listBooks,
@@ -171,12 +174,17 @@ class BooksController extends ChangeNotifier with SafeNotifier {
     this.listUploadDrives = listDevicesFresh,
     EnqueueUploadsFn? enqueueUploads,
     Stream<UploadBatchResult>? uploadResults,
+    bool Function()? isAdmin,
+    String? Function()? currentUsername,
   }) : listBooks = listBooks ?? BooksService.list,
        listRecent =
            listRecent ??
            (listBooks == null ? ReadingStateService.listRecent : _noRecent),
        enqueueUploads = enqueueUploads ?? UploadManager.instance.enqueue,
-       _uploadResults = uploadResults ?? UploadManager.instance.results {
+       _uploadResults = uploadResults ?? UploadManager.instance.results,
+       _isAdmin = isAdmin ?? (() => AppSettings.instance.isAdmin.value),
+       _currentUsername =
+           currentUsername ?? (() => AppSettings.instance.username) {
     _loaded = _load();
   }
 
@@ -201,6 +209,8 @@ class BooksController extends ChangeNotifier with SafeNotifier {
   final EnqueueUploadsFn enqueueUploads;
 
   final Stream<UploadBatchResult> _uploadResults;
+  final bool Function() _isAdmin;
+  final String? Function() _currentUsername;
   StreamSubscription<UploadBatchResult>? _resultsSub;
   final _addReports = StreamController<String>.broadcast();
   bool _adding = false;
@@ -676,8 +686,11 @@ class BooksController extends ChangeNotifier with SafeNotifier {
       ).uploads;
 
   /// Adds the books among [files] to the [BooksConfig.folderName] folder,
-  /// and turns the rest away. With more than one drive, [chooseDrive] picks
-  /// where, starting on built-in storage. Null when the person closed it.
+  /// and turns the rest away. For an admin the folder is at the top of a
+  /// drive, and with more than one drive [chooseDrive] picks which, starting
+  /// on built-in storage; null when the person closed it. Anyone else may
+  /// write only their home, which is on built-in storage alone, so their
+  /// folder is `users/<name>/Books` there and no drive is asked for (#5130).
   /// Throws when the drives cannot be listed or the folder cannot be made;
   /// nothing is sent then.
   Future<AddBooksOutcome?> addBooks(
@@ -690,21 +703,25 @@ class BooksController extends ChangeNotifier with SafeNotifier {
     ];
     final refused = files.length - books.length;
     if (books.isEmpty) return (added: 0, refused: refused);
-    final serial = await resolveUploadSerial(
-      listDevices: listUploadDrives,
-      chooseDevice: true,
-      pick: (targets, initial, notice) => chooseDrive(
-        targets,
-        targets.firstWhere(
-          (t) => t.serial.isEmpty && t.unavailableReason == null,
-          orElse: () => initial,
-        ),
-        notice,
-      ),
-    );
+    final isAdmin = _isAdmin();
+    final parent = landingPath(isAdmin: isAdmin, username: _currentUsername());
+    final serial = !isAdmin
+        ? ''
+        : await resolveUploadSerial(
+            listDevices: listUploadDrives,
+            chooseDevice: true,
+            pick: (targets, initial, notice) => chooseDrive(
+              targets,
+              targets.firstWhere(
+                (t) => t.serial.isEmpty && t.unavailableReason == null,
+                orElse: () => initial,
+              ),
+              notice,
+            ),
+          );
     if (serial == null) return null;
     await createFolder(
-      '',
+      parent,
       BooksConfig.folderName,
       serial: serialOrNull(serial),
     );
@@ -712,7 +729,7 @@ class BooksController extends ChangeNotifier with SafeNotifier {
     _adding = true;
     enqueueUploads(
       uploads: books,
-      uploadPath: BooksConfig.folderName,
+      uploadPath: joinPath(parent, BooksConfig.folderName),
       serial: serialOrNull(serial),
     );
     return (added: books.length, refused: refused);

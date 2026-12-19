@@ -647,7 +647,8 @@ to the Quark. The keys are `reader_settings` on the bar button, `reader_size_dow
 
 ### JN-BK-026: Add books from the Books page
 
-**Preconditions:** User is logged in. The device holds `Dune.epub`, `Manual.pdf` and a photo, `holiday.jpg`.
+**Preconditions:** User is logged in as an admin. The device holds `Dune.epub`, `Manual.pdf` and a photo,
+`holiday.jpg`.
 
 **Steps:**
 
@@ -656,6 +657,7 @@ to the Quark. The keys are `reader_settings` on the bar button, `reader_size_dow
 2. In the device's file picker, choose `Dune.epub` and `Manual.pdf`, and confirm.
 3. Tap **Add books** again and choose `holiday.jpg`, where the picker lets it be chosen.
 4. With a USB drive enabled as well as built-in storage, tap **Add books** again and choose `Dune.epub`.
+5. Log in as an account that is not an admin, `ada`, and repeat step 2.
 
 **Expected result:**
 
@@ -671,8 +673,12 @@ to the Quark. The keys are `reader_settings` on the bar button, `reader_size_dow
 - Step 3 adds nothing and reads "1 file isn't a book, so it wasn't added. Books are EPUB or PDF files."
 - Step 4 opens the **Upload to device** sheet with **Built-in storage** picked. Choosing the USB drive puts the book
   in a **Books** folder there; closing the sheet adds nothing.
+- Step 5 reads the same messages as step 2, with no drive sheet even with a USB drive enabled. The books go into a
+  **Books** folder in `ada`'s home, `users/ada/Books` on built-in storage, which is the only place that account may
+  write, and show up in `ada`'s library.
 
-**Notes:** The books go through `POST /api/v0/files/folder/` and the upload routes Files uses; the Quark reads each
+**Notes:** The books go through `POST /api/v0/files/folder/` (`POST /api/v0/files/folder/users/<name>` for an
+account that is not an admin) and the upload routes Files uses; the Quark reads each
 book once it lands, so the app does not open them. The keys are `books_add` (the chip, or the phone's floating
 button) and `books_add_empty`.
 

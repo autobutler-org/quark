@@ -638,10 +638,12 @@ void main() {
       addTearDown(results.close);
     });
 
-    BooksController controller() {
+    BooksController controller({bool isAdmin = true, String? username}) {
       final c = BooksController(
         listBooks: (_, _) async => const [],
         listUploadDrives: () async => drives,
+        isAdmin: () => isAdmin,
+        currentUsername: () => username,
         createFolder: (path, name, {serial}) async {
           final f = folderFailure;
           if (f != null) throw f;
@@ -682,7 +684,30 @@ void main() {
         'Manual.PDF',
         'Tombs of Atuan.epub',
       ]);
-      expect(sent.single.path, 'Books');
+      expect(sent.single.path, '/Books');
+      expect(sent.single.serial, isNull);
+    });
+
+    // #5130: only an admin may write the top of a drive.
+    test('an account that is not an admin adds into its home', () async {
+      final c = controller(isAdmin: false, username: 'ada');
+      final outcome = await c.addBooks([
+        _file('Dune.epub'),
+      ], chooseDrive: noChoice);
+
+      expect(outcome, (added: 1, refused: 0));
+      expect(folders, [('/users/ada', 'Books', null)]);
+      expect(sent.single.path, '/users/ada/Books');
+      expect(sent.single.serial, isNull);
+    });
+
+    test('a home is only on built-in storage, so a member is not asked '
+        'which drive', () async {
+      drives = [_drive('Quark'), _drive('Stick', serial: 'S1')];
+      final c = controller(isAdmin: false, username: 'ada');
+      await c.addBooks([_file('Dune.epub')], chooseDrive: noChoice);
+
+      expect(folders, [('/users/ada', 'Books', null)]);
       expect(sent.single.serial, isNull);
     });
 
