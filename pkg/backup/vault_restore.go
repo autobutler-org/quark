@@ -6,10 +6,14 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/internal/vault"
 )
 
 // importPostgresVault stages vault_keys, vault_items, and users from the
@@ -157,6 +161,15 @@ func applyStagedVaultRestore(ctx context.Context, liveDB *sql.DB, quotedLive, qu
 		return VaultImportResult{}, fmt.Errorf("%w (%s)", ErrVaultBackupInvalid, strings.Join(keyless, ", "))
 	}
 
+	// Refuse a key or item the app would refuse from a client (#5151).
+	invalid, err := invalidStagedVaultAccounts(ctx, tx, stageKeys, stageItems, stageUsers)
+	if err != nil {
+		return VaultImportResult{}, err
+	}
+	if len(invalid) > 0 {
+		return VaultImportResult{}, fmt.Errorf("%w (%s)", ErrVaultBackupInvalid, strings.Join(invalid, ", "))
+	}
+
 	// Refuse a backup vault whose account does not exist on this Quark (#3614).
 	missing, err := queryStringsTx(ctx, tx, fmt.Sprintf(`
 		SELECT DISTINCT COALESCE(su.username, 'user#' || b.user_id::text)
@@ -276,6 +289,71 @@ func readRestoredVaultAccountMetadata(
 		return nil, nil, nil, err
 	}
 	return names, ids, backupPassword, nil
+}
+
+// invalidStagedVaultAccounts runs the app's own vault.ValidateKey and
+// vault.ValidateItem over the staged backup rows, with the item size bound of
+// a client request, and returns the accounts with a refused row, sorted.
+func invalidStagedVaultAccounts(ctx context.Context, tx *sql.Tx, stageKeys, stageItems, stageUsers string) ([]string, error) {
+	invalid := map[string]bool{}
+	scan := func(query string, check func(*sql.Rows) (string, bool, error)) error {
+		rows, err := tx.QueryContext(ctx, query)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			name, bad, err := check(rows)
+			if err != nil {
+				return err
+			}
+			if bad {
+				invalid[name] = true
+			}
+		}
+		return rows.Err()
+	}
+	owner := func(alias string) string {
+		return fmt.Sprintf(`COALESCE(su.username, 'user#' || %s.user_id::text)`, alias)
+	}
+
+	err := scan(fmt.Sprintf(`
+		SELECT %s, k.wrapped_by_password, k.salt_pw, k.wrapped_by_phrase, k.salt_rp, k.kdf_params
+		FROM %s AS k LEFT JOIN %s AS su ON su.id = k.user_id`, owner("k"), stageKeys, stageUsers),
+		func(rows *sql.Rows) (string, bool, error) {
+			var name, kdf string
+			var key vault.Key
+			if err := rows.Scan(&name, &key.WrappedByPassword, &key.SaltPw, &key.WrappedByPhrase, &key.SaltRp, &kdf); err != nil {
+				return "", false, err
+			}
+			key.KdfParams = json.RawMessage(kdf)
+			return name, vault.ValidateKey(key) != nil, nil
+		})
+	if err != nil {
+		return nil, fmt.Errorf("check backup vault keys: %w", err)
+	}
+
+	// Items are read one row at a time; a client's item is at most
+	// vault.MaxItemRequestBytes, so one larger than that is refused unread.
+	err = scan(fmt.Sprintf(`
+		SELECT %s, octet_length(i.ciphertext) > %d,
+			CASE WHEN octet_length(i.ciphertext) > %d THEN NULL ELSE i.ciphertext END,
+			i.nonce, i.format_version
+		FROM %s AS i LEFT JOIN %s AS su ON su.id = i.user_id`,
+		owner("i"), vault.MaxItemRequestBytes, vault.MaxItemRequestBytes, stageItems, stageUsers),
+		func(rows *sql.Rows) (string, bool, error) {
+			var name string
+			var oversized bool
+			var item vault.ItemFields
+			if err := rows.Scan(&name, &oversized, &item.Ciphertext, &item.Nonce, &item.FormatVersion); err != nil {
+				return "", false, err
+			}
+			return name, oversized || vault.ValidateItem(item) != nil, nil
+		})
+	if err != nil {
+		return nil, fmt.Errorf("check backup vault items: %w", err)
+	}
+	return slices.Sorted(maps.Keys(invalid)), nil
 }
 
 func queryStringsTx(ctx context.Context, tx *sql.Tx, query string) ([]string, error) {

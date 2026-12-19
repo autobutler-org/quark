@@ -80,7 +80,8 @@ func TestTableBackupsOnPostgresRoundTrip(t *testing.T) {
 	// Canonical full Postgres dump covers vault, library, and chat.
 	dumpDir := t.TempDir()
 	if _, err := database.Queries.CreateVaultKey(ctx, db.CreateVaultKeyParams{
-		UserID: user.ID, WrappedByPassword: []byte("wp"), SaltPw: []byte("sp"), KdfParams: `{"m":64}`,
+		UserID: user.ID, WrappedByPassword: []byte("wp"), SaltPw: []byte("sixteen-byte-slt"),
+		KdfParams: `{"alg":"argon2id13","opsLimit":3,"memLimit":67108864}`,
 	}); err != nil {
 		t.Fatalf("CreateVaultKey: %v", err)
 	}

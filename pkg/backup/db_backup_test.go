@@ -235,6 +235,39 @@ func TestImportVault_RefusesItemsWithoutKeyInBackup(t *testing.T) {
 	}
 }
 
+// A backed-up key or item the app would refuse is refused on restore too,
+// naming its account, and nothing is written (#5151).
+func TestImportVault_RefusesMalformedKeyAndItem(t *testing.T) {
+	ctx := context.Background()
+	src := dbtest.NewDB(t)
+	addTestUsers(t, src.Db, "alice", "bob", "carol")
+	seedTestVault(t, src.Db,
+		testVaultOwner{"alice", randomBytes(t, 32), []string{"alice-secret"}},
+		testVaultOwner{"bob", randomBytes(t, 32), []string{"bob-good", "bob-bad"}},
+		testVaultOwner{"carol", randomBytes(t, 32), []string{"carol-secret"}},
+	)
+	if _, err := src.Db.Exec(`UPDATE vault_items SET format_version = 0 WHERE ciphertext = 'bob-bad'::bytea`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := src.Db.Exec(`UPDATE vault_keys SET kdf_params = '{"alg":"none"}' WHERE user_id = (SELECT id FROM users WHERE username = 'carol')`); err != nil {
+		t.Fatal(err)
+	}
+	dumpDir := exportDatabaseForTest(t, src.Db)
+
+	live := dbtest.NewDB(t)
+	addTestUsers(t, live.Db, "alice", "bob", "carol")
+
+	_, err := ImportVault(ctx, live.Db, dumpDir)
+	if !errors.Is(err, ErrVaultBackupInvalid) || !strings.Contains(err.Error(), "(bob, carol)") {
+		t.Fatalf("ImportVault = %v, want ErrVaultBackupInvalid naming bob and carol only", err)
+	}
+	for _, table := range []string{"vault_keys", "vault_items"} {
+		if got := countTableRows(t, live.Db, table); got != 0 {
+			t.Errorf("live %s = %d, want 0", table, got)
+		}
+	}
+}
+
 func TestImportVault_RefusesMissingAccount(t *testing.T) {
 	ctx := context.Background()
 
