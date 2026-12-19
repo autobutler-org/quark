@@ -60,9 +60,9 @@ type MovedTable struct {
 	// database and was therefore not copied from SQLite.
 	Skipped bool
 	// Backfilled marks a table that did not exist in a legacy SQLite database
-	// and that the move filled from the copied rows, as the migration that
-	// created it fills it on an upgrade; see missingTableBackfills. Rows is
-	// what it filled.
+	// and that the move filled from the copied rows, or from a table only the
+	// SQLite database has, as the migration that created it fills it on an
+	// upgrade; see missingTableBackfills. Rows is what it filled.
 	Backfilled bool
 	// Upgraded names the migrations whose update of existing rows the move
 	// repeated on this table's copied rows, because the SQLite database
@@ -77,15 +77,18 @@ type MovedTable struct {
 var AppsGrantedOnUpgrade = []string{"files", "photos", "calendar", "docs", "sheets", "slides", "books", "chat", "vault"}
 
 // missingTableBackfills repeat, for a table a legacy SQLite database does not
-// have, the backfill the migration creating it runs over the accounts that
-// exist then. The move runs the migrations on an empty database and copies
-// the accounts afterward, so without this they arrive after their backfill
-// and, for user_app_grants, with no apps at all (#5122). Each runs once its
-// table's turn comes, after users, which it references.
-var missingTableBackfills = map[string]struct {
-	query string
-	args  []any
-}{
+// have, the backfill the migration creating it runs over the rows that exist
+// then. The move runs the migrations on an empty database and copies the rows
+// afterward, so without this they arrive after their backfill and, for
+// user_app_grants, with no apps at all (#5122). Each runs once its table's
+// turn comes, after users, which it references.
+//
+// A backfill with a sourceQuery reads a table only the SQLite database has:
+// sourceQuery runs on the SQLite database when it has sourceTable, and query
+// runs once per row it returns, with that row's values, converted to the
+// PostgreSQL types in sourceTypes, as its arguments. Without sourceTable the
+// table is left as the migrations made it.
+var missingTableBackfills = map[string]tableBackfill{
 	// 080_user_app_grants.
 	"user_app_grants": {
 		query: `INSERT INTO user_app_grants (user_id, app_id)
@@ -95,6 +98,32 @@ var missingTableBackfills = map[string]struct {
 	},
 	// 088_calendar_link_keys.
 	"calendar_link_keys": {query: `INSERT INTO calendar_link_keys (user_id) SELECT id FROM users ON CONFLICT DO NOTHING`},
+	// 069_playback_state, as SQLite ran it: video playback positions move out
+	// of vfs_metadata, which PostgreSQL does not have (#5125).
+	"playback_state": {
+		query: `INSERT INTO playback_state (user_id, device_serial, rel_path, position_ms, duration_ms, watched, updated_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
+			ON CONFLICT (user_id, device_serial, rel_path) DO NOTHING`,
+		sourceTable: "vfs_metadata",
+		sourceQuery: `SELECT
+				CAST(SUBSTR(key, 10) AS INTEGER),
+				CASE
+					WHEN namespace = 'files' THEN ''
+					WHEN namespace LIKE 'files:%' THEN SUBSTR(namespace, 7)
+					ELSE namespace
+				END,
+				path,
+				COALESCE(CAST(json_extract(value, '$.positionMs') AS INTEGER), 0),
+				COALESCE(CAST(json_extract(value, '$.durationMs') AS INTEGER), 0),
+				CASE WHEN json_extract(value, '$.watched') IN (1, 'true', '1') THEN 1 ELSE 0 END,
+				updated_at
+			FROM vfs_metadata
+			WHERE key LIKE 'playback.%'
+				AND LENGTH(key) > 9
+				AND SUBSTR(key, 10) NOT GLOB '*[^0-9]*'
+				AND json_valid(value)`,
+		sourceTypes: []string{"bigint", "text", "text", "bigint", "bigint", "boolean", "timestamp with time zone"},
+	},
 }
 
 // missingColumnUpdates repeat, for a table a legacy SQLite database has but
@@ -108,6 +137,15 @@ var missingColumnUpdates = []struct {
 }{
 	// 061_photo_location: every photo is read again for its position (#5124).
 	{"photo_hashes", "latitude", "061_photo_location", `UPDATE photo_hashes SET taken_checked = FALSE`},
+}
+
+// tableBackfill is one of missingTableBackfills.
+type tableBackfill struct {
+	query       string
+	args        []any
+	sourceTable string
+	sourceQuery string
+	sourceTypes []string
 }
 
 // MoveToPostgresResult reports what MoveToPostgres copied and verified.
@@ -594,7 +632,13 @@ func copyTables(ctx context.Context, source *sql.Tx, sourceTables map[string]boo
 
 		if !sourceTables[table] {
 			backfill, backfilled := missingTableBackfills[table]
-			if backfilled {
+			backfilled = backfilled && (backfill.sourceTable == "" || sourceTables[backfill.sourceTable])
+			switch {
+			case backfilled && backfill.sourceQuery != "":
+				if err := backfillFromSource(ctx, source, conn, table, backfill); err != nil {
+					return nil, err
+				}
+			case backfilled:
 				if _, err := conn.ExecContext(ctx, backfill.query, backfill.args...); err != nil {
 					return nil, fmt.Errorf("failed to fill %s for the copied accounts: %w", table, err)
 				}
@@ -661,6 +705,41 @@ func copyTables(ctx context.Context, source *sql.Tx, sourceTables map[string]boo
 	}
 
 	return moved, nil
+}
+
+// backfillFromSource streams backfill.sourceQuery's rows out of SQLite, one row
+// in memory at a time, and runs backfill.query on conn with each, converted to
+// backfill.sourceTypes.
+func backfillFromSource(ctx context.Context, source *sql.Tx, conn *sql.Conn, table string, backfill tableBackfill) error {
+	types := backfill.sourceTypes
+	rows, err := source.QueryContext(ctx, backfill.sourceQuery)
+	if err != nil {
+		return fmt.Errorf("failed to read what fills %s from SQLite: %w", table, err)
+	}
+	defer rows.Close()
+	values := make([]any, len(types))
+	pointers := make([]any, len(types))
+	for i := range values {
+		pointers[i] = &values[i]
+	}
+	for rows.Next() {
+		if err := rows.Scan(pointers...); err != nil {
+			return fmt.Errorf("failed to read what fills %s from SQLite: %w", table, err)
+		}
+		args := make([]any, len(values))
+		for i, value := range values {
+			if args[i], err = convertForPostgres(value, types[i]); err != nil {
+				return fmt.Errorf("fill %s: %w", table, err)
+			}
+		}
+		if _, err := conn.ExecContext(ctx, backfill.query, args...); err != nil {
+			return fmt.Errorf("failed to fill %s from SQLite: %w", table, err)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("failed to read what fills %s from SQLite: %w", table, err)
+	}
+	return nil
 }
 
 // upgradeCopiedRows runs each of table's missingColumnUpdates whose column the
