@@ -547,16 +547,19 @@ one other drive holds files.
 
 **Preconditions:** A snapshot backup (JN-SD-008) on an attached drive holds the database dump
 (`postgres_backup.dump`), and the drive has the **Backup drive** role. Nobody on this Quark has an album of their own or
-a favorite yet. The accounts whose albums should come back exist here under the same usernames. The caller is an
-admin.
+a favorite yet. The accounts whose albums should come back are the ones the backup was taken from, and none of them
+is waiting for approval. The caller is an admin.
 
 **Steps:**
 
 1. Navigate to `/admin/storage` and tap **Restore albums and favorites** on the backup drive.
 2. The dialog is titled **Restore albums and favorites from this drive**. It says the restore brings back everyone's
    albums, favorites and personal settings, and is refused, changing nothing, if anyone already has albums or
-   favorites. It says the backup does not carry accounts, that each person is matched by username, and to create
-   their accounts first. It says to restore the files as well. It names the backup it reads, the newest on the
+   favorites. It says the restore only goes back onto the accounts the backup was taken from, and is refused,
+   changing nothing, if an account was renamed or made again in a different order since, or is still waiting for
+   approval; an account made again in the same order, with the same username, is taken as the same account. It says
+   anyone whose account was deleted since
+   is named, and their albums and favorites are left out. It says to restore the files as well. It names the backup it reads, the newest on the
    drive; on a drive with more than one, the admin can pick another from the **Backup** menu.
 3. Enter the admin's login password and tap **Restore**.
 
@@ -568,8 +571,14 @@ admin.
   (theme, notifications) are as they were when the backup was taken.
 - When photos in an album or among the favorites are on a drive that is not plugged in, the snack bar says how
   many: "2 photos are on a drive that is not plugged in, and show again once it is."
-- When a username in the backup has no account here, the snack bar names it, and that person's albums and
-  favorites are left out.
+- When an account in the backup was deleted here since, the snack bar names its username, and that person's
+  albums, favorites and settings are left out.
+- When an account here holds another account's place in the backup (it was renamed, or made again in a different
+  order, since), or is still waiting for approval, the restore is refused, the snack bar names the backup's
+  usernames, and nothing changes. A disabled account still gets its albums back. An account deleted and made again
+  in the same order, with the same username, cannot be told apart from the old one, and gets its albums back.
+- A phone that has backed up photos here since the backup keeps what it has already sent, so it does not send those
+  photos again.
 - When someone already has an album or a favorite, the snack bar says "An account already has albums or
   favorites." and nothing changes.
 
@@ -578,8 +587,8 @@ admin.
 - The empty **Favorites** album every account starts with does not count as an album of their own.
 - A person's settings are replaced by the backup's, even when they chose a theme on this Quark first.
 - An album only shows photos whose files are here: restore the files too (JN-SD-015).
-- A drive that was renamed or swapped keeps its photos in their albums when the backup can tell which attached
-  drive it is; otherwise they wait for the original drive.
+- A photo keeps the drive it was backed up from. One on a drive that was swapped for another waits for the
+  original drive; the restore does not move it to the new one.
 - **Restore albums and favorites** is offered only on a drive with the **Backup drive** role, and only to an admin
   (JN-SD-010). It is disabled while any backup runs.
 

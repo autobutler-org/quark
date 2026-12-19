@@ -156,8 +156,11 @@ void main() {
       );
       expect(
         find.text(
-          'The backup does not carry accounts. Each person is matched by '
-          'username, so create their accounts first.',
+          'It only goes back onto the accounts the backup was taken from. If an '
+          'account was renamed or made again in a different order since, or is '
+          'still waiting for approval, it is refused and nothing changes. '
+          'An account made again in the same order, with the same username, is '
+          'taken as the same account.',
         ),
         findsOneWidget,
       );

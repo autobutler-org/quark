@@ -58,6 +58,11 @@ func importPostgresVault(ctx context.Context, liveDB *sql.DB, backupDir string) 
 		return VaultImportResult{}, nil
 	}
 
+	unlock, err := lockStagedRestore(ctx, liveDB)
+	if err != nil {
+		return VaultImportResult{}, err
+	}
+	defer unlock()
 	var suffix [8]byte
 	if _, err := rand.Read(suffix[:]); err != nil {
 		return VaultImportResult{}, fmt.Errorf("generate staging schema name: %w", err)
@@ -82,18 +87,11 @@ func importPostgresVault(ctx context.Context, liveDB *sql.DB, backupDir string) 
 		}
 	}
 
-	if err := runPostgresRewrittenRestore(ctx, pgRestoreBin, info, dumpPath, dumpSchema, stageSchema, stageTables, "", true); err != nil {
+	if err := runPostgresRewrittenRestore(ctx, pgRestoreBin, info, dumpPath, dumpSchema, stageSchema, stageTables); err != nil {
 		return VaultImportResult{}, err
 	}
 
-	result, err := applyStagedVaultRestore(ctx, liveDB, quotedLive, quotedStage)
-	if err != nil {
-		return VaultImportResult{}, err
-	}
-	if err := db.AdvancePostgresIdentities(ctx, liveDB, vaultTables); err != nil {
-		return VaultImportResult{}, err
-	}
-	return result, nil
+	return applyStagedVaultRestore(ctx, liveDB, quotedLive, quotedStage)
 }
 
 func applyStagedVaultRestore(ctx context.Context, liveDB *sql.DB, quotedLive, quotedStage string) (VaultImportResult, error) {
@@ -233,6 +231,9 @@ func applyStagedVaultRestore(ctx context.Context, liveDB *sql.DB, quotedLive, qu
 		return VaultImportResult{}, fmt.Errorf("list unmatched backup accounts: %w", err)
 	}
 
+	if err := db.AdvancePostgresIdentities(ctx, tx, vaultTables); err != nil {
+		return VaultImportResult{}, err
+	}
 	if err := tx.Commit(); err != nil {
 		return VaultImportResult{}, fmt.Errorf("commit vault restore: %w", err)
 	}

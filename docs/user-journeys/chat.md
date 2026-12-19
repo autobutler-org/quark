@@ -689,14 +689,17 @@ channel open.
 
 **Preconditions:** A snapshot backup (JN-SD-008) on an attached drive holds the database dump
 (`postgres_backup.dump`), and the drive has the `snapshot-backup` role. Chat on this Quark is empty: no message, and no channel
-but general. The accounts whose chat should come back exist here under the same usernames. The caller is an admin.
+but general. The accounts whose chat should come back are the ones the backup was taken from, and none of them is
+waiting for approval; so are the groups its channels are shared with. The caller is an admin.
 
 **Steps:**
 
 1. The admin opens Storage and taps **Restore chat** on the backup drive.
 2. The dialog is titled **Restore chat from this drive**. It says the restore replaces an empty chat and is refused,
-   changing nothing, if chat already has messages or channels. It says the backup does not carry accounts, that each
-   person is matched by username, and to create their accounts first. It names the backup it reads, the newest on the
+   changing nothing, if chat already has messages or channels. It says the restore only goes back onto the accounts
+   the backup was taken from, and is refused, changing nothing, if an account was renamed or made again in a
+   different order since, or is still waiting for approval, and the same for a group a channel is shared with; an
+   account made again in the same order, with the same username, is taken as the same account. It says anyone whose account was deleted since is named, and their messages show no author. It names the backup it reads, the newest on the
    drive; on a drive with more than one, the admin can pick another from the **Backup** menu.
 3. The admin enters their login password and taps **Restore**.
 
@@ -704,8 +707,9 @@ but general. The accounts whose chat should come back exist here under the same 
 
 - The snack bar says how many channels and messages came back and from which backup, "Restored 3 channels and 12
   messages, backed up Nov 2, 09.00.".
-- When a username in the backup has no account here, the snack bar names it. That person's messages show no author,
-  and their memberships, reactions and chat keys are not restored.
+- When an account in the backup was deleted here since, the snack bar names its username. That person's messages
+  and channels show no author, and their memberships, reactions, poll answers and chat keys are not restored.
+- A chat key an account made here since the backup is replaced by the backup's.
 - Every channel, message, channel key and grant comes back as it was, ciphertext and all. Each person unlocks chat
   with the password they had when the backup was taken.
 - Open chat pages reload their channels, and members missing a channel key are handed it again.
@@ -714,6 +718,15 @@ but general. The accounts whose chat should come back exist here under the same 
 
 - Canceling restores nothing.
 - A chat that already has messages or channels is refused, and nothing changes. There is no merge.
+- When an account here holds another account's place in the backup (it was renamed, or made again in a different
+  order, since), or is still waiting for approval, the restore is refused, the snack bar names the backup's
+  usernames, and nothing changes. A disabled account still gets its chat back. Accounts are never remapped: a key
+  grant is signed for its recipient's account.
+- An account deleted and made again in the same order, with the same username, cannot be told apart from the old
+  one, and gets its chat back.
+- When a group a channel is shared with was renamed, or made again in a different order, since, the restore is
+  refused, the snack bar names the groups, and nothing changes. A channel shared with a group that is no longer here
+  comes back without that group.
 - A drive without the `snapshot-backup` role, or a backup another Quark wrote, or one changed since, is refused, and nothing changes. A drive that holds no backup yet says so and to back up onto it
   first. A wrong password is refused.
 - Attachments are files the snapshot already copies; the restore brings back only the chat's rows.

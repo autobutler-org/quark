@@ -61,23 +61,13 @@ func PostgresConnectionInfo(ctx context.Context, sqlDB *sql.DB) (PostgresConnInf
 }
 
 // AdvancePostgresIdentities moves each identity sequence on the named tables
-// past its current maximum id, for use after a data-only restore.
-func AdvancePostgresIdentities(ctx context.Context, sqlDB *sql.DB, tables []string) error {
-	if sqlDB == nil {
-		return nil
-	}
-	tx, err := sqlDB.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin sequence update: %w", err)
-	}
-	defer tx.Rollback()
+// past its current maximum id, for use after a data-only restore, inside the
+// restore's own transaction.
+func AdvancePostgresIdentities(ctx context.Context, tx *sql.Tx, tables []string) error {
 	for _, table := range tables {
 		if err := advanceIdentities(ctx, tx, table); err != nil {
 			return fmt.Errorf("advance identity sequences for %s: %w", table, err)
 		}
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit sequence update: %w", err)
 	}
 	return nil
 }

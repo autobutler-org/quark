@@ -266,7 +266,8 @@ func (r *adminRouter) restoreSnapshotChat(c *gin.Context) *serverutil.Response {
 	case errors.As(err, &notFound), errors.Is(err, fs.ErrNotExist), errors.Is(err, backup.ErrNoSnapshot),
 		errors.Is(err, backup.ErrRunNotFound):
 		return serverutil.NotFound(err)
-	case errors.Is(err, backup.ErrChatNotEmpty):
+	case errors.Is(err, backup.ErrChatNotEmpty), errors.Is(err, backup.ErrBackupAccountMismatch),
+		errors.Is(err, backup.ErrBackupGroupMismatch):
 		return serverutil.Conflict(err)
 	case errors.Is(err, backup.ErrChatBackupVersion), errors.Is(err, backup.ErrChatRestoreRoleRequired),
 		errors.Is(err, backup.ErrBackupNotFromThisQuark):
@@ -379,7 +380,7 @@ func (r *adminRouter) restoreSnapshotLibrary(c *gin.Context) *serverutil.Respons
 	case errors.As(err, &notFound), errors.Is(err, fs.ErrNotExist), errors.Is(err, backup.ErrNoSnapshot),
 		errors.Is(err, backup.ErrRunNotFound):
 		return serverutil.NotFound(err)
-	case errors.Is(err, backup.ErrLibraryNotEmpty):
+	case errors.Is(err, backup.ErrLibraryNotEmpty), errors.Is(err, backup.ErrBackupAccountMismatch):
 		return serverutil.Conflict(err)
 	case errors.Is(err, backup.ErrLibraryBackupVersion), errors.Is(err, backup.ErrLibraryRestoreRoleRequired),
 		errors.Is(err, backup.ErrBackupNotFromThisQuark):
