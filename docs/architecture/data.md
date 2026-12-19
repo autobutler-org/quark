@@ -1,15 +1,15 @@
 # Data
 
 Files are the primary data and live on disk. The database holds only what cannot: identity, grants, collections,
-job history, and indexes. The rule in `AGENTS.md` is to reach for the database last. The database is SQLite unless
-the install is pointed at PostgreSQL; see [The PostgreSQL backend](#the-postgresql-backend).
+job history, and indexes. The rule in `AGENTS.md` is to reach for the database last. The database is PostgreSQL; see
+[The database](#the-database).
 
 ## Where state lives
 
 ```mermaid
 flowchart LR
+    mainDb[("PostgreSQL<br/>main schema, migrated")]
     subgraph datadir["Data dir (storageutil.GetDataDir)"]
-        mainDb[("quark.db<br/>main schema, migrated")]
         files[/"files/<br/>user files, per-user homes"/]
         tls[/"self-signed cert + key"/]
     end
@@ -20,98 +20,63 @@ flowchart LR
     end
 ```
 
-| Store              | Opened by                         | Schema source                             |
-| ------------------ | --------------------------------- | ----------------------------------------- |
-| `quark.db`         | `db.ConnectToDatabase`            | `internal/db/migrations` (golang-migrate) |
+| Store      | Opened by              | Schema source                                    |
+| ---------- | ---------------------- | ------------------------------------------------ |
+| PostgreSQL | `db.ConnectToDatabase` | `internal/db/migrations` (embedded, `migrate.go`) |
 
-It and the backup files a snapshot writes use the pure-Go `modernc.org/sqlite` driver, so the binary cross-compiles without cgo.
+## The database
 
-## The PostgreSQL backend
+The main schema lives in PostgreSQL. `db.ConfigFromEnv` is the one place that reads its location:
 
-The main schema can live in a PostgreSQL database in place of `quark.db` (#2955). Two environment variables
-choose it when the server starts, and `db.ConfigFromEnv` is the one place that reads them:
+| Variable             | Value                                                                  |
+| -------------------- | ---------------------------------------------------------------------- |
+| `QUARK_DATABASE_URL` | the PostgreSQL connection URL. Unset or empty refuses to start         |
 
-| Variable             | Value                                                                              |
-| -------------------- | ---------------------------------------------------------------------------------- |
-| `QUARK_DB_BACKEND`   | `sqlite`, also when unset or empty, or `postgres`. Anything else refuses to start  |
-| `QUARK_DATABASE_URL` | the PostgreSQL connection URL. Required with `postgres`, ignored with `sqlite`     |
-
-With neither set Quark is on SQLite exactly as it was. With `postgres`, `db.ConnectToDatabase` hands over to
-`db.ConnectToPostgres`, which connects through pgx's `database/sql` driver, pins the session to UTC, and runs
-the migrations in `internal/db/migrations_postgres/` under golang-migrate's advisory lock. It never repairs or
-resets a database. One that does not answer, is marked dirty, is at a version this build does not have, or
+`db.ConnectToDatabase` hands over to `db.ConnectToPostgres`, which connects through pgx's `database/sql` driver,
+pins the session to UTC, and runs the migrations in `internal/db/migrations/` under a PostgreSQL advisory lock.
+It never repairs or resets a database. One that does not answer, has a dirty legacy `schema_migrations` row, or
 already holds tables Quark did not make stops startup with an error saying what was found and what to do, and
 is left as it was. It also refuses a server older than PostgreSQL 14, or one running with `fsync` or
 `synchronous_commit` off ([Durability](durability.md#postgresql)). The URL carries a password, so the log names
 the host, database and user and nothing else.
 
-Only the main schema moves. Files stay on disk. On SQLite, a snapshot writes `chat_backup.db`,
-`vault_items_backup.db` and `library_backup.db`; on PostgreSQL, a snapshot writes a custom-format `pg_dump`
-(`postgres_backup.dump`) beside the files and restores via `pg_restore` (#4606). Code above `internal/db` holds a
-`db.Querier` and does not know which engine answers it.
+Only the main schema is in the database. Files stay on disk. A snapshot backup writes a custom-format `pg_dump`
+(`postgres_backup.dump`) beside the files and restores it with `pg_restore` (#4606). Code above `internal/db`
+holds a `db.Querier`.
 
-### What does not work on PostgreSQL yet
+A data directory from a build that ran on SQLite holds `quark.db`. `quark serve` moves its rows into an empty
+PostgreSQL database on start, verifies them, and archives the file
+([Moving to PostgreSQL](postgres-move.md)). `modernc.org/sqlite`, imported only by that move, is the last SQLite
+code in the binary.
 
-This is the one list. A refused feature answers `501 Not Implemented` with a message naming it and its issue
-(`db.UnsupportedError`, raised by `db.RequireSQLite`), sends none of its SQLite-only SQL to PostgreSQL, and
-leaves the rest of the server serving.
+### PostgreSQL behavior to keep in mind
 
-| Feature                                                          | On PostgreSQL today                                                                                      | Issue |
-| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ----- |
-| Choosing the backend from the admin settings                     | Environment variables only                                                                               | #2961 |
-| More than one instance on one database                           | Not refused and not safe. See [Running Quark in a Container](../container.md)                            | #2964 |
-| The backend test suites                                          | Run on SQLite whatever `DB_BACKEND` says, except `make test/db/postgres`                                 | #2960 |
-
-What does work that might be expected not to: moving an existing install's data from SQLite with
-`quark move-to-postgres` ([Moving to PostgreSQL](postgres-move.md)), starting a new install on either backend
-from one on either backend with `quark bundle` ([Moving a whole Quark](bundle.md)), the per-account vault itself,
-music search (`066_music_search`, `unaccent` + GIN `tsvector`), indexed trigram filename search
-(`067_file_index_trgm`, `pg_trgm` GIN), snapshot backups with `pg_dump`/`pg_restore` (`postgres_backup.dump`),
-`/health`'s check that the database answers, and the
-factory reset an admin asks for (`db.ResetDatabase`), which on PostgreSQL drops
-and re-runs the migrations in one transaction and keeps the same tables SQLite's does.
-
-### What behaves differently
-
-- **Timestamps keep microseconds.** SQLite keeps milliseconds where SQL stamps a row (#3170), and whole seconds
-  where Go writes a `time.Time`. A handler that prints a time at full precision shows a longer fraction, and
-  rows made within one millisecond, which tie on SQLite and come back in insertion order, sort by their real
-  order.
+- **Timestamps keep microseconds.** Rows made within one millisecond sort by their real order.
 - **An id is not reused after a refused insert.** A PostgreSQL sequence moves on even when the insert fails, so
-  ids can have gaps where SQLite's would not.
-- **A failed statement ends its transaction.** SQLite carries on to the next statement; PostgreSQL refuses every
-  one after it. Code inside `db.InTx` returns on an error and never continues past one.
-- **There is no single writer.** SQLite lets one transaction write at a time, which is what makes a
-  count-then-change guard exact. PostgreSQL at its default `READ COMMITTED` lets two transactions count before
-  either commits, so two requests at the same moment can each see the other as the survivor. The last active
-  admin (`authutil.guardingAdmins`) and the last holder of a channel's `manage_channel`
-  (`chatutil.keepingAnOwner`) take a row lock as their transaction's first statement, a no-op `UPDATE`, so the
-  second request waits for the first and counts what it left (#3171). A job lane's limit (`ClaimJob`) is still
-  open, and is tracked with the rest of the multi-instance work in #2964.
-- **Filename search uses `pg_trgm`.** SQLite answers a query of three or more characters from `file_index_fts`,
-  an FTS5 trigram table; PostgreSQL answers it from `idx_file_index_search_name_trgm`, a `pg_trgm` GIN index
-  (`067_file_index_trgm`). Both return the same files in the same order (`exerciseFileIndex` in
-  `internal/db/pgdb/adapter_test.go`).
-- **Content search ranks by another formula.** Both engines find the same files for the same words
-  (`TestContentSearchMatchesOnBothEngines` holds them to it): plain text is one phrase, stemmed the English way
-  on both (`porter` on SQLite, the `english` configuration on PostgreSQL), and quotes, `OR`, `AND` and `NOT`
-  mean the same. The order is not the same. SQLite ranks with FTS5's bm25, which weighs a rare word above a
-  common one and saturates how often a word repeats; PostgreSQL's `ts_rank` counts occurrences, divided by the
-  log of the text's length, and has no idea how rare a word is across the index. A file that says a word many
-  times in a short text comes first on both, but a query of two words, one rare and one common, can put a file
-  with only the common word higher on PostgreSQL. The snippet is `ts_headline`'s and shows up to 20 words around
-  the match, where FTS5's shows 20 tokens with `…` at a cut. Some queries match differently: English stop
-  words (`the`, `and`, `of`) are dropped on PostgreSQL, so a query of only stop words finds nothing; accents
-  are kept, where `unicode61` folds them away, so `cafe` does not find `café`; a prefix star (`prog*`) is
-  dropped, so it matches the whole word only; a column filter is ignored; and parentheses do not group.
+  ids can have gaps.
+- **A failed statement ends its transaction.** PostgreSQL refuses every statement after it. Code inside
+  `db.InTx` returns on an error and never continues past one.
+- **There is no single writer.** At the default `READ COMMITTED`, two transactions can count before either
+  commits, so two requests at the same moment can each see the other as the survivor. The last active admin
+  (`authutil.guardingAdmins`) and the last holder of a channel's `manage_channel` (`chatutil.keepingAnOwner`)
+  take a row lock as their transaction's first statement, a no-op `UPDATE`, so the second request waits for the
+  first and counts what it left (#3171). A job lane's limit (`ClaimJob`) is tracked with the rest of the
+  multi-instance work in #2964.
+- **Filename search uses `pg_trgm`.** A query of three or more characters is answered from
+  `idx_file_index_search_name_trgm`, a `pg_trgm` GIN index (`067_file_index_trgm`).
+- **Content search ranks with `ts_rank`.** Plain text is one phrase, stemmed with the `english` configuration,
+  and quotes, `OR`, `AND` and `NOT` are translated for `websearch_to_tsquery`. `ts_rank` counts occurrences,
+  divided by the log of the text's length, and has no idea how rare a word is across the index, so a query of
+  two words, one rare and one common, can put a file with only the common word first. The snippet is
+  `ts_headline`'s and shows up to 20 words around the match. English stop words (`the`, `and`, `of`) are
+  dropped, so a query of only stop words finds nothing; accents are kept, so `cafe` does not find `café`; a
+  prefix star (`prog*`) is dropped, so it matches the whole word only; a column filter is ignored; and
+  parentheses do not group.
 
 ## Main schema
 
 Tables are grouped by the migration that introduced them. Queries live in `sql/queries/*.sql` and are generated
-into `internal/db/*.sql.go` by sqlc, which type-checks them against the migrations.
-
-The same queries are also generated for PostgreSQL, into `internal/db/pgdb`, against a second migration set in
-`internal/db/migrations_postgres/` (#2955). The tables below are the same on both engines; [`internal/db/AGENTS.md`](../../internal/db/AGENTS.md) says how the two schemas stay in step.
+into `internal/db/*.sql.go` by sqlc, which type-checks them against the migrations. [`internal/db/AGENTS.md`](../../internal/db/AGENTS.md) has the rules for migrations.
 
 ```mermaid
 erDiagram
@@ -123,9 +88,6 @@ erDiagram
     photo_albums ||--o{ photo_albums : "parent_id"
     photo_albums ||--o{ photo_album_items : contains
     book_collections ||--o{ book_collection_items : contains
-    file_content ||--|| file_content_fts : "FTS5 external content"
-    music_tracks ||--|| music_tracks_fts : "FTS5 external content, SQLite only"
-    file_index ||--|| file_index_fts : "FTS5 trigram, SQLite only"
 
     users { int id  string username  bool is_admin  string status }
     sessions { string token  int user_id  datetime expires_at  datetime last_used_at }
@@ -166,35 +128,20 @@ join. `path_access.level` is `read`, `write` or `owner`, and each row names exac
 
 | Migration              | Tables                                                                  |
 | ---------------------- | ----------------------------------------------------------------------- |
-| `001_auth`             | `users`, `sessions`                                                     |
-| `002_storage_devices`  | `device_names`, `device_roles`                                          |
-| `003_connected_devices`| `connected_devices`                                                     |
-| `004_photos`           | `photo_albums`, `photo_album_items`, `photo_rotations`, `photo_favorites`, `photo_hashes` |
-| `005_vault`            | `vault_config`, `vault_folders`, `vault_entries`, `vault_location`      |
-| `006_file_search`      | `file_content`, `file_content_fts` (FTS5)                               |
-| `007_vfs`              | `vfs_metadata`, `vfs_db_entries`                                        |
-| `008_unique_album_names` | constraint only                                                       |
-| `009_jobs`             | `jobs`                                                                  |
-| `010_path_access`      | `groups`, `group_members`, `path_access`                                |
-| `011_user_status`      | column change on `users`                                                |
-| `012_group_name_nocase`| case-insensitive unique `groups.name`                                   |
-| `013_job_owner`        | column change on `jobs`                                                 |
-| `014_per_user_photos`  | owner column on `photo_albums`, `photo_favorites`                       |
-| `021_calendar`         | `calendars` (one default, Personal), `calendar_events`                  |
-| `022_calendar_event_owner` | owner column on `calendar_events`                                   |
-| `036_music_library`    | `music_tracks`, `music_tracks_fts` (FTS5, SQLite only)              |
+| `032_baseline`         | every table that existed when the migration set starts: `users`, `sessions`, `device_names`, `device_roles`, `connected_devices`, the photo tables, `file_content`, `vfs_metadata`, `vfs_db_entries`, `jobs`, `groups`, `group_members`, `path_access`, `calendars`, `calendar_events`, and more |
+| `036_music_library`    | `music_tracks`                                                          |
 | `037_per_account_vault` | `vault_keys`, `vault_items`                                            |
 | `038_drop_household_vault` | drops `005_vault`'s tables                                          |
-| `041_content_search`   | PostgreSQL only: `file_content.search_vector` (a generated `tsvector`) and its GIN index; nothing on SQLite |
+| `041_content_search`   | `file_content.search_vector` (a generated `tsvector`) and its GIN index |
 | `060_photo_visibility` | `photo_visibility`: each account's archived and private photos (#3499) |
 | `062_photo_collections` | `rules` column on `photo_albums`, `photo_album_exclusions` (#3570)      |
 | `042_feeds`            | `feeds`, `feed_entries`                                                     |
-| `046_file_index`       | `file_index`, `file_index_fts` (FTS5 trigram, SQLite only); PostgreSQL's `instr` |
+| `046_file_index`       | `file_index`                                                            |
 | `057_photo_backup_devices` | `photo_backup_devices`, `photo_backup_uploads`                        |
 | `063_photo_tags`       | `photo_tags`, `photo_tag_items`                                         |
 | `064_album_auto_add`   | `auto_add`, `auto_add_paused` on `photo_albums`; `auto_added` on `photo_album_items` (#3568) |
-| `066_music_search`     | PostgreSQL only: `music_search` text search configuration (`unaccent`) and GIN `tsvector` index on `music_tracks` (#4606); nothing on SQLite |
-| `067_file_index_trgm`  | PostgreSQL only: `pg_trgm` extension and GIN trigram index on `file_index.search_name` (#4606); nothing on SQLite |
+| `066_music_search`     | `music_search` text search configuration (`unaccent`) and GIN `tsvector` index on `music_tracks` (#4606) |
+| `067_file_index_trgm`  | `pg_trgm` extension and GIN trigram index on `file_index.search_name` (#4606) |
 | `072_photo_edits`      | `photo_edits`: a photo's location set or removed by hand (#4175)         |
 | `073_album_cover_and_order` | `cover_item_id` on `photo_albums`, `sort_position` on `photo_album_items`: an album's cover and custom order (#4194) |
 | `075_photo_edit_dates` | `taken_at`, `taken_offset_minutes` on `photo_edits`: a photo's corrected capture date and time zone (#4174) |
@@ -214,8 +161,8 @@ join. `path_access.level` is `read`, `write` or `owner`, and each row names exac
 | `103_calendar_private` | `private` on `calendar_events`: events visible only to their owner (#4840) |
 
 `music_tracks` (#2982) is a cache built from audio files, not a record: every column is derived, and a rescan
-rebuilds it. `music_tracks_fts` is its FTS5 mirror and exists only on SQLite, like `file_content_fts`, whose
-PostgreSQL counterpart is the `search_vector` column of `041_content_search`.
+rebuilds it. Its search index is the GIN `tsvector` of `066_music_search`; content search's is the
+`search_vector` column of `041_content_search`.
 
 `book_library` (#4884) is derived the same way: one row per PDF or EPUB, keyed by `(device_serial, rel_path)`,
 holding what `internal/books` read from the book, its Calibre sidecar or its file name. Dropping it loses
@@ -263,7 +210,7 @@ deleted one, and go with a deleted account.
 `file_index` (#2956) is the filename index, also a cache: one row per file and folder on every device, addressed
 as `(serial, dir, name)` rather than `rel_path` so that a folder's subtree is a range of `dir`. The server walks
 every device at startup and drops the rows the walk did not write, then keeps it current from file events.
-`file_index_fts` is a trigram index over the lowered names, on SQLite only.
+`067_file_index_trgm` adds a `pg_trgm` index over its lowered names.
 
 `photo_edits` (#4175, [design](../design/photo-metadata-edits.md)) holds corrections to what a photo's own file
 says, so the file is never rewritten. Like `photo_rotations` it describes the photo rather than an account: one
@@ -332,7 +279,7 @@ like everything else, unchanged (#3988).
 `photo_tags` (#3567) is the words an account types onto photos, and `photo_tag_items` says which photos carry
 each one: a pointer by `(device_serial, rel_path)`, like an album item. Nothing is read from the image and the file
 is never touched. A tag belongs to the account that made it, and `name_key` is its folded spelling, computed in Go,
-so "Garden" and "garden" are one tag on both engines. Whoever can open a photo sees its tags; only the owner changes
+so "Garden" and "garden" are one tag. Whoever can open a photo sees its tags; only the owner changes
 them. The rows follow a file that is moved or renamed in Quark and are dropped when it is deleted, as favorites are.
 
 `feeds` (#3714) is one account's feed subscriptions. Each row belongs to one account and nothing is shared, so
@@ -378,27 +325,25 @@ for a backup record. It feeds the account's To-Do collection: a collection whose
 that arrived inside its review window, so a photo leaves To-Do by the clock with nothing deleted or rewritten. A
 photo uploaded by hand, or already on the Quark when the table was made, has no row.
 
-Migrations are numbered, gap-free and paired; `make check/migrations` fails a PR whose number is at or below
-`main`'s highest, because golang-migrate would silently skip it on upgraded devices. It also fails a migration
-above PostgreSQL's `032_baseline` that one engine's set has and the other's does not.
+Migrations are numbered, gap-free and paired, starting at `032_baseline`; `make check/migrations` fails a PR
+whose number is at or below `main`'s highest, so an upgraded device never skips one.
 
-The migrations run up on every start, and startup never empties a database to get there (#3127).
-`classifyMigrationState` reads the version recorded in `schema_migrations` and `initSchema` acts on what it finds:
+The migrations run up on every start, each in its own transaction with its row in `quark_migrations`, and
+startup never empties a database to get there (#3127). `runMigrations` (`internal/db/migrate.go`) acts on what
+it finds:
 
-| Recorded state                                             | What startup does                                         |
-| ---------------------------------------------------------- | --------------------------------------------------------- |
-| Nothing, or a version of this set on this set's schema     | Runs the migrations up                                    |
-| A version above this build's highest (a downgrade)         | Refuses to start; the database is not touched             |
-| The dirty flag (a migration was interrupted or failed)     | Refuses to start; the database is not touched             |
-| A version from the numbering before #1758                  | Renames `quark.db` to `quark.db.stale-<UTC time>` and starts on a fresh database, at first-run setup |
-| Anything else                                              | Refuses to start; the database is not touched             |
+| What the database holds                                              | What startup does                                     |
+| -------------------------------------------------------------------- | ----------------------------------------------------- |
+| No tables, or `quark_migrations` at or below this build's highest    | Runs the missing migrations up                        |
+| A `quark_migrations` version above this build's highest              | Serves as it is, without migrating (#2970)            |
+| A clean legacy golang-migrate `schema_migrations` table              | Records those versions in `quark_migrations`, then runs the rest |
+| A dirty legacy `schema_migrations` row                               | Refuses to start; the database is not touched         |
+| Tables but neither migrations table                                  | Refuses to start; the database is not touched         |
 
-A refusal exits non-zero with an error that names the database file, the recorded version and this build's
-highest, and says what to do: which build to install, or the `sqlite3` statements that clear a dirty flag, and
-the `mv` that sets the database aside by hand for a fresh start. Under systemd (`Restart=always`) or
-`docker run --restart` the process is started again into the same error, which is in the journal
-(`journalctl -u quark`) or the container log; systemd stops retrying if its start limit is reached. Emptying a
-database is left to the reset an admin asks for (JN-ST-027).
+A refusal exits non-zero with an error that names the database and says what to do. Under systemd
+(`Restart=always`) or `docker run --restart` the process is started again into the same error, which is in the
+journal (`journalctl -u quark`) or the container log; systemd stops retrying if its start limit is reached.
+Emptying a database is left to the reset an admin asks for (JN-ST-027).
 
 ## Access control
 
@@ -427,11 +372,10 @@ each USB drive (`vfs.FilesNamespace`), each a `StorageServiceVFS` rooted at that
 storage service finds the devices; it has no file operations of its own, and the disk work behind a device
 namespace (listing, walking, moving, the trash) is private to `pkg/vfs`.
 
-The compiler keeps the storage service's file operations out of reach; `scripts/check-go-structure.bash` covers
-what it cannot see, a path built by hand. Handlers may not import `os`, and the files directory, a namespace's
-host path (`vfs.HostPather`, for external tools such as the dcraw and exiftool fallback for a RAW with no
-embedded preview) and `os` file calls under `pkg/util/`
-are each confined to a commented allowlist in that script. The packages on the `os` list own data outside the
+The compiler keeps the storage service's file operations out of reach; the `depguard` rules in `.golangci.yml`
+cover what it cannot see. Handlers may not import `os`, and `os` file calls are confined to a commented
+allowlist there; a namespace's host path (`vfs.HostPather`) is for external tools such as the dcraw and
+exiftool fallback for a RAW with no embedded preview. The packages on the `os` list own data outside the
 user's files: the thumbnail cache, upload and transcode staging, settings, system configuration.
 
 ```mermaid
@@ -467,10 +411,6 @@ classDiagram
         Register(Namespace, VFS)
         Get(id) VFS
     }
-    class MetadataStore {
-        <<interface>>
-        per-path JSON metadata
-    }
     VFS <|.. LocalVFS : host directory
     VFS <|.. MemVFS : tests
     VFS <|.. StorageServiceVFS : managed devices
@@ -480,7 +420,6 @@ classDiagram
     FileMover <|.. StorageServiceVFS
     Trasher <|.. StorageServiceVFS
     Registry o-- VFS
-    MetadataStore <|.. SQLiteMetadataStore : vfs_metadata
 ```
 
 Every implementation keeps one contract, which `pkg/vfs/conformance_test.go` holds them to:
@@ -510,7 +449,5 @@ what an item is, and its name, URL, username, password, notes, two-factor secret
 ciphertext, so no column says anything about the content. Every query in `sql/queries/vault.sql` takes the
 account's `user_id`, so no call, an admin's included, reaches another account's rows. The Quark never sees a key or
 a plaintext: the app derives and opens everything ([Chat security](../chat-security.md#split-keys-2430) has the key
-derivation). On SQLite a snapshot copies both tables as they are into `vault_items_backup.db`, and
-`backup.ImportVault` restores them; on PostgreSQL they are in the operator's database backup
-([Backup](backup.md#on-postgresql)). The household vault of `005_vault`, one master password for everyone, is
+derivation). Both tables are in the database backup ([Backup](backup.md#on-postgresql)). The household vault of `005_vault`, one master password for everyone, is
 dropped by `038_drop_household_vault`.

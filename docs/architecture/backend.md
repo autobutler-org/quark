@@ -30,7 +30,7 @@ flowchart TB
     end
 
     disk[("Disk / USB drives")]
-    sqlite[("SQLite")]
+    postgres[("PostgreSQL")]
 
     mw --> routes --> handlers
     routes --> admin --> handlers
@@ -40,8 +40,8 @@ flowchart TB
     ops --> backup
     files & media & ops --> bus
     vfs --> disk
-    vfs --> sqlite
-    db --> sqlite
+    vfs --> postgres
+    db --> postgres
     backup --> disk
 ```
 

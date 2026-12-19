@@ -267,13 +267,14 @@ To restore manually:
    ```
 
 3. Restore your files under `/var/lib/quark/data/files/`.
-4. Start Quark. Migrations inspect `schema_migrations` and apply any newer migrations. A dump from
-   a newer schema version than the container refuses to start.
+4. Start Quark. Startup reads `quark_migrations` and applies any newer migrations. A dump from a
+   newer schema version than the container is served as it is, without migrating.
 
 To move a whole install between deployments using a single archive, use `quark bundle export` and
-`quark bundle import` ([Moving a whole Quark to a new install](architecture/bundle.md)). To migrate
-a legacy SQLite database (`quark.db`) into PostgreSQL before retiring SQLite state, run
-`quark move-to-postgres` ([Moving to PostgreSQL](architecture/postgres-move.md)).
+`quark bundle import` ([Moving a whole Quark to a new install](architecture/bundle.md)). A legacy
+SQLite database (`quark.db`) in the data directory is moved into an empty PostgreSQL database when
+Quark starts, or by hand with `quark move-to-postgres`
+([Moving to PostgreSQL](architecture/postgres-move.md)).
 
 ## The data directory
 

@@ -12,37 +12,22 @@ Two failures look alike from outside and are not:
   written: a rename can reach the disk before the bytes of the file it names. Only data that was flushed
   (`fsync`) before the cut is guaranteed to be there.
 
-## SQLite: the main database
+## PostgreSQL
 
-Every database is opened through `db.DSN`, and the driver's defaults stand: a rollback journal
-(`journal_mode=DELETE`) with `synchronous=FULL`. SQLite flushes the journal before it touches the database and
-flushes the database before it deletes the journal, so a committed transaction survives a power cut and an
-uncommitted one is rolled back when the database is next opened. Nothing in Quark changes those settings; do not
-switch to WAL or lower `synchronous` without revisiting this page.
+The main database is PostgreSQL ([The database](data.md#the-database)). A committed transaction is durable when
+the server flushes its write-ahead log before it acknowledges the commit. A write that spans more than one
+statement is one transaction, so a crash leaves all of it or none.
 
-Queries run on a pool of connections to that one file (`db.pooledQueries`, #2766), each opened with the same
-`db.DSN`. The pool changes who waits for whom, not what a commit means: readers run side by side, a writer still
-commits alone, and a connection that finds the database locked retries for `busy_timeout` before it gives up.
-The journal mode stayed as it was on purpose. WAL was measured and bought no throughput once requests stopped
-writing, and it would put a `-wal` file beside every database.
-
-A schema migration is one transaction too, so a power cut during one leaves the schema as it was. What it can
-leave behind is golang-migrate's dirty flag, which is written before the migration and cleared after it. Quark
-does not start on a dirty database and does not empty it (#3127): it exits with the statements that clear the
-flag. [Data](data.md#main-schema) has the full list of what startup does with a version it cannot carry forward.
+A schema migration is one transaction too, recorded in `quark_migrations` in the same commit, so a power cut
+during one leaves the schema as it was and the next start runs it again. Quark does not start on a database it
+cannot carry forward and does not empty it (#3127); [Data](data.md#main-schema) has the full list of what
+startup does.
 
 | Write                                  | Commit point                                                       |
 | -------------------------------------- | ------------------------------------------------------------------ |
 | Vault setup                            | one `INSERT` of the account's wrapped vault key                    |
 | Vault item create, edit, delete        | one statement each                                                 |
-| Chat or vault restore from a backup    | one transaction                                                    |
-
-## PostgreSQL
-
-Everything above is about SQLite. On an install whose main database is PostgreSQL
-([The PostgreSQL backend](data.md#the-postgresql-backend)), a committed transaction is durable when the server
-flushes its write-ahead log before it acknowledges the commit. The orderings above that span more than one
-statement are transactions on PostgreSQL too.
+| Vault restore from a backup            | one transaction                                                    |
 
 `db.ConnectToPostgres` checks the server before it migrates anything, and refuses to start, changing nothing,
 on any of these:
@@ -66,11 +51,11 @@ What stays the operator's responsibility:
 - backups and point-in-time recovery of the database ([Backup](backup.md#on-postgresql));
 - whatever a managed service does or does not promise beyond these.
 
-`/health` pings the database on every request, on either backend, and reports `healthy: false` with an alert
+`/health` pings the database on every request and reports `healthy: false` with an alert
 when it does not answer within two seconds.
 
-A snapshot backup of a PostgreSQL-backed install writes no chat or vault SQLite file: the database's own backups
-carry those rows. The Files section below is the same on both backends.
+A snapshot backup writes the database as one custom-format `pg_dump`, `postgres_backup.dump`, beside the files
+([Backup](backup.md)).
 
 ## Files
 
@@ -100,7 +85,7 @@ The small state files Quark keeps beside the database go through the same helper
 A power cut during one of those writes leaves the previous version whole, never an empty or partial file.
 
 Three things that used to be files beside the database are rows in it now, so that every instance on one database
-shares them (#3083) and SQLite's own journal is what makes a write whole: the Quark's settings (`settingsutil`, one
+shares them (#3083) and the database's transaction is what makes a write whole: the Quark's settings (`settingsutil`, one
 row of `settings` each), each account's own settings (`usersettingsutil.Save`, `user_settings`), and the account
 request history (`requestlogutil.Append`, `account_request_history`). On start the server imports `settings.json`,
 `user-settings/` and `account-request-history.jsonl` from the data directory of an older Quark and renames each

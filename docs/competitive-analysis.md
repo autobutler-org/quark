@@ -100,7 +100,7 @@ Legend: **Yes** shipped · **Partial** exists but incomplete · **No** absent.
 | **Copy / duplicate** | Yes | Yes — `Cmd-D`, Ctrl-C/V | **Partial** — photos only (`photoutil.CopyPhotoVFS`) |
 | Trash / recycle bin with restore | Yes | Yes | **Yes** — 30-day retention, restore and empty (JN-TR-001 – 008) |
 | Filename search | Yes | Yes | **Yes** (JN-FB-014) |
-| Full-text content search | Yes | Yes — Spotlight / Windows Search | **Yes** — SQLite FTS5 (`searchutil`) |
+| Full-text content search | Yes | Yes — Spotlight / Windows Search | **Yes** — PostgreSQL full-text search (`searchutil`) |
 | File versioning / previous versions | Yes | Time Machine / File History | **No** |
 | Browse and extract archives | Yes | Yes | **Yes** (JN-FB-020/021) — including streamed listing |
 | Recent files | Yes | Yes | **Yes** (JN-FB-022) |

@@ -1,16 +1,35 @@
 # Moving an install from SQLite to PostgreSQL
 
-An install that has been running on SQLite moves to PostgreSQL with one command, `quark move-to-postgres`
-(#2962). It copies every row of `quark.db` into an empty PostgreSQL database and checks that each table ends
-with as many rows as it started with. The code is `db.MoveToPostgres` in
-[`internal/db/move_postgres.go`](../../internal/db/move_postgres.go); the command is a thin wrapper around it.
+Quark runs on PostgreSQL. A data directory from a build that ran on SQLite still holds `quark.db`, and its rows
+are moved into PostgreSQL once: automatically when `quark serve` starts, or by hand with
+`quark move-to-postgres`. Both copy every row of `quark.db` into an empty PostgreSQL database and check that each
+table ends with the same row count and the same SHA-256 checksum it started with. The code is
+`db.MoveToPostgres` in [`internal/db/move_postgres.go`](../../internal/db/move_postgres.go) and
+`db.AutoMigrateSQLiteToPostgres` in [`internal/db/auto_migrate_postgres.go`](../../internal/db/auto_migrate_postgres.go);
+the command is a thin wrapper around the first.
 
-**There is no way back in place.** This command does not move PostgreSQL to SQLite; a bundle does, into a
-new install ([Moving a whole Quark to a new install](bundle.md)). What keeps the move reversible
-is that the SQLite file is never touched: until the service is pointed at PostgreSQL, and for as long as you
-choose to point it back, it starts on SQLite with the data it had when the move ran.
+The SQLite file is opened read-only, so a failed move leaves it as it was. There is no move back: the server
+does not run on SQLite.
 
-## Running it
+## On start
+
+Before it opens its database pool, `quark serve` calls `db.AutoMigrateSQLiteToPostgres`
+([`cmd/quark/serve/serve.go`](../../cmd/quark/serve/serve.go)). It does nothing when the data directory has no
+`quark.db`. Otherwise it fingerprints the file and looks in PostgreSQL's `settings` for a receipt of an earlier
+move:
+
+| What PostgreSQL holds                       | What startup does                                                                  |
+| ------------------------------------------- | ---------------------------------------------------------------------------------- |
+| No receipt                                  | Runs `db.MoveToPostgres`, which records the receipt in the same transaction        |
+| A receipt with the same fingerprint         | Copies nothing; a power cut after the commit, or an earlier `quark move-to-postgres` |
+| A receipt with a different fingerprint      | Refuses to start and changes nothing                                               |
+
+Once the rows are in, it writes the receipt beside the file as `quark.db.migrated.json` and renames `quark.db`
+(with any `-wal` and `-shm` sidecars) to `quark.db.pre-postgres.bak`, then logs one line naming both. In
+multi-instance mode (`--multi-instance` or `QUARK_MULTI_INSTANCE=true`) the step is skipped, so replicas never
+inspect a SQLite file on a shared volume.
+
+## By hand
 
 ```bash
 sudo systemctl stop quark
@@ -23,35 +42,39 @@ sudo -u quark quark move-to-postgres --database-url 'postgres://quark:secret@db.
   command, which for the service account is the install's. Pass `--sqlite` to name a file elsewhere.
 - **`--database-url`** defaults to `QUARK_DATABASE_URL`. The database must be empty, or one Quark has migrated
   but no account has been created in yet.
-- **The SQLite database must be at this build's schema.** If it is older, start this build on SQLite once so it
-  migrates, stop it again and rerun. The command will not migrate the file itself, because that would change it.
 
-When it finishes it prints each table's row count, the total and the time taken, that every copied table
-matches SQLite, and that `file_content` was left empty to be rebuilt when the server starts. Then the next step: add
-`QUARK_DB_BACKEND=postgres` and `QUARK_DATABASE_URL` to the service with `sudo systemctl edit quark`, a drop-in
-that survives the unit being rewritten by `quark install`, and start the service. To abandon the move, start
-it without them.
+When it finishes it prints each table's row count and checksum, the total and the time taken, and which tables
+were rebuilt, skipped or filled rather than copied. It records the receipt in PostgreSQL and leaves `quark.db`
+in place. Then the next step: set `QUARK_DATABASE_URL` for the service with `sudo systemctl edit quark`, a
+drop-in that survives the unit being rewritten by `quark install`, and start the service. Its first start finds
+the matching receipt and archives `quark.db`.
 
 ## What it guarantees
 
-- **The SQLite file is never modified or deleted.** It is opened with `mode=ro`, so the driver refuses every
-  write, and a missing file is an error rather than a new empty database.
+- **The SQLite file is never modified.** It is opened with `mode=ro`, so the driver refuses every write, and a
+  missing file is an error rather than a new empty database. A file in WAL mode is copied to a private
+  temporary directory first, so transactions not yet checkpointed are read without touching the original.
+- **Older SQLite schemas move as they are.** The copy takes the columns both sides have; a column added since
+  gets its PostgreSQL default or `NULL`. A table the SQLite file does not have is skipped, keeping what the
+  migrations seeded, unless `missingTableBackfills` says how the migration that created it fills it for
+  existing accounts (`user_app_grants`, `calendar_link_keys`), in which case the move fills it the same way for
+  the copied accounts.
 - **A failed or interrupted run leaves nothing behind.** The whole copy into PostgreSQL is one transaction:
-  emptying the tables, the copy, the identity sequences and the count check. Any error, a count that does not
-  match included, rolls it back.
+  emptying the tables, the copy, the identity sequences, the verification and the receipt. Any error, a count
+  or checksum that does not match included, rolls it back.
 - **Rerunning is safe.** After a failed run PostgreSQL is as it was, so the next run starts over. After a
   successful run the database has accounts in it, and the move refuses to run again rather than overwrite what
   the server has written since. It looks for accounts before it migrates anything, so a database in use that
   is behind this build's schema is refused as it is, not upgraded first.
 - **The target is migrated first,** through the same code the server's startup uses, so it refuses a database
-  Quark did not make, one marked dirty, or one at a newer version, with the same messages.
+  Quark did not make, one marked dirty, or one with unsafe durability settings, with the same messages.
 
 ## How the rows move
 
-Every base table in the PostgreSQL schema except `schema_migrations` is emptied with
-`TRUNCATE ... RESTART IDENTITY`, which clears the rows the migrations seed (the install id, the `everyone`
-group, the default calendar and chat channel) so that SQLite's own take their place. The install keeps its
-install id.
+Every PostgreSQL table the SQLite file also has, the rebuilt tables, and every table that references one of
+them are emptied with `TRUNCATE ... RESTART IDENTITY`, which clears the rows the migrations seed (the install
+id, the `everyone` group, the default calendar and chat channel) so that SQLite's own take their place. The
+install keeps its install id.
 
 Tables are copied in foreign-key order, read from `pg_constraint`, each one after every table it references. A
 table that references itself, like `photo_albums.parent_id`, arrives in one `COPY` statement, and PostgreSQL
@@ -73,8 +96,8 @@ A `NULL` stays `NULL`, and a value of any other type stops the move with the tab
 copied as they are, and each identity sequence is then moved past the highest id copied, so the next insert
 gets a new one.
 
-After each table the counts are compared, `SELECT COUNT(*)` on both sides, the SQLite one inside the same
-snapshot the rows came from.
+After each table the row count and a SHA-256 checksum over its rows, in a canonical encoding that does not
+depend on row order, are compared between the SQLite snapshot and PostgreSQL.
 
 ## Derived data
 
@@ -83,7 +106,7 @@ snapshot the rows came from.
   start on PostgreSQL rebuilds it, and its generated `search_vector` with it. SQLite's FTS5 index over it,
   `file_content_fts`, is not in the PostgreSQL schema at all.
 - **Filename search** (`file_index`) is left empty, not copied. `indexutil.FileIndex.BuildAndWatch` walks every
-  device when the server starts and writes it again, on either engine. SQLite's trigram index over it,
+  device when the server starts and writes it again. SQLite's trigram index over it,
   `file_index_fts`, is not in the PostgreSQL schema.
 - **Music search**'s FTS5 index, `music_tracks_fts`, is not in the PostgreSQL schema either. The library itself,
   `music_tracks`, is copied.
@@ -108,8 +131,5 @@ is back.
 
 ## Not covered
 
-- **The admin page.** The backend is chosen by environment variables when the server starts, so a move started
-  from the admin page needs a persisted backend choice first. That is #2961; `db.MoveToPostgres` is what it
-  will call.
-- **PostgreSQL to SQLite.** Not in place. A bundle starts a new SQLite install from a PostgreSQL one
-  ([Moving a whole Quark to a new install](bundle.md)).
+- **The admin page.** A move is started by `quark serve` or the command; there is no admin page for it.
+- **PostgreSQL to SQLite.** The server does not run on SQLite, so there is nothing to move back to.

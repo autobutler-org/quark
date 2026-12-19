@@ -7,7 +7,7 @@ These instructions tell coding agents how to work in this repository.
 rule somewhere else.
 
 Quark is a self-hosted personal cloud: a Go/Gin backend serving a Flutter client (web, iOS, Android) from a
-device in the user's home, with SQLite holding the little state that cannot live on disk. Both halves live in
+device in the user's home, with PostgreSQL holding the little state that cannot live on disk. Both halves live in
 this repository.
 
 ### Repo map
@@ -16,7 +16,7 @@ this repository.
 cmd/quark/                    entrypoint: install, serve, version, auth-key
 internal/<domain>/            vertical domain packages (HTTP handlers + domain logic grouped by topic)
 internal/apiutil/             shared HTTP request/access/visibility helpers
-internal/db/                  sqlc-generated queries and golang-migrate migrations
+internal/db/                  sqlc-generated queries and the embedded PostgreSQL migrations
 internal/server/routes.go     where every domain router is mounted
 internal/server/middleware/   gin middleware (auth, admin)
 internal/server/public/       the embedded web build (//go:embed), generated
@@ -37,8 +37,9 @@ datalinks/                    symlinks to system directories, an in-repo view of
 ### Where to read next
 
 - [`docs/dev-onboarding.md`](docs/dev-onboarding.md) — running it locally, the two backend modes, `AS_ROOT=1`.
-- [`docs/architecture/postgres-dev.md`](docs/architecture/postgres-dev.md) — the local PostgreSQL instance and
-  the `DB_BACKEND=sqlite|postgres` switch on the targets that start or test the server.
+- [`docs/architecture/postgres-dev.md`](docs/architecture/postgres-dev.md) — the local PostgreSQL instance
+  (`make serve/postgres`) that every target starting or testing the server needs, and the `QUARK_DATABASE_URL`
+  the Makefile hands them.
 - [`ARCHITECTURE.md`](ARCHITECTURE.md) and [`docs/architecture/`](docs/architecture/README.md) — how Quark is
   built: backend layers, request flows, data, the Flutter frontend, and
   [frontend styling](docs/architecture/styling.md) — the design tokens and theme that keep pages visually
@@ -336,8 +337,7 @@ which replaced saddle: the `schmeide:` and `saddle:` labels, `<N>_` and `saddle/
 
 ### Generated code (never hand-edit)
 
-`internal/db/*.sql.go`, `internal/db/querier_postgres.go` and all of `internal/db/pgdb/` but `pgdb.go` and its
-tests (sqlc and `internal/db/genpgadapter`),
+`internal/db/*.sql.go`, `internal/db/models.go`, `internal/db/db.go` and `internal/db/querier.go` (sqlc),
 `docs/swagger/` (swag), `internal/server/public/` (the embedded web build),
 `assets/sbom_*.json`, `packages/quark_widgets/examples/widget_gallery/lib/docs.g.dart`,
 `lib/generated/api_explorer_registry.g.dart` (from `docs/swagger/swagger.json` and the `/// api:` tags in
@@ -426,21 +426,14 @@ Every query lives in `sql/queries/*.sql` and reaches Go as generated code in `in
   runtime one.
 - **A query whose only caller is a test is fine.** A query with no caller at all is dead: sqlc has no linter
   for that, so check before adding one and check again when you delete the last call site.
-- **Legitimate exceptions, each needing a comment saying which one applies:** SQL sqlc's SQLite parser
-  cannot accept (FTS5 `MATCH`, `rank` and `snippet()` in `internal/db/content_search.go`, beside the
-  PostgreSQL statement for the same search), DDL and
-  statements built from `sqlite_master` at runtime (`internal/db/reset.go`), and writes to a database
-  outside the migration set (the chat, vault and library backup files in `pkg/backup/table_backup.go`, whose
-  schemas are `internal/db/chat_backup_schema.go`, `internal/db/vault_items_backup_schema.go` and
-  `internal/db/library_backup_schema.go`).
-- **Raw SQL that only SQLite accepts sits behind `db.RequireSQLite`.** The main database may be PostgreSQL, and
-  such a statement sent there fails with an error that tells nobody what is wrong. The guard returns a
-  `*db.UnsupportedError` naming the feature and the issue that tracks it, which every handler answers as
-  `501`. Add the feature to the list in
-  [`docs/architecture/data.md`](docs/architecture/data.md#what-does-not-work-on-postgresql-yet). A file Quark
-  opens as SQLite itself (a backup file) needs no guard.
-- **Queries and schema are written for two engines, SQLite and PostgreSQL (#2955).** Before writing a query
-  read [`sql/queries/AGENTS.md`](sql/queries/AGENTS.md); before writing a migration read
+- **Legitimate exceptions, each needing a comment saying which one applies:** search that builds its statement
+  at run time (the full-text searches in `internal/db/content_search.go` and `internal/db/music_search.go`,
+  which pick their `tsquery` function from what the user typed), DDL run from the migration files
+  (`internal/db/reset.go`), and statements built from table and column names read from the catalog at run
+  time, with `COPY`, `TRUNCATE`, `REINDEX` and `ANALYZE`, which sqlc does not express (the move from SQLite in
+  `internal/db/move_postgres.go`).
+- **Queries and schema are written for PostgreSQL.** Before writing a query read
+  [`sql/queries/AGENTS.md`](sql/queries/AGENTS.md); before writing a migration read
   [`internal/db/AGENTS.md`](internal/db/AGENTS.md). Each directory's `CLAUDE.md` imports its `AGENTS.md`.
 
 ### Backend development assumptions
@@ -519,8 +512,9 @@ changes the file tree — upload, move, delete, new folder, conversion, restore 
   `revive`, and `depguard`. Install it with `make setup/gotools`, which pins the CI version. staticcheck runs
   only as a golangci-lint linter; there is no second standalone copy to disagree with it.
 - **`depguard` rules in `.golangci.yml`** enforce real layer boundaries without a custom bash script:
-  direct SQLite driver imports stay in `internal/db`, `os/exec` and `syscall` stay in host/storage/decoder
-  packages, and direct `os` imports stay out of domain handlers and user-file code so filesystem access goes
+  direct SQLite driver imports stay in the one-time move from SQLite (`internal/db/move_postgres.go`,
+  `internal/db/auto_migrate_postgres.go`, `cmd/quark/movetopostgres/`), `os/exec` and `syscall` stay in
+  host/storage/decoder packages, and direct `os` imports stay out of domain handlers and user-file code so filesystem access goes
   through `pkg/vfs`. A new exception goes on the allowlist in `.golangci.yml` with its reason, never behind
   a `//nolint`.
 - **`scripts/check-migration-numbers.bash`**, **`scripts/check-migration-transactions.bash`**, and

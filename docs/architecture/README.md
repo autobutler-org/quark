@@ -10,7 +10,7 @@ repository root; everything here expands on it. Diagrams are Mermaid, so GitHub 
 | [System context](system-context.md)   | deployment, clients, storage devices, remote access            |
 | [Backend](backend.md)                 | layers, startup, dependency graph, middleware, background work |
 | [Request flows](request-flows.md)     | auth, streaming upload, live events, background jobs           |
-| [Data](data.md)                       | SQLite databases, schema, VFS, the vault                       |
+| [Data](data.md)                       | the PostgreSQL database, schema, VFS, the vault                |
 | [Vault passkeys](vault-passkeys.md)   | WebAuthn passkey plaintext schema, E2EE rationale, and ETag/If-Match concurrency |
 | [Durability](durability.md)           | what survives a crash or power cut, and the residual risk      |
 | [Backup](backup.md)                   | what a snapshot holds, the chat export, restoring chat, and backup reminders |
@@ -25,9 +25,9 @@ repository root; everything here expands on it. Diagrams are Mermaid, so GitHub 
 | [Read-only documents](read-only-documents.md) | read-only document, presentation, workbook, and Markdown viewers, previews API, and document properties |
 | [Music library](music-library.md)    | scan, tags, cover art, and search for local music              |
 | [STEP and IGES](cad-formats.md)       | how CAD files would reach the 3D model viewer: the mesh hand-off and where tessellation runs |
-| [PostgreSQL for development](postgres-dev.md) | the local instance and the `DB_BACKEND` switch         |
-| [Moving to PostgreSQL](postgres-move.md) | `quark move-to-postgres`: copying an install's SQLite data into PostgreSQL in place |
-| [Moving a whole Quark](bundle.md)     | `quark bundle`: a new install on either backend from one on either backend |
+| [PostgreSQL for development](postgres-dev.md) | the local instance, `QUARK_DATABASE_URL`, and the database tests |
+| [Moving to PostgreSQL](postgres-move.md) | moving an old install's `quark.db` into PostgreSQL, on start or with `quark move-to-postgres` |
+| [Moving a whole Quark](bundle.md)     | `quark bundle`: a new install from a bundle of an existing one |
 | [NixOS OTA updates](nixos-ota.md)     | signed Nix closure pulls, boot staging, health checks, and rollback |
 
 These pages describe structure, which changes slowly. For what Quark does feature by feature, the inventory is

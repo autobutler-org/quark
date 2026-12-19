@@ -20,7 +20,7 @@ You buy the hardware once. No subscriptions. No data mining. It's yours.
 
 - **Go** + Gin — backend server
 - **Flutter** — cross-platform frontend (web, iOS, Android)
-- **SQLite** — embedded local database
+- **PostgreSQL** — database
 - **OpenTelemetry** — observability
 
 ## Android (Obtainium & direct APK)
