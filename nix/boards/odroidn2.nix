@@ -1,11 +1,21 @@
 # Hardkernel ODROID-N2 / N2+ (Amlogic S922X / G12B) board profile.
-{ self, pkgs, ... }:
+{
+  self,
+  lib,
+  pkgs,
+  ...
+}:
 
 let
   uboot = self.packages.${pkgs.stdenv.hostPlatform.system}.uboot-odroidn2;
 in
 {
   imports = [ ./odroid-common.nix ];
+
+  services.quark-appliance.ota = {
+    enable = lib.mkDefault true;
+    board = lib.mkDefault "odroidn2";
+  };
 
   # Explicit DTB avoids U-Boot's n2_plus vs kernel's n2-plus naming mismatch.
   hardware.deviceTree.name = "amlogic/meson-g12b-odroid-n2-plus.dtb";

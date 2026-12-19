@@ -79,6 +79,10 @@ let
       boardCfg = self.nixosConfigurations.${board}.config;
     in
     assert boardCfg.services.quark-appliance.enable;
+    assert boardCfg.services.quark-appliance.ota.enable;
+    assert boardCfg.services.quark-appliance.ota.board == board;
+    assert boardCfg.services.quark-appliance.ota.manifestPublicKey != "";
+    assert boardCfg.services.quark-appliance.ota.trustedPublicKeys != [ ];
     assert boardCfg.services.quark-appliance.enforcePatentFreeClosure;
     assert
       boardCfg.system.forbiddenDependenciesRegexes == [

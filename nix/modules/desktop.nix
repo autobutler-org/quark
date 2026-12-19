@@ -70,6 +70,10 @@ in
         # (linux/AppImageBuilder.yml) which links libmpv/ffmpeg for client-side media playback.
         services.quark-appliance.enforcePatentFreeClosure = lib.mkForce false;
 
+        # Desktop kiosk OTA channels are not published yet; keep OTA off so desktop
+        # images never pull a headless board closure when importing a headless profile.
+        services.quark-appliance.ota.enable = lib.mkOverride 900 false;
+
         services.quark-de = {
           enable = true;
           autologin.user = cfg.user;

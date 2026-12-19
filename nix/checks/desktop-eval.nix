@@ -80,6 +80,7 @@ let
     assert board.dtb == null || boardCfg.hardware.deviceTree.name == board.dtb;
     assert !boardCfg.programs.firefox.enable;
     assert !boardCfg.services.quark-appliance.enforcePatentFreeClosure;
+    assert !boardCfg.services.quark-appliance.ota.enable;
     assert headlessCfg.services.quark-appliance.enforcePatentFreeClosure;
     assert lib.hasPrefix "${lib.getExe armPkgs.quark} serve" boardExecStart;
     assert !(lib.hasInfix "quark-desktop" boardExecStart);

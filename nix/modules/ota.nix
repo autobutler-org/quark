@@ -227,13 +227,13 @@ in
 
     manifestPublicKey = lib.mkOption {
       type = lib.types.str;
-      default = "";
+      default = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBT7WcMYeVw/oyDI3BLlRGdr4sNF75tBo7YPN47qfWH5 quark-ota-manifest";
       description = "Single-line SSH Ed25519 public key used with ssh-keygen -Y verify for latest.json.sig.";
     };
 
     trustedPublicKeys = lib.mkOption {
       type = lib.types.listOf lib.types.str;
-      default = [ ];
+      default = [ "quark-ota-cache-1:V7elGghoF06q6QJLvLIMBqEt8xkbe/YxLWhexbQh+Kk=" ];
       description = "Nix binary cache public keys trusted when pulling signed OTA store closures.";
     };
 
