@@ -184,6 +184,10 @@ func decodeSnapshotMetaTags(tags []string) (snapshotMeta, bool) {
 	return snapshotMeta{}, false
 }
 
+// resticGlobEscaper escapes the filepath.Match wildcard characters restic reads in
+// an exclude pattern, so a path in one is matched literally.
+var resticGlobEscaper = strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`)
+
 // ExecResticRunner runs the external restic binary via os/exec.
 type ExecResticRunner struct {
 	// Binary overrides the "restic" executable name when non-empty.
@@ -360,7 +364,7 @@ func (r *ExecResticRunner) Backup(ctx context.Context, target vfs.VFS, req Resti
 		DBFile:      req.DBFile,
 		DBHostDir:   req.DBDumpDir,
 	}
-	var paths []string
+	var paths, excludes []string
 	for _, src := range req.Sources {
 		srcPath, err := hostDir(ctx, src.Files, "")
 		if err != nil {
@@ -374,6 +378,10 @@ func (r *ExecResticRunner) Backup(ctx context.Context, target vfs.VFS, req Resti
 			HostPath: srcPath,
 		})
 		paths = append(paths, srcPath)
+		// A pattern without a leading slash matches at any depth, so the
+		// Quark's own top-level backups folder is named by its absolute path,
+		// with glob characters escaped (#5149).
+		excludes = append(excludes, "--exclude="+resticGlobEscaper.Replace(srcPath)+"/"+BackupsDir)
 	}
 	if req.DBDumpDir != "" {
 		paths = append(paths, req.DBDumpDir)
@@ -392,15 +400,15 @@ func (r *ExecResticRunner) Backup(ctx context.Context, target vfs.VFS, req Resti
 	if err != nil {
 		return ResticBackupResult{}, err
 	}
-	args := []string{
-		"backup", "--json",
-		"--exclude=" + BackupsDir,
-		"--exclude=" + storageutil.VersionsDirName,
-		"--exclude=" + storageutil.GDriveCheckpointFileName,
+	// Version stores and Drive checkpoints sit beside files at any depth.
+	args := append([]string{"backup", "--json"}, excludes...)
+	args = append(args,
+		"--exclude="+storageutil.VersionsDirName,
+		"--exclude="+storageutil.GDriveCheckpointFileName,
 		"--tag", resticTagQuark,
-		"--tag", resticTagRunPref + req.RunFolder,
+		"--tag", resticTagRunPref+req.RunFolder,
 		"--tag", metaTag,
-	}
+	)
 	args = append(args, paths...)
 
 	var summary struct {

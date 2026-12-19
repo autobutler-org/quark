@@ -318,3 +318,50 @@ func TestFakeResticRunner_CheckDetectsMissingAndCorruptedFiles(t *testing.T) {
 		t.Errorf("Check = %+v, want 1 OK, 1 corrupted, 1 missing", res)
 	}
 }
+
+// A restic exclude pattern without a leading slash matches at any depth, so the
+// Quark's own backups folder is excluded by its absolute path: a person's
+// Documents/backups is backed up (#5149). Glob characters in the source path
+// are escaped so the pattern names that path literally.
+func TestExecResticRunner_BackupAnchorsBackupsExclude(t *testing.T) {
+	target := makeTarget(t)
+	srcDir := filepath.Join(t.TempDir(), "drive [1]*")
+	if err := os.MkdirAll(srcDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := SourceDevice{Name: "Photos", Serial: "USB12345678", Files: localFS(t, srcDir)}
+	srcPath, err := hostDir(context.Background(), src.Files, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var backupArgs []string
+	r := &ExecResticRunner{
+		DataDir:  t.TempDir(),
+		lookPath: func(string) (string, error) { return "/usr/bin/restic", nil },
+		run: func(_ context.Context, _ string, args []string, _ []string, _ func(string)) ([]byte, error) {
+			if args[0] == "backup" {
+				backupArgs = slices.Clone(args)
+			}
+			return nil, nil
+		},
+	}
+	if _, err := r.Backup(context.Background(), target.VFS, ResticBackupRequest{RunFolder: "2026-12-19 10.00", Sources: []SourceDevice{src}}); err != nil {
+		t.Fatalf("Backup: %v", err)
+	}
+
+	escaped := strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`).Replace(srcPath)
+	want := "--exclude=" + escaped + "/" + BackupsDir
+	if !slices.Contains(backupArgs, want) {
+		t.Errorf("backup args = %v, want %q", backupArgs, want)
+	}
+	if slices.Contains(backupArgs, "--exclude="+BackupsDir) {
+		t.Errorf("backup args = %v, carry an unanchored backups exclude that skips nested folders", backupArgs)
+	}
+	// Version stores and Drive checkpoints sit beside files at any depth.
+	for _, name := range []string{"--exclude=.quark-versions", "--exclude=.quark-gdrive-checkpoint.jsonl"} {
+		if !slices.Contains(backupArgs, name) {
+			t.Errorf("backup args = %v, want %q", backupArgs, name)
+		}
+	}
+}
