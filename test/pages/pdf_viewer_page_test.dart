@@ -13,6 +13,8 @@ import 'package:quark/models/pdf_view_settings.dart';
 import 'package:quark/models/reading_state.dart';
 import 'package:quark/pages/pdf_viewer_page.dart';
 import 'package:quark/services/authenticated_service.dart';
+import 'package:quark/utils/pdf_margin_trim.dart';
+import 'package:quark/utils/pdf_page_color_filter.dart';
 import 'package:quark/utils/reader_config.dart';
 import 'package:quark/widgets/book_reader/book_resume_notice.dart';
 import 'package:quark/widgets/pdf_viewer/pdf_view_layout.dart';
@@ -21,6 +23,27 @@ import 'package:quark_widgets/quark_widgets.dart';
 import '../support/fake_file_picker_platform.dart';
 import '../support/pdf_fixtures.dart';
 import '../support/tap_target_guidelines.dart' show setViewport;
+
+/// Minimal page double for resolving [PdfViewerParams.layoutStrategy] without
+/// native PDFium in headless widget tests.
+class _FakePdfPage implements PdfPage {
+  _FakePdfPage(this.pageNumber);
+
+  @override
+  final int pageNumber;
+
+  @override
+  double get width => 612;
+
+  @override
+  double get height => 792;
+
+  @override
+  PdfPageRotation get rotation => PdfPageRotation.none;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 // pdfrx draws the pages on every platform (#4902). These run off web, so
 // "Open in the browser's viewer" is never offered here.
@@ -41,6 +64,8 @@ void main() {
     String path = 'papers/report.pdf',
     String? serial,
     String savedOn = 'This phone',
+    PdfMarginTrim? cachedTrim,
+    void Function(String key, PdfMarginTrim trim)? onSaveTrim,
   }) => PdfReaderController(
     path: path,
     serial: serial,
@@ -50,6 +75,8 @@ void main() {
       views[orientation] = settings;
       kept.add((orientation, settings));
     },
+    loadMarginTrim: (_) => cachedTrim,
+    saveMarginTrim: (key, trim) async => onSaveTrim?.call(key, trim),
     loadReadingState: (relPath, {serial}) async => ReadingState(
       locator: '{"page":3,"y":0.25}',
       progress: 0.3,
@@ -482,6 +509,127 @@ void main() {
       expect(find.byTooltip('View'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });
+
+    // #4904: Page color (Original / Sepia / Dark) and Trim margins.
+    testWidgets(
+      'each page color applies its filter over pdfrx pages and is kept',
+      (tester) async {
+        setViewport(tester, const Size(360, 640));
+        await pumpViewer(tester);
+        expect(params(tester).pageImageColorFilter, isNull);
+        expect(
+          params(tester).backgroundColor,
+          pdfPageBackdropColor(PdfPageColor.original),
+        );
+
+        await openView(tester);
+        expect(find.byType(QuarkReaderPdfPageColorControl), findsOneWidget);
+
+        await tapPanel(tester, 'reader_pdf_color_sepia');
+        expect(
+          params(tester).pageImageColorFilter,
+          pdfPageColorFilter(PdfPageColor.sepia),
+        );
+        expect(
+          params(tester).backgroundColor,
+          pdfPageBackdropColor(PdfPageColor.sepia),
+        );
+        expect(views[Orientation.portrait]?.pageColor, PdfPageColor.sepia);
+
+        await tapPanel(tester, 'reader_pdf_color_dark');
+        expect(
+          params(tester).pageImageColorFilter,
+          pdfPageColorFilter(PdfPageColor.dark),
+        );
+        expect(
+          params(tester).backgroundColor,
+          pdfPageBackdropColor(PdfPageColor.dark),
+        );
+        expect(views[Orientation.portrait]?.pageColor, PdfPageColor.dark);
+
+        await tapPanel(tester, 'reader_pdf_color_original');
+        expect(params(tester).pageImageColorFilter, isNull);
+        expect(views[Orientation.portrait]?.pageColor, PdfPageColor.original);
+
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'enabling Trim margins visibly changes the layout region and settles off '
+      'the first frame',
+      (tester) async {
+        const viewport = Size(360, 640);
+        setViewport(tester, viewport);
+        final ctrl = reader();
+        await pumpPage(
+          tester,
+          PdfViewerPage(
+            filePath: 'papers/report.pdf',
+            name: 'report.pdf',
+            controller: ctrl,
+            loadTipsSeen: () => true,
+          ),
+        );
+
+        final fakePages = [for (var n = 1; n <= 4; n++) _FakePdfPage(n)];
+        PdfPageLayout resolveCurrent() => params(tester).layoutStrategy.resolve(
+          PdfPageLayoutContext(pages: fakePages, viewport: viewport),
+        );
+
+        final before = resolveCurrent();
+
+        await openView(tester);
+        await tapPanel(tester, 'reader_pdf_trim_margins');
+        expect(views[Orientation.portrait]?.trimMargins, isTrue);
+
+        // Before measurement finishes (off the first frame), pages stay
+        // untrimmed and the reader is never blocked loading.
+        expect(ctrl.isLoading, isFalse);
+        expect(resolveCurrent().pageLayouts[1], before.pageLayouts[1]);
+
+        // Once the background measurement settles, the visible region zooms to
+        // crop white borders while outlier page 1 remains whole.
+        ctrl.setMarginTrim(
+          PdfMarginTrim(
+            odd: const PdfPageBounds(
+              left: 0.20,
+              top: 0.10,
+              right: 0.90,
+              bottom: 0.90,
+            ),
+            even: const PdfPageBounds(
+              left: 0.10,
+              top: 0.10,
+              right: 0.80,
+              bottom: 0.90,
+            ),
+            outlierPages: const {1},
+          ),
+        );
+        await tester.pump();
+
+        expect(
+          params(tester).layoutStrategy,
+          isA<PdfTrimmedSequentialLayout>(),
+        );
+        final after = resolveCurrent();
+        expect(
+          after.pageLayouts[1].width,
+          greaterThan(before.pageLayouts[1].width * 1.3),
+        );
+        expect(after.pageLayouts[1].left, lessThan(0));
+        // Outlier page 1 stays whole inside the viewport.
+        expect(after.pageLayouts[0].left, greaterThanOrEqualTo(0));
+        expect(after.pageLayouts[0].right, lessThanOrEqualTo(viewport.width));
+
+        // Turning Trim margins off restores the untrimmed region.
+        await tapPanel(tester, 'reader_pdf_trim_margins');
+        expect(views[Orientation.portrait]?.trimMargins, isFalse);
+        expect(resolveCurrent().pageLayouts[1], before.pageLayouts[1]);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
   });
 
   // #4715: a saved version is bytes in memory with no path behind it.

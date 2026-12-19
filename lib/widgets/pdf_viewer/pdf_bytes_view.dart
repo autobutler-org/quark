@@ -30,6 +30,8 @@ PdfViewerParams pdfViewerParams(
   List<PdfViewerPagePaintCallback>? pagePaintCallbacks,
   PdfTextSelectionParams? textSelectionParams,
   PdfViewerContextMenuBuilder? buildContextMenu,
+  ColorFilter? pageImageColorFilter,
+  Color backgroundColor = Colors.grey,
 }) => PdfViewerParams(
   onViewerReady: onViewerReady,
   layoutStrategy: layoutStrategy,
@@ -39,6 +41,8 @@ PdfViewerParams pdfViewerParams(
   pagePaintCallbacks: pagePaintCallbacks,
   textSelectionParams: textSelectionParams,
   buildContextMenu: buildContextMenu,
+  pageImageColorFilter: pageImageColorFilter,
+  backgroundColor: backgroundColor,
   // pdfrx's default moves a fifth of what the wheel asked for, which reads
   // as a stuck page next to any other scrolling surface.
   scrollByMouseWheel: 1,

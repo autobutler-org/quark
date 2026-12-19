@@ -102,6 +102,7 @@ bool _isExemptSubtree(Widget widget) =>
     widget is SubtitleOverlay ||
     widget is LiveBadge ||
     widget is QuarkReaderPageColorControl ||
+    widget is QuarkReaderPdfPageColorControl ||
     widget is QuarkReaderStylesSection ||
     widget is QuarkBookHighlightMenu ||
     widget is QuarkReaderComfortControl;

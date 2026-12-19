@@ -7,6 +7,7 @@ import 'package:quark/models/pdf_locator.dart';
 import 'package:quark/models/pdf_view_settings.dart';
 import 'package:quark/models/reading_state.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/pdf_margin_trim.dart';
 import 'package:quark/utils/pdf_reader_utils.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -354,13 +355,20 @@ void main() {
         mode: PdfViewMode.twoPages,
         fit: PdfPageFit.wholePage,
         coverAlone: false,
+        pageColor: PdfPageColor.dark,
+        trimMargins: true,
       );
       expect(PdfViewSettings.fromJson(view.toJson()), view);
     });
 
     test('anything unreadable takes its default', () {
       expect(
-        PdfViewSettings.fromJson({'mode': 'sideways', 'fit': 3}),
+        PdfViewSettings.fromJson({
+          'mode': 'sideways',
+          'fit': 3,
+          'pageColor': 'neon',
+          'trimMargins': 'yes',
+        }),
         const PdfViewSettings(),
       );
     });
@@ -615,6 +623,81 @@ void main() {
         expect(reader.searchHits, hasLength(1));
         expect(reader.searchHits.single.chapter, 'Page 2');
 
+        reader.dispose();
+      },
+    );
+  });
+
+  group('page color and margin trim (#4904)', () {
+    test('setPageColor and setTrimMargins update, keep, and reset', () {
+      final kept = <PdfViewSettings>[];
+      final reader = PdfReaderController(
+        path: 'papers/report.pdf',
+        loadReadingState: (relPath, {serial}) async => const ReadingState(),
+        saveReadingState:
+            (
+              relPath, {
+              serial,
+              required locator,
+              required progress,
+              deviceName,
+            }) async => const ReadingState(),
+        loadDeviceName: () async => 'Kitchen tablet',
+        loadViewSettings: (_) => const PdfViewSettings(),
+        saveViewSettings: (_, settings) async => kept.add(settings),
+        loadMarginTrim: (_) => null,
+        saveMarginTrim: (_, _) async {},
+      );
+
+      reader.setPageColor(PdfPageColor.sepia);
+      expect(reader.viewSettings.pageColor, PdfPageColor.sepia);
+      reader.setPageColor(PdfPageColor.dark);
+      expect(reader.viewSettings.pageColor, PdfPageColor.dark);
+      reader.setTrimMargins(true);
+      expect(reader.viewSettings.trimMargins, isTrue);
+      expect(kept.last.pageColor, PdfPageColor.dark);
+      expect(kept.last.trimMargins, isTrue);
+
+      reader.resetView();
+      expect(reader.viewSettings.pageColor, PdfPageColor.original);
+      expect(reader.viewSettings.trimMargins, isFalse);
+      reader.dispose();
+    });
+
+    test(
+      'loads cached margin trim, saves updates, and marks outlier pages',
+      () {
+        final initial = PdfMarginTrim(
+          odd: const PdfPageBounds(
+            left: 0.18,
+            top: 0.12,
+            right: 0.85,
+            bottom: 0.88,
+          ),
+        );
+        final cached = <String, PdfMarginTrim>{};
+        final reader = PdfReaderController(
+          path: 'papers/report.pdf',
+          loadReadingState: (relPath, {serial}) async => const ReadingState(),
+          saveReadingState:
+              (
+                relPath, {
+                serial,
+                required locator,
+                required progress,
+                deviceName,
+              }) async => const ReadingState(),
+          loadDeviceName: () async => 'Kitchen tablet',
+          loadViewSettings: (_) => const PdfViewSettings(),
+          saveViewSettings: (_, _) async {},
+          loadMarginTrim: (_) => initial,
+          saveMarginTrim: (key, trim) async => cached[key] = trim,
+        );
+
+        expect(reader.marginTrim, initial);
+        reader.markOutlierPage(4);
+        expect(reader.marginTrim!.outlierPages, contains(4));
+        expect(cached[reader.marginTrimKey]!.outlierPages, contains(4));
         reader.dispose();
       },
     );

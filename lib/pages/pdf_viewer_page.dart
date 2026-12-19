@@ -16,11 +16,14 @@ import 'package:quark/utils/book_selection_actions.dart';
 import 'package:quark/utils/browser_pdf_viewer.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
+import 'package:quark/utils/pdf_margin_trim.dart';
+import 'package:quark/utils/pdf_page_color_filter.dart';
 import 'package:quark/utils/pdf_reader_utils.dart';
 import 'package:quark/utils/reader_config.dart';
 import 'package:quark/widgets/book_reader/book_reader_menu.dart';
 import 'package:quark/widgets/layout/file_viewer_chrome.dart';
 import 'package:quark/widgets/pdf_viewer/pdf_bytes_view.dart';
+import 'package:quark/widgets/pdf_viewer/pdf_margin_measurer.dart';
 import 'package:quark/widgets/pdf_viewer/pdf_reader_body.dart';
 import 'package:quark/widgets/pdf_viewer/pdf_view_layout.dart';
 import 'package:quark_icons/quark_icons.dart';
@@ -58,17 +61,20 @@ import 'package:url_launcher/url_launcher.dart';
 /// Search the web, and (on iOS/Android) Share. Every jump leaves a "Back to
 /// page…" [QuarkBookBackChip] that returns to the exact saved [PdfLocator].
 ///
-/// The Aa button in the bar opens the "View" panel (#4903), a
+/// The Aa button in the bar opens the "View" panel (#4903, #4904), a
 /// [QuarkReaderSettingsSheet] under the page on a phone and beside it on a
 /// wide screen. Its [QuarkReaderPdfViewControl] lays the pages out one at a
 /// time, two side by side, or in one scrolling column, fitted whole or to
-/// the page's width (see [pdfLayoutFor]); the choice is kept on this device,
-/// apart for upright and sideways, and the reader's page stays put when it
-/// changes. One or two at a time, a tap on the left or right third of the
-/// page, a swipe, or Left, Right, Page Up, Page Down or Space turns the
-/// page; a tap turns nothing while the page is zoomed in. Double-tapping
-/// zooms in, and again back out; pinching zooms freely. Under reduced
-/// motion pages and zoom jump rather than slide.
+/// the page's width (see [pdfLayoutFor]), with a "Trim margins" switch that
+/// measures ink bounds off the first frame and crops white borders; its
+/// [QuarkReaderPdfPageColorControl] recolors pages to Original, Sepia, or
+/// hue-preserving Dark via `PdfViewerParams.pageImageColorFilter`. The choice
+/// is kept on this device, layout apart for upright and sideways, and the
+/// reader's page stays put when it changes. One or two at a time, a tap on the
+/// left or right third of the page, a swipe, or Left, Right, Page Up, Page
+/// Down or Space turns the page; a tap turns nothing while the page is zoomed
+/// in. Double-tapping zooms in, and again back out; pinching zooms freely.
+/// Under reduced motion pages and zoom jump rather than slide.
 ///
 /// The PDF opens where the reader left off, on any device: a
 /// [PdfReaderController] reads and saves the page and the place on it
@@ -82,6 +88,7 @@ import 'package:url_launcher/url_launcher.dart';
 ///
 /// Key prefixes: `reader_search`, `reader_contents`, `reader_settings`, and
 /// those of [BookReaderMenu], [QuarkReaderPdfViewControl],
+/// [QuarkReaderPdfPageColorControl],
 /// [QuarkBookContents], [QuarkBookPageThumbnails], [QuarkBookSearchResults],
 /// [QuarkBookSelectionMenu], and [QuarkBookBackChip].
 class PdfViewerPage extends StatefulWidget {
@@ -166,15 +173,18 @@ class _PdfViewerPageState extends State<PdfViewerPage>
   final _pdf = PdfViewerController();
   PdfDocument? _document;
 
-  /// Built again only when the view or reduced motion changes: pdfrx
-  /// compares its builders by identity, so fresh closures on every rebuild
-  /// would read as changed parameters.
+  /// Built again only when the view, active margin trim, or reduced motion
+  /// changes: pdfrx compares its builders by identity, so fresh closures on
+  /// every rebuild would read as changed parameters.
   PdfViewerParams? _params;
-  (PdfViewSettings, bool)? _paramsFor;
+  (PdfViewSettings, PdfMarginTrim?, bool)? _paramsFor;
 
-  /// The view the pages were last laid out in, to keep the page when it
-  /// changes.
-  PdfViewSettings? _view;
+  /// The layout configuration last applied, to keep the page when layout
+  /// changes without jumping when only the page color changes.
+  (PdfViewMode, PdfPageFit, bool, bool, PdfMarginTrim?)? _layoutKey;
+
+  bool _measuringMargins = false;
+  final Set<int> _checkedOutlierPages = {};
 
   bool _barsVisible = true;
   bool _hasSelection = false;
@@ -198,6 +208,19 @@ class _PdfViewerPageState extends State<PdfViewerPage>
   List<PdfSearchMatch> _lastPaintedMatches = const [];
   int? _lastPaintedActiveIndex;
 
+  (PdfViewMode, PdfPageFit, bool, bool, PdfMarginTrim?)? _currentLayoutKey() {
+    final reader = _reader;
+    if (reader == null) return null;
+    final view = reader.viewSettings;
+    return (
+      view.mode,
+      view.fit,
+      view.coverAlone,
+      view.trimMargins,
+      view.trimMargins ? reader.marginTrim : null,
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -208,8 +231,8 @@ class _PdfViewerPageState extends State<PdfViewerPage>
     );
     _reader?.addListener(_onReaderChanged);
     _reader?.load();
-    _reader?.addListener(_keepPageAcrossViews);
-    _view = _reader?.viewSettings;
+    _reader?.addListener(_onViewChanged);
+    _layoutKey = _currentLayoutKey();
     _pdf.addListener(_recordPlace);
   }
 
@@ -225,10 +248,11 @@ class _PdfViewerPageState extends State<PdfViewerPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _reader?.removeListener(_keepPageAcrossViews);
-    _pdf.removeListener(_recordPlace);
     _reader?.removeListener(_onReaderChanged);
+    _reader?.removeListener(_onViewChanged);
+    _pdf.removeListener(_recordPlace);
     _reader?.detachDocument();
+    _document = null;
     if (widget.controller == null) _reader?.dispose();
     super.dispose();
   }
@@ -251,6 +275,7 @@ class _PdfViewerPageState extends State<PdfViewerPage>
     PdfViewerController pdf,
   ) async {
     _document = document;
+    _checkedOutlierPages.clear();
     final start = _reader?.startLocator;
     if (start != null && start.page <= pdf.pageCount) {
       final page = pdf.layout.pageLayouts[start.page - 1];
@@ -277,6 +302,69 @@ class _PdfViewerPageState extends State<PdfViewerPage>
         ),
       );
     }
+    if (_reader?.viewSettings.trimMargins == true) {
+      _scheduleMarginMeasure();
+    }
+  }
+
+  /// Measures the PDF's ink margins off the first frame when Trim margins is
+  /// on and no cached measurement exists yet for this book (#4904).
+  void _scheduleMarginMeasure() {
+    final reader = _reader;
+    final document = _document;
+    if (reader == null ||
+        document == null ||
+        _measuringMargins ||
+        reader.marginTrim != null) {
+      return;
+    }
+    _measuringMargins = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _document != document) {
+        _measuringMargins = false;
+        return;
+      }
+      unawaited(
+        measurePdfDocumentMargins(
+          document,
+          isCanceled: () => !mounted || _document != document,
+        ).then((trim) {
+          _measuringMargins = false;
+          if (!mounted || _document != document || trim == null) return;
+          reader.setMarginTrim(trim);
+        }),
+      );
+    });
+  }
+
+  /// Checks off the page-turn path whether [pageNumber] is an outlier page
+  /// (such as a full-page figure or title page) and marks it to show whole.
+  void _checkPageOutlierAsync(int pageNumber) {
+    final reader = _reader;
+    final document = _document;
+    final trim = reader?.marginTrim;
+    if (reader == null ||
+        document == null ||
+        trim == null ||
+        !reader.viewSettings.trimMargins) {
+      return;
+    }
+    final sideBounds = trim.sideBoundsForPage(pageNumber);
+    if (sideBounds == null ||
+        trim.outlierPages.contains(pageNumber) ||
+        !_checkedOutlierPages.add(pageNumber)) {
+      return;
+    }
+    if (pageNumber < 1 || pageNumber > document.pages.length) return;
+    final pdfPage = document.pages[pageNumber - 1];
+    unawaited(
+      measurePdfPageInkBounds(pdfPage).then((bounds) {
+        if (!mounted || _document != document) return;
+        if (bounds != null && isOutlierPage(bounds, sideBounds)) {
+          reader.markOutlierPage(pageNumber);
+        }
+      }),
+    );
   }
 
   /// Tells the reader's state which page is at the top of the screen and how
@@ -290,6 +378,7 @@ class _PdfViewerPageState extends State<PdfViewerPage>
         ? 0.0
         : ((_pdf.visibleRect.top - page.top) / page.height).clamp(0.0, 1.0);
     reader.showPlace(PdfLocator(page: number, offset: offset), _pdf.pageCount);
+    _checkPageOutlierAsync(number);
   }
 
   Future<void> _jumpToLocator(PdfLocator target) async {
@@ -306,11 +395,7 @@ class _PdfViewerPageState extends State<PdfViewerPage>
       );
       return;
     }
-    await _pdf.goToPage(
-      pageNumber: pageNumber,
-      anchor: PdfPageAnchor.top,
-      duration: Duration.zero,
-    );
+    await _goToPage(pageNumber);
   }
 
   Future<void> _jumpToMatch(PdfSearchMatch match) async {
@@ -436,6 +521,31 @@ class _PdfViewerPageState extends State<PdfViewerPage>
     );
   }
 
+  /// Moves to [page]; with margins trimmed and pages side by side, centers
+  /// the page's measured ink box so alternating margins do not shift the text
+  /// off-center (#4904).
+  Future<void> _goToPage(int page, {Duration duration = Duration.zero}) async {
+    if (!_pdf.isReady || page < 1 || page > _pdf.pageCount) return;
+    final reader = _reader;
+    final view = reader?.viewSettings;
+    final trim = view != null && view.trimMargins ? reader?.marginTrim : null;
+    final bounds = trim?.trimForPage(page);
+    if (bounds != null && _pdf.layout.effectivePrimaryAxis == Axis.horizontal) {
+      final pageRect = _pdf.layout.pageLayouts[page - 1];
+      final inkRect = pdfTrimmedInkRect(pageRect, bounds);
+      await _pdf.goTo(
+        _pdf.calcMatrixFor(inkRect.center, zoom: _pdf.minScale),
+        duration: duration,
+      );
+      return;
+    }
+    await _pdf.goToPage(
+      pageNumber: page,
+      anchor: PdfPageAnchor.top,
+      duration: duration,
+    );
+  }
+
   bool get _reduceMotion =>
       MediaQuery.disableAnimationsOf(context) ||
       PlatformDispatcher.instance.accessibilityFeatures.reduceMotion;
@@ -457,7 +567,7 @@ class _PdfViewerPageState extends State<PdfViewerPage>
         ? showing.lastPageNumber + 1
         : showing.firstPageNumber - 1;
     if (page < 1 || page > _pdf.pageCount) return;
-    _pdf.goToPage(pageNumber: page, duration: _motion);
+    unawaited(_goToPage(page, duration: _motion));
   }
 
   /// A tap on the left or right third turns the page; a double tap zooms in,
@@ -517,15 +627,16 @@ class _PdfViewerPageState extends State<PdfViewerPage>
     return true;
   }
 
-  PdfViewerParams _paramsForView(PdfViewSettings view) {
-    final key = (view, _reduceMotion);
+  PdfViewerParams _paramsForView(PdfViewSettings view, PdfMarginTrim? trim) {
+    final activeTrim = view.trimMargins ? trim : null;
+    final key = (view, activeTrim, _reduceMotion);
     if (key != _paramsFor) {
       _paramsFor = key;
       _params = pdfViewerParams(
         _pdf,
         onViewerReady: _openAtSavedPlace,
-        layoutStrategy: pdfLayoutFor(view),
-        paging: pdfPagingFor(view, reduceMotion: key.$2),
+        layoutStrategy: pdfLayoutFor(view, trim: activeTrim),
+        paging: pdfPagingFor(view, reduceMotion: key.$3),
         onGeneralTap: _onTap,
         onKey: _onKey,
         pagePaintCallbacks: [_paintSearchMatches],
@@ -535,22 +646,29 @@ class _PdfViewerPageState extends State<PdfViewerPage>
           onTextSelectionChange: _handleTextSelectionChange,
         ),
         buildContextMenu: _buildSelectionMenu,
+        pageImageColorFilter: pdfPageColorFilter(view.pageColor),
+        backgroundColor: pdfPageBackdropColor(view.pageColor),
       );
     }
     return _params!;
   }
 
-  /// When the view changes, brings back the page the reader was on once the
-  /// pages are laid out again.
-  void _keepPageAcrossViews() {
-    final view = _reader?.viewSettings;
-    if (view == _view) return;
-    _view = view;
-    final page = _reader?.page ?? 0;
+  /// Starts margin measurement when Trim margins turns on, and brings back the
+  /// page the reader was on whenever the layout changes.
+  void _onViewChanged() {
+    final reader = _reader;
+    if (reader == null) return;
+    if (reader.viewSettings.trimMargins && reader.marginTrim == null) {
+      _scheduleMarginMeasure();
+    }
+    final nextLayout = _currentLayoutKey();
+    if (nextLayout == _layoutKey) return;
+    _layoutKey = nextLayout;
+    final page = reader.page;
     if (page < 1) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_pdf.isReady || page > _pdf.pageCount) return;
-      _pdf.goToPage(pageNumber: page, duration: Duration.zero);
+      unawaited(_goToPage(page));
     });
   }
 
@@ -648,9 +766,15 @@ class _PdfViewerPageState extends State<PdfViewerPage>
                           mode: view.mode,
                           fit: view.fit,
                           coverAlone: view.coverAlone,
+                          trimMargins: view.trimMargins,
                           onModeChanged: reader.setViewMode,
                           onFitChanged: reader.setPageFit,
                           onCoverAloneChanged: reader.setCoverAlone,
+                          onTrimMarginsChanged: reader.setTrimMargins,
+                        ),
+                        QuarkReaderPdfPageColorControl(
+                          selected: view.pageColor,
+                          onChanged: reader.setPageColor,
                         ),
                       ],
                       page: QuarkBookContents(
@@ -714,7 +838,7 @@ class _PdfViewerPageState extends State<PdfViewerPage>
                               headers: FilesService.instance.authHeaders,
                               preferRangeAccess: true,
                               controller: _pdf,
-                              params: _paramsForView(view),
+                              params: _paramsForView(view, reader.marginTrim),
                             ),
                           ),
                         ),
