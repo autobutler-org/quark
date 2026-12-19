@@ -77,12 +77,14 @@ and start it with sudo systemctl start quark.
 // printSummary prints each table's row count, verified SHA-256 checksum prefix,
 // and what the verification proves: copied tables match SQLite in both row
 // count and canonical checksum, rebuilt tables were left empty on purpose, and
-// tables absent from a legacy SQLite schema kept PostgreSQL defaults.
+// tables absent from a legacy SQLite schema kept PostgreSQL defaults or were
+// filled for the copied accounts.
 func printSummary(w io.Writer, result db.MoveToPostgresResult) {
 	var total int64
 	var copied int
 	var rebuilt []string
 	var skipped []string
+	var backfilled []string
 	for _, table := range result.Tables {
 		switch {
 		case table.Rebuilt:
@@ -91,6 +93,9 @@ func printSummary(w io.Writer, result db.MoveToPostgresResult) {
 		case table.Skipped:
 			_, _ = fmt.Fprintf(w, "  %-28s %8d  [not in legacy SQLite]\n", table.Table, table.Rows)
 			skipped = append(skipped, table.Table)
+		case table.Backfilled:
+			_, _ = fmt.Fprintf(w, "  %-28s %8d  [filled for the copied accounts]\n", table.Table, table.Rows)
+			backfilled = append(backfilled, table.Table)
 		default:
 			sum := table.Checksum
 			if len(sum) > 12 {
@@ -114,5 +119,9 @@ func printSummary(w io.Writer, result db.MoveToPostgresResult) {
 	if len(skipped) > 0 {
 		_, _ = fmt.Fprintf(w, "%s did not exist in the legacy SQLite database and used PostgreSQL defaults.\n",
 			strings.Join(skipped, ", "))
+	}
+	if len(backfilled) > 0 {
+		_, _ = fmt.Fprintf(w, "%s did not exist in the legacy SQLite database and was filled for the copied accounts, "+
+			"as its migration fills it on an upgrade.\n", strings.Join(backfilled, ", "))
 	}
 }

@@ -59,6 +59,37 @@ type MovedTable struct {
 	// Skipped marks a PostgreSQL table that did not exist in a legacy SQLite
 	// database and was therefore not copied from SQLite.
 	Skipped bool
+	// Backfilled marks a table that did not exist in a legacy SQLite database
+	// and that the move filled from the copied rows, as the migration that
+	// created it fills it on an upgrade; see missingTableBackfills. Rows is
+	// what it filled.
+	Backfilled bool
+}
+
+// AppsGrantedOnUpgrade are the app ids migration 080_user_app_grants grants
+// every account that exists when it runs. internal/db cannot import authutil,
+// which imports it, so authutil's tests hold its list equal to this one.
+var AppsGrantedOnUpgrade = []string{"files", "photos", "calendar", "docs", "sheets", "slides", "books", "chat", "vault"}
+
+// missingTableBackfills repeat, for a table a legacy SQLite database does not
+// have, the backfill the migration creating it runs over the accounts that
+// exist then. The move runs the migrations on an empty database and copies
+// the accounts afterward, so without this they arrive after their backfill
+// and, for user_app_grants, with no apps at all (#5122). Each runs once its
+// table's turn comes, after users, which it references.
+var missingTableBackfills = map[string]struct {
+	query string
+	args  []any
+}{
+	// 080_user_app_grants.
+	"user_app_grants": {
+		query: `INSERT INTO user_app_grants (user_id, app_id)
+			SELECT u.id, a.app_id FROM users AS u CROSS JOIN unnest($1::text[]) AS a(app_id)
+			ON CONFLICT DO NOTHING`,
+		args: []any{AppsGrantedOnUpgrade},
+	},
+	// 088_calendar_link_keys.
+	"calendar_link_keys": {query: `INSERT INTO calendar_link_keys (user_id) SELECT id FROM users ON CONFLICT DO NOTHING`},
 }
 
 // MoveToPostgresResult reports what MoveToPostgres copied and verified.
@@ -544,11 +575,17 @@ func copyTables(ctx context.Context, source *sql.Tx, sourceTables map[string]boo
 		}
 
 		if !sourceTables[table] {
+			backfill, backfilled := missingTableBackfills[table]
+			if backfilled {
+				if _, err := conn.ExecContext(ctx, backfill.query, backfill.args...); err != nil {
+					return nil, fmt.Errorf("failed to fill %s for the copied accounts: %w", table, err)
+				}
+			}
 			var got int64
 			if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+pgx.Identifier{table}.Sanitize()).Scan(&got); err != nil {
 				return nil, fmt.Errorf("failed to count %s in PostgreSQL: %w", table, err)
 			}
-			moved = append(moved, MovedTable{Table: table, Rows: got, Skipped: true})
+			moved = append(moved, MovedTable{Table: table, Rows: got, Skipped: !backfilled, Backfilled: backfilled})
 			continue
 		}
 

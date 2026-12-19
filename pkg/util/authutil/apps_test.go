@@ -10,6 +10,14 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 )
 
+// TestAllApps_MatchesTheAppsGrantedOnUpgrade holds the list the SQLite move
+// grants copied accounts to the grantable apps (#5122).
+func TestAllApps_MatchesTheAppsGrantedOnUpgrade(t *testing.T) {
+	if got := authutil.AllApps(); !slices.Equal(got, db.AppsGrantedOnUpgrade) {
+		t.Fatalf("AllApps() = %v, db.AppsGrantedOnUpgrade = %v; a new app needs both, and a migration granting it", got, db.AppsGrantedOnUpgrade)
+	}
+}
+
 func TestAllApps(t *testing.T) {
 	want := []string{"files", "photos", "calendar", "docs", "sheets", "slides", "books", "chat", "vault"}
 	got := authutil.AllApps()
