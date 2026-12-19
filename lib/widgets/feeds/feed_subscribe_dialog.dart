@@ -2,40 +2,56 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/models/feed.dart';
 import 'package:quark/services/feeds_service.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/widgets/feeds/feed_publish_groups_field.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// Opens the Add Subscription dialog (#3716).
+/// Opens the Add Subscription dialog (#3716). [publishGroups] offers an admin
+/// the Quark's groups to publish the feed to (#5175); null for anyone else.
 Future<FeedSubscription?> showFeedSubscribeDialog(
   BuildContext context, {
   required List<String> existingFolders,
+  List<PrincipalItem>? publishGroups,
   required Future<FeedSubscription> Function({
     required String url,
     required String name,
     required String folder,
     required bool discover,
+    required List<int> groupIds,
   })
   onSubscribe,
 }) => showDialog<FeedSubscription>(
   context: context,
   builder: (ctx) => FeedSubscribeDialog(
     existingFolders: existingFolders,
+    publishGroups: publishGroups,
     onSubscribe: onSubscribe,
   ),
 );
 
 /// Dialog for subscribing by feed or site URL with HTML discovery and HTTP 409
 /// multi-candidate feed selection (#3716).
+///
+/// Keys: `feed_subscribe_url`, `feed_subscribe_name`, `feed_subscribe_folder`,
+/// `feed_publish_groups_help` and `principal_option_group_<id>` (admins only,
+/// #5175),
+/// `feed_subscribe_candidates`, `feed_candidate_<index>`,
+/// `feed_subscribe_error`, `feed_subscribe_cancel` and
+/// `feed_subscribe_submit`.
 class FeedSubscribeDialog extends StatefulWidget {
   /// Creates an Add Subscription dialog.
   const FeedSubscribeDialog({
     required this.existingFolders,
     required this.onSubscribe,
+    this.publishGroups,
     super.key,
   });
 
   /// Existing folder names offered as quick-select chips.
   final List<String> existingFolders;
+
+  /// The groups an admin may publish the feed to; null hides the choice.
+  final List<PrincipalItem>? publishGroups;
 
   /// Callback performing the subscription API call.
   final Future<FeedSubscription> Function({
@@ -43,6 +59,7 @@ class FeedSubscribeDialog extends StatefulWidget {
     required String name,
     required String folder,
     required bool discover,
+    required List<int> groupIds,
   })
   onSubscribe;
 
@@ -56,6 +73,7 @@ class _FeedSubscribeDialogState extends State<FeedSubscribeDialog> {
   final TextEditingController _folderController = TextEditingController();
 
   bool _submitting = false;
+  Set<int> _groupIds = const {};
   String? _errorMessage;
   List<FeedCandidate> _candidates = const [];
 
@@ -106,6 +124,7 @@ class _FeedSubscribeDialogState extends State<FeedSubscribeDialog> {
         name: _nameController.text.trim(),
         folder: _folderController.text.trim(),
         discover: discover,
+        groupIds: _groupIds.toList(growable: false),
       );
       if (!mounted) return;
       Navigator.of(context).pop(created);
@@ -191,6 +210,15 @@ class _FeedSubscribeDialogState extends State<FeedSubscribeDialog> {
                             : () => _folderController.text = folder,
                       ),
                   ],
+                ),
+              if (widget.publishGroups case final groups?)
+                FeedPublishGroupsField(
+                  groups: groups,
+                  selectedIds: _groupIds,
+                  help: 'Pick none to subscribe just yourself.',
+                  onChanged: _submitting
+                      ? null
+                      : (ids) => setState(() => _groupIds = ids),
                 ),
               if (_candidates.isNotEmpty)
                 Container(

@@ -3,13 +3,16 @@ import 'package:quark/controllers/feeds_controller.dart';
 import 'package:quark/models/feed.dart';
 import 'package:quark/services/feed_offline_cache.dart';
 import 'package:quark/widgets/feeds/feed_folder_section.dart';
+import 'package:quark/widgets/feeds/feed_hidden_section.dart';
 import 'package:quark/widgets/feeds/feed_library_row.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// Feed library sidebar showing smart views (**All Unread**, **All Articles**,
 /// **Starred**), alphabetical folders with unread badges, unfiled feeds,
-/// failing-feed warnings, and subscription actions (#3716).
+/// failing-feed warnings, and subscription actions (#3716), with the
+/// published feeds the account hid in a collapsed section at the bottom
+/// (#5175).
 class FeedLibraryPane extends StatelessWidget {
   /// Creates the feed library sidebar pane.
   const FeedLibraryPane({
@@ -33,6 +36,10 @@ class FeedLibraryPane extends StatelessWidget {
     required this.onSubscribe,
     required this.onImportOpml,
     required this.onExportOpml,
+    required this.onHideFeed,
+    required this.onShowFeed,
+    this.hiddenFeeds = const [],
+    this.isAdmin = false,
     this.isExportingOpml = false,
     super.key,
   });
@@ -96,6 +103,18 @@ class FeedLibraryPane extends StatelessWidget {
 
   /// Triggers exporting subscriptions as OPML 2.0.
   final VoidCallback onExportOpml;
+
+  /// Hides a published feed from the account.
+  final ValueChanged<FeedSubscription> onHideFeed;
+
+  /// Shows a hidden published feed again.
+  final ValueChanged<FeedSubscription> onShowFeed;
+
+  /// Published feeds the account hid.
+  final List<FeedSubscription> hiddenFeeds;
+
+  /// Whether the signed-in account is an admin.
+  final bool isAdmin;
 
   /// Whether an OPML export is currently in progress.
   final bool isExportingOpml;
@@ -308,6 +327,8 @@ class FeedLibraryPane extends StatelessWidget {
                 onEditFeed: onEditFeed,
                 onToggleImagePolicy: onToggleImagePolicy,
                 onUnsubscribeFeed: onUnsubscribeFeed,
+                onHideFeed: onHideFeed,
+                isAdmin: isAdmin,
               ),
             for (final feed in unfiledFeeds)
               FeedLibraryRow(
@@ -325,7 +346,11 @@ class FeedLibraryPane extends StatelessWidget {
                 onToggleImagePolicy: (policy) =>
                     onToggleImagePolicy(feed.id, policy),
                 onUnsubscribe: () => onUnsubscribeFeed(feed),
+                onHide: () => onHideFeed(feed),
+                isAdmin: isAdmin,
               ),
+            if (hiddenFeeds.isNotEmpty)
+              FeedHiddenSection(feeds: hiddenFeeds, onShow: onShowFeed),
           ],
         ),
       ),

@@ -163,6 +163,95 @@ void main() {
     expect(oneSync.newEntries, 1);
   });
 
+  test('publishes to groups, regroups, hides and shows (#5175)', () async {
+    mockRespond(201, {
+      ..._feedJson,
+      'published': true,
+      'groups': [
+        {'id': 1, 'name': 'everyone'},
+      ],
+    });
+    final published = await FeedsService.addFeed(
+      url: 'https://feeds.example/rss.xml',
+      groupIds: const [1, 4],
+    );
+    expect(requests.last.method, 'POST');
+    expect(jsonDecode(requests.last.body), {
+      'url': 'https://feeds.example/rss.xml',
+      'name': '',
+      'folder': '',
+      'discover': false,
+      'groupIds': [1, 4],
+    });
+    expect(published.published, isTrue);
+    expect(published.groups.single.name, 'everyone');
+
+    mockRespond(200, {..._feedJson, 'published': true});
+    await FeedsService.updateFeed(7, groupIds: const [4]);
+    expect(requests.last.method, 'PATCH');
+    expect(requests.last.url.path, '/api/v0/feeds/7');
+    expect(jsonDecode(requests.last.body), {
+      'groupIds': [4],
+    });
+
+    mockRespond(200, _feedJson);
+    final unpublished = await FeedsService.updateFeed(7, groupIds: const []);
+    expect(jsonDecode(requests.last.body), {'groupIds': <int>[]});
+    expect(unpublished.published, isFalse);
+
+    mockRespond(204);
+    await FeedsService.hideFeed(7);
+    expect(requests.last.method, 'PUT');
+    expect(requests.last.url.path, '/api/v0/feeds/7/hidden');
+
+    mockRespond(204);
+    await FeedsService.showFeed(7);
+    expect(requests.last.method, 'DELETE');
+    expect(requests.last.url.path, '/api/v0/feeds/7/hidden');
+  });
+
+  test(
+    'a personal subscribe or edit leaves groupIds out of the body',
+    () async {
+      mockRespond(201, _feedJson);
+      await FeedsService.addFeed(url: 'https://feeds.example/rss.xml');
+      expect(
+        (jsonDecode(requests.last.body) as Map).containsKey('groupIds'),
+        isFalse,
+      );
+      mockRespond(200, _feedJson);
+      await FeedsService.updateFeed(7, name: 'Mine');
+      expect(jsonDecode(requests.last.body), {'name': 'Mine'});
+    },
+  );
+
+  test('surfaces the 409 for an address already published and a 403', () async {
+    mockRespond(409, {
+      'error': 'that feed is already published; add groups to it instead',
+    });
+    Object? caught;
+    try {
+      await FeedsService.addFeed(
+        url: 'https://x.example/',
+        groupIds: const [1],
+      );
+    } catch (e) {
+      caught = e;
+    }
+    expect(
+      Errors.message(caught!, 'subscribe to feed'),
+      contains('already published'),
+    );
+
+    mockRespond(403, {
+      'error': 'only an admin can publish or change a published feed',
+    });
+    await expectLater(
+      FeedsService.deleteFeed(7),
+      throwsA(isA<MessageException>()),
+    );
+  });
+
   test(
     'throws FeedCandidatesException when discovery returns 409 candidates',
     () async {

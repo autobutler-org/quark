@@ -28,7 +28,8 @@ class FeedsService with AuthenticatedService {
   /// The singleton instance used for authenticated feed API calls.
   static final FeedsService instance = FeedsService._();
 
-  /// Lists the signed-in account's feed subscriptions with unread counts.
+  /// Lists the signed-in account's feed subscriptions with unread counts,
+  /// plus the published feeds it sees, hidden ones included (#5175).
   ///
   /// api: GET /api/v0/feeds
   static Future<List<FeedSubscription>> listFeeds() async {
@@ -42,7 +43,8 @@ class FeedsService with AuthenticatedService {
 
   /// Subscribes to a feed URL, or discovers feeds from a site URL when
   /// [discover] is true. Throws [FeedCandidatesException] on 409 when a site
-  /// offers multiple feeds.
+  /// offers multiple feeds. [groupIds] lets an admin publish the feed to
+  /// those groups (#5175).
   ///
   /// api: POST /api/v0/feeds
   static Future<FeedSubscription> addFeed({
@@ -50,6 +52,7 @@ class FeedsService with AuthenticatedService {
     String name = '',
     String folder = '',
     bool discover = false,
+    List<int> groupIds = const [],
   }) async {
     final response = await instance.authenticatedPost(
       _uri(),
@@ -59,6 +62,7 @@ class FeedsService with AuthenticatedService {
         'name': name,
         'folder': folder,
         'discover': discover,
+        if (groupIds.isNotEmpty) 'groupIds': groupIds,
       }),
     );
     if (response.statusCode == 409) {
@@ -88,7 +92,10 @@ class FeedsService with AuthenticatedService {
     );
   }
 
-  /// Renames subscription [id], moves it to [folder], or sets [notifyMode].
+  /// Renames subscription [id], moves it to [folder], sets [notifyMode], or
+  /// sets the groups it is published to with [groupIds] (admin only, #5175):
+  /// a list publishes the caller's own feed or regroups a published one, and
+  /// an empty list unpublishes it back to its publisher.
   ///
   /// api: PATCH /api/v0/feeds/{id}
   static Future<FeedSubscription> updateFeed(
@@ -96,6 +103,7 @@ class FeedsService with AuthenticatedService {
     String? name,
     String? folder,
     FeedNotifyMode? notifyMode,
+    List<int>? groupIds,
   }) async {
     final response = await instance.authenticatedPatch(
       _uri('/$id'),
@@ -104,6 +112,7 @@ class FeedsService with AuthenticatedService {
         'name': ?name,
         'folder': ?folder,
         if (notifyMode != null) 'notifyMode': notifyMode.apiValue,
+        'groupIds': ?groupIds,
       }),
     );
     _check(response, 'update feed $id');
@@ -112,12 +121,29 @@ class FeedsService with AuthenticatedService {
     );
   }
 
-  /// Unsubscribes from feed [id] and deletes its stored entries.
+  /// Unsubscribes from feed [id] and deletes its stored entries. On a
+  /// published feed an admin removes it for everyone who sees it (#5175).
   ///
   /// api: DELETE /api/v0/feeds/{id}
   static Future<void> deleteFeed(int id) async {
     final response = await instance.authenticatedDelete(_uri('/$id'));
     _check(response, 'delete feed $id');
+  }
+
+  /// Hides published feed [id] from the signed-in account only (#5175).
+  ///
+  /// api: PUT /api/v0/feeds/{id}/hidden
+  static Future<void> hideFeed(int id) async {
+    final response = await instance.authenticatedPut(_uri('/$id/hidden'));
+    _check(response, 'hide feed $id');
+  }
+
+  /// Shows hidden published feed [id] again (#5175).
+  ///
+  /// api: DELETE /api/v0/feeds/{id}/hidden
+  static Future<void> showFeed(int id) async {
+    final response = await instance.authenticatedDelete(_uri('/$id/hidden'));
+    _check(response, 'show feed $id');
   }
 
   /// Polls all subscriptions owned by the signed-in account immediately.

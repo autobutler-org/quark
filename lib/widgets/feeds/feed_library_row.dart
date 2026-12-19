@@ -10,6 +10,21 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// count, unread count badge, and a [QuarkMenuButton] offering Sync now, Mark
 /// all read, Rename / Move folder, per-feed Remote images policy toggle
 /// (`Proxy through Quark (default)` vs `Block remote images`), and Unsubscribe.
+///
+/// A feed published to groups (#5175) wears a "Published" badge and its menu
+/// offers Hide. Only an admin also gets Sync now, Rename / Move folder, the
+/// groups it is published to and Remove feed on it; it never offers
+/// notifications. On an admin's own personal feed the menu adds Publish to
+/// groups. Both group entries open the edit dialog, like Notifications.
+///
+/// Keys: `feed_row_<id>`, `feed_menu_<id>`, `feed_menu_sync_<id>`,
+/// `feed_menu_mark_read_<id>`, `feed_menu_edit_<id>`,
+/// `feed_menu_notifications_<id>`, `feed_menu_image_policy_<id>`,
+/// `feed_menu_hide_<id>`, `feed_menu_publish_<id>`,
+/// `feed_menu_unsubscribe_<id>`, `feed_menu_remove_<id>`,
+/// `feed_published_badge_<id>`, `feed_failing_badge_<id>`,
+/// `feed_notify_badge_<id>`, `feed_dedupe_anomaly_<id>` and
+/// `feed_unread_<id>`.
 class FeedLibraryRow extends StatelessWidget {
   /// Creates a subscription row for [feed].
   const FeedLibraryRow({
@@ -24,6 +39,8 @@ class FeedLibraryRow extends StatelessWidget {
     required this.onEdit,
     required this.onToggleImagePolicy,
     required this.onUnsubscribe,
+    required this.onHide,
+    this.isAdmin = false,
     super.key,
   });
 
@@ -57,8 +74,15 @@ class FeedLibraryRow extends StatelessWidget {
   /// Switches this feed between `proxy` and `block` remote image loading.
   final ValueChanged<FeedImagePolicy> onToggleImagePolicy;
 
-  /// Opens the unsubscribe confirmation dialog.
+  /// Opens the unsubscribe confirmation dialog, or on a published feed the
+  /// remove confirmation (admin only).
   final VoidCallback onUnsubscribe;
+
+  /// Hides this published feed from the account.
+  final VoidCallback onHide;
+
+  /// Whether the signed-in account is an admin.
+  final bool isAdmin;
 
   @override
   Widget build(BuildContext context) {
@@ -69,6 +93,8 @@ class FeedLibraryRow extends StatelessWidget {
     final imageMenuLabel = imagePolicy == FeedImagePolicy.proxy
         ? 'Block remote images'
         : 'Proxy remote images through Quark (default)';
+    final canManage = !feed.published || isAdmin;
+    final groupNames = feed.groups.map((g) => g.name).join(', ');
 
     return Material(
       color: selected ? tokens.primary.withValues(alpha: 0.12) : null,
@@ -112,6 +138,18 @@ class FeedLibraryRow extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (feed.published)
+                  Tooltip(
+                    key: ValueKey('feed_published_badge_${feed.id}'),
+                    message: groupNames.isEmpty
+                        ? 'Published by this Quark'
+                        : 'Published to $groupNames',
+                    child: const QuarkTintBadge(
+                      label: 'Published',
+                      semanticLabel: 'Published by this Quark',
+                      dense: true,
+                    ),
+                  ),
                 if (feed.failing)
                   Semantics(
                     label:
@@ -181,31 +219,34 @@ class FeedLibraryRow extends StatelessWidget {
                   key: ValueKey('feed_menu_${feed.id}'),
                   tooltip: 'Actions for ${feed.displayTitle}',
                   entries: [
-                    QuarkMenuEntry(
-                      key: ValueKey('feed_menu_sync_${feed.id}'),
-                      label: 'Sync now',
-                      icon: QuarkIcons.cloud_sync_outlined,
-                      busy: isSyncing,
-                      onSelected: isSyncing ? null : onSync,
-                    ),
+                    if (canManage)
+                      QuarkMenuEntry(
+                        key: ValueKey('feed_menu_sync_${feed.id}'),
+                        label: 'Sync now',
+                        icon: QuarkIcons.cloud_sync_outlined,
+                        busy: isSyncing,
+                        onSelected: isSyncing ? null : onSync,
+                      ),
                     QuarkMenuEntry(
                       key: ValueKey('feed_menu_mark_read_${feed.id}'),
                       label: 'Mark all read',
                       icon: QuarkIcons.done_all,
                       onSelected: feed.unreadCount > 0 ? onMarkAllRead : null,
                     ),
-                    QuarkMenuEntry(
-                      key: ValueKey('feed_menu_edit_${feed.id}'),
-                      label: 'Rename / Move folder',
-                      icon: QuarkIcons.edit_outlined,
-                      onSelected: onEdit,
-                    ),
-                    QuarkMenuEntry(
-                      key: ValueKey('feed_menu_notifications_${feed.id}'),
-                      label: 'Notifications: ${feed.notifyMode.label}',
-                      icon: QuarkIcons.notifications_outlined,
-                      onSelected: onEdit,
-                    ),
+                    if (canManage)
+                      QuarkMenuEntry(
+                        key: ValueKey('feed_menu_edit_${feed.id}'),
+                        label: 'Rename / Move folder',
+                        icon: QuarkIcons.edit_outlined,
+                        onSelected: onEdit,
+                      ),
+                    if (!feed.published)
+                      QuarkMenuEntry(
+                        key: ValueKey('feed_menu_notifications_${feed.id}'),
+                        label: 'Notifications: ${feed.notifyMode.label}',
+                        icon: QuarkIcons.notifications_outlined,
+                        onSelected: onEdit,
+                      ),
                     QuarkMenuEntry(
                       key: ValueKey('feed_menu_image_policy_${feed.id}'),
                       label: imageMenuLabel,
@@ -214,14 +255,36 @@ class FeedLibraryRow extends StatelessWidget {
                           : QuarkIcons.image_outlined,
                       onSelected: () => onToggleImagePolicy(nextPolicy),
                     ),
-                    const QuarkMenuEntry.divider(),
-                    QuarkMenuEntry(
-                      key: ValueKey('feed_menu_unsubscribe_${feed.id}'),
-                      label: 'Unsubscribe',
-                      icon: QuarkIcons.delete_outline,
-                      destructive: true,
-                      onSelected: onUnsubscribe,
-                    ),
+                    if (feed.published)
+                      QuarkMenuEntry(
+                        key: ValueKey('feed_menu_hide_${feed.id}'),
+                        label: 'Hide',
+                        icon: QuarkIcons.visibility_off,
+                        onSelected: onHide,
+                      ),
+                    if (isAdmin)
+                      QuarkMenuEntry(
+                        key: ValueKey('feed_menu_publish_${feed.id}'),
+                        label: feed.published
+                            ? 'Published to: $groupNames'
+                            : 'Publish to groups',
+                        icon: QuarkIcons.group_outlined,
+                        onSelected: onEdit,
+                      ),
+                    if (canManage) ...[
+                      const QuarkMenuEntry.divider(),
+                      QuarkMenuEntry(
+                        key: ValueKey(
+                          feed.published
+                              ? 'feed_menu_remove_${feed.id}'
+                              : 'feed_menu_unsubscribe_${feed.id}',
+                        ),
+                        label: feed.published ? 'Remove feed' : 'Unsubscribe',
+                        icon: QuarkIcons.delete_outline,
+                        destructive: true,
+                        onSelected: onUnsubscribe,
+                      ),
+                    ],
                   ],
                 ),
               ],

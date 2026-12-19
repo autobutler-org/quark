@@ -44,6 +44,9 @@ class FeedSubscription {
     this.notifyMode = FeedNotifyMode.off,
     this.dedupeAnomaly = false,
     this.unreadCount = 0,
+    this.published = false,
+    this.groups = const [],
+    this.hidden = false,
     this.createdAt,
     this.updatedAt,
   });
@@ -65,12 +68,26 @@ class FeedSubscription {
   final FeedNotifyMode notifyMode;
   final bool dedupeAnomaly;
   final int unreadCount;
+
+  /// Whether an admin published this feed to one or more groups (#5175).
+  /// Its [url] is empty unless the caller is an admin.
+  final bool published;
+
+  /// The groups a published feed reaches, `everyone` first. Only an admin is
+  /// sent them; empty for anyone else and on a personal feed.
+  final List<FeedPublishedGroup> groups;
+
+  /// Whether the caller hid this published feed. Always false on a personal
+  /// feed.
+  final bool hidden;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
-  /// Label chosen by the account, falling back to publisher title or URL.
-  String get displayTitle =>
-      name.isNotEmpty ? name : (title.isNotEmpty ? title : url);
+  /// Label chosen by the account, falling back to publisher title or URL, or
+  /// to "Untitled feed" when a published feed's address is withheld.
+  String get displayTitle => name.isNotEmpty
+      ? name
+      : (title.isNotEmpty ? title : (url.isNotEmpty ? url : 'Untitled feed'));
 
   /// Parses a subscription from the backend JSON shape.
   factory FeedSubscription.fromJson(Map<String, dynamic> json) =>
@@ -93,6 +110,12 @@ class FeedSubscription {
         notifyMode: FeedNotifyMode.fromApi(json['notifyMode'] as String?),
         dedupeAnomaly: json['dedupeAnomaly'] as bool? ?? false,
         unreadCount: (json['unreadCount'] as num?)?.toInt() ?? 0,
+        published: json['published'] as bool? ?? false,
+        groups: (json['groups'] as List? ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .map(FeedPublishedGroup.fromJson)
+            .toList(growable: false),
+        hidden: json['hidden'] as bool? ?? false,
         createdAt: _parseNullableDateTime(json['createdAt']),
         updatedAt: _parseNullableDateTime(json['updatedAt']),
       );
@@ -116,6 +139,9 @@ class FeedSubscription {
     'notifyMode': notifyMode.apiValue,
     'dedupeAnomaly': dedupeAnomaly,
     'unreadCount': unreadCount,
+    'published': published,
+    'groups': [for (final g in groups) g.toJson()],
+    'hidden': hidden,
     if (createdAt != null) 'createdAt': createdAt!.toUtc().toIso8601String(),
     if (updatedAt != null) 'updatedAt': updatedAt!.toUtc().toIso8601String(),
   };
@@ -127,6 +153,9 @@ class FeedSubscription {
     FeedNotifyMode? notifyMode,
     bool? dedupeAnomaly,
     int? unreadCount,
+    bool? published,
+    List<FeedPublishedGroup>? groups,
+    bool? hidden,
   }) => FeedSubscription(
     id: id,
     url: url,
@@ -145,9 +174,34 @@ class FeedSubscription {
     notifyMode: notifyMode ?? this.notifyMode,
     dedupeAnomaly: dedupeAnomaly ?? this.dedupeAnomaly,
     unreadCount: unreadCount ?? this.unreadCount,
+    published: published ?? this.published,
+    groups: groups ?? this.groups,
+    hidden: hidden ?? this.hidden,
     createdAt: createdAt,
     updatedAt: updatedAt,
   );
+}
+
+/// A group a published feed reaches, as an admin is sent it (#5175).
+class FeedPublishedGroup {
+  /// Creates a group reference.
+  const FeedPublishedGroup({required this.id, required this.name});
+
+  /// The group's id.
+  final int id;
+
+  /// The group's name; `everyone` is the built-in group of every account.
+  final String name;
+
+  /// Parses one entry of a feed's `groups`.
+  factory FeedPublishedGroup.fromJson(Map<String, dynamic> json) =>
+      FeedPublishedGroup(
+        id: (json['id'] as num?)?.toInt() ?? 0,
+        name: json['name'] as String? ?? '',
+      );
+
+  /// Serializes for the offline cache.
+  Map<String, dynamic> toJson() => {'id': id, 'name': name};
 }
 
 /// A feed link discovered on a site page when subscribing with `discover: true`.

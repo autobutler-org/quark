@@ -154,18 +154,39 @@ class _FeedsPageState extends State<FeedsPage>
     }
   }
 
+  /// The groups an admin can publish to, or null for anyone else and when
+  /// they cannot be read, which a snack bar reports.
+  Future<List<PrincipalItem>?> _publishGroups() async {
+    if (!_controller.isAdmin) return null;
+    try {
+      return await _controller.publishGroups();
+    } catch (e) {
+      _showErrorSnackBar(e, 'load the groups');
+      return null;
+    }
+  }
+
   Future<void> _openSubscribeDialog() async {
+    final groups = await _publishGroups();
+    if (!mounted) return;
     await showFeedSubscribeDialog(
       context,
       existingFolders: _controller.existingFolders,
+      publishGroups: groups,
       onSubscribe:
-          ({required url, required name, required folder, required discover}) =>
-              _controller.subscribe(
-                url: url,
-                name: name,
-                folder: folder,
-                discover: discover,
-              ),
+          ({
+            required url,
+            required name,
+            required folder,
+            required discover,
+            required groupIds,
+          }) => _controller.subscribe(
+            url: url,
+            name: name,
+            folder: folder,
+            discover: discover,
+            groupIds: groupIds,
+          ),
     );
   }
 
@@ -194,29 +215,43 @@ class _FeedsPageState extends State<FeedsPage>
   }
 
   Future<void> _openEditFeedDialog(FeedSubscription feed) async {
+    final groups = await _publishGroups();
+    if (!mounted) return;
     await showFeedEditDialog(
       context,
       feed: feed,
       existingFolders: _controller.existingFolders,
-      onSave: ({required name, required folder, required notifyMode}) =>
-          _controller.renameOrMoveFeed(
+      showNotifications: !feed.published,
+      publishGroups: groups,
+      onSave:
+          ({
+            required name,
+            required folder,
+            required notifyMode,
+            required groupIds,
+          }) => _controller.renameOrMoveFeed(
             feed.id,
             name: name,
             folder: folder,
             notifyMode: notifyMode,
+            groupIds: groupIds,
           ),
     );
   }
 
   Future<void> _confirmUnsubscribe(FeedSubscription feed) async {
+    final published = feed.published;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => ConfirmDeleteDialog(
-        title: 'Unsubscribe from ${feed.displayTitle}?',
-        body:
-            'This removes the subscription and its synced articles from your Quark.',
-        keyPrefix: 'feed_unsubscribe',
-        confirmLabel: 'Unsubscribe',
+        title: published
+            ? 'Remove ${feed.displayTitle}?'
+            : 'Unsubscribe from ${feed.displayTitle}?',
+        body: published
+            ? 'This removes the feed and its synced articles for everyone it is published to.'
+            : 'This removes the subscription and its synced articles from your Quark.',
+        keyPrefix: published ? 'feed_remove' : 'feed_unsubscribe',
+        confirmLabel: published ? 'Remove feed' : 'Unsubscribe',
         onConfirm: () => Navigator.of(ctx).pop(true),
         onCancel: () => Navigator.of(ctx).pop(false),
       ),
@@ -225,7 +260,26 @@ class _FeedsPageState extends State<FeedsPage>
     try {
       await _controller.unsubscribeFeed(feed.id);
     } catch (e) {
-      _showErrorSnackBar(e, 'unsubscribe from feed');
+      _showErrorSnackBar(
+        e,
+        published ? 'remove the feed' : 'unsubscribe from feed',
+      );
+    }
+  }
+
+  Future<void> _handleHideFeed(FeedSubscription feed) async {
+    try {
+      await _controller.hideFeed(feed.id);
+    } catch (e) {
+      _showErrorSnackBar(e, 'hide the feed');
+    }
+  }
+
+  Future<void> _handleShowFeed(FeedSubscription feed) async {
+    try {
+      await _controller.showFeed(feed.id);
+    } catch (e) {
+      _showErrorSnackBar(e, 'show the feed');
     }
   }
 
@@ -333,6 +387,10 @@ class _FeedsPageState extends State<FeedsPage>
                     onEditFeed: _openEditFeedDialog,
                     onToggleImagePolicy: _handleSetImagePolicy,
                     onUnsubscribeFeed: _confirmUnsubscribe,
+                    onHideFeed: _handleHideFeed,
+                    onShowFeed: _handleShowFeed,
+                    hiddenFeeds: _controller.hiddenFeeds,
+                    isAdmin: _controller.isAdmin,
                     onSubscribe: _openSubscribeDialog,
                     onImportOpml: _openImportOpmlDialog,
                     onExportOpml: _handleExportOpml,
