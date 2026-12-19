@@ -47,6 +47,7 @@ void main() {
     Future<List<StorageDevice>> Function()? listDevices,
     Future<bool> Function()? isOnWifi,
     Duration chunkRetryBackoff = Duration.zero,
+    bool isAdmin = true,
   }) {
     final controller = PhoneBackupController(
       isCharging: () async => phone.charging,
@@ -76,6 +77,7 @@ void main() {
       loadSettings: (_) async => settings,
       saveSettings: (_, saved) async => settings = saved,
       account: account ?? () => (key: 'quark-ada', home: '/users/ada'),
+      isAdmin: () => isAdmin,
       isSupported: () => true,
       now: () => now,
       chunkSizeBytes: 4,
@@ -596,6 +598,38 @@ void main() {
       expect(controller.photoAccess, PhoneBackupAccess.limited);
       expect(phone.pickerOpened, 1);
       expect(quark.landed, hasLength(1));
+    });
+
+    // #5140: a home is on built-in storage alone, and only an admin may
+    // write anywhere else.
+    test('an account that is not an admin is not asked for a device, and '
+        'backs up to built-in storage', () async {
+      phone.add('a', name: 'IMG_0001.HEIC', created: DateTime(2024, 3, 9));
+      final controller = build(isAdmin: false);
+
+      await controller.setEnabled(true, pick: (_, _, _) async => fail('asked'));
+      await pumpEventQueue();
+
+      expect(settings.enabled, isTrue);
+      expect(settings.serial, '');
+      expect(quark.landed.keys, [
+        'users/ada/Phone backup/Pixel 8/2024/03/IMG_0001.HEIC',
+      ]);
+    });
+
+    test('choosing a device as an account that is not an admin moves a '
+        'backup off a drive back to built-in storage', () async {
+      settings = const PhoneBackupSettings(
+        enabled: true,
+        serial: 'USB1',
+        phoneName: 'Pixel 8',
+      );
+      final controller = build(isAdmin: false);
+      await controller.load();
+
+      await controller.chooseDevice(pick: (_, _, _) async => fail('asked'));
+
+      expect(settings.serial, '');
     });
   });
 
