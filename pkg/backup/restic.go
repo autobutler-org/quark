@@ -185,7 +185,7 @@ func decodeSnapshotMetaTags(tags []string) (snapshotMeta, bool) {
 }
 
 // resticGlobEscaper escapes the filepath.Match wildcard characters restic reads in
-// an exclude pattern, so a path in one is matched literally.
+// an exclude or include pattern, so a path in one is matched literally.
 var resticGlobEscaper = strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`)
 
 // ExecResticRunner runs the external restic binary via os/exec.
@@ -631,7 +631,7 @@ func (r *ExecResticRunner) RestoreFiles(ctx context.Context, target vfs.VFS, req
 	args := []string{"restore", req.Run.SnapshotID, "--target", tmpDir}
 	for _, folder := range req.Folders {
 		if hp := driveHostPaths[folder.Folder]; hp != "" {
-			args = append(args, "--include", hp)
+			args = append(args, "--include", resticGlobEscaper.Replace(hp))
 		}
 	}
 	if out, err := r.execRestic(ctx, repoPath, args, nil); err != nil {
@@ -712,7 +712,7 @@ func (r *ExecResticRunner) RestoreDB(ctx context.Context, target vfs.VFS, run Ru
 	}
 	defer os.RemoveAll(tmpDir)
 
-	args := []string{"restore", run.SnapshotID, "--target", tmpDir, "--include", run.DBHostDir}
+	args := []string{"restore", run.SnapshotID, "--target", tmpDir, "--include", resticGlobEscaper.Replace(run.DBHostDir)}
 	if out, err := r.execRestic(ctx, repoPath, args, nil); err != nil {
 		return "", formatResticError("restore", out, err)
 	}
