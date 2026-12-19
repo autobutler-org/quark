@@ -21,7 +21,7 @@ on:
           - headless
           - desktop
       upload:
-        description: "Upload built images to Azure Blob Storage"
+        description: "Upload built images to Azure Blob Storage and DigitalOcean Spaces"
         required: false
         type: boolean
         default: false
@@ -239,3 +239,32 @@ jobs:
             --tier Hot \
             --sas-token "${AZURE_STORAGE_SAS_TOKEN}" \
             --overwrite
+
+      - name: Upload images to DigitalOcean Spaces
+        if: ${{ inputs.upload }}
+        env:
+          BUILD_TAG: ${{ needs.resolve-boards.outputs.build_tag }}
+          BOARD: ${{ matrix.board }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.SPACES_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.SPACES_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: nyc3
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+        run: |
+          set -euo pipefail
+
+          if [ -z "${AWS_ACCESS_KEY_ID}" ] || [ -z "${AWS_SECRET_ACCESS_KEY}" ]; then
+            echo "SPACES_ACCESS_KEY_ID and SPACES_SECRET_ACCESS_KEY are required when upload=true." >&2
+            exit 1
+          fi
+
+          if command -v aws >/dev/null 2>&1; then
+            AWS_CLI=(aws)
+          else
+            AWS_CLI=(nix run nixpkgs#awscli2 --)
+          fi
+
+          "${AWS_CLI[@]}" s3 cp --recursive \
+            out/ \
+            "s3://autobutler-quark-releases/quark/${BUILD_TAG}/${BOARD}/" \
+            --endpoint-url "https://nyc3.digitaloceanspaces.com"
