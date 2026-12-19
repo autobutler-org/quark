@@ -61,7 +61,8 @@ class UsersService with AuthenticatedService {
 
   /// Approves the pending request from [username], who can then sign in.
   ///
-  /// When [apps] is given, grants only those app ids; omitted grants every app.
+  /// When [apps] is given, grants only those app ids and customizes the
+  /// account; omitted, it follows the default apps (#5132).
   /// Optional [landingApp] sets which granted app they open on (#4120).
   ///
   /// api: PUT /api/v0/admin/approve/{username}
@@ -152,8 +153,8 @@ class UsersService with AuthenticatedService {
 
   /// Creates an active account named [username] with the initial [password]
   /// (#1873), sent as the auth key derived from it ([AuthSecret]), and a home at `users/<username>` that only it and the admins
-  /// can open. When [apps] is given, grants only those app ids; omitted grants
-  /// every app. Optional [landingApp] sets which granted app it opens on
+  /// can open. When [apps] is given, grants only those app ids and customizes
+  /// the account; omitted, it follows the default apps (#5132). Optional [landingApp] sets which granted app it opens on
   /// (#4120). Returns the new account.
   ///
   /// The account has no recovery phrase until its first sign-in, when the
@@ -191,13 +192,15 @@ class UsersService with AuthenticatedService {
   /// Replaces [username]'s granted apps without altering its admin role (#4118).
   /// When [updateLandingApp] is true, sets `landingApp` (or clears it when
   /// [landingApp] is null) atomically; otherwise leaves the account's existing
-  /// landing app choice untouched (#4120). Returns the canonical list of
-  /// granted app ids saved by the Quark.
+  /// landing app choice untouched (#4120). Null [apps] leaves the account's
+  /// apps, and whether it follows the default apps, as they are, and changes
+  /// only the landing app (#5132). Returns the canonical list of granted app
+  /// ids saved by the Quark.
   ///
   /// api: PUT /api/v0/admin/users/{username}/apps
   static Future<List<String>> setApps(
     String username,
-    List<String> apps, {
+    List<String>? apps, {
     bool updateLandingApp = false,
     String? landingApp,
   }) async {
@@ -207,7 +210,7 @@ class UsersService with AuthenticatedService {
       ),
       headers: const {'Content-Type': 'application/json'},
       body: jsonEncode({
-        'apps': apps,
+        'apps': ?apps,
         if (updateLandingApp) 'landingApp': landingApp,
       }),
     );
@@ -218,8 +221,54 @@ class UsersService with AuthenticatedService {
         (body['apps'] as List).whereType<String>(),
       );
     }
-    return List<String>.unmodifiable(apps);
+    return List<String>.unmodifiable(apps ?? const <String>[]);
   }
+
+  /// Has [username] follow the Quark's default apps again (#5132), giving it
+  /// exactly the default apps now and every later change to them.
+  ///
+  /// api: DELETE /api/v0/admin/users/{username}/apps
+  static Future<void> resetApps(String username) async {
+    final response = await instance.authenticatedDelete(
+      apiBaseUri.resolve(
+        '/api/v0/admin/users/${Uri.encodeComponent(username)}/apps',
+      ),
+    );
+    _check(response, 'reset apps for $username');
+  }
+
+  /// The Quark's default apps (#5132): the app ids every account that is not
+  /// customized can open.
+  ///
+  /// api: GET /api/v0/admin/apps/default
+  static Future<List<String>> defaultApps() async {
+    final response = await instance.authenticatedGet(
+      apiBaseUri.resolve('/api/v0/admin/apps/default'),
+    );
+    _check(response, 'read the default apps');
+    return _appIds(jsonDecode(response.body));
+  }
+
+  /// Replaces the Quark's default apps with [apps] (#5132). Every account
+  /// that follows the default can open exactly these from now on. Returns the
+  /// canonical list the Quark saved.
+  ///
+  /// api: PUT /api/v0/admin/apps/default
+  static Future<List<String>> setDefaultApps(List<String> apps) async {
+    final response = await instance.authenticatedPut(
+      apiBaseUri.resolve('/api/v0/admin/apps/default'),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({'apps': apps}),
+    );
+    _check(response, 'save the default apps');
+    return _appIds(jsonDecode(response.body));
+  }
+
+  static List<String> _appIds(Object? body) => List<String>.unmodifiable(
+    body is Map && body['apps'] is List
+        ? (body['apps'] as List).whereType<String>()
+        : const <String>[],
+  );
 
   /// Saves which granted app the signed-in account opens on (#4120), or clears
   /// it back to automatic when [appId] is null.

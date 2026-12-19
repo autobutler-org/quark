@@ -10,6 +10,7 @@ class UserAccount {
     this.createdAt,
     this.shortRecoveryPhrase = false,
     this.apps = GrantableApp.allIds,
+    this.appsCustomized = false,
     this.landingApp,
     this.pinnedApps = const [],
   });
@@ -42,6 +43,11 @@ class UserAccount {
   /// grantable apps when an older Quark omits `apps`.
   final List<String> apps;
 
+  /// Whether an admin gave this account its own [apps] (#5132). False while
+  /// it follows the Quark's default apps, and when an older Quark omits
+  /// `appsCustomized`.
+  final bool appsCustomized;
+
   /// Chosen opening app id (#4120), or null for automatic.
   final String? landingApp;
 
@@ -66,6 +72,7 @@ class UserAccount {
       createdAt: DateTime.tryParse(json['createdAt'] as String? ?? ''),
       shortRecoveryPhrase: json['shortRecoveryPhrase'] as bool? ?? false,
       apps: apps,
+      appsCustomized: json['appsCustomized'] as bool? ?? false,
       landingApp: rawLandingApp is String && rawLandingApp.isNotEmpty
           ? rawLandingApp
           : null,

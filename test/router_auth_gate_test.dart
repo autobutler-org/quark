@@ -782,6 +782,30 @@ void main() {
       expect(find.text(Errors.appNotGranted), findsOneWidget);
     });
 
+    // #5132: an admin who took every app away, from themselves or from the
+    // default they follow, can still reach the accounts to put them back.
+    testWidgets('an admin with no apps still opens People and Settings', (
+      tester,
+    ) async {
+      settings.setApps(const []);
+      settings.isAdmin.value = true;
+      authStatusProbe = () async => const AuthStatus(
+        setupComplete: true,
+        username: 'ada',
+        isAdmin: true,
+        apps: {},
+      );
+
+      await pumpGatedRouter(
+        tester,
+        initialLocation: AppRoutes.adminTab(AdminTab.people),
+      );
+
+      expect(find.text('admin people'), findsOneWidget);
+      expect(find.text(Errors.adminOnly), findsNothing);
+      expect(find.text(Errors.appNotGranted), findsNothing);
+    });
+
     testWidgets('admin-only refusal sends non-admin to their landing page', (
       tester,
     ) async {

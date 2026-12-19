@@ -17,11 +17,13 @@ void main() {
   late List<UserAccount> users;
   late List<String> calls;
   late bool accessRequests;
+  late List<String> defaultApps;
 
   setUp(() {
     users = [ada, bob, cy];
     calls = [];
     accessRequests = true;
+    defaultApps = GrantableApp.allIds;
   });
 
   UsersController controller({
@@ -30,11 +32,12 @@ void main() {
     Object? setAccessError,
     Object? createError,
     Object? sharedScreensError,
+    Object? defaultAppsError,
     Future<List<UserAccount>> Function()? listUsers,
     Future<void> Function(String)? promoteUser,
     Future<List<String>> Function(
       String,
-      List<String>, {
+      List<String>?, {
       bool updateLandingApp,
       String? landingApp,
     })?
@@ -72,8 +75,19 @@ void main() {
               '${updateLandingApp ? ' updateLanding=$landingApp' : ''}',
             );
             if (actionError != null) throw actionError;
-            return apps;
+            return apps ?? const [];
           },
+      resetUserApps: (u) => action('resetApps', u),
+      readDefaultApps: () async {
+        if (defaultAppsError != null) throw defaultAppsError;
+        return defaultApps;
+      },
+      setDefaultApps: (apps) async {
+        calls.add('setDefaultApps $apps');
+        if (actionError != null) throw actionError;
+        defaultApps = apps;
+        return apps;
+      },
       denyRequest: (u) => action('deny', u),
       disableUser: (u) => action('disable', u),
       enableUser: (u) => action('enable', u),
@@ -231,6 +245,11 @@ void main() {
     ('demotes', 'demote', (UsersController c) => c.demote('bob')),
     ('approves', 'approve', (UsersController c) => c.approve('bob')),
     ('denies', 'deny', (UsersController c) => c.deny('bob')),
+    (
+      'resets to the default apps',
+      'resetApps',
+      (UsersController c) => c.resetApps('bob'),
+    ),
     ('turns off', 'disable', (UsersController c) => c.disable('bob')),
     ('turns on', 'enable', (UsersController c) => c.enable('bob')),
     ('deletes', 'delete', (UsersController c) => c.delete('bob')),
@@ -420,6 +439,59 @@ void main() {
   );
 
   test(
+    'setApps on an account that follows the default keeps it following when the apps are the default (#5132)',
+    () async {
+      defaultApps = ['files', 'chat'];
+      users = [
+        const UserAccount(id: 1, username: 'ada', isAdmin: true),
+        const UserAccount(id: 2, username: 'bob', apps: ['files', 'chat']),
+        const UserAccount(
+          id: 3,
+          username: 'cy',
+          apps: ['files', 'chat'],
+          appsCustomized: true,
+        ),
+      ];
+      final c = controller();
+      await c.load();
+      calls.clear();
+
+      // Saved unchanged: nothing to send.
+      expect(
+        await c.setApps('bob', const {GrantableApp.chat, GrantableApp.files}),
+        isNull,
+      );
+      expect(calls, isEmpty);
+
+      // Only the opening app changed: sent without the apps.
+      expect(
+        await c.setApps(
+          'bob',
+          const {GrantableApp.chat, GrantableApp.files},
+          updateLandingApp: true,
+          landingApp: GrantableApp.chat,
+        ),
+        isNull,
+      );
+      expect(calls, ['setApps bob null updateLanding=chat', 'list']);
+      calls.clear();
+
+      // Different apps customize it; a customized account keeps its own.
+      expect(await c.setApps('bob', const {GrantableApp.files}), isNull);
+      expect(
+        await c.setApps('cy', const {GrantableApp.files, GrantableApp.chat}),
+        isNull,
+      );
+      expect(calls, [
+        'setApps bob [files]',
+        'list',
+        'setApps cy [files, chat]',
+        'list',
+      ]);
+    },
+  );
+
+  test(
     'maps apps through itemFor and appsFor, approves with apps, and saves setApps',
     () async {
       users = [
@@ -541,4 +613,102 @@ void main() {
       ]);
     },
   );
+
+  // #5132: the Quark-wide default apps.
+  group('default apps', () {
+    test('loads them, and maps whether each account follows them', () async {
+      defaultApps = const ['files', 'chat'];
+      users = [
+        ada,
+        const UserAccount(
+          id: 2,
+          username: 'bob',
+          apps: ['photos'],
+          appsCustomized: true,
+        ),
+      ];
+      final c = controller();
+
+      await c.load();
+
+      expect(c.defaultApps, {GrantableApp.files, GrantableApp.chat});
+      expect(c.accounts.map((a) => (a.username, a.appsCustomized)), [
+        ('ada', false),
+        ('bob', true),
+      ]);
+    });
+
+    test('a failed read hides them but not the accounts', () async {
+      final c = controller(defaultAppsError: Exception('boom'));
+
+      await c.load();
+
+      expect(c.defaultApps, isNull);
+      expect(c.error, isNull);
+      expect(c.accounts, hasLength(2));
+    });
+
+    test('saves them, then reloads', () async {
+      final c = controller();
+      await c.load();
+      calls.clear();
+
+      final error = await c.setDefaultApps({GrantableApp.vault});
+
+      expect(error, isNull);
+      expect(calls, ['setDefaultApps [vault]', 'list']);
+      expect(c.defaultApps, {GrantableApp.vault});
+    });
+
+    test('a refused save leaves them as they were', () async {
+      const refusal = MessageException('nope');
+      defaultApps = const ['files'];
+      final c = controller(actionError: refusal);
+      await c.load();
+
+      expect(await c.setDefaultApps({GrantableApp.vault}), same(refusal));
+      expect(c.defaultApps, {GrantableApp.files});
+    });
+
+    test(
+      'creates and approves with exactly the default apps by leaving them out',
+      () async {
+        defaultApps = const ['files', 'chat'];
+        final c = controller();
+        await c.load();
+        calls.clear();
+
+        await c.create(
+          const CreateUserInput(
+            username: 'dee',
+            password: 'hunter2hunter2',
+            apps: {GrantableApp.chat, GrantableApp.files},
+          ),
+        );
+        await c.create(
+          const CreateUserInput(
+            username: 'eve',
+            password: 'hunter2hunter2',
+            apps: {GrantableApp.chat},
+          ),
+        );
+        await c.approve(
+          'cy',
+          apps: const {GrantableApp.files, GrantableApp.chat},
+        );
+        await c.approve('cy', apps: const {GrantableApp.files});
+
+        expect(calls, [
+          'create dee',
+          'list',
+          'create eve [chat]',
+          'list',
+          'approve cy',
+          'list',
+          'approve cy [files]',
+          'list',
+        ]);
+      },
+    );
+  });
 }
