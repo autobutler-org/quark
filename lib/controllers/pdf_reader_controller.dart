@@ -1,14 +1,29 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart' show Orientation;
+import 'package:flutter/widgets.dart' show Orientation, Rect;
 import 'package:quark/controllers/book_reader_controller.dart'
-    show LoadDeviceNameFn, LoadReadingStateFn, SaveReadingStateFn;
+    show
+        DeleteAnnotationFn,
+        GenerateAnnotationIdFn,
+        ListAnnotationsFn,
+        ListBookExportFilesFn,
+        LoadDeviceNameFn,
+        LoadReadingStateFn,
+        SaveAnnotationFn,
+        SaveReadingStateFn,
+        UploadBookNotesFn;
+import 'package:quark/controllers/reading_annotations_mixin.dart';
 import 'package:quark/models/pdf_locator.dart';
+import 'package:quark/models/pdf_text_locator.dart';
 import 'package:quark/models/pdf_view_settings.dart';
+import 'package:quark/models/reading_annotation.dart';
 import 'package:quark/models/reading_state.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/files_service.dart';
+import 'package:quark/services/reading_annotations_service.dart';
 import 'package:quark/services/reading_state_service.dart';
+import 'package:quark/utils/book_notebook_export.dart';
 import 'package:quark/utils/book_reader_config.dart';
 import 'package:quark/utils/pdf_margin_trim.dart';
 import 'package:quark/utils/pdf_reader_utils.dart';
@@ -47,6 +62,10 @@ typedef SearchPdfFn =
       required bool Function() isCanceled,
     });
 
+/// Reads the highlight color the reader last chose (#4906); the book
+/// reader's saved choice by default.
+typedef LoadHighlightColorFn = BookHighlightColor Function();
+
 /// Moves the PDF viewer to [target].
 typedef JumpToPdfLocatorFn = Future<void> Function(PdfLocator target);
 
@@ -81,7 +100,15 @@ typedef JumpToPdfMatchFn = Future<void> Function(PdfSearchMatch match);
 /// [selectSearchHit], [nextSearchMatch], [previousSearchMatch]) all record the
 /// origin [PdfLocator] so [goBack] returns to the exact saved place and
 /// [forgetJumps] clears the chip.
-class PdfReaderController extends ChangeNotifier with SafeNotifier {
+///
+/// Bookmarks, highlights and notes (#4906) are stored as the EPUB reader's
+/// are, through [ReadingAnnotationsMixin]: [toggleBookmark] marks the page
+/// showing, [addHighlight] keeps a selection's page, characters and lines as
+/// a [PdfTextLocator], [pdfHighlights] are drawn over pdfrx's pages, and the
+/// Notebook ([toggleNotebook], [notebookEntries], [goToAnnotation]) lists
+/// and exports them. Nothing is written into the PDF.
+class PdfReaderController extends ChangeNotifier
+    with SafeNotifier, ReadingAnnotationsMixin {
   /// Creates the state for the PDF at [path] on the drive [serial], null
   /// for the internal drive.
   PdfReaderController({
@@ -100,8 +127,22 @@ class PdfReaderController extends ChangeNotifier with SafeNotifier {
     this.searchPdf,
     this.jumpToLocator,
     this.jumpToMatch,
+    this.listAnnotations = ReadingAnnotationsService.list,
+    this.saveAnnotation = ReadingAnnotationsService.upsert,
+    this.deleteAnnotation = ReadingAnnotationsService.delete,
+    this.generateId = generateAnnotationId,
+    this.listFiles = FilesService.getFiles,
+    this.uploadBytes = FilesService.uploadBytes,
+    this.loadHighlightColor = _storedHighlightColor,
+    this.annotationRetryDelay = BookReaderConfig.annotationRetryDelay,
+    this.annotationRetryAttempts = BookReaderConfig.annotationRetryAttempts,
+    this.clock = DateTime.now,
     int initialPageCount = 0,
   }) : _pageCount = initialPageCount;
+
+  static BookHighlightColor _storedHighlightColor() =>
+      AppSettings.instance.readerSettings?.highlightColor ??
+      BookHighlightColor.yellow;
 
   /// How many pages the reader reads on from where a jump landed before the
   /// jump history clears automatically.
@@ -126,10 +167,32 @@ class PdfReaderController extends ChangeNotifier with SafeNotifier {
       '${AppSettings.instance.activeHost ?? ''}\u0000${serial ?? ''}\u0000$path';
 
   /// The PDF's files-relative path.
+  @override
   final String path;
 
   /// The drive the PDF is on; null for the internal drive.
+  @override
   final String? serial;
+
+  @override
+  final ListAnnotationsFn listAnnotations;
+  @override
+  final SaveAnnotationFn saveAnnotation;
+  @override
+  final DeleteAnnotationFn deleteAnnotation;
+  final GenerateAnnotationIdFn generateId;
+
+  /// Lists a Files folder for the notebook's "Save to Files" picker.
+  final ListBookExportFilesFn listFiles;
+  @override
+  final UploadBookNotesFn uploadBytes;
+  final LoadHighlightColorFn loadHighlightColor;
+  @override
+  final Duration annotationRetryDelay;
+  @override
+  final int annotationRetryAttempts;
+  @override
+  final DateTime Function() clock;
 
   final LoadReadingStateFn loadReadingState;
   final SaveReadingStateFn saveReadingState;
@@ -440,7 +503,16 @@ class PdfReaderController extends ChangeNotifier with SafeNotifier {
     final generation = ++_generation;
     _isLoading = true;
     _resumeNotice = null;
+    resetAnnotations();
     notifyListeners();
+    Object? marksError;
+    final marks = listAnnotations(path, serial: serial).then(
+      (list) => list,
+      onError: (Object e) {
+        marksError = e;
+        return const <ReadingAnnotation>[];
+      },
+    );
     final state = loadReadingState(
       path,
       serial: serial,
@@ -458,7 +530,9 @@ class PdfReaderController extends ChangeNotifier with SafeNotifier {
     final saved = await state;
     final deviceName = await here;
     final outline = outlineFuture == null ? null : await outlineFuture;
+    final loadedMarks = await marks;
     if (generation != _generation || isDisposed) return;
+    setLoadedAnnotations(loadedMarks, marksError);
     _start = saved?.pdfLocator;
     _saved = _start;
     if (outline != null) _contents = List.unmodifiable(outline);
@@ -765,6 +839,196 @@ class PdfReaderController extends ChangeNotifier with SafeNotifier {
     );
   }
 
+  late BookHighlightColor _highlightColor = loadHighlightColor();
+
+  @override
+  int get annotationGeneration => _generation;
+
+  /// The highlight color last chosen, which a new highlight takes. It starts
+  /// from the book reader's saved choice and is kept for this PDF.
+  // ponytail: not written back to the book reader's settings, which would pin
+  // its starting look; share it once colors move out of ReaderSettings.
+  BookHighlightColor get lastHighlightColor => _highlightColor;
+
+  /// Where [annotation] starts.
+  static PdfTextLocator? _startOf(ReadingAnnotation annotation) =>
+      PdfTextLocator.parse(annotation.startLocator) ??
+      switch (PdfLocator.parse(annotation.startLocator)) {
+        final place? => PdfTextLocator(page: place.page, offset: 0),
+        null => null,
+      };
+
+  @override
+  int compareAnnotations(ReadingAnnotation a, ReadingAnnotation b) {
+    final aAt = _startOf(a);
+    final bAt = _startOf(b);
+    if (aAt != null && bAt != null) {
+      final byPlace = aAt.compareTo(bAt);
+      if (byPlace != 0) return byPlace;
+    }
+    final aTime = a.createdAt;
+    final bTime = b.createdAt;
+    if (aTime != null && bTime != null) return aTime.compareTo(bTime);
+    return a.id.compareTo(b.id);
+  }
+
+  /// Highlights ready to draw over pdfrx's pages.
+  List<PdfHighlight> get pdfHighlights => [
+    for (final annotation in annotations)
+      if (annotation.kind == ReadingAnnotationKind.highlight)
+        if (PdfTextLocator.parse(annotation.startLocator) case final start?
+            when start.rects.isNotEmpty)
+          PdfHighlight(
+            id: annotation.id,
+            page: start.page,
+            rects: start.rects,
+            color: annotation.color,
+            note: annotation.note,
+            text: annotation.excerpt,
+          ),
+  ];
+
+  /// The bookmark on the page showing, or null.
+  ReadingAnnotation? get currentPageBookmark {
+    for (final annotation in annotations) {
+      if (annotation.kind == ReadingAnnotationKind.bookmark &&
+          _startOf(annotation)?.page == page) {
+        return annotation;
+      }
+    }
+    return null;
+  }
+
+  /// Whether the page showing carries a bookmark.
+  bool get isCurrentPageBookmarked => currentPageBookmark != null;
+
+  /// Bookmarks the page showing, or removes its bookmark.
+  Future<void> toggleBookmark() async {
+    final existing = currentPageBookmark;
+    if (existing != null) return removeAnnotation(existing.id);
+    if (page < 1) return;
+    final here = PdfLocator(page: page);
+    final now = clock().toUtc();
+    await saveAnnotationOptimistic(
+      ReadingAnnotation(
+        id: generateId(),
+        deviceSerial: serial ?? '',
+        relPath: path,
+        kind: ReadingAnnotationKind.bookmark,
+        startLocator: here.encode(),
+        progress: progressAt(here),
+        createdAt: now,
+        updatedAt: now,
+      ),
+      previous: null,
+      failureAction: 'save your bookmark',
+    );
+  }
+
+  /// Highlights characters [start] to [end] of [page] (1-based), drawn over
+  /// [rects] (fractions of the page), in [color] or [lastHighlightColor],
+  /// with an optional [note]. Returns the mark, or null when it could not
+  /// be saved.
+  Future<ReadingAnnotation?> addHighlight({
+    required int page,
+    required int start,
+    required int end,
+    required List<Rect> rects,
+    required String text,
+    BookHighlightColor? color,
+    String note = '',
+  }) async {
+    if (color != null) _highlightColor = color;
+    final from = PdfTextLocator(page: page, offset: start, rects: rects);
+    final trimmedNote = clampAnnotationRunes(
+      note.trim(),
+      ReadingAnnotation.maxNoteChars,
+    );
+    final now = clock().toUtc();
+    final created = ReadingAnnotation(
+      id: generateId(),
+      deviceSerial: serial ?? '',
+      relPath: path,
+      kind: ReadingAnnotationKind.highlight,
+      startLocator: from.encode(),
+      endLocator: PdfTextLocator(page: page, offset: end).encode(),
+      progress: progressAt(from.place),
+      excerpt: clampAnnotationRunes(text, ReadingAnnotation.maxExcerptChars),
+      note: trimmedNote,
+      color: color ?? _highlightColor,
+      createdAt: now,
+      updatedAt: now,
+    );
+    final ok = await saveAnnotationOptimistic(
+      created,
+      previous: null,
+      failureAction: trimmedNote.isEmpty
+          ? 'save your highlight'
+          : 'save your note',
+    );
+    return ok ? findAnnotation(created.id) ?? created : null;
+  }
+
+  /// Changes highlight [id] to [color], which new highlights then take.
+  Future<void> recolorHighlight(String id, BookHighlightColor color) {
+    _highlightColor = color;
+    return saveHighlightColor(id, color);
+  }
+
+  /// Whether the Notebook panel is open.
+  bool get notebookOpen => _panel == _PdfPanel.notebook;
+
+  /// Opens the Notebook panel, or closes it when open.
+  void toggleNotebook() => _togglePanel(_PdfPanel.notebook);
+
+  /// Closes the Notebook panel.
+  void closeNotebook() => _closePanel(_PdfPanel.notebook);
+
+  /// The PDF's name without its folder or extension, heading the notebook.
+  String get title {
+    final name = path.split('/').last;
+    final dot = name.lastIndexOf('.');
+    return dot > 0 ? name.substring(0, dot) : name;
+  }
+
+  /// The marks for `QuarkBookNotebook`, under the page each starts on.
+  List<BookNotebookEntry> get notebookEntries => [
+    for (final annotation in annotations)
+      BookNotebookEntry(
+        id: annotation.id,
+        kind: annotation.kind == ReadingAnnotationKind.bookmark
+            ? BookNotebookEntryKind.bookmark
+            : BookNotebookEntryKind.highlight,
+        chapterTitle: switch (_startOf(annotation)) {
+          final at? => 'Page ${at.page}',
+          null => 'Marks',
+        },
+        excerpt: annotation.excerpt,
+        note: annotation.note,
+        color: annotation.kind == ReadingAnnotationKind.highlight
+            ? annotation.color
+            : null,
+        locationLabel: '${(annotation.progress * 100).round()}%',
+      ),
+  ];
+
+  @override
+  String get notebookMarkdown =>
+      buildBookNotebookMarkdown(title: title, entries: notebookEntries);
+
+  @override
+  String get notebookFileName => bookNotebookFileName(title);
+
+  /// Jumps to mark [id] from the notebook, closing it and leaving a "Back to
+  /// page…" chip.
+  Future<void> goToAnnotation(String id) async {
+    final annotation = findAnnotation(id);
+    final at = annotation == null ? null : _startOf(annotation);
+    if (at == null || (_pageCount > 0 && at.page > _pageCount)) return;
+    _panel = _PdfPanel.none;
+    await _jumpTo(at.place);
+  }
+
   /// Records [place] in a PDF of [pageCount] pages as where the reader is,
   /// and saves it once they rest there for [saveDelay].
   void showPlace(PdfLocator place, int pageCount) {
@@ -826,4 +1090,4 @@ class PdfReaderController extends ChangeNotifier with SafeNotifier {
   }
 }
 
-enum _PdfPanel { none, settings, contents, search }
+enum _PdfPanel { none, settings, contents, search, notebook }

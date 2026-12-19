@@ -9,6 +9,8 @@ import 'package:http/testing.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:quark/controllers/pdf_reader_controller.dart';
 import 'package:quark/models/pdf_locator.dart';
+import 'package:quark/models/pdf_text_locator.dart';
+import 'package:quark/models/reading_annotation.dart';
 import 'package:quark/models/pdf_view_settings.dart';
 import 'package:quark/models/reading_state.dart';
 import 'package:quark/pages/pdf_viewer_page.dart';
@@ -67,6 +69,7 @@ void main() {
     PdfMarginTrim? cachedTrim,
     void Function(String key, PdfMarginTrim trim)? onSaveTrim,
   }) => PdfReaderController(
+    listAnnotations: (_, {serial}) async => const [],
     path: path,
     serial: serial,
     loadViewSettings: (orientation) =>
@@ -755,6 +758,7 @@ void main() {
 
     PdfReaderController fixtureReader(ParsedFixturePdf fixture) =>
         PdfReaderController(
+          listAnnotations: (_, {serial}) async => const [],
           path: 'papers/fixture.pdf',
           saveDelay: const Duration(hours: 1),
           searchDebounce: const Duration(milliseconds: 5),
@@ -1075,6 +1079,143 @@ void main() {
         controller.dispose();
       },
     );
+  });
+
+  group('bookmarks, highlights, and notebook (#4906)', () {
+    late List<ReadingAnnotation> savedMarks;
+
+    setUp(() => savedMarks = []);
+
+    PdfReaderController marksReader({
+      List<ReadingAnnotation> stored = const [],
+    }) => PdfReaderController(
+      path: 'papers/report.pdf',
+      saveDelay: const Duration(hours: 1),
+      loadViewSettings: (_) => const PdfViewSettings(),
+      saveViewSettings: (_, _) async {},
+      loadReadingState: (_, {serial}) async => const ReadingState(),
+      saveReadingState:
+          (
+            _, {
+            serial,
+            required locator,
+            required progress,
+            deviceName,
+          }) async => const ReadingState(),
+      loadDeviceName: () async => 'This phone',
+      listAnnotations: (_, {serial}) async => stored,
+      saveAnnotation: (mark) async {
+        savedMarks.add(mark);
+        return mark;
+      },
+      deleteAnnotation: (_) async {},
+      generateId: () => 'mark-1',
+    );
+
+    Future<PdfReaderController> pumpMarks(
+      WidgetTester tester, {
+      List<ReadingAnnotation> stored = const [],
+    }) async {
+      final controller = marksReader(stored: stored);
+      addTearDown(controller.dispose);
+      await pumpPage(
+        tester,
+        PdfViewerPage(
+          filePath: 'papers/report.pdf',
+          name: 'report.pdf',
+          controller: controller,
+          loadTipsSeen: () => true,
+        ),
+      );
+      return controller;
+    }
+
+    testWidgets('the bar bookmarks the page showing', (tester) async {
+      final controller = await pumpMarks(tester);
+      controller.showPlace(const PdfLocator(page: 5), 10);
+      await tester.pump();
+      expect(
+        tester
+            .widget<QuarkBarIconButton>(
+              find.byKey(const ValueKey('reader_bookmark')),
+            )
+            .selected,
+        isFalse,
+      );
+      await tester.tap(find.byKey(const ValueKey('reader_bookmark')));
+      await tester.pump();
+      expect(savedMarks.single.kind, ReadingAnnotationKind.bookmark);
+      expect(PdfLocator.parse(savedMarks.single.startLocator)?.page, 5);
+      expect(
+        tester
+            .widget<QuarkBarIconButton>(
+              find.byKey(const ValueKey('reader_bookmark')),
+            )
+            .selected,
+        isTrue,
+      );
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('the Notebook lists the PDF marks by page', (tester) async {
+      await pumpMarks(
+        tester,
+        stored: [
+          ReadingAnnotation(
+            id: 'h',
+            relPath: 'papers/report.pdf',
+            kind: ReadingAnnotationKind.highlight,
+            startLocator: const PdfTextLocator(
+              page: 2,
+              offset: 0,
+              rects: [Rect.fromLTRB(0.1, 0.1, 0.9, 0.12)],
+            ).encode(),
+            endLocator: const PdfTextLocator(page: 2, offset: 9).encode(),
+            excerpt: 'kept words',
+          ),
+        ],
+      );
+      await tester.tap(find.byKey(const ValueKey('reader_notebook')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      final notebook = tester.widget<QuarkBookNotebook>(
+        find.byType(QuarkBookNotebook),
+      );
+      expect(notebook.isOpen, isTrue);
+      expect(notebook.entries.single.chapterTitle, 'Page 2');
+      expect(find.text('kept words'), findsWidgets);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('selected text offers Highlight and Note', (tester) async {
+      await pumpMarks(tester);
+      final viewer = tester.widget<PdfViewer>(find.byType(PdfViewer));
+      final context = tester.element(find.byType(PdfViewer));
+      expect(viewer.params.pagePaintCallbacks, hasLength(2));
+      final menu = viewer.params.buildContextMenu!(
+        context,
+        PdfViewerContextMenuBuilderParams(
+          isTextSelectionEnabled: true,
+          anchorA: const Offset(100, 100),
+          textSelectionDelegate: _FakePdfSelectionDelegate(
+            hasSelectedText: true,
+            selectedText: 'Treasure map',
+          ),
+          dismissContextMenu: () {},
+          contextMenuFor: PdfViewerPart.selectedText,
+        ),
+      );
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: menu)));
+      expect(
+        find.byKey(const ValueKey('book_selection_action_highlight')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('book_selection_action_note')),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox());
+    });
   });
 }
 

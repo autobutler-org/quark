@@ -1553,3 +1553,56 @@ one full-page figure or title page.
 **Notes:** Sample count, render resolution, ink luminance, quantile robustness and outlier tolerances live in
 `BookReaderConfig`. Measurements run asynchronously at low render priority off the first frame and are cached per
 book on the device. The key is `reader_pdf_trim_margins`.
+
+### JN-FB-062: Bookmark a page of a PDF
+
+**Preconditions:** JN-FB-058 passes, with a PDF of several pages.
+
+**Steps:**
+
+1. Open the PDF and go to page 5.
+2. Tap **Bookmark this page** (`reader_bookmark`) in the top bar.
+3. Turn to page 6, then back to page 5.
+4. Tap **Notebook** (`reader_notebook`) in the top bar, then tap the bookmark listed under "Page 5".
+5. Tap **Bookmark this page** again while page 5 is showing.
+
+**Expected result:**
+
+- The bookmark button fills on page 5, is empty on page 6, and fills again on page 5.
+- The Notebook lists the bookmark under "Page 5"; tapping it closes the Notebook and returns to page 5 with a "Back to
+  page…" chip.
+- Tapping the filled button removes the bookmark, and it leaves the Notebook.
+- The same bookmark shows on another device signed in to the same account, as an EPUB bookmark does.
+
+**Notes:** Bookmarks are stored with the EPUB reader's in `/api/v0/reading/annotations` (#4868, #4906), with the page
+as the locator. Nothing is written into the PDF.
+
+### JN-FB-063: Highlight text in a PDF and add a note
+
+**Preconditions:** JN-FB-058 passes, with a PDF that has a text layer (not a scanned image).
+
+**Steps:**
+
+1. Open the PDF and select a sentence that runs over two lines.
+2. Tap **Highlight** in the selection menu.
+3. Select another passage and tap **Note**, type a note, and tap **Save**.
+4. Tap the first highlight; in the menu, pick green, then tap **Note** and add a note.
+5. Pinch to zoom in, then open the **Aa** panel and turn **Trim margins** on and choose the **Dark** page color.
+6. Tap **Notebook** (`reader_notebook`), then **Copy all**, and **Save to Files** into a folder.
+7. Tap the second highlight and tap **Remove**.
+
+**Expected result:**
+
+- Each highlight covers exactly the selected words on every line, in the last color chosen (yellow at first).
+- Tapping a highlight opens the highlight menu with the four colors, **Note**, **Copy** and **Remove**; recoloring and
+  notes take effect at once.
+- Zoomed in, with margins trimmed and on a dark page, the highlights stay on the same words, drawn in the dark
+  reader palette's colors.
+- The Notebook lists both highlights under their page with their notes; Copy all and Save to Files produce the same
+  Markdown as an EPUB's notebook, saved as "<file name> - notes.md".
+- Removing a highlight takes it off the page and out of the Notebook, on this and other devices.
+- A selection that spans two pages becomes one highlight on each page, with the note on the first.
+
+**Notes:** A highlight's locator holds the page, the character range in pdfrx's page text, and its lines as fractions
+of the page, so it draws over pdfrx's pages at any zoom, layout or margin trim (#4906). Highlights the PDF itself
+carries are shown as the PDF draws them and are not imported. The highlight colors follow the page color (#4904).

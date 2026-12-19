@@ -1,9 +1,11 @@
 import 'dart:convert';
 
-import 'package:flutter/widgets.dart' show Orientation;
+import 'package:flutter/widgets.dart' show Orientation, Rect;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/pdf_reader_controller.dart';
 import 'package:quark/models/pdf_locator.dart';
+import 'package:quark/models/pdf_text_locator.dart';
+import 'package:quark/models/reading_annotation.dart';
 import 'package:quark/models/pdf_view_settings.dart';
 import 'package:quark/models/reading_state.dart';
 import 'package:quark/utils/error_text.dart';
@@ -34,6 +36,7 @@ void main() {
     Duration saveDelay = const Duration(milliseconds: 5),
     bool saveFails = false,
   }) => PdfReaderController(
+    listAnnotations: (_, {serial}) async => const [],
     path: 'papers/report.pdf',
     serial: 'disk-2',
     saveDelay: saveDelay,
@@ -252,6 +255,7 @@ void main() {
     });
 
     PdfReaderController viewed({bool keepFails = false}) => PdfReaderController(
+      listAnnotations: (_, {serial}) async => const [],
       path: 'papers/report.pdf',
       loadReadingState: (relPath, {serial}) async => const ReadingState(),
       saveReadingState:
@@ -391,6 +395,7 @@ void main() {
       ParsedFixturePdf fixture, {
       Duration searchDebounce = const Duration(milliseconds: 5),
     }) => PdfReaderController(
+      listAnnotations: (_, {serial}) async => const [],
       path: 'papers/fixture.pdf',
       saveDelay: const Duration(milliseconds: 5),
       searchDebounce: searchDebounce,
@@ -632,6 +637,7 @@ void main() {
     test('setPageColor and setTrimMargins update, keep, and reset', () {
       final kept = <PdfViewSettings>[];
       final reader = PdfReaderController(
+        listAnnotations: (_, {serial}) async => const [],
         path: 'papers/report.pdf',
         loadReadingState: (relPath, {serial}) async => const ReadingState(),
         saveReadingState:
@@ -677,6 +683,7 @@ void main() {
         );
         final cached = <String, PdfMarginTrim>{};
         final reader = PdfReaderController(
+          listAnnotations: (_, {serial}) async => const [],
           path: 'papers/report.pdf',
           loadReadingState: (relPath, {serial}) async => const ReadingState(),
           saveReadingState:
@@ -701,5 +708,264 @@ void main() {
         reader.dispose();
       },
     );
+  });
+
+  group('bookmarks, highlights, and notebook (#4906)', () {
+    late List<ReadingAnnotation> remote;
+    late List<ReadingAnnotation> savedMarks;
+    late List<String> deleted;
+    late int saveFailures;
+    late int idCounter;
+    late List<PdfLocator> jumped;
+    late List<({String folder, String name, String body})> uploads;
+
+    setUp(() {
+      remote = [];
+      savedMarks = [];
+      deleted = [];
+      saveFailures = 0;
+      idCounter = 0;
+      jumped = [];
+      uploads = [];
+    });
+
+    PdfReaderController marksController({
+      BookHighlightColor storedColor = BookHighlightColor.yellow,
+    }) {
+      final reader = PdfReaderController(
+        path: 'papers/report.pdf',
+        serial: 'disk-2',
+        saveDelay: const Duration(hours: 1),
+        initialPageCount: 20,
+        loadReadingState: (_, {serial}) async =>
+            const ReadingState(locator: '{"page":4,"y":0}'),
+        saveReadingState:
+            (
+              _, {
+              serial,
+              required locator,
+              required progress,
+              deviceName,
+            }) async => ReadingState(locator: locator, progress: progress),
+        loadDeviceName: () async => deviceName,
+        listAnnotations: (relPath, {serial}) async => remote,
+        saveAnnotation: (annotation) async {
+          if (saveFailures > 0) {
+            saveFailures--;
+            throw const ApiException(500);
+          }
+          savedMarks.add(annotation);
+          return annotation;
+        },
+        deleteAnnotation: (id) async => deleted.add(id),
+        generateId: () => 'id-${++idCounter}',
+        annotationRetryDelay: Duration.zero,
+        annotationRetryAttempts: 1,
+        loadHighlightColor: () => storedColor,
+        uploadBytes:
+            (
+              folder,
+              name,
+              bytes, {
+              serial,
+              overwrite = false,
+              keepBoth = false,
+            }) async {
+              uploads.add((
+                folder: folder,
+                name: name,
+                body: utf8.decode(bytes),
+              ));
+              return ['$folder/$name'];
+            },
+        jumpToLocator: (target) async => jumped.add(target),
+      );
+      addTearDown(reader.dispose);
+      return reader;
+    }
+
+    test('bookmarks the page showing, and again removes it', () async {
+      final reader = marksController();
+      await reader.load();
+      reader.showPlace(const PdfLocator(page: 7, offset: 0.3), 20);
+      expect(reader.isCurrentPageBookmarked, isFalse);
+
+      await reader.toggleBookmark();
+      expect(reader.isCurrentPageBookmarked, isTrue);
+      final mark = savedMarks.single;
+      expect(mark.kind, ReadingAnnotationKind.bookmark);
+      expect(mark.relPath, 'papers/report.pdf');
+      expect(mark.deviceSerial, 'disk-2');
+      expect(PdfLocator.parse(mark.startLocator)?.page, 7);
+      expect(mark.progress, closeTo(7 / 20, 1e-9));
+
+      reader.showPlace(const PdfLocator(page: 8), 20);
+      expect(reader.isCurrentPageBookmarked, isFalse);
+      reader.showPlace(const PdfLocator(page: 7, offset: 0.9), 20);
+      await reader.toggleBookmark();
+      expect(deleted, ['id-1']);
+      expect(reader.isCurrentPageBookmarked, isFalse);
+    });
+
+    test(
+      'highlights a selection with its page, characters and lines',
+      () async {
+        final reader = marksController();
+        await reader.load();
+        const lines = [Rect.fromLTRB(0.1, 0.2, 0.9, 0.22)];
+        final created = await reader.addHighlight(
+          page: 3,
+          start: 40,
+          end: 75,
+          rects: lines,
+          text: 'a passage worth keeping',
+          color: BookHighlightColor.blue,
+          note: '  remember this  ',
+        );
+        expect(created, isNotNull);
+        final mark = savedMarks.single;
+        expect(mark.kind, ReadingAnnotationKind.highlight);
+        expect(
+          PdfTextLocator.parse(mark.startLocator),
+          const PdfTextLocator(page: 3, offset: 40, rects: lines),
+        );
+        expect(
+          PdfTextLocator.parse(mark.endLocator),
+          const PdfTextLocator(page: 3, offset: 75),
+        );
+        expect(mark.excerpt, 'a passage worth keeping');
+        expect(mark.note, 'remember this');
+        expect(mark.color, BookHighlightColor.blue);
+        expect(reader.lastHighlightColor, BookHighlightColor.blue);
+
+        final drawn = reader.pdfHighlights.single;
+        expect(drawn.page, 3);
+        expect(drawn.rects, lines);
+        expect(drawn.color, BookHighlightColor.blue);
+        expect(drawn.note, 'remember this');
+      },
+    );
+
+    test('a new highlight takes the color last chosen', () async {
+      final reader = marksController(storedColor: BookHighlightColor.pink);
+      await reader.load();
+      await reader.addHighlight(
+        page: 1,
+        start: 0,
+        end: 4,
+        rects: const [Rect.fromLTRB(0, 0, 0.1, 0.02)],
+        text: 'word',
+      );
+      expect(savedMarks.single.color, BookHighlightColor.pink);
+    });
+
+    test('recolors, notes and removes a highlight', () async {
+      final reader = marksController();
+      await reader.load();
+      final created = await reader.addHighlight(
+        page: 2,
+        start: 0,
+        end: 4,
+        rects: const [Rect.fromLTRB(0, 0, 0.1, 0.02)],
+        text: 'word',
+      );
+      await reader.recolorHighlight(created!.id, BookHighlightColor.green);
+      expect(reader.pdfHighlights.single.color, BookHighlightColor.green);
+      expect(reader.lastHighlightColor, BookHighlightColor.green);
+      await reader.updateAnnotationNote(created.id, 'why');
+      expect(reader.pdfHighlights.single.note, 'why');
+      expect(savedMarks.last.note, 'why');
+      await reader.removeAnnotation(created.id);
+      expect(reader.pdfHighlights, isEmpty);
+      expect(deleted, [created.id]);
+    });
+
+    test('a highlight the Quark refuses goes away with a message', () async {
+      final reader = marksController();
+      await reader.load();
+      saveFailures = 5;
+      final created = await reader.addHighlight(
+        page: 2,
+        start: 0,
+        end: 4,
+        rects: const [Rect.fromLTRB(0, 0, 0.1, 0.02)],
+        text: 'word',
+      );
+      expect(created, isNull);
+      expect(reader.pdfHighlights, isEmpty);
+      expect(reader.annotationError, isNotNull);
+    });
+
+    test('opens with stored marks in the notebook, in page order', () async {
+      remote = [
+        ReadingAnnotation(
+          id: 'b',
+          relPath: 'papers/report.pdf',
+          kind: ReadingAnnotationKind.highlight,
+          startLocator: const PdfTextLocator(
+            page: 9,
+            offset: 3,
+            rects: [Rect.fromLTRB(0.1, 0.6, 0.5, 0.62)],
+          ).encode(),
+          endLocator: const PdfTextLocator(page: 9, offset: 9).encode(),
+          progress: 0.45,
+          excerpt: 'later words',
+          color: BookHighlightColor.pink,
+        ),
+        ReadingAnnotation(
+          id: 'a',
+          relPath: 'papers/report.pdf',
+          kind: ReadingAnnotationKind.bookmark,
+          startLocator: const PdfLocator(page: 2).encode(),
+          progress: 0.1,
+        ),
+      ];
+      final reader = marksController();
+      await reader.load();
+      expect(reader.annotationsLoading, isFalse);
+      expect([for (final a in reader.annotations) a.id], ['a', 'b']);
+      final entries = reader.notebookEntries;
+      expect(entries.first.kind, BookNotebookEntryKind.bookmark);
+      expect(entries.first.chapterTitle, 'Page 2');
+      expect(entries.last.kind, BookNotebookEntryKind.highlight);
+      expect(entries.last.chapterTitle, 'Page 9');
+      expect(entries.last.color, BookHighlightColor.pink);
+      expect(entries.last.excerpt, 'later words');
+      expect(reader.notebookMarkdown, contains('later words'));
+      expect(reader.notebookFileName, 'report - notes.md');
+
+      reader.toggleNotebook();
+      expect(reader.notebookOpen, isTrue);
+      await reader.goToAnnotation('b');
+      expect(reader.notebookOpen, isFalse);
+      expect(jumped.last, const PdfLocator(page: 9, offset: 0.6));
+      expect(reader.backPage, 4);
+
+      final saved = await reader.exportNotesToFolder('/Notes');
+      expect(saved, 'report - notes.md');
+      expect(uploads.single.body, contains('later words'));
+    });
+
+    test('a mark list that cannot be read says so in the notebook', () async {
+      final reader = PdfReaderController(
+        path: 'papers/report.pdf',
+        loadReadingState: (_, {serial}) async => const ReadingState(),
+        saveReadingState:
+            (
+              _, {
+              serial,
+              required locator,
+              required progress,
+              deviceName,
+            }) async => const ReadingState(),
+        loadDeviceName: () async => '',
+        listAnnotations: (_, {serial}) async => throw const ApiException(503),
+      );
+      addTearDown(reader.dispose);
+      await reader.load();
+      expect(reader.isLoading, isFalse);
+      expect(reader.annotationsLoadError, isA<ApiException>());
+      expect(reader.annotationsLoading, isFalse);
+    });
   });
 }

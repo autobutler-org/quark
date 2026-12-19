@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
+import 'package:quark/models/pdf_text_locator.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// A single on-device PDF search match (#4905): its [BookSearchHit] display
@@ -222,6 +223,128 @@ void paintPdfSearchMatches(
       canvas.drawRect(rect, paint);
     }
   }
+}
+
+/// A reader's highlight on a PDF page (#4906), ready to draw over pdfrx's
+/// page: its [rects] are fractions of page [page], 0 to 1 from the top left
+/// as the page shows, so they land on the same words at any zoom, layout or
+/// margin trim. Nothing is written into the PDF.
+@immutable
+class PdfHighlight {
+  /// Creates highlight [id] on 1-based [page].
+  const PdfHighlight({
+    required this.id,
+    required this.page,
+    required this.rects,
+    this.color = BookHighlightColor.yellow,
+    this.note = '',
+    this.text = '',
+  });
+
+  /// The stored annotation's id.
+  final String id;
+
+  /// The page, counted from 1.
+  final int page;
+
+  /// The highlighted lines as fractions of the page.
+  final List<Rect> rects;
+
+  /// The highlight color.
+  final BookHighlightColor color;
+
+  /// The reader's note, empty when none.
+  final String note;
+
+  /// The highlighted passage.
+  final String text;
+
+  /// Whether the highlight carries a note.
+  bool get hasNote => note.isNotEmpty;
+}
+
+/// The reader palette whose highlight colors suit a PDF page drawn as
+/// [color] (#4904, #4906): white for the PDF's own colors, sepia and dark
+/// for theirs.
+QuarkReaderPalette pdfHighlightPalette(
+  QuarkReaderPalettes palettes,
+  PdfPageColor color,
+) => switch (color) {
+  PdfPageColor.original => palettes.white,
+  PdfPageColor.sepia => palettes.sepia,
+  PdfPageColor.dark => palettes.dark,
+};
+
+Rect _onPage(Rect pageRect, Rect fraction) => Rect.fromLTRB(
+  pageRect.left + fraction.left * pageRect.width,
+  pageRect.top + fraction.top * pageRect.height,
+  pageRect.left + fraction.right * pageRect.width,
+  pageRect.top + fraction.bottom * pageRect.height,
+);
+
+/// Paints the [highlights] on page [pageNumber] inside [pageRect] (#4906),
+/// each in its color from [palette].
+void paintPdfHighlights(
+  ui.Canvas canvas,
+  Rect pageRect,
+  int pageNumber, {
+  required List<PdfHighlight> highlights,
+  required QuarkReaderPalette palette,
+}) {
+  for (final highlight in highlights) {
+    if (highlight.page != pageNumber) continue;
+    final paint = Paint()..color = palette.highlightFor(highlight.color);
+    for (final rect in highlight.rects) {
+      canvas.drawRect(_onPage(pageRect, rect), paint);
+    }
+  }
+}
+
+/// The box around [highlight] drawn inside [pageRect], to anchor its menu.
+Rect pdfHighlightBounds(PdfHighlight highlight, Rect pageRect) => highlight
+    .rects
+    .map((rect) => _onPage(pageRect, rect))
+    .reduce((a, b) => a.expandToInclude(b));
+
+/// The highlight under [documentPosition], given each page's rectangle in
+/// [pageLayouts] (pdfrx's `layout.pageLayouts`), or null.
+PdfHighlight? pdfHighlightAt(
+  List<PdfHighlight> highlights,
+  List<Rect> pageLayouts,
+  Offset documentPosition,
+) {
+  for (final highlight in highlights.reversed) {
+    if (highlight.page < 1 || highlight.page > pageLayouts.length) continue;
+    final pageRect = pageLayouts[highlight.page - 1];
+    if (highlight.rects.any(
+      (rect) => _onPage(pageRect, rect).contains(documentPosition),
+    )) {
+      return highlight;
+    }
+  }
+  return null;
+}
+
+/// The lines [range] covers on its page as fractions of [page] (#4906),
+/// for a [PdfHighlight].
+List<Rect> pdfRangeRects(PdfPageTextRange range, PdfPage page) {
+  Rect fraction(PdfRect bounds) {
+    final r = bounds.toRect(page: page);
+    return Rect.fromLTRB(
+      r.left / page.width,
+      r.top / page.height,
+      r.right / page.width,
+      r.bottom / page.height,
+    );
+  }
+
+  return mergePdfLineRects([
+    if (range.pageText.fragments.isEmpty)
+      fraction(range.bounds)
+    else
+      for (final fragment in range.enumerateFragmentBoundingRects())
+        fraction(fragment.bounds),
+  ]);
 }
 
 final RegExp _whitespace = RegExp(r'\s+');

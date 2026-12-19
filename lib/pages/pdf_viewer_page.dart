@@ -9,12 +9,16 @@ import 'package:pdfrx/pdfrx.dart';
 import 'package:quark/controllers/pdf_reader_controller.dart';
 import 'package:quark/models/pdf_locator.dart';
 import 'package:quark/models/pdf_view_settings.dart';
+import 'package:quark/models/reading_annotation.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/files_service.dart';
+import 'package:quark/utils/book_notebook_actions.dart';
 import 'package:quark/utils/book_reader_config.dart';
 import 'package:quark/utils/book_selection_actions.dart';
 import 'package:quark/utils/browser_pdf_viewer.dart';
+import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark/utils/pdf_margin_trim.dart';
 import 'package:quark/utils/pdf_page_color_filter.dart';
@@ -61,6 +65,15 @@ import 'package:url_launcher/url_launcher.dart';
 /// Search the web, and (on iOS/Android) Share. Every jump leaves a "Back to
 /// page…" [QuarkBookBackChip] that returns to the exact saved [PdfLocator].
 ///
+/// Bookmarks and highlights (#4906) work as in the book reader: the bar's
+/// **Bookmark this page** (`reader_bookmark`) marks the page showing, the
+/// selection menu's Highlight and Note mark the selected text in the last
+/// color chosen, tapping a highlight opens [QuarkBookHighlightMenu] to
+/// recolor, note, copy or remove it, and **Notebook** (`reader_notebook`)
+/// lists every mark in a [QuarkBookNotebook] to jump to, copy or save to
+/// Files. Highlights are drawn over pdfrx's pages in the reader palette for
+/// the page color; nothing is written into the PDF.
+///
 /// The Aa button in the bar opens the "View" panel (#4903, #4904), a
 /// [QuarkReaderSettingsSheet] under the page on a phone and beside it on a
 /// wide screen. Its [QuarkReaderPdfViewControl] lays the pages out one at a
@@ -86,11 +99,13 @@ import 'package:url_launcher/url_launcher.dart';
 /// with no path behind it the bar offers neither Contents, Search, Download
 /// nor "Open with…".
 ///
-/// Key prefixes: `reader_search`, `reader_contents`, `reader_settings`, and
+/// Key prefixes: `reader_bookmark`, `reader_search`, `reader_notebook`,
+/// `reader_contents`, `reader_settings`, and
 /// those of [BookReaderMenu], [QuarkReaderPdfViewControl],
 /// [QuarkReaderPdfPageColorControl],
 /// [QuarkBookContents], [QuarkBookPageThumbnails], [QuarkBookSearchResults],
-/// [QuarkBookSelectionMenu], and [QuarkBookBackChip].
+/// [QuarkBookSelectionMenu], [QuarkBookHighlightMenu], [QuarkBookNotebook],
+/// and [QuarkBookBackChip].
 class PdfViewerPage extends StatefulWidget {
   /// The file's path on the Quark; empty for a [PdfViewerPage.bytes].
   final String filePath;
@@ -208,6 +223,13 @@ class _PdfViewerPageState extends State<PdfViewerPage>
   List<PdfSearchMatch> _lastPaintedMatches = const [];
   int? _lastPaintedActiveIndex;
 
+  /// The highlights drawn over the pages, read again when the marks change.
+  List<ReadingAnnotation> _lastPaintedMarks = const [];
+  List<PdfHighlight> _highlights = const [];
+
+  /// The highlight whose menu is open, or null.
+  PdfHighlight? _activeHighlight;
+
   (PdfViewMode, PdfPageFit, bool, bool, PdfMarginTrim?)? _currentLayoutKey() {
     final reader = _reader;
     if (reader == null) return null;
@@ -259,10 +281,23 @@ class _PdfViewerPageState extends State<PdfViewerPage>
 
   void _onReaderChanged() {
     final reader = _reader;
-    if (reader == null || !_pdf.isReady) return;
+    if (reader == null) return;
+    final message = reader.annotationError;
+    if (message != null && mounted) {
+      reader.clearAnnotationError();
+      showMessage(context, message);
+    }
+    final marks = reader.annotations;
+    final marksChanged = !identical(marks, _lastPaintedMarks);
+    if (marksChanged) {
+      _lastPaintedMarks = marks;
+      _highlights = reader.pdfHighlights;
+    }
+    if (!_pdf.isReady) return;
     final matches = reader.searchMatches;
     final active = reader.activeSearchIndex;
-    if (!identical(matches, _lastPaintedMatches) ||
+    if (marksChanged ||
+        !identical(matches, _lastPaintedMatches) ||
         active != _lastPaintedActiveIndex) {
       _lastPaintedMatches = matches;
       _lastPaintedActiveIndex = active;
@@ -379,6 +414,10 @@ class _PdfViewerPageState extends State<PdfViewerPage>
         : ((_pdf.visibleRect.top - page.top) / page.height).clamp(0.0, 1.0);
     reader.showPlace(PdfLocator(page: number, offset: offset), _pdf.pageCount);
     _checkPageOutlierAsync(number);
+    // A moved page leaves an open highlight menu pointing at nothing.
+    if (_activeHighlight != null && mounted) {
+      setState(() => _activeHighlight = null);
+    }
   }
 
   Future<void> _jumpToLocator(PdfLocator target) async {
@@ -429,6 +468,89 @@ class _PdfViewerPageState extends State<PdfViewerPage>
       activeIndex: reader.activeSearchIndex,
       matchColor: tokens.warning.withValues(alpha: 0.35),
       activeMatchColor: tokens.primary.withValues(alpha: 0.45),
+    );
+  }
+
+  void _paintHighlights(ui.Canvas canvas, Rect pageRect, PdfPage page) {
+    final reader = _reader;
+    if (reader == null || _highlights.isEmpty) return;
+    paintPdfHighlights(
+      canvas,
+      pageRect,
+      page.pageNumber,
+      highlights: _highlights,
+      palette: pdfHighlightPalette(
+        QuarkReaderPalettes.of(context),
+        reader.viewSettings.pageColor,
+      ),
+    );
+  }
+
+  /// Highlights the selected [ranges] of [text], one mark per page, asking
+  /// for a note first when [askNote] is set; the note goes on the first.
+  Future<void> _highlightSelection(
+    Future<List<PdfPageTextRange>> ranges,
+    String text, {
+    required bool askNote,
+  }) async {
+    final reader = _reader;
+    final selected = await ranges;
+    final document = _document;
+    if (!mounted || reader == null || document == null || selected.isEmpty) {
+      return;
+    }
+    var note = '';
+    if (askNote) {
+      final asked = await showBookNoteDialog(
+        context,
+        excerpt: text,
+        highlightColor: reader.lastHighlightColor,
+      );
+      if (asked == null || !mounted) return;
+      note = asked;
+    }
+    for (final (index, range) in selected.indexed) {
+      if (range.pageNumber < 1 || range.pageNumber > document.pages.length) {
+        continue;
+      }
+      final rects = pdfRangeRects(range, document.pages[range.pageNumber - 1]);
+      if (rects.isEmpty) continue;
+      unawaited(
+        reader.addHighlight(
+          page: range.pageNumber,
+          start: range.start,
+          end: range.end,
+          rects: rects,
+          text: range.text.trim(),
+          note: index == 0 ? note : '',
+        ),
+      );
+    }
+  }
+
+  Future<void> _editHighlightNote(PdfHighlight highlight) async {
+    final note = await showBookNoteDialog(
+      context,
+      excerpt: highlight.text,
+      initialNote: highlight.note,
+      highlightColor: highlight.color,
+    );
+    if (note == null || !mounted) return;
+    unawaited(_reader?.updateAnnotationNote(highlight.id, note));
+  }
+
+  /// Where [highlight] sits in the viewer, to anchor its menu.
+  Rect? _highlightAnchor(PdfHighlight highlight) {
+    if (!_pdf.isReady || highlight.page > _pdf.layout.pageLayouts.length) {
+      return null;
+    }
+    final bounds = pdfHighlightBounds(
+      highlight,
+      _pdf.layout.pageLayouts[highlight.page - 1],
+    );
+    return Rect.fromPoints(
+      _pdf.documentToLocal(bounds.topLeft),
+      _pdf.documentToLocal(bounds.bottomRight),
     );
   }
 
@@ -485,6 +607,8 @@ class _PdfViewerPageState extends State<PdfViewerPage>
       range: BookLocatorRange(start: locator, end: locator),
       text: text,
     );
+    // Read now: each action clears the selection before it runs.
+    final ranges = params.textSelectionDelegate.getSelectedTextRanges();
     var actions = buildBookSelectionActions(
       context,
       selection: selection,
@@ -493,6 +617,10 @@ class _PdfViewerPageState extends State<PdfViewerPage>
         unawaited(params.textSelectionDelegate.clearTextSelection());
       },
       onSearchInBook: reader.searchForSelection,
+      onHighlight: (_) =>
+          unawaited(_highlightSelection(ranges, text, askNote: false)),
+      onNote: (_) =>
+          unawaited(_highlightSelection(ranges, text, askNote: true)),
     );
     if (!params.textSelectionDelegate.isCopyAllowed) {
       actions = [
@@ -579,6 +707,18 @@ class _PdfViewerPageState extends State<PdfViewerPage>
   ) {
     switch (details.type) {
       case PdfViewerGeneralTapType.tap:
+        // A tap closes an open highlight menu, or opens the one tapped.
+        final hit = _activeHighlight != null
+            ? null
+            : pdfHighlightAt(
+                _highlights,
+                pdf.layout.pageLayouts,
+                details.documentPosition,
+              );
+        if (_activeHighlight != null || hit != null) {
+          setState(() => _activeHighlight = hit);
+          return true;
+        }
         final by = pdfTapTurn(
           x: details.localPosition.dx,
           width: pdf.viewSize.width,
@@ -639,7 +779,7 @@ class _PdfViewerPageState extends State<PdfViewerPage>
         paging: pdfPagingFor(view, reduceMotion: key.$3),
         onGeneralTap: _onTap,
         onKey: _onKey,
-        pagePaintCallbacks: [_paintSearchMatches],
+        pagePaintCallbacks: [_paintHighlights, _paintSearchMatches],
         textSelectionParams: PdfTextSelectionParams(
           enabled: true,
           showContextMenuAutomatically: true,
@@ -723,11 +863,27 @@ class _PdfViewerPageState extends State<PdfViewerPage>
             hasDownloadAction: true,
             actions: [
               QuarkBarIconButton(
+                key: const ValueKey('reader_bookmark'),
+                icon: reader.isCurrentPageBookmarked
+                    ? QuarkIcons.reader_bookmark_filled
+                    : QuarkIcons.reader_bookmark,
+                tooltip: 'Bookmark this page',
+                selected: reader.isCurrentPageBookmarked,
+                onPressed: reader.toggleBookmark,
+              ),
+              QuarkBarIconButton(
                 key: const ValueKey('reader_search'),
                 icon: QuarkIcons.search,
                 tooltip: 'Search in book',
                 selected: reader.searchOpen,
                 onPressed: reader.toggleSearch,
+              ),
+              QuarkBarIconButton(
+                key: const ValueKey('reader_notebook'),
+                icon: QuarkIcons.reader_notebook,
+                tooltip: 'Notebook',
+                selected: reader.notebookOpen,
+                onPressed: reader.toggleNotebook,
               ),
               QuarkBarIconButton(
                 key: const ValueKey('reader_contents'),
@@ -817,28 +973,101 @@ class _PdfViewerPageState extends State<PdfViewerPage>
                           onNext: reader.nextSearchMatch,
                           onReopen: reader.openSearch,
                           onDismissSearch: reader.clearSearch,
-                          page: PdfReaderBody(
-                            reader: reader,
-                            hasSelection: _hasSelection,
-                            showScrubber:
-                                _barsVisible &&
-                                !reader.settingsOpen &&
-                                !reader.contentsOpen &&
-                                !reader.searchOpen,
-                            showBackChip:
-                                !reader.settingsOpen &&
-                                !reader.contentsOpen &&
-                                !reader.searchOpen,
-                            onToggleBars: _toggleBars,
-                            viewer: PdfViewer.uri(
-                              FilesService.downloadUrl(
-                                widget.filePath,
-                                serial: widget.serial,
+                          page: QuarkBookNotebook(
+                            isOpen: reader.notebookOpen,
+                            entries: reader.notebookEntries,
+                            filter: reader.notebookFilter,
+                            onFilterChanged: reader.setNotebookFilter,
+                            onSelect: (entry) =>
+                                unawaited(reader.goToAnnotation(entry.id)),
+                            onRemove: (entry) =>
+                                unawaited(reader.removeAnnotation(entry.id)),
+                            onEditNote: (entry, note) => unawaited(
+                              reader.updateAnnotationNote(entry.id, note),
+                            ),
+                            onClose: reader.closeNotebook,
+                            onCopyAll: () => unawaited(
+                              copyToClipboard(context, reader.notebookMarkdown),
+                            ),
+                            onSaveToFile:
+                                AppSettings.instance.hasApp(AppId.files)
+                                ? () => unawaited(
+                                    saveBookNotebookToFiles(
+                                      context,
+                                      reader,
+                                      listFiles: reader.listFiles,
+                                    ),
+                                  )
+                                : null,
+                            isLoading: reader.annotationsLoading,
+                            isSaving: reader.isExportingNotes,
+                            error: reader.annotationsLoadError == null
+                                ? null
+                                : Errors.message(
+                                    reader.annotationsLoadError,
+                                    'load your notebook',
+                                  ),
+                            onRetry: reader.reloadAnnotations,
+                            maxNoteLength: ReadingAnnotation.maxNoteChars,
+                            page: PdfReaderBody(
+                              reader: reader,
+                              hasSelection: _hasSelection,
+                              showScrubber:
+                                  _barsVisible &&
+                                  !reader.settingsOpen &&
+                                  !reader.contentsOpen &&
+                                  !reader.searchOpen &&
+                                  !reader.notebookOpen,
+                              showBackChip:
+                                  !reader.settingsOpen &&
+                                  !reader.contentsOpen &&
+                                  !reader.searchOpen &&
+                                  !reader.notebookOpen,
+                              onToggleBars: _toggleBars,
+                              highlightMenu: switch (_activeHighlight) {
+                                final active? => QuarkBookHighlightMenu(
+                                  selectedColor: active.color,
+                                  hasNote: active.hasNote,
+                                  anchorRect: _highlightAnchor(active),
+                                  palette: pdfHighlightPalette(
+                                    QuarkReaderPalettes.of(context),
+                                    view.pageColor,
+                                  ),
+                                  onColorSelected: (color) {
+                                    setState(() => _activeHighlight = null);
+                                    unawaited(
+                                      reader.recolorHighlight(active.id, color),
+                                    );
+                                  },
+                                  onNote: () {
+                                    setState(() => _activeHighlight = null);
+                                    unawaited(_editHighlightNote(active));
+                                  },
+                                  onCopy: () {
+                                    setState(() => _activeHighlight = null);
+                                    unawaited(
+                                      copyToClipboard(context, active.text),
+                                    );
+                                  },
+                                  onRemove: () {
+                                    setState(() => _activeHighlight = null);
+                                    unawaited(
+                                      reader.removeAnnotation(active.id),
+                                    );
+                                  },
+                                ),
+                                null => null,
+                              },
+                              viewer: PdfViewer.uri(
+                                FilesService.downloadUrl(
+                                  widget.filePath,
+                                  serial: widget.serial,
+                                ),
+                                headers: FilesService.instance.authHeaders,
+                                preferRangeAccess: true,
+                                controller: _pdf,
+                                params: _paramsForView(view, reader.marginTrim),
                               ),
-                              headers: FilesService.instance.authHeaders,
-                              preferRangeAccess: true,
-                              controller: _pdf,
-                              params: _paramsForView(view, reader.marginTrim),
                             ),
                           ),
                         ),
