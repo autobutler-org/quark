@@ -31,8 +31,9 @@ func TestPrintSummary_ReportsChecksumsRebuiltAndLegacySkippedTables(t *testing.T
 		"Moved 9 rows in 3 tables in 1.5s; every copied table matches its row count and SHA-256 checksum in SQLite.",
 		"file_content was left empty, not copied: the server rebuilds it from the files when it starts.",
 		"music_tracks did not exist in the legacy SQLite database and used PostgreSQL defaults.",
-		"18  [filled for the copied accounts]",
-		"user_app_grants did not exist in the legacy SQLite database and was filled for the copied accounts",
+		"18  [filled as on an upgrade]",
+		"user_app_grants did not exist in the legacy SQLite database and was filled from its other tables, " +
+			"as its migration fills it on an upgrade.",
 		"sha256:001122334455  [then updated by 061_photo_location]",
 		"photo_hashes was copied and verified, then updated by 061_photo_location as on an upgrade, " +
 			"because the legacy SQLite database is older.",

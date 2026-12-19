@@ -312,6 +312,46 @@ var populatedMultiUserSeed = []string{
 	`INSERT INTO file_content (serial, rel_path, extracted) VALUES ('', 'docs/ada/readme.txt', 'hello world')`,
 }
 
+// vfsMetadataDDL is vfs_metadata as SQLite migration 007 created it, before
+// migration 069 dropped it.
+const vfsMetadataDDL = `CREATE TABLE vfs_metadata (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	namespace TEXT NOT NULL,
+	path TEXT NOT NULL,
+	key TEXT NOT NULL,
+	value TEXT NOT NULL,
+	updated_at DATETIME NOT NULL DEFAULT (datetime('now')),
+	UNIQUE (namespace, path, key)
+)`
+
+// playbackStates lists every playback_state row as user:serial:path:position:
+// duration:watched@updated_at, in key order.
+func playbackStates(t *testing.T, sqlDB *sql.DB) []string {
+	t.Helper()
+	rows, err := sqlDB.Query(`SELECT user_id, device_serial, rel_path, position_ms, duration_ms, watched, updated_at
+		FROM playback_state ORDER BY user_id, device_serial, rel_path`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	got := []string{}
+	for rows.Next() {
+		var userID, position, duration int64
+		var serial, relPath string
+		var watched bool
+		var updatedAt time.Time
+		if err := rows.Scan(&userID, &serial, &relPath, &position, &duration, &watched, &updatedAt); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, fmt.Sprintf("%d:%s:%s:%d:%d:%t@%s", userID, serial, relPath, position, duration, watched,
+			updatedAt.UTC().Format(time.DateTime)))
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
 // legacySQLiteFile creates an older-schema SQLite database missing newer tables
 // (such as music_tracks, feeds, photo_tags, install) and missing newer columns
 // added by later migrations (such as users.recovery_phrase_words,
@@ -355,8 +395,9 @@ func legacySQLiteFile(t *testing.T, dir string) string {
 			taken_checked BOOLEAN NOT NULL DEFAULT 0,
 			PRIMARY KEY (device_serial, rel_path)
 		)`,
-		// Legacy table dropped in newer migrations; must be ignored cleanly.
-		`CREATE TABLE vfs_metadata (namespace TEXT NOT NULL, path TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL)`,
+		// Dropped by migration 069, which moves the video playback positions
+		// in it to playback_state first; nothing else in it is copied.
+		vfsMetadataDDL,
 		`INSERT INTO users (id, username, password_hash, recovery_phrase_hash, is_admin, created_at)
 			VALUES (4, 'legacy_ada', 'p', 'r', 1, '2025-05-01 10:20:30')`,
 		`INSERT INTO users (id, username, password_hash, recovery_phrase_hash) VALUES (5, 'legacy_bob', 'p', 'r')`,
@@ -364,6 +405,13 @@ func legacySQLiteFile(t *testing.T, dir string) string {
 		`INSERT INTO photo_albums (id, name, user_id) VALUES (9, 'old-trips', 4)`,
 		`INSERT INTO photo_hashes (device_serial, rel_path, taken_checked) VALUES ('', 'legacy.jpg', 1)`,
 		`INSERT INTO vfs_metadata (namespace, path, key, value) VALUES ('files', 'a.mp4', 'extra', 'ignored')`,
+		`INSERT INTO vfs_metadata (namespace, path, key, value, updated_at)
+			VALUES ('files', 'movies/a.mp4', 'playback.4', '{"positionMs":61000,"durationMs":5400000,"watched":false}', '2025-06-01 12:00:00')`,
+		`INSERT INTO vfs_metadata (namespace, path, key, value, updated_at)
+			VALUES ('files:USB-001', 'b.mp4', 'playback.5', '{"positionMs":20,"durationMs":20,"watched":true}', '2025-06-02 08:30:00')`,
+		// Neither a numeric account nor JSON, so migration 069 leaves both behind.
+		`INSERT INTO vfs_metadata (namespace, path, key, value) VALUES ('files', 'c.mp4', 'playback.x', '{"positionMs":1}')`,
+		`INSERT INTO vfs_metadata (namespace, path, key, value) VALUES ('files', 'd.mp4', 'playback.4', 'not json')`,
 	}
 	for _, stmt := range stmts {
 		if _, err := sqlDB.Exec(stmt); err != nil {
@@ -647,7 +695,20 @@ func TestMoveToPostgres_MigratesLegacySQLiteSchema(t *testing.T) {
 	if err := pg.Db.QueryRow(`SELECT taken_checked FROM photo_hashes WHERE rel_path = 'legacy.jpg'`).Scan(&takenChecked); err != nil || takenChecked {
 		t.Errorf("photo_hashes.taken_checked = %v, %v; want false", takenChecked, err)
 	}
+
+	// A SQLite file from before migration 069 keeps video playback positions
+	// in vfs_metadata, which PostgreSQL does not have, so the move reads them
+	// from the source as the migration does (#5125).
+	if got, want := playbackStates(t, pg.Db), []string{
+		"4::movies/a.mp4:61000:5400000:false@2025-06-01 12:00:00",
+		"5:USB-001:b.mp4:20:20:true@2025-06-02 08:30:00",
+	}; !slices.Equal(got, want) {
+		t.Errorf("playback_state = %v, want %v", got, want)
+	}
 	for _, table := range res.Receipt.Tables {
+		if table.Table == "playback_state" && (!table.Backfilled || table.Skipped || table.Rows != 2) {
+			t.Errorf("receipt for playback_state = %+v, want backfilled with 2 rows", table)
+		}
 		if table.Table == "photo_hashes" && (!slices.Equal(table.Upgraded, []string{"061_photo_location"}) || len(table.Checksum) != 64) {
 			t.Errorf("receipt for photo_hashes = %+v, want copied, verified and upgraded by 061_photo_location", table)
 		}
@@ -702,6 +763,48 @@ func TestMoveToPostgres_KeepsAppGrantsFromSQLite(t *testing.T) {
 	for _, table := range result.Tables {
 		if table.Table == "user_app_grants" && (table.Backfilled || table.Skipped || len(table.Checksum) != 64) {
 			t.Errorf("user_app_grants = %+v, want copied and verified", table)
+		}
+	}
+}
+
+// TestMoveToPostgres_KeepsPlaybackStateFromSQLite copies a source that has
+// playback_state as it is, and reads nothing from a vfs_metadata left beside
+// it (#5125).
+func TestMoveToPostgres_KeepsPlaybackStateFromSQLite(t *testing.T) {
+	databaseURL := dbtest.PostgresURL(t)
+	path := sqliteFileForMove(t,
+		`CREATE TABLE playback_state (
+			user_id INTEGER NOT NULL,
+			device_serial TEXT NOT NULL DEFAULT '',
+			rel_path TEXT NOT NULL,
+			position_ms INTEGER NOT NULL DEFAULT 0,
+			duration_ms INTEGER NOT NULL DEFAULT 0,
+			watched BOOLEAN NOT NULL DEFAULT 0,
+			updated_at DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
+			PRIMARY KEY (user_id, device_serial, rel_path)
+		)`,
+		vfsMetadataDDL,
+		`INSERT INTO playback_state (user_id, device_serial, rel_path, position_ms, duration_ms, watched, updated_at)
+			VALUES (7, '', 'movies/a.mp4', 1000, 2000, 0, '2026-03-04 05:06:07')`,
+		`INSERT INTO vfs_metadata (namespace, path, key, value)
+			VALUES ('files', 'movies/b.mp4', 'playback.7', '{"positionMs":5,"durationMs":9,"watched":false}')`,
+	)
+	result, err := db.MoveToPostgres(context.Background(), db.MoveToPostgresParams{SQLitePath: path, PostgresURL: databaseURL})
+	if err != nil {
+		t.Fatalf("MoveToPostgres: %v", err)
+	}
+	pg, err := db.ConnectToPostgres(databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { pg.Db.Close() })
+
+	if got, want := playbackStates(t, pg.Db), []string{"7::movies/a.mp4:1000:2000:false@2026-03-04 05:06:07"}; !slices.Equal(got, want) {
+		t.Errorf("playback_state = %v, want %v", got, want)
+	}
+	for _, table := range result.Tables {
+		if table.Table == "playback_state" && (table.Backfilled || table.Skipped || len(table.Checksum) != 64) {
+			t.Errorf("playback_state = %+v, want copied and verified", table)
 		}
 	}
 }
