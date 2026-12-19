@@ -365,3 +365,122 @@ func TestExecResticRunner_BackupAnchorsBackupsExclude(t *testing.T) {
 		}
 	}
 }
+
+// A restore's --include takes the same patterns as --exclude, so host paths
+// carrying glob characters are escaped to name exactly that path (#5158).
+func TestExecResticRunner_RestoreEscapesIncludePatterns(t *testing.T) {
+	target := makeTarget(t)
+	srcHostPath := `/fake/drive [1]*?\x`
+	dbHostDir := `/fake/db [stage`
+	escape := strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`).Replace
+
+	var includes []string
+	r := &ExecResticRunner{
+		DataDir:  t.TempDir(),
+		lookPath: func(string) (string, error) { return "/usr/bin/restic", nil },
+		run: func(_ context.Context, _ string, args []string, _ []string, _ func(string)) ([]byte, error) {
+			for i, a := range args {
+				if a == "--include" && i+1 < len(args) {
+					includes = append(includes, args[i+1])
+				}
+			}
+			return nil, nil
+		},
+	}
+	run := Run{
+		SnapshotID: "snap0001",
+		Drives:     []ManifestDrive{{Folder: builtInFolder, HostPath: srcHostPath}},
+		DBFile:     backupPostgresFilename,
+		DBHostDir:  dbHostDir,
+	}
+	// Nothing is extracted, so both restores fail after restic; only the
+	// arguments matter here.
+	reg := memNamespaces(t, map[string]vfs.VFS{"": memWith(t, "", nil)})
+	_, _ = r.RestoreFiles(context.Background(), target.VFS, ResticRestoreFilesRequest{
+		Run:      run,
+		Folders:  []RestoreFolder{{Folder: builtInFolder}},
+		Registry: reg,
+	})
+	_, _ = r.RestoreDB(context.Background(), target.VFS, run, t.TempDir())
+
+	want := []string{escape(srcHostPath), escape(dbHostDir)}
+	if !slices.Equal(includes, want) {
+		t.Errorf("--include args = %q, want %q", includes, want)
+	}
+}
+
+// Against the real restic binary, a folder whose name carries [, *, ? and \
+// restores exactly that folder, and not a sibling the unescaped pattern would
+// match (#5158).
+func TestExecResticRunner_RestoreGlobPathWithRestic(t *testing.T) {
+	bin, err := exec.LookPath("restic")
+	if err != nil {
+		t.Skip("restic not on PATH; skipping the real-binary restore test")
+	}
+	parent := t.TempDir()
+	var sources []SourceDevice
+	var hostPaths []string
+	// `d[1]*?\x` read as a pattern matches `d1ax` but not itself.
+	for i, name := range []string{`d[1]*?\x`, "d1ax"} {
+		dir := filepath.Join(parent, name)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name+".txt"), []byte(name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		src := SourceDevice{Name: name, Serial: "USB0000000" + string(rune('0'+i)), Files: localFS(t, dir)}
+		hp, err := hostDir(context.Background(), src.Files, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		sources = append(sources, src)
+		hostPaths = append(hostPaths, hp)
+	}
+
+	target := makeTarget(t)
+	var restored []string
+	r := &ExecResticRunner{
+		Binary:  bin,
+		DataDir: t.TempDir(),
+		run: func(ctx context.Context, bin string, args []string, env []string, onLine func(string)) ([]byte, error) {
+			out, err := defaultRunCommand(ctx, bin, args, env, onLine)
+			if args[0] == "restore" {
+				_ = filepath.WalkDir(args[3], func(p string, d fs.DirEntry, _ error) error {
+					if d != nil && !d.IsDir() {
+						restored = append(restored, p)
+					}
+					return nil
+				})
+			}
+			return out, err
+		},
+	}
+	res, err := r.Backup(context.Background(), target.VFS, ResticBackupRequest{RunFolder: "2026-12-19 10.00", Sources: sources})
+	if err != nil {
+		t.Fatalf("Backup: %v", err)
+	}
+	run := Run{
+		SnapshotID: res.Run.SnapshotID,
+		Drives: []ManifestDrive{
+			{Folder: "glob", HostPath: hostPaths[0]},
+			{Folder: "sibling", HostPath: hostPaths[1]},
+		},
+	}
+	dst := memWith(t, "", nil)
+	got, err := r.RestoreFiles(context.Background(), target.VFS, ResticRestoreFilesRequest{
+		Run:      run,
+		Folders:  []RestoreFolder{{Folder: "glob"}},
+		Registry: memNamespaces(t, map[string]vfs.VFS{"": dst}),
+	})
+	if err != nil {
+		t.Fatalf("RestoreFiles: %v", err)
+	}
+	if got.FilesCopied != 1 {
+		t.Errorf("RestoreFiles = %+v, want 1 copied", got)
+	}
+	assertMemContent(t, dst, `d[1]*?\x.txt`, `d[1]*?\x`)
+	if len(restored) != 1 || !strings.HasSuffix(restored[0], filepath.Join(hostPaths[0], `d[1]*?\x.txt`)) {
+		t.Errorf("restic restored %q, want only the glob folder's file", restored)
+	}
+}
