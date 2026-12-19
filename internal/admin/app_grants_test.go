@@ -646,3 +646,127 @@ func TestPinnedApps_CreateApproveAndSetApps(t *testing.T) {
 		t.Errorf("listed pinner pinnedApps = %#v, want []", byName["pinner"]["pinnedApps"])
 	}
 }
+
+// TestDefaultApps_Endpoints covers #5132 through the admin API: the default
+// starts as every app, a new account follows it, PUT changes what followers
+// open and leaves a customized account alone, and DELETE on an account's apps
+// has it follow again.
+func TestDefaultApps_Endpoints(t *testing.T) {
+	h := newAdminHarness(t)
+	key := dbtest.AuthKey("initial-password")
+	type appsBody struct {
+		Apps           []string `json:"apps"`
+		AppsCustomized bool     `json:"appsCustomized"`
+	}
+	decode := func(w *httptest.ResponseRecorder) appsBody {
+		t.Helper()
+		if w.Code != http.StatusOK && w.Code != http.StatusCreated {
+			t.Fatalf("status = %d: %s", w.Code, w.Body.String())
+		}
+		var out appsBody
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	listed := func() map[string]appsBody {
+		t.Helper()
+		var users []struct {
+			Username string `json:"username"`
+			appsBody
+		}
+		if err := json.Unmarshal(h.do(http.MethodGet, "/api/v0/admin/users").Body.Bytes(), &users); err != nil {
+			t.Fatal(err)
+		}
+		out := make(map[string]appsBody, len(users))
+		for _, u := range users {
+			out[u.Username] = u.appsBody
+		}
+		return out
+	}
+
+	if got := decode(h.do(http.MethodGet, "/api/v0/admin/apps/default")); !slices.Equal(got.Apps, authutil.AllApps()) {
+		t.Fatalf("fresh default = %v, want every app", got.Apps)
+	}
+	if got := decode(h.postJSON("/api/v0/admin/users", map[string]any{"username": "follower", "authKey": key})); got.AppsCustomized {
+		t.Error("account created without apps is customized")
+	}
+	if got := decode(h.postJSON("/api/v0/admin/users", map[string]any{"username": "custom", "authKey": key, "apps": []string{"chat"}})); !got.AppsCustomized {
+		t.Error("account created with apps follows the default")
+	}
+
+	h.drainEvents()
+	if got := decode(h.putJSON("/api/v0/admin/apps/default", map[string]any{"apps": []string{"vault", "files"}})); !slices.Equal(got.Apps, []string{"files", "vault"}) {
+		t.Errorf("saved default = %v, want [files vault]", got.Apps)
+	}
+	if n := h.drainEvents(); n != 1 {
+		t.Errorf("default change published %d account_changed events, want 1", n)
+	}
+	users := listed()
+	if got := users["follower"]; got.AppsCustomized || !slices.Equal(got.Apps, []string{"files", "vault"}) {
+		t.Errorf("follower = %+v, want [files vault] following", got)
+	}
+	if got := users["custom"]; !got.AppsCustomized || !slices.Equal(got.Apps, []string{"chat"}) {
+		t.Errorf("custom = %+v, want [chat] customized", got)
+	}
+
+	if got := decode(h.putJSON("/api/v0/admin/users/follower/apps", map[string]any{"apps": []string{"photos"}})); !got.AppsCustomized {
+		t.Error("PUT apps left the account following the default")
+	}
+	if got := decode(h.do(http.MethodDelete, "/api/v0/admin/users/custom/apps")); got.AppsCustomized || !slices.Equal(got.Apps, []string{"files", "vault"}) {
+		t.Errorf("reset custom = %+v, want [files vault] following", got)
+	}
+	if w := h.do(http.MethodDelete, "/api/v0/admin/users/nobody/apps"); w.Code != http.StatusNotFound {
+		t.Errorf("reset unknown account = %d, want 404", w.Code)
+	}
+	if w := h.putJSON("/api/v0/admin/apps/default", map[string]any{"apps": []string{"bogus"}}); w.Code != http.StatusBadRequest {
+		t.Errorf("unknown default app = %d, want 400", w.Code)
+	}
+	if w := h.putJSON("/api/v0/admin/apps/default", map[string]any{}); w.Code != http.StatusBadRequest {
+		t.Errorf("missing apps = %d, want 400", w.Code)
+	}
+}
+
+// TestSetUserApps_WithoutAppsKeepsFollowing: a PUT that leaves out apps changes
+// only the landing and pinned apps, so an account that follows the default
+// keeps following it (#5132).
+func TestSetUserApps_WithoutAppsKeepsFollowing(t *testing.T) {
+	h := newAdminHarness(t)
+	type appsBody struct {
+		Apps           []string `json:"apps"`
+		AppsCustomized bool     `json:"appsCustomized"`
+		LandingApp     *string  `json:"landingApp"`
+		PinnedApps     []string `json:"pinnedApps"`
+	}
+	if w := h.postJSON("/api/v0/admin/users", map[string]any{"username": "follower", "authKey": dbtest.AuthKey("initial-password")}); w.Code != http.StatusCreated {
+		t.Fatalf("create = %d: %s", w.Code, w.Body.String())
+	}
+
+	h.drainEvents()
+	w := h.putJSON("/api/v0/admin/users/follower/apps", map[string]any{"landingApp": "photos", "pinnedApps": []string{"chat"}})
+	if w.Code != http.StatusOK {
+		t.Fatalf("landing-only PUT = %d: %s", w.Code, w.Body.String())
+	}
+	var got appsBody
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.AppsCustomized || !slices.Equal(got.Apps, authutil.AllApps()) ||
+		got.LandingApp == nil || *got.LandingApp != "photos" || !slices.Equal(got.PinnedApps, []string{"chat"}) {
+		t.Errorf("landing-only PUT = %+v; want every app, following, landing photos, pinned [chat]", got)
+	}
+	if n := h.drainEvents(); n != 1 {
+		t.Errorf("landing-only PUT published %d account_changed events, want 1", n)
+	}
+
+	// It still follows: a default change reaches it.
+	if w := h.putJSON("/api/v0/admin/apps/default", map[string]any{"apps": []string{"photos"}}); w.Code != http.StatusOK {
+		t.Fatalf("set default = %d", w.Code)
+	}
+	if w := h.putJSON("/api/v0/admin/users/follower/apps", map[string]any{"landingApp": "files"}); w.Code != http.StatusBadRequest {
+		t.Errorf("landing app the account cannot open = %d, want 400", w.Code)
+	}
+	if w := h.putJSON("/api/v0/admin/users/nobody/apps", map[string]any{"landingApp": "files"}); w.Code != http.StatusNotFound {
+		t.Errorf("unknown account = %d, want 404", w.Code)
+	}
+}

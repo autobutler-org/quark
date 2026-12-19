@@ -394,6 +394,26 @@ func TestAppGrants_AdminEditorAndNonAppRoutes(t *testing.T) {
 		t.Fatalf("admin users route = %d, want 200; body = %s", w.Code, w.Body.String())
 	}
 
+	// The accounts and default-apps admin routes need no app, so an admin who
+	// took every app away can always put them back (#5132).
+	bareAdmin := h.account(t, "bare-admin", true, []string{})
+	for _, r := range []struct {
+		method, target string
+		body           any
+	}{
+		{http.MethodGet, "/api/v0/admin/users", nil},
+		{http.MethodGet, "/api/v0/admin/apps/default", nil},
+		{http.MethodPut, "/api/v0/admin/apps/default", map[string]any{"apps": []string{authutil.AppFiles}}},
+		{http.MethodDelete, "/api/v0/admin/users/bare-admin/apps", nil},
+	} {
+		if w := h.doJSON(r.method, r.target, bareAdmin.token, r.body); w.Code != http.StatusOK {
+			t.Errorf("admin without apps %s %s = %d, want 200; body = %s", r.method, r.target, w.Code, w.Body.String())
+		}
+	}
+	if w := h.doJSON(http.MethodGet, "/api/v0/files", bareAdmin.token, nil); w.Code != http.StatusOK {
+		t.Errorf("admin reset to a default of files: GET /files = %d, want 200; body = %s", w.Code, w.Body.String())
+	}
+
 	// Docs, Sheets, and Slides do not authorize arbitrary folder listings,
 	// non-owned file types (.docx, .txt), or previews (#4115, #4121).
 	editorsOnly := h.account(t, "editors", false, []string{authutil.AppDocs, authutil.AppSheets, authutil.AppSlides})

@@ -39,6 +39,13 @@ func ResetDatabase(database *DatabaseSqlc) error {
 	// A no-op once Commit has run.
 	defer tx.Rollback()
 
+	// Every writer of the apps takes this lock first, so a default apps
+	// change cannot commit after the copy of settings below and be lost
+	// (#5164).
+	if err := New(tx).LockAppGrants(ctx); err != nil {
+		return fmt.Errorf("failed to lock app grants: %w", err)
+	}
+
 	kept := make([]string, 0, len(keptTables))
 	for _, table := range keptTables {
 		var exists bool

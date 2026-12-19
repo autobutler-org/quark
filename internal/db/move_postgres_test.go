@@ -686,6 +686,12 @@ func TestMoveToPostgres_MigratesLegacySQLiteSchema(t *testing.T) {
 			t.Errorf("receipt for user_app_grants = %+v, want backfilled with %d rows", table, grants)
 		}
 	}
+	// Every account holds every app, the default until one is set, so every
+	// account follows it (#5132).
+	var customized int64
+	if err := pg.Db.QueryRow(`SELECT COUNT(*) FROM users WHERE apps_customized`).Scan(&customized); err != nil || customized != 0 {
+		t.Errorf("customized accounts = %d, %v; want 0", customized, err)
+	}
 
 	// A SQLite file from before migration 061 has no location columns, and
 	// the migration's reset of taken_checked ran before any photo arrived,
@@ -761,9 +767,16 @@ func TestMoveToPostgres_KeepsAppGrantsFromSQLite(t *testing.T) {
 		t.Errorf("user_app_grants = %v, want %v", got, want)
 	}
 	for _, table := range result.Tables {
-		if table.Table == "user_app_grants" && (table.Backfilled || table.Skipped || len(table.Checksum) != 64) {
-			t.Errorf("user_app_grants = %+v, want copied and verified", table)
+		if table.Table == "user_app_grants" && (table.Backfilled || table.Skipped || len(table.Checksum) != 64 ||
+			!slices.Equal(table.Upgraded, []string{"104_user_apps_customized"})) {
+			t.Errorf("user_app_grants = %+v, want copied, verified and upgraded by 104_user_apps_customized", table)
 		}
+	}
+	// Neither holds every app, so both keep their own rather than follow the
+	// default (#5132).
+	var customized int64
+	if err := pg.Db.QueryRow(`SELECT COUNT(*) FROM users WHERE apps_customized`).Scan(&customized); err != nil || customized != 2 {
+		t.Errorf("customized accounts = %d, %v; want 2", customized, err)
 	}
 }
 
