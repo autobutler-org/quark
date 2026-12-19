@@ -10,6 +10,7 @@ import 'package:quark/models/takeout_import.dart';
 import 'package:quark/models/upload_conflict.dart';
 import 'package:quark/models/upload_session.dart';
 import 'package:quark/services/dropped_file_reader.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/jobs_service.dart';
@@ -180,6 +181,8 @@ class CloudImportController extends ChangeNotifier {
     int chunkSizeBytes = UploadConfig.chunkSizeBytes,
     int chunkedThresholdBytes = UploadConfig.chunkedUploadThresholdBytes,
     Duration pollInterval = const Duration(seconds: 2),
+    bool Function()? isAdmin,
+    String? Function()? currentUsername,
   }) : _listDevices = listDevices,
        _pickZipFiles = pickZipFiles,
        _createFolder = createFolder,
@@ -193,7 +196,10 @@ class CloudImportController extends ChangeNotifier {
        _now = now,
        _chunkSizeBytes = chunkSizeBytes,
        _chunkedThresholdBytes = chunkedThresholdBytes,
-       _pollInterval = pollInterval {
+       _pollInterval = pollInterval,
+       _isAdmin = isAdmin ?? (() => AppSettings.instance.isAdmin.value),
+       _currentUsername =
+           currentUsername ?? (() => AppSettings.instance.username) {
     _targetFolderName = defaultCloudImportFolderName(
       CloudImportProvider.byId(CloudImportProviderId.googleTakeout),
       _now(),
@@ -214,6 +220,10 @@ class CloudImportController extends ChangeNotifier {
   final int _chunkSizeBytes;
   final int _chunkedThresholdBytes;
   final Duration _pollInterval;
+
+  /// The signed-in account, which decides where an import may go (#5140).
+  final bool Function() _isAdmin;
+  final String? Function() _currentUsername;
 
   CloudImportStep _step = CloudImportStep.chooseProvider;
   CloudImportProviderId? _selectedProviderId;
@@ -260,7 +270,8 @@ class CloudImportController extends ChangeNotifier {
   /// Selected destination drive serial (`''` for internal), or null.
   String? get selectedDriveSerial => _selectedDriveSerial;
 
-  /// Destination folder name under the user's home folder.
+  /// Destination folder name: at the top of the drive for an admin, and in
+  /// the account's home for anyone else (#5140).
   String get targetFolderName => _targetFolderName;
 
   /// Inline validation error for [targetFolderName], or null.
@@ -332,8 +343,12 @@ class CloudImportController extends ChangeNotifier {
     _drivesError = null;
     _notify();
     try {
+      // A home is on built-in storage alone, and only an admin may write
+      // anywhere else (#5140).
+      final isAdmin = _isAdmin();
       final drives = [
-        for (final device in await _listDevices()) device.toUploadTarget(),
+        for (final device in await _listDevices())
+          if (isAdmin || device.serial.isEmpty) device.toUploadTarget(),
       ];
       if (_disposed) return;
       _drives = drives;
@@ -511,21 +526,28 @@ class CloudImportController extends ChangeNotifier {
     _notify();
   }
 
-  /// Validates inputs, uploads queued archives into `<home>/<folder>`,
+  /// Validates inputs, uploads queued archives into a folder at the top of
+  /// the drive, or in the account's home when it is not an admin (#5140),
   /// detects Google Takeout exports (by selection, filename, or zip entries),
   /// and dispatches either `TakeoutImportService.start` or sequential
   /// `FilesService.extractFile`.
   Future<void> startImport() async {
     if (_progress.isRunning || _queue.isEmpty) return;
 
-    final folder = _targetFolderName.trim();
-    final folderError = _validateFolderName(folder);
+    final name = _targetFolderName.trim();
+    final folderError = _validateFolderName(name);
     if (folderError != null) {
       _validationError = folderError;
       _notify();
       return;
     }
 
+    final folder = toRootDir(
+      joinPath(
+        landingPath(isAdmin: _isAdmin(), username: _currentUsername()),
+        name,
+      ),
+    );
     _validationError = null;
     _cancelled = false;
     _step = CloudImportStep.progress;
@@ -546,7 +568,7 @@ class CloudImportController extends ChangeNotifier {
 
     _progress = CloudImportProgress(
       phase: CloudImportPhase.uploading,
-      statusLabel: 'Creating folder $folder…',
+      statusLabel: 'Creating folder $name…',
       totalFiles: entries.length,
       bytesUploaded: uploadedBytesSoFar,
       totalBytes: totalBytes,
@@ -654,7 +676,11 @@ class CloudImportController extends ChangeNotifier {
 
   Future<void> _ensureFolder(String folder, String? serial) async {
     try {
-      await _createFolder('', folder, serial: serial);
+      await _createFolder(
+        parentPath(folder),
+        _basename(folder),
+        serial: serial,
+      );
     } on ApiException catch (e) {
       // A 409 means the dated folder already exists (e.g. retrying or adding a
       // second batch on the same day), which is fine.

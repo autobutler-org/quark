@@ -220,6 +220,7 @@ void main() {
         final controller = CloudImportController(
           listDevices: () async => const [_usbDrive, _internalDrive],
           now: () => fixedNow,
+          isAdmin: () => true,
         );
         addTearDown(controller.dispose);
 
@@ -265,6 +266,74 @@ void main() {
 
       expect(controller.step, CloudImportStep.chooseProvider);
       expect(controller.validationError, Errors.invalidImportFolderName);
+    });
+  });
+
+  // #5140: only an admin may write the top of a drive, and a home is on
+  // built-in storage alone.
+  group('CloudImportController for an account that is not an admin', () {
+    CloudImportController member({
+      void Function(String path, String name, String? serial)? onFolder,
+      void Function(String path, String? serial)? onUpload,
+      void Function(String path)? onExtract,
+    }) => CloudImportController(
+      listDevices: () async => const [_usbDrive, _internalDrive],
+      isAdmin: () => false,
+      currentUsername: () => 'ada',
+      createFolder: (path, name, {serial}) async =>
+          onFolder?.call(path, name, serial),
+      uploadWhole:
+          (
+            uploadPath,
+            files, {
+            serial,
+            overwrite = false,
+            keepBoth = false,
+          }) async {
+            onUpload?.call(uploadPath, serial);
+            return ['$uploadPath/${files.first.filename}'];
+          },
+      listArchiveEntries: (filePath, {subPath = '', serial}) async => [
+        _entry('IMG_001.HEIC'),
+      ],
+      extractFile: (filePath, {serial}) async => onExtract?.call(filePath),
+      now: () => fixedNow,
+    );
+
+    test('is offered built-in storage alone', () async {
+      final controller = member();
+      addTearDown(controller.dispose);
+
+      await controller.loadDrives();
+
+      expect(controller.drives.map((d) => d.serial), ['']);
+      expect(controller.selectedDriveSerial, '');
+    });
+
+    test('imports into its home', () async {
+      final folders = <(String, String, String?)>[];
+      final uploads = <(String, String?)>[];
+      final extracted = <String>[];
+      final controller = member(
+        onFolder: (path, name, serial) => folders.add((path, name, serial)),
+        onUpload: (path, serial) => uploads.add((path, serial)),
+        onExtract: extracted.add,
+      );
+      addTearDown(controller.dispose);
+
+      controller.selectProvider(CloudImportProviderId.dropbox);
+      await controller.loadDrives();
+      controller.addPendingUploads([_fakeZip('dropbox.zip')]);
+      await controller.startImport();
+
+      expect(folders, [('/users/ada', 'Dropbox 2026-12-17', null)]);
+      expect(uploads, [('users/ada/Dropbox 2026-12-17', null)]);
+      expect(extracted, ['users/ada/Dropbox 2026-12-17/dropbox.zip']);
+      expect(controller.progress.phase, CloudImportPhase.completed);
+      expect(
+        controller.progress.destinationFolder,
+        'users/ada/Dropbox 2026-12-17',
+      );
     });
   });
 
