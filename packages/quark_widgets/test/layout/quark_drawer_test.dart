@@ -23,7 +23,7 @@ void main() {
     QuarkDrawerSection.chat,
     QuarkDrawerSection.vault,
   ];
-  const manage = [QuarkDrawerSection.admin, QuarkDrawerSection.settings];
+  const manage = [QuarkDrawerSection.settings];
 
   /// Every app first and an admin's Manage rows: what an account with no
   /// pins sees.
@@ -969,10 +969,7 @@ void main() {
           QuarkDrawer(
             activeSection: QuarkDrawerSection.files,
             apps: const [QuarkDrawerSection.files, QuarkDrawerSection.music],
-            manage: const [
-              QuarkDrawerSection.admin,
-              QuarkDrawerSection.settings,
-            ],
+            manage: const [QuarkDrawerSection.settings],
             pinnableApps: const {QuarkDrawerSection.files},
             onPinChanged: (_, _) => fail('non-pinnable row should not pin'),
             onSelect: (_) {},
@@ -981,7 +978,6 @@ void main() {
 
         expect(find.byKey(const ValueKey('drawer_menu_files')), findsOneWidget);
         expect(find.byKey(const ValueKey('drawer_menu_music')), findsNothing);
-        expect(find.byKey(const ValueKey('drawer_menu_admin')), findsNothing);
         expect(
           find.byKey(const ValueKey('drawer_menu_settings')),
           findsNothing,

@@ -15,7 +15,7 @@ import 'package:quark/widgets/users/recent_decisions/recent_decisions_list.dart'
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// Quark admin's People tab (#4152), which was the Users page (#1662).
+/// Settings' People section (#4152), which was the Users page (#1662).
 ///
 /// One list, in four sections: **Requests**,
 /// the account requests waiting for approval and whether the Quark takes

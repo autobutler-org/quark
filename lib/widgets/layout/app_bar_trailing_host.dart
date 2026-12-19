@@ -213,7 +213,7 @@ class _AppBarTrailingHostState extends State<AppBarTrailingHost> {
                     widget.jobs.runningCount +
                     (widget.uploads?.activeCount ?? 0),
                 onTap: () =>
-                    widget.onNavigate(AppRoutes.adminTab(AdminTab.jobs)),
+                    widget.onNavigate(AppRoutes.settingsTab(SettingsTab.jobs)),
               ),
             ),
             NotificationsBell(

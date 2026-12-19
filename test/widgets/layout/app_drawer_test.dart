@@ -5,17 +5,14 @@ import 'package:quark/controllers/data_protection_controller.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/data_protection_service.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
-import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 import '../../support/secure_storage.dart';
 import '../../support/tap_target_guidelines.dart' show setViewport;
 
-/// #4151: System's Health and Storage describe the device and offer a member
-/// nothing to do, so the drawer offers System to admins only. #4152: the
-/// Users row is gone for everyone; people are System's People tab. #4213:
-/// System is Quark admin now, with an icon of its own. #4447: every account
-/// reads one line about its backups under the header.
+/// #4152: the Users row is gone for everyone. #5166: so is Quark admin (once
+/// System, #4213); both are sections of Settings. #4447: every account reads
+/// one line about its backups under the header.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final settings = AppSettings.instance;
@@ -59,48 +56,20 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('offers a member no Quark admin row', (tester) async {
-    settings.isAdmin.value = false;
+  // #5166: Quark admin is part of Settings, so nobody has a row for it.
+  for (final isAdmin in [false, true]) {
+    testWidgets('offers ${isAdmin ? 'an admin' : 'a member'} Settings and no '
+        'Quark admin or Users row', (tester) async {
+      settings.isAdmin.value = isAdmin;
 
-    await pumpDrawer(tester);
+      await pumpDrawer(tester);
 
-    expect(find.byKey(admin), findsNothing);
-    expect(find.text('Quark admin'), findsNothing);
-    expect(find.byKey(users), findsNothing);
-  });
-
-  testWidgets('offers an admin the Quark admin row and no Users row', (
-    tester,
-  ) async {
-    settings.isAdmin.value = true;
-
-    await pumpDrawer(tester);
-
-    expect(find.byKey(admin), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byKey(admin),
-        matching: find.text('Quark admin'),
-      ),
-      findsOneWidget,
-    );
-    // Not the chip glyph System wore (#4213).
-    expect(
-      find.descendant(
-        of: find.byKey(admin),
-        matching: find.byIcon(QuarkIcons.admin_panel_settings_outlined),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(admin),
-        matching: find.byIcon(QuarkIcons.memory),
-      ),
-      findsNothing,
-    );
-    expect(find.byKey(users), findsNothing);
-  });
+      expect(find.byKey(admin), findsNothing);
+      expect(find.text('Quark admin'), findsNothing);
+      expect(find.byKey(users), findsNothing);
+      expect(find.byKey(const ValueKey('drawer_settings')), findsOneWidget);
+    });
+  }
 
   const line = ValueKey('data_protection_summary_line');
 

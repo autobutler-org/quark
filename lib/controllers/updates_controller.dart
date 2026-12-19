@@ -12,7 +12,7 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// State and actions for the Admin > Maintenance > Updates screen (#3113).
+/// State and actions for the Settings > Maintenance > Updates screen (#3113).
 ///
 /// Loads automatic update status and recent `auto-update` job history, follows
 /// admin SSE/WebSocket events so changes appear live, and exposes plain-language

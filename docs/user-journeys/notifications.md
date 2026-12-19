@@ -25,12 +25,12 @@ while it has none. Push delivery waits on #1150; this is in-app only (#2493, und
 - After step 1, the bell shows a count of 1 and its tooltip reads "1 notification".
 - After step 2, a **Notifications** sheet opens with one row, **Back up this Quark**, saying this Quark has never
   been backed up.
-- After step 3, the sheet closes and the Quark admin page opens on its Storage tab, where a backup is started
+- After step 3, the sheet closes and Settings opens on its Storage section, where a backup is started
   (JN-SD-008).
 
 **Notes:**
 
-- The list comes from `GET /api/v0/notifications`: one entry with `type` `backup_due`, `link` `/admin/storage`
+- The list comes from `GET /api/v0/notifications`: one entry with `type` `backup_due`, `link` `/settings/storage`
   and no `lastBackupAt`. The Quark sends no text; the app writes the row from the type.
 - A Quark whose last snapshot backup ran before this feature shipped also reads as due, because the completion
   time was not recorded then. Its next snapshot backup records it.
@@ -51,7 +51,7 @@ while it has none. Push delivery waits on #1150; this is in-app only (#2493, und
 **Expected result:**
 
 - The sheet has one row, **Your backup is out of date**, naming the date the last backup finished.
-- Tapping the row opens the Quark admin page's Storage tab.
+- Tapping the row opens Settings' Storage section.
 
 **Notes:**
 
@@ -159,13 +159,13 @@ damaged (JN-SD-022).
 
 - After step 1, the sheet has a row **A backup failed its check**: "On Dec 8, 2026, the Quark found a backup it
   could not read. It no longer counts as a copy. Open Storage to back up again."
-- After step 2, the Quark admin page opens on its Storage tab, where the drive's card says its backup failed a check.
+- After step 2, Settings opens on its Storage section, where the drive's card says its backup failed a check.
 - After step 3, once the new backup passes its check, the row is gone.
 
 **Notes:**
 
 - One entry per backup drive whose last check failed: `type` `backup_check_failed`, `deviceSerial` the drive's
-  serial, `checkedAt` when the check ran, and `link` `/admin/storage`.
+  serial, `checkedAt` when the check ran, and `link` `/settings/storage`.
 - A drive that is unplugged keeps its last result, so the row stays until the drive is back and passes a check.
 - The app asks again when a check finishes (`backup_checked`), as well as on the events JN-NT-002 lists.
 - It can be turned off in Settings under **Backup failed its check** (JN-NT-004).

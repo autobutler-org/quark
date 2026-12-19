@@ -319,7 +319,7 @@ void main() {
       )!;
       expect(a.message, "Couldn't convert vacation.mkv to MOV.");
       expect(a.actionLabel, 'View');
-      expect(a.route, AppRoutes.adminTab(AdminTab.jobs));
+      expect(a.route, AppRoutes.settingsTab(SettingsTab.jobs));
     });
 
     test('an unknown kind falls back to its name with no Show', () {
@@ -337,7 +337,7 @@ void main() {
         ),
       )!;
       expect(failed.message, "Back up didn't finish.");
-      expect(failed.route, AppRoutes.adminTab(AdminTab.jobs));
+      expect(failed.route, AppRoutes.settingsTab(SettingsTab.jobs));
     });
 
     // #3426: the toast a saved clip gets, read off the job.
@@ -400,7 +400,7 @@ void main() {
     test('a failed trim names the video', () {
       final a = JobsController.announcementFor(trim(status: 'failed'))!;
       expect(a.message, "Couldn't trim sparse-gop72.mp4.");
-      expect(a.route, AppRoutes.adminTab(AdminTab.jobs));
+      expect(a.route, AppRoutes.settingsTab(SettingsTab.jobs));
     });
 
     test('nothing to say for a job that did not complete or fail', () {

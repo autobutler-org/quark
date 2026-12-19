@@ -12,7 +12,7 @@ import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-/// The Remote access card on Quark admin › Network (#4152): the Quark's
+/// The Remote access card on Settings › Network (#4152): the Quark's
 /// remote access [status] as the package [RemoteAccessPanel] shows it, with
 /// the app's own error copy from [Errors], and the Quark's support ID
 /// (#4543) copied through the app's clipboard.

@@ -4,7 +4,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 import '../support/pump.dart';
 
-/// The "Let several people use one photo frame" switch on Quark admin › People
+/// The "Let several people use one photo frame" switch on Settings › People
 /// (#3438).
 void main() {
   testBothViewports('shows the setting and reports the new one', (

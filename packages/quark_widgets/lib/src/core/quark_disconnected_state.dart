@@ -97,7 +97,7 @@ enum QuarkUnreachableReason {
   /// (#3613).
   quarkRemoteAccessOff(
     'Remote access is off for your Quark.',
-    'An admin can turn it on in Quark admin. Until then, Quark works only '
+    'An admin can turn it on in Settings. Until then, Quark works only '
         'on your home Wi‑Fi.',
   ),
 

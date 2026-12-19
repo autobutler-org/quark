@@ -14,8 +14,8 @@ import 'package:tailnet_flutter/tailnet_flutter.dart';
 /// contrast switch (#2601), the left-handed switch (#1812), the theme color (#2740), the view Calendar opens on
 /// (#2521) with the [morningSummary] under it (#4852), the [newEventReminders] a new event starts with (#4850), the [calendarColor] (#4838), the [calendarAlerts] switch (#4845), the [notifications] switches (#2493), the [photoCache] (#4221), what a HEIC photo downloads as (#4188), [phoneBackup] (#4162), the [photoFolders] (#4172), the [photoMap] (#3557), the [lookBack] switch (#3497), [musicLeveling] (#4765), the [musicEqualizer] (#4766), the auto-refresh interval and demo mode, plus a link to the
 /// drives, and last a **This device** section with [thisPhone], this
-/// device's own remote access (#4152). Beta switches live on Quark admin's
-/// Maintenance tab (#2542).
+/// device's own remote access (#4152). Beta switches live on Settings'
+/// Maintenance section (#2542).
 ///
 /// First because it holds the backend hosts, which every "manage hosts" link
 /// in the app lands on. The page owns the values; this tab renders them and

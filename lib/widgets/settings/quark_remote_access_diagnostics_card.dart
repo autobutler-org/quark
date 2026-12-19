@@ -7,7 +7,7 @@ import 'package:quark/utils/remote_access_report.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The Quark's remote access in detail, folded under "Details for support"
-/// on Quark admin › Network (#3613): turned on and actually connected apart,
+/// on Settings › Network (#3613): turned on and actually connected apart,
 /// its status and last problem, setup, last connected and failed, Test
 /// connection, and Copy report. Opening it reads the details.
 ///

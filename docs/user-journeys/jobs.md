@@ -1,6 +1,6 @@
 # Jobs Journeys
 
-Covers the Quark admin page's Jobs tab (`/admin/jobs`): long-running work on the Quark, such as video conversions, with
+Covers Settings' Jobs section (`/settings/jobs`): long-running work on the Quark, such as video conversions, with
 Cancel and Retry.
 
 ---
@@ -11,19 +11,19 @@ Cancel and Retry.
 
 **Steps:**
 
-1. Tap the jobs badge in the app bar. An admin can also open the drawer, tap **Quark admin**, then the **Jobs** tab.
+1. Tap the jobs badge in the app bar. Anyone can also open the drawer, tap **Settings**, then **Jobs**.
 
 **Expected result:**
 
-- App navigates to `/admin/jobs`.
+- App navigates to `/settings/jobs`.
 - Jobs are listed newest first, each with its status and progress.
 - With no jobs, an empty state is shown rather than a blank page.
 
 **Notes:**
 
 - The old `/jobs` address redirects here, with the query kept.
-- Open to every account. Quark admin's other tabs are admin-only (#4151, #4152), so a member gets here from the badge,
-  and sees **Jobs** as the page's only tab.
+- Open to every account. The other sections under **This Quark** in Settings are admin-only (#4151, #4152), so a
+  member sees **Jobs** as the only row there.
 - Video conversions, snapshot backups (JN-SD-008) and file restores from a snapshot are listed. A backup also
   shows its progress on the Storage tab.
 - A backup the Quark starts on a drive's schedule (JN-SD-019) is a system job: admins see it here, and other accounts
@@ -35,7 +35,7 @@ Cancel and Retry.
 
 ### JN-JOB-002: Cancel a running job
 
-**Preconditions:** User is on `/admin/jobs` with a job queued or running.
+**Preconditions:** User is on `/settings/jobs` with a job queued or running.
 
 **Steps:**
 
@@ -50,7 +50,7 @@ Cancel and Retry.
 
 ### JN-JOB-003: Retry a failed job
 
-**Preconditions:** User is on `/admin/jobs` with a failed job.
+**Preconditions:** User is on `/settings/jobs` with a failed job.
 
 **Steps:**
 
@@ -80,7 +80,7 @@ Cancel and Retry.
 
 **Expected result:**
 
-- App navigates to `/admin/jobs`.
+- App navigates to `/settings/jobs`.
 
 **Notes:**
 

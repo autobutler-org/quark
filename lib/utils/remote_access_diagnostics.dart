@@ -1,5 +1,5 @@
 /// The lines of the remote access diagnostics views (#3613), in plain words:
-/// [quarkDiagnostics] for the Quark on Quark admin › Network, and
+/// [quarkDiagnostics] for the Quark on Settings › Network, and
 /// [phoneDiagnostics] for this phone on Settings › General. Each line is
 /// built from flags and times only, so nothing sensitive can reach one.
 library;

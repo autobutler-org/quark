@@ -148,10 +148,10 @@ void main() {
           builder: (_, _) => const Scaffold(body: Text('vault')),
         ),
         ...adminAliases,
-        ...tabbedRoutes(
-          path: AppRoutes.admin,
-          tabs: AdminTab.values,
-          builder: (tab, _) => Scaffold(body: Text('admin ${tab.slug}')),
+        GoRoute(
+          path: '${AppRoutes.settings}/:tab',
+          builder: (_, state) =>
+              Scaffold(body: Text('admin ${state.pathParameters['tab']}')),
         ),
         GoRoute(
           path: '${AppRoutes.chat}/:channelId',
@@ -446,7 +446,7 @@ void main() {
 
       await pumpGatedRouter(
         tester,
-        initialLocation: AppRoutes.adminTab(AdminTab.people),
+        initialLocation: AppRoutes.settingsTab(SettingsTab.people),
       );
 
       expect(find.text('admin people'), findsOneWidget);
@@ -472,7 +472,7 @@ void main() {
 
       await pumpGatedRouter(
         tester,
-        initialLocation: AppRoutes.adminTab(AdminTab.people),
+        initialLocation: AppRoutes.settingsTab(SettingsTab.people),
       );
 
       expect(find.text('files'), findsOneWidget);
@@ -486,7 +486,7 @@ void main() {
 
       await pumpGatedRouter(
         tester,
-        initialLocation: AppRoutes.adminTab(AdminTab.people),
+        initialLocation: AppRoutes.settingsTab(SettingsTab.people),
       );
 
       expect(find.text('files'), findsOneWidget);
@@ -500,7 +500,7 @@ void main() {
 
       await pumpGatedRouter(
         tester,
-        initialLocation: AppRoutes.adminTab(AdminTab.people),
+        initialLocation: AppRoutes.settingsTab(SettingsTab.people),
       );
       expect(find.text('admin people'), findsOneWidget);
 
@@ -527,7 +527,7 @@ void main() {
         expect(find.text('admin people'), findsOneWidget);
         expect(
           router.routerDelegate.currentConfiguration.uri.path,
-          '/admin/people',
+          '/settings/people',
         );
       });
 
@@ -544,10 +544,11 @@ void main() {
     }
   });
 
-  // #4151, #4152: every tab but Jobs looks after the whole Quark and offers
-  // a member nothing to do, so they are admin-only. Jobs is not: the jobs
+  // #4151, #4152: every section of Settings that looks after the whole Quark
+  // offers a member nothing to do, so it is admin-only, but Jobs: the jobs
   // badge sends every account there to watch its own uploads and jobs.
-  group('the Quark admin page', () {
+  // #5166: they were the tabs of the Quark admin page.
+  group("Settings' sections for the whole Quark", () {
     setUp(() async {
       await addUnacceptedHost();
       await settings.acceptTerms();
@@ -556,14 +557,42 @@ void main() {
 
     tearDown(() => settings.setSessionToken(null));
 
-    for (final tab in AdminTab.values.where((t) => t != AdminTab.jobs)) {
+    for (final tab in const [
+      SettingsTab.general,
+      SettingsTab.account,
+      SettingsTab.about,
+    ]) {
+      testWidgets('opens ${tab.slug} for a member', (tester) async {
+        authStatusProbe = () async =>
+            const AuthStatus(setupComplete: true, username: 'bob');
+
+        await pumpGatedRouter(
+          tester,
+          initialLocation: AppRoutes.settingsTab(tab),
+        );
+
+        expect(find.text('admin ${tab.slug}'), findsOneWidget);
+        expect(find.text(Errors.adminOnly), findsNothing);
+      });
+    }
+
+    for (final tab in const [
+      SettingsTab.health,
+      SettingsTab.people,
+      SettingsTab.storage,
+      SettingsTab.network,
+      SettingsTab.maintenance,
+    ]) {
       testWidgets('sends a member on ${tab.slug} to files, saying why', (
         tester,
       ) async {
         authStatusProbe = () async =>
             const AuthStatus(setupComplete: true, username: 'bob');
 
-        await pumpGatedRouter(tester, initialLocation: AppRoutes.adminTab(tab));
+        await pumpGatedRouter(
+          tester,
+          initialLocation: AppRoutes.settingsTab(tab),
+        );
 
         expect(find.text('files'), findsOneWidget);
         expect(find.text('admin ${tab.slug}'), findsNothing);
@@ -577,7 +606,10 @@ void main() {
           isAdmin: true,
         );
 
-        await pumpGatedRouter(tester, initialLocation: AppRoutes.adminTab(tab));
+        await pumpGatedRouter(
+          tester,
+          initialLocation: AppRoutes.settingsTab(tab),
+        );
 
         expect(find.text('admin ${tab.slug}'), findsOneWidget);
       });
@@ -586,7 +618,7 @@ void main() {
     // The jobs badge sends every account here, and so did old links to
     // System's Jobs tab (#4213).
     for (final location in [
-      AppRoutes.adminTab(AdminTab.jobs),
+      AppRoutes.settingsTab(SettingsTab.jobs),
       '/system/jobs',
     ]) {
       testWidgets('opens jobs for a member from $location', (tester) async {
@@ -620,7 +652,7 @@ void main() {
 
     await pumpGatedRouter(
       tester,
-      initialLocation: AppRoutes.adminTab(AdminTab.people),
+      initialLocation: AppRoutes.settingsTab(SettingsTab.people),
     );
 
     expect(find.text('login'), findsOneWidget);
@@ -798,7 +830,7 @@ void main() {
 
       await pumpGatedRouter(
         tester,
-        initialLocation: AppRoutes.adminTab(AdminTab.people),
+        initialLocation: AppRoutes.settingsTab(SettingsTab.people),
       );
 
       expect(find.text('admin people'), findsOneWidget);
@@ -815,7 +847,7 @@ void main() {
 
       await pumpGatedRouter(
         tester,
-        initialLocation: AppRoutes.adminTab(AdminTab.people),
+        initialLocation: AppRoutes.settingsTab(SettingsTab.people),
       );
 
       expect(find.text('chat'), findsOneWidget);
@@ -991,7 +1023,7 @@ void main() {
 
         await pumpGatedRouter(
           tester,
-          initialLocation: AppRoutes.adminTab(AdminTab.people),
+          initialLocation: AppRoutes.settingsTab(SettingsTab.people),
         );
         expect(find.text('chat'), findsOneWidget);
         expect(find.text(Errors.adminOnly), findsOneWidget);

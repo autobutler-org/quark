@@ -22,7 +22,7 @@ Future<void> showRemoteAccessSetupSheet(
 ///
 /// It starts at the intro whatever the Quark is doing, and only follows the
 /// controller once Turn on is tapped here. If the Quark then reports it
-/// could not connect, the sheet closes and Quark admin's Network tab shows the failure
+/// could not connect, the sheet closes and Settings' Network section shows the failure
 /// and what to try. A refused request stays on the intro with a snack bar.
 class RemoteAccessSetupSheet extends StatefulWidget {
   /// Creates the sheet's content.

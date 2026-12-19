@@ -658,48 +658,51 @@ void main() {
     });
   });
 
-  // #4152: Settings' Quark-wide tabs and the Users page moved into System,
-  // which #4213 renamed Quark admin. Old links and bookmarks land on the tab
-  // that took them in, in one hop.
-  group('the Quark admin tabs', () {
-    test('are Health, People, Storage, Network, Maintenance and Jobs', () {
-      expect(AdminTab.values.map(AppRoutes.adminTab), [
-        '/admin/health',
-        '/admin/people',
-        '/admin/storage',
-        '/admin/network',
-        '/admin/maintenance',
-        '/admin/jobs',
+  // #5166: Quark admin's tabs are sections of Settings. Old links and
+  // bookmarks (#4152, #4213) land on the section that took them in, in one
+  // hop.
+  group('the Settings sections', () {
+    test('keep the slugs their tabs had', () {
+      expect(SettingsTab.values.map(AppRoutes.settingsTab), [
+        '/settings/general',
+        '/settings/account',
+        '/settings/people',
+        '/settings/storage',
+        '/settings/health',
+        '/settings/jobs',
+        '/settings/network',
+        '/settings/maintenance',
+        '/settings/about',
       ]);
     });
 
-    test('are admin-only but Jobs', () {
-      for (final tab in AdminTab.values) {
-        expect(
-          adminRoutes.contains(AppRoutes.adminTab(tab)),
-          tab != AdminTab.jobs,
-          reason: tab.slug,
-        );
-      }
+    test('that look after the whole Quark are admin-only, but Jobs', () {
+      expect(adminRoutes, {
+        '/settings/health',
+        '/settings/people',
+        '/settings/storage',
+        '/settings/network',
+        '/settings/maintenance',
+      });
     });
 
-    test('declares Admin > Maintenance > Updates under adminRoutes', () {
+    test('declares Settings > Maintenance > Updates under adminRoutes', () {
       final paths = router.configuration.routes
           .whereType<GoRoute>()
           .map((route) => route.path)
           .toList();
-      expect(paths, contains(AppRoutes.adminUpdates));
+      expect(paths, contains(AppRoutes.settingsUpdates));
       expect(
         adminRoutes.any(
           (admin) =>
-              AppRoutes.adminUpdates == admin ||
-              AppRoutes.adminUpdates.startsWith('$admin/'),
+              AppRoutes.settingsUpdates == admin ||
+              AppRoutes.settingsUpdates.startsWith('$admin/'),
         ),
         isTrue,
       );
     });
 
-    test('the app declares the old paths before the Settings tabs', () {
+    test('the app declares the old paths before the Settings sections', () {
       final paths = router.configuration.routes
           .whereType<GoRoute>()
           .map((route) => route.path)
@@ -713,28 +716,23 @@ void main() {
       }
     });
 
-    Future<GoRouter> pumpApp(
-      WidgetTester tester,
-      String location, {
-      int redirectLimit = 1,
-    }) async {
+    Future<GoRouter> pumpApp(WidgetTester tester, String location) async {
       Widget page(String name) => Text(name, textDirection: TextDirection.ltr);
       final r = GoRouter(
         initialLocation: location,
         // One redirect and no more: an old link that took two hops, through
         // another old path, would hit the limit and fail.
-        redirectLimit: redirectLimit,
+        redirectLimit: 1,
         routes: [
-          ...tabbedRoutes(
-            path: AppRoutes.admin,
-            tabs: AdminTab.values,
-            builder: (tab, _) => page('admin ${tab.slug}'),
-          ),
           ...adminAliases,
-          ...tabbedRoutes(
+          GoRoute(
             path: AppRoutes.settings,
-            tabs: SettingsTab.values,
-            builder: (tab, _) => page('settings ${tab.slug}'),
+            builder: (_, _) => page('settings list'),
+          ),
+          GoRoute(
+            path: '${AppRoutes.settings}/:tab',
+            builder: (_, state) =>
+                page('settings ${state.pathParameters['tab']}'),
           ),
         ],
       );
@@ -744,55 +742,58 @@ void main() {
       return r;
     }
 
+    const quarkTabs = [
+      'health',
+      'people',
+      'storage',
+      'network',
+      'maintenance',
+      'jobs',
+    ];
+
     for (final (old, now) in [
-      ('/users', '/admin/people'),
-      ('/users/accounts', '/admin/people'),
-      ('/users/groups?x=1', '/admin/people?x=1'),
-      ('/settings/network', '/admin/network'),
-      ('/settings/updates', '/admin/maintenance'),
-      ('/settings/features?x=1', '/admin/maintenance?x=1'),
-      ('/health', '/admin/health'),
-      ('/devices', '/admin/storage'),
-      ('/jobs', '/admin/jobs'),
-      ('/system', '/admin/health'),
-      ('/system?x=1', '/admin/health?x=1'),
-      for (final tab in AdminTab.values)
-        ('/system/${tab.slug}', '/admin/${tab.slug}'),
-      ('/system/people?x=1', '/admin/people?x=1'),
+      ('/users', '/settings/people'),
+      ('/users/accounts', '/settings/people'),
+      ('/users/groups?x=1', '/settings/people?x=1'),
+      ('/settings/updates', '/settings/maintenance'),
+      ('/settings/features?x=1', '/settings/maintenance?x=1'),
+      ('/health', '/settings/health'),
+      ('/devices', '/settings/storage'),
+      ('/jobs', '/settings/jobs'),
+      for (final page in ['/admin', '/system']) ...[
+        (page, '/settings/health'),
+        ('$page?x=1', '/settings/health?x=1'),
+        for (final tab in quarkTabs) ('$page/$tab', '/settings/$tab'),
+        ('$page/people?x=1', '/settings/people?x=1'),
+        // A tab that is gone opens where the old page did.
+        ('$page/gone', '/settings/health'),
+      ],
     ]) {
       testWidgets('$old lands on $now', (tester) async {
         final r = await pumpApp(tester, old);
 
         expect(r.routerDelegate.currentConfiguration.uri.toString(), now);
         expect(
-          find.text('admin ${Uri.parse(now).pathSegments.last}'),
+          find.text('settings ${Uri.parse(now).pathSegments.last}'),
           findsOneWidget,
         );
       });
     }
 
-    testWidgets('an old System tab that is gone still opens Quark admin', (
-      tester,
-    ) async {
-      // Through /admin, which sends an unknown tab to the first.
-      final r = await pumpApp(tester, '/system/gone', redirectLimit: 2);
-
-      expect(
-        r.routerDelegate.currentConfiguration.uri.toString(),
-        '/admin/health',
-      );
-      expect(find.text('admin health'), findsOneWidget);
-    });
-
     for (final tab in SettingsTab.values) {
-      testWidgets('/settings/${tab.slug} still opens in Settings', (
-        tester,
-      ) async {
+      testWidgets('/settings/${tab.slug} opens in Settings', (tester) async {
         await pumpApp(tester, AppRoutes.settingsTab(tab));
 
         expect(find.text('settings ${tab.slug}'), findsOneWidget);
       });
     }
+
+    testWidgets('the bare path stays put, for the list', (tester) async {
+      final r = await pumpApp(tester, AppRoutes.settings);
+
+      expect(r.routerDelegate.currentConfiguration.uri.toString(), '/settings');
+      expect(find.text('settings list'), findsOneWidget);
+    });
   });
 
   // #2349: a page whose tabs have their own URLs.
@@ -993,11 +994,16 @@ void main() {
     }
   });
 
-  // #2351: Health, Devices and Jobs became tabs of the System page, now
-  // Quark admin (#4213).
-  group('the pages the Quark admin page took in', () {
+  // #2351: Health, Devices and Jobs became tabs of the System page, then
+  // Quark admin (#4213), and are sections of Settings now (#5166).
+  group('the pages Settings took in', () {
     Future<GoRouter> pumpLegacy(WidgetTester tester, String location) async {
-      const legacy = {AppRoutes.health, AppRoutes.devices, AppRoutes.jobs};
+      const legacy = {
+        AppRoutes.admin,
+        AppRoutes.health,
+        AppRoutes.devices,
+        AppRoutes.jobs,
+      };
       final r = GoRouter(
         initialLocation: location,
         routes: [
@@ -1005,10 +1011,9 @@ void main() {
           ...router.configuration.routes.whereType<GoRoute>().where(
             (route) => legacy.contains(route.path),
           ),
-          ...tabbedRoutes(
-            path: AppRoutes.admin,
-            tabs: AdminTab.values,
-            builder: (tab, _) => Text('admin ${tab.slug}'),
+          GoRoute(
+            path: '${AppRoutes.settings}/:tab',
+            builder: (_, state) => Text('admin ${state.pathParameters['tab']}'),
           ),
         ],
       );
@@ -1024,21 +1029,21 @@ void main() {
     testWidgets('/admin opens Health', (tester) async {
       final r = await pumpLegacy(tester, AppRoutes.admin);
 
-      expect(at(r), '/admin/health');
+      expect(at(r), '/settings/health');
       expect(find.text('admin health'), findsOneWidget);
     });
 
     for (final (old, tab) in [
-      ('/health', AdminTab.health),
-      ('/devices', AdminTab.storage),
-      ('/jobs', AdminTab.jobs),
+      ('/health', SettingsTab.health),
+      ('/devices', SettingsTab.storage),
+      ('/jobs', SettingsTab.jobs),
     ]) {
       testWidgets('$old redirects to its tab with the query kept', (
         tester,
       ) async {
         final r = await pumpLegacy(tester, '$old?serial=abc');
 
-        expect(at(r), '${AppRoutes.adminTab(tab)}?serial=abc');
+        expect(at(r), '${AppRoutes.settingsTab(tab)}?serial=abc');
         expect(find.text('admin ${tab.slug}'), findsOneWidget);
       });
     }
@@ -1294,24 +1299,27 @@ void main() {
       );
     });
 
-    // #4152: what belongs to the whole Quark moved to System.
-    test('are General, Account and About', () {
-      expect(SettingsTab.values.map(AppRoutes.settingsTab), [
-        '/settings/general',
-        '/settings/account',
-        '/settings/about',
-      ]);
-    });
-
+    /// The app's own section route and its redirect, under stand-ins for the
+    /// page.
     Future<GoRouter> pumpSettings(WidgetTester tester, String location) async {
+      final sections = settingsRoutes.last;
       final r = GoRouter(
         initialLocation: location,
-        routes: tabbedRoutes(
-          path: AppRoutes.settings,
-          tabs: SettingsTab.values,
-          builder: (tab, _) =>
-              Text('settings ${tab.slug}', textDirection: TextDirection.ltr),
-        ),
+        routes: [
+          GoRoute(
+            path: AppRoutes.settings,
+            builder: (_, _) =>
+                const Text('settings list', textDirection: TextDirection.ltr),
+          ),
+          GoRoute(
+            path: sections.path,
+            redirect: sections.redirect,
+            builder: (_, state) => Text(
+              'settings ${state.pathParameters['tab']}',
+              textDirection: TextDirection.ltr,
+            ),
+          ),
+        ],
       );
       addTearDown(r.dispose);
       await tester.pumpWidget(MaterialApp.router(routerConfig: r));
@@ -1322,15 +1330,16 @@ void main() {
     String at(GoRouter r) =>
         r.routerDelegate.currentConfiguration.uri.toString();
 
-    testWidgets('/settings redirects to General', (tester) async {
+    // #5166: the bare path is the list of sections, not a redirect.
+    testWidgets('/settings stays on the list', (tester) async {
       final r = await pumpSettings(tester, AppRoutes.settings);
 
-      expect(at(r), '/settings/general');
-      expect(find.text('settings general'), findsOneWidget);
+      expect(at(r), '/settings');
+      expect(find.text('settings list'), findsOneWidget);
     });
 
     for (final tab in SettingsTab.values) {
-      testWidgets('/settings/${tab.slug} opens that tab', (tester) async {
+      testWidgets('/settings/${tab.slug} opens that section', (tester) async {
         final r = await pumpSettings(tester, AppRoutes.settingsTab(tab));
 
         expect(at(r), '/settings/${tab.slug}');
@@ -1338,11 +1347,13 @@ void main() {
       });
     }
 
-    testWidgets('an unknown tab lands on General', (tester) async {
-      final r = await pumpSettings(tester, '/settings/storage');
+    testWidgets('an unknown section lands on the list with the query kept', (
+      tester,
+    ) async {
+      final r = await pumpSettings(tester, '/settings/gone?x=1');
 
-      expect(at(r), '/settings/general');
-      expect(find.text('settings general'), findsOneWidget);
+      expect(at(r), '/settings?x=1');
+      expect(find.text('settings list'), findsOneWidget);
     });
   });
 
@@ -1383,11 +1394,6 @@ void main() {
         refreshListenable: routerRefreshListenable,
         routes: [
           ...adminAliases,
-          GoRoute(
-            path: '${AppRoutes.admin}/:tab',
-            builder: (_, state) =>
-                Text('system ${state.pathParameters['tab']}'),
-          ),
           GoRoute(
             path: '${AppRoutes.settings}/:tab',
             builder: (_, state) =>
@@ -1519,7 +1525,7 @@ void main() {
       authStatusProbe = () async =>
           const AuthStatus(setupComplete: true, isAdmin: true);
       r = await pumpGated(tester, '/settings/features');
-      expect(at(r), '/admin/maintenance');
+      expect(at(r), '/settings/maintenance');
     });
 
     // #2500: signing in from a chat link returns to that link.
@@ -2204,7 +2210,7 @@ void main() {
       });
       expect(requiredAppsForRoute('/view/notes.txt'), {AppId.files});
       expect(requiredAppsForRoute('/settings/general'), isNull);
-      expect(requiredAppsForRoute('/admin/people'), isNull);
+      expect(requiredAppsForRoute('/settings/people'), isNull);
     });
 
     test(

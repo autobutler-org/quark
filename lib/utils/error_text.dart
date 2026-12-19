@@ -177,7 +177,7 @@ abstract final class Errors {
   /// A pasted or opened `/connect` pairing link is missing or has an invalid
   /// Quark ID (#4873).
   static const String pairingLinkInvalid =
-      "That isn't a valid Quark pairing link. Copy the link from Quark admin "
+      "That isn't a valid Quark pairing link. Copy the link from Settings "
       'under Network, then try again.';
 
   /// A pairing link points at an address that is already saved with a
@@ -200,7 +200,7 @@ abstract final class Errors {
   /// Confirmation copy when choosing Forget Quark ID for a saved Quark (#4873).
   static const String forgetQuarkIdPrompt =
       'Only do this if you reset or reinstalled your Quark. The app will '
-      'show you the new Quark ID so you can compare it with Quark admin '
+      'show you the new Quark ID so you can compare it with Settings '
       'before trusting it.';
 
   /// Prompt copy in the Review Quark ID dialog (#4873).
@@ -332,7 +332,7 @@ abstract final class Errors {
   /// Device-aware form of [quarkRefusedThisPhone] for [platform].
   static String quarkRefusedThisDevice([TargetPlatform? platform]) =>
       "Your Quark can't add ${thisDevice(platform)} to remote access right "
-      'now. An admin can turn remote access off and on again in Quark admin '
+      'now. An admin can turn remote access off and on again in Settings '
       'to fix it.';
 
   /// This device paired, but its own connection did not start. The app drops
@@ -1305,19 +1305,19 @@ abstract final class Errors {
     _ => "This Quark can't restart itself.",
   };
 
-  /// Shown on Quark admin's Storage tab when the server runs in multi-instance
+  /// Shown on Settings' Storage section when the server runs in multi-instance
   /// mode (#2969).
   static const String storageHardwareUnavailable =
       'Hardware drive management is unavailable in multi-instance mode. Only '
       'the configured shared files root is exposed.';
 
-  /// Shown on Quark admin's Maintenance tab when the server runs in
+  /// Shown on Settings' Maintenance section when the server runs in
   /// multi-instance mode (#2969).
   static const String updatesManagedByImage =
       'In-app updates are unavailable in multi-instance mode. Update Quark by '
       'deploying a newer container image.';
 
-  /// Shown on Quark admin's Updates screen when automatic updates cannot be
+  /// Shown on Settings' Updates screen when automatic updates cannot be
   /// managed on this device (#3113).
   static String updatesUnavailable(String? reason) => switch (reason) {
     'unsupported_os' =>

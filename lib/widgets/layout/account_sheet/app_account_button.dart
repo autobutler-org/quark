@@ -88,7 +88,8 @@ class AppAccountButton extends StatelessWidget {
                 )
               : null,
           runningJobs: _running,
-          onOpenJobs: () => go(sheetContext, AppRoutes.adminTab(AdminTab.jobs)),
+          onOpenJobs: () =>
+              go(sheetContext, AppRoutes.settingsTab(SettingsTab.jobs)),
           connection: connection?.sheet(context, sheetContext),
           themeMode: settings.themeMode.value,
           onThemeModeChanged: (mode) =>

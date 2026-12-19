@@ -45,7 +45,7 @@ void main() {
   // else on this device's own in Settings.
   for (final (isAdmin, route) in [
     (false, '/settings/general'),
-    (true, '/admin/network'),
+    (true, '/settings/network'),
   ]) {
     for (final size in [const Size(360, 640), const Size(1280, 800)]) {
       testWidgets('opens the sheet and goes to $route (${size.width})', (

@@ -4,7 +4,7 @@ import 'package:quark/models/server_identity.dart';
 import 'package:quark/services/app_settings.dart';
 
 /// A Quark pairing link (`<home address>/connect?id=<Quark ID>`) shown under
-/// Quark admin › Network › Connect a device (#3217, #4873).
+/// Settings › Network › Connect a device (#3217, #4873).
 ///
 /// The link carries only the Quark's home address and its Quark ID — nothing
 /// secret. Pasting it into an add-host form or opening it by scanning its QR

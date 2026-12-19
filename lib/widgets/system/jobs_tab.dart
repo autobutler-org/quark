@@ -5,7 +5,7 @@ import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The Quark admin page's Jobs tab: the account's uploads from any device, with
+/// Settings' Jobs section: the account's uploads from any device, with
 /// their progress (#3972), then long-running jobs on the Quark, conversions
 /// and anything else on the job queue, with Cancel and Retry.
 class JobsTab extends StatefulWidget {

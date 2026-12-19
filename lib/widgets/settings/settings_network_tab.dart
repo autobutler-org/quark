@@ -4,7 +4,7 @@ import 'package:quark/widgets/settings/hostname_section.dart';
 import 'package:quark/widgets/settings/ssh_access_section.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The content of Quark admin's Network tab (#4152), which was Settings'
+/// The content of Settings' Network section (#4152), which was Settings'
 /// Network tab (#2350): how to connect a device to the Quark (#3217), the
 /// Quark's remote access, the connected devices,
 /// and, for an admin, the device name (#2344) and SSH access. This device's own remote access moved to Settings › General.

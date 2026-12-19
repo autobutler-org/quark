@@ -1,6 +1,6 @@
 # Health Journeys
 
-Covers the Quark admin page's Health tab (`/admin/health`) — system metrics and status for the quark device.
+Covers Settings' Health section (`/settings/health`) — system metrics and status for the quark device.
 
 ---
 
@@ -10,7 +10,7 @@ Covers the Quark admin page's Health tab (`/admin/health`) — system metrics an
 
 **Steps:**
 
-1. Navigate to `/admin/health`.
+1. Navigate to `/settings/health`.
 
 **Expected result:**
 
@@ -19,22 +19,19 @@ Covers the Quark admin page's Health tab (`/admin/health`) — system metrics an
 
 **Notes:**
 
-- **Quark admin** in the drawer opens `/admin`, which lands on this tab. The old `/health` address redirects here.
-- The page was called System until #4213. Old `/system` links still work: `/system` opens this tab, and
-  `/system/<tab>` opens the same tab under `/admin` in one step, keeping the rest of the address.
-- Under the bar, one line reads "Everything here changes the Quark for the whole household. Your own settings are
-  under Settings." It shows on every tab. The drawer row has its own icon, a shield with a gear, not the chip that
-  System used.
-- The Quark admin page has six tabs, in this order: **Health**, **People**, **Storage**, **Network**, **Maintenance** and
-  **Jobs** (#4152). On a phone the tab row scrolls sideways and keeps the open tab in view.
-- Admins only (#4151). Other accounts get no **Quark admin** row in the drawer, and a link here lands them in Files
-  with the note "Only an admin can open that page." shown.
+- **Settings** in the drawer opens the list of sections, and **Health** is under **This Quark** (JN-ST-001). The old
+  `/health` address redirects here.
+- This was a tab of a page of its own, called System until #4213 and Quark admin until #5166. Old links still work:
+  `/admin` and `/system` open this section, and `/admin/<tab>` and `/system/<tab>` open the same section under
+  `/settings` in one step, keeping the rest of the address.
+- Admins only (#4151). Other accounts get no **Health** row in Settings, and a link here lands them in Files with the
+  note "Only an admin can open that page." shown.
 
 ---
 
 ### JN-HE-002: Auto-refresh health metrics
 
-**Preconditions:** User is on `/admin/health`.
+**Preconditions:** User is on `/settings/health`.
 
 **Steps:**
 
@@ -53,7 +50,7 @@ Covers the Quark admin page's Health tab (`/admin/health`) — system metrics an
 
 ### JN-HE-003: Manually refresh health metrics
 
-**Preconditions:** User is on `/admin/health`.
+**Preconditions:** User is on `/settings/health`.
 
 **Steps:**
 
@@ -72,7 +69,7 @@ Covers the Quark admin page's Health tab (`/admin/health`) — system metrics an
 
 **Steps:**
 
-1. Navigate to `/admin/health`.
+1. Navigate to `/settings/health`.
 
 **Expected result:**
 
@@ -87,7 +84,7 @@ Covers the Quark admin page's Health tab (`/admin/health`) — system metrics an
 
 **Steps:**
 
-1. Navigate to `/admin/health`.
+1. Navigate to `/settings/health`.
 
 **Expected result:**
 
@@ -102,7 +99,7 @@ Covers the Quark admin page's Health tab (`/admin/health`) — system metrics an
 
 **Steps:**
 
-1. Navigate to `/admin/health`.
+1. Navigate to `/settings/health`.
 2. Scroll below the **System** metrics to the **Features** section.
 
 **Expected result:**
@@ -118,7 +115,7 @@ Covers the Quark admin page's Health tab (`/admin/health`) — system metrics an
 
 ### JN-HE-007: Copy a fix command from Features
 
-**Preconditions:** User is on `/admin/health` and at least one feature has a recommended fix command.
+**Preconditions:** User is on `/settings/health` and at least one feature has a recommended fix command.
 
 **Steps:**
 
@@ -134,7 +131,7 @@ Covers the Quark admin page's Health tab (`/admin/health`) — system metrics an
 
 ### JN-HE-008: Re-check feature availability after installing software
 
-**Preconditions:** User is on `/admin/health` after installing an optional host package (for example, `restic` or `dcraw`).
+**Preconditions:** User is on `/settings/health` after installing an optional host package (for example, `restic` or `dcraw`).
 
 **Steps:**
 
@@ -150,12 +147,12 @@ Covers the Quark admin page's Health tab (`/admin/health`) — system metrics an
 
 ### JN-HE-009: Expand working features and degrade cleanly on older backends
 
-**Preconditions:** User is on `/admin/health`.
+**Preconditions:** User is on `/settings/health`.
 
 **Steps:**
 
 1. Tap the **<N> working** expander row.
-2. Against an older Quark backend whose `GET /api/v0/doctor` returns HTTP 404, open `/admin/health`.
+2. Against an older Quark backend whose `GET /api/v0/doctor` returns HTTP 404, open `/settings/health`.
 
 **Expected result:**
 

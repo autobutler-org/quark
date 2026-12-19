@@ -5,7 +5,7 @@ import 'package:quark/controllers/custom_domain_controller.dart';
 import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// Admin custom-domain card on Quark admin › Network (#1558): connects
+/// Admin custom-domain card on Settings › Network (#1558): connects
 /// [CustomDomainController] to the package [QuarkCustomDomainCard], copying
 /// CNAME record values through the app clipboard and surfacing feedback.
 ///
